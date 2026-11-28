@@ -163,7 +163,7 @@ export function OrdersScreen() {
     cancel.mutate(
       { orderId: pending.order.id, reason: pending.reason || undefined },
       {
-        onSuccess: () => push({ message: 'Заказ отменён', type: 'success', at: new Date().toISOString() }),
+        onSuccess: () => push({ message: 'Заказ отменён', type: 'danger', at: new Date().toISOString() }),
         onError: (e: unknown) => {
           const message = apiError(e);
           if (message.includes('только до статуса') || message.includes('Недостаточно прав')) {

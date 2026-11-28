@@ -202,7 +202,7 @@ export function StaffScreen({ initialTab = 'current', onOpenCashHandover }: {
       await remove.mutateAsync(deleting.id);
       deleting.play?.();
       setDeleting(null);
-      push({ message: 'Сотрудник удалён', at: new Date().toISOString() });
+      push({ message: 'Сотрудник удалён', type: 'danger', at: new Date().toISOString() });
     } catch (error) {
       push({ message: apiError(error), type: 'error', at: new Date().toISOString() });
     }
@@ -809,14 +809,14 @@ function StaffModal({ member, onClose }: { member: StaffMember | null; onClose: 
     try {
       if (isEdit) {
         await update.mutateAsync({ id: member!.id, name, ...(phone !== member!.phone ? { phone } : {}), isActive, ...assignment, ...(password ? { password } : {}) });
-        push({ message: 'Сотрудник обновлён', at: new Date().toISOString() });
+        push({ message: 'Сотрудник обновлён', type: 'success', at: new Date().toISOString() });
       } else {
         if (!password) {
           setError('Укажите пароль');
           return;
         }
         await create.mutateAsync({ name, phone, password, ...assignment, positionId });
-        push({ message: 'Сотрудник добавлен', at: new Date().toISOString() });
+        push({ message: 'Сотрудник добавлен', type: 'success', at: new Date().toISOString() });
       }
       onClose();
     } catch (err) {

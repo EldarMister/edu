@@ -309,7 +309,7 @@ export function OrderDetailScreen() {
               onSuccess: () => {
                 const current = useCart.getState();
                 if (current.tableId === orderCartDestination(order).id && current.lines === draft.lines && (current.activeOrderId === order.id || current.editingOrderId === order.id)) current.clear();
-                push({ message: 'Заказ отменён', type: 'success', at: new Date().toISOString() });
+                push({ message: 'Заказ отменён', type: 'danger', at: new Date().toISOString() });
                 navigation.getParent()?.navigate('Tables');
               },
               onError,

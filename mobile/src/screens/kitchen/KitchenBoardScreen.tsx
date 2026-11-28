@@ -234,7 +234,16 @@ export function KitchenBoardScreen({ defaultStation }: { defaultStation: 'kitche
               setComponentIds: p.setComponentIds,
               partial: p.partial,
             });
-      run.catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() }));
+      void run.then((order) => {
+        const message = p.type === 'reject'
+          ? 'Отказ по блюдам сохранён'
+          : order.status === 'ready'
+            ? `Заказ ${displayOrderNumber(order.orderNumber)} готов`
+            : p.itemIds.length + p.setComponentIds.length + (p.partial?.length ?? 0) === 1
+              ? 'Блюдо готово'
+              : 'Блюда готовы';
+        push({ message, type: p.type === 'reject' ? 'danger' : 'success', at: new Date().toISOString() });
+      }).catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() }));
     },
     [push, readyItems, rejectItems],
   );
@@ -399,7 +408,7 @@ export function KitchenBoardScreen({ defaultStation }: { defaultStation: 'kitche
                     const activeStation = useAuth.getState().user?.prepStation ?? defaultStation;
                     if (activeStation === station && tab === 'new' && list.length === 1) setTab('in_work');
                   },
-                  onError: (err: unknown) => push({ message: apiError(err), at: new Date().toISOString() }),
+                  onError: (err: unknown) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() }),
                 })}
                 onBatch={(type, ids) => onBatch(o.id, type, ids)}
               />

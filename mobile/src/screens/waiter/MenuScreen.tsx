@@ -182,7 +182,7 @@ export function MenuScreen() {
     if (line.set) addLineToCart({ ...line, ...modifiers });
     else addToCart(dish, variant, weightGrams, modifiers);
     const label = line.set || weightGrams ? cartLineName(line) : `${cartLineName(line)} ×${quantity + 1}`;
-    push({ message: `${label} добавлено`, at: new Date().toISOString(), durationMs: 1800 });
+    push({ message: `${label} добавлено`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
   }, [addLineToCart, addToCart, push, replaceWithLine]);
 
   const onAddSet = useCallback((set: Dish, components: CartSetComponent[]) => {
@@ -301,7 +301,7 @@ export function MenuScreen() {
           : cartOnlyNone ? (activeOrderId ? 'Позиции добавлены в заказ' : 'Заказ создан')
           : destinations.multipleOrCustom ? 'Заказ отправлен на приготовление'
           : destinations.kitchen ? 'Заказ отправлен на кухню' : 'Заказ отправлен в бар',
-        type: 'success',
+        type: activeOrderId && !editingOrderId ? 'info' : 'success',
         at: new Date().toISOString(),
       });
       done(editingOrderId || activeOrderId ? 'update' : 'create', updated.id);

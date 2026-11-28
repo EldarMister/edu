@@ -144,7 +144,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
         onPress: () =>
           remove
             .mutateAsync(d.id)
-            .then(() => { play?.(); push({ message: isGoods ? 'Товар удалён' : 'Техкарта удалена', at: new Date().toISOString() }); })
+            .then(() => { play?.(); push({ message: isGoods ? 'Товар удалён' : 'Техкарта удалена', type: 'danger', at: new Date().toISOString() }); })
             .catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() })),
       },
     ]);
@@ -530,7 +530,7 @@ function DishForm({
         id: dish?.id, catalogKind: isGoods ? 'goods' : 'recipe', requestKey: requestKey.current,
         expectedVersion: snapshot?.recipe.version, dish: body, recipe: recipeInput, modifiers: changedModifiers?.value,
       });
-      push({ message: isGoods ? 'Товар сохранён' : 'Техкарта сохранена', at: new Date().toISOString() });
+      push({ message: isGoods ? 'Товар сохранён' : 'Техкарта сохранена', type: 'success', at: new Date().toISOString() });
       if (createAnother) onSaveAnother();
       else onClose();
     } catch (err) {
@@ -785,7 +785,7 @@ function SetModal({ set, onClose }: { set: AdminDish | null; onClose: () => void
     try {
       if (isEdit) {
         await update.mutateAsync({ id: set!.id, ...body });
-        push({ message: 'Сет обновлён', at: new Date().toISOString() });
+        push({ message: 'Сет обновлён', type: 'success', at: new Date().toISOString() });
       } else {
         await create.mutateAsync(body);
         push({ message: 'Сет создан', at: new Date().toISOString() });
@@ -1052,11 +1052,11 @@ function CategoryEditor({ category, categoryCount, position, onClose }: { catego
             ...taxChange,
             ...(nextPosition !== initialPosition ? { position: nextPosition } : {}),
           });
-          push({ message: 'Категория сохранена', at: new Date().toISOString() });
+          push({ message: 'Категория сохранена', type: 'success', at: new Date().toISOString() });
         }
       } else {
         await create.mutateAsync({ name: normalized, prepStation, ...taxChange });
-        push({ message: 'Категория добавлена', at: new Date().toISOString() });
+        push({ message: 'Категория добавлена', type: 'success', at: new Date().toISOString() });
       }
       onClose();
     } catch (cause) {
@@ -1105,7 +1105,7 @@ function DeleteCategorySheet({ category, categories, onRemoved, onDone }: {
     setError('');
     try {
       await remove.mutateAsync({ id: category.id, strategy, targetCategoryId: strategy === 'move' ? targetId : undefined });
-      push({ message: 'Категория удалена', at: new Date().toISOString() });
+      push({ message: 'Категория удалена', type: 'danger', at: new Date().toISOString() });
       onDone();
       onRemoved?.();
     } catch (failure) {

@@ -153,7 +153,7 @@ export function OrdersScreen({ initialOrderId, scope = 'admin' }: { initialOrder
     if (!cancelTarget || !canCancelOrders) return;
     try {
       await cancelOrder.mutateAsync({ orderId: cancelTarget.id, reason });
-      push({ message: 'Заказ отменён', type: 'success', at: new Date().toISOString() });
+      push({ message: 'Заказ отменён', type: 'danger', at: new Date().toISOString() });
       setCancelTarget(null);
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
