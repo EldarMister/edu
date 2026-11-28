@@ -8,6 +8,7 @@ import type { AuthUser } from '@/types';
 import { ProtectedRoute } from '@/routes/ProtectedRoute';
 import { homeForUser, workspaceForPath } from '@/lib/workspaces';
 import { getSocket } from '@/lib/socket';
+import { useNativePushAppBridge } from '@/lib/push';
 import { Toaster } from '@/components/Toaster';
 import { AudioUnlockButton } from '@/components/AudioUnlockButton';
 import { UpdateModal } from '@/components/UpdateModal';
@@ -29,6 +30,7 @@ export function App() {
   const accessToken = useAuth((s) => s.accessToken);
   const updateUser = useAuth((s) => s.updateUser);
   const location = useLocation();
+  useNativePushAppBridge(user?.id, !!accessToken);
   const theme = useTheme((state) => state.theme);
   const home = user ? homeForUser(user) : '/login';
   const publicPage = /^\/(menu|queue|q)(\/|$)/.test(location.pathname);

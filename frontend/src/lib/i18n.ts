@@ -7,6 +7,7 @@ import { useLocale, type Locale } from '@/store/locale';
  */
 const KY: Record<string, string> = {
   // --- Разделы / сайдбар ---
+  Разделы: 'Бөлүмдөр',
   Статистика: 'Статистика',
   Обзор: 'Сереп',
   Продажи: 'Сатуулар',

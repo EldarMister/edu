@@ -1548,11 +1548,35 @@ function DesktopNav({
   );
 }
 
-const NAV: { key: Tab; label: string; icon: JSX.Element }[] = [
-  { key: 'tables', label: 'Столы', icon: <IconGrid /> },
-  { key: 'menu', label: 'Меню', icon: <IconMenu /> },
-  { key: 'orders', label: 'Заказы', icon: <IconList /> },
-  { key: 'profile', label: 'Профиль', icon: <IconUser /> },
+const NAV: { key: Tab; label: string; icon: JSX.Element; motion: Keyframe[] }[] = [
+  {
+    key: 'tables', label: 'Столы', icon: <IconGrid />,
+    motion: [
+      { transform: 'translateY(0) scale(1)' },
+      { transform: 'translateY(-6px) scale(1.06)' },
+      { transform: 'translateY(1px) scale(1.09, 0.9)' },
+      { transform: 'translateY(-2px) scale(1.01)' },
+      { transform: 'translateY(0) scale(1)' },
+    ],
+  },
+  {
+    key: 'menu', label: 'Меню', icon: <IconMenu />,
+    motion: [{ transform: 'perspective(70px) rotateY(0deg)' }, { transform: 'perspective(70px) rotateY(360deg)' }],
+  },
+  {
+    key: 'orders', label: 'Заказы', icon: <IconList />,
+    motion: [{ transform: 'scale(0.86)' }, { transform: 'scale(1.17)', offset: 0.48 }, { transform: 'scale(1)' }],
+  },
+  {
+    key: 'profile', label: 'Профиль', icon: <IconUser />,
+    motion: [
+      { transform: 'rotate(0deg)' },
+      { transform: 'rotate(-14deg)' },
+      { transform: 'rotate(11deg)' },
+      { transform: 'rotate(-5deg)' },
+      { transform: 'rotate(0deg)' },
+    ],
+  },
 ];
 
 function BottomNav({
@@ -1565,20 +1589,45 @@ function BottomNav({
   ordersCount: number;
 }) {
   const t = useT();
+  const activeIndex = NAV.findIndex((item) => item.key === tab);
+  const previousTab = useRef(tab);
+  const activeIcon = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (previousTab.current === tab) return;
+    previousTab.current = tab;
+    const icon = activeIcon.current?.querySelector('svg');
+    const motion = NAV[activeIndex]?.motion;
+    if (!motion || !icon?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const animation = icon.animate(motion, { duration: 420, easing: 'cubic-bezier(0.24, 0.68, 0.35, 1)' });
+    return () => animation.cancel();
+  }, [activeIndex, tab]);
+
   return (
-    <nav className="relative z-50 grid shrink-0 grid-cols-4 border-t border-border bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+    <nav aria-label={t('Разделы')} className="relative z-50 grid shrink-0 grid-cols-4 border-t border-border bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+      {activeIndex >= 0 && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-1.5 flex w-1/4 justify-center motion-safe:transition-transform motion-safe:duration-[340ms] motion-safe:ease-[cubic-bezier(0.22,0.8,0.3,1.12)]"
+          style={{ transform: `translateX(${activeIndex * 100}%)` }}
+        >
+          <span className="h-[30px] w-14 max-w-[80%] rounded-xl bg-[var(--edu-selected)]" />
+        </span>
+      )}
       {NAV.map((n) => {
         const active = tab === n.key;
         const badge = n.key === 'orders' ? ordersCount : 0;
         return (
           <button
             key={n.key}
+            type="button"
+            aria-current={active ? 'page' : undefined}
             onClick={() => setTab(n.key)}
-            className={`relative flex flex-col items-center gap-1 py-2.5 text-[11px] ${
+            className={`relative flex flex-col items-center gap-1 py-2.5 text-[11px] motion-safe:transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
               active ? 'text-primary' : 'text-text-muted'
             }`}
           >
-            <span className="relative">
+            <span ref={active ? activeIcon : undefined} className="relative">
               {n.icon}
               {badge > 0 && (
                 <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-white">
