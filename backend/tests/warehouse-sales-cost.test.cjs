@@ -11,14 +11,48 @@ const movement = (type, change, extra = {}) => ({
   costAtMoment: d(17), costKnown: false, recipeSnapshot: {}, ...extra,
 });
 const known = movement('sale', -1, { orderItemId: 'known', ingredientId: 'known-product', costAtMoment: d(5), costKnown: true });
-async function summarize(movements) {
+async function summarize(movements, check = {}) {
   const report = new WarehouseReportsService({
-    order: { findMany: async () => [{ id: 'check', paymentStatus: 'paid', finalAmount: d(100), serviceChargeAmount: d(0),
-      payments: [{ status: 'paid', amount: d(100) }], items: [{ id: 'known' }] }] },
+    order: { findMany: async () => [{ id: 'check', paymentStatus: 'paid', finalAmount: d(100), serviceChargeAmount: d(0), deliveryFee: d(0),
+      payments: [{ status: 'paid', amount: d(100) }], items: [{ id: 'known' }], ...check }] },
     stockMovement: { findMany: async () => [known, ...movements] },
   });
   return report.salesPerformance({ view: 'sales' });
 }
+
+test('the retained delivery fee after an item refund does not turn into merchandise revenue', async () => {
+  for (const [refundedAmount, expectedMerchandiseRevenue] of [[50, 50], [100, 0]]) {
+    const result = await summarize([], {
+      finalAmount: d(110), deliveryFee: d(10),
+      payments: [{ status: 'paid', amount: d(110), refundedAmount: d(refundedAmount) }],
+    });
+    assert.equal(result.netRevenue, expectedMerchandiseRevenue);
+  }
+});
+
+test('gross margin reconciles with the displayed totals when exact cost ends in half a cent', async () => {
+  const result = await summarize([
+    movement('sale', -1, { orderItemId: 'known', costAtMoment: d('90.745'), costKnown: true }),
+  ], {
+    finalAmount: d(425), payments: [{ status: 'paid', amount: d(425) }],
+  });
+  assert.equal(result.netRevenue, 425);
+  assert.equal(result.actualCost, 95.75);
+  assert.equal(result.grossMargin, 329.25);
+  assert.equal(result.marginPercent, 77.47);
+  assert.equal(result.foodCostPercent, 22.53);
+});
+
+test('sales percentages use the exact valuation before cent rounding', async () => {
+  const result = await summarize([
+    movement('sale', -1, { orderItemId: 'known', costAtMoment: d('0.005'), costKnown: true }),
+  ], {
+    finalAmount: d(20), payments: [{ status: 'paid', amount: d(20) }],
+  });
+  assert.equal(result.grossMargin, 14.99);
+  assert.equal(result.marginPercent, 74.98);
+  assert.equal(result.foodCostPercent, 25.03);
+});
 
 test('fully returned unknown stock does not hide the known cost of the retained paid line', async () => {
   const result = await summarize([movement('sale', -2), movement('return', 2, { orderItemId: 'cancelled-part', saleLineId: 'unknown' })]);
