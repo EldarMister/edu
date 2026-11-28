@@ -41,7 +41,8 @@
       },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "EDU POS использует камеру для управления кухней жестами.",
+        "NSCameraUsageDescription": "EDU POS использует камеру для съёмки накладных и управления кухней жестами.",
+        "NSPhotoLibraryUsageDescription": "EDU POS открывает фототеку для выбора накладных и изображений.",
         "NSMicrophoneUsageDescription": "EDU POS использует микрофон для внутренней рации Push-to-Talk.",
         "UIBackgroundModes": [
           "audio",

@@ -5,11 +5,13 @@ const path = require('node:path');
 const Module = require('node:module');
 const ts = require('typescript');
 
-function source(name) {
+function source(name, mocks = {}) {
   const filename = path.join(__dirname, '../src/services/push', name);
   const compiled = new Module(filename, module);
   compiled.filename = filename;
   compiled.paths = Module._nodeModulePaths(path.dirname(filename));
+  const requireModule = compiled.require.bind(compiled);
+  compiled.require = (id) => Object.hasOwn(mocks, id) ? mocks[id] : requireModule(id);
   compiled._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, filename);
@@ -19,6 +21,41 @@ function source(name) {
 const { PushRegistrationManager } = source('registration.ts');
 const { registerPushWithSession } = source('request.ts');
 const { NotificationDeduper, notificationTarget, notificationData } = source('events.ts');
+
+test('WebView accepts a namespaced recipient but retains strict push request IDs', async () => {
+  const userId = 'cafe-qa-v1:owner';
+  const sent = [];
+  const { usePwaPush } = source('../../pwa/usePwaPush.ts', {
+    react: { useCallback: fn => fn, useRef: current => ({ current }), useEffect: fn => fn() },
+    'react-native': { Platform: { OS: 'android' }, AppState: { currentState: 'active' } },
+    'expo-constants': { default: {} },
+    'expo-crypto': {}, 'expo-device': {}, 'expo-secure-store': {}, 'expo-modules-core': {},
+    'expo-notifications': {
+      DEFAULT_ACTION_IDENTIFIER: 'tap',
+      setNotificationHandler() {},
+      addNotificationResponseReceivedListener: () => ({ remove() {} }),
+      addPushTokenListener: () => ({ remove() {} }),
+      clearLastNotificationResponseAsync: async () => {},
+      getLastNotificationResponseAsync: async () => ({ actionIdentifier: 'tap', notification: { request: {
+        identifier: 'test-push', content: { data: { recipientUserId: userId, url: '/owner' } },
+      } } }),
+    },
+    '@/services/push': { unregisterPushDevice: async () => {} },
+    '@/services/push/events': { notificationData },
+    '@/services/push/token': { PushTokenAcquisition: class {} },
+  });
+  const { handlePushMessage } = usePwaPush((event, detail) => { sent.push({ event, detail }); return true; });
+  await new Promise(setImmediate);
+  handlePushMessage({ type: 'EDU_PUSH_READY', userId: null });
+  assert.deepEqual(sent, []);
+  handlePushMessage({ type: 'EDU_PUSH_READY', userId });
+  handlePushMessage({ type: 'EDU_PUSH_REQUEST', requestId: 'invalid:request' });
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, [{
+    event: 'edu-pos-native-notification-open', detail: { path: '/owner', recipientUserId: userId, notificationId: 'test-push' },
+  }]);
+});
+
 const oldSession = { userId: 'waiter-a', accessToken: 'jwt-a' };
 function fixture(overrides = {}) {
   const state = { session: oldSession, saved: null, token: 'ExpoPushToken[old]', registered: [], removed: [] };
