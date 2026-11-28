@@ -57,7 +57,7 @@ export function TableEditor({ hall, table, copy, onClose }: {
     try {
       if (table) await update.mutateAsync({ id: table.id, ...values, isActive });
       else await create.mutateAsync({ hallId: hall.id, ...values });
-      push({ message: table ? 'Стол обновлён' : 'Стол добавлен', at: new Date().toISOString() });
+      push({ message: table ? 'Стол обновлён' : 'Стол добавлен', type: 'success', at: new Date().toISOString() });
       onClose();
     } catch (err) {
       setError(apiError(err));

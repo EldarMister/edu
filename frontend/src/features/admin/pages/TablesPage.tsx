@@ -73,8 +73,9 @@ export function TablesPage() {
     try {
       await removeHall.mutateAsync(hallToDelete.hall.id);
       setHallToDelete(null);
+      push({ message: 'Зал удалён', type: 'danger', at: new Date().toISOString() });
     } catch (err) {
-      push({ message: apiError(err), at: new Date().toISOString() });
+      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }
   }
   function requestTableDelete(table: AdminTableItem) {
@@ -90,6 +91,7 @@ export function TablesPage() {
       onSuccess: () => {
         setTableToDelete(null);
         playEffect?.();
+        push({ message: 'Стол удалён', type: 'danger', at: new Date().toISOString() });
       },
     });
   }
@@ -370,7 +372,7 @@ function HallModal({ hall, onClose }: { hall: AdminHall | null; onClose: () => v
       const data = { name: name.trim(), useFloorPlan: tableDisplay === 'inherit' ? null : tableDisplay === 'map' };
       if (hall) await update.mutateAsync({ id: hall.id, ...data, isActive });
       else await create.mutateAsync(data);
-      push({ message: isEdit ? 'Зал обновлён' : 'Зал добавлен', at: new Date().toISOString() });
+      push({ message: isEdit ? 'Зал обновлён' : 'Зал добавлен', type: 'success', at: new Date().toISOString() });
       onClose();
     } catch (err) {
       setError(apiError(err));

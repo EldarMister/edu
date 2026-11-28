@@ -188,7 +188,7 @@ export function DocumentList({
       const download = writeoff ? downloadWriteoffRegister : downloadTransferRegister;
       await download(rows.map(({ id }) => id), selectedColumns);
     } catch (error) {
-      notify({ message: apiError(error), at: new Date().toISOString() });
+      notify({ message: apiError(error), type: 'error', at: new Date().toISOString() });
     } finally {
       setExporting(false);
     }
@@ -374,6 +374,7 @@ export function DocumentList({
         onClose={() => setRemoving(null)} onRemove={() => remove.mutate(removing, { onSuccess: () => {
           if (expanded === removing.id) setExpanded(null);
           setRemoving(null);
+          notify({ message: 'Списание удалено', type: 'danger', at: new Date().toISOString() });
         } })}>
         {removing.status === 'posted'
           ? 'Позиции вернутся на склад. Документ останется в списке со статусом «Удалено», его можно восстановить.'
@@ -386,7 +387,7 @@ export function DocumentList({
             onClick={() => restore.mutate(restoring, { onSuccess: (saved) => {
               const message = saved.status === 'posted' ? 'Списание восстановлено, остатки обновлены.'
                 : saved.status === 'reversed' ? 'Документ восстановлен со статусом «Сторнирован».' : 'Документ восстановлен.';
-              notify({ message, at: new Date().toISOString() });
+              notify({ message, type: 'success', at: new Date().toISOString() });
               setRestoring(null);
             } })}>Восстановить</button>
         </div>}>

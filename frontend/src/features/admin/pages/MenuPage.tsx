@@ -156,7 +156,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     ? <InlineMenuPrice name={dish.name} price={Number(dish.price)} display={display} onSave={async (price) => {
       await update.mutateAsync({ id: dish.id, price });
       void queryClient.invalidateQueries({ queryKey: ['admin', 'menu-entry', dish.id] });
-      push({ message: 'Цена сохранена', at: new Date().toISOString() });
+      push({ message: 'Цена сохранена', type: 'success', at: new Date().toISOString() });
     }} /> : display;
   const goodsCell = (dish: AdminGood, column: MenuGoodsColumn, interactive = true) => {
     switch (column) {
@@ -204,10 +204,10 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     try {
       await remove.mutateAsync(dish.id);
       playEffect?.();
-      push({ message: !isGoods && !dish.isSet ? 'Техкарта перемещена в корзину' : 'Позиция удалена', at: new Date().toISOString() });
+      push({ message: !isGoods && !dish.isSet ? 'Техкарта перемещена в корзину' : 'Позиция удалена', type: 'danger', at: new Date().toISOString() });
       if (!isGoods && !dish.isSet) void queryClient.invalidateQueries({ queryKey: ['admin', 'recipe-trash'] });
     } catch (failure) {
-      push({ message: apiError(failure), at: new Date().toISOString() });
+      push({ message: apiError(failure), type: 'error', at: new Date().toISOString() });
     }
   }
   if (!isGoods && editable && editor?.type === 'recipeTrash') return <RecipeTrashPage onClose={closeEditor} />;
@@ -497,7 +497,7 @@ function RecipeTrashPage({ onClose }: { onClose: () => void }) {
           <td className="p-3">{new Date(row.archivedAt).toLocaleString('ru-RU', { timeZone: 'Asia/Bishkek', dateStyle: 'short', timeStyle: 'short' })}</td>
           <td className="p-3 text-right"><button type="button" className="text-primary hover:underline" disabled={restore.isPending}
             aria-label={'Восстановить ' + row.name} onClick={() => restore.mutate(row.id, { onSuccess: () =>
-              push({ message: `Техкарта «${row.name}» восстановлена`, at: new Date().toISOString() }) })}>Восстановить</button></td>
+              push({ message: `Техкарта «${row.name}» восстановлена`, type: 'success', at: new Date().toISOString() }) })}>Восстановить</button></td>
         </tr>)}</tbody>
       </table></div>}
     {restore.isError && <p role="alert" className="py-2 text-danger">{apiError(restore.error)}</p>}
@@ -619,7 +619,7 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
     try {
       await reorder.mutateAsync(ids);
     } catch (failure) {
-      push({ message: apiError(failure), at: new Date().toISOString() });
+      push({ message: apiError(failure), type: 'error', at: new Date().toISOString() });
     }
   }
   const editingCategory = editor?.type === 'category' && !!editor.id;
@@ -703,7 +703,7 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
                             else if (action === 'up') void move(category.id, -1);
                             else if (action === 'down') void move(category.id, 1);
                             else if (action === 'visibility') update.mutate({ id: category.id, isActive: !category.isActive }, {
-                              onError: (error) => push({ message: apiError(error), at: new Date().toISOString() }),
+                              onError: (error) => push({ message: apiError(error), type: 'error', at: new Date().toISOString() }),
                             });
                           }}
                           options={[
@@ -792,7 +792,7 @@ function CategoryTrashPage({ onClose }: { onClose: () => void }) {
               <span className="text-text-muted">Сначала восстановите «{row.parentInTrash}»</span>
             ) : <button type="button" className="text-primary hover:underline" disabled={restore.isPending}
               aria-label={`Восстановить категорию ${row.name}`} onClick={() => restore.mutate(row.id, { onSuccess: () =>
-                push({ message: `Категория «${row.name}» восстановлена`, at: new Date().toISOString() }) })}>Восстановить</button>}</td>
+                push({ message: `Категория «${row.name}» восстановлена`, type: 'success', at: new Date().toISOString() }) })}>Восстановить</button>}</td>
           </tr>)}</tbody>
         </table>
       </div>}
@@ -846,7 +846,7 @@ function MenuCategoryForm({
         id: category.id, ...body, ...(nextPosition !== initialPosition ? { position: nextPosition } : {}),
       });
       else await create.mutateAsync(body);
-      push({ message: 'Категория сохранена', at: new Date().toISOString() });
+      push({ message: 'Категория сохранена', type: 'success', at: new Date().toISOString() });
       onClose();
     } catch (failure) {
       setError(apiError(failure));
@@ -939,7 +939,7 @@ function DeleteCategorySheet({
     try {
       await remove.mutateAsync({ id: category.id, strategy, targetCategoryId: strategy === 'move' ? targetId : undefined });
       playEffect?.();
-      push({ message: 'Категория перемещена в корзину', at: new Date().toISOString() });
+      push({ message: 'Категория перемещена в корзину', type: 'danger', at: new Date().toISOString() });
       onDone();
     } catch (failure) {
       setError(apiError(failure));
@@ -1092,10 +1092,10 @@ function SetModal({
     try {
       if (isEdit) {
         await update.mutateAsync({ id: set!.id, ...body });
-        push({ message: 'Сет обновлён', at: new Date().toISOString() });
+        push({ message: 'Сет обновлён', type: 'success', at: new Date().toISOString() });
       } else {
         await create.mutateAsync(body);
-        push({ message: 'Сет создан', at: new Date().toISOString() });
+        push({ message: 'Сет создан', type: 'success', at: new Date().toISOString() });
       }
       onClose();
     } catch (err) {

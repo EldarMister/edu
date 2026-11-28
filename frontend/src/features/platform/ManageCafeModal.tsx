@@ -55,7 +55,7 @@ function CleanupSection({ cafe }: { cafe: PlatformCafe }) {
   const run = async () => {
     try {
       await cleanup.mutateAsync({ id: cafe.id, scopes: [...scopes] });
-      push({ message: 'Данные очищены', type: 'success', at: new Date().toISOString() });
+      push({ message: 'Данные очищены', type: 'danger', at: new Date().toISOString() });
       setScopes(new Set());
       setConfirming(false);
     } catch (e) {
@@ -166,7 +166,7 @@ function DangerZone({ cafe, onDeleted }: { cafe: PlatformCafe; onDeleted: () => 
   const doDelete = async () => {
     try {
       await del.mutateAsync({ id: cafe.id, confirmName: typed });
-      push({ message: `Кафе «${cafe.name}» удалено`, type: 'success', at: new Date().toISOString() });
+      push({ message: `Кафе «${cafe.name}» удалено`, type: 'danger', at: new Date().toISOString() });
       onDeleted();
     } catch (e) {
       push({ message: apiError(e), type: 'error', at: new Date().toISOString() });

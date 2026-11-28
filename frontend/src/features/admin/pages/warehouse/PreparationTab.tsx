@@ -337,7 +337,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
             processingMethod: processingStages?.length ? undefined : processingMethod || null };
         }),
       });
-      push({ message: kind === 'prepared_dish' ? 'Готовое блюдо сохранено' : 'Полуфабрикат сохранён', at: new Date().toISOString() });
+      push({ message: kind === 'prepared_dish' ? 'Готовое блюдо сохранено' : 'Полуфабрикат сохранён', type: 'success', at: new Date().toISOString() });
       markSaved();
       onClose();
     } catch (err) {

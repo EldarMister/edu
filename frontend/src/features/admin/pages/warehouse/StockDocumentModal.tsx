@@ -199,7 +199,7 @@ function PostedWriteoffEditor({ document, locations, onClose, onReview, onReload
         ...writeoffReasonInput(reason), note: note.trim(), sourceLines: recalculateSources ? lines.input() : undefined,
       });
       markSaved();
-      push({ message: 'Изменения списания сохранены. Остатки обновлены.', at: new Date().toISOString() });
+      push({ message: 'Изменения списания сохранены. Остатки обновлены.', type: 'success', at: new Date().toISOString() });
       onClose();
     } catch (err) {
       setError(apiError(err));
@@ -427,7 +427,7 @@ function StockDocumentDraft({
           at: new Date().toISOString(),
         });
       } else {
-        push({ message: reopened ? 'Изменения сохранены' : timingChanged ? 'Время проверки применено. Фактические количества сохранены.' : historicalScopeChanged ? 'Учётные остатки пересчитаны. Фактические количества сохранены.' : 'Черновик сохранён', at: new Date().toISOString() });
+        push({ message: reopened ? 'Изменения сохранены' : timingChanged ? 'Время проверки применено. Фактические количества сохранены.' : historicalScopeChanged ? 'Учётные остатки пересчитаны. Фактические количества сохранены.' : 'Черновик сохранён', type: 'success', at: new Date().toISOString() });
       }
       if (action === 'submit' || writeoff) onClose();
     } catch (err) {

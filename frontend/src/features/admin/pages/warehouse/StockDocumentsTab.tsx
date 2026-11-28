@@ -309,7 +309,7 @@ function CreateDocument({ kind, warehouseId, locations, onClose, onCreated, sour
       markSaved();
       if (inventory) onCreated(doc.id);
       else {
-        push({ message: doc.status === 'posted' ? 'Документ проведён' : doc.status === 'submitted' ? 'Документ отправлен на утверждение' : 'Черновик сохранён', at: new Date().toISOString() });
+        push({ message: doc.status === 'posted' ? 'Документ проведён' : doc.status === 'submitted' ? 'Документ отправлен на утверждение' : 'Черновик сохранён', type: 'success', at: new Date().toISOString() });
         onClose();
       }
     } catch (e) {

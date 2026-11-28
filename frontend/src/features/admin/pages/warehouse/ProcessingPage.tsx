@@ -71,7 +71,7 @@ export function ProcessingPage({
     try {
       await downloadProcessingRegister(documents.map(({ id }) => id), columns);
     } catch (error) {
-      notify({ message: apiError(error), at: new Date().toISOString() });
+      notify({ message: apiError(error), type: 'error', at: new Date().toISOString() });
     } finally {
       setExporting(false);
     }
@@ -315,7 +315,7 @@ function ProcessingForm({
       setSavedValues(signature);
       setRowsChanged(false);
       markSaved();
-      push({ message: complete ? 'Переработка проведена' : 'Черновик переработки сохранён', at: new Date().toISOString() });
+      push({ message: complete ? 'Переработка проведена' : 'Черновик переработки сохранён', type: 'success', at: new Date().toISOString() });
       onClose();
     } catch (e) {
       setError(apiError(e));
@@ -331,7 +331,7 @@ function ProcessingForm({
         note: reason.trim(),
       });
       markSaved();
-      push({ message: 'Проведение переработки отменено', at: new Date().toISOString() });
+      push({ message: 'Проведение переработки отменено', type: 'danger', at: new Date().toISOString() });
       onClose();
     } catch (e) {
       setError(apiError(e));
@@ -342,7 +342,7 @@ function ProcessingForm({
     try {
       await downloadProcessingAct(id);
     } catch (error) {
-      push({ message: apiError(error), at: new Date().toISOString() });
+      push({ message: apiError(error), type: 'error', at: new Date().toISOString() });
     } finally {
       setExportingAct(false);
     }

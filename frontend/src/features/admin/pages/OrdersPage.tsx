@@ -124,7 +124,7 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
     if (!cancelTarget) return;
     try {
       await cancelOrder.mutateAsync({ orderId: cancelTarget.id, reason });
-      push({ message: 'Заказ отменён', type: 'success', at: new Date().toISOString() });
+      push({ message: 'Заказ отменён', type: 'danger', at: new Date().toISOString() });
       setCancelTarget(null);
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });

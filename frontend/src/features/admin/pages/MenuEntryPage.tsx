@@ -353,12 +353,14 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
         qc.invalidateQueries({ queryKey: ['admin'] }),
         qc.invalidateQueries({ queryKey: ['menu'] }),
       ]);
-      push({ message: isGoods ? 'Товар сохранён' : 'Блюдо сохранено', at: new Date().toISOString() });
+      push({ message: isGoods ? 'Товар сохранён' : 'Блюдо сохранено', type: 'success', at: new Date().toISOString() });
       markSaved();
       if (createAnother && !dish) onCreateAnother(form.categoryId);
       else onClose();
     } catch (failure) {
-      setError(apiError(failure));
+      const message = apiError(failure);
+      setError(message);
+      push({ message, type: 'error', at: new Date().toISOString() });
     } finally {
       submission.current = false;
       setPending(false);

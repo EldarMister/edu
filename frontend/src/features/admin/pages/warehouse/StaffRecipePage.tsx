@@ -124,11 +124,13 @@ function StaffRecipeForm({
         metadata,
       });
       await queryClient.invalidateQueries({ queryKey: ['admin'] });
-      push({ message: 'Техкарта сохранена', at: new Date().toISOString() });
+      push({ message: 'Техкарта сохранена', type: 'success', at: new Date().toISOString() });
       markSaved();
       onClose();
     } catch (failure) {
-      setError(apiError(failure));
+      const message = apiError(failure);
+      setError(message);
+      push({ message, type: 'error', at: new Date().toISOString() });
     } finally {
       submitting.current = false;
       setPending(false);

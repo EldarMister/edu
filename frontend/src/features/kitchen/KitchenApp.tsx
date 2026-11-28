@@ -142,7 +142,16 @@ export function KitchenApp({
             setComponentIds: p.setComponentIds,
             partial: p.partial,
           });
-    run.catch((err) => push({ message: apiError(err), at: new Date().toISOString() }));
+    void run.then((order) => {
+      const message = p.type === 'reject'
+        ? 'Отказ по блюдам сохранён'
+        : order.status === 'ready'
+          ? `Заказ ${displayOrderNumber(order.orderNumber)} готов`
+          : p.itemIds.length + p.setComponentIds.length + (p.partial?.length ?? 0) === 1
+            ? 'Блюдо готово'
+            : 'Блюда готовы';
+      push({ message, type: p.type === 'reject' ? 'danger' : 'success', at: new Date().toISOString() });
+    }).catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() }));
   }
 
   useEffect(() => {
@@ -178,7 +187,7 @@ export function KitchenApp({
     try {
       await fn();
     } catch (err) {
-      push({ message: apiError(err), at: new Date().toISOString() });
+      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     } finally {
       setActingId(null);
     }

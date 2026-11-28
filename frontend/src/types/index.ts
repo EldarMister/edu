@@ -439,7 +439,7 @@ export interface CartLine {
   set?: { components: CartSetComponent[] };
 }
 
-export type NotificationType = 'info' | 'success' | 'error';
+export type NotificationType = 'info' | 'success' | 'error' | 'danger';
 
 export interface AppNotification {
   id: string;

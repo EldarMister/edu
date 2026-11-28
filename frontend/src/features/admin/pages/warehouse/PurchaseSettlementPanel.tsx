@@ -122,7 +122,7 @@ function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; a
       } else {
         await mutations.reverse.mutateAsync({ paymentId: action.payment.id, reason: reason.trim() });
       }
-      push({ type: 'success', at: new Date().toISOString(), message: action.kind === 'pay' ? 'Платёж сохранён' : action.kind === 'reconcile' ? 'Оплата сверена' : 'Платёж отменён' });
+      push({ type: action.kind === 'pay' || action.kind === 'reconcile' ? 'success' : 'danger', at: new Date().toISOString(), message: action.kind === 'pay' ? 'Платёж сохранён' : action.kind === 'reconcile' ? 'Оплата сверена' : 'Платёж отменён' });
       markSaved();
       onClose();
     } catch (failure) {

@@ -51,7 +51,7 @@ function MenuImportDialog({ kind, close }: { kind: Kind; close: () => void }) {
         return;
       }
       await query.invalidateQueries({ queryKey: ['admin'] });
-      notify({ message: `Добавлено ${kind === 'goods' ? 'товаров' : 'техкарт'}: ${data.count}`, at: new Date().toISOString() });
+      notify({ message: `Добавлено ${kind === 'goods' ? 'товаров' : 'техкарт'}: ${data.count}`, type: 'success', at: new Date().toISOString() });
       close();
     } catch (failure) {
       setError(apiError(failure));

@@ -618,7 +618,7 @@ export function WaiterApp() {
   function commitCancel(p: PendingCancel) {
     cancelOrder
       .mutateAsync({ orderId: p.order.id, reason: p.reason })
-      .then(() => push({ message: t('Заказ отменён'), type: 'success', at: new Date().toISOString() }))
+      .then(() => push({ message: t('Заказ отменён'), type: 'danger', at: new Date().toISOString() }))
       .catch((err) => showCancellationError(p.order, err));
   }
 
@@ -707,7 +707,7 @@ export function WaiterApp() {
     const nextQuantity = (cart.lines.find((line) => cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line) === key)?.quantity ?? 0) + 1;
     cart.add(dish, variant, weightGrams, modifiers);
     const name = cartLineName({ dish, variant, weightGrams, quantity: 1 });
-    push({ message: `${name} ×${nextQuantity} добавлено`, at: new Date().toISOString(), durationMs: 1800 });
+    push({ message: `${name} ×${nextQuantity} добавлено`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
   }
 
   function addSetToCart(set: Parameters<typeof cart.addSet>[0], components: Parameters<typeof cart.addSet>[1], modifiers?: CartModifiers) {
@@ -722,7 +722,7 @@ export function WaiterApp() {
       return;
     }
     cart.addSet(set, components, modifiers);
-    push({ message: `${set.name} добавлен`, at: new Date().toISOString(), durationMs: 1800 });
+    push({ message: `${set.name} добавлен`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
   }
 
   async function goToPayment(order: Order, splitMode?: AmountSplitMode) {
@@ -834,7 +834,7 @@ export function WaiterApp() {
       setViewingOrderId(updated.id);
       selectOrderCart(updated);
       setTab('orders');
-      push({ message: `${orderItemName(item)} отменено`, type: 'success', at: new Date().toISOString() });
+      push({ message: `${orderItemName(item)} отменено`, type: 'danger', at: new Date().toISOString() });
     } catch (err) {
       if (isAxiosError(err) && err.response?.status === 403) openAdministratorPrompt(order, item);
       else showCancellationError(order, err);
@@ -854,7 +854,7 @@ export function WaiterApp() {
       cart.clear();
       setViewingOrderId(null);
       setTab('tables');
-      push({ message: t('Заказ отменён'), type: 'success', at: new Date().toISOString() });
+      push({ message: t('Заказ отменён'), type: 'danger', at: new Date().toISOString() });
     } catch (err) {
       showCancellationError(order, err);
     }
@@ -879,7 +879,7 @@ export function WaiterApp() {
         setAddItemsIdemKey(clientId());
         push({
           message: cartOnlyNone ? t('Позиции добавлены в заказ') : t('Заказ отправлен на кухню'),
-          type: 'success',
+          type: 'info',
           at: new Date().toISOString(),
         });
         setTab('cart');

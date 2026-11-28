@@ -187,10 +187,10 @@ export function StaffPage({ initialTab = 'employees' }: { initialTab?: StaffTab 
     try {
       await remove.mutateAsync(pendingDelete.id);
       playEffect?.();
-      push({ message: 'Сотрудник удалён', at: new Date().toISOString() });
+      push({ message: 'Сотрудник удалён', type: 'danger', at: new Date().toISOString() });
       setPendingDelete(null);
     } catch (err) {
-      push({ message: apiError(err), at: new Date().toISOString() });
+      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }
   }
 
@@ -1053,15 +1053,17 @@ function StaffEditor({
           ...assignmentPatch,
           ...(password ? { password } : {}),
         });
-        push({ message: 'Сотрудник обновлён', at: new Date().toISOString() });
+        push({ message: 'Сотрудник обновлён', type: 'success', at: new Date().toISOString() });
       } else {
         await create.mutateAsync({ name, phone, password, positionId, ...(hasStation ? { prepStation: prepStation || null } : {}) });
-        push({ message: 'Сотрудник добавлен', at: new Date().toISOString() });
+        push({ message: 'Сотрудник добавлен', type: 'success', at: new Date().toISOString() });
       }
       markSaved();
       onClose();
     } catch (err) {
-      setError(apiError(err));
+      const message = apiError(err);
+      setError(message);
+      push({ message, type: 'error', at: new Date().toISOString() });
     } finally {
       saving.current = false;
     }

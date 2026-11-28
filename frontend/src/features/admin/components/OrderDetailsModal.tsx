@@ -72,7 +72,7 @@ export function OrderDetailsModal({
       });
       onOrderChange?.(updated);
       setCancelItem(null);
-      push({ message: 'Блюдо отменено', type: 'success', at: new Date().toISOString() });
+      push({ message: 'Блюдо отменено', type: 'danger', at: new Date().toISOString() });
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }

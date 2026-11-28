@@ -48,7 +48,7 @@ function ImportDialog({ close }: { close: () => void }) {
       const { data } = await api.post<Check>('/admin/warehouse/ingredients/import', { rows: mapped, apply });
       if (apply) {
         await client.invalidateQueries({ queryKey: ['admin', 'warehouse'] });
-        notify({ message: `Добавлено ингредиентов: ${data.count}`, at: new Date().toISOString() });
+        notify({ message: `Добавлено ингредиентов: ${data.count}`, type: 'success', at: new Date().toISOString() });
         close();
       } else setCheck(data);
     } catch (failure) { setCheck(undefined); setError(apiError(failure)); } finally { setBusy(false); }
