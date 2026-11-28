@@ -19,7 +19,7 @@ import { StockOperationDateField } from './StockOperationDateField';
 import { PurchaseSettlementPanel } from './PurchaseSettlementPanel';
 import { SupplierForm } from './SupplierForm';
 import { PurchaseInvoiceImport } from './PurchaseInvoiceImport';
-import { invoiceRows, invoiceUnit, type InvoiceLine, type InvoicePreview } from './invoice-import-values';
+import { invoiceRows, invoiceSupplierMatch, invoiceUnit, type InvoiceLine, type InvoicePreview } from './invoice-import-values';
 import { inventoryLocalTime, inventoryTimeDisplay, inventoryTimingError, inventoryTimingFor, inventoryTimingValue } from './inventory-time';
 import './document-workspace.css';
 import './inventory-workspace.css';
@@ -119,6 +119,7 @@ export function PurchaseModal({
 }
 
 type Row = PurchaseRowValues & { key: string; ingredientId: string; unit: string; taxId?: string | null;
+  invoiceFiles?: string[];
   sourceName?: string; sourceUnit?: string; sourcePrice?: number | null; sourceTax?: InvoiceLine['tax']; taxReview?: boolean };
 const priceChangeFormatter = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 const emptyRow = (): Row => ({
@@ -314,10 +315,11 @@ function PurchaseForm({
     }
     update(row.key, { unit, price, total: undefined });
   }
-  function addInvoice(preview: InvoicePreview, filename: string) {
-    const added = invoiceRows(preview.lines, ingredients.data ?? [], taxOptions.data);
+  function addInvoice(preview: InvoicePreview, filename: string, fileIds: string[]) {
+    const added = invoiceRows(preview.lines, ingredients.data ?? [], taxOptions.data)
+      .map(row => ({ ...row, invoiceFiles: fileIds }));
     setRows(current => [...current.filter(row => row.ingredientId || row.quantity || row.price || row.total || row.sourceName), ...added]);
-    const knownSupplier = suppliers.data?.find(s => s.name.trim().toLocaleLowerCase() === preview.supplier.trim().toLocaleLowerCase());
+    const knownSupplier = invoiceSupplierMatch(preview.supplier, suppliers.data ?? []);
     if (!supplier.id && knownSupplier) setSupplier({ id: knownSupplier.id, name: knownSupplier.name });
     if (!separateInvoiceDate && preview.invoiceDate) {
       setSeparateInvoiceDate(true);
@@ -530,7 +532,8 @@ function PurchaseForm({
       </div>
       <div className="poster-purchase-products">
         {compositionEditable && !purchase && <div className="mb-4">
-          <PurchaseInvoiceImport initialOpen={importInvoice} disabled={busy || !catalogReady || taxOptions.isPending} onBusy={setReadingInvoice} onRead={addInvoice} />
+          <PurchaseInvoiceImport initialOpen={importInvoice} disabled={busy || !catalogReady || taxOptions.isPending}
+            appliedFiles={new Set(rows.flatMap(row => row.invoiceFiles ?? []))} onBusy={setReadingInvoice} onRead={addInvoice} />
           {imported && <div role="status" className="mt-2 rounded-lg border border-border p-3 text-sm">
             <p>Проверьте позиции из файла «{imported.filename}» перед сохранением. Распознано строк — {imported.preview.lines.length}.</p>
             {imported.preview.supplier && <p>Поставщик в накладной — {imported.preview.supplier}.
@@ -538,7 +541,7 @@ function PurchaseForm({
             {imported.preview.total != null && <p>Итого в накладной — {balanceMoney(imported.preview.total)}</p>}
             {imported.entireInvoice && imported.preview.total != null && Math.abs(total - imported.preview.total) >= 0.009 &&
               <p className="text-warning">Разница с итогом поставки — {balanceMoney(Math.abs(total - imported.preview.total))}. Проверьте строки, скидку и налог.</p>}
-            {!!imported.preview.warnings.length && <details className="mt-1"><summary className="cursor-pointer text-warning">Проверить непрочитанные строки</summary>
+            {!!imported.preview.warnings.length && <details className="mt-1"><summary className="cursor-pointer text-warning">Замечания к распознаванию</summary>
               {imported.preview.warnings.map((line, i) => <p key={i}>{line}</p>)}</details>}
           </div>}
         </div>}

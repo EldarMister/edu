@@ -7,7 +7,7 @@ import { PNG } from 'pngjs';
 import { imageSize } from 'image-size';
 import { createWorker, OEM, PSM, type Worker } from 'tesseract.js';
 import { readImportSpreadsheet } from './read-import-spreadsheet';
-import { addInvoicePage, addSheet, newInvoicePreview } from './invoice-lines';
+import { addInvoicePage, addSheet, checkInvoiceAmounts, newInvoicePreview } from './invoice-lines';
 
 export interface InvoiceFile { originalname: string; buffer: Uint8Array }
 const tableExtensions = new Set(['.csv', '.xls', '.xlsx']);
@@ -85,6 +85,7 @@ export async function recognizeInvoice(files: InvoiceFile[], writeoff = false) {
   if (!preview.lines.length) throw new Error(writeoff
     ? 'Не удалось выделить позиции. Загрузите более чёткое фото или таблицу с количеством.'
     : 'Не удалось выделить позиции. Загрузите более чёткое фото или таблицу с количеством и ценой.');
+  if (!writeoff) checkInvoiceAmounts(preview, worker !== undefined);
   preview.warnings = preview.warnings.slice(0, 25);
   return preview;
 }

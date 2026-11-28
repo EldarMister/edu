@@ -70,6 +70,28 @@ test('PostgreSQL: recipe preview, saved card, and costing list use the same ware
         [true, 0, null, null, 0, null]);
       assert.equal(zero.output, null, 'the manual base output does not apply to an empty variant');
 
+      const hot = await db.category.create({ data: { name: 'Горячие блюда', prepStation: 'kitchen' } });
+      const chickenRice = await db.dish.create({ data: { name: 'Рис с курицей', categoryId: hot.id, price: 425 } });
+      const norms = [
+        ['Курица', 150, 135, 'g', 0.515], ['Рис', 80, 80, 'g', 0.14], ['Морковь', 50, 44, 'g', 0.048],
+        ['Лук', 35, 30, 'g', 0.036], ['Масло', 20, 20, 'ml', 0.148], ['Чеснок', 2.25, 2, 'g', 0.3],
+      ];
+      const chickenRiceItems = await Promise.all(norms.map(async ([name, amount, netAmount, unit, avgCost]) => {
+        const ingredient = await db.ingredient.create({ data: { name, avgCost, valuationKnown: true,
+          unitType: unit === 'g' ? 'mass' : 'volume', displayUnit: unit === 'g' ? 'kg' : 'l' } });
+        return { ingredientId: ingredient.id, amount, unit, netAmount };
+      }));
+      const chickenRiceMetadata = { outputQuantity: 310, outputUnit: 'g' };
+      const precisePreview = await recipes.preview({ dishId: chickenRice.id, items: chickenRiceItems, metadata: chickenRiceMetadata });
+      const savedChickenRice = await recipes.saveDraft(chickenRice.id, { expectedVersion: 1, items: chickenRiceItems, metadata: chickenRiceMetadata });
+      const preciseList = await recipes.costSummary({ dishIds: chickenRice.id });
+      assert.equal(precisePreview.compositionCostForScaling, 95.745);
+      assert.deepEqual(precisePreview.output, { amount: 310, unit: 'g' });
+      for (const card of [precisePreview, savedChickenRice.recipe, preciseList.rows[0]]) {
+        assert.deepEqual([card.price, card.foodCost, card.marginAmount, card.foodCostPercent], [425, 95.75, 329.25, 22.53]);
+      }
+      assert.deepEqual([precisePreview.profit, precisePreview.marginPercent], [329.25, 77.47]);
+
       const fromMain = await recipes.preview({ dishId: dish.id, prepStation: 'kitchen', items });
       assert.equal(fromMain.foodCost, 25);
       const inheritance = await recipes.preview({ dishId: dish.id, prepStation: null, taxExempt: true,

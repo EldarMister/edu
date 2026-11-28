@@ -5,7 +5,7 @@ const { PDFiumLibrary } = require('@hyzyla/pdfium');
 const { PNG } = require('pngjs');
 const XLSX = require('xlsx');
 const { recognizeInvoice } = require('../src/warehouse/invoice-recognition.worker');
-const { addInvoicePage, addInvoiceText, newInvoicePreview } = require('../src/warehouse/invoice-lines');
+const { addInvoicePage, addInvoiceText, checkInvoiceAmounts, newInvoicePreview } = require('../src/warehouse/invoice-lines');
 
 function invoicePdf() {
   const stream = 'BT /F1 18 Tf 28 250 Td (Supplier: Market) Tj 0 -42 Td (Milk l 3 14.00 42.00) Tj 0 -42 Td (Total 42.00) Tj ET';
@@ -126,6 +126,40 @@ test('OCR table headings map reordered columns and preserve thousands separators
   addInvoicePage(preview, '', tsv);
   assert.deepEqual(preview.lines, [{ name: 'Мука', unit: 'кг', quantity: 3, total: 7500, price: 2500 }]);
   assert.equal(preview.total, 7500);
+});
+
+test('OCR restores a missing decimal separator only when the printed invoice total confirms it', () => {
+  const table = [[['Название', 0], ['Ед.', 225], ['Количество', 300], ['Цена', 475], ['Сумма', 590]],
+    [['Мука', 0], ['Kr', 225], ['7,5', 300], ['59,00', 475], ['44250', 590]],
+    [['Молоко', 0], ['n', 225], ['12', 300], ['79,00', 475], ['948,00', 590]],
+    [['Вода', 0], ['wT', 225], ['18', 300], ['23,00', 475], ['414,00', 590]],
+    [['Яйцо', 0], ['wr.', 225], ['6', 300], ['13,00', 475], ['78,00', 590]],
+    [['Итого', 0], ['1', 590], ['882,50', 615]],
+    [['Без', 0], ['НДС.', 225]]];
+  const tsv = table.flatMap((row, y) => row.map(([word, x], i) => ['5',1,1,1,y,i,x,20+y*40,word.length*9,16,95,word].join('\t'))).join('\n');
+  const preview = newInvoicePreview();
+  addInvoicePage(preview, '', tsv);
+  assert.equal(preview.lines[0].total, 44250);
+  const unconfirmed = structuredClone(preview);
+  unconfirmed.total = 1800;
+  checkInvoiceAmounts(unconfirmed, true);
+  assert.equal(unconfirmed.lines[0].total, 44250);
+  assert.match(unconfirmed.warnings[0], /Сверьте сумму/);
+
+  checkInvoiceAmounts(preview, true);
+  assert.equal(preview.total, 1882.5);
+  assert.deepEqual(preview.lines.map(({ unit, total }) => [unit, total]), [['кг', 442.5], ['л', 948], ['шт', 414], ['шт', 78]]);
+  assert.equal(preview.warnings.length, 1);
+  assert.match(preview.warnings[0], /восстановлен разделитель/);
+});
+
+test('CSV preserves supplier line amounts when unit price times quantity disagrees', async () => {
+  const buffer = Buffer.from('Наименование;Количество;Цена;Сумма\nМолоко;2;79;150\nИтого;;;150');
+  const preview = await recognizeInvoice([{ originalname: 'скидка.csv', buffer }]);
+  assert.equal(preview.total, 150);
+  assert.equal(preview.lines[0].price, 79);
+  assert.equal(preview.lines[0].total, 150);
+  assert.match(preview.warnings[0], /Сверьте сумму/);
 });
 
 test('rejects invalid files and mixed uploads without creating records', async () => {

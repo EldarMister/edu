@@ -18,10 +18,25 @@ export interface InvoicePreview {
   warnings: string[];
 }
 
+export async function invoiceFileIds(files: readonly File[]) {
+  return Promise.all(files.map(async (file) => {
+    if (!crypto.subtle) return JSON.stringify([file.name, file.size, file.lastModified]);
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }));
+}
+
 type CatalogEntry = Pick<Ingredient, 'id' | 'name' | 'unitType' | 'isActive' | 'preparationMode'>;
 function words(value: string) {
   return value.toLowerCase().normalize('NFKC').replace(/ё/g, 'е').replace(/[^\p{L}\d]+/gu, ' ').trim();
 }
+export function invoiceSupplierMatch<T extends { name: string }>(name: string, suppliers: readonly T[]) {
+  const normalized = words(name);
+  if (!normalized) return undefined;
+  const matches = suppliers.filter(supplier => words(supplier.name) === normalized);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 function matchName(name: string, items: CatalogEntry[]) {
   const normalized = words(name);
   const exact = items.filter(item => words(item.name) === normalized);

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, apiError } from '@/lib/api';
 import { IconImport } from '../../components/icons';
-import type { InvoicePreview } from './invoice-import-values';
+import { invoiceFileIds, type InvoicePreview } from './invoice-import-values';
 
-export function PurchaseInvoiceImport({ initialOpen, disabled, onBusy, onRead }: {
+export function PurchaseInvoiceImport({ initialOpen, disabled, appliedFiles, onBusy, onRead }: {
   initialOpen: boolean;
   disabled: boolean;
+  appliedFiles: ReadonlySet<string>;
   onBusy: (busy: boolean) => void;
-  onRead: (preview: InvoicePreview, filename: string) => void;
+  onRead: (preview: InvoicePreview, filename: string, fileIds: string[]) => void;
 }) {
   const [open, setOpen] = useState(initialOpen);
   const [reading, setReading] = useState(false);
@@ -32,11 +33,17 @@ export function PurchaseInvoiceImport({ initialOpen, disabled, onBusy, onRead }:
     setReading(true);
     onBusy(true);
     try {
+      const fileIds = await invoiceFileIds(files);
+      if (controller.signal.aborted) return;
+      if (new Set(fileIds).size !== fileIds.length || fileIds.some(id => appliedFiles.has(id))) {
+        setError('Этот файл накладной уже выбран или добавлен в текущую поставку.');
+        return;
+      }
       const body = new FormData();
       files.forEach(file => body.append('files', file));
       const result = await api.post<InvoicePreview>('/admin/warehouse/purchases/import/preview', body, { signal: controller.signal });
       if (!controller.signal.aborted) {
-        onRead(result.data, files.map(file => file.name).join(', '));
+        onRead(result.data, files.map(file => file.name).join(', '), fileIds);
         setOpen(false);
       }
     } catch (err) {

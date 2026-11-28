@@ -22,6 +22,26 @@ const values = loadTypeScript(resolve(__dirname, '../src/features/admin/pages/wa
 const balances = loadTypeScript(resolve(__dirname, '../src/features/admin/pages/warehouse/balance-format.ts'));
 const invoices = loadTypeScript(resolve(__dirname, '../src/features/admin/pages/warehouse/invoice-import-values.ts'));
 
+test('invoice files have the same identity after renaming, and a different identity when contents change', async () => {
+  const metadata = { lastModified: 1667000000000 };
+  const files = [
+    new File(['Мука;2;100'], 'invoice.csv', metadata),
+    new File(['Мука;2;100'], 'renamed.csv', metadata),
+    new File(['Мука;3;100'], 'invoice.csv', metadata),
+  ];
+  const [original, renamed, changed] = await invoices.invoiceFileIds(files);
+  assert.equal(original, renamed);
+  assert.notEqual(original, changed);
+});
+
+test('invoice supplier matching ignores OCR punctuation and leaves ambiguous names for review', () => {
+  const supplier = { id: 'one', name: 'Демо · Бакалея и молочные продукты' };
+  const duplicate = { id: 'two', name: 'Демо Бакалея и молочные продукты' };
+  assert.equal(invoices.invoiceSupplierMatch('Демо + Бакалея и молочные продукты', [supplier]), supplier);
+  assert.equal(invoices.invoiceSupplierMatch('Демо Бакалея и молочные продукты', [supplier, duplicate]), undefined);
+  assert.equal(invoices.invoiceSupplierMatch('Бакалея и молочные продукты', [supplier]), undefined);
+});
+
 test('invoice review only selects unique active products and compatible units', () => {
   const flour = { id: 'flour', name: 'Мука', unitType: 'mass', isActive: true };
   const rows = invoices.invoiceRows([

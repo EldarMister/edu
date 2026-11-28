@@ -30,7 +30,8 @@ const hundred = new Prisma.Decimal(100);
 export const emptyCalculation = () => ({ cost: zero, packaging: zero, missing: new Set<string>(), inactive: new Set<string>() });
 type Valuation = ReturnType<typeof emptyCalculation>;
 type TaxRate = Parameters<typeof calculateSaleTaxes>[0][number]['rate'];
-const money = (value: Prisma.Decimal) => Number(value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP));
+const roundMoney = (value: Prisma.Decimal) => value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+const money = (value: Prisma.Decimal) => roundMoney(value).toNumber();
 const quantity = (value: Prisma.Decimal, unit: UnitCode) => Number(value.div(toBase(1, unit)).toDecimalPlaces(6));
 
 export function recipeMetrics(price: Prisma.Decimal | null, value: Valuation, configured: boolean, tax: TaxRate | null = null) {
@@ -39,15 +40,18 @@ export function recipeMetrics(price: Prisma.Decimal | null, value: Valuation, co
   const netPrice = price?.sub(amount) ?? null;
   const profit = netPrice?.sub(value.cost) ?? null;
   const positivePrice = price?.gt(0);
+  const displayedPrice = price == null ? null : roundMoney(price);
+  const displayedCost = costKnown ? roundMoney(value.cost) : null;
+  const displayedProfit = displayedPrice != null && displayedCost != null ? displayedPrice.sub(amount).sub(displayedCost).toNumber() : null;
   return {
-    price: price == null ? null : money(price),
-    foodCost: costKnown ? money(value.cost) : null,
+    price: displayedPrice?.toNumber() ?? null,
+    foodCost: displayedCost?.toNumber() ?? null,
     ingredientCost: costKnown ? money(value.cost.sub(value.packaging)) : null,
     packagingCost: costKnown ? money(value.packaging) : null,
     taxAmount: price == null ? null : money(amount),
-    profit: costKnown && profit != null ? money(profit) : null,
+    profit: displayedProfit,
     markupPercent: costKnown && positivePrice && value.cost.gt(0) && profit != null ? money(profit.div(value.cost).mul(100)) : null,
-    marginAmount: costKnown && profit != null ? money(profit) : null,
+    marginAmount: displayedProfit,
     marginPercent: costKnown && netPrice?.gt(0) && profit != null ? money(profit.div(netPrice).mul(100)) : null,
     foodCostPercent: costKnown && positivePrice ? money(value.cost.div(price!).mul(100)) : null,
     missingCosts: [...value.missing], inactiveIngredients: [...value.inactive], costKnown, accountingConfigured: configured,

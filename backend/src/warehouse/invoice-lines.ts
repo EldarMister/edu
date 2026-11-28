@@ -33,11 +33,42 @@ const headerNames = {
   total: /^(?:сумма|общая сумма|стоимость|всего|итого|amount|total|line total)/iu,
 };
 const footer = /^(?:всего|итог[оа]?|к оплате|сумма (?:накладной|к оплате)|grand total|total)(?:\s|:|$)/iu;
-const skip = /^(?:в т\.?\s?ч|ндс|vat|всего наименований|товар отпустил|отпустил|получил|скидка|подпись)(?:[.:\s]|$)/iu;
+const skip = /^(?:в т\.?\s?ч|без\s+ндс|ндс|vat|всего наименований|товар отпустил|отпустил|получил|скидка|подпись)(?:[.:\s]|$)/iu;
 const taxWord = /ндс|налог|vat|tax/iu;
 const excludesTax = /без\s+(?:ндс|налог)|(?:excl|before|net).*?(?:vat|tax)|(?:vat|tax)\s*exclusive/iu;
 const includesTax = /(?:^|\s)(?:с|вкл(?:ючая)?\.?)\s*(?:ндс|налог)|(?:incl|after|with).*?(?:vat|tax)|(?:vat|tax)\s*inclusive/iu;
 const money = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+const ocrUnits = new Map([
+  ['kr', 'кг'], ['кr', 'кг'], ['kг', 'кг'], ['кг', 'кг'],
+  ['n', 'л'], ['wt', 'шт'], ['wт', 'шт'], ['wr', 'шт'], ['шт', 'шт'],
+]);
+
+export function checkInvoiceAmounts(preview: InvoicePreview, fromOcr: boolean) {
+  if (fromOcr) for (const line of preview.lines) {
+    line.unit = ocrUnits.get(line.unit.toLowerCase().replace(/\.$/u, '')) ?? line.unit;
+  }
+  const discrepancies = preview.lines.flatMap(line => {
+    if (line.tax || line.quantity === null || line.price === null || line.total === null) return [];
+    const expected = money(line.quantity * line.price);
+    return expected === money(line.total) ? [] : [{ line, expected, observed: line.total }];
+  });
+  if (fromOcr && discrepancies.length === 1 && preview.total !== null &&
+    preview.lines.every(line => !line.tax && line.total !== null)) {
+    const [{ line, expected, observed }] = discrepancies;
+    const recognizedTotal = preview.lines.reduce((sum, row) => sum + (row.total ?? 0), 0);
+    // A dropped decimal separator is recoverable only when the unit calculation and printed document total agree.
+    if (Number.isInteger(observed) && observed / 100 === expected &&
+      money(recognizedTotal - observed + expected) === money(preview.total)) {
+      line.total = expected;
+      preview.warnings.push(`«${line.name}» — восстановлен разделитель в сумме (${observed} → ${expected}) по цене, количеству и итогу накладной.`);
+      return;
+    }
+  }
+  for (const { line, expected, observed } of discrepancies) {
+    preview.warnings.push(`«${line.name}» — цена × количество дают ${expected}, в строке указано ${observed}. Сверьте сумму с накладной.`);
+  }
+}
 
 function sheetColumns(headers: string[]) {
   const ordinary = Object.fromEntries(Object.entries(headerNames).map(([key, regex]) => [key,
@@ -111,7 +142,7 @@ export function addSheet(preview: InvoicePreview, cells: unknown[][], writeoff =
       continue;
     }
     if (!columns) continue;
-    if (skip.test(first)) continue;
+    if (skip.test(first) || skip.test(text)) continue;
     if (footer.test(first) || footer.test(values[columns.name] ?? '')) {
       if (excludesTax.test(first) && columns.gross >= 0) continue;
       const printed = amount(row[columns.gross]) ?? values.map(amount).filter((value): value is number => value !== null).at(-1);
