@@ -23,6 +23,18 @@
 
 .workspace-nav-label { display: inline-flex; }
 
+@keyframes workspace-nav-select {
+  from { translate: -4px 0; scale: .94; }
+  55% { translate: 2px 0; scale: 1.055; }
+  to { translate: 0; scale: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.workspace-nav-section, .workspace-nav-child)[aria-current='page'] > .workspace-nav-label {
+    animation: workspace-nav-select 400ms cubic-bezier(.24,.74,.4,1) both;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   :is(.workspace-nav-section, .workspace-nav-child) {
     position: relative;

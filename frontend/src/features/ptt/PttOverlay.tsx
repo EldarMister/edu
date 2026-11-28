@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { SheetHandle } from '@/components/SheetHandle';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { getSocket } from '@/lib/socket';
 import { useAuth } from '@/store/auth';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -15,6 +16,7 @@ import {
   type PttPresencePayload,
   type RadioState,
 } from './types';
+import './radio-motion.css';
 
 const CHANNEL_STORAGE_KEY = 'edu-pos:ptt-channel';
 const POSITION_STORAGE_KEY = 'edu-pos:ptt-button-position';
@@ -202,21 +204,17 @@ function RadioChannelTabs({
   onChange: (next: PttChannel) => void;
 }) {
   return (
-    <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto">
-      {PTT_CHANNELS.map((item) => (
-        <button
-          key={item.key}
-          type="button"
-          onClick={() => onChange(item.key)}
-          className={`shrink-0 rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
-            item.key === channel
-              ? 'border-primary bg-primary text-white'
-              : 'border-border bg-white text-text-secondary hover:bg-background'
-          }`}
-        >
-          {item.label}
-        </button>
-      ))}
+    <div className="no-scrollbar mb-3 overflow-x-auto">
+      <SlidingTabs
+        label="Каналы рации"
+        items={PTT_CHANNELS}
+        value={channel}
+        onChange={onChange}
+        pressed
+        className="flex w-max gap-2"
+        pillClassName="rounded-full bg-primary"
+        itemClassName={(active) => `shrink-0 rounded-full border px-4 py-2 text-sm font-medium motion-safe:transition-colors ${active ? 'border-transparent text-white' : 'border-border text-text-secondary hover:text-text-primary'}`}
+      />
     </div>
   );
 }
@@ -312,8 +310,9 @@ type LauncherDrag = {
   preview: LauncherPosition | null;
 };
 
-function RadioLauncher({ visible, bottom, state, onOpen }: {
+function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
   visible: boolean;
+  opened: boolean;
   bottom: string;
   state: RadioState;
   onOpen: () => void;
@@ -327,18 +326,18 @@ function RadioLauncher({ visible, bottom, state, onOpen }: {
   const suppressClick = useRef(false);
 
   useEffect(() => {
-    if (!visible) {
+    if (!visible || opened) {
       drag.current = null;
       setPreview(null);
       setPressed(false);
     }
-  }, [visible]);
+  }, [visible, opened]);
 
   useEffect(() => {
-    if (!visible || pressed || docked) return;
+    if (!visible || opened || pressed || docked) return;
     const timer = window.setTimeout(() => setDocked(true), 5000);
     return () => window.clearTimeout(timer);
-  }, [visible, pressed, docked]);
+  }, [visible, opened, pressed, docked]);
 
   function startDrag(event: PointerEvent<HTMLButtonElement>) {
     if (!event.isPrimary || event.button !== 0 || drag.current || !wrapper.current) return;
@@ -395,7 +394,8 @@ function RadioLauncher({ visible, bottom, state, onOpen }: {
   return (
     <div
       ref={wrapper}
-      className={`fixed z-[70] flex h-14 w-14 items-center justify-center ${position ? '' : 'right-2'} ${preview ? '' : 'transition-[left,transform] motion-reduce:transition-none'}`}
+      aria-hidden={opened || undefined}
+      className={`fixed flex h-14 w-14 items-center justify-center ${opened ? 'pointer-events-none z-[91] radio-launcher-exit' : 'z-[70]'} ${position ? '' : 'right-2'} ${preview ? '' : 'transition-[left,transform] motion-reduce:transition-none'}`}
       style={position
         ? {
             left: preview ? `${position.x * 100}%` : rightSide ? 'calc(100% - 8px)' : '8px',
@@ -404,7 +404,7 @@ function RadioLauncher({ visible, bottom, state, onOpen }: {
           }
         : { bottom, transform: tucked ? `translateX(${dockOffset}px)` : undefined }}
     >
-      {(state === 'speakingSelf' || state === 'speakingOther') && (
+      {!opened && (state === 'speakingSelf' || state === 'speakingOther') && (
         <span
           className={`pointer-events-none absolute animate-ptt-soft-pulse rounded-full border ${view.ring}`}
           style={{ width: 74, height: 74 }}
@@ -413,6 +413,7 @@ function RadioLauncher({ visible, bottom, state, onOpen }: {
       <button
         type="button"
         aria-label="Рация"
+        disabled={opened}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={(event) => endDrag(event, true)}
@@ -424,9 +425,9 @@ function RadioLauncher({ visible, bottom, state, onOpen }: {
             return;
           }
           if (tucked) setDocked(false);
-          else onOpen();
+          onOpen();
         }}
-        className={`ptt-no-select relative flex h-14 w-14 cursor-grab touch-none items-center justify-center rounded-full text-white shadow-[0_8px_20px_rgba(0,91,255,0.26)] transition-colors active:cursor-grabbing active:scale-95 ${view.circle}`}
+        className={`ptt-no-select relative flex h-14 w-14 cursor-grab touch-none items-center justify-center rounded-full text-white shadow-[0_8px_20px_rgba(0,91,255,0.26)] transition-colors active:cursor-grabbing motion-safe:active:scale-90 ${view.circle}`}
       >
         <span className={tucked ? `scale-75 ${rightSide ? '-translate-x-4' : 'translate-x-4'}` : undefined}>
           <RadioIcon size={25} />
@@ -601,19 +602,19 @@ export function PttOverlay({
 
   return (
     <>
-      <RadioLauncher visible={!effectiveButtonHidden && !open} bottom={floatingBottom} state={state} onOpen={openRadio} />
+      <RadioLauncher visible={!effectiveButtonHidden} opened={open} bottom={floatingBottom} state={state} onOpen={openRadio} />
 
       {open && (
         <div className="fixed inset-0 z-[90]">
           <button
             type="button"
             aria-label="Закрыть рацию"
-            className="absolute inset-0 animate-fade-in bg-black/30"
+            className="absolute inset-0 bg-black/30 motion-safe:animate-fade-in"
             onClick={closeRadio}
           />
           <section
             ref={panel}
-            className="absolute left-0 right-0 mx-auto max-w-xl animate-sheet-up rounded-t-[24px] border border-border bg-white px-4 pt-2 shadow-none sm:px-6"
+            className="radio-sheet-open absolute left-0 right-0 mx-auto max-w-xl rounded-t-[24px] border border-border bg-white px-4 pt-2 shadow-none sm:px-6"
             style={{
               bottom: 0,
               paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))',

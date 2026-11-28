@@ -7,6 +7,7 @@ import { displayOrderNumber } from '@/lib/format';
 import { useNotifications } from '@/store/notifications';
 import { ConnectionStatus, OfflineBanner } from '@/components/ConnectionStatus';
 import { Spinner } from '@/components/Spinner';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { Select } from '@/components/Select';
 import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { WorkShiftSettingsCard } from '@/features/settings/WorkShiftBanner';
@@ -254,31 +255,30 @@ export function KitchenApp({
 
       {/* Вкладки + Стоп-лист */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-3 py-2.5 sm:flex-nowrap sm:px-5">
-        <div className="no-scrollbar flex min-w-0 w-full gap-2 overflow-x-auto sm:w-auto sm:flex-1">
-          {TABS.map(({ key, label }) => {
-            const selected = !showSettings && !showStats && tab === key;
-            const count = key === 'new' || key === 'in_work' ? activeOrderCounts[key] : selected ? orders.length : 0;
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => {
-                  setTab(key);
-                  setShowStats(false);
-                  setSettingsOpen(false);
-                }}
-                className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-[15px] font-medium transition-colors ${
-                  selected ? 'bg-primary text-white' : 'text-text-secondary hover:bg-background'
-                }`}
-              >
-                {label}
-                {count > 0 && <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums ${selected ? 'bg-paper/25 text-white' : 'bg-primary/10 text-primary'}`}>
+        <div className="no-scrollbar min-w-0 w-full overflow-x-auto sm:w-auto sm:flex-1">
+          <SlidingTabs
+            label="Статусы заказов"
+            items={TABS.map((item) => {
+              const selected = !showSettings && !showStats && tab === item.key;
+              const count = item.key === 'new' || item.key === 'in_work' ? activeOrderCounts[item.key] : selected ? orders.length : 0;
+              return {
+                ...item,
+                accessory: count > 0 && <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums ${selected ? 'bg-paper/25 text-white' : 'bg-primary/10 text-primary'}`}>
                   {count}
-                </span>}
-              </button>
-            );
-          })}
+                </span>,
+              };
+            })}
+            value={showSettings || showStats ? null : tab}
+            onChange={(key) => {
+              setTab(key);
+              setShowStats(false);
+              setSettingsOpen(false);
+            }}
+            pressed
+            className="flex w-max gap-2"
+            pillClassName="rounded-lg bg-primary"
+            itemClassName={(active) => `inline-flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-[15px] font-medium motion-safe:transition-colors ${active ? 'text-white' : 'text-text-secondary'}`}
+          />
         </div>
         <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
           {!showSettings && !showStats && historyTab && historyPeriod.filter}
