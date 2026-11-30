@@ -3,7 +3,8 @@ import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FloorPlan, FLOOR_COLUMNS, FLOOR_MAX_ROWS, FLOOR_MIN_SIZE, layoutFloorTables } from '@/components/FloorPlan';
 import { apiError } from '@/lib/api';
 import { tableLabel } from '@/lib/format';
-import type { FloorPlanTable } from '@/types';
+import { TABLE_STATUS } from '@/lib/status';
+import type { FloorPlanTable, TableStatus } from '@/types';
 import { useFloorPlanMutations, type AdminHall, type AdminTableItem } from '../api';
 import { IconEdit, IconPlus, IconTrash } from './icons';
 import './hall-floor-editor.css';
@@ -12,6 +13,49 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 type Drag = { table: FloorPlanTable; x: number; y: number; unit: number; resize: boolean; moved: boolean };
 // A tap (or a finger wobble) must not nudge the table: movement starts only after this distance.
 const DRAG_THRESHOLD_PX = 8;
+
+const PREVIEW_LEGEND: TableStatus[] = ['free', 'occupied', 'accepted', 'ready', 'waiting_payment'];
+
+/** How the waiter sees this hall on a phone, updated live while the layout is edited. */
+function HallPhonePreview({ hall, placements, selectedId, onSelect }: {
+  hall: AdminHall;
+  placements: FloorPlanTable[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}) {
+  const tables = new Map(hall.tables.map((table) => [table.id, table]));
+  return <aside className="hall-phone-preview hidden min-w-0 flex-col items-center gap-3 border-l border-border p-4 xl:flex" aria-label="Предпросмотр на телефоне">
+    <p className="self-start text-sm font-semibold">Предпросмотр на телефоне</p>
+    <div className="hall-phone-frame">
+      <div className="hall-phone-screen">
+        <div className="hall-phone-status" aria-hidden="true"><span>9:41</span><span className="hall-phone-notch" /><span>100%</span></div>
+        <div className="flex items-center gap-2 px-3 pb-2 pt-1">
+          <span className="rounded-full bg-primary px-3 py-1 text-xs font-medium text-white">{hall.name}</span>
+          {!hall.isActive && <span className="text-[11px] text-text-muted">отключён</span>}
+        </div>
+        <div className="hall-phone-map">
+          {placements.length ? <FloorPlan fit placements={placements} renderTable={(placement, style) => {
+            const table = tables.get(placement.tableId);
+            if (!table) return null;
+            const selected = placement.tableId === selectedId;
+            const name = placement.label?.trim() || tableLabel(table);
+            return <button key={placement.tableId} type="button" style={style} tabIndex={-1}
+              className="floor-plan-table flex-col gap-0.5 overflow-hidden px-1" data-shape={placement.shape} data-selected={selected}
+              aria-label={name} title={name} onClick={() => onSelect(placement.tableId)}>
+              {!selected && <span className={`absolute right-[15%] top-[15%] h-2 w-2 shrink-0 rounded-full ${TABLE_STATUS[table.status].dot}`} />}
+              <span className="floor-plan-table-number max-w-full truncate font-semibold">{placement.label?.trim() || table.name || table.number}</span>
+            </button>;
+          }} /> : <p className="p-3 text-xs text-text-muted">В этом зале пока нет столов</p>}
+        </div>
+        <div className="no-scrollbar flex shrink-0 gap-2.5 overflow-x-auto border-t border-border px-3 py-2">
+          {PREVIEW_LEGEND.map((status) => <span key={status} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[10px] text-text-muted">
+            <span className={`h-1.5 w-1.5 rounded-full ${TABLE_STATUS[status].dot}`} />{TABLE_STATUS[status].label}
+          </span>)}
+        </div>
+      </div>
+    </div>
+  </aside>;
+}
 
 function CopyIcon({ className = 'h-4 w-4' }: { className?: string }) {
   return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
@@ -30,14 +74,12 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
   onCopy: (hall: AdminHall, table: AdminTableItem) => void;
   onRemove: (table: AdminTableItem) => void;
 }) {
-  const [active, setActive] = useState(true);
   const [hallId, setHallId] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [draft, setDraft] = useState<{ hallId: string; version: number; tables: FloorPlanTable[] } | null>(null);
   const [error, setError] = useState('');
   const { save } = useFloorPlanMutations();
-  const visibleHalls = halls.filter((hall) => hall.isActive === active);
-  const hall = visibleHalls.find(({ id }) => id === hallId) ?? visibleHalls[0];
+  const hall = halls.find(({ id }) => id === hallId) ?? halls[0];
   const activeDraft = draft?.hallId === hall?.id ? draft : null;
   const { markSaved } = useEditorDirty(!!draft);
   const canvas = useRef<HTMLDivElement>(null);
@@ -134,7 +176,7 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
       title="Удалить зал" disabled={!canChangeRecords} onClick={() => void afterSave(() => onRemoveHall(entry))}><IconTrash className="h-4 w-4" /></button>
   </>;
 
-  return <section aria-label="Редактор столов" className="hall-editor grid overflow-hidden rounded-xl border border-border bg-card md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)]">
+  return <section aria-label="Редактор столов" className="hall-editor grid overflow-hidden rounded-xl border border-border bg-card md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_20rem]">
     <aside className="min-w-0 border-b border-border md:border-b-0 md:border-r">
       <div className="hall-editor-bar">
         <h2 className="font-semibold">Залы</h2>
@@ -142,29 +184,20 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
           <IconPlus className="h-4 w-4" /> Добавить зал
         </button>}
       </div>
-      <div className="flex gap-4 border-b border-border px-4" role="group" aria-label="Статус залов">
-        {[true, false].map((value) => (
-          <button type="button" key={String(value)} aria-pressed={active === value} disabled={!!draft}
-            className={`border-b-2 py-3 text-sm font-medium ${active === value ? 'border-primary text-link' : 'border-transparent text-text-secondary'}`}
-            onClick={() => { setActive(value); chooseHall(''); }}>
-            {value ? 'Активные' : 'Отключённые'}
-          </button>
-        ))}
-      </div>
       {/* Phones: a swipeable row of hall chips. Wider screens: a vertical list. */}
       <ul className="no-scrollbar flex gap-2 overflow-x-auto p-2 md:block md:max-h-[65dvh] md:space-y-1 md:overflow-y-auto">
-        {visibleHalls.map((entry) => (
+        {halls.map((entry) => (
           <li key={entry.id} className={`flex shrink-0 items-center gap-1 rounded-lg border pr-1 ${entry.id === hall?.id
             ? 'border-primary/25 bg-primary/10' : 'border-border hover:bg-background md:border-transparent'}`}>
             <button type="button" aria-current={entry.id === hall?.id ? 'true' : undefined} disabled={!!draft}
               className="min-w-0 flex-1 px-3 py-2 text-left md:px-2.5 md:py-2.5" onClick={() => chooseHall(entry.id)}>
-              <span className="block truncate text-sm font-semibold">{entry.name}</span>
-              <span className="text-xs text-text-muted">Столов: {entry.tables.length}</span>
+              <span className={`block truncate text-sm font-semibold ${entry.isActive ? '' : 'text-text-muted'}`}>{entry.name}</span>
+              <span className="text-xs text-text-muted">Столов: {entry.tables.length}{!entry.isActive && ' · отключён'}</span>
             </button>
             {editable && hallActions(entry, 'hidden md:grid')}
           </li>
         ))}
-        {!visibleHalls.length && <li className="px-2 py-3 text-sm text-text-muted">{active ? 'Активных залов пока нет' : 'Отключённых залов нет'}</li>}
+        {!halls.length && <li className="px-2 py-3 text-sm text-text-muted">Залов пока нет</li>}
       </ul>
     </aside>
     <div className="flex min-w-0 flex-col">
@@ -243,7 +276,7 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
           {error && <p role="alert" className="basis-full text-sm text-danger">{error}</p>}
         </div>}
       </> : <p className="grid min-h-64 flex-1 place-items-center px-4 text-center text-sm text-text-muted">
-        {active ? 'Добавьте зал, чтобы составить карту' : 'Выберите зал, чтобы открыть его план'}
+        Добавьте зал, чтобы составить карту
       </p>}
       {!hall && draft && <div className="flex items-center justify-between gap-2 border-t border-border p-3">
         <p role="status" className="text-sm text-text-muted">Зал больше недоступен</p>
@@ -251,5 +284,7 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
           onClick={() => { setDraft(null); setError(''); }}>Отменить правки</button>
       </div>}
     </div>
+    {hall ? <HallPhonePreview hall={hall} placements={placements} selectedId={selectedId} onSelect={setSelectedId} />
+      : <div className="hidden border-l border-border xl:block" />}
   </section>;
 }

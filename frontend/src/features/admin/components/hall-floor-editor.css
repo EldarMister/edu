@@ -125,6 +125,53 @@
   .hall-editor-map .floor-plan-drag span:last-child { font-size: 12px; }
 }
 
+/* Phone preview: rendered at a real phone width, then zoomed down to fit the column. */
+.hall-phone-frame {
+  zoom: .74;
+  padding: 10px;
+  border-radius: 46px;
+  background: #0b0b0d;
+  box-shadow: 0 0 0 2px rgb(var(--edu-border)), 0 18px 40px rgb(0 0 0 / .28);
+}
+
+.hall-phone-screen {
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  height: 740px;
+  overflow: hidden;
+  border-radius: 36px;
+  background: rgb(var(--edu-background));
+  color: rgb(var(--edu-text));
+}
+
+.hall-phone-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 22px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hall-phone-notch {
+  width: 90px;
+  height: 22px;
+  border-radius: 999px;
+  background: #0b0b0d;
+}
+
+.hall-phone-map {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 10px 10px;
+}
+
+/* Phones never apply the desktop table scale-up, so neither does the preview. */
+.hall-phone-preview .floor-plan-table { scale: none !important; }
+
 @media (prefers-reduced-motion: reduce) {
   .hall-editor-selection { animation: none; }
 }
