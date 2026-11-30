@@ -174,8 +174,8 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
 
   return (
     <section className="waiter-orders-report min-w-0 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold tracking-tight text-text-primary">Отчёт официанта</h2>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <h2 className="sr-only">Отчёт официанта</h2>
         <div className="no-print flex flex-wrap items-center gap-2">
           <Select
             ariaLabel="Фильтр по сотруднику" value={selectedWaiterId} onChange={setWaiterId} options={waiterOptions}

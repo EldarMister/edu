@@ -16,6 +16,16 @@
   height: 90dvh;
 }
 
+/* Cash and other methods without extra details: the sheet fits its content, no empty middle. */
+.mobile-payment-panel.mobile-payment-panel-compact {
+  height: auto;
+  max-height: 90dvh;
+}
+
+.mobile-payment-panel-compact .mobile-payment-details:not(:has(*)) {
+  display: none;
+}
+
 .mobile-payment-body {
   display: flex;
   flex: 1;

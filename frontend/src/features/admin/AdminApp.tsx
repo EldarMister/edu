@@ -48,6 +48,7 @@ import { FINANCE_NAV, PERSONNEL_NAV } from './pages/finance/navigation';
 import { AuditPage } from './pages/AuditPage';
 import { ReceiptPrintsPage } from './pages/ReceiptPrintsPage';
 import { WarehouseSection } from './pages/warehouse/WarehouseSection';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { WAREHOUSE_NAV, MENU_NAV, warehouseViewAllowed, warehouseViewInUse, type WarehouseView, type MenuView } from './pages/warehouse/navigation';
 import { useWarehousePolicy } from './pages/warehouse/settings-api';
 import { useWarehouseLocations } from './pages/warehouse/api';
@@ -708,15 +709,13 @@ export function AdminApp() {
           ) : (
             <>
               {section === 'stats' && canSection('statistics') && <div className="space-y-4">
-                {statsGroup.reports.length > 0 && <nav aria-label={t('Отчёты статистики')}
-                  className="flex flex-wrap items-center gap-x-5 border-b border-border print:hidden">
-                  {statsGroup.reports.map((report) => <button type="button" key={report} onClick={() => setStatsView(report)}
-                    aria-current={statsView === report ? 'page' : undefined}
-                    className={`border-b-2 px-1 py-2 text-sm font-medium ${statsView === report
-                      ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}>
-                    {t(STATISTICS_LABELS[report])}
-                  </button>)}
-                </nav>}
+                {statsGroup.reports.length > 0 && <SlidingTabs label={t('Отчёты статистики')}
+                  items={statsGroup.reports.map((report) => ({ key: report, label: t(STATISTICS_LABELS[report]) }))}
+                  value={statsView} onChange={setStatsView}
+                  className="flex flex-wrap items-center gap-x-5 border-b border-border print:hidden"
+                  pillClassName="border-b-2 border-primary"
+                  itemClassName={(active) => `border-b-2 border-transparent px-1 py-2 text-sm font-medium motion-safe:transition-colors ${active
+                    ? 'text-primary' : 'text-text-secondary hover:text-text-primary'}`} />}
                 {statsView === 'taxes' ? <TaxReportPage /> : <StatisticsPage view={statsView} />}
               </div>}
               {section === 'orders' && canSection('orders') && <OrdersPage />}

@@ -284,6 +284,7 @@ export function KitchenApp({
               setSettingsOpen(false);
             }}
             pressed
+            draggable
             className="flex w-max gap-2"
             pillClassName="rounded-lg bg-primary"
             itemClassName={(active) => `inline-flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-[15px] font-medium motion-safe:transition-colors ${active ? 'text-white' : 'text-text-secondary'}`}

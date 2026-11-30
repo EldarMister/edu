@@ -1,6 +1,7 @@
 import { ColumnCheckbox, ColumnPopover } from '../components/ColumnPopover';
 import { ColumnButton } from '../components/ColumnControl';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { DatePicker, DateTimePicker } from '@/components/DatePicker';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -288,20 +289,20 @@ export function StaffPage({ initialTab = 'employees' }: { initialTab?: StaffTab 
         </button>}
       </WorkspaceHeaderActions>}
 
-      <div className="no-scrollbar flex items-center gap-5 overflow-x-auto border-b border-border">
-        <TabButton active={tab === 'employees'} onClick={() => setTab('employees')}>
-          Сотрудники
-        </TabButton>
-        <TabButton active={tab === 'waiter-orders'} onClick={() => setTab('waiter-orders')}>
-          <span className="flex items-center gap-2">
-            Отчет официанта
-            {showWaiterReportBadge && (
+      <div className="no-scrollbar overflow-x-auto border-b border-border">
+        <SlidingTabs label="Разделы сотрудников"
+          items={[
+            { key: 'employees', label: 'Сотрудники' },
+            { key: 'waiter-orders', label: 'Отчет официанта', accessory: showWaiterReportBadge && (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wide text-primary">
                 Новый
               </span>
-            )}
-          </span>
-        </TabButton>
+            ) },
+          ] satisfies { key: StaffTab; label: string; accessory?: React.ReactNode }[]}
+          value={tab} onChange={setTab}
+          className="flex w-max items-center gap-5" pillClassName="border-b-2 border-primary"
+          itemClassName={(active) => `inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-0.5 text-sm font-medium motion-safe:transition-colors ${
+            active ? 'text-primary' : 'text-text-secondary hover:text-text-primary'}`} />
       </div>
 
       {tab === 'waiter-orders' ? (
@@ -526,20 +527,6 @@ export function WorkShiftHistory() {
 /** Обёртка, чтобы вернуть две <tr> из map без лишнего DOM-узла. */
 function FragmentRow({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
-}
-
-function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`relative -mb-px h-9 shrink-0 whitespace-nowrap px-0.5 text-sm font-medium transition-colors ${
-        active ? 'text-primary' : 'text-text-secondary hover:text-text-primary'
-      }`}
-    >
-      {children}
-      {active && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" />}
-    </button>
-  );
 }
 
 function HistoryFilters({

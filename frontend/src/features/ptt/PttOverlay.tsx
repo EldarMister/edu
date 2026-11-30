@@ -355,6 +355,10 @@ function LauncherBubbles({ className, inward }: { className: string; inward: 1 |
   );
 }
 
+// Survives the launcher being remounted or hidden (dialogs, payment, order screens): once tucked into the edge,
+// the button stays there until the user taps or drags it.
+let launcherDocked = false;
+
 function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
   visible: boolean;
   opened: boolean;
@@ -365,7 +369,11 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
   const [saved, setSaved] = useState(readLauncherPosition);
   const [preview, setPreview] = useState<LauncherPosition | null>(null);
   const [pressed, setPressed] = useState(false);
-  const [docked, setDocked] = useState(false);
+  const [docked, setDockedState] = useState(() => launcherDocked);
+  const setDocked = (next: boolean) => {
+    launcherDocked = next;
+    setDockedState(next);
+  };
   const wrapper = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const icon = useRef<HTMLSpanElement>(null);
@@ -416,7 +424,10 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
 
   useEffect(() => {
     if (!visible || opened || pressed || docked) return;
-    const timer = window.setTimeout(() => setDocked(true), 5000);
+    const timer = window.setTimeout(() => {
+      launcherDocked = true;
+      setDockedState(true);
+    }, 5000);
     return () => window.clearTimeout(timer);
   }, [visible, opened, pressed, docked]);
 

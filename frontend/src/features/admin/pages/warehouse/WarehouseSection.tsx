@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { EditorPage } from './EditorPage';
 import { useEditorRoute, usePageFilter, usePageFilters } from './workspace-route';
 import { Select } from '@/components/Select';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { Spinner } from '@/components/Spinner';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -78,13 +79,12 @@ export function WarehouseSection({
   const { editor: active, openEditor: setActive, closeEditor: close } = useEditorRoute();
   const [stockFilter, setStockFilter] = usePageFilter('stockFilter');
   const reasonTab = view === 'writeoffs' && conditions.writeoffTab === 'reasons';
-  const writeoffNavigation = <nav aria-label="Списания" className="flex gap-2 border-b border-border">
-    {[{ id: 'list', label: 'Список' }, { id: 'reasons', label: 'Причины' }].map(({ id, label }) => {
-      const selected = id === (reasonTab ? 'reasons' : 'list');
-      return <button key={id} type="button" aria-current={selected ? 'page' : undefined} onClick={() => updateConditions({ writeoffTab: id })}
-        className={`border-b-2 px-4 py-2 text-sm font-medium ${selected ? 'border-primary text-primary' : 'border-transparent text-text-muted hover:text-text-primary'}`}>{label}</button>;
-    })}
-  </nav>;
+  const writeoffNavigation = <SlidingTabs label="Списания"
+    items={[{ key: 'list', label: 'Список' }, { key: 'reasons', label: 'Причины' }] as const}
+    value={reasonTab ? 'reasons' : 'list'} onChange={(writeoffTab) => updateConditions({ writeoffTab })}
+    className="flex gap-2 border-b border-border" pillClassName="border-b-2 border-primary"
+    itemClassName={(active) => `border-b-2 border-transparent px-4 py-2 text-sm font-medium motion-safe:transition-colors ${active
+      ? 'text-primary' : 'text-text-muted hover:text-text-primary'}`} />;
   const policy = useWarehousePolicy();
   const permissions = usePermissions();
   const locationsQ = useWarehouseLocations();

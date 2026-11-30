@@ -424,7 +424,7 @@ export function PaymentModal({
   return createPortal(
     <>
       <Modal open={open} bottomSheet manageFocus dismissible={!blocked} title={t('Оплата заказа')}
-        panelClassName="mobile-payment-panel max-w-md sm:rounded-b-none" contentClassName="mobile-payment"
+        panelClassName={`mobile-payment-panel max-w-md sm:rounded-b-none ${qrSelected || mixedSelected ? "" : "mobile-payment-panel-compact"}`} contentClassName="mobile-payment"
         onClose={closeMobilePayment}>
         <div className="mobile-payment-body">
           <div className="mobile-payment-controls">
