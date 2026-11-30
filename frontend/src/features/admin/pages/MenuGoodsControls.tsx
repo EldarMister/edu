@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Select } from '@/components/Select';
 import { api, apiError } from '@/lib/api';
 import { useAuth } from '@/store/auth';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './warehouse/WarehouseColumnSettings';
@@ -136,7 +137,8 @@ export function MenuAdditionalFilters({ filters, update, units, taxes, goods }: 
   useEffect(() => {
     if (!open) return;
     const close = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      // The field lists open in a portal: picking from them must not close the popover.
+      if (!root.current?.contains(event.target as Node) && !(event.target as Element).closest?.('[role=listbox]')) setOpen(false);
     };
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
@@ -159,18 +161,14 @@ export function MenuAdditionalFilters({ filters, update, units, taxes, goods }: 
         aria-haspopup="dialog" aria-expanded={open} onClick={() => { setField(''); setOpen(!open); }}>+ Фильтр</button>
       {open && <div role="dialog" aria-label="Дополнительный фильтр"
         className="absolute right-0 top-full z-30 mt-2 grid w-64 gap-2 rounded-xl border border-border bg-card p-3 shadow-soft max-sm:fixed max-sm:inset-x-4 max-sm:top-32 max-sm:w-auto">
-        <select aria-label="Поле фильтра" className="input" value={field}
-          onChange={(event) => setField(event.target.value as Field | '')}>
-          <option value="">Выберите поле</option>
-          {fields.map((key) => <option key={key} value={key}>{extraFields[key]}</option>)}
-        </select>
+        <Select ariaLabel="Поле фильтра" className="h-10 w-full" placeholder="Выберите поле" value={field}
+          onChange={(value) => setField(value as Field | '')}
+          options={fields.map((key) => ({ value: key, label: extraFields[key] }))} />
         {field === 'goodsUnit' ? <MenuGoodsUnitOptions units={units} value={filters.goodsUnit}
           onChange={(goodsUnit) => update({ goodsUnit })} /> : field && (fieldOptions
-          ? <select aria-label={extraFields[field]} className="input" value={filters[field]}
-              onChange={(event) => update({ [field]: event.target.value })}>
-              <option value="">Все</option>
-              {fieldOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
+          ? <Select ariaLabel={extraFields[field]} className="h-10 w-full" value={filters[field]}
+              onChange={(value) => update({ [field]: value })}
+              options={[{ value: '', label: 'Все' }, ...fieldOptions]} />
           : <input type="search" className="input" aria-label={extraFields[field]} placeholder={extraFields[field]}
               maxLength={160} value={filters[field]} onChange={(event) => update({ [field]: event.target.value })} />)}
       </div>}

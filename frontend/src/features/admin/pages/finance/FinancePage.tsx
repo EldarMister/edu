@@ -140,7 +140,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
         { key: 'period', label: 'Период', defaultVisible: true, control: transactionPeriod.filter,
           clear: transactionPeriod.active ? transactionPeriodDefaults : undefined },
         { key: 'account', label: 'Счёт', defaultVisible: true, clear: scope ? { financeScope: '' } : undefined,
-          control: <Select searchable ariaLabel="Счёт" value={scope} onChange={setScope}
+          control: <Select ariaLabel="Счёт" value={scope} onChange={setScope}
             options={[{ value: '', label: 'Счёт' }, ...(data?.accounts ?? []).map(({ id, name }) => ({ value: id, label: name }))]} /> },
         { key: 'type', label: 'Тип транзакции', clear: kind ? { financeKind: '' } : undefined,
           control: <Select ariaLabel="Тип транзакции" value={kind} onChange={(value) => setFilters({ financeKind: value })}
