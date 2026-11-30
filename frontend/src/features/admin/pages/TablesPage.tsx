@@ -114,7 +114,7 @@ export function TablesPage() {
           <button type="button" aria-pressed={mapView} className={`rounded-lg px-3 py-2 text-sm ${mapView ? 'bg-primary text-white' : 'text-text-secondary'}`}
             onClick={() => setView('map')}>Редактор столов</button>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {!mapView && <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-text-muted">На кассе по умолчанию</span>
           <div role="group" aria-label="Режим залов на кассе по умолчанию" className="inline-flex gap-1 rounded-xl border border-border bg-white p-1">
             <button type="button" aria-pressed={settings.isSuccess && !settings.data?.useFloorPlan} disabled={!editable || !settings.isSuccess || setMode.isPending}
@@ -124,7 +124,7 @@ export function TablesPage() {
               className="rounded-lg px-3 py-2 text-sm text-text-secondary aria-pressed:bg-primary aria-pressed:text-white disabled:opacity-70"
               onClick={() => { if (!settings.data?.useFloorPlan) void changeMode(true); }}>Карта зала</button>
           </div>
-        </div>
+        </div>}
       </div>
       {editable && !mapView && <WorkspaceHeaderActions>
         <button type="button" className="btn-primary btn-md" onClick={() => setHallModal('new')}>
@@ -283,7 +283,7 @@ export function TablesPage() {
       )}
       {editable && tableModal && (
         <TableEditor
-          hall={tableModal.hall}
+          hall={halls.find(({ id }) => id === tableModal.hall.id) ?? tableModal.hall}
           table={tableModal.table}
           copy={tableModal.copy}
           onClose={() => setTableModal(null)}

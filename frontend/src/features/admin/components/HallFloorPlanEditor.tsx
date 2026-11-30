@@ -9,7 +9,15 @@ import { IconEdit, IconPlus, IconTrash } from './icons';
 import './hall-floor-editor.css';
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-type Drag = { table: FloorPlanTable; x: number; y: number; unit: number; resize: boolean };
+type Drag = { table: FloorPlanTable; x: number; y: number; unit: number; resize: boolean; moved: boolean };
+// A tap (or a finger wobble) must not nudge the table: movement starts only after this distance.
+const DRAG_THRESHOLD_PX = 8;
+
+function CopyIcon({ className = 'h-4 w-4' }: { className?: string }) {
+  return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+    <rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+  </svg>;
+}
 
 export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, onRemoveHall, onAdd, onEdit, onCopy, onRemove }: {
   halls: AdminHall[];
@@ -38,7 +46,17 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
   const tablesById = new Map(hall?.tables.map((table) => [table.id, table]));
   const canDiscard = editable && !save.isPending;
   const canEdit = canDiscard && (!draft || !!activeDraft);
-  const canChangeRecords = canEdit && !draft;
+  // Record actions stay available with unsaved layout changes: the layout is saved first.
+  const canChangeRecords = canEdit;
+  const selectedPlacement = placements.find(({ tableId }) => tableId === selectedId);
+  const selectedTable = selectedPlacement && tablesById.get(selectedPlacement.tableId);
+  const selectedTitle = selectedPlacement && selectedTable ? selectedPlacement.label?.trim() || tableLabel(selectedTable) : '';
+
+  async function afterSave(action: () => void) {
+    if (!canChangeRecords) return;
+    if (activeDraft && !await submit()) return;
+    action();
+  }
 
   function chooseHall(id: string) {
     setHallId(id);
@@ -74,12 +92,14 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
     if (!width) return;
     setSelectedId(table.tableId);
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { table, x: event.clientX, y: event.clientY, unit: width / FLOOR_COLUMNS, resize };
+    drag.current = { table, x: event.clientX, y: event.clientY, unit: width / FLOOR_COLUMNS, resize, moved: resize };
   }
 
   function move(event: PointerEvent<HTMLButtonElement>) {
     const gesture = drag.current;
     if (!gesture || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    if (!gesture.moved && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < DRAG_THRESHOLD_PX) return;
+    gesture.moved = true;
     const dx = Math.round((event.clientX - gesture.x) / gesture.unit);
     const dy = Math.round((event.clientY - gesture.y) / gesture.unit);
     const table = placements.find(({ tableId }) => tableId === gesture.table.tableId);
@@ -94,22 +114,31 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
   }
 
   async function submit() {
-    if (!activeDraft || !canEdit) return;
+    if (!activeDraft || !canEdit) return false;
     try {
       setError('');
       await save.mutateAsync({ id: activeDraft.hallId, version: activeDraft.version, tables: placements });
       markSaved();
       setDraft(null);
+      return true;
     } catch (failure) {
       setError(apiError(failure));
+      return false;
     }
   }
+
+  const hallActions = (entry: AdminHall, className = '') => <>
+    <button type="button" className={`hall-editor-icon ${className}`} aria-label={`Изменить зал · ${entry.name}`}
+      title="Изменить зал" disabled={!canChangeRecords} onClick={() => void afterSave(() => onEditHall(entry))}><IconEdit className="h-4 w-4" /></button>
+    <button type="button" className={`hall-editor-icon hover:text-danger ${className}`} aria-label={`Удалить зал · ${entry.name}`}
+      title="Удалить зал" disabled={!canChangeRecords} onClick={() => void afterSave(() => onRemoveHall(entry))}><IconTrash className="h-4 w-4" /></button>
+  </>;
 
   return <section aria-label="Редактор столов" className="hall-editor grid overflow-hidden rounded-xl border border-border bg-card md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)]">
     <aside className="min-w-0 border-b border-border md:border-b-0 md:border-r">
       <div className="hall-editor-bar">
         <h2 className="font-semibold">Залы</h2>
-        {editable && <button type="button" className="btn-secondary btn-md" disabled={!canChangeRecords} onClick={onAddHall}>
+        {editable && <button type="button" className="btn-secondary btn-md" disabled={!canChangeRecords} onClick={() => void afterSave(onAddHall)}>
           <IconPlus className="h-4 w-4" /> Добавить зал
         </button>}
       </div>
@@ -122,21 +151,17 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
           </button>
         ))}
       </div>
-      <ul className="max-h-64 space-y-1 overflow-y-auto p-2 md:max-h-[65dvh]">
+      {/* Phones: a swipeable row of hall chips. Wider screens: a vertical list. */}
+      <ul className="no-scrollbar flex gap-2 overflow-x-auto p-2 md:block md:max-h-[65dvh] md:space-y-1 md:overflow-y-auto">
         {visibleHalls.map((entry) => (
-          <li key={entry.id} className={`flex items-center gap-1 rounded-lg border pr-1 ${entry.id === hall?.id
-            ? 'border-primary/25 bg-primary/10' : 'border-transparent hover:bg-background'}`}>
+          <li key={entry.id} className={`flex shrink-0 items-center gap-1 rounded-lg border pr-1 ${entry.id === hall?.id
+            ? 'border-primary/25 bg-primary/10' : 'border-border hover:bg-background md:border-transparent'}`}>
             <button type="button" aria-current={entry.id === hall?.id ? 'true' : undefined} disabled={!!draft}
-              className="min-w-0 flex-1 px-2.5 py-2.5 text-left" onClick={() => chooseHall(entry.id)}>
+              className="min-w-0 flex-1 px-3 py-2 text-left md:px-2.5 md:py-2.5" onClick={() => chooseHall(entry.id)}>
               <span className="block truncate text-sm font-semibold">{entry.name}</span>
               <span className="text-xs text-text-muted">Столов: {entry.tables.length}</span>
             </button>
-            {editable && <>
-              <button type="button" className="hall-editor-icon" aria-label={`Изменить зал · ${entry.name}`}
-                title="Изменить зал" disabled={!canChangeRecords} onClick={() => onEditHall(entry)}><IconEdit className="h-4 w-4" /></button>
-              <button type="button" className="hall-editor-icon hover:text-danger" aria-label={`Удалить зал · ${entry.name}`}
-                title="Удалить зал" disabled={!canChangeRecords} onClick={() => onRemoveHall(entry)}><IconTrash className="h-4 w-4" /></button>
-            </>}
+            {editable && hallActions(entry, 'hidden md:grid')}
           </li>
         ))}
         {!visibleHalls.length && <li className="px-2 py-3 text-sm text-text-muted">{active ? 'Активных залов пока нет' : 'Отключённых залов нет'}</li>}
@@ -144,14 +169,19 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
     </aside>
     <div className="flex min-w-0 flex-col">
       <div className="hall-editor-bar flex-wrap">
-        <h2 className="min-w-0 break-words font-semibold">{hall ? hall.name : 'План зала'}</h2>
-        {editable && hall && <button type="button" className="btn-primary btn-md" disabled={!canChangeRecords} onClick={() => onAdd(hall)}>
+        <div className="flex min-w-0 items-center gap-1">
+          <h2 className="min-w-0 break-words font-semibold">{hall ? hall.name : 'План зала'}</h2>
+          {editable && hall && <span className="flex md:hidden">{hallActions(hall)}</span>}
+        </div>
+        {editable && hall && <button type="button" className="btn-primary btn-md" disabled={!canChangeRecords} onClick={() => void afterSave(() => onAdd(hall))}>
           <IconPlus className="h-4 w-4" /> Добавить стол
         </button>}
       </div>
       {hall ? <>
         <div className="hall-editor-workarea">
-          <div className="hall-editor-map">
+          <div className="hall-editor-map" onClick={(event) => {
+            if (!(event.target as HTMLElement).closest('.floor-plan-table')) setSelectedId('');
+          }}>
             <FloorPlan placements={placements} canvasRef={canvas} editing={editable} renderTable={(table, style) => {
               const item = tablesById.get(table.tableId)!;
               const title = table.label?.trim() || tableLabel(item);
@@ -166,25 +196,23 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
                   aria-label={title} title={title} aria-pressed={selected}
                   onClick={() => setSelectedId(table.tableId)} onFocus={() => setSelectedId(table.tableId)}
                   onPointerDown={(event) => start(event, table, false)} onKeyDown={(event) => keyboard(event, table)}
-                  onDoubleClick={() => { if (canChangeRecords) onEdit(hall, item); }} {...pointer}>
+                  onDoubleClick={() => void afterSave(() => onEdit(hall, item))} {...pointer}>
                   <span className="text-xs text-text-muted">{item.seats} мест</span>
                   <span className="max-w-full truncate text-sm font-semibold">{title}</span>
                 </button>
                 {editable && selected && <>
                   <div className="hall-editor-table-tools">
                     <button type="button" className="hall-editor-icon" aria-label={`Копировать стол · ${title}`}
-                      title="Копировать стол" disabled={!canChangeRecords} onClick={() => onCopy(hall, item)}>
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-                        <rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
-                      </svg>
+                      title="Копировать стол" disabled={!canChangeRecords} onClick={() => void afterSave(() => onCopy(hall, item))}>
+                      <CopyIcon />
                     </button>
                     <button type="button" className="hall-editor-icon" aria-label={`Изменить стол · ${title}`}
-                      title="Изменить стол" disabled={!canChangeRecords} onClick={() => onEdit(hall, item)}><IconEdit className="h-4 w-4" /></button>
+                      title="Изменить стол" disabled={!canChangeRecords} onClick={() => void afterSave(() => onEdit(hall, item))}><IconEdit className="h-4 w-4" /></button>
                     <button type="button" className="hall-editor-icon hover:text-danger" aria-label={`Удалить стол · ${title}`}
-                      title="Удалить стол" disabled={!canChangeRecords} onClick={() => onRemove(item)}><IconTrash className="h-4 w-4" /></button>
+                      title="Удалить стол" disabled={!canChangeRecords} onClick={() => void afterSave(() => onRemove(item))}><IconTrash className="h-4 w-4" /></button>
                   </div>
                   <button type="button" aria-label={`Изменить размер · ${title}`} disabled={!canEdit}
-                    className="floor-plan-resize absolute bottom-0 right-0 grid h-7 w-7 place-items-center rounded-lg border border-primary/30 bg-card text-link"
+                    className="floor-plan-resize absolute bottom-0 right-0 grid h-6 w-6 place-items-center rounded-lg border border-primary/30 bg-card text-link md:h-7 md:w-7"
                     onPointerDown={(event) => start(event, table, true)} onKeyDown={(event) => keyboard(event, table, true)} {...pointer}>
                     <span aria-hidden="true">↘</span>
                   </button>
@@ -194,12 +222,21 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
             {!placements.length && <p className="pointer-events-none absolute inset-x-6 top-9 text-center text-sm text-text-muted">В зале пока нет столов</p>}
           </div>
         </div>
+        {editable && selectedTable && <div className="hall-editor-selection md:hidden" role="group" aria-label={`Стол · ${selectedTitle}`}>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{selectedTitle}<span className="ml-1.5 font-normal text-text-muted">{selectedTable.seats} мест</span></span>
+          <button type="button" className="hall-editor-selection-action" disabled={!canChangeRecords}
+            onClick={() => void afterSave(() => onCopy(hall, selectedTable))}><CopyIcon /> Копия</button>
+          <button type="button" className="hall-editor-selection-action" disabled={!canChangeRecords}
+            onClick={() => void afterSave(() => onEdit(hall, selectedTable))}><IconEdit className="h-4 w-4" /> Изменить</button>
+          <button type="button" className="hall-editor-selection-action text-danger" aria-label={`Удалить стол · ${selectedTitle}`} disabled={!canChangeRecords}
+            onClick={() => void afterSave(() => onRemove(selectedTable))}><IconTrash className="h-4 w-4" /></button>
+        </div>}
         {editable && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3">
           <p role="status" className="text-sm text-text-muted">{draft ? 'Есть несохранённые изменения' : hall.floorPlanVersion ? 'Карта сохранена' : 'Автоматическая раскладка'}</p>
           {draft && <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary btn-md" disabled={!canDiscard}
               onClick={() => { setDraft(null); setError(''); }}>Отменить правки</button>
-            <button type="button" className="btn-primary btn-md" disabled={!activeDraft || !canEdit} onClick={submit}>
+            <button type="button" className="btn-primary btn-md" disabled={!activeDraft || !canEdit} onClick={() => void submit()}>
               {save.isPending ? 'Сохранение…' : 'Сохранить карту'}
             </button>
           </div>}

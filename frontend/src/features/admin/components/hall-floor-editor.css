@@ -80,8 +80,51 @@
   background: rgb(var(--edu-card));
   box-shadow: var(--edu-shadow-card);
 }
+.hall-editor-selection {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  padding: .5rem .75rem;
+  border-top: 1px solid rgb(var(--edu-border));
+  background: rgb(var(--edu-card));
+  animation: hall-editor-selection-in 220ms cubic-bezier(.2, .8, .3, 1) both;
+}
+
+.hall-editor-selection-action {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 .625rem;
+  border: 1px solid rgb(var(--edu-border));
+  border-radius: 10px;
+  font-size: .8125rem;
+  font-weight: 500;
+}
+
+.hall-editor-selection-action:active { background: rgb(var(--edu-primary) / .08); }
+.hall-editor-selection-action:disabled { opacity: .4; }
+
+@keyframes hall-editor-selection-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Phones: actions for the selected table live in the bar under the map, not on the small table itself. */
 @media (max-width: 767px) {
-  .hall-editor-table-tools .hall-editor-icon { width: 23px; height: 22px; }
-  .hall-editor-table[data-selected='true'] .floor-plan-drag { justify-content: flex-end; padding-bottom: 4px; }
-  .hall-editor-table[data-selected='true'] .floor-plan-drag span:first-child { display: none; }
+  .hall-editor-bar { min-height: 52px; padding: .5rem .75rem; }
+  .hall-editor-workarea { min-height: 16rem; max-height: max(20rem, calc(100dvh - 22rem)); padding: .5rem; }
+  .hall-editor-map { width: 100%; min-width: 17rem; }
+  .hall-editor-table-tools { display: none; }
+  .hall-editor-map .floor-plan-resize { width: 20px; height: 20px; right: -6px; bottom: -6px; font-size: 11px; }
+  .hall-editor-map .floor-plan-drag { gap: 0; padding-inline: 2px; }
+  .hall-editor-map .floor-plan-drag span:first-child { font-size: 10px; }
+  .hall-editor-map .floor-plan-drag span:last-child { font-size: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hall-editor-selection { animation: none; }
 }
