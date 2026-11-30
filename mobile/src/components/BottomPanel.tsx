@@ -120,8 +120,11 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
     const distance = Math.max(1, motion.travel.value - 24);
     const scaleX = interpolate(translateY, [0, distance], [1, 0.96], Extrapolation.CLAMP);
     const scaleY = interpolate(translateY, [-6, 0, distance], [1.015, 1, 0.92], Extrapolation.CLAMP);
-    return { opacity: motion.measured.value ? 1 : 0, transformOrigin: 'bottom center',
-      transform: [{ translateY }, { scaleX }, { scaleY }] };
+    // Reanimated sends these transforms directly to the native view. Offset the
+    // scale around its center so the radio's bottom edge stays at its origin.
+    const bottomAlignedY = translateY + distance * (1 - scaleY) / 2;
+    return { opacity: motion.measured.value ? 1 : 0,
+      transform: [{ translateY: bottomAlignedY }, { scaleX }, { scaleY }] };
   });
   const backdrop = useAnimatedStyle(() => ({
     opacity: persistent ? 0 : 0.28 * (1 - Math.min(1, Math.max(0, motion.offset.value / motion.travel.value))),
