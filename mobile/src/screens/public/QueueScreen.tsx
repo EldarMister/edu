@@ -41,7 +41,6 @@ export function QueueScreen() {
   const params = useRoute<RouteProp<RootStackParamList, 'Queue'>>().params ?? {};
   const { width } = useWindowDimensions();
   const tablet = width >= 640;
-  const narrow = width < 480;
   const q = useQuery({
     queryKey: ['queue', params.code, params.cafe],
     queryFn: async () => (await axios.get<QueueBoard>(`${API_BASE}/queue`, {
@@ -104,21 +103,20 @@ export function QueueScreen() {
         </View>
       </View>
       <View style={styles.columns}>
-        <QueueColumn board={q.data} orders={q.data.preparing} now={now} side="preparing" tablet={tablet} narrow={narrow} />
-        <QueueColumn board={q.data} orders={q.data.ready} now={now} side="ready" tablet={tablet} narrow={narrow} />
+        <QueueColumn board={q.data} orders={q.data.preparing} now={now} side="preparing" tablet={tablet} />
+        <QueueColumn board={q.data} orders={q.data.ready} now={now} side="ready" tablet={tablet} />
       </View>
       <Text style={[styles.footer, tablet && styles.footerTablet]} translate>Очередь заказов</Text>
     </View>}
   </SafeAreaView>;
 }
 
-function QueueColumn({ board, orders, now, side, tablet, narrow }: {
+function QueueColumn({ board, orders, now, side, tablet }: {
   board: QueueBoard;
   orders: QueueOrder[];
   now: number;
   side: 'preparing' | 'ready';
   tablet: boolean;
-  narrow: boolean;
 }) {
   const ready = side === 'ready';
   return <View style={[styles.column, !ready && styles.columnBorder]}>
@@ -129,14 +127,14 @@ function QueueColumn({ board, orders, now, side, tablet, narrow }: {
         const highlight = ready && index === 0;
         const since = Date.parse(ready ? order.updatedAt : order.createdAt);
         const elapsed = Number.isFinite(since) ? Math.max(0, Math.floor((now - since) / 60_000)) : 0;
-        return <View key={order.id} style={[styles.row, narrow && styles.rowNarrow, tablet && styles.rowTablet, highlight && styles.highlight]}>
+        return <View key={order.id} style={[styles.row, tablet && styles.rowTablet, highlight && styles.highlight]}>
             <View style={[styles.rowInfo, tablet && styles.rowInfoTablet]}>
-              <Text numberOfLines={1} style={[styles.time, narrow && styles.timeNarrow, tablet && styles.timeTablet, highlight && styles.highlightTime]}>
+              <Text numberOfLines={1} style={[styles.time, tablet && styles.timeTablet, highlight && styles.highlightTime]}>
                 {elapsed > 0 ? <>{elapsed} <Text translate>мин</Text></> : <Text translate>сейчас</Text>}
               </Text>
-              <Text numberOfLines={1} style={[styles.status, narrow && styles.statusNarrow, tablet && styles.statusTablet, highlight && styles.highlightStatus]} translate={!!STATUS[order.status]}>{STATUS[order.status] ?? order.status}</Text>
+              <Text numberOfLines={1} style={[styles.status, tablet && styles.statusTablet, highlight && styles.highlightStatus]} translate={!!STATUS[order.status]}>{STATUS[order.status] ?? order.status}</Text>
             </View>
-            <Text numberOfLines={1} style={[styles.number, narrow && styles.numberNarrow, tablet && styles.numberTablet, ready && styles.readyNumber, highlight && styles.white]}>{String(board.mode === 'table' ? order.tableNumber : order.orderNumber).padStart(2, '0')}</Text>
+            <Text numberOfLines={1} style={[styles.number, tablet && styles.numberTablet, ready && styles.readyNumber, highlight && styles.white]}>{String(board.mode === 'table' ? order.tableNumber : order.orderNumber).padStart(2, '0')}</Text>
           </View>;
       })}
     </ScrollView>}
@@ -166,18 +164,14 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   rows: { flexGrow: 1 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, borderBottomWidth: 1, borderBottomColor: colors.border, paddingHorizontal: 24, paddingVertical: 16 },
-  rowNarrow: { gap: 6, paddingHorizontal: 8 },
   rowTablet: { gap: 16, paddingHorizontal: 40, paddingVertical: 20 },
-  rowInfo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: 16 },
+  rowInfo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: 16, overflow: 'hidden' },
   rowInfoTablet: { gap: 24 },
   time: { width: 64, flexShrink: 0, fontSize: 14, fontWeight: '500', fontVariant: ['tabular-nums'], color: colors.textMuted },
-  timeNarrow: { width: 40, fontSize: 11 },
   timeTablet: { width: 80, fontSize: 16 },
   status: { flex: 1, minWidth: 0, fontSize: 16, color: colors.textSecondary },
-  statusNarrow: { fontSize: 12 },
   statusTablet: { fontSize: 20 },
   number: { flexShrink: 0, color: colors.textPrimary, fontSize: 36, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -1 },
-  numberNarrow: { fontSize: 34 },
   numberTablet: { fontSize: 60 },
   readyNumber: { color: colors.success },
   highlight: { backgroundColor: colors.success },
