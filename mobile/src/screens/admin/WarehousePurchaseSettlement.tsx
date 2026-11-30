@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { StyleSheet } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
@@ -9,6 +9,7 @@ import { ActivityIndicator, View } from '@/components/themed';
 import { Alert, Text } from '@/components/typography';
 import { Button, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
+import { parseMoney } from '@/features/finance/format';
 import { apiError } from '@/lib/api';
 import type { Purchase } from '@/services/api/warehouse';
 import { usePurchaseSettlementAccounts, usePurchaseSettlementMutations } from '@/services/api/warehousePurchasing';
@@ -30,6 +31,7 @@ export function usePurchaseSettlementAllowed() {
 /** PWA PurchaseSettlementPanel: paid amount, debt, payments and the actions for a posted supply. */
 export function WarehousePurchaseSettlement({ purchase, openPayment = false }: { purchase: Purchase; openPayment?: boolean }) {
   const allowed = usePurchaseSettlementAllowed();
+  const wide = useWindowDimensions().width >= 640;
   const [action, setAction] = useState<Action | null>(openPayment && allowed && (purchase.debtAmount ?? 0) > 0 ? { kind: 'pay' } : null);
   if (purchase.status !== 'completed') return null;
   const unknown = purchase.paymentStatus === 'untracked';
@@ -42,9 +44,9 @@ export function WarehousePurchaseSettlement({ purchase, openPayment = false }: {
       </View>
     </View>
     {unknown ? <Text style={styles.muted} translate>По этой поставке нет подтверждённых данных об оплате.</Text> : <View style={styles.grid}>
-      <Value label="Оплачено" value={purchase.paidAmount == null ? '—' : balanceMoney(purchase.paidAmount)} />
-      <Value label="Задолженность" value={purchase.debtAmount == null ? '—' : balanceMoney(purchase.debtAmount)} />
-      {(purchase.creditAmount ?? 0) > 0 ? <Value label="Переплата" value={balanceMoney(purchase.creditAmount!)} /> : null}
+      <Value wide={wide} label="Оплачено" value={purchase.paidAmount == null ? '—' : balanceMoney(purchase.paidAmount)} />
+      <Value wide={wide} label="Задолженность" value={purchase.debtAmount == null ? '—' : balanceMoney(purchase.debtAmount)} />
+      {(purchase.creditAmount ?? 0) > 0 ? <Value wide={wide} label="Переплата" value={balanceMoney(purchase.creditAmount!)} /> : null}
     </View>}
     {purchase.reconciliation ? <Text style={styles.muted}>Подтверждено при сверке {warehouseTimeDisplay(purchase.reconciliation.createdAt)}: {balanceMoney(purchase.reconciliation.paidAmount)}. {purchase.reconciliation.description}{purchase.reconciliation.userName ? ` · ${purchase.reconciliation.userName}` : ''}</Text> : null}
     {purchase.payments?.length ? <View style={styles.list}>
@@ -64,15 +66,17 @@ export function WarehousePurchaseSettlement({ purchase, openPayment = false }: {
   </View>;
 }
 
-function Value({ label, value }: { label: string; value: string }) {
-  return <View style={styles.cell}><Text style={styles.muted} translate>{label}</Text><Text style={styles.value}>{value}</Text></View>;
+function Value({ label, value, wide }: { label: string; value: string; wide: boolean }) {
+  return <View style={[styles.cell, wide && styles.cellWide]}><Text style={styles.muted} translate>{label}</Text><Text style={styles.value}>{value}</Text></View>;
 }
 
 type Line = { id: string; accountId: string; amount: string; date: WarehouseLocalTime; specifyDate: boolean; note: string };
 const newLine = (amount = ''): Line => ({ id: randomUUID(), accountId: '', amount, date: warehouseLocalTime(), specifyDate: false, note: '' });
-const parseAmount = (value: string) => Number(value.trim().replace(',', '.'));
+const toCents = (value: number) => Math.round(value * 100);
 
 function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; action: Action; onClose: () => void }) {
+  const wide = useWindowDimensions().width >= 640;
+  const submitting = useRef(false);
   const [requestKey] = useState(() => randomUUID());
   const [lines, setLines] = useState(() => [newLine(purchase.debtAmount ? String(purchase.debtAmount) : '')]);
   const [paid, setPaid] = useState('');
@@ -84,11 +88,12 @@ function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; a
   const notify = useNotifications((state) => state.push);
   const pending = mutations.pay.isPending || mutations.reconcile.isPending || mutations.reverse.isPending;
   const accounts = query.data ?? [];
-  const total = lines.reduce((sum, line) => sum + Math.round((parseAmount(line.amount) || 0) * 100), 0) / 100;
+  const totalCents = lines.reduce((sum, line) => sum + toCents(parseMoney(line.amount) ?? 0), 0);
+  const paymentReady = !query.isPending && !query.isError && accounts.length > 0;
   const title = action.kind === 'pay' ? 'Оплата поставки' : action.kind === 'reconcile' ? 'Сверка оплаты' : 'Отмена платежа';
 
   function close() {
-    if (pending) return;
+    if (pending || submitting.current) return;
     if (!dirty) { onClose(); return; }
     Alert.alert('Закрыть форму и отменить изменения?', '', [
       { text: 'Продолжить', style: 'cancel' }, { text: 'Закрыть', style: 'destructive', onPress: onClose },
@@ -99,25 +104,33 @@ function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; a
     setLines((current) => current.map((row) => row.id === id ? { ...row, ...patch } : row));
   }
   async function submit() {
-    if (pending) return;
+    if (pending || submitting.current) return;
     setError('');
+    submitting.current = true;
     try {
       if (action.kind === 'pay') {
-        if (!accounts.length || lines.some((line) => !(parseAmount(line.amount) > 0) || (line.specifyDate && !warehouseDateTimeIso(line.date)))) {
+        const now = Date.now();
+        const accountIds = new Set(accounts.map(({ id }) => id));
+        const payments = lines.flatMap((line) => {
+          const accountId = line.accountId || accounts[0]?.id;
+          const amount = parseMoney(line.amount);
+          const occurredAt = line.specifyDate ? warehouseDateTimeIso(line.date) : undefined;
+          if (!accountId || !accountIds.has(accountId) || amount == null || amount <= 0 ||
+            line.specifyDate && (!occurredAt || Date.parse(occurredAt) > now)) return [];
+          return [{ accountId, amount, occurredAt, note: line.note.trim() }];
+        });
+        if (!paymentReady || payments.length !== lines.length) {
           setError('Проверьте счёт, сумму и дату каждого платежа.');
           return;
         }
-        if (total > (purchase.debtAmount ?? 0)) {
+        if (totalCents > toCents(purchase.debtAmount ?? 0)) {
           setError('Сумма платежей превышает задолженность.');
           return;
         }
-        await mutations.pay.mutateAsync({ requestKey, payments: lines.map((line) => ({
-          accountId: line.accountId || accounts[0].id, amount: parseAmount(line.amount),
-          occurredAt: line.specifyDate ? warehouseDateTimeIso(line.date) : undefined, note: line.note.trim(),
-        })) });
+        await mutations.pay.mutateAsync({ requestKey, payments });
       } else if (action.kind === 'reconcile') {
-        const amount = parseAmount(paid);
-        if (!paid.trim() || !(amount >= 0) || amount > purchase.totalAmount || !reason.trim()) {
+        const amount = parseMoney(paid);
+        if (amount == null || amount < 0 || toCents(amount) > toCents(purchase.totalAmount) || !reason.trim()) {
           setError('Проверьте сумму и основание сверки.');
           return;
         }
@@ -131,14 +144,18 @@ function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; a
       onClose();
     } catch (failure) {
       setError(apiError(failure));
+    } finally {
+      submitting.current = false;
     }
   }
 
-  return <BottomSheet visible title={title} presentation="center" hideHandle onClose={close}
+  return <BottomSheet visible title={title} presentation={wide ? 'dialog' : 'bottom'} centerInViewport={wide} hideHandle={wide} onClose={close}
+    maxHeight="92%" dismissible={!pending}
+    panelStyle={wide ? { maxWidth: action.kind === 'pay' ? 512 : 448, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 } : undefined}
     footer={<View style={styles.footer}>
       <Button title="Закрыть" size="md" variant="secondary" disabled={pending} onPress={close} />
       <Button title={pending ? 'Сохранение…' : action.kind === 'reverse' ? 'Отменить платёж' : 'Сохранить'} size="md"
-        disabled={pending || (action.kind === 'pay' && !accounts.length)} onPress={() => void submit()} />
+        disabled={pending || (action.kind === 'pay' && !paymentReady)} onPress={() => void submit()} />
     </View>}>
     <AnchoredSelectScope>
     <SheetScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
@@ -150,20 +167,24 @@ function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; a
         </View> : !accounts.length ? <Text style={styles.value} translate>Доступных счетов нет.</Text> : <>
           {lines.map((line, index) => <View key={line.id} style={styles.fieldset}>
             <Text style={styles.muted}>Платёж {index + 1}</Text>
-            <Select title={`Счёт ${index + 1}`} value={line.accountId || accounts[0].id} disabled={pending}
-              options={accounts.map(({ id, name }) => ({ value: id, label: name, translate: false }))} onChange={(accountId) => update(line.id, { accountId })} />
-            <Field accessibilityLabel={`Сумма платежа ${index + 1}`} placeholder="Сумма, сом" keyboardType="decimal-pad" value={line.amount}
-              editable={!pending} onChangeText={(amount) => update(line.id, { amount })} />
+            <View style={[styles.lineFields, wide && styles.lineFieldsWide]}>
+              <View style={wide ? styles.flex : undefined}>
+                <Select title={`Счёт ${index + 1}`} value={line.accountId || accounts[0].id} disabled={pending}
+                  options={accounts.map(({ id, name }) => ({ value: id, label: name, translate: false }))} onChange={(accountId) => update(line.id, { accountId })} />
+              </View>
+              <Field accessibilityLabel={`Сумма платежа ${index + 1}`} placeholder="Сумма, сом" keyboardType="decimal-pad" value={line.amount}
+                containerStyle={wide ? styles.flex : undefined} editable={!pending} onChangeText={(amount) => update(line.id, { amount })} />
+            </View>
             <Field accessibilityLabel={`Комментарий к платежу ${index + 1}`} placeholder="Комментарий" value={line.note} maxLength={500}
               editable={!pending} onChangeText={(note) => update(line.id, { note })} />
-            <FastPressable accessibilityRole="checkbox" accessibilityState={{ checked: line.specifyDate }} style={styles.check}
+            <FastPressable accessibilityRole="checkbox" accessibilityState={{ checked: line.specifyDate, disabled: pending }} disabled={pending} style={styles.check}
               onPress={() => update(line.id, { specifyDate: !line.specifyDate })}>
               <View style={[styles.box, line.specifyDate && styles.boxChecked]}>{line.specifyDate ? <PwaIcon name="check" size={12} color={colors.white} /> : null}</View>
               <Text style={styles.value} translate>Указать дату и время оплаты</Text>
             </FastPressable>
             {line.specifyDate ? <WarehouseDateTimeField label={`Дата платежа ${index + 1}, Бишкек`} value={line.date} limitToToday
               disabled={pending} onChange={(date) => update(line.id, { date })} /> : null}
-            {lines.length > 1 ? <FastPressable accessibilityRole="button" style={styles.textButton} onPress={() => {
+            {lines.length > 1 ? <FastPressable accessibilityRole="button" disabled={pending} style={styles.textButton} onPress={() => {
               setDirty(true);
               setLines((current) => current.filter(({ id }) => id !== line.id));
             }}><Text style={styles.danger} translate>Убрать строку</Text></FastPressable> : null}
@@ -173,7 +194,7 @@ function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; a
               setDirty(true);
               setLines((current) => [...current, newLine()]);
             }}><Text style={styles.link} translate>Добавить счёт</Text></FastPressable>
-            <Text style={styles.strong}>Всего {balanceMoney(total)}</Text>
+            <Text style={styles.strong}>Всего {balanceMoney(totalCents / 100)}</Text>
           </View>
         </>}
       </> : <>
@@ -197,7 +218,8 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   title: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
   grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
-  cell: { width: '33%', minWidth: 120, gap: 2 },
+  cell: { width: '50%', gap: 2 },
+  cellWide: { width: '33%' },
   list: { borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 12 },
   payment: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
@@ -211,6 +233,8 @@ const styles = StyleSheet.create({
   footer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
   body: { gap: spacing.sm },
   fieldset: { gap: 8, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: colors.border },
+  lineFields: { gap: 8 },
+  lineFieldsWide: { flexDirection: 'row' },
   check: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 },
   box: { width: 18, height: 18, borderRadius: 4, borderWidth: 1, borderColor: colors.textMuted, alignItems: 'center', justifyContent: 'center' },
   boxChecked: { backgroundColor: colors.primary, borderColor: colors.primary },

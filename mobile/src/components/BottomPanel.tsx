@@ -28,6 +28,7 @@ export type BottomPanelProps = {
   expanded?: boolean; fullScreen?: boolean; dismissible?: boolean; persistent?: boolean; containerHeight?: number;
   handlePlacement?: 'outside' | 'inside'; hideHeader?: boolean; hideHandle?: boolean; draggable?: boolean; bodyDraggable?: boolean;
   inline?: boolean; contentKey?: string; presentation?: 'bottom' | 'center' | 'dialog';
+  centerInViewport?: boolean;
   ownerKey?: string;
   bodyStyle?: ViewStyle; panelStyle?: ViewStyle; footerStyle?: ViewStyle;
   maxHeight?: ViewStyle['maxHeight']; bottomInset?: number; paddingBottomInset?: number;
@@ -172,7 +173,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
           <FastPressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Закрыть панель" handExclude={handPanelRef} />
         </Animated.View> : null}
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={container.y}
-          pointerEvents="box-none" style={[styles.viewport,
+          pointerEvents="box-none" style={[styles.viewport, centered && content.centerInViewport && styles.centered,
             { bottom: (content.bottomInset ?? 0) + overlap, paddingTop: topGap }]}>
           <Animated.View ref={handPanelRef} collapsable={false} accessibilityViewIsModal={!persistent && active}
             accessibilityElementsHidden={!active} importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
