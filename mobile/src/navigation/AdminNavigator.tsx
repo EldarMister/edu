@@ -151,7 +151,9 @@ function AdminWorkspace() {
   const warehouseEntries = React.useMemo(() => warehouseAccess
     ? warehouseNavigation(canAction, locations.data?.locations.length ?? 0, policy.data, !canEditSection('warehouse')) : [],
   [canAction, canEditSection, locations.data?.locations.length, policy.data, warehouseAccess]);
-  const currentMenu = menuEntries.find((entry) => entry.key === menuView) ?? menuEntries[0];
+  const menuNavigationView = menuView === 'ingredientCategories' ? 'categories' : menuView;
+  const currentMenu = menuEntries.find((entry) => entry.key === menuNavigationView) ?? menuEntries[0];
+  const menuScreenView = menuView === 'ingredientCategories' && warehouseAccess ? menuView : currentMenu?.key;
   const currentWarehouse = warehouseEntries.find((entry) => entry.key === warehouseView) ?? warehouseEntries[0];
   // PWA PERSONNEL_NAV: positions for the owner, shifts for whoever may close shifts.
   const staffEntries = React.useMemo(() => canSection('staff') ? staffNavigation(isOwner, canAction('closeShift')) : [],
@@ -183,7 +185,8 @@ function AdminWorkspace() {
     setSection(requested);
     setCollapsedGroup(null);
     const entry = workspaces[requested as Group]?.find(({ key }) => key === requestedView);
-    if (entry?.section === 'menu') setMenuView(entry.key);
+    if (requested === 'menu' && requestedView === 'ingredientCategories') setMenuView('ingredientCategories');
+    else if (entry?.section === 'menu') setMenuView(entry.key);
     if (entry?.section === 'requests') setRequestView(entry.key);
     if (requested === 'staff') setStaffView(entry?.section === 'staff' ? entry.key : 'employees');
     if (entry?.section === 'warehouse') setWarehouseView(entry.key);
@@ -321,7 +324,7 @@ function AdminWorkspace() {
     ) : section === 'tables' ? (
       <TablesScreen view={tablesView} onViewChange={setTablesView} />
     ) : section === 'menu' ? (
-      <MenuScreen view={currentMenu?.key ?? 'goods'} />
+      <MenuScreen view={menuScreenView ?? 'goods'} />
     ) : section === 'warehouse' ? (
       <WarehouseScreen view={currentWarehouse?.key ?? 'balances'} />
     ) : section === 'staff' ? (
@@ -341,7 +344,7 @@ function AdminWorkspace() {
     ) : null
   // selectStatistics only reads state that is already a dependency.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [currentMenu?.key, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
+  ), [menuScreenView, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
     statsGroup, currentFinanceView, currentRequest?.key, settingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter]);
 
   // PWA currentViewLabel: the open workspace names the page.
