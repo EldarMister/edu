@@ -3,7 +3,7 @@ import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { WorkspacePending } from '../admin/components/WorkspacePending';
 import { Toggle } from '@/components/Toggle';
 import { Select } from '@/components/Select';
-import { CashShiftSettings } from './CashShiftControls';
+import { CashHandoverSetting, CashShiftSettings } from './CashShiftControls';
 import { API_URL, apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
@@ -296,6 +296,7 @@ function CafeSettings() {
             </Field>
             {isOwner && <CashShiftSettings collectionAccountId={form.cashCollectionAccountId}
               onCollectionAccountChange={(value) => set('cashCollectionAccountId', value)} />}
+            {isOwner && <CashHandoverSetting />}
             <div className="space-y-1 py-2">
               <label className="flex items-center gap-2 font-medium">
                 <input type="checkbox" checked={form.workShiftApprovalRequired}

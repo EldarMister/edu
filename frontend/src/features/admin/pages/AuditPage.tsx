@@ -1,6 +1,7 @@
 import { ReportPeriodFilter, type PeriodPreset } from './warehouse/ReportPeriodFilter';
 import { warehouseDay, warehousePeriodRange } from './warehouse/warehouse-period';
 import { useState } from 'react';
+import { Select } from '@/components/Select';
 import { WorkspacePending } from '../components/WorkspacePending';
 import { timeHM } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -47,6 +48,38 @@ const ACTION_LABELS: Record<string, string> = {
   SALARY_ACCRUAL_CANCELLED: 'Отмена начисления зарплаты',
   SALARY_PAYMENT_REVERSED: 'Отмена выплаты зарплаты',
   SETTINGS_UPDATED: 'Изменение настроек',
+};
+
+const ENTITY_LABELS: Record<string, string> = {
+  ORDER: 'Заказ',
+  TABLE: 'Стол',
+  MENU_ITEM: 'Позиция меню',
+  CATEGORY: 'Категория',
+  STAFF: 'Сотрудник',
+  STAFF_SHIFT: 'Рабочая смена',
+  POSITION: 'Должность',
+  SETTINGS: 'Настройки',
+  FINANCE_TRANSACTION: 'Транзакция',
+  FINANCE_ACCOUNT: 'Счёт',
+  SALARY_ACCRUAL: 'Начисление зарплаты',
+  WAREHOUSE_DOCUMENT: 'Складской документ',
+};
+
+/** Подписи для полей подробностей; неизвестные ключи показываются как есть. */
+const FIELD_LABELS: Record<string, string> = {
+  amount: 'Сумма', finalAmount: 'Итог заказа', method: 'Способ оплаты', reason: 'Причина', tableNumber: 'Стол',
+  itemsCount: 'Позиций', source: 'Источник', dishName: 'Блюдо', variantName: 'Вариант', price: 'Цена', name: 'Название',
+  quantity: 'Количество', seats: 'Мест', number: 'Номер', isActive: 'Активен', role: 'Роль', phone: 'Телефон',
+  passwordChanged: 'Пароль изменён', historyRetained: 'История сохранена', hadOrderHistory: 'Была история заказов',
+  cashHanded: 'Сдано наличных', date: 'Дата', previous: 'Было', revision: 'Ревизия', strategy: 'Способ',
+  dishes: 'Блюда', moved: 'Перенесено', children: 'Подкатегории', transferred: 'Передано', items: 'Позиции',
+  status: 'Статус', comment: 'Комментарий', note: 'Комментарий', description: 'Описание', categoryId: 'Категория',
+};
+
+const VALUE_LABELS: Record<string, string> = {
+  cash: 'Наличные', card: 'Карта', qr: 'QR-код', mixed: 'Смешанная', waiter: 'Официант', delivery: 'Доставка',
+  pickup: 'Самовывоз', food_cost: 'Фудкост', delete: 'Удалить', move: 'Перенести',
+  OWNER: 'Владелец', ADMIN: 'Администратор', WAITER: 'Официант', KITCHEN: 'Кухня', BAR: 'Бар',
 };
 
 /** Цветовой тон по типу действия (важные/деструктивные — красным). */
@@ -114,32 +147,16 @@ export function AuditPage() {
             }} />
         </Field>
         <Field label={tr('Сотрудник')}>
-          <select
-            className="input h-10"
-            value={userId}
-            onChange={(e) => resetTo1(setUserId)(e.target.value)}
-          >
-            <option value="">{tr('Все')}</option>
-            {filtersQ.data?.users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </select>
+          <Select ariaLabel={tr('Сотрудник')} className="h-10 w-full sm:w-56" searchable value={userId}
+            onChange={resetTo1(setUserId)}
+            options={[{ value: '', label: tr('Все сотрудники') },
+              ...(filtersQ.data?.users ?? []).map((u) => ({ value: u.id, label: u.name }))]} />
         </Field>
         <Field label={tr('Тип действия')}>
-          <select
-            className="input h-10"
-            value={actionType}
-            onChange={(e) => resetTo1(setActionType)(e.target.value)}
-          >
-            <option value="">{tr('Все')}</option>
-            {filtersQ.data?.actionTypes.map((a) => (
-              <option key={a} value={a}>
-                {ACTION_LABELS[a] ?? a}
-              </option>
-            ))}
-          </select>
+          <Select ariaLabel={tr('Тип действия')} className="h-10 w-full sm:w-72" searchable value={actionType}
+            onChange={resetTo1(setActionType)}
+            options={[{ value: '', label: tr('Все действия') },
+              ...(filtersQ.data?.actionTypes ?? []).map((a) => ({ value: a, label: tr(ACTION_LABELS[a] ?? a) }))]} />
         </Field>
         {hasFilters && (
           <button className="btn-secondary btn-md h-10" onClick={clearFilters}>
@@ -189,45 +206,127 @@ export function AuditPage() {
   );
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+function formatValue(value: unknown, key?: string): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'Да' : 'Нет';
+  if (typeof value === 'number') {
+    return ['amount', 'finalAmount', 'price', 'cashHanded', 'previous'].includes(key ?? '')
+      ? `${value.toLocaleString('ru-RU')} с` : value.toLocaleString('ru-RU');
+  }
+  if (typeof value === 'string') {
+    if (VALUE_LABELS[value]) return VALUE_LABELS[value];
+    if (/^\d{4}-\d{2}-\d{2}T/.test(value)) return new Date(value).toLocaleString('ru-RU', { timeZone: 'Asia/Bishkek' });
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (value.every((entry) => typeof entry !== 'object' || entry === null)) return value.map((entry) => formatValue(entry)).join(', ');
+    return `${value.length} шт.`;
+  }
+  if (isRecord(value)) {
+    return Object.entries(value).map(([k, v]) => `${FIELD_LABELS[k] ?? k}: ${formatValue(v, k)}`).join(', ');
+  }
+  return String(value);
+}
+
+// Technical identifiers are noise in a journal meant for people.
+const hiddenKey = (key: string) => /(^id$|Id$|Ids$|^cafeId$|^updatedAt$|^createdAt$)/.test(key);
+
+/** Поля, которые изменились: было → стало. */
+function changesOf(oldValue: unknown, newValue: unknown) {
+  if (!isRecord(oldValue) && !isRecord(newValue)) {
+    if (oldValue === undefined && newValue === undefined) return [];
+    if (oldValue === null && newValue === null) return [];
+    return [{ key: 'value', label: 'Значение', from: formatValue(oldValue), to: formatValue(newValue) }];
+  }
+  const before = isRecord(oldValue) ? oldValue : {};
+  const after = isRecord(newValue) ? newValue : {};
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((key) => !hiddenKey(key) && JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+    .map((key) => ({ key, label: FIELD_LABELS[key] ?? key, from: formatValue(before[key], key), to: formatValue(after[key], key) }));
+}
+
 function AuditRow({ log }: { log: AuditLogEntry }) {
   const tr = useT();
+  const [open, setOpen] = useState(false);
   const date = new Date(log.createdAt);
   const amount = typeof log.metadata?.amount === 'number' ? (log.metadata.amount as number) : null;
+  const changes = changesOf(log.oldValue, log.newValue);
+  const details = Object.entries(log.metadata ?? {}).filter(([key, value]) => !hiddenKey(key) && value !== null && value !== undefined && value !== '');
 
   return (
-    <li className="flex flex-col gap-1.5 p-4 sm:flex-row sm:items-start sm:gap-4">
-      <div className="shrink-0 text-sm text-text-muted sm:w-32">
-        <div>{date.toLocaleDateString('ru-RU')}</div>
-        <div className="font-medium text-text-secondary">{timeHM(log.createdAt)}</div>
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${actionTone(log.actionType)}`}>
-            {ACTION_LABELS[log.actionType] ?? log.actionType}
-          </span>
-          <span className="text-sm font-medium text-text-primary">{log.userName ?? '—'}</span>
-          {log.userRole && (
-            <span className="text-xs text-text-muted">
-              {tr(ROLE_LABELS[log.userRole] ?? log.userRole)}
+    <li>
+      <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)}
+        className="flex w-full flex-col gap-1.5 p-4 text-left transition-colors hover:bg-background/60 sm:flex-row sm:items-start sm:gap-4">
+        <div className="shrink-0 text-sm text-text-muted sm:w-32">
+          <div>{date.toLocaleDateString('ru-RU')}</div>
+          <div className="font-medium text-text-secondary">{timeHM(log.createdAt)}</div>
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${actionTone(log.actionType)}`}>
+              {tr(ACTION_LABELS[log.actionType] ?? log.actionType)}
             </span>
-          )}
+            <span className="text-sm font-medium text-text-primary">{log.userName ?? '—'}</span>
+            {log.userRole && (
+              <span className="text-xs text-text-muted">
+                {tr(ROLE_LABELS[log.userRole] ?? log.userRole)}
+              </span>
+            )}
+            {changes.length > 0 && <span className="rounded-md bg-background px-1.5 py-0.5 text-[11px] text-text-muted">
+              {tr('Изменено полей')}: {changes.length}
+            </span>}
+          </div>
+          <p className="mt-1 text-sm text-text-secondary">{log.description ?? '—'}</p>
         </div>
-        <p className="mt-1 text-sm text-text-secondary">{log.description ?? '—'}</p>
-      </div>
-      {amount !== null && (
-        <div className="shrink-0 text-right text-sm font-semibold text-text-primary sm:w-28">
-          {amount} с
+        <div className="flex shrink-0 items-center gap-3 sm:w-36 sm:justify-end">
+          {amount !== null && <span className="text-sm font-semibold text-text-primary">{amount.toLocaleString('ru-RU')} с</span>}
+          <svg className={`h-4 w-4 text-text-muted transition-transform duration-200 ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
         </div>
-      )}
+      </button>
+      {open && <div className="workspace-enter mx-4 mb-4 grid gap-3 rounded-xl border border-border bg-background/50 p-3 text-sm sm:ml-40">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+          <dt className="text-text-muted">{tr('Время')}</dt>
+          <dd>{date.toLocaleString('ru-RU', { timeZone: 'Asia/Bishkek', dateStyle: 'long', timeStyle: 'medium' })}</dd>
+          <dt className="text-text-muted">{tr('Объект')}</dt>
+          <dd>{tr(ENTITY_LABELS[log.entityType] ?? log.entityType)}</dd>
+        </dl>
+        {changes.length > 0 && <div>
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-text-muted">{tr('Что изменилось')}</p>
+          <ul className="grid gap-1">
+            {changes.map((change) => <li key={change.key} className="grid gap-x-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
+              <span className="text-text-muted">{tr(change.label)}</span>
+              <span className="min-w-0 break-words">
+                <span className="text-danger line-through decoration-danger/50">{change.from}</span>
+                <span className="mx-1.5 text-text-muted">→</span>
+                <span className="font-medium text-success">{change.to}</span>
+              </span>
+            </li>)}
+          </ul>
+        </div>}
+        {details.length > 0 && <div>
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-text-muted">{tr('Подробности')}</p>
+          <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[10rem_minmax(0,1fr)]">
+            {details.map(([key, value]) => <div key={key} className="contents">
+              <dt className="text-text-muted">{tr(FIELD_LABELS[key] ?? key)}</dt>
+              <dd className="min-w-0 break-words">{formatValue(value, key)}</dd>
+            </div>)}
+          </dl>
+        </div>}
+        {!changes.length && !details.length && <p className="text-text-muted">{tr('Дополнительных данных нет')}</p>}
+      </div>}
     </li>
   );
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex flex-col gap-1 text-xs text-text-muted">
+    <div className="flex flex-col gap-1 text-xs text-text-muted">
       {label}
       {children}
-    </label>
+    </div>
   );
 }

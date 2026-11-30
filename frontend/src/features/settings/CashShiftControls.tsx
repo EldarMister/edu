@@ -9,7 +9,8 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { api, apiError } from '@/lib/api';
 import { money } from '@/lib/format';
 import { useNotifications } from '@/store/notifications';
-import { cashShiftKey, financeKey, type CashShift } from '@/features/admin/pages/finance/api';
+import { cashShiftKey, financeKey, useCashHandover, useCashHandoverWrites, type CashShift } from '@/features/admin/pages/finance/api';
+import { financeDay } from '@/features/admin/pages/finance/finance-format';
 import { CashOperationDialog } from '@/features/admin/pages/finance/CashOperationDialog';
 import { useCashCollectionAccounts } from './api';
 
@@ -198,4 +199,23 @@ export function CashShiftForm({ current, onClose, endpoint = '/cash-shifts', onC
       {mutate.error && <p role="alert" className="text-sm text-danger">{apiError(mutate.error)}</p>}
     </form>
   </Modal>;
+}
+
+/** Owner setting: waiters' cash reaches the register only after the handover is confirmed (Финансы → Сдача наличных). */
+export function CashHandoverSetting() {
+  const today = financeDay();
+  const report = useCashHandover(today, today);
+  const { setEnabled } = useCashHandoverWrites();
+  const enabled = report.data?.enabled ?? false;
+  return <section className="card space-y-2 p-5">
+    <div className="flex items-center justify-between gap-4">
+      <h3 className="font-semibold text-text-primary">Принимать наличные от официантов вручную</h3>
+      <Toggle ariaLabel="Принимать наличные от официантов вручную" checked={enabled}
+        disabled={!report.data?.canConfigure || setEnabled.isPending} onChange={(value) => setEnabled.mutate(value)} />
+    </div>
+    <p className="text-sm text-text-secondary">
+      При включённом режиме наличные по новым чекам официантов поступают в кассу после подтверждения сдачи в «Финансы → Сдача наличных».
+    </p>
+    {(setEnabled.error || report.error) && <p role="alert" className="text-sm text-danger">{apiError(setEnabled.error ?? report.error)}</p>}
+  </section>;
 }
