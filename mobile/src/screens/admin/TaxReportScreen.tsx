@@ -5,11 +5,11 @@ import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
-import { Button, EmptyState, Loading } from '@/components/ui';
+import { Button, Loading } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { TAX_REPORT_ENDPOINT, TAX_REPORT_LABELS, TAX_TYPE_LABELS, useTaxReport } from '@/services/api/taxes';
-import { colors, spacing } from '@/theme';
+import { colors, radius, spacing } from '@/theme';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import { warehouseLocalTime } from '@/utils/warehouseTiming';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -92,8 +92,10 @@ export function TaxReportScreen() {
       {!!error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
       {report.isPending ? <Loading /> : report.isError ? <View style={styles.toolbar}>
         <Text style={styles.error}>{apiError(report.error)}</Text><Button title="Повторить" size="md" variant="secondary" onPress={() => void report.refetch()} />
-      </View> : rows.length ? <WarehouseDirectoryTable columns={columns} rows={rows} />
-        : <EmptyState text="За этот период нет операций с налогом" />}
+      </View> : <View style={styles.report}>
+        <WarehouseDirectoryTable columns={columns} rows={rows} />
+        {!rows.length ? <Text style={styles.empty} accessibilityLiveRegion="polite" translate>За этот период нет операций с налогом</Text> : null}
+      </View>}
     </ScrollView></AnchoredSelectScope>
   );
 }
@@ -102,5 +104,7 @@ const styles = StyleSheet.create({
   screen: { padding: spacing.lg, gap: spacing.md },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   heading: { color: colors.textMuted, fontSize: 13 },
+  report: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, overflow: 'hidden' },
+  empty: { paddingVertical: 40, paddingHorizontal: spacing.lg, textAlign: 'center', color: colors.textMuted },
   error: { color: colors.danger },
 });

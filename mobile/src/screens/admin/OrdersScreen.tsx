@@ -2,10 +2,10 @@ import { ORDER_TYPES } from '@/screens/waiter/orderRules';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { ActivityIndicator, View } from '@/components/themed';
 import React, { useState } from 'react';
-import { NativeScrollEvent, NativeSyntheticEvent, StyleSheet, useWindowDimensions } from 'react-native';
+import { NativeScrollEvent, NativeSyntheticEvent, StyleSheet, useWindowDimensions, type ViewStyle } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import { OrderStatusBadges } from '@/components/StatusBadge';
-import { Select } from '@/components/Select';
+import { AnchoredSelectScope, Select } from '@/components/Select';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Button } from '@/components/ui';
@@ -130,6 +130,7 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
   const t = useT();
   const readOnly = scope === 'terminal';
   const { width } = useWindowDimensions();
+  const compactFilters = width <= 480;
   const today = React.useMemo(() => warehouseLocalTime().date, []);
   const [tab, setTab] = useState(initialFilter?.tab ?? 'all');
   const [paymentMethod, setPaymentMethod] = useState(initialFilter?.paymentMethod ?? '');
@@ -199,21 +200,24 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
   const placeholder = summaryQ.isPending ? '…' : '—';
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = ordersQ;
 
+  const filterStyle = (preferredWidth: number): ViewStyle => ({
+    ...styles.control, width: compactFilters ? '100%' : width <= 800 ? Math.min(preferredWidth, 190) : preferredWidth,
+  });
   const filterControls: { key: OrderFilterKey; active: boolean; control: React.ReactNode }[] = [
     { key: 'period', active: period !== 'all', control: <ReportPeriodFilter preset={period} today={today} range={range}
       label={byClose ? 'Дата закрытия' : 'Период'} allCaption="За всё время" onPreset={setPeriod}
       onRange={(from, to) => { setCustom({ from, to }); setPeriod('custom'); }} /> },
-    { key: 'status', active: tab !== 'all', control: <Select style={{ ...styles.control, width: 158 }} title="Статус заказа"
+    { key: 'status', active: tab !== 'all', control: <Select style={filterStyle(158)} title="Статус заказа"
       value={tab} onChange={setTab} options={STATUS_OPTIONS} /> },
-    { key: 'type', active: !!orderType, control: <Select style={{ ...styles.control, width: 190 }} title="Тип заказа"
+    { key: 'type', active: !!orderType, control: <Select style={filterStyle(190)} title="Тип заказа"
       value={orderType} onChange={setOrderType} options={[{ value: '', label: 'Все типы заказов' }, ...ORDER_TYPES]} /> },
-    { key: 'payment', active: !!paymentMethod, control: <Select style={{ ...styles.control, width: 220 }} title="Способ оплаты"
+    { key: 'payment', active: !!paymentMethod, control: <Select style={filterStyle(220)} title="Способ оплаты"
       value={paymentMethod} onChange={setPaymentMethod} options={PAYMENT_OPTIONS} /> },
-    { key: 'waiter', active: !!waiterId, control: <Select style={{ ...styles.control, width: 188 }} title="Официант"
+    { key: 'waiter', active: !!waiterId, control: <Select style={filterStyle(188)} title="Официант"
       value={waiterId} onChange={setWaiterId} options={waiterOptions} /> },
-    { key: 'comments', active: !!comments, control: <Select style={{ ...styles.control, width: 176 }} title="Комментарии к чекам"
+    { key: 'comments', active: !!comments, control: <Select style={filterStyle(176)} title="Комментарии к чекам"
       value={comments} onChange={(value) => setComments(value as typeof comments)} options={COMMENT_OPTIONS} /> },
-    { key: 'sort', active: sort !== 'default', control: <Select style={{ ...styles.control, width: 177 }} title="Сортировка"
+    { key: 'sort', active: sort !== 'default', control: <Select style={filterStyle(177)} title="Сортировка"
       value={sort} onChange={setSort} options={SORT_OPTIONS} /> },
   ];
   // A filter stays visible while it narrows the list, like PWA FilterVisibility.
@@ -289,6 +293,7 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
           </> : null}
         </View>
 
+        <AnchoredSelectScope>
         <View style={styles.filters}>
           <ColumnMenu title="Отображать фильтры" align="start" onReset={() => {
             saveShownFilters(DEFAULT_FILTERS);
@@ -303,8 +308,10 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
                 if (!checked && active) clearFilter(key);
               }}>{FILTER_LABELS[key]}</ColumnCheckbox>)}
           </ColumnMenu>
-          {visibleFilters.map(({ key, control }) => <React.Fragment key={key}>{control}</React.Fragment>)}
-          <View style={[styles.searchWrap, width <= 480 && styles.searchFull]}>
+          {visibleFilters.map(({ key, control }) => compactFilters
+            ? <View key={key} style={styles.compactFilter}>{control}</View>
+            : <React.Fragment key={key}>{control}</React.Fragment>)}
+          <View style={[styles.searchWrap, compactFilters && styles.searchFull]}>
             <PwaIcon name="search" size={18} color="#64799E" />
             <TextInput style={styles.search} placeholder={t('Номер чека, блюдо или сотрудник')} placeholderTextColor="#93A3BE"
               accessibilityLabel={t('Поиск по заказам')} value={search} onChangeText={setSearch} />
@@ -313,6 +320,7 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
             </FastPressable> : null}
           </View>
         </View>
+        </AnchoredSelectScope>
 
         <View style={styles.tableCard}>
           {ordersQ.isLoading ? (
@@ -388,7 +396,8 @@ function OrderRow({ order, columns, scale, byClose, last, onOpen, onEdit, onCanc
   const t = useT();
   const date = byClose ? order.closedAt : order.createdAt;
   const offsite = order.source === 'delivery' || order.source === 'pickup';
-  const text = (key: OrderColumn, value: string, strong = false) => <Text key={key} numberOfLines={1}
+  const text = (key: OrderColumn, value: string, strong = false) => <Text key={key}
+    numberOfLines={key === 'table' || key === 'waiter' || key === 'payment' ? undefined : 1}
     style={[styles.td, strong && styles.tdStrong, key === 'amount' && styles.right, key === 'number' && styles.firstCell,
       { width: ORDER_COLUMNS[key].width * scale }]}>{value}</Text>;
   return (
@@ -409,8 +418,8 @@ function OrderRow({ order, columns, scale, byClose, last, onOpen, onEdit, onCanc
           <OrderStatusBadges order={order} size="sm" align="start" />
         </View>;
         return <View key={key} style={[styles.tdCell, styles.tdActions, { width }]}>
-          {onEdit ? <FastPressable onPress={onEdit} hitSlop={4} style={styles.rowIcon} accessibilityLabel="Изменить статус">
-            <AdminIcon name="edit" size={16} color={colors.textMuted} />
+          {onEdit ? <FastPressable onPress={onEdit} hitSlop={4} style={styles.rowAction} accessibilityLabel="Изменить статус">
+            <AdminIcon name="edit" size={16} color="#62789C" />
           </FastPressable> : null}
           {onCancel ? <FastPressable onPress={onCancel} hitSlop={4} style={styles.rowAction} accessibilityLabel="Отменить">
             <AdminIcon name="x" size={16} color="#62789C" />
@@ -531,6 +540,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center' },
   filterTriggerOpen: { borderColor: 'rgba(0, 91, 255, 0.55)', backgroundColor: 'rgba(0, 91, 255, 0.09)' },
   control: { height: 36, borderColor: '#DCE5F2', borderRadius: 8, maxWidth: '100%' },
+  compactFilter: { flexBasis: 118, flexGrow: 1, minWidth: 118, maxWidth: '100%' },
   searchWrap: { flexGrow: 1, flexBasis: 205, minWidth: 195, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, paddingRight: 8,
     height: 36, borderWidth: 1, borderColor: '#DCE5F2', borderRadius: 8, backgroundColor: colors.white },
   searchFull: { flexBasis: '100%' },
@@ -559,7 +569,6 @@ const styles = StyleSheet.create({
   tdActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4 },
   offsiteChip: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: colors.primarySoft },
   offsiteText: { fontSize: 12, fontWeight: '600', color: colors.primary },
-  rowIcon: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   rowAction: { width: 29, height: 29, borderRadius: 8, borderWidth: 1, borderColor: '#E4EAF4', backgroundColor: colors.white,
     alignItems: 'center', justifyContent: 'center' },
 

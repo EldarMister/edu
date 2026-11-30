@@ -67,16 +67,16 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
   const [viewAll, setViewAll] = useState<{ title: string; columns: Col[]; rows: string[][] } | null>(null);
   const salesSeries = useMemo(() => [...(reportsQ.data?.sales ?? [])].sort((a, b) => a.date.localeCompare(b.date))
     .map(({ date, revenue }) => ({ label: date, amount: revenue })), [reportsQ.data?.sales]);
+  const periodFilter = <ReportPeriodFilter label="Период" today={today} preset={period} presets={PERIODS}
+    range={reportPeriodRange(period, today, from, to)}
+    onPreset={(value) => setPeriod(value as StatsPeriod)}
+    onRange={(start, end) => { setFrom(start); setTo(end); setPeriod('custom'); }} />;
 
   return (
     <AnchoredSelectScope>
     <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <WorkspaceHeaderActions>
-        <ReportPeriodFilter label="Период" today={today} preset={period} presets={PERIODS}
-          range={reportPeriodRange(period, today, from, to)}
-          onPreset={(value) => setPeriod(value as StatsPeriod)}
-          onRange={(start, end) => { setFrom(start); setTo(end); setPeriod('custom'); }} />
-      </WorkspaceHeaderActions>
+      {view === 'overview' || query.isError || !query.data
+        ? <WorkspaceHeaderActions>{periodFilter}</WorkspaceHeaderActions> : null}
 
       {query.isError ? <View style={styles.errorCard}>
         <Text style={styles.errorText} accessibilityRole="alert">{apiError(query.error)}</Text>
@@ -89,7 +89,7 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
             <Text style={[styles.panelTitle, { marginBottom: 16 }]} translate>Выручка за период</Text>
             <RevenueChart data={salesSeries} />
           </View> : null}
-          <StatisticsReport key={view} view={view} data={reportsQ.data} />
+          <StatisticsReport key={view} view={view} data={reportsQ.data} periodFilter={periodFilter} />
         </View>
       ) : d && (
         <View key={view} style={{ gap: 16 }}>
@@ -151,7 +151,9 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
           </DashboardGrid>
         </View>
       )}
-      <BottomSheet visible={!!viewAll} onClose={() => setViewAll(null)} title={viewAll?.title} maxHeight="85%">
+      <BottomSheet visible={!!viewAll} onClose={() => setViewAll(null)} title={viewAll?.title} maxHeight="92%"
+        presentation={narrow ? 'bottom' : 'dialog'} centerInViewport={!narrow} hideHandle={!narrow}
+        panelStyle={narrow ? undefined : { maxWidth: 448, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 }}>
         {viewAll ? <MiniTable columns={viewAll.columns} rows={viewAll.rows} empty="—" /> : null}
       </BottomSheet>
     </SheetScrollView>
