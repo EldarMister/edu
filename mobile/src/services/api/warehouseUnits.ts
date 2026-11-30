@@ -22,6 +22,12 @@ const UNITS: Record<UnitCode, UnitDef> = {
 
 export const ALL_UNITS: UnitDef[] = Object.values(UNITS);
 
+export function unitConversionFactor(from: UnitCode, to: UnitCode): number | null {
+  const source = UNITS[from];
+  const target = UNITS[to];
+  return source && target && source.type === target.type ? source.factor / target.factor : null;
+}
+
 export function unitLabel(code: UnitCode): string {
   return UNITS[code]?.label ?? code;
 }

@@ -156,6 +156,8 @@ export interface RecipePreview {
     amountUnit: UnitCode;
     avgCost: number | null;
     lineCost: number | null;
+    knownLineCost?: number | null;
+    lineCostForScaling?: number | null;
   }[];
   batch?: {
     items: { ingredientId: string; stockWriteoffAmount: number; lineCost: number | null }[];
@@ -229,7 +231,7 @@ export interface IngredientDetails extends Ingredient {
   balances: { warehouseId: string; warehouseName: string; stock: number; avgCost: number | null }[];
   usedInDishes: { id: string; name: string }[];
   usage?: IngredientUsage[];
-  pieceWeightGrams?: number | null;
+  lastPurchasePrice?: number | null;
 }
 export function useIngredientDetails(id: string | null) {
   return useQuery({

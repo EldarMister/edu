@@ -40,6 +40,7 @@ export interface ProduceInput {
   unit: UnitCode;
   requestKey: string;
   batchNumber?: string;
+  comment?: string;
   expiresAt?: string;
   items?: { ingredientId: string; quantity: number; unit: UnitCode }[];
 }
@@ -47,6 +48,7 @@ export interface ProduceInput {
 type PreparationCardInput = PreparationRecipeInput & {
   id?: string;
   expectedUpdatedAt?: string;
+  kind?: PreparationRecipe['kind'];
   name: string;
   unit: UnitCode;
   category: string | null;
@@ -109,8 +111,8 @@ export function useProductionMutations() {
   }
   const produce = useMutation({
     mutationFn: ({ id, ...body }: ProduceInput) =>
-      api.post<ProductionBatch>(path + '/' + encodeURIComponent(id) + '/batches', body).then(({ data }) => data),
-    onSuccess: invalidate,
+      api.post<{ batchId: string; totalCost: number | null }>(path + '/' + encodeURIComponent(id) + '/batches', body).then(({ data }) => data),
+    onSuccess: () => cache.invalidateQueries({ queryKey: warehouseKey }),
   });
   const reverse = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>

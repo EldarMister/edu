@@ -58,6 +58,10 @@ export interface Ingredient {
   recipeOutputUnit?: UnitCode | null;
   processingLosses?: Partial<Record<PreparationProcessingMethod, number>> | null;
   valuationKnown?: boolean;
+  pieceWeightGrams?: number | null;
+  roundPieceWriteoff?: boolean;
+  supplier?: string | null;
+  supplierId?: string | null;
   purchaseUnits?: { name: string; factor: number }[];
   purchaseUnit?: string | null;
   purchaseFactor?: number | null;
@@ -461,6 +465,9 @@ export interface PreparationRecipeInput {
     netAmount?: number | null;
     lossPercent?: number;
     processingMethod?: PreparationProcessingMethod | null;
+    processingBasis?: 'gross' | 'net' | 'manual' | null;
+    processingStages?: { method: PreparationProcessingMethod; lossPercent: number }[] | null;
+    measuredNetWeightGrams?: number | null;
   }[];
 }
 
@@ -475,8 +482,14 @@ export interface PreparationRecipe extends Omit<PreparationRecipeInput, 'items'>
   instructions?: string;
   category?: string | null;
   updatedAt?: string;
+  kind?: 'preparation' | 'prepared_dish';
   totalCost?: number | null;
-  items: (PreparationRecipeInput['items'][number] & { name: string; lineCost?: number | null })[];
+  knownTotalCost?: number | null;
+  missingCosts?: string[];
+  items: (PreparationRecipeInput['items'][number] & {
+    name: string; lineCost?: number | null; knownLineCost?: number | null;
+    netWeightGrams?: number | null; roundPieceWriteoff?: boolean;
+  })[];
 }
 
 export function usePreparedIngredients(warehouseId?: string) {
@@ -545,6 +558,14 @@ export function useIngredientSupplies(id: string, warehouseId?: string, page = 1
 }
 
 export interface IngredientInput {
+  kind?: WarehouseItemKind;
+  category?: string | null;
+  preparationMode?: Ingredient['preparationMode'];
+  pieceWeightGrams?: number | null;
+  roundPieceWriteoff?: boolean;
+  supplier?: string | null;
+  supplierId?: string | null;
+  purchaseUnits?: Ingredient['purchaseUnits'];
   name: string;
   warehouseId?: string;
   unit: string;
