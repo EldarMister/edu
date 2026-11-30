@@ -82,6 +82,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const { category: categoryId, search, availability, station: stationId, nameSort } = filters;
   const taxSort = filters.taxSort === 'asc' || filters.taxSort === 'desc' ? filters.taxSort : '';
   const [compositionId, setCompositionId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<AdminDish | null>(null);
   const [recipeColumnsOpen, setRecipeColumnsOpen] = useState<HTMLButtonElement | null>(null);
   const [recipeColumnPreference, saveRecipeColumnPreference] = useColumnPreference('menu-recipes');
   const location = useLocation();
@@ -199,7 +200,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     if (!printed) push({ message: 'Разрешите всплывающие окна для печати.', at: new Date().toISOString() });
   }
   async function onDelete(dish: AdminDish) {
-    if (remove.isPending || !confirm(`Удалить «${dish.name}» из меню?`)) return;
+    if (remove.isPending) return;
+    setPendingDelete(null);
     const playEffect = captureDeletionEffect(`menu-entry-${dish.id}`);
     try {
       await remove.mutateAsync(dish.id);
@@ -394,7 +396,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                           ariaLabel={`Действия: ${dish.name}`}
                           disabled={remove.isPending}
                           onChange={(action) => {
-                            if (action === 'delete') void onDelete(dish);
+                            if (action === 'delete') setPendingDelete(dish);
                             if (action === 'copy') openEditor({ type: 'entry', id: dish.id, action: 'copy' });
                           }}
                           options={[
@@ -447,6 +449,24 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
             </div>
           )}
         </div>
+      )}
+      {editable && pendingDelete && (
+        <Modal open title={isGoods ? 'Удалить товар' : 'Удалить позицию'} onClose={() => setPendingDelete(null)} footer={
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" autoFocus className="btn-secondary btn-lg" onClick={() => setPendingDelete(null)}>Отмена</button>
+            <button type="button" className="btn-danger btn-lg font-semibold" disabled={remove.isPending}
+              onClick={() => void onDelete(pendingDelete)}>Удалить</button>
+          </div>
+        }>
+          <div className="space-y-2 text-sm">
+            <p className="text-text-primary">Удалить «{pendingDelete.name}» из меню?</p>
+            <p className="text-text-muted">
+              {!isGoods && !pendingDelete.isSet
+                ? 'Техкарта переместится в корзину, её можно будет восстановить.'
+                : 'Позиция исчезнет из меню. История заказов сохранится.'}
+            </p>
+          </div>
+        </Modal>
       )}
     </div>
   );

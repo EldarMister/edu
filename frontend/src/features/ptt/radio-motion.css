@@ -24,11 +24,13 @@
   }
 }
 
+/* Light, airy bubbles: small, translucent, drifting up with a slight sway. */
 @keyframes radio-bubble {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(.35); }
-  18% { opacity: .95; }
-  60% { opacity: .75; transform: translate(-50%, -50%) translate(calc(var(--bubble-x) * .62), calc(var(--bubble-y) * .62 - 4px)) scale(.9); }
-  100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--bubble-x), calc(var(--bubble-y) - 8px)) scale(1.15); }
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.4); }
+  20% { opacity: .7; }
+  50% { transform: translate(-50%, -50%) translate(calc(var(--bubble-x) * .45 + 3px), calc(var(--bubble-y) * .5 - 6px)) scale(.95); }
+  75% { opacity: .45; transform: translate(-50%, -50%) translate(calc(var(--bubble-x) * .75 - 2px), calc(var(--bubble-y) * .8 - 12px)) scale(1.05); }
+  100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--bubble-x), calc(var(--bubble-y) - 18px)) scale(1.15); }
 }
 
 .radio-bubble { display: none; }
@@ -42,7 +44,8 @@
   .radio-bubble {
     display: block;
     opacity: 0;
-    box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .7);
-    animation: radio-bubble 1.8s cubic-bezier(.25, .6, .4, 1) infinite;
+    border-width: .5px;
+    box-shadow: inset .5px .5px 0 rgba(255, 255, 255, .9);
+    animation: radio-bubble 2.6s cubic-bezier(.33, .1, .45, 1) infinite;
   }
 }

@@ -161,25 +161,25 @@ const STATE_STYLES: Record<
     circle: 'bg-primary',
     ring: 'border-primary/25',
     label: 'border-primary/35 text-primary',
-    bubble: 'border-primary/60 bg-primary/20',
+    bubble: 'border-primary/40 bg-white/40',
   },
   speakingSelf: {
     circle: 'bg-success',
     ring: 'border-success/25',
     label: 'border-success/40 text-success',
-    bubble: 'border-success/70 bg-success/25',
+    bubble: 'border-success/45 bg-white/40',
   },
   speakingOther: {
     circle: 'bg-warning',
     ring: 'border-warning/30',
     label: 'border-warning/40 text-warning',
-    bubble: 'border-warning/70 bg-warning/25',
+    bubble: 'border-warning/45 bg-white/40',
   },
   error: {
     circle: 'bg-danger',
     ring: 'border-danger/30',
     label: 'border-danger/40 text-danger',
-    bubble: 'border-danger/60 bg-danger/20',
+    bubble: 'border-danger/40 bg-white/40',
   },
 };
 
@@ -319,13 +319,12 @@ type LauncherDrag = {
 
 // Angle 0 points away from the screen edge the button is docked to, negative angles point up.
 const LAUNCHER_BUBBLES = [
-  { angle: -78, distance: 50, size: 9, delay: 0 },
-  { angle: -38, distance: 58, size: 12, delay: 260 },
-  { angle: 4, distance: 52, size: 8, delay: 540 },
-  { angle: -58, distance: 66, size: 7, delay: 820 },
-  { angle: 32, distance: 46, size: 10, delay: 1080 },
-  { angle: -14, distance: 62, size: 11, delay: 1340 },
-  { angle: -104, distance: 46, size: 7, delay: 1560 },
+  { angle: -82, distance: 52, size: 6, delay: 0 },
+  { angle: -48, distance: 58, size: 4, delay: 420 },
+  { angle: -20, distance: 50, size: 5, delay: 860 },
+  { angle: -66, distance: 64, size: 3, delay: 1280 },
+  { angle: -32, distance: 46, size: 5, delay: 1700 },
+  { angle: -98, distance: 44, size: 4, delay: 2120 },
 ];
 
 function prefersReducedMotion() {
