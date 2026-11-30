@@ -109,9 +109,9 @@ export function WaiterOrdersReport({ staff, staffLoading = false }: { staff: Pic
     finally { setExporting(false); }
   }
 
-  return <View style={styles.panel}>
-    <View style={styles.toolbar}>
-      <Text style={styles.title} translate>Отчёт официанта</Text>
+  // PWA 7ffd441: the tab already names the report, so the heading is only announced.
+  return <View style={styles.panel} accessibilityLabel="Отчёт официанта">
+    <View style={[styles.toolbar, { justifyContent: 'flex-end' }]}>
       <AnchoredSelectScope>
         <Select title="Официант" placeholder="Выберите официанта" searchable disabled={staffLoading || !options.length}
           value={selectedId} options={options} onChange={setWaiterId} />

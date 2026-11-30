@@ -47,7 +47,7 @@ test('a saved packaged line sends its gross total and the trusted archived packa
   const line = form.savedPurchaseLine(receiptLine);
   assert.equal(form.purchaseLineGross(line), 300);
   assert.deepEqual(json(form.purchaseLineInput(line)), {
-    ingredientId: 'rice', quantity: 3, packageId: 'archived', purchaseItemId: 'line-1', total: 300,
+    ingredientId: 'rice', quantity: 3, packageId: 'archived', purchaseItemId: 'line-1', total: 300, taxId: null,
   });
   assert.equal(form.changePurchaseLineUnit(line, 'kg', { displayUnit: 'kg' }, []).price, '20');
 });
@@ -56,9 +56,15 @@ test('a product-specific bag becomes a quantity in the product unit at the exact
   const item = { displayUnit: 'kg', purchaseUnits: [{ name: 'Мешок 5 кг', factor: 5 }] };
   const line = { key: 'new', ingredientId: 'rice', quantity: '2', unit: 'custom:0', price: '99,5' };
   assert.deepEqual(json(form.purchaseLineInput(line, item)), {
-    ingredientId: 'rice', quantity: 10, unit: 'kg', total: 199,
+    ingredientId: 'rice', quantity: 10, unit: 'kg', total: 199, taxId: null,
   });
   assert.equal(form.purchaseLineInput({ ...line, price: '' }, item), null);
+});
+
+test('invoice tax follows the discount allocation used when the receipt is posted', () => {
+  assert.equal(form.purchaseTaxTotal([{ amount: 100, rate: 12 }, { amount: 50, rate: 0 }], 30), 9.6);
+  assert.equal(form.purchaseTaxTotal([], 0), 0);
+  assert.equal(form.purchasePriceFromTotal('4', '10'), '2.5');
 });
 
 test('quantity precision is identical in the native amount preview and the API payload', () => {

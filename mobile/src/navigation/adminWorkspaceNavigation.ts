@@ -8,11 +8,11 @@ export type WarehouseView =
 export type MenuView = 'goods' | 'recipes' | 'preparations' | 'ingredients' | 'categories' | 'ingredientCategories';
 export type StatisticsView = 'overview' | 'sales' | 'products' | 'staff' | 'categories' | 'payments' | 'taxes';
 
-export type RequestView = 'refunds' | 'cancellations';
+export type RequestView = 'refunds' | 'cancellations' | 'receipts';
 
 export type StaffView = 'employees' | 'shifts' | 'positions' | 'stations';
 
-export type FinanceView = 'transactions' | 'cashFlow' | 'cashShifts' | 'cashHandover' | 'payroll' | 'accounts' | 'categories';
+export type FinanceView = 'transactions' | 'cashFlow' | 'profitLoss' | 'cashShifts' | 'cashHandover' | 'payroll' | 'accounts' | 'categories';
 
 export interface CashHandoverFilter {
   date: string;
@@ -29,15 +29,30 @@ export type WorkspaceEntry =
   | { section: 'stats'; key: StatisticsView; label: string }
   | { section: 'staff'; key: StaffView; label: string };
 
-export const statisticsNavigation: Array<Extract<WorkspaceEntry, { section: 'stats' }>> = [
-  { section: 'stats', key: 'overview', label: 'Обзор' },
-  { section: 'stats', key: 'sales', label: 'Продажи' },
-  { section: 'stats', key: 'products', label: 'Товары' },
-  { section: 'stats', key: 'staff', label: 'Сотрудники' },
-  { section: 'stats', key: 'categories', label: 'Категории' },
-  { section: 'stats', key: 'payments', label: 'Оплаты' },
-  { section: 'stats', key: 'taxes', label: 'Налоги' },
+/** PWA statisticsViews.ts: report titles and the four sidebar groups with their report tabs. */
+export const STATISTICS_LABELS: Record<StatisticsView, string> = {
+  overview: 'Обзор',
+  sales: 'Продажи',
+  products: 'Товары',
+  staff: 'Сотрудники',
+  categories: 'Категории',
+  payments: 'Оплаты',
+  taxes: 'Налоги',
+};
+
+export const STATISTICS_NAV: ReadonlyArray<{ key: StatisticsView; label: string; reports: readonly StatisticsView[] }> = [
+  { key: 'overview', label: 'Обзор', reports: [] },
+  { key: 'sales', label: 'Продажи', reports: ['sales', 'payments', 'taxes'] },
+  { key: 'products', label: 'Ассортимент', reports: ['products', 'categories'] },
+  { key: 'staff', label: 'Сотрудники', reports: [] },
 ];
+
+export function statisticsGroup(view: StatisticsView) {
+  return STATISTICS_NAV.find(({ key, reports }) => key === view || reports.includes(view)) ?? STATISTICS_NAV[0];
+}
+
+export const statisticsNavigation: Array<Extract<WorkspaceEntry, { section: 'stats' }>> = STATISTICS_NAV
+  .map(({ key, label }) => ({ section: 'stats' as const, key, label }));
 
 type WarehousePolicy = {
   warehouseProductionEnabled: boolean;
@@ -61,11 +76,13 @@ const warehouseEntries: Array<{ key: WarehouseView; label: string; permission?: 
 ];
 export const requestsNavigation: Array<Extract<WorkspaceEntry, { section: 'requests' }>> = [
   { section: 'requests', key: 'refunds', label: 'Заявки на возврат' },
-  { section: 'requests', key: 'cancellations', label: 'Отмена блюд' },
+  { section: 'requests', key: 'cancellations', label: 'Отмены блюд' },
+  { section: 'requests', key: 'receipts', label: 'Печать чека' },
 ];
 export const financeNavigation: Array<Extract<WorkspaceEntry, { section: 'finance' }>> = [
   { section: 'finance', key: 'transactions', label: 'Транзакции' },
   { section: 'finance', key: 'cashFlow', label: 'Движение денег' },
+  { section: 'finance', key: 'profitLoss', label: 'Прибыли и убытки (P&L)' },
   { section: 'finance', key: 'cashShifts', label: 'Кассовые смены' },
   { section: 'finance', key: 'cashHandover', label: 'Сдача наличных' },
   { section: 'finance', key: 'payroll', label: 'Зарплата' },
@@ -91,6 +108,8 @@ export function staffNavigation(isOwner: boolean, mayManageShifts = false) {
 }
 
 export function resolveAdminSection(section: AdminSection | undefined, view: string | undefined): AdminSection | undefined {
+  // Legacy links: stations moved from the menu to personnel, receipt prints into the requests group.
+  if (section === 'receipts') return 'requests';
   return section === 'menu' && view === 'stations' ? 'staff' : section;
 }
 
@@ -99,13 +118,20 @@ const menuEntries: Array<{ key: MenuView; label: string; requiresWarehouse?: boo
   { key: 'recipes', label: 'Техкарты' },
   { key: 'preparations', label: 'Полуфабрикаты', requiresWarehouse: true },
   { key: 'ingredients', label: 'Ингредиенты', requiresWarehouse: true },
-  { key: 'categories', label: 'Категории товаров и блюд' },
-  { key: 'ingredientCategories', label: 'Категории ингредиентов', requiresWarehouse: true },
+  // PWA MENU_NAV: ingredient categories live inside «Категории» (tab «Ингредиенты»).
+  { key: 'categories', label: 'Категории' },
 ];
 
-export function warehouseNavigation(canAction: (action: ActionKey) => boolean, warehouseCount: number, policy?: WarehousePolicy) {
+/**
+ * PWA warehouseViewAllowed: read-only warehouse access opens every view except the movement report,
+ * cost views still require warehouseCosts.
+ */
+export function warehouseNavigation(canAction: (action: ActionKey) => boolean, warehouseCount: number, policy?: WarehousePolicy,
+  readOnly = false, staffMode = false) {
   return warehouseEntries.filter(({ key, permission, costs }) => {
-    if ((permission && !canAction(permission)) || (costs && !canAction('warehouseCosts'))) return false;
+    if (staffMode && !['balances', 'processing', 'production', 'locations'].includes(key)) return false;
+    if (costs && !canAction('warehouseCosts')) return false;
+    if (permission && !canAction(permission) && !(readOnly && permission !== 'warehouseReports')) return false;
     if (key === 'transfers') return warehouseCount > 1;
     if (key === 'processing') return !!(policy?.warehouseProcessingEnabled || policy?.processingInUse);
     if (key === 'production') return !!(policy?.warehouseProductionEnabled || policy?.productionInUse);

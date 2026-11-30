@@ -21,8 +21,10 @@ export interface FinanceCategory {
   id: string;
   name: string;
   kind: CategoryKind;
+  systemKey?: string | null;
   parentId: string | null;
   showOnPos?: boolean;
+  showInProfitLoss?: boolean;
   userIds: string[];
   positionIds: string[];
 }
@@ -39,8 +41,10 @@ export interface FinanceEntry {
   counterpartyArchived?: boolean;
   note?: string;
   occurredAt: string;
+  dealDate?: string | null;
   actorName?: string;
   sourceKey?: string;
+  purchaseId?: string | null;
   cashShiftId?: string;
   editable?: boolean;
   detailsEditable?: boolean;
@@ -95,10 +99,12 @@ export interface CashShift {
   closedAt?: string | null;
   closingComment?: string | null;
   openingAmount: number;
+  openingExpectedAmount: number;
   expectedAmount: number;
   actualAmount: number | null;
   difference: number | null;
   collectionAmount: number;
+  collectionAccountName?: string | null;
   openingDifference: number;
   number: number;
 }
@@ -201,7 +207,7 @@ export function useTrashedFinanceAccounts() {
     retry: false,
   });
 }
-type CategoryInput = Pick<FinanceCategory, 'name' | 'kind' | 'parentId' | 'showOnPos' | 'userIds' | 'positionIds'>;
+type CategoryInput = Pick<FinanceCategory, 'name' | 'kind' | 'parentId' | 'showOnPos' | 'showInProfitLoss' | 'userIds' | 'positionIds'>;
 export type TransactionValues = {
   kind: TransactionKind;
   accountId: string;
@@ -210,6 +216,7 @@ export type TransactionValues = {
   amount: number;
   note?: string;
   occurredAt?: string;
+  dealDate?: string | null;
 };
 type AccrualInput = { userId: string; month: string; amount: number; note?: string; requestKey: string; supplemental?: boolean };
 type PayoutInput = { accountId: string; amount: number; note?: string; requestKey: string };
@@ -268,8 +275,8 @@ export function useFinanceWrites() {
       onSuccess: () => Promise.all([onSuccess(), cache.invalidateQueries({ queryKey: cashShiftKey })]),
     }),
     setCategoryVisibility: useMutation({
-      mutationFn: ({ id, showOnPos }: { id: string; showOnPos: boolean }) =>
-        api.patch(financeEndpoint + '/categories/' + id, { showOnPos }),
+      mutationFn: ({ id, ...visibility }: { id: string; showOnPos?: boolean; showInProfitLoss?: boolean }) =>
+        api.patch(financeEndpoint + '/categories/' + id, visibility),
       onSuccess: () => Promise.all([onSuccess(), cache.invalidateQueries({ queryKey: cashShiftKey })]),
     }),
     deleteCategory: useMutation({
@@ -331,6 +338,13 @@ export interface PayrollStaffRow {
   rateMonth: string | null;
   rates: PositionSalary;
   ratesByMonth?: { month: string; rates: PositionSalary }[];
+  rateIntervals?: {
+    from: string; to: string; effectiveDay: string | null; position: string | null; personal?: boolean; rates: PositionSalary;
+    hours: number; shifts: number; days: number;
+    sales: { orderId: string; number: string; closedAt: string; kind: 'personalPercent' | 'shiftPercent';
+      openerRecorded: boolean; categoryId: string | null; categoryName?: string; base: number; percent: number; amount: number }[];
+  }[];
+  workShifts?: { id: string; startedAt: string; endedAt: string }[];
   personalSales: number;
   shiftSales: number;
   hourlyPay: number;
@@ -355,13 +369,25 @@ export interface PayrollReport {
   })[];
 }
 
-export function usePayroll(period: string | { from: string; to: string }, enabled = true) {
+export type PayrollPeriod = string | { from: string; to: string };
+
+export function usePayroll(period: PayrollPeriod, enabled = true, userId?: string) {
   const params = typeof period === 'string' ? { month: period } : period;
   const valid = typeof period === 'string' ? /^\d{4}-(0[1-9]|1[0-2])$/.test(period)
     : Boolean(period.from && period.to && period.from <= period.to);
   return useQuery({
-    queryKey: [...financeKey, 'payroll', params], enabled: enabled && valid,
-    queryFn: async () => (await api.get<PayrollReport>(financeEndpoint + '/payroll', { params })).data,
+    queryKey: [...financeKey, 'payroll', params, userId], enabled: enabled && valid,
+    queryFn: async () => (await api.get<PayrollReport>(financeEndpoint + '/payroll' + (userId ? '/employees/' + userId : ''), { params })).data,
+  });
+}
+
+export type ProfitLossRow = { label: string; value: number | null; percent: number | null; detail: boolean };
+export const profitLossEndpoint = financeEndpoint + '/profit-loss';
+
+export function useProfitLoss(params: { from: string; to: string }, enabled = true) {
+  return useQuery({
+    queryKey: [...financeKey, 'profit-loss', params], enabled,
+    queryFn: async ({ signal }) => (await api.get<{ rows: ProfitLossRow[] }>(profitLossEndpoint, { params, signal })).data,
   });
 }
 

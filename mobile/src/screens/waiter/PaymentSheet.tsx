@@ -32,7 +32,12 @@ import { useReceiptPrinter } from './useReceiptPrinter';
 import { receiptHeader, receiptPrintSettings } from '@/lib/receipt';
 import { translate } from '@/lib/i18n';
 import { WidePayment } from './WidePayment';
-import type { TenderAmounts, TenderMethod } from './paymentAmounts';
+import { normalizeAmount, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
+import { mobilePaymentMethods } from './mobilePaymentMethods';
+import {
+  adjustSplitAmount, maxSplitShares, splitAmounts, splitCents, splitPaymentMethod, validSplitAmounts,
+  type AmountSplitMode,
+} from './splitBillModel';
 import {
   displayOrderNumber,
   isSplitPayment,
@@ -67,13 +72,17 @@ const METHOD_LABELS: Record<PaymentMethod, string> = {
 };
 
 const SPLIT_METHOD_LABELS = METHOD_LABELS;
+const EMPTY_TENDERS: Record<TenderMethod, string> = { cash: '', card: '', qr: '' };
 
-function paymentMethodEnabled(method: PaymentMethod, enabled: PaymentMethod[]) {
-  return method === 'mixed' ? enabled.includes('qr') && enabled.includes('cash') : enabled.includes(method);
+/** Способы, которыми реально можно принять деньги: QR — только с загруженным QR-кодом. */
+function tenderMethods(enabled: PaymentMethod[], qrAvailable: boolean) {
+  return ALL_METHODS.filter(({ key }) => enabled.includes(key) && (key !== 'qr' || qrAvailable));
 }
 
 function paymentMethodReady(method: PaymentMethod, enabled: PaymentMethod[], qrAvailable: boolean) {
-  return paymentMethodEnabled(method, enabled) && (qrAvailable || (method !== 'qr' && method !== 'mixed'));
+  return method === 'mixed'
+    ? tenderMethods(enabled, qrAvailable).length >= 2
+    : enabled.includes(method) && (qrAvailable || method !== 'qr');
 }
 
 function amountValue(value: string): number {
@@ -84,26 +93,21 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function splitAmounts(total: number, count: number): string[] {
-  const cents = Math.round(total * 100);
-  const base = Math.floor(cents / count);
-  return Array.from({ length: count }, (_, index) =>
-    String((index === count - 1 ? cents - base * (count - 1) : base) / 100),
-  );
-}
-
 export function PaymentSheet({
   order,
   visible,
   onClose,
   onPaid,
   onSplitItems,
+  initialSplitMode,
 }: {
   order: Order | null;
   visible: boolean;
   onClose: () => void;
   onPaid: () => void;
   onSplitItems?: (order: Order) => void;
+  /** Открыть сразу «Разделение счёта» (по сумме / поровну) из подробного заказа, как PWA. */
+  initialSplitMode?: AmountSplitMode;
 }) {
   const settings = usePublicSettings();
   const { width } = useWindowDimensions();
@@ -118,10 +122,10 @@ export function PaymentSheet({
   const print = useCreateReceiptPrintRequest();
   const push = useNotifications((s) => s.push);
   const beginPrint = useReceiptPrint((s) => s.begin);
-  const [tab, setTab] = useState<PaymentMethod>('qr');
-  const [cashInput, setCashInput] = useState('');
-  const [qrInput, setQrInput] = useState('');
+  const [tab, setTab] = useState<PaymentMethod | null>(null);
+  const [draft, setDraft] = useState(EMPTY_TENDERS);
   const [splitOpen, setSplitOpen] = useState(false);
+  const [splitMode, setSplitMode] = useState<AmountSplitMode>(initialSplitMode ?? 'amount');
   const [error, setError] = useState('');
   const [successVisible, setSuccessVisible] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
@@ -151,10 +155,9 @@ export function PaymentSheet({
     setSplitOpen(false);
     setSuccessVisible(false);
     setPaymentComplete(false);
-    setCashInput('');
-    setQrInput('');
+    setDraft(EMPTY_TENDERS);
     setError('');
-    setTab('qr');
+    setTab(null);
   };
   const operationOwner = (orderId: string): OperationOwner => ({
     epoch: operationEpoch.current, orderId, userId: useAuth.getState().user?.id,
@@ -165,14 +168,10 @@ export function PaymentSheet({
 
   const enabled = settings.data?.paymentMethods ?? DEFAULT_PAYMENT_METHODS;
   const qrSrc = resolveQrSrc(settings.data?.qrImageUrl);
-  const mixedAvailable = enabled.includes('qr') && enabled.includes('cash');
-  const tabs = useMemo(() => {
-    const list: { key: PaymentMethod; label: string }[] = [
-      ...ALL_METHODS.filter((method) => enabled.includes(method.key)),
-    ];
-    if (mixedAvailable) list.push({ key: 'mixed', label: METHOD_LABELS.mixed });
-    return list;
-  }, [enabled, mixedAvailable]);
+  const available = useMemo(() => tenderMethods(enabled, !!qrSrc), [enabled, qrSrc]);
+  const mixedAvailable = available.length >= 2;
+  const tabs = useMemo(() => mobilePaymentMethods(enabled, !!qrSrc, mixedAvailable)
+    .map(({ value, label }) => ({ key: value as PaymentMethod, label })), [enabled, mixedAvailable, qrSrc]);
 
   const close = () => {
     if (ownerOrderRef.current !== activeOrderId) return;
@@ -213,31 +212,31 @@ export function PaymentSheet({
   const currentReceipt = currentState && receiptOrderRef.current === activeOrder.id ? receipt : null;
 
   const total = Number(activeOrder.finalAmount);
-  const selected = tabs.some((item) => item.key === tab) ? tab : tabs[0]?.key ?? 'qr';
+  const selected: PaymentMethod | undefined = tab && tabs.some((item) => item.key === tab)
+    ? tab : tabs.find(({ key }) => key !== 'qr' || qrSrc)?.key ?? tabs[0]?.key;
+  const qrSelected = selected === 'qr';
   const mixedSelected = selected === 'mixed';
-  const cashNum = amountValue(cashInput);
-  const qrNum = amountValue(qrInput);
-  const entered = round2(cashNum + qrNum);
-  const remaining = round2(total - entered);
-  const over = remaining < -0.01;
-  const mixedValid = mixedSelected && Math.abs(remaining) < 0.01;
-  const qrMissing = selected === 'qr' && !qrSrc;
+  const entered: TenderAmounts = { cash: 0, card: 0, qr: 0 };
+  for (const { key } of available) entered[key] = amountValue(draft[key]);
+  const { amounts: mixedAmounts, remaining, change, over } = tenderTotals(total, entered);
+  const mixedValid = mixedSelected && remaining === 0 && !over
+    && Object.values(mixedAmounts).filter((amount) => amount > 0).length >= 2;
+  const qrMissing = qrSelected && !qrSrc;
   const activeItems = activeOrder.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled');
   const allActiveItemsServed = activeItems.length > 0 && activeItems.every((item) => item.status === 'served');
-  const confirmDisabled = !canAcceptPayment || pay.isPending || !paymentMethodReady(selected, enabled, !!qrSrc) || qrMissing || (mixedSelected && !mixedValid) || !allActiveItemsServed;
+  const confirmDisabled = !canAcceptPayment || pay.isPending || splitOpen || !selected || !paymentMethodReady(selected, enabled, !!qrSrc)
+    || qrMissing || (mixedSelected && !mixedValid) || !allActiveItemsServed;
 
-  const complement = (value: string) => {
-    const trimmed = value.trim();
-    if (!trimmed) return '';
-    return String(Math.max(0, round2(total - amountValue(trimmed))));
-  };
-  const onCashChange = (value: string) => {
-    setCashInput(value);
-    setQrInput(complement(value));
-  };
-  const onQrChange = (value: string) => {
-    setQrInput(value);
-    setCashInput(complement(value));
+  // Две кассы → вторая сумма подставляется автоматически, как в PWA.
+  const changeTender = (field: TenderMethod, value: string) => {
+    const next = normalizeAmount(value);
+    if (next === null) return;
+    const other = available.length === 2 ? available.find(({ key }) => key !== field)?.key : undefined;
+    setDraft((current) => ({
+      ...current,
+      [field]: next,
+      ...(other && { [other]: next === '' ? '' : String(Math.max(0, splitCents(total) - splitCents(Number(next))) / 100) }),
+    }));
   };
 
   const completePayment = async (payload: PaymentPayload) => {
@@ -325,10 +324,10 @@ export function PaymentSheet({
   };
 
   const submit = () => {
-    if (confirmDisabled) return;
+    if (confirmDisabled || !selected) return;
     setError('');
     const payload: PaymentPayload = mixedSelected
-      ? { orderId: activeOrder.id, method: 'mixed', cashAmount: cashNum, qrAmount: qrNum }
+      ? { orderId: activeOrder.id, method: 'mixed', cashAmount: mixedAmounts.cash, qrAmount: mixedAmounts.qr, cardAmount: mixedAmounts.card }
       : { orderId: activeOrder.id, method: selected };
     void completePayment(payload).catch(() => undefined);
   };
@@ -341,16 +340,10 @@ export function PaymentSheet({
     void completePayment(payload).catch(() => undefined);
   };
 
-  const handleSplitComplete = ({
-    payments,
-  }: {
-    cash: number;
-    qr: number;
-    payments: SplitPart[];
-  }) => {
+  const handleSplitComplete = ({ payments }: { payments: SplitPart[] }) => {
     setError('');
-    const methods = [...new Set(payments.map((payment) => payment.method))];
-    const splitMethod: PaymentMethod = methods.length === 1 ? methods[0] : 'mixed';
+    const splitMethod = splitPaymentMethod(payments);
+    if (!splitMethod) return Promise.resolve();
     const payload: PaymentPayload = payments.length > 1
       ? { orderId: activeOrder.id, method: splitMethod, splitPayments: payments }
       : { orderId: activeOrder.id, method: splitMethod };
@@ -367,16 +360,35 @@ export function PaymentSheet({
   const showReceipt = !!currentReceipt && !showSuccess;
   const showReceiptError = isPaymentComplete && !showSuccess && !currentReceipt;
   const wide = width >= 768 && !isPaymentComplete;
+  // «По сумме» / «Поровну» из подробного заказа: до оплаты виден только лист разделения.
+  const splitOnly = !!initialSplitMode && !isPaymentComplete;
   const requiresCashShift = visible && total > 0 && canManageCashShift && cashShift.data?.enabled && !cashShift.data.current && !pay.isPending;
   if (requiresCashShift) {
     return <CashShiftForm current={null} endpoint="/cash-shifts" onClose={close} onComplete={() => setError('')} />;
   }
 
+  const splitSheet = (open: boolean) => (
+    <SplitBillSheet
+      key={`${activeOrder.id}:${splitOnly ? initialSplitMode : splitMode}`}
+      visible={open}
+      mode={splitOnly ? initialSplitMode : splitMode}
+      instantDismiss={showSuccess || isPaymentComplete}
+      orderId={activeOrder.id}
+      total={total}
+      paymentMethods={enabled}
+      qrAvailable={!!qrSrc}
+      tablet={width >= 768}
+      submitting={pay.isPending}
+      onClose={splitOnly ? close : () => setSplitOpen(false)}
+      onComplete={handleSplitComplete}
+    />
+  );
 
   return (
     <>
+      {splitOnly ? splitSheet(visible) : null}
       <BottomSheet
-        visible={visible}
+        visible={visible && !splitOnly}
         ownerKey={activeOrder.id}
         onClose={close}
         fullScreen={wide}
@@ -400,21 +412,10 @@ export function PaymentSheet({
           ) : isPaymentComplete ? (
             <Button title="Готово" variant="secondary" onPress={close} />
           ) : (
+            // PWA mobile-payment-footer: одна кнопка на всю ширину; разделение счёта — из подробного заказа.
             <View style={styles.payActions}>
-              <FastPressable
-                onPress={() => setSplitOpen(true)}
-                disabled={pay.isPending || !allActiveItemsServed || !canAcceptPayment}
-                style={[
-                  styles.splitButton,
-                  (pay.isPending || !allActiveItemsServed) && styles.splitButtonDisabled,
-                ]}
-              >
-                <Text style={styles.splitButtonText} numberOfLines={1} translate>
-                  Разделить счёт
-                </Text>
-              </FastPressable>
               <Button
-                title={`${selected === 'cash' || selected === 'card' ? 'Принять оплату' : 'Оплачено'} · ${money(total)}`}
+                title={`${qrSelected || mixedSelected ? 'Оплачено' : 'Принять оплату'} · ${money(total)}`}
                 onPress={submit}
                 fontWeight="600"
                 loading={pay.isPending}
@@ -428,116 +429,103 @@ export function PaymentSheet({
         {showSuccess ? <PaymentSuccessContent total={total} /> : wide ? (
           <SheetScrollView keyboardShouldPersistTaps="always" contentContainerStyle={{ flexGrow: 1 }}>
             <WidePayment key={`${activeOrder.id}:${operationEpoch.current}`} order={activeOrder} enabled={enabled} qrConfigured={!!qrSrc}
-              served={allActiveItemsServed} busy={pay.isPending || !canAcceptPayment} error={error}
-              onSplit={() => setSplitOpen(true)} onSplitItems={splitItems} onConfirm={confirmTender} />
+              served={allActiveItemsServed} busy={pay.isPending || !canAcceptPayment} error={error} splitOpen={splitOpen}
+              onSplitAmount={(mode) => { setSplitMode(mode); setSplitOpen(true); }} onSplitItems={splitItems} onConfirm={confirmTender} />
           </SheetScrollView>
         ) : <SheetScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>{showReceipt && currentReceipt ? <ReceiptContent receipt={currentReceipt} error={error} location={orderLocation(activeOrder)} directPrint={!activeOrder.waiter && !canPrint} /> : showReceiptError ? <PaymentReceiptErrorContent error={error} /> : <>
-        <Text style={styles.subtitle}>
-          {orderLocation(activeOrder)} · {displayOrderNumber(activeOrder.orderNumber)}
-        </Text>
+        <View style={styles.controls}>
+          <Text style={styles.subtitle}>
+            {orderLocation(activeOrder)} · {displayOrderNumber(activeOrder.orderNumber)}
+          </Text>
 
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel} translate>К оплате</Text>
-          <Text style={styles.totalValue}>{money(total)}</Text>
-        </View>
-        {splitItems && <Button title="Разделить по позициям" size="md" variant="secondary" onPress={splitItems} />}
-
-        {!allActiveItemsServed ? (
-          <View style={styles.warningBox}>
-            <Text style={styles.warningText} translate>Нельзя принять оплату: есть неподанные блюда.</Text>
+          <View style={styles.totalBlock}>
+            <Text style={styles.totalLabel} translate>К оплате</Text>
+            <Text style={styles.totalValue}>{money(total)}</Text>
           </View>
-        ) : null}
 
-        <Text style={styles.sectionLabel} translate>Способ оплаты</Text>
-        <View style={styles.tabs}>
-          {tabs.map((item) => {
-            const active = selected === item.key;
-            return (
-              <FastPressable
-                key={item.key}
-                onPress={() => setTab(item.key)}
-                style={[styles.tab, { width: tabs.length >= 3 ? '31.5%' : '48.5%' }, active && styles.tabActive]}
-              >
-                <Text style={[styles.tabText, active && styles.tabTextActive]} numberOfLines={1} translate>
-                  {item.label}
-                </Text>
-              </FastPressable>
-            );
-          })}
+          {!allActiveItemsServed ? (
+            <Text accessibilityRole="alert" style={styles.warningText} translate>Нельзя принять оплату: есть неподанные блюда.</Text>
+          ) : null}
+
+          {tabs.length ? <View accessibilityLabel="Способ оплаты">
+            <Text style={styles.sectionLabel} translate>Способ оплаты</Text>
+            <View style={styles.tabs}>
+              {tabs.map((item) => {
+                const active = selected === item.key;
+                return (
+                  <FastPressable
+                    key={item.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active, disabled: pay.isPending }}
+                    disabled={pay.isPending}
+                    onPress={() => setTab(item.key)}
+                    style={[styles.tab, active && styles.tabActive]}
+                  >
+                    <Text style={[styles.tabText, active && styles.tabTextActive]} numberOfLines={2} translate>
+                      {item.label}
+                    </Text>
+                  </FastPressable>
+                );
+              })}
+            </View>
+          </View> : <Text style={styles.mixedHint} translate>Нет доступных способов оплаты</Text>}
         </View>
 
         <View style={styles.content}>
-          {selected === 'qr' ? (
-            <View style={[styles.qrBox, !qrSrc && styles.qrMissingBox]}>
-              {qrSrc ? (
-                <>
-                  <Text style={styles.qrHint} translate>Покажите QR-код клиенту для оплаты</Text>
-                  <Image source={{ uri: qrSrc }} style={styles.qrImage} resizeMode="contain" />
-                </>
-              ) : (
-                <Text style={styles.qrMissing} translate>QR-код не загружен. Добавьте его в настройках или выберите другой способ оплаты.</Text>
-              )}
-            </View>
-          ) : selected === 'cash' || selected === 'card' ? null : (
-            <View style={{ gap: spacing.md }}>
+          {qrSelected ? (
+            qrSrc ? (
+              <View style={styles.qrBox}>
+                <Text style={styles.qrHint} translate>Покажите QR-код клиенту для оплаты</Text>
+                <Image source={{ uri: qrSrc }} style={styles.qrImage} resizeMode="contain" accessibilityLabel="QR-код для оплаты" />
+                <Text style={styles.qrWaiting} translate>Ожидание оплаты</Text>
+              </View>
+            ) : (
+              <Text accessibilityRole="alert" style={styles.warningText} translate>QR-код не загружен. Добавьте его в настройках или выберите другой способ оплаты.</Text>
+            )
+          ) : mixedSelected ? (
+            <View>
               <View style={styles.mixedFields}>
-              <View style={styles.mixedRow}>
-                <Text style={styles.mixedLabel} translate>Наличные</Text>
-                <TextInput
-                  value={cashInput}
-                  onChangeText={onCashChange}
-                  keyboardType="decimal-pad"
-                  placeholder="0"
-                  placeholderTextColor={colors.textLight}
-                  style={styles.mixedInput}
-                />
-              </View>
-              <View style={styles.mixedRow}>
-                <Text style={styles.mixedLabel} translate>QR-код</Text>
-                <TextInput
-                  value={qrInput}
-                  onChangeText={onQrChange}
-                  keyboardType="decimal-pad"
-                  placeholder="0"
-                  placeholderTextColor={colors.textLight}
-                  style={styles.mixedInput}
-                />
-              </View>
+                {available.map(({ key, label }) => (
+                  <View key={key} style={styles.mixedRow}>
+                    <Text style={styles.mixedLabel} translate>{label}</Text>
+                    <TextInput
+                      accessibilityLabel={label}
+                      value={draft[key]}
+                      onChangeText={(value) => changeTender(key, value)}
+                      keyboardType="decimal-pad"
+                      placeholder="0"
+                      placeholderTextColor={colors.textLight}
+                      style={styles.mixedInput}
+                    />
+                  </View>
+                ))}
               </View>
               <View style={styles.mixedSummary}>
-                <View style={styles.mixedSummaryRow}>
-                  <Text style={styles.mixedSummaryLabel} translate>Итого внесено</Text>
-                  <Text style={styles.mixedSummaryValue}>{money(entered)}</Text>
-                </View>
                 <View style={styles.mixedSummaryRow}>
                   <Text style={styles.mixedSummaryLabel} translate>Осталось</Text>
                   <Text style={[styles.mixedSummaryValue, remaining === 0 && styles.mixedSuccess, over && styles.mixedDanger]}>
                     {money(Math.max(0, remaining))}
                   </Text>
                 </View>
+                {!over && change > 0 ? (
+                  <View style={styles.mixedSummaryRow}>
+                    <Text style={styles.mixedSummaryLabel} translate>Сдача</Text>
+                    <Text style={styles.mixedSummaryValue}>{money(change)}</Text>
+                  </View>
+                ) : null}
               </View>
+              {entered.qr > 0 && qrSrc ? <PaymentQrPreview url={qrSrc} /> : null}
               {over ? (
                 <Text style={styles.mixedError} translate>Сумма превышает итог заказа</Text>
               ) : (
                 <Text style={styles.mixedHint} translate>Сумма должна совпадать с итогом заказа</Text>
               )}
             </View>
-          )}
+          ) : null}
         </View>
         {error ? <Text style={styles.inlineError}>{error}</Text> : null}
         </>}</SheetScrollView>}
-      <SplitBillSheet
-        visible={splitOpen}
-        instantDismiss={showSuccess || isPaymentComplete}
-        orderId={activeOrder.id}
-        total={total}
-        paymentMethods={enabled}
-        qrAvailable={!!qrSrc}
-        tablet={width >= 768}
-        submitting={pay.isPending}
-        onClose={() => setSplitOpen(false)}
-        onComplete={handleSplitComplete}
-      />
+      {splitOnly ? null : splitSheet(splitOpen)}
       </BottomSheet>
 
 
@@ -694,6 +682,7 @@ function PaymentReceiptErrorContent({ error }: { error: string }) {
 
 function SplitBillSheet({
   visible,
+  mode = 'amount',
   instantDismiss,
   orderId,
   total,
@@ -705,6 +694,7 @@ function SplitBillSheet({
   onComplete,
 }: {
   visible: boolean;
+  mode?: AmountSplitMode;
   instantDismiss: boolean;
   orderId: string;
   total: number;
@@ -713,14 +703,18 @@ function SplitBillSheet({
   tablet?: boolean;
   submitting: boolean;
   onClose: () => void;
-  onComplete: (totals: { cash: number; qr: number; payments: SplitPart[] }) => Promise<void>;
+  onComplete: (totals: { payments: SplitPart[] }) => Promise<void>;
 }) {
+  // PWA: QR предлагается только с загруженным QR-кодом; «Смешанная» — при двух и более способах.
+  const tenders = useMemo(() => tenderMethods(paymentMethods, qrAvailable), [paymentMethods, qrAvailable]);
   const availableMethods = useMemo(() => {
-    const methods: { key: SplitMethod; label: string }[] = ALL_METHODS.filter((method) => paymentMethods.includes(method.key));
-    if (paymentMethodEnabled('mixed', paymentMethods)) methods.push({ key: 'mixed', label: METHOD_LABELS.mixed });
+    const methods: { key: SplitMethod; label: string }[] = [...tenders];
+    if (tenders.length >= 2) methods.push({ key: 'mixed', label: METHOD_LABELS.mixed });
     return methods;
-  }, [paymentMethods]);
-  const defaultMethod = availableMethods[0]?.key ?? 'qr';
+  }, [tenders]);
+  const allowed = (method: SplitMethod) => availableMethods.some(({ key }) => key === method);
+  const defaultMethod: SplitMethod = allowed('cash') ? 'cash' : availableMethods[0]?.key ?? 'qr';
+  const emptyPayment = () => ({ method: defaultMethod, tenders: EMPTY_TENDERS, paid: false });
   const [count, setCount] = useState(2);
   const [completionError, setCompletionError] = useState('');
   const completionOwner = React.useRef({ orderId, epoch: 0, pending: false, mounted: true });
@@ -728,19 +722,19 @@ function SplitBillSheet({
     completionOwner.current = { orderId, epoch: completionOwner.current.epoch + 1, pending: false, mounted: true };
   }
   const [completing, setCompleting] = useState(false);
-  const [payments, setPayments] = useState(() =>
-    Array.from({ length: 2 }, () => ({ method: defaultMethod, cash: '', qr: '', paid: false })),
-  );
+  const [payments, setPayments] = useState(() => Array.from({ length: 2 }, emptyPayment));
   const [amountInputs, setAmountInputs] = useState(() => splitAmounts(total, 2));
   const [methodMenuIndex, setMethodMenuIndex] = useState<number | null>(null);
+  const maxShares = maxSplitShares(total);
 
   React.useEffect(() => {
     setCount(2);
     setCompletionError('');
     setCompleting(false);
-    setPayments(Array.from({ length: 2 }, () => ({ method: defaultMethod, cash: '', qr: '', paid: false })));
+    setPayments(Array.from({ length: 2 }, emptyPayment));
     setAmountInputs(splitAmounts(total, 2));
     setMethodMenuIndex(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
   React.useEffect(() => {
     completionOwner.current.mounted = true;
@@ -748,20 +742,18 @@ function SplitBillSheet({
   }, []);
 
   const amounts = useMemo(() => amountInputs.map((value) => round2(amountValue(value))), [amountInputs]);
-  const assignedSum = round2(amounts.reduce((sum, amount) => sum + amount, 0));
-  const assignedValid = Math.abs(assignedSum - total) < 0.01;
+  const assignedValid = validSplitAmounts(total, amounts);
   const anyPaid = payments.some((payment) => payment.paid);
   const paidSum = payments.reduce((sum, payment, index) => (payment.paid ? sum + amounts[index] : sum), 0);
   const remaining = round2(total - paidSum);
   const busy = submitting || completing;
-  const invalidPaidMethod = payments.some((payment) => payment.paid && !paymentMethodReady(payment.method, paymentMethods, qrAvailable));
-  const methodWarning = invalidPaidMethod
-    ? 'Способ уже отмеченного платежа отключён. Обратитесь к администратору, чтобы завершить оплату.'
-    : !availableMethods.length
-      ? 'Нет доступных способов оплаты. Обратитесь к администратору.'
-      : payments.some((payment) => !payment.paid && !paymentMethodReady(payment.method, paymentMethods, qrAvailable))
-        ? 'QR-оплата недоступна: QR-код не загружен. Выберите другой способ оплаты.'
-        : '';
+  const mixedParts = (payment: { tenders: Record<TenderMethod, string> }) => tenders.flatMap(({ key }) => {
+    const amount = round2(amountValue(payment.tenders[key]));
+    return amount > 0 ? [{ method: key, amount }] : [];
+  });
+  const invalidPaidMethod = payments.some((payment) => payment.paid && (!allowed(payment.method)
+    || (payment.method === 'mixed' && (['cash', 'card', 'qr'] as TenderMethod[])
+      .some((key) => amountValue(payment.tenders[key]) > 0 && !tenders.some((tender) => tender.key === key)))));
 
   React.useEffect(() => {
     if (busy) return;
@@ -769,13 +761,14 @@ function SplitBillSheet({
     setPayments((current) => {
       let changed = false;
       const next = current.map((payment) => {
-        if (payment.paid || paymentMethodEnabled(payment.method, paymentMethods) || !availableMethods.length) return payment;
+        if (payment.paid || allowed(payment.method) || !availableMethods.length) return payment;
         changed = true;
-        return { ...payment, method: defaultMethod, cash: '', qr: '' };
+        return { ...payment, method: defaultMethod, tenders: EMPTY_TENDERS };
       });
       return changed ? next : current;
     });
-  }, [paymentMethods, availableMethods, defaultMethod, busy]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availableMethods, defaultMethod, busy]);
 
   React.useEffect(() => {
     // Keep already accepted parts if the order changes while the sheet is open.
@@ -785,53 +778,42 @@ function SplitBillSheet({
 
   const changeCount = (next: number) => {
     if (anyPaid || busy) return;
-    const normalized = Math.max(2, Math.min(10, next));
+    const normalized = Math.max(2, Math.min(maxShares, next));
     setMethodMenuIndex(null);
     setCount(normalized);
-    setPayments(Array.from({ length: normalized }, () => ({ method: defaultMethod, cash: '', qr: '', paid: false })));
+    setPayments(Array.from({ length: normalized }, emptyPayment));
     setAmountInputs(splitAmounts(total, normalized));
   };
 
-  const patchPayment = (index: number, patch: Partial<{ method: SplitMethod; cash: string; qr: string; paid: boolean }>) => {
-    if (busy || payments[index]?.paid || (patch.method && !paymentMethodEnabled(patch.method, paymentMethods))) return;
+  const patchPayment = (index: number, patch: Partial<{ method: SplitMethod; tenders: Record<TenderMethod, string> }>) => {
+    if (busy || payments[index]?.paid || (patch.method && !allowed(patch.method))) return;
     setPayments((current) => current.map((payment, i) => (i === index ? { ...payment, ...patch } : payment)));
   };
 
   const onAmountChange = (index: number, value: string) => {
-    if (payments[index]?.paid || busy) return;
-    const clean = value.replace(',', '.');
-    setAmountInputs((current) => {
-      const next = [...current];
-      next[index] = clean;
-      const adjustIndex =
-        payments.findIndex((payment, i) => i !== index && !payment.paid && i > index) >= 0
-          ? payments.findIndex((payment, i) => i !== index && !payment.paid && i > index)
-          : [...payments.keys()].reverse().find((i) => i !== index && !payments[i].paid);
-      if (adjustIndex !== undefined && adjustIndex >= 0) {
-        const others = next.reduce((sum, amount, i) => (i === adjustIndex ? sum : sum + amountValue(amount)), 0);
-        next[adjustIndex] = String(Math.max(0, round2(total - others)));
-      }
-      return next;
-    });
+    if (payments[index]?.paid || busy || mode === 'equal') return;
+    const clean = normalizeAmount(value);
+    if (clean === null) return;
+    setAmountInputs((current) => adjustSplitAmount(current, index, clean, payments.map(({ paid }) => paid), total));
   };
 
-  const onMixedCash = (index: number, value: string) => {
-    const rest = round2(amounts[index] - amountValue(value));
-    patchPayment(index, { cash: value, qr: value.trim() === '' ? '' : String(Math.max(0, rest)) });
-  };
-
-  const onMixedQr = (index: number, value: string) => {
-    const rest = round2(amounts[index] - amountValue(value));
-    patchPayment(index, { qr: value, cash: value.trim() === '' ? '' : String(Math.max(0, rest)) });
+  const changeTender = (index: number, method: TenderMethod, value: string) => {
+    const clean = normalizeAmount(value);
+    if (clean === null) return;
+    const other = tenders.length === 2 ? tenders.find(({ key }) => key !== method)?.key : undefined;
+    patchPayment(index, { tenders: {
+      ...payments[index].tenders,
+      [method]: clean,
+      ...(other && { [other]: clean === '' ? '' : String(Math.max(0, splitCents(amounts[index]) - splitCents(Number(clean))) / 100) }),
+    } });
   };
 
   const canPay = (index: number) => {
     const payment = payments[index];
-    if (!payment || payment.paid || amounts[index] <= 0 || !assignedValid || invalidPaidMethod || !paymentMethodReady(payment.method, paymentMethods, qrAvailable)) return false;
+    if (!payment || payment.paid || amounts[index] <= 0 || !assignedValid || invalidPaidMethod || !allowed(payment.method)) return false;
     if (payment.method !== 'mixed') return true;
-    const cash = amountValue(payment.cash);
-    const qr = amountValue(payment.qr);
-    return cash > 0 && qr > 0 && Math.abs(cash + qr - amounts[index]) < 0.01;
+    const parts = mixedParts(payment);
+    return parts.length >= 2 && parts.reduce((sum, { amount }) => sum + splitCents(amount), 0) === splitCents(amounts[index]);
   };
 
   const payOne = async (index: number) => {
@@ -842,34 +824,17 @@ function SplitBillSheet({
     setPayments(next);
     if (!next.every((payment) => payment.paid)) return;
 
-    let cash = 0;
-    let qr = 0;
     const splitParts: SplitPart[] = [];
     next.forEach((payment, i) => {
-      const amount = amounts[i];
-      if (payment.method === 'qr') {
-        qr += amount;
-        splitParts.push({ method: 'qr', amount });
-      } else if (payment.method === 'cash') {
-        cash += amount;
-        splitParts.push({ method: 'cash', amount });
-      } else if (payment.method === 'card') {
-        splitParts.push({ method: 'card', amount });
-      } else {
-        const cashPart = round2(amountValue(payment.cash));
-        const qrPart = round2(amountValue(payment.qr));
-        cash += cashPart;
-        qr += qrPart;
-        if (cashPart > 0) splitParts.push({ method: 'cash', amount: cashPart });
-        if (qrPart > 0) splitParts.push({ method: 'qr', amount: qrPart });
-      }
+      if (payment.method !== 'mixed') splitParts.push({ method: payment.method, amount: amounts[i] });
+      else splitParts.push(...mixedParts(payment));
     });
 
     const owner = completionOwner.current;
     owner.pending = true;
     setCompleting(true);
     try {
-      await onComplete({ cash: round2(cash), qr: round2(qr), payments: splitParts });
+      await onComplete({ payments: splitParts });
     } catch (error) {
       if (completionOwner.current === owner && owner.mounted) {
         // The server did not confirm the combined payment; let the waiter retry
@@ -883,19 +848,28 @@ function SplitBillSheet({
     }
   };
 
+  const unmark = (index: number) => {
+    if (busy) return;
+    setPayments((current) => current.map((payment, i) => i === index ? { ...payment, paid: false } : payment));
+    setCompletionError('');
+  };
+
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="Разделение счёта" presentation={tablet ? 'dialog' : 'bottom'} hideHandle={tablet} animationPreset={instantDismiss ? 'default' : 'split'} maxHeight="88%">
+    <BottomSheet visible={visible} onClose={() => { if (!busy) onClose(); }} dismissible={!busy} title="Разделение счёта"
+      presentation={tablet ? 'dialog' : 'bottom'} hideHandle={tablet} animationPreset={instantDismiss ? 'default' : 'split'} maxHeight="88%">
       {completionError ? <Text style={styles.splitError}>{completionError}</Text> : null}
-      {methodWarning ? <Text style={styles.splitError} translate>{methodWarning}</Text> : null}
+      {invalidPaidMethod ? <Text style={styles.splitError} translate>Способ оплаты отмеченного платежа отключён</Text> : null}
+      {!availableMethods.length ? <Text style={styles.splitError} translate>Нет доступных способов оплаты</Text> : null}
+      <Text style={styles.splitIntro} translate>Заказ закроется после оплаты всех частей.</Text>
       <View style={styles.splitHeader}>
         <View>
           <Text style={styles.splitHint} translate>Сумма к оплате</Text>
           <Text style={styles.splitTotal}>{money(total)}</Text>
         </View>
-        <View style={styles.counter}>
-          <CounterButton label="-" disabled={anyPaid || count <= 2} onPress={() => changeCount(count - 1)} />
+        <View style={styles.counter} accessibilityLabel={mode === 'equal' ? 'Количество гостей' : undefined}>
+          <CounterButton label="−" disabled={anyPaid || count <= 2} onPress={() => changeCount(count - 1)} />
           <Text style={styles.counterValue}>{count}</Text>
-          <CounterButton label="+" disabled={anyPaid || count >= 10} onPress={() => changeCount(count + 1)} />
+          <CounterButton label="+" disabled={anyPaid || count >= maxShares} onPress={() => changeCount(count + 1)} />
         </View>
       </View>
 
@@ -916,12 +890,13 @@ function SplitBillSheet({
                 ]}
               >
                 <View style={styles.splitTopRow}>
-                  <Text style={styles.splitTitle} translate>Платёж {index + 1}</Text>
-                  {payment.paid ? (
+                  <Text style={styles.splitTitle} translate>{mode === 'equal' ? 'Гость' : 'Платёж'} {index + 1}</Text>
+                  {payment.paid || mode === 'equal' ? (
                     <Text style={styles.splitAmountText}>{money(amounts[index])}</Text>
                   ) : (
                     <View style={styles.splitAmountWrap}>
                       <TextInput
+                        accessibilityLabel="Сумма платежа"
                         value={amountInputs[index] ?? ''}
                         onChangeText={(value) => onAmountChange(index, value)}
                         keyboardType="decimal-pad"
@@ -937,6 +912,9 @@ function SplitBillSheet({
                   <View style={styles.paidRow}>
                     <PwaIcon name="check" size={16} color={colors.success} strokeWidth={2.5} />
                     <Text style={styles.paidText} translate>Оплачен · {SPLIT_METHOD_LABELS[payment.method]}</Text>
+                    <FastPressable disabled={busy} onPress={() => unmark(index)} style={styles.unmarkButton}>
+                      <Text style={styles.unmarkText} translate>Снять отметку</Text>
+                    </FastPressable>
                   </View>
                 ) : (
                   <>
@@ -948,7 +926,7 @@ function SplitBillSheet({
                         disabled={busy || availableMethods.length === 0}
                         onToggle={() => setMethodMenuIndex((current) => (current === index ? null : index))}
                         onChange={(method) => {
-                          patchPayment(index, { method, cash: '', qr: '' });
+                          patchPayment(index, { method, tenders: EMPTY_TENDERS });
                           setMethodMenuIndex(null);
                         }}
                       />
@@ -963,50 +941,63 @@ function SplitBillSheet({
 
                     {payment.method === 'mixed' ? (
                       <View style={styles.splitMixedGrid}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.splitInputLabel} translate>Наличные</Text>
-                          <TextInput
-                            value={payment.cash}
-                            editable={!busy}
-                            onChangeText={(value) => onMixedCash(index, value)}
-                            keyboardType="decimal-pad"
-                            placeholder="0"
-                            placeholderTextColor={colors.textLight}
-                            style={styles.splitMixedInput}
-                          />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.splitInputLabel}>QR</Text>
-                          <TextInput
-                            value={payment.qr}
-                            editable={!busy}
-                            onChangeText={(value) => onMixedQr(index, value)}
-                            keyboardType="decimal-pad"
-                            placeholder="0"
-                            placeholderTextColor={colors.textLight}
-                            style={styles.splitMixedInput}
-                          />
-                        </View>
+                        {tenders.map(({ key, label }) => (
+                          <View key={key} style={styles.splitMixedCell}>
+                            <Text style={styles.splitInputLabel} translate>{label}</Text>
+                            <TextInput
+                              accessibilityLabel={label}
+                              value={payment.tenders[key]}
+                              editable={!busy}
+                              onChangeText={(value) => changeTender(index, key, value)}
+                              keyboardType="decimal-pad"
+                              placeholder="0"
+                              placeholderTextColor={colors.textLight}
+                              style={styles.splitMixedInput}
+                            />
+                          </View>
+                        ))}
                       </View>
                     ) : null}
-
+                    {qrAvailable && (payment.method === 'qr' || (payment.method === 'mixed' && amountValue(payment.tenders.qr) > 0))
+                      ? <SplitQrPreview /> : null}
                   </>
                 )}
               </View>
             ))}
             {!assignedValid ? (
-              <Text style={styles.splitError} translate>Сумма платежей должна быть равна {money(total)}</Text>
+              <Text style={styles.splitError} translate>Укажите положительные суммы всех платежей. Вместе они должны составлять сумму заказа.</Text>
             ) : null}
           </View>
       </SheetScrollView>
 
       <View style={styles.splitFooter}>
         <Text style={styles.splitHint} translate>Осталось к оплате</Text>
-        <Text style={[styles.splitRemaining, remaining <= 0 && { color: colors.success }]}>
-          {money(Math.max(0, remaining))}
-        </Text>
+        {busy ? <ActivityIndicator color={colors.primary} /> : (
+          <Text style={[styles.splitRemaining, remaining <= 0 && { color: colors.success }]}>
+            {money(Math.max(0, remaining))}
+          </Text>
+        )}
       </View>
     </BottomSheet>
+  );
+}
+
+/** Сворачиваемый QR-код внутри платежа (PWA PaymentQrPreview). */
+function SplitQrPreview() {
+  const settings = usePublicSettings();
+  const url = resolveQrSrc(settings.data?.qrImageUrl);
+  return url ? <PaymentQrPreview url={url} /> : null;
+}
+
+function PaymentQrPreview({ url }: { url: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={styles.qrPreview}>
+      <FastPressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}>
+        <Text style={styles.qrPreviewSummary} translate>Показать QR-код для оплаты</Text>
+      </FastPressable>
+      {open ? <Image source={{ uri: url }} style={styles.qrPreviewImage} resizeMode="contain" accessibilityLabel="QR-код для оплаты" /> : null}
+    </View>
   );
 }
 
@@ -1120,10 +1111,12 @@ function SplitMethodSelect({
 }
 
 const styles = StyleSheet.create({
-  subtitle: { fontSize: fontSize.sm, color: colors.textMuted, marginTop: 4 },
-  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, marginBottom: 16 },
-  totalLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
-  totalValue: { fontSize: fontSize.xxl, fontWeight: '600', color: colors.textPrimary },
+  // PWA mobile-payment.css: блок управления, по центру сумма, кнопки способов 42px / радиус 10.
+  controls: { gap: 10, paddingTop: 10 },
+  subtitle: { fontSize: 13, color: colors.textMuted },
+  totalBlock: { alignItems: 'center', gap: 2 },
+  totalLabel: { fontSize: 13, color: colors.textSecondary },
+  totalValue: { fontSize: 28, lineHeight: 35, fontWeight: '700', color: colors.textPrimary },
   warningBox: {
     marginTop: spacing.md,
     borderRadius: radius.md,
@@ -1132,11 +1125,13 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   warningText: { fontSize: fontSize.sm, color: colors.warning, lineHeight: 18 },
-  sectionLabel: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary, marginBottom: spacing.sm },
-  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  sectionLabel: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, marginBottom: spacing.sm },
+  tabs: { flexDirection: 'row', gap: spacing.sm },
   tab: {
-    height: 46,
-    borderRadius: radius.md,
+    flex: 1,
+    minWidth: 0,
+    minHeight: 42,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.white,
@@ -1145,9 +1140,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   tabActive: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
-  tabText: { fontSize: fontSize.base, fontWeight: '500', color: colors.textSecondary },
+  tabText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, textAlign: 'center' },
   tabTextActive: { color: colors.primary },
-  content: { marginTop: spacing.lg },
+  content: { marginTop: 10, gap: 8 },
+  qrWaiting: { fontSize: 13, color: colors.textMuted, textAlign: 'center' },
+  qrPreview: { marginTop: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  qrPreviewSummary: { fontSize: fontSize.sm, fontWeight: '500', color: colors.primary },
+  qrPreviewImage: { alignSelf: 'center', width: 192, height: 192, marginTop: spacing.md, borderRadius: 6, backgroundColor: '#FFFFFF' },
+  splitIntro: { marginBottom: spacing.md, fontSize: fontSize.sm, color: colors.textMuted },
+  splitMixedCell: { flexBasis: '47%', flexGrow: 1 },
+  unmarkButton: { marginLeft: 'auto', paddingVertical: 4 },
+  unmarkText: { fontSize: fontSize.sm, color: colors.primary },
   qrBox: {
     borderWidth: 1,
     borderColor: colors.border,
@@ -1185,7 +1188,7 @@ const styles = StyleSheet.create({
   mixedHint: { fontSize: fontSize.xs, color: colors.textMuted },
   mixedError: { fontSize: fontSize.sm, color: colors.danger },
   inlineError: { marginTop: spacing.md, fontSize: fontSize.sm, color: colors.danger },
-  payActions: { flexDirection: 'row', gap: 10 },
+  payActions: { flexDirection: 'row', gap: 10, paddingVertical: 9 },
   splitButton: {
     minWidth: 126,
     maxWidth: 158,
@@ -1372,7 +1375,7 @@ const styles = StyleSheet.create({
   methodOptionActive: { backgroundColor: colors.primaryFaint },
   methodOptionText: { flex: 1, minWidth: 0, fontSize: fontSize.sm, color: colors.textSecondary },
   methodOptionTextActive: { color: colors.primary, fontWeight: '600' },
-  splitMixedGrid: { flexDirection: 'row', gap: spacing.sm },
+  splitMixedGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   splitInputLabel: { fontSize: fontSize.xs, color: colors.textMuted, marginBottom: 4 },
   splitMixedInput: {
     height: 40,

@@ -1,6 +1,6 @@
 import { ScrollView, View, SafeAreaView } from '@/components/themed';
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/typography';
 
 import Constants from 'expo-constants';
@@ -22,12 +22,18 @@ export function LoginScreen() {
   const [error, setError] = useState<string | null>(null);
   const login = useLogin();
   const setSession = useAuth((s) => s.setSession);
+  const { width } = useWindowDimensions();
 
   const onSubmit = () => {
     if (login.isPending) return;
     setError(null);
-    if (!phone.trim() || password.length < 1) {
-      setError('Введите номер телефона и пароль');
+    // PWA LoginPage: пустой телефон — своё сообщение; пароль обязателен как поле формы.
+    if (!phone.trim()) {
+      setError('Укажите номер телефона');
+      return;
+    }
+    if (password.length < 1) {
+      setError('Введите пароль');
       return;
     }
     login.mutate(
@@ -51,7 +57,7 @@ export function LoginScreen() {
             <Text style={styles.subtitle} translate>Система управления рестораном</Text>
           </View>
 
-          <Card style={styles.cardForm}>
+          <Card style={{ ...styles.cardForm, padding: width >= 640 ? 32 : 28 }}>
             <View style={styles.cardHead}>
               <Text style={styles.title} translate>Вход в систему</Text>
               <Text style={styles.cardSub} translate>Введите номер телефона и пароль для входа в систему</Text>
@@ -59,7 +65,6 @@ export function LoginScreen() {
 
             <Field
               label="Номер телефона"
-              placeholder="Введите номер телефона"
               keyboardType="phone-pad"
               autoCapitalize="none"
               autoComplete="username"
@@ -86,7 +91,7 @@ export function LoginScreen() {
               }
             />
 
-            {error ? <Text style={styles.error}>{error}</Text> : null}
+            {error ? <Text accessibilityRole="alert" style={styles.error} translate>{error}</Text> : null}
 
             <Button title="Войти" onPress={onSubmit} loading={login.isPending} fontWeight="600" />
           </Card>

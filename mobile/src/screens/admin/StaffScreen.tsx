@@ -14,10 +14,8 @@ import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { usePrepStations } from '@/services/api/prepStations';
 import { displayOrderNumber, money, timeHM } from '@/utils/format';
-import { financeMoney } from '@/features/finance/format';
 import {
   useReportEmployees,
-  useSetCashHanded,
   useShiftHistory,
   useShiftHistoryActions,
   useShiftReport,
@@ -41,6 +39,12 @@ import { useAssignableStaffPositions } from '@/services/api/positions';
 import { WaiterOrdersReport } from './WaiterOrdersReport';
 import { shareCsv } from './print';
 import { ShiftDateTimeField } from './ShiftDateTimeField';
+import { useColumnPreference } from '@/hooks/useColumnPreference';
+import { useT } from '@/lib/i18n';
+import { AdminIcon } from './adminIcons';
+import { ColumnCheckbox, ColumnMenu } from './ColumnPopover';
+import { ToolButton, WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
+import { WorkspaceTabs } from './WorkspaceTabs';
 
 const ROLE_LABEL: Record<Role, string> = {
   WAITER: 'Официант',
@@ -53,7 +57,7 @@ const ROLE_LABEL: Record<Role, string> = {
 type StaffTab = 'current' | 'history' | 'waiter';
 type StaffStatus = '' | 'active' | 'inactive';
 const STATUS_OPTIONS: { value: StaffStatus; label: string }[] = [
-  { value: '', label: 'Все статусы' },
+  { value: '', label: 'Все сотрудники' },
   { value: 'active', label: 'Активные' },
   { value: 'inactive', label: 'Неактивные' },
 ];
@@ -113,87 +117,81 @@ function fromDateTimeLocal(value: string) {
   return value ? new Date(value).toISOString() : null;
 }
 
-/** Персонал и текущая смена (порт PWA StaffPage — вкладка «Текущая смена» + CRUD). */
-export function StaffScreen({ initialTab = 'current', onOpenCashHandover }: {
+/** Персонал — порт PWA StaffPage: «Сотрудники» (справочник + отчёт по смене за дату) и «Отчет официанта». */
+export function StaffScreen({ initialTab = 'current' }: {
   initialTab?: StaffTab;
+  /** Kept for callers; the PWA staff view no longer links cash handover from here. */
   onOpenCashHandover?: (date: string, employeeId: string) => void;
 } = {}) {
+  const t = useT();
   const { width } = useWindowDimensions();
   const { stations } = usePrepStations();
   const stationNames = useMemo(() => new Map(stations.map(({ id, name }) => [id, name])), [stations]);
   const [date, setDate] = useState(todayYmd());
-  const [tab, setTab] = useState<StaffTab>(initialTab);
+  const [tab, setTab] = useState<StaffTab>(initialTab === 'history' ? 'current' : initialTab);
   const [search, setSearch] = useState('');
   const [position, setPosition] = useState('');
   const [status, setStatus] = useState<StaffStatus>('');
   const [deleting, setDeleting] = useState<{ id: string; name: string; play?: () => void } | null>(null);
   const [deleteName, setDeleteName] = useState('');
-  const [historyFilters, setHistoryFilters] = useState<ShiftHistoryFilters>({ period: 'today' });
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [historyExpanded, setHistoryExpanded] = useState<string | null>(null);
-  const [editingShift, setEditingShift] = useState<ShiftHistoryRow | null>(null);
   const [editing, setEditing] = useState<StaffMember | null | 'new'>(null);
   const [exporting, setExporting] = useState(false);
+  const [hiddenColumns, setHiddenColumns] = useColumnPreference<'shift' | 'turnover'>('staff-directory', []);
+  const showShift = !hiddenColumns.includes('shift');
+  const showTurnover = !hiddenColumns.includes('turnover');
   const particles = useDeletionParticles();
   const currentUserId = useAuth((state) => state.user?.id);
-  const { isOwner, canAction, canEditSection, canSection } = usePermissions();
-  const mayManageStaff = canEditSection('staff') && canAction('manageStaff');
-  const mayCloseShift = canEditSection('staff') && canAction('closeShift');
+  const { isOwner, canAction } = usePermissions();
+  const mayManageStaff = isOwner || canAction('manageStaff');
 
   const reportQ = useShiftReport(date, tab === 'current');
-  const historyQ = useShiftHistory(historyFilters, tab === 'history');
-  const shiftActions = useShiftHistoryActions();
   const staffQ = useStaff('', '');
-  const reportEmployees = useReportEmployees(tab !== 'current');
+  const reportEmployees = useReportEmployees(tab === 'waiter');
   const { remove } = useStaffMutations();
   const push = useNotifications((s) => s.push);
   const memberById = useMemo(() => new Map((staffQ.data ?? []).map((member) => [member.id, member])), [staffQ.data]);
-  const positions = useMemo(() => {
-    const options = new Map((staffQ.data ?? []).map((member) => [
-      positionKey(member), member.positionName ?? ROLE_LABEL[member.role],
-    ]));
-    return [{ value: '', label: 'Все должности' }, ...Array.from(options, ([value, label]) => ({
-      value, label, translate: false,
-    })).sort((a, b) => a.label.localeCompare(b.label, 'ru'))];
-  }, [staffQ.data]);
-  const query = search.trim().toLocaleLowerCase('ru');
-  const phoneQuery = query.replace(/[^\d]/g, '');
-  const looksLikePhone = phoneQuery && /^[+\d ()-]+$/.test(query);
-  const rows = (reportQ.data ?? []).filter((row) => {
-    const member = memberById.get(row.waiterId);
-    return (!position || !!member && positionKey(member) === position)
-      && (!status || member?.isActive === (status === 'active'))
-      && (!query || row.name.toLocaleLowerCase('ru').includes(query)
-        || !!looksLikePhone && !!member?.phone.replace(/[^\d]/g, '').includes(phoneQuery));
-  }).sort((a, b) => Number(b.role === 'WAITER') - Number(a.role === 'WAITER') || a.name.localeCompare(b.name, 'ru'));
+  const reportById = useMemo(() => new Map((reportQ.data ?? []).map((row) => [row.waiterId, row])), [reportQ.data]);
   const positionName = (member: StaffMember | undefined, role: Role) => member?.positionName
     ?? stationNames.get(member?.prepStation ?? (role === 'KITCHEN' ? 'kitchen' : role === 'BAR' ? 'bar' : ''))
-    ?? ROLE_LABEL[role];
+    ?? t(ROLE_LABEL[role]);
+  const positions = useMemo(() => {
+    const options = new Map((staffQ.data ?? []).map((member) => [positionKey(member), member.positionName ?? t(ROLE_LABEL[member.role])]));
+    return [{ value: '', label: 'Все должности' }, ...Array.from(options, ([value, label]) => ({ value, label, translate: false }))];
+  }, [staffQ.data, t]);
+  const query = search.trim().toLocaleLowerCase('ru');
+  const phoneQuery = query.replace(/[^\d]/g, '');
+  const looksLikePhone = !!phoneQuery && /^[+\d ()-]+$/.test(query);
+  // PWA: the directory lists every employee; the shift report adds the selected day's shift and turnover.
+  const rows = (staffQ.data?.map(({ id, name, role }) => ({ id, name, role }))
+    ?? (reportQ.data ?? []).map(({ waiterId, name, role }) => ({ id: waiterId, name, role })))
+    .filter(({ id, name }) => {
+      const member = memberById.get(id);
+      return (!position || (!!member && positionKey(member) === position))
+        && (!status || member?.isActive === (status === 'active'))
+        && (!query || name.toLocaleLowerCase('ru').includes(query)
+          || !!member?.login?.toLocaleLowerCase('ru').includes(query)
+          || (looksLikePhone && (member?.phone ?? '').replace(/[^\d]/g, '').includes(phoneQuery)));
+    })
+    .sort((a, b) => Number(b.role === 'WAITER') - Number(a.role === 'WAITER') || a.name.localeCompare(b.name, 'ru'));
+  const columns = [{ key: 'chevron', label: '', width: 36 }, { key: 'name', label: 'Сотрудник / Должность', width: 220 },
+    ...(showShift ? [{ key: 'shift', label: 'Смена', width: 140 }] : []),
+    ...(showTurnover ? [{ key: 'turnover', label: 'Оборот', width: 120, right: true }] : []),
+    { key: 'actions', label: 'Действия', width: 96, right: true }];
+  const tableWidth = Math.max(columns.reduce((total, column) => total + column.width, 0), width - 2 * spacing.lg - 2);
+
   const exportReport = async () => {
     setExporting(true);
     try {
-      if (tab === 'current') await shareCsv(`shift-report-${date}`, [
-        ['Сотрудник', 'Должность', 'Смена', 'Оборот', 'Касса (должен)', 'Касса (сдал)', 'Разница'],
-        ...rows.map((row) => [row.name, positionName(memberById.get(row.waiterId), row.role), ...(row.isWaiter ? [shiftLabel(row), row.turnover, row.cashDue, row.cashHanded, row.difference] : ['—', '—', '—', '—', '—'])]),
-      ]);
-      else await shareCsv(`shift-history-${historyFilters.period}-${todayYmd()}`, [
-        ['Сотрудник', 'Роль', 'Дата', 'Пришел', 'Ушел', 'Отработал', 'Статус'],
-        ...(historyQ.data?.items ?? []).map((row) => [row.employeeName, ROLE_LABEL[row.role], dateDMY(row.startedAt), timeHM(row.startedAt), row.endedAt ? timeHM(row.endedAt) : '—', durationLabel(row.durationMin), row.status === 'active' ? 'В смене' : row.status === 'unclosed' ? 'Не закрыта' : 'Завершена']),
+      await shareCsv(`shift-report-${date}`, [
+        ['Сотрудник', 'Должность', 'Смена', 'Оборот'],
+        ...rows.map(({ id, name, role }) => {
+          const row = reportById.get(id);
+          return [name, positionName(memberById.get(id), role), row ? shiftLabel(row) : '—', row?.isWaiter ? row.turnover : '—'];
+        }),
       ]);
     } catch (error) { push({ message: apiError(error), type: 'error', at: new Date().toISOString() }); }
     finally { setExporting(false); }
-  };
-  const staffOptions = useMemo(
-    () => [
-      { value: '', label: 'Все сотрудники' },
-      ...(reportEmployees.data ?? staffQ.data ?? []).map((m) => ({ value: m.id, label: m.name })),
-    ],
-    [reportEmployees.data, staffQ.data],
-  );
-
-  const delMember = (id: string, name: string) => {
-    setDeleteName('');
-    setDeleting({ id, name, play: particles.capture(id) });
   };
 
   async function confirmDelete() {
@@ -208,115 +206,86 @@ export function StaffScreen({ initialTab = 'current', onOpenCashHandover }: {
     }
   }
 
-  const closeShift = (row: ShiftHistoryRow) =>
-    Alert.alert('Закрыть смену?', `Смена сотрудника «${row.employeeName}» будет закрыта текущим временем.`, [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Закрыть',
-        onPress: () =>
-          shiftActions.close
-            .mutateAsync(row.id)
-            .then(() => push({ message: 'Смена закрыта', type: 'success', at: new Date().toISOString() }))
-            .catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() })),
-      },
-    ]);
-
   return (
     <View style={styles.particleFrame}>
-      <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {tab === 'current' || tab === 'history' ? <View style={styles.staffToolbar}>
-          <Text style={styles.staffTitle} translate>Персонал и отчет по сменам</Text>
-          <View style={styles.staffToolbarActions}>
-            {tab === 'current' ? <>
+      {tab === 'current' ? <>
+        <WorkspaceHeaderCount count={staffQ.data || reportQ.data ? rows.length : undefined} />
+        <WorkspaceHeaderActions>
+          <ColumnMenu onReset={() => setHiddenColumns([])}>
+            <ColumnCheckbox checked disabled onChange={() => undefined}>Сотрудник / Должность</ColumnCheckbox>
+            {([{ key: 'shift', label: 'Смена' }, { key: 'turnover', label: 'Оборот' }] as const).map(({ key, label }) =>
+              <ColumnCheckbox key={key} checked={!hiddenColumns.includes(key)}
+                onChange={(checked) => setHiddenColumns(checked ? hiddenColumns.filter((value) => value !== key) : [...hiddenColumns, key])}>
+                {label}
+              </ColumnCheckbox>)}
+            <ColumnCheckbox checked disabled onChange={() => undefined}>Действия</ColumnCheckbox>
+          </ColumnMenu>
+          <ToolButton icon={<PwaIcon name="export" size={20} color={colors.primary} />} label="Экспорт"
+            disabled={!reportQ.data || !rows.length || exporting} onPress={() => void exportReport()} />
+          {mayManageStaff ? <Button title={t('Добавить сотрудника')} icon="plus" size="md" onPress={() => setEditing('new')} /> : null}
+        </WorkspaceHeaderActions>
+      </> : null}
+      <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        {tab === 'current' ? <AnchoredSelectScope>
+          <View style={styles.staffToolbar}>
+            <View style={styles.staffFilters}>
+              <WarehouseDirectorySearch label="Поиск сотрудников" value={search} onChange={setSearch} />
+              <Select value={position} options={positions} onChange={setPosition} title="Должность" searchable style={styles.filterField} />
+              <Select value={status} options={STATUS_OPTIONS} onChange={setStatus} title="Статус сотрудника" style={styles.filterField} />
+            </View>
+            <View style={styles.staffToolbarActions}>
               <Text style={styles.toolbarLabel} translate>Дата смены:</Text>
               <View style={{ width: 152 }}><DateField style={{ height: 36 }} value={date} onChangeText={setDate} maximumDate={new Date()} accessibilityLabel="Дата смены" /></View>
-              <Button title="Обновить" size="md" style={styles.toolbarButton} variant="secondary" loading={reportQ.isFetching || staffQ.isFetching} onPress={() => { void reportQ.refetch(); void staffQ.refetch(); }} />
-              {canAction('exportReports') ? <Button icon="export" title="Экспорт" size="md" style={styles.toolbarButton} variant="secondary" disabled={!rows.length} loading={exporting} onPress={() => void exportReport()} /> : null}
-            </> : null}
-            {mayManageStaff ? <FastPressable style={styles.addStaff} onPress={() => setEditing('new')}><PwaIcon name="plus" size={16} color={colors.white} /><Text style={styles.addStaffText} translate>Добавить сотрудника</Text></FastPressable> : null}
+              <Button title="Обновить" icon="rotateCcw" size="md" style={styles.toolbarButton} variant="secondary"
+                loading={reportQ.isFetching || staffQ.isFetching} onPress={() => { void reportQ.refetch(); void staffQ.refetch(); }} />
+            </View>
           </View>
-        </View> : null}
+        </AnchoredSelectScope> : null}
 
-        <SheetScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsRow}>
-          <TabBtn active={tab === 'current'} label="Текущая смена" onPress={() => setTab('current')} />
-          <TabBtn active={tab === 'history'} label="История смен" onPress={() => setTab('history')} />
-          <TabBtn active={tab === 'waiter'} label="Отчёт официанта" onPress={() => setTab('waiter')} />
-        </SheetScrollView>
+        <WorkspaceTabs label="Разделы сотрудников" value={tab} onChange={setTab}
+          items={[{ key: 'current', label: 'Сотрудники' }, { key: 'waiter', label: 'Отчет официанта' }]} />
 
-        {tab === 'current' ? (
-          <>
-            <AnchoredSelectScope>
-              <View style={styles.staffFilters}>
-                <WarehouseDirectorySearch label="Поиск сотрудника" value={search} onChange={setSearch} />
-                <Select value={position} options={positions} onChange={setPosition} title="Должность" searchable style={styles.filterField} />
-                <Select value={status} options={STATUS_OPTIONS} onChange={setStatus} title="Статус" style={styles.filterField} />
-              </View>
-            </AnchoredSelectScope>
-            {reportQ.isLoading || staffQ.isLoading ? (
-              <AdminLoadingSkeleton />
-            ) : reportQ.isError || staffQ.isError ? (
-              <Text style={styles.error} accessibilityRole="alert">{apiError(reportQ.error ?? staffQ.error)}</Text>
-            ) : rows.length === 0 ? (
-              <Text style={styles.empty} translate>{query || position || status ? 'Сотрудники не найдены' : 'Нет данных за выбранную дату'}</Text>
-            ) : (
-              <View style={styles.staffTableCard}><SheetScrollView horizontal showsHorizontalScrollIndicator><View style={{ width: STAFF_TABLE_WIDTH }}>
-              <View style={styles.staffTableHead}>{STAFF_COLUMNS.map((column, index) => <Text key={index} style={[styles.staffTableHeading, { width: column.width, textAlign: column.right ? 'right' : 'left' }]} translate>{column.label}</Text>)}</View>
-              {rows.map((row) => {
-                const member = memberById.get(row.waiterId);
-                const canManage = mayManageStaff && member && (member.canManage ?? isOwner);
-                return <ShiftRow
-                  key={row.waiterId}
-                  rowRef={(view) => particles.register(row.waiterId, view)}
-                  row={row}
-                  positionName={positionName(member, row.role)}
-                  inactive={member?.isActive === false}
-                  date={date}
-                  onOpenCashHandover={canSection('finance') && onOpenCashHandover
-                    ? () => onOpenCashHandover(date, row.waiterId) : undefined}
-                  open={expanded === row.waiterId}
-                  onToggle={() => setExpanded((cur) => (cur === row.waiterId ? null : row.waiterId))}
-                  onEdit={canManage ? () => setEditing(member) : undefined}
-                  onDelete={canManage && row.role !== 'OWNER' && row.waiterId !== currentUserId ? () => delMember(row.waiterId, row.name) : undefined}
-                />;
-              })}</View></SheetScrollView></View>
-            )}
-          </>
-        ) : tab === 'waiter' ? <WaiterOrdersReport staff={reportEmployees.data ?? staffQ.data ?? []} staffLoading={reportEmployees.isLoading && staffQ.isLoading} /> : (
-          <>
-            <HistoryFilters
-              filters={historyFilters}
-              setFilters={setHistoryFilters}
-              staffOptions={staffOptions}
-              loading={historyQ.isFetching}
-              onRefresh={() => historyQ.refetch()}
-            />
-            {canAction('exportReports') ? <Button icon="export" title="Экспорт CSV" variant="secondary" disabled={!historyQ.data?.items.length} loading={exporting} onPress={() => void exportReport()} /> : null}
-            {historyQ.isError ? <Text style={{ color: colors.danger }}>{apiError(historyQ.error)}</Text> : null}
-            <ShiftHistoryList
-              data={historyQ.data}
-              isLoading={historyQ.isLoading}
-              expanded={historyExpanded}
-              onToggle={(id) => setHistoryExpanded((current) => (current === id ? null : id))}
-              onEdit={mayManageStaff ? setEditingShift : undefined}
-              onClose={mayCloseShift ? closeShift : undefined}
-            />
-          </>
+        {tab === 'waiter' ? <WaiterOrdersReport staff={reportEmployees.data ?? staffQ.data ?? []} staffLoading={reportEmployees.isLoading && staffQ.isLoading} /> : (
+          <View style={styles.staffTableCard}>
+            {staffQ.isError ? <Text style={styles.tableError} accessibilityRole="alert">{t('Список сотрудников не обновился.')} {apiError(staffQ.error)}</Text> : null}
+            {reportQ.isError ? <Text style={styles.tableError} accessibilityRole="alert">{t('Отчёт по смене не загрузился.')} {apiError(reportQ.error)}</Text> : null}
+            {!staffQ.data && !reportQ.data && (staffQ.isLoading || reportQ.isLoading) ? <AdminLoadingSkeleton />
+              : rows.length === 0 ? <Text style={styles.empty} translate>Сотрудники не найдены</Text>
+              : <SheetScrollView horizontal showsHorizontalScrollIndicator><View style={{ width: tableWidth }}>
+                <View style={styles.staffTableHead}>{columns.map((column, index) => <Text key={column.key}
+                  style={[styles.staffTableHeading, { width: column.width + (index === 1 ? tableWidth - columns.reduce((total, item) => total + item.width, 0) : 0),
+                    textAlign: column.right ? 'right' : 'left' }]} translate>{column.label}</Text>)}</View>
+                {rows.map(({ id, name, role }) => {
+                  const member = memberById.get(id);
+                  const report = reportById.get(id);
+                  const canEdit = mayManageStaff && !!member && (member.canManage ?? isOwner);
+                  return <ShiftRow key={id} rowRef={(view) => particles.register(id, view)} name={name}
+                    nameWidth={220 + tableWidth - columns.reduce((total, item) => total + item.width, 0)}
+                    report={report} positionName={positionName(member, role)} inactive={member?.isActive === false}
+                    showShift={showShift} showTurnover={showTurnover}
+                    open={expanded === id} onToggle={() => setExpanded((current) => (current === id ? null : id))}
+                    onEdit={canEdit ? () => setEditing(member) : undefined}
+                    onDelete={canEdit && id !== currentUserId ? () => { setDeleteName(''); setDeleting({ id, name, play: particles.capture(id) }); } : undefined} />;
+                })}
+              </View></SheetScrollView>}
+          </View>
         )}
       </SheetScrollView>
 
       {deleting && (
-        <BottomSheet visible title="Удаление сотрудника" presentation={width >= 768 ? 'dialog' : 'bottom'}
+        <BottomSheet visible title="Удалить сотрудника" presentation={width >= 768 ? 'dialog' : 'bottom'}
           dismissible={!remove.isPending} onClose={() => setDeleting(null)}
           footer={<View style={styles.deleteActions}>
-            <Button title="Отмена" variant="secondary" onPress={() => setDeleting(null)} disabled={remove.isPending} />
-            <Button title="Удалить" variant="danger" onPress={() => void confirmDelete()} loading={remove.isPending}
+            <Button title="Отмена" variant="secondary" style={{ flex: 1 }} onPress={() => setDeleting(null)} disabled={remove.isPending} />
+            <Button title="Удалить" variant="danger" style={{ flex: 1 }} onPress={() => void confirmDelete()} loading={remove.isPending}
               disabled={!mayManageStaff || deleteName.trim() !== deleting.name.trim()} />
           </View>}
         >
-          <View style={styles.content}>
-            <Text translate>Введите имя сотрудника для подтверждения удаления.</Text>
-            <Text style={styles.staffName}>{deleting.name}</Text>
-            <TextInput accessibilityLabel="Имя сотрудника для подтверждения" autoCorrect={false}
+          <View style={{ gap: spacing.md }}>
+            <Text style={styles.deleteText}>{t('Удалить сотрудника')} «{deleting.name}»?</Text>
+            <Text style={styles.muted} translate>Сотрудник исчезнет из списка. История смен, заказов и расчётов сохранится. Открытые смены и заказы нужно предварительно закрыть.</Text>
+            <Text style={styles.fieldLabel} translate>Введите имя сотрудника для подтверждения</Text>
+            <TextInput accessibilityLabel="Введите имя сотрудника для подтверждения" autoCorrect={false}
               value={deleteName} onChangeText={setDeleteName} editable={!remove.isPending} style={styles.input} />
           </View>
         </BottomSheet>
@@ -324,14 +293,69 @@ export function StaffScreen({ initialTab = 'current', onOpenCashHandover }: {
       {editing !== null ? (
         <StaffModal member={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
       ) : null}
-      {editingShift ? <ShiftEditModal row={editingShift} onClose={() => setEditingShift(null)} /> : null}
       {particles.overlay}
     </View>
   );
 }
 
-const STAFF_COLUMNS = [{ label: '', width: 36 }, { label: 'Сотрудник / Роль', width: 180 }, { label: 'Смена', width: 130 }, { label: 'Оборот', width: 110, right: true }, { label: 'Касса (должен)', width: 130, right: true }, { label: 'Касса (сдал)', width: 130, right: true }, { label: 'Разница', width: 110, right: true }, { label: 'Действия', width: 90, right: true }];
-const STAFF_TABLE_WIDTH = STAFF_COLUMNS.reduce((total, column) => total + column.width, 0);
+/** PWA WorkShiftHistory: shift history with filters, now shown in the shifts workspace. */
+export function WorkShiftHistory() {
+  const push = useNotifications((s) => s.push);
+  const { canAction, canEditSection } = usePermissions();
+  const mayManageStaff = canEditSection('staff') && canAction('manageStaff');
+  const mayCloseShift = canEditSection('staff') && canAction('closeShift');
+  const [filters, setFilters] = useState<ShiftHistoryFilters>({ period: 'today' });
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [editingShift, setEditingShift] = useState<ShiftHistoryRow | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const historyQ = useShiftHistory(filters, true);
+  const shiftActions = useShiftHistoryActions();
+  const staffQ = useStaff('', '');
+  const reportEmployees = useReportEmployees(true);
+  const staffOptions = useMemo(() => [
+    { value: '', label: 'Все сотрудники' },
+    ...(reportEmployees.data ?? staffQ.data ?? []).map((m) => ({ value: m.id, label: m.name })),
+  ], [reportEmployees.data, staffQ.data]);
+
+  const exportHistory = async () => {
+    setExporting(true);
+    try {
+      await shareCsv(`shift-history-${filters.period}-${todayYmd()}`, [
+        ['Сотрудник', 'Роль', 'Дата', 'Пришел', 'Ушел', 'Отработал', 'Статус'],
+        ...(historyQ.data?.items ?? []).map((row) => [row.employeeName, ROLE_LABEL[row.role], dateDMY(row.startedAt), timeHM(row.startedAt),
+          row.endedAt ? timeHM(row.endedAt) : '—', durationLabel(row.durationMin), row.status === 'active' ? 'В смене' : row.status === 'unclosed' ? 'Не закрыта' : 'Завершена']),
+      ]);
+    } catch (error) { push({ message: apiError(error), type: 'error', at: new Date().toISOString() }); }
+    finally { setExporting(false); }
+  };
+
+  const closeShift = (row: ShiftHistoryRow) =>
+    Alert.alert('Закрыть смену?', `Смена сотрудника «${row.employeeName}» будет закрыта текущим временем.`, [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Закрыть',
+        onPress: () => shiftActions.close.mutateAsync(row.id)
+          .then(() => push({ message: 'Смена закрыта', type: 'success', at: new Date().toISOString() }))
+          .catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() })),
+      },
+    ]);
+
+  return <View style={{ gap: spacing.md }}>
+    {canAction('exportReports') ? <WorkspaceHeaderActions>
+      <ToolButton icon={<PwaIcon name="export" size={20} color={colors.primary} />} label="Экспорт CSV"
+        disabled={!historyQ.data?.items.length || exporting} onPress={() => void exportHistory()} />
+    </WorkspaceHeaderActions> : null}
+    <AnchoredSelectScope>
+      <HistoryFilters filters={filters} setFilters={setFilters} staffOptions={staffOptions} loading={historyQ.isFetching}
+        onRefresh={() => historyQ.refetch()} />
+    </AnchoredSelectScope>
+    {historyQ.isError ? <Text style={{ color: colors.danger }}>{apiError(historyQ.error)}</Text> : null}
+    <ShiftHistoryList data={historyQ.data} isLoading={historyQ.isLoading} expanded={expanded}
+      onToggle={(id) => setExpanded((current) => (current === id ? null : id))}
+      onEdit={mayManageStaff ? setEditingShift : undefined} onClose={mayCloseShift ? closeShift : undefined} />
+    {editingShift ? <ShiftEditModal row={editingShift} onClose={() => setEditingShift(null)} /> : null}
+  </View>;
+}
 
 function HistoryFilters({
   filters,
@@ -575,120 +599,61 @@ function ShiftEditModal({ row, onClose }: { row: ShiftHistoryRow; onClose: () =>
 
 function ShiftRow({
   rowRef,
-  row,
+  name,
+  nameWidth,
+  report,
   positionName,
   inactive,
-  date,
-  onOpenCashHandover,
+  showShift,
+  showTurnover,
   open,
   onToggle,
   onEdit,
   onDelete,
 }: {
   rowRef: (view: NativeView | null) => void;
-  row: ShiftReportRow;
+  name: string;
+  nameWidth: number;
+  report?: ShiftReportRow;
   positionName: string;
   inactive: boolean;
-  date: string;
-  onOpenCashHandover?: () => void;
+  showShift: boolean;
+  showTurnover: boolean;
   open: boolean;
   onToggle: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
 }) {
-  const isWaiter = row.isWaiter;
-  const diffColor =
-    Math.round(row.difference) === 0 ? colors.textSecondary : row.difference > 0 ? colors.success : colors.danger;
-
+  const t = useT();
+  const waiterReport = report?.isWaiter ? report : undefined;
   return (
     <View ref={rowRef} collapsable={false}>
-      <FastPressable onPress={isWaiter ? onToggle : undefined} style={styles.staffTableRow}>
+      <FastPressable onPress={waiterReport ? onToggle : undefined} disabled={!waiterReport} style={styles.staffTableRow}
+        accessibilityState={waiterReport ? { expanded: open } : undefined}>
         <View style={[styles.staffCell, { width: 36, paddingHorizontal: 8 }]}>
-          {isWaiter ? (
-              <View style={open ? styles.chevronUp : undefined}>
-                <PwaIcon name="chevronDown" size={14} color={colors.textMuted} strokeWidth={2} />
-              </View>
-            ) : null}
+          {waiterReport ? <View style={open ? styles.chevronUp : undefined}>
+            <PwaIcon name="chevronDown" size={14} color={colors.textMuted} strokeWidth={2} />
+          </View> : null}
         </View>
-        <View style={[styles.staffCell, { width: 180 }]}>
-            <Text style={styles.staffName} numberOfLines={1}>
-              {row.name}
-            </Text>
-          <Text style={styles.staffRole} numberOfLines={1}>{positionName}</Text>
-          {inactive && <Text style={styles.staffRole} translate>Неактивен</Text>}
+        <View style={[styles.staffCell, { width: nameWidth }]}>
+          <Text style={styles.staffName} numberOfLines={1}>{name}</Text>
+          <Text style={styles.staffRole} numberOfLines={1}>{positionName}{inactive ? ` · ${t('Неактивен')}` : ''}</Text>
         </View>
-        {isWaiter ? <>
-          <Text style={[styles.staffCellText, { width: 130 }]}>{shiftLabel(row)}</Text>
-          <Text style={[styles.staffCellText, styles.staffCellStrong, { width: 110, textAlign: 'right' }]}>{money(row.turnover)}</Text>
-          <Text style={[styles.staffCellText, { width: 130, textAlign: 'right' }]}>{money(row.cashDue)}</Text>
-          <View style={[styles.staffCell, { width: 130, alignItems: 'flex-end' }]}><CashHandedCell row={row} date={date} onOpenCashHandover={onOpenCashHandover} /></View>
-          <Text style={[styles.staffCellText, { width: 110, textAlign: 'right', color: diffColor }]}>{signedMoney(row.difference)}</Text>
-        </> : <Text style={[styles.staffCellText, { width: 610, textAlign: 'center', color: colors.textLight }]}>—</Text>}
-        <View style={[styles.actions, { width: 90, justifyContent: 'flex-end', paddingHorizontal: 12 }]}>
-          {onEdit ? <FastPressable onPress={onEdit} hitSlop={6} style={styles.iconBtn} accessibilityLabel="Редактировать сотрудника">
-            <PwaIcon name="pencil" size={16} color={colors.textMuted} strokeWidth={2} />
+        {showShift ? <Text style={[styles.staffCellText, { width: 140 }]}>{report ? shiftLabel(report) : '—'}</Text> : null}
+        {showTurnover ? <Text style={[styles.staffCellText, styles.staffCellStrong, { width: 120, textAlign: 'right' }]}>
+          {waiterReport ? money(waiterReport.turnover) : '—'}
+        </Text> : null}
+        <View style={[styles.actions, { width: 96, justifyContent: 'flex-end', paddingHorizontal: 12 }]}>
+          {onEdit ? <FastPressable onPress={onEdit} hitSlop={6} style={styles.iconBtn} accessibilityLabel="Изменить">
+            <AdminIcon name="edit" size={16} color={colors.textMuted} />
           </FastPressable> : null}
-          {onDelete ? <FastPressable onPress={onDelete} hitSlop={6} style={styles.iconBtn} accessibilityLabel="Удалить сотрудника">
-            <PwaIcon name="trash" size={16} color={colors.danger} strokeWidth={2} />
+          {onDelete ? <FastPressable onPress={onDelete} hitSlop={6} style={styles.iconBtn} accessibilityLabel="Удалить">
+            <AdminIcon name="trash" size={16} color={colors.danger} />
           </FastPressable> : null}
         </View>
       </FastPressable>
-      {isWaiter && open ? <View style={styles.staffExpanded}><ShiftDetails row={row} /></View> : null}
+      {waiterReport && open ? <View style={styles.staffExpanded}><ShiftDetails row={waiterReport} /></View> : null}
     </View>
-  );
-}
-
-function Fin({ label, value, valueColor }: { label: string; value: string; valueColor?: string }) {
-  return (
-    <View style={styles.finItem}>
-      <Text style={styles.finLabel} translate>{label}</Text>
-      <Text style={[styles.finValue, valueColor ? { color: valueColor } : null]}>{value}</Text>
-    </View>
-  );
-}
-
-function CashHandedCell({ row, date, onOpenCashHandover }: {
-  row: ShiftReportRow;
-  date: string;
-  onOpenCashHandover?: () => void;
-}) {
-  const { canEditSection, canAction } = usePermissions();
-  const canSetCash = canEditSection('staff') && canAction('closeShift');
-  const setCash = useSetCashHanded();
-  const push = useNotifications((s) => s.push);
-  const [val, setVal] = useState(row.cashHanded ? String(row.cashHanded) : '');
-  useEffect(() => {
-    setVal(row.cashHanded ? String(row.cashHanded) : '');
-  }, [row.cashHanded]);
-
-  const commit = () => {
-    if (!canSetCash) return;
-    const num = Number(val.replace(/\s/g, '').replace(',', '.'));
-    if (!Number.isFinite(num) || num < 0) { push({ message: 'Сданная сумма должна быть неотрицательным числом', type: 'error', at: new Date().toISOString() }); return; }
-    if (num === row.cashHanded) return;
-    setCash.mutate({ waiterId: row.waiterId, date, cashHanded: num }, { onError: (error) => push({ message: apiError(error), type: 'error', at: new Date().toISOString() }) });
-  };
-
-  if (row.cashHandover) {
-    const amount = financeMoney(row.cashReceivedAt || row.cashHanded ? row.cashHanded : null);
-    return onOpenCashHandover
-      ? <FastPressable onPress={onOpenCashHandover} accessibilityRole="button" accessibilityLabel="Открыть сдачу наличных">
-        <Text style={[styles.staffCellText, { color: colors.primary }]} translate>{amount === '—' ? 'Сдача наличных' : amount}</Text>
-      </FastPressable>
-      : <Text style={styles.staffCellText}>{amount}</Text>;
-  }
-  if (!canSetCash) return <Text style={styles.staffCellText}>{money(row.cashHanded)}</Text>;
-
-  return (
-    <TextInput
-      style={styles.cashInput}
-      value={val}
-      onChangeText={setVal}
-      onBlur={commit}
-      keyboardType="decimal-pad"
-      placeholder="0"
-      placeholderTextColor={colors.textLight}
-    />
   );
 }
 
@@ -889,6 +854,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 const styles = StyleSheet.create({
   particleFrame: { flex: 1 },
+  tableError: { paddingHorizontal: spacing.lg, paddingVertical: 10, fontSize: fontSize.sm, color: colors.danger },
+  deleteText: { fontSize: fontSize.sm, color: colors.textSecondary },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
   staffToolbar: { gap: 12 },
   staffFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },

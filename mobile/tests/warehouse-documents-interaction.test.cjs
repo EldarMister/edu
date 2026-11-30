@@ -27,7 +27,7 @@ function harness(canApprove = true) {
       if (name === 'react-native') return { StyleSheet: { create: value => value } };
       if (name === '@/components/themed' || name === '@/components/ui') return primitives;
       if (name === '@/components/typography') return { Text: 'Text', Alert: { alert(_title, _text, actions) { actions.at(-1)?.onPress?.(); } } };
-      if (name === '@/hooks/usePermissions') return { usePermissions: () => ({ canAction: key => key === 'warehouseApprove' ? canApprove : true }) };
+      if (name === '@/hooks/usePermissions') return { usePermissions: () => ({ canAction: key => key === 'warehouseApprove' ? canApprove : true, can: () => false }) };
       if (name === '@/lib/api') return { apiError: error => String(error) };
       if (name === '@/lib/i18n') return { useT: () => value => value };
       if (name === '@/services/api/stockDocuments') return { useStockDocumentMutations: () => ({

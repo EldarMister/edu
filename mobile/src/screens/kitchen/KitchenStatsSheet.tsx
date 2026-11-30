@@ -8,7 +8,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { FullscreenSheet } from '@/components/FullscreenSheet';
 import { SheetScrollView } from '@/components/BottomSheet';
 import { PwaIcon } from '@/components/PwaIcon';
-import { DateField } from '@/components/DateField';
+import { PeriodFilter, REPORT_PERIODS, presetRange } from './KitchenHistoryPeriod';
 import { sheetTiming } from '@/components/motion';
 import { colors, fontSize, radius, spacing, useThemedStyle } from '@/theme';
 import { money } from '@/utils/format';
@@ -23,13 +23,8 @@ import { HandTargetClip } from '@/features/hand-control/targets';
 
 const statsEnter = FadeIn.duration(sheetTiming.enterMs);
 
-const PERIODS: { value: KitchenStatsPeriod; label: string }[] = [
-  { value: 'today', label: 'Сегодня' },
-  { value: 'week', label: 'Неделя' },
-  { value: 'month', label: 'Месяц' },
-  { value: 'all', label: 'Всё время' },
-  { value: 'custom', label: 'Период' },
-];
+const PERIODS = REPORT_PERIODS.filter(({ value }) =>
+  value === 'today' || value === 'week' || value === 'month' || value === 'all');
 
 const PERIOD_LABEL: Record<KitchenStatsPeriod, string> = {
   today: 'Сегодня',
@@ -66,21 +61,19 @@ function validDateRange(from: string, to: string): boolean {
   return valid(from) && valid(to) && from <= to;
 }
 
-function DateRangeFields({ from, to, onFrom, onTo }: {
-  from: string; to: string; onFrom: (value: string) => void; onTo: (value: string) => void;
+/** PWA KitchenPeriod: ReportPeriodFilter с пресетами статистики и произвольным диапазоном. */
+function KitchenPeriod({ period, from, to, onPreset, onRange }: {
+  period: KitchenStatsPeriod;
+  from: string;
+  to: string;
+  onPreset: (period: KitchenStatsPeriod) => void;
+  onRange: (from: string, to: string) => void;
 }) {
-  return <View style={{ gap: spacing.sm }}>
-    <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-      <View style={{ flex: 1 }}>
-        <DateField label="С" accessibilityLabel="Начало периода" placeholder="ДД.ММ.ГГГГ" maxLength={10}
-          value={from} onChangeText={onFrom} style={styles.searchInput} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <DateField label="По" accessibilityLabel="Конец периода" placeholder="ДД.ММ.ГГГГ" maxLength={10}
-          value={to} onChangeText={onTo} style={styles.searchInput} />
-      </View>
-    </View>
-    {!validDateRange(from, to) ? <Text style={{ color: colors.danger }} translate>Введите корректный период в формате ДД.ММ.ГГГГ.</Text> : null}
+  return <View style={styles.periodRow}>
+    <PeriodFilter preset={period} presets={PERIODS} range={presetRange(period, new Date(), { from, to })}
+      onPreset={(value) => {
+        if (value === 'today' || value === 'week' || value === 'month' || value === 'all') onPreset(value);
+      }} onRange={onRange} />
   </View>;
 }
 
@@ -131,8 +124,8 @@ export function KitchenStatsSheet({
 
         <SheetScrollView ref={handScrollRef} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <HandTargetClip viewRef={handScrollRef}>
-          <PeriodTabs period={period} onChange={setPeriod} />
-          {period === 'custom' ? <DateRangeFields from={from} to={to} onFrom={setFrom} onTo={setTo} /> : null}
+          <KitchenPeriod period={period} from={from} to={to} onPreset={setPeriod}
+            onRange={(start, end) => { setFrom(start); setTo(end); setPeriod('custom'); }} />
 
           {!rangeValid ? null : statsQ.isError ? (
             <Text style={styles.tableEmpty} translate>Не удалось загрузить статистику</Text>
@@ -193,8 +186,9 @@ export function KitchenStatsSheet({
               <View style={styles.panel}>
                 <View style={styles.panelHeadRow}>
                   <Text style={styles.panelTitle} translate>Приготовлено по часам</Text>
-                  <FastPressable onPress={() => setHourlyOpen(true)} hitSlop={6}>
-                    <Text style={styles.linkText} translate>Смотреть детали</Text>
+                  <FastPressable onPress={() => setHourlyOpen(true)} hitSlop={6} accessibilityRole="button"
+                    accessibilityLabel="Посмотреть детали по часам" style={({ pressed }) => [styles.detailsIcon, pressed && { backgroundColor: colors.primarySoft }]}>
+                    <PwaIcon name="eye" size={16} color={colors.primary} strokeWidth={2} />
                   </FastPressable>
                 </View>
                 <HourlyChart data={d.hourly} height={200} />
@@ -208,14 +202,14 @@ export function KitchenStatsSheet({
       {longOpen && d ? (
         <LongestDishesModal dishes={longOpen === 'fastest' ? fastest : longest}
           title={longOpen === 'fastest' ? 'Самые быстрые блюда' : 'Самые долгие блюда'}
-          periodLabel={period === 'custom' ? `${from} — ${to}` : PERIOD_LABEL[period]}
+          periodLabel={PERIOD_LABEL[period]}
           onClose={() => setLongOpen(null)} />
       ) : null}
       {preparedOpen && d ? (
         <PreparedDishesModal
           dishes={preparedDishes}
           title={PREPARED_LABEL[period]}
-          periodLabel={period === 'custom' ? `${from} — ${to}` : PERIOD_LABEL[period]}
+          periodLabel={PERIOD_LABEL[period]}
           onClose={() => setPreparedOpen(false)}
         />
       ) : null}
@@ -234,36 +228,6 @@ function StatsSurface({ inline, visible, onClose, children }: {
   return inline
     ? <Animated.View entering={statsEnter} style={surface}>{children}</Animated.View>
     : <FullscreenSheet visible={visible} onClose={onClose} style={styles.screen}>{children}</FullscreenSheet>;
-}
-
-/* ---------- Период ---------- */
-
-function PeriodTabs({
-  period,
-  onChange,
-}: {
-  period: KitchenStatsPeriod;
-  onChange: (p: KitchenStatsPeriod) => void;
-}) {
-  const { width } = useWindowDimensions();
-  const narrow = width < 640;
-  const tabWidth = (width - spacing.lg * 2 - 8 - 8) / 3;
-  return (
-    <View style={styles.periodTabs}>
-      {PERIODS.map((p) => {
-        const active = period === p.value;
-        return (
-          <FastPressable
-            key={p.value}
-            onPress={() => onChange(p.value)}
-            style={[styles.periodTab, narrow && { width: tabWidth }, active && styles.periodTabActive]}
-          >
-            <Text style={[styles.periodTabText, active && styles.periodTabTextActive]} translate>{p.label}</Text>
-          </FastPressable>
-        );
-      })}
-    </View>
-  );
 }
 
 /* ---------- Inline-сводка ---------- */
@@ -569,8 +533,8 @@ function HourlyModal({
     <DetailModalShell title="Приготовлено по часам" onClose={onClose}>
       <SheetScrollView ref={handScrollRef} contentContainerStyle={styles.modalScroll} showsVerticalScrollIndicator={false}>
         <HandTargetClip viewRef={handScrollRef}>
-        <PeriodTabs period={period} onChange={setPeriod} />
-        {period === 'custom' ? <DateRangeFields from={from} to={to} onFrom={setFrom} onTo={setTo} /> : null}
+        <KitchenPeriod period={period} from={from} to={to} onPreset={setPeriod}
+          onRange={(start, end) => { setFrom(start); setTo(end); setPeriod('custom'); }} />
         {!rangeValid ? null : statsQ.isError ? <Text style={styles.tableEmpty} translate>Не удалось загрузить статистику</Text> : statsQ.isLoading ? (
           <View style={styles.loading}>
             <ActivityIndicator size="large" color={colors.primary} />
@@ -657,6 +621,8 @@ const styles = StyleSheet.create({
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
   loading: { paddingVertical: 60, alignItems: 'center' },
 
+  periodRow: { flexDirection: 'row', alignItems: 'center' },
+  detailsIcon: { width: 32, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   periodTabs: {
     flexDirection: 'row',
     flexWrap: 'wrap',

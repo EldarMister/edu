@@ -35,8 +35,13 @@ test('warehouse navigation follows PWA order while hiding inactive operations an
   ]);
   assert.deepEqual(ids(warehouseNavigation((permission) => !['warehouseCosts', 'warehouseSettings'].includes(permission), 1)),
     ['balances', 'writeoffs', 'inventory']);
+  // Read-only access opens documents and directories without action rights, never the movement report.
+  assert.deepEqual(ids(warehouseNavigation((permission) => permission === 'warehouseCosts', 2, undefined, true)),
+    ['balances', 'supplies', 'transfers', 'writeoffs', 'inventory', 'suppliers', 'locations', 'packages']);
+  assert.deepEqual(ids(warehouseNavigation(() => true, 2, { warehouseProductionEnabled: true, warehouseProcessingEnabled: true }, false, true)),
+    ['balances', 'processing', 'locations', 'production']);
   assert.deepEqual(ids(menuNavigation(false)), ['goods', 'recipes', 'categories']);
-  assert.deepEqual(ids(menuNavigation(true)), ['goods', 'recipes', 'preparations', 'ingredients', 'categories', 'ingredientCategories']);
+  assert.deepEqual(ids(menuNavigation(true)), ['goods', 'recipes', 'preparations', 'ingredients', 'categories']);
 });
 
 test('personnel navigation moves stations out of the menu and limits positions to the owner', () => {

@@ -50,9 +50,15 @@ function setup(canManage = true) {
     '@/components/themed': { View: 'View' },
     '@/components/typography': { Text: 'Text' },
     '@/components/ui': { Button: 'Button', EmptyState: 'EmptyState', Field: 'Field' },
+    '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: async () => {} }) },
+    '@/services/socket': { useSocketEvent: () => {} },
+    '@/hooks/useColumnPreference': { useColumnPreference: (_table, defaults) => [defaults, () => {}] },
+    '@/screens/admin/WarehouseMultiSelect': { WarehouseMultiSelect: 'WarehouseMultiSelect' },
+    './FinancePeriod': { FinancePeriod: 'FinancePeriod' },
     '@/theme': { colors: {}, spacing: {} },
     './api': {
       usePayroll(month) { months.push(month); return { data: { staff: rows, records } }; },
+      financeKey: ['admin', 'finance'],
       useFinanceWrites: () => ({ payout: { mutateAsync: async (payout) => payouts.push(payout) } }),
     },
     './components': { FinanceLine: 'FinanceLine', FinanceForm: 'FinanceForm', SelectField: 'SelectField', MoneyField: 'MoneyField', financeStyles: {} },
@@ -92,7 +98,7 @@ test('salary register filters payable staff, totals the filtered rows and naviga
   app.find(tree, 'Button', 'Расчёт').props.onPress();
   const details = app.find(app.view(), 'PayrollEmployeeDetails');
   assert.equal(details.props.employee.name, 'Иван');
-  const totals = app.nodes(tree).filter((node) => node.type === 'FinanceLine' && node.props.label === 'К выплате');
+  const totals = app.nodes(tree).filter((node) => node.type === 'FinanceLine' && node.props.label === 'Остаток');
   assert.deepEqual(totals.map(({ props }) => props.value), ['320 с', '320 с']);
 });
 

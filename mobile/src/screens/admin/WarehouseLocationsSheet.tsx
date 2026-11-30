@@ -9,6 +9,9 @@ import { apiError } from '@/lib/api';
 import { useWarehouseLocationMutations, type WarehouseLocation, type WarehouseLocations } from '@/services/api/warehouse';
 import { colors, radius, spacing } from '@/theme';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
+import { WarehouseRowIconButton } from './WarehouseUiKit';
+import { useWarehouseLocationValuation } from '@/services/api/warehousePurchasing';
+import { balanceMoney } from '@/utils/warehouseBalance';
 import {
   WarehouseDirectoryField, WarehouseDirectoryLink, WarehouseDirectorySearch, WarehouseDirectorySection,
   WarehouseDirectorySort, WarehouseDirectoryTable, WarehouseDirectoryValue, type DirectoryColumn,
@@ -18,8 +21,11 @@ export { WarehouseTransferSheet } from './WarehouseTransferForm';
 
 export function WarehouseLocationsPage({ data }: { data: WarehouseLocations }) {
   const { route } = useWarehouseLocationMutations();
-  const { canAction } = usePermissions();
-  const editable = canAction('warehouseSettings');
+  const { canAction, canEditSection } = usePermissions();
+  const editable = canEditSection('warehouse') && canAction('warehouseSettings');
+  const canReadCosts = canAction('warehouseCosts');
+  const valuation = useWarehouseLocationValuation(canReadCosts);
+  const valuationByWarehouse = new Map(valuation.data?.map((row) => [row.warehouseId, row]));
   const wide = useWindowDimensions().width >= 640;
   const [editing, setEditing] = useState<WarehouseLocation | 'new' | null>(null);
   const [search, setSearch] = useState('');
@@ -34,6 +40,11 @@ export function WarehouseLocationsPage({ data }: { data: WarehouseLocations }) {
   const rows = data.locations
     .filter((location) => [location.name, location.address].some((value) => value?.toLocaleLowerCase().includes(searchText)))
     .sort((a, b) => a.name.localeCompare(b.name, 'ru') * (ascending ? 1 : -1));
+
+  const visibleValuations = rows.flatMap(({ id }) => valuationByWarehouse.get(id) ?? []);
+  const stockValue = visibleValuations.reduce((value, row) => value + row.stockValue, 0);
+  const unknownCount = visibleValuations.reduce((count, row) => count + row.unknownCount, 0);
+  const unknownNote = (count: number) => count ? <Text style={styles.muted}>Без оценки: {count}</Text> : null;
 
   async function changeRoute(stationId: string, warehouseId: string) {
     if (!editable || route.isPending) return;
@@ -55,15 +66,26 @@ export function WarehouseLocationsPage({ data }: { data: WarehouseLocations }) {
         {location.isDefault ? <Text style={styles.muted} translate>По умолчанию</Text> : null}
       </View> },
     { key: 'address', title: 'Адрес', width: 202, cell: (location) => <WarehouseDirectoryValue>{location.address || '—'}</WarehouseDirectoryValue> },
-    { key: 'actions', width: 95, cell: (location) => editable ? <WarehouseDirectoryLink label="Ред." translate
-      accessibilityLabel={`Редактировать: ${location.name}`} onPress={() => setEditing(location)} /> : null },
+    ...(canReadCosts ? [{ key: 'value', title: 'Сумма остатков', width: 160,
+      footer: <View><WarehouseDirectoryValue>{visibleValuations.length === rows.length ? balanceMoney(stockValue) : '—'}</WarehouseDirectoryValue>{unknownNote(unknownCount)}</View>,
+      cell: (location: WarehouseLocation) => {
+        const value = valuationByWarehouse.get(location.id);
+        return <View><WarehouseDirectoryValue>{value ? balanceMoney(value.stockValue) : '—'}</WarehouseDirectoryValue>{unknownNote(value?.unknownCount ?? 0)}</View>;
+      } }] : []),
+    { key: 'actions', width: 80, cell: (location) => editable
+      ? <WarehouseRowIconButton icon="edit" label={`Редактировать: ${location.name}`} onPress={() => setEditing(location)} /> : null },
   ];
+  if (canReadCosts) columns[0].footer = unknownCount ? 'Известная стоимость' : 'Итого';
 
   return <View style={styles.surface}>
     <View style={[styles.content, styles.toolbar]}>
       <View style={styles.search}><WarehouseDirectorySearch label="Поиск склада" value={search} onChange={setSearch} /></View>
       {editable ? <Button title="Добавить" size="md" onPress={() => setEditing('new')} /> : null}
     </View>
+    {canReadCosts && valuation.isError ? <View style={styles.content}>
+      <Text accessibilityRole="alert" style={styles.error}>Не удалось загрузить стоимость остатков.</Text>
+      <Button title="Повторить" size="md" variant="secondary" onPress={() => void valuation.refetch()} />
+    </View> : null}
     <WarehouseDirectoryTable rows={rows} columns={columns} />
     {rows.length === 0 ? <EmptyState text="Склады не найдены" /> : null}
     {data.stationRoutes.length > 0 ? <View style={styles.content}>

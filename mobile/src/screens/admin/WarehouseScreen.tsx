@@ -28,15 +28,16 @@ function WarehouseContent({ view }: { view: WarehouseView }) {
   const locations = locationsQuery.data?.locations ?? [];
   const commonWarehouse = locations.find((location) => location.isDefault) ?? locations[0];
   const currentWarehouse = locations.find((location) => location.id === warehousesByView[view]);
-  const selectedWarehouse = view === 'production' ? currentWarehouse ?? commonWarehouse : currentWarehouse;
+  const selectedWarehouse = currentWarehouse;
   const warehouseId = selectedWarehouse?.id;
   const locationName = (id?: string | null) => locations.find((location) => location.id === id)?.name ?? commonWarehouse?.name ?? '—';
   const setWarehouse = (id: string) => setWarehousesByView((values) => ({ ...values, [view]: id }));
-  const warehouseFilter = locations.length > 1 ? (
+  // PWA: aggregate lists start with «Все склады» (balances and movement keep the plain «Склад» caption).
+  const warehouseFilter = locations.length ? (
     <Select title="Склад" value={warehouseId ?? ''} options={[
-      ...(view === 'production' ? [] : [{ value: '', label: 'Склад' }]),
+      { value: '', label: view === 'balances' || view === 'movement' ? 'Склад' : 'Все склады' },
       ...locations.map((location) => ({ value: location.id, label: location.name, translate: false })),
-    ]} onChange={setWarehouse} style={view === 'balances' || view === 'supplies' ? styles.compactFilter : undefined} />
+    ]} onChange={setWarehouse} style={styles.compactFilter} />
   ) : null;
 
   switch (view) {
@@ -60,7 +61,8 @@ function WarehouseContent({ view }: { view: WarehouseView }) {
       warehouseFilter={warehouseFilter} onResetWarehouse={() => setWarehouse('')} />; break;
     case 'processing': content = <WarehouseProcessingTab warehouseId={warehouseId} locations={locations}
       warehouseFilter={warehouseFilter} onResetWarehouse={() => setWarehouse('')} />; break;
-    case 'production': content = <WarehouseProductionTab warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations} />; break;
+    case 'production': content = <WarehouseProductionTab warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
+      onResetWarehouse={() => setWarehouse('')} />; break;
     case 'writeoffs':
     case 'inventory':
       content = <WarehouseDocumentsTab key={view} kind={view === 'inventory' ? 'inventory' : 'writeoff'} warehouseId={warehouseId} locations={locations}
@@ -80,7 +82,7 @@ function Surface({ children }: React.PropsWithChildren) {
 
 const styles = StyleSheet.create({
   content: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xl },
-  compactFilter: { height: 36, borderRadius: 6, paddingHorizontal: 9 },
+  compactFilter: { height: 36, borderRadius: 6, paddingHorizontal: 9, minWidth: 176 },
   center: { minHeight: 140, alignItems: 'center', justifyContent: 'center', padding: spacing.md, gap: spacing.sm },
   error: { color: colors.danger },
 });

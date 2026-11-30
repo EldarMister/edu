@@ -14,8 +14,10 @@ export function ModifierSummary({ details }: {
   if (!modifierSelections?.length && !excludedIngredientNames?.length) return null;
   return (
     <View style={{ gap: 2 }}>
-      {modifierSelections?.map(({ optionId, name, quantity }) => (
-        <Text key={optionId} style={noteStyle}>+ {name} ×{quantity}</Text>
+      {modifierSelections?.map(({ optionId, name, quantity, replacesIngredientName }) => (
+        <Text key={optionId} style={noteStyle}>
+          {replacesIngredientName ? `${replacesIngredientName} → ${name}` : `+ ${name} ×${quantity}`}
+        </Text>
       ))}
       {excludedIngredientNames?.length ? (
         <Text style={exclusionStyle}><Text translate>Без</Text> {excludedIngredientNames.join(', ')}</Text>

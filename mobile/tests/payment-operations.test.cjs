@@ -94,6 +94,9 @@ function paymentHarness({ width = 390, paymentMethods = ['cash'] } = {}) {
     '@/store/receiptPrint': { useReceiptPrint: selector => selector({ begin: (...value) => begins.push(value) }) },
     '@/store/auth': { useAuth: { getState: () => auth } },
     '@/utils/format': { displayOrderNumber: String, money: String }, './orderRules': { orderLocation: value => value.id },
+    './paymentAmounts': loadSource('src/screens/waiter/paymentAmounts.ts', {}),
+    './mobilePaymentMethods': loadSource('src/screens/waiter/mobilePaymentMethods.ts', {}),
+    './splitBillModel': loadSource('src/screens/waiter/splitBillModel.ts', {}),
   }, { setTimeout: callback => { timers.push(callback); return timers.length; }, clearTimeout() {} });
   let tree;
   const all = value => {

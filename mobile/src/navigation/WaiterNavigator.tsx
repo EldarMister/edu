@@ -2,42 +2,42 @@ import { View, SafeAreaView } from '@/components/themed';
 import { PanelScreenBoundary } from '@/components/bottom-panel/context';
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { Text } from '@/components/typography';
-
+import { createBottomTabNavigator, type BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { colors, fontSize, waiterLayout } from '@/theme';
 import { WaiterHeader } from '@/components/WaiterHeader';
 import { ShiftRequiredScreen } from '@/components/ShiftRequiredScreen';
-import { FastPressable } from '@/components/FastPressable';
+import { BottomSheet } from '@/components/BottomSheet';
 import { Loading } from '@/components/ui';
-import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
 import { SheetPortalHost, SheetPortalProvider } from '@/components/SheetPortal';
 import { TablesScreen } from '@/screens/waiter/TablesScreen';
 import { MenuScreen } from '@/screens/waiter/MenuScreen';
+import { TerminalFunctions, type CashShiftEditor } from '@/screens/waiter/TerminalFunctions';
+import { useOrderReceiptRequest } from '@/screens/waiter/useOrderReceiptRequest';
+import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { OrdersNavigator } from './OrdersNavigator';
 import { ProfileScreen } from '@/screens/profile/ProfileScreen';
 import { useActiveOrders, useCurrentShift } from '@/services/api/waiter';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { useAuth } from '@/store/auth';
-import { CashShiftBanner } from '@/features/cash-shifts/CashShiftControls';
+import { NEW_DELIVERY_CART, useCart } from '@/store/cart';
+import { useTerminalUi } from '@/store/terminal';
+import { usePermissions } from '@/hooks/usePermissions';
+import { CashShiftBanner, useCashShift } from '@/features/cash-shifts/CashShiftControls';
+import { CashOperationForm, CashShiftForm } from '@/features/finance/CashShifts';
+import { WaiterOrderArchive } from '@/features/refunds/WaiterOrderArchive';
+import { WaiterTabBar } from './WaiterTabBar';
 import type { WaiterTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<WaiterTabParamList>();
-
-const ICONS: Record<keyof WaiterTabParamList, PwaIconName> = {
-  Tables: 'grid',
-  Menu: 'menu',
-  Orders: 'list',
-  Profile: 'user',
-};
 
 export function WaiterNavigator() {
   const insets = useSafeAreaInsets();
   const orders = useActiveOrders();
   const trackShift = useAuth((state) => state.user?.permissions?.workShiftRequired !== false);
+  const workspace = useAuth((state) => state.workspace);
   const shiftQ = useCurrentShift(trackShift);
+  const { canAction, canOwnerOperation } = usePermissions();
   const ordersCount = (orders.data ?? []).filter(
     (order) => order.requiresWaiterDecision || order.status === 'ready' || order.status === 'rejected',
   ).length;
@@ -51,12 +51,30 @@ export function WaiterNavigator() {
   const showShiftLoading = trackShift && !shiftResolved;
   const showGate = trackShift && (busy || (shiftResolved && !shiftActive));
   const showGateOverlay = showGate && activeTab !== 'Profile';
+  const canWork = !trackShift || shiftActive;
   const tabBarHeight = waiterLayout.navBarHeight + insets.bottom;
+
+  // PWA WaiterApp: «Функции», архив, печать чеков и кассовые формы живут над вкладками.
+  const tabNavigation = React.useRef<BottomTabNavigationProp<WaiterTabParamList> | null>(null);
+  const [functionsOpen, setFunctionsOpen] = React.useState(false);
+  const [archiveOpen, setArchiveOpen] = React.useState(false);
+  const [printQueueOpen, setPrintQueueOpen] = React.useState(false);
+  const [cashEditor, setCashEditor] = React.useState<CashShiftEditor | null>(null);
+  const canCreateDelivery = canAction('createDeliveryOrders');
+  const canHandlePrintQueue = canAction('printReceipts') && canOwnerOperation('printRequests');
+  const canViewAllOrders = canAction('viewAllOrders');
+  const cashShift = useCashShift(!!cashEditor);
+  const currentCashShift = cashShift.data?.current ?? null;
+  const receiptRequest = useOrderReceiptRequest();
+  const selectTable = useCart((state) => state.selectTable);
+  const setShowAllOrders = useTerminalUi((state) => state.setShowAllOrders);
 
   React.useEffect(() => {
     setShiftGateOpen(showGateOverlay);
     return () => setShiftGateOpen(false);
   }, [setShiftGateOpen, showGateOverlay]);
+
+  const goTo = (route: keyof WaiterTabParamList) => tabNavigation.current?.navigate(route as never);
 
   // Первичная проверка смены — белый экран с лоадером (без шапки/навигации).
   if (showShiftLoading) {
@@ -73,34 +91,27 @@ export function WaiterNavigator() {
     <SheetPortalProvider>
     <SafeAreaView style={styles.workSafe} edges={['top']}>
       <PanelScreenBoundary mode="inline" style={{ flex: 1 }}>
-      <WaiterHeader />
+      <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={() => setFunctionsOpen(true)} />
       <CashShiftBanner />
       <View style={styles.tabsHost}>
         <Tab.Navigator
-          tabBar={(props) => (
-            <WaiterTabBar
-              {...props}
-              ordersCount={ordersCount}
-              onActiveRouteChange={setActiveTab}
-            />
-          )}
-          screenOptions={({ route }) => ({
+          tabBar={(props) => {
+            tabNavigation.current = props.navigation as unknown as BottomTabNavigationProp<WaiterTabParamList>;
+            return (
+              <WaiterTabBar
+                {...props}
+                ordersCount={ordersCount}
+                onActiveRouteChange={setActiveTab}
+              />
+            );
+          }}
+          screenOptions={{
             headerShown: false,
             tabBarActiveTintColor: colors.primary,
             tabBarInactiveTintColor: colors.textMuted,
             tabBarStyle: { height: tabBarHeight },
             tabBarLabelStyle: { fontSize: fontSize.xs, marginTop: 2 },
-            tabBarIcon: ({ color }) => (
-              <View style={styles.iconWrap}>
-                <PwaIcon name={ICONS[route.name]} size={22} color={color} />
-                {route.name === 'Orders' && ordersCount > 0 ? (
-                  <View style={styles.ordersBadge}>
-                    <Text style={styles.ordersBadgeText}>{ordersCount > 99 ? '99+' : ordersCount}</Text>
-                  </View>
-                ) : null}
-              </View>
-            ),
-          })}
+          }}
         >
           <Tab.Screen name="Tables" component={TablesScreen} options={{ title: 'Столы' }} />
           <Tab.Screen name="Menu" component={MenuScreen} options={{ title: 'Меню' }} />
@@ -115,78 +126,61 @@ export function WaiterNavigator() {
       </View>
       </PanelScreenBoundary><SheetPortalHost style={{ bottom: tabBarHeight }} />
     </SafeAreaView>
+
+    <WaiterOrderArchive
+      visible={archiveOpen}
+      onClose={() => setArchiveOpen(false)}
+      onNewOrder={() => {
+        setArchiveOpen(false);
+        goTo('Tables');
+      }}
+      canStartOrder={canWork}
+      onPrint={receiptRequest.available ? (order) => void receiptRequest.request(order.id, 'receipt') : undefined}
+      printing={receiptRequest.pending}
+    />
+
+    <TerminalFunctions
+      visible={functionsOpen}
+      onClose={() => setFunctionsOpen(false)}
+      onArchive={archiveOpen ? undefined : () => setArchiveOpen(true)}
+      onAllOrders={canViewAllOrders ? () => {
+        setArchiveOpen(false);
+        setShowAllOrders(true);
+        tabNavigation.current?.navigate('Orders', { screen: 'OrdersList' });
+      } : undefined}
+      onPrintQueue={canHandlePrintQueue ? () => setPrintQueueOpen(true) : undefined}
+      canWork={canWork}
+      onCashShift={(editor) => {
+        setArchiveOpen(false);
+        setCashEditor(editor);
+      }}
+      onDelivery={canCreateDelivery ? () => {
+        setArchiveOpen(false);
+        if (!canWork) return;
+        selectTable(NEW_DELIVERY_CART);
+        goTo('Menu');
+      } : undefined}
+      onProfile={() => {
+        setArchiveOpen(false);
+        goTo('Profile');
+      }}
+    />
+
+    {canHandlePrintQueue && canWork && printQueueOpen ? (
+      <BottomSheet visible title="Печать чека" expanded onClose={() => setPrintQueueOpen(false)}>
+        <ReceiptPrintsScreen terminal />
+      </BottomSheet>
+    ) : null}
+
+    {cashEditor === 'open' && cashShift.data && !currentCashShift
+      ? <CashShiftForm current={null} endpoint="/cash-shifts" onClose={() => setCashEditor(null)} /> : null}
+    {cashEditor === 'close' && currentCashShift
+      ? <CashShiftForm key={currentCashShift.id} current={currentCashShift} endpoint="/cash-shifts" onClose={() => setCashEditor(null)} /> : null}
+    {cashEditor === 'operation' && currentCashShift ? (
+      <CashOperationForm endpoint={`/cash-shifts/${currentCashShift.id}`} cashier={workspace === 'terminal'}
+        collectionAccountName={currentCashShift.collectionAccountName} onClose={() => setCashEditor(null)} />
+    ) : null}
     </SheetPortalProvider>
-  );
-}
-
-function WaiterTabBar({
-  state,
-  descriptors,
-  navigation,
-  ordersCount,
-  onActiveRouteChange,
-}: BottomTabBarProps & {
-  ordersCount: number;
-  onActiveRouteChange: (route: keyof WaiterTabParamList) => void;
-}) {
-  const insets = useSafeAreaInsets();
-  const activeRoute = state.routes[state.index]?.name as keyof WaiterTabParamList | undefined;
-
-  React.useEffect(() => {
-    if (activeRoute) onActiveRouteChange(activeRoute);
-  }, [activeRoute, onActiveRouteChange]);
-
-  return (
-    <View style={[styles.tabBar, { paddingBottom: insets.bottom }]}>
-      <View style={styles.tabBarRow}>
-        {state.routes.map((route, index) => {
-          const focused = state.index === index;
-          const options = descriptors[route.key]?.options;
-          const label =
-            typeof options?.tabBarLabel === 'string'
-              ? options.tabBarLabel
-              : options?.title ?? route.name;
-          const color = focused ? colors.primary : colors.textMuted;
-          const badge = route.name === 'Orders' ? ordersCount : 0;
-
-          const onPress = () => {
-            const event = navigation.emit({
-              type: 'tabPress',
-              target: route.key,
-              canPreventDefault: true,
-            });
-
-            if (!focused && !event.defaultPrevented) {
-              navigation.navigate(route.name, route.params);
-            }
-          };
-
-          return (
-            <FastPressable
-              key={route.key}
-              accessibilityRole="button"
-              accessibilityState={focused ? { selected: true } : undefined}
-              accessibilityLabel={options?.tabBarAccessibilityLabel}
-              testID={options?.tabBarButtonTestID}
-              onPress={onPress}
-              style={styles.tabButton}
-            >
-              <View style={styles.iconWrap}>
-                <PwaIcon name={ICONS[route.name as keyof WaiterTabParamList]} size={22} color={color} />
-                {badge > 0 ? (
-                  <View style={styles.ordersBadge}>
-                    <Text style={styles.ordersBadgeText}>{badge > 99 ? '99+' : badge}</Text>
-                  </View>
-                ) : null}
-              </View>
-              <Text style={[styles.tabLabel, { color }]} numberOfLines={1} translate>
-                {label}
-              </Text>
-            </FastPressable>
-          );
-        })}
-      </View>
-    </View>
   );
 }
 
@@ -201,53 +195,5 @@ const styles = StyleSheet.create({
     top: 0,
     zIndex: 40,
     backgroundColor: colors.white,
-  },
-  tabBar: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.white,
-  },
-  tabBarRow: {
-    height: waiterLayout.navBarHeight,
-    flexDirection: 'row',
-  },
-  tabButton: {
-    flex: 1,
-    height: waiterLayout.navBarHeight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    paddingTop: 9,
-    paddingBottom: 9,
-    gap: 4,
-  },
-  tabLabel: {
-    fontSize: fontSize.nav,
-    lineHeight: 14,
-    fontWeight: '400',
-  },
-  iconWrap: {
-    width: 28,
-    height: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ordersBadge: {
-    position: 'absolute',
-    top: -6,
-    right: -7,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    paddingHorizontal: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primary,
-  },
-  ordersBadgeText: {
-    color: colors.white,
-    fontSize: 10,
-    fontWeight: '500',
-    lineHeight: 12,
   },
 });

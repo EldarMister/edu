@@ -56,6 +56,13 @@ function ConfirmationFields({ refund, value, onChange, disabled }: {
         <ApprovalSwitch label="Вернуть на склад пригодные к продаже товары" checked={value.restockGoods ?? false}
           onChange={(restockGoods) => onChange({ ...value, restockGoods })} disabled={disabled} />
       ) : null}
+      {refund.items.length > 0 ? (
+        <View style={styles.group}>
+          <ApprovalSwitch label="Вернуть на склад и ингредиенты блюд" checked={value.restockIngredients ?? false}
+            onChange={(restockIngredients) => onChange({ ...value, restockIngredients })} disabled={disabled} />
+          <Text style={styles.muted} translate>Если блюдо не готовили или его не съели: склад вернётся как до продажи, по себестоимости момента продажи.</Text>
+        </View>
+      ) : null}
     </View>
   );
 }

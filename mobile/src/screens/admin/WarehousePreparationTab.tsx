@@ -101,6 +101,11 @@ function Composition({ id, warehouseId }: { id: string; warehouseId?: string }) 
   </View>;
 }
 
+/** The preparation card page opened from the menu catalogue (PWA PreparationCardPage). */
+export function PreparationCardEditor({ id, warehouseId, onClose }: { id?: string; warehouseId?: string; onClose: () => void }) {
+  return id ? <ExistingCard id={id} warehouseId={warehouseId} onClose={onClose} /> : <PreparationCardForm recipe={empty} onClose={onClose} />;
+}
+
 function ExistingCard({ id, warehouseId, onClose }: { id: string; warehouseId?: string; onClose: () => void }) {
   const query = usePreparationRecipe(id, warehouseId);
   if (query.data) return <PreparationCardForm key={id} recipe={query.data} onClose={onClose} />;

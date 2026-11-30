@@ -7,7 +7,8 @@ import React from 'react';
 import { BackHandler, Image, Linking, StyleSheet } from 'react-native';
 import { Text } from '@/components/typography';
 
-import { useFocusEffect, useIsFocused } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
+import { useOrderReceiptRequest } from '@/screens/waiter/useOrderReceiptRequest';
 import Constants from 'expo-constants';
 import { FastPressable } from '@/components/FastPressable';
 import { Button, Card } from '@/components/ui';
@@ -168,6 +169,7 @@ export function ProfileScreen() {
     return (
       <WaiterCabinetScreen
         userId={user.id}
+        canStartOrder={!trackShift || shiftQuery.data?.status === 'active'}
         onBack={() => setCabinetOpen(false)}
         onLogout={onLogout}
       />
@@ -328,11 +330,15 @@ function WaiterCabinetScreen({
   userId,
   onBack,
   onLogout,
+  canStartOrder,
 }: {
   userId: string;
   onBack: () => void;
   onLogout: () => void;
+  canStartOrder: boolean;
 }) {
+  const navigation = useNavigation<any>();
+  const receiptRequest = useOrderReceiptRequest();
   const locale = useLocale((s) => s.locale);
   const setLocale = useLocale((s) => s.setLocale);
   const [period, setPeriod] = React.useState<'day' | 'week' | 'month'>('week');
@@ -431,7 +437,13 @@ function WaiterCabinetScreen({
       <WaiterOrderArchive
         visible={historyOpen}
         onClose={() => setHistoryOpen(false)}
-        onSelect={setDetailId}
+        onNewOrder={() => {
+          setHistoryOpen(false);
+          navigation.navigate('Tables');
+        }}
+        canStartOrder={canStartOrder}
+        onPrint={receiptRequest.available ? (order) => void receiptRequest.request(order.id, 'receipt') : undefined}
+        printing={receiptRequest.pending}
       />
       <WaiterVoiceSettingsSheet visible={voiceOpen} onClose={() => setVoiceOpen(false)} userId={userId} />
       <OrderDetailsSheet

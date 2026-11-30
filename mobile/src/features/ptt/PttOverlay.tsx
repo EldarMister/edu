@@ -1,7 +1,7 @@
 import { ScrollView, View } from '@/components/themed';
 import React from 'react';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { Image, StyleSheet } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/typography';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
@@ -9,16 +9,19 @@ import Animated, {
   cancelAnimation,
   interpolate,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheet } from '@/components/BottomSheet';
 import { useBottomPanelHistory } from '@/components/bottom-panel/context';
 import { FastPressable } from '@/components/FastPressable';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { PwaIcon } from '@/components/PwaIcon';
-import { colors, fontSize, softShadow, spacing, waiterLayout } from '@/theme';
+import { colors, fontSize, spacing, waiterLayout } from '@/theme';
 import { getSocket, useConnectionStatus } from '@/services/socket';
 import { useAuth } from '@/store/auth';
 import { workspaceRole } from '@/lib/workspaces';
@@ -34,6 +37,7 @@ import { useAudioPttSender } from './useAudioPttSender';
 import { useAndroidWavReceiver } from './useAndroidWavReceiver';
 import { useAndroidWavSender } from './useAndroidWavSender';
 import { radioJoinOptions } from './androidWavRadio';
+import { RadioLauncher } from './RadioLauncher';
 import {
   PTT_CHANNEL_STORAGE_KEY,
   PTT_CHANNELS,
@@ -46,10 +50,7 @@ import {
 } from './types';
 
 const CIRCLE_SIZE = 122;
-const RADIO_BUTTON_SIZE = 56;
-const DOCKED_WIDTH = 24;
-const RADIO_IDLE_MS = 5000;
-const RADIO_EDGE_PADDING = spacing.lg;
+const CIRCLE_SIZE_WIDE = 140;
 
 /** Кастомная PNG-иконка рации (белая) — как на PWA (/рация.png). */
 const RADIO_ICON = require('../../../assets/radio-icon.png');
@@ -82,11 +83,11 @@ function readWaiterNav(state: unknown): { tab?: string; ordersLeaf?: string } {
 }
 
 /** Визуальные параметры круга и статусной метки по состоянию рации (как в PWA). */
-const STATE_STYLES: Record<RadioState, { circle: string; ring: string; pulse: boolean; label: string }> = {
-  ready: { circle: colors.primary, ring: 'rgba(0, 91, 255, 0.25)', pulse: false, label: colors.primary },
-  speakingSelf: { circle: colors.success, ring: 'rgba(22, 163, 74, 0.25)', pulse: true, label: colors.success },
-  speakingOther: { circle: colors.warning, ring: 'rgba(245, 158, 11, 0.3)', pulse: true, label: colors.warning },
-  error: { circle: colors.danger, ring: 'rgba(239, 68, 68, 0.3)', pulse: false, label: colors.danger },
+const STATE_STYLES: Record<RadioState, { circle: string; ring: string; label: string; labelBorder: string; bubble: string }> = {
+  ready: { circle: colors.primary, ring: 'rgba(0, 91, 255, 0.25)', label: colors.primary, labelBorder: 'rgba(0, 91, 255, 0.35)', bubble: 'rgba(0, 91, 255, 0.4)' },
+  speakingSelf: { circle: colors.success, ring: 'rgba(22, 163, 74, 0.25)', label: colors.success, labelBorder: 'rgba(22, 163, 74, 0.4)', bubble: 'rgba(22, 163, 74, 0.45)' },
+  speakingOther: { circle: colors.warning, ring: 'rgba(245, 158, 11, 0.3)', label: colors.warning, labelBorder: 'rgba(245, 158, 11, 0.4)', bubble: 'rgba(245, 158, 11, 0.45)' },
+  error: { circle: colors.danger, ring: 'rgba(239, 68, 68, 0.3)', label: colors.danger, labelBorder: 'rgba(239, 68, 68, 0.4)', bubble: 'rgba(239, 68, 68, 0.4)' },
 };
 
 function RadioHeader({ onClose }: { onClose: () => void }) {
@@ -104,18 +105,17 @@ function RadioChannelTabs({ channel, onChange }: {
   channel: PttChannel; onChange: (next: PttChannel) => void;
 }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false}
-      style={styles.channelTabs} contentContainerStyle={styles.channels}>
-      {PTT_CHANNELS.map(item => {
-        const active = item.key === channel;
-        return (
-          <FastPressable key={item.key} accessibilityRole="radio" accessibilityLabel={item.label}
-            accessibilityState={{ checked: active }} onPress={() => onChange(item.key)}
-            style={[styles.channelChip, active && styles.channelChipActive]}>
-            <Text style={[styles.channelText, active && styles.channelTextActive]} translate>{item.label}</Text>
-          </FastPressable>
-        );
-      })}
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.channelTabs} contentContainerStyle={styles.channels}>
+      <SlidingTabs
+        label="Каналы рации"
+        items={PTT_CHANNELS}
+        value={channel}
+        onChange={onChange}
+        pressed
+        pillStyle={styles.channelPill}
+        itemStyle={(active) => [styles.channelChip, active && styles.channelChipActive]}
+        textStyle={(active) => [styles.channelText, active && styles.channelTextActive]}
+      />
     </ScrollView>
   );
 }
@@ -132,14 +132,28 @@ function RadioMetaRow({ onlineCount }: { onlineCount: number }) {
 function PushToTalkCircle({
   state,
   disabled,
+  size,
   onPressStart,
   onPressStop,
 }: {
   state: RadioState;
   disabled: boolean;
+  size: number;
   onPressStart: () => void;
   onPressStop: () => void;
 }) {
+  const reduceMotion = useReducedMotion();
+  const shake = useSharedValue(0);
+  const grow = useSharedValue(state === 'speakingSelf' ? 1 : 0);
+  React.useEffect(() => {
+    grow.value = withTiming(state === 'speakingSelf' ? 1 : 0, { duration: reduceMotion ? 0 : 200 });
+    if (state !== 'error' || reduceMotion) return;
+    const step = (value: number) => withTiming(value, { duration: 85, easing: Easing.inOut(Easing.ease) });
+    shake.value = withSequence(step(-3), step(3), step(-2), step(0));
+  }, [grow, reduceMotion, shake, state]);
+  const circleMotion = useAnimatedStyle(() => ({
+    transform: [{ translateX: shake.value }, { scale: 1 + grow.value * 0.12 }],
+  }));
   const handlers = React.useRef({ onPressStart, onPressStop });
   handlers.current = { onPressStart, onPressStop };
   // Keep the recognizer stable when talking state changes; replacing an active
@@ -153,30 +167,29 @@ function PushToTalkCircle({
   const ringCount = state === 'speakingSelf' ? 3 : state === 'speakingOther' ? 1 : 0;
 
   return (
-    <View style={styles.circleWrap}>
+    <View style={[styles.circleWrap, { minHeight: size + 30 }]}>
       {Array.from({ length: ringCount }).map((_, index) => (
         <PttRipple
           key={index}
           mode={state === 'speakingSelf' ? 'ripple' : 'soft'}
           delay={index * 220}
-          size={CIRCLE_SIZE + 22 + index * 22}
+          size={size + 22 + index * 22}
           color={view.ring}
           borderWidth={1}
         />
       ))}
-      <GestureDetector gesture={hold}><View collapsable={false} accessible
+      <GestureDetector gesture={hold}><Animated.View collapsable={false} accessible
         accessibilityState={{ disabled }}
         accessibilityRole="button"
         accessibilityLabel="Нажмите и удерживайте, чтобы говорить"
         style={[
           styles.circle,
-          { backgroundColor: view.circle, shadowColor: view.circle },
-          state === 'speakingSelf' && { transform: [{ scale: 1.12 }] },
-          disabled && styles.circleDisabled,
+          { width: size, height: size, borderRadius: size / 2, backgroundColor: view.circle },
+          circleMotion,
         ]}
       >
-        <Image source={RADIO_ICON} style={styles.circleIcon} resizeMode="contain" />
-      </View></GestureDetector>
+        <Image source={RADIO_ICON} style={{ width: Math.round(size * 0.42), height: Math.round(size * 0.42) }} resizeMode="contain" />
+      </Animated.View></GestureDetector>
     </View>
   );
 }
@@ -236,58 +249,6 @@ function PttRipple({
   );
 }
 
-function FloatingRadioButton({ bottom, rightInset, startDocked, color, rippleColor, onOpen }: {
-  bottom: number;
-  rightInset: number;
-  startDocked: boolean;
-  color: string;
-  rippleColor?: string;
-  onOpen: () => void;
-}) {
-  const [docked, setDocked] = React.useState(startDocked);
-  const progress = useSharedValue(startDocked ? 1 : 0);
-  const restingInset = Math.max(0, spacing.sm - rightInset);
-  const dockDistance = RADIO_BUTTON_SIZE - DOCKED_WIDTH + restingInset;
-
-  React.useEffect(() => {
-    progress.value = withTiming(docked ? 1 : 0, { duration: 220 });
-    if (docked) return;
-    const timer = setTimeout(() => setDocked(true), RADIO_IDLE_MS);
-    return () => clearTimeout(timer);
-  }, [docked, progress]);
-
-  const position = useAnimatedStyle(() => ({
-    transform: [{ translateX: progress.value * dockDistance }],
-  }));
-  const icon = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: -(RADIO_BUTTON_SIZE - DOCKED_WIDTH) * progress.value / 2 },
-      { scale: 1 - 0.2 * progress.value },
-    ],
-  }));
-
-  return (
-    <View
-      pointerEvents="box-none"
-      style={[styles.floatButtonViewport, { bottom: bottom - RADIO_EDGE_PADDING, right: rightInset }]}
-    >
-      <Animated.View pointerEvents="box-none" style={[styles.floatButtonWrap, { right: restingInset }, position]}>
-        {!docked && rippleColor ? <PttRipple mode="soft" size={74} color={rippleColor} borderWidth={1} /> : null}
-        <FastPressable
-          accessibilityRole="button"
-          accessibilityLabel="Рация"
-          accessibilityState={{ expanded: !docked }}
-          pressRetentionOffset={32}
-          onPress={docked ? () => setDocked(false) : onOpen}
-          style={[styles.floatButton, { backgroundColor: color }]}
-        >
-          <Animated.Image source={RADIO_ICON} style={[styles.floatButtonIcon, icon]} resizeMode="contain" />
-        </FastPressable>
-      </Animated.View>
-    </View>
-  );
-}
-
 function RadioStatusText({
   state,
   title,
@@ -302,7 +263,7 @@ function RadioStatusText({
   const color = STATE_STYLES[state].label;
   return (
     <View style={styles.statusWrap}>
-      <View style={[styles.statusLabel, { borderColor: `${color}55` }]}>
+      <View style={[styles.statusLabel, { borderColor: STATE_STYLES[state].labelBorder }]}>
         <Text style={[styles.statusLabelText, { color }]} numberOfLines={1} translate>{title}</Text>
       </View>
       <Text style={[styles.statusHint, hintDanger && styles.statusHintDanger]}>{hint}</Text>
@@ -312,12 +273,14 @@ function RadioStatusText({
 
 export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const user = useAuth((s) => s.user);
   const workspace = useAuth((s) => s.workspace);
   const connected = useConnectionStatus();
   const role = user && workspace ? workspaceRole(user, workspace) : user?.role;
   const isWaiter = role === 'WAITER';
   const [open, setOpen] = React.useState(false);
+  const [hostSize, setHostSize] = React.useState<{ width: number; height: number } | null>(null);
   const [channel, setChannel] = React.useState<PttChannel>(() => defaultChannelForRole(role));
   const [onlineCount, setOnlineCount] = React.useState(0);
   const [busySpeaker, setBusySpeaker] = React.useState<{ id: string; name?: string } | null>(null);
@@ -369,32 +332,6 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
     ? waiterLayout.navBarHeight + spacing.lg + insets.bottom
     : insets.bottom + spacing.xl;
 
-  const joinSeqRef = React.useRef(0);
-  const joinChannel = React.useCallback(() => {
-    if (!user?.id) return;
-    const sock = getSocket();
-    // Сервер аутентифицирует сокет асинхронно (JWT + БД), поэтому join сразу
-    // после connect может отвергнуться — ретраим с паузой несколько раз.
-    // seq отменяет устаревшие ретраи при смене канала/переподключении.
-    const seq = ++joinSeqRef.current;
-    setJoined(null);
-    const attempt = (retriesLeft: number) => {
-      if (joinSeqRef.current !== seq) return;
-      const options = radioJoinOptions(channel);
-      sock.timeout(5000).emit(PTT_EVENTS.JOIN, options, (error: Error | null, ack: { ok?: boolean; onlineCount?: number; nativeWav?: boolean } | undefined) => {
-        if (joinSeqRef.current !== seq) return;
-        if (!error && ack?.ok) {
-          if (typeof ack.onlineCount === 'number') setOnlineCount(ack.onlineCount);
-          const wav = options.nativeWav && ack.nativeWav === true;
-          setJoined({ channel, wav });
-          setPttBackgroundWavMode(wav);
-          return;
-        }
-        if (retriesLeft > 0) setTimeout(() => attempt(retriesLeft - 1), 1000);
-      });
-    };
-    attempt(5);
-  }, [channel, user?.id]);
 
   // Последний выбранный канал переживает перезапуск приложения.
   React.useEffect(() => {
@@ -422,15 +359,50 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
     updatePttBackgroundChannel(channel);
   }, [channel]);
 
+  // PWA 67f9ef0: канал считается подключённым только после ack именно этого канала;
+  // повторяем join с нарастающей паузой (0.5 → 5 с), пока сокет на связи.
   React.useEffect(() => {
+    if (!user?.id) return undefined;
     const sock = getSocket();
-    joinChannel();
-    sock.on('connect', joinChannel);
-    return () => {
-      sock.off('connect', joinChannel);
-      joinSeqRef.current++;
+    let revision = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reset = () => {
+      revision++;
+      clearTimeout(timer);
+      setJoined(null);
+      setOnlineCount(0);
     };
-  }, [joinChannel]);
+    const join = () => {
+      reset();
+      const expected = revision;
+      const attempt = (delay: number) => {
+        if (expected !== revision || !sock.connected) return;
+        const options = radioJoinOptions(channel);
+        sock.timeout(3000).emit(PTT_EVENTS.JOIN, options,
+          (error: Error | null, ack?: { ok?: boolean; channel?: PttChannel; onlineCount?: number; nativeWav?: boolean }) => {
+            if (expected !== revision) return;
+            if (!error && ack?.ok && (ack.channel === undefined || ack.channel === channel)) {
+              if (typeof ack.onlineCount === 'number') setOnlineCount(ack.onlineCount);
+              const wav = options.nativeWav && ack.nativeWav === true;
+              setJoined({ channel, wav });
+              setPttBackgroundWavMode(wav);
+            } else {
+              timer = setTimeout(() => attempt(Math.min(5000, delay * 2)), delay);
+            }
+          });
+      };
+      attempt(500);
+    };
+    join();
+    sock.on('connect', join);
+    sock.on('disconnect', reset);
+    return () => {
+      revision++;
+      clearTimeout(timer);
+      sock.off('connect', join);
+      sock.off('disconnect', reset);
+    };
+  }, [channel, user?.id]);
 
   React.useEffect(() => {
     const sock = getSocket();
@@ -491,38 +463,41 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
         ? 'Вы говорите'
         : state === 'speakingOther'
           ? `Говорит: ${speakerName}`
-          : !ready ? 'Подключение к каналу…' : sender.preparing ? 'Подготовка микрофона…' : 'Готово к разговору';
+          : ready ? 'Готово к разговору' : 'Подключаем канал…';
 
   const statusHint =
     state === 'error'
-      ? 'Повторите попытку'
+      ? 'Восстанавливаем связь…'
       : state === 'speakingSelf'
         ? 'Отпустите для остановки'
         : state === 'speakingOther'
           ? 'Дождитесь освобождения канала'
-          : (sender.deniedReason ?? 'Нажмите и удерживайте');
-  const outerSpeaking = state === 'speakingSelf' || state === 'speakingOther';
+          : !ready ? 'Ожидаем соединения с рацией'
+            : (sender.deniedReason ?? (sender.preparing ? 'Подключаем микрофон…' : 'Нажмите и удерживайте'));
   const outerView = STATE_STYLES[state];
+  const wide = width >= 1024;
 
   return (
-    <View pointerEvents="box-none" style={styles.overlayHost} collapsable={false}>
-      {screenAllowsRadio && !open && temporary === 0 && (
-        <FloatingRadioButton
-          key={adminTablesOpen ? 'admin-tables' : 'default'}
-          bottom={floatingBottom}
-          rightInset={insets.right}
-          startDocked={adminTablesOpen}
-          color={outerView.circle}
-          rippleColor={outerSpeaking ? outerView.ring : undefined}
-          onOpen={() => setOpen(true)}
-        />
-      )}
+    <View pointerEvents="box-none" style={styles.overlayHost} collapsable={false}
+      onLayout={(event) => { const { width: w, height: h } = event.nativeEvent.layout; setHostSize((old) => old?.width === w && old.height === h ? old : { width: w, height: h }); }}>
+      <RadioLauncher
+        visible={!!hostSize && screenAllowsRadio && (open || temporary === 0)}
+        opened={open}
+        bottom={floatingBottom}
+        state={state}
+        palette={{ circle: outerView.circle, bubble: outerView.bubble, shadow: colors.primary }}
+        forceDocked={adminTablesOpen}
+        hostSize={hostSize}
+        onOpen={() => setOpen(true)}
+      />
 
       <BottomSheet
         visible={open}
         onClose={closeRadio}
         sheet
         panelStyle={styles.pttSheet}
+        maxHeight="55%"
+        draggable={!sender.talking}
         bodyDraggable={false}
         backdropColor="rgba(0,0,0,0.3)"
         bodyStyle={styles.sheetBody}
@@ -534,6 +509,7 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
       >
         <PushToTalkCircle
           state={state}
+          size={wide ? CIRCLE_SIZE_WIDE : CIRCLE_SIZE}
           disabled={!ready || state === 'error' || receivingFromOther}
           onPressStart={() => void sender.start()}
           onPressStop={sender.stop}
@@ -551,38 +527,14 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
 
 const styles = StyleSheet.create({
   overlayHost: { ...StyleSheet.absoluteFillObject, zIndex: 200, elevation: 20 },
-  floatButtonViewport: {
-    position: 'absolute',
-    width: RADIO_BUTTON_SIZE + RADIO_EDGE_PADDING * 2,
-    height: RADIO_BUTTON_SIZE + RADIO_EDGE_PADDING * 2,
-    overflow: 'hidden',
-  },
-  floatButtonWrap: {
-    position: 'absolute',
-    bottom: RADIO_EDGE_PADDING,
-    width: RADIO_BUTTON_SIZE,
-    height: RADIO_BUTTON_SIZE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 90,
-  },
-  floatButton: {
-    width: RADIO_BUTTON_SIZE,
-    height: RADIO_BUTTON_SIZE,
-    borderRadius: RADIO_BUTTON_SIZE / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 90,
-    ...softShadow,
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
-    elevation: 7,
-  },
   sheetBody: {
     paddingTop: spacing.sm,
     paddingBottom: spacing.lg,
   },
   pttSheet: {
+    width: '100%',
+    maxWidth: 576,
+    alignSelf: 'center',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderWidth: 1,
@@ -611,14 +563,14 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.white,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
   channelChipActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primary,
+    borderColor: 'transparent',
+    backgroundColor: 'transparent',
   },
+  channelPill: { borderRadius: 999, backgroundColor: colors.primary },
   channelText: { fontSize: fontSize.sm, lineHeight: 20, fontWeight: '500', color: colors.textSecondary },
   channelTextActive: { color: colors.white },
   metaOnline: {
@@ -631,7 +583,6 @@ const styles = StyleSheet.create({
   metaOnlineText: { fontSize: fontSize.sm, color: colors.textMuted },
   greenDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.success },
   circleWrap: {
-    minHeight: CIRCLE_SIZE + 36,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: spacing.sm,
@@ -640,19 +591,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
   },
   circle: {
-    width: CIRCLE_SIZE,
-    height: CIRCLE_SIZE,
-    borderRadius: CIRCLE_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.28,
-    shadowRadius: 14,
-    elevation: 6,
   },
-  circleDisabled: { opacity: 0.7 },
-  circleIcon: { width: Math.round(CIRCLE_SIZE * 0.42), height: Math.round(CIRCLE_SIZE * 0.42) },
-  floatButtonIcon: { width: 26, height: 26 },
   statusWrap: { alignItems: 'center', gap: 6, paddingBottom: spacing.xs },
   statusLabel: {
     maxWidth: '90%',

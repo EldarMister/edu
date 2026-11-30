@@ -1,42 +1,60 @@
-import React, { useEffect, useState, type ReactNode } from 'react';
+import React, { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
-import { DateField } from '@/components/DateField';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
-import { Alert, Text, TextInput } from '@/components/typography';
+import { Text, TextInput } from '@/components/typography';
 import { Button } from '@/components/ui';
+import { useColumnPreference } from '@/hooks/useColumnPreference';
+import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
-import { useStockDocuments, type StockDocument } from '@/services/api/stockDocuments';
-import type { WarehouseLocation } from '@/services/api/warehouse';
+import {
+  stockDocumentRegisterWorkbook, useRemoveWriteoff, useRestoreWriteoff, useStockDocument, useStockDocuments, useWriteoffOptions,
+  type StockDocument,
+} from '@/services/api/stockDocuments';
+import { qty, type WarehouseLocation } from '@/services/api/warehouse';
+import { useNotifications } from '@/store/notifications';
 import { colors, spacing, useThemeColors } from '@/theme';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import { documentDisplayStatus, documentOperationDate, STOCK_DOCUMENT_STATUS } from '@/utils/warehouseDocumentForm';
-import { warehouseLocalTime, warehouseReportRange, warehouseTimeDisplay, type WarehousePeriod } from '@/utils/warehouseTiming';
+import { warehouseLocalTime, warehouseTimeDisplay } from '@/utils/warehouseTiming';
+import { writeoffPostedTotals } from '@/utils/warehouseWriteoffForm';
+import type { ReportPeriodPreset } from './ReportPeriodFilter';
+import { WarehouseColumnButton, WarehouseFilters, visibleWarehouseColumns, type WarehouseVisibilityFilter } from './WarehouseFilters';
+import { useWarehouseListPeriod } from './WarehouseListPeriod';
 import { WarehouseMultiSelect } from './WarehouseMultiSelect';
-import { shareCsv } from './print';
+import { WarehouseConfirmDialog, WarehouseReasonBadge, WarehouseRowIconButton, WarehouseRowMenu, WarehouseStatusChip, type WarehouseRowAction } from './WarehouseUiKit';
+import { WarehouseWorkbook } from './WarehouseWorkbook';
 import { noWriteoffReason, useWriteoffReasonOptions, writeoffReasonLabel } from './WarehouseWriteoffReasonField';
 
-
-const PERIODS: { value: WarehousePeriod; label: string }[] = [
-  { value: 'all', label: 'За всё время' }, { value: 'today', label: 'Сегодня' },
-  { value: 'yesterday', label: 'Вчера' }, { value: 'week', label: 'Последние 7 дней' },
-  { value: 'month', label: 'Последние 30 дней' }, { value: 'currentMonth', label: 'Этот месяц' },
-  { value: 'lastMonth', label: 'Прошлый месяц' }, { value: 'custom', label: 'Выбрать период' },
-];
 const PAGE_SIZE = 25;
+const registerColumnLabels = {
+  date: 'Дата', products: 'Товары', note: 'Комментарий', amount: 'Сумма', employee: 'Сотрудник',
+  warehouses: 'Склад', categories: 'Категории', reason: 'Причина',
+};
+type RegisterColumn = keyof typeof registerColumnLabels;
+const transferColumns: RegisterColumn[] = ['date', 'products', 'note', 'amount', 'employee', 'warehouses'];
+const writeoffColumns: RegisterColumn[] = ['date', 'warehouses', 'products', 'amount', 'employee', 'reason', 'categories', 'note'];
+const columnWidths: Record<RegisterColumn, number> = { date: 150, products: 210, note: 160, amount: 110, employee: 140, warehouses: 160, categories: 150, reason: 160 };
+const writeoffProductKey = ({ kind, sourceId }: { kind: 'ingredient' | 'dish'; sourceId: string }) => `${kind}:${sourceId}`;
 const products = (document: StockDocument) => document.productNames?.length
   ? document.productNames.join(', ') + (document.itemsCount > document.productNames.length ? '…' : '')
   : document.itemsCount ? document.itemsCount + ' позиций' : 'Без продуктов';
-const actor = (document: StockDocument) => document.postedByName ?? document.createdByName ?? '—';
+const documentEmployee = (document: StockDocument) => document.postedByName ?? document.createdByName;
 const mode = (document: StockDocument) => document.mode === 'full' ? 'Полная' : 'Частичная';
 const sign = (amount: number) => amount > 0 ? '+' : amount < 0 ? '−' : '';
 
-function displayDate(value: string | null) {
+function parseDocumentAmount(value: string) {
+  const parsed = Number(value.trim().replace(',', '.'));
+  return value.trim() && Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/** «12 ноября, 14:05»; the year appears only outside the current Bishkek year. */
+export function formatDocumentListDate(value: string | null) {
   if (!value) return '—';
   const date = new Date(value);
-  if (Number.isNaN(date.valueOf())) return '—';
+  if (Number.isNaN(date.valueOf())) return value;
   const includeYear = warehouseLocalTime(date).date.slice(0, 4) !== warehouseLocalTime().date.slice(0, 4);
   return date.toLocaleDateString('ru-RU', {
     day: 'numeric', month: 'long', ...(includeYear ? { year: 'numeric' } : {}), timeZone: 'Asia/Bishkek',
@@ -50,169 +68,354 @@ export interface DocumentRegisterScope {
   onResetWarehouse?: () => void;
 }
 
+export type RegisterPreset = { reason?: string; period?: { preset: ReportPeriodPreset; dateFrom?: string; dateTo?: string } };
+
 export function WarehouseDocumentRegister({
-  kind, warehouseId, locations, warehouseFilter, onResetWarehouse, showCost, canCreate, onCreate, onOpen, onCopy, canExport,
+  kind, warehouseId, locations, warehouseFilter, onResetWarehouse, showCost, canCreate, onCreate, onOpen, onCopy, preset,
 }: DocumentRegisterScope & {
   kind: 'inventory' | 'transfer' | 'writeoff'; showCost: boolean; canCreate: boolean;
   onCreate?: () => void; onOpen: (id: string) => void;
-  onCopy?: (id: string) => void; canExport?: boolean;
+  onCopy?: (id: string) => void;
+  /** Conditions handed over from the write-off reasons page. */
+  preset?: RegisterPreset;
+  /** @deprecated Export follows the exportReports permission, as in the PWA. */
+  canExport?: boolean;
 }) {
   const inventory = kind === 'inventory';
   const transfer = kind === 'transfer';
-  const { options: reasonOptions } = useWriteoffReasonOptions(kind === 'writeoff');
-  const defaultPeriod = transfer ? 'month' : 'all';
+  const writeoff = kind === 'writeoff';
+  const { can, canAction } = usePermissions();
+  const canApprove = canAction('warehouseApprove');
+  const notify = useNotifications((state) => state.push);
   const { width } = useWindowDimensions();
   const palette = useThemeColors();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
-  const [reason, setReason] = useState('');
+  const [reasons, setReasons] = useState<string[]>(preset?.reason ? [preset.reason] : []);
   const [categories, setCategories] = useState<string[]>([]);
-  const [transferLocations, setTransferLocations] = useState<string[]>([]);
-  const [employees, setEmployees] = useState<string[]>([]);
-  const [period, setPeriod] = useState<WarehousePeriod>(defaultPeriod);
-  const [custom, setCustom] = useState({ from: '', to: '' });
+  const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
+  const [warehouses, setWarehouses] = useState<string[]>(warehouseId && !inventory ? [warehouseId] : []);
+  const [employee, setEmployee] = useState('');
+  const [comment, setComment] = useState('');
+  const [minAmount, setMinAmount] = useState('');
+  const [maxAmount, setMaxAmount] = useState('');
   const [ascending, setAscending] = useState(false);
   const [page, setPage] = useState(1);
-  useEffect(() => setPage(1), [warehouseId]);
-  const range = warehouseReportRange(period, new Date(), custom);
-  const validDates = period !== 'custom' || (!!custom.from && !!custom.to && custom.from <= custom.to);
-  const query = useStockDocuments(kind, warehouseId, search);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<StockDocument | null>(null);
+  const [restoring, setRestoring] = useState<StockDocument | null>(null);
+  const resetPage = () => { setPage(1); setExpanded(null); };
+  const defaultPeriod: ReportPeriodPreset = transfer ? 'month' : 'all';
+  const period = useWarehouseListPeriod(defaultPeriod, 'Период', resetPage, preset?.period
+    ? { preset: preset.period.preset, from: preset.period.dateFrom, to: preset.period.dateTo } : undefined);
+  useEffect(() => { if (!inventory) setWarehouses(warehouseId ? [warehouseId] : []); resetPage(); }, [warehouseId, inventory]);
+  const remove = useRemoveWriteoff();
+  const restore = useRestoreWriteoff();
+  const reasonOptions = useWriteoffReasonOptions(writeoff, true);
+  const writeoffOptions = useWriteoffOptions(writeoff);
+  const query = useStockDocuments(kind, inventory ? warehouseId : undefined, search, true, writeoff);
+  const costs = showCost;
+  const available = (transfer ? transferColumns : writeoffColumns).filter((key) => costs || key !== 'amount');
+  const defaultColumns = transfer ? available : available.filter((key) => key !== 'categories' && key !== 'note');
+  const [savedColumns, saveColumns] = useColumnPreference<RegisterColumn>(transfer ? 'warehouse-transfers' : 'warehouse-writeoffs', []);
+  const selectedColumns = visibleWarehouseColumns(savedColumns, defaultColumns, available);
+  const columnLabel = (key: RegisterColumn) => transfer && key === 'products' ? 'Наименование'
+    : transfer && key === 'warehouses' ? 'Склады' : registerColumnLabels[key];
   const names = new Map(locations.map(({ id, name }) => [id, name]));
   const warehouseName = (document: StockDocument) => (names.get(document.warehouseId) ?? 'Склад')
     + (document.destinationWarehouseId ? ' → ' + (names.get(document.destinationWarehouseId) ?? 'Склад') : '');
-  const options = [...new Set([...categories, ...(query.data ?? []).flatMap((document) => document.categories ?? [])])]
+  const categoryOptions = [...new Set([...categories, ...(query.data ?? []).flatMap((document) => document.categories ?? [])])]
     .sort((a, b) => a.localeCompare(b, 'ru')).map((value) => ({ value, label: value, translate: false }));
-  const employeeOptions = [...new Set([...employees, ...(query.data ?? []).map(actor).filter((name) => name !== '—')])]
-    .sort((a, b) => a.localeCompare(b, 'ru')).map((value) => ({ value, label: value, translate: false }));
-  const rows = validDates ? (query.data ?? []).filter((document) => {
-    const date = warehouseLocalTime(documentOperationDate(document)).date;
-    return (!status || documentDisplayStatus(document) === status) && (!reason || (document.writeoffReasonId ?? document.reason ?? noWriteoffReason) === reason)
-      && (!categories.length || document.categories?.some((category) => categories.includes(category)))
-      && (!employees.length || employees.includes(actor(document)))
-      && (!transferLocations.length || transferLocations.includes(document.warehouseId)
-        || (!!document.destinationWarehouseId && transferLocations.includes(document.destinationWarehouseId)))
-      && (!range.from || date >= range.from) && (!range.to || date <= range.to);
-  }).sort((a, b) => (Date.parse(documentOperationDate(a)) - Date.parse(documentOperationDate(b))) * (ascending ? 1 : -1)) : [];
+  const productNames = new Map<string, string>();
+  for (const document of query.data ?? []) for (const product of document.writeoffProducts ?? []) productNames.set(writeoffProductKey(product), product.name);
+  for (const product of writeoffOptions.data?.ingredients ?? []) productNames.set(writeoffProductKey({ kind: 'ingredient', sourceId: product.id }), product.name);
+  for (const product of writeoffOptions.data?.dishes ?? []) productNames.set(writeoffProductKey({ kind: 'dish', sourceId: product.id }), product.name);
+  const productOptions = [...productNames].map(([value, label]) => ({ value, label, translate: false })).sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+  const employees = !inventory ? [...new Set((query.data ?? []).map(documentEmployee).filter((name): name is string => !!name))]
+    .sort((a, b) => a.localeCompare(b, 'ru')) : [];
+  const commentText = inventory ? '' : comment.trim().toLocaleLowerCase('ru');
+  const min = !inventory && costs ? parseDocumentAmount(minAmount) : null;
+  const max = !inventory && costs ? parseDocumentAmount(maxAmount) : null;
+  const selectedProductSet = new Set(selectedProducts);
+  const rows = (query.data ?? []).filter((document) =>
+    (!status || documentDisplayStatus(document) === status)
+    && (!reasons.length || reasons.includes(document.writeoffReasonId ?? document.reason ?? noWriteoffReason))
+    && (!selectedProductSet.size || !!document.writeoffProducts?.some((product) => selectedProductSet.has(writeoffProductKey(product))))
+    && (inventory || !employee || documentEmployee(document) === employee)
+    && (!commentText || !!document.note?.toLocaleLowerCase('ru').includes(commentText))
+    && (min == null || (document.varianceValue != null && Math.abs(document.varianceValue) >= min))
+    && (max == null || (document.varianceValue != null && Math.abs(document.varianceValue) <= max))
+    && (inventory || !warehouses.length || warehouses.includes(document.warehouseId) || warehouses.includes(document.destinationWarehouseId ?? ''))
+    && (!categories.length || !!document.categories?.some((category) => categories.includes(category)))
+    && period.includes(documentOperationDate(document)),
+  ).sort((a, b) => (Date.parse(documentOperationDate(a)) - Date.parse(documentOperationDate(b))) * (ascending ? 1 : -1));
   const pages = Math.ceil(rows.length / PAGE_SIZE);
-  const currentPage = Math.min(page, Math.max(1, pages));
+  const currentPage = Math.min(Math.max(1, page), Math.max(1, pages));
   const visible = inventory ? rows : rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const filtered = !!(search || status || reason || categories.length || employees.length || transferLocations.length || warehouseId || period !== 'all');
-  const amount = (value: number | null) => value == null ? '—' : (inventory ? sign(value) : '') + balanceMoney(Math.abs(value));
-  const total = rows.some((document) => document.varianceValue == null) ? null
-    : rows.reduce((sum, document) => sum + (inventory ? document.varianceValue! : Math.abs(document.varianceValue!)), 0);
-  const filter = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); setPage(1); };
-  const reset = () => {
-    setSearch(''); setStatus(''); setReason(''); setCategories([]); setPeriod('all');
-    setEmployees([]); setTransferLocations([]);
-    setCustom({ from: '', to: '' }); setPage(1); onResetWarehouse?.();
-  };
-  const columns = inventory
-    ? ['Склад', 'Проверка остатков на', 'Дата и время проведения', 'Тип', ...(showCost ? ['Результат'] : []), 'Статус', '']
-    : transfer
-      ? ['Дата', 'Наименование', ...(showCost ? ['Сумма'] : []), 'Сотрудник', 'Склады', '']
-      : ['Дата', 'Склад', 'Товары', ...(showCost ? ['Сумма'] : []), 'Сотрудник', 'Причина', ''];
-  const dateColumn = inventory ? 1 : 0;
-  const columnWidth = (index: number) => (columns[index] === 'Товары' || columns[index] === 'Наименование') ? 200 : columns[index] ? 125 : 75;
-  const cells = (document: StockDocument) => inventory
-    ? [warehouseName(document), document.countedAt || document.postedAt ? displayDate(document.countedAt ?? document.postedAt) : 'При проведении',
-      displayDate(document.postedAt), mode(document), ...(showCost ? [amount(document.varianceValue)] : []), STOCK_DOCUMENT_STATUS[documentDisplayStatus(document)]]
-    : [displayDate(documentOperationDate(document)), ...(!transfer ? [warehouseName(document)] : []), products(document),
-      ...(showCost ? [amount(document.varianceValue)] : []), actor(document), transfer ? warehouseName(document) : writeoffReasonLabel(document)];
-  const periodControl = <Select title="Период" value={period} options={PERIODS} onChange={filter(setPeriod)} style={styles.filter} />;
-  const canAdd = canCreate && !!onCreate;
-  const copyButton = (document: StockDocument) => onCopy && <FastPressable style={[styles.textAction, styles.copyButton]}
-    accessibilityRole="button" onPress={() => onCopy(document.id)}><Text style={styles.link} translate>Копировать</Text></FastPressable>;
+  const filtered = !!(search || status || employee || commentText || min != null || max != null || selectedProducts.length || reasons.length
+    || categories.length || period.active || warehouseId || warehouses.length);
+  const amount = (document: StockDocument) => document.varianceValue == null ? '—'
+    : inventory ? sign(document.varianceValue) + balanceMoney(Math.abs(document.varianceValue)) : balanceMoney(Math.abs(document.varianceValue));
+  const countTime = (document: StockDocument) => document.countedAt ?? document.postedAt;
+  const postedTotals = writeoffPostedTotals(rows);
+  const statuses = inventory ? ['draft', 'submitted', 'posted', 'reopened', 'reversed'] as const
+    : ['draft', 'submitted', 'posted', 'reversed', ...(writeoff ? ['deleted'] as const : [])] as const;
+  const filter = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); resetPage(); };
+  function reset() {
+    setSearch(''); setStatus(''); setReasons([]); setCategories([]); setSelectedProducts([]); setEmployee(''); setComment('');
+    setMinAmount(''); setMaxAmount(''); setWarehouses([]); period.reset(); resetPage(); onResetWarehouse?.();
+  }
+  const exportable = !inventory && can('actions.exportReports');
+  const workbook = !inventory ? stockDocumentRegisterWorkbook(transfer ? 'transfer' : 'writeoff', rows.map(({ id }) => id), selectedColumns) : null;
 
-  return <View style={[styles.surface, { backgroundColor: palette.card, borderColor: palette.border }]}>
-    {(inventory || canCreate || canExport) && <View style={[styles.toolbar, styles.actions]}>
+  function menu(document: StockDocument): WarehouseRowAction[] {
+    if (!writeoff) return [];
+    const canManage = document.status === 'draft' || document.status === 'submitted' ? canCreate : canApprove;
+    if (document.deletedAt) return canManage ? [{ label: 'Восстановить', onAction: () => { restore.reset(); setRestoring(document); } }] : [];
+    return [
+      ...(canCreate && onCopy ? [{ label: 'Копировать', onAction: () => onCopy(document.id) }] : []),
+      ...(canManage ? [{ label: 'Удалить', danger: true, onAction: () => { remove.reset(); setRemoving(document); } }] : []),
+    ];
+  }
+  const rowMenu = (document: StockDocument) => <WarehouseRowMenu label={`списание от ${formatDocumentListDate(documentOperationDate(document))}`}
+    actions={menu(document)} />;
+  const statusChip = (document: StockDocument) => {
+    const state = documentDisplayStatus(document);
+    return <WarehouseStatusChip status={state}>{STOCK_DOCUMENT_STATUS[state]}</WarehouseStatusChip>;
+  };
+  const editable = (document: StockDocument) => !document.deletedAt && (document.status === 'draft' || (writeoff && document.status === 'posted' && canCreate && canApprove));
+
+  const filters: WarehouseVisibilityFilter[] = [
+    { key: 'period', label: 'Период', defaultVisible: true, control: period.filter, clear: period.changed ? period.reset : undefined },
+    { key: 'warehouse', label: transfer ? 'Склады' : 'Склад', defaultVisible: true,
+      clear: (inventory ? warehouseId : warehouses.length) ? () => { setWarehouses([]); onResetWarehouse?.(); resetPage(); } : undefined,
+      control: inventory ? warehouseFilter : <WarehouseMultiSelect label={transfer ? 'Склады' : 'Склад'} value={warehouses} style={styles.filter}
+        options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))} onChange={filter(setWarehouses)} /> },
+    { key: 'status', label: 'Статус документа', clear: status ? () => filter(setStatus)('') : undefined,
+      control: <Select title="Статус документа" value={status} style={styles.filter} onChange={filter(setStatus)}
+        options={[{ value: '', label: 'Все статусы' }, ...statuses.map((value) => ({ value, label: STOCK_DOCUMENT_STATUS[value] }))]} /> },
+    ...(writeoff ? [
+      { key: 'reason', label: 'Причина', defaultVisible: true, clear: reasons.length ? () => filter(setReasons)([]) : undefined,
+        control: <WarehouseMultiSelect label="Причина" value={reasons} style={styles.filter} onChange={filter(setReasons)}
+          options={[{ value: noWriteoffReason, label: 'Без причины' }, ...reasonOptions.options]} /> },
+      { key: 'category', label: 'Категории', clear: categories.length ? () => filter(setCategories)([]) : undefined,
+        control: <WarehouseMultiSelect label="Категории" value={categories} options={categoryOptions} style={styles.filter} onChange={filter(setCategories)} /> },
+      { key: 'products', label: 'Товары', clear: selectedProducts.length ? () => filter(setSelectedProducts)([]) : undefined,
+        control: <WarehouseMultiSelect label="Товары" value={selectedProducts} options={productOptions} style={styles.filter} onChange={filter(setSelectedProducts)} /> },
+    ] : []),
+    ...(!inventory ? [
+      { key: 'employee', label: 'Сотрудник', clear: employee ? () => filter(setEmployee)('') : undefined,
+        control: <Select title="Сотрудник" value={employee} style={styles.filter} onChange={filter(setEmployee)}
+          options={[{ value: '', label: 'Все сотрудники' }, ...employees.map((name) => ({ value: name, label: name, translate: false }))]} /> },
+      { key: 'comment', label: 'Комментарий', clear: commentText ? () => filter(setComment)('') : undefined,
+        control: <TextInput accessibilityLabel="Комментарий" placeholder="Комментарий" value={comment} maxLength={200}
+          onChangeText={filter(setComment)} style={[styles.input, styles.commentInput]} /> },
+    ] : []),
+    ...(!inventory && costs ? [
+      { key: 'amount', label: 'Сумма', clear: min != null || max != null ? () => { setMinAmount(''); setMaxAmount(''); resetPage(); } : undefined,
+        control: <View style={styles.wrap}>
+          <TextInput accessibilityLabel="Сумма от" placeholder="Сумма от" keyboardType="decimal-pad" value={minAmount}
+            onChangeText={filter(setMinAmount)} style={[styles.input, styles.amountInput]} />
+          <TextInput accessibilityLabel="Сумма до" placeholder="Сумма до" keyboardType="decimal-pad" value={maxAmount}
+            onChangeText={filter(setMaxAmount)} style={[styles.input, styles.amountInput]} />
+        </View> },
+    ] : []),
+  ];
+
+  const inventoryColumns = ['Склад', 'Проверка остатков на', 'Дата и время проведения', 'Тип', ...(costs ? ['Результат'] : []), 'Статус'];
+  const registerCell = (key: RegisterColumn, document: StockDocument) => {
+    const width = columnWidths[key];
+    if (key === 'date') return <View key={key} style={[styles.cell, { width }]}>
+      <FastPressable accessibilityRole="button" accessibilityState={writeoff ? { expanded: expanded === document.id } : undefined}
+        style={styles.dateButton} onPress={() => writeoff ? setExpanded((last) => last === document.id ? null : document.id) : onOpen(document.id)}>
+        {writeoff ? <Text style={styles.link}>{expanded === document.id ? '⌄' : '›'}</Text> : null}
+        <Text style={styles.link}>{formatDocumentListDate(documentOperationDate(document))}</Text>
+      </FastPressable>
+      {document.status !== 'posted' || document.deletedAt ? statusChip(document) : null}
+    </View>;
+    if (key === 'products') return <FastPressable key={key} accessibilityRole="button" style={[styles.cell, { width }]} onPress={() => onOpen(document.id)}>
+      <Text numberOfLines={2} style={styles.value}>{products(document)}</Text>
+    </FastPressable>;
+    if (key === 'amount') return <Text key={key} style={[styles.cell, styles.value, styles.numeric, { width }]}>{amount(document)}</Text>;
+    if (key === 'reason') return <View key={key} style={[styles.cell, { width }]}>
+      <WarehouseReasonBadge id={document.writeoffReasonId ?? document.reason}>{writeoffReasonLabel(document)}</WarehouseReasonBadge>
+    </View>;
+    const value = key === 'note' ? document.note || '—' : key === 'employee' ? documentEmployee(document) ?? '—'
+      : key === 'warehouses' ? warehouseName(document) : document.categories?.join(', ') || '—';
+    return <Text key={key} numberOfLines={2} style={[styles.cell, styles.value, { width }]}>{value}</Text>;
+  };
+  const dateColumn = inventory ? 1 : selectedColumns.indexOf('date');
+  const empty = <View style={styles.emptyBox}>
+    <Text style={styles.emptyTitle} translate>{filtered ? 'Ничего не найдено' : inventory ? 'Здесь будут инвентаризации' : transfer ? 'Здесь будут перемещения' : 'Здесь будут списания'}</Text>
+    <Text style={styles.muted} translate>{filtered ? 'Попробуйте изменить поиск или фильтры.' : inventory ? 'Добавьте инвентаризацию, чтобы сравнить фактические и расчётные остатки.' : 'Нажмите «Добавить», чтобы создать первый документ.'}</Text>
+    {filtered ? <FastPressable accessibilityRole="button" style={styles.textAction} onPress={reset}><Text style={styles.link} translate>Сбросить фильтры</Text></FastPressable> : null}
+  </View>;
+
+  return <View style={styles.stack}>
+    <View style={styles.header}>
+      {inventory && query.isSuccess ? <Text style={styles.muted}>Всего: {rows.length}</Text> : <View />}
       <View style={styles.wrap}>
-        {inventory && query.isSuccess ? <Text style={styles.muted}>Всего: {rows.length}</Text> : null}
-        {inventory ? periodControl : null}
-        {canExport && <Button icon="export" title="Экспорт CSV" variant="secondary" size="md" disabled={!rows.length} onPress={() => {
-          void shareCsv('Перемещения', [columns.slice(0, -1), ...rows.map(cells)])
-            .catch((error) => Alert.alert('Экспорт перемещений', apiError(error)));
-        }} />}
+        {!inventory ? <WarehouseColumnButton columns={selectedColumns} available={available} resetColumns={defaultColumns} label={columnLabel}
+          onChange={(next) => saveColumns(next.join(',') === defaultColumns.join(',') ? [] : next)} /> : null}
+        {exportable && workbook ? <WarehouseWorkbook iconOnly label="Экспорт Excel" url={workbook.url} body={workbook.body}
+          filename={workbook.filename} disabled={!rows.length} /> : null}
+        {canCreate ? <Button title="Добавить" size="md" disabled={!onCreate} onPress={() => onCreate?.()} /> : null}
       </View>
-      {canCreate ? <Button title="Добавить" size="md" disabled={!canAdd} onPress={() => onCreate?.()} /> : null}
-    </View>}
-    <View style={styles.toolbar}>
-      <View style={styles.search}>
-        <PwaIcon name="search" size={15} color={colors.textMuted} />
-        <TextInput accessibilityLabel="Поиск документов" placeholder={inventory ? 'Быстрый поиск' : 'Поиск...'} value={search}
-          onChangeText={filter(setSearch)} maxLength={200} style={styles.searchInput} />
-      </View>
-      <View style={styles.wrap}>
-        {!inventory ? periodControl : null}
-        {transfer ? <>
-          <WarehouseMultiSelect label="Склады" value={transferLocations} options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
-            style={styles.filter} onChange={filter(setTransferLocations)} />
-          <WarehouseMultiSelect label="Сотрудник" value={employees} options={employeeOptions} style={styles.filter} onChange={filter(setEmployees)} />
-        </> : warehouseFilter}
-        {kind === 'writeoff' ? <>
-          <WarehouseMultiSelect label="Категории" value={categories} options={options} style={styles.filter} onChange={filter(setCategories)} />
-          <Select title="Причина списания" value={reason} options={[{ value: '', label: 'Причина' },
-            { value: noWriteoffReason, label: 'Без причины' }, ...reasonOptions]} onChange={filter(setReason)} style={styles.filter} />
-        </> : null}
-        <Select title="Статус документа" value={status} options={[{ value: '', label: status ? 'Все статусы' : '+ Фильтр' },
-          ...Object.entries(STOCK_DOCUMENT_STATUS).filter(([value]) => inventory || value !== 'reopened')
-            .map(([value, label]) => ({ value, label }))]} style={styles.filter} onChange={filter(setStatus)} />
-      </View>
-      {period === 'custom' ? <View style={styles.wrap}>
-        <DateField label="С даты" value={custom.from} containerStyle={styles.dateField} onChangeText={(from) => filter(setCustom)({ ...custom, from })} />
-        <DateField label="По дату" value={custom.to} containerStyle={styles.dateField} onChangeText={(to) => filter(setCustom)({ ...custom, to })} />
-      </View> : null}
-      {filtered ? <FastPressable style={styles.textAction} accessibilityRole="button" onPress={reset}>
-        <Text style={styles.muted} translate>Сбросить всё</Text>
-      </FastPressable> : null}
     </View>
-    {!validDates ? <Text style={[styles.empty, styles.error]} translate>Укажите начало и конец периода.</Text>
-      : query.isPending ? <ActivityIndicator color={colors.primary} />
-      : query.isError && !query.data ? <View style={styles.toolbar}>
-        <Text style={styles.error} accessibilityRole="alert">{apiError(query.error)}</Text>
-        <Button title="Повторить" variant="secondary" size="md" onPress={() => void query.refetch()} />
-      </View> : !rows.length ? <Text style={styles.empty} translate>{filtered ? 'Ничего не найдено' : inventory ? 'Здесь будут инвентаризации' : transfer ? 'Здесь будут перемещения' : 'Здесь будут списания'}</Text>
-      : width >= 768 ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
-        <View>
-          <View style={styles.tableRow}>
-            {columns.map((column, index) => index === dateColumn
-              ? <FastPressable key={column} accessibilityRole="button" style={[styles.cell, { width: columnWidth(index) }]} onPress={() => filter(setAscending)(!ascending)}>
-                <Text style={styles.muted}>{column} {ascending ? '↑' : '↓'}</Text>
-              </FastPressable>
-              : <Text key={column} style={[styles.muted, styles.cell, { width: columnWidth(index) }]} translate>{column}</Text>)}
+    <View style={[styles.surface, { backgroundColor: palette.card, borderColor: palette.border }]}>
+      <View style={styles.toolbar}>
+        <WarehouseFilters view={kind} filters={filters} />
+        <View style={styles.search}>
+          <PwaIcon name="search" size={15} color={colors.textMuted} />
+          <TextInput accessibilityLabel="Поиск документов" placeholder={inventory ? 'Быстрый поиск' : 'Поиск...'} value={search}
+            onChangeText={filter(setSearch)} maxLength={200} style={styles.searchInput} />
+        </View>
+        {filtered ? <FastPressable style={styles.textAction} accessibilityRole="button" onPress={reset}>
+          <Text style={styles.muted} translate>Сбросить всё</Text>
+        </FastPressable> : null}
+      </View>
+      {query.isPending ? <ActivityIndicator color={colors.primary} style={styles.loading} />
+        : query.isError && !query.data ? <View style={styles.toolbar}>
+          <Text style={styles.error} accessibilityRole="alert">{apiError(query.error)}</Text>
+          <Button title="Повторить" variant="secondary" size="md" onPress={() => void query.refetch()} />
+        </View> : !rows.length ? empty
+        : width >= 768 ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
+          <View>
+            <View style={styles.tableRow}>
+              {(inventory ? inventoryColumns : selectedColumns.map(columnLabel)).map((column, index) => {
+                const columnWidth = inventory ? 150 : columnWidths[selectedColumns[index]];
+                return index === dateColumn
+                  ? <FastPressable key={column} accessibilityRole="button" style={[styles.cell, { width: columnWidth }]} onPress={() => filter(setAscending)(!ascending)}>
+                    <Text style={styles.head}>{column} {ascending ? '↑' : '↓'}</Text>
+                  </FastPressable>
+                  : <Text key={column} style={[styles.cell, styles.head, { width: columnWidth }, ['Сумма', 'Результат'].includes(column) && styles.numeric]} translate>{column}</Text>;
+              })}
+              <View style={styles.actionsCell} />
+            </View>
+            {visible.map((document) => <Fragment key={document.id}>
+              <View style={[styles.tableRow, document.deletedAt ? styles.deletedRow : null]}>
+                {inventory ? <>
+                  <FastPressable accessibilityRole="button" style={[styles.cell, { width: 150 }]} onPress={() => onOpen(document.id)}>
+                    <Text style={styles.link}>{warehouseName(document)}</Text>
+                  </FastPressable>
+                  <Text style={[styles.cell, styles.value, { width: 150 }]}>{countTime(document) ? formatDocumentListDate(countTime(document)) : 'При проведении'}</Text>
+                  <Text style={[styles.cell, styles.value, { width: 150 }]}>{formatDocumentListDate(document.postedAt)}</Text>
+                  <Text style={[styles.cell, styles.value, { width: 150 }]} translate>{mode(document)}</Text>
+                  {costs ? <Text style={[styles.cell, styles.value, styles.numeric, { width: 150 }]}>{amount(document)}</Text> : null}
+                  <View style={[styles.cell, { width: 150 }]}>{statusChip(document)}</View>
+                </> : selectedColumns.map((key) => registerCell(key, document))}
+                <View style={[styles.actionsCell, styles.rowActions]}>
+                  {document.deletedAt && dateColumn < 0 ? statusChip(document) : null}
+                  {writeoff && dateColumn < 0 ? <FastPressable accessibilityRole="button" accessibilityState={{ expanded: expanded === document.id }}
+                    style={styles.textAction} onPress={() => setExpanded((last) => last === document.id ? null : document.id)}>
+                    <Text style={styles.link} translate>Состав</Text></FastPressable> : null}
+                  {editable(document) ? <WarehouseRowIconButton icon="edit" label="Редактировать документ" onPress={() => onOpen(document.id)} />
+                    : <FastPressable accessibilityRole="button" style={styles.textAction} onPress={() => onOpen(document.id)}>
+                      <Text style={styles.link} translate>{inventory ? 'Посмотреть' : 'Открыть'}</Text></FastPressable>}
+                  {transfer && canCreate && onCopy ? <FastPressable accessibilityRole="button" style={styles.textAction} onPress={() => onCopy(document.id)}>
+                    <Text style={styles.link} translate>Копировать</Text></FastPressable> : null}
+                  {rowMenu(document)}
+                </View>
+              </View>
+              {writeoff && expanded === document.id ? <View style={styles.details}><WriteoffRegisterDetails id={document.id} costs={costs} /></View> : null}
+            </Fragment>)}
+            {writeoff ? <View style={[styles.tableRow, styles.totalRow]}>
+              {selectedColumns.map((column, index) => <Text key={column} style={[styles.cell, styles.strong, { width: columnWidths[column] }, column === 'amount' && styles.numeric]}>
+                {column === 'amount' ? `${index === 0 ? 'Итого: ' : ''}${balanceMoney(postedTotals.amount)}${postedTotals.partial ? ' · неполная оценка' : ''}`
+                  : index === 0 ? `Проведено: ${postedTotals.count}` : ''}
+              </Text>)}
+              <View style={styles.actionsCell} />
+            </View> : null}
           </View>
-          {visible.map((document) => <View key={document.id} style={styles.tableRow}>
-            <FastPressable accessibilityRole="button" style={styles.tableCells} onPress={() => onOpen(document.id)}>
-              {[...cells(document), document.status === 'draft' ? 'Ред.' : 'Открыть'].map((value, index) =>
-                <Text key={index} numberOfLines={2} style={[styles.cell, { width: columnWidth(index) }, (index === 0 || index === columns.length - 1) && styles.link]}>{value}</Text>)}
+        </ScrollView>
+        : visible.map((document) => <View key={document.id} style={[styles.entry, document.deletedAt ? styles.deletedRow : null]}>
+          <FastPressable accessibilityRole="button" style={styles.entryContent} onPress={() => onOpen(document.id)}>
+            <View style={styles.spread}>
+              <Text style={[styles.link, styles.entryTitle]}>{inventory ? warehouseName(document) : products(document)}</Text>
+              {costs && (inventory || selectedColumns.includes('amount')) ? <Text style={styles.value}>{amount(document)}</Text> : null}
+            </View>
+            <Text style={styles.muted}>{inventory && !countTime(document) ? 'При проведении' : formatDocumentListDate(documentOperationDate(document))} · {inventory ? mode(document) : warehouseName(document)}</Text>
+            {!inventory && selectedColumns.includes('note') && document.note ? <Text style={styles.secondary}>{document.note}</Text> : null}
+            {writeoff && selectedColumns.includes('reason') ? <WarehouseReasonBadge id={document.writeoffReasonId ?? document.reason}>{writeoffReasonLabel(document)}</WarehouseReasonBadge> : null}
+            <View style={styles.spread}>
+              {statusChip(document)}
+              <Text style={styles.muted}>{inventory && document.postedAt && !document.reopenedAt ? 'Проведена ' + warehouseTimeDisplay(document.postedAt)
+                : inventory ? document.createdByName ?? '' : documentEmployee(document) ?? '—'}</Text>
+            </View>
+          </FastPressable>
+          {writeoff ? <View style={styles.spread}>
+            <FastPressable accessibilityRole="button" accessibilityState={{ expanded: expanded === document.id }} style={styles.textAction}
+              onPress={() => setExpanded((last) => last === document.id ? null : document.id)}>
+              <Text style={styles.link} translate>Позиции списания</Text>
             </FastPressable>
-            {copyButton(document)}
-          </View>)}
-        </View>
-      </ScrollView> : visible.map((document) => <View key={document.id} style={styles.entry}>
-        <FastPressable accessibilityRole="button" style={styles.entryContent} onPress={() => onOpen(document.id)}>
-        <View style={styles.actions}>
-          <Text style={[styles.link, styles.entryTitle]}>{inventory ? warehouseName(document) : products(document)}</Text>
-          {showCost ? <Text>{amount(document.varianceValue)}</Text> : null}
-        </View>
-        <Text style={styles.muted}>{inventory && !document.countedAt && !document.postedAt ? 'При проведении' : displayDate(documentOperationDate(document))} · {inventory ? mode(document) : warehouseName(document)}</Text>
-        {kind === 'writeoff' ? <Text style={styles.muted}>Причина: {writeoffReasonLabel(document)}</Text> : null}
-        <View style={styles.actions}>
-          <Text style={[styles.status, document.status === 'posted' && styles.posted]} translate>{STOCK_DOCUMENT_STATUS[documentDisplayStatus(document)]}</Text>
-          <Text style={styles.muted}>{inventory && document.postedAt && !document.reopenedAt ? 'Проведена ' + warehouseTimeDisplay(document.postedAt) : actor(document)}</Text>
-        </View>
-        </FastPressable>
-        {copyButton(document)}
-      </View>)}
-    {rows.length > 0 && <View style={[styles.footer, styles.wrap]}>
-      {!inventory ? <>
-        <PageButton label="Первая страница" caption="«" disabled={currentPage <= 1} onPress={() => setPage(1)} />
-        <PageButton label="Предыдущая страница" caption="‹" disabled={currentPage <= 1} onPress={() => setPage(currentPage - 1)} />
-        <Text style={styles.muted}>Страница {currentPage} из {pages}</Text>
-        <PageButton label="Следующая страница" caption="›" disabled={currentPage >= pages} onPress={() => setPage(currentPage + 1)} />
-        <PageButton label="Последняя страница" caption="»" disabled={currentPage >= pages} onPress={() => setPage(pages)} />
-      </> : null}
-      {showCost ? <Text style={styles.muted}>{inventory ? 'Результат' : 'Сумма'}: {amount(total)}</Text> : null}
-    </View>}
+            {rowMenu(document)}
+          </View> : transfer && canCreate && onCopy ? <FastPressable accessibilityRole="button" style={styles.textAction} onPress={() => onCopy(document.id)}>
+            <Text style={styles.link} translate>Копировать</Text></FastPressable> : null}
+          {writeoff && expanded === document.id ? <View style={styles.details}><WriteoffRegisterDetails id={document.id} costs={costs} /></View> : null}
+        </View>)}
+      {rows.length > 0 || !inventory ? <View style={[styles.footer, styles.wrap]}>
+        {!inventory ? <>
+          <PageButton label="Первая страница" caption="«" disabled={currentPage <= 1} onPress={() => setPage(1)} />
+          <PageButton label="Предыдущая страница" caption="‹" disabled={currentPage <= 1} onPress={() => setPage(currentPage - 1)} />
+          <Text style={styles.muted}>Страница {pages ? currentPage : 0} из {pages}</Text>
+          <PageButton label="Следующая страница" caption="›" disabled={!pages || currentPage >= pages} onPress={() => setPage(currentPage + 1)} />
+          <PageButton label="Последняя страница" caption="»" disabled={!pages || currentPage >= pages} onPress={() => setPage(pages)} />
+          <Text style={styles.muted}>{rows.length ? (currentPage - 1) * PAGE_SIZE + 1 : 0}–{Math.min(currentPage * PAGE_SIZE, rows.length)} из {rows.length}</Text>
+        </> : <Text style={styles.muted}>Всего: {rows.length}</Text>}
+        {!writeoff && costs && rows.length > 0 ? <Text style={styles.muted}>{inventory ? 'Результат' : 'Сумма'}: {rows.some((document) => document.varianceValue == null) ? '—'
+          : inventory ? (() => { const total = rows.reduce((sum, document) => sum + document.varianceValue!, 0); return sign(total) + balanceMoney(Math.abs(total)); })()
+          : balanceMoney(rows.reduce((sum, document) => sum + Math.abs(document.varianceValue!), 0))}</Text> : null}
+        {writeoff && costs && rows.length > 0 && width < 768 ? <Text style={styles.muted}>Итого по проведённым {balanceMoney(postedTotals.amount)}{postedTotals.partial ? ' · неполная оценка' : ''}</Text> : null}
+      </View> : null}
+    </View>
+    {removing ? <WarehouseConfirmDialog title="Удалить списание?" pending={remove.isPending} error={remove.error}
+      onClose={() => setRemoving(null)} onConfirm={() => remove.mutate(removing, { onSuccess: () => {
+        if (expanded === removing.id) setExpanded(null);
+        setRemoving(null);
+        notify({ message: 'Списание удалено', type: 'danger', at: new Date().toISOString() });
+      } })}>
+      {removing.status === 'posted'
+        ? 'Позиции вернутся на склад. Документ останется в списке со статусом «Удалено», его можно восстановить.'
+        : 'Документ останется в списке со статусом «Удалено», его можно восстановить.'}
+    </WarehouseConfirmDialog> : null}
+    {restoring ? <WarehouseConfirmDialog title="Восстановить списание?" confirmLabel="Восстановить" pendingLabel="Восстановить" danger={false}
+      pending={restore.isPending} error={restore.error} onClose={() => setRestoring(null)}
+      onConfirm={() => restore.mutate(restoring, { onSuccess: (saved) => {
+        notify({ message: saved.status === 'posted' ? 'Списание восстановлено, остатки обновлены.'
+          : saved.status === 'reversed' ? 'Документ восстановлен со статусом «Сторнирован».' : 'Документ восстановлен.', type: 'success', at: new Date().toISOString() });
+        setRestoring(null);
+      } })}>
+      Документ вернётся в работу. Если удаление отменило складское проведение, позиции снова будут списаны.
+    </WarehouseConfirmDialog> : null}
+  </View>;
+}
+
+function WriteoffRegisterDetails({ id, costs }: { id: string; costs: boolean }) {
+  const query = useStockDocument(id);
+  const document = query.data;
+  const lines = document?.sourceLines?.map((line) => ({ id: line.sourceLineId, name: line.name, details: line.details,
+    quantity: line.quantity as number | null, unit: line.packageName ?? line.unit, cost: line.total }))
+    ?? (document?.items ?? []).map((line) => ({ id: line.ingredientId, name: line.name, details: undefined as string | undefined,
+      quantity: line.quantity, unit: line.unit, cost: line.value }));
+  if (query.isPending) return <ActivityIndicator color={colors.primary} />;
+  if (query.isError) return <View style={styles.wrap}>
+    <Text style={styles.error} accessibilityRole="alert">{apiError(query.error)}</Text>
+    <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />
+  </View>;
+  if (!lines.length) return <Text style={styles.muted} translate>Нет данных</Text>;
+  return <View>
+    <View style={styles.detailRow}>
+      <Text style={[styles.head, styles.detailName]} translate>Наименование</Text>
+      <Text style={[styles.head, styles.detailName]} translate>Детали</Text>
+      <Text style={[styles.head, styles.detailNumber]} translate>Количество</Text>
+      {costs ? <Text style={[styles.head, styles.detailNumber]} translate>Сумма</Text> : null}
+    </View>
+    {lines.map((line) => <View key={line.id} style={styles.detailRow}>
+      <Text style={[styles.value, styles.detailName]}>{line.name}</Text>
+      <Text style={[styles.value, styles.detailName]}>{line.details || '—'}</Text>
+      <Text style={[styles.value, styles.detailNumber]}>{line.quantity == null ? '—' : qty(line.quantity, line.unit)}</Text>
+      {costs ? <Text style={[styles.value, styles.detailNumber]}>{line.cost == null ? '—' : balanceMoney(Math.abs(line.cost))}</Text> : null}
+    </View>)}
   </View>;
 }
 
@@ -222,28 +425,44 @@ function PageButton({ label, caption, disabled, onPress }: { label: string; capt
 }
 
 const styles = StyleSheet.create({
+  stack: { gap: spacing.sm },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   surface: { borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
-  toolbar: { gap: spacing.sm, padding: 12 },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: 12 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  actions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
+  spread: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
   filter: { height: 36, borderRadius: 6, paddingHorizontal: 9 },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 20 },
+  input: { height: 36, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 10, fontSize: 14, color: colors.textPrimary, backgroundColor: colors.card },
+  commentInput: { width: 160 },
+  amountInput: { width: 112 },
+  search: { flexGrow: 1, minWidth: 180, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 8 },
   searchInput: { flex: 1, fontSize: 14, color: colors.textPrimary, paddingVertical: 4 },
-  dateField: { flex: 1, minWidth: 120 },
+  loading: { padding: spacing.lg },
   entry: { gap: 8, paddingHorizontal: 14, paddingVertical: 12, borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth },
   entryContent: { gap: 8 },
   entryTitle: { flexShrink: 1, fontWeight: '500' },
-  link: { color: colors.primary },
+  deletedRow: { backgroundColor: 'rgba(220,38,38,0.06)' },
+  link: { color: colors.primary, fontSize: 14 },
+  value: { fontSize: 14, color: colors.textPrimary },
+  strong: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   muted: { color: colors.textMuted, fontSize: 12 },
-  status: { color: colors.textSecondary, fontSize: 12, fontWeight: '500' },
-  posted: { color: colors.success },
+  secondary: { color: colors.textSecondary, fontSize: 12 },
+  head: { color: colors.textMuted, fontSize: 12 },
   error: { color: colors.danger },
-  tableRow: { flexDirection: 'row', alignItems: 'center', borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth },
-  tableCells: { flexDirection: 'row', alignItems: 'center' },
-  copyButton: { paddingHorizontal: 10, alignSelf: 'center' },
-  cell: { paddingHorizontal: 10, paddingVertical: 11, fontSize: 13 },
-  empty: { padding: spacing.lg, textAlign: 'center', color: colors.textMuted },
-  textAction: { alignSelf: 'flex-start', minHeight: 30, justifyContent: 'center' },
+  tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth },
+  totalRow: { borderTopWidth: 1 },
+  cell: { paddingHorizontal: 10, paddingVertical: 10, gap: 4 },
+  numeric: { textAlign: 'right', fontVariant: ['tabular-nums'] },
+  dateButton: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  actionsCell: { width: 200 },
+  rowActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, paddingHorizontal: 8 },
+  details: { padding: 12, backgroundColor: colors.background },
+  detailRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 34, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  detailName: { flex: 1 },
+  detailNumber: { width: 96, textAlign: 'right' },
+  emptyBox: { alignItems: 'center', gap: 6, padding: spacing.lg },
+  emptyTitle: { fontSize: 16, fontWeight: '600', color: colors.textPrimary, textAlign: 'center' },
+  textAction: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 },
   footer: { paddingHorizontal: 12, paddingVertical: 7, borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth },
   pageButton: { minHeight: 32, minWidth: 24, alignItems: 'center', justifyContent: 'center' },
 });

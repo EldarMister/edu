@@ -125,6 +125,10 @@ export interface Hall {
 export interface Category {
   id: string;
   name: string;
+  /** Вложенные категории меню: «Родитель / Дочерняя», фото и предки (PWA menu-category-scope). */
+  pathLabel?: string;
+  imageUrl?: string | null;
+  ancestorIds?: string[];
   sortOrder: number;
   prepStation?: PrepStation;
 }
@@ -246,6 +250,8 @@ export interface DishModifierSelection {
   name: string;
   quantity: number;
   price: string | number;
+  /** Модификатор-замена ингредиента: «Сыр → Моцарелла». */
+  replacesIngredientName?: string;
 }
 
 export interface OrderItem {
@@ -284,6 +290,9 @@ export interface Order {
   serviceChargeAmount: string;
   deliveryFee?: string;
   roundOrderTotal?: boolean;
+  /** PWA order details: rounding and taxes included in the check. */
+  roundingAmount?: string;
+  taxes?: ReceiptTax[];
   finalAmount: string;
   paymentMethod: PaymentMethod | null;
   paymentStatus?: PaymentStatus;
@@ -292,10 +301,13 @@ export interface Order {
   requiresWaiterDecision: boolean;
   createdAt: string;
   updatedAt?: string;
+  /** Closing (payment) time; the admin register shows it on the paid tab. */
+  closedAt?: string | null;
   stationHistoryAt?: string | null;
   table: {
     id: string;
     number: number;
+    name?: string | null;
     seats: number;
     hallId: string;
     status: TableStatus;

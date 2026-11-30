@@ -31,7 +31,7 @@ export function WarehouseDirectorySort({ name = 'Название', ascending, o
   </FastPressable>;
 }
 
-export type DirectoryColumn<T> = { key: string; title?: ReactNode; width: number; cell: (item: T) => ReactNode };
+export type DirectoryColumn<T> = { key: string; title?: ReactNode; width: number; cell: (item: T) => ReactNode; footer?: ReactNode };
 
 export function WarehouseDirectoryTable<T extends { id: string }>({ columns, rows }: {
   columns: DirectoryColumn<T>[]; rows: T[];
@@ -53,6 +53,11 @@ export function WarehouseDirectoryTable<T extends { id: string }>({ columns, row
           </View>
         ))}
       </View>)}
+      {rows.length > 0 && columns.some(({ footer }) => footer !== undefined) ? <View style={[styles.tableRow, styles.tableFoot]}>
+        {columns.map(({ key, footer, width: columnWidth }) => <View key={key} style={[styles.cell, { width: columnWidth }]}>
+          {typeof footer === 'string' ? <Text style={styles.footerText}>{footer}</Text> : footer}
+        </View>)}
+      </View> : null}
     </View>
   </ScrollView>;
 }
@@ -100,6 +105,8 @@ const styles = StyleSheet.create({
   muted: { color: colors.textMuted, fontSize: 13 },
   tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 47, borderBottomWidth: 1, borderBottomColor: colors.border },
   tableHead: { backgroundColor: colors.card },
+  tableFoot: { borderTopWidth: 1 },
+  footerText: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   cell: { paddingHorizontal: spacing.md, minHeight: 44, justifyContent: 'center' },
   cellValue: { color: colors.textPrimary, fontSize: 14, fontVariant: ['tabular-nums'] },
   link: { minHeight: 40, justifyContent: 'center' },

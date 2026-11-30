@@ -11,7 +11,7 @@ function useInvalidate(keys: string[][]) {
 }
 
 // ---------- Статистика (порт PWA features/admin/api useStatistics) ----------
-export type StatsPeriod = 'today' | 'week' | 'month' | 'all' | 'custom';
+export type StatsPeriod = 'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom';
 type StatisticsRange = { period: StatsPeriod; from?: string; to?: string };
 
 export interface StatsDashboard {
@@ -61,13 +61,14 @@ export function useStatistics(params: StatisticsRange, enabled = true) {
 
 export interface StatisticsReports {
   range: { from: string | null; to: string | null };
-  sales: { date: string; revenue: number; orders: number; avgCheck: number; discount: number; serviceCharge: number }[];
+  sales: { date: string; paidAmount: number; refundedAmount: number; revenue: number; orders: number; avgCheck: number; discount: number; serviceCharge?: number }[];
   payments: { date: string; orders: number; cash: number; card: number; qr: number; other: number; total: number }[];
   products: {
     id: string; name: string; categoryId: string; category: string; waiterId: string; waiter: string;
     quantity: number; gross: number; discount: number; revenue: number; cost: number | null; profit: number | null;
+    productKey?: string; variantKey?: string; baseName?: string; costBasis?: number | null; profitBasis?: number | null;
   }[];
-  categories: { id: string; name: string; quantity: number; revenue: number; cost: number | null; profit: number | null }[];
+  categories: { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax?: number | null; profit: number | null }[];
   staff: { id: string; name: string; revenue: number; orders: number; avgCheck: number; avgSeconds: number | null; profit: number | null }[];
 }
 
@@ -126,6 +127,9 @@ export interface OrdersFilter {
   paymentMethod?: string;
   orderType?: string;
   waiterId?: string;
+  /** PWA: the paid tab filters and shows closing time. */
+  dateField?: 'closed';
+  comments?: 'with' | 'without';
   sort?: 'default' | 'date' | 'amount';
   sortDirection?: 'asc' | 'desc';
 }
@@ -135,6 +139,7 @@ export interface OrdersSummary {
   unpaid: number;
   cancelled: number;
   revenue: number;
+  tenderRevenue?: number | null;
 }
 export interface StaffMember {
   prepStation?: string | null;
@@ -143,6 +148,8 @@ export interface StaffMember {
   id: string;
   name: string;
   phone: string;
+  /** Login used for sign-in; the staff search also matches it (PWA). */
+  login?: string | null;
   role: Role;
   isActive: boolean;
   createdAt: string;
@@ -174,7 +181,9 @@ function ordersQuery(params: Partial<OrdersFilter>): string {
   if (params.orderType) parts.push(`orderType=${encodeURIComponent(params.orderType)}`);
   if (params.paymentMethod) parts.push(`paymentMethod=${params.paymentMethod}`);
   if (params.waiterId) parts.push(`waiterId=${params.waiterId}`);
-  if (params.sort) parts.push(`sort=${params.sort}`);
+  if (params.dateField) parts.push(`dateField=${params.dateField}`);
+  if (params.comments) parts.push(`comments=${params.comments}`);
+  if (params.sort && params.sort !== 'default') parts.push(`sort=${params.sort}`);
   if (params.sortDirection) parts.push(`sortDirection=${params.sortDirection}`);
   return parts.join('&');
 }
@@ -196,8 +205,8 @@ export function useAdminOrdersInfinite(filters: OrdersFilter, scope: OrderRegist
   });
 }
 
-/** Сводка по фильтрам — для строки итогов (статус-фильтр игнорируется). */
-export function useOrdersSummary(params: Omit<OrdersFilter, 'tab'>, scope: OrderRegisterScope = 'admin') {
+/** Сводка по фильтрам журнала без сортировки и пагинации (PWA useOrdersSummary). */
+export function useOrdersSummary(params: Omit<OrdersFilter, 'sort' | 'sortDirection' | 'tab'> & { tab?: string }, scope: OrderRegisterScope = 'admin') {
   const q = ordersQuery(params);
   const register = orderRegisters[scope];
   return useQuery({
@@ -205,6 +214,13 @@ export function useOrdersSummary(params: Omit<OrdersFilter, 'tab'>, scope: Order
     refetchInterval: scope === 'terminal' ? 10_000 : false,
     queryFn: () => get<OrdersSummary>(register.path + '/summary' + (q ? '?' + q : '')),
   });
+}
+
+/** XLSX of every check matching the register filters, optionally with check lines (PWA downloadOrdersWorkbook). */
+export function ordersWorkbookUrl(filters: Partial<OrdersFilter>, includeDetails: boolean) {
+  const query = ordersQuery(filters);
+  const details = includeDetails ? 'includeDetails=true' : '';
+  return '/admin/orders/export.xlsx' + (query || details ? '?' + [query, details].filter(Boolean).join('&') : '');
 }
 
 export function useOrderWaiters(scope: OrderRegisterScope = 'admin') {
@@ -611,21 +627,40 @@ export function useHallMutations() {
   return { create, update, remove };
 }
 
+type TablePlacement = Omit<FloorPlanTable, 'tableId'> & { version: number };
+export type TableChange = {
+  id: string; userName: string | null; description: string | null;
+  oldValue: Record<string, unknown> | null; newValue: Record<string, unknown> | null; createdAt: string;
+};
+export function useTableChanges(id: string | undefined) {
+  return useQuery({
+    queryKey: ['admin', 'table-changes', id],
+    queryFn: () => get<TableChange[]>(`/admin/tables/${id}/changes`),
+    enabled: !!id,
+  });
+}
+
 export function useTableMutations() {
-  const invalidate = useInvalidate([['admin', 'halls'], ['admin', 'tables', 'overview'], ['halls']]);
+  const qc = useQueryClient();
+  const invalidate = useInvalidate([['admin', 'halls'], ['admin', 'tables', 'overview'], ['admin', 'table-changes'], ['halls']]);
   const create = useMutation({
-    mutationFn: (b: { hallId: string; number?: number; name?: string | null; seats: number }) =>
+    mutationFn: (b: { hallId: string; number?: number; name?: string | null; seats: number; placement?: TablePlacement }) =>
       api.post('/admin/tables', b).then((r) => r.data),
     onSuccess: invalidate,
   });
   const update = useMutation({
-    mutationFn: ({ id, ...b }: { id: string; hallId?: string; number?: number; name?: string | null; seats?: number; isActive?: boolean }) =>
+    mutationFn: ({ id, ...b }: { id: string; hallId?: string; number?: number; name?: string | null; seats?: number; isActive?: boolean; placement?: TablePlacement }) =>
       api.patch(`/admin/tables/${id}`, b).then((r) => r.data),
     onSuccess: invalidate,
   });
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`/admin/tables/${id}`).then((r) => r.data),
-    onSuccess: invalidate,
+    onSuccess: (_result, tableId) => {
+      // Стол исчезает из списка сразу, не дожидаясь повторного запроса.
+      qc.setQueryData<AdminHall[]>(['admin', 'halls'], (halls) =>
+        halls?.map((hall) => ({ ...hall, tables: hall.tables.filter((table) => table.id !== tableId) })));
+      invalidate();
+    },
   });
   return { create, update, remove };
 }
@@ -638,8 +673,13 @@ export interface AdminCategory {
   isActive: boolean;
   prepStation: PrepStation;
   taxId?: string | null;
+  parentId?: string | null;
+  taxMode?: 'inherit' | 'none' | 'explicit';
+  imageUrl?: string | null;
   _count: { dishes: number };
 }
+export type MenuCategoryInput = { name: string; prepStation?: PrepStation; parentId?: string | null;
+  taxMode?: AdminCategory['taxMode']; taxId?: string | null; imageUrl?: string };
 export interface AdminDishVariant {
   id: string;
   name: string;
@@ -763,13 +803,14 @@ export function useAdminGoods(enabled: boolean) {
   return useQuery({ queryKey: ['admin', 'menu', 'goods'], queryFn: () => get<AdminGood[]>('/admin/menu/goods'), enabled, gcTime: Infinity });
 }
 export function useCategoryMutations() {
-  const invalidate = useInvalidate([['categories'], ['dishes'], ['admin', 'categories'], ['admin', 'menu'], ['admin', 'dishes']]);
+  const invalidate = useInvalidate([['categories'], ['dishes'], ['admin', 'categories'], ['admin', 'menu'], ['admin', 'dishes'],
+    ['admin', 'sets'], ['admin', 'category-trash'], ['admin', 'recipe-trash'], ['admin', 'warehouse']]);
   const create = useMutation({
-    mutationFn: (b: { name: string; prepStation?: PrepStation; taxId?: string | null }) => api.post('/admin/categories', b).then((r) => r.data),
+    mutationFn: (b: MenuCategoryInput) => api.post<Omit<AdminCategory, '_count'>>('/admin/categories', b).then((r) => r.data),
     onSuccess: invalidate,
   });
   const update = useMutation({
-    mutationFn: ({ id, ...b }: { id: string; name?: string; isActive?: boolean; prepStation?: PrepStation; sortOrder?: number; position?: number; taxId?: string | null }) =>
+    mutationFn: ({ id, ...b }: Partial<MenuCategoryInput> & { id: string; isActive?: boolean; sortOrder?: number; position?: number }) =>
       api.patch(`/admin/categories/${id}`, b).then((r) => r.data),
     onSuccess: invalidate,
   });

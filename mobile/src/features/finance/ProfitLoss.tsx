@@ -1,0 +1,79 @@
+import { useState } from 'react';
+import { StyleSheet } from 'react-native';
+import { SheetScrollView } from '@/components/BottomSheet';
+import { View } from '@/components/themed';
+import { Text } from '@/components/typography';
+import { EmptyState, Loading } from '@/components/ui';
+import { usePermissions } from '@/hooks/usePermissions';
+import { WarehouseWorkbook } from '@/screens/admin/WarehouseWorkbook';
+import { colors, fontSize, spacing } from '@/theme';
+import { profitLossEndpoint, useProfitLoss } from './api';
+import { FinanceQueryError, financeStyles } from './components';
+import { FinancePeriod } from './FinancePeriod';
+import { financeDay, financeMoney } from './format';
+
+const percentFormat = new Intl.NumberFormat('ru-RU');
+
+/** PWA ProfitLossPage: «Прибыли и убытки (P&L)». */
+export function ProfitLossRegister() {
+  const { canAction } = usePermissions();
+  const today = financeDay();
+  const [period, setPeriod] = useState({ from: today.slice(0, 7) + '-01', to: today });
+  const query = useProfitLoss(period);
+  const params = 'from=' + encodeURIComponent(period.from) + '&to=' + encodeURIComponent(period.to);
+  const rows = query.data?.rows ?? [];
+  return (
+    <View style={financeStyles.stack} accessibilityLabel="Отчёт о прибылях и убытках">
+      <View style={financeStyles.toolbar}>
+        <View style={financeStyles.grow}><FinancePeriod from={period.from} to={period.to} onApply={setPeriod} /></View>
+        {canAction('exportReports') ? <WarehouseWorkbook url={profitLossEndpoint + '.xlsx?' + params}
+          filename={`Прибыли и убытки ${period.from} — ${period.to}.xlsx`} disabled={!query.data} /> : null}
+      </View>
+      {query.isPending ? <Loading /> : query.isError ? <FinanceQueryError error={query.error} retry={() => void query.refetch()} /> : (
+        <>
+          {rows.length ? <View style={[financeStyles.card, styles.table]}>
+            <SheetScrollView horizontal>
+              <View style={styles.content}>
+                <View style={[styles.row, styles.head]}>
+                  <Text style={[styles.label, styles.headText]} translate>Статья</Text>
+                  <Text style={[styles.amount, styles.headText]} translate>Сумма</Text>
+                  <Text style={[styles.percent, styles.headText]} translate>Доля дохода</Text>
+                </View>
+                {rows.map((row, index) => (
+                  <View key={index} style={[styles.row, !row.detail && styles.total]}>
+                    <Text style={[styles.label, row.detail ? styles.detail : styles.strong, row.detail && styles.indent]}>{row.label}</Text>
+                    <Text style={[styles.amount, row.detail ? styles.detail : styles.strong]}>{financeMoney(row.value)}</Text>
+                    <Text style={[styles.percent, row.detail ? styles.detail : styles.strong]}>
+                      {row.percent == null ? '—' : percentFormat.format(row.percent) + '%'}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </SheetScrollView>
+          </View> : <EmptyState text="Нет данных за выбранный период" />}
+          <Text style={financeStyles.muted} translate>
+            Продажи учтены по дате закрытия чека, доходы и расходы — по дате сделки. Оплаты поставщикам относятся к дате поставки. Их включение в расходы задаёт категория «Поставки».
+          </Text>
+          {rows.some((row) => row.value == null) ? <Text style={financeStyles.muted} translate>
+            Для части позиций неизвестна себестоимость. Зависящие от неё итоги отмечены прочерком.
+          </Text> : null}
+        </>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  table: { padding: 0, overflow: 'hidden' },
+  content: { minWidth: '100%' },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 44, borderBottomWidth: 1, borderBottomColor: colors.border },
+  head: { backgroundColor: colors.card },
+  headText: { color: colors.textMuted, fontWeight: '600', fontSize: 13 },
+  total: { backgroundColor: colors.background },
+  label: { width: 240, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, fontSize: fontSize.sm },
+  indent: { paddingLeft: spacing.lg + spacing.sm },
+  amount: { width: 132, paddingHorizontal: spacing.md, textAlign: 'right', fontSize: fontSize.sm, fontVariant: ['tabular-nums'] },
+  percent: { width: 112, paddingHorizontal: spacing.md, textAlign: 'right', fontSize: fontSize.sm, fontVariant: ['tabular-nums'] },
+  detail: { color: colors.textSecondary },
+  strong: { color: colors.textPrimary, fontWeight: '600' },
+});

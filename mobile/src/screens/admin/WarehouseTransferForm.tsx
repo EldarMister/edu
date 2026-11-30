@@ -8,7 +8,7 @@ import { Alert, Text } from '@/components/typography';
 import { Button, Card, Field } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
-import { useStockDocument, useStockDocumentMutations, type CreateStockDocumentInput, type StockDocument } from '@/services/api/stockDocuments';
+import { stockDocumentWorkbook, useStockDocument, useStockDocumentMutations, type CreateStockDocumentInput, type StockDocument } from '@/services/api/stockDocuments';
 import { qty, useIngredients, type Ingredient, type WarehouseLocation } from '@/services/api/warehouse';
 import { ALL_UNITS, unitsForType, type UnitCode } from '@/services/api/warehouseUnits';
 import { colors, fontSize, spacing } from '@/theme';
@@ -18,6 +18,7 @@ import { changeTransferUnit, transferDraftRows, transferRowsInput, type Transfer
 import { money } from '@/utils/format';
 import { WarehouseTimingField } from './WarehouseTimingField';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
+import { WarehouseWorkbook } from './WarehouseWorkbook';
 
 export function stockTransferInput({
   warehouseId, destinationWarehouseId, ingredientId, displayUnit, unit, quantity, requestKey, timing, note,
@@ -87,6 +88,7 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
 }) {
   const { canAction } = usePermissions();
   const canTransfer = canAction('warehouseTransfer');
+  const canExportReports = canAction('exportReports');
   const canApprove = canAction('warehouseApprove');
   const showCost = canAction('warehouseCosts');
   const [document, setDocument] = useState(incoming);
@@ -170,6 +172,8 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
 
   return <WarehouseWorkspace title={document ? 'Перемещение' : 'Новое перемещение'} onClose={close} footer={footer}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {document && (document.status === 'posted' || document.status === 'reversed') && canExportReports
+        ? <View style={styles.tools}><WarehouseWorkbook iconOnly label="Скачать акт XLSX" {...stockDocumentWorkbook(document.id, 'transfer')} /></View> : null}
       <Card style={styles.fields}>
         {document ? <><Text style={styles.status}>{statusLabels[document.status]}</Text><Text style={styles.label}>Создан: {warehouseTimeDisplay(document.createdAt)}{document.createdByName ? ` · ${document.createdByName}` : ''}</Text></> : null}
         {editable ? <WarehouseTimingField label="Дата перемещения" value={timing} onChange={setTiming} disabled={pending || stale} /> : <Text style={styles.title}>Учётная дата: {document?.effectiveAt || document?.postedAt ? warehouseTimeDisplay(document.effectiveAt ?? document.postedAt!) : 'На момент проведения'}</Text>}
@@ -222,6 +226,7 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
 
 const styles = StyleSheet.create({
   content: { padding: spacing.md, gap: spacing.md }, fields: { gap: spacing.md }, field: { gap: spacing.xs },
+  tools: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm }, flex: { flex: 1, minWidth: 0 },
   title: { color: colors.textPrimary, fontSize: fontSize.base, fontWeight: '600' },
   label: { color: colors.textSecondary, fontSize: fontSize.sm }, status: { color: colors.primary, fontWeight: '600' },

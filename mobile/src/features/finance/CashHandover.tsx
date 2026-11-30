@@ -14,7 +14,8 @@ import { shareCsv } from '@/screens/admin/print';
 import { WarehouseDirectoryLink, WarehouseDirectoryTable, WarehouseDirectoryValue } from '@/screens/admin/WarehouseDirectoryTable';
 import { WarehouseMultiSelect } from '@/screens/admin/WarehouseMultiSelect';
 import { useCashHandover, useCashHandoverWrites, type CashHandoverRow } from './api';
-import { DateRange, FinanceForm, FinanceLine, FinanceQueryError, MoneyField, SwitchField, financeStyles } from './components';
+import { FinanceForm, FinanceLine, FinanceQueryError, FinanceSegmented, MoneyField, SwitchField, financeStyles } from './components';
+import { FinancePeriod } from './FinancePeriod';
 import { financeDateTime, financeDay, financeMoney, parseMoney } from './format';
 
 const staffColumns = [
@@ -66,8 +67,8 @@ export function CashHandoverRegister({ initialFilter, allowExport }: {
   const valid = Boolean(from && to && from <= to && to <= today);
   const report = useCashHandover(from, to, valid);
   const { setEnabled } = useCashHandoverWrites();
-  const period = <DateRange from={from} to={to} onFrom={setFrom} onTo={setTo} />;
-  if (!valid) return <>{period}<Text style={financeStyles.error} translate>Укажите корректный период</Text></>;
+  const period = <FinancePeriod from={from} to={to} onApply={(next) => { setFrom(next.from); setTo(next.to); }} />;
+  if (!valid) return <>{period}<Text style={financeStyles.error} translate>Укажите начало и конец периода.</Text></>;
   if (report.isPending) return <>{period}<Loading /></>;
   if (report.isError || !report.data) {
     const unavailable = isAxiosError(report.error) && report.error.response?.status === 404;
@@ -123,18 +124,18 @@ export function CashHandoverRegister({ initialFilter, allowExport }: {
   }
 
   return <>
-    <View style={financeStyles.card}>
-      {data.canConfigure
-        ? <SwitchField label="Принимать наличные от официантов вручную" checked={data.enabled} disabled={setEnabled.isPending}
-          onChange={(enabled) => setEnabled.mutate(enabled)} />
-        : <FinanceLine label="Принимать наличные от официантов вручную" value={data.enabled ? 'Включено владельцем' : 'Выключено'} />}
+    {/* Once switched on, the setting lives in Settings; the card only offers to switch it on. */}
+    {!data.enabled ? <View style={financeStyles.card}>
+      <Text style={financeStyles.label} translate>Принимать наличные от официантов вручную</Text>
       <Text style={financeStyles.muted} translate>При включённом режиме наличные по новым чекам официантов поступают в кассу после подтверждения сдачи.</Text>
+      {data.canConfigure
+        ? <SwitchField label={data.enabled ? 'Включено' : 'Выключено'} checked={data.enabled} disabled={setEnabled.isPending}
+          onChange={(enabled) => setEnabled.mutate(enabled)} />
+        : <Text style={financeStyles.muted} translate>Выключено</Text>}
       {setEnabled.isError ? <Text accessibilityRole="alert" style={financeStyles.error}>{apiError(setEnabled.error)}</Text> : null}
-    </View>
-    <View style={financeStyles.toolbar}>
-      <Button title="По сотрудникам" size="md" variant={daily ? 'secondary' : 'primary'} onPress={() => setDaily(false)} />
-      <Button title="По дням приёма" size="md" variant={daily ? 'primary' : 'secondary'} onPress={() => setDaily(true)} />
-    </View>
+    </View> : null}
+    <FinanceSegmented filled label="Вид отчёта" value={daily ? 'days' : 'employees'} onChange={(key) => setDaily(key === 'days')}
+      options={[{ value: 'employees', label: 'По сотрудникам' }, { value: 'days', label: 'По дням приёма' }]} />
     {period}
     <View style={financeStyles.toolbar}>
       {!daily ? <Select title="Сотрудник" value={employee} onChange={setEmployee} searchable={names.length > 8}

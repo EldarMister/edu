@@ -13,6 +13,11 @@ import {
 import { ALL_UNITS, UNIT_OPTIONS, unitTypeOf, type UnitCode } from '@/services/api/warehouseUnits';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
+import { WarehouseFilters } from './WarehouseFilters';
+import { WarehouseRowIconButton, WarehouseRowMenu } from './WarehouseUiKit';
+import { WarehouseSupplierForm } from './WarehouseSupplierForm';
+import { useSupplierSettlements } from '@/services/api/warehousePurchasing';
+import { balanceMoney } from '@/utils/warehouseBalance';
 import {
   WarehouseDirectoryField, WarehouseDirectoryLink, WarehouseDirectorySearch, WarehouseDirectorySection,
   WarehouseDirectorySort, WarehouseDirectoryTable, WarehouseDirectoryValue, type DirectoryColumn,
@@ -24,15 +29,6 @@ const filterUnits: SelectOption<UnitCode | ''>[] = [
   { value: '', label: 'Ед. измерения' },
   ...UNIT_OPTIONS,
 ];
-const supplierFields = [
-  { key: 'name', label: 'Название', maxLength: 160 },
-  { key: 'taxId', label: 'ИНН', maxLength: 80 },
-  { key: 'phone', label: 'Телефон', maxLength: 80, keyboardType: 'phone-pad' },
-  { key: 'address', label: 'Адрес', maxLength: 500 },
-  { key: 'note', label: 'Комментарий', maxLength: 2000 },
-] as const;
-type SupplierFields = Record<typeof supplierFields[number]['key'] | 'email', string>;
-
 function useDirectoryFilters() {
   const [search, setSearch] = useState('');
   const [archived, setArchived] = useState(false);
@@ -100,13 +96,10 @@ function Records<T extends DirectoryItem>({
     key: 'actions',
     width: 116,
     cell: (item) => <View style={styles.actions}>
-      <WarehouseDirectoryLink label={editable ? 'Ред.' : 'Открыть'} accessibilityLabel={`Открыть: ${item.name}`}
-        disabled={action.busyId !== null} onPress={() => open(item)} translate />
-      {editable && (item.isActive ? <Select<'' | 'archive'> title={`Другие действия: ${item.name}`} placeholder="⋯"
-        value="" options={[{ value: 'archive', label: 'В архив' }]} style={styles.more}
-        disabled={action.busyId !== null} onChange={() => action.changeStatus(item)} />
-        : <WarehouseDirectoryLink label="Восстановить" onPress={() => action.changeStatus(item)}
-          disabled={action.busyId !== null} translate />)}
+      {editable ? <WarehouseRowIconButton icon="edit" label={`Редактировать: ${item.name}`} disabled={action.busyId !== null} onPress={() => open(item)} />
+        : <WarehouseDirectoryLink label="Открыть" accessibilityLabel={`Открыть: ${item.name}`} onPress={() => open(item)} translate />}
+      {editable && item.isActive ? <WarehouseRowMenu label={item.name} disabled={action.busyId !== null}
+        actions={[{ label: 'В архив', onAction: () => action.changeStatus(item) }]} /> : null}
     </View>,
   };
   return <>
@@ -125,16 +118,19 @@ function Records<T extends DirectoryItem>({
 }
 
 export function WarehouseSuppliersTab() {
-  const { canSection, canAction } = usePermissions();
+  const { canSection, canAction, canEditSection } = usePermissions();
   const readable = canSection('warehouse');
-  const editable = readable && canAction('warehouseSettings');
+  const editable = readable && canEditSection('warehouse') && canAction('warehouseSettings');
+  const canReadCosts = canAction('warehouseCosts');
   const filters = useDirectoryFilters();
   const query = useWarehouseSuppliers(readable, filters.archived);
+  const settlement = useSupplierSettlements(readable && canReadCosts);
   const { archive, save } = useWarehouseSupplierMutations();
   const [editor, setEditor] = useState<{ item?: WarehouseSupplier } | null>(null);
   const action = useDirectoryAction<WarehouseSupplier>(archive.mutateAsync, ({ id, name }) =>
     save.mutateAsync({ id, name, isActive: true }), 'История поставок сохранится.',
   );
+  const totals = new Map(settlement.data?.map((row) => [row.supplierId, row]));
   if (!readable) return null;
   const rows = filters.rows(query.data ?? [], (item) =>
     [item.name, item.phone, item.address, item.note].filter(Boolean).join(' '),
@@ -148,61 +144,39 @@ export function WarehouseSuppliersTab() {
     { key: 'address', title: 'Адрес', width: 168, cell: (item) => <WarehouseDirectoryValue>{item.address || '—'}</WarehouseDirectoryValue> },
     { key: 'note', title: 'Комментарий', width: 175, cell: (item) => <WarehouseDirectoryValue>{item.note || '—'}</WarehouseDirectoryValue> },
   ];
+  const footer = rows.reduce((sum, supplier) => {
+    const amounts = totals.get(supplier.id);
+    return { purchaseCount: sum.purchaseCount + (supplier.purchaseCount ?? 0), purchaseTotal: sum.purchaseTotal + (amounts?.purchaseTotal ?? 0),
+      knownDebt: sum.knownDebt + (amounts?.knownDebt ?? 0), missing: sum.missing + (amounts?.missingSettlementCount ?? 0) };
+  }, { purchaseCount: 0, purchaseTotal: 0, knownDebt: 0, missing: 0 });
+  const debtNote = (count: number) => count ? <WarehouseDirectoryValue muted singleLine={false}>{`По сверенным. Требуют сверки: ${count}`}</WarehouseDirectoryValue> : null;
+  columns[0].footer = 'Итого';
+  columns.push({ key: 'purchases', title: 'Количество поставок', width: 150, footer: rows.every((supplier) => supplier.purchaseCount != null) ? String(footer.purchaseCount) : '—',
+    cell: (item) => <WarehouseDirectoryValue>{item.purchaseCount == null ? '—' : String(item.purchaseCount)}</WarehouseDirectoryValue> });
+  if (canReadCosts) columns.push(
+    { key: 'purchaseTotal', title: 'Сумма поставок', width: 140, footer: settlement.data ? balanceMoney(footer.purchaseTotal) : '—',
+      cell: (item) => <WarehouseDirectoryValue>{totals.get(item.id) ? balanceMoney(totals.get(item.id)!.purchaseTotal) : '—'}</WarehouseDirectoryValue> },
+    { key: 'debt', title: 'Задолженность', width: 170,
+      footer: <View><WarehouseDirectoryValue>{settlement.data ? balanceMoney(footer.knownDebt) : '—'}</WarehouseDirectoryValue>{debtNote(footer.missing)}</View>,
+      cell: (item) => <View><WarehouseDirectoryValue>{totals.get(item.id) ? balanceMoney(totals.get(item.id)!.knownDebt) : '—'}</WarehouseDirectoryValue>
+        {debtNote(totals.get(item.id)?.missingSettlementCount ?? 0)}</View> },
+  );
 
   return <View style={styles.surface}>
     <View style={styles.toolbar}>
       <View style={styles.search}><WarehouseDirectorySearch label="Поиск поставщика" value={filters.search} onChange={filters.setSearch} /></View>
       {editable ? <Button title="Добавить" size="md" disabled={action.busyId !== null} onPress={() => setEditor({})} /> : null}
-      {editable ? <WarehouseDirectoryLink label={filters.archived ? 'Активные' : 'Архив'}
-        disabled={action.busyId !== null} onPress={() => filters.setArchived(!filters.archived)} translate /> : null}
     </View>
-    <Records rows={rows} title={filters.archived || filters.search.trim() ? 'Поставщики не найдены' : 'Здесь будут ваши поставщики'}
+    {canReadCosts && settlement.isError ? <View style={styles.stack}>
+      <Text accessibilityRole="alert" style={styles.error}>Не удалось загрузить взаиморасчёты.</Text>
+      <Button title="Повторить" size="md" variant="secondary" onPress={() => void settlement.refetch()} />
+    </View> : null}
+    <Records rows={rows} title={filters.search.trim() ? 'Поставщики не найдены' : 'Здесь будут ваши поставщики'}
       pending={query.isPending}
       queryError={query.isError ? apiError(query.error) : undefined} retry={() => void query.refetch()}
       editable={editable} action={action} open={open} columns={columns} />
-    {editor ? <SupplierEditor key={editor.item?.id ?? 'new'} item={editor.item} editable={editable} onClose={() => setEditor(null)} /> : null}
+    {editor ? <WarehouseSupplierForm key={editor.item?.id ?? 'new'} supplier={editor.item} onClose={() => setEditor(null)} /> : null}
   </View>;
-}
-
-function SupplierEditor({ item, editable, onClose }: { item?: WarehouseSupplier; editable: boolean; onClose: () => void }) {
-  const { save } = useWarehouseSupplierMutations();
-  const wide = useWindowDimensions().width >= 640;
-  const [advanced, setAdvanced] = useState(false);
-  const [initial] = useState<SupplierFields>({
-    name: item?.name ?? '',
-    phone: item?.phone ?? '',
-    email: item?.email ?? '',
-    address: item?.address ?? '',
-    taxId: item?.taxId ?? '',
-    note: item?.note ?? '',
-  });
-  const [form, setForm] = useState(initial);
-  const name = form.name.trim();
-  const email = form.email.trim();
-  const emailError = email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? 'Укажите корректный адрес' : undefined;
-  const dirty = supplierFields.some(({ key }) => form[key] !== initial[key]) || form.email !== initial.email;
-  return <DirectoryEditor title={item ? 'Редактирование поставщика' : 'Новый поставщик'} editable={editable}
-    valid={!!name && !emailError} dirty={dirty} onClose={onClose}
-    onSave={() => save.mutateAsync({
-      id: item?.id, name, email: email || null, phone: form.phone.trim() || null,
-      address: form.address.trim() || null, taxId: form.taxId.trim() || null, note: form.note.trim() || null,
-    })}>
-    {supplierFields.map((field) => {
-      const multiline = field.key === 'address' || field.key === 'note';
-      return <WarehouseDirectoryField key={field.key} label={field.label} wide={wide}>
-        <Field accessibilityLabel={field.label} value={form[field.key]} maxLength={field.maxLength} editable={editable}
-          keyboardType={'keyboardType' in field ? field.keyboardType : undefined} multiline={multiline}
-          style={multiline ? styles.multiline : undefined}
-          onChangeText={(value) => setForm((current) => ({ ...current, [field.key]: value }))} />
-      </WarehouseDirectoryField>;
-    })}
-    <WarehouseDirectorySection label="Дополнительно" expanded={advanced || !!emailError} onPress={() => setAdvanced(!advanced)} />
-    {advanced || emailError ? <WarehouseDirectoryField label="Электронная почта" wide={wide}>
-      <Field accessibilityLabel="Электронная почта" value={form.email} maxLength={254} editable={editable}
-        keyboardType="email-address" autoCapitalize="none" error={editable ? emailError : undefined}
-        onChangeText={(value) => setForm((current) => ({ ...current, email: value }))} />
-    </WarehouseDirectoryField> : null}
-  </DirectoryEditor>;
 }
 
 export function WarehousePackagesTab() {
@@ -233,10 +207,9 @@ export function WarehousePackagesTab() {
   return <View style={styles.surface}>
     <View style={styles.toolbar}>
       <View style={styles.search}><WarehouseDirectorySearch label="Поиск фасовок" value={filters.search} onChange={filters.setSearch} /></View>
-      <Select title="Единица фасовки" value={unit} options={filterUnits} onChange={setUnit} style={styles.unitFilter} />
+      <WarehouseFilters view="packages" filters={[{ key: 'unit', label: 'Единица измерения', defaultVisible: true, clear: unit ? () => setUnit('') : undefined,
+        control: <Select title="Единица фасовки" value={unit} options={filterUnits} onChange={setUnit} style={styles.unitFilter} /> }]} />
       {editable ? <Button title="Добавить" size="md" disabled={action.busyId !== null} onPress={() => setEditor({})} /> : null}
-      {editable ? <WarehouseDirectoryLink label={filters.archived ? 'Активные' : 'Архив'}
-        disabled={action.busyId !== null} onPress={() => filters.setArchived(!filters.archived)} translate /> : null}
     </View>
     <Records rows={rows} title={filtered ? 'Фасовки не найдены' : 'Здесь будут ваши фасовки'}
       hint={filtered ? undefined : 'Фасовки позволяют оформлять поставки упаковками, например коробками по 12 штук.'}

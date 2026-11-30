@@ -19,7 +19,9 @@ test('preexisting table positions and labels survive when another table is added
   const saved = { ...rectangle('second', 1, 1), label: 'VIP', shape: 'round' };
   const placed = plain(layoutFloorTables([{ id: 'first' }, { id: 'second' }], [saved, rectangle('removed', 7, 1)]));
   assert.deepEqual(placed, [rectangle('first', 7, 1), saved]);
-  assert.deepEqual(plain(floorPlanBounds(placed, true)), { x: 0, y: 0, columns: 12, rows: 6 });
+  assert.deepEqual(plain(floorPlanBounds(placed, true)), { x: 0, y: 0, columns: 24, rows: 6 });
+  assert.deepEqual(plain(floorPlanBounds([rectangle('edge', 20, 9)], true)), { x: 0, y: 0, columns: 24, rows: 14 });
+  assert.deepEqual(plain(floorPlanBounds(placed, false)), { x: 0, y: 0, columns: 24, rows: 32 });
 });
 
 test('dragging and resizing constrain the complete table to the grid', () => {

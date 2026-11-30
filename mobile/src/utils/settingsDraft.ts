@@ -7,6 +7,15 @@ export function changedSettingsFields<T extends object>(draft: T, baseline: T): 
   return patch;
 }
 
+/** PWA SettingsPage: card/QR processing fee, 0–100 % with up to four decimals; empty means 0, invalid → null. */
+export function parseProcessingFeeRate(text: string): number | null {
+  const normalized = text.trim().replace(',', '.');
+  if (!normalized) return 0;
+  if (!/^\d{1,3}(?:\.\d{1,4})?$/.test(normalized)) return null;
+  const rate = Number(normalized);
+  return rate <= 100 ? rate : null;
+}
+
 /** A save response must preserve edits entered while the request was in flight. */
 export function mergeSavedSettingsDraft<T extends object>(submitted: T, current: T, saved: T) {
   const pendingEdits = changedSettingsFields(current, submitted);

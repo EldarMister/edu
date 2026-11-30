@@ -66,6 +66,19 @@ export function useSavePreparationCard() {
   });
 }
 
+export type ProductionJournalRow = ProductionBatch & { warehouseName?: string | null; actorName?: string | null; comment?: string | null };
+
+/** PWA ProductionList: one server page of the journal with period, status and date order. */
+export function useProductionJournalPage(params: { warehouseId?: string; search?: string; from?: string; to?: string;
+  status?: string; sort: 'asc' | 'desc'; page: number; pageSize: number }, enabled = true) {
+  return useQuery({
+    queryKey: [...productionKey, 'journal', params],
+    enabled,
+    queryFn: () => api.get<{ rows: ProductionJournalRow[]; totalRows: number; page: number }>(path + '/journal', { params })
+      .then(({ data }) => data),
+  });
+}
+
 export function useProductionJournal(warehouseId?: string, enabled = true) {
   return useQuery({
     queryKey: [...productionKey, 'journal', warehouseId],

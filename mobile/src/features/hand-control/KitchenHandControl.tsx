@@ -195,13 +195,13 @@ export function KitchenHandControlProvider({ activeLayer, children }: { activeLa
   );
 }
 
-export function KitchenHandControlSetting() {
+export function KitchenHandControlSetting({ bare = false }: { bare?: boolean } = {}) {
   const control = React.useContext(HandControlContext);
   if (!control) return null;
-  return <View style={styles.setting}>
+  return <View style={bare ? undefined : styles.setting}>
     <View style={styles.row}>
       <Text style={styles.label} translate>Управление рукой</Text>
-      <Toggle checked={control.enabled} onChange={control.toggle} />
+      <Toggle accessibilityLabel="Управление рукой" checked={control.enabled} onChange={control.toggle} />
     </View>
     {(control.enabled || control.status === 'paused') && <Text style={styles.status} translate>{STATUS[control.status]}</Text>}
     {!!control.error && <Text style={[styles.status, { color: colors.danger }]}>{control.error}</Text>}

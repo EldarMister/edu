@@ -39,9 +39,10 @@ import { tableGridLayout } from '@/lib/layout';
 import { FloorPlanCanvas } from '@/components/FloorPlanCanvas';
 import { usePublicSettings } from '@/services/api/settings';
 import { layoutFloorTables, tableLabel } from '@/utils/floorPlan';
-import type { TableStatus, TableItem, Order } from '@/types';
+import type { Hall, TableItem, Order } from '@/types';
+import { HallRowButton, WaiterTablesGrid } from './WaiterTablesGrid';
+import { useCurrentShift } from '@/services/api/waiter';
 
-const LEGEND: TableStatus[] = ['free', 'occupied', 'accepted', 'ready', 'waiting_payment'];
 type TableModal = 'close' | 'move' | 'transfer' | null;
 
 export function TablesScreen() {
@@ -56,23 +57,21 @@ export function TablesScreen() {
   const { canAction } = usePermissions();
   const connected = useConnectionStatus();
   const deliveryPending = useCart((s) => Boolean(s.pendingTables[NEW_DELIVERY_CART.id]));
+  const { width } = useWindowDimensions();
+  const wide = width >= 768;
+  const trackShift = useAuth((s) => s.user?.permissions?.workShiftRequired !== false);
+  const shiftQ = useCurrentShift(trackShift);
+  const canWork = !trackShift || shiftQ.data?.status === 'active';
   const selectedTableId = useCart((s) => s.tableId);
-  const [hallId, setHallId] = useState<string | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [actionsRender, setActionsRender] = useState(false);
   const actionsProgress = useSharedValue(0);
   const [tableModal, setTableModal] = useState<TableModal>(null);
-  const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
 
   const closeTable = useCloseTable();
   const moveTable = useMoveTable();
   const transferTable = useTransferTable();
   const waitersQ = useAvailableWaiters(tableModal === 'transfer');
-
-  const currentHall = useMemo(() => {
-    if (!halls.data?.length) return null;
-    return halls.data.find((h) => h.id === hallId) ?? halls.data[0];
-  }, [halls.data, hallId]);
 
   const ordersByTable = useMemo(() => {
     const m = new Map<string, Order>();
@@ -82,7 +81,7 @@ export function TablesScreen() {
     return m;
   }, [ordersQ.data]);
 
-  const onTablePress = React.useCallback((tbl: TableItem) => {
+  const onTablePress = React.useCallback((tbl: TableItem, hall: Hall) => {
     const occupiedByOther = tbl.occupiedBy && tbl.occupiedBy.id !== user?.id;
     if (occupiedByOther) {
       push({
@@ -94,7 +93,7 @@ export function TablesScreen() {
     }
     const activeOrder = ordersByTable.get(tbl.id);
     selectTable(
-      { id: tbl.id, number: tbl.number, hallName: currentHall?.name },
+      { id: tbl.id, number: tbl.number, hallName: hall.name },
       activeOrder?.id ?? null,
     );
     if (activeOrder) {
@@ -102,19 +101,8 @@ export function TablesScreen() {
     } else {
       navigation.navigate('Menu');
     }
-  }, [currentHall?.name, navigation, ordersByTable, push, selectTable, user?.id]);
+  }, [navigation, ordersByTable, push, selectTable, user?.id]);
 
-  const tables = useMemo(() => currentHall?.tables ?? [], [currentHall?.tables]);
-  const showFloorPlan = currentHall?.useFloorPlan ?? settings.data?.useFloorPlan ?? false;
-  const placements = useMemo(() => showFloorPlan ? layoutFloorTables(tables, currentHall?.floorPlan) : [],
-    [currentHall?.floorPlan, showFloorPlan, tables]);
-  const tablesById = useMemo(() => new Map(tables.map((table) => [table.id, table])), [tables]);
-  const showMap = showFloorPlan && placements.length === tables.length && placements.length > 0;
-  const tableLayout = useMemo(
-    () => tableGridLayout(tables.length, gridSize.width || 340, gridSize.height || 420, spacing.md),
-    [gridSize.height, gridSize.width, tables.length],
-  );
-  const tableFontSize = Math.max(18, Math.min(54, Math.round(tableLayout.side / 5)));
   const selectedTable = useMemo(
     () => (halls.data ?? []).flatMap((h) => h.tables).find((tbl) => tbl.id === selectedTableId) ?? null,
     [halls.data, selectedTableId],
@@ -166,7 +154,7 @@ export function TablesScreen() {
     if (!selectedTable) return;
     closeTable.mutate(selectedTable.id, {
       onSuccess: () => {
-        push({ message: 'Стол закрыт', type: 'success', at: new Date().toISOString() });
+        push({ message: 'Стол успешно закрыт', type: 'success', at: new Date().toISOString() });
         setTableModal(null);
       },
       onError: (e: unknown) => push({ message: apiError(e), type: 'error', at: new Date().toISOString() }),
@@ -183,7 +171,8 @@ export function TablesScreen() {
             { id: updated.table.id, number: updated.table.number, hallName: updated.table.hall?.name },
             updated.id,
           );
-          push({ message: `Заказ перенесён на стол №${updated.table.number}`, type: 'success', at: new Date().toISOString() });
+          const target = (halls.data ?? []).flatMap((hall) => hall.tables).find((table) => table.id === updated.table.id);
+          push({ message: `Заказ перенесён на стол ${target?.name ? `«${target.name}»` : `№${updated.table.number}`}`, type: 'success', at: new Date().toISOString() });
           setTableModal(null);
         },
         onError: (e: unknown) => push({ message: apiError(e), type: 'error', at: new Date().toISOString() }),
@@ -205,44 +194,6 @@ export function TablesScreen() {
     );
   };
 
-  const renderTable = React.useCallback((tbl: TableItem, placement?: ViewStyle, customLabel?: string) => {
-    const meta = TABLE_STATUS[tbl.status];
-    const selected = tbl.id === selectedTableId;
-    return (
-      <FastPressable
-        onPress={() => onTablePress(tbl)}
-        accessibilityLabel={customLabel || tableLabel(tbl)}
-        accessibilityState={{ selected }}
-        style={[
-          styles.table,
-          placement ?? { width: tableLayout.side, height: tableLayout.side },
-          selected ? styles.tableSelected : null,
-        ]}
-      >
-        {!selected ? (
-          <View
-            style={[
-              styles.dot,
-              !placement && tableLayout.side >= 150 && styles.dotRoomy,
-              placement && styles.mapDot,
-              { backgroundColor: meta.dot },
-            ]}
-          />
-        ) : null}
-        <Text
-          style={[
-            styles.tableNumber,
-            { fontSize: placement ? 16 : tableFontSize },
-            selected && { color: colors.white },
-          ]}
-          numberOfLines={2}
-        >
-          {customLabel || tbl.name || tbl.number}
-        </Text>
-      </FastPressable>
-    );
-  }, [onTablePress, selectedTableId, tableFontSize, tableLayout.side]);
-
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
       <View style={styles.panel}>
@@ -260,73 +211,21 @@ export function TablesScreen() {
           </View>
         </View>
 
-        {canAction('createDeliveryOrders') && (
-          <Button title="Доставка" size="md" variant="secondary" style={styles.deliveryButton}
-            disabled={!connected || deliveryPending} onPress={() => {
+        <WaiterTablesGrid
+          halls={halls.data ?? []}
+          selectedTableId={selectedTableId}
+          onSelect={onTablePress}
+          useMap={settings.data?.useFloorPlan}
+          loading={halls.isLoading}
+          refreshing={halls.isFetching}
+          onRefresh={() => void halls.refetch()}
+          trailingAction={canAction('createDeliveryOrders') && !wide ? (
+            <HallRowButton title="Доставка" disabled={!canWork || !connected || deliveryPending} onPress={() => {
               selectTable(NEW_DELIVERY_CART);
               navigation.navigate('Menu');
             }} />
-        )}
-
-        {halls.data && halls.data.length > 0 ? (
-          <PillTabs
-            items={halls.data.map((h) => ({ key: h.id, label: h.name , translate: false }))}
-            value={currentHall?.id ?? ''}
-            onChange={setHallId}
-            style={styles.hallTabs}
-          />
-        ) : null}
-
-        <View
-          style={styles.tableList}
-          onLayout={(event) => {
-            const width = Math.floor(event.nativeEvent.layout.width);
-            const height = Math.floor(event.nativeEvent.layout.height);
-            setGridSize((current) => current.width === width && current.height === height ? current : { width, height });
-          }}
-        >
-          {halls.isLoading ? (
-            <Loading />
-          ) : (
-            <SheetScrollView
-              showsVerticalScrollIndicator={false}
-              refreshControl={
-                <RefreshControl refreshing={halls.isFetching} onRefresh={() => halls.refetch()} />
-              }
-              contentContainerStyle={styles.grid}
-            >
-              {showMap ? <FloorPlanCanvas placements={placements} fit renderTable={(placement, style) => {
-                const table = tablesById.get(placement.tableId);
-                return table ? <React.Fragment key={table.id}>{renderTable(table, style, placement.label?.trim())}</React.Fragment> : null;
-              }} /> : <View style={[styles.tableGrid, { width: tableLayout.gridWidth, gap: tableLayout.gap }]}>
-                {Array.from({ length: Math.ceil(tables.length / tableLayout.columns) }, (_, rowIndex) => {
-                  const start = rowIndex * tableLayout.columns;
-                  const row = tables.slice(start, start + tableLayout.columns);
-                  return (
-                    <View key={row[0].id} style={[styles.tableRow, { columnGap: tableLayout.gap }]}>
-                      {row.map((table) => <React.Fragment key={table.id}>{renderTable(table)}</React.Fragment>)}
-                    </View>
-                  );
-                })}
-              </View>}
-            </SheetScrollView>
-          )}
-        </View>
-
-        {/* Легенда */}
-        <SheetScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.legend}
-          contentContainerStyle={styles.legendContent}
-        >
-          {LEGEND.map((s) => (
-            <View key={s} style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: TABLE_STATUS[s].dot }]} />
-              <Text style={styles.legendText} translate>{TABLE_STATUS[s].label}</Text>
-            </View>
-          ))}
-        </SheetScrollView>
+          ) : undefined}
+        />
       </View>
 
       {actionsRender ? (

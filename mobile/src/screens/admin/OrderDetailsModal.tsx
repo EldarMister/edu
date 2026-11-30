@@ -22,6 +22,10 @@ import {
 } from '@/utils/format';
 import { useCancelOrderItem, useRetryFiscal } from '@/services/api/admin';
 import { CancelOrderModal } from './CancelOrderModal';
+import { OrderStockMovements } from './OrderStockMovements';
+import { AdminIcon } from './adminIcons';
+import { usePermissions } from '@/hooks/usePermissions';
+import { useT } from '@/lib/i18n';
 import type { Order, OrderItemStatus } from '@/types';
 
 const ITEM_STATUS: Record<OrderItemStatus, string> = {
@@ -34,9 +38,14 @@ const ITEM_STATUS: Record<OrderItemStatus, string> = {
   cancelled: 'Отменено',
 };
 
-function mixedSumBy(order: { payments?: { method: string; amount: string }[] }, method: string): number {
-  return (order.payments ?? []).filter((p) => p.method === method).reduce((acc, p) => acc + Number(p.amount), 0);
+/** PWA lib/format mixedPaymentBreakdown: cash, card and QR parts of a mixed payment. */
+function mixedPaymentBreakdown(payments: readonly { method: string; amount: string }[] = []) {
+  return ['cash', 'card', 'qr'].flatMap((method) => {
+    const parts = payments.filter((payment) => payment.method === method);
+    return parts.length ? [{ method, amount: parts.reduce((sum, part) => sum + Number(part.amount), 0) }] : [];
+  });
 }
+const taxRateLabel = (rate: string | number) => `${Number(rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`;
 
 /** Подробная карточка заказа (порт PWA OrderDetailsModal). */
 export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCancellation = false, allowRefunds = false, readOnly = false }: {
@@ -48,31 +57,38 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
   readOnly?: boolean;
 }) {
   const [cancelItem, setCancelItem] = React.useState<Order['items'][number] | null>(null);
+  const t = useT();
   const cancel = useCancelOrderItem();
   const push = useNotifications((s) => s.push);
+  const { effectiveRole, canSection } = usePermissions();
+  const showStockMovements = !readOnly && (effectiveRole === 'ADMIN' || effectiveRole === 'OWNER') && canSection('orders') && canSection('warehouse');
   React.useEffect(() => { setCancelItem(null); }, [order?.id]);
   if (!order) return null;
   const refunded = Number(order.refundedAmount ?? 0);
   const date = new Date(order.createdAt);
-  const showMixedBreakdown =
-    order.paymentMethod === 'mixed' && !isSplitPayment(order) && !!order.payments?.length;
+  const isDelivery = order.source === 'delivery' || order.source === 'pickup';
 
   const infoRows: { label: string; value: React.ReactNode }[] = [
     { label: 'Статус', value: <OrderStatusBadges order={order} /> },
-    { label: 'Официант', value: <Text style={styles.infoVal} translate>{order.source === 'delivery' ? 'Доставка' : order.waiter?.name ?? 'QR menu'}</Text> },
+    { label: isDelivery ? 'Оформил' : 'Официант', value: <Text style={styles.infoVal}>{order.waiter?.name ?? (isDelivery ? t('Онлайн-заказ') : 'QR menu')}</Text> },
     { label: 'Дата', value: <Text style={styles.infoVal}>{`${date.toLocaleDateString('ru-RU')} ${timeHM(order.createdAt)}`}</Text> },
     { label: 'Сумма', value: <Text style={styles.infoVal}>{money(order.finalAmount)}</Text> },
-    { label: 'Стол', value: <Text style={styles.infoVal} translate>{order.source === 'delivery' ? 'Доставка' : order.source === 'pickup' ? 'Самовывоз' : `Стол ${order.table.number}${hallSuffix(order.table)}`}</Text> },
+    { label: isDelivery ? (order.externalOrderId ? 'Внешний заказ' : 'Тип заказа') : 'Стол', value: <Text style={styles.infoVal}>{isDelivery
+      ? order.externalOrderId ?? t(order.source === 'pickup' ? 'Самовывоз' : 'Доставка')
+      : `${order.table.name || `${t('Стол')} ${order.table.number}`}${hallSuffix(order.table)}`}</Text> },
     { label: 'Оплата', value: <Text style={styles.infoVal}>{order.paymentMethod ? paymentDisplayLabel(order) : '—'}</Text> },
   ];
-  if (showMixedBreakdown) {
-    infoRows.push({ label: 'Наличными', value: <Text style={styles.infoVal}>{money(mixedSumBy(order, 'cash'))}</Text> });
-    infoRows.push({ label: 'QR', value: <Text style={styles.infoVal}>{money(mixedSumBy(order, 'qr'))}</Text> });
+  if (order.paymentMethod === 'mixed' && !isSplitPayment(order)) {
+    infoRows.push(...mixedPaymentBreakdown(order.payments)
+      .map(({ method, amount }) => ({ label: paymentMethodLabel(method), value: <Text style={styles.infoVal}>{money(amount)}</Text> })));
   }
-  if (order.source === 'delivery' || order.source === 'pickup') {
-    infoRows.push(...[{ label: 'Внешний заказ', value: order.externalOrderId ?? '—' }, { label: 'Клиент', value: order.deliveryCustomerName ?? '—' }, { label: 'Телефон', value: order.deliveryCustomerPhone ?? '—' }, { label: 'Адрес доставки', value: order.deliveryAddress ?? '—' }].map((r) => ({ label: r.label, value: <Text style={styles.infoVal}>{r.value}</Text> })));
+  if (isDelivery) {
+    infoRows.push(...[{ label: 'Клиент', value: order.deliveryCustomerName ?? '—' }, { label: 'Телефон', value: order.deliveryCustomerPhone ?? '—' },
+      { label: order.source === 'pickup' ? 'Время самовывоза' : 'Адрес доставки', value: (order.source === 'pickup' ? order.pickupTime : order.deliveryAddress) ?? '—' }]
+      .map((r) => ({ label: r.label, value: <Text style={styles.infoVal}>{r.value}</Text> })));
   }
-  const itemCancellationAllowed = allowItemCancellation && !['paid', 'cancelled', 'rejected', 'waiting_payment'].includes(order.status);
+  const itemCancellationAllowed = allowItemCancellation && order.paymentStatus !== 'paid' && order.paymentStatus !== 'refunded'
+    && !['paid', 'cancelled', 'rejected'].includes(order.status);
   async function confirmItemCancellation(reason: string) {
     if (!cancelItem || !order) return;
     try { const updated = await cancel.mutateAsync({ orderId: order.id, itemId: cancelItem.id, reason }); onOrderChange?.(updated); setCancelItem(null); push({ message: 'Блюдо отменено', type: 'success', at: new Date().toISOString() }); }
@@ -131,12 +147,12 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
                   </Text>
                   {item.refundedQuantity ? <Text style={styles.dishComment} translate>Возвращено · {item.refundedQuantity} / {item.quantity}</Text> : null}
                   {item.comment ? <Text style={styles.dishComment}>{item.comment}</Text> : null}
-                  {item.rejectReason ? <Text style={styles.dishReject} translate>Отказ: {item.rejectReason}</Text> : null}
+                  {item.rejectReason ? <Text style={styles.dishReject}>{t(item.status === 'cancelled' ? 'Причина' : 'Отказ')}: {item.rejectReason}</Text> : null}
                 </View>
                 <View style={styles.dishRight}>
                   <Text style={styles.dishPrice}>{money(item.finalPrice)}</Text>
                   <Text style={styles.dishStatus}>{ITEM_STATUS[item.status]}</Text>
-                  {itemCancellationAllowed && !['rejected', 'cancelled'].includes(item.status) ? <FastPressable accessibilityLabel={`Отменить блюдо ${orderItemDisplayName(item)}`} onPress={() => setCancelItem(item)} style={{ paddingVertical: spacing.sm }}><Text style={{ color: colors.danger, fontSize: 12 }} translate>Отменить блюдо</Text></FastPressable> : null}
+                  {itemCancellationAllowed && !['rejected', 'cancelled'].includes(item.status) ? <FastPressable accessibilityLabel={`${t('Отменить блюдо')} ${orderItemDisplayName(item)}`} onPress={() => setCancelItem(item)} hitSlop={6} style={styles.cancelItem}><AdminIcon name="x" size={16} color={colors.textLight} strokeWidth={2} /></FastPressable> : null}
                 </View>
               </View>
             ))}
@@ -149,6 +165,8 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
           {Number(order.discountAmount) > 0 ? <Total label="Скидка" value={money(order.discountAmount)} /> : null}
           {Number(order.deliveryFee) > 0 && <Total label="Доставка" value={money(order.deliveryFee ?? 0)} />}
           {Number(order.serviceChargeAmount) > 0 ? <Total label="Обслуживание" value={money(order.serviceChargeAmount)} /> : null}
+          {Number(order.roundingAmount) > 0 ? <Total label="Округление" value={`−${money(order.roundingAmount ?? 0)}`} /> : null}
+          {order.taxes?.map((tax) => <Total key={tax.id} label={`${t('В т. ч.')} ${tax.name} (${taxRateLabel(tax.rate)})`} value={money(tax.amount)} />)}
           <Total label={order.status === 'paid' ? 'Оплачено' : 'К оплате'} value={money(order.finalAmount)} strong />
           {refunded > 0 ? (
             <>
@@ -158,6 +176,7 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
           ) : null}
         </View>
 
+        {showStockMovements ? <OrderStockMovements key={`stock-${order.id}`} orderId={order.id} /> : null}
         {allowRefunds && order.status === 'paid' ? <OrderRefunds key={order.id} order={order} mode="manage" /> : null}
         <FiscalBlock order={order} readOnly={readOnly} />
       </SheetScrollView>
@@ -242,6 +261,7 @@ const styles = StyleSheet.create({
   infoLabel: { fontSize: fontSize.sm, color: colors.textMuted },
   infoValueWrap: { alignItems: 'flex-end' },
   infoVal: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary, textAlign: 'right' },
+  cancelItem: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
 
   softBox: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
   softLabel: { fontSize: 11, fontWeight: '500', letterSpacing: 0.5, color: colors.textMuted },

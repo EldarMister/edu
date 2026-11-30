@@ -86,7 +86,7 @@ function screenHarness(options = {}) {
   const cancellations = [];
   api.useCancelOrder = () => ({ isPending: false, mutate: (payload, callbacks) => cancellations.push({ payload, callbacks }) });
   const native = {
-    ActivityIndicator: 'ActivityIndicator', InteractionManager: {}, ScrollView: 'ScrollView',
+    ActivityIndicator: 'ActivityIndicator', InteractionManager: {}, Linking: { openURL() {} }, ScrollView: 'ScrollView',
     StyleSheet: { create: styles => styles }, View: 'View',
   };
   const safeArea = { SafeAreaView: 'SafeAreaView' };
@@ -105,6 +105,7 @@ function screenHarness(options = {}) {
     '@/components/ui': { Button: 'Button', EmptyState: 'EmptyState', Loading: 'Loading' },
     '@/components/BottomSheet': { BottomSheet: 'BottomSheet', SheetScrollView: 'SheetScrollView' },
     '@/components/PwaIcon': { PwaIcon: 'PwaIcon' },
+    '@/components/Select': { Select: 'Select' },
     '@/components/StatusBadge': { OrderStatusBadges: 'OrderStatusBadges' },
     '@/components/NumberTicker': { NumberTicker: 'NumberTicker' },
     ...nativeThemeModules(native, safeArea),
@@ -141,11 +142,14 @@ function screenHarness(options = {}) {
     './PaymentSheet': { PaymentSheet: 'PaymentSheet' },
     './SplitOrderSheet': { SplitOrderSheet: 'SplitOrderSheet' },
     './splitOrderPlan': loadSource('src/screens/waiter/splitOrderPlan.ts', {}),
+    './splitBillModel': loadSource('src/screens/waiter/splitBillModel.ts', {}),
+    './SplitBillMenu': { SplitBillMenu: 'SplitBillMenu' },
+    './InsufficientPermissionsSheet': { InsufficientPermissionsSheet: 'InsufficientPermissionsSheet' },
     '@/lib/i18n': { useT: () => value => value },
     './OrderFulfillmentFields': { EditOrderFulfillment: 'EditOrderFulfillment' },
     './orderRules': {
       isOffsite: source => source === 'delivery' || source === 'pickup',
-      canRequestPreliminaryBill: () => false, deliveryDetails: () => null, orderLocation: () => 'Стол 2',
+      canRequestPreliminaryBill: () => false, orderLocation: () => 'Стол 2',
     },
   });
   return {
@@ -160,6 +164,14 @@ function screenHarness(options = {}) {
       assert.fail('Screen did not settle after effects');
     },
   };
+}
+
+function findPaymentButton(node) {
+  if (node?.type === 'Button' && node.props.title === 'Перейти к оплате') return node;
+  for (const child of React.Children.toArray(node?.props?.children)) {
+    const match = findPaymentButton(child);
+    if (match) return match;
+  }
 }
 
 function paymentSlot(tree) {
@@ -177,6 +189,9 @@ test('payment sheet survives active-order removal, detail loading, fallback and 
     waiter: { id: 'waiter-1' }, table: { id: 'table-2', number: 2 }, items: [], finalAmount: 420,
   };
   env.queries.active = { data: [waiting], isLoading: false, isFetched: true };
+  const closed = env.render();
+  assert.equal(paymentSlot(closed).props.visible, false, 'Like PWA, opening a waiting order does not auto-open payment');
+  findPaymentButton(closed).props.onPress();
   const original = paymentSlot(env.render());
   assert.equal(original.props.visible, true);
   assert.equal(original.props.order, waiting);
@@ -213,6 +228,7 @@ test('item split leaves payment openable on the source and advances to the other
     items: [{ id: 'line', status: 'served', quantity: 2, finalPrice: '420', dishNameSnapshot: 'Суп' }],
   };
   env.queries.active = { data: [waiting], isLoading: false, isFetched: true };
+  findPaymentButton(env.render()).props.onPress();
   const original = paymentSlot(env.render());
   assert.equal(original.props.visible, true);
   original.props.onSplitItems(waiting);
@@ -253,18 +269,12 @@ test('a waiting order can reopen payment after cashier dismisses the sheet', () 
     waiter: { id: 'waiter-1' }, items: [], finalAmount: 420,
   };
   env.queries.active = { data: [waiting], isLoading: false, isFetched: true };
+  findPaymentButton(env.render()).props.onPress();
   const original = paymentSlot(env.render());
+  assert.equal(original.props.visible, true);
   original.props.onClose();
   const closed = env.render();
   assert.equal(paymentSlot(closed).props.visible, false);
-
-  function findPaymentButton(node) {
-    if (node?.type === 'Button' && node.props.title === 'Перейти к оплате') return node;
-    for (const child of React.Children.toArray(node?.props?.children)) {
-      const match = findPaymentButton(child);
-      if (match) return match;
-    }
-  }
 
   const button = findPaymentButton(closed);
   assert.ok(button);
@@ -276,7 +286,7 @@ test('a waiting order can reopen payment after cashier dismisses the sheet', () 
 
 
 test('cancelling a partially rejected order leaves another table draft and a newer draft untouched', () => {
-  const rejected = { id: 'order-102', status: 'partially_rejected', requiresWaiterDecision: true, items: [], table: { id: 'table-a', number: 1 } };
+  const rejected = { id: 'order-102', status: 'partially_rejected', requiresWaiterDecision: true, items: [{ id: 'line', status: 'new', quantity: 1 }], table: { id: 'table-a', number: 1 } };
   for (const newerDraft of [false, true]) {
     let clears = 0;
     const env = screenHarness({ cart: { tableId: newerDraft ? 'table-a' : 'table-b', activeOrderId: newerDraft ? rejected.id : 'other-order', lines: [{ quantity: 1 }], clear() { clears++; } } });
@@ -290,7 +300,7 @@ test('cancelling a partially rejected order leaves another table draft and a new
 
 test('cancelling a partially rejected order clears its unchanged selected draft', () => {
   let clears = 0;
-  const rejected = { id: 'order-102', status: 'partially_rejected', requiresWaiterDecision: true, items: [], table: { id: 'table-a', number: 1 } };
+  const rejected = { id: 'order-102', status: 'partially_rejected', requiresWaiterDecision: true, items: [{ id: 'line', status: 'new', quantity: 1 }], table: { id: 'table-a', number: 1 } };
   const env = screenHarness({ cart: { tableId: 'table-a', activeOrderId: rejected.id, lines: [{ quantity: 1 }], clear() { clears++; } } });
   env.queries.active = { data: [rejected], isLoading: false, isFetched: true };
   env.render().props.onCancel();

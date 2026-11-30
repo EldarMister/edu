@@ -1,0 +1,602 @@
+// Port of PWA MenuCategoryWorkspace.tsx, MenuCategoriesPage/CategoryTrashPage/MenuCategoryForm/DeleteCategorySheet
+// (MenuPage.tsx), MenuCategoryFields.tsx and IngredientCategoriesPage.tsx.
+import React, { useState } from 'react';
+import { Image, StyleSheet, type View as NativeView } from 'react-native';
+import { ScrollView, View } from '@/components/themed';
+import { Text, TextInput } from '@/components/typography';
+import { SheetScrollView } from '@/components/BottomSheet';
+import { useDeletionParticles } from '@/components/DeletionParticles';
+import { FastPressable } from '@/components/FastPressable';
+import { AnchoredSelectScope, Select } from '@/components/Select';
+import { Button } from '@/components/ui';
+import { usePermissions } from '@/hooks/usePermissions';
+import { useColumnPreference } from '@/hooks/useColumnPreference';
+import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
+import { useNotifications } from '@/store/notifications';
+import { colors, fontSize, radius, spacing } from '@/theme';
+import { prepStationOptions, usePrepStations } from '@/services/api/prepStations';
+import { useAdminCategories, useCategoryMutations, type AdminCategory, type MenuCategoryInput } from '@/services/api/admin';
+import { useCategoryTrash, useIngredientCategories, useIngredientCategoryMutations, type IngredientCategory } from '@/services/api/menuWorkspace';
+import { balanceMoney, balanceQuantity } from '@/utils/warehouseBalance';
+import { menuCategoryOptions } from './menuRecipeDraft';
+import { MenuTaxSelect } from './MenuTaxSelect';
+import { downscaleToDataUrl, isSupportedImageType, pickImageFile, resolveApiImage } from './menuImage';
+import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
+import { WarehouseWorkspace } from './WarehouseWorkspace';
+import { RadioRow } from './MenuListTools';
+import { MenuStockCatalogue } from './MenuStockCatalogue';
+import { shareCsv } from './print';
+import {
+  AddButton, ColumnSettingsSheet, DialogButtons, ListLoadError, MenuDialog, printTableReport, RowActionMenu, RowIconButton,
+  ToolIconButton, ToolTextButton, visibleColumns,
+} from './MenuWorkspaceUi';
+
+export function MenuCategoryWorkspace({ initialType = 'menu' }: { initialType?: 'menu' | 'ingredients' }) {
+  const t = useT();
+  const { canSection } = usePermissions();
+  const canViewIngredients = canSection('warehouse');
+  const [categoryType, setCategoryType] = useState(initialType);
+  const [search, setSearch] = useState('');
+  const showIngredients = canViewIngredients && categoryType === 'ingredients';
+  const tabs = [{ key: 'menu', label: 'Товары и блюда' }, { key: 'ingredients', label: 'Ингредиенты' }] as const;
+  const toolbar = <View style={styles.workspaceToolbar}>
+    <TextInput style={[styles.search, styles.workspaceSearch]} value={search} onChangeText={setSearch} placeholder={t('Поиск категорий')}
+      accessibilityLabel={t('Поиск категорий')} placeholderTextColor={colors.textLight} />
+    {canViewIngredients ? <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel={t('Типы категорий')}>
+      {tabs.map((tab) => {
+        const active = (showIngredients ? 'ingredients' : 'menu') === tab.key;
+        return <FastPressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected: active }}
+          onPress={() => { setCategoryType(tab.key); setSearch(''); }} style={[styles.tab, active && styles.tabActive]}>
+          <Text style={[styles.tabText, active && styles.tabTextActive]} translate>{tab.label}</Text>
+        </FastPressable>;
+      })}
+    </View> : null}
+  </View>;
+  // PWA opens «Ингредиенты» filtered by the category; natively the filtered catalogue opens in place with a way back.
+  const [openedCategory, setOpenedCategory] = useState<string | null>(null);
+  if (showIngredients && openedCategory !== null) return <View style={styles.flex}>
+    <FastPressable accessibilityRole="button" onPress={() => setOpenedCategory(null)} style={styles.back}>
+      <Text style={styles.link} translate>← Категории ингредиентов</Text>
+    </FastPressable>
+    <MenuStockCatalogue view="ingredients" initialCategory={openedCategory} />
+  </View>;
+  return showIngredients ? <IngredientCategoriesPage search={search} toolbar={toolbar} onOpenCategory={setOpenedCategory} />
+    : <MenuCategoriesPage search={search} toolbar={toolbar} clearSearch={() => setSearch('')} />;
+}
+
+function MenuCategoriesPage({ search, toolbar, clearSearch }: { search: string; toolbar: React.ReactNode; clearSearch: () => void }) {
+  const t = useT();
+  const categoriesQ = useAdminCategories();
+  const { stations } = usePrepStations();
+  const { canAction } = usePermissions();
+  const editable = canAction('editMenu');
+  const { reorder, update } = useCategoryMutations();
+  const push = useNotifications((state) => state.push);
+  const particles = useDeletionParticles();
+  const [editor, setEditor] = useState<AdminCategory | 'new' | 'trash' | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ category: AdminCategory; play?: () => void } | null>(null);
+  const sorted = (categoriesQ.data ?? []).filter((category) => !category.id.startsWith('menu-root:')).sort((a, b) => a.sortOrder - b.sortOrder);
+  const categoryPaths = new Map(menuCategoryOptions(sorted).map(({ value, label }) => [value, label]));
+  const needle = search.trim().toLocaleLowerCase();
+  const rows = sorted.filter((category) => (categoryPaths.get(category.id) ?? category.name).toLocaleLowerCase().includes(needle));
+  const stationNames = new Map<string, string>(prepStationOptions(stations).map((station) => [station.value, t(station.label)]));
+  for (const station of stations) stationNames.set(station.id, station.isBuiltIn ? t(station.name) : station.name);
+  async function move(categoryId: string, offset: number) {
+    const index = sorted.findIndex((category) => category.id === categoryId), destination = index + offset;
+    if (index < 0 || destination < 0 || destination >= sorted.length) return;
+    const ids = sorted.map((category) => category.id);
+    [ids[index], ids[destination]] = [ids[destination], ids[index]];
+    try { await reorder.mutateAsync(ids); }
+    catch (failure) { push({ message: apiError(failure), type: 'error', at: new Date().toISOString() }); }
+  }
+  if (editor === 'trash') return <CategoryTrashPage onClose={() => setEditor(null)} />;
+  const editing = editor && editor !== 'new' ? editor : null;
+  const position = editing ? sorted.findIndex(({ id }) => id === editing.id) + 1 : 1;
+  return <View style={styles.flex}>
+    <SheetScrollView contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
+      <View style={styles.card}>
+        <View style={styles.header}>
+          {toolbar}
+          <View style={styles.toolbar}>
+            <Text style={styles.count}>{categoriesQ.isSuccess ? rows.length : ''}</Text>
+            <View style={styles.flex} />
+            {editable ? <ToolTextButton icon="trash" label="Корзина" onPress={() => setEditor('trash')} /> : null}
+            {editable ? <AddButton accessibilityLabel="Добавить категорию" onPress={() => setEditor('new')} /> : null}
+          </View>
+        </View>
+        {categoriesQ.isPending ? <AdminLoadingSkeleton /> : categoriesQ.isError ? <View style={styles.inset}>
+          <ListLoadError error={categoriesQ.error} onRetry={() => void categoriesQ.refetch()} pending={categoriesQ.isFetching} /></View> : <>
+          <View style={styles.headRow}>
+            <Text style={[styles.heading, styles.flex]} translate>Название</Text>
+            <Text style={[styles.heading, styles.stationCol]} translate>Станция</Text>
+            <Text style={[styles.heading, styles.countCol]} translate>Позиций меню</Text>
+            {editable ? <View style={styles.actionCol} /> : null}
+          </View>
+          {rows.map((category) => <View key={category.id} ref={(row: NativeView | null) => particles.register(category.id, row)} collapsable={false} style={styles.row}>
+            <FastPressable accessibilityRole="button" style={[styles.flex, styles.nameCell]} onPress={() => setEditor(category)}>
+              {category.imageUrl ? <Image source={{ uri: resolveApiImage(category.imageUrl) ?? undefined }} style={styles.thumb} /> : null}
+              <Text style={styles.link} numberOfLines={2}>{categoryPaths.get(category.id) ?? category.name}
+                {!category.isActive ? <Text style={styles.muted} translate>{'  '}Скрыта</Text> : null}</Text>
+            </FastPressable>
+            <Text style={[styles.cellText, styles.stationCol]} numberOfLines={2}>{stationNames.get(category.prepStation) ?? category.prepStation}</Text>
+            <Text style={[styles.cellText, styles.countCol]}>{category._count.dishes}</Text>
+            {editable ? <View style={[styles.actionCol, styles.actions]}>
+              <RowIconButton label={`${t('Изменить категорию')} ${category.name}`} onPress={() => setEditor(category)} />
+              <RowActionMenu label={`${t('Действия категории')} ${category.name}`} title={category.name} disabled={reorder.isPending || update.isPending}
+                actions={[...(sorted[0]?.id === category.id ? [] : [{ value: 'up', label: 'Поднять выше' }]),
+                  ...(sorted.at(-1)?.id === category.id ? [] : [{ value: 'down', label: 'Опустить ниже' }]),
+                  { value: 'visibility', label: category.isActive ? 'Скрыть с кассы' : 'Показать на кассе' },
+                  { value: 'delete', label: 'Удалить' }]}
+                onAction={(action) => {
+                  if (action === 'delete') setDeleteTarget({ category, play: particles.capture(category.id) });
+                  else if (action === 'up') void move(category.id, -1);
+                  else if (action === 'down') void move(category.id, 1);
+                  else if (action === 'visibility') update.mutate({ id: category.id, isActive: !category.isActive }, {
+                    onError: (error) => push({ message: apiError(error), type: 'error', at: new Date().toISOString() }),
+                  });
+                }} />
+            </View> : null}
+          </View>)}
+          {!rows.length ? <View style={styles.empty}>
+            <Text style={styles.emptyText} translate>{search ? 'Категории по этому запросу не найдены'
+              : editable ? 'Добавьте первую категорию товаров и блюд' : 'Категорий пока нет'}</Text>
+            {search ? <FastPressable accessibilityRole="button" onPress={clearSearch}><Text style={styles.link} translate>Сбросить поиск</Text></FastPressable> : null}
+          </View> : null}
+        </>}
+      </View>
+    </SheetScrollView>
+    {editor === 'new' && editable ? <MenuCategoryForm key="new" onClose={() => setEditor(null)} /> : null}
+    {editing ? <MenuCategoryForm key={editing.id} category={editing} position={position} categoryCount={sorted.length} onClose={() => setEditor(null)} /> : null}
+    {deleteTarget ? <DeleteCategorySheet category={deleteTarget.category} categories={sorted} onRemoved={deleteTarget.play}
+      onDone={() => setDeleteTarget(null)} /> : null}
+    {particles.overlay}
+  </View>;
+}
+
+function CategoryTrashPage({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const { list, restore } = useCategoryTrash();
+  const push = useNotifications((state) => state.push);
+  return <WarehouseWorkspace title="Корзина категорий" onClose={onClose}>
+    <ScrollView contentContainerStyle={styles.pageContent}>
+      <Text style={styles.mutedText} translate>Категории со вложенными разделами и позициями можно восстановить в течение 30 дней после удаления.</Text>
+      {list.isPending ? <AdminLoadingSkeleton /> : list.isError ? <ListLoadError error={list.error} pending={list.isFetching} onRetry={() => void list.refetch()} />
+        : !list.data.length ? <Text style={styles.cellText} translate>Корзина пуста</Text> : <View style={styles.trashList}>
+          {list.data.map((row) => <View key={row.id} style={styles.trashRow}>
+            <View style={styles.flex}>
+              <Text style={styles.name}>{row.name}</Text>
+              <Text style={styles.mutedText}>{t('Позиций меню')}: {row.itemCount} · {new Date(row.archivedAt).toLocaleString('ru-RU',
+                { timeZone: 'Asia/Bishkek', dateStyle: 'short', timeStyle: 'short' })}</Text>
+            </View>
+            {row.parentInTrash ? <Text style={[styles.mutedText, styles.trashHint]}>{t('Сначала восстановите')} «{row.parentInTrash}»</Text>
+              : <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Восстановить категорию')} ${row.name}`} disabled={restore.isPending}
+                onPress={() => restore.mutate(row.id, { onSuccess: () => push({ message: `Категория «${row.name}» восстановлена`, type: 'success', at: new Date().toISOString() }) })}>
+                <Text style={styles.link} translate>Восстановить</Text>
+              </FastPressable>}
+          </View>)}
+        </View>}
+      {restore.isError ? <Text accessibilityRole="alert" style={styles.error}>{apiError(restore.error)}</Text> : null}
+    </ScrollView>
+  </WarehouseWorkspace>;
+}
+
+/** PWA MenuCategoryFields draft: parent, tax mode and photo. */
+export function useMenuCategoryDraft(category?: AdminCategory) {
+  const initialTax = !category || category.taxMode === 'inherit' ? '' : category.taxId ?? 'exempt';
+  const [parentId, setParentId] = useState(category?.parentId ?? '');
+  const [tax, setTax] = useState(initialTax);
+  const [newImage, setImage] = useState<string>();
+  const [uploading, setUploading] = useState(false);
+  function input(): Omit<MenuCategoryInput, 'name'> {
+    const fields: Omit<MenuCategoryInput, 'name'> = {};
+    if (!category || parentId !== (category.parentId ?? '')) fields.parentId = parentId || null;
+    if (!category || tax !== initialTax) {
+      fields.taxMode = tax === '' ? 'inherit' : tax === 'exempt' ? 'none' : 'explicit';
+      if (fields.taxMode === 'explicit') fields.taxId = tax;
+    }
+    if (newImage !== undefined) fields.imageUrl = newImage;
+    return fields;
+  }
+  return { parentId, setParentId, tax, setTax, image: newImage ?? category?.imageUrl ?? '', setImage, uploading, setUploading, input };
+}
+
+export function MenuCategoryFields({ draft, editingId, disabled }: {
+  draft: ReturnType<typeof useMenuCategoryDraft>; editingId?: string; disabled: boolean;
+}) {
+  const categories = useAdminCategories();
+  const [error, setError] = useState('');
+  const items = categories.data ?? [];
+  const parent = draft.parentId ? items.find((category) => category.id === draft.parentId)
+    : items.find((category) => category.id.startsWith('menu-root:'));
+  async function readPhoto() {
+    setError('');
+    const file = await pickImageFile().catch(() => null);
+    if (!file) return;
+    if (!isSupportedImageType(file.mimeType)) { setError('Выберите фотографию в формате JPG, PNG или WebP.'); return; }
+    draft.setUploading(true);
+    try { draft.setImage(await downscaleToDataUrl(file.uri, 600)); }
+    catch { setError('Не удалось прочитать фотографию. Выберите другой файл.'); }
+    finally { draft.setUploading(false); }
+  }
+  return <>
+    <ModalField label="Родительская категория">
+      <AnchoredSelectScope>
+        <Select title="Родительская категория" value={draft.parentId} onChange={draft.setParentId} searchable
+          disabled={disabled || categories.isPending || categories.isError}
+          options={[{ value: '', label: 'Главный экран' }, ...menuCategoryOptions(items, { excludeId: editingId }).map((option) => ({ ...option, translate: false }))]} />
+      </AnchoredSelectScope>
+      {categories.isError ? <FastPressable accessibilityRole="button" onPress={() => void categories.refetch()}>
+        <Text style={styles.link} translate>Загрузить категории повторно</Text></FastPressable> : null}
+    </ModalField>
+    <ModalField label="Налог">
+      <MenuTaxSelect title="Налог категории" value={draft.tax} onChange={draft.setTax} inherit parentCategory categoryTaxId={parent?.taxId} disabled={disabled} />
+    </ModalField>
+    <View style={styles.photoRow}>
+      <Text style={styles.photoLabel} translate>Фотография категории</Text>
+      {draft.image ? <Image accessibilityLabel="Фотография категории" source={{ uri: resolveApiImage(draft.image) ?? undefined }} style={styles.photo} /> : null}
+      <Button title={draft.uploading ? 'Загрузка…' : draft.image ? 'Заменить…' : 'Загрузить…'} variant="secondary" size="md"
+        disabled={disabled || draft.uploading} onPress={() => void readPhoto()} />
+      {draft.image && !disabled ? <FastPressable accessibilityRole="button" disabled={draft.uploading} onPress={() => { draft.setImage(''); setError(''); }}>
+        <Text style={styles.danger} translate>Удалить фото</Text></FastPressable> : null}
+    </View>
+    {error ? <Text accessibilityRole="alert" style={styles.error} translate>{error}</Text> : null}
+  </>;
+}
+
+function MenuCategoryForm({ category, position = 1, categoryCount = 1, onClose }: {
+  category?: AdminCategory; position?: number; categoryCount?: number; onClose: () => void;
+}) {
+  const t = useT();
+  const { create, update } = useCategoryMutations();
+  const { stations } = usePrepStations();
+  const { canAction } = usePermissions();
+  const editable = canAction('editMenu');
+  const push = useNotifications((state) => state.push);
+  const [name, setName] = useState(category?.name ?? '');
+  const draft = useMenuCategoryDraft(category);
+  const [selectedStation, setSelectedStation] = useState(category?.prepStation);
+  const prepStation = selectedStation ?? stations.find((station) => station.isActive)?.id ?? 'none';
+  const [initialPosition] = useState(position);
+  const [newPosition, setNewPosition] = useState(String(position));
+  const [error, setError] = useState('');
+  const pending = create.isPending || update.isPending || draft.uploading;
+  const close = () => { if (!pending) onClose(); };
+  async function save() {
+    if (!editable || pending) return;
+    if (!name.trim()) { setError('Укажите название категории.'); return; }
+    const nextPosition = Number(newPosition);
+    if (category && (!Number.isInteger(nextPosition) || nextPosition < 1 || nextPosition > categoryCount)) {
+      setError(`Укажите позицию от 1 до ${categoryCount}.`);
+      return;
+    }
+    setError('');
+    try {
+      const body = { name: name.trim(), prepStation, ...draft.input() };
+      if (category) await update.mutateAsync({ id: category.id, ...body, ...(nextPosition !== initialPosition ? { position: nextPosition } : {}) });
+      else await create.mutateAsync(body);
+      push({ message: 'Категория сохранена', type: 'success', at: new Date().toISOString() });
+      onClose();
+    } catch (failure) { setError(apiError(failure)); }
+  }
+  const title = category ? (editable ? 'Редактирование категории' : 'Категория') : 'Добавление категории';
+  return <MenuDialog title={title} tall dismissible={!pending} onClose={close} footer={<DialogButtons>
+    <Button title={editable ? 'Отмена' : 'Закрыть'} variant="secondary" size="md" disabled={pending} onPress={close} style={styles.flex} />
+    {editable ? <Button title={pending ? 'Сохранение…' : 'Сохранить'} size="md" disabled={pending} onPress={() => void save()} style={styles.flex} /> : null}
+  </DialogButtons>}>
+    <View pointerEvents={editable && !pending ? 'auto' : 'none'} style={styles.form}>
+      <ModalField label="Название">
+        <TextInput style={styles.input} accessibilityLabel={t('Название категории')} value={name} maxLength={60} onChangeText={setName} autoFocus={editable && !category} />
+      </ModalField>
+      <ModalField label="Станция">
+        <AnchoredSelectScope><Select title="Станция категории" value={prepStation} onChange={setSelectedStation}
+          options={prepStationOptions(stations, prepStation)} disabled={!editable || pending} /></AnchoredSelectScope>
+      </ModalField>
+      <MenuCategoryFields editingId={category?.id} draft={draft} disabled={!editable || pending} />
+      {category ? <ModalField label="Позиция в списке">
+        <View style={styles.positionRow}>
+          <TextInput style={[styles.input, styles.positionInput]} accessibilityLabel={t('Позиция в списке')} keyboardType="number-pad"
+            value={newPosition} onChangeText={setNewPosition} />
+          <Text style={styles.mutedText}>{t('из')} {categoryCount}</Text>
+        </View>
+      </ModalField> : null}
+    </View>
+    {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+  </MenuDialog>;
+}
+
+function ModalField({ label, children }: { label: string; children: React.ReactNode }) {
+  return <View style={styles.field}><Text style={styles.fieldLabel} translate>{label}</Text>{children}</View>;
+}
+
+function DeleteCategorySheet({ category, categories, onRemoved, onDone }: {
+  category: AdminCategory; categories: AdminCategory[]; onRemoved?: () => void; onDone: () => void;
+}) {
+  const t = useT();
+  const { remove } = useCategoryMutations();
+  const push = useNotifications((state) => state.push);
+  const moveOptions = menuCategoryOptions(categories).filter(({ value }) => value !== category.id);
+  const [strategy, setStrategy] = useState<'move' | 'delete'>('delete');
+  const [targetId, setTargetId] = useState('');
+  const [error, setError] = useState('');
+  const childrenByParent = new Map<string, AdminCategory[]>();
+  for (const item of categories) {
+    if (!item.parentId) continue;
+    childrenByParent.set(item.parentId, [...(childrenByParent.get(item.parentId) ?? []), item]);
+  }
+  const archivedIds = new Set([category.id]);
+  let archivedPositions = category._count.dishes;
+  for (const id of archivedIds) {
+    for (const child of childrenByParent.get(id) ?? []) {
+      if (archivedIds.has(child.id)) continue;
+      archivedIds.add(child.id);
+      archivedPositions += child._count.dishes;
+    }
+  }
+  const hasDishes = category._count.dishes > 0;
+  const canDelete = strategy === 'delete' || !!targetId;
+  async function run() {
+    if (!canDelete || remove.isPending) return;
+    setError('');
+    try {
+      await remove.mutateAsync({ id: category.id, strategy, targetCategoryId: strategy === 'move' ? targetId : undefined });
+      onRemoved?.();
+      push({ message: 'Категория перемещена в корзину', type: 'danger', at: new Date().toISOString() });
+      onDone();
+    } catch (failure) { setError(apiError(failure)); }
+  }
+  return <MenuDialog title="Удалить категорию" dismissible={!remove.isPending} onClose={() => { if (!remove.isPending) onDone(); }} footer={<DialogButtons>
+    <Button title="Отмена" variant="secondary" disabled={remove.isPending} onPress={onDone} style={styles.flex} />
+    <Button title={strategy === 'move' ? 'Перенести и удалить категорию' : 'Переместить в корзину'} variant="danger" fontWeight="600"
+      disabled={!canDelete} loading={remove.isPending} onPress={() => void run()} style={styles.flex} />
+  </DialogButtons>}>
+    <Text style={styles.secondaryText}>{t('Удалить категорию')} «{category.name}»?</Text>
+    <Text style={styles.mutedText} translate>Восстановить категорию из корзины можно в течение 30 дней.</Text>
+    <Text style={styles.secondaryText}>{strategy === 'delete' ? `Позиций в корзину: ${archivedPositions}. Подкатегорий: ${archivedIds.size - 1}.`
+      : `Позиций для переноса: ${category._count.dishes}. В корзину попадёт только выбранная категория.`}</Text>
+    {strategy === 'move' && archivedIds.size > 1 ? <Text style={styles.secondaryText}>
+      Подкатегории со своими позициями переместятся в «{categories.find((item) => item.id === category.parentId)?.name ?? 'Главный экран'}».</Text> : null}
+    {hasDishes ? <>
+      <Text style={styles.mutedText} translate>История заказов и чеки сохранятся.</Text>
+      <View accessibilityRole="radiogroup" style={styles.radios}>
+        <Text style={styles.legend} translate>Что сделать с позициями?</Text>
+        <RadioRow checked={strategy === 'move'} label="Перенести в другую категорию" disabled={remove.isPending} onPress={() => setStrategy('move')} />
+        {strategy === 'move' ? <AnchoredSelectScope><Select title="Категория для переноса" value={targetId} onChange={setTargetId} searchable
+          placeholder="Выберите категорию" disabled={remove.isPending}
+          options={[{ value: '__main_screen__', label: 'Главный экран' }, ...moveOptions.map((option) => ({ ...option, translate: false }))]} /></AnchoredSelectScope> : null}
+        <RadioRow checked={strategy === 'delete'} label="Переместить категорию и её позиции в корзину" disabled={remove.isPending} onPress={() => setStrategy('delete')} />
+      </View>
+    </> : null}
+    {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+  </MenuDialog>;
+}
+
+// ---------- Категории ингредиентов ----------
+const ingredientLabels = { name: 'Категория', count: 'Кол-во ингредиентов', stock: 'Остатки на всех складах', value: 'Стоимость остатков' };
+type IngredientColumn = keyof typeof ingredientLabels;
+const ingredientWidths: Record<IngredientColumn, number> = { name: 200, count: 130, stock: 190, value: 150 };
+const stockUnits = { kg: 'кг', l: 'л', pcs: 'шт.' };
+
+function stockText(stock?: IngredientCategory['stockByUnit']) {
+  return (Object.keys(stockUnits) as Array<keyof typeof stockUnits>).flatMap((key) =>
+    stock?.[key] ? [balanceQuantity(stock[key], stockUnits[key])] : []).join(' · ') || '—';
+}
+function compareValues(a: number | null | undefined, b: number | null | undefined, direction: number) {
+  if (a == null) return b == null ? 0 : 1;
+  if (b == null) return -1;
+  return (a - b) * direction;
+}
+
+export function IngredientCategoriesPage({ search, toolbar, onOpenCategory }: {
+  search: string; toolbar?: React.ReactNode; onOpenCategory?: (name: string) => void;
+}) {
+  const t = useT();
+  const query = useIngredientCategories(true, true);
+  const { save: rename, remove } = useIngredientCategoryMutations();
+  const { canAction } = usePermissions();
+  const push = useNotifications((state) => state.push);
+  const canManage = canAction('warehouseSettings');
+  const canSeeCosts = canAction('warehouseCosts');
+  const defaults: IngredientColumn[] = canSeeCosts ? ['name', 'count', 'stock', 'value'] : ['name', 'count', 'stock'];
+  const [savedColumns, saveColumns] = useColumnPreference<IngredientColumn>('ingredient-categories', []);
+  const columns = visibleColumns(savedColumns, defaults);
+  const [sortBy, setSortBy] = useState<IngredientColumn>('name');
+  const [sort, setSort] = useState<'asc' | 'desc'>('asc');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState<IngredientCategory | null>(null);
+  const [removeIngredients, setRemoveIngredients] = useState(false);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const sortColumn = (sortBy === 'count' || sortBy === 'value') && columns.includes(sortBy) ? sortBy : 'name';
+  const direction = sort === 'desc' ? -1 : 1;
+  const searchText = search.trim().toLocaleLowerCase('ru');
+  const rows = (query.data ?? []).filter(({ name: value }) => value.toLocaleLowerCase('ru').includes(searchText)).sort((a, b) => {
+    const byName = a.name.localeCompare(b.name, 'ru');
+    if (sortColumn === 'name') return byName * direction;
+    if (sortColumn === 'count') return (a.count - b.count) * direction || byName;
+    return compareValues(a.stockValue, b.stockValue, direction) || byName;
+  });
+  const totalCount = rows.reduce((sum, row) => sum + row.count, 0);
+  const totalValue = rows.every(({ stockValue }) => stockValue != null) ? rows.reduce((sum, row) => sum + (row.stockValue ?? 0), 0) : null;
+  const moneyText = (value: number | null | undefined) => value == null ? 'Не рассчитана' : balanceMoney(value);
+  const cellText = (row: IngredientCategory, column: IngredientColumn) => column === 'name' ? row.name : column === 'count' ? String(row.count)
+    : column === 'stock' ? stockText(row.stockByUnit) : moneyText(row.stockValue);
+  const totalText = (column: IngredientColumn) => column === 'name' ? 'Итого' : column === 'count' ? String(totalCount)
+    : column === 'stock' ? '—' : moneyText(totalValue);
+  const tableWidth = columns.reduce((sum, column) => sum + ingredientWidths[column], canManage ? 90 : 0);
+  async function report(print: boolean) {
+    const title = 'Категории ингредиентов';
+    const headings = columns.map((column) => ingredientLabels[column]);
+    const data = [...rows.map((row) => columns.map((column) => cellText(row, column))), columns.map(totalText)];
+    try {
+      if (print) await printTableReport(title, '', headings, data);
+      else await shareCsv(title, [headings, ...data]);
+    } catch (failure) { push({ message: apiError(failure), type: 'error', at: new Date().toISOString() }); }
+  }
+  if (editing !== null && canManage) {
+    const missing = query.isSuccess && !rename.isPending && !query.data.some((row) => row.name === editing);
+    if (missing) return <WarehouseWorkspace title="Категория не найдена" onClose={() => setEditing(null)}>
+      <View style={styles.pageContent}><Text style={styles.secondaryText} translate>Категория по этой ссылке не найдена. Вернитесь к списку категорий.</Text></View>
+    </WarehouseWorkspace>;
+    return <WarehouseWorkspace title="Редактирование категории ингредиентов" onClose={() => { if (!rename.isPending) setEditing(null); }}
+      footer={<Button title="Сохранить" disabled={!name.trim()} loading={rename.isPending}
+        onPress={() => rename.mutate({ name, from: editing }, { onSuccess: () => setEditing(null) })} />}>
+      <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled">
+        <ModalField label="Название">
+          <TextInput style={styles.input} accessibilityLabel={t('Название категории')} value={name} maxLength={120} onChangeText={setName} />
+        </ModalField>
+        {rename.error ? <Text accessibilityRole="alert" style={styles.error}>{apiError(rename.error)}</Text> : null}
+      </ScrollView>
+    </WarehouseWorkspace>;
+  }
+  return <View style={styles.flex}>
+    <SheetScrollView contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
+      <View style={styles.card}>
+        <View style={styles.header}>
+          {toolbar}
+          <View style={styles.toolbar}>
+            <Text style={styles.count}>{query.data?.length ?? ''}</Text>
+            <View style={styles.flex} />
+            <ToolIconButton icon="columns" label="Столбцы" active={columnsOpen} onPress={() => setColumnsOpen(true)} />
+            {canAction('exportReports') ? <ToolIconButton icon="export" label="Экспорт CSV" disabled={!rows.length} onPress={() => void report(false)} /> : null}
+            <ToolIconButton icon="adminPrinter" label="Печать" disabled={!rows.length} onPress={() => void report(true)} />
+            {canManage ? <AddButton onPress={() => setCreating(true)} /> : null}
+          </View>
+        </View>
+        {query.isPending ? <AdminLoadingSkeleton /> : query.isError ? <View style={styles.inset}>
+          <ListLoadError error={query.error} onRetry={() => void query.refetch()} pending={query.isFetching} /></View>
+          : <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={{ width: Math.max(tableWidth, 320) }}>
+              <View style={styles.headRow}>
+                {columns.map((column) => <View key={column} style={{ width: ingredientWidths[column] }}>
+                  {column === 'stock' ? <Text style={[styles.heading, styles.right]} translate>{ingredientLabels[column]}</Text>
+                    : <FastPressable accessibilityRole="button" onPress={() => {
+                      setSortBy(column); setSort(column === sortColumn && direction === 1 ? 'desc' : 'asc');
+                    }}><Text style={[styles.heading, column !== 'name' && styles.right]} translate>
+                      {ingredientLabels[column]}{column === sortColumn ? direction === 1 ? ' ↑' : ' ↓' : ''}</Text></FastPressable>}
+                </View>)}
+                {canManage ? <View style={{ width: 90 }} /> : null}
+              </View>
+              {rows.map((row) => <View key={row.name} style={styles.row}>
+                {columns.map((column) => <View key={column} style={{ width: ingredientWidths[column] }}>
+                  {column === 'name' ? <FastPressable accessibilityRole="button" onPress={() => onOpenCategory?.(row.name)} disabled={!onOpenCategory}>
+                    <Text style={styles.link} numberOfLines={1}>{row.name}</Text></FastPressable>
+                    : <Text style={[styles.cellText, styles.right]}>{cellText(row, column)}</Text>}
+                </View>)}
+                {canManage ? <View style={[styles.actions, { width: 90 }]}>
+                  <RowIconButton label={`${t('Редактировать категорию')}: ${row.name}`} onPress={() => { rename.reset(); setName(row.name); setEditing(row.name); }} />
+                  <RowActionMenu label={`${t('Другие действия')}: ${row.name}`} title={row.name} actions={[{ value: 'delete', label: 'Удалить' }]}
+                    onAction={() => { remove.reset(); setRemoveIngredients(false); setRemoving(row); }} />
+                </View> : null}
+              </View>)}
+              {!rows.length ? <Text style={[styles.emptyText, styles.emptyPad]} translate>{search ? 'Категории не найдены' : 'Категории пока не добавлены.'}</Text> : null}
+              {rows.length ? <View style={[styles.row, styles.footRow]}>
+                {columns.map((column) => <Text key={column} style={[styles.cellText, styles.strong, column !== 'name' && styles.right, { width: ingredientWidths[column] }]}>{totalText(column)}</Text>)}
+              </View> : null}
+            </View>
+          </ScrollView>}
+      </View>
+    </SheetScrollView>
+    {columnsOpen ? <ColumnSettingsSheet columns={columns} available={defaults} resetColumns={defaults} label={(column) => ingredientLabels[column]}
+      onClose={() => setColumnsOpen(false)} onChange={(selected, reset) => {
+        saveColumns(reset ? [] : selected);
+        if (!selected.includes(sortColumn)) { setSortBy('name'); setSort('asc'); }
+      }} /> : null}
+    {creating ? <NewIngredientCategory onClose={() => setCreating(false)} /> : null}
+    {removing ? <MenuDialog title="Удалить категорию ингредиентов?" dismissible={!remove.isPending} onClose={() => setRemoving(null)} footer={<DialogButtons>
+      <Button title="Отмена" variant="secondary" disabled={remove.isPending} onPress={() => setRemoving(null)} style={styles.flex} />
+      <Button title="Удалить" variant="danger" loading={remove.isPending} style={styles.flex}
+        onPress={() => remove.mutate({ name: removing.name, removeIngredients }, { onSuccess: () => setRemoving(null) })} />
+    </DialogButtons>}>
+      <Text style={styles.secondaryText}>{t('Категория')} «{removing.name}» {t('будет удалена.')}</Text>
+      {removing.count > 0 ? <View accessibilityRole="radiogroup" style={styles.radios}>
+        <Text style={styles.legend} translate>Что сделать с ингредиентами?</Text>
+        <RadioRow checked={!removeIngredients} label="Оставить без категории" disabled={remove.isPending} onPress={() => setRemoveIngredients(false)} />
+        <RadioRow checked={removeIngredients} label="Удалить из каталога" disabled={remove.isPending} onPress={() => setRemoveIngredients(true)} />
+        {removeIngredients ? <Text style={styles.mutedText} translate>Удаление целиком остановится, если у ингредиента есть остаток на складе или он используется в действующей техкарте.</Text> : null}
+      </View> : null}
+      {remove.error ? <Text accessibilityRole="alert" style={styles.error}>{apiError(remove.error)}</Text> : null}
+    </MenuDialog> : null}
+  </View>;
+}
+
+export function NewIngredientCategory({ onClose, onSaved }: { onClose: () => void; onSaved?: (name: string) => void }) {
+  const t = useT();
+  const [name, setName] = useState('');
+  const { save } = useIngredientCategoryMutations();
+  const close = () => { if (!save.isPending) onClose(); };
+  const submit = () => {
+    if (name.trim() && !save.isPending) save.mutate({ name }, { onSuccess: (category) => { onSaved?.(category.name); onClose(); } });
+  };
+  return <MenuDialog title="Новая категория ингредиентов" dismissible={!save.isPending} onClose={close} footer={<DialogButtons>
+    <Button title="Отмена" variant="secondary" size="md" disabled={save.isPending} onPress={close} style={styles.flex} />
+    <Button title={save.isPending ? 'Сохранение…' : 'Добавить'} size="md" disabled={save.isPending || !name.trim()} onPress={submit} style={styles.flex} />
+  </DialogButtons>}>
+    <ModalField label="Название">
+      <TextInput style={styles.input} accessibilityLabel={t('Название категории')} autoFocus value={name} maxLength={120}
+        editable={!save.isPending} onChangeText={setName} onSubmitEditing={submit} />
+    </ModalField>
+    {save.isError ? <Text accessibilityRole="alert" style={styles.error}>{apiError(save.error)}</Text> : null}
+  </MenuDialog>;
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1, minWidth: 0 },
+  back: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, minHeight: 36, justifyContent: 'center' },
+  listContent: { padding: spacing.lg, paddingBottom: spacing.xxl },
+  pageContent: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+  card: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 16, overflow: 'hidden' },
+  header: { gap: 12, padding: 16, borderBottomWidth: 1, borderColor: colors.border },
+  workspaceToolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  workspaceSearch: { flexGrow: 1, flexBasis: 160, height: 36 },
+  search: { height: 40, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white,
+    paddingHorizontal: spacing.md, fontSize: fontSize.sm, color: colors.textPrimary },
+  tabs: { flexDirection: 'row', gap: spacing.sm },
+  tab: { height: 36, paddingHorizontal: 14, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  tabActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  tabText: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
+  tabTextActive: { color: colors.white },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  count: { fontSize: 14, color: colors.textMuted },
+  inset: { paddingHorizontal: 16 },
+  headRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border },
+  heading: { fontSize: 12, color: colors.textMuted },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48, paddingHorizontal: 16, paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  footRow: { borderBottomWidth: 0 },
+  nameCell: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  thumb: { width: 40, height: 32, borderRadius: 4 },
+  stationCol: { width: 96 },
+  countCol: { width: 64, textAlign: 'right' },
+  actionCol: { width: 72 },
+  actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
+  cellText: { fontSize: 14, color: colors.textSecondary },
+  strong: { fontWeight: '600', color: colors.textPrimary },
+  right: { textAlign: 'right' },
+  name: { fontSize: 14, color: colors.textPrimary },
+  link: { fontSize: 14, color: colors.primary },
+  muted: { fontSize: 12, color: colors.textMuted },
+  mutedText: { fontSize: 14, color: colors.textMuted },
+  secondaryText: { fontSize: 14, color: colors.textSecondary },
+  danger: { fontSize: 14, color: colors.danger },
+  error: { fontSize: 14, color: colors.danger },
+  empty: { paddingVertical: 48, alignItems: 'center', gap: spacing.md },
+  emptyText: { textAlign: 'center', fontSize: 14, color: colors.textMuted },
+  emptyPad: { paddingVertical: 32 },
+  trashList: { borderTopWidth: 1, borderColor: colors.border },
+  trashRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md, borderBottomWidth: 1, borderColor: colors.border },
+  trashHint: { maxWidth: 160, textAlign: 'right' },
+  form: { gap: spacing.md },
+  field: { gap: 6 },
+  fieldLabel: { fontSize: 14, color: colors.textSecondary },
+  input: { height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md,
+    fontSize: fontSize.base, color: colors.textPrimary, backgroundColor: colors.white },
+  positionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  positionInput: { width: 96 },
+  photoRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
+  photoLabel: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
+  photo: { width: 64, height: 48, borderRadius: 4 },
+  radios: { gap: 2 },
+  legend: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
+});

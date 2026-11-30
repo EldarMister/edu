@@ -9,6 +9,14 @@ export type PurchaseFormLine = {
   price: string;
   gross?: string;
   saved?: PurchaseItem;
+  taxId?: string | null;
+  /** Recognized invoice line the row was created from. */
+  sourceName?: string;
+  sourceUnit?: string;
+  sourcePrice?: number | null;
+  sourceTax?: { rate: number | null; amount: number | null; totalWithTax: number | null; needsReview: boolean };
+  taxReview?: boolean;
+  invoiceFiles?: string[];
 };
 
 export const purchaseNumber = (value: string) => value.trim() ? Number(value.trim().replace(',', '.')) : NaN;
@@ -33,7 +41,7 @@ export function savedPurchaseLine(item: PurchaseItem): PurchaseFormLine {
     key: item.id, ingredientId: item.ingredientId, quantity: String(item.quantity),
     unit: item.packageId ? `package:${item.packageId}` : item.unitCode,
     price: String(item.purchasePrice), gross: String(item.grossTotal ?? purchaseMoney(item.quantity * item.purchasePrice)),
-    saved: item,
+    saved: item, taxId: item.taxId ?? null,
   };
 }
 
@@ -88,7 +96,7 @@ export function purchaseLineInput(line: PurchaseFormLine, ingredient?: Ingredien
   const price = purchaseNumber(line.price);
   const gross = purchaseLineGross(line);
   if (!line.ingredientId || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(gross) || gross < 0) return null;
-  const priceOrTotal = line.gross === undefined ? { purchasePrice: price } : { total: purchaseMoney(gross) };
+  const priceOrTotal = { ...(line.gross === undefined ? { purchasePrice: price } : { total: purchaseMoney(gross) }), taxId: line.taxId ?? null };
   const packageId = packageIdFor(line.unit);
   if (packageId) {
     return { ingredientId: line.ingredientId, quantity, packageId, ...priceOrTotal,
@@ -98,8 +106,34 @@ export function purchaseLineInput(line: PurchaseFormLine, ingredient?: Ingredien
   if (customIndex !== undefined) {
     const pack = purchaseCustomUnits(ingredient)[customIndex];
     return pack && ingredient
-      ? { ingredientId: line.ingredientId, quantity: purchaseQuantity(quantity * pack.factor), unit: ingredient.displayUnit, total: purchaseMoney(gross) }
+      ? { ingredientId: line.ingredientId, quantity: purchaseQuantity(quantity * pack.factor), unit: ingredient.displayUnit,
+        total: purchaseMoney(gross), taxId: line.taxId ?? null }
       : null;
   }
-  return { ingredientId: line.ingredientId, quantity, unit: line.unit as UnitCode, ...priceOrTotal };
+  return { ingredientId: line.ingredientId, quantity, unit: line.unit as UnitCode, ...priceOrTotal,
+    ...(line.saved && !line.saved.packageId && line.saved.ingredientId === line.ingredientId ? { purchaseItemId: line.saved.id } : {}) };
+}
+
+/** Allocate an invoice-wide discount in cents the same way as the posting transaction. */
+export function purchaseTaxTotal(lines: { amount: number; rate: number }[], discount: number) {
+  const subtotal = purchaseMoney(lines.reduce((sum, row) => sum + row.amount, 0));
+  if (!(subtotal > 0)) return 0;
+  let running = 0;
+  let allocated = 0;
+  let tax = 0;
+  for (const row of lines) {
+    running = purchaseMoney(running + row.amount);
+    const target = purchaseMoney(running * discount / subtotal);
+    const discountedAmount = purchaseMoney(row.amount - (target - allocated));
+    tax += purchaseMoney(discountedAmount * row.rate / 100);
+    allocated = target;
+  }
+  return purchaseMoney(tax);
+}
+
+/** Unit price that reproduces an entered line total for the quantity. */
+export function purchasePriceFromTotal(quantity: string, total: string): string {
+  const count = purchaseQuantity(purchaseNumber(quantity));
+  const amount = purchaseNumber(total);
+  return count > 0 && Number.isFinite(amount) ? String(Math.round(amount / count * 1e8) / 1e8) : '';
 }

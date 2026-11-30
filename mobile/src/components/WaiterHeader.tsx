@@ -1,27 +1,29 @@
-import { BottomSheet } from './BottomSheet';
 import { useAuth } from '@/store/auth';
 import { usePermissions } from '@/hooks/usePermissions';
-import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
-import { Button } from './ui';
 import { View } from '@/components/themed';
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { AppHeader } from './AppHeader';
 import { BrandLogo } from './BrandLogo';
 import { ConnectionBadge, OfflineNotice } from './ConnectionStatus';
 import { Text } from './typography';
 import { colors, fontSize, spacing } from '@/theme';
-import { useCurrentShift } from '@/services/api/waiter';
 import { useConnectionStatus } from '@/services/socket';
+import { TerminalFunctionsButton } from '@/screens/waiter/TerminalFunctions';
 
-/** Верхняя шапка официанта: логотип слева, соединение + статус смены справа. */
-export function WaiterHeader() {
-  const trackShift = useAuth((state) => state.user?.permissions?.workShiftRequired !== false);
-  const shift = useCurrentShift(trackShift);
-  const active = shift.data?.status === 'active';
+/**
+ * Шапка терминала (PWA WaiterApp header): логотип слева; справа «Функции»
+ * (не для официантов), индикатор соединения и имя сотрудника на широком экране.
+ */
+export function WaiterHeader({ functionsOpen = false, onOpenFunctions }: {
+  functionsOpen?: boolean;
+  onOpenFunctions?: () => void;
+}) {
+  const user = useAuth((state) => state.user);
+  const { effectiveRole } = usePermissions();
+  const waiterRole = (effectiveRole ?? user?.role) === 'WAITER';
   const online = useConnectionStatus();
-  const canPrint = usePermissions().canAction('printReceipts');
-  const [printOpen, setPrintOpen] = React.useState(false);
+  const { width } = useWindowDimensions();
   return (
     <View>
       <View
@@ -33,18 +35,13 @@ export function WaiterHeader() {
           left={<BrandLogo />}
           right={
             <View style={styles.status}>
-              {canPrint && <Button icon="adminPrinter" title="Печать чека" size="md" variant="secondary" onPress={() => setPrintOpen(true)} />}
+              {!waiterRole && onOpenFunctions ? <TerminalFunctionsButton open={functionsOpen} onOpen={onOpenFunctions} /> : null}
               <ConnectionBadge online />
-              {trackShift && <Text style={[styles.shift, { color: active ? colors.success : colors.textMuted }]} translate>
-                {active ? 'Смена активна' : 'Нет смены'}
-              </Text>}
+              {width >= 640 && user?.name ? <Text style={styles.name} numberOfLines={1}>{user.name}</Text> : null}
             </View>
           }
         />
       </View>
-      {canPrint && printOpen && <BottomSheet visible title="Печать чека" expanded onClose={() => setPrintOpen(false)}>
-        <ReceiptPrintsScreen terminal />
-      </BottomSheet>}
       {!online && <OfflineNotice style={styles.offlineNotice} />}
     </View>
   );
@@ -54,5 +51,5 @@ const styles = StyleSheet.create({
   hiddenHeader: { opacity: 0 },
   offlineNotice: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', paddingVertical: 0 },
   status: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  shift: { fontSize: fontSize.xs },
+  name: { maxWidth: 180, fontSize: fontSize.sm, color: colors.textSecondary },
 });

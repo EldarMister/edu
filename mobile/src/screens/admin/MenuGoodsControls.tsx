@@ -1,3 +1,4 @@
+// Port of PWA features/admin/pages/MenuGoodsControls.tsx: goods columns, list filters, export and «+ Фильтр».
 import React, { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -5,70 +6,99 @@ import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
-import { Button, Toggle } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { colors, spacing } from '@/theme';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
+import { apiError } from '@/lib/api';
+import { useNotifications } from '@/store/notifications';
+import { shareWorkbook } from '@/services/api/menuWorkspace';
+import type { AdminGood } from '@/services/api/admin';
+import { effectiveMenuTaxId } from './MenuTaxSelect';
 import { WarehouseMultiSelect } from './WarehouseMultiSelect';
+import { ColumnSettingsSheet, ToolIconButton, visibleColumns } from './MenuWorkspaceUi';
 
-export const menuColumns = {
+export const menuGoodsColumns = {
   name: { label: 'Название', width: 250 },
-  category: { label: 'Категория', width: 130 },
-  price: { label: 'Цена', width: 120, right: true },
+  category: { label: 'Категория', width: 140 },
+  price: { label: 'Цена', width: 125, right: true },
   station: { label: 'Цех', width: 140 },
   unit: { label: 'Ед. измерения', width: 130 },
-  weighted: { label: 'Весовой товар', width: 142 },
+  weighted: { label: 'Весовой товар', width: 140 },
   availability: { label: 'Доступность', width: 150 },
   tax: { label: 'Налог', width: 165 },
-  stock: { label: 'Остаток', width: 110, right: true },
-  actions: { label: 'Действия', width: 100, right: true },
 };
-export type MenuColumn = keyof typeof menuColumns;
-const goodsColumns: MenuColumn[] = ['category', 'price', 'station', 'unit', 'weighted', 'availability', 'tax'];
-const defaultColumns: MenuColumn[] = ['category', 'price'];
-
-export function useGoodsColumns() {
-  const [columns, apply] = useColumnPreference('menu-goods', defaultColumns);
-  return { columns: goodsColumns.filter((column) => columns.includes(column)), apply };
-}
-
-export function GoodsColumnsEditor({ columns, onApply, onClose }: {
-  columns: MenuColumn[]; onApply: (columns: MenuColumn[]) => void; onClose: () => void;
-}) {
-  const [shown, setShown] = useState(columns);
-  return <BottomSheet visible onClose={onClose} title="Столбцы" footer={<View style={styles.buttons}>
-    <Button title="Сбросить" variant="secondary" size="md" onPress={() => setShown(defaultColumns)} />
-    <Button title="Применить" size="md" onPress={() => { onApply(shown); onClose(); }} />
-  </View>}>
-    {goodsColumns.map((column) => <View key={column} style={styles.option}>
-      <Text style={styles.label} translate>{menuColumns[column].label}</Text>
-      <Toggle accessibilityLabel={menuColumns[column].label} checked={shown.includes(column)}
-        onChange={(checked) => setShown((current) => checked ? [...current, column] : current.filter((key) => key !== column))} />
-    </View>)}
-  </BottomSheet>;
-}
+export type MenuGoodsColumn = keyof typeof menuGoodsColumns;
+const goodsColumnOptions = Object.keys(menuGoodsColumns) as MenuGoodsColumn[];
+const goodsDefaults: MenuGoodsColumn[] = ['name', 'category', 'price'];
 
 export const initialMenuFilters = {
-  name: '', availability: '', tax: '', weighted: '', units: [] as string[], categories: [] as string[], stations: [] as string[],
+  search: '', categories: [] as string[], stations: [] as string[], availability: '',
+  goodsName: '', goodsUnits: [] as string[], goodsWeighted: '', tax: '',
 };
 export type MenuFilters = typeof initialMenuFilters;
+export type MenuSort = { nameSort: 'asc' | 'desc'; taxSort: '' | 'asc' | 'desc' };
 
-export function goodsWorkbookUrl(columns: MenuColumn[], search: string, filters: MenuFilters, sort: 'asc' | 'desc', taxSort?: 'asc' | 'desc') {
-  const params = new URLSearchParams({ columns: ['name', ...columns].join(','), sort });
-  if (taxSort) params.set('taxSort', taxSort);
-  for (const [key, value] of Object.entries({ search, name: filters.name, weighted: filters.weighted, availability: filters.availability, tax: filters.tax })) {
-    if (value.trim()) params.set(key, value.trim());
-  }
-  for (const [key, values] of Object.entries({ categories: filters.categories, stations: filters.stations, units: filters.units })) {
-    for (const value of values) params.append(key, value);
-  }
+export function filterMenuGoods(items: AdminGood[], filters: MenuFilters) {
+  const search = filters.search.trim().toLocaleLowerCase();
+  const name = filters.goodsName.trim().toLocaleLowerCase();
+  return items.filter((item) => {
+    const itemName = item.name.toLocaleLowerCase();
+    return (!search || itemName.includes(search)) && (!name || itemName.includes(name))
+      && (!filters.categories.length || filters.categories.includes(item.categoryId))
+      && (!filters.stations.length || filters.stations.includes(item.goodsStation))
+      && (!filters.goodsUnits.length || item.goodsUnits.some((unit) => filters.goodsUnits.includes(unit)))
+      && (!filters.tax || (effectiveMenuTaxId(item) ?? 'none') === filters.tax)
+      && (!filters.goodsWeighted || !!item.isWeighted === (filters.goodsWeighted === 'yes'))
+      && (!filters.availability || (item.isAvailable && item.isActive) === (filters.availability === 'visible'));
+  });
+}
+
+export function useMenuGoodsColumns() {
+  const [saved, save] = useColumnPreference<MenuGoodsColumn>('menu-goods', []);
+  return { columns: visibleColumns(saved, goodsDefaults, goodsColumnOptions), saveColumns: save };
+}
+
+export function goodsWorkbookUrl(columns: MenuGoodsColumn[], filters: MenuFilters, sort: MenuSort) {
+  const params = new URLSearchParams({ columns: columns.join(','), sort: sort.nameSort });
+  if (sort.taxSort) params.set('taxSort', sort.taxSort);
+  const values = { search: filters.search, name: filters.goodsName, weighted: filters.goodsWeighted,
+    availability: filters.availability, tax: filters.tax };
+  for (const [key, value] of Object.entries(values)) if (value.trim()) params.set(key, value.trim());
+  filters.categories.forEach((value) => params.append('categories', value));
+  filters.stations.forEach((value) => params.append('stations', value));
+  filters.goodsUnits.forEach((value) => params.append('units', value));
   return '/admin/menu/goods/export.xlsx?' + params.toString();
 }
 
-type AdditionalField = 'name' | 'availability' | 'tax' | 'weighted' | 'units';
+export function MenuGoodsActions({ filters, sort, columns, saveColumns, ready, canExport }: {
+  filters: MenuFilters; sort: MenuSort; columns: MenuGoodsColumn[]; saveColumns: (columns: MenuGoodsColumn[]) => void;
+  ready: boolean; canExport: boolean;
+}) {
+  const push = useNotifications((state) => state.push);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  async function exportGoods() {
+    if (!canExport || exporting) return;
+    setExporting(true);
+    try { await shareWorkbook(goodsWorkbookUrl(columns, filters, sort), 'Товары.xlsx'); }
+    catch (failure) { push({ message: apiError(failure), type: 'error', at: new Date().toISOString() }); }
+    finally { setExporting(false); }
+  }
+  return <>
+    <ToolIconButton icon="columns" label="Столбцы" active={columnsOpen} onPress={() => setColumnsOpen(true)} />
+    {canExport ? <ToolIconButton icon="export" label={exporting ? 'Выгрузка…' : 'Экспорт'} loading={exporting}
+      disabled={!ready} onPress={() => void exportGoods()} /> : null}
+    {columnsOpen ? <ColumnSettingsSheet columns={columns} available={goodsColumnOptions} resetColumns={goodsDefaults}
+      label={(key) => menuGoodsColumns[key].label} onClose={() => setColumnsOpen(false)}
+      onChange={(selected) => saveColumns(selected)} /> : null}
+  </>;
+}
+
+type AdditionalField = 'goodsName' | 'goodsWeighted' | 'goodsUnits' | 'availability' | 'tax';
 const fieldLabels: Record<AdditionalField, string> = {
-  name: 'Название', availability: 'Доступность', tax: 'Налог', weighted: 'Весовой товар', units: 'Ед. измерения',
+  goodsName: 'Название', goodsWeighted: 'Весовой товар', goodsUnits: 'Ед. измерения', availability: 'Доступность', tax: 'Налог',
 };
-const fields: AdditionalField[] = ['name', 'availability', 'tax', 'weighted', 'units'];
+const goodsFields: AdditionalField[] = ['goodsName', 'goodsWeighted', 'goodsUnits', 'availability', 'tax'];
 type Option = { value: string; label: string; translate?: boolean };
 
 export function MenuAdditionalFilters({ filters, update, goods, units, taxes }: {
@@ -76,40 +106,40 @@ export function MenuAdditionalFilters({ filters, update, goods, units, taxes }: 
 }) {
   const [editing, setEditing] = useState(false);
   const [field, setField] = useState<AdditionalField | ''>('');
-  const allowed = goods ? fields : fields.filter((key) => key === 'availability' || key === 'tax');
+  const allowed: AdditionalField[] = goods ? goodsFields : taxes.length ? ['availability', 'tax'] : ['availability'];
   const options: Partial<Record<AdditionalField, Option[]>> = {
     availability: [{ value: 'visible', label: 'Доступен в меню' }, { value: 'hidden', label: 'Скрыт' }],
     tax: taxes,
-    weighted: [{ value: 'yes', label: 'Да' }, { value: 'no', label: 'Нет' }],
+    goodsWeighted: [{ value: 'yes', label: 'Да' }, { value: 'no', label: 'Нет' }],
   };
+  const caption = (key: AdditionalField) => key === 'goodsUnits' ? filters.goodsUnits.join(', ')
+    : options[key]?.find((entry) => entry.value === filters[key])?.label ?? filters[key];
   return <>
-    <View style={styles.buttons}>
-      {allowed.filter((key) => key === 'units' ? filters.units.length > 0 : !!filters[key]).map((key) => {
-        const raw = filters[key];
-        const value = typeof raw === 'string' ? options[key]?.find((entry) => entry.value === raw)?.label ?? raw : raw.join(', ');
-        return <View key={key} style={styles.chip}>
-          <FastPressable onPress={() => { setField(key); setEditing(true); }}>
-            <Text style={styles.chipText} numberOfLines={1}>{fieldLabels[key]}: {value}</Text>
-          </FastPressable>
-          <FastPressable accessibilityRole="button" accessibilityLabel={'Очистить фильтр ' + fieldLabels[key]}
-            onPress={() => update(key === 'units' ? { units: [] } : { [key]: '' })} hitSlop={8}>
-            <Text style={styles.chipText}>×</Text>
-          </FastPressable>
-        </View>;
-      })}
-      <Button title="+ Фильтр" variant="secondary" size="md" onPress={() => { setField(''); setEditing(true); }} />
-    </View>
+    {allowed.filter((key) => key === 'goodsUnits' ? filters.goodsUnits.length > 0 : !!filters[key]).map((key) =>
+      <View key={key} style={styles.chip}>
+        <FastPressable onPress={() => { setField(key); setEditing(true); }} style={styles.chipLabel}>
+          <Text style={styles.chipText} numberOfLines={1}>{fieldLabels[key]}: {caption(key)}</Text>
+        </FastPressable>
+        <FastPressable accessibilityRole="button" accessibilityLabel={`Очистить фильтр «${fieldLabels[key]}»`}
+          onPress={() => update(key === 'goodsUnits' ? { goodsUnits: [] } : { [key]: '' })} hitSlop={8} style={styles.chipClear}>
+          <Text style={styles.chipText}>×</Text>
+        </FastPressable>
+      </View>)}
+    <FastPressable accessibilityRole="button" accessibilityState={{ expanded: editing }} style={styles.add}
+      onPress={() => { setField(''); setEditing(true); }}>
+      <Text style={styles.addText} translate>+ Фильтр</Text>
+    </FastPressable>
     {editing ? <BottomSheet visible title="Дополнительный фильтр" onClose={() => setEditing(false)}
       footer={<Button title="Готово" size="md" onPress={() => setEditing(false)} />}>
       <View style={styles.fields}>
         <AnchoredSelectScope>
           <Select value={field} onChange={setField} title="Поле фильтра" placeholder="Выберите поле"
             options={allowed.map((value) => ({ value, label: fieldLabels[value] }))} />
-          {field === 'name' ? <TextInput style={styles.input} value={filters.name} accessibilityLabel="Название"
-            placeholder="Название" onChangeText={(name) => update({ name })} maxLength={160} /> : null}
-          {field === 'units' ? <WarehouseMultiSelect label="Ед. измерения" options={units} value={filters.units}
-            onChange={(selected) => update({ units: selected })} /> : null}
-          {field === 'availability' || field === 'tax' || field === 'weighted' ? <Select
+          {field === 'goodsName' ? <TextInput style={styles.input} value={filters.goodsName} accessibilityLabel="Название"
+            placeholder="Название" onChangeText={(goodsName) => update({ goodsName })} maxLength={160} /> : null}
+          {field === 'goodsUnits' ? <WarehouseMultiSelect label="Ед. измерения" options={units} value={filters.goodsUnits}
+            onChange={(selected) => update({ goodsUnits: selected })} /> : null}
+          {field === 'availability' || field === 'tax' || field === 'goodsWeighted' ? <Select
             value={filters[field]} title={fieldLabels[field]} onChange={(value) => update({ [field]: value })}
             options={[{ value: '', label: 'Все' }, ...(options[field] ?? [])]} /> : null}
         </AnchoredSelectScope>
@@ -120,10 +150,12 @@ export function MenuAdditionalFilters({ filters, update, goods, units, taxes }: 
 
 const styles = StyleSheet.create({
   fields: { gap: spacing.md },
-  buttons: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
-  option: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  label: { flex: 1, fontSize: 14, color: colors.textPrimary },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, paddingHorizontal: 8, height: 34, borderRadius: 8, backgroundColor: colors.primarySoft },
-  chipText: { fontSize: 13, color: colors.primary, maxWidth: 180 },
+  chip: { minHeight: 32, flexDirection: 'row', alignItems: 'center', flexShrink: 1, borderRadius: 8, borderWidth: 1,
+    borderColor: 'rgba(0, 91, 255, 0.2)', backgroundColor: colors.primarySoft },
+  chipLabel: { paddingHorizontal: 8, paddingVertical: 4, flexShrink: 1 },
+  chipClear: { paddingHorizontal: 8, paddingVertical: 4 },
+  chipText: { fontSize: 14, color: colors.primary, maxWidth: 192 },
+  add: { minHeight: 32, paddingHorizontal: 8, justifyContent: 'center' },
+  addText: { fontSize: 14, color: colors.primary },
   input: { minHeight: 42, paddingHorizontal: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 8, color: colors.textPrimary },
 });

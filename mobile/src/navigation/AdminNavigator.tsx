@@ -3,7 +3,9 @@ import { ScrollView, View, SafeAreaView } from '@/components/themed';
 import React from 'react';
 import { AppState, BackHandler, StyleSheet, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { cancelAnimation, Easing, LinearTransition, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  cancelAnimation, Easing, LinearTransition, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming,
+} from 'react-native-reanimated';
 import { sheetTiming } from '@/components/motion';
 import Constants from 'expo-constants';
 import { Text } from '@/components/typography';
@@ -12,11 +14,13 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
+import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { ConnectionStatus, OfflineBanner } from '@/components/ConnectionStatus';
 import { BrandLogo } from '@/components/BrandLogo';
 import { colors, fontSize, radius, spacing, useThemedStyle } from '@/theme';
 import { useAuth } from '@/store/auth';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useT } from '@/lib/i18n';
 import { disconnectSocket, useSocketEvent } from '@/services/socket';
 import { isRemotePushRegistered, notificationDeduper, unregisterPushDevice } from '@/services/push';
 import { beep } from '@/lib/sound';
@@ -31,7 +35,7 @@ import { useNotifications } from '@/store/notifications';
 import { ScreenTransition } from '@/components/ScreenTransition';
 import { StatisticsScreen } from '@/screens/admin/StatisticsScreen';
 import { OrdersScreen } from '@/screens/admin/OrdersScreen';
-import { TablesScreen } from '@/screens/admin/TablesScreen';
+import { TablesScreen, type TablesView } from '@/screens/admin/TablesScreen';
 import { MenuScreen } from '@/screens/admin/MenuScreen';
 import { StaffScreen } from '@/screens/admin/StaffScreen';
 import { WorkShiftsScreen } from '@/screens/admin/WorkShiftsScreen';
@@ -46,40 +50,55 @@ import { useFinanceAccess } from '@/features/finance/api';
 import { FinanceScreen } from '@/screens/admin/FinanceScreen';
 import { TaxesScreen } from '@/screens/admin/TaxesScreen';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
+import { AdminIcon } from '@/screens/admin/adminIcons';
+import { WorkspaceTabs } from '@/screens/admin/WorkspaceTabs';
+import { WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount } from '@/screens/admin/WorkspaceHeader';
 import { useWarehouseLocations, useWarehousePolicy } from '@/services/api/warehouse';
 import type { ReceiptPrintRequest, SectionKey } from '@/types';
 import type { RootStackParamList } from './types';
 import {
-  financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, settingsNavigation, staffNavigation, statisticsNavigation, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section, type MenuView,
-  type RequestView, type StaffView, type StatisticsView, type WarehouseView, type WorkspaceEntry,
+  financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, settingsNavigation, staffNavigation, statisticsGroup,
+  statisticsNavigation, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
+  type MenuView, type RequestView, type StaffView, type StatisticsView, type WarehouseView, type WorkspaceEntry,
 } from './adminWorkspaceNavigation';
 
 type Group = WorkspaceEntry['section'];
+type SectionIcon = { pwa: PwaIconName } | { admin: 'money' };
 const submenuLayout = LinearTransition.duration(180);
 
+// PWA AdminApp SECTIONS: order and icons; finance and requests show up when they have entries.
 const SECTIONS: {
   key: Section;
   label: string;
-  icon: PwaIconName;
-  perm: SectionKey;
+  icon: SectionIcon;
+  perm?: SectionKey;
 }[] = [
-  { key: 'stats', label: 'Статистика', icon: 'adminStats', perm: 'statistics' },
-  { key: 'finance', label: 'Финансы', icon: 'adminReconcile', perm: 'finance' },
-  { key: 'orders', label: 'Заказы', icon: 'adminOrders', perm: 'orders' },
-  { key: 'requests', label: 'Заявки', icon: 'adminJournal', perm: 'orders' },
-  { key: 'receipts', label: 'Печать чека', icon: 'adminPrinter', perm: 'checks' },
-  { key: 'tables', label: 'Столы', icon: 'grid', perm: 'tables' },
-  { key: 'menu', label: 'Меню', icon: 'menu', perm: 'menu' },
-  { key: 'warehouse', label: 'Склад', icon: 'adminWarehouse', perm: 'warehouse' },
-  { key: 'staff', label: 'Персонал', icon: 'adminStaff', perm: 'staff' },
-  { key: 'audit', label: 'Журнал', icon: 'adminJournal', perm: 'journal' },
-  { key: 'settings', label: 'Настройки', icon: 'adminSettings', perm: 'settings' },
+  { key: 'stats', label: 'Статистика', icon: { pwa: 'adminStats' }, perm: 'statistics' },
+  { key: 'orders', label: 'Заказы', icon: { pwa: 'adminOrders' }, perm: 'orders' },
+  { key: 'requests', label: 'Заявки', icon: { pwa: 'adminJournal' } },
+  { key: 'tables', label: 'Столы', icon: { pwa: 'grid' }, perm: 'tables' },
+  { key: 'menu', label: 'Меню', icon: { pwa: 'menu' }, perm: 'menu' },
+  { key: 'warehouse', label: 'Склад', icon: { pwa: 'adminWarehouse' }, perm: 'warehouse' },
+  { key: 'staff', label: 'Персонал', icon: { pwa: 'adminStaff' }, perm: 'staff' },
+  { key: 'finance', label: 'Финансы', icon: { admin: 'money' } },
+  { key: 'audit', label: 'Журнал', icon: { pwa: 'adminJournal' }, perm: 'journal' },
+  { key: 'settings', label: 'Настройки', icon: { pwa: 'adminSettings' }, perm: 'settings' },
 ];
+
+function SectionGlyph({ icon, color }: { icon: SectionIcon; color: string }) {
+  return 'pwa' in icon ? <PwaIcon name={icon.pwa} size={20} color={color} /> : <AdminIcon name={icon.admin} size={20} color={color} />;
+}
 
 /** Админ/владелец — порт PWA AdminApp (сайдбар → выезжающий drawer на мобиле). */
 export function AdminNavigator() {
+  return <WorkspaceHeaderProvider><AdminWorkspace /></WorkspaceHeaderProvider>;
+}
+
+function AdminWorkspace() {
+  const t = useT();
   const { width } = useWindowDimensions();
   const permanentMenu = width >= 1024;
+  const inlineActions = width >= 640;
   const route = useRoute<RouteProp<RootStackParamList, 'Admin'>>();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const qc = useQueryClient();
@@ -93,23 +112,24 @@ export function AdminNavigator() {
   const canManageRefunds = useCanManageOrderRefunds();
   const canManageCancellations = isAdmin && canEditSection('orders') && canOwnerOperation('cancelItems');
   const requestEntries = React.useMemo(() => requestsNavigation.filter(({ key }) =>
-    key === 'refunds' ? canManageRefunds : canManageCancellations), [canManageRefunds, canManageCancellations]);
+    key === 'refunds' ? canManageRefunds : key === 'cancellations' ? canManageCancellations : canHandlePrintRequests),
+  [canManageRefunds, canManageCancellations, canHandlePrintRequests]);
 
   const financeAccess = useFinanceAccess(isAdmin);
-  const canSeeFinance = canSection('finance') || financeAccess.data?.allowed || canAction('financeCashShifts');
   const financeEntries = React.useMemo(() => financeNavigation.filter(({ key }) => (
     key === 'cashShifts' ? canAction('financeCashShifts') || canSection('finance') || financeAccess.data?.canViewAll
       : key === 'transactions' ? canSection('finance') || financeAccess.data?.allowed
+      : key === 'profitLoss' ? (canSection('finance') || financeAccess.data?.canViewAll)
+        && canSection('warehouse') && canAction('warehouseCosts')
       : canSection('finance') || financeAccess.data?.canViewAll
   )), [canAction, canSection, financeAccess.data]);
   const sections = React.useMemo(
     () => SECTIONS.filter((s) => {
-      if (s.key === 'finance') return canSeeFinance;
+      if (s.key === 'finance') return financeEntries.length > 0;
       if (s.key === 'requests') return requestEntries.length > 0;
-      if (s.key === 'receipts') return canHandlePrintRequests;
-      return canSection(s.perm);
+      return !!s.perm && canSection(s.perm);
     }),
-    [canSection, canHandlePrintRequests, canSeeFinance, requestEntries.length],
+    [canSection, financeEntries.length, requestEntries.length],
   );
   const [section, setSection] = React.useState<Section>(isOwner ? 'stats' : 'orders');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
@@ -118,6 +138,7 @@ export function AdminNavigator() {
   const [requestView, setRequestView] = React.useState<RequestView>('refunds');
   const [staffView, setStaffView] = React.useState<StaffView>('employees');
   const [menuView, setMenuView] = React.useState<MenuView>('goods');
+  const [tablesView, setTablesView] = React.useState<TablesView>('map');
   const settingsGuard = React.useRef<SettingsNavigationGuard | null>(null);
   const [financeView, setFinanceView] = React.useState<FinanceView>('transactions');
   const [cashHandover, setCashHandover] = React.useState<{ date: string; employeeId: string }>();
@@ -128,13 +149,13 @@ export function AdminNavigator() {
   const policy = useWarehousePolicy(warehouseAccess);
   const menuEntries = React.useMemo(() => menuNavigation(warehouseAccess), [warehouseAccess]);
   const warehouseEntries = React.useMemo(() => warehouseAccess
-    ? warehouseNavigation(canAction, locations.data?.locations.length ?? 0, policy.data) : [],
-  [canAction, locations.data?.locations.length, policy.data, warehouseAccess]);
+    ? warehouseNavigation(canAction, locations.data?.locations.length ?? 0, policy.data, !canEditSection('warehouse')) : [],
+  [canAction, canEditSection, locations.data?.locations.length, policy.data, warehouseAccess]);
   const currentMenu = menuEntries.find((entry) => entry.key === menuView) ?? menuEntries[0];
   const currentWarehouse = warehouseEntries.find((entry) => entry.key === warehouseView) ?? warehouseEntries[0];
-  const mayManageShifts = canEditSection('staff') && canAction('closeShift');
-  const staffEntries = React.useMemo(() => canSection('staff') ? staffNavigation(isOwner, mayManageShifts) : [],
-    [canSection, isOwner, mayManageShifts]);
+  // PWA PERSONNEL_NAV: positions for the owner, shifts for whoever may close shifts.
+  const staffEntries = React.useMemo(() => canSection('staff') ? staffNavigation(isOwner, canAction('closeShift')) : [],
+    [canAction, canSection, isOwner]);
   const currentStaff = staffEntries.find((entry) => entry.key === staffView) ?? staffEntries[0];
   const workspaces = React.useMemo(() => ({
     stats: statisticsNavigation,
@@ -145,8 +166,9 @@ export function AdminNavigator() {
     warehouse: warehouseEntries,
     staff: staffEntries,
   }), [canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries]);
+  const statsGroup = statisticsGroup(statisticsView);
   const currentRequest = requestEntries.find((entry) => entry.key === requestView) ?? requestEntries[0];
-  const view = section === 'stats' ? statisticsView : section === 'finance' ? financeView
+  const view = section === 'stats' ? statsGroup.key : section === 'finance' ? financeView
     : section === 'requests' ? currentRequest?.key : section === 'settings' ? settingsView
     : section === 'warehouse' ? currentWarehouse?.key : section === 'staff' ? currentStaff?.key : currentMenu?.key;
   const activeWorkspace = workspaces[section as Group]?.find((entry) => entry.key === view);
@@ -154,19 +176,24 @@ export function AdminNavigator() {
 
   const current = sections.find((s) => s.key === section) ?? sections[0];
   React.useEffect(() => {
-    const requested = resolveAdminSection(route.params?.section, route.params?.view);
+    const legacyReceipts = route.params?.section === 'receipts';
+    const requestedView = legacyReceipts ? 'receipts' : route.params?.view;
+    const requested = resolveAdminSection(route.params?.section, requestedView);
     if (!requested || (requested !== 'profile' && !sections.some((s) => s.key === requested))) return;
     setSection(requested);
     setCollapsedGroup(null);
-    const entry = workspaces[requested as Group]?.find(({ key }) => key === route.params?.view);
+    const entry = workspaces[requested as Group]?.find(({ key }) => key === requestedView);
     if (entry?.section === 'menu') setMenuView(entry.key);
     if (entry?.section === 'requests') setRequestView(entry.key);
     if (requested === 'staff') setStaffView(entry?.section === 'staff' ? entry.key : 'employees');
     if (entry?.section === 'warehouse') setWarehouseView(entry.key);
     if (entry?.section === 'settings') setSettingsView(entry.key);
     if (entry?.section === 'finance') setFinanceView(entry.key);
-    if (requested === 'stats') setStatisticsView(entry?.section === 'stats' ? entry.key : 'overview');
-  }, [route.params?.section, route.params?.view, route.params?.orderId, sections, workspaces]);
+    if (requested === 'stats') {
+      const report = Object.keys(STATISTICS_LABELS).find((key): key is StatisticsView => key === requestedView);
+      setStatisticsView(report ?? 'overview');
+    }
+  }, [route.params?.section, route.params?.view, route.params?.orderId, route.params?.ordersFilter, sections, workspaces]);
 
   const invalidateReceipts = () => { void qc.invalidateQueries({ queryKey: ['admin', 'receipt-prints'] }); };
   useSocketEvent<ReceiptPrintRequest>('receipt_print_request_created', (request) => {
@@ -193,11 +220,13 @@ export function AdminNavigator() {
     announceAdministratorCall(call);
   }, [push]);
 
+  // Если текущий раздел стал недоступен (право отозвали) — уходим на первый доступный.
   React.useEffect(() => {
+    if (section === 'finance' && effectiveRole === 'ADMIN' && financeAccess.isPending) return;
     if (section !== 'profile' && !sections.some((s) => s.key === section)) {
       setSection(sections[0]?.key ?? 'profile');
     }
-  }, [section, sections]);
+  }, [section, sections, effectiveRole, financeAccess.isPending]);
 
   const guardNavigation = (next: () => void) => {
     if (settingsGuard.current) settingsGuard.current(next);
@@ -218,15 +247,22 @@ export function AdminNavigator() {
       return;
     }
     guardNavigation(() => {
-      navigation.setParams({ section: undefined, view: undefined, orderId: undefined });
+      navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
       setSection(s);
       setCollapsedGroup(null);
+      if (s === 'stats') setStatisticsView('overview');
+      if (s === 'requests' && requestEntries[0]) setRequestView(requestEntries[0].key);
       if (!hasChildren) setDrawerOpen(false);
     });
   };
+  function selectStatistics(next: StatisticsView) {
+    if (next === statisticsView) return;
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+    setStatisticsView(next);
+  }
   function goToWorkspace(entry: WorkspaceEntry) {
     const change = () => {
-      navigation.setParams({ section: undefined, view: undefined, orderId: undefined });
+      navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
       setSection(entry.section);
       if (entry.section === 'menu') setMenuView(entry.key);
       if (entry.section === 'staff') setStaffView(entry.key);
@@ -241,7 +277,9 @@ export function AdminNavigator() {
       setCollapsedGroup(null);
       setDrawerOpen(false);
     };
-    if (entry.section === section && entry.key === view) setDrawerOpen(false);
+    // Statistics: a group stays selected while one of its report tabs is open.
+    const same = entry.section === section && (entry.section === 'stats' ? entry.key === statisticsView : entry.key === view);
+    if (same) setDrawerOpen(false);
     else guardNavigation(change);
   }
   const openDrawer = React.useCallback(() => setDrawerOpen(true), []);
@@ -254,7 +292,7 @@ export function AdminNavigator() {
     .onStart(() => { runOnJS(openDrawer)(); }), [drawerOpen, openDrawer, permanentMenu]);
 
   const openCashHandover = React.useCallback((date: string, employeeId: string) => {
-    navigation.setParams({ section: undefined, view: undefined, orderId: undefined });
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
     setCashHandover({ date, employeeId });
     setSection('finance');
     setFinanceView('cashHandover');
@@ -262,19 +300,26 @@ export function AdminNavigator() {
   }, [navigation]);
   const hasSection = !!current && current.key === section;
   const orderId = route.params?.orderId;
+  const ordersFilter = route.params?.ordersFilter;
   const staffTab = route.params?.view === 'waiter-report' ? 'waiter' : 'current';
+  const statisticsReport = statisticsView;
   const sectionContent = React.useMemo(() => (
-    section === 'profile' ? <ProfileScreen /> : !hasSection ? <Text style={{ padding: spacing.lg, color: colors.textMuted }} translate>Нет доступных разделов. Обратитесь к владельцу.</Text> : section === 'stats' ? (
-      statisticsView === 'taxes' ? <TaxReportScreen /> : <StatisticsScreen view={statisticsView} />
+    section === 'profile' ? <ProfileScreen /> : !hasSection ? <NoAccessScreen /> : section === 'stats' ? (
+      <View style={styles.flex}>
+        {statsGroup.reports.length > 0 ? <View style={styles.reportTabs}>
+          <WorkspaceTabs label="Отчёты статистики" value={statisticsReport} onChange={selectStatistics}
+            items={statsGroup.reports.map((report) => ({ key: report, label: STATISTICS_LABELS[report] }))} />
+        </View> : null}
+        {statisticsReport === 'taxes' ? <TaxReportScreen /> : <StatisticsScreen view={statisticsReport} />}
+      </View>
     ) : section === 'orders' ? (
-      <OrdersScreen initialOrderId={orderId} />
+      <OrdersScreen initialOrderId={orderId} initialFilter={ordersFilter} />
     ) : section === 'requests' ? (
       currentRequest?.key === 'refunds' ? <RefundQueuePage />
-        : currentRequest?.key === 'cancellations' ? <ItemCancellationQueuePage /> : null
-    ) : section === 'receipts' ? (
-      <ReceiptPrintsScreen initialOrderId={orderId} />
+        : currentRequest?.key === 'cancellations' ? <ItemCancellationQueuePage />
+          : currentRequest?.key === 'receipts' ? <ReceiptPrintsScreen initialOrderId={orderId} /> : <NoAccessScreen />
     ) : section === 'tables' ? (
-      <TablesScreen />
+      <TablesScreen view={tablesView} onViewChange={setTablesView} />
     ) : section === 'menu' ? (
       <MenuScreen view={currentMenu?.key ?? 'goods'} />
     ) : section === 'warehouse' ? (
@@ -292,22 +337,35 @@ export function AdminNavigator() {
       currentFinanceView ? <FinanceScreen view={currentFinanceView} handover={cashHandover} /> : null
     ) : section === 'settings' ? (
       settingsView === 'taxes' && canSection('settings') ? <TaxesScreen /> :
-        <SettingsScreen key={settingsView} view={settingsView} navigationGuard={settingsGuard} />
+        <SettingsScreen key={settingsView} view={settingsView} navigationGuard={settingsGuard} onOpenView={setSettingsView} />
     ) : null
-  ), [currentMenu?.key, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsView, currentFinanceView, currentRequest?.key, settingsView, canSection, cashHandover, openCashHandover]);
+  // selectStatistics only reads state that is already a dependency.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ), [currentMenu?.key, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
+    statsGroup, currentFinanceView, currentRequest?.key, settingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter]);
+
+  // PWA currentViewLabel: the open workspace names the page.
+  const viewLabel = section === 'stats' ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
+    : section === 'tables' ? tablesView !== 'list' ? 'Редактор столов' : undefined
+    : section === 'settings' ? settingsView === 'general' ? 'Общие настройки' : activeWorkspace?.label
+    : activeWorkspace?.label;
+  const pageTitle = section === 'profile' ? 'Личный кабинет' : current ? viewLabel ?? current.label : '';
+  const actions = <WorkspaceActionsSlot style={inlineActions ? styles.headerActions : styles.headerActionsRow} />;
 
   return (
     <GestureDetector gesture={edgeSwipe}>
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <OfflineBanner />
-      <View style={[styles.header, permanentMenu && { marginLeft: DRAWER_WIDTH }]}>
+      <View style={[styles.header, permanentMenu && { marginLeft: DRAWER_WIDTH, paddingHorizontal: spacing.xl }]}>
         <View style={styles.headerLeft}>
-          <FastPressable onPress={() => setDrawerOpen(true)} hitSlop={8} style={[styles.burger, permanentMenu && { display: 'none' }]} accessibilityLabel="Открыть меню">
-            <PwaIcon name="menu" size={22} color={colors.textSecondary} />
+          <FastPressable onPress={() => setDrawerOpen(true)} hitSlop={8} style={[styles.burger, permanentMenu && { display: 'none' }]} accessibilityLabel="Меню">
+            <PwaIcon name="menu" size={22} color={colors.textSecondary} strokeWidth={2} />
           </FastPressable>
-          <Text style={styles.headerTitle} numberOfLines={2} translate>{section === 'profile' ? 'Личный кабинет' : activeWorkspace?.label ?? current?.label ?? ''}</Text>
+          <HeaderTitle title={t(pageTitle)} large={permanentMenu} />
         </View>
+        {inlineActions ? actions : null}
         <ConnectionStatus />
+        {inlineActions ? null : actions}
       </View>
 
       <ScreenTransition style={[styles.body, permanentMenu && { marginLeft: DRAWER_WIDTH }]} transitionKey={section}>
@@ -335,8 +393,54 @@ export function AdminNavigator() {
   );
 }
 
+function HeaderTitle({ title, large }: { title: string; large: boolean }) {
+  const count = useWorkspaceHeaderCount();
+  return <View style={styles.titleRow}>
+    <Text style={[styles.headerTitle, large && styles.headerTitleLarge]} numberOfLines={2}>{title}</Text>
+    {count != null ? <Text style={styles.headerCount} accessibilityLabel={`Записей: ${count}`}>{count}</Text> : null}
+  </View>;
+}
+
+/** Пустое состояние при отсутствии доступа к разделу (PWA NoAccessScreen). */
+function NoAccessScreen() {
+  return <View style={styles.noAccess}>
+    <View style={styles.noAccessIcon}><AdminIcon name="lock" size={28} color={colors.textLight} /></View>
+    <Text style={styles.noAccessTitle} translate>У вас нет доступа к этому разделу</Text>
+    <Text style={styles.noAccessText} translate>Обратитесь к владельцу или администратору, чтобы открыть доступ.</Text>
+  </View>;
+}
+
 const DRAWER_WIDTH = 208;
 const DRAWER_TIMING = { duration: 160, easing: Easing.out(Easing.cubic) };
+
+/** PWA sidebar.css: the selected item's icon and label slide right with a springy bounce; the icon wiggles. */
+function NavLabel({ selected, icon, children }: { selected: boolean; icon?: React.ReactNode; children: React.ReactNode }) {
+  const reduceMotion = useReducedMotion();
+  const shift = useSharedValue(selected ? 6 : 0);
+  const scale = useSharedValue(1);
+  const rotate = useSharedValue(0);
+  const first = React.useRef(true);
+  React.useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    cancelAnimation(shift);
+    if (!selected) { shift.value = withTiming(0, { duration: 300, easing: Easing.bezier(0.3, 1.4, 0.5, 1) }); return; }
+    if (reduceMotion) { shift.value = 6; return; }
+    const ease = Easing.bezier(0.24, 0.74, 0.4, 1);
+    shift.value = withSequence(withTiming(10, { duration: 207, easing: ease }), withTiming(4, { duration: 124, easing: ease }),
+      withTiming(6, { duration: 129, easing: ease }));
+    scale.value = withSequence(withTiming(0.96, { duration: 0 }), withTiming(1.05, { duration: 207, easing: ease }),
+      withTiming(0.99, { duration: 124, easing: ease }), withTiming(1, { duration: 129, easing: ease }));
+    const wiggle = Easing.bezier(0.3, 0.7, 0.4, 1);
+    rotate.value = withSequence(withTiming(-14, { duration: 182, easing: wiggle }), withTiming(7, { duration: 156, easing: wiggle }),
+      withTiming(0, { duration: 182, easing: wiggle }));
+  }, [reduceMotion, rotate, scale, selected, shift]);
+  const labelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shift.value }, { scale: scale.value }] }));
+  const iconStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotate.value}deg` }] }));
+  return <Animated.View style={[styles.navLabelRow, labelStyle]}>
+    {icon ? <Animated.View style={iconStyle}>{icon}</Animated.View> : null}
+    {children}
+  </Animated.View>;
+}
 
 function AdminDrawer({
   visible,
@@ -355,7 +459,7 @@ function AdminDrawer({
 }: {
   visible: boolean;
   permanent?: boolean;
-  sections: { key: Section; label: string; icon: PwaIconName }[];
+  sections: { key: Section; label: string; icon: SectionIcon }[];
   current: Section;
   activeWorkspace?: WorkspaceEntry;
   collapsedGroup: Group | null;
@@ -438,12 +542,13 @@ function AdminDrawer({
           <View style={styles.drawerLogo}>
             <BrandLogo />
           </View>
-          <ScrollView style={styles.drawerNav} contentContainerStyle={styles.drawerNavContent}>
+          <ScrollView style={styles.drawerNav} contentContainerStyle={styles.drawerNavContent} accessibilityLabel="Разделы">
             {sections.map((s) => {
               const active = s.key === current;
               const entries = workspaces[s.key as Group] ?? [];
               const expanded = !!entries.length && active && collapsedGroup !== s.key;
               const selected = active && !entries.length;
+              const tint = selected ? colors.white : colors.textSecondary;
               return (
                 <Animated.View key={s.key} layout={submenuLayout}>
                   <FastPressable
@@ -452,8 +557,9 @@ function AdminDrawer({
                     onPress={() => onSelect(s.key)}
                     style={[styles.navItem, selected && styles.navItemActive]}
                   >
-                    <PwaIcon name={s.icon} size={18} color={selected ? colors.white : colors.textSecondary} />
-                    <Text style={[styles.navLabel, selected && styles.navLabelActive]} translate>{s.label}</Text>
+                    <NavLabel selected={selected} icon={<SectionGlyph icon={s.icon} color={tint} />}>
+                      <Text style={[styles.navLabel, selected && styles.navLabelActive]} translate>{s.label}</Text>
+                    </NavLabel>
                   </FastPressable>
                   {expanded && <View style={styles.navChildren}>
                     {entries.map((entry) => {
@@ -461,7 +567,9 @@ function AdminDrawer({
                       return <FastPressable key={entry.key} accessibilityRole="button" accessibilityState={{ selected: currentPage }}
                         onPress={() => onSelectWorkspace(entry)}
                         style={[styles.navChild, currentPage && styles.navItemActive]}>
-                        <Text style={[styles.navChildLabel, currentPage && styles.navChildLabelActive]} translate>{entry.label}</Text>
+                        <NavLabel selected={currentPage}>
+                          <Text style={[styles.navChildLabel, currentPage && styles.navChildLabelActive]} translate>{entry.label}</Text>
+                        </NavLabel>
                       </FastPressable>;
                     })}
                   </View>}
@@ -469,19 +577,8 @@ function AdminDrawer({
               );
             })}
           </ScrollView>
-          <View style={styles.drawerFooter}>
-            <FastPressable onPress={() => onSelect('profile')} accessibilityLabel="Личный кабинет" accessibilityRole="button"
-              accessibilityState={{ selected: current === 'profile' }} style={styles.navItem}>
-              <PwaIcon name="user" size={18} color={colors.textSecondary} />
-              <Text style={styles.navLabel} numberOfLines={1}>{profileName ?? 'Профиль'}</Text>
-            </FastPressable>
-            <WorkspaceSwitcher beforeSwitch={onSwitchWorkspace} />
-            <FastPressable onPress={onLogout} style={styles.navItem}>
-              <PwaIcon name="logout" size={18} color={colors.textSecondary} />
-              <Text style={styles.navLabel} translate>Выйти</Text>
-            </FastPressable>
-            <Text style={{ fontSize: 11, lineHeight: 16, textAlign: 'center', color: colors.textLight, marginTop: 8 }}>v{Constants.expoConfig?.version ?? '0.2.1'}</Text>
-          </View>
+          <View style={styles.links}><WorkspaceSwitcher beforeSwitch={onSwitchWorkspace} /></View>
+          <SidebarProfile name={profileName} onOpenProfile={() => onSelect('profile')} onLogout={onLogout} />
         </SafeAreaView>
       </Animated.View>
       </GestureDetector>
@@ -489,23 +586,68 @@ function AdminDrawer({
   );
 }
 
+/** PWA SidebarProfile: avatar + name; the menu above holds the theme, the personal account and logout. */
+function SidebarProfile({ name, onOpenProfile, onLogout }: { name?: string; onOpenProfile: () => void; onLogout: () => void }) {
+  const t = useT();
+  const [open, setOpen] = React.useState(false);
+  const menuSurface = useThemedStyle(styles.profileMenu);
+  const caption = name?.trim() || t('Профиль');
+  return <View style={styles.profile}>
+    {open ? <View style={menuSurface} accessibilityLabel={t('Профиль')}>
+      <View style={styles.profileTheme}><ThemeSwitch /></View>
+      <FastPressable style={styles.profileAction} accessibilityRole="button" onPress={() => { setOpen(false); onOpenProfile(); }}>
+        <PwaIcon name="adminStaff" size={20} color={colors.textSecondary} />
+        <Text style={styles.profileActionText} translate>Личный кабинет</Text>
+      </FastPressable>
+      <View style={styles.profileDivider} />
+      <FastPressable style={styles.profileAction} accessibilityRole="button" onPress={onLogout}>
+        <PwaIcon name="logout" size={20} color={colors.textSecondary} />
+        <Text style={styles.profileActionText} translate>Выйти</Text>
+      </FastPressable>
+    </View> : null}
+    <FastPressable accessibilityRole="button" accessibilityLabel="Профиль" accessibilityState={{ expanded: open }}
+      onPress={() => setOpen((value) => !value)} style={[styles.profileButton, open && styles.profileButtonOpen]}>
+      <View style={styles.avatar}><Text style={styles.avatarText}>{Array.from(caption)[0]?.toLocaleUpperCase()}</Text></View>
+      <Text style={styles.profileName} numberOfLines={1}>{caption}</Text>
+      <View style={open ? styles.chevronOpen : undefined}><PwaIcon name="chevronDown" size={15} color={colors.textMuted} strokeWidth={1.5} /></View>
+    </FastPressable>
+    <Text style={styles.version}>v{Constants.expoConfig?.version ?? '0.2.1'}</Text>
+  </View>;
+}
+
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   safe: { flex: 1, backgroundColor: colors.background },
   staffPage: { padding: spacing.lg, paddingBottom: spacing.xxl },
+  reportTabs: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, backgroundColor: colors.background },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 64,
+    columnGap: spacing.md,
+    rowGap: spacing.md,
+    minHeight: 64,
     backgroundColor: colors.white,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
   },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0, flex: 1 },
-  burger: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', marginLeft: -6 },
-  headerTitle: { fontSize: fontSize.xl, fontWeight: '600', color: colors.textPrimary },
+  headerActions: { flexShrink: 1, justifyContent: 'flex-end' },
+  headerActionsRow: { width: '100%' },
+  burger: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', marginLeft: -4, borderRadius: 8 },
+  titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md, minWidth: 0, flexShrink: 1 },
+  headerTitle: { fontSize: fontSize.xl, lineHeight: 28, fontWeight: '600', color: colors.textPrimary, flexShrink: 1 },
+  headerTitleLarge: { fontSize: fontSize.xxl, lineHeight: 32 },
+  headerCount: { fontSize: 13, color: colors.textLight },
   body: { flex: 1 },
+
+  noAccess: { alignItems: 'center', justifyContent: 'center', gap: spacing.md, paddingVertical: 96, paddingHorizontal: spacing.lg },
+  noAccessIcon: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
+  noAccessTitle: { fontSize: 16, fontWeight: '500', color: colors.textPrimary, textAlign: 'center' },
+  noAccessText: { maxWidth: 320, fontSize: 14, color: colors.textMuted, textAlign: 'center' },
 
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.4)' },
   drawer: {
@@ -524,17 +666,32 @@ const styles = StyleSheet.create({
   navItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
   },
+  navLabelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   navItemActive: { backgroundColor: colors.primary },
   navLabel: { fontSize: fontSize.base, fontWeight: '500', color: colors.textSecondary },
   navChildren: { gap: 2, marginTop: 6, marginBottom: 8 },
-  navChild: { borderRadius: radius.sm, minHeight: 40, justifyContent: 'center', paddingLeft: 34, paddingRight: spacing.sm, paddingVertical: spacing.sm },
+  navChild: { borderRadius: radius.sm, minHeight: 37, justifyContent: 'center', paddingLeft: 34, paddingRight: spacing.sm, paddingVertical: spacing.sm },
   navChildLabel: { fontSize: fontSize.sm, lineHeight: 21, color: colors.textSecondary },
   navChildLabelActive: { color: colors.white, fontWeight: '500' },
   navLabelActive: { color: colors.white },
-  drawerFooter: { borderTopWidth: 1, borderTopColor: colors.border, padding: spacing.md },
+  links: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
+  profile: { borderTopWidth: 1, borderTopColor: colors.border, padding: spacing.md },
+  profileMenu: { position: 'absolute', left: spacing.md, right: spacing.md, bottom: '100%', marginBottom: spacing.sm, zIndex: 30,
+    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.card, padding: spacing.sm,
+    shadowColor: '#0F172A', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
+  profileTheme: { paddingHorizontal: spacing.sm },
+  profileAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm },
+  profileActionText: { fontSize: fontSize.sm, color: colors.textSecondary },
+  profileDivider: { height: 1, backgroundColor: colors.border, marginVertical: 4 },
+  profileButton: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: radius.md, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm },
+  profileButtonOpen: { backgroundColor: colors.background },
+  avatar: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
+  avatarText: { fontSize: 15, fontWeight: '600', color: colors.white },
+  profileName: { flex: 1, minWidth: 0, fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
+  chevronOpen: { transform: [{ rotate: '180deg' }] },
+  version: { fontSize: 11, lineHeight: 16, textAlign: 'center', color: colors.textLight, marginTop: 8 },
 });

@@ -4,6 +4,7 @@ import * as Sharing from 'expo-sharing';
 import { Button } from '@/components/ui';
 import { api, apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
+import { WarehouseToolButton } from './WarehouseUiKit';
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -21,7 +22,24 @@ function encodeWorkbook(data: ArrayBuffer) {
   return chunks.join('') + chunk;
 }
 
-export function WarehouseWorkbook({ url, filename, disabled }: { url: string; filename: string; disabled?: boolean }) {
+/** Downloads a server workbook (GET, or POST when a body is given) and opens the share sheet. */
+export async function shareWarehouseWorkbook({ url, filename, body }: { url: string; filename: string; body?: unknown }) {
+  const directory = FileSystem.cacheDirectory;
+  if (!directory || !(await Sharing.isAvailableAsync())) throw new Error('Экспорт файлов недоступен на этом устройстве');
+  const { data } = body === undefined
+    ? await api.get<ArrayBuffer>(url, { responseType: 'arraybuffer' })
+    : await api.post<ArrayBuffer>(url, body, { responseType: 'arraybuffer' });
+  const path = directory + filename.replace(/[\\/:*?"<>|]/g, '_');
+  await FileSystem.writeAsStringAsync(path, encodeWorkbook(data), { encoding: FileSystem.EncodingType.Base64 });
+  await Sharing.shareAsync(path, {
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    UTI: 'org.openxmlformats.spreadsheetml.sheet', dialogTitle: 'Экспорт отчёта',
+  });
+}
+
+export function WarehouseWorkbook({ url, filename, disabled, body, label = 'Экспорт', iconOnly = false }: {
+  url: string; filename: string; disabled?: boolean; body?: unknown; label?: string; iconOnly?: boolean;
+}) {
   const push = useNotifications((state) => state.push);
   const inFlight = useRef(false);
   const [loading, setLoading] = useState(false);
@@ -30,15 +48,7 @@ export function WarehouseWorkbook({ url, filename, disabled }: { url: string; fi
     inFlight.current = true;
     setLoading(true);
     try {
-      const directory = FileSystem.cacheDirectory;
-      if (!directory || !(await Sharing.isAvailableAsync())) throw new Error('Экспорт файлов недоступен на этом устройстве');
-      const { data } = await api.get<ArrayBuffer>(url, { responseType: 'arraybuffer' });
-      const path = directory + filename;
-      await FileSystem.writeAsStringAsync(path, encodeWorkbook(data), { encoding: FileSystem.EncodingType.Base64 });
-      await Sharing.shareAsync(path, {
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        UTI: 'org.openxmlformats.spreadsheetml.sheet', dialogTitle: 'Экспорт отчёта',
-      });
+      await shareWarehouseWorkbook({ url, filename, body });
     } catch (error) {
       push({ message: apiError(error), type: 'error', at: new Date().toISOString() });
     } finally {
@@ -46,5 +56,6 @@ export function WarehouseWorkbook({ url, filename, disabled }: { url: string; fi
       setLoading(false);
     }
   }
-  return <Button icon="export" title="Экспорт" variant="secondary" size="md" disabled={disabled} loading={loading} onPress={() => void download()} />;
+  if (iconOnly) return <WarehouseToolButton icon="export" label={label} disabled={disabled} loading={loading} onPress={() => void download()} />;
+  return <Button icon="export" title={label} variant="secondary" size="md" disabled={disabled} loading={loading} onPress={() => void download()} />;
 }

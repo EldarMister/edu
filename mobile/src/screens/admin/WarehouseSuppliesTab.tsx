@@ -7,236 +7,263 @@ import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
 import { Button, Card } from '@/components/ui';
-import { DateField } from '@/components/DateField';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import {
   purchaseNumber, purchaseWorkbookUrl, useIngredients, usePurchase, usePurchases, useWarehouseSuppliers,
   type Purchase, type PurchaseListFilter, type WarehouseLocation,
 } from '@/services/api/warehouse';
+import { purchasePaymentLabels, type PurchasePaymentStatus } from '@/services/api/warehousePurchasing';
 import { colors, radius, spacing } from '@/theme';
 import { balanceMoney, balanceQuantity } from '@/utils/warehouseBalance';
-import { warehouseLocalTime, warehouseReportRange, warehouseTimeDisplay, type WarehousePeriod } from '@/utils/warehouseTiming';
-import { isAllowedDate, parseIsoDate } from '@/utils/calendarDate';
+import { formatDocumentListDate } from './WarehouseDocumentRegister';
 import { PurchaseEditor } from './WarehousePurchaseEditor';
+import { WarehouseColumnButton, WarehouseFilters, visibleWarehouseColumns } from './WarehouseFilters';
+import { useWarehouseListPeriod } from './WarehouseListPeriod';
 import { WarehouseMultiSelect } from './WarehouseMultiSelect';
+import { WarehouseRowIconButton, WarehouseStatusChip, WarehouseToolButton } from './WarehouseUiKit';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
+import { printWarehouseTable } from './warehouseMovementPrint';
 
 const PAGE_SIZE = 25;
-const columns = [
-  { value: 'number', label: '№', width: 92 },
-  { value: 'date', label: 'Дата', width: 124 },
-  { value: 'supplier', label: 'Поставщик', width: 130 },
-  { value: 'warehouse', label: 'Склад', width: 115 },
-  { value: 'products', label: 'Товары', width: 152 },
-  { value: 'note', label: 'Комментарий', width: 160 },
-  { value: 'status', label: 'Статус', width: 110 },
-  { value: 'totalAmount', label: 'Сумма', width: 105 },
-] as const;
-type Column = typeof columns[number]['value'];
-const defaults: Column[] = columns.map(({ value }) => value);
-const statuses = [
-  { value: '', label: 'Все статусы' }, { value: 'completed', label: 'Проведённые' },
-  { value: 'draft', label: 'Черновики' }, { value: 'cancelled', label: 'Отменённые' },
+const supplyColumns = {
+  number: { label: '№', width: 70 },
+  date: { label: 'Дата', width: 150 },
+  supplier: { label: 'Поставщик', width: 140 },
+  warehouse: { label: 'Склад', width: 120 },
+  fundingAccounts: { label: 'Счёт', width: 130 },
+  products: { label: 'Товары', width: 170 },
+  note: { label: 'Комментарий', width: 140 },
+  status: { label: 'Статус', width: 115 },
+  totalAmount: { label: 'Сумма', width: 110 },
+  paymentStatus: { label: 'Оплата', width: 130 },
+  paidAmount: { label: 'Оплачено', width: 110 },
+  debtAmount: { label: 'Задолженность', width: 125 },
+};
+type Column = keyof typeof supplyColumns;
+const allColumns = Object.keys(supplyColumns) as Column[];
+const defaultColumns: Column[] = ['number', 'date', 'supplier', 'warehouse', 'fundingAccounts', 'products', 'note', 'status', 'totalAmount', 'paymentStatus', 'debtAmount'];
+const moneyColumns: Column[] = ['totalAmount', 'paidAmount', 'debtAmount'];
+const states = [
+  { value: '', label: 'Все статусы' }, { value: 'draft', label: 'Черновики' },
+  { value: 'completed', label: 'Проведённые' }, { value: 'cancelled', label: 'Отменённые' },
 ];
-const periods: { value: WarehousePeriod; label: string }[] = [
-  { value: 'today', label: 'Сегодня' },
-  { value: 'yesterday', label: 'Вчера' }, { value: 'week', label: 'Последние 7 дней' },
-  { value: 'month', label: 'Последние 30 дней' }, { value: 'currentMonth', label: 'Этот месяц' },
-  { value: 'lastMonth', label: 'Прошлый месяц' }, { value: 'all', label: 'За всё время' },
-  { value: 'custom', label: 'Выбрать период' },
-];
+const paymentStates = [{ value: '', label: 'Любая оплата' },
+  ...Object.entries(purchasePaymentLabels).map(([value, label]) => ({ value, label }))];
+const purchaseStatus = (status: string) => status === 'draft' ? 'Черновик' : status === 'completed' ? 'Проведена' : 'Отменена';
 const uniqueOptions = (values: (string | null | undefined)[]) => [...new Set(values.filter((value): value is string => !!value))]
   .sort((a, b) => a.localeCompare(b, 'ru')).map((value) => ({ value, label: value, translate: false }));
+type Opened = { id: string | null; correcting?: boolean; importInvoice?: boolean; payment?: boolean };
 
 export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWarehouse, locationName, onResetWarehouse }: {
   warehouseId?: string; warehouseFilter?: ReactNode; defaultWarehouse?: WarehouseLocation;
   locationName: (id?: string | null) => string; onResetWarehouse: () => void;
 }) {
-  const { canAction } = usePermissions();
-  const canEdit = canAction('warehouseReceive') && canAction('warehouseCosts');
+  const { canAction, canEditSection, canSection } = usePermissions();
+  const canEdit = canEditSection('warehouse') && canAction('warehouseReceive') && canAction('warehouseCosts');
+  const canExport = canAction('warehouseCosts') && canAction('exportReports');
+  const allowedColumns = canSection('finance') ? allColumns : allColumns.filter((key) => key !== 'fundingAccounts');
+  const resetColumns = canSection('finance') ? defaultColumns : defaultColumns.filter((key) => key !== 'fundingAccounts');
   const wide = useWindowDimensions().width >= 1024;
   const [page, setPage] = useState(1);
-  const [opened, setOpened] = useState<{ id: string | null; correcting?: boolean } | null>(null);
+  const [opened, setOpened] = useState<Opened | null>(null);
   const [expanded, setExpanded] = useState(new Set<string>());
   const [search, setSearch] = useState('');
   const [selectedSuppliers, setSelectedSuppliers] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [status, setStatus] = useState('');
-  const [showStatus, setShowStatus] = useState(false);
-  const [period, setPeriod] = useState<WarehousePeriod>('all');
-  const [custom, setCustom] = useState({ from: '', to: '' });
+  const [paymentStatus, setPaymentStatus] = useState('');
   const [ascending, setAscending] = useState(false);
-  const [selectedColumns, setSelectedColumns] = useColumnPreference('warehouse-supplies', defaults);
-  const today = warehouseLocalTime().date;
-  const range = warehouseReportRange(period, new Date(), custom);
-  const validDates = period !== 'custom'
-    || isAllowedDate(custom.from, undefined, custom.to || today) && isAllowedDate(custom.to, custom.from, today);
+  const [printError, setPrintError] = useState('');
+  const resetPage = () => { setPage(1); setExpanded(new Set()); };
+  const period = useWarehouseListPeriod('all', 'Период', resetPage);
+  const [savedColumns, saveColumns] = useColumnPreference<Column>('warehouse-supplies', []);
+  const columns = visibleWarehouseColumns(savedColumns, resetColumns, allowedColumns);
   const filters: PurchaseListFilter = {
-    ...range, search: search.trim() || undefined, warehouseId, status: status || undefined,
-    suppliers: selectedSuppliers, categories: selectedCategories, dateSort: ascending ? 'asc' : 'desc',
+    from: period.range.dateFrom, to: period.range.dateTo, search: search.trim() || undefined, warehouseId, status: status || undefined,
+    paymentStatus: paymentStatus || undefined, suppliers: selectedSuppliers, categories: selectedCategories, dateSort: ascending ? 'asc' : 'desc',
   };
-  const query = usePurchases(filters, validDates);
+  const query = usePurchases(filters);
   const suppliers = useWarehouseSuppliers();
   const items = useIngredients('');
-  const records = validDates ? query.data ?? [] : [];
-  const filtered = search || status || warehouseId || period !== 'all' || selectedSuppliers.length || selectedCategories.length;
-  const actualColumns = columns.filter(({ value }) => value === 'number' || selectedColumns.includes(value));
-  const selectedTotal = selectedColumns.includes('totalAmount');
+  const records = query.data ?? [];
+  const filtered = !!(search || status || paymentStatus || warehouseId || period.active || selectedSuppliers.length || selectedCategories.length);
   const pages = Math.max(1, Math.ceil(records.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages);
-  const currentRows = records.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const update = <T,>(setter: (value: T) => void) => (value: T) => {
-    setter(value);
-    setPage(1);
-    setExpanded(new Set());
+  const offset = (currentPage - 1) * PAGE_SIZE;
+  const currentRows = records.slice(offset, offset + PAGE_SIZE);
+  const totals = {
+    totalAmount: records.reduce((sum, purchase) => sum + Math.round(purchase.totalAmount * 100), 0) / 100,
+    paidAmount: records.reduce((sum, purchase) => sum + Math.round((purchase.paidAmount ?? 0) * 100), 0) / 100,
+    debtAmount: records.reduce((sum, purchase) => sum + Math.round((purchase.debtAmount ?? 0) * 100), 0) / 100,
   };
-  function choosePeriod(next: WarehousePeriod) {
-    if (next === 'custom' && !custom.from && !custom.to) {
-      const startingRange = period === 'all' ? warehouseReportRange('month') : range;
-      setCustom({ from: startingRange.from ?? today, to: startingRange.to ?? today });
-    }
-    update(setPeriod)(next);
-  }
+  const incomplete = records.some((purchase) => purchase.paymentStatus === 'untracked');
+  const hasRecordedSettlement = records.some((purchase) => purchase.paidAmount != null);
+  const update = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); resetPage(); };
 
-  function cell(purchase: Purchase, key: Column) {
+  function cell(purchase: Purchase, key: Column): string {
     switch (key) {
-      case 'number': return purchaseNumber(purchase.number);
-      case 'date': return warehouseTimeDisplay(purchase.effectiveAt ?? purchase.date);
+      case 'number': return String(purchase.number);
+      case 'date': return formatDocumentListDate(purchase.effectiveAt ?? purchase.postedAt ?? purchase.date);
       case 'supplier': return purchase.supplier;
       case 'warehouse': return locationName(purchase.warehouseId);
+      case 'fundingAccounts': return purchase.fundingAccounts?.join(', ') || '—';
       case 'products': return purchase.productNames?.length
-        ? purchase.productNames.join(', ') + (purchase.itemsCount > purchase.productNames.length ? '…' : '')
-        : '—';
+        ? purchase.productNames.join(', ') + (purchase.itemsCount > purchase.productNames.length ? '…' : '') : '—';
       case 'note': return purchase.note || '—';
-      case 'status': return purchase.status === 'completed' ? 'Проведена' : purchase.status === 'draft' ? 'Черновик' : 'Отменена';
+      case 'status': return purchaseStatus(purchase.status);
       case 'totalAmount': return balanceMoney(purchase.totalAmount);
+      case 'paymentStatus': return purchase.paymentStatus ? purchasePaymentLabels[purchase.paymentStatus as PurchasePaymentStatus] : '—';
+      case 'paidAmount': return purchase.paidAmount == null ? '—' : balanceMoney(purchase.paidAmount);
+      case 'debtAmount': return purchase.debtAmount == null ? '—' : balanceMoney(purchase.debtAmount);
     }
   }
-
+  function footerText(key: Column) {
+    if (key === 'totalAmount') return balanceMoney(totals.totalAmount);
+    if (key !== 'paidAmount' && key !== 'debtAmount') return '';
+    return hasRecordedSettlement ? balanceMoney(totals[key]) : '—';
+  }
+  const footerNote = (key: Column) => incomplete && hasRecordedSettlement && (key === 'paidAmount' || key === 'debtAmount')
+    ? <Text style={styles.muted} translate>По сверенным</Text> : null;
   function toggleLines(id: string) {
     setExpanded((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(id)) next.delete(id); else next.add(id);
       return next;
     });
   }
-  function actions(purchase: Purchase) {
-    const isExpanded = expanded.has(purchase.id);
-    return <View style={styles.actions}>
-      <FastPressable style={styles.linkAction} accessibilityRole="button" accessibilityState={{ expanded: isExpanded }}
-        onPress={() => toggleLines(purchase.id)}>
-        <Text style={[styles.link, isExpanded && styles.strong]} translate>Детали</Text>
-      </FastPressable>
-      {canEdit && purchase.status !== 'cancelled' && <FastPressable style={styles.linkAction} accessibilityRole="button"
-        accessibilityLabel={'Редактировать поставку ' + purchase.number}
-        onPress={() => setOpened({ id: purchase.id, correcting: purchase.status === 'completed' })}>
-        <Text style={styles.link} translate>Ред.</Text>
-      </FastPressable>}
-    </View>;
+  function printList() {
+    setPrintError('');
+    const totalsLabel = columns.filter((key) => moneyColumns.includes(key)).map((key) =>
+      `${supplyColumns[key].label} — ${footerText(key)}${incomplete && hasRecordedSettlement && key !== 'totalAmount' ? ' (по сверенным)' : ''}`);
+    void printWarehouseTable('Поставки', `Документов — ${records.length}`, columns.map((key) => supplyColumns[key].label),
+      records.map((purchase) => columns.map((key) => cell(purchase, key))), { title: 'Итого', text: totalsLabel.join('\n') })
+      .catch((error) => setPrintError(apiError(error)));
   }
+  const actions = (purchase: Purchase) => <View style={styles.rowActions}>
+    <WarehouseRowIconButton icon="details" label={`Детали поставки ${purchase.number}`} expanded={expanded.has(purchase.id)}
+      onPress={() => toggleLines(purchase.id)} />
+    {canEdit && purchase.status !== 'cancelled' ? <WarehouseRowIconButton icon="edit" label={`Редактировать поставку ${purchase.number}`}
+      onPress={() => setOpened({ id: purchase.id, correcting: purchase.status === 'completed' })} /> : null}
+  </View>;
+  const valueCell = (purchase: Purchase, key: Column) => key === 'status'
+    ? <WarehouseStatusChip status={purchase.status}>{cell(purchase, key)}</WarehouseStatusChip>
+    : <Text numberOfLines={2} style={[styles.value, moneyColumns.includes(key) && styles.money]}>{cell(purchase, key)}</Text>;
 
-  return <Card style={styles.surface}>
-    <View style={styles.toolbar}>
+  return <View style={styles.stack}>
+    <View style={styles.header}>
+      {query.isSuccess ? <Text style={styles.muted}>Всего: {records.length}</Text> : <View />}
       <View style={styles.actions}>
-        <WarehouseMultiSelect label="Столбцы" value={selectedColumns.filter((value) => value !== 'number')}
-          options={columns.filter((column) => column.value !== 'number').map(({ value, label }) => ({ value, label }))}
-          style={styles.control} onChange={(value) => setSelectedColumns(['number', ...value])} />
-        {canEdit && canAction('exportReports') && <WarehouseWorkbook disabled={!validDates}
-          url={purchaseWorkbookUrl(filters, actualColumns.map(({ value }) => value))} filename="Поставки.xlsx" />}
-        <Select title="Период поставок" value={period} options={periods} onChange={choosePeriod} style={styles.control} />
-        {canEdit && <Button title="Добавить" size="md" disabled={!defaultWarehouse} onPress={() => setOpened({ id: null })} />}
+        <WarehouseColumnButton columns={columns} available={allowedColumns} resetColumns={resetColumns}
+          label={(key) => supplyColumns[key].label}
+          onChange={(next) => saveColumns(next.join(',') === resetColumns.join(',') ? [] : next)} />
+        {canExport ? <WarehouseWorkbook iconOnly label="Экспорт" url={purchaseWorkbookUrl(filters, columns)} filename="Поставки.xlsx" /> : null}
+        {canEdit ? <FastPressable accessibilityRole="button" style={styles.importTool} disabled={!defaultWarehouse}
+          onPress={() => setOpened({ id: null, importInvoice: true })}>
+          <PwaIcon name="import" size={18} color={colors.textSecondary} />
+          <Text style={styles.value} translate>Импорт с ИИ</Text>
+        </FastPressable> : null}
+        {canExport ? <WarehouseToolButton icon="adminPrinter" label="Печать" disabled={!query.isSuccess || !records.length} onPress={printList} /> : null}
+        {canEdit ? <Button title="Добавить" size="md" disabled={!defaultWarehouse} onPress={() => setOpened({ id: null })} /> : null}
       </View>
-      <View style={styles.search}>
-        <PwaIcon name="search" size={15} color={colors.textMuted} />
-        <TextInput accessibilityLabel="Поиск поставок" maxLength={160} placeholder="Быстрый поиск" style={styles.searchInput}
-          value={search} onChangeText={update(setSearch)} />
-      </View>
-      <View style={styles.actions}>
-        <WarehouseMultiSelect label="Поставщик" value={selectedSuppliers} style={styles.control}
-          options={uniqueOptions([...selectedSuppliers, ...(suppliers.data ?? []).map((entry) => entry.name), ...records.map((entry) => entry.supplier)])}
-          onChange={update(setSelectedSuppliers)} />
-        {warehouseFilter}
-        <WarehouseMultiSelect label="Категории" value={selectedCategories} style={styles.control}
-          options={uniqueOptions([...selectedCategories, ...(items.data ?? []).map((entry) => entry.category)])} onChange={update(setSelectedCategories)} />
-        {showStatus || status ? <View style={styles.actions}>
-          <Select title="Статус" value={status} options={statuses} onChange={update(setStatus)} style={styles.control} />
-          <FastPressable style={styles.linkAction} accessibilityRole="button" accessibilityLabel="Убрать фильтр статуса"
-            onPress={() => { setShowStatus(false); update(setStatus)(''); }}><Text style={styles.muted}>×</Text></FastPressable>
-        </View> : <Select title="Добавить фильтр поставки" placeholder="+ Фильтр" value="" style={styles.control}
-          options={[{ value: 'status', label: 'Статус' }]} onChange={() => setShowStatus(true)} />}
-      </View>
-      {period === 'custom' ? <View style={styles.actions}>
-        <DateField label="С даты" value={custom.from} containerStyle={styles.filter}
-          maximumDate={parseIsoDate(custom.to || today) ?? undefined}
-          onChangeText={(from) => update(setCustom)({ ...custom, from })} />
-        <DateField label="По дату" value={custom.to} containerStyle={styles.filter}
-          minimumDate={parseIsoDate(custom.from) ?? undefined} maximumDate={parseIsoDate(today) ?? undefined}
-          onChangeText={(to) => update(setCustom)({ ...custom, to })} />
-      </View> : null}
-      {filtered ? <FastPressable accessibilityRole="button" style={styles.linkAction} onPress={() => {
-        setSearch(''); setSelectedSuppliers([]); setSelectedCategories([]); setStatus(''); setShowStatus(false); setPeriod('all');
-        setCustom({ from: '', to: '' }); onResetWarehouse(); setPage(1); setExpanded(new Set());
-      }}><Text style={styles.link} translate>Сбросить всё</Text></FastPressable> : null}
     </View>
-    {!validDates ? <Text style={styles.empty} translate>Укажите начало и конец периода.</Text>
-      : query.isPending ? <ActivityIndicator color={colors.primary} />
-      : query.isError ? <View style={styles.toolbar}>
-        <Text style={styles.error} accessibilityRole="alert">{apiError(query.error)}</Text>
-        <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />
-      </View> : <>
-        {!records.length ? <Text style={styles.empty} translate>{filtered ? 'Поставки не найдены' : 'Поставок пока нет.'}</Text> : null}
-        {wide && currentRows.length > 0 ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
-          <View>
-            <View style={styles.tableRow}>
-              {actualColumns.map(({ value, label, width }) => value === 'date'
-                ? <FastPressable key={value} accessibilityRole="button" style={{ width }} onPress={() => update(setAscending)(!ascending)}>
-                  <Text style={styles.muted}>Дата {ascending ? '↑' : '↓'}</Text>
-                </FastPressable>
-                : <Text key={value} style={[styles.muted, { width }]} translate>{label}</Text>)}
-              <View style={styles.tableActions} />
-            </View>
-            {currentRows.map((purchase) => <View key={purchase.id}>
+    <Card style={styles.surface}>
+      <View style={styles.toolbar}>
+        <WarehouseFilters view="supplies" filters={[
+          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter, clear: period.active ? period.reset : undefined },
+          { key: 'warehouse', label: 'Склад', defaultVisible: true, control: warehouseFilter, clear: warehouseId ? () => { onResetWarehouse(); resetPage(); } : undefined },
+          { key: 'supplier', label: 'Поставщик', defaultVisible: true, clear: selectedSuppliers.length ? () => update(setSelectedSuppliers)([]) : undefined,
+            control: <WarehouseMultiSelect label="Поставщик" value={selectedSuppliers} style={styles.control} onChange={update(setSelectedSuppliers)}
+              options={uniqueOptions([...selectedSuppliers, ...(suppliers.data ?? []).map((entry) => entry.name), ...records.map((entry) => entry.supplier)])} /> },
+          { key: 'category', label: 'Категории', clear: selectedCategories.length ? () => update(setSelectedCategories)([]) : undefined,
+            control: <WarehouseMultiSelect label="Категории" value={selectedCategories} style={styles.control} onChange={update(setSelectedCategories)}
+              options={uniqueOptions([...selectedCategories, ...(items.data ?? []).map((entry) => entry.category)])} /> },
+          { key: 'payment', label: 'Оплата поставки', clear: paymentStatus ? () => update(setPaymentStatus)('') : undefined,
+            control: <Select title="Оплата поставки" value={paymentStatus} options={paymentStates} style={styles.control} onChange={update(setPaymentStatus)} /> },
+          { key: 'status', label: 'Статус поставки', clear: status ? () => update(setStatus)('') : undefined,
+            control: <Select title="Статус поставки" value={status} options={states} style={styles.control} onChange={update(setStatus)} /> },
+        ]} />
+        <View style={styles.search}>
+          <PwaIcon name="search" size={15} color={colors.textMuted} />
+          <TextInput accessibilityLabel="Поиск поставок" maxLength={160} placeholder="Быстрый поиск" style={styles.searchInput}
+            value={search} onChangeText={update(setSearch)} />
+        </View>
+        {filtered ? <FastPressable accessibilityRole="button" style={styles.linkAction} onPress={() => {
+          setSearch(''); setSelectedSuppliers([]); setSelectedCategories([]); setStatus(''); setPaymentStatus('');
+          period.reset(); onResetWarehouse(); resetPage();
+        }}><Text style={styles.link} translate>Сбросить всё</Text></FastPressable> : null}
+      </View>
+      {printError ? <Text accessibilityRole="alert" style={[styles.error, styles.toolbar]}>{printError}</Text> : null}
+      {query.isPending ? <ActivityIndicator color={colors.primary} style={styles.loading} />
+        : query.isError ? <View style={styles.toolbar}>
+          <Text style={styles.error} accessibilityRole="alert">{apiError(query.error)}</Text>
+          <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />
+        </View> : !records.length ? <Text style={styles.empty} translate>{filtered ? 'Поставки не найдены. Измените поиск или фильтры.' : 'Поставок пока нет.'}</Text>
+        : <>
+          {wide ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
+            <View>
               <View style={styles.tableRow}>
-                {actualColumns.map(({ value, width }) => value === 'number'
-                  ? <FastPressable accessibilityRole="button" key={value} style={{ width }} onPress={() => setOpened({ id: purchase.id })}>
-                    <Text style={styles.link}>{cell(purchase, value)}</Text></FastPressable>
-                  : <Text key={value} numberOfLines={2} style={[styles.value, { width, paddingRight: spacing.sm }]}>{cell(purchase, value)}</Text>)}
-                <View style={styles.tableActions}>{actions(purchase)}</View>
+                {columns.map((key) => key === 'date'
+                  ? <FastPressable key={key} accessibilityRole="button" style={[styles.cell, { width: supplyColumns[key].width }]} onPress={() => update(setAscending)(!ascending)}>
+                    <Text style={styles.muted}>Дата {ascending ? '↑' : '↓'}</Text>
+                  </FastPressable>
+                  : <Text key={key} style={[styles.muted, styles.cell, { width: supplyColumns[key].width }, moneyColumns.includes(key) && styles.money]} translate>{supplyColumns[key].label}</Text>)}
+                <View style={styles.tableActions} />
               </View>
+              {currentRows.map((purchase) => <View key={purchase.id}>
+                <View style={[styles.tableRow, expanded.has(purchase.id) && styles.expandedRow]}>
+                  {columns.map((key) => key === 'number'
+                    ? <FastPressable accessibilityRole="button" accessibilityLabel={`Открыть поставку ${purchase.number}`} key={key}
+                      style={[styles.cell, { width: supplyColumns[key].width }]} onPress={() => setOpened({ id: purchase.id })}>
+                      <Text style={styles.link}>{cell(purchase, key)}</Text></FastPressable>
+                    : <View key={key} style={[styles.cell, { width: supplyColumns[key].width }]}>{valueCell(purchase, key)}</View>)}
+                  <View style={styles.tableActions}>{actions(purchase)}</View>
+                </View>
+                {expanded.has(purchase.id) && <SupplyLines id={purchase.id} />}
+              </View>)}
+              {columns.some((key) => moneyColumns.includes(key)) ? <View style={[styles.tableRow, styles.totalRow]}>
+                {columns.map((key, index) => <View key={key} style={[styles.cell, { width: supplyColumns[key].width }]}>
+                  <Text style={[styles.strong, moneyColumns.includes(key) && styles.money]} translate={index === 0}>{index === 0 ? 'Итого' : footerText(key)}</Text>
+                  {footerNote(key)}
+                </View>)}
+                <View style={styles.tableActions} />
+              </View> : null}
+            </View>
+          </ScrollView> : <>
+            {currentRows.map((purchase) => <View style={styles.card} key={purchase.id}>
+              <View style={styles.spread}>
+                <FastPressable onPress={() => setOpened({ id: purchase.id })} accessibilityRole="button">
+                  <Text style={styles.link}>Поставка {purchaseNumber(purchase.number)}</Text>
+                </FastPressable>
+                {columns.includes('totalAmount') ? <Text style={[styles.value, styles.strong]}>{balanceMoney(purchase.totalAmount)}</Text> : null}
+              </View>
+              <View style={styles.values}>
+                {columns.filter((key) => key !== 'number' && key !== 'totalAmount').map((key) =>
+                  <View style={styles.metric} key={key}><Text style={styles.muted} translate>{supplyColumns[key].label}</Text>{valueCell(purchase, key)}</View>)}
+              </View>
+              {actions(purchase)}
               {expanded.has(purchase.id) && <SupplyLines id={purchase.id} />}
             </View>)}
-          </View>
-        </ScrollView> : currentRows.map((purchase) => <View style={styles.card} key={purchase.id}>
-          <View style={styles.spread}>
-            <FastPressable onPress={() => setOpened({ id: purchase.id })} accessibilityRole="button">
-              <Text style={styles.link}>Поставка {purchaseNumber(purchase.number)}</Text>
-            </FastPressable>
-            {selectedTotal ? <Text style={[styles.value, styles.strong]}>{balanceMoney(purchase.totalAmount)}</Text> : null}
-          </View>
-          <View style={styles.values}>
-            {actualColumns.filter(({ value }) => value !== 'number' && value !== 'totalAmount').map(({ value, label }) =>
-              <View style={styles.metric} key={value}><Text style={styles.muted} translate>{label}</Text>
-                <Text style={styles.value}>{cell(purchase, value)}</Text>
-              </View>)}
-          </View>
-          {actions(purchase)}
-          {expanded.has(purchase.id) && <SupplyLines id={purchase.id} />}
-        </View>)}
-        {!!records.length && selectedTotal && <View style={[styles.spread, styles.footer]}>
-          <Text style={styles.value} translate>Итого</Text>
-          <Text style={styles.value}>{balanceMoney(records.reduce((total, purchase) => total + purchase.totalAmount, 0))}</Text>
-        </View>}
-        {pages > 1 ? <View style={[styles.spread, styles.footer]}>
-          <Button title="Назад" size="md" variant="secondary" disabled={currentPage === 1} onPress={() => setPage(currentPage - 1)} />
-          <Text style={styles.muted}>{currentPage} / {pages}</Text>
-          <Button title="Далее" size="md" variant="secondary" disabled={currentPage === pages} onPress={() => setPage(currentPage + 1)} />
-        </View> : null}
-      </>}
-    {opened ? <PurchaseEditor key={opened.id ?? 'new'} purchaseId={opened.id} initialCorrecting={opened.correcting} warehouse={defaultWarehouse}
-      warehouseLabel={locationName} onClose={() => setOpened(null)} /> : null}
-  </Card>;
+            {columns.filter((key) => moneyColumns.includes(key)).map((key) => <View key={key} style={[styles.spread, styles.footer]}>
+              <Text style={styles.strong} translate>{key === 'totalAmount' ? 'Итого' : supplyColumns[key].label}</Text>
+              <View style={styles.footerValue}><Text style={styles.strong}>{footerText(key)}</Text>{footerNote(key)}</View>
+            </View>)}
+          </>}
+          {pages > 1 ? <View style={[styles.pagination, styles.footer]}>
+            <Text style={styles.muted}>{offset + 1}–{Math.min(offset + PAGE_SIZE, records.length)} из {records.length}</Text>
+            <FastPressable accessibilityRole="button" accessibilityLabel="Предыдущая страница поставок" disabled={currentPage <= 1}
+              style={[styles.pageButton, currentPage <= 1 && styles.disabled]} onPress={() => update(setPage)(currentPage - 1)}><Text>‹</Text></FastPressable>
+            <Text style={styles.muted}>Страница {currentPage} из {pages}</Text>
+            <FastPressable accessibilityRole="button" accessibilityLabel="Следующая страница поставок" disabled={currentPage >= pages}
+              style={[styles.pageButton, currentPage >= pages && styles.disabled]} onPress={() => update(setPage)(currentPage + 1)}><Text>›</Text></FastPressable>
+          </View> : null}
+        </>}
+    </Card>
+    {opened ? <PurchaseEditor key={`${opened.id ?? 'new'}:${opened.payment ? 'payment' : opened.importInvoice ? 'import' : ''}`}
+      purchaseId={opened.id} initialCorrecting={opened.correcting} importInvoice={opened.importInvoice} openPayment={opened.payment}
+      warehouse={defaultWarehouse} warehouseLabel={locationName} onClose={() => setOpened(null)}
+      onProcessPayment={(id) => setOpened({ id, payment: true })} /> : null}
+  </View>;
 }
 
 function SupplyLines({ id }: { id: string }) {
@@ -255,36 +282,49 @@ function SupplyLines({ id }: { id: string }) {
       {query.data.items?.map((item) => <View style={[styles.spread, styles.detailRow]} key={item.id}>
         <Text style={[styles.value, styles.lineName]}>{item.ingredientName}</Text>
         <Text style={[styles.value, styles.lineNumber]}>{balanceQuantity(item.quantity, item.unit, item.packageId ? 'count' : undefined)}</Text>
-        <Text style={[styles.value, styles.lineNumber]}>{balanceMoney(item.total)}</Text>
+        <Text style={[styles.value, styles.lineNumber]}>{balanceMoney(item.totalWithTax ?? item.total)}</Text>
       </View>)}
     </>}
   </View>;
 }
 
 const styles = StyleSheet.create({
+  stack: { gap: spacing.sm },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   surface: { padding: 0, overflow: 'hidden' },
-  toolbar: { padding: spacing.md, gap: spacing.sm },
-  search: { minHeight: 36, borderWidth: 1, borderColor: colors.border, borderRadius: 20, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', padding: spacing.md, gap: spacing.sm },
+  search: { flexGrow: 1, minWidth: 180, minHeight: 36, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
   searchInput: { flex: 1, fontSize: 14, color: colors.textPrimary, paddingVertical: 4 },
   actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
+  importTool: { height: 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: radius.sm,
+    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
   control: { height: 36, borderRadius: radius.sm, paddingHorizontal: 9 },
-  filter: { flex: 1, minWidth: 132 },
   spread: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   card: { borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 14, paddingHorizontal: 10, gap: 9 },
-  tableRow: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, minHeight: 48, borderTopWidth: 1, borderTopColor: colors.border },
-  tableActions: { width: 160 },
+  tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderTopWidth: 1, borderTopColor: colors.border },
+  expandedRow: { backgroundColor: colors.background },
+  totalRow: { borderTopWidth: 1 },
+  cell: { paddingHorizontal: 10, paddingVertical: 8, gap: 2 },
+  tableActions: { width: 96 },
+  rowActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   values: { flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.sm },
   metric: { width: '50%', paddingRight: 14, gap: 2 },
   value: { fontSize: 14, color: colors.textPrimary },
+  money: { textAlign: 'right', fontVariant: ['tabular-nums'] },
   muted: { fontSize: 12, color: colors.textMuted },
   link: { color: colors.primary, fontWeight: '500', fontSize: 14 },
   linkAction: { minHeight: 32, minWidth: 28, alignItems: 'flex-start', justifyContent: 'center' },
-  strong: { fontWeight: '600' },
+  strong: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   footer: { padding: spacing.md, borderTopWidth: 1, borderTopColor: colors.border },
+  footerValue: { alignItems: 'flex-end' },
+  pagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
+  pageButton: { minHeight: 32, minWidth: 28, alignItems: 'center', justifyContent: 'center' },
+  disabled: { opacity: 0.35 },
   details: { paddingHorizontal: spacing.sm, backgroundColor: colors.background },
   detailRow: { minHeight: 33, paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   lineName: { flex: 1 },
   lineNumber: { width: '26%', textAlign: 'right', fontVariant: ['tabular-nums'] },
   empty: { color: colors.textMuted, textAlign: 'center', padding: spacing.lg },
+  loading: { padding: spacing.lg },
   error: { color: colors.danger },
 });

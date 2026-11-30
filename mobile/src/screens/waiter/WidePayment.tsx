@@ -2,32 +2,34 @@ import { View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
-import { Button } from '@/components/ui';
 import { colors, spacing } from '@/theme';
-import { displayOrderNumber, money } from '@/utils/format';
+import { money } from '@/utils/format';
 import type { Order, PaymentMethod } from '@/types';
 import React from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { orderLocation } from './orderRules';
 import { normalizeAmount, quickCashAmounts, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
+import { SplitBillMenu } from './SplitBillMenu';
+import type { AmountSplitMode, SplitMode } from './splitBillModel';
 
 const methods: { key: TenderMethod; label: string; icon: PwaIconName }[] = [
-  { key: 'cash', label: 'Наличные', icon: 'adminReconcile' },
-  { key: 'card', label: 'Карта', icon: 'adminReconcile' },
+  { key: 'cash', label: 'Наличные', icon: 'cash' },
+  { key: 'card', label: 'Карта', icon: 'card' },
   { key: 'qr', label: 'QR-код', icon: 'qr' },
 ];
 const empty = { cash: '', card: '', qr: '' };
 const rows = [['7', '8', '9'], ['4', '5', '6'], ['1', '2', '3'], ['.', '0', '⌫']];
 
-export function WidePayment({ order, enabled, qrConfigured, served, busy, error, onSplit, onSplitItems, onConfirm }: {
+export function WidePayment({ order, enabled, qrConfigured, served, busy, error, splitOpen = false, onSplitAmount, onSplitItems, onConfirm }: {
   order: Order;
   enabled: PaymentMethod[];
   qrConfigured: boolean;
   served: boolean;
   busy: boolean;
   error: string;
-  onSplit: () => void;
+  splitOpen?: boolean;
+  onSplitAmount: (mode: AmountSplitMode) => void;
   onSplitItems?: () => void;
   onConfirm: (amounts: TenderAmounts, active: TenderMethod) => void;
 }) {
@@ -49,6 +51,11 @@ export function WidePayment({ order, enabled, qrConfigured, served, busy, error,
   const qrMissing = !qrConfigured && (entered.qr > 0 || total === 0 && selected === 'qr');
   const presets = enabled.includes('cash') ? quickCashAmounts(amounts.cash + remaining) : [];
   const canConfirm = !!selected && served && !busy && !remaining && !over && !qrMissing;
+  // PWA FullScreenPayment: «Разделить» открывает меню режимов; недоступные режимы серые.
+  const canSplitAmount = available.some(({ key }) => key !== 'qr' || qrConfigured) && Math.round(total * 100) >= 2;
+  const availableSplitModes: SplitMode[] = [];
+  if (served && canSplitAmount) availableSplitModes.push('amount', 'equal');
+  if (served && onSplitItems) availableSplitModes.push('items');
 
   function activate(method: TenderMethod) {
     if (selected !== method) replaceAmount.current = true;
@@ -109,11 +116,10 @@ export function WidePayment({ order, enabled, qrConfigured, served, busy, error,
         </View>
       </View>
       <View style={styles.checkout}>
-        <Text style={styles.muted}>{orderLocation(order)} · {displayOrderNumber(order.orderNumber)}</Text>
+        <Text style={styles.muted}>{orderLocation(order)}</Text>
         <View style={styles.summary}>
           <Text style={styles.label} translate>К оплате</Text><Text style={styles.total}>{money(total)}</Text>
         </View>
-        {onSplitItems && <Button title="Разделить по позициям" size="md" variant="secondary" disabled={busy} onPress={onSplitItems} />}
         {!served && <Text style={styles.alert} accessibilityRole="alert" translate>Нельзя принять оплату: есть неподанные блюда.</Text>}
         <Text style={styles.muted} translate>Способ оплаты</Text>
         {available.map(({ key, icon, label }) => (
@@ -136,7 +142,12 @@ export function WidePayment({ order, enabled, qrConfigured, served, busy, error,
         )}
         {!!error && <Text style={styles.alert} accessibilityRole="alert">{error}</Text>}
         <View style={styles.actions}>
-          <PaymentKey height={56} label="Разделить счёт" compact disabled={busy || !served || total <= 0 || !available.length} onPress={onSplit} />
+          <View style={{ flex: 1 }}>
+            <SplitBillMenu modes={['amount', 'items', 'equal']} availableModes={availableSplitModes}
+              disabled={busy || splitOpen || !availableSplitModes.length} buttonStyle={[styles.key, styles.splitKey]}
+              trigger={() => <Text style={[styles.keyText, styles.smallKey]} translate>Разделить</Text>}
+              onSelect={(mode) => { if (mode === 'items') onSplitItems?.(); else onSplitAmount(mode); }} />
+          </View>
           <PaymentKey height={56} label={busy ? 'Оплата…' : 'Принять оплату'} compact primary
             disabled={!canConfirm} onPress={() => { if (canConfirm && selected) onConfirm(amounts, selected); }} />
         </View>
@@ -190,5 +201,6 @@ const styles = StyleSheet.create({
   primary: { backgroundColor: colors.primary, borderColor: colors.primary },
   primaryText: { color: colors.white },
   pressed: { opacity: 0.82 },
+  splitKey: { minHeight: 56 },
   disabled: { opacity: 0.5 },
 });

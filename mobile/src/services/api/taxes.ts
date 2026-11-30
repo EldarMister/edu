@@ -5,11 +5,19 @@ import type { MenuTax, MenuTaxType } from '@/types';
 export const TAX_TYPE_LABELS: Record<MenuTaxType, string> = { vat: 'Добавленная стоимость', turnover: 'С оборота' };
 const key = ['admin', 'taxes'];
 const endpoint = '/admin/settings/taxes';
+export const TAX_DIRECTORY_ENDPOINT = endpoint;
 
-export function useTaxDirectory(params: { search?: string; type?: MenuTaxType; sort: 'asc' | 'desc' }) {
+/** PWA TaxPages `parseRate`: 0–100 with up to two decimals. */
+export function parseTaxRate(value: string) {
+  const text = value.trim().replace(',', '.');
+  return /^\d+(\.\d{1,2})?$/.test(text) && Number(text) <= 100 ? Number(text) : undefined;
+}
+
+export function useTaxDirectory(params: { search?: string; type?: MenuTaxType; rate?: number; sort: 'asc' | 'desc' }, enabled = true) {
   return useQuery({
     queryKey: [...key, 'directory', params],
     queryFn: async () => (await api.get<MenuTax[]>(endpoint, { params })).data,
+    enabled,
   });
 }
 

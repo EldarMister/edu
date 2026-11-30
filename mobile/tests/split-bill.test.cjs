@@ -9,6 +9,13 @@ const { nativeThemeModules } = require('./helpers/native-theme.cjs');
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
+function loadModule(file) {
+  const output = ts.transpileModule(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const module = { exports: {} };
+  vm.runInNewContext(output, { module, exports: module.exports, require() { throw new Error('unexpected'); } });
+  return module.exports;
+}
+
 function harness() {
   const cells = []; let cursor = 0, effects = [], changed = false, tree;
   const differs = (before, after) => !before || !after || before.length !== after.length || after.some((value, i) => !Object.is(value, before[i]));
@@ -42,6 +49,9 @@ function harness() {
     '@/features/cash-shifts/CashShiftControls': { useCashShift: () => ({}) },
     './WidePayment': {}, './useReceiptPrinter': {}, '@/lib/receipt': {}, '@/lib/i18n': {}, '@/hooks/usePermissions': {},
     '@/utils/format': { money: String }, './orderRules': {},
+    './paymentAmounts': loadModule('src/screens/waiter/paymentAmounts.ts'),
+    './mobilePaymentMethods': loadModule('src/screens/waiter/mobilePaymentMethods.ts'),
+    './splitBillModel': loadModule('src/screens/waiter/splitBillModel.ts'),
   };
   const source = fs.readFileSync(path.join(__dirname, '../src/screens/waiter/PaymentSheet.tsx'), 'utf8').replace('function SplitBillSheet(', 'export function SplitBillSheet(');
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
@@ -68,7 +78,7 @@ test('accepted split parts survive a changed order total and remaining amounts c
   h.amounts()[0].props.onChangeText('70'); h.render();
   assert.equal(h.buttons()[0].props.disabled, false);
   h.buttons()[0].props.onPress();
-  assert.deepEqual(JSON.parse(JSON.stringify(h.payloads[0].payments)), [{ method: 'qr', amount: 50 }, { method: 'qr', amount: 70 }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.payloads[0].payments)), [{ method: 'cash', amount: 50 }, { method: 'cash', amount: 70 }]);
   h.requests[0].resolve(); await settle();
 });
 
@@ -119,31 +129,39 @@ test('live settings changes replace disabled unpaid choices and remove mixed unl
 
 test('disabling an already accepted part preserves it and blocks completion until the method is restored', async () => {
   const h = harness(); h.render(); h.buttons()[0].props.onPress(); h.render();
-  h.props.paymentMethods = ['cash']; h.render();
+  h.props.paymentMethods = ['qr']; h.render();
   assert.equal(h.buttons().length, 1, 'accepted part remains recorded');
-  assert.equal(h.methods()[0].props.value, 'cash');
+  assert.equal(h.methods()[0].props.value, 'qr');
   assert.equal(h.buttons()[0].props.disabled, true);
   h.buttons()[0].props.onPress();
   assert.equal(h.requests.length, 0);
-  assert.match(h.texts(), /уже отмеченного платежа отключён/);
+  assert.match(h.texts(), /отмеченного платежа отключён/);
   h.props.paymentMethods = ['cash', 'qr']; h.render();
   assert.equal(h.buttons()[0].props.disabled, false);
   h.buttons()[0].props.onPress();
-  assert.deepEqual(JSON.parse(JSON.stringify(h.payloads[0].payments)), [{ method: 'qr', amount: 50 }, { method: 'cash', amount: 50 }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.payloads[0].payments)), [{ method: 'cash', amount: 50 }, { method: 'qr', amount: 50 }]);
   h.requests[0].resolve(); await settle();
 });
 
-test('missing QR image and empty method settings block split submission without marking a part paid', () => {
+test('without a QR image QR is not offered, cash is the default and empty settings block submission', () => {
   const h = harness(); h.props.qrAvailable = false; h.render();
-  assert.equal(h.buttons()[0].props.disabled, true);
-  h.buttons()[0].props.onPress(); h.render();
-  assert.equal(h.buttons().length, 2);
-  assert.match(h.texts(), /QR-код не загружен/);
-  h.methods()[0].props.onChange('cash'); h.render();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.methods()[0].props.methods.map(method => method.key))), ['cash']);
+  assert.equal(h.methods()[0].props.value, 'cash');
   assert.equal(h.buttons()[0].props.disabled, false);
+  h.methods()[0].props.onChange('qr'); h.render();
+  assert.equal(h.methods()[0].props.value, 'cash', 'QR without an image cannot be chosen');
   h.props.paymentMethods = []; h.render();
   assert.equal(h.buttons()[0].props.disabled, true);
   assert.equal(h.methods()[0].props.methods.length, 0);
+  assert.match(h.texts(), /Нет доступных способов оплаты/);
   h.buttons()[0].props.onPress();
   assert.equal(h.requests.length, 0);
+});
+
+test('equal split shows guests with fixed shares and up to ten parts', () => {
+  const h = harness(); h.props.mode = 'equal'; h.props.total = 100.01; h.render();
+  assert.equal(h.amounts().length, 0, 'equal shares are not editable');
+  assert.match(h.texts(), /Гость/);
+  assert.equal(h.buttons()[0].props.title, 'Оплатить · 50.01');
+  assert.equal(h.buttons()[1].props.title, 'Оплатить · 50');
 });

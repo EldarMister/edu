@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { DateField } from '@/components/DateField';
+import { FastPressable } from '@/components/FastPressable';
 import { financeDay } from './format';
 import { Select, type SelectOption } from '@/components/Select';
 import { View } from '@/components/themed';
@@ -11,7 +12,8 @@ import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
-export function FinanceForm({ title, children, onClose, onComplete, submit, submitLabel = 'Сохранить', disabled, danger }: {
+export function FinanceForm({ title, children, onClose, onComplete, submit, submitLabel = 'Сохранить', disabled, danger,
+  successMessage = 'Изменения сохранены' }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
@@ -20,6 +22,8 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
   submitLabel?: string;
   disabled?: boolean;
   danger?: boolean;
+  /** Toast after a successful submit; `null` keeps it silent. */
+  successMessage?: string | null;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -33,7 +37,7 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
     setError('');
     try {
       await submit();
-      push({ message: 'Изменения сохранены', type: 'success', at: new Date().toISOString() });
+      if (successMessage) push({ message: successMessage, type: 'success', at: new Date().toISOString() });
       (onComplete ?? onClose)();
     } catch (error) {
       setError(apiError(error));
@@ -90,6 +94,33 @@ export function MoneyField({ label = 'Сумма', value, onChange, editable = t
     keyboardType="decimal-pad" placeholder="0,00" maxLength={14} />;
 }
 
+/** Segmented choice (PWA radio group in CashOperationDialog / SlidingTabs in «Сдача наличных»). */
+export function FinanceSegmented<T extends string>({ label, value, options, onChange, filled = false }: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (next: T) => void;
+  /** Filled primary pill like the PWA SlidingTabs instead of the outlined radio group. */
+  filled?: boolean;
+}) {
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={filled ? financeStyles.pills : financeStyles.segmented}>
+      {options.map((option, index) => {
+        const active = option.value === value;
+        return (
+          <FastPressable key={option.value} accessibilityRole="radio" accessibilityState={{ checked: active }}
+            onPress={() => onChange(option.value)}
+            style={filled ? [financeStyles.pill, active && financeStyles.pillActive]
+              : [financeStyles.segment, index > 0 && financeStyles.segmentDivider, active && financeStyles.segmentActive]}>
+            <Text style={filled ? [financeStyles.pillText, active && financeStyles.pillTextActive]
+              : [financeStyles.segmentText, active && financeStyles.segmentTextActive]} translate>{option.label}</Text>
+          </FastPressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export function FinanceLine({ label, value }: { label: string; value: string }) {
   return (
     <View style={financeStyles.row}>
@@ -135,4 +166,15 @@ export const financeStyles = StyleSheet.create({
   error: { color: colors.danger, fontSize: fontSize.sm },
   card: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
   divider: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm },
+  segmented: { flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, overflow: 'hidden' },
+  segment: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 10, paddingHorizontal: spacing.sm },
+  segmentDivider: { borderLeftWidth: 1, borderLeftColor: colors.border },
+  segmentActive: { backgroundColor: colors.primarySoft },
+  segmentText: { color: colors.textSecondary, fontSize: fontSize.sm },
+  segmentTextActive: { color: colors.primary, fontWeight: '600' },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  pill: { height: 36, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: 8, borderWidth: 1, borderColor: colors.border },
+  pillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  pillText: { color: colors.textPrimary, fontSize: 14, fontWeight: '500' },
+  pillTextActive: { color: colors.white },
 });

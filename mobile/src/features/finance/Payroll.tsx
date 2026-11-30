@@ -8,25 +8,54 @@ import { Select } from '@/components/Select';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { Button, EmptyState, Field, Loading } from '@/components/ui';
+import { useQueryClient } from '@tanstack/react-query';
+import { useColumnPreference } from '@/hooks/useColumnPreference';
+import { useSocketEvent } from '@/services/socket';
+import { WarehouseMultiSelect } from '@/screens/admin/WarehouseMultiSelect';
 import { colors, spacing } from '@/theme';
-import { useFinanceWrites, usePayroll, useSalaryAccrual,
-  type FinanceAccount, type FinanceData, type PayrollAccrual, type PayrollReport, type PayrollStaffRow, type SalaryAccrualDetails } from './api';
+import { financeKey, useFinanceWrites, usePayroll, useSalaryAccrual,
+  type FinanceAccount, type FinanceData, type PayrollAccrual, type PayrollPeriod, type PayrollReport, type PayrollStaffRow,
+  type SalaryAccrualDetails } from './api';
 import { FinanceForm, FinanceLine, FinanceQueryError, MoneyField, SelectField, financeStyles } from './components';
+import { FinancePeriod } from './FinancePeriod';
 import { financeDateTime, financeDay, financeMoney, parseMoney } from './format';
 import { choice } from './rules';
 
 type AccrualMode = 'calculated' | 'manual' | 'supplemental';
 type PayrollFilter = '' | 'calculated' | 'due';
+type PayrollRange = { from: string; to: string };
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const commissionNumber = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const shortDay = (iso: string) => iso.split('-').reverse().join('.');
 const filters: { value: PayrollFilter; label: string }[] = [
   { value: '', label: 'Все сотрудники' }, { value: 'calculated', label: 'Нужно начислить' },
   { value: 'due', label: 'Есть остаток к выплате' },
 ];
-const summaryFields = [
-  { key: 'estimate', label: 'Рассчитано' }, { key: 'accrued', label: 'Начислено' },
-  { key: 'paid', label: 'Выплачено' }, { key: 'due', label: 'К выплате' },
+const payrollColumns = [
+  { key: 'hours', label: 'Часы' }, { key: 'shifts', label: 'Смены' }, { key: 'days', label: 'Рабочие дни' },
+  { key: 'hourlyPay', label: 'Оплата за часы' }, { key: 'shiftPay', label: 'Оплата за смены' },
+  { key: 'monthlyPay', label: 'По месячной ставке' }, { key: 'personalSales', label: 'Личные продажи' },
+  { key: 'shiftSales', label: 'Продажи за рабочие смены' }, { key: 'personalCommission', label: 'Комиссия с личных продаж' },
+  { key: 'shiftCommission', label: 'Комиссия с продаж за смены' }, { key: 'estimate', label: 'Рассчитано' },
+  { key: 'available', label: 'К начислению' }, { key: 'accrued', label: 'Начислено' }, { key: 'paid', label: 'Выплачено' },
+  { key: 'due', label: 'Остаток' },
 ] as const;
+type PayrollColumn = typeof payrollColumns[number]['key'];
+const initialColumns: PayrollColumn[] = ['hours', 'shifts', 'estimate', 'accrued', 'paid', 'due'];
+const monthColumns = new Set<PayrollColumn>(['available', 'accrued', 'paid', 'due']);
+const workingTime = new Set<PayrollColumn>(['hours', 'shifts', 'days']);
+const calculationBreakdown = new Set<PayrollColumn>([
+  'hourlyPay', 'shiftPay', 'monthlyPay', 'personalSales', 'shiftSales', 'personalCommission', 'shiftCommission',
+]);
+
+function payrollValue(row: PayrollStaffRow, key: PayrollColumn) {
+  return calculationBreakdown.has(key) && !row.timeTrackingAvailable ? null : row[key];
+}
+
+function payrollCell(key: PayrollColumn, value: number | null) {
+  return workingTime.has(key) && value != null ? number.format(value) : workingTime.has(key) ? '—' : financeMoney(value);
+}
 
 function adjacentMonth(month: string, offset: number) {
   const date = new Date(month + '-01T00:00:00Z');
@@ -38,30 +67,48 @@ function remainingAccrual(accrual: PayrollAccrual) {
   return Math.round((accrual.amount - accrual.paidAmount) * 100) / 100;
 }
 
+export function payrollMonthLabel(month: string) {
+  return monthFormat.format(new Date(month + '-01T00:00:00Z'));
+}
+
 export function PayrollRegister({ data }: { data: FinanceData }) {
   const currentMonth = financeDay().slice(0, 7);
   const [month, setMonth] = useState(currentMonth);
+  const [range, setRange] = useState<PayrollRange | null>(null);
   const [search, setSearch] = useState('');
   const [position, setPosition] = useState('');
   const [filter, setFilter] = useState<PayrollFilter>('');
   const [selection, setSelection] = useState('');
   const [manualAccrualOpen, setManualAccrualOpen] = useState(false);
+  const [monthPreference, saveMonthPreference] = useColumnPreference<PayrollColumn>('payroll-month', initialColumns);
+  const [periodPreference, savePeriodPreference] = useColumnPreference<PayrollColumn>('payroll-period',
+    initialColumns.filter((key) => !monthColumns.has(key)));
   const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month >= '0001-01' && month <= currentMonth;
-  const report = usePayroll(month, validMonth && data.canViewAll);
+  const report = usePayroll(range ?? month, (!!range || validMonth) && data.canViewAll);
+  const queryClient = useQueryClient();
+  const refreshPayroll = () => { void queryClient.invalidateQueries({ queryKey: [...financeKey, 'payroll'] }); };
+  useSocketEvent('waiter:shift_ended', refreshPayroll, [queryClient]);
+  useSocketEvent('waiter:shift_updated', refreshPayroll, [queryClient]);
   const staff = report.data?.staff ?? [];
   const positions = [...new Set(staff.map((row) => row.position).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'ru'));
   const effectivePosition = positions.includes(position) ? position : '';
   const term = search.trim().toLocaleLowerCase('ru-RU');
   const employees = staff.filter((row) => (!effectivePosition || row.position === effectivePosition)
     && row.name.toLocaleLowerCase('ru-RU').includes(term)
-    && (filter !== 'calculated' || row.available > 0)
-    && (filter !== 'due' || row.due > 0));
+    && (range || filter !== 'calculated' || row.available > 0)
+    && (range || filter !== 'due' || row.due > 0));
   const selected = staff.find((employee) => employee.userId === selection);
   const accrualEmployees = new Map(data.employees.map(({ id, name }) => [id, { id, name }]));
   for (const row of staff) accrualEmployees.set(row.userId, { id: row.userId, name: row.name });
+  const available = payrollColumns.filter(({ key }) => !range || !monthColumns.has(key));
+  const preference = range ? periodPreference : monthPreference;
+  const columns = available.filter(({ key }) => preference.includes(key));
+  const shown = columns.length ? columns : available.filter(({ key }) => initialColumns.includes(key));
+  const title = 'Зарплата · ' + (range ? shortDay(range.from) + ' — ' + shortDay(range.to) : payrollMonthLabel(month));
 
   function changeMonth(value: string) {
     setMonth(value);
+    setRange(null);
     setSelection('');
   }
 
@@ -69,47 +116,61 @@ export function PayrollRegister({ data }: { data: FinanceData }) {
 
   return (
     <View style={financeStyles.stack}>
-      <View style={financeStyles.toolbar}>
-        <MonthButton direction={-1} disabled={validMonth && month === '0001-01'}
-          onPress={() => changeMonth(adjacentMonth(validMonth ? month : currentMonth, -1))} />
-        <Field label="Расчётный месяц" value={month} onChangeText={changeMonth} placeholder="ГГГГ-ММ" maxLength={7} containerStyle={financeStyles.grow} />
-        <MonthButton direction={1} disabled={!validMonth || month === currentMonth}
-          onPress={() => changeMonth(adjacentMonth(month, 1))} />
-      </View>
+      <Text style={financeStyles.muted} translate>{range ? 'Начисления и выплаты доступны в режиме «Расчётный месяц».'
+        : data.canManage ? 'Выберите сотрудника, проверьте расчёт за месяц и выплатите зарплату.' : 'Откройте сотрудника для расшифровки.'}</Text>
+      <FinancePeriod from={range?.from ?? month + '-01'} to={range?.to ?? financeDay()}
+        onApply={(next) => { setRange(next); setSelection(''); }} />
+      {range ? <Button title="Расчётный месяц" size="md" variant="secondary" onPress={() => changeMonth(month)} /> : (
+        <View style={financeStyles.toolbar}>
+          <MonthButton direction={-1} disabled={validMonth && month === '0001-01'}
+            onPress={() => changeMonth(adjacentMonth(validMonth ? month : currentMonth, -1))} />
+          <Field label="Расчётный месяц" value={month} onChangeText={changeMonth} placeholder="ГГГГ-ММ" maxLength={7} containerStyle={financeStyles.grow} />
+          <MonthButton direction={1} disabled={!validMonth || month === currentMonth}
+            onPress={() => changeMonth(adjacentMonth(month, 1))} />
+        </View>
+      )}
       <View style={financeStyles.toolbar}>
         <Field label="Поиск сотрудника" value={search} onChangeText={setSearch} containerStyle={financeStyles.grow} />
         <Select title="Должность" value={effectivePosition} onChange={setPosition}
           options={[{ value: '', label: 'Все должности' }, ...positions.map((name) => ({ value: name, label: name, translate: false }))]} />
-        <Select title="Состояние расчёта" value={filter} onChange={setFilter} options={filters} />
+        {!range ? <Select title="Состояние расчёта" value={filter} onChange={setFilter} options={filters} /> : null}
+        <WarehouseMultiSelect label="Столбцы" value={shown.map(({ key }) => key)} options={available.map(({ key, label }) => ({ value: key, label }))}
+          onChange={(keys) => { if (keys.length) (range ? savePeriodPreference : saveMonthPreference)(keys); }} />
       </View>
-      {!validMonth ? <Text style={financeStyles.error} translate>Укажите расчётный месяц в формате ГГГГ-ММ</Text>
+      {!range && !validMonth ? <Text style={financeStyles.error} translate>Укажите расчётный месяц в формате ГГГГ-ММ</Text>
         : report.isPending ? <Loading />
         : report.isError ? <FinanceQueryError error={report.error} retry={() => void report.refetch()} />
         : (
           <>
-            {data.canManage && accrualEmployees.size > 0 ? (
-              <Button title="Начислить зарплату вручную" size="md" onPress={() => setManualAccrualOpen(true)} />
+            <Text style={financeStyles.heading}>{title}</Text>
+            {!range && data.canManage && accrualEmployees.size > 0 ? (
+              <Button title="Начислить зарплату вручную" size="md" variant="secondary" onPress={() => setManualAccrualOpen(true)} />
             ) : null}
             {employees.map((employee) => (
               <View key={employee.userId} style={financeStyles.card}>
-                <View style={financeStyles.row}>
-                  <Text style={[financeStyles.heading, financeStyles.grow]}>{employee.name}</Text>
-                  <Text style={financeStyles.muted}>{employee.position}</Text>
-                </View>
-                {summaryFields.map(({ key, label }) => <FinanceLine key={key} label={label} value={financeMoney(employee[key])} />)}
+                <FastPressable accessibilityRole="button" onPress={() => setSelection(employee.userId)} style={financeStyles.row}>
+                  <Text style={[financeStyles.heading, styles.link, financeStyles.grow]}>{employee.name}</Text>
+                  <Text style={financeStyles.muted}>{employee.position || '—'}</Text>
+                </FastPressable>
+                {shown.map(({ key, label }) => <FinanceLine key={key} label={label} value={payrollCell(key, payrollValue(employee, key))} />)}
                 <Button title="Расчёт" size="md" variant="secondary" onPress={() => setSelection(employee.userId)} />
               </View>
             ))}
             {employees.length > 0 ? <View style={financeStyles.card}>
               <Text style={financeStyles.heading} translate>Итого</Text>
-              {summaryFields.map(({ key, label }) => <FinanceLine key={key} label={label}
-                value={financeMoney(employees.reduce((cents, row) => cents + Math.round(row[key] * 100), 0) / 100)} />)}
-            </View> : <EmptyState text="Сотрудники не найдены" />}
+              {shown.map(({ key, label }) => {
+                if (key === 'shiftSales') return <FinanceLine key={key} label={label} value="—" />;
+                const known = employees.map((row) => payrollValue(row, key)).filter((value): value is number => value != null);
+                const total = known.length ? known.reduce((cents, value) => cents + Math.round(value * 100), 0) / 100 : null;
+                return <FinanceLine key={key} label={label} value={payrollCell(key, total)} />;
+              })}
+            </View> : <EmptyState text="За выбранный период сотрудники не найдены" />}
           </>
         )}
       {manualAccrualOpen && data.canManage ? <AccrualForm month={month} mode="manual" employees={[...accrualEmployees.values()]}
         onClose={() => setManualAccrualOpen(false)} /> : null}
-      {selected ? <PayrollEmployeeDetails key={month + ':' + selected.userId} employee={selected} month={month} data={data}
+      {selected ? <PayrollEmployeeDetails key={month + ':' + (range ? range.from + range.to : '') + ':' + selected.userId}
+        employee={selected} month={month} range={range ?? undefined} data={data}
         entries={report.data?.records.filter(({ userId }) => userId === selected.userId) ?? []} onClose={() => setSelection('')} /> : null}
     </View>
   );
@@ -124,80 +185,170 @@ function MonthButton({ direction, disabled, onPress }: { direction: -1 | 1; disa
   );
 }
 
-function PayrollEmployeeDetails({ employee, month, data, entries, onClose }: {
-  employee: PayrollStaffRow; month: string; data: FinanceData; entries: PayrollReport['records']; onClose: () => void;
+function PayrollEmployeeDetails({ employee, month, range, data, entries, onClose }: {
+  employee: PayrollStaffRow; month: string; range?: PayrollRange; data: FinanceData; entries: PayrollReport['records']; onClose: () => void;
 }) {
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [editor, setEditor] = useState<AccrualMode | 'payout' | null>(null);
   const [historyId, setHistoryId] = useState('');
   const payable = entries.filter((entry) => !entry.voidedAt && remainingAccrual(entry) > 0);
-  const canPay = data.canManage && data.accounts.length > 0 && payable.length > 0;
+  const canAccrue = !range && data.canManage;
+  const canPay = !range && data.canManage && data.accounts.length > 0 && payable.length > 0;
+  const primaryAccrual = canAccrue && employee.available > 0;
+  const summary = [
+    { label: 'Рассчитано', amount: employee.estimate, hint: 'По действовавшим ставкам' },
+    { label: 'Начислено', amount: employee.accrued, hint: 'Подтверждено, включая доплаты' },
+    { label: 'Выплачено', amount: employee.paid, hint: 'Списано со счетов' },
+    { label: 'Остаток', amount: employee.due, hint: 'Ещё нужно выплатить' },
+  ].slice(0, range ? 1 : 4);
 
   return (
     <BottomSheet visible title={employee.name} onClose={onClose} maxHeight="92%">
       <SheetScrollView contentContainerStyle={financeStyles.body}>
-        <View style={financeStyles.card}>
-          <Text style={financeStyles.muted}>{monthFormat.format(new Date(month + '-01T00:00:00Z'))} · {employee.position || '—'}</Text>
-          {summaryFields.map(({ key, label }) => <FinanceLine key={key} label={label} value={financeMoney(employee[key])} />)}
+        <View style={financeStyles.row}>
+          <Text style={[financeStyles.muted, financeStyles.grow]}>
+            {(range ? shortDay(range.from) + ' — ' + shortDay(range.to) : payrollMonthLabel(month)) + ' · ' + (employee.position || 'Без должности')}
+          </Text>
+          {canAccrue ? <Select title="Другие действия" placeholder="Другие действия" value=""
+            options={[{ value: 'supplemental', label: 'Добавить премию или доплату' }, { value: 'manual', label: 'Начислить вручную' }]}
+            onChange={(value) => { if (value) setEditor(value as AccrualMode); }} /> : null}
         </View>
-        {data.canManage ? <View style={financeStyles.toolbar}>
-          {employee.available > 0 ? <Button title="Начислить по ставкам" size="md" onPress={() => setEditor('calculated')} /> : null}
-          <Button title="Начислить вручную" variant="secondary" size="md" onPress={() => setEditor('manual')} />
-          <Button title="Премия или доплата" variant="secondary" size="md" onPress={() => setEditor('supplemental')} />
-          {canPay ? <Button title="Выплатить зарплату" size="md" onPress={() => setEditor('payout')} /> : null}
+        <View style={styles.summary}>
+          {summary.map(({ label, amount, hint }) => (
+            <View key={label} style={[styles.summaryCell, range ? styles.summaryWide : null]}>
+              <Text style={financeStyles.muted} translate>{label}</Text>
+              <Text style={styles.summaryValue}>{financeMoney(amount)}</Text>
+              <Text style={styles.summaryHint} translate>{hint}</Text>
+            </View>
+          ))}
+        </View>
+        {!range ? <View style={[financeStyles.card, styles.callout]}>
+          <Text style={financeStyles.muted}>{!data.canManage ? 'Доступен только просмотр расчёта и истории выплат.'
+            : employee.available > 0 ? `К начислению по расчёту: ${financeMoney(employee.available)}. Проверьте расшифровку и подтвердите сумму перед выплатой.`
+            : employee.due > 0 ? 'Зарплата начислена. Выберите счёт и укажите сумму полной или частичной выплаты.'
+            : employee.accrued > 0 ? 'Зарплата за этот месяц выплачена.'
+            : 'Начислений пока нет. Расчёт появится после закрытия рабочих смен; сумму также можно начислить вручную.'}</Text>
+          {primaryAccrual ? <Button title={'Начислить ' + financeMoney(employee.available)} size="md" onPress={() => setEditor('calculated')} />
+            : canPay ? <Button title="Выплатить зарплату" size="md" onPress={() => setEditor('payout')} /> : null}
+          {primaryAccrual && canPay ? <FastPressable accessibilityRole="button" onPress={() => setEditor('payout')}>
+            <Text style={styles.linkText} translate>Выплатить уже начисленное</Text>
+          </FastPressable> : null}
         </View> : null}
         <View style={financeStyles.card}>
           <FastPressable accessibilityRole="button" accessibilityLabel="Расшифровка расчёта"
             accessibilityState={{ expanded: breakdownOpen }} style={financeStyles.row} onPress={() => setBreakdownOpen((isOpen) => !isOpen)}>
-            <Text style={financeStyles.heading} translate>Расшифровка расчёта</Text>
+            <Text style={[financeStyles.label, financeStyles.grow]}>
+              {'Расшифровка расчёта · ' + (employee.hours == null ? '—' : number.format(employee.hours) + ' ч') + ' · '
+                + (employee.shifts == null ? '—' : number.format(employee.shifts) + ' смен')}
+            </Text>
             <PwaIcon name={breakdownOpen ? 'chevronDown' : 'chevronRight'} size={20} color={colors.textSecondary} />
           </FastPressable>
           {breakdownOpen ? <PayrollBreakdown employee={employee} /> : null}
+          {breakdownOpen ? <PayrollEvidence userId={employee.userId} period={range ?? month} /> : null}
         </View>
-        <Text style={financeStyles.heading} translate>Начисления за месяц</Text>
-        {entries.length ? entries.map((entry) => <View key={entry.id} style={financeStyles.card}>
-          <View style={financeStyles.row}>
-            <Text style={[financeStyles.label, financeStyles.grow]} translate>
-              {entry.supplemental ? 'Премия или доплата' : entry.calculation ? 'По расчёту' : 'Вручную'}
-            </Text>
-            <Text style={financeStyles.muted}>{financeDateTime(entry.createdAt)}</Text>
-          </View>
-          <FinanceLine label="Сумма начисления" value={financeMoney(entry.amount)} />
-          <FinanceLine label="Выплачено" value={financeMoney(entry.paidAmount)} />
-          <FinanceLine label="К выплате" value={entry.voidedAt ? 'Отменено' : financeMoney(remainingAccrual(entry))} />
-          {entry.note ? <Text style={financeStyles.muted}>{entry.note}</Text> : null}
-          <Button title={data.canManage ? 'История и исправления' : 'История'} variant="secondary" size="md"
-            onPress={() => setHistoryId(entry.id)} />
-        </View>) : <EmptyState text="Начислений за месяц нет" />}
+        {!range ? <>
+          <Text style={financeStyles.heading} translate>Начисления за месяц</Text>
+          {entries.length ? entries.map((entry) => <View key={entry.id} style={financeStyles.card}>
+            <View style={financeStyles.row}>
+              <Text style={[financeStyles.label, financeStyles.grow]} translate>
+                {entry.supplemental ? 'Премия / доплата' : entry.calculation ? 'По расчёту' : 'Вручную'}
+              </Text>
+              <Text style={financeStyles.muted}>{financeDateTime(entry.createdAt)}</Text>
+            </View>
+            {entry.note ? <Text style={financeStyles.muted}>{entry.note}</Text> : null}
+            <FinanceLine label="Сумма" value={financeMoney(entry.amount)} />
+            <FinanceLine label="Выплачено" value={financeMoney(entry.paidAmount)} />
+            <FinanceLine label="Остаток" value={entry.voidedAt ? 'Отменено' : financeMoney(remainingAccrual(entry))} />
+            <Button title={data.canManage ? 'История и исправления' : 'История'} variant="secondary" size="md"
+              onPress={() => setHistoryId(entry.id)} />
+          </View>) : <EmptyState text="Подтвердите расчёт, чтобы начислить зарплату за этот месяц." />}
+        </> : null}
       </SheetScrollView>
       {historyId ? <AccrualDetails key={historyId} id={historyId} data={data} onClose={() => setHistoryId('')} /> : null}
       {editor === 'payout' && canPay ? <PayoutForm accrual={payable[0]} accruals={payable} accounts={data.accounts} onClose={() => setEditor(null)} /> : null}
-      {editor && editor !== 'payout' && data.canManage ? <AccrualForm month={month} mode={editor} employee={employee}
+      {editor && editor !== 'payout' && canAccrue ? <AccrualForm month={month} mode={editor} employee={employee}
         employees={[]} onClose={() => setEditor(null)} /> : null}
     </BottomSheet>
   );
 }
 
 function PayrollBreakdown({ employee }: { employee: PayrollStaffRow }) {
-  const { rates } = employee;
-  const units = (amount: number | null) => amount == null ? '—' : number.format(amount);
+  const units = (amount: number | null, unit: string) => amount == null ? '—' : number.format(amount) + ' ' + unit;
   const lines = [
-    { label: 'За часы', rate: financeMoney(rates.hourly), base: units(employee.hours), amount: employee.hourlyPay },
-    { label: 'За смены', rate: financeMoney(rates.perShift), base: units(employee.shifts), amount: employee.shiftPay },
-    { label: 'Месячная ставка', rate: financeMoney(rates.monthly), base: units(employee.days), amount: employee.monthlyPay },
-    { label: 'Личные продажи', rate: number.format(rates.personalPercent) + '%', base: financeMoney(employee.personalSales), amount: employee.personalCommission },
-    { label: 'Продажи за рабочую смену', rate: number.format(rates.shiftPercent) + '%', base: financeMoney(employee.shiftSales), amount: employee.shiftCommission },
+    { label: 'За часы', base: units(employee.hours, 'ч'), amount: employee.hourlyPay },
+    { label: 'За смены', base: units(employee.shifts, 'смен'), amount: employee.shiftPay },
+    { label: 'Месячная ставка', base: units(employee.days, 'раб. дней'), amount: employee.monthlyPay },
+    { label: 'Личные продажи', base: financeMoney(employee.personalSales), amount: employee.personalCommission },
+    { label: 'Продажи за рабочую смену', base: financeMoney(employee.shiftSales), amount: employee.shiftCommission },
   ];
   return <>
-    {lines.map(({ label, rate, base, amount }) => <View key={label} style={[financeStyles.group, financeStyles.divider]}>
+    {lines.map(({ label, base, amount }) => <View key={label} style={[financeStyles.group, financeStyles.divider]}>
       <FinanceLine label={label} value={financeMoney(amount)} />
-      <FinanceLine label="Ставка" value={rate} />
-      <FinanceLine label="За месяц" value={base} />
+      <FinanceLine label="За период" value={base} />
     </View>)}
-    <Text style={financeStyles.muted} translate>
-      Месячная ставка делится на календарные дни месяца и умножается на отработанные дни. Учитываются закрытые рабочие смены.
-    </Text>
   </>;
+}
+
+function PayrollEvidence({ userId, period }: { userId: string; period: PayrollPeriod }) {
+  const query = usePayroll(period, true, userId);
+  const [open, setOpen] = useState<'shifts' | 'sales' | null>(null);
+  const employee = query.data?.staff[0];
+  if (query.isPending) return <Loading />;
+  if (query.isError) return <FinanceQueryError error={query.error} retry={() => void query.refetch()} />;
+  if (!employee) return <Text style={financeStyles.muted} translate>Нет данных для расчёта.</Text>;
+  const intervals = employee.rateIntervals ?? [];
+  const workShifts = employee.workShifts ?? [];
+  const sales = intervals.flatMap((interval) => interval.sales);
+  const rate = (value: number, effective: boolean) => effective ? financeMoney(value) : '—';
+  return (
+    <View style={[financeStyles.stack, financeStyles.divider]}>
+      <Text style={financeStyles.label} translate>Ставки по периодам</Text>
+      {intervals.length ? intervals.map((interval) => {
+        const effective = !!interval.effectiveDay;
+        return (
+          <View key={interval.from} style={styles.evidence}>
+            <Text style={financeStyles.label}>{shortDay(interval.from) + ' — ' + shortDay(interval.to)}</Text>
+            <FinanceLine label="Должность" value={interval.personal ? 'Личные ставки' : interval.position ?? '—'} />
+            <FinanceLine label="За час" value={rate(interval.rates.hourly, effective)} />
+            <FinanceLine label="За смену" value={rate(interval.rates.perShift, effective)} />
+            <FinanceLine label="За месяц" value={rate(interval.rates.monthly, effective)} />
+            <FinanceLine label="Личный %" value={effective ? number.format(interval.rates.personalPercent) + '%' : '—'} />
+            <FinanceLine label="Сменный %" value={effective ? number.format(interval.rates.shiftPercent) + '%' : '—'} />
+          </View>
+        );
+      }) : <Text style={financeStyles.muted} translate>Нет ставок за выбранный период</Text>}
+      <FastPressable accessibilityRole="button" accessibilityState={{ expanded: open === 'shifts' }} style={financeStyles.row}
+        onPress={() => setOpen(open === 'shifts' ? null : 'shifts')}>
+        <Text style={[financeStyles.label, financeStyles.grow]}>{'Рабочие смены (' + workShifts.length + ')'}</Text>
+        <PwaIcon name={open === 'shifts' ? 'chevronDown' : 'chevronRight'} size={18} color={colors.textMuted} />
+      </FastPressable>
+      {open === 'shifts' ? workShifts.length ? workShifts.map((shift) => (
+        <View key={shift.id} style={styles.evidence}>
+          <FinanceLine label="Начало" value={financeDateTime(shift.startedAt)} />
+          <FinanceLine label="Окончание" value={financeDateTime(shift.endedAt)} />
+        </View>
+      )) : <Text style={financeStyles.muted} translate>Закрытых смен за этот период нет</Text> : null}
+      <FastPressable accessibilityRole="button" accessibilityState={{ expanded: open === 'sales' }} style={financeStyles.row}
+        onPress={() => setOpen(open === 'sales' ? null : 'sales')}>
+        <Text style={[financeStyles.label, financeStyles.grow]}>{'Продажи (' + new Set(sales.map(({ orderId }) => orderId)).size + ')'}</Text>
+        <PwaIcon name={open === 'sales' ? 'chevronDown' : 'chevronRight'} size={18} color={colors.textMuted} />
+      </FastPressable>
+      {open === 'sales' ? sales.length ? sales.map((sale) => (
+        <View key={[sale.orderId, sale.kind, sale.categoryId ?? 'none'].join('.')} style={styles.evidence}>
+          <Text style={financeStyles.label}>{sale.number}</Text>
+          <FinanceLine label="Закрытие" value={financeDateTime(sale.closedAt)} />
+          <FinanceLine label="Тип" value={sale.kind === 'shiftPercent' ? 'За смену' : sale.openerRecorded ? 'Личная' : 'Личная · по данным старого чека'} />
+          <FinanceLine label="Категория" value={sale.categoryName ?? '—'} />
+          <FinanceLine label="База" value={financeMoney(sale.base)} />
+          <FinanceLine label="Процент" value={number.format(sale.percent) + '%'} />
+          <FinanceLine label="Комиссия" value={commissionNumber.format(sale.amount) + ' с'} />
+        </View>
+      )) : <Text style={financeStyles.muted} translate>Оплаченных чеков за этот период нет</Text> : null}
+      <Text style={styles.summaryHint} translate>Личный процент получает сотрудник, открывший чек. Для старого чека без автора используется назначенный сотрудник.</Text>
+      <Text style={styles.summaryHint} translate>Сменный процент получает каждый сотрудник со своей ставкой, если чек оплачен в пределах его закрытой рабочей смены.</Text>
+      <Text style={styles.summaryHint} translate>База процента — итог оплаченного чека со скидками и налогами, указанными в чеке, за вычетом возвратов. Месячная ставка рассчитывается за отработанные дни.</Text>
+    </View>
+  );
 }
 
 function AccrualForm({ month, mode, employee, employees, onClose }: {
@@ -352,4 +503,13 @@ const styles = StyleSheet.create({
   monthButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
     borderColor: colors.border, borderRadius: 8, backgroundColor: colors.card },
   disabled: { opacity: 0.45 },
+  link: { color: colors.primary },
+  linkText: { color: colors.primary, fontSize: 14 },
+  summary: { flexDirection: 'row', flexWrap: 'wrap', borderWidth: 1, borderColor: colors.border, borderRadius: 8, overflow: 'hidden' },
+  summaryCell: { width: '50%', padding: spacing.md, gap: 4, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, backgroundColor: colors.card },
+  summaryWide: { width: '100%' },
+  summaryValue: { fontSize: 20, fontWeight: '600', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+  summaryHint: { fontSize: 12, color: colors.textMuted },
+  callout: { backgroundColor: colors.background },
+  evidence: { gap: 2, paddingVertical: spacing.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
 });

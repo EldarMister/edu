@@ -10,7 +10,8 @@ import { Button } from '@/components/ui';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
-import { useIngredients, useIngredientSupplies, type Ingredient, type WarehouseLocation } from '@/services/api/warehouse';
+import { useIngredientSupplies, type Ingredient, type WarehouseLocation } from '@/services/api/warehouse';
+import { useBalances } from '@/services/api/warehousePurchasing';
 import { UNIT_OPTIONS } from '@/services/api/warehouseUnits';
 import { colors, radius, spacing, useThemeColors } from '@/theme';
 import { balanceMoney, balanceQuantity, balanceValue } from '@/utils/warehouseBalance';
@@ -21,7 +22,7 @@ import { WarehouseMovementJournal } from './WarehouseMovementJournal';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
 import { WarehouseMultiSelect } from './WarehouseMultiSelect';
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 50;
 const KINDS = [
   { value: 'raw', label: 'Ингредиент' },
   { value: 'goods', label: 'Товар' }, { value: 'preparation', label: 'Полуфабрикат' },
@@ -53,8 +54,9 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
   const { canAction } = usePermissions();
   const palette = useThemeColors();
   const wide = useWindowDimensions().width >= 768;
-  const query = useIngredients('', warehouseId);
   const [search, setSearch] = useState('');
+  // PWA balances: one or several warehouses; a single choice keeps the per-warehouse average cost.
+  const [selectedWarehouses, setSelectedWarehouses] = useState<string[]>(warehouseId ? [warehouseId] : []);
   const [kinds, setKinds] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [stockFilter, setStockFilter] = useState('');
@@ -71,22 +73,12 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
   const visibleColumns = availableColumns.filter(({ value }) => selectedColumns.includes(value));
   const canExport = costs && canAction('exportReports');
   const canSeeHistory = costs && canAction('warehouseReports');
-  const warehouse = locations.find((item) => item.id === warehouseId);
+  const scopeIds = locations.filter(({ id }) => selectedWarehouses.includes(id)).map(({ id }) => id).sort();
+  const scopeWarehouseId = scopeIds.length === 1 ? scopeIds[0] : undefined;
+  const warehouse = locations.find((item) => item.id === scopeWarehouseId);
+  const warehouseName = locations.filter(({ id }) => scopeIds.includes(id)).map(({ name }) => name).join(', ');
   const searchText = search.trim().toLocaleLowerCase();
-  const categories = [...new Set((query.data ?? []).flatMap((item) => item.category ? [item.category] : []))]
-    .sort((a, b) => a.localeCompare(b, 'ru'));
-  const rows = (query.data ?? []).filter((item) =>
-    (!searchText || [item.name, item.category].some((value) => value?.toLocaleLowerCase().includes(searchText))) &&
-    (!kinds.length || kinds.includes(itemKind(item))) && (!selectedCategories.length || selectedCategories.includes(item.category ?? '')) &&
-    (!unit || item.displayUnit === unit) &&
-    (!stockFilter || (stockFilter === 'empty' ? item.stock <= 0 : item.isLow && item.stock > 0)),
-  ).sort((a, b) => a.name.localeCompare(b.name, 'ru') * (ascending ? 1 : -1));
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const currentPage = Math.min(page, pages);
-  const filtered = !!(searchText || kinds.length || selectedCategories.length || stockFilter || unit || warehouseId);
-  const valuedRows = rows.filter((item) => !(item.isPrepared && item.preparationMode === 'virtual'));
-  const valuations = valuedRows.map(balanceValue);
-  const totalValue = valuations.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  const filtered = !!(searchText || kinds.length || selectedCategories.length || stockFilter || unit || scopeIds.length);
   const changeFilter = <T,>(setter: (value: T) => void) => (value: T) => {
     setter(value);
     setPage(1);
@@ -97,12 +89,18 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
     columns: ['name', ...visibleColumns.map(({ value }) => value)].join(','),
     sort: ascending ? 'asc' : 'desc',
   });
-  if (warehouseId) params.set('warehouseId', warehouseId);
+  if (scopeWarehouseId) params.set('warehouseId', scopeWarehouseId);
+  else if (scopeIds.length) params.set('warehouseIds', scopeIds.join(','));
   if (searchText) params.set('search', search.trim());
   if (unit) params.set('unit', unit);
   if (stockFilter) params.set('stockFilter', stockFilter);
   kinds.forEach((kind) => params.append('kinds', kind === 'raw' ? 'ingredient' : kind));
   selectedCategories.forEach((category) => params.append('categories', category));
+  const query = useBalances(new URLSearchParams([...params, ['page', String(page)], ['pageSize', String(PAGE_SIZE)]]));
+  const rows = query.data?.rows ?? [];
+  const categories = [...new Set([...selectedCategories.filter(Boolean), ...(query.data?.categories ?? [])])].sort((a, b) => a.localeCompare(b, 'ru'));
+  const pages = Math.max(1, Math.ceil((query.data?.totalRows ?? 0) / PAGE_SIZE));
+  const currentPage = Math.min(query.data?.page ?? page, pages);
 
   const body = <>
     {wide ? <View style={styles.tableHeader}>
@@ -113,7 +111,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
         <Text key={value} numberOfLines={1} style={[styles.muted, valueColumns.includes(value) ? styles.valueCell : styles.cell]} translate>{label}</Text>
       ))}
     </View> : null}
-    {rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map((item) => {
+    {rows.map((item) => {
       const open = expandedId === item.id;
       const type = KINDS.find((option) => option.value === itemKind(item))?.label ?? '';
       const virtual = item.isPrepared && item.preparationMode === 'virtual';
@@ -123,7 +121,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
       const value = virtual ? null : balanceValue(item);
       const unitCost = virtual ? item.recipeUnitCost : item.avgCost;
       const values: Record<BalanceColumn, string> = {
-        warehouse: warehouse?.name ?? 'Все склады', kind: type, category: item.category || '—', stock, unit: item.unit,
+        warehouse: warehouseName || 'Все склады', kind: type, category: item.category || '—', stock, unit: item.unit,
         limit: threshold, cost: unitCost == null ? '—' : balanceMoney(unitCost), total: value == null ? '—' : balanceMoney(value),
       };
       const canEdit = itemKind(item) === 'raw' && canAction('warehouseSettings');
@@ -166,7 +164,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
               {canEdit ? <DetailAction label="Изменить" onPress={() => setEditing(item)} /> : null}
             </View>
           </View>
-          {canSeeHistory ? <Supplies key={(warehouseId ?? 'all') + item.id} item={item} warehouseId={warehouseId} wide={wide}
+          {canSeeHistory ? <Supplies key={(scopeWarehouseId ?? scopeIds.join(',')) + item.id} item={item} warehouseId={scopeWarehouseId} wide={wide}
             onOpen={canAction('warehouseReceive') ? setPurchase : undefined} /> : null}
         </View> : null}
       </View>;
@@ -181,7 +179,9 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
           value={search} maxLength={160} onChangeText={changeFilter(setSearch)} />
       </View>
       <View style={styles.filters}>
-        {warehouseFilter}
+        <WarehouseMultiSelect label="Склад" value={selectedWarehouses} style={styles.filter}
+          options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
+          onChange={changeFilter((value: string[]) => { setSelectedWarehouses(value); if (warehouseId) onResetWarehouse(); })} />
         <WarehouseMultiSelect label="Тип" value={kinds} options={KINDS} onChange={changeFilter(setKinds)} style={styles.filter} />
         <WarehouseMultiSelect label="Категория" value={selectedCategories} options={[{ value: '', label: 'Без категории' }, ...categories.map((name) => ({
           value: name, label: name, translate: false,
@@ -201,7 +201,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
       {canExport && <WarehouseWorkbook url={`/admin/warehouse/ingredients/export.xlsx?${params}`}
         filename="Остатки.xlsx" disabled={query.isPending || query.isError || !rows.length} />}
       {filtered ? <FastPressable accessibilityRole="button" style={styles.reset} onPress={() => {
-        setSearch(''); setKinds([]); setSelectedCategories([]); setStockFilter(''); setUnit(''); onResetWarehouse(); setPage(1); setExpandedId(null);
+        setSearch(''); setKinds([]); setSelectedCategories([]); setStockFilter(''); setUnit(''); setSelectedWarehouses([]); onResetWarehouse(); setPage(1); setExpandedId(null);
       }}><Text style={styles.resetText} translate>Сбросить всё</Text></FastPressable> : null}
     </View>
     {query.isPending ? <ActivityIndicator color={colors.primary} /> : query.isError ? <View style={styles.detail}>
@@ -210,14 +210,14 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
     </View> : <>
       {wide ? <ScrollView horizontal keyboardShouldPersistTaps="handled"><View style={styles.table}>{body}</View></ScrollView> : body}
       {!rows.length ? <Text style={styles.empty} translate>{filtered ? 'Ничего не найдено' : 'Здесь будут остатки на складе'}</Text> : null}
-      {costs && valuedRows.length > 0 ? <View style={styles.footer}>
+      {costs && rows.length > 0 && query.data ? <View style={styles.footer}>
         <Text style={styles.muted} translate>Стоимость остатков</Text>
-        <Text style={styles.value}>{balanceMoney(totalValue)}{valuations.includes(null) ? ' + …' : ''}</Text>
+        <Text style={styles.value}>{query.data.stockValue == null ? '—' : balanceMoney(query.data.stockValue)}{query.data.incompleteStockValue ? ' + …' : ''}</Text>
       </View> : null}
       <Pages page={currentPage} pages={pages} onPage={setPage} />
     </>}
     {history && canSeeHistory ? <WarehouseMovementJournal ingredientId={history.id} ingredientName={history.name}
-      warehouseId={warehouseId} locations={locations} onClose={() => setHistory(null)} /> : null}
+      warehouseId={scopeWarehouseId} locations={locations} onClose={() => setHistory(null)} /> : null}
     {editing ? <CatalogueIngredientEditor item={editing} warehouse={warehouse} onClose={() => setEditing(null)} /> : null}
     {purchase ? <PurchaseEditor purchaseId={purchase} warehouse={warehouse} warehouseLabel={(id) =>
       locations.find((location) => location.id === id)?.name ?? locations.find((location) => location.isDefault)?.name ?? '—'

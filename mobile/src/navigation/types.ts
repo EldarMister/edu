@@ -17,12 +17,15 @@ export type KitchenTabParamList = {
   Profile: undefined;
 };
 
+/** Statistics links into the orders register (PWA ordersTab/ordersDateField/ordersFrom/ordersTo/ordersPaymentMethod). */
+export type AdminOrdersFilter = { tab?: string; dateField?: 'closed'; from?: string; to?: string; paymentMethod?: string };
+
 export type RootStackParamList = {
   Login: undefined;
   Waiter: NavigatorScreenParams<WaiterTabParamList> | undefined;
   Kitchen: NavigatorScreenParams<KitchenTabParamList> | undefined;
   Bar: NavigatorScreenParams<KitchenTabParamList> | undefined;
-  Admin: { section?: AdminSection; view?: MenuView | StatisticsView | WarehouseView | FinanceView | RequestView | SettingsView | StaffView | 'waiter-report'; orderId?: string } | undefined;
+  Admin: { section?: AdminSection; view?: MenuView | StatisticsView | WarehouseView | FinanceView | RequestView | SettingsView | StaffView | 'waiter-report'; orderId?: string; ordersFilter?: AdminOrdersFilter } | undefined;
   Staff: undefined;
   PublicHome: undefined;
   QrMenu: { tableToken: string };

@@ -6,8 +6,8 @@ import { colors, fontSize, spacing } from '@/theme';
 import { useThemeColors } from '@/theme/runtime';
 import { useConnectionStatus } from '@/services/socket';
 
-/** Индикатор соединения: точка + «Онлайн/Нет соединения» (как в PWA). */
-export function ConnectionStatus({ compact = false }: { compact?: boolean }) {
+/** Индикатор соединения — как PWA ConnectionStatus: только точка, «Онлайн/Нет соединения» для экранного диктора. */
+export function ConnectionStatus({ compact = true }: { compact?: boolean }) {
   const online = useConnectionStatus();
   return <ConnectionBadge online={online} compact={compact} />;
 }
@@ -15,7 +15,7 @@ export function ConnectionStatus({ compact = false }: { compact?: boolean }) {
 export function ConnectionBadge({ online, compact = false }: { online: boolean; compact?: boolean }) {
   const palette = useThemeColors();
   return (
-    <View style={styles.row}>
+    <View style={styles.row} accessible accessibilityRole="text" accessibilityLabel={online ? 'Онлайн' : 'Нет соединения'}>
       <View style={[styles.dot, { backgroundColor: online ? palette.success : palette.danger }]} />
       {!compact ? (
         <Text style={[styles.text, { color: online ? colors.textSecondary : colors.danger }]} translate>

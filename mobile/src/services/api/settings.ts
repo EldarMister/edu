@@ -46,6 +46,11 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
   payQr: boolean;
   payCash: boolean;
   payCard: boolean;
+  cardProcessingFeeRate?: number;
+  qrProcessingFeeRate?: number;
+  cardSettlementAccountId?: string | null;
+  qrSettlementAccountId?: string | null;
+  cashCollectionAccountId?: string | null;
   deliveryEnabled: boolean;
   deliveryApiKeyConfigured: boolean;
   deliveryApiKeyPrefix: string | null;
@@ -96,6 +101,24 @@ export function useAdminSettings() {
     queryFn: async () => (await api.get<Settings>('/admin/settings')).data,
     staleTime: 0,
     refetchOnMount: 'always',
+  });
+}
+
+/** Счета для зачисления безналичных оплат (владелец). */
+export function usePaymentSettlementAccounts(enabled: boolean) {
+  return useQuery({
+    queryKey: ['settings', 'payment-accounts'],
+    queryFn: async () => (await api.get<{ id: string; name: string; isDefault: boolean }[]>('/admin/settings/payment-accounts')).data,
+    enabled,
+  });
+}
+
+/** Наличные счета для инкассации кассовой смены. */
+export function useCashCollectionAccounts(enabled = true) {
+  return useQuery({
+    queryKey: ['settings', 'collection-accounts'],
+    queryFn: async () => (await api.get<{ id: string; name: string; isCollection: boolean }[]>('/admin/settings/collection-accounts')).data,
+    enabled,
   });
 }
 

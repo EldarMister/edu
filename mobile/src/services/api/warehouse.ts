@@ -115,6 +115,11 @@ export interface PurchaseItem {
   packageUnit: UnitCode | null;
   packageQuantity: number | null;
   packageFactor: number | null;
+  taxId?: string | null;
+  taxName?: string | null;
+  taxRate?: number | null;
+  taxAmount?: number;
+  totalWithTax?: number;
 }
 
 export interface PurchaseReturnableItem {
@@ -165,6 +170,16 @@ export interface Purchase {
   correctionBlockedReason?: string | null;
   returnableItems?: PurchaseReturnableItem[];
   corrections?: PurchaseCorrection[];
+  fundingAccounts?: string[];
+  paymentStatus?: 'untracked' | 'unpaid' | 'partly_paid' | 'paid' | 'overpaid' | null;
+  paidAmount?: number | null;
+  debtAmount?: number | null;
+  creditAmount?: number | null;
+  payments?: {
+    id: string; occurredAt: string; accountName: string; actorName: string | null; amount: number; note: string | null;
+    reversedAt: string | null; reversalReason: string | null; reversible: boolean;
+  }[];
+  reconciliation?: { paidAmount: number; userName: string | null; description: string; createdAt: string } | null;
 }
 
 export interface PurchasesOverview {
@@ -253,6 +268,7 @@ export interface WarehouseSupplier {
   taxId: string | null;
   note: string | null;
   isActive: boolean;
+  purchaseCount?: number;
 }
 
 export interface WarehouseSupplierInput {
@@ -333,10 +349,12 @@ export interface WarehousePolicy {
   processingInUse: boolean;
   warning: string;
   valuationRule: string;
+  /** Write-off reasons booked as expenses in P&L; the rest go to cost of goods. */
+  expenseWriteoffReasons?: string[];
 }
 
 export type WarehousePolicyInput = Partial<Pick<WarehousePolicy,
-  'allowNegativeIngredientStock' | 'warehouseProductionEnabled' | 'warehouseProcessingEnabled'>>;
+  'allowNegativeIngredientStock' | 'warehouseProductionEnabled' | 'warehouseProcessingEnabled' | 'expenseWriteoffReasons'>>;
 
 export function useWarehousePolicy(enabled = true) {
   return useQuery({
@@ -350,9 +368,10 @@ export function useUpdateWarehousePolicy() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (body: WarehousePolicyInput) => (await api.patch<WarehousePolicy>(POLICY_URL, body)).data,
-    onSuccess: (policy) => {
+    onSuccess: async (policy, changes) => {
       qc.setQueryData([...KEY, 'policy'], policy);
-      return qc.invalidateQueries({ queryKey: KEY });
+      await qc.invalidateQueries({ queryKey: KEY });
+      if (changes?.expenseWriteoffReasons) await qc.invalidateQueries({ queryKey: ['admin', 'finance', 'profit-loss'] });
     },
   });
 }
@@ -596,6 +615,7 @@ export function useRecipeMutations(dishId: string | null) {
 
 export interface PurchaseListFilter {
   status?: string;
+  paymentStatus?: string;
   search?: string;
   warehouseId?: string;
   from?: string;
@@ -645,6 +665,7 @@ export interface PurchaseLineInput {
   packageId?: string;
   /** A saved linked package line on PATCH, including archived packages. */
   purchaseItemId?: string;
+  taxId?: string | null;
 }
 
 interface PurchaseMetadata {

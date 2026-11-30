@@ -6,6 +6,9 @@ import { Button, Card, Toggle } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useWarehousePolicy, useUpdateWarehousePolicy, type WarehousePolicyInput } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
+import { FastPressable } from '@/components/FastPressable';
+import { PwaIcon } from '@/components/PwaIcon';
+import { builtinWriteoffReasons } from './WarehouseWriteoffReasonField';
 
 export function WarehouseAccountingSettings() {
   const query = useWarehousePolicy();
@@ -34,6 +37,18 @@ export function WarehouseAccountingSettings() {
         inUse={policy.productionInUse} pending={mutation.isPending} onChange={(value) => void save({ warehouseProductionEnabled: value })} />
       <PolicyOption label="Переработки и разделка" checked={policy.warehouseProcessingEnabled || policy.processingInUse}
         inUse={policy.processingInUse} pending={mutation.isPending} onChange={(value) => void save({ warehouseProcessingEnabled: value })} />
+      <Text style={styles.title} translate>Списания в отчёте о прибылях и убытках</Text>
+      <Text style={styles.description} translate>Выберите причины, которые нужно включить в расходы. Остальные списания войдут в себестоимость.</Text>
+      {builtinWriteoffReasons.map(({ value, label }) => {
+        const expenses = policy.expenseWriteoffReasons ?? [];
+        const checked = expenses.includes(value);
+        return <FastPressable key={value} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked, disabled: mutation.isPending }}
+          disabled={mutation.isPending} style={styles.check}
+          onPress={() => void save({ expenseWriteoffReasons: checked ? expenses.filter((reason) => reason !== value) : [...expenses, value] })}>
+          <View style={[styles.box, checked && styles.boxChecked]}>{checked ? <PwaIcon name="check" size={12} color={colors.white} /> : null}</View>
+          <Text style={styles.label} translate>{label}</Text>
+        </FastPressable>;
+      })}
       <Text style={styles.title} translate>Отрицательные остатки</Text>
       <PolicyOption label="Разрешить продажи при нехватке товара" checked={policy.allowNegativeIngredientStock}
         pending={mutation.isPending} onChange={(value) => void save({ allowNegativeIngredientStock: value })} />
@@ -66,4 +81,7 @@ const styles = StyleSheet.create({
   label: { color: colors.textPrimary, fontSize: 14 },
   description: { color: colors.textMuted, fontSize: 13 },
   error: { color: colors.danger },
+  check: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 },
+  box: { width: 18, height: 18, borderRadius: 4, borderWidth: 1, borderColor: colors.textMuted, alignItems: 'center', justifyContent: 'center' },
+  boxChecked: { backgroundColor: colors.primary, borderColor: colors.primary },
 });

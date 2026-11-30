@@ -47,3 +47,12 @@ test('completed save with no new edits adopts server snapshot and clears dirty s
   assert.equal(next.form.qrImageUrl, null);
   assert.equal(next.dirty, false);
 });
+
+test('processing fee rate accepts 0–100 % with four decimals like the PWA', () => {
+  const { parseProcessingFeeRate } = moduleValue.exports;
+  assert.equal(parseProcessingFeeRate(''), 0);
+  assert.equal(parseProcessingFeeRate('1,25'), 1.25);
+  assert.equal(parseProcessingFeeRate('2.12345'), null);
+  assert.equal(parseProcessingFeeRate('100.0001'), null);
+  assert.equal(parseProcessingFeeRate('-1'), null);
+});

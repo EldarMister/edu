@@ -1,12 +1,22 @@
 import { StaffShiftCard } from '@/components/StaffShiftGate';
-import { WorkspaceSwitcher } from '@/components/WorkspaceSwitcher';
-import { View } from '@/components/themed';
+import { ScrollView, View } from '@/components/themed';
 import React, { useRef, useState } from 'react';
-import { PanResponder, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import { PanResponder, StyleSheet, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { Text } from '@/components/typography';
 import { BottomSheet } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
-import { Button, Toggle } from '@/components/ui';
+import { Button, Card } from '@/components/ui';
+import { Toggle } from '@/components/ui';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { kitchenVoice } from '@/services/kitchenVoice';
 import { KitchenHandControlSetting } from '@/features/hand-control/KitchenHandControl';
@@ -23,25 +33,16 @@ import {
 import { defaultWaiterVoice, useWaiterVoiceSettings } from '@/services/waiterVoiceSettings';
 import { waiterVoice } from '@/services/waiterVoice';
 import { ThemeSwitch } from '@/components/ThemeSwitch';
-import { useAuth } from '@/store/auth';
+import { KitchenTapFeedbackSetting } from './KitchenTapFeedback';
 
-/** Настройки озвучки кухни — как PWA KitchenVoiceSettings (попап → нижний лист). */
-export function KitchenVoiceSettingsSheet({
-  visible,
-  onClose,
-}: {
-  visible: boolean;
-  onClose: () => void;
-}) {
+type VoiceSettingsValue = Pick<KitchenVoiceSettings, 'speaker' | 'speechRate'> & Partial<Pick<KitchenVoiceSettings, 'notificationsEnabled' | 'voiceEnabled'>>;
+
+/** Настройки озвучки кухни в нижнем листе (оставлено для совместимости). */
+export function KitchenVoiceSettingsSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const settings = useKitchenVoiceSettings();
   return (
-    <VoiceSettingsSheet
-      visible={visible}
-      onClose={onClose}
-      settings={settings}
-      patchSettings={settings.patch}
-      getPreviewSettings={getKitchenVoiceSettings}
-    />
+    <VoiceSettingsSheet visible={visible} onClose={onClose} settings={settings}
+      patchSettings={settings.patch} getPreviewSettings={getKitchenVoiceSettings} />
   );
 }
 
@@ -72,25 +73,52 @@ export function WaiterVoiceSettingsSheet({ visible, onClose, userId }: {
   );
 }
 
-function VoiceSettingsSheet({ visible, onClose, settings, patchSettings, getPreviewSettings, waiter = false }: {
-  visible: boolean;
-  onClose: () => void;
-  settings: Pick<KitchenVoiceSettings, 'speaker' | 'speechRate'> & Partial<Pick<KitchenVoiceSettings, 'notificationsEnabled' | 'voiceEnabled'>>;
-  patchSettings: (next: Partial<KitchenVoiceSettings>) => void;
-  getPreviewSettings: () => KitchenVoiceSettings;
-  waiter?: boolean;
-}) {
+/**
+ * Раздел «Настройки» кухни/бара — как PWA KitchenVoiceSettings без waiterId:
+ * слева смена, управление рукой, тема и «Показывать нажатия», справа карточка «Озвучка».
+ * Без права менять заказы озвучка и рука не показываются (PWA `!canChangeOrders`).
+ */
+export function KitchenSettingsPanel({ voice }: { voice: boolean }) {
+  const { width } = useWindowDimensions();
+  const wide = width >= 1024;
+  const settings = useKitchenVoiceSettings();
+  const left = (
+    <View style={styles.column}>
+      <StaffShiftCard />
+      {voice ? <KitchenHandControlCard /> : null}
+      <Card style={styles.settingCard}><ThemeSwitch /></Card>
+      <KitchenTapFeedbackSetting />
+    </View>
+  );
+  return (
+    <ScrollView style={styles.flex} contentContainerStyle={[styles.panel, { padding: width >= 640 ? 24 : 16 }]}>
+      {voice ? (
+        <View style={[styles.panelInner, wide && styles.panelWide]}>
+          <View style={wide ? { flex: 1 } : undefined}>{left}</View>
+          <Card style={StyleSheet.flatten([styles.voiceCard, wide && { flex: 2 }])}>
+            <Text style={styles.voiceTitle} translate>Озвучка</Text>
+            <VoiceControls settings={settings} patch={settings.patch} />
+            <View style={styles.section}>
+              <VoicePreview getPreviewSettings={getKitchenVoiceSettings} />
+            </View>
+          </Card>
+        </View>
+      ) : (
+        <View style={[styles.panelInner, { maxWidth: 672 }]}>{left}</View>
+      )}
+    </ScrollView>
+  );
+}
+
+function KitchenHandControlCard() {
+  return <Card style={styles.settingCard}><KitchenHandControlSetting bare /></Card>;
+}
+
+function useVoiceTest(getPreviewSettings: () => KitchenVoiceSettings, waiter: boolean) {
   const [testing, setTesting] = useState(false);
-  const kitchenThemeControl = useAuth((state) => state.user?.role === 'KITCHEN');
   const [waiterScenarioIndex, setWaiterScenarioIndex] = useState(0);
   const [testMessage, setTestMessage] = useState('');
-
-  const patch = (next: Partial<KitchenVoiceSettings>) => {
-    patchSettings(next);
-    setTestMessage('');
-  };
-
-  const testVoice = async () => {
+  const test = async () => {
     setTesting(true);
     setTestMessage('');
     const scenario = waiter
@@ -107,25 +135,41 @@ function VoiceSettingsSheet({ visible, onClose, settings, patchSettings, getPrev
       setTesting(false);
     }
   };
+  return { testing, testMessage, setTestMessage, test };
+}
 
+function VoicePreview({ getPreviewSettings, waiter = false, test: external }: {
+  getPreviewSettings: () => KitchenVoiceSettings;
+  waiter?: boolean;
+  test?: ReturnType<typeof useVoiceTest>;
+}) {
+  const own = useVoiceTest(getPreviewSettings, waiter);
+  const { testing, testMessage, test } = external ?? own;
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={waiter ? 'Настройки озвучки' : 'Настройки озвучки кухни'} maxHeight="88%" footer={<View style={[styles.section, { paddingBottom: spacing.md }]}>
-        <Button title={testing ? 'Тестируем...' : 'Тестировать'} loading={testing} onPress={() => void testVoice()} />
-        {testMessage ? (
-          <Text
-            style={[
-              styles.testMessage,
-              { color: testMessage.includes('Не удалось') ? colors.danger : colors.success },
-            ]}
-          >
-            {testMessage}
-          </Text>
-        ) : null}
-      </View>}>
+    <View>
+      <Button title={testing ? 'Тестируем...' : 'Тестировать'} fontWeight="600" disabled={testing} onPress={() => void test()} style={{ height: 44 }} />
+      {testMessage ? (
+        <Text style={[styles.testMessage, { color: testMessage.includes('Не удалось') ? colors.danger : colors.success }]} translate>
+          {testMessage}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function VoiceControls({ settings, patch, waiter = false }: {
+  settings: VoiceSettingsValue;
+  patch: (next: Partial<KitchenVoiceSettings>) => void;
+  waiter?: boolean;
+}) {
+  const { width } = useWindowDimensions();
+  const twoColumns = !waiter && width >= 640;
+  return (
+    <>
       <View style={styles.section}>
         <Text style={styles.sectionTitle} translate>Голос</Text>
-        <View style={styles.speakerList}>
-          {[KITCHEN_SPEAKERS.slice(0, 3), KITCHEN_SPEAKERS.slice(3)].map((row) => (
+        <View style={styles.speakerGrid}>
+          {Array.from({ length: Math.ceil(KITCHEN_SPEAKERS.length / 3) }, (_, row) => KITCHEN_SPEAKERS.slice(row * 3, row * 3 + 3)).map((row) => (
             <View key={row[0].value} style={styles.speakerGridRow}>
               {row.map((speaker) => {
                 const active = settings.speaker === speaker.value;
@@ -140,63 +184,70 @@ function VoiceSettingsSheet({ visible, onClose, settings, patchSettings, getPrev
                     <View style={[styles.radio, active && { borderColor: colors.primary }]}>
                       {active ? <View style={styles.radioDot} /> : null}
                     </View>
-                    <Text style={[styles.speakerName, active && { color: colors.primary }]} translate>{speaker.label}</Text>
+                    <Text style={[styles.speakerName, active && { color: colors.primary }]} numberOfLines={1} translate>{speaker.label}</Text>
                   </FastPressable>
                 );
               })}
-              {row.length < 3 && <View style={styles.speakerCell} />}
+              {Array.from({ length: 3 - row.length }, (_, index) => <View key={index} style={styles.speakerCell} />)}
             </View>
           ))}
         </View>
       </View>
 
       <View style={styles.section}>
-        <View style={styles.settingRow}>
-          <Text style={styles.settingLabel} translate>{waiter ? 'Звук уведомлений' : 'Уведомления'}</Text>
-          <Toggle
-            checked={!!settings.notificationsEnabled}
-            onChange={(value) => patch({ notificationsEnabled: value })}
-            accessibilityLabel={waiter ? 'Звук уведомлений' : 'Уведомления'}
-          />
-        </View>
-        <View style={styles.settingRow}>
-          <Text style={styles.settingLabel} translate>Голосовая озвучка</Text>
-          <Toggle checked={!!settings.voiceEnabled} onChange={(value) => patch({ voiceEnabled: value })} accessibilityLabel="Голосовая озвучка" />
+        <View style={twoColumns ? styles.toggleGrid : undefined}>
+          <View style={[styles.settingRow, twoColumns && styles.toggleCell]}>
+            <Text style={styles.settingLabel} translate>{waiter ? 'Звук уведомлений' : 'Уведомления'}</Text>
+            <Toggle checked={!!settings.notificationsEnabled} onChange={(value) => patch({ notificationsEnabled: value })}
+              accessibilityLabel={waiter ? 'Звук уведомлений' : 'Уведомления'} />
+          </View>
+          <View style={[styles.settingRow, twoColumns && styles.toggleCell]}>
+            <Text style={styles.settingLabel} translate>Голосовая озвучка</Text>
+            <Toggle checked={!!settings.voiceEnabled} onChange={(value) => patch({ voiceEnabled: value })} accessibilityLabel="Голосовая озвучка" />
+          </View>
         </View>
       </View>
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle} translate>Скорость озвучки</Text>
-        <SpeedSlider
-          rates={KITCHEN_SPEECH_RATES}
-          value={settings.speechRate}
-          onChange={(rate) => patch({ speechRate: rate })}
-        />
+        <SpeedSlider rates={KITCHEN_SPEECH_RATES} value={settings.speechRate} onChange={(rate) => patch({ speechRate: rate })} />
       </View>
+    </>
+  );
+}
 
-
-      {!waiter && <KitchenHandControlSetting />}
-      {!waiter && <View style={styles.section}><StaffShiftCard /><WorkspaceSwitcher /></View>}
-      {!waiter && kitchenThemeControl && <View style={styles.section}><ThemeSwitch /></View>}
+function VoiceSettingsSheet({ visible, onClose, settings, patchSettings, getPreviewSettings, waiter = false }: {
+  visible: boolean;
+  onClose: () => void;
+  settings: VoiceSettingsValue;
+  patchSettings: (next: Partial<KitchenVoiceSettings>) => void;
+  getPreviewSettings: () => KitchenVoiceSettings;
+  waiter?: boolean;
+}) {
+  const test = useVoiceTest(getPreviewSettings, waiter);
+  const patch = (next: Partial<KitchenVoiceSettings>) => {
+    patchSettings(next);
+    test.setTestMessage('');
+  };
+  return (
+    <BottomSheet visible={visible} onClose={onClose} title="Настройки озвучки" maxHeight="88%"
+      footer={<View style={{ paddingBottom: spacing.md }}><VoicePreview getPreviewSettings={getPreviewSettings} waiter={waiter} test={test} /></View>}>
+      <VoiceControls settings={settings} patch={patch} waiter={waiter} />
     </BottomSheet>
   );
 }
 
-/** Дискретный ползунок скорости — паритет с PWA SpeedSlider: дорожка с заливкой,
- *  точки-остановки, круглый ползунок и подписи; тап и перетаскивание по дорожке. */
-function SpeedSlider({
-  rates,
-  value,
-  onChange,
-}: {
+/** Дискретный ползунок скорости — PWA SpeedSlider: пружинящий ползунок, вспышка пройденных
+ *  остановок, «сплющивание» на каждой новой остановке и пузырь со значением при удержании. */
+function SpeedSlider({ rates, value, onChange }: {
   rates: KitchenSpeechRate[];
   value: KitchenSpeechRate;
   onChange: (rate: KitchenSpeechRate) => void;
 }) {
+  const reduceMotion = useReducedMotion();
   const n = rates.length;
   const index = Math.max(0, rates.indexOf(value));
-  const posOf = (i: number) => (n > 1 ? (i / (n - 1)) * 100 : 0);
-  const pct = posOf(index);
+  const posOf = (i: number) => (n > 1 ? i / (n - 1) : 0);
 
   const trackRef = useRef<View>(null);
   const widthRef = useRef(0);
@@ -207,6 +258,36 @@ function SpeedSlider({
   onChangeRef.current = onChange;
   const ratesRef = useRef(rates);
   ratesRef.current = rates;
+  const [trackWidth, setTrackWidth] = useState(0);
+  const [dragging, setDragging] = useState(false);
+
+  const position = useSharedValue(posOf(index));
+  const squashX = useSharedValue(1);
+  const squashY = useSharedValue(1);
+  const nudge = useSharedValue(0);
+  const held = useSharedValue(0);
+  const previous = useRef<number | null>(null);
+  const [flash, setFlash] = useState<{ from: number; to: number; id: number } | null>(null);
+
+  React.useEffect(() => {
+    const from = previous.current;
+    previous.current = index;
+    const target = posOf(index);
+    if (reduceMotion || from === null) { position.value = target; return; }
+    position.value = withSpring(target, { damping: 14, stiffness: 260, mass: 0.8 });
+    if (from === index) return;
+    const direction = index > from ? 1 : -1;
+    const timing = (duration: number) => ({ duration, easing: Easing.bezier(0.3, 0.7, 0.4, 1) });
+    squashX.value = withSequence(withTiming(1.35, timing(1)), withTiming(0.9, timing(205)), withTiming(1.05, timing(140)), withTiming(1, timing(115)));
+    squashY.value = withSequence(withTiming(0.78, timing(1)), withTiming(1.14, timing(205)), withTiming(0.97, timing(140)), withTiming(1, timing(115)));
+    nudge.value = withSequence(withTiming(-6 * direction, timing(1)), withTiming(2 * direction, timing(205)), withTiming(0, timing(255)));
+    setFlash({ from: Math.min(from, index), to: Math.max(from, index), id: Date.now() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, reduceMotion]);
+
+  React.useEffect(() => {
+    held.value = reduceMotion ? (dragging ? 1 : 0) : withTiming(dragging ? 1 : 0, { duration: 200 });
+  }, [dragging, held, reduceMotion]);
 
   const setFromX = (absX: number) => {
     const w = widthRef.current;
@@ -221,8 +302,10 @@ function SpeedSlider({
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
         const pageX = e.nativeEvent.pageX;
+        setDragging(true);
         trackRef.current?.measureInWindow((x, _y, w) => {
           pageXRef.current = x;
           if (w > 0) widthRef.current = w;
@@ -230,52 +313,94 @@ function SpeedSlider({
         });
       },
       onPanResponderMove: (e) => setFromX(e.nativeEvent.pageX),
+      onPanResponderRelease: () => setDragging(false),
+      onPanResponderTerminate: () => setDragging(false),
     }),
   ).current;
 
   const onLayout = (e: LayoutChangeEvent) => {
     widthRef.current = e.nativeEvent.layout.width;
+    setTrackWidth(e.nativeEvent.layout.width);
   };
+
+  const fillStyle = useAnimatedStyle(() => ({ width: position.value * trackWidth }));
+  const thumbHost = useAnimatedStyle(() => ({ transform: [{ translateX: position.value * trackWidth - 10 }] }));
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: nudge.value }, { scale: 1 + held.value * 0.3 }, { scaleX: squashX.value }, { scaleY: squashY.value }],
+  }));
+  const glowStyle = useAnimatedStyle(() => ({ opacity: held.value, transform: [{ scale: 0.6 + held.value * 0.4 }] }));
+  const bubbleStyle = useAnimatedStyle(() => ({
+    opacity: held.value,
+    transform: [{ translateY: (1 - held.value) * 6 }, { scale: 0.75 + held.value * 0.25 }],
+  }));
 
   return (
     <View style={styles.sliderWrap}>
-      <View ref={trackRef} onLayout={onLayout} style={styles.sliderTrack} {...pan.panHandlers}>
+      <View ref={trackRef} onLayout={onLayout} style={styles.sliderTrack} {...pan.panHandlers}
+        accessible accessibilityRole="adjustable" accessibilityLabel="Скорость озвучки" accessibilityValue={{ text: `${value.toFixed(1)}x` }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === 'increment' && index < n - 1) onChange(rates[index + 1]);
+          if (event.nativeEvent.actionName === 'decrement' && index > 0) onChange(rates[index - 1]);
+        }}>
         <View style={styles.sliderRail} />
-        <View style={[styles.sliderFill, { width: `${pct}%` }]} />
+        <Animated.View style={[styles.sliderFill, fillStyle]} />
         {rates.map((r, i) => (
-          <View
-            key={r}
-            style={[
-              styles.sliderDot,
-              { left: `${posOf(i)}%` },
-              i <= index ? styles.sliderDotOn : styles.sliderDotOff,
-            ]}
-          />
+          <SliderDot key={r} on={i <= index} left={posOf(i) * trackWidth}
+            flashDelay={flash && i >= flash.from && i <= flash.to ? Math.abs(i - (index === flash.to ? flash.from : flash.to)) * 45 : null}
+            flashId={flash?.id ?? 0} reduceMotion={reduceMotion} />
         ))}
-        <View style={[styles.sliderThumb, { left: `${pct}%` }]} />
+        <Animated.View pointerEvents="none" style={[styles.thumbHost, thumbHost]}>
+          <Animated.View style={[styles.bubble, bubbleStyle]}>
+            <Text style={styles.bubbleText}>{value.toFixed(1)}x</Text>
+          </Animated.View>
+          <Animated.View style={[styles.thumbGlow, glowStyle]} />
+          <Animated.View style={[styles.sliderThumb, thumbStyle]} />
+        </Animated.View>
       </View>
       <View style={styles.sliderLabels}>
-        {rates.map((r, i) => {
-          const active = r === value;
-          return (
-            <FastPressable
-              key={r}
-              onPress={() => onChange(r)}
-              style={[styles.sliderLabelHit, { left: `${posOf(i)}%` }]}
-            >
-              <Text style={[styles.sliderLabel, active && styles.sliderLabelActive]}>{r.toFixed(1)}x</Text>
-            </FastPressable>
-          );
-        })}
+        {rates.map((r, i) => (
+          <FastPressable key={r} onPress={() => onChange(r)} style={[styles.sliderLabelHit, { left: posOf(i) * trackWidth - 22 }]}>
+            <Text style={[styles.sliderLabel, r === value && styles.sliderLabelActive]}>{r.toFixed(1)}x</Text>
+          </FastPressable>
+        ))}
       </View>
     </View>
   );
 }
 
+function SliderDot({ on, left, flashDelay, flashId, reduceMotion }: {
+  on: boolean;
+  left: number;
+  flashDelay: number | null;
+  flashId: number;
+  reduceMotion: boolean;
+}) {
+  const scale = useSharedValue(1);
+  React.useEffect(() => {
+    if (flashDelay === null || reduceMotion) return;
+    scale.value = withDelay(flashDelay, withSequence(
+      withTiming(2.1, { duration: 152, easing: Easing.out(Easing.ease) }),
+      withTiming(1, { duration: 228, easing: Easing.out(Easing.ease) }),
+    ));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flashId]);
+  const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  return <Animated.View style={[styles.sliderDot, { left: left - 4 }, on ? styles.sliderDotOn : styles.sliderDotOff, animated]} />;
+}
+
 const styles = StyleSheet.create({
-  section: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md, marginTop: spacing.md },
-  sectionTitle: { fontSize: fontSize.base, fontWeight: '700', color: colors.textPrimary, marginBottom: spacing.sm },
-  speakerList: { gap: 6 },
+  flex: { flex: 1 },
+  panel: { flexGrow: 1 },
+  panelInner: { width: '100%', maxWidth: 1152, alignSelf: 'center', gap: spacing.lg },
+  panelWide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xl },
+  column: { gap: spacing.lg },
+  settingCard: { paddingVertical: spacing.md },
+  voiceCard: { paddingVertical: spacing.lg },
+  voiceTitle: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
+  section: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.lg, marginTop: spacing.lg },
+  sectionTitle: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary, marginBottom: spacing.md },
+  speakerGrid: { gap: 6 },
   speakerGridRow: { flexDirection: 'row', gap: 6 },
   speakerCell: { flex: 1, minWidth: 0 },
   speakerRow: {
@@ -290,47 +415,25 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   speakerRowActive: { backgroundColor: colors.primarySoft },
-  radio: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: colors.slate300,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
-  speakerName: { flexShrink: 1, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-  settingRow: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-    paddingVertical: spacing.sm,
-  },
+  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.slate300, alignItems: 'center', justifyContent: 'center' },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
+  speakerName: { flexShrink: 1, fontSize: fontSize.base, fontWeight: '500', color: colors.textSecondary },
+  toggleGrid: { flexDirection: 'row', columnGap: 32 },
+  toggleCell: { flex: 1 },
+  settingRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.lg, paddingVertical: spacing.sm },
   settingLabel: { flex: 1, fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   sliderWrap: { paddingHorizontal: 10 },
   sliderTrack: { height: 28, justifyContent: 'center' },
-  sliderRail: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 11,
-    height: 6,
-    borderRadius: 999,
-    backgroundColor: colors.background,
-  },
+  sliderRail: { position: 'absolute', left: 0, right: 0, top: 11, height: 6, borderRadius: 999, backgroundColor: colors.background },
   sliderFill: { position: 'absolute', left: 0, top: 11, height: 6, borderRadius: 999, backgroundColor: colors.primary },
-  sliderDot: { position: 'absolute', top: 10, width: 8, height: 8, marginLeft: -4, borderRadius: 4 },
+  sliderDot: { position: 'absolute', top: 10, width: 8, height: 8, borderRadius: 4 },
   sliderDotOn: { backgroundColor: colors.primary },
   sliderDotOff: { backgroundColor: colors.slate300 },
+  thumbHost: { position: 'absolute', left: 0, top: 4, width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
+  thumbGlow: { position: 'absolute', width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(0,91,255,0.18)' },
   sliderThumb: {
-    position: 'absolute',
-    top: 4,
     width: 20,
     height: 20,
-    marginLeft: -10,
     borderRadius: 10,
     borderWidth: 2,
     borderColor: colors.primary,
@@ -341,9 +444,11 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     elevation: 2,
   },
+  bubble: { position: 'absolute', bottom: 30, minWidth: 40, alignItems: 'center', borderRadius: 999, backgroundColor: colors.primary, paddingHorizontal: 8, paddingVertical: 2, elevation: 4, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
+  bubbleText: { fontSize: 11, fontWeight: '600', color: colors.white },
   sliderLabels: { position: 'relative', marginTop: spacing.sm, height: 44 },
-  sliderLabelHit: { position: 'absolute', width: 44, minHeight: 44, marginLeft: -22, alignItems: 'center', justifyContent: 'center' },
-  sliderLabel: { fontSize: fontSize.xs, fontWeight: '700', color: colors.textMuted },
-  sliderLabelActive: { color: colors.primary },
+  sliderLabelHit: { position: 'absolute', width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  sliderLabel: { fontSize: fontSize.xs, fontWeight: '600', color: colors.textMuted },
+  sliderLabelActive: { color: colors.primary, transform: [{ scale: 1.15 }] },
   testMessage: { marginTop: spacing.sm, fontSize: fontSize.xs, textAlign: 'center' },
 });

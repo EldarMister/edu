@@ -34,7 +34,17 @@ export interface QrDish {
 export interface QrCategory {
   id: string;
   name: string;
+  /** Полный путь вложенной категории («Напитки / Холодные»). */
+  pathLabel?: string;
+  imageUrl?: string | null;
+  /** Цепочка предков: выбор родителя показывает блюда всех подкатегорий. */
+  ancestorIds?: string[];
   sortOrder: number;
+}
+
+/** Выбранная категория вместе со всеми вложенными (как PWA lib/menu-category-scope). */
+export function menuCategoryScope(categories: { id: string; ancestorIds?: string[] }[], selected: string) {
+  return new Set([selected, ...categories.filter((category) => category.ancestorIds?.includes(selected)).map(({ id }) => id)]);
 }
 
 export interface QrMenu {
@@ -96,6 +106,8 @@ export interface QrSession {
   itemCount: number;
   activeGuestCount: number;
   totalAmount: string;
+  /** Есть, если кафе округляет сумму заказа: сколько списано округлением. */
+  rounding?: { amount: number };
   submittedOrderId: string | null;
 }
 
@@ -214,16 +226,24 @@ export function useSubmitOrder(token: string) {
 }
 
 function recalcSessionTotals(session: QrSession): QrSession {
+  const rounding = session.rounding;
   let itemCount = 0;
   let totalAmount = 0;
   const items = session.items.map((item) => {
     const line = Number(item.price) * item.quantity;
+    const lineTotal = round2(line);
     itemCount += item.quantity;
-    totalAmount += line;
-    return { ...item, lineTotal: String(round2(line)) };
+    totalAmount += rounding ? lineTotal : line;
+    return { ...item, lineTotal: String(lineTotal) };
   });
   const activeGuestCount = Math.max(session.activeGuestCount, new Set(items.map((item) => item.guestId)).size);
-  return { ...session, items, itemCount, activeGuestCount, totalAmount: String(round2(totalAmount)) };
+  const beforeRounding = round2(totalAmount);
+  // Кафе с округлением заказа: к оплате — целые сомы вниз (PWA lib/format roundOrderAmount).
+  const payable = rounding ? Math.floor(beforeRounding) : beforeRounding;
+  return {
+    ...session, items, itemCount, activeGuestCount, totalAmount: String(payable),
+    ...(rounding && { rounding: { amount: round2(beforeRounding - payable) } }),
+  };
 }
 
 function round2(value: number) {

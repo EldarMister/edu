@@ -3,15 +3,16 @@ import { ModifierSummary } from '@/components/ModifierSummary';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ActivityIndicator, ScrollView, View, SafeAreaView } from '@/components/themed';
 import React, { useState } from 'react';
-import { InteractionManager, StyleSheet } from 'react-native';
+import { InteractionManager, Linking, StyleSheet } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 
-import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import Svg, { Path } from 'react-native-svg';
 import { FastPressable } from '@/components/FastPressable';
 import { Button, EmptyState, Loading } from '@/components/ui';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { PwaIcon } from '@/components/PwaIcon';
+import { Select } from '@/components/Select';
 import { OrderStatusBadges } from '@/components/StatusBadge';
 import { NumberTicker } from '@/components/NumberTicker';
 import { colors, fontSize, radius, spacing } from '@/theme';
@@ -49,20 +50,25 @@ import { orderToCartLines } from '@/utils/orderCart';
 import { PaymentSheet } from './PaymentSheet';
 import { SplitOrderSheet } from './SplitOrderSheet';
 import { canSplitOrder, orderCheckFamily } from './splitOrderPlan';
+import { canSplitAmount, type AmountSplitMode, type SplitMode } from './splitBillModel';
+import { SplitBillMenu } from './SplitBillMenu';
+import { InsufficientPermissionsSheet } from './InsufficientPermissionsSheet';
 import type { OrdersStackParamList } from '@/navigation/types';
 import { EditOrderFulfillment } from './OrderFulfillmentFields';
-import { canRequestPreliminaryBill, deliveryDetails, isOffsite, orderLocation } from './orderRules';
+import { canRequestPreliminaryBill, isOffsite, orderLocation } from './orderRules';
 import type { Order, OrderItem, OrderItemStatus, OrderSetComponent } from '@/types';
 
 type R = RouteProp<OrdersStackParamList, 'OrderDetail'>;
 const ITEM_CANCEL_REASONS = ['Клиент передумал', 'Ошибка официанта', 'Другое'] as const;
 const DEFAULT_ITEM_CANCEL_REASON = ITEM_CANCEL_REASONS[0];
+type AdministratorTarget = { item?: OrderItem };
 
+/** Порт PWA OrderPanel: подробный заказ терминала. */
 export function OrderDetailScreen() {
   const route = useRoute<R>();
   const t = useT();
   const navigation = useNavigation<any>();
-  const { orderId, fromSplitFamily } = route.params;
+  const { orderId } = route.params;
   const orders = useActiveOrders();
   const dishes = useDishes();
   const settings = usePublicSettings();
@@ -89,21 +95,21 @@ export function OrderDetailScreen() {
   const administratorCall = useCallAdministrator();
   const requestCancellation = useRequestItemCancellation();
   const pendingCancellations = usePendingItemCancellations(order && !['paid', 'cancelled', 'rejected'].includes(order.status)
-    ? order.id : undefined);
+    && !(order.source === 'qr' && !order.waiter) ? order.id : undefined);
   const selectTable = useCart((s) => s.selectTable);
   const startEditing = useCart((s) => s.startEditing);
   const beginPrint = useReceiptPrint((s) => s.begin);
   const setReplacementTarget = useReplacement((s) => s.setTarget);
   const [payOpen, setPayOpen] = useState(false);
   const [paymentOrder, setPaymentOrder] = useState<Order | null>(null);
+  const [paymentSplitMode, setPaymentSplitMode] = useState<AmountSplitMode>();
   const [splitOrder, setSplitOrder] = useState<Order | null>(null);
   const [billItem, setBillItem] = useState<OrderItem | null>(null);
   const [cancelReason, setCancelReason] = useState<string>(DEFAULT_ITEM_CANCEL_REASON);
   const [cancelOther, setCancelOther] = useState('');
   const [actionCooldown, setActionCooldown] = useState(0);
-  const [requestOnly, setRequestOnly] = useState(false);
+  const [administratorTarget, setAdministratorTarget] = useState<AdministratorTarget | null>(null);
   const push = useNotifications((s) => s.push);
-  const latestOrderRef = React.useRef<Order | null>(null);
 
   const onError = (e: unknown) => push({ message: apiError(e), type: 'error', at: new Date().toISOString() });
   const navigateToMenu = React.useCallback(() => {
@@ -113,27 +119,8 @@ export function OrderDetailScreen() {
   }, [navigation]);
 
   React.useEffect(() => {
-    latestOrderRef.current = order;
     if (order) setPaymentOrder(order);
   }, [order]);
-
-  React.useEffect(() => {
-    if (canAcceptPayment && !fromSplitFamily && order?.status === 'waiting_payment') {
-      setPaymentOrder(order);
-      setPayOpen(true);
-    }
-  }, [canAcceptPayment, fromSplitFamily, order?.id, order?.status]);
-
-  useFocusEffect(
-    React.useCallback(() => {
-      const focusedOrder = latestOrderRef.current;
-      if (canAcceptPayment && !fromSplitFamily && focusedOrder?.status === 'waiting_payment') {
-        setPaymentOrder(focusedOrder);
-        setPayOpen(true);
-      }
-      return undefined;
-    }, [canAcceptPayment, fromSplitFamily, orderId]),
-  );
 
   React.useEffect(() => {
     if (actionCooldown <= 0) return undefined;
@@ -143,9 +130,9 @@ export function OrderDetailScreen() {
 
   React.useEffect(() => {
     setActionCooldown(0);
-    setRequestOnly(false);
     setBillItem(null);
     setSplitOrder(null);
+    setAdministratorTarget(null);
   }, [order?.id]);
 
   function openSplitItems(target: Order) {
@@ -160,6 +147,22 @@ export function OrderDetailScreen() {
     navigation.replace('OrderDetail', { orderId: id, fromSplitFamily: true });
   }
 
+  function openPayment(target: Order, splitMode?: AmountSplitMode) {
+    setPaymentSplitMode(splitMode);
+    setPaymentOrder(target);
+    setPayOpen(true);
+  }
+
+  // PWA goToPayment: ожидающий оплаты заказ открывается сразу, иначе — перевод в «Ожидает оплаты».
+  function goToPayment(target: Order, splitMode?: AmountSplitMode) {
+    if (!canAcceptPayment) return;
+    if (target.status === 'waiting_payment') {
+      openPayment(target, splitMode);
+      return;
+    }
+    toPayment.mutate(target.id, { onError, onSuccess: (updated) => openPayment(updated, splitMode) });
+  }
+
   const paymentTarget = paymentOrder ?? order;
 
   // После оплаты заказ сразу исчезает из active-запроса. Sheet должен
@@ -169,6 +172,7 @@ export function OrderDetailScreen() {
     <PaymentSheet
       order={paymentTarget}
       visible={payOpen && canAcceptPayment}
+      initialSplitMode={paymentSplitMode}
       onClose={() => setPayOpen(false)}
       onSplitItems={paymentTarget && canSplitOrder(paymentTarget) ? openSplitItems : undefined}
       onPaid={() => {
@@ -197,21 +201,26 @@ export function OrderDetailScreen() {
 
   const unclaimedQr = order.source === 'qr' && !order.waiter;
   const family = orderCheckFamily(order, orders.data ?? []);
-  const busy = pickedUp.isPending || served.isPending || toPayment.isPending || resolve.isPending || claimQr.isPending;
+  const busy = pickedUp.isPending || served.isPending || toPayment.isPending || resolve.isPending || claimQr.isPending
+    || removeRejected.isPending || cancelReadyItem.isPending || cancelOrder.isPending;
   const cooldownActive = actionCooldown > 0;
   const stationItems = order.items.filter((item) => item.prepStation !== 'none');
   const hasReadyStationItem = stationItems.some((item) => item.status === 'ready');
   const activeItems = order.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled');
   const allActiveItemsServed = activeItems.length > 0 && activeItems.every((item) => item.status === 'served');
-  const billCorrection = !unclaimedQr && !['paid', 'cancelled', 'rejected'].includes(order.status);
+  const billCorrection = !['paid', 'cancelled', 'rejected'].includes(order.status);
   const currentBillItem = order.items.find((item) => item.id === billItem?.id);
-  const hasPendingRequest = pendingCancellations.data?.some(({ itemId }) => itemId === billItem?.id) ?? false;
-  const cancelPermission = currentBillItem && !['rejected', 'cancelled'].includes(currentBillItem.status)
-    ? requestOnly || !canOwnerOperation('cancelItems') ? { allowed: false, reason: 'Отмену блюда подтверждает администратор.' }
-      : owner ? { allowed: true, reason: '' } : waiterItemPermission(order, currentBillItem, 'cancel', policies)
-    : { allowed: false, reason: 'Позиция уже завершена.' };
-  const canPrintPreliminary = (canPrint || canRequestPrint) && canRequestPreliminaryBill(order);
-  const deliveryInfo = deliveryDetails(order);
+  const canCancelItem = (item: OrderItem) => canOwnerOperation('cancelItems')
+    && (owner || waiterItemPermission(order, item, 'cancel', policies).allowed);
+  const canPrintPreliminary = (canPrint || canRequestPrint) && canRequestPreliminaryBill(order) && !unclaimedQr;
+  const showEdit = waiterOrderPermission(order, 'edit', policies).allowed && !unclaimedQr;
+  const splitModes: SplitMode[] = [];
+  if (canAcceptPayment) {
+    if (canSplitOrder(order)) splitModes.push('items');
+    if (canSplitAmount(order)) splitModes.push('amount', 'equal');
+  }
+  const showSplit = splitModes.length > 0;
+  const preliminaryPending = print.isPending;
 
   const runProtectedAction = (action: () => void) => {
     setActionCooldown(5);
@@ -232,20 +241,27 @@ export function OrderDetailScreen() {
       .catch(onError);
   };
 
-  const reason = cancelReason === 'Другое' ? cancelOther.trim() : cancelReason;
+  const openAdministratorPrompt = (item?: OrderItem) => {
+    setBillItem(null);
+    requestCancellation.reset();
+    setAdministratorTarget({ item });
+  };
+
+  const reason = cancelReason === 'Другое' ? cancelOther.trim() || 'Другое' : cancelReason;
   const confirmCancelReadyItem = () => {
-    if (!currentBillItem || !cancelPermission.allowed || reason.length < 2) return;
+    if (!currentBillItem) return;
+    if (!canCancelItem(currentBillItem)) {
+      openAdministratorPrompt(currentBillItem);
+      return;
+    }
+    const item = currentBillItem;
+    setBillItem(null);
     cancelReadyItem.mutate(
-      { orderId: order.id, itemId: currentBillItem.id, reason },
+      { orderId: order.id, itemId: item.id, reason },
       {
-        onSuccess: () => {
-          push({ message: `${orderItemName(currentBillItem)} отменено`, type: 'success', at: new Date().toISOString() });
-          setBillItem(null);
-          setCancelReason(DEFAULT_ITEM_CANCEL_REASON);
-          setCancelOther('');
-        },
+        onSuccess: () => push({ message: `${orderItemName(item)} отменено`, type: 'danger', at: new Date().toISOString() }),
         onError: (error) => {
-          if (isAxiosError(error) && error.response?.status === 403) setRequestOnly(true);
+          if (isAxiosError(error) && error.response?.status === 403) openAdministratorPrompt(item);
           else onError(error);
         },
       },
@@ -254,20 +270,57 @@ export function OrderDetailScreen() {
 
   const callAdministrator = () => administratorCall.mutate(order.id, {
     onSuccess: () => {
-      setBillItem(null);
+      setAdministratorTarget(null);
       push({ message: 'Администратор вызван', type: 'success', at: new Date().toISOString() });
     },
     onError,
   });
 
-  const requestItemCancellation = () => {
-    if (!currentBillItem || hasPendingRequest || reason.length < 2 || requestCancellation.isPending) return;
-    requestCancellation.mutate({ orderId: order.id, itemId: currentBillItem.id, reason }, {
+  const requestItemCancellation = (itemReason: string) => {
+    const item = administratorTarget?.item;
+    if (!item || requestCancellation.isPending) return;
+    requestCancellation.mutate({ orderId: order.id, itemId: item.id, reason: itemReason }, {
       onSuccess: () => {
-        setBillItem(null);
+        setAdministratorTarget(null);
         push({ message: 'Заявка на отмену отправлена', type: 'success', at: new Date().toISOString() });
       },
     });
+  };
+
+  const administratorSheet = (
+    <InsufficientPermissionsSheet
+      visible={!!administratorTarget}
+      pending={administratorCall.isPending || requestCancellation.isPending}
+      itemName={administratorTarget?.item ? orderItemName(administratorTarget.item) : undefined}
+      onRequestCancellation={administratorTarget?.item ? requestItemCancellation : undefined}
+      requestError={requestCancellation.error ? apiError(requestCancellation.error) : undefined}
+      onClose={() => setAdministratorTarget(null)}
+      onCall={callAdministrator}
+    />
+  );
+
+  // PWA cancelAfterPartialRejection: без права отмены — сразу «Позвать администратора».
+  const cancelWholeOrder = () => {
+    if (!canOwnerOperation('cancelOrders') || (!owner && !waiterOrderPermission(order, 'cancel', policies).allowed)) {
+      openAdministratorPrompt();
+      return;
+    }
+    const draft = useCart.getState();
+    cancelOrder.mutate(
+      { orderId: order.id, reason: 'Клиент отменил заказ после частичного отказа кухни' },
+      {
+        onSuccess: () => {
+          const current = useCart.getState();
+          if (current.tableId === orderCartDestination(order).id && current.lines === draft.lines && (current.activeOrderId === order.id || current.editingOrderId === order.id)) current.clear();
+          push({ message: 'Заказ отменён', type: 'danger', at: new Date().toISOString() });
+          navigation.getParent()?.navigate('Tables');
+        },
+        onError: (error) => {
+          if (isAxiosError(error) && error.response?.status === 403) openAdministratorPrompt();
+          else onError(error);
+        },
+      },
+    );
   };
 
   if (order.status === 'partially_rejected' && order.requiresWaiterDecision) {
@@ -297,32 +350,40 @@ export function OrderDetailScreen() {
         }
         onContinue={() =>
           resolve.mutate(order.id, {
-            onSuccess: () => push({ message: 'Заказ продолжен без отказанных блюд', type: 'success', at: new Date().toISOString() }),
+            onSuccess: () => push({ message: 'Заказ продолжен без отказанного блюда', type: 'success', at: new Date().toISOString() }),
             onError,
           })
         }
-        onCancel={canOwnerOperation('cancelOrders') ? () => {
-          const draft = useCart.getState();
-          cancelOrder.mutate(
-            { orderId: order.id, reason: 'Клиент отменил заказ после частичного отказа кухни' },
-            {
-              onSuccess: () => {
-                const current = useCart.getState();
-                if (current.tableId === orderCartDestination(order).id && current.lines === draft.lines && (current.activeOrderId === order.id || current.editingOrderId === order.id)) current.clear();
-                push({ message: 'Заказ отменён', type: 'danger', at: new Date().toISOString() });
-                navigation.getParent()?.navigate('Tables');
-              },
-              onError,
-            },
-          );
-        } : undefined}
+        onCancel={cancelWholeOrder}
+        administratorSheet={administratorSheet}
       />
     );
   }
 
-  const mainAction = () => {
+  const billButton = (compact: boolean) => (
+    <FastPressable
+      accessibilityRole="button"
+      accessibilityLabel="Счёт"
+      disabled={preliminaryPending}
+      onPress={requestPreliminaryReceipt}
+      style={[styles.preReceiptBtn, compact ? styles.preReceiptCompact : styles.preReceiptWide, preliminaryPending && styles.preReceiptBtnDisabled]}
+    >
+      {preliminaryPending ? <ActivityIndicator color={colors.primary} /> : <>
+        {!compact && <PwaIcon name="adminPrinter" size={20} color={colors.primary} />}
+        <Text style={styles.preReceiptText} translate>Счёт</Text>
+      </>}
+    </FastPressable>
+  );
+  // PWA ActionButton `leading`: «Счёт» слева от основного действия (или над ним).
+  const leading = canPrintPreliminary && !showSplit ? billButton : undefined;
+  const inRow = (node: React.ReactNode) => leading
+    ? <View style={styles.actions}>{leading(true)}<View style={{ flex: 1, minWidth: 0 }}>{node}</View></View>
+    : node;
+  const alone = leading ? leading(false) : null;
+
+  const mainAction = (): React.ReactNode => {
     if (unclaimedQr) {
-      return (
+      return inRow(
         <Button
           title="Взять заказ"
           loading={claimQr.isPending}
@@ -339,56 +400,46 @@ export function OrderDetailScreen() {
               onError,
             })
           }
-        />
-      );
-    }
-    if (order.requiresWaiterDecision) {
-      return (
-        <Button
-          title="Продолжить без отказанного"
-          variant="danger"
-          style={{ flex: 1 }}
-          loading={resolve.isPending}
-          onPress={() => resolve.mutate(order.id, { onError })}
-        />
+        />,
       );
     }
     if (
       !isOffsite(order.source) && hasReadyStationItem &&
       !['paid', 'cancelled', 'rejected', 'waiting_payment', 'picked_up', 'served', 'ready'].includes(order.status)
     ) {
-      return (
+      return inRow(
         <Button
           title={cooldownActive ? String(actionCooldown) : 'Забрал с кухни'}
           loading={busy && !cooldownActive}
           disabled={cooldownActive}
           onPress={() => runProtectedAction(() => pickedUp.mutate(order.id, { onError }))}
-        />
+        />,
       );
     }
     switch (order.status) {
       case 'ready': {
         const needsCourier = order.source === 'delivery' && Boolean(order.externalOrderId || order.deliveryAddress);
-        return (
+        return inRow(
           <Button
             title={cooldownActive ? String(actionCooldown) : needsCourier ? 'Передать курьеру'
               : isOffsite(order.source) ? 'Выдать заказ' : 'Вынес гостям'}
             loading={busy && !cooldownActive}
             disabled={cooldownActive}
             onPress={() => runProtectedAction(() => (needsCourier ? pickedUp : served).mutate(order.id, { onError }))}
-          />
+          />,
         );
       }
       case 'picked_up':
-        return (
+        return inRow(
           <Button
             title={cooldownActive ? String(actionCooldown) : order.source === 'delivery' ? 'Отметить доставленным' : 'Вынес гостям'}
             loading={busy && !cooldownActive}
             disabled={cooldownActive}
             onPress={() => runProtectedAction(() => served.mutate(order.id, { onError }))}
-          />
+          />,
         );
       case 'served':
+        if (!canAcceptPayment) return alone;
         return (
           <View style={{ gap: spacing.sm }}>
             {!allActiveItemsServed ? (
@@ -396,62 +447,46 @@ export function OrderDetailScreen() {
                 <Text style={styles.warningText} translate>Нельзя перейти к оплате: есть неподанные блюда.</Text>
               </View>
             ) : null}
-            <View style={styles.actions}>
-              {canPrintPreliminary ? <FastPressable
-                disabled={print.isPending}
-                onPress={requestPreliminaryReceipt}
-                style={[styles.preReceiptBtn, print.isPending && styles.preReceiptBtnDisabled]}
-              >
-                {print.isPending ? (
-                  <ActivityIndicator color={colors.primary} />
-                ) : (
-                  <Text style={styles.preReceiptText} translate>Счёт</Text>
-                )}
-              </FastPressable> : null}
-              {canAcceptPayment && <Button
-                title={cooldownActive ? String(actionCooldown) : 'Перейти к оплате'}
-                style={{ flex: 1 }}
-                loading={busy && !cooldownActive}
-                disabled={cooldownActive || !allActiveItemsServed}
-                onPress={() =>
-                  runProtectedAction(() =>
-                    toPayment.mutate(order.id, {
-                      onError,
-                      onSuccess: (updated) => {
-                        setPaymentOrder(updated);
-                        setPayOpen(true);
-                      },
-                    })
-                  )
-                }
-              />}
-            </View>
+            {inRow(<Button
+              title={cooldownActive ? String(actionCooldown) : 'Перейти к оплате'}
+              loading={busy && !cooldownActive}
+              disabled={cooldownActive || !allActiveItemsServed}
+              onPress={() => runProtectedAction(() => goToPayment(order))}
+            />)}
           </View>
         );
       case 'waiting_payment':
-        return (
-          canAcceptPayment ? <Button title="Перейти к оплате" onPress={() => { setPaymentOrder(order); setPayOpen(true); }} /> : null
+        if (canAcceptPayment) return inRow(<Button title="Перейти к оплате" disabled={busy} onPress={() => goToPayment(order)} />);
+        return inRow(
+          <View style={styles.waitingPaymentBox}>
+            <Text style={styles.waitingPaymentText} translate>Ожидает оплаты</Text>
+          </View>,
         );
       case 'sent_to_kitchen':
       case 'accepted_by_kitchen':
       case 'cooking':
       case 'partially_rejected':
-        return (
+        return inRow(
           <View style={styles.statusInfoBox}>
             <PwaIcon name="info" size={16} color={colors.primary} strokeWidth={2} />
             <Text style={styles.statusInfoText} translate>{ORDER_STATUS[order.status].label} - ожидаем кухню</Text>
-          </View>
+          </View>,
         );
       case 'rejected':
-        return (
+        return inRow(
           <View style={styles.rejectedInfoBox}>
             <Text style={styles.rejectedInfoText} translate>Кухня отказала в заказе</Text>
-          </View>
+          </View>,
         );
       default:
-        return null;
+        return alone;
     }
   };
+
+  const fulfillmentEditor = canAction('createDeliveryOrders') && order.updatedAt && order.source !== 'qr' && order.source !== 'pickup' && !order.externalOrderId
+    && !order.splitFromOrderId && family.length <= 1 && ['sent_to_kitchen', 'ready'].includes(order.status)
+    && order.items.every((item) => ['new', 'cancelled', 'rejected'].includes(item.status) || item.prepStation === 'none')
+    && waiterOrderPermission(order, 'edit', policies).allowed;
 
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
@@ -464,14 +499,19 @@ export function OrderDetailScreen() {
               {orderLocation(order)}
             </Text>
           </Text>
-          <View style={styles.titleActions}>
+          {!showEdit ? <View style={styles.inlineBadges}>
+            <OrderStatusBadges order={order} size="sm" />
+          </View> : null}
+          {unclaimedQr || showEdit ? <View style={styles.titleActions}>
             {unclaimedQr ? (
               <View style={styles.qrBadge}>
                 <Text style={styles.qrBadgeText}>QR</Text>
               </View>
             ) : null}
-            {waiterOrderPermission(order, 'edit', policies).allowed && !unclaimedQr ? (
+            {showEdit ? (
               <FastPressable
+                accessibilityRole="button"
+                accessibilityHint={waiterOrderPermission(order, 'edit', policies).reason || undefined}
                 onPress={() => {
                   const lines = orderToCartLines(order, dishes.data ?? [], policies);
                   if (lines.length === 0) {
@@ -483,67 +523,66 @@ export function OrderDetailScreen() {
                     { id: order.id, orderNumber: order.orderNumber, comment: order.comment },
                     lines,
                   );
+                  push({ message: `${t('Редактирование')} ${displayOrderNumber(order.orderNumber)}`, type: 'info', at: new Date().toISOString() });
                   navigateToMenu();
                 }}
                 style={styles.editOrderBtn}
               >
-                <PwaIcon name="pencil" size={14} color={colors.textSecondary} />
+                <PwaIcon name="pencil" size={14} color={colors.textSecondary} strokeWidth={2} />
                 <Text style={styles.editOrderText} translate>Изменить</Text>
               </FastPressable>
             ) : null}
-          </View>
+          </View> : null}
         </View>
-        <View style={styles.statusRow}>
+        {showEdit ? <View style={styles.statusRow}>
           <OrderStatusBadges order={order} size="sm" align="start" />
-        </View>
-        {deliveryInfo ? <Text style={styles.orderComment}>{deliveryInfo}</Text> : null}
-        {family.length > 1 && <View style={styles.familyChecks}>
-          {family.map((check) => <Button key={check.id} title={`Чек ${displayOrderNumber(check.orderNumber)} · ${money(check.finalAmount)}`}
-            variant={check.id === order.id ? 'primary' : 'secondary'} size="md" disabled={check.id === order.id}
-            onPress={() => openFamilyCheck(check.id)} />)}
-        </View>}
+        </View> : null}
+        {family.length > 1 ? <Select title="Чеки стола" value={order.id} disabled={busy} style={styles.checkSelect}
+          options={family.map((check) => ({ value: check.id, label: `${t('Чек')} ${displayOrderNumber(check.orderNumber)}`, translate: false }))}
+          onChange={(id) => { if (id !== order.id) openFamilyCheck(id); }} /> : null}
       </View>
 
       <SheetScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-        {canAction('createDeliveryOrders') && order.updatedAt && order.source !== 'qr' && order.source !== 'pickup' && !order.externalOrderId
-          && !order.splitFromOrderId && family.length <= 1 && ['sent_to_kitchen', 'ready'].includes(order.status)
-          && order.items.every((item) => ['new', 'cancelled', 'rejected'].includes(item.status) || item.prepStation === 'none')
-          && waiterOrderPermission(order, 'edit', policies).allowed ? <EditOrderFulfillment order={order} /> : null}
-        {order.items.map((it) => (
-          <ItemCard
-            key={it.id}
-            item={it}
-            billCorrection={billCorrection}
-            disabled={cancelReadyItem.isPending}
-            onCancel={() => {
-              requestCancellation.reset();
-              setRequestOnly(false);
-              setBillItem(it);
-              setCancelReason(DEFAULT_ITEM_CANCEL_REASON);
-              setCancelOther('');
-            }}
-          />
-        ))}
+        {isOffsite(order.source) ? (
+          <View style={styles.deliveryBox}>
+            <Text style={styles.deliveryAddress}>{order.deliveryAddress || order.pickupTime}</Text>
+            {order.deliveryCustomerName || order.deliveryCustomerPhone ? <View style={styles.deliveryContacts}>
+              {order.deliveryCustomerName ? <Text style={styles.deliveryContact}>{order.deliveryCustomerName}</Text> : null}
+              {order.deliveryCustomerPhone ? <Text accessibilityRole="link" style={styles.deliveryPhone}
+                onPress={() => void Linking.openURL(`tel:${order.deliveryCustomerPhone}`)}>{order.deliveryCustomerPhone}</Text> : null}
+            </View> : null}
+          </View>
+        ) : null}
+        {fulfillmentEditor ? <EditOrderFulfillment order={order} /> : null}
+        {order.comment ? <Text style={styles.orderComment}>{order.comment}</Text> : null}
+        {order.items.map((it) => {
+          const cancellationRequested = pendingCancellations.data?.some(({ itemId }) => itemId === it.id) ?? false;
+          return (
+            <ItemCard
+              key={it.id}
+              item={it}
+              clickable={billCorrection && !unclaimedQr && !['rejected', 'cancelled'].includes(it.status) && !cancellationRequested}
+              cancellationRequested={cancellationRequested}
+              disabled={busy}
+              onPress={() => {
+                if (!canCancelItem(it)) {
+                  openAdministratorPrompt(it);
+                  return;
+                }
+                setBillItem(it);
+                setCancelReason(DEFAULT_ITEM_CANCEL_REASON);
+                setCancelOther('');
+              }}
+            />
+          );
+        })}
         <TerminalOrderRefunds order={order} />
       </SheetScrollView>
 
       <View style={styles.footer}>
-        {unclaimedQr ? (
-          <View style={styles.qrInfoBox}>
-            <Text style={styles.qrInfoText} translate>Этот QR-заказ видят все официанты. Нажмите «Взять заказ», чтобы закрепить его за собой.</Text>
-          </View>
-        ) : null}
-        {order.comment ? (
-          <Text style={styles.orderComment}>{order.comment}</Text>
-        ) : null}
         {Number(order.deliveryFee) > 0 && <View style={styles.totalRow}>
-          <Text style={styles.totalLabel} translate>Доставка</Text><Text style={styles.totalLabel}>{money(order.deliveryFee ?? 0)}</Text>
+          <Text style={styles.feeLabel} translate>Доставка</Text><Text style={styles.feeLabel}>{money(order.deliveryFee ?? 0)}</Text>
         </View>}
-        {order.status === 'paid' && (canPrint || canRequestPrint) && <Button title="Повторить печать чека" variant="secondary"
-          loading={print.isPending} onPress={() => {
-            if (canPrint) void printReceipt(order.id).catch(onError);
-            else print.mutate({ orderId: order.id, type: 'receipt' }, { onError });
-          }} />}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel} translate>Итого</Text>
           <NumberTicker value={Number(order.finalAmount)} style={styles.totalValue} digitHeight={26} />
@@ -551,28 +590,40 @@ export function OrderDetailScreen() {
         {Number(order.refundedAmount ?? 0) > 0 ? (
           <>
             <View style={styles.totalRow}>
-              <Text style={styles.totalLabel} translate>Возвращено</Text>
-              <Text style={styles.totalLabel}>{money(order.refundedAmount ?? 0)}</Text>
+              <Text style={styles.feeLabel} translate>Возвращено</Text>
+              <Text style={styles.feeLabel}>{money(order.refundedAmount ?? 0)}</Text>
             </View>
             <View style={styles.totalRow}>
-              <Text style={styles.totalLabel} translate>Оплата после возврата</Text>
-              <Text style={styles.totalLabel}>{money(Number(order.finalAmount) - Number(order.refundedAmount))}</Text>
+              <Text style={styles.feeLabel} translate>Оплата после возврата</Text>
+              <Text style={styles.feeLabel}>{money(Number(order.finalAmount) - Number(order.refundedAmount))}</Text>
             </View>
           </>
         ) : null}
-        {canAcceptPayment && canSplitOrder(order) && <Button title="Разделить по позициям" size="md"
-          variant="secondary" disabled={busy} onPress={() => openSplitItems(order)} />}
-        <View style={styles.actions}>
-          {canPrintPreliminary && order.status !== 'served' ? (
-            <FastPressable disabled={print.isPending} onPress={requestPreliminaryReceipt}
-              style={[styles.preReceiptBtn, print.isPending && styles.preReceiptBtnDisabled]}>
-              {print.isPending ? <ActivityIndicator color={colors.primary} /> : <>
-                <PwaIcon name="adminPrinter" size={20} color={colors.primary} />
-                <Text style={styles.preReceiptText} translate>Счёт</Text>
-              </>}
-            </FastPressable>
+        {order.status === 'paid' && (canPrint || canRequestPrint) && <Button title="Повторить печать чека" variant="secondary"
+          loading={print.isPending} onPress={() => {
+            if (canPrint) void printReceipt(order.id).catch(onError);
+            else print.mutate({ orderId: order.id, type: 'receipt' }, { onError });
+          }} />}
+
+        <View style={styles.footerActions}>
+          {unclaimedQr ? (
+            <View style={styles.qrInfoBox}>
+              <Text style={styles.qrInfoText} translate>Этот QR-заказ видят все официанты. Нажмите «Взять заказ», чтобы закрепить его за собой.</Text>
+            </View>
           ) : null}
-          <View style={{ flex: 1, minWidth: 0 }}>{mainAction()}</View>
+          {showSplit ? (
+            <View style={styles.actions}>
+              {canPrintPreliminary ? billButton(false) : null}
+              <SplitBillMenu availableModes={splitModes} disabled={busy || preliminaryPending}
+                buttonStyle={[styles.preReceiptBtn, styles.preReceiptWide]}
+                trigger={() => <>
+                  <PwaIcon name="split" size={18} color={colors.primary} />
+                  <Text style={styles.preReceiptText} numberOfLines={1} translate>Разделить счёт</Text>
+                </>}
+                onSelect={(mode) => mode === 'items' ? openSplitItems(order) : goToPayment(order, mode)} />
+            </View>
+          ) : null}
+          {mainAction()}
         </View>
       </View>
 
@@ -584,16 +635,10 @@ export function OrderDetailScreen() {
         }} />}
 
       <CancelReadyItemSheet
-        item={billItem}
+        item={billItem && !administratorTarget ? billItem : null}
         reason={cancelReason}
         other={cancelOther}
-        submitting={cancelReadyItem.isPending || requestCancellation.isPending || administratorCall.isPending}
-        permission={cancelPermission}
-        requestPending={hasPendingRequest}
-        requestError={requestCancellation.error ? apiError(requestCancellation.error) : undefined}
-        canSubmit={reason.length >= 2 && billCorrection && !!currentBillItem && !['rejected', 'cancelled'].includes(currentBillItem.status)}
-        onRequest={pendingCancellations.isSuccess ? requestItemCancellation : undefined}
-        onCall={callAdministrator}
+        submitting={cancelReadyItem.isPending}
         onReasonChange={setCancelReason}
         onOtherChange={setCancelOther}
         onClose={() => {
@@ -603,6 +648,7 @@ export function OrderDetailScreen() {
         }}
         onConfirm={confirmCancelReadyItem}
       />
+      {administratorSheet}
     </SafeAreaView>
   );
 }
@@ -640,14 +686,16 @@ function itemStatusText(status: OrderItemStatus) {
 
 function ItemCard({
   item,
-  billCorrection,
+  clickable,
+  cancellationRequested,
   disabled,
-  onCancel,
+  onPress,
 }: {
   item: OrderItem;
-  billCorrection: boolean;
+  clickable: boolean;
+  cancellationRequested: boolean;
   disabled: boolean;
-  onCancel: () => void;
+  onPress: () => void;
 }) {
   const name = orderItemName(item);
   const done = item.status === 'ready' || item.status === 'served';
@@ -655,11 +703,10 @@ function ItemCard({
   const cooking = item.status === 'accepted' || item.status === 'cooking';
   const comment = safeComment(item.comment);
   const setParts = item.setComponents ?? [];
-  const clickable = billCorrection && !rejected && !disabled;
   const hasExtra = setParts.length > 0 || comment || (rejected && item.rejectReason) ||
     !!item.modifierSelections?.length || !!item.excludedIngredientNames?.length;
   return (
-    <FastPressable disabled={!clickable} onPress={onCancel} style={[styles.itemCard, rejected && styles.itemCardRejected]}>
+    <FastPressable disabled={!clickable || disabled} onPress={onPress} style={[styles.itemCard, rejected && styles.itemCardRejected]}>
       <View style={styles.itemMainRow}>
         <Text style={[styles.itemName, rejected && styles.itemRejectedName]} numberOfLines={1}>
           {name}
@@ -677,6 +724,7 @@ function ItemCard({
           ) : null}
         </View>
       </View>
+      {cancellationRequested && !rejected ? <Text style={styles.cancellationRequested} translate>Отмена запрошена</Text> : null}
       {hasExtra ? (
         <View style={styles.itemExtra}>
           <ModifierSummary details={item} />
@@ -744,17 +792,12 @@ function ItemCard({
   );
 }
 
+/** PWA «Действие с блюдом»: причина отмены и «Отменить блюдо» (только при праве отмены). */
 function CancelReadyItemSheet({
   item,
   reason,
   other,
   submitting,
-  permission,
-  requestPending,
-  requestError,
-  canSubmit,
-  onRequest,
-  onCall,
   onReasonChange,
   onOtherChange,
   onClose,
@@ -764,12 +807,6 @@ function CancelReadyItemSheet({
   reason: string;
   other: string;
   submitting: boolean;
-  permission: { allowed: boolean; reason: string };
-  requestPending: boolean;
-  requestError?: string;
-  canSubmit: boolean;
-  onRequest?: () => void;
-  onCall: () => void;
   onReasonChange: (value: string) => void;
   onOtherChange: (value: string) => void;
   onClose: () => void;
@@ -783,19 +820,10 @@ function CancelReadyItemSheet({
       title="Действие с блюдом"
       footer={
         <View style={styles.cancelReadyFooter}>
-          {permission.allowed ? <Button title="Отменить блюдо" variant="danger"
-            disabled={!canSubmit} loading={submitting} onPress={onConfirm} /> : <>
-            {onRequest && <Button title="Отправить заявку на отмену" disabled={!canSubmit || requestPending}
-              loading={submitting} onPress={onRequest} />}
-            <Button title="Позвать администратора" variant="secondary" disabled={submitting} onPress={onCall} />
-          </>}
+          <Button title="Отменить блюдо" variant="danger" fontWeight="600" disabled={!item} loading={submitting} onPress={onConfirm} />
         </View>
       }
     >
-      {!permission.allowed ? <View style={styles.warningBox}><Text style={styles.warningText} translate>
-        {requestPending ? 'Заявка на отмену ожидает подтверждения' : permission.reason}
-      </Text></View> : null}
-      {requestError && <Text accessibilityRole="alert" style={styles.rejectedInfoText}>{requestError}</Text>}
       {item ? (
         <View style={styles.cancelReadyDish}>
           <Text style={styles.cancelReadyName}>{orderItemName(item)}</Text>
@@ -809,13 +837,15 @@ function CancelReadyItemSheet({
           return (
             <FastPressable
               key={itemReason}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: active }}
               onPress={() => onReasonChange(itemReason)}
               style={[styles.cancelReasonRow, active && styles.cancelReasonRowActive]}
             >
               <View style={[styles.cancelRadio, active && styles.cancelRadioActive]}>
                 {active ? <View style={styles.cancelRadioDot} /> : null}
               </View>
-              <Text style={[styles.cancelReasonText, active && styles.cancelReasonTextActive]}>{itemReason}</Text>
+              <Text style={[styles.cancelReasonText, active && styles.cancelReasonTextActive]} translate>{itemReason}</Text>
             </FastPressable>
           );
         })}
@@ -841,13 +871,15 @@ function PartialRejectionScreen({
   onRemove,
   onContinue,
   onCancel,
+  administratorSheet,
 }: {
   order: Order;
   busy: boolean;
   onReplacePress: (item: OrderItem) => void;
   onRemove: (item: OrderItem) => void;
   onContinue: () => void;
-  onCancel?: () => void;
+  onCancel: () => void;
+  administratorSheet: React.ReactNode;
 }) {
   const activeItems = order.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled');
   const rejectedItems = order.items.filter(
@@ -914,10 +946,11 @@ function PartialRejectionScreen({
           <Text style={styles.warningText} translate>Кухня отказала часть заказа. Решите по каждой отказанной позиции.</Text>
         </View>
         <Button title="Продолжить без отказанных блюд" onPress={onContinue} loading={busy} style={styles.partialContinueBtn} />
-        {onCancel && <FastPressable disabled={busy} onPress={onCancel} style={styles.cancelWholeBtn}>
+        <FastPressable disabled={busy} onPress={onCancel} style={styles.cancelWholeBtn}>
           <Text style={styles.cancelWholeText} translate>Отменить весь заказ</Text>
-        </FastPressable>}
+        </FastPressable>
       </SheetScrollView>
+      {administratorSheet}
     </SafeAreaView>
   );
 }
@@ -966,8 +999,22 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   titleWithStatus: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  title: { flexShrink: 1, fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
-  titleMuted: { fontSize: fontSize.sm, fontWeight: '400', color: colors.textMuted },
+  title: { flexShrink: 1, flexGrow: 1, fontSize: 15, lineHeight: 19, fontWeight: '600', color: colors.textPrimary },
+  inlineBadges: { minWidth: 0, maxWidth: '55%' },
+  checkSelect: { height: 36, width: '100%', maxWidth: 208, marginTop: spacing.sm },
+  deliveryBox: { marginBottom: spacing.sm, gap: 4, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  deliveryAddress: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
+  deliveryContacts: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md },
+  deliveryContact: { fontSize: fontSize.sm, color: colors.textSecondary },
+  deliveryPhone: { fontSize: fontSize.sm, color: colors.primary },
+  cancellationRequested: { marginTop: 4, fontSize: 12, fontWeight: '500', color: colors.warning },
+  footerActions: { marginTop: spacing.md, gap: spacing.sm },
+  feeLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
+  preReceiptCompact: { flexShrink: 0, paddingHorizontal: 16 },
+  preReceiptWide: { flex: 1, minWidth: 0, paddingHorizontal: spacing.sm },
+  waitingPaymentBox: { flex: 1, minHeight: 48, borderRadius: radius.md, backgroundColor: '#FAF5FF', alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.md },
+  waitingPaymentText: { fontSize: fontSize.sm, color: '#9333EA', textAlign: 'center' },
+  titleMuted: { fontSize: 13, fontWeight: '400', color: colors.textMuted },
   titleActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
   statusRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', minHeight: 20 },
   qrBadge: { borderRadius: 6, backgroundColor: colors.primarySoft, paddingHorizontal: 7, paddingVertical: 3 },
@@ -1045,16 +1092,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingTop: spacing.md,
     paddingBottom: spacing.sm,
-    gap: spacing.sm,
+    gap: 4,
   },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   totalLabel: { fontSize: 15, fontWeight: '500', color: colors.textSecondary },
   totalValue: { fontSize: 20, fontWeight: '600', color: colors.textPrimary },
   actions: { flexDirection: 'row', gap: spacing.sm },
   preReceiptBtn: {
-    minWidth: 70,
-    flexShrink: 0,
-    paddingHorizontal: 16,
     height: 48,
     borderRadius: radius.md,
     borderWidth: 1,
@@ -1066,7 +1110,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   preReceiptBtnDisabled: { opacity: 0.5 },
-  preReceiptText: { color: colors.primary, fontSize: fontSize.base, fontWeight: '600' },
+  preReceiptText: { flexShrink: 1, color: colors.primary, fontSize: fontSize.base, fontWeight: '500' },
   qrInfoBox: {
     borderRadius: radius.md,
     borderWidth: 1,
@@ -1085,7 +1129,8 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   statusInfoBox: {
-    minHeight: 44,
+    flex: 1,
+    minHeight: 48,
     borderRadius: radius.md,
     backgroundColor: colors.background,
     paddingHorizontal: spacing.md,

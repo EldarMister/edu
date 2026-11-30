@@ -9,6 +9,15 @@ const compiled = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
+function loadProductSales() {
+  const source = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/screens/admin/productSalesReport.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const loaded = { exports: {} };
+  vm.runInNewContext(source, { module: loaded, exports: loaded.exports });
+  return loaded.exports;
+}
+
 function setup(canExport = true, showCosts = true) {
   const slots = [];
   let cursor = 0;
@@ -36,7 +45,11 @@ function setup(canExport = true, showCosts = true) {
     '@/components/FastPressable': { FastPressable: 'Pressable' },
     '@/components/PwaIcon': { PwaIcon: 'Icon' },
     '@/components/Select': { Select: 'Select' },
-    '@/components/ui': { Button: 'Button' },
+    '@react-navigation/native': { useNavigation: () => ({ navigate: () => {} }) },
+    '@/navigation/adminWorkspaceNavigation': { STATISTICS_LABELS: { products: 'Товары', categories: 'Категории', payments: 'Оплаты', sales: 'Продажи', staff: 'Сотрудники' } },
+    './ColumnPopover': { ColumnMenu: 'Columns', ColumnCheckbox: 'Checkbox' },
+    './WorkspaceHeader': { ToolButton: 'Tool', WorkspaceHeaderActions: 'Actions', WorkspaceHeaderCount: 'Count' },
+    './productSalesReport': loadProductSales(),
     '@/hooks/useColumnPreference': { useColumnPreference: (_key, defaults) => [defaults, () => {}] },
     '@/hooks/usePermissions': { usePermissions: () => ({
       canAction: (key) => key === 'exportReports' ? canExport : showCosts,
@@ -48,12 +61,11 @@ function setup(canExport = true, showCosts = true) {
     '@/utils/warehouseBalance': { balanceMoney: (value) => `${value} с` },
     './nativePrintLifecycle': {},
     './print': { shareCsvText: async (filename, body) => exports.push({ filename, body }) },
-    './WarehouseMultiSelect': { WarehouseMultiSelect: 'Filter' },
   };
   vm.runInNewContext(compiled, { module, exports: module.exports, AbortController, require: (name) => dependencies[name] });
   function render(view, data) {
     cursor = 0;
-    return module.exports.StatisticsReport({ view, data, periodLabel: 'Неделя' });
+    return module.exports.StatisticsReport({ view, data });
   }
   function nodes(tree) {
     if (Array.isArray(tree)) return tree.flatMap(nodes);
@@ -66,35 +78,35 @@ function setup(canExport = true, showCosts = true) {
 test('products export follows the category filter and protects product names in spreadsheets', async () => {
   const app = setup();
   const products = [
-    { id: 'meal', name: '=Menu', categoryId: 'food', category: 'Блюда', quantity: 2, gross: 100, discount: 20, revenue: 80, profit: null },
-    { id: 'drink', name: 'Чай', categoryId: 'drinks', category: 'Напитки', quantity: 3, gross: 90, discount: 0, revenue: 90, profit: 55 },
+    { id: 'meal', name: '=Menu', categoryId: 'food', category: 'Блюда', quantity: 2, gross: 100, discount: 20, revenue: 80, cost: null, profit: null },
+    { id: 'drink', name: 'Чай', categoryId: 'drinks', category: 'Напитки', quantity: 3, gross: 90, discount: 0, revenue: 90, cost: 35, profit: 55 },
   ];
-  const tree = app.render('products', { products });
-  app.find(tree, 'Filter', 'Категории').props.onChange(['food']);
-  app.find(app.render('products', { products }), 'Button', 'Экспорт CSV').props.onPress();
+  app.find(app.render('products', { products }), 'Select', 'Категории').props.onChange('food');
+  app.find(app.render('products', { products }), 'Tool', 'Экспорт CSV').props.onPress();
   await new Promise(setImmediate);
   const output = app.exports[0].body;
-  assert.match(output, /"\x27=Menu"/);
+  assert.match(output, /^"Товар";"Категория";"Кол-во";"Скидка";"Выручка";"Себестоимость";"Прибыль";"Фудкост"/);
+  assert.match(output, /"'=Menu"/);
   assert.doesNotMatch(output, /Чай/);
-  assert.match(output, /"Итого";"—";"—";"2";"100 с";"20 с";"80 с";"—"/);
+  assert.match(output, /"Итого";"—";"2";"20,00 с";"80,00 с";"—";"—"/);
 });
 
-test('category totals preserve unknown historical cost and obey export permissions', async () => {
+test('category totals count unknown cost as zero like Poster and obey export permissions', async () => {
   const categories = [
     { id: 'food', name: 'Блюда', quantity: 2, revenue: 100, cost: 40, profit: 60 },
     { id: 'drink', name: 'Напитки', quantity: 1, revenue: 50, cost: null, profit: null },
   ];
   const restricted = setup(false);
-  assert.equal(restricted.find(restricted.render('categories', { categories }), 'Button', 'Экспорт CSV'), undefined);
+  assert.equal(restricted.find(restricted.render('categories', { categories }), 'Tool', 'Экспорт CSV'), undefined);
   const app = setup();
-  app.find(app.render('categories', { categories }), 'Button', 'Экспорт CSV').props.onPress();
+  app.find(app.render('categories', { categories }), 'Tool', 'Экспорт CSV').props.onPress();
   await new Promise(setImmediate);
-  assert.match(app.exports[0].body, /"Итого";"3";"—";"150 с";"—";"—"/);
+  assert.match(app.exports[0].body, /"Итого";"3";"40,00 с";"150,00 с";"—";"110,00 с";"26,667%"/);
   const noCosts = setup(true, false);
-  noCosts.find(noCosts.render('categories', { categories }), 'Button', 'Экспорт CSV').props.onPress();
+  noCosts.find(noCosts.render('categories', { categories }), 'Tool', 'Экспорт CSV').props.onPress();
   await new Promise(setImmediate);
-  assert.doesNotMatch(noCosts.exports[0].body, /Себестоимость|Прибыль|Food cost/);
-  assert.match(noCosts.exports[0].body, /"Итого";"3";"150 с"/);
+  assert.doesNotMatch(noCosts.exports[0].body, /Себестоимость|Прибыль|Фудкост/);
+  assert.match(noCosts.exports[0].body, /"Итого";"3";"150,00 с"/);
 });
 
 test('filtering by payment method shows the amount and omits whole-day check counts', async () => {
@@ -104,10 +116,10 @@ test('filtering by payment method shows the amount and omits whole-day check cou
     { date: '2026-11-15', orders: 1, cash: 0, card: 70, qr: 0, other: 0, total: 70 },
   ] };
   app.find(app.render('payments', data), 'Select', 'Оплаты').props.onChange('cash');
-  app.find(app.render('payments', data), 'Button', 'Экспорт CSV').props.onPress();
+  app.find(app.render('payments', data), 'Tool', 'Экспорт CSV').props.onPress();
   await new Promise(setImmediate);
   const output = app.exports[0].body;
   assert.match(output, /^"Дата";"Наличные"/);
-  assert.doesNotMatch(output, /Чеки|70 с|100 с|180 с/);
-  assert.match(output, /"Итого";"50 с"/);
+  assert.doesNotMatch(output, /Чеки|70,00 с|100,00 с|180,00 с/);
+  assert.match(output, /"Итого";"50,00 с"/);
 });

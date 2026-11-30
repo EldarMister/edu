@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { StyleSheet } from 'react-native';
+import { printAsync } from 'expo-print';
 import { BottomSheet, SheetFlatList, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -18,12 +19,17 @@ import { FinanceLine, financeStyles } from './components';
 import { financeDateTime, financeMoney } from './format';
 import { choice } from './rules';
 
-const optionTypes: { type: AccountType; label: string }[] = [{ type: 'cash', label: 'нал.' }, { type: 'noncash', label: 'безнал.' }];
+const optionTypes: { type: AccountType; label: string }[] = [{ type: 'noncash', label: 'карта' }, { type: 'cash', label: 'наличн.' }];
 type CashFlowColumn = 'amounts' | 'percent';
 const defaults: CashFlowColumn[] = [];
 const columnOptions: { value: CashFlowColumn; label: string }[] = [
-  { value: 'amounts', label: 'Суммы по типам счетов' }, { value: 'percent', label: 'Доли по типам счетов' },
+  { value: 'amounts', label: 'Карта и наличные, деньги' }, { value: 'percent', label: 'Карта и наличные, %' },
 ];
+const summaryMeasures = [
+  { id: 'opening', label: 'На начало периода' }, { id: 'income', label: 'Поступления' },
+  { id: 'expense', label: 'Расходы' }, { id: 'closing', label: 'На конец периода' },
+] as const;
+const escapeHtml = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
 const percentFormat = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 });
 
 function visibleLines(lines: FlowLine[], expanded: string[] | null, path = '', depth = 0): { line: FlowLine; id: string; depth: number }[] {
@@ -47,6 +53,7 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, a
   const [detail, setDetail] = useState<{ title: string; rows: FlowMovement[] }>();
   const [columns, saveColumns] = useColumnPreference<CashFlowColumn>('finance-cash-flow', defaults);
   const [exporting, setExporting] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const notify = useNotifications((state) => state.push);
   const included = useMemo(() => accounts.length ? data.accounts.filter(({ id }) => accounts.includes(id)) : data.accounts, [accounts, data.accounts]);
   const { periods, lines, byAccount } = useMemo(() => buildCashFlowTable(flow, included, data.categories, data.entries, from, to),
@@ -85,12 +92,45 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, a
     }
   }
 
+  async function printFlow() {
+    setPrinting(true);
+    try {
+      const scope = accounts.length ? included.map(({ name }) => name).join(', ') : 'Все счета';
+      const header = ['Статья', ...sheetColumns.map(({ label }) => label)];
+      const body = visibleLines(lines, null).map(({ line, depth }) => [
+        '  '.repeat(depth) + line.label,
+        ...sheetColumns.map((column) => display(line, column, flowCell(line, column, byAccount).cents)),
+      ]);
+      await printAsync({ html: '<meta charset="utf-8"><h1>Движение денег</h1><p>' + escapeHtml(scope + ' · ' + from + ' — ' + to)
+        + '</p><table border="1" cellspacing="0" cellpadding="6"><thead><tr>'
+        + header.map((cell) => '<th>' + escapeHtml(cell) + '</th>').join('') + '</tr></thead><tbody>'
+        + body.map((row) => '<tr>' + row.map((cell) => '<td>' + escapeHtml(cell) + '</td>').join('') + '</tr>').join('')
+        + '</tbody></table>' });
+    } catch (error) {
+      notify({ message: apiError(error), type: 'error', at: new Date().toISOString() });
+    } finally {
+      setPrinting(false);
+    }
+  }
+
+  const totalColumn = sheetColumns.find(({ id }) => id === 'total');
   return (
     <View style={financeStyles.stack}>
+      {totalColumn ? <View style={styles.summary} accessibilityLabel="Итоги за период">
+        {summaryMeasures.map(({ id, label }) => {
+          const line = lines.find((row) => row.id === id);
+          const cents = line ? flowCell(line, totalColumn, byAccount).cents : 0;
+          return <View key={id} style={styles.summaryCell}>
+            <Text style={financeStyles.muted} translate>{label}</Text>
+            <Text style={styles.summaryValue}>{financeMoney(cents / 100)}</Text>
+          </View>;
+        })}
+      </View> : null}
       <View style={financeStyles.toolbar}>
-        <WarehouseMultiSelect label="Счета" value={accounts} onChange={onAccounts} options={data.accounts.map(choice)} />
-        <WarehouseMultiSelect label="Столбцы" value={columns} onChange={saveColumns} options={columnOptions} />
-        {allowExport ? <Button icon="export" title="Экспорт" size="md" variant="secondary" loading={exporting} onPress={() => void exportFlow()} /> : null}
+        <WarehouseMultiSelect label="Счёт" value={accounts} onChange={onAccounts} options={data.accounts.map(choice)} />
+        {flow.accountOpening ? <WarehouseMultiSelect label="Столбцы" value={columns} onChange={saveColumns} options={columnOptions} /> : null}
+        {allowExport ? <Button icon="export" title="Экспорт CSV" size="md" variant="secondary" loading={exporting} onPress={() => void exportFlow()} /> : null}
+        <Button icon="adminPrinter" title="Печать" size="md" variant="secondary" loading={printing} onPress={() => void printFlow()} />
       </View>
       <View style={financeStyles.card}>
         <SheetScrollView horizontal>
@@ -140,4 +180,7 @@ const styles = StyleSheet.create({
   cell: { width: 116, textAlign: 'right', padding: spacing.sm },
   amount: { textAlign: 'right', color: colors.textSecondary, fontSize: fontSize.sm },
   drilldown: { color: colors.primary },
+  summary: { flexDirection: 'row', flexWrap: 'wrap', borderWidth: 1, borderColor: colors.border, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.card },
+  summaryCell: { width: '50%', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 4, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth },
+  summaryValue: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
 });

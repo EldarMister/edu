@@ -41,17 +41,27 @@ export function useWaiterCabinet(period: 'day' | 'week' | 'month' = 'week', enab
   });
 }
 
-export function useWaiterOrderHistory(enabled: boolean) {
+export type ArchiveFilter = 'all' | 'cash' | 'card' | 'qr' | 'refunds';
+
+export type ArchiveOrder = CabinetRecentOrder & {
+  closedAt?: string | null;
+  items?: Pick<Order['items'][number], 'dishNameSnapshot' | 'dishVariantNameSnapshot'>[];
+};
+
+/** История заказов терминала (PWA useWaiterOrderHistory): фильтр оплаты + период. */
+export function useWaiterOrderHistory(
+  filter: ArchiveFilter,
+  { dateFrom, dateTo }: { dateFrom?: string; dateTo?: string },
+  enabled = true,
+) {
+  const period = dateFrom && dateTo ? 'custom' : 'all';
   return useInfiniteQuery({
-    queryKey: ['orders', 'waiter-history'],
+    queryKey: ['orders', 'waiter-history', filter, dateFrom, dateTo],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => (await api.get<{
-      items: CabinetRecentOrder[];
+      items: ArchiveOrder[];
       nextCursor: string | null;
-    }>('/orders/history', {
-      params: pageParam ? { cursor: pageParam } : undefined,
-      signal,
-    })).data,
+    }>('/orders/history', { params: { cursor: pageParam ?? undefined, filter, period, dateFrom, dateTo }, signal })).data,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     enabled,
   });

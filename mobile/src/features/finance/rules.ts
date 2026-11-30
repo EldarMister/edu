@@ -1,4 +1,4 @@
-import type { FinanceCategory, TransactionKind } from './api';
+import type { EntryKind, FinanceCategory, TransactionKind } from './api';
 import { financeDay } from './format';
 
 export const choice = ({ id, name }: { id: string; name: string }) => ({ value: id, label: name, translate: false });
@@ -7,20 +7,37 @@ export function acceptsTransaction(category: FinanceCategory, kind: TransactionK
   return kind !== 'transfer' && (category.kind === 'both' || category.kind === kind);
 }
 
-export function categoryChoices(categories: FinanceCategory[], accepts: (category: FinanceCategory) => boolean = () => true) {
+/** PWA category-options `categoryAccepts`. */
+export function categoryAccepts(category: Pick<FinanceCategory, 'kind'>, kind: EntryKind) {
+  return (kind === 'income' || kind === 'expense') && (category.kind === kind || category.kind === 'both');
+}
+
+/** System category that receives the card/QR processing fee when a cash shift closes. */
+export function isAutomaticFeeCategory(category?: Pick<FinanceCategory, 'systemKey'> | null) {
+  return category?.systemKey === 'payment-processing-fees';
+}
+
+export function categoryAncestors<T extends Pick<FinanceCategory, 'id' | 'parentId'>>(category: T, byId: Map<string, T>) {
+  const ancestors: T[] = [];
+  const visited = new Set([category.id]);
+  for (let id = category.parentId; id && !visited.has(id);) {
+    const parent = byId.get(id);
+    if (!parent) break;
+    visited.add(id);
+    ancestors.push(parent);
+    id = parent.parentId;
+  }
+  return ancestors;
+}
+
+export function categoryChoices<T extends Pick<FinanceCategory, 'id' | 'name' | 'parentId'>>(
+  categories: T[], accepts: (category: T) => boolean = () => true,
+) {
   const byId = new Map(categories.map((category) => [category.id, category]));
-  return categories.filter(accepts).map((category) => {
-    const labels = [category.name];
-    const seen = new Set([category.id]);
-    for (let parent = category.parentId; parent && !seen.has(parent);) {
-      seen.add(parent);
-      const item = byId.get(parent);
-      if (!item) break;
-      labels.unshift(item.name);
-      parent = item.parentId;
-    }
-    return { ...choice(category), label: labels.join(' / ') };
-  });
+  return categories.filter(accepts).map((category) => ({
+    ...choice(category),
+    label: [...categoryAncestors(category, byId).reverse().map(({ name }) => name), category.name].join(' / '),
+  })).sort((a, b) => a.label.localeCompare(b.label, 'ru'));
 }
 
 export function compatibleParent(categories: FinanceCategory[], parent: FinanceCategory, childId?: string): boolean {

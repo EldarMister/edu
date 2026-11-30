@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import * as Print from 'expo-print';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { FastPressable } from '@/components/FastPressable';
@@ -10,7 +10,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { qty, usePreparedIngredients, type PreparedIngredient, type WarehouseLocation } from '@/services/api/warehouse';
 import {
-  useProductionBatch, useProductionJournal, useProductionMutations, type ProductionBatch,
+  useProductionBatch, useProductionJournalPage, useProductionMutations, type ProductionBatch, type ProductionJournalRow,
 } from '@/services/api/warehouseProduction';
 import { unitLabel } from '@/services/api/warehouseUnits';
 import { useAuth } from '@/store/auth';
@@ -19,52 +19,116 @@ import { money } from '@/utils/format';
 import { warehouseLocalTime, warehouseTimeDisplay } from '@/utils/warehouseTiming';
 import { PreparationBatchSheet } from './PreparationBatchEditor';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
+import { Select } from '@/components/Select';
+import { balanceMoney } from '@/utils/warehouseBalance';
+import { formatDocumentListDate } from './WarehouseDocumentRegister';
+import { WarehouseFilters } from './WarehouseFilters';
+import { useWarehouseListPeriod } from './WarehouseListPeriod';
 import {
-  WarehouseDirectoryLink, WarehouseDirectorySearch, WarehouseDirectoryTable, WarehouseDirectoryValue, type DirectoryColumn,
+  WarehouseDirectorySearch,
 } from './WarehouseDirectoryTable';
 
 type Editor = { kind: 'choose' } | { kind: 'produce'; item: PreparedIngredient } | { kind: 'batch'; id: string };
-type Props = { warehouseId?: string; locations: WarehouseLocation[]; warehouseFilter?: React.ReactNode };
+type Props = { warehouseId?: string; locations: WarehouseLocation[]; warehouseFilter?: React.ReactNode; onResetWarehouse?: () => void };
+const PAGE_SIZE = 50;
 
-export function WarehouseProductionTab({ warehouseId, locations, warehouseFilter }: Props) {
+export function WarehouseProductionTab({ warehouseId, locations, warehouseFilter, onResetWarehouse }: Props) {
   const { canAction } = usePermissions();
   const canProduce = canAction('warehouseProduce');
-  const scope = warehouseId ?? locations.find((item) => item.isDefault)?.id ?? locations[0]?.id;
-  const query = useProductionJournal(scope, canProduce && !!scope);
+  const costs = canAction('warehouseCosts');
+  const wide = useWindowDimensions().width >= 768;
+  const defaultWarehouse = locations.find((item) => item.isDefault)?.id ?? locations[0]?.id;
   const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [sort, setSort] = useState<'asc' | 'desc'>('desc');
+  const [page, setPage] = useState(1);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const searchTerm = search.trim().toLocaleLowerCase();
-  const rows = (query.data ?? []).filter(({ ingredientName }) => ingredientName.toLocaleLowerCase().includes(searchTerm));
+  const period = useWarehouseListPeriod('all', 'Период', () => setPage(1));
+  const query = useProductionJournalPage({ warehouseId, search: search.trim().slice(0, 160) || undefined,
+    from: period.range.dateFrom, to: period.range.dateTo, status: status || undefined, sort, page, pageSize: PAGE_SIZE });
+  const rows = query.data?.rows ?? [];
+  const totalRows = query.data?.totalRows ?? 0;
+  const currentPage = query.data?.page ?? 1;
+  const lastPage = Math.ceil(totalRows / PAGE_SIZE);
   const close = () => setEditor(null);
   const openBatch = (id: string) => setEditor({ kind: 'batch', id });
-  if (!canProduce) return null;
-  const columns: DirectoryColumn<ProductionBatch>[] = [
-    { key: 'date', title: 'Дата', width: 146, cell: (batch) => <WarehouseDirectoryValue>{productionDate(batch.producedAt)}</WarehouseDirectoryValue> },
-    { key: 'preparation', title: 'Полуфабрикат', width: 185,
-      cell: (batch) => <WarehouseDirectoryLink label={batchTitle(batch)} onPress={() => openBatch(batch.id)} /> },
-    { key: 'quantity', title: 'Количество', width: 116, cell: (batch) =>
-      <WarehouseDirectoryValue>{qty(batch.actualQuantity, unitLabel(batch.unit))}</WarehouseDirectoryValue> },
-    { key: 'status', title: 'Статус', width: 125, cell: (batch) =>
-      <Text style={[styles.status, { color: batch.reversedAt ? colors.warning : colors.success }]} translate>{batchStatus(batch)}</Text> },
-    { key: 'actions', width: 82, cell: (batch) => <WarehouseDirectoryLink label="Открыть" onPress={() => openBatch(batch.id)}
-      accessibilityLabel={`Открыть: ${batchTitle(batch)}`} translate /> },
+  const filtered = !!(search || status || period.active || warehouseId);
+  const emptyLabel = filtered ? 'По выбранным условиям производств нет.' : 'Производств пока нет.';
+  const fields: { title: string; numeric?: boolean; width: number; show: (batch: ProductionJournalRow) => string }[] = [
+    { title: 'Дата', width: 150, show: (batch) => formatDocumentListDate(batch.producedAt) },
+    { title: 'Склад', width: 130, show: (batch) => batch.warehouseName ?? '—' },
+    { title: 'Техкарты и полуфабрикаты', width: 210, show: (batch) => batch.ingredientName },
+    { title: 'Комментарий', width: 150, show: (batch) => batch.comment ?? '—' },
+    { title: 'Кол-во', width: 110, numeric: true, show: (batch) => qty(batch.actualQuantity, unitLabel(batch.unit)) },
+    ...(costs ? [{ title: 'Сумма', width: 110, numeric: true, show: (batch: ProductionJournalRow) => batch.totalCost == null ? '—' : balanceMoney(batch.totalCost) }] : []),
+    { title: 'Сотрудник', width: 140, show: (batch) => batch.actorName ?? '—' },
+    { title: 'Статус', width: 120, show: (batch) => batch.reversedAt ? 'Сторнирована' : 'Проведена' },
   ];
+  const update = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); setPage(1); };
+  const name = (batch: ProductionJournalRow) => <FastPressable accessibilityRole="button" onPress={() => openBatch(batch.id)} style={styles.nameButton}>
+    <Text style={styles.link}>{batch.ingredientName}</Text>
+    {batch.batchNumber ? <Text style={styles.muted}>№ {batch.batchNumber}</Text> : null}
+  </FastPressable>;
 
-  return <View style={styles.surface}>
-    <View style={styles.toolbar}>
-      <View style={styles.search}><WarehouseDirectorySearch label="Поиск производства" value={search} onChange={setSearch} /></View>
-      {warehouseFilter ? <View style={styles.filter}>{warehouseFilter}</View> : null}
-      <Button title="Произвести" size="md" disabled={!scope} onPress={() => setEditor({ kind: 'choose' })} />
+  return <View style={styles.page}>
+    <View style={styles.header}>
+      {query.isSuccess ? <Text style={styles.muted}>Всего: {totalRows}</Text> : <View />}
+      {canProduce ? <Button title="Произвести" size="md" disabled={!defaultWarehouse} onPress={() => setEditor({ kind: 'choose' })} /> : null}
     </View>
-    {scope && query.isPending ? <ActivityIndicator color={colors.primary} /> : null}
-    {query.isError ? <ProductionError message={apiError(query.error)} retry={() => void query.refetch()} /> : null}
-    <WarehouseDirectoryTable rows={rows} columns={columns} />
-    {query.isSuccess && rows.length === 0 ? <Text style={styles.empty} translate>
-      {searchTerm ? 'Производства не найдены. Измените поиск.' : 'Производств пока нет.'}
-    </Text> : null}
-    {editor?.kind === 'choose' ? <ChoosePreparation warehouseId={scope} onClose={close}
+    <View style={styles.surface}>
+      <View style={styles.toolbar}>
+        <WarehouseFilters view="production" filters={[
+          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter, clear: period.active ? period.reset : undefined },
+          { key: 'warehouse', label: 'Склад', defaultVisible: true, control: warehouseFilter,
+            clear: warehouseId ? () => { onResetWarehouse?.(); setPage(1); } : undefined },
+          { key: 'status', label: 'Статус производства', defaultVisible: true, clear: status ? () => update(setStatus)('') : undefined,
+            control: <Select title="Статус производства" value={status} onChange={update(setStatus)} style={styles.filter}
+              options={[{ value: '', label: 'Все статусы' }, { value: 'posted', label: 'Проведена' }, { value: 'reversed', label: 'Сторнирована' }]} /> },
+        ]} />
+        <View style={styles.search}><WarehouseDirectorySearch label="Поиск производства" value={search} onChange={update(setSearch)} /></View>
+      </View>
+      {query.isPending ? <ActivityIndicator color={colors.primary} style={styles.loading} /> : null}
+      {query.isError ? <ProductionError message={apiError(query.error)} retry={() => void query.refetch()} /> : null}
+      {query.isSuccess && !rows.length ? <Text style={styles.empty} translate>{emptyLabel}</Text> : null}
+      {rows.length && wide ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
+        <View>
+          <View style={styles.tableRow}>
+            {fields.map((field) => field.title === 'Дата'
+              ? <FastPressable key={field.title} accessibilityRole="button" style={[styles.cell, { width: field.width }]}
+                onPress={() => update(setSort)(sort === 'asc' ? 'desc' : 'asc')}>
+                <Text style={styles.muted}>Дата {sort === 'asc' ? '↑' : '↓'}</Text></FastPressable>
+              : <Text key={field.title} style={[styles.cell, styles.muted, { width: field.width }, field.numeric && styles.numeric]} translate>{field.title}</Text>)}
+          </View>
+          {rows.map((batch) => <View key={batch.id} style={styles.tableRow}>
+            {fields.map((field) => <View key={field.title} style={[styles.cell, { width: field.width }]}>
+              {field.title === 'Техкарты и полуфабрикаты' ? name(batch)
+                : <Text style={[styles.text, field.numeric && styles.numeric]} translate={field.title === 'Статус'}>{field.show(batch)}</Text>}
+            </View>)}
+          </View>)}
+        </View>
+      </ScrollView> : rows.length ? <>
+        <FastPressable accessibilityRole="button" style={styles.sortButton} onPress={() => update(setSort)(sort === 'asc' ? 'desc' : 'asc')}>
+          <Text style={styles.link} translate>{sort === 'asc' ? 'Сначала старые' : 'Сначала новые'}</Text>
+        </FastPressable>
+        {rows.map((batch) => <View key={batch.id} style={styles.card}>
+          {name(batch)}
+          <View style={styles.values}>
+            {fields.filter(({ title }) => title !== 'Техкарты и полуфабрикаты').map((field) => <View key={field.title} style={styles.metric}>
+              <Text style={styles.muted} translate>{field.title}</Text>
+              <Text style={styles.text} translate={field.title === 'Статус'}>{field.show(batch)}</Text>
+            </View>)}
+          </View>
+        </View>)}
+      </> : null}
+      {lastPage > 1 ? <View style={styles.pagination}>
+        <Button title="Назад" size="md" variant="secondary" disabled={currentPage <= 1} onPress={() => setPage(currentPage - 1)} />
+        <Text style={styles.muted}>{(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, totalRows)} из {totalRows}</Text>
+        <Button title="Вперёд" size="md" variant="secondary" disabled={currentPage >= lastPage} onPress={() => setPage(currentPage + 1)} />
+      </View> : null}
+    </View>
+    {editor?.kind === 'choose' ? <ChoosePreparation warehouseId={defaultWarehouse} onClose={close}
       onChoose={(item) => setEditor({ kind: 'produce', item })} /> : null}
-    {editor?.kind === 'produce' ? <PreparationBatchSheet item={editor.item} warehouseId={scope} fixedWarehouse locations={locations}
+    {editor?.kind === 'produce' ? <PreparationBatchSheet item={editor.item} warehouseId={defaultWarehouse} fixedWarehouse locations={locations}
       onClose={close} onBatch={openBatch} /> : null}
     {editor?.kind === 'batch' ? <ProductionBatchPage key={editor.id} id={editor.id} locations={locations} onClose={close} /> : null}
   </View>;
@@ -198,8 +262,6 @@ function productionDate(value: string) {
     year: includeYear ? 'numeric' : undefined });
   return `${localDate}, ${time}`;
 }
-const batchTitle = ({ ingredientName, batchNumber }: ProductionBatch) => batchNumber ? `${ingredientName} · № ${batchNumber}` : ingredientName;
-const batchStatus = ({ reversedAt }: ProductionBatch) => reversedAt ? 'Сторнирована' : 'Проведена';
 const cost = (value: number | string | null) => value == null ? 'Неизвестно' : money(value);
 
 function escape(value: string) {
@@ -224,6 +286,20 @@ function printBatch(batch: ProductionBatch, location: string | undefined, showCo
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
+  page: { gap: spacing.sm },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  loading: { padding: spacing.lg },
+  tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  cell: { paddingHorizontal: 10, paddingVertical: 8 },
+  numeric: { textAlign: 'right', fontVariant: ['tabular-nums'] },
+  nameButton: { gap: 2 },
+  link: { color: colors.primary, fontSize: 14 },
+  text: { fontSize: 14, color: colors.textPrimary },
+  sortButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: spacing.md },
+  card: { gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  values: { flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.sm },
+  metric: { width: '50%', paddingRight: 12, gap: 2 },
+  pagination: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.md },
   surface: { borderRadius: radius.lg, backgroundColor: colors.card },
   content: { gap: spacing.md, padding: spacing.md },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', padding: spacing.md, gap: spacing.sm },

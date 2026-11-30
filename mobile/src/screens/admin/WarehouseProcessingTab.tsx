@@ -1,7 +1,6 @@
 import React, { useMemo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import { randomUUID } from 'expo-crypto';
-import { DateField } from '@/components/DateField';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Select, type SelectOption } from '@/components/Select';
@@ -18,31 +17,26 @@ import {
 import { unitTypeOf, unitsForType } from '@/services/api/warehouseUnits';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, radius, spacing } from '@/theme';
-import { isAllowedDate, parseIsoDate } from '@/utils/calendarDate';
 import { allocatedProcessingShare, changeProcessingUnit, processingDraftRow, processingRowsInput, type ProcessingDraftRow } from '@/utils/warehouseProcessingForm';
-import { warehouseDateTimeIso, warehouseLocalTime, warehouseReportRange, warehouseTimeDisplay,
-  warehouseTimingError, warehouseTimingFor, warehouseTimingValue, type WarehousePeriod } from '@/utils/warehouseTiming';
-import { shareCsv } from './print';
+import { warehouseDateTimeIso, warehouseTimeDisplay,
+  warehouseTimingError, warehouseTimingFor, warehouseTimingValue } from '@/utils/warehouseTiming';
 import { CatalogueIngredientEditor } from './MenuStockCatalogue';
 import { WarehouseTimingField } from './WarehouseTimingField';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
+import { useColumnPreference } from '@/hooks/useColumnPreference';
+import { WarehouseColumnButton, WarehouseFilters, visibleWarehouseColumns } from './WarehouseFilters';
+import { useWarehouseListPeriod } from './WarehouseListPeriod';
+import { WarehouseRowIconButton } from './WarehouseUiKit';
+import { WarehouseWorkbook } from './WarehouseWorkbook';
 
-const periods: SelectOption<WarehousePeriod>[] = [
-  { value: 'today', label: 'Сегодня' },
-  { value: 'yesterday', label: 'Вчера' },
-  { value: 'week', label: 'Последние 7 дней' },
-  { value: 'month', label: 'Последние 30 дней' },
-  { value: 'currentMonth', label: 'Этот месяц' },
-  { value: 'lastMonth', label: 'Прошлый месяц' },
-  { value: 'all', label: 'За всё время' },
-  { value: 'custom', label: 'Выбрать период' },
-];
 const statuses = { draft: 'Черновик', posted: 'Проведена', reversed: 'Проведение отменено' } as const;
 const formatPrice = (value: number | null | undefined) => value == null ? '—'
   : value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' с';
 const rowSummary = (rows: ProcessingLine[]) =>
   rows.map((line) => line.name + ' · ' + qty(line.quantity, line.unitLabel)).join(', ') || '—';
-const registerColumns = ['Дата', 'Исходные продукты', 'Полученные продукты', 'Комментарий'];
+const processingColumns = { date: 'Дата', inputs: 'Исходные продукты', outputs: 'Полученные продукты', note: 'Комментарий' };
+type ProcessingColumn = keyof typeof processingColumns;
+const defaultColumns = Object.keys(processingColumns) as ProcessingColumn[];
 const pageSize = 25;
 
 type ProcessingScope = { warehouseId?: string; locations: WarehouseLocation[] };
@@ -52,96 +46,79 @@ export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter
   onResetWarehouse?: () => void;
 }) {
   const { canAction } = usePermissions();
+  const canProduce = canAction('warehouseProduce');
   const [search, setSearch] = useState('');
-  const [period, setPeriod] = useState<WarehousePeriod>('month');
-  const [custom, setCustom] = useState({ from: '', to: '' });
   const [page, setPage] = useState(1);
   const [editor, setEditor] = useState<{ id?: string; copy?: ProcessingDocument } | null>(null);
-  const today = warehouseLocalTime().date;
-  const validRange = period !== 'custom' || (isAllowedDate(custom.from, undefined, custom.to || today) && isAllowedDate(custom.to, custom.from, today));
-  const range = warehouseReportRange(period, new Date(), custom);
-  const from = range.from && validRange ? warehouseDateTimeIso({ date: range.from, time: '00:00' }) : undefined;
-  const endMinute = range.to && validRange ? warehouseDateTimeIso({ date: range.to, time: '23:59' }) : undefined;
+  const period = useWarehouseListPeriod('month', 'Период', () => setPage(1));
+  const [savedColumns, saveColumns] = useColumnPreference<ProcessingColumn>('warehouse-processing', []);
+  const columns = visibleWarehouseColumns(savedColumns, defaultColumns);
+  const from = period.range.dateFrom ? warehouseDateTimeIso({ date: period.range.dateFrom, time: '00:00' }) : undefined;
+  const endMinute = period.range.dateTo ? warehouseDateTimeIso({ date: period.range.dateTo, time: '23:59' }) : undefined;
   const to = endMinute ? new Date(Date.parse(endMinute) + 59_999).toISOString() : undefined;
-  const query = useWarehouseProcessing({ warehouseId, search: search.trim() || undefined, from, to }, validRange);
+  const query = useWarehouseProcessing({ warehouseId, search: search.trim() || undefined, from, to });
   const documents = query.data ?? [];
   const pageCount = Math.max(1, Math.ceil(documents.length / pageSize));
   const currentPage = Math.min(page, pageCount);
-
-  function exportDocuments() {
-    void shareCsv('Переработки', [registerColumns, ...documents.map((document) => [
-      warehouseTimeDisplay(document.date), rowSummary(document.inputs), rowSummary(document.outputs), document.note ?? '',
-    ])]).catch((error) => Alert.alert('Экспорт переработок', apiError(error)));
-  }
-
-  function choosePeriod(value: WarehousePeriod) {
-    if (value === 'custom' && !custom.from && !custom.to) {
-      const startingRange = period === 'all' ? warehouseReportRange('month') : range;
-      setCustom({ from: startingRange.from ?? today, to: startingRange.to ?? today });
-    }
-    setPeriod(value);
-    setPage(1);
-  }
+  const filtered = !!(search || period.changed || warehouseId);
+  const cell = (document: ProcessingDocument, column: ProcessingColumn) => column === 'date'
+    ? <View key={column} style={styles.dateColumn}>
+      <FastPressable accessibilityRole="button" onPress={() => setEditor({ id: document.id })}>
+        <Text style={styles.link}>{warehouseTimeDisplay(document.date)}</Text>
+      </FastPressable>
+      {document.status !== 'posted' && <Text style={styles.muted}>{statuses[document.status]}</Text>}
+    </View>
+    : <Text key={column} style={styles.productsColumn}>{column === 'note' ? document.note || '—' : rowSummary(document[column])}</Text>;
 
   return <View style={styles.stack}>
+    <View style={styles.headerActions}>
+      <WarehouseColumnButton columns={columns} available={defaultColumns} resetColumns={defaultColumns}
+        label={(key) => processingColumns[key]} onChange={(next) => saveColumns(next.join(',') === defaultColumns.join(',') ? [] : next)} />
+      {canAction('exportReports') ? <WarehouseWorkbook iconOnly label="Экспорт Excel" url="/admin/warehouse/processing/register.xlsx"
+        body={{ ids: documents.map(({ id }) => id), columns }} filename="Переработки.xlsx" disabled={!documents.length} /> : null}
+      {canProduce && <Button title="Добавить" size="md" disabled={!locations.length} onPress={() => setEditor({})} />}
+    </View>
     <Card style={styles.registrySurface}>
       <View style={styles.registryToolbar}>
+        <WarehouseFilters view="processing" filters={[
+          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter, clear: period.changed ? period.reset : undefined },
+          { key: 'warehouse', label: 'Склад', defaultVisible: true, control: warehouseFilter,
+            clear: warehouseId ? () => { onResetWarehouse?.(); setPage(1); } : undefined },
+        ]} />
         <Field value={search} placeholder="Поиск..." accessibilityLabel="Поиск переработок" containerStyle={styles.searchContainer}
           style={styles.search} maxLength={160}
           onChangeText={(value) => { setSearch(value); setPage(1); }} />
-        <Select title="Период" value={period} options={periods} onChange={choosePeriod} style={styles.select} />
-        {warehouseFilter}
-        {canAction('exportReports') && <Button icon="export" title="Экспорт CSV" size="md" variant="secondary" disabled={!documents.length} onPress={exportDocuments} />}
-        {canAction('warehouseProduce') && <Button title="Добавить" size="md" disabled={!locations.length} onPress={() => setEditor({})} />}
       </View>
-      {period === 'custom' && <View style={styles.toolbar}>
-        <DateField label="С даты" value={custom.from} maximumDate={parseIsoDate(custom.to || today) ?? undefined}
-          containerStyle={styles.filter} onChangeText={(value) => { setCustom((range) => ({ ...range, from: value })); setPage(1); }} />
-        <DateField label="По дату" value={custom.to} minimumDate={parseIsoDate(custom.from) ?? undefined}
-          maximumDate={parseIsoDate(today) ?? undefined} containerStyle={styles.filter}
-          onChangeText={(value) => { setCustom((range) => ({ ...range, to: value })); setPage(1); }} />
-      </View>}
-      {(search || period !== 'month' || warehouseId) && <InlineProcessingAction label="Сбросить всё" onPress={() => {
-        setSearch(''); setPeriod('month'); setCustom({ from: '', to: '' }); setPage(1); onResetWarehouse?.();
+      {filtered && <InlineProcessingAction label="Сбросить всё" onPress={() => {
+        setSearch(''); period.reset(); setPage(1); onResetWarehouse?.();
       }} />}
-      {!validRange && <Text style={styles.muted}>Укажите начало и конец периода.</Text>}
-      {validRange && query.isPending && <ActivityIndicator color={colors.primary} />}
-      {validRange && query.isError && <QueryError error={query.error} retry={() => void query.refetch()} />}
-      {validRange && query.isSuccess && (documents.length ? (
+      {query.isPending && <ActivityIndicator color={colors.primary} />}
+      {query.isError && <QueryError error={query.error} retry={() => void query.refetch()} />}
+      {query.isSuccess && (documents.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled">
           <View style={styles.register}>
             <View style={styles.registerRow}>
-              <Text style={[styles.dateColumn, styles.muted]}>Дата</Text>
-              <Text style={[styles.productsColumn, styles.muted]}>Исходные продукты</Text>
-              <Text style={[styles.productsColumn, styles.muted]}>Полученные продукты</Text>
-              <Text style={[styles.productsColumn, styles.muted]}>Комментарий</Text>
+              {columns.map((column) => <Text key={column} style={[column === 'date' ? styles.dateColumn : styles.productsColumn, styles.muted]} translate>
+                {processingColumns[column]}</Text>)}
             </View>
             {documents.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((document) => (
               <View key={document.id} style={styles.registerRow}>
-                <View style={styles.dateColumn}>
-                  <FastPressable accessibilityRole="button" onPress={() => setEditor({ id: document.id })}>
-                    <Text style={styles.link}>{warehouseTimeDisplay(document.date)}</Text>
-                  </FastPressable>
-                  {document.status !== 'posted' && <Text style={styles.muted}>{statuses[document.status]}</Text>}
-                </View>
-                <Text style={styles.productsColumn}>{rowSummary(document.inputs)}</Text>
-                <Text style={styles.productsColumn}>{rowSummary(document.outputs)}</Text>
-                <Text style={styles.productsColumn}>{document.note || '—'}</Text>
-                <View>
-                  <InlineProcessingAction label={document.status === 'draft' ? 'Ред.' : 'Открыть'}
-                    onPress={() => setEditor({ id: document.id })} />
-                  {canAction('warehouseProduce') && <InlineProcessingAction label="Копировать" onPress={() => setEditor({ copy: document })} />}
+                {columns.map((column) => cell(document, column))}
+                <View style={styles.rowActions}>
+                  {document.status === 'draft' ? <WarehouseRowIconButton icon="edit" label="Редактировать переработку" onPress={() => setEditor({ id: document.id })} />
+                    : <InlineProcessingAction label="Открыть" onPress={() => setEditor({ id: document.id })} />}
+                  {canProduce && <InlineProcessingAction label="Копировать" onPress={() => setEditor({ copy: document })} />}
                 </View>
               </View>
             ))}
           </View>
         </ScrollView>
       ) : <View style={styles.empty}>
-        <Text style={styles.heading} translate>{search || period !== 'all' ? 'Ничего не найдено' : 'Здесь будут переработки'}</Text>
-        <Text style={styles.muted} translate>{search || period !== 'all' ? 'Попробуйте изменить поиск или период.' : 'Нажмите «Добавить», чтобы создать первую переработку.'}</Text>
+        <Text style={styles.heading} translate>{filtered ? 'Ничего не найдено' : 'Здесь будут переработки'}</Text>
+        <Text style={styles.muted} translate>{filtered ? 'Попробуйте изменить поиск или период.' : 'Нажмите «Добавить», чтобы создать первую переработку.'}</Text>
       </View>)}
     </Card>
-    {validRange && query.isSuccess && pageCount > 1 && <View style={styles.toolbar}>
+    {query.isSuccess && pageCount > 1 && <View style={styles.toolbar}>
       <Button title="Назад" size="md" variant="secondary" disabled={currentPage === 1} onPress={() => setPage(currentPage - 1)} />
       <Text>{currentPage} / {pageCount}</Text>
       <Button title="Далее" size="md" variant="secondary" disabled={currentPage === pageCount} onPress={() => setPage(currentPage + 1)} />
@@ -294,6 +271,10 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
 
   return <WarehouseWorkspace title={document ? 'Переработка' : 'Новая переработка'} onClose={close} footer={footer}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {document && !editable && canAction('exportReports') ? <View style={styles.headerActions}>
+        <WarehouseWorkbook label="Скачать акт Excel" url={`/admin/warehouse/processing/${encodeURIComponent(document.id)}/act.xlsx`}
+          filename={`Акт переработки ${document.id.slice(0, 8)}.xlsx`} />
+      </View> : null}
       <Card style={styles.metadata}>
         {editable ? <>
           <WarehouseTimingField label="Дата и время" value={timing} onChange={setTiming} disabled={pending || stale} />
@@ -439,6 +420,8 @@ const styles = StyleSheet.create({
   metadata: { padding: 12, gap: 12 },
   products: { padding: 12, gap: spacing.sm },
   registrySurface: { padding: 12, gap: spacing.sm },
+  headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
+  rowActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   registryToolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   searchContainer: { flexBasis: '100%' },
   search: { height: 36, borderRadius: 20 },

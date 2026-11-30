@@ -71,8 +71,8 @@ test('document endpoints retain empty and zero counts, opt-in history and revers
   const reversed = await transition.mutationFn({ id: 'inv/1', revision: 6, action: 'reverse', note: 'Ошибка пересчёта' });
   transition.onSuccess({ ...reversed, id: 'inv/1', status: 'reversed' });
   assert.deepEqual(calls, [
-    { method: 'GET', url: '/admin/warehouse/documents/inv%2F1', payload: undefined },
-    { method: 'GET', url: '/admin/warehouse/documents/inv%2F1', payload: { params: { includeInventoryContext: 'true' } } },
+    { method: 'GET', url: '/admin/warehouse/documents/inv%2F1', payload: { params: { includeDeletedWriteoffs: true } } },
+    { method: 'GET', url: '/admin/warehouse/documents/inv%2F1', payload: { params: { includeInventoryContext: 'true', includeDeletedWriteoffs: true } } },
     { method: 'PATCH', url: '/admin/warehouse/documents/inv%2F1', payload: {
       revision: 4, items: counts, countedAt: '2026-11-13T10:30:00+06:00',
     } },
@@ -118,6 +118,7 @@ test('quick transfer posts one dated document with a stable key and quantity in 
     '@/utils/format': {},
     './WarehouseTimingField': {},
     './WarehouseWorkspace': {},
+    './WarehouseWorkbook': {},
   });
   const fields = {
     warehouseId: 'main', destinationWarehouseId: 'bar', ingredientId: 'coffee', displayUnit: 'kg', unit: 'g',

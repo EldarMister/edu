@@ -1,8 +1,8 @@
-import { ActivityIndicator, ScrollView, View } from '@/components/themed';
+import { ActivityIndicator, View } from '@/components/themed';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { Alert, Text, TextInput } from '@/components/typography';
+import { Text, TextInput } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -10,6 +10,7 @@ import { useDeletionParticles } from '@/components/DeletionParticles';
 import { Button, Toggle } from '@/components/ui';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import {
@@ -24,13 +25,19 @@ import {
 import type { TableStatus } from '@/types';
 import { TableQrModal } from './TableQrModal';
 import { HallFloorPlanEditor } from './HallFloorPlanEditor';
+import { TableEditor } from './TableEditor';
+import { AdminIcon } from './adminIcons';
+import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { Select } from '@/components/Select';
 import { usePermissions } from '@/hooks/usePermissions';
 import { usePublicSettings } from '@/services/api/settings';
 import { tableLabel } from '@/utils/floorPlan';
 
-/** Столы и залы (порт PWA TablesPage): аккордеон залов + CRUD. */
-export function TablesScreen() {
+export type TablesView = 'list' | 'map';
+
+/** Столы и залы — порт PWA TablesPage: «Список столов» (аккордеон залов) и «Редактор столов» (карта). */
+export function TablesScreen({ view = 'map', onViewChange }: { view?: TablesView; onViewChange?: (view: TablesView) => void }) {
+  const t = useT();
   const focused = useIsFocused();
   const overview = useTablesOverview();
   const hallsQ = useAdminHalls();
@@ -42,16 +49,22 @@ export function TablesScreen() {
   const { remove: removeTable } = useTableMutations();
   const push = useNotifications((s) => s.push);
   const particles = useDeletionParticles();
+  const [localView, setLocalView] = useState<TablesView>(view);
+  const mapView = (onViewChange ? view : localView) !== 'list';
+  const setView = (next: TablesView) => { setLocalView(next); onViewChange?.(next); };
 
   const [hallModal, setHallModal] = useState<AdminHall | null | 'new'>(null);
-  const [tableModal, setTableModal] = useState<{ hall: AdminHall; table: AdminTableItem | null } | null>(null);
+  const [hallToDelete, setHallToDelete] = useState<{ hall: AdminHall; confirmation: string } | null>(null);
+  const hallDeleteConfirmed = !!hallToDelete && hallToDelete.confirmation.trim() === hallToDelete.hall.name.trim();
+  const [tableModal, setTableModal] = useState<{ hall: AdminHall; table: AdminTableItem | null; copy?: AdminTableItem } | null>(null);
+  const [tableToDelete, setTableToDelete] = useState<{ table: AdminTableItem; onRemoved?: () => void } | null>(null);
   const [qrModal, setQrModal] = useState<{ table: AdminTableItem; hallName: string } | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [accordionReady, setAccordionReady] = useState(false);
-  const [mapOpen, setMapOpen] = useState(false);
 
   const o = overview.data;
   const halls = hallsQ.data ?? [];
+  const tableToDeleteHall = halls.find((hall) => hall.id === tableToDelete?.table.hallId);
 
   React.useLayoutEffect(() => {
     if (!focused) return;
@@ -68,145 +81,214 @@ export function TablesScreen() {
   const toggleHall = (id: string) =>
     setCollapsed((prev) => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
 
-  const delHall = (h: AdminHall) =>
-    Alert.alert('Удалить зал?', `Зал «${h.name}» будет удалён.`, [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Удалить',
-        style: 'destructive',
-        onPress: () =>
-          removeHall
-            .mutateAsync(h.id)
-            .catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() })),
-      },
-    ]);
+  async function changeMode(useMap: boolean) {
+    if (!editable || setMode.isPending) return;
+    try {
+      await setMode.mutateAsync(useMap);
+    } catch (error) {
+      push({ message: apiError(error), type: 'error', at: new Date().toISOString() });
+    }
+  }
 
-  const delTable = (t: AdminTableItem, onRemoved?: () => void) => {
-    const play = onRemoved ?? particles.capture(t.id);
-    Alert.alert('Удалить стол?', tableLabel(t), [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Удалить',
-        style: 'destructive',
-        onPress: () =>
-          removeTable
-            .mutateAsync(t.id)
-            .then(() => play?.())
-            .catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() })),
+  async function deleteHall() {
+    if (!editable || !hallToDelete || !hallDeleteConfirmed || removeHall.isPending) return;
+    try {
+      await removeHall.mutateAsync(hallToDelete.hall.id);
+      setHallToDelete(null);
+      push({ message: 'Зал удалён', type: 'danger', at: new Date().toISOString() });
+    } catch (err) {
+      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
+    }
+  }
+
+  function requestTableDelete(table: AdminTableItem, onRemoved?: () => void) {
+    if (!editable || removeTable.isPending) return;
+    removeTable.reset();
+    setTableToDelete({ table, onRemoved: onRemoved ?? particles.capture(table.id) });
+  }
+
+  function confirmTableDelete() {
+    if (!editable || !tableToDelete || removeTable.isPending) return;
+    const { table, onRemoved } = tableToDelete;
+    removeTable.mutate(table.id, {
+      onSuccess: () => {
+        setTableToDelete(null);
+        onRemoved?.();
+        push({ message: 'Стол удалён', type: 'danger', at: new Date().toISOString() });
       },
-    ]);
-  };
+    });
+  }
+
+  const modeButtons = <View style={styles.modeRow}>
+    <Text style={styles.modeLabel} translate>На кассе по умолчанию</Text>
+    <View style={styles.segment} accessibilityLabel={t('Режим залов на кассе по умолчанию')}>
+      {([false, true] as const).map((map) => {
+        const pressed = map ? settings.data?.useFloorPlan === true : settings.isSuccess && !settings.data?.useFloorPlan;
+        return <FastPressable key={String(map)} accessibilityRole="button" accessibilityState={{ selected: pressed }}
+          disabled={!editable || !settings.isSuccess || setMode.isPending}
+          onPress={() => { if (!!settings.data?.useFloorPlan !== map) void changeMode(map); }}
+          style={[styles.segmentButton, pressed && styles.segmentActive, (!editable || !settings.isSuccess) && styles.dim]}>
+          <Text style={[styles.segmentText, pressed && styles.segmentTextActive]} translate>{map ? 'Карта зала' : 'Обычные кнопки'}</Text>
+        </FastPressable>;
+      })}
+    </View>
+  </View>;
+
+  const top = <>
+    <View style={styles.topRow}>
+      <View style={styles.segment} accessibilityLabel={t('Раздел столов')}>
+        {(['list', 'map'] as const).map((key) => {
+          const active = (key === 'map') === mapView;
+          return <FastPressable key={key} accessibilityRole="button" accessibilityState={{ selected: active }}
+            onPress={() => setView(key)} style={[styles.segmentButton, active && styles.segmentActive]}>
+            <Text style={[styles.segmentText, active && styles.segmentTextActive]} translate>{key === 'list' ? 'Список столов' : 'Редактор столов'}</Text>
+          </FastPressable>;
+        })}
+      </View>
+      {!mapView ? modeButtons : null}
+    </View>
+    {editable && !mapView ? <WorkspaceHeaderActions>
+      <Button title={t('Добавить зал')} icon="plus" size="md" onPress={() => setHallModal('new')} />
+    </WorkspaceHeaderActions> : null}
+    <View style={styles.summary}>
+      <Sum label="Залов" value={o ? String(o.hallsCount) : '—'} />
+      <Sep />
+      <Sum label="Столов" value={o ? String(o.tablesCount) : '—'} />
+      <Sep />
+      <Sum label="Активных" value={o ? String(o.activeTablesCount) : '—'} />
+      <Sep />
+      <Sum label="Занятых" value={o ? String(o.occupiedCount) : '—'} />
+    </View>
+  </>;
+
+  const state = hallsQ.isLoading ? <View style={styles.center}><ActivityIndicator size="large" color={colors.primary} /></View>
+    : hallsQ.isError ? <Text style={styles.error} accessibilityRole="alert">{apiError(hallsQ.error)}</Text> : null;
 
   return (
     <View style={styles.particleFrame}>
-      <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.topRow}>
-          <View style={styles.summary}>
-            <Sum label="Залов" value={o ? String(o.hallsCount) : '—'} />
-            <Sep />
-            <Sum label="Столов" value={o ? String(o.tablesCount) : '—'} />
-            <Sep />
-            <Sum label="Активных" value={o ? String(o.activeTablesCount) : '—'} />
-            <Sep />
-            <Sum label="Занятых" value={o ? String(o.occupiedCount) : '—'} />
-          </View>
-        </View>
-        <View style={styles.toolbar}>
-          {editable ? <Button title="+ Добавить зал" variant="secondary" size="md" onPress={() => setHallModal('new')} /> : null}
-          <Button title="Карта зала" variant="secondary" size="md" onPress={() => setMapOpen(true)} />
-        </View>
-        <View style={styles.toolbar}>
-          <Text style={styles.checkLabel} translate>Показывать карту зала на кассе</Text>
-          <Toggle checked={settings.data?.useFloorPlan === true} disabled={!editable || !settings.isSuccess || setMode.isPending}
-            accessibilityLabel="Показывать карту зала на кассе"
-            onChange={(useMap) => setMode.mutate(useMap, { onError: (error) => push({ message: apiError(error), type: 'error', at: new Date().toISOString() }) })} />
-        </View>
-
-        {hallsQ.isLoading ? (
-          <View style={styles.center}>
-            <ActivityIndicator size="large" color={colors.primary} />
-          </View>
-        ) : (
-          halls.map((hall) => {
-            const isCollapsed = collapsed.has(hall.id);
-            return (
-              <View key={hall.id} style={styles.hallCard}>
-                <View style={[styles.hallHead, !isCollapsed && styles.hallHeadBorder]}>
-                  <FastPressable style={styles.hallTitleBtn} onPress={() => toggleHall(hall.id)}>
-                    <View style={isCollapsed ? undefined : styles.chevronUp}>
-                      <PwaIcon name="chevronDown" size={16} color={colors.textSecondary} strokeWidth={2} />
-                    </View>
-                    <View style={{ minWidth: 0, flex: 1 }}>
-                      <Text style={styles.hallName} numberOfLines={1}>
-                        {hall.name}
-                      </Text>
-                      <Text style={styles.hallSub} translate>{hall.tables.length} столов{hall.useFloorPlan == null ? '' : hall.useFloorPlan ? ' · Карта зала' : ' · Обычные кнопки'}</Text>
-                    </View>
-                  </FastPressable>
-                  {!hall.isActive ? (
-                    <View style={styles.offBadge}>
-                      <Text style={styles.offBadgeText} translate>отключён</Text>
-                    </View>
-                  ) : null}
-                  {editable ? <View style={styles.hallActions}>
+      {mapView ? <View style={styles.mapPage}>
+        {top}
+        {state ?? <HallFloorPlanEditor halls={halls} editable={editable} useMap={settings.data?.useFloorPlan}
+          onAddHall={() => setHallModal('new')}
+          onEditHall={setHallModal}
+          onRemoveHall={(hall) => setHallToDelete({ hall, confirmation: '' })}
+          onAdd={(hall) => setTableModal({ hall, table: null })}
+          onEdit={(hall, table) => setTableModal({ hall, table })}
+          onCopy={(hall, copy) => setTableModal({ hall, table: null, copy })}
+          onRemove={requestTableDelete} />}
+      </View> : <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {top}
+        {state ?? halls.map((hall) => {
+          const isCollapsed = collapsed.has(hall.id);
+          return (
+            <View key={hall.id} style={styles.hallCard}>
+              <View style={[styles.hallHead, !isCollapsed && styles.hallHeadBorder]}>
+                <FastPressable style={styles.hallTitleBtn} onPress={() => toggleHall(hall.id)} accessibilityState={{ expanded: !isCollapsed }}>
+                  <Chevron expanded={!isCollapsed} />
+                  <View style={{ minWidth: 0, flex: 1 }}>
+                    <Text style={styles.hallName} numberOfLines={1}>{hall.name}</Text>
+                    <Text style={styles.hallSub}>{hall.tables.length} {t('столов')}{hall.useFloorPlan == null ? '' : ` · ${t(hall.useFloorPlan ? 'Карта зала' : 'Обычные кнопки')}`}</Text>
+                  </View>
+                </FastPressable>
+                {!hall.isActive ? <View style={styles.offBadge}><Text style={styles.offBadgeText} translate>отключён</Text></View> : null}
+                <View style={styles.hallActions}>
+                  {editable ? <>
                     <FastPressable onPress={() => setTableModal({ hall, table: null })} style={styles.addTableBtn}>
-                      <PwaIcon name="plus" size={14} color={colors.textPrimary} />
+                      <AdminIcon name="plus" size={16} color={colors.textPrimary} />
                       <Text style={styles.addTableText} translate>Стол</Text>
                     </FastPressable>
-                    <IconBtn icon="pencil" onPress={() => setHallModal(hall)} />
-                    <IconBtn icon="trash" danger onPress={() => delHall(hall)} />
-                  </View> : null}
+                    <IconBtn icon="edit" label="Изменить зал" onPress={() => setHallModal(hall)} />
+                    <IconBtn icon="trash" label="Удалить зал" danger onPress={() => setHallToDelete({ hall, confirmation: '' })} />
+                  </> : null}
+                  <FastPressable onPress={() => toggleHall(hall.id)} hitSlop={4} style={styles.iconBtn}
+                    accessibilityLabel={isCollapsed ? 'Развернуть' : 'Свернуть'}>
+                    <Chevron expanded={!isCollapsed} />
+                  </FastPressable>
                 </View>
+              </View>
 
-                {!isCollapsed ? (
-                  hall.tables.length === 0 ? (
-                    <Text style={styles.emptyTables} translate>В зале пока нет столов</Text>
-                  ) : (
-                    hall.tables.map((t, i) => (
-                      <View key={t.id} ref={(row) => particles.register(t.id, row)} collapsable={false} style={[styles.tableRow, i > 0 && styles.tableRowBorder]}>
-                        <View style={styles.tableLeft}>
-                          <View style={styles.numBadge}>
-                            <Text style={styles.numBadgeText}>{t.number}</Text>
-                          </View>
-                          <View style={{ minWidth: 0 }}>
-                            <Text style={styles.tableName} translate={!t.name} numberOfLines={1}>{tableLabel(t)}</Text>
-                            <Text style={styles.tableSeats} translate>{t.seats} мест</Text>
-                          </View>
-                        </View>
-                        <View style={styles.tableActions}>
-                          <TableBadge status={t.status} />
-                          <IconBtn icon="qr" onPress={() => setQrModal({ table: t, hallName: hall.name })} />
-                          {editable ? <><IconBtn icon="pencil" onPress={() => setTableModal({ hall, table: t })} />
-                          <IconBtn icon="trash" danger onPress={() => delTable(t)} /></> : null}
+              {!isCollapsed ? (
+                hall.tables.length === 0 ? (
+                  <Text style={styles.emptyTables} translate>В зале пока нет столов</Text>
+                ) : (
+                  hall.tables.map((table, i) => (
+                    <View key={table.id} ref={(row) => particles.register(table.id, row)} collapsable={false}
+                      style={[styles.tableRow, i > 0 && styles.tableRowBorder]}>
+                      <View style={styles.tableLeft}>
+                        <View style={styles.numBadge}><Text style={styles.numBadgeText}>{table.number}</Text></View>
+                        <View style={{ minWidth: 0, flex: 1 }}>
+                          <Text style={styles.tableName} translate={!table.name} numberOfLines={1}>{tableLabel(table, t('Стол'))}</Text>
+                          <Text style={styles.tableSeats}>{table.seats} {t('мест')}</Text>
                         </View>
                       </View>
-                    ))
-                  )
-                ) : null}
-              </View>
-            );
-          })
-        )}
-      </SheetScrollView>
+                      <View style={styles.tableActions}>
+                        <TableBadge status={table.status} />
+                        <IconBtn icon="qr" label="QR-код меню" onPress={() => setQrModal({ table, hallName: hall.name })} />
+                        {editable ? <>
+                          <IconBtn icon="edit" label="Изменить" onPress={() => setTableModal({ hall, table })} />
+                          <IconBtn icon="trash" label="Удалить" danger onPress={() => requestTableDelete(table)} />
+                        </> : null}
+                      </View>
+                    </View>
+                  ))
+                )
+              ) : null}
+            </View>
+          );
+        })}
+      </SheetScrollView>}
 
-      {mapOpen ? <HallFloorPlanEditor halls={halls} editable={editable} onClose={() => setMapOpen(false)}
-        onAdd={(hall) => setTableModal({ hall, table: null })}
-        onEdit={(hall, table) => setTableModal({ hall, table })}
-        onRemove={delTable} /> : null}
-      {hallModal !== null ? (
+      {editable && hallModal !== null ? (
         <HallModal hall={hallModal === 'new' ? null : hallModal} onClose={() => setHallModal(null)} />
       ) : null}
-      {tableModal ? (
-        <TableModal hall={tableModal.hall} halls={halls} table={tableModal.table} onClose={() => setTableModal(null)} />
+      {editable && hallToDelete ? <BottomSheet visible title="Удалить зал" onClose={() => { if (!removeHall.isPending) setHallToDelete(null); }}
+        footer={<View style={styles.grid2}>
+          <Button title="Отмена" variant="secondary" size="lg" style={{ flex: 1 }} disabled={removeHall.isPending} onPress={() => setHallToDelete(null)} />
+          <Button title="Удалить" variant="danger" size="lg" style={{ flex: 1 }} disabled={!hallDeleteConfirmed} loading={removeHall.isPending}
+            onPress={() => void deleteHall()} />
+        </View>}>
+        <View style={{ gap: spacing.md }}>
+          <Text style={styles.confirmText}>{t('Удалить зал')} «{hallToDelete.hall.name}»?</Text>
+          <Field label="Введите название зала для подтверждения">
+            <TextInput style={styles.input} value={hallToDelete.confirmation} editable={!removeHall.isPending} autoCorrect={false}
+              onChangeText={(confirmation) => setHallToDelete({ ...hallToDelete, confirmation })} accessibilityLabel={t('Введите название зала для подтверждения')} />
+          </Field>
+        </View>
+      </BottomSheet> : null}
+      {editable && tableToDelete ? <BottomSheet visible title="Удалить стол" onClose={() => { if (!removeTable.isPending) setTableToDelete(null); }}
+        footer={<View style={styles.grid2}>
+          <Button title="Отмена" variant="secondary" size="lg" style={{ flex: 1 }} disabled={removeTable.isPending} onPress={() => setTableToDelete(null)} />
+          <Button title={removeTable.isPending ? 'Удаление…' : 'Удалить'} variant="danger" size="lg" style={{ flex: 1 }}
+            disabled={removeTable.isPending} onPress={confirmTableDelete} />
+        </View>}>
+        <View style={{ gap: spacing.sm }}>
+          <Text style={styles.confirmText}>
+            {t('Удалить стол')} {tableToDelete.table.name ? `«${tableToDelete.table.name}»` : `№${tableToDelete.table.number}`}
+            {tableToDeleteHall ? ` ${t('из зала')} «${tableToDeleteHall.name}»` : ''}?
+          </Text>
+          <Text style={styles.muted} translate>Стол исчезнет с кассы. История заказов сохранится.</Text>
+          {removeTable.error ? <Text style={styles.error} accessibilityRole="alert">{apiError(removeTable.error)}</Text> : null}
+        </View>
+      </BottomSheet> : null}
+      {editable && tableModal ? (
+        <TableEditor hall={halls.find(({ id }) => id === tableModal.hall.id) ?? tableModal.hall} table={tableModal.table}
+          copy={tableModal.copy} onClose={() => setTableModal(null)} />
       ) : null}
       {qrModal ? <TableQrModal table={qrModal.table} hallName={qrModal.hallName} onClose={() => setQrModal(null)} /> : null}
       {particles.overlay}
     </View>
   );
+}
+
+function Chevron({ expanded }: { expanded: boolean }) {
+  return <View style={expanded ? styles.chevronUp : undefined}>
+    <PwaIcon name="chevronDown" size={16} color={colors.textSecondary} strokeWidth={2} />
+  </View>;
 }
 
 function TableBadge({ status }: { status: TableStatus }) {
@@ -241,9 +323,9 @@ function HallModal({ hall, onClose }: { hall: AdminHall | null; onClose: () => v
     }
     try {
       const fields = { name: name.trim(), useFloorPlan: display === 'inherit' ? null : display === 'map' };
-      if (isEdit) await update.mutateAsync({ id: hall!.id, isActive, ...fields });
+      if (hall) await update.mutateAsync({ id: hall.id, isActive, ...fields });
       else await create.mutateAsync(fields);
-      push({ message: isEdit ? 'Зал обновлён' : 'Зал добавлен', at: new Date().toISOString() });
+      push({ message: isEdit ? 'Зал обновлён' : 'Зал добавлен', type: 'success', at: new Date().toISOString() });
       onClose();
     } catch (err) {
       setError(apiError(err));
@@ -257,117 +339,48 @@ function HallModal({ hall, onClose }: { hall: AdminHall | null; onClose: () => v
       title={isEdit ? 'Изменить зал' : 'Новый зал'}
       footer={<Button title={isEdit ? 'Сохранить' : 'Добавить'} size="lg" loading={pending} onPress={onSubmit} />}
     >
-      <Field label="Название зала">
-        <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Основной зал" placeholderTextColor={colors.textLight} />
-      </Field>
-      <Field label="Отображение на кассе">
-        <Select title="Отображение на кассе" value={display} onChange={setDisplay}
-          options={[{ value: 'inherit', label: 'По настройке кассы' }, { value: 'buttons', label: 'Обычные кнопки' }, { value: 'map', label: 'Карта зала' }]} />
-      </Field>
-      {isEdit ? (
-        <View style={styles.checkRow}>
-          <Text style={styles.checkLabel} translate>Зал активен</Text>
-          <Toggle checked={isActive} onChange={setIsActive} />
-        </View>
-      ) : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-    </BottomSheet>
-  );
-}
-
-function TableModal({ hall, halls, table, onClose }: { hall: AdminHall; halls: AdminHall[]; table: AdminTableItem | null; onClose: () => void }) {
-  const isEdit = !!table;
-  const { create, update } = useTableMutations();
-  const push = useNotifications((s) => s.push);
-  const [hallId, setHallId] = useState(hall.id);
-  const [name, setName] = useState(table?.name ?? '');
-  const [number, setNumber] = useState(table ? String(table.number) : '');
-  const [seats, setSeats] = useState(table ? String(table.seats) : '2');
-  const [isActive, setIsActive] = useState(table?.isActive ?? true);
-  const [error, setError] = useState('');
-  const pending = create.isPending || update.isPending;
-
-  const onSubmit = async () => {
-    setError('');
-    const positiveInteger = (value: string) => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 2147483647;
-    if (!positiveInteger(seats)) {
-      setError('Укажите целое количество мест больше нуля');
-      return;
-    }
-    if ((isEdit || number.length > 0) && !positiveInteger(number)) {
-      setError('Укажите целый номер стола больше нуля');
-      return;
-    }
-    const fields = { hallId, name: name.trim() || null, seats: Number(seats), ...(number ? { number: Number(number) } : {}) };
-    try {
-      if (isEdit) {
-        await update.mutateAsync({ id: table!.id, isActive, ...fields });
-        push({ message: 'Стол обновлён', at: new Date().toISOString() });
-      } else {
-        await create.mutateAsync(fields);
-        push({ message: 'Стол добавлен', at: new Date().toISOString() });
-      }
-      onClose();
-    } catch (err) {
-      setError(apiError(err));
-    }
-  };
-
-  return (
-    <BottomSheet
-      visible
-      onClose={onClose}
-      title={table ? tableLabel(table) : `Новый стол · ${hall.name}`}
-      footer={<Button title={isEdit ? 'Сохранить' : 'Добавить'} size="lg" loading={pending} onPress={onSubmit} />}
-    >
-      <Field label="Название стола">
-        <TextInput style={styles.input} value={name} onChangeText={setName} maxLength={40}
-          placeholder="Например, Бар" placeholderTextColor={colors.textLight} />
-      </Field>
-      <View style={styles.grid2}>
-        <Field label="Номер стола" style={{ flex: 1 }}>
-          <TextInput style={styles.input} value={number} onChangeText={setNumber} keyboardType="number-pad"
-            placeholder={isEdit ? undefined : 'Автоматически'} placeholderTextColor={colors.textLight} maxLength={10} />
+      <View style={{ gap: spacing.md }}>
+        <Field label="Название зала">
+          <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Основной зал" placeholderTextColor={colors.textLight} />
         </Field>
-        <Field label="Мест" style={{ flex: 1 }}>
-          <TextInput style={styles.input} value={seats} onChangeText={setSeats} keyboardType="number-pad" maxLength={10} />
+        <Field label="Выбор стола на кассе">
+          <Select title="Выбор стола на кассе" value={display} onChange={setDisplay} disabled={pending}
+            options={[{ value: 'inherit', label: 'По общей настройке' }, { value: 'map', label: 'Карта зала' }, { value: 'buttons', label: 'Обычные кнопки' }]} />
         </Field>
+        {isEdit ? (
+          <View style={styles.checkRow}>
+            <Toggle checked={isActive} onChange={setIsActive} accessibilityLabel="Зал активен" />
+            <Text style={styles.checkLabel} translate>Зал активен</Text>
+          </View>
+        ) : null}
+        {error ? <Text style={styles.error} translate>{error}</Text> : null}
       </View>
-      {isEdit ? <Field label="Зал">
-        <Select title="Зал" value={hallId} onChange={setHallId} options={halls.map((item) => ({ value: item.id, label: item.name, translate: false }))} />
-      </Field> : null}
-      {isEdit ? (
-        <View style={styles.checkRow}>
-          <Text style={styles.checkLabel} translate>Стол активен</Text>
-          <Toggle checked={isActive} onChange={setIsActive} />
-        </View>
-      ) : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
     </BottomSheet>
   );
 }
 
-function Field({ label, children, style }: { label: string; children: React.ReactNode; style?: object }) {
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <View style={style}>
+    <View>
       <Text style={styles.fieldLabel} translate>{label}</Text>
       {children}
     </View>
   );
 }
 
-function IconBtn({ icon, onPress, danger }: { icon: 'pencil' | 'trash' | 'qr'; onPress: () => void; danger?: boolean }) {
+function IconBtn({ icon, label, onPress, danger }: { icon: 'edit' | 'trash' | 'qr'; label: string; onPress: () => void; danger?: boolean }) {
   return (
-    <FastPressable onPress={onPress} hitSlop={6} style={styles.iconBtn}>
-      <PwaIcon name={icon} size={16} color={danger ? colors.danger : colors.textMuted} strokeWidth={2} />
+    <FastPressable onPress={onPress} hitSlop={4} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel={label}>
+      <AdminIcon name={icon} size={16} color={danger ? colors.danger : colors.textMuted} />
     </FastPressable>
   );
 }
 
 function Sum({ label, value }: { label: string; value: string }) {
+  const t = useT();
   return (
-    <Text style={styles.sumText} translate>
-      {label}: <Text style={styles.sumValue}>{value}</Text>
+    <Text style={styles.sumText}>
+      {t(label)}: <Text style={styles.sumValue}>{value}</Text>
     </Text>
   );
 }
@@ -377,71 +390,57 @@ function Sep() {
 
 const styles = StyleSheet.create({
   particleFrame: { flex: 1 },
-  content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  content: { padding: spacing.lg, gap: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.xxl },
+  mapPage: { flex: 1, padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.md },
+  topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+  segment: { flexDirection: 'row', gap: 4, padding: 4, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white },
+  segmentButton: { borderRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  segmentActive: { backgroundColor: colors.primary },
+  segmentText: { fontSize: fontSize.sm, color: colors.textSecondary },
+  segmentTextActive: { color: colors.white },
+  dim: { opacity: 0.7 },
+  modeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  modeLabel: { fontSize: fontSize.sm, color: colors.textMuted },
+  summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.sm, rowGap: 4 },
   sumText: { fontSize: fontSize.sm, color: colors.textSecondary },
   sumValue: { fontWeight: '500', color: colors.textPrimary },
   sumSep: { fontSize: fontSize.sm, color: colors.textLight },
   center: { paddingVertical: 60, alignItems: 'center' },
 
   hallCard: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, borderRadius: radius.md, overflow: 'hidden' },
-  hallHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: 12 },
+  hallHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: 12 },
   hallHeadBorder: { borderBottomWidth: 1, borderBottomColor: colors.border },
-  hallTitleBtn: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1, minWidth: 0 },
+  hallTitleBtn: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1, minWidth: 0 },
   chevronUp: { transform: [{ rotate: '180deg' }] },
   hallName: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
   hallSub: { fontSize: fontSize.xs, color: colors.textMuted },
   offBadge: { borderRadius: radius.sm, backgroundColor: colors.slate100, paddingHorizontal: 8, paddingVertical: 2 },
   offBadgeText: { fontSize: fontSize.xs, color: colors.textMuted },
-  hallActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  addTableBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.sm,
-    paddingHorizontal: 8,
-    height: 32,
-  },
+  hallActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  addTableBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,
+    paddingHorizontal: 12, height: 36, backgroundColor: colors.white },
   addTableText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
   iconBtn: { width: 32, height: 32, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
 
-  emptyTables: { paddingHorizontal: spacing.md, paddingVertical: spacing.lg, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
-  tableRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: 12 },
+  emptyTables: { paddingHorizontal: spacing.lg, paddingVertical: 20, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
+  tableRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingHorizontal: spacing.xl, paddingVertical: 12 },
   tableRowBorder: { borderTopWidth: 1, borderTopColor: colors.border },
   tableLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0, flex: 1 },
-  numBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  numBadge: { width: 36, height: 36, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   numBadgeText: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   tableName: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   tableSeats: { fontSize: fontSize.xs, color: colors.textMuted },
-  tableActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  tableBadge: { borderRadius: radius.sm, paddingHorizontal: 8, paddingVertical: 2 },
+  tableActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  tableBadge: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 },
   tableBadgeText: { fontSize: fontSize.xs, fontWeight: '500' },
 
-  input: {
-    height: 44,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    fontSize: fontSize.base,
-    color: colors.textPrimary,
-    backgroundColor: colors.white,
-  },
+  input: { height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md,
+    fontSize: fontSize.base, color: colors.textPrimary, backgroundColor: colors.white },
   fieldLabel: { marginBottom: 6, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-  grid2: { flexDirection: 'row', gap: spacing.md },
-  checkRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.md },
+  grid2: { flexDirection: 'row', gap: spacing.sm },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   checkLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
-  error: { marginTop: spacing.sm, fontSize: fontSize.sm, color: colors.danger },
+  confirmText: { fontSize: fontSize.sm, color: colors.textPrimary },
+  muted: { fontSize: fontSize.sm, color: colors.textMuted },
+  error: { fontSize: fontSize.sm, color: colors.danger },
 });

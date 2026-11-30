@@ -1,0 +1,236 @@
+import React, { type ReactNode } from 'react';
+import { StyleSheet, type ViewStyle } from 'react-native';
+import { RefreshControl, View } from '@/components/themed';
+import { Text } from '@/components/typography';
+import { SheetScrollView } from '@/components/BottomSheet';
+import { FastPressable } from '@/components/FastPressable';
+import { FloorPlanCanvas } from '@/components/FloorPlanCanvas';
+import { Loading } from '@/components/ui';
+import { colors, fontSize, spacing, waiterLayout } from '@/theme';
+import { TABLE_STATUS } from '@/theme/status';
+import { tableGridLayout } from '@/lib/layout';
+import { layoutFloorTables, tableLabel } from '@/utils/floorPlan';
+import type { Hall, TableItem, TableStatus } from '@/types';
+
+const LEGEND: TableStatus[] = ['free', 'occupied', 'accepted', 'ready', 'waiting_payment'];
+
+/**
+ * Порт PWA TablesGrid: вкладки залов (+ действие справа, например «Доставка»),
+ * сетка столов или карта зала и легенда статусов. Без навигации — используется
+ * экраном «Столы» и может показываться в превью редактора зала.
+ */
+export function WaiterTablesGrid({
+  halls,
+  selectedTableId,
+  onSelect,
+  useMap = false,
+  trailingAction,
+  hallId: controlledHallId,
+  onHallChange,
+  loading = false,
+  refreshing,
+  onRefresh,
+}: {
+  halls: Hall[];
+  selectedTableId: string | null;
+  onSelect: (table: TableItem, hall: Hall) => void;
+  useMap?: boolean;
+  trailingAction?: ReactNode;
+  /** Optional controlled hall (floor editor phone preview). */
+  hallId?: string;
+  onHallChange?: (hallId: string) => void;
+  loading?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+}) {
+  const [ownHallId, setOwnHallId] = React.useState(() => halls.find((hall) =>
+    hall.tables.some(({ id }) => id === selectedTableId))?.id ?? halls[0]?.id ?? '');
+  const hallId = controlledHallId ?? ownHallId;
+  const setHallId = (id: string) => {
+    onHallChange?.(id);
+    if (controlledHallId === undefined) setOwnHallId(id);
+  };
+  const hall = halls.find((h) => h.id === hallId) ?? halls[0];
+  const [gridSize, setGridSize] = React.useState({ width: 0, height: 0 });
+  const tables = React.useMemo(() => hall?.tables ?? [], [hall?.tables]);
+  const showFloorPlan = hall?.useFloorPlan ?? useMap;
+  const placements = React.useMemo(() => showFloorPlan ? layoutFloorTables(tables, hall?.floorPlan) : [],
+    [hall?.floorPlan, showFloorPlan, tables]);
+  const tablesById = React.useMemo(() => new Map(tables.map((table) => [table.id, table])), [tables]);
+  const tableLayout = React.useMemo(
+    () => tableGridLayout(tables.length, gridSize.width || 340, gridSize.height || 420, spacing.md),
+    [gridSize.height, gridSize.width, tables.length],
+  );
+  const tableFontSize = Math.max(18, Math.min(54, Math.round(tableLayout.side / 5)));
+
+  const renderTable = (table: TableItem, placement?: ViewStyle, customLabel?: string, wideEnough = false) => {
+    const meta = TABLE_STATUS[table.status];
+    const selected = table.id === selectedTableId;
+    const name = customLabel || tableLabel(table);
+    const description = [name, meta.label, table.occupiedBy?.name].filter(Boolean).join(' · ');
+    return (
+      <FastPressable
+        onPress={() => hall && onSelect(table, hall)}
+        accessibilityRole="button"
+        accessibilityLabel={description}
+        accessibilityState={{ selected }}
+        style={[
+          styles.table,
+          placement ?? { width: tableLayout.side, height: tableLayout.side },
+          selected ? styles.tableSelected : null,
+        ]}
+      >
+        {!selected ? (
+          <View
+            style={[
+              styles.dot,
+              !placement && tableLayout.side >= 150 && styles.dotRoomy,
+              placement && styles.mapDot,
+              { backgroundColor: meta.dot },
+            ]}
+          />
+        ) : null}
+        <Text
+          style={[
+            styles.tableNumber,
+            { fontSize: placement ? 16 : table.name ? Math.min(16, tableFontSize) : tableFontSize },
+            placement && styles.mapNumber,
+            selected && { color: colors.white },
+          ]}
+          numberOfLines={placement ? 1 : 2}
+        >
+          {customLabel || table.name || table.number}
+        </Text>
+        {placement && table.occupiedBy && wideEnough ? (
+          <Text style={[styles.occupiedBy, selected && { color: colors.white }]} numberOfLines={1}>{table.occupiedBy.name}</Text>
+        ) : null}
+      </FastPressable>
+    );
+  };
+
+  return (
+    <View style={styles.root}>
+      {/* Вкладки залов */}
+      <SheetScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.hallTabs}
+        contentContainerStyle={styles.hallRow} accessibilityLabel="Залы">
+        {halls.map((h) => {
+          const active = h.id === hall?.id;
+          return (
+            <FastPressable key={h.id} accessibilityRole="button" accessibilityState={{ selected: active }}
+              onPress={() => setHallId(h.id)} style={[styles.hallPill, active && styles.hallPillActive]}>
+              <Text style={[styles.hallText, active && styles.hallTextActive]}>{h.name}</Text>
+            </FastPressable>
+          );
+        })}
+        {trailingAction}
+      </SheetScrollView>
+
+      <View
+        style={styles.tableList}
+        onLayout={(event) => {
+          const width = Math.floor(event.nativeEvent.layout.width);
+          const height = Math.floor(event.nativeEvent.layout.height);
+          setGridSize((current) => current.width === width && current.height === height ? current : { width, height });
+        }}
+      >
+        {loading ? (
+          <Loading />
+        ) : (
+          <SheetScrollView
+            showsVerticalScrollIndicator={false}
+            refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} /> : undefined}
+            contentContainerStyle={styles.grid}
+          >
+            {showFloorPlan && hall ? (
+              tables.length ? <FloorPlanCanvas placements={placements} fit renderTable={(placement, style) => {
+                const table = tablesById.get(placement.tableId);
+                return table ? <React.Fragment key={table.id}>{renderTable(table, style, placement.label?.trim(), placement.width >= 6)}</React.Fragment> : null;
+              }} /> : <Text style={styles.empty} translate>В этом зале пока нет столов</Text>
+            ) : <View style={[styles.tableGrid, { width: tableLayout.gridWidth, gap: tableLayout.gap }]}>
+              {Array.from({ length: Math.ceil(tables.length / tableLayout.columns) }, (_, rowIndex) => {
+                const start = rowIndex * tableLayout.columns;
+                const row = tables.slice(start, start + tableLayout.columns);
+                return (
+                  <View key={row[0].id} style={[styles.tableRow, { columnGap: tableLayout.gap }]}>
+                    {row.map((table) => <React.Fragment key={table.id}>{renderTable(table)}</React.Fragment>)}
+                  </View>
+                );
+              })}
+            </View>}
+          </SheetScrollView>
+        )}
+      </View>
+
+      {/* Легенда */}
+      <SheetScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.legend} contentContainerStyle={styles.legendContent}>
+        {LEGEND.map((s) => (
+          <View key={s} style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: TABLE_STATUS[s].dot }]} />
+            <Text style={styles.legendText} translate>{TABLE_STATUS[s].label}</Text>
+          </View>
+        ))}
+      </SheetScrollView>
+    </View>
+  );
+}
+
+/** PWA: «Доставка» — такая же пилюля-кнопка в конце строки залов (только телефон). */
+export function HallRowButton({ title, disabled, onPress }: { title: string; disabled?: boolean; onPress: () => void }) {
+  return (
+    <FastPressable accessibilityRole="button" disabled={disabled} onPress={onPress}
+      style={[styles.hallPill, disabled && styles.disabled]}>
+      <Text style={styles.hallText} translate>{title}</Text>
+    </FastPressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, minHeight: 0 },
+  hallTabs: { flexGrow: 0, flexShrink: 0, marginBottom: spacing.md },
+  hallRow: { gap: spacing.sm },
+  hallPill: {
+    height: waiterLayout.pillHeight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: waiterLayout.pillRadius,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  hallPillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  hallText: { fontSize: fontSize.tab, color: colors.textSecondary, fontWeight: '500' },
+  hallTextActive: { color: colors.white },
+  disabled: { opacity: 0.5 },
+  tableList: { flex: 1, minHeight: 0 },
+  grid: { flexGrow: 1 },
+  tableGrid: { alignSelf: 'center' },
+  tableRow: { flexDirection: 'row' },
+  table: {
+    borderRadius: waiterLayout.tableCardRadius,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  tableSelected: { backgroundColor: 'rgba(0,91,255,0.90)', borderColor: 'rgba(0,91,255,0.90)' },
+  dot: { position: 'absolute', right: 8, top: 8, width: 10, height: 10, borderRadius: 5 },
+  dotRoomy: { right: 16, top: 16, width: 16, height: 16, borderRadius: 8 },
+  mapDot: { right: '15%', top: '15%', width: 8, height: 8, borderRadius: 4 },
+  tableNumber: { fontWeight: '500', color: colors.textPrimary, textAlign: 'center', paddingHorizontal: 4 },
+  mapNumber: { fontWeight: '600', maxWidth: '100%' },
+  occupiedBy: { maxWidth: '100%', paddingHorizontal: 4, fontSize: 10, opacity: 0.8, color: colors.textPrimary },
+  empty: { padding: spacing.md, fontSize: fontSize.sm, color: colors.textMuted },
+  legend: {
+    marginTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    flexGrow: 0,
+  },
+  legendContent: { gap: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.xs },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
+  legendText: { fontSize: 11, color: colors.textMuted },
+});

@@ -1,7 +1,6 @@
 import { randomUUID } from 'expo-crypto';
 import { ALL_UNITS, type UnitCode } from '@/services/api/warehouseUnits';
-import type { StockDocumentItem } from '@/services/api/stockDocuments';
-import type { WriteoffSourceInput, WriteoffSourceLine } from '@/services/api/stockDocuments';
+import type { StockDocument, StockDocumentItem, WriteoffFileLine, WriteoffSourceInput, WriteoffSourceLine } from '@/services/api/stockDocuments';
 import type { WarehousePackage as PackageUnit } from '@/services/api/warehouse';
 
 export interface DraftWriteoffLine {
@@ -19,6 +18,8 @@ export interface DraftWriteoffLine {
   unit: UnitCode;
   name?: string;
   details?: string;
+  /** Text recognized in an imported file when no product or quantity could be matched. */
+  imported?: string;
 }
 
 export const emptyWriteoffLine = (): DraftWriteoffLine => ({ sourceLineId: randomUUID(), kind: 'ingredient', sourceId: '', quantity: '', unit: 'pcs' });
@@ -56,8 +57,8 @@ export function sameWriteoffSource(row: DraftWriteoffLine, snapshot: WriteoffSou
 }
 
 export function writeoffFormKey(rows: DraftWriteoffLine[]): string {
-  return JSON.stringify(rows.filter((row) => row.sourceId || row.quantity).map((row) => ({
-    ...writeoffLineInput(row), quantity: row.quantity.trim() && Number.isFinite(Number(row.quantity.replace(',', '.'))) ? Number(row.quantity.replace(',', '.')) : row.quantity,
+  return JSON.stringify(rows.filter((row) => row.sourceId || row.quantity || row.imported).map((row) => ({
+    ...writeoffLineInput(row), imported: row.imported, quantity: row.quantity.trim() && Number.isFinite(Number(row.quantity.replace(',', '.'))) ? Number(row.quantity.replace(',', '.')) : row.quantity,
   })));
 }
 
@@ -78,6 +79,75 @@ export function writeoffDraftLines(sourceLines: WriteoffSourceLine[] = [], items
     ...(line.packageId ? { packageId: line.packageId, packageSnapshotLineId: line.sourceLineId, packageName: line.packageName,
       packageQuantity: line.packageQuantity, packageUnit: line.packageUnit, packageFactor: line.packageFactor } : {}) }));
   if (items.length) return items.map((item) => ({ sourceLineId: randomUUID(), kind: 'ingredient', sourceId: item.ingredientId,
-    quantity: item.quantity == null ? '' : String(item.quantity), unit: ALL_UNITS.find((unit) => unit.label === item.unit || unit.code === item.unit)?.code ?? 'pcs', name: item.name }));
+    quantity: item.quantity == null ? '' : String(item.quantity), unit: stockItemUnit(item.unit), name: item.name }));
   return [emptyWriteoffLine()];
+}
+
+function stockItemUnit(value: string): UnitCode {
+  return ALL_UNITS.find((unit) => unit.label === value || unit.code === value)?.code ?? 'pcs';
+}
+
+/** A historical amount belongs to the stored rows. A comment does not change
+ * stock, but the current warehouse balances cannot price a changed document. */
+export function recordedWriteoffAmounts(
+  document: Pick<StockDocument, 'sourceLines' | 'items'>,
+  rows: DraftWriteoffLine[],
+  stockContextChanged: boolean,
+) {
+  if (stockContextChanged) return null;
+  const entered = rows.filter((row) => row.sourceId || row.quantity || row.imported);
+  if (document.sourceLines?.length) {
+    const saved = new Map(document.sourceLines.map((line) => [line.sourceLineId, line]));
+    if (entered.length !== saved.size || new Set(entered.map((row) => row.sourceLineId)).size !== entered.length) return null;
+    const amounts = new Map<string, number | null>();
+    for (const row of entered) {
+      const line = saved.get(row.sourceLineId);
+      if (!line || !sameWriteoffSource(row, line)) return null;
+      amounts.set(row.sourceLineId, line.total);
+    }
+    return amounts;
+  }
+  const saved = new Map((document.items ?? []).map((item) => [item.ingredientId, item]));
+  if (entered.length !== saved.size || new Set(entered.map((row) => row.sourceId)).size !== entered.length) return null;
+  const amounts = new Map<string, number | null>();
+  for (const row of entered) {
+    const item = saved.get(row.sourceId);
+    if (!item || row.kind !== 'ingredient' || row.packageId || !row.quantity.trim() ||
+      row.unit !== stockItemUnit(item.unit) || Number(row.quantity.replace(',', '.')) !== item.quantity) return null;
+    amounts.set(row.sourceLineId, item.value == null ? null : Math.abs(item.value));
+  }
+  return amounts;
+}
+
+/** Posted, not deleted documents; the amount is partial when any value is unknown. */
+export function writeoffPostedTotals(documents: Pick<StockDocument, 'status' | 'deletedAt' | 'varianceValue'>[]) {
+  const posted = documents.filter(({ status, deletedAt }) => status === 'posted' && !deletedAt);
+  const known = posted.filter(({ varianceValue }) => varianceValue != null);
+  return { count: posted.length, amount: known.reduce((sum, { varianceValue }) => sum + Math.abs(varianceValue!), 0),
+    partial: known.length !== posted.length };
+}
+
+export type WriteoffChoice = { kind: 'ingredient' | 'dish'; sourceId: string; variantId?: string; name: string; unit: UnitCode };
+
+/** Appends recognized file lines; a product and quantity are filled only on an exact, unambiguous match. */
+export function importWriteoffRows(rows: DraftWriteoffLine[], lines: WriteoffFileLine[], choices: WriteoffChoice[]): DraftWriteoffLine[] | null {
+  const existing = rows.filter((row) => row.sourceId || row.quantity || row.imported);
+  if (existing.length + lines.length > 200) return null;
+  const normalize = (value: string) => value.trim().toLocaleLowerCase('ru').replace(/\s+/gu, ' ');
+  const typeOf = (code: UnitCode) => ALL_UNITS.find((unit) => unit.code === code)?.type;
+  const next = lines.map((line): DraftWriteoffLine => {
+    const matches = choices.filter((choice) => normalize(choice.name) === normalize(line.name));
+    const unitText = normalize(line.unit).replace(/\.$/u, '');
+    const unit = ALL_UNITS.find((item) => item.label === unitText || item.code === unitText)?.code
+      ?? (unitText === 'порц' ? 'pcs' : undefined);
+    const match = matches.length === 1 ? matches[0] : undefined;
+    const quantity = line.quantity != null && line.quantity > 0 && match && unit && typeOf(unit) === typeOf(match.unit)
+      ? String(line.quantity) : '';
+    const imported = !quantity ? [line.name, [line.quantity, line.unit].filter((value) => value != null && value !== '').join(' ')]
+      .filter(Boolean).join(' · ') : undefined;
+    return { ...emptyWriteoffLine(), sourceId: match?.sourceId ?? '', kind: match?.kind ?? 'ingredient',
+      variantId: match?.variantId, name: match?.name, unit: quantity && unit ? unit : match?.unit ?? 'pcs',
+      quantity, details: line.details, imported };
+  });
+  return [...existing, ...next];
 }

@@ -9,126 +9,91 @@ import { money } from '@/utils/format';
 import { PwaIcon } from '@/components/PwaIcon';
 import { FastPressable } from '@/components/FastPressable';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
-import { DateField } from '@/components/DateField';
 import { Button } from '@/components/ui';
-import { AnchoredSelectScope, Select } from '@/components/Select';
+import { AnchoredSelectScope } from '@/components/Select';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import type { StatisticsView } from '@/navigation/adminWorkspaceNavigation';
-import type { PaymentMethod } from '@/types';
 import { useStatistics, useStatisticsReports, type StatsDashboard, type StatsPeriod } from '@/services/api/admin';
-import { usePublicSettings } from '@/services/api/settings';
-import { isAllowedDate } from '@/utils/calendarDate';
+import { warehouseLocalTime } from '@/utils/warehouseTiming';
 import { StatisticsReport } from './StatisticsReport';
+import { REPORT_PERIODS, ReportPeriodFilter, reportPeriodRange } from './ReportPeriodFilter';
+import { WorkspaceHeaderActions } from './WorkspaceHeader';
 
-const PERIODS: { value: StatsPeriod; label: string }[] = [
-  { value: 'today', label: 'Сегодня' },
-  { value: 'week', label: 'Неделя' },
-  { value: 'month', label: 'Месяц' },
-  { value: 'all', label: 'Всё время' },
-  { value: 'custom', label: 'Период' },
-];
+const PERIODS = REPORT_PERIODS.filter(
+  (option): option is Extract<typeof REPORT_PERIODS[number], { value: Exclude<StatsPeriod, 'custom'> }> =>
+    option.value !== 'currentMonth' && option.value !== 'lastMonth',
+);
 
+// Подпись KPI заказов зависит от выбранного периода вверху.
 const ORDERS_LABEL: Record<StatsPeriod, string> = {
   today: 'Заказов сегодня',
+  yesterday: 'Заказов вчера',
   week: 'Заказов за неделю',
   month: 'Заказов за месяц',
   all: 'Заказов за всё время',
   custom: 'Заказов за период',
 };
 
+// Заголовок карточки приготовленных блюд зависит от выбранного периода.
 const PREPARED_LABEL: Record<StatsPeriod, string> = {
   today: 'Приготовлено сегодня',
+  yesterday: 'Приготовлено вчера',
   week: 'Приготовлено за неделю',
   month: 'Приготовлено за месяц',
   all: 'Приготовлено за всё время',
   custom: 'Приготовлено за период',
 };
 
-const METHOD_LABEL: Record<PaymentMethod, string> = {
-  qr: 'QR-код',
-  cash: 'Наличные',
-  card: 'Карта',
-  mixed: 'Смешанная',
-};
-
-/** Статистика владельца — порт PWA StatisticsPage. */
+/** Статистика владельца — порт PWA StatisticsPage (период в шапке раздела, как в PWA). */
 export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<StatisticsView, 'taxes'> }) {
   const t = useT();
   const { width } = useWindowDimensions();
   const narrow = width < 640;
   const desktop = width >= 1024;
-  const periodWidth = (width - spacing.lg * 2 - 16) / 3;
-  const today = useMemo(() => localYmd(new Date()), []);
-  const weekAgo = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 6);
-    return localYmd(d);
-  }, []);
+  const today = useMemo(() => warehouseLocalTime().date, []);
   const [period, setPeriod] = useState<StatsPeriod>('week');
-  const [from, setFrom] = useState(weekAgo);
+  const [from, setFrom] = useState(() => reportPeriodRange('week', today).dateFrom ?? today);
   const [to, setTo] = useState(today);
-  const rangeReady = period !== 'custom' || (isAllowedDate(from, undefined, to) && isAllowedDate(to, from, today));
   const params = {
     period,
     from: period === 'custom' ? from : undefined,
     to: period === 'custom' ? to : undefined,
   };
-  const statsQ = useStatistics(params, rangeReady && view === 'overview');
-  const reportsQ = useStatisticsReports(params, rangeReady && view !== 'overview');
+  const statsQ = useStatistics(params, view === 'overview');
+  const reportsQ = useStatisticsReports(params, view !== 'overview');
   const query = view === 'overview' ? statsQ : reportsQ;
-  const publicSettingsQ = usePublicSettings();
   const d = statsQ.data;
-  const [viewAll, setViewAll] = useState<{ title: string; rows: string[][] } | null>(null);
-
-  const visiblePaymentMethods = useMemo(() => {
-    if (!d) return [] as { method: Extract<PaymentMethod, 'qr' | 'cash' | 'card'>; amount: number }[];
-    const enabled = (publicSettingsQ.data?.paymentMethods ?? d.paymentMethods.map((m) => m.method)).filter(
-      (method): method is Extract<PaymentMethod, 'qr' | 'cash' | 'card'> =>
-        method === 'qr' || method === 'cash' || method === 'card',
-    );
-    return enabled.map(
-      (method) => d.paymentMethods.find((item) => item.method === method) ?? { method, amount: 0, percent: 0 },
-    );
-  }, [d, publicSettingsQ.data]);
+  const [viewAll, setViewAll] = useState<{ title: string; columns: Col[]; rows: string[][] } | null>(null);
+  const salesSeries = useMemo(() => [...(reportsQ.data?.sales ?? [])].sort((a, b) => a.date.localeCompare(b.date))
+    .map(({ date, revenue }) => ({ label: date, amount: revenue })), [reportsQ.data?.sales]);
 
   return (
     <AnchoredSelectScope>
     <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <View style={[styles.periodToolbar, !narrow && styles.periodToolbarWide]}>
-      {view !== 'overview' ? <Select title="Период отчёта" value={period} options={PERIODS} onChange={setPeriod}
-        style={styles.reportPeriod} /> : <View style={[styles.periodTabs, !narrow && { alignSelf: 'flex-start' }]}>
-        {PERIODS.map((p) => {
-          const active = period === p.value;
-          return (
-            <FastPressable
-              key={p.value}
-              onPress={() => setPeriod(p.value)}
-              style={[styles.periodTab, narrow && { width: periodWidth }, active && styles.periodTabActive]}
-            >
-              <Text style={[styles.periodTabText, active && styles.periodTabTextActive]} translate>{p.label}</Text>
-            </FastPressable>
-          );
-        })}
-      </View>}
-      {period === 'custom' ? (
-        <View style={styles.dateRange}>
-          <View style={narrow ? { flex: 1 } : { width: 150 }}><DateField style={{ height: 40 }} value={from} onChangeText={setFrom} accessibilityLabel="С даты" /></View>
-          <Text style={styles.dateDash}>—</Text>
-          <View style={narrow ? { flex: 1 } : { width: 150 }}><DateField style={{ height: 40 }} value={to} onChangeText={setTo} maximumDate={new Date()} accessibilityLabel="По дату" /></View>
-        </View>
-      ) : null}
-      </View>
+      <WorkspaceHeaderActions>
+        <ReportPeriodFilter label="Период" today={today} preset={period} presets={PERIODS}
+          range={reportPeriodRange(period, today, from, to)}
+          onPreset={(value) => setPeriod(value as StatsPeriod)}
+          onRange={(start, end) => { setFrom(start); setTo(end); setPeriod('custom'); }} />
+      </WorkspaceHeaderActions>
 
-      {!rangeReady ? <Text style={styles.tableEmpty} translate>Укажите начало и конец периода.</Text>
-      : query.isError ? <View style={styles.loading}><Text style={{ color: colors.danger }}>{apiError(query.error)}</Text><Button title="Повторить" onPress={() => void query.refetch()} /></View> : !query.data ? (
+      {query.isError ? <View style={styles.errorCard}>
+        <Text style={styles.errorText} accessibilityRole="alert">{apiError(query.error)}</Text>
+        <Button title="Повторить" variant="secondary" size="md" onPress={() => void query.refetch()} />
+      </View> : !query.data ? (
         <AdminLoadingSkeleton />
       ) : view !== 'overview' ? (
-        reportsQ.data && <StatisticsReport key={view} view={view} data={reportsQ.data}
-          periodLabel={period === 'custom' ? `${from} — ${to}` : t(PERIODS.find((option) => option.value === period)!.label)} />
+        reportsQ.data && <View key={view} style={{ gap: 16 }}>
+          {view === 'sales' && salesSeries.length > 0 ? <View style={[styles.panel, !narrow && { padding: 20 }]}>
+            <Text style={[styles.panelTitle, { marginBottom: 16 }]} translate>Выручка за период</Text>
+            <RevenueChart data={salesSeries} />
+          </View> : null}
+          <StatisticsReport key={view} view={view} data={reportsQ.data} />
+        </View>
       ) : d && (
-        <>
-          {/* KPI — сплит-блок из двух показателей */}
+        <View key={view} style={{ gap: 16 }}>
+          {/* Метрики: десктоп — две карточки, мобильный — единый сплит-блок */}
           {desktop ? <DashboardGrid columns={2} gap={16}>
             <DesktopMetric icon="list" label={ORDERS_LABEL[period]} value={String(d.cards.ordersPeriod)} delta={d.trends.orders} />
             <DesktopMetric icon="check" label="Средний чек" value={money(d.cards.avgCheck)} delta={d.trends.avgCheck} />
@@ -148,80 +113,46 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
           </View>
 
           <DashboardGrid columns={width >= 1280 ? 4 : !narrow ? 2 : 1}>
-          <Panel title="Способы оплаты">
-            <MiniTable
-              columns={[{ label: 'Способ' }, { label: 'Сумма', align: 'right' }]}
-              rows={visiblePaymentMethods.map((m) => [METHOD_LABEL[m.method], money(m.amount)])}
-              footer={['Итого', money(visiblePaymentMethods.reduce((s, m) => s + m.amount, 0))]}
-              empty="Нет оплат за период"
-            />
-          </Panel>
-
-          <Panel title="Топ блюд">
-            <MiniTable
-              columns={[{ label: 'Блюдо' }, { label: 'Кол-во', align: 'right' }, { label: 'Выручка', align: 'right' }]}
-              rows={d.topDishes.map((x) => [x.name, `${x.count} шт`, money(x.amount)])}
-              empty="Нет продаж за период"
-            />
-          </Panel>
-
-          <Panel title="Лучшие официанты">
-            <MiniTable
-              columns={[{ label: 'Официант' }, { label: 'Заказы', align: 'right' }, { label: 'Выручка', align: 'right' }]}
-              rows={d.topWaiters.map((x) => [x.name, String(x.orders), money(x.amount)])}
-              empty="Нет данных за период"
-            />
-          </Panel>
-
-          <Panel title="Часы пик">
-            <MiniTable
-              columns={[{ label: 'Время' }, { label: 'Выручка', align: 'right' }]}
-              rows={d.peakHours.map((x) => [`${x.hour} – ${nextHourLabel(x.hour)}`, money(x.amount)])}
-              empty="Нет оплаченных заказов за период"
-            />
-          </Panel>
-
-          </DashboardGrid>
-          <DashboardGrid columns={desktop ? 3 : 1}>
-          <Panel title="Приготовлено блюд">
-            <MiniTable
-              columns={[{ label: '' }, { label: '', align: 'right' }]}
-              rows={[
-                ['Всего приготовлено', `${d.prepared.total} шт`],
-                ['В среднем в день', `${d.prepared.avgPerDay} шт`],
-                ['Уникальных блюд', String(d.prepared.uniqueDishes)],
-                ['Максимум за день', `${d.prepared.maxPerDay} шт`],
-              ]}
+            <Panel title="Часы пик">
+              <MiniTable
+                columns={[{ label: 'Время' }, { label: 'Выручка', align: 'right' }]}
+                rows={d.peakHours.map((x) => [`${x.hour} – ${nextHourLabel(x.hour)}`, money(x.amount)])}
+                empty="Нет оплаченных заказов за период"
+              />
+            </Panel>
+            <Panel title="Приготовлено блюд">
+              <MiniTable
+                columns={[{ label: '' }, { label: '', align: 'right' }]}
+                rows={[
+                  ['Всего приготовлено', `${d.prepared.total} шт`],
+                  ['В среднем в день', `${d.prepared.avgPerDay} шт`],
+                  ['Уникальных блюд', String(d.prepared.uniqueDishes)],
+                  ['Максимум за день', `${d.prepared.maxPerDay} шт`],
+                ]}
+                empty="Нет приготовленных блюд за период"
+                hideHeader
+                translateFirst
+              />
+            </Panel>
+            <ListCard
+              title={t(PREPARED_LABEL[period])}
+              columns={[{ label: 'Блюдо' }, { label: 'Кол-во', align: 'right' }]}
+              rows={d.prepared.dishes.map((item) => [item.name, `${item.count} шт`])}
               empty="Нет приготовленных блюд за период"
-              hideHeader
+              onViewAll={setViewAll}
             />
-          </Panel>
-
-          <ListCard
-            title={PREPARED_LABEL[period]}
-            columnLabel="Блюдо"
-            rows={d.prepared.dishes.map((item) => [item.name, `${item.count} шт`])}
-            empty="Нет приготовленных блюд за период"
-            onViewAll={(title, rows) => setViewAll({ title, rows })}
-          />
-          <ListCard
-            title="Продано напитков"
-            columnLabel="Напиток"
-            rows={d.drinks.dishes.map((item) => [item.name, `${item.count} шт`])}
-            empty="Нет продаж напитков за период"
-            onViewAll={(title, rows) => setViewAll({ title, rows })}
-          />
+            <ListCard
+              title="Продано напитков"
+              columns={[{ label: 'Напиток' }, { label: 'Кол-во', align: 'right' }]}
+              rows={d.drinks.dishes.map((item) => [item.name, `${item.count} шт`])}
+              empty="Нет продаж напитков за период"
+              onViewAll={setViewAll}
+            />
           </DashboardGrid>
-        </>
+        </View>
       )}
       <BottomSheet visible={!!viewAll} onClose={() => setViewAll(null)} title={viewAll?.title} maxHeight="85%">
-        {viewAll ? (
-          <MiniTable
-            columns={[{ label: 'Блюдо' }, { label: 'Кол-во', align: 'right' }]}
-            rows={viewAll.rows}
-            empty="—"
-          />
-        ) : null}
+        {viewAll ? <MiniTable columns={viewAll.columns} rows={viewAll.rows} empty="—" /> : null}
       </BottomSheet>
     </SheetScrollView>
     </AnchoredSelectScope>
@@ -312,26 +243,22 @@ const LIST_LIMIT = 6;
 
 function ListCard({
   title,
-  columnLabel,
+  columns,
   rows,
   empty,
   onViewAll,
 }: {
   title: string;
-  columnLabel: string;
+  columns: Col[];
   rows: string[][];
   empty: string;
-  onViewAll: (title: string, rows: string[][]) => void;
+  onViewAll: (value: { title: string; columns: Col[]; rows: string[][] }) => void;
 }) {
   return (
     <Panel title={title}>
-      <MiniTable
-        columns={[{ label: columnLabel }, { label: 'Кол-во', align: 'right' }]}
-        rows={rows.slice(0, LIST_LIMIT)}
-        empty={empty}
-      />
+      <MiniTable columns={columns} rows={rows.slice(0, LIST_LIMIT)} empty={empty} />
       {rows.length > LIST_LIMIT ? (
-        <FastPressable onPress={() => onViewAll(title, rows)} style={styles.viewAllButton}>
+        <FastPressable onPress={() => onViewAll({ title, columns, rows })} style={styles.viewAllButton}>
           <Text style={styles.viewAllText} translate>Смотреть все</Text>
         </FastPressable>
       ) : null}
@@ -347,14 +274,16 @@ function MiniTable({
   footer,
   empty,
   hideHeader = false,
+  translateFirst = false,
 }: {
   columns: Col[];
   rows: string[][];
   footer?: string[];
   empty: string;
   hideHeader?: boolean;
+  translateFirst?: boolean;
 }) {
-  if (rows.length === 0) return <Text style={styles.tableEmpty}>{empty}</Text>;
+  if (rows.length === 0) return <Text style={styles.tableEmpty} translate>{empty}</Text>;
   const cellStyle = (i: number, kind: 'head' | 'first' | 'rest') => [
     styles.cell,
     columns[i]?.align === 'right' ? styles.cellRight : styles.cellLeft,
@@ -376,7 +305,7 @@ function MiniTable({
         <View key={ri} style={[styles.row, ri < rows.length - 1 && styles.rowBorder]}>
           {r.map((cell, ci) => (
             <View key={ci} style={colFlex(ci)}>
-              <Text style={cellStyle(ci, ci === 0 ? 'first' : 'rest')}>{cell}</Text>
+              <Text style={cellStyle(ci, ci === 0 ? 'first' : 'rest')} translate={translateFirst && ci === 0}>{cell}</Text>
             </View>
           ))}
         </View>
@@ -612,6 +541,8 @@ const styles = StyleSheet.create({
   desktopMetricLabel: { fontSize: 13, color: colors.textMuted },
   desktopMetricValue: { marginTop: 4, fontSize: 26, fontWeight: '600', color: colors.textPrimary },
   loading: { paddingVertical: 60, alignItems: 'center' },
+  errorCard: { gap: 12, padding: 20, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.card },
+  errorText: { color: colors.danger, fontSize: fontSize.sm },
 
   periodTabs: {
     flexDirection: 'row',

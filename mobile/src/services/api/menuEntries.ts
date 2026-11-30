@@ -1,64 +1,46 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { AdminDish, DishInput } from './admin';
-import type { PreparationProcessingMethod, RecipeItem } from './warehouse';
-import type { UnitCode } from './warehouseUnits';
+import type { AdminDish } from './admin';
+import type { MenuRecipe, RecipeMetadata } from './menuWorkspace';
+import type { ModifierDraft } from '@/screens/admin/MenuModifierFields';
+import type { RecipeRowInput } from '@/screens/admin/menuRecipeDraft';
 
-export interface MenuRecipeMetadata {
-  instructions?: string;
-  outputQuantity?: number;
-  outputUnit?: string;
-  photoUrl?: string;
-}
-export type MenuRecipeItem = RecipeItem & {
-  baseAmount?: number;
-  costKnown?: boolean;
-  netAmount?: number | null;
-  lossPercent?: number;
-  processingMethod?: PreparationProcessingMethod | null;
-  warehouseId?: string | null;
-  variantAmounts?: Record<string, number>;
-};
-export interface MenuRecipeInput {
-  metadata?: MenuRecipeMetadata;
-  items: {
-    ingredientId: string; amount: number; unit: UnitCode;
-    netAmount?: number | null; lossPercent?: number; processingMethod?: PreparationProcessingMethod | null;
-    fromCommonWarehouse?: boolean; warehouseId?: string | null; variantAmounts?: Record<string, number>;
-  }[];
-}
-type MenuEntryDishInput = Omit<DishInput, 'stock' | 'initialStock' | 'trackInventory' | 'voiceName' | 'variants'> & {
-  voiceName?: string | null;
-  variants?: (NonNullable<DishInput['variants']>[number] & { clientKey?: string })[];
-};
+export type { RecipeMetadata as MenuRecipeMetadata } from './menuWorkspace';
+
+/** GET /admin/menu/entries/:id — the dish, its tech card and modifiers in one versioned document. */
 export interface MenuEntry {
   dish: AdminDish;
-  recipe: { version: number; items: MenuRecipeItem[]; metadata?: MenuRecipeMetadata | null };
-  modifiers?: MenuEntryModifiers;
+  recipe: MenuRecipe;
+  modifiers?: ModifierDraft;
 }
-export type MenuEntryModifiers = { allowIngredientExclusions: boolean; groups: MenuModifierGroup[] };
-export type MenuModifierGroup = {
-  id?: string; name: string; minSelections: number; maxSelections: number | null; sortOrder?: number;
-  options: MenuModifierOption[];
-};
-export type MenuModifierOption = {
-  id?: string; name: string; price: number; ingredientId?: string | null; amount?: number; unit?: UnitCode;
-  fromCommonWarehouse?: boolean; warehouseId?: string | null; maxQuantity?: number; isActive?: boolean; sortOrder?: number;
-};
-export type MenuEntryInput = {
+
+type RecipeItemInput = Omit<RecipeRowInput, 'netAmount'> & { ingredientId: string; netAmount?: number | null };
+
+export interface MenuEntryInput {
   catalogKind: 'goods' | 'recipe';
-  dish: MenuEntryDishInput;
-  recipe?: MenuRecipeInput;
-  modifiers?: MenuEntryModifiers;
-  expectedVersion?: number;
   requestKey: string;
-};
+  expectedVersion?: number;
+  dish: Record<string, unknown> & {
+    name: string; categoryId: string; price: number; prepStation: string | null;
+    variants: { id?: string; clientKey: string; name: string; price: number; unit: string;
+      ownRecipe?: { items: RecipeItemInput[]; metadata: RecipeMetadata } | null }[];
+  };
+  recipe?: {
+    items: RecipeItemInput[];
+    metadata: RecipeMetadata;
+    inputPortions?: number;
+    producedStockIngredientId?: string | null;
+  };
+  modifiers?: ModifierDraft;
+}
+
 export function useMenuEntry(id?: string) {
   return useQuery({
     queryKey: ['admin', 'menu-entry', id], enabled: !!id, gcTime: 15 * 60_000,
     queryFn: async () => (await api.get<MenuEntry>(`/admin/menu/entries/${encodeURIComponent(id!)}`)).data,
   });
 }
+
 export function useSaveMenuEntry() {
   const qc = useQueryClient();
   return useMutation({

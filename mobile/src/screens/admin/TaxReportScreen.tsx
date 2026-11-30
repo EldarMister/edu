@@ -1,7 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import * as Print from 'expo-print';
-import { DateField } from '@/components/DateField';
 import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { ScrollView, View } from '@/components/themed';
@@ -12,18 +11,15 @@ import { apiError } from '@/lib/api';
 import { TAX_REPORT_ENDPOINT, TAX_REPORT_LABELS, TAX_TYPE_LABELS, useTaxReport } from '@/services/api/taxes';
 import { colors, spacing } from '@/theme';
 import { balanceMoney } from '@/utils/warehouseBalance';
-import { warehouseLocalTime, warehouseReportRange, type WarehousePeriod } from '@/utils/warehouseTiming';
+import { warehouseLocalTime } from '@/utils/warehouseTiming';
+import { PwaIcon } from '@/components/PwaIcon';
+import { ReportPeriodFilter, reportPeriodRange, type ReportPeriodPreset } from './ReportPeriodFilter';
+import { ToolButton, WorkspaceHeaderActions } from './WorkspaceHeader';
 import { waitForNativePrintReturn } from './nativePrintLifecycle';
 import { WarehouseDirectoryTable, WarehouseDirectoryValue, type DirectoryColumn } from './WarehouseDirectoryTable';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
 
 type TaxSort = 'name' | 'rate' | 'salesAmount' | 'amount';
-const periodOptions: { value: WarehousePeriod; label: string }[] = [
-  { value: 'currentMonth', label: 'Текущий месяц' }, { value: 'lastMonth', label: 'Прошлый месяц' },
-  { value: 'today', label: 'Сегодня' }, { value: 'yesterday', label: 'Вчера' },
-  { value: 'week', label: 'Последние 7 дней' }, { value: 'month', label: 'Последние 30 дней' },
-  { value: 'all', label: 'За всё время' }, { value: 'custom', label: 'Произвольный период' },
-];
 const columnList: { label: string; sort?: TaxSort; width: number }[] = [
   { label: 'Название', sort: 'name', width: 164 }, { label: 'Процент', sort: 'rate', width: 100 },
   { label: 'Тип', width: 158 }, { label: 'Операция', width: 203 },
@@ -35,7 +31,7 @@ const escape = (value: string) => value.replace(/[&<>"']/g, (char) =>
 export function TaxReportScreen() {
   const canExport = usePermissions().canAction('exportReports');
   const today = warehouseLocalTime().date;
-  const [period, setPeriod] = React.useState<WarehousePeriod>('currentMonth');
+  const [period, setPeriod] = React.useState<ReportPeriodPreset>('currentMonth');
   const [from, setFrom] = React.useState(today);
   const [to, setTo] = React.useState(today);
   const [kind, setKind] = React.useState('');
@@ -43,7 +39,8 @@ export function TaxReportScreen() {
   const [desc, setDesc] = React.useState(false);
   const [printing, setPrinting] = React.useState(false);
   const [error, setError] = React.useState('');
-  const range = warehouseReportRange(period, new Date(), { from, to });
+  const { dateFrom, dateTo } = reportPeriodRange(period, today, from, to);
+  const range = { from: dateFrom, to: dateTo };
   const params = { ...range, kind: kind || undefined, sort, direction: desc ? 'desc' : 'asc' };
   const report = useTaxReport(params);
   const rows = (report.data ?? []).map((row) => {
@@ -81,18 +78,17 @@ export function TaxReportScreen() {
 
   return (
     <AnchoredSelectScope><ScrollView contentContainerStyle={styles.screen}>
+      <WorkspaceHeaderActions>
+        <ReportPeriodFilter preset={period} today={today} range={{ dateFrom, dateTo }} onPreset={setPeriod}
+          onRange={(start, end) => { setFrom(start); setTo(end); setPeriod('custom'); }} />
+        {canExport && <WarehouseWorkbook iconOnly url={`${TAX_REPORT_ENDPOINT}/export.xlsx?${url}`} filename="Налоги с продаж.xlsx" disabled={!rows.length} />}
+        <ToolButton icon={<PwaIcon name="adminPrinter" size={20} color={colors.primary} />} label="Печать" disabled={!rows.length || printing} onPress={() => void print()} />
+      </WorkspaceHeaderActions>
       <View style={styles.toolbar}>
-        <Select title="Период отчёта" value={period} options={periodOptions} onChange={setPeriod} />
         <Select title="Операции с налогом" value={kind} options={[
           { value: '', label: 'Все операции' }, ...Object.entries(TAX_REPORT_LABELS).map(([value, label]) => ({ value, label })),
-        ]} onChange={setKind} />
-        {canExport && <WarehouseWorkbook url={`${TAX_REPORT_ENDPOINT}/export.xlsx?${url}`} filename="Налоги с продаж.xlsx" disabled={!rows.length} />}
-        <Button icon="adminPrinter" title="Печать" size="md" variant="secondary" disabled={!rows.length} loading={printing} onPress={() => void print()} />
+        ]} onChange={setKind} style={{ height: 36, borderRadius: 8 }} />
       </View>
-      {period === 'custom' && <View style={styles.toolbar}>
-        <DateField value={from} accessibilityLabel="Начало периода" onChangeText={(next) => { setFrom(next); if (next > to) setTo(next); }} />
-        <DateField value={to} accessibilityLabel="Конец периода" onChangeText={(next) => { setTo(next); if (next < from) setFrom(next); }} />
-      </View>}
       {!!error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
       {report.isPending ? <Loading /> : report.isError ? <View style={styles.toolbar}>
         <Text style={styles.error}>{apiError(report.error)}</Text><Button title="Повторить" size="md" variant="secondary" onPress={() => void report.refetch()} />

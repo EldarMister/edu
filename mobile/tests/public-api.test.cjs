@@ -56,3 +56,30 @@ test('join, edit and submit use persisted guest identity and correct API contrac
   assert.equal(calls[4].args[1].lat, 42);
   assert.equal(calls[4].args[1].guestKey, 'persistent-guest');
 });
+test('QR menu category filter includes nested subcategories (PWA menu-category-scope)', () => {
+  const { qr } = qrClient();
+  const scope = qr.menuCategoryScope([
+    { id: 'drinks' }, { id: 'cold', ancestorIds: ['drinks'] }, { id: 'juice', ancestorIds: ['drinks', 'cold'] }, { id: 'food' },
+  ], 'drinks');
+  assert.deepEqual([...scope].sort(), ['cold', 'drinks', 'juice']);
+  assert.deepEqual([...qr.menuCategoryScope([{ id: 'food' }], 'food')], ['food']);
+});
+test('optimistic quantity change keeps the cafe order rounding like PWA', async () => {
+  let stored = {
+    sessionId: 's', status: 'draft', guests: [], activeGuestCount: 1, submittedOrderId: null, itemCount: 1, totalAmount: '120',
+    rounding: { amount: 0.5 }, items: [{ id: 'item', guestId: 'g', price: '120.25', quantity: 1, lineTotal: '120.25' }],
+  };
+  const qr = load('src/services/api/qr.ts', {
+    axios: { create: () => ({}) },
+    '@tanstack/react-query': { useQuery: value => value, useMutation: value => value, useQueryClient: () => ({
+      setQueryData(_key, update) { stored = typeof update === 'function' ? update(stored) : update; },
+      invalidateQueries() {}, cancelQueries: async () => {}, getQueryData: () => stored,
+    }) },
+    '@/config/env': { API_URL: 'https://test.invalid' },
+    './guest': { getGuestKey: async () => 'guest', getGuestPosition: async () => null },
+  });
+  await qr.useUpdateItem('table').onMutate({ itemId: 'item', quantity: 2 });
+  assert.equal(stored.totalAmount, '240');
+  assert.equal(stored.rounding.amount, 0.5);
+  assert.equal(stored.itemCount, 2);
+});

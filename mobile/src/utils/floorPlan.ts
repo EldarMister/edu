@@ -41,17 +41,15 @@ export function shiftFloorTable(table: FloorPlanTable, dx: number, dy: number, r
         y: clamp(table.y + dy, 0, FLOOR_MAX_ROWS - table.height) };
 }
 
+/**
+ * PWA FloorPlan bounds. Fit is the editor's grid scaled to the width (square cells, from the top, without the
+ * editor's spare rows), so moving an edge table moves it on the waiter's phone instead of re-cropping the plan.
+ */
 export function floorPlanBounds(placements: FloorPlanTable[], fit: boolean) {
-  if (!fit || placements.length === 0) {
-    return { x: 0, y: 0, columns: FLOOR_COLUMNS, rows: placements.reduce((max, table) => Math.max(max, table.y + table.height + 2), 32) };
-  }
-  const x = Math.max(0, Math.min(...placements.map((table) => table.x)) - 1);
-  const y = Math.max(0, Math.min(...placements.map((table) => table.y)) - 1);
-  return {
-    x, y,
-    columns: Math.max(10, Math.max(...placements.map((table) => table.x + table.width)) - x + 1),
-    rows: Math.max(6, Math.max(...placements.map((table) => table.y + table.height)) - y + 1),
-  };
+  const rows = fit
+    ? placements.reduce((max, table) => Math.max(max, table.y + table.height + 1), 6)
+    : placements.reduce((max, table) => Math.max(max, table.y + table.height + 2), 32);
+  return { x: 0, y: 0, columns: FLOOR_COLUMNS, rows };
 }
 
 export function tableLabel(table: { name?: string | null; number: number }, prefix = 'Стол') {

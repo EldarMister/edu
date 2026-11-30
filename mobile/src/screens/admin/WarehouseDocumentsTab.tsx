@@ -11,24 +11,36 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
+  stockDocumentWorkbook,
   useStockDocument,
   useStockDocumentMutations,
+  useWriteoffReasons,
   type StockDocument,
   type StockDocumentItem,
   type StockDocumentKind,
   type StockInventoryMode,
 } from '@/services/api/stockDocuments';
-import { qty, useIngredients, type WarehouseLocation } from '@/services/api/warehouse';
+import { qty, useIngredients, useWarehousePackages, type WarehouseLocation } from '@/services/api/warehouse';
+import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, spacing } from '@/theme';
 import { money } from '@/utils/format';
+import { balanceMoney } from '@/utils/warehouseBalance';
 import { documentDisplayStatus, documentQuantities, STOCK_DOCUMENT_STATUS } from '@/utils/warehouseDocumentForm';
 import { warehouseTimingFor, warehouseTimingValue, warehouseTimingError, warehouseTimeDisplay } from '@/utils/warehouseTiming';
+import { changeWriteoffUnit, recordedWriteoffAmounts, writeoffDraftLines, type DraftWriteoffLine } from '@/utils/warehouseWriteoffForm';
 import { WarehouseTimingField } from './WarehouseTimingField';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { useWarehouseWriteoffLines, WarehouseWriteoffLines } from './WarehouseWriteoffLines';
-import { WarehouseDocumentRegister, type DocumentRegisterScope } from './WarehouseDocumentRegister';
+import { WarehouseDocumentRegister, type DocumentRegisterScope, type RegisterPreset } from './WarehouseDocumentRegister';
 import { WarehouseInventoryScope } from './WarehouseInventoryScope';
 import { WarehouseWriteoffReasonField, writeoffReasonInput, writeoffReasonLabel } from './WarehouseWriteoffReasonField';
+import { WarehouseWriteoffReasonsPage } from './WarehouseWriteoffReasonsPage';
+import { exportWriteoffLines, WarehouseWriteoffFileImport } from './WarehouseWriteoffFileImport';
+import { WarehouseToolButton } from './WarehouseUiKit';
+import { WarehouseWorkbook } from './WarehouseWorkbook';
+import { printWarehouseTable } from './warehouseMovementPrint';
+import { WarehouseInventoryFlow } from './WarehouseInventoryFlow';
+import { WorkspaceTabs } from './WorkspaceTabs';
 
 const MODE_OPTIONS: { value: StockInventoryMode; label: string }[] = [
   { value: 'full', label: 'Полная' },
@@ -42,53 +54,117 @@ const parseQuantity = (value: string) => Number(value.trim().replace(',', '.'));
 type CountFilter = '' | 'uncounted' | 'differences' | 'shortage' | 'surplus';
 const signedMoney = (value: number) => value < 0 ? `−${money(Math.abs(value))}` : value > 0 ? `+${money(value)}` : money(0);
 const documentValue = (kind: StockDocumentKind, value: number) => kind === 'inventory' ? signedMoney(value) : money(Math.abs(value));
+type WriteoffFields = { note: string; reason: string; rows: DraftWriteoffLine[]; warehouseId: string };
 
 export function WarehouseDocumentsTab({ kind, ...scope }: DocumentRegisterScope & { kind: 'inventory' | 'writeoff' }) {
   const { canAction } = usePermissions();
   const canEdit = canAction(kind === 'inventory' ? 'warehouseCount' : 'warehouseWriteoff');
   const warehouse = scope.locations.find((location) => location.id === scope.warehouseId)
     ?? scope.locations.find((location) => location.isDefault) ?? scope.locations[0];
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<{ copyId?: string } | null>(null);
   const [openId, setOpenId] = useState<string>();
-  return <>
-    <WarehouseDocumentRegister {...scope} kind={kind} showCost={canAction('warehouseCosts')}
-      canCreate={canEdit} onCreate={warehouse ? () => setCreating(true) : undefined} onOpen={setOpenId} />
-    {creating && warehouse ? <CreateDocumentSheet kind={kind} warehouse={warehouse} locations={scope.locations}
-      onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); setOpenId(id); }} /> : null}
+  const [tab, setTab] = useState<'list' | 'reasons'>('list');
+  const [preset, setPreset] = useState<RegisterPreset & { version: number }>();
+  const writeoff = kind === 'writeoff';
+  const navigation = writeoff ? <WorkspaceTabs label="Списания" value={tab} onChange={setTab}
+    items={[{ key: 'list', label: 'Список' }, { key: 'reasons', label: 'Причины' }] as const} /> : null;
+  const sheets = <>
+    {creating && warehouse ? creating.copyId
+      ? <CopyWriteoffSheet id={creating.copyId} warehouse={warehouse} locations={scope.locations} onClose={() => setCreating(null)}
+        onCreated={(id) => { setCreating(null); setOpenId(id); }} />
+      : <CreateDocumentSheet kind={kind} warehouse={warehouse} locations={scope.locations}
+        onClose={() => setCreating(null)} onCreated={(id) => { setCreating(null); setOpenId(id); }} /> : null}
     {openId ? <DocumentSheet key={openId} id={openId} locations={scope.locations} onClose={() => setOpenId(undefined)} /> : null}
+  </>;
+  if (writeoff && tab === 'reasons') return <>
+    <WarehouseWriteoffReasonsPage navigation={navigation} onSelect={(reason, period) => {
+      setPreset((current) => ({ reason, period, version: (current?.version ?? 0) + 1 }));
+      setTab('list');
+    }} />
+    {sheets}
+  </>;
+  return <>
+    {navigation}
+    <WarehouseDocumentRegister key={preset?.version ?? 0} {...scope} kind={kind} preset={preset} showCost={canAction('warehouseCosts')}
+      canCreate={canEdit} onCreate={warehouse ? () => setCreating({}) : undefined} onOpen={setOpenId}
+      onCopy={writeoff && warehouse ? (copyId) => setCreating({ copyId }) : undefined} />
+    {sheets}
   </>;
 }
 
-function CreateDocumentSheet({ kind, warehouse, locations, onClose, onCreated }: {
+/** PWA CopyWriteoff: the source rows, reason and comment start a new document; outdated packages fall back to the unit. */
+function CopyWriteoffSheet({ id, warehouse, locations, onClose, onCreated }: {
+  id: string; warehouse: WarehouseLocation; locations: WarehouseLocation[]; onClose: () => void; onCreated: (id: string) => void;
+}) {
+  const query = useStockDocument(id);
+  const source = query.data?.kind === 'writeoff' && !query.data.deletedAt ? query.data : undefined;
+  const reasonId = source?.writeoffReasonId ?? source?.reason;
+  const usesPackages = source?.sourceLines?.some((line) => !!line.packageId) ?? false;
+  const reasons = useWriteoffReasons(!!reasonId);
+  const packages = useWarehousePackages(usesPackages);
+  const pending = query.isPending || (!!reasonId && reasons.isPending) || (usesPackages && packages.isPending);
+  const error = (query.data ? null : query.error) ?? (reasonId && !reasons.data ? reasons.error : null)
+    ?? (usesPackages && !packages.data ? packages.error : null);
+  if (source && !pending && !error) {
+    const usable = new Map(packages.data?.filter((pack) => pack.isActive).map((pack) => [pack.id, pack]));
+    const rows = writeoffDraftLines(source.sourceLines, source.items).map((row) => {
+      const pack = row.packageId ? usable.get(row.packageId) : undefined;
+      const sameSize = pack && pack.unit === row.packageUnit && pack.quantity === row.packageQuantity;
+      const line = row.packageId && !sameSize ? changeWriteoffUnit(row, row.unit) : row;
+      return { ...line, sourceLineId: randomUUID(), packageSnapshotLineId: undefined };
+    });
+    const location = locations.some((entry) => entry.id === source.warehouseId) ? source.warehouseId : '';
+    return <CreateDocumentSheet kind="writeoff" warehouse={warehouse} locations={locations} onClose={onClose} onCreated={onCreated}
+      initialWriteoff={{ note: source.note ?? '', warehouseId: location,
+        reason: reasonId && reasons.data?.some((reason) => reason.id === reasonId) ? reasonId : '', rows }} />;
+  }
+  return <WarehouseWorkspace title="Копирование списания" onClose={onClose} pending={pending}>
+    <View style={styles.pageContent}>
+      <FormError message={error ? apiError(error) : 'Исходное списание не найдено.'} />
+      {error ? <Button title="Повторить" variant="secondary" size="md" onPress={() => {
+        if (query.isError) void query.refetch();
+        if (reasonId && reasons.isError) void reasons.refetch();
+        if (usesPackages && packages.isError) void packages.refetch();
+      }} /> : null}
+    </View>
+  </WarehouseWorkspace>;
+}
+
+function CreateDocumentSheet({ kind, warehouse, locations, onClose, onCreated, initialWriteoff }: {
   kind: 'inventory' | 'writeoff';
   warehouse: WarehouseLocation;
   locations: WarehouseLocation[];
   onClose: () => void;
   onCreated: (id: string) => void;
+  initialWriteoff?: WriteoffFields;
 }) {
   const inventory = kind === 'inventory';
-  const { canAction } = usePermissions();
+  const { can, canAction } = usePermissions();
   const canApprove = canAction('warehouseApprove');
   const showCost = canAction('warehouseCosts');
+  const notify = useNotifications((state) => state.push);
   const { create } = useStockDocumentMutations();
-  const [location, setLocation] = useState(warehouse.id);
+  const initialLocation = initialWriteoff ? initialWriteoff.warehouseId : warehouse.id;
+  const [location, setLocation] = useState(initialLocation);
   const [mode, setMode] = useState<StockInventoryMode>('full');
   const [selected, setSelected] = useState<string[]>([]);
-  const [reason, setReason] = useState('');
-  const [note, setNote] = useState('');
+  const [reason, setReason] = useState(initialWriteoff?.reason ?? '');
+  const [note, setNote] = useState(initialWriteoff?.note ?? '');
   const [error, setError] = useState('');
+  const [fileReading, setFileReading] = useState(false);
   const [requestKey] = useState(() => randomUUID());
   const [timing, setTiming] = useState(() => warehouseTimingFor());
   const inFlight = useRef(false);
   const partial = inventory && mode === 'partial';
   const items = useIngredients('', location, partial);
-  const writeoff = useWarehouseWriteoffLines(!inventory, location);
+  const writeoff = useWarehouseWriteoffLines(!inventory, location, undefined, inventory ? undefined : warehouseTimingValue(timing),
+    initialWriteoff?.rows);
   const timingError = warehouseTimingError(timing);
-  const draftReady = !!location && !timingError && (inventory ? !partial || (items.isSuccess && selected.length > 0) : writeoff.ready);
-  const postReady = draftReady && (inventory || (!!writeoff.enteredCount && (reason !== 'other' || !!note.trim())));
-  const dirty = location !== warehouse.id || mode !== 'full' || selected.length > 0 || !!reason || !!note
-    || timing.mode === 'past' || (!inventory && writeoff.dirty);
-  const busy = create.isPending;
+  const draftReady = !!location && !timingError && !fileReading && (inventory ? !partial || (items.isSuccess && selected.length > 0) : writeoff.ready);
+  const postReady = draftReady && (inventory || !!writeoff.enteredCount);
+  const dirty = location !== initialLocation || mode !== 'full' || selected.length > 0 || reason !== (initialWriteoff?.reason ?? '')
+    || note !== (initialWriteoff?.note ?? '') || timing.mode === 'past' || (!inventory && writeoff.dirty);
+  const busy = create.isPending || fileReading;
 
   function close() {
     if (inFlight.current) return;
@@ -110,7 +186,11 @@ function CreateDocumentSheet({ kind, warehouse, locations, onClose, onCreated }:
           : { effectiveAt: time, ...writeoffReasonInput(reason), sourceLines: writeoff.input(),
             finalize: finalize ? canApprove ? 'post' : 'submit' : undefined }) });
       if (inventory) onCreated(document.id);
-      else onClose();
+      else {
+        notify({ message: document.status === 'posted' ? 'Документ проведён' : document.status === 'submitted'
+          ? 'Документ отправлен на утверждение' : 'Черновик сохранён', type: 'success', at: new Date().toISOString() });
+        onClose();
+      }
     } catch (cause) {
       setError(apiError(cause));
     } finally {
@@ -120,22 +200,28 @@ function CreateDocumentSheet({ kind, warehouse, locations, onClose, onCreated }:
 
   const footer = <View style={styles.actions}>
     <Button title={inventory ? 'Начать подсчёт' : canApprove ? 'Сохранить' : 'Отправить на утверждение'}
-      size="md" style={styles.action} disabled={!postReady} loading={busy} onPress={() => void start(true)} />
+      size="md" style={styles.action} disabled={!postReady || busy} loading={create.isPending} onPress={() => void start(true)} />
     {!inventory && <Button title="Сохранить черновик" size="md" variant="secondary" style={styles.action}
       disabled={busy || !draftReady} onPress={() => void start(false)} />}
     {!inventory && showCost && <Text style={styles.footerTotal}>{timing.mode === 'past' ? 'Стоимость после проведения'
       : writeoff.calculating ? 'Итого: расчёт…' : writeoff.total == null ? 'Итого: стоимость неполная' : 'Итого: ' + money(writeoff.total)}</Text>}
   </View>;
-  const noteLabel = reason === 'other' ? 'Уточните причину' : 'Комментарий';
 
   return <WarehouseWorkspace onClose={close} title={inventory ? 'Новая инвентаризация' : 'Новое списание'} footer={footer}>
     <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled">
+      {!inventory ? <>
+        {can('actions.exportReports') ? <View style={styles.tools}>
+          <WarehouseToolButton icon="export" label="Экспорт CSV" disabled={!writeoff.enteredCount || busy} onPress={() => exportWriteoffLines(writeoff.rows)} />
+        </View> : null}
+        <WarehouseWriteoffFileImport disabled={busy || !writeoff.options.isSuccess} onBusy={setFileReading} onRead={writeoff.importRows} />
+      </> : null}
       <Card style={styles.fields}>
-        {!inventory && <WarehouseTimingField label="Дата списания" value={timing} onChange={setTiming} disabled={busy} />}
+        {!inventory && <WarehouseTimingField label="Дата и время списания" value={timing} onChange={setTiming} disabled={busy} />}
         <View style={styles.stack}>
           <Text style={styles.muted} translate>Склад</Text>
-          <Select title="Склад документа" value={location} options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
+          <Select title="Склад документа" placeholder="Выберите склад" value={location} options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
             onChange={(id) => { setLocation(id); setSelected([]); }} disabled={busy} />
+          {!location ? <Text style={styles.error} translate>Выберите склад.</Text> : null}
         </View>
         {inventory ? <>
           <WarehouseTimingField label="Проверка остатков" value={timing} onChange={setTiming} disabled={busy} inventory />
@@ -152,7 +238,7 @@ function CreateDocumentSheet({ kind, warehouse, locations, onClose, onCreated }:
           <Text style={styles.muted} translate>Причина</Text>
           <WarehouseWriteoffReasonField value={reason} onChange={setReason} disabled={busy} />
         </View>}
-        <Field label={noteLabel} value={note} onChangeText={setNote} multiline maxLength={1000} editable={!busy} style={styles.note} />
+        <Field label="Комментарий" value={note} onChangeText={setNote} multiline maxLength={1000} editable={!busy} style={styles.note} />
       </Card>
       {inventory ? <>
         {partial && <WarehouseInventoryScope key={location} products={(items.data ?? []).filter((item) => item.preparationMode !== 'virtual')}
@@ -175,6 +261,8 @@ export function DocumentSheet({ id, locations, onClose }: {
   onClose: () => void;
 }) {
   const query = useStockDocument(id, true);
+  const { canAction } = usePermissions();
+  const [viewOnly, setViewOnly] = useState(false);
   if (!query.data) {
     return (
       <WarehouseWorkspace onClose={onClose} title="Складской документ" pending={query.isPending}>
@@ -182,16 +270,152 @@ export function DocumentSheet({ id, locations, onClose }: {
       </WarehouseWorkspace>
     );
   }
-  return <DocumentForm key={id} incoming={query.data} warehouseName={locations.find((location) => location.id === query.data?.warehouseId)?.name} onClose={onClose} />;
+  const document = query.data;
+  const canEditPostedWriteoff = document.kind === 'writeoff' && document.status === 'posted' && !document.deletedAt
+    && canAction('warehouseWriteoff') && canAction('warehouseApprove') && !document.reversalBlockedReason;
+  if (canEditPostedWriteoff && !viewOnly) return <PostedWriteoffEditor key={document.id} document={document} locations={locations}
+    onReview={() => setViewOnly(true)} onReload={async () => (await query.refetch({ throwOnError: true })).data} onClose={onClose} />;
+  return <DocumentForm key={id} incoming={document} warehouseName={locations.find((location) => location.id === document.warehouseId)?.name}
+    onClose={onClose} onEditWriteoff={canEditPostedWriteoff ? () => setViewOnly(false) : undefined} />;
 }
 
-function DocumentForm({ incoming, warehouseName, onClose }: {
+/** PWA PostedWriteoffEditor: a posted write-off is corrected in place; stock is recalculated from its date. */
+function PostedWriteoffEditor({ document, locations, onClose, onReview, onReload }: {
+  document: StockDocument;
+  locations: WarehouseLocation[];
+  onClose: () => void;
+  onReview: () => void;
+  onReload: () => Promise<StockDocument | undefined>;
+}) {
+  const { editPostedWriteoff } = useStockDocumentMutations();
+  const { can, canAction } = usePermissions();
+  const notify = useNotifications((state) => state.push);
+  const [original, setOriginal] = useState(document);
+  const originalAt = original.effectiveAt ?? original.postedAt ?? original.createdAt;
+  const [warehouseId, setWarehouseId] = useState(original.warehouseId);
+  const originalReason = original.writeoffReasonId ?? original.reason ?? '';
+  const [reason, setReason] = useState(originalReason);
+  const [note, setNote] = useState(original.note ?? '');
+  const [timing, setTiming] = useState(() => warehouseTimingFor(originalAt));
+  const [error, setError] = useState('');
+  const [reloading, setReloading] = useState(false);
+  const saving = useRef(false);
+  const timingProblem = warehouseTimingError(timing);
+  const effectiveAt = timing.mode === 'current' ? undefined : warehouseTimingValue(timing, originalAt) ?? undefined;
+  const lines = useWarehouseWriteoffLines(true, warehouseId, original, effectiveAt);
+  const stale = original.revision !== document.revision;
+  const pending = editPostedWriteoff.isPending || reloading;
+  const stockContextChanged = warehouseId !== original.warehouseId || effectiveAt !== originalAt;
+  const recalculateSources = lines.dirty || (stockContextChanged && !!original.sourceLines?.length);
+  const savedAmounts = recordedWriteoffAmounts(original, lines.rows, stockContextChanged);
+  const displayAmounts = savedAmounts ?? new Map<string, number | null>();
+  const canSeeCosts = canAction('warehouseCosts');
+  const recordedTotal = original.sourceTotal ?? (original.varianceValue == null ? null : Math.abs(original.varianceValue));
+  const dateValid = !timingProblem && !!effectiveAt;
+  const dirty = stockContextChanged || reason !== originalReason || note.trim() !== (original.note ?? '') || !dateValid || lines.dirty;
+
+  function showReview() {
+    if (pending) return;
+    if (!dirty) { onReview(); return; }
+    Alert.alert('Отменить несохранённые изменения списания?', '', [
+      { text: 'Назад', style: 'cancel' }, { text: 'Отменить изменения', style: 'destructive', onPress: onReview },
+    ]);
+  }
+  function close() {
+    if (pending) return;
+    if (!dirty) { onClose(); return; }
+    Alert.alert('Есть несохранённые изменения', 'Выйти без сохранения?', [
+      { text: 'Продолжить', style: 'cancel' }, { text: 'Выйти', style: 'destructive', onPress: onClose },
+    ]);
+  }
+  async function reload() {
+    setReloading(true);
+    try {
+      const data = await onReload();
+      if (!data) return;
+      setOriginal(data);
+      setWarehouseId(data.warehouseId);
+      setReason(data.writeoffReasonId ?? data.reason ?? '');
+      setNote(data.note ?? '');
+      setTiming(warehouseTimingFor(data.effectiveAt ?? data.postedAt ?? data.createdAt));
+      lines.adopt(data);
+      setError('');
+    } catch (cause) {
+      setError(apiError(cause));
+    } finally {
+      setReloading(false);
+    }
+  }
+  async function save() {
+    if (pending || saving.current || stale || !dirty || !dateValid || !effectiveAt) return;
+    if (recalculateSources && (!lines.ready || !lines.enteredCount)) {
+      setError(lines.firstError || 'Добавьте хотя бы один продукт.');
+      return;
+    }
+    saving.current = true;
+    setError('');
+    try {
+      await editPostedWriteoff.mutateAsync({
+        id: original.id, revision: original.revision, warehouseId,
+        effectiveAt: effectiveAt === originalAt ? undefined : effectiveAt,
+        ...writeoffReasonInput(reason, original.writeoffReasonId), note: note.trim(), sourceLines: recalculateSources ? lines.input() : undefined,
+      });
+      notify({ message: 'Изменения списания сохранены. Остатки обновлены.', type: 'success', at: new Date().toISOString() });
+      onClose();
+    } catch (cause) {
+      setError(apiError(cause));
+    } finally {
+      saving.current = false;
+    }
+  }
+
+  const footer = <View style={styles.actions}>
+    <Button title="Сохранить" size="md" style={styles.action} loading={editPostedWriteoff.isPending}
+      disabled={pending || stale || !dirty || !dateValid || !effectiveAt || (recalculateSources && (lines.calculating || !lines.options.isSuccess))}
+      onPress={() => void save()} />
+    {canSeeCosts ? <Text style={styles.footerTotal}>{!savedAmounts ? 'Сумма появится после сохранения'
+      : `Итого: ${recordedTotal == null ? 'стоимость неполная' : balanceMoney(recordedTotal)}`}</Text> : null}
+  </View>;
+  return <WarehouseWorkspace title="Редактирование списания" onClose={close} footer={footer}>
+    <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled">
+      <View style={styles.tools}>
+        {can('actions.exportReports') ? <WarehouseToolButton icon="export" label="Экспорт CSV" disabled={pending || !lines.enteredCount}
+          onPress={() => exportWriteoffLines(lines.rows, canSeeCosts ? displayAmounts : undefined)} /> : null}
+        <Button title="Посмотреть документ" size="md" variant="secondary" disabled={pending} onPress={showReview} />
+      </View>
+      <Card style={styles.fields}>
+        <WarehouseTimingField label="Дата и время списания" value={timing} onChange={setTiming} disabled={pending || stale} />
+        <View style={styles.stack}>
+          <Text style={styles.muted} translate>Склад</Text>
+          <Select title="Склад списания" value={warehouseId} disabled={pending || stale}
+            options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))} onChange={setWarehouseId} />
+        </View>
+        <View style={styles.stack}>
+          <Text style={styles.muted} translate>Причина</Text>
+          <WarehouseWriteoffReasonField value={reason} onChange={setReason} disabled={pending || stale} fallbackLabel={original.reasonLabel} />
+        </View>
+        <Field label="Комментарий" value={note} maxLength={1000} multiline editable={!pending && !stale} style={styles.note} onChangeText={setNote} />
+      </Card>
+      <WarehouseWriteoffLines editor={lines} disabled={pending || stale} showCost={canSeeCosts} recordedAmounts={displayAmounts} />
+      {error || stale ? <View style={styles.stack}>
+        <FormError message={error || 'Документ изменился. Загрузите актуальные данные.'} />
+        {stale || error.includes('Документ уже изменился') ? <Button title="Загрузить изменения" size="md" variant="secondary"
+          disabled={pending} onPress={() => void reload()} /> : null}
+      </View> : null}
+      {!savedAmounts ? <Text style={styles.muted} translate>После сохранения остатки и себестоимость пересчитаются с даты списания.</Text> : null}
+    </ScrollView>
+  </WarehouseWorkspace>;
+}
+
+function DocumentForm({ incoming, warehouseName, onClose, onEditWriteoff }: {
   incoming: StockDocument;
   warehouseName?: string;
   onClose: () => void;
+  onEditWriteoff?: () => void;
 }) {
   const { save, transition } = useStockDocumentMutations();
-  const { canAction } = usePermissions();
+  const { can, canAction } = usePermissions();
+  const [fileReading, setFileReading] = useState(false);
   const [document, setDocument] = useState(incoming);
   const canApprove = canAction('warehouseApprove');
   const showCost = canAction('warehouseCosts');
@@ -201,8 +425,9 @@ function DocumentForm({ incoming, warehouseName, onClose }: {
   const reopened = documentDisplayStatus(document) === 'reopened';
   const canCount = canAction('warehouseCount');
   const canReopenPosted = isInventory && document.status === 'posted' && canCount && canApprove;
-  const editable = document.status === 'draft' && (isInventory ? canCount && (!reopened || canApprove) : canAction('warehouseWriteoff'));
-  const reviewing = canApprove && document.status === 'submitted';
+  const deleted = !!document.deletedAt;
+  const editable = !deleted && document.status === 'draft' && (isInventory ? canCount && (!reopened || canApprove) : canAction('warehouseWriteoff'));
+  const reviewing = !deleted && canApprove && document.status === 'submitted';
   const t = useT();
   const ingredients = useIngredients('', document.warehouseId, isInventory);
   const [localRows, setLocalRows] = useState<StockDocumentItem[]>([]);
@@ -210,6 +435,7 @@ function DocumentForm({ incoming, warehouseName, onClose }: {
   const [countSearch, setCountSearch] = useState('');
   const [countFilter, setCountFilter] = useState<CountFilter>('');
   const [focusedCount, setFocusedCount] = useState<string>();
+  const [flowItemId, setFlowItemId] = useState<string | null>(null);
   const [removed, setRemoved] = useState<string[]>([]);
   const [note, setNote] = useState<string>();
   const [reason, setReason] = useState<string>();
@@ -217,9 +443,10 @@ function DocumentForm({ incoming, warehouseName, onClose }: {
   const [editRevision, setEditRevision] = useState<number>();
   const [timing, setTiming] = useState(() => warehouseTimingFor(isInventory ? document.countedAt : document.effectiveAt));
   const [reverseReason, setReverseReason] = useState('');
-  const writeoff = useWarehouseWriteoffLines(editable && isWriteoff, document.warehouseId, document);
+  const writeoff = useWarehouseWriteoffLines(editable && isWriteoff, document.warehouseId, document,
+    isWriteoff ? warehouseTimingValue(timing, document.effectiveAt ?? null) : undefined);
   const inFlight = useRef(false);
-  const pending = save.isPending || transition.isPending;
+  const pending = save.isPending || transition.isPending || fileReading;
   const currentNote = note ?? document.note ?? '';
   const currentReason = reason ?? document.writeoffReasonId ?? document.reason ?? '';
   const rows = useMemo(() => {
@@ -241,8 +468,7 @@ function DocumentForm({ incoming, warehouseName, onClose }: {
   const needsApplyTime = isInventory && !reopened && (timingChanged || (!!time && localRows.length > 0));
   const validNumbers = (isWriteoff ? writeoff.ready : values.valid)
     && (reopened ? values.canSubmit : !warehouseTimingError(timing) && time !== undefined);
-  const canSubmit = validNumbers && !needsApplyTime && (isWriteoff ? writeoff.enteredCount > 0 : values.canSubmit) &&
-    (isInventory || currentReason !== 'other' || !!currentNote.trim());
+  const canSubmit = validNumbers && !needsApplyTime && (isWriteoff ? writeoff.enteredCount > 0 : values.canSubmit);
   const dirty = editRevision !== undefined || timingChanged || (isWriteoff && writeoff.dirty);
   // The separately invalidated context query can briefly contain the revision from before our own save.
   const stale = incoming.revision > document.revision;
@@ -376,7 +602,25 @@ function DocumentForm({ incoming, warehouseName, onClose }: {
       onPress={() => Alert.alert('Открыть период инвентаризации',
         'Уточните фактические остатки на исходную дату. Исправленные количества применятся при повторном проведении.',
         [{ text: 'Отмена', style: 'cancel' }, { text: 'Открыть период', onPress: () => void changeStatus('reopen') }])} />
+  ) : onEditWriteoff ? (
+    <Button title="Редактировать" size="md" disabled={pending} onPress={onEditWriteoff} />
   ) : undefined;
+  const exportReports = can('actions.exportReports');
+  const tools = <View style={styles.tools}>
+    {isInventory && exportReports ? <WarehouseWorkbook iconOnly label="Скачать XLSX" {...stockDocumentWorkbook(document.id, 'inventory')}
+      disabled={pending || stale || dirty} /> : null}
+    {isWriteoff && exportReports && (editable ? writeoff.enteredCount > 0 : document.itemsCount > 0) ? <WarehouseToolButton icon="export" label="Экспорт CSV"
+      disabled={pending} onPress={() => exportWriteoffLines(editable ? writeoff.rows : writeoffDraftLines(document.sourceLines, document.items))} /> : null}
+    {isInventory ? <WarehouseToolButton icon="adminPrinter" label={editable ? 'Печать списка' : 'Печать'} disabled={needsApplyTime}
+      onPress={() => void printWarehouseTable('Инвентаризационный лист',
+        `${warehouseName ?? '—'} · ${document.mode === 'full' ? 'Полная' : 'Частичная'} инвентаризация · Начало: ${documentDate(document.createdAt)}`
+        + `${document.postedAt ? ` · Проведена: ${documentDate(document.postedAt)}` : ''} · Бишкек · Проверка остатков: `
+        + `${document.countedAt ? `${documentDate(document.countedAt)} · Бишкек` : 'на момент проведения'}`,
+        ['№', 'Наименование', 'Ед. изм.', 'Фактический остаток'],
+        rows.map((row, index) => [String(index + 1), row.name, row.unit, rawQuantity(row).trim()]),
+        { title: `Продуктов: ${rows.length}`, text: 'Пустые поля ещё не посчитаны. Для отсутствующего продукта укажите 0.\n\nПроверил(а): __________________________ Дата и время подсчёта: __________________________' })
+        .catch((cause) => setError(apiError(cause)))} /> : null}
+  </View>;
 
   return (
     <WarehouseWorkspace onClose={close} title={documentTitle(document.kind)} footer={footer}>
@@ -384,6 +628,9 @@ function DocumentForm({ incoming, warehouseName, onClose }: {
         keyboardShouldPersistTaps="handled" contentContainerStyle={styles.pageContent}
         ListHeaderComponent={
           <View style={styles.stack}>
+            {tools}
+            {isWriteoff && editable ? <WarehouseWriteoffFileImport disabled={pending || stale || !writeoff.options.isSuccess}
+              onBusy={setFileReading} onRead={(lines) => { const added = writeoff.importRows(lines); if (added) markEdited(); return added; }} /> : null}
             <View style={styles.row}>
               <Text style={styles.title}>{warehouseName ?? '—'}</Text>
               <Text style={styles.status} translate>{STOCK_DOCUMENT_STATUS[documentDisplayStatus(document)]}</Text>
@@ -394,16 +641,14 @@ function DocumentForm({ incoming, warehouseName, onClose }: {
             {needsApplyTime ? <Text style={styles.muted}>Примените дату перед проведением. Учётные остатки будут пересчитаны, введённые фактические количества сохранятся.</Text> : null}
             {stale && dirty ? <><FormError message="Документ изменён другим сотрудником. Ваш ввод сохранён на экране. Перед сохранением загрузите актуальную версию." /><Button title="Загрузить актуальную версию" variant="secondary" onPress={() => Alert.alert('Заменить ваш ввод?', 'Будут загружены последние сохранённые значения.', [{ text: 'Назад', style: 'cancel' }, { text: 'Загрузить', onPress: () => clearEdits(incoming) }])} /></> : null}
             {document.submittedAt ? <Text style={styles.muted}>{t('Отправлено')}: {documentDate(document.submittedAt)}{document.submittedByName ? ` · ${document.submittedByName}` : ''}</Text> : null}
+            {document.deletedAt ? <Text style={styles.muted}>{t('Дата удаления')}: {documentDate(document.deletedAt)} · Бишкек</Text> : null}
             {document.postedAt ? <Text style={styles.muted}>{t('Проведён')}: {documentDate(document.postedAt)}{document.postedByName ? ` · ${document.postedByName}` : ''}</Text> : null}
             {isInventory ? <Text style={styles.muted} translate>{modeLabel(document.mode)}</Text> : null}
             {editable && isFull ? <Text style={styles.muted} translate>Введите фактический остаток для каждой позиции. Если остатка нет, укажите 0.</Text> : null}
             {isWriteoff && editable ? <WarehouseWriteoffReasonField value={currentReason} fallbackLabel={document.reasonLabel}
               disabled={pending || stale} onChange={(value) => { markEdited(); setReason(value); }} /> : null}
-            {editable && currentReason === 'other' && !currentNote.trim() ? (
-              <Text style={styles.muted} translate>Укажите причину в комментарии.</Text>
-            ) : null}
-            {!editable && isWriteoff ? <Text style={styles.muted}>{writeoffReasonLabel(document)}</Text> : null}
-            {editable ? <Field label={!isInventory && currentReason === 'other' ? 'Уточните причину' : 'Комментарий'} multiline style={styles.note} value={currentNote} maxLength={1000} editable={!pending && !stale}
+            {!editable && isWriteoff ? <Text style={styles.muted}>{t('Причина')}: {writeoffReasonLabel(document)}</Text> : null}
+            {editable ? <Field label="Комментарий" multiline style={styles.note} value={currentNote} maxLength={1000} editable={!pending && !stale}
               onChangeText={(value) => { markEdited(); setNote(value); }} /> : currentNote ? <Text>{currentNote}</Text> : null}
             {isWriteoff ? <WarehouseWriteoffLines editor={editable ? writeoff : undefined} sourceLines={document.sourceLines} disabled={pending || stale} showCost={showCost && !(editable && timing.mode === 'past')} /> : null}
             {isWriteoff && !editable && !document.sourceLines?.length ? <Text style={styles.muted}>{document.items?.map((item) => `${item.name}: ${item.quantity == null ? '—' : qty(item.quantity, item.unit)}`).join('\n')}</Text> : null}
@@ -443,7 +688,7 @@ function DocumentForm({ incoming, warehouseName, onClose }: {
                   { text: 'Обновить', onPress: () => void saveDraft(false, true) },
                 ])} />
             ) : null}
-            {document.status === 'posted' && canApprove ? <><Field label="Причина сторно" value={reverseReason} onChangeText={setReverseReason} editable={!pending} maxLength={1000} /><Button title="Сторнировать документ" variant="danger" disabled={pending || !reverseReason.trim()} onPress={() => Alert.alert('Сторнировать документ?', 'Будет создано обратное движение остатков.', [{ text: 'Назад', style: 'cancel' }, { text: 'Сторнировать', style: 'destructive', onPress: () => void changeStatus('reverse') }])} /></> : null}
+            {document.status === 'posted' && !deleted && canApprove ? <><Field label="Причина сторно" value={reverseReason} onChangeText={setReverseReason} editable={!pending} maxLength={1000} /><Button title="Сторнировать документ" variant="danger" disabled={pending || !reverseReason.trim()} onPress={() => Alert.alert('Сторнировать документ?', 'Будет создано обратное движение остатков.', [{ text: 'Назад', style: 'cancel' }, { text: 'Сторнировать', style: 'destructive', onPress: () => void changeStatus('reverse') }])} /></> : null}
             {document.reversedAt ? <Text style={styles.muted}>Сторно: {documentDate(document.reversedAt)} · {document.reversalReason}</Text> : null}
             <FormError message={error} />
           </View>
@@ -462,10 +707,16 @@ function DocumentForm({ incoming, warehouseName, onClose }: {
           return (
             <View style={styles.countRow}>
               <View style={styles.row}>
-                <Text style={[styles.title, styles.flex]}>{item.name}</Text>
+                {isInventory ? <FastPressable accessibilityRole="button" accessibilityLabel={'Движение к плановому остатку: ' + item.name}
+                  accessibilityState={{ expanded: flowItemId === item.ingredientId }} style={[styles.flex, styles.flowToggle]}
+                  onPress={() => setFlowItemId(flowItemId === item.ingredientId ? null : item.ingredientId)}>
+                  <Text style={styles.link}>{flowItemId === item.ingredientId ? '⌄' : '›'}</Text>
+                  <Text style={[styles.title, styles.flex]}>{item.name}</Text>
+                </FastPressable> : <Text style={[styles.title, styles.flex]}>{item.name}</Text>}
                 {editable && !isFull && !reopened ? <FastPressable accessibilityRole="button" accessibilityLabel={`Убрать ${item.name}`} style={styles.remove} disabled={pending || stale}
                   onPress={() => removeRow(item.ingredientId)}><Text style={styles.muted}>×</Text></FastPressable> : null}
               </View>
+              {isInventory && flowItemId === item.ingredientId ? <WarehouseInventoryFlow documentId={document.id} item={item} /> : null}
               {item.expected != null && !needsApplyTime ? <Text style={styles.muted}>{t('Плановый остаток')}: {qty(item.expected, item.unit)}</Text> : null}
               {editable ? (
                 <Field label={`${t(isInventory ? 'Фактический остаток' : 'Количество')} · ${item.unit}`} value={value} editable={!pending && !stale}
@@ -506,6 +757,8 @@ const styles = StyleSheet.create({
   muted: { fontSize: fontSize.sm, color: colors.textMuted },
   error: { fontSize: fontSize.sm, color: colors.danger },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  flowToggle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tools: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
   action: { flexGrow: 1 },
   fields: { gap: spacing.sm },
   footerTotal: { width: '100%', textAlign: 'right', fontWeight: '600', color: colors.textPrimary },

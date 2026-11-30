@@ -130,13 +130,16 @@ export function MenuScreen() {
 
   const filteredDishes = useMemo(() => {
     const q = search.trim().toLowerCase();
+    // PWA menuCategoryScope: родительская категория показывает блюда и всех вложенных.
+    const scope = categoryId === 'all' ? null : new Set([categoryId, ...(categories.data ?? [])
+      .filter((category) => category.ancestorIds?.includes(categoryId)).map(({ id }) => id)]);
     const list = menuDishes.filter((d) => {
-      const byCat = categoryId === 'all' || d.categoryId === categoryId;
+      const byCat = !scope || scope.has(d.categoryId);
       const byQ = !q || d.name.toLowerCase().includes(q);
       return byCat && byQ;
     });
     return [...list.filter((d) => d.isAvailable), ...list.filter((d) => !d.isAvailable)];
-  }, [menuDishes, categoryId, search]);
+  }, [menuDishes, categories.data, categoryId, search]);
 
   const replaceWithLine = useCallback((line: CartLine) => {
     const target = useReplacement.getState().target;
@@ -383,7 +386,7 @@ export function MenuScreen() {
 
       {/* Категории */}
       <PillTabs
-        items={[{ key: 'all', label: 'Все' }, ...sortedCategories.map((c) => ({ key: c.id, label: c.name , translate: false }))]}
+        items={[{ key: 'all', label: 'Все' }, ...sortedCategories.map((c) => ({ key: c.id, label: c.pathLabel || c.name, translate: false }))]}
         value={categoryId}
         onChange={(next) => {
           if (next !== 'all' && setsCategoryIds.has(next)) {

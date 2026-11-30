@@ -1,42 +1,59 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import { printAsync } from 'expo-print';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
-import { PwaIcon } from '@/components/PwaIcon';
+import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
-import { Button, EmptyState, Field, Loading } from '@/components/ui';
+import { Button, EmptyState, Field, Loading, Toggle } from '@/components/ui';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
-import { colors, spacing } from '@/theme';
+import { colors, fontSize, spacing } from '@/theme';
 import { shareCsv } from '@/screens/admin/print';
 import { WarehouseMultiSelect } from '@/screens/admin/WarehouseMultiSelect';
 import { useTrashedFinanceAccounts, useFinanceWrites, type FinanceAccount, type FinanceCategory, type FinanceData, type FinanceEntry } from './api';
 import { AccountForm, ArchiveAccountForm, CategoryForm, RemoveCategoryForm, ReverseTransactionForm,
-  TransactionCommentForm, TransactionForm, accountTypes, categoryKinds } from './Forms';
-import { FinanceForm, FinanceLine, FinanceQueryError, SwitchField, financeStyles } from './components';
+  TransactionCommentForm, TransactionForm } from './Forms';
+import { FinanceLine, FinanceQueryError, financeStyles } from './components';
 import { entryCategoryLabel, entryLabel, entryLabels, financeDateTime, financeDay, financeLocalTime, financeMoney } from './format';
-import { categoryChoices, choice } from './rules';
+import { categoryAccepts, categoryAncestors, categoryChoices, choice, isAutomaticFeeCategory } from './rules';
 
 const COLUMN_SPECS = [
-  { key: 'date', label: 'Дата', width: 136 },
-  { key: 'time', label: 'Время', width: 92 },
-  { key: 'category', label: 'Категория', width: 166 },
-  { key: 'note', label: 'Комментарий', width: 160 },
-  { key: 'amount', label: 'Сумма', width: 114 },
-  { key: 'account', label: 'Счёт', width: 142 },
-  { key: 'balance', label: 'Баланс', width: 106 },
-  { key: 'kind', label: 'Тип', width: 116 },
-  { key: 'employee', label: 'Сотрудник', width: 134 },
+  { key: 'date', label: 'Дата', width: 132 },
+  { key: 'time', label: 'Время', width: 86 },
+  { key: 'category', label: 'Категория', width: 152 },
+  { key: 'note', label: 'Комментарий', width: 220 },
+  { key: 'amount', label: 'Сумма', width: 128 },
+  { key: 'balance', label: 'Баланс', width: 128 },
+  { key: 'account', label: 'Счёт', width: 156 },
+  { key: 'kind', label: 'Тип', width: 112 },
+  { key: 'employee', label: 'Сотрудник', width: 156 },
 ] as const;
 type Column = typeof COLUMN_SPECS[number]['key'];
-const DEFAULT_COLUMNS: Column[] = ['date', 'category', 'note', 'amount', 'account', 'balance'];
+const DEFAULT_COLUMNS: Column[] = ['date', 'category', 'note', 'amount', 'account'];
+const transactionDay = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Asia/Bishkek' });
+const shortDate = (iso: string) => iso.slice(0, 10).split('-').reverse().join('.');
 const escapeHtml = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
+const nameSort = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'ru');
 
-export function TransactionRegister({ data, allowExport }: { data: FinanceData; allowExport: boolean }) {
+function RowIcon({ icon, label, onPress, danger }: { icon: PwaIconName; label: string; onPress: () => void; danger?: boolean }) {
+  return (
+    <FastPressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={6} style={styles.rowIcon}>
+      <PwaIcon name={icon} size={17} color={danger ? colors.danger : colors.textMuted} />
+    </FastPressable>
+  );
+}
+
+export function TransactionRegister({ data, allowExport, filtered = false, onResetPeriod }: {
+  data: FinanceData;
+  allowExport: boolean;
+  /** The period filter is narrower than «За всё время». */
+  filtered?: boolean;
+  onResetPeriod?: () => void;
+}) {
   const [search, setSearch] = useState('');
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -54,44 +71,46 @@ export function TransactionRegister({ data, allowExport }: { data: FinanceData; 
   }
 
   const accounts = new Map(data.accounts.map((account) => [account.id, account.name]));
-  const categories = new Map(data.categories.map((category) => [category.id, category.name]));
-  const categoryIds = new Map(data.categories.map((category) => [category.id, category.parentId]));
+  const categoriesById = new Map(data.categories.map((category) => [category.id, category]));
+  const categoryOptions = categoryChoices(data.categories);
   const permittedColumns = COLUMN_SPECS.filter(({ key }) => key !== 'balance' || data.canViewAll);
   const selectedColumns = permittedColumns.filter(({ key }) => columns.includes(key));
   const visibleColumns = selectedColumns.length ? selectedColumns : permittedColumns.filter(({ key }) => DEFAULT_COLUMNS.includes(key));
   const term = search.trim().toLocaleLowerCase('ru-RU');
   const showDeleted = kind === 'reversal';
-  function categoryMatches(id?: string) {
-    if (!categoryId) return true;
-    const visited = new Set<string>();
-    for (let parent = id; parent && !visited.has(parent); parent = categoryIds.get(parent) ?? undefined) {
-      if (parent === categoryId) return true;
-      visited.add(parent);
-    }
-    return false;
-  }
+  const selectedCategories = new Set(categoryId ? data.categories.filter((category) => category.id === categoryId
+    || categoryAncestors(category, categoriesById).some(({ id }) => id === categoryId)).map(({ id }) => id) : []);
+  const categoryName = (entry: FinanceEntry) => entry.kind === 'transfer' && !entry.reversalOf ? 'Переводы'
+    : entryCategoryLabel(entry, entry.categoryId ? categoriesById.get(entry.categoryId)?.name : undefined);
+  const counterpartyName = (entry: FinanceEntry) => entry.counterpartyAccountId
+    ? accounts.get(entry.counterpartyAccountId) ?? entry.counterpartyName ?? '—' : null;
+  const shownAmount = (entry: FinanceEntry) => !accountId && entry.kind === 'transfer' ? Math.abs(entry.amount) : entry.amount;
   const rows = data.entries.filter((entry) => {
     const deduplicated = accountId || entry.kind !== 'transfer' || !entry.counterpartyAccountId || entry.counterpartyArchived || entry.amount < 0;
     const deleted = !!(entry.reversalOf || entry.reversedAt);
-    return deduplicated && (!accountId || entry.accountId === accountId) && categoryMatches(entry.categoryId)
+    return deduplicated && (!accountId || entry.accountId === accountId)
       && (showDeleted ? deleted : !deleted && (!kind || entry.kind === kind))
-      && (!term || [entry.note, entry.actorName, entryCategoryLabel(entry, categories.get(entry.categoryId ?? '')), accounts.get(entry.accountId),
-        entry.counterpartyName, accounts.get(entry.counterpartyAccountId ?? '')].some((text) => text?.toLocaleLowerCase('ru-RU').includes(term)));
+      && (!categoryId || (!!entry.categoryId && selectedCategories.has(entry.categoryId)))
+      && (!term || [entry.note, entry.actorName, accounts.get(entry.accountId), counterpartyName(entry), categoryName(entry),
+        entryLabel(entry), financeDateTime(entry.occurredAt), transactionDay.format(new Date(entry.occurredAt)),
+        financeMoney(shownAmount(entry))].filter(Boolean).join(' ').toLocaleLowerCase('ru-RU').includes(term));
   }).sort((left, right) => (sortAsc ? 1 : -1) * (left.occurredAt.localeCompare(right.occurredAt)
     || (left.createdAt ?? '').localeCompare(right.createdAt ?? '') || left.id.localeCompare(right.id)));
   const entry = data.entries.find(({ id }) => selected === id);
   const canCreate = data.accounts.length > 0 && (data.canManage || (!data.canViewAll && data.categories.length > 0));
   const total = rows.reduce((sum, row) => sum + (!accountId && row.kind === 'transfer' ? 0 : Math.round(row.amount * 100)), 0) / 100;
+  const anyFilter = !!(accountId || kind || categoryId || search || filtered);
 
   function cells(row: FinanceEntry): Record<Column, string> {
-    const amount = !accountId && row.kind === 'transfer' ? Math.abs(row.amount) : row.amount;
+    const account = accounts.get(row.accountId) ?? '—';
+    const counterparty = counterpartyName(row);
     return {
-      date: financeDay(new Date(row.occurredAt)).split('-').reverse().join('.'),
+      date: financeDateTime(row.occurredAt),
       time: financeLocalTime(new Date(row.occurredAt)).slice(11),
-      category: entryCategoryLabel(row, categories.get(row.categoryId ?? '')),
+      category: categoryName(row),
       note: row.note || '—',
-      amount: financeMoney(amount),
-      account: accounts.get(row.accountId) ?? '—',
+      amount: financeMoney(shownAmount(row)),
+      account: counterparty ? (row.amount < 0 ? [account, counterparty] : [counterparty, account]).join(' → ') : account,
       balance: financeMoney(row.balanceAfter),
       kind: entryLabel(row),
       employee: row.actorName || '—',
@@ -110,7 +129,7 @@ export function TransactionRegister({ data, allowExport }: { data: FinanceData; 
         const safe = rows.map((row) => {
           const values = cells(row);
           return visibleColumns.map(({ key }) => {
-            if (key === 'amount') return !accountId && row.kind === 'transfer' ? Math.abs(row.amount) : row.amount;
+            if (key === 'amount') return shownAmount(row);
             if (key === 'balance') return row.balanceAfter ?? '';
             return /^\s*[=+@\-]/.test(values[key]) ? "'" + values[key] : values[key];
           });
@@ -130,111 +149,177 @@ export function TransactionRegister({ data, allowExport }: { data: FinanceData; 
     }
   }
 
+  function open(id: string, action: 'edit' | 'reverse' | null = null) {
+    setSelected(id);
+    setEditing(action);
+  }
+
   return (
     <View style={financeStyles.stack}>
       <View style={financeStyles.toolbar}>
-        <Field accessibilityLabel="Быстрый поиск" placeholder="Быстрый поиск" value={search} onChangeText={setSearch}
-          containerStyle={styles.search} />
-        <Select title="Счёт" value={accountId} onChange={setAccountId} options={[{ value: '', label: 'Все счета' }, ...data.accounts.map(choice)]} />
-        <Select title="Категория" value={categoryId} onChange={setCategoryId} options={[{ value: '', label: 'Все категории' }, ...categoryChoices(data.categories)]} />
-        <Select title="Тип транзакции" value={kind} onChange={setKind} options={[{ value: '', label: 'Все типы' },
+        <Select title="Счёт" value={accountId} onChange={setAccountId} options={[{ value: '', label: 'Счёт' }, ...data.accounts.map(choice)]} />
+        <Select title="Тип транзакции" value={kind} onChange={setKind} options={[{ value: '', label: 'Все операции' },
           ...Object.entries(entryLabels).map(([value, label]) => ({ value, label })), { value: 'reversal', label: 'Удалённые' }]} />
-        {accountId || categoryId || kind || search ? <Button title="Сбросить" variant="secondary" size="md"
-          onPress={() => { setAccountId(''); setCategoryId(''); setKind(''); setSearch(''); }} /> : null}
+        {categoryOptions.length || categoryId ? <Select title="Категория транзакции" value={categoryId} onChange={setCategoryId} searchable
+          options={[{ value: '', label: 'Категория' }, ...categoryOptions]} /> : null}
+        {anyFilter ? <Button title="Сбросить всё" variant="secondary" size="md"
+          onPress={() => { setAccountId(''); setCategoryId(''); setKind(''); setSearch(''); onResetPeriod?.(); }} /> : null}
       </View>
+      <Field accessibilityLabel="Быстрый поиск" placeholder="Быстрый поиск" value={search} onChangeText={setSearch} containerStyle={styles.search} />
       <View style={financeStyles.toolbar}>
         <WarehouseMultiSelect label="Столбцы" value={visibleColumns.map(({ key }) => key)} onChange={changeColumns}
           options={permittedColumns.map(({ key, label }) => ({ value: key, label }))} />
         {allowExport ? <Button icon="export" title="Экспорт" size="md" variant="secondary" disabled={!rows.length || !!exporting} loading={exporting === 'csv'} onPress={() => void output('csv')} /> : null}
         {allowExport ? <Button icon="adminPrinter" title="Печать" size="md" variant="secondary" disabled={!rows.length || !!exporting} loading={exporting === 'print'} onPress={() => void output('print')} /> : null}
-        {canCreate ? <Button title="Добавить транзакцию" size="md" onPress={() => setEditing('create')} /> : null}
+        {canCreate ? <Button title="Добавить транзакцию" size="md" onPress={() => { setSelected(''); setEditing('create'); }} /> : null}
       </View>
       {rows.length ? (
-        <View style={financeStyles.card}>
+        <View style={[financeStyles.card, styles.tableCard]}>
           <SheetScrollView horizontal>
             <View>
-              <View style={styles.tableRow}>
+              <View style={[styles.tableRow, styles.tableHead]}>
                 {visibleColumns.map(({ key, label, width }) => key === 'date' ? (
                   <FastPressable key={key} accessibilityRole="button" onPress={() => setSortAsc((value) => !value)} style={[styles.cell, { width }]}>
-                    <Text style={financeStyles.muted} translate>{label}{sortAsc ? ' ↑' : ' ↓'}</Text>
+                    <Text style={styles.headText} translate>{label}{sortAsc ? ' ↑' : ' ↓'}</Text>
                   </FastPressable>
-                ) : <Text key={key} style={[styles.cell, financeStyles.muted, { width }]} translate>{label}</Text>)}
+                ) : <Text key={key} style={[styles.cell, styles.headText, { width }, (key === 'amount' || key === 'balance') && styles.numeric]} translate>{label}</Text>)}
+                <View style={styles.actionsCell} />
               </View>
-              {rows.map((row) => {
+              {rows.map((row, index) => {
                 const values = cells(row);
+                const amount = shownAmount(row);
+                const showDate = !index || financeDay(new Date(row.occurredAt)) !== financeDay(new Date(rows[index - 1].occurredAt));
                 return (
-                  <FastPressable accessibilityRole="button" onPress={() => setSelected(row.id)} key={row.id} style={styles.tableRow}>
+                  <FastPressable accessibilityRole="button" accessibilityLabel={'Открыть транзакцию ' + financeDateTime(row.occurredAt)}
+                    onPress={() => open(row.id)} key={row.id} style={styles.tableRow}>
                     {visibleColumns.map(({ key, width }) => (
-                      <Text key={key} style={[styles.cell, key === 'amount' ? financeStyles.label : financeStyles.muted, { width }]} numberOfLines={2}>
-                        {values[key]}
+                      <Text key={key} numberOfLines={2} style={[styles.cell, { width },
+                        key === 'amount' ? [styles.numeric, styles.value, amount < 0 && styles.negative]
+                          : key === 'balance' ? [styles.numeric, styles.value, (row.balanceAfter ?? 0) < 0 && styles.negative]
+                          : key === 'note' && row.reversedAt ? styles.muted : styles.value]}>
+                        {key === 'date' ? showDate ? transactionDay.format(new Date(row.occurredAt)) : ''
+                          : key === 'note' && row.reversedAt ? values.note + ' · Удалена' : values[key]}
                       </Text>
                     ))}
+                    <View style={[styles.actionsCell, styles.actions]}>
+                      {row.detailsEditable || row.editable
+                        ? <RowIcon icon="pencil" label={'Редактировать транзакцию ' + financeDateTime(row.occurredAt)} onPress={() => open(row.id, 'edit')} />
+                        : null}
+                      {row.reversible ? <RowIcon icon="trash" danger label={'Удалить транзакцию ' + (row.note || financeDateTime(row.occurredAt))}
+                        onPress={() => open(row.id, 'reverse')} /> : null}
+                    </View>
                   </FastPressable>
                 );
               })}
             </View>
           </SheetScrollView>
-          {!showDeleted ? <FinanceLine label="Итого" value={financeMoney(total)} /> : null}
+          {!showDeleted ? <View style={styles.totals}><FinanceLine label="Итого" value={financeMoney(total)} /></View> : null}
         </View>
-      ) : <EmptyState text="Транзакций нет" />}
-      <BottomSheet visible={!!entry} title="Транзакция" maxHeight="90%" onClose={() => setSelected('')}>
-        {entry ? (
-          <SheetScrollView contentContainerStyle={financeStyles.body}>
-            {COLUMN_SPECS.filter(({ key }) => key !== 'balance' || data.canViewAll).map(({ key, label }) => (
-              <FinanceLine label={label} value={cells(entry)[key]} key={key} />
-            ))}
-            {entry.counterpartyName ? <FinanceLine label="Второй счёт" value={entry.counterpartyName} /> : null}
-            {entry.reversedAt ? <FinanceLine label="Сторнирована" value={financeDateTime(entry.reversedAt)} /> : null}
-            {entry.editable || entry.detailsEditable ? <Button title="Редактировать" variant="secondary" onPress={() => setEditing('edit')} /> : null}
-            {entry.reversible ? <Button title="Сторнировать" variant="secondary" danger onPress={() => setEditing('reverse')} /> : null}
-            {editing === 'edit' && entry.detailsEditable ? <TransactionForm entry={entry} data={data} onClose={() => setEditing(null)} /> : null}
-            {editing === 'edit' && !entry.detailsEditable && entry.editable ? (
-              <TransactionCommentForm entry={entry} categories={data.categories} onClose={() => setEditing(null)} />
-            ) : null}
-            {editing === 'reverse' ? <ReverseTransactionForm entry={entry} onClose={() => setEditing(null)} /> : null}
-          </SheetScrollView>
-        ) : null}
+      ) : <EmptyState text="За этот период нет транзакций по выбранным условиям" />}
+      <BottomSheet visible={!!entry && editing === null} title={entry?.editable ? 'Редактирование транзакции' : 'Транзакция'} maxHeight="90%"
+        onClose={() => setSelected('')}>
+        {entry ? <TransactionDetail entry={entry} accounts={accounts} categoryName={entry.categoryId ? categoriesById.get(entry.categoryId)?.name : undefined}
+          onEdit={() => setEditing('edit')} onReverse={() => setEditing('reverse')} /> : null}
       </BottomSheet>
-      {editing === 'create' ? <TransactionForm data={data} initialAccountId={accountId} onClose={() => setEditing(null)} /> : null}
+      {entry && editing === 'edit' && entry.detailsEditable ? <TransactionForm key={entry.id} entry={entry} data={data}
+        onClose={() => setEditing(null)} onComplete={() => { setEditing(null); setSelected(''); }} /> : null}
+      {entry && editing === 'edit' && !entry.detailsEditable && entry.editable ? (
+        <TransactionCommentForm entry={entry} categories={data.categories} owner={data.canManage}
+          onClose={() => setEditing(null)} onComplete={() => { setEditing(null); setSelected(''); }} />
+      ) : null}
+      {entry && editing === 'reverse' ? <ReverseTransactionForm entry={entry} onClose={() => setEditing(null)}
+        onComplete={() => { setEditing(null); setSelected(''); }} /> : null}
+      {editing === 'create' ? <TransactionForm data={data} initialAccountId={accountId} initialCategoryId={categoryId}
+        onClose={() => setEditing(null)} /> : null}
     </View>
   );
+}
+
+function TransactionDetail({ entry, accounts, categoryName, onEdit, onReverse }: {
+  entry: FinanceEntry;
+  accounts: Map<string, string>;
+  categoryName?: string;
+  onEdit: () => void;
+  onReverse: () => void;
+}) {
+  const primary = accounts.get(entry.accountId) ?? '—';
+  const counterparty = entry.counterpartyName ?? (entry.counterpartyAccountId ? accounts.get(entry.counterpartyAccountId) ?? '—' : '—');
+  const incoming = entry.kind === 'transfer' && entry.amount > 0;
+  return (
+    <SheetScrollView contentContainerStyle={financeStyles.body}>
+      <FinanceLine label="Тип" value={entryLabel(entry)} />
+      <FinanceLine label="Дата и время" value={financeDateTime(entry.occurredAt)} />
+      {entry.dealDate ? <FinanceLine label="Дата сделки" value={shortDate(entry.dealDate)} /> : null}
+      {entry.kind === 'transfer' ? <>
+        <FinanceLine label="На счёт" value={incoming ? primary : counterparty} />
+        <FinanceLine label="Со счёта" value={incoming ? counterparty : primary} />
+      </> : <FinanceLine label="Счёт" value={primary} />}
+      <FinanceLine label="Сумма" value={financeMoney(entry.amount)} />
+      <FinanceLine label="Сотрудник" value={entry.actorName || '—'} />
+      <FinanceLine label="Категория" value={categoryName ?? '—'} />
+      <FinanceLine label="Комментарий" value={entry.note || '—'} />
+      {entry.reversedAt ? <Text style={financeStyles.muted}>{'Удалена ' + financeDateTime(entry.reversedAt)}</Text> : null}
+      {entry.editable || entry.detailsEditable ? <Button title="Редактировать" variant="secondary" onPress={onEdit} /> : null}
+      {entry.reversible ? <Button title="Удалить транзакцию" variant="secondary" danger onPress={onReverse} /> : null}
+    </SheetScrollView>
+  );
+}
+
+function Tag({ children }: { children: ReactNode }) {
+  return <Text style={styles.tag} translate>{children}</Text>;
 }
 
 export function AccountDirectory({ data }: { data: FinanceData }) {
   const [search, setSearch] = useState('');
   const [type, setType] = useState('');
+  const [ascending, setAscending] = useState(true);
   const [editor, setEditor] = useState<FinanceAccount | 'new' | null>(null);
   const [archive, setArchive] = useState<FinanceAccount>();
   const [trashOpen, setTrashOpen] = useState(false);
   const term = search.trim().toLocaleLowerCase('ru-RU');
-  const accounts = data.accounts.filter((account) => (!type || account.type === type) && account.name.toLocaleLowerCase('ru-RU').includes(term));
+  const accounts = data.accounts.filter((account) => (!type || account.type === type) && account.name.toLocaleLowerCase('ru-RU').includes(term))
+    .sort((a, b) => ascending ? nameSort(a, b) : nameSort(b, a));
+  const total = accounts.reduce((sum, account) => sum + (account.balance ?? 0), 0);
   return (
     <View style={financeStyles.stack}>
       <View style={financeStyles.toolbar}>
-        <Field accessibilityLabel="Быстрый поиск" placeholder="Быстрый поиск" value={search} onChangeText={setSearch} containerStyle={financeStyles.grow} />
-        <Select title="Тип счёта" value={type} onChange={setType} options={[{ value: '', label: 'Все счета' }, ...accountTypes]} />
+        <Field accessibilityLabel="Быстрый поиск" placeholder="Быстрый поиск" value={search} onChangeText={setSearch} containerStyle={styles.search} />
+        <Select title="Тип счёта" value={type} onChange={setType} options={[
+          { value: '', label: 'Все счета' }, { value: 'cash', label: 'Наличные' }, { value: 'noncash', label: 'Безналичные' },
+        ]} />
       </View>
       {data.canManage ? <View style={financeStyles.toolbar}>
+        <Button icon="trash" title="Корзина" size="md" variant="secondary" onPress={() => setTrashOpen(true)} />
         <Button title="Добавить счёт" size="md" onPress={() => setEditor('new')} />
-        <Button title="Корзина" size="md" variant="secondary" onPress={() => setTrashOpen(true)} />
       </View> : null}
-      {accounts.length ? accounts.map((account) => (
-        <View style={financeStyles.card} key={account.id}>
-          <View style={financeStyles.row}>
-            <Text style={financeStyles.label}>{account.name}</Text>
-            {data.canViewAll ? <Text style={financeStyles.label}>{financeMoney(account.balance)}</Text> : null}
+      {accounts.length ? <View style={[financeStyles.card, styles.tableCard]}>
+        <FastPressable accessibilityRole="button" onPress={() => setAscending((value) => !value)} style={[styles.tableRow, styles.tableHead]}>
+          <Text style={[styles.cell, styles.headText, financeStyles.grow]} translate>{'Название' + (ascending ? ' ↑' : ' ↓')}</Text>
+          <Text style={[styles.cell, styles.headText, styles.numeric]} translate>Баланс</Text>
+        </FastPressable>
+        {accounts.map((account) => (
+          <View style={styles.listRow} key={account.id}>
+            <View style={financeStyles.row}>
+              <View style={[financeStyles.grow, styles.nameTags]}>
+                <Text style={financeStyles.label}>{account.name}</Text>
+                {account.isDefault ? <Tag>Для оплат</Tag> : null}
+                {account.isCollection ? <Tag>Для инкассации</Tag> : null}
+              </View>
+              <Text style={[styles.value, styles.numeric, account.balance == null || account.balance === 0 ? styles.muted
+                : account.balance < 0 ? styles.negative : null]}>{financeMoney(account.balance)}</Text>
+            </View>
+            <View style={financeStyles.row}>
+              <Text style={[financeStyles.muted, financeStyles.grow]} translate>{account.type === 'cash' ? 'Наличные' : 'Безналичный счёт'}</Text>
+              {data.canManage ? <View style={styles.actions}>
+                <RowIcon icon="pencil" label={'Редактировать ' + account.name} onPress={() => setEditor(account)} />
+                {!account.isDefault && !account.isCollection
+                  ? <RowIcon icon="trash" danger label={'Удалить ' + account.name} onPress={() => setArchive(account)} /> : null}
+              </View> : null}
+            </View>
           </View>
-          <Text style={financeStyles.muted} translate>{accountTypes.find(({ value }) => value === account.type)?.label ?? account.type}</Text>
-          {account.isDefault ? <Text style={financeStyles.muted} translate>Счёт по умолчанию</Text> : null}
-          {account.isCollection ? <Text style={financeStyles.muted} translate>Для инкассации</Text> : null}
-          {data.canManage ? <View style={financeStyles.toolbar}>
-            <Button title="Редактировать" size="md" variant="secondary" onPress={() => setEditor(account)} />
-            {!account.isDefault && !account.isCollection ? (
-              <Button title="Удалить" size="md" variant="secondary" danger onPress={() => setArchive(account)} />
-            ) : null}
-          </View> : null}
-        </View>
-      )) : <EmptyState text="Счета не найдены" />}
+        ))}
+        {data.canViewAll ? <View style={styles.totals}><FinanceLine label="Итого" value={financeMoney(total)} /></View> : null}
+      </View> : <EmptyState text="Счета не найдены" />}
       {editor ? <AccountForm account={editor === 'new' ? undefined : editor} onClose={() => setEditor(null)} /> : null}
       {archive ? <ArchiveAccountForm account={archive} onClose={() => setArchive(undefined)} /> : null}
       {trashOpen ? <AccountTrash onClose={() => setTrashOpen(false)} /> : null}
@@ -245,104 +330,143 @@ export function AccountDirectory({ data }: { data: FinanceData }) {
 function AccountTrash({ onClose }: { onClose: () => void }) {
   const trash = useTrashedFinanceAccounts();
   const { restoreAccount } = useFinanceWrites();
-  const [restoreId, setRestoreId] = useState('');
-  const selected = trash.data?.find(({ id }) => id === restoreId);
   return (
     <BottomSheet visible title="Корзина счетов" maxHeight="92%" onClose={onClose}>
       <SheetScrollView contentContainerStyle={financeStyles.body}>
         {trash.isPending ? <Loading /> : null}
         {trash.isError ? <FinanceQueryError error={trash.error} retry={() => void trash.refetch()} /> : null}
-        {trash.isSuccess && !trash.data.length ? <EmptyState text="Корзина пуста" /> : null}
+        {trash.isSuccess && !trash.data.length ? <EmptyState text="Корзина счетов пуста" /> : null}
         {trash.data?.map((account) => (
           <View style={financeStyles.card} key={account.id}>
             <FinanceLine label={account.name} value={financeMoney(account.balance)} />
-            <Text style={financeStyles.muted}>{financeDateTime(account.archivedAt)}</Text>
-            <Button size="md" title="Восстановить" variant="secondary" onPress={() => setRestoreId(account.id)} />
+            <Text style={financeStyles.muted} translate>{account.type === 'cash' ? 'Наличные' : 'Безналичный счёт'}</Text>
+            <FinanceLine label="Дата удаления" value={financeDateTime(account.archivedAt)} />
+            <Button size="md" title="Восстановить" variant="secondary" disabled={restoreAccount.isPending}
+              onPress={() => restoreAccount.mutate(account.id)} />
           </View>
         ))}
-        {selected ? (
-          <FinanceForm title="Восстановить счёт?" submitLabel="Восстановить" onClose={() => setRestoreId('')} submit={() => restoreAccount.mutateAsync(selected.id)}>
-            <Text style={financeStyles.label}>{selected.name}</Text>
-          </FinanceForm>
-        ) : null}
+        {restoreAccount.error ? <Text accessibilityRole="alert" style={financeStyles.error}>{apiError(restoreAccount.error)}</Text> : null}
       </SheetScrollView>
     </BottomSheet>
   );
 }
 
+const categoryType = { income: 'Только доходы', expense: 'Только расходы', both: 'Доходы и расходы' };
+
 export function CategoryDirectory({ data }: { data: FinanceData }) {
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState('');
+  const [ascending, setAscending] = useState(true);
   const [editor, setEditor] = useState<FinanceCategory | 'new' | null>(null);
   const [remove, setRemove] = useState<FinanceCategory>();
   const [expanded, setExpanded] = useState<string[]>([]);
   const { setCategoryVisibility } = useFinanceWrites();
+  const categories = data.categories;
+  const byId = new Map(categories.map((category) => [category.id, category]));
+  const descendants = new Map<string | null, FinanceCategory[]>();
+  for (const category of [...categories].sort((a, b) => a.name.localeCompare(b.name, 'ru') * (ascending ? 1 : -1))) {
+    const parent = category.parentId && byId.has(category.parentId) ? category.parentId : null;
+    descendants.set(parent, [...(descendants.get(parent) ?? []), category]);
+  }
   const term = search.trim().toLocaleLowerCase('ru-RU');
-  const options = new Map(categoryChoices(data.categories).map(({ value, label }) => [value, label]));
+  const matching = categories.filter((category) => (!kind || (kind === 'both' ? category.kind === 'both'
+    : (kind === 'income' || kind === 'expense') && categoryAccepts(category, kind)))
+    && category.name.toLocaleLowerCase('ru-RU').includes(term));
+  const visible = new Set(matching.flatMap((category) => [category.id, ...categoryAncestors(category, byId).map(({ id }) => id)]));
+  const filtered = !!(term || kind);
   const people = new Map(data.employees.map(({ id, name }) => [id, name]));
   const positions = new Map(data.positions.map(({ id, name }) => [id, name]));
-  const filtered = !!(kind || term);
-  const matches = data.categories.filter((category) => (!kind || category.kind === kind)
-    && options.get(category.id)?.toLocaleLowerCase('ru-RU').includes(term));
-  const roots = new Map<string | null, FinanceCategory[]>();
-  for (const category of matches) {
-    const parent = !filtered && category.parentId && options.has(category.parentId) ? category.parentId : null;
-    const siblings = roots.get(parent) ?? [];
-    siblings.push(category);
-    roots.set(parent, siblings);
-  }
-  function flatten(parent: string | null, depth: number): { category: FinanceCategory; depth: number }[] {
-    return (roots.get(parent) ?? []).flatMap((category) => [
-      { category, depth },
-      ...(expanded.includes(category.id) ? flatten(category.id, depth + 1) : []),
-    ]);
+  function flatten(parent: string | null, depth: number): { category: FinanceCategory; depth: number; hasChildren: boolean; open: boolean }[] {
+    return (descendants.get(parent) ?? []).filter(({ id }) => visible.has(id)).flatMap((category) => {
+      const hasChildren = !!descendants.get(category.id)?.some(({ id }) => visible.has(id));
+      const open = hasChildren && (filtered || expanded.includes(category.id));
+      return [{ category, depth, hasChildren, open }, ...(open ? flatten(category.id, depth + 1) : [])];
+    });
   }
   const rows = flatten(null, 0);
   return (
     <View style={financeStyles.stack}>
       <View style={financeStyles.toolbar}>
-        <Field accessibilityLabel="Быстрый поиск" placeholder="Быстрый поиск" value={search} onChangeText={setSearch} containerStyle={financeStyles.grow} />
-        <Select title="Тип категории" value={kind} onChange={setKind} options={[{ value: '', label: 'Все категории' }, ...categoryKinds]} />
+        <Field accessibilityLabel="Быстрый поиск" placeholder="Быстрый поиск" value={search} onChangeText={setSearch} containerStyle={styles.search} />
+        <Select title="Тип категории" value={kind} onChange={setKind} options={[
+          { value: '', label: 'Все категории' }, { value: 'income', label: 'Доходы' }, { value: 'expense', label: 'Расходы' },
+          { value: 'both', label: 'Доходы и расходы' },
+        ]} />
         {data.canManage ? <Button title="Добавить категорию" size="md" onPress={() => setEditor('new')} /> : null}
       </View>
-      {rows.length ? rows.map(({ category, depth }) => (
-        <View style={financeStyles.card} key={category.id}>
-          <View style={[financeStyles.row, { paddingLeft: Math.min(depth, 4) * spacing.sm }]}>
-            <Text style={[financeStyles.label, financeStyles.grow]}>{filtered ? options.get(category.id) : category.name}</Text>
-            {roots.has(category.id) ? (
-              <FastPressable accessibilityRole="button" accessibilityLabel={category.name}
-                accessibilityState={{ expanded: expanded.includes(category.id) }}
-                onPress={() => setExpanded((items) => items.includes(category.id)
-                  ? items.filter((item) => item !== category.id) : [...items, category.id])}
-                hitSlop={8} style={styles.categoryButton}>
-                <PwaIcon name={expanded.includes(category.id) ? 'chevronDown' : 'chevronRight'} size={16} color={colors.textMuted} />
-              </FastPressable>
-            ) : null}
-          </View>
-          <Text style={financeStyles.muted} translate>{categoryKinds.find(({ value }) => value === category.kind)?.label ?? category.kind}</Text>
-          {category.userIds.length || category.positionIds.length ? (
-            <FinanceLine label="Дополнительный доступ"
-              value={[...category.userIds.map((id) => people.get(id)), ...category.positionIds.map((id) => positions.get(id))].filter(Boolean).join(', ') || '—'} />
-          ) : null}
-          {data.canManage ? <SwitchField label="Показывать на кассе" checked={category.showOnPos ?? false}
-            disabled={setCategoryVisibility.isPending} onChange={(showOnPos) => setCategoryVisibility.mutate({ id: category.id, showOnPos })} />
-            : category.showOnPos ? <Text style={financeStyles.muted} translate>Показывается на кассе</Text> : null}
-          {data.canManage ? <View style={financeStyles.toolbar}>
-            <Button title="Редактировать" size="md" variant="secondary" onPress={() => setEditor(category)} />
-            <Button title="Удалить" size="md" variant="secondary" danger onPress={() => setRemove(category)} />
-          </View> : null}
-        </View>
-      )) : <EmptyState text="Категории не найдены" />}
       {setCategoryVisibility.isError ? <Text accessibilityRole="alert" style={financeStyles.error}>{apiError(setCategoryVisibility.error)}</Text> : null}
+      {rows.length ? <View style={[financeStyles.card, styles.tableCard]}>
+        <FastPressable accessibilityRole="button" onPress={() => setAscending((value) => !value)} style={[styles.tableRow, styles.tableHead]}>
+          <Text style={[styles.cell, styles.headText]} translate>{'Название' + (ascending ? ' ↑' : ' ↓')}</Text>
+        </FastPressable>
+        {rows.map(({ category, depth, hasChildren, open }) => {
+          const automaticFee = isAutomaticFeeCategory(category);
+          const access = [...category.positionIds.map((id) => positions.get(id)), ...category.userIds.map((id) => people.get(id))]
+            .filter(Boolean).join(', ');
+          return (
+            <View style={styles.listRow} key={category.id}>
+              <View style={[financeStyles.row, { paddingLeft: Math.min(depth, 4) * spacing.lg }]}>
+                {hasChildren && !filtered ? (
+                  <FastPressable accessibilityRole="button" accessibilityLabel={(open ? 'Свернуть ' : 'Развернуть ') + category.name}
+                    accessibilityState={{ expanded: open }} hitSlop={8} style={styles.expander}
+                    onPress={() => setExpanded((items) => items.includes(category.id)
+                      ? items.filter((item) => item !== category.id) : [...items, category.id])}>
+                    <PwaIcon name={open ? 'chevronDown' : 'chevronRight'} size={16} color={colors.textMuted} />
+                  </FastPressable>
+                ) : <View style={styles.expander} />}
+                <Text style={[financeStyles.label, financeStyles.grow]}>{category.name}</Text>
+                {data.canManage ? <View style={styles.actions}>
+                  <RowIcon icon="pencil" label={'Редактировать ' + category.name} onPress={() => setEditor(category)} />
+                  {!automaticFee ? <RowIcon icon="trash" danger label={'Удалить ' + category.name} onPress={() => setRemove(category)} /> : null}
+                </View> : null}
+              </View>
+              <FinanceLine label="Допустимые транзакции" value={categoryType[category.kind]} />
+              <CategorySwitch label="Показывать на кассе" name={category.name} checked={!!category.showOnPos} editable={data.canManage}
+                disabled={setCategoryVisibility.isPending}
+                onChange={() => setCategoryVisibility.mutate({ id: category.id, showOnPos: !category.showOnPos })} />
+              <CategorySwitch label="Отображать в P&L" name={category.name} checked={category.showInProfitLoss !== false}
+                editable={data.canManage && !automaticFee} disabled={setCategoryVisibility.isPending}
+                onChange={() => setCategoryVisibility.mutate({ id: category.id, showInProfitLoss: category.showInProfitLoss === false })} />
+              {access ? <FinanceLine label="Дополнительный доступ" value={access} /> : null}
+            </View>
+          );
+        })}
+      </View> : <EmptyState text="Категории транзакций не найдены" />}
       {editor ? <CategoryForm data={data} category={editor === 'new' ? undefined : editor} onClose={() => setEditor(null)} /> : null}
       {remove ? <RemoveCategoryForm category={remove} categories={data.categories} onClose={() => setRemove(undefined)} /> : null}
     </View>
   );
 }
 
+function CategorySwitch({ label, name, checked, editable, disabled, onChange }: {
+  label: string; name: string; checked: boolean; editable: boolean; disabled: boolean; onChange: () => void;
+}) {
+  return (
+    <View style={financeStyles.row}>
+      <Text style={[financeStyles.muted, financeStyles.grow]} translate>{label}</Text>
+      {editable ? <Toggle checked={checked} disabled={disabled} accessibilityLabel={label + ': ' + name} onChange={onChange} />
+        : <Text style={financeStyles.label} translate>{checked ? 'Да' : 'Нет'}</Text>}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   search: { flex: 1, minWidth: 160 },
-  categoryButton: { padding: spacing.sm },
+  tableCard: { padding: 0, gap: 0, overflow: 'hidden' },
   tableRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: colors.border, minHeight: 46 },
+  tableHead: { minHeight: 40 },
+  headText: { color: colors.textMuted, fontWeight: '600', fontSize: 13 },
   cell: { paddingVertical: spacing.sm, paddingHorizontal: spacing.sm },
+  value: { color: colors.textPrimary, fontSize: fontSize.sm },
+  muted: { color: colors.textMuted, fontSize: fontSize.sm },
+  negative: { color: colors.danger },
+  numeric: { textAlign: 'right', fontVariant: ['tabular-nums'] },
+  actionsCell: { width: 76 },
+  actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.xs },
+  rowIcon: { padding: 6, borderRadius: 8 },
+  totals: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, backgroundColor: colors.background },
+  listRow: { gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border },
+  nameTags: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  tag: { color: colors.textMuted, fontSize: fontSize.xs },
+  expander: { width: 24, alignItems: 'center', justifyContent: 'center' },
 });

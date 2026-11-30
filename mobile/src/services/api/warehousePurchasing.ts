@@ -1,0 +1,103 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import type { InvoicePreview } from '@/utils/warehouseInvoiceImport';
+import type { Ingredient } from './warehouse';
+
+export type PurchasePaymentStatus = 'untracked' | 'unpaid' | 'partly_paid' | 'paid' | 'overpaid';
+
+export const purchasePaymentLabels: Record<PurchasePaymentStatus, string> = {
+  untracked: 'Требует сверки', unpaid: 'Не оплачена', partly_paid: 'Частично оплачена', paid: 'Оплачена', overpaid: 'Переплата',
+};
+
+const warehouseKey = ['admin', 'warehouse'] as const;
+const financeKey = ['admin', 'finance'] as const;
+const cashShiftKey = ['cash-shifts'] as const;
+const purchases = '/admin/warehouse/purchases';
+
+export function usePurchaseSettlementAccounts(enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: [...warehouseKey, 'purchase-settlement-accounts'],
+    queryFn: async () => (await api.get<{ id: string; name: string }[]>(`${purchases}/settlement/accounts`)).data,
+  });
+}
+
+export function usePurchaseSettlementMutations(purchaseId: string) {
+  const query = useQueryClient();
+  const url = `${purchases}/${encodeURIComponent(purchaseId)}`;
+  async function invalidate() {
+    await Promise.all([warehouseKey, financeKey, cashShiftKey].map((queryKey) => query.invalidateQueries({ queryKey })));
+  }
+  const pay = useMutation({
+    mutationFn: (input: { requestKey: string; payments: { accountId: string; amount: number; occurredAt?: string; note?: string }[] }) =>
+      api.post(`${url}/payments`, input),
+    onSuccess: invalidate,
+  });
+  const reconcile = useMutation({
+    mutationFn: (input: { paidAmount: number; reason: string }) => api.post(`${url}/settlement/reconcile`, input),
+    onSuccess: invalidate,
+  });
+  const reverse = useMutation({
+    mutationFn: ({ paymentId, reason }: { paymentId: string; reason: string }) =>
+      api.post(`${url}/payments/${encodeURIComponent(paymentId)}/reverse`, { reason }),
+    onSuccess: invalidate,
+  });
+  return { pay, reconcile, reverse };
+}
+
+export function usePurchaseTaxOptions(enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: [...warehouseKey, 'purchase-tax-options'],
+    queryFn: async () => (await api.get<{ id: string; name: string; rate: string }[]>(`${purchases}/tax-options`)).data,
+  });
+}
+
+/** Sends one PDF/table or up to two photos of an invoice for recognition. */
+export async function previewPurchaseInvoice(files: { uri: string; name: string; mimeType?: string | null }[], signal?: AbortSignal) {
+  const body = new FormData();
+  files.forEach((file) => body.append('files', { uri: file.uri, name: file.name, type: file.mimeType || 'application/octet-stream' } as unknown as Blob));
+  return (await api.post<InvoicePreview>(`${purchases}/import/preview`, body, {
+    signal, timeout: 125_000, headers: { 'Content-Type': 'multipart/form-data' },
+  })).data;
+}
+
+export function useSupplierSettlements(enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: [...warehouseKey, 'suppliers', 'settlements'],
+    queryFn: async () => (await api.get<{
+      supplierId: string; purchaseTotal: number; knownDebt: number; missingSettlementCount: number;
+    }[]>('/admin/warehouse/suppliers/settlements')).data,
+  });
+}
+
+export function useWarehouseLocationValuation(enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: [...warehouseKey, 'locations', 'valuation'],
+    queryFn: async () => (await api.get<{ warehouseId: string; stockValue: number; unknownCount: number }[]>(
+      '/admin/warehouse/locations/valuation')).data,
+  });
+}
+
+export type BalanceRow = Ingredient & { stockValue?: number | null; lastPurchasePrice?: number | null };
+export interface BalanceRows {
+  rows: BalanceRow[];
+  totalRows: number;
+  page: number;
+  pageSize: number;
+  categories: string[];
+  stockValue: number | null;
+  incompleteStockValue: boolean;
+}
+
+/** PWA useBalances: one server page of balances for one or several warehouses. */
+export function useBalances(params: URLSearchParams, enabled = true) {
+  const query = params.toString();
+  return useQuery({
+    queryKey: [...warehouseKey, 'balances', query],
+    enabled,
+    queryFn: async () => (await api.get<BalanceRows>(`/admin/warehouse/ingredients/balances?${query}`)).data,
+  });
+}

@@ -14,7 +14,7 @@ import { colors, radius, spacing } from '@/theme';
 import type { CartLine } from '@/types';
 import { money } from '@/utils/format';
 
-type Option = { id: string; name: string; price: number; maxQuantity: number };
+type Option = { id: string; name: string; price: number; maxQuantity: number; replacesIngredientId?: string; replacesIngredientName?: string };
 type Group = { id: string; name: string; minSelections: number; maxSelections: number | null; options: Option[] };
 type ModifierConfig = { groups: Group[]; excludableIngredients: { id: string; name: string }[] };
 
@@ -31,9 +31,11 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
   const t = useT();
   const tablet = useWindowDimensions().width >= 768;
   const dishId = line.dish.id;
+  // PWA: состав добавок зависит от размера блюда (variantId).
+  const variantId = line.variant?.id;
   const query = useQuery({
-    queryKey: ['dishes', dishId, 'modifiers'],
-    queryFn: async ({ signal }) => (await api.get<ModifierConfig>(`/dishes/${dishId}/modifiers`, { signal })).data,
+    queryKey: ['dishes', dishId, 'modifiers', variantId],
+    queryFn: async ({ signal }) => (await api.get<ModifierConfig>(`/dishes/${dishId}/modifiers`, { signal, params: { variantId } })).data,
   });
   const [quantities, setQuantities] = useState<Record<string, number>>(() => Object.fromEntries(
     (line.modifierSelections ?? []).map(({ optionId, quantity }) => [optionId, quantity]),
@@ -47,7 +49,10 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
       group.options.every((option) => (quantities[option.id] ?? 0) <= option.maxQuantity);
   });
   const selection = config?.groups.flatMap(({ options }) => options.filter(({ id }) => quantities[id] > 0)
-    .map(({ id, name, price }) => ({ optionId: id, name, price, quantity: quantities[id] }))) ?? [];
+    .map(({ id, name, price, replacesIngredientName }) => ({ optionId: id, name, price, quantity: quantities[id], replacesIngredientName }))) ?? [];
+  // Две замены одного ингредиента взаимоисключающие (PWA ModifierPicker.conflicts).
+  const conflicts = (option: Option) => !!option.replacesIngredientId && !!config?.groups.some((group) => group.options.some((candidate) =>
+    candidate.id !== option.id && (quantities[candidate.id] ?? 0) > 0 && candidate.replacesIngredientId === option.replacesIngredientId));
   const extra = selection.reduce((sum, option) => sum + option.price * option.quantity, 0);
   const canConfirm = !!config && valid && !query.isFetching && !query.isError;
 
@@ -92,17 +97,18 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
               </Text>
               {group.options.map((option) => {
                 const quantity = quantities[option.id] ?? 0;
+                const label = option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : option.name;
                 return (
                   <View key={option.id} style={styles.option}>
                     <View style={styles.description}>
-                      <Text style={styles.name}>{option.name}</Text>
+                      <Text style={styles.name}>{label}</Text>
                       {option.price > 0 ? <Text style={styles.hint}>+{money(option.price)}</Text> : null}
                     </View>
                     <QuantityButton icon="minus" label={`${t('Убрать')} ${option.name}`}
                       disabled={quantity === 0} onPress={() => changeQuantity(group, option, -1)} />
                     <Text style={styles.quantity} accessibilityLabel={`${option.name}, ${quantity}`}>{quantity}</Text>
                     <QuantityButton icon="plus" label={`${t('Добавить')} ${option.name}`}
-                      disabled={quantity >= option.maxQuantity || (group.maxSelections != null && count >= group.maxSelections)}
+                      disabled={conflicts(option) || quantity >= option.maxQuantity || (group.maxSelections != null && count >= group.maxSelections)}
                       onPress={() => changeQuantity(group, option, 1)} />
                   </View>
                 );

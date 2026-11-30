@@ -143,7 +143,9 @@ export function RootNavigator() {
         <Stack.Screen name="Queue" component={QueueScreen} />
         <Stack.Screen name="Platform" component={PlatformScreen} />
       </Stack.Navigator></PanelScreenBoundary>
-      {isAuthed && (!activeRoot || ['Waiter', 'Kitchen', 'Bar', 'Admin', 'Staff'].includes(activeRoot)) ? <><PttOverlay navigationState={navigationState} /><ReceiptPrintSheet /><Toaster /></> : null}
+      {isAuthed && (!activeRoot || ['Waiter', 'Kitchen', 'Bar', 'Admin', 'Staff'].includes(activeRoot)) ? <><PttOverlay navigationState={navigationState} /><ReceiptPrintSheet /></> : null}
+      {/* PWA App renders the toast stack everywhere, including the platform panel. */}
+      <Toaster />
       </View>
     </NavigationContainer></ThemeScope>
   );

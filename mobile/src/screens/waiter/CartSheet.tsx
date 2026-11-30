@@ -162,9 +162,10 @@ export function CartSheet({
               style={[styles.line, i > 0 && styles.lineBorder]}
             >
               <View style={styles.lineMain}>
-              <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={{ flex: 1, minWidth: 120 }}>
                 <FastPressable disabled={!isSet} onPress={() => setExpanded((current) => ({ ...current, [key]: !open }))}>
-                  <Text style={styles.lineName} numberOfLines={1}>{cartLineName(l)}</Text>
+                  {/* PWA be112f5: в узкой колонке название переносится на 2 строки, а не исчезает. */}
+                  <Text style={styles.lineName} numberOfLines={2}>{cartLineName(l)}</Text>
                 </FastPressable>
                 {l.set ? (
                   <Text style={styles.lineSub} translate>
@@ -276,9 +277,9 @@ const styles = StyleSheet.create({
   },
   empty: { textAlign: 'center', color: colors.textMuted, fontSize: fontSize.sm },
   line: { paddingVertical: spacing.sm },
-  lineMain: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  lineMain: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.md, rowGap: 4 },
   lineBorder: { borderTopWidth: 1, borderTopColor: colors.border },
-  lineName: { fontSize: fontSize.base, color: colors.textPrimary },
+  lineName: { fontSize: fontSize.base, lineHeight: 20, color: colors.textPrimary },
   lineSub: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
   setToggle: { color: colors.primary },
   removedComponent: { color: colors.textLight, textDecorationLine: 'line-through' },

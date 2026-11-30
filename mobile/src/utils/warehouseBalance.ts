@@ -1,7 +1,9 @@
 import type { UnitType } from '@/services/api/warehouseUnits';
 
-export function balanceValue(item: { stock: number; stockBase: number; avgCostBase: number | null }): number | null {
-  if (item.stock === 0) return 0;
+/** The server stock value wins; never-supplied and empty stock is worth 0,00. */
+export function balanceValue(item: { stock?: number; stockBase: number; avgCostBase: number | null; stockValue?: number | null }): number | null {
+  if (item.stockValue !== undefined) return item.stockValue;
+  if (item.stockBase === 0) return 0;
   if (item.avgCostBase == null) return null;
   return Math.round((item.stockBase * item.avgCostBase + Number.EPSILON) * 100) / 100;
 }

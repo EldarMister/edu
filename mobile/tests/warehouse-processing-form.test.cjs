@@ -92,6 +92,11 @@ function editorHarness() {
     './WarehouseTimingField': { WarehouseTimingField: 'Timing' },
     './MenuStockCatalogue': { CatalogueIngredientEditor: 'IngredientEditor' },
     './print': { shareCsv: async () => {} },
+    '@/hooks/useColumnPreference': { useColumnPreference: (_key, defaults) => [defaults, () => {}] },
+    './WarehouseFilters': { WarehouseColumnButton: 'Columns', WarehouseFilters: 'Filters', visibleWarehouseColumns: (_saved, defaults) => defaults },
+    './WarehouseListPeriod': { useWarehouseListPeriod: () => ({ range: {}, filter: null, reset() {}, changed: false }) },
+    './WarehouseUiKit': { WarehouseRowIconButton: 'RowIcon' },
+    './WarehouseWorkbook': { WarehouseWorkbook: 'Workbook' },
   });
   function render() {
     cursor = 0;

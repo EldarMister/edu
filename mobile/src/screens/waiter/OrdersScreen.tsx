@@ -16,7 +16,7 @@ import Animated, {
 import { useNavigation } from '@react-navigation/native';
 import { BottomSheet } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
-import { Button, Card, EmptyState, Loading, SegmentTabs } from '@/components/ui';
+import { Button, Card, EmptyState, Loading } from '@/components/ui';
 import { popTiming } from '@/components/motion';
 import { PwaIcon } from '@/components/PwaIcon';
 import { OrderBadge } from '@/components/StatusBadge';
@@ -25,12 +25,14 @@ import { useActiveOrders, useCallAdministrator, useCancelOrder, useClaimQrOrder,
 import { orderCartDestination, useCart } from '@/store/cart';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
-import { displayOrderNumber, hallSuffix, money, timeHM } from '@/utils/format';
+import { displayOrderNumber, money, timeHM } from '@/utils/format';
 import { orderToCartLines } from '@/utils/orderCart';
 import { usePublicSettings } from '@/services/api/settings';
 import { waiterOrderPermission } from '@/lib/order-permissions';
 import { apiError } from '@/lib/api';
-import { WaiterOrderArchive } from '@/features/refunds/WaiterOrderArchive';
+import { useTerminalUi } from '@/store/terminal';
+import { useAuth } from '@/store/auth';
+import { isAxiosError } from 'axios';
 import type { Order } from '@/types';
 import { InsufficientPermissionsSheet } from './InsufficientPermissionsSheet';
 import { canWaiterCancelOrder, orderLocation } from './orderRules';
@@ -56,17 +58,21 @@ export function OrdersScreen() {
   const dishes = useDishes();
   const selectTable = useCart((s) => s.selectTable);
   const { canAction, canOwnerOperation } = usePermissions();
+  const owner = useAuth((state) => state.user?.role === 'OWNER');
   const canViewAllOrders = canAction('viewAllOrders');
+  const canCreateDelivery = canAction('createDeliveryOrders');
   const canCancelOrder = canOwnerOperation('cancelOrders');
   const startEditing = useCart((s) => s.startEditing);
   const push = useNotifications((s) => s.push);
   const cancel = useCancelOrder();
   const claimQr = useClaimQrOrder();
   const administratorCall = useCallAdministrator();
-  const [archiveOpen, setArchiveOpen] = React.useState(false);
-  const [showAllOrders, setShowAllOrders] = React.useState(false);
+  const showAllOrders = useTerminalUi((state) => state.showAllOrders);
+  const setShowAllOrders = useTerminalUi((state) => state.setShowAllOrders);
   const showRegister = canViewAllOrders && showAllOrders;
   const [typeFilter, setTypeFilter] = React.useState<TerminalOrderType | 'all'>('all');
+  // PWA: переключатель «Все / В зале / Доставка» только для тех, кто оформляет доставку.
+  const shownType = canCreateDelivery ? typeFilter : 'all';
   const [menuFor, setMenuFor] = React.useState<{ order: Order; top: number; left: number } | null>(null);
   const [menuRender, setMenuRender] = React.useState<{ order: Order; top: number; left: number } | null>(null);
   const menuProgress = useSharedValue(0);
@@ -81,12 +87,12 @@ export function OrdersScreen() {
   const sorted = React.useMemo(() => {
     const attention = (o: Order) =>
       o.requiresWaiterDecision || ['ready', 'rejected'].includes(o.status) ? 1 : 0;
-    return (orders.data ?? []).filter((order) => typeFilter === 'all' || orderType(order.source) === typeFilter).sort((a, b) => {
+    return (orders.data ?? []).filter((order) => shownType === 'all' || orderType(order.source) === shownType).sort((a, b) => {
       const d = attention(b) - attention(a);
       if (d !== 0) return d;
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
-  }, [orders.data, typeFilter]);
+  }, [orders.data, shownType]);
 
   const closeMenu = React.useCallback(() => {
     setMenuFor(null);
@@ -147,6 +153,7 @@ export function OrdersScreen() {
       { id: order.id, orderNumber: order.orderNumber, comment: order.comment },
       lines,
     );
+    push({ message: `Редактирование ${displayOrderNumber(order.orderNumber)}`, type: 'info', at: new Date().toISOString() });
     navigateToMenu();
   }, [closeMenu, dishes.data, navigateToMenu, policies, push, startEditing]);
 
@@ -154,25 +161,17 @@ export function OrdersScreen() {
     setPendingCancel((current) => (
       current?.order.id === pending.order.id && current.deadline === pending.deadline ? null : current
     ));
-    if (!canCancelOrder) return;
-    const current = orders.data?.find((order) => order.id === pending.order.id);
-    if (current && !canWaiterCancelOrder(current, policies)) {
-      push({ message: waiterOrderPermission(current, 'cancel', policies).reason, type: 'error', at: new Date().toISOString() });
-      return;
-    }
     cancel.mutate(
       { orderId: pending.order.id, reason: pending.reason || undefined },
       {
         onSuccess: () => push({ message: 'Заказ отменён', type: 'danger', at: new Date().toISOString() }),
         onError: (e: unknown) => {
-          const message = apiError(e);
-          if (message.includes('только до статуса') || message.includes('Недостаточно прав')) {
-            setAdministratorTarget(pending.order);
-          } else push({ message, type: 'error', at: new Date().toISOString() });
+          if (isAxiosError(e) && e.response?.status === 403) setAdministratorTarget(pending.order);
+          else push({ message: apiError(e), type: 'error', at: new Date().toISOString() });
         },
       },
     );
-  }, [canCancelOrder, cancel, orders.data, policies, push]);
+  }, [cancel, push]);
 
   React.useEffect(() => {
     if (!pendingCancel) return undefined;
@@ -187,18 +186,18 @@ export function OrdersScreen() {
 
   const requestCancelOrder = React.useCallback((order: Order) => {
     closeMenu();
-    if (!canCancelOrder) return;
-    if (!canWaiterCancelOrder(order, policies)) {
-      push({ message: `${waiterOrderPermission(order, 'cancel', policies).reason} Отмените разрешённые позиции отдельно.`, type: 'error', at: new Date().toISOString() });
+    // PWA requestOrderCancellation: без права отмены — экран «Недостаточно прав».
+    if (!canCancelOrder || (!owner && !canWaiterCancelOrder(order, policies))) {
+      setAdministratorTarget(order);
       return;
     }
     setCancelReason(DEFAULT_CANCEL_REASON);
     setCancelOther('');
     setCancelTarget(order);
-  }, [canCancelOrder, closeMenu, policies, push]);
+  }, [canCancelOrder, closeMenu, owner, policies]);
 
   const confirmCancelOrder = React.useCallback(() => {
-    if (!cancelTarget || !canCancelOrder) return;
+    if (!cancelTarget) return;
     if (pendingCancel) commitCancel(pendingCancel);
     const finalReason = cancelReason === 'Другое' ? cancelOther.trim() || 'Другое' : cancelReason;
     setPendingCancel({
@@ -209,7 +208,7 @@ export function OrdersScreen() {
     setCancelTarget(null);
     setCancelReason(DEFAULT_CANCEL_REASON);
     setCancelOther('');
-  }, [canCancelOrder, cancelOther, cancelReason, cancelTarget, commitCancel, pendingCancel]);
+  }, [cancelOther, cancelReason, cancelTarget, commitCancel, pendingCancel]);
 
   const undoCancel = React.useCallback(() => {
     setPendingCancel(null);
@@ -223,7 +222,7 @@ export function OrdersScreen() {
           { id: updated.table.id, number: updated.table.number, hallName: updated.table.hall?.name },
           updated.id,
         );
-        push({ message: `QR-заказ взят · Стол ${updated.table.number}`, type: 'success', at: new Date().toISOString() });
+        push({ message: `QR-заказ взят · ${orderLocation(updated)}`, type: 'success', at: new Date().toISOString() });
         navigation.navigate('OrderDetail', { orderId: updated.id });
       },
       onError: (e: unknown) => push({ message: apiError(e), type: 'error', at: new Date().toISOString() }),
@@ -264,19 +263,22 @@ export function OrdersScreen() {
           <Text style={styles.panelTitle} translate>{showRegister ? 'Все заказы' : 'Активные заказы'}</Text>
           {canViewAllOrders && <Button title={showRegister ? 'Мои активные' : 'Все заказы'} size="md" variant="secondary"
             onPress={() => setShowAllOrders(!showRegister)} />}
-          <Button title="Архив заказов" size="md" variant="secondary" onPress={() => setArchiveOpen(true)} />
         </View>
         {showRegister ? (
           <OrdersRegister scope="terminal" />
         ) : (
           <>
-            <View>
-              <SegmentTabs
-                items={[{ key: 'all', label: 'Все' }, ...TERMINAL_ORDER_TYPES.map(({ value, label }) => ({ key: value, label }))]}
-                value={typeFilter}
-                onChange={setTypeFilter}
-              />
-            </View>
+            {canCreateDelivery ? <View style={styles.typeFilters} accessibilityLabel="Тип заказа">
+              {[{ value: 'all', label: 'Все' } as const, ...TERMINAL_ORDER_TYPES].map(({ value, label }) => {
+                const active = typeFilter === value;
+                return (
+                  <FastPressable key={value} accessibilityRole="button" accessibilityState={{ selected: active }}
+                    onPress={() => setTypeFilter(value)} style={[styles.typeFilter, active && styles.typeFilterActive]}>
+                    <Text style={[styles.typeFilterText, active && styles.typeFilterTextActive]} translate>{label}</Text>
+                  </FastPressable>
+                );
+              })}
+            </View> : null}
             {orders.isLoading ? (
               <Loading />
             ) : sorted.length === 0 ? (
@@ -303,11 +305,6 @@ export function OrdersScreen() {
           </>
         )}
       </View>
-      <WaiterOrderArchive visible={archiveOpen} title="Архив заказов" onClose={() => setArchiveOpen(false)}
-        onSelect={(orderId) => {
-          setArchiveOpen(false);
-          navigation.navigate('OrderDetail', { orderId });
-        }} />
       {menuRender ? (
         <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
           <FastPressable style={StyleSheet.absoluteFill} onPress={closeMenu} />
@@ -330,18 +327,12 @@ export function OrdersScreen() {
               </FastPressable>
             ) : null}
             <FastPressable
-              disabled={!canCancelOrder || !canWaiterCancelOrder(menuRender.order, policies)}
+              disabled={!canAttemptCancel(menuRender.order)}
               onPress={() => requestCancelOrder(menuRender.order)}
-              style={[styles.menuItem, (!canCancelOrder || !canWaiterCancelOrder(menuRender.order, policies)) && { opacity: 0.4 }]}
+              style={[styles.menuItem, !canAttemptCancel(menuRender.order) && { opacity: 0.4 }]}
             >
               <Text style={[styles.menuItemText, styles.menuDanger]} translate>Отменить заказ</Text>
             </FastPressable>
-            {(!canCancelOrder || !canWaiterCancelOrder(menuRender.order, policies)) && !['paid', 'cancelled'].includes(menuRender.order.status) ? (
-              <FastPressable style={styles.menuItem} onPress={() => {
-                setAdministratorTarget(menuRender.order);
-                closeMenu();
-              }}><Text style={styles.menuItemText} translate>Позвать администратора</Text></FastPressable>
-            ) : null}
           </Animated.View>
         </View>
       ) : null}
@@ -428,7 +419,7 @@ function CancelOrderSheet({
           <Text style={styles.cancelText}>
             {displayOrderNumber(order.orderNumber)} · {orderLocation(order)}
           </Text>
-          <Text style={styles.cancelHint} translate>После подтверждения у вас будет 6 секунд, чтобы вернуть заказ.</Text>
+          <Text style={styles.cancelHint} translate>Заказ ещё не принят кухней, поэтому он будет отменён сразу.</Text>
         </>
       ) : null}
       <Text style={styles.cancelReasonTitle} translate>Причина</Text>
@@ -493,7 +484,7 @@ const OrderCard = memo(function OrderCard({
               </View>
             ) : null}
             <Text style={styles.tableText} numberOfLines={1} translate>
-              Стол {order.table.number}{hallSuffix(order.table)}
+              {orderLocation(order)}
             </Text>
           </View>
           <View style={styles.metaRow}>
@@ -547,7 +538,21 @@ const OrderCard = memo(function OrderCard({
   prev.claimPending === next.claimPending
 );
 
+/** PWA OrderActionsMenu: отменить можно только незавершённый заказ с действующими позициями. */
+function canAttemptCancel(order: Order) {
+  return !['paid', 'cancelled', 'rejected'].includes(order.status)
+    && order.items.some((item) => !['cancelled', 'rejected'].includes(item.status));
+}
+
 const styles = StyleSheet.create({
+  typeFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: 6, marginBottom: spacing.md },
+  typeFilter: {
+    borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white,
+    paddingHorizontal: 14, paddingVertical: 8,
+  },
+  typeFilterActive: { borderColor: 'transparent', backgroundColor: colors.primary },
+  typeFilterText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
+  typeFilterTextActive: { color: colors.white },
   safe: { flex: 1, backgroundColor: colors.white },
   panel: { flex: 1, paddingHorizontal: spacing.sm, paddingTop: 10 },
   panelHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.md },
