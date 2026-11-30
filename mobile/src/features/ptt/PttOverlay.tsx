@@ -275,6 +275,7 @@ function RadioStatusText({
 export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const wide = width >= 1024;
   const user = useAuth((s) => s.user);
   const workspace = useAuth((s) => s.workspace);
   const connected = useConnectionStatus();
@@ -326,10 +327,8 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
   // Имя последнего говорившего (из channel_busy) — фолбэк на время
   // воспроизведения, если бэкенд не кладёт senderName в аудио-сообщение.
   const lastSpeakerNameRef = React.useRef<string | undefined>(undefined);
-  // Кнопка сидит чуть выше нижней навигации (как на PWA ~78px). Показывается
-  // только на Столах/Заказах/Профиле, где нет бара корзины, поэтому её можно
-  // опустить к самой навигации.
-  const floatingBottom = isWaiter
+  // На широком экране PWA использует общий нижний отступ без запаса под навигацию официанта.
+  const floatingBottom = isWaiter && !wide
     ? waiterLayout.navBarHeight + spacing.lg + insets.bottom
     : insets.bottom + spacing.xl;
 
@@ -476,7 +475,6 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
           : !ready ? 'Ожидаем соединения с рацией'
             : (sender.deniedReason ?? (sender.preparing ? 'Подключаем микрофон…' : 'Нажмите и удерживайте'));
   const outerView = STATE_STYLES[state];
-  const wide = width >= 1024;
 
   return (
     <View pointerEvents="box-none" style={styles.overlayHost} collapsable={false}

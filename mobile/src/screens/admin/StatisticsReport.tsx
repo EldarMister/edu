@@ -38,7 +38,10 @@ const avgCheck = cash('avgCheck', 'Средний чек');
 const methods = [cash('cash', 'Наличные'), cash('card', 'Карта'), cash('qr', 'QR-код'), cash('other', 'Другие оплаты', 140)];
 
 const COLUMNS: Record<ReportView, Column[]> = {
-  sales: [date, orders, cash('paidAmount', 'Продажи до возвратов', 180), cash('refundedAmount', 'Возвраты'), revenue, avgCheck, cash('discount', 'Скидка')],
+  sales: [
+    { ...date, width: 123 }, { ...orders, width: 66 }, cash('paidAmount', 'Продажи до возвратов', 192),
+    cash('refundedAmount', 'Возвраты', 99), { ...revenue, width: 93 }, { ...avgCheck, width: 121 }, cash('discount', 'Скидка', 83),
+  ],
   products: [{ key: 'name', label: 'Товар', width: 190 }, { key: 'category', label: 'Категория', width: 150 }, { key: 'waiter', label: 'Официант', width: 150 },
     quantity, cash('discount', 'Скидка'), revenue, cost, profit, foodCost,
     cash('averagePrice', 'Средняя цена продажи', 190), cash('averageCost', 'Средняя себестоимость', 190), markup],
@@ -106,7 +109,7 @@ const rangeDate = (value: string) => {
   return day.format(new Date(value));
 };
 
-export function StatisticsReport({ view, data }: { view: ReportView; data: StatisticsReports }) {
+export function StatisticsReport({ view, data, periodFilter }: { view: ReportView; data: StatisticsReports; periodFilter?: React.ReactNode }) {
   const t = useT();
   const width = useWindowDimensions().width;
   const navigation = useNavigation<{ navigate: (screen: 'Admin', params: object) => void }>();
@@ -166,7 +169,8 @@ export function StatisticsReport({ view, data }: { view: ReportView; data: Stati
   const linkPaidChecks = (view === 'sales' || view === 'payments') && canSection('orders');
   const tableWidth = columns.reduce((total, column) => total + column.width, 0);
   const stretch = Math.max(0, width - 2 * spacing.lg - tableWidth - 2);
-  const cellWidth = (column: Column, index: number) => column.width + (index === 0 ? stretch : 0);
+  const cellWidth = (column: Column, index: number) => column.width +
+    (view === 'sales' ? stretch * column.width / tableWidth : index === 0 ? stretch : 0);
   const filtersActive = !!(search || category || employee || payment);
 
   async function exportReport(action: 'csv' | 'print') {
@@ -235,6 +239,7 @@ export function StatisticsReport({ view, data }: { view: ReportView; data: Stati
   return <>
     <WorkspaceHeaderCount count={rows.length} />
     <WorkspaceHeaderActions>
+      {periodFilter}
       {view !== 'payments' ? <ColumnMenu onReset={() => {
         setHidden(defaultHidden);
         if (view === 'products') setGrouping([]);

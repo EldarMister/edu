@@ -207,7 +207,7 @@ function AuditRow({ log, wide, first }: { log: AuditLogEntry; wide: boolean; fir
     <View style={!first && styles.rowBorder}>
       <FastPressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}
         style={[styles.row, wide && styles.rowWide]}>
-        <View style={wide ? styles.rowTimeWide : styles.rowTime}>
+        <View style={wide ? styles.rowTimeWide : undefined}>
           <Text style={styles.dateText}>{date.toLocaleDateString('ru-RU')}</Text>
           <Text style={styles.timeText}>{timeHM(log.createdAt)}</Text>
         </View>
@@ -229,8 +229,8 @@ function AuditRow({ log, wide, first }: { log: AuditLogEntry; wide: boolean; fir
       </FastPressable>
       {open ? <Animated.View entering={FadeIn.duration(200)} style={[styles.details, wide && styles.detailsWide]}>
         <View style={styles.detailGrid}>
-          <DetailRow label="Время" value={date.toLocaleString('ru-RU', { timeZone: 'Asia/Bishkek', dateStyle: 'long', timeStyle: 'medium' })} />
-          <DetailRow label="Объект" value={t(ENTITY_LABELS[log.entityType] ?? log.entityType)} />
+          <DetailRow label="Время" value={date.toLocaleString('ru-RU', { timeZone: 'Asia/Bishkek', dateStyle: 'long', timeStyle: 'medium' })} summary />
+          <DetailRow label="Объект" value={t(ENTITY_LABELS[log.entityType] ?? log.entityType)} summary />
         </View>
         {changes.length > 0 ? <View>
           <Text style={styles.detailsTitle} translate>Что изменилось</Text>
@@ -253,9 +253,9 @@ function AuditRow({ log, wide, first }: { log: AuditLogEntry; wide: boolean; fir
   );
 }
 
-function DetailRow({ label, value, stacked = false }: { label: string; value: string; stacked?: boolean }) {
-  return <View style={[styles.detailRow, stacked && styles.detailRowStacked]}>
-    <Text style={styles.detailLabel} translate>{label}</Text>
+function DetailRow({ label, value, stacked = false, summary = false }: { label: string; value: string; stacked?: boolean; summary?: boolean }) {
+  return <View style={[styles.detailRow, stacked && styles.detailRowStacked, summary && styles.summaryRow]}>
+    <Text style={[styles.detailLabel, summary && styles.summaryLabel]} translate>{label}</Text>
     <Text style={styles.detailValue}>{value}</Text>
   </View>;
 }
@@ -285,7 +285,6 @@ const styles = StyleSheet.create({
   rowBorder: { borderTopWidth: 1, borderTopColor: colors.border },
   row: { gap: 6, padding: spacing.lg },
   rowWide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg },
-  rowTime: { flexDirection: 'row', gap: 6 },
   rowTimeWide: { width: 128 },
   dateText: { fontSize: fontSize.sm, color: colors.textMuted },
   timeText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
@@ -308,6 +307,8 @@ const styles = StyleSheet.create({
   detailsTitle: { marginBottom: 6, fontSize: fontSize.xs, fontWeight: '600', letterSpacing: 0.5, textTransform: 'uppercase', color: colors.textMuted },
   detailRow: { flexDirection: 'row', gap: spacing.md, paddingVertical: 2 },
   detailRowStacked: { flexDirection: 'column', gap: 0 },
+  summaryRow: { gap: spacing.lg, paddingVertical: 0 },
+  summaryLabel: { width: 55 },
   detailLabel: { width: 160, fontSize: fontSize.sm, color: colors.textMuted },
   detailValue: { flex: 1, minWidth: 0, fontSize: fontSize.sm, color: colors.textPrimary },
   changeFrom: { color: colors.danger, textDecorationLine: 'line-through' },

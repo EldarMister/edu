@@ -12,6 +12,7 @@ import { PeriodFilter, REPORT_PERIODS, presetRange } from './KitchenHistoryPerio
 import { sheetTiming } from '@/components/motion';
 import { colors, fontSize, radius, spacing, useThemedStyle } from '@/theme';
 import { money } from '@/utils/format';
+import { warehouseLocalTime } from '@/utils/warehouseTiming';
 import {
   useKitchenStats,
   type KitchenStats as KitchenStatsData,
@@ -45,10 +46,8 @@ const PREPARED_LABEL: Record<KitchenStatsPeriod, string> = {
 const minutes = (n: number) => `${n} мин`;
 const PAGE_SIZE = 8;
 
-function localDate(daysAgo = 0): string {
-  const date = new Date();
-  date.setDate(date.getDate() - daysAgo);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+function kitchenDate(daysAgo = 0): string {
+  return warehouseLocalTime(new Date(Date.now() - daysAgo * 86_400_000)).date;
 }
 
 function validDateRange(from: string, to: string): boolean {
@@ -92,8 +91,8 @@ export function KitchenStatsSheet({
 }) {
   const [period, setPeriod] = useState<KitchenStatsPeriod>('today');
   const [longOpen, setLongOpen] = useState<'longest' | 'fastest' | null>(null);
-  const [from, setFrom] = useState(() => localDate(6));
-  const [to, setTo] = useState(() => localDate());
+  const [from, setFrom] = useState(() => kitchenDate(6));
+  const [to, setTo] = useState(() => kitchenDate());
   const [preparedOpen, setPreparedOpen] = useState(false);
   const [hourlyOpen, setHourlyOpen] = useState(false);
   const handScrollRef = React.useRef<ScrollView>(null);
@@ -324,7 +323,9 @@ function MiniTable({
 
 /* ---------- График по часам ---------- */
 
-function HourlyChart({ data, height }: { data: KitchenStatsData['hourly']; height: number }) {
+function HourlyChart({ data, height, showRevenue = false }: {
+  data: KitchenStatsData['hourly']; height: number; showRevenue?: boolean;
+}) {
   const max = Math.max(1, ...data.map((h) => h.count));
   if (!data.some((h) => h.count > 0)) {
     return <Text style={styles.tableEmpty} translate>Нет данных за период</Text>;
@@ -334,8 +335,9 @@ function HourlyChart({ data, height }: { data: KitchenStatsData['hourly']; heigh
       <View style={[styles.chartRow, { height }]}>
         {data.map((h) => {
           const hPct = (h.count / max) * 100;
+          const label = `${String(h.hour).padStart(2, '0')}:00, ${h.count} шт${showRevenue ? `, ${money(h.revenue)}` : ''}`;
           return (
-            <View key={h.hour} style={styles.chartCol}>
+            <View key={h.hour} style={styles.chartCol} accessible={h.count > 0} accessibilityLabel={label}>
               {h.count > 0 ? <Text style={styles.chartValue}>{h.count}</Text> : null}
               <View
                 style={[styles.chartBar, { height: `${h.count > 0 ? Math.max(4, hPct) : 0}%` }]}
@@ -346,7 +348,7 @@ function HourlyChart({ data, height }: { data: KitchenStatsData['hourly']; heigh
       </View>
       <View style={styles.chartLabels}>
         {data.map((h) => (
-          <Text key={h.hour} style={styles.chartLabel}>
+          <Text key={h.hour} style={styles.chartLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
             {String(h.hour).padStart(2, '0')}
           </Text>
         ))}
@@ -382,7 +384,7 @@ function DetailModalShell({
             <Text style={styles.headerTitle} translate>{title}</Text>
             {subtitle ? <Text style={styles.headerSub}>{subtitle}</Text> : null}
           </View>
-          <FastPressable onPress={close} hitSlop={12} style={styles.closeBtn}>
+          <FastPressable onPress={close} hitSlop={12} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Закрыть">
             <PwaIcon name="close" size={22} color={colors.textLight} />
           </FastPressable>
         </View>
@@ -553,13 +555,13 @@ function HourlyModal({
         ) : (
           <>
             <View style={{ marginTop: spacing.lg }}>
-              <HourlyChart data={hourly} height={240} />
+              <HourlyChart data={hourly} height={260} showRevenue />
             </View>
             <View style={{ marginTop: spacing.lg }}>
               <MiniTable
                 columns={[
                   { label: 'Время' },
-                  { label: 'Блюд', align: 'right' },
+                  { label: 'Приготовлено блюд', align: 'right' },
                   { label: 'Выручка', align: 'right' },
                 ]}
                 rows={active.map((h) => [hourLabel(h.hour), String(h.count), money(h.revenue)])}
@@ -687,10 +689,10 @@ const styles = StyleSheet.create({
 
   chartRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 3 },
   chartCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', height: '100%' },
-  chartValue: { fontSize: 10, fontWeight: '500', color: colors.textSecondary, marginBottom: 2 },
-  chartBar: { width: '100%', borderTopLeftRadius: 3, borderTopRightRadius: 3, backgroundColor: colors.primary },
+  chartValue: { fontSize: 10, lineHeight: 10, fontWeight: '500', color: colors.textSecondary, marginBottom: 4 },
+  chartBar: { width: '100%', flexShrink: 1, borderTopLeftRadius: 3, borderTopRightRadius: 3, backgroundColor: colors.primary, opacity: 0.85 },
   chartLabels: { flexDirection: 'row', gap: 3, marginTop: 6 },
-  chartLabel: { flex: 1, textAlign: 'center', fontSize: 9, color: colors.textLight },
+  chartLabel: { flex: 1, textAlign: 'center', fontSize: 10, lineHeight: 10, color: colors.textLight },
 
   searchWrap: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   searchInput: {

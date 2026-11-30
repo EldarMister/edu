@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -23,6 +23,9 @@ const RADIO_ICON = require('../../../assets/radio-icon.png');
 const POSITION_STORAGE_KEY = 'edu-pos:ptt-button-position';
 const SIZE = 56;
 const EDGE = 8;
+// Keep the center of the visible grip outside Android's default side back-gesture area.
+const DOCK_TRAVEL = Platform.OS === 'android' ? 12 : 40;
+const DOCK_ICON_INSET = (DOCK_TRAVEL - EDGE) / 2;
 const IDLE_DOCK_MS = 5000;
 const MOVE = Easing.bezier(0.22, 1, 0.36, 1);
 
@@ -114,7 +117,7 @@ export function RadioLauncher({ visible, opened, bottom, state, palette, forceDo
     : saved ? (saved.x === 0 ? EDGE + insets.left : width - EDGE - SIZE - insets.right)
       : width - EDGE - SIZE - insets.right;
   const targetTop = position ? minTop + position.y * travelY : height - bottom - SIZE;
-  const dockOffset = tucked ? (rightSide ? 40 : -40) : 0;
+  const dockOffset = tucked ? DOCK_TRAVEL * (rightSide ? 1 : -1) : 0;
   const inward = (position?.x ?? 1) < 0.5 ? 1 : -1;
   const speaking = state === 'speakingSelf' || state === 'speakingOther';
 
@@ -232,9 +235,9 @@ export function RadioLauncher({ visible, opened, bottom, state, palette, forceDo
       top.value = minTop + next.y * travelY;
       setPreview(next);
     })
-    .onEnd(() => {
+    .onEnd((_event, success) => {
       const current = drag.current;
-      if (!current) return;
+      if (!current || !success) return;
       const dropped = { x: left.value / travelX, y: (top.value - minTop) / travelY };
       const next = nearestDock({ x: Math.min(1, Math.max(0, dropped.x)), y: Math.min(1, Math.max(0, dropped.y)) });
       savedPosition = next;
@@ -256,7 +259,8 @@ export function RadioLauncher({ visible, opened, bottom, state, palette, forceDo
     .enabled(visible && !opened)
     .onBegin(() => { press.value = withTiming(0.9, { duration: reduceMotion ? 0 : 200 }); })
     .onFinalize(() => { press.value = withTiming(1, { duration: reduceMotion ? 0 : 200 }); })
-    .onEnd(() => {
+    .onEnd((_event, success) => {
+      if (!success) return;
       if (tucked) setDocked(false);
       onOpen();
     });
@@ -279,7 +283,7 @@ export function RadioLauncher({ visible, opened, bottom, state, palette, forceDo
   }));
   const tuckIconStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: tuckIcon.value * (rightSide ? -16 : 16) },
+      { translateX: tuckIcon.value * DOCK_ICON_INSET * (rightSide ? -1 : 1) },
       { scale: 1 - tuckIcon.value * 0.25 },
     ],
   }));
