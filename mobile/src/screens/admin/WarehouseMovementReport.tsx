@@ -5,17 +5,19 @@ import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
-import { DateField } from '@/components/DateField';
 import { Select, type SelectOption } from '@/components/Select';
 import { Button, Card } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { movementWorkbookUrl, useIngredients, useWarehouseReport, type WarehouseItemKind, type WarehouseLocation, type WarehouseMovementSummaryRow, type WarehouseReportFilter, type WarehouseReportMovementRow } from '@/services/api/warehouse';
 import { usePermissions } from '@/hooks/usePermissions';
 import { colors, radius, spacing } from '@/theme';
-import { isAllowedDate, parseIsoDate } from '@/utils/calendarDate';
+import { isAllowedDate } from '@/utils/calendarDate';
 import { balanceMoney, balanceQuantity } from '@/utils/warehouseBalance';
 import { warehouseLocalTime, warehouseReportRange, warehouseTimeDisplay, type WarehousePeriod } from '@/utils/warehouseTiming';
-import { movementPeriods, WarehouseMovementJournal } from './WarehouseMovementJournal';
+import { WarehouseMovementJournal } from './WarehouseMovementJournal';
+import { ReportPeriodFilter } from './ReportPeriodFilter';
+import { WarehouseColumnButton, WarehouseFilters } from './WarehouseFilters';
+import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { MovementSourceLink, MovementSourcePage } from './WarehouseMovementSource';
 import { WarehouseMultiSelect } from './WarehouseMultiSelect';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
@@ -183,15 +185,14 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [kinds, setKinds] = useState<WarehouseItemKind[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
-  const [warehouses, setWarehouses] = useState<string[]>([]);
+  const [warehouses, setWarehouses] = useState<string[]>(() => warehouseId ? [warehouseId] : []);
   const [columns, setColumns] = useColumnPreference('warehouse-movements', defaultColumns);
   const [movement, setMovement] = useState<'' | 'true' | 'false'>('');
   const [nameCondition, setNameCondition] = useState<NameCondition | ''>('');
   const [nameValue, setNameValue] = useState('');
-  const [actionsOpen, setActionsOpen] = useState(false);
   const [sort, setSort] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string[]>([]);
   const [journal, setJournal] = useState<WarehouseMovementSummaryRow | null>(null);
   const [source, setSource] = useState<WarehouseReportMovementRow | null>(null);
   const now = new Date();
@@ -200,8 +201,8 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
   const rangeReady = period !== 'custom' || (isAllowedDate(custom.from, undefined, custom.to) && isAllowedDate(custom.to, custom.from, today));
   const catalogue = useIngredients('', warehouseId);
   const categories = [...new Set((catalogue.data ?? []).map((item) => item.category).filter((name): name is string => !!name))].sort((a, b) => a.localeCompare(b, 'ru'));
-  const scope = { warehouseId, warehouseIds: warehouses.length === 1 ? undefined : warehouses };
-  if (warehouses.length === 1) scope.warehouseId = warehouses[0];
+  const scope = { warehouseId: warehouses.length === 1 ? warehouses[0] : undefined,
+    warehouseIds: warehouses.length > 1 ? warehouses : undefined };
   const filters: WarehouseReportFilter<'movement_summary'> = {
     view: 'movement_summary', ...scope, ...range, search: search.trim() || undefined,
     kinds: kinds.includes('goods') ? [...kinds, 'beverage'] : kinds,
@@ -212,10 +213,57 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
   const report = useWarehouseReport({ ...filters, page, pageSize: summaryPageSize }, rangeReady);
   const visibleMetrics = metrics.filter(({ value }) => columns.includes(value));
   const showKind = columns.includes('kind');
-  function refreshFilters() { setPage(1); setSelected(null); }
+  function refreshFilters() { setPage(1); setExpanded([]); }
+  function changePeriod(preset: WarehousePeriod, from = '', to = '') {
+    setPeriod(preset);
+    setCustom({ from, to });
+    refreshFilters();
+  }
+  const periodFilter = <ReportPeriodFilter preset={period} today={today} range={{ dateFrom: range.from, dateTo: range.to }}
+    onPreset={changePeriod} onRange={(from, to) => changePeriod('custom', from, to)} />;
+  const nameFilter = <View style={styles.filters}>
+    <Select title="Условие по названию" placeholder="По названию" value={nameCondition}
+      options={[{ value: '', label: 'По названию' }, ...nameConditions]} style={styles.compactControl}
+      onChange={(value) => { setNameCondition(value); if (!value) setNameValue(''); refreshFilters(); }} />
+    {nameCondition && nameCondition !== 'empty' && nameCondition !== 'notEmpty' ? <TextInput accessibilityLabel="Значение названия"
+      placeholder="Введите название" value={nameValue} maxLength={160} style={styles.conditionInput}
+      onChangeText={(value) => { setNameValue(value); refreshFilters(); }} /> : null}
+  </View>;
 
   return <Card style={styles.report}>
+    <WorkspaceHeaderActions>
+      <WarehouseColumnButton columns={['name', ...columns]} available={['name', ...defaultColumns]} resetColumns={['name', ...defaultColumns]}
+        label={(key) => columnOptions.find(({ value }) => value === key)?.label ?? 'Название'}
+        onChange={(keys) => setColumns(keys.filter((key) => key !== 'name'))} />
+      {canAction('exportReports') ? <WarehouseWorkbook iconOnly label="Экспорт в Excel"
+        url={movementWorkbookUrl(filters, ['name', ...columns])}
+        filename={range.from && range.to ? `Движение-продуктов-${range.from}-${range.to}.xlsx` : 'Движение-продуктов.xlsx'}
+        disabled={!rangeReady} /> : null}
+    </WorkspaceHeaderActions>
     <View style={styles.toolbar}>
+      <View style={styles.filters}>
+        <WarehouseFilters view="movement" filters={[
+          { key: 'period', label: 'Период', defaultVisible: true, control: periodFilter,
+            clear: period === 'week' ? undefined : () => changePeriod('week') },
+          { key: 'warehouse', label: 'Склад', defaultVisible: true, clear: warehouses.length ? () => { setWarehouses([]); refreshFilters(); } : undefined,
+            control: <WarehouseMultiSelect label="Склад" value={warehouses} style={styles.compactControl}
+              options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
+              onChange={(value) => { setWarehouses(value); refreshFilters(); }} /> },
+          { key: 'kind', label: 'Тип', clear: kinds.length ? () => { setKinds([]); refreshFilters(); } : undefined,
+            control: <WarehouseMultiSelect label="Тип" value={kinds} options={kindOptions} style={styles.compactControl}
+              onChange={(value) => { setKinds(value); refreshFilters(); }} /> },
+          { key: 'category', label: 'Категория', clear: selectedCategories.length ? () => { setSelectedCategories([]); refreshFilters(); } : undefined,
+            control: <WarehouseMultiSelect label="Категория" value={selectedCategories} style={styles.compactControl}
+              options={categories.map((value) => ({ value, label: value, translate: false }))}
+              onChange={(value) => { setSelectedCategories(value); refreshFilters(); }} /> },
+          { key: 'movement', label: 'Движение продуктов', clear: movement ? () => { setMovement(''); refreshFilters(); } : undefined,
+            control: <Select title="Движение продуктов" placeholder="Движение продуктов" value={movement} options={movementOptions}
+              style={{ ...styles.compactControl, width: movement ? 254 : 167 }}
+              onChange={(value) => { setMovement(value); refreshFilters(); }} /> },
+          { key: 'name', label: 'По названию', clear: nameCondition ? () => { setNameCondition(''); setNameValue(''); refreshFilters(); } : undefined,
+            control: nameFilter },
+        ]} />
+      </View>
       <View style={styles.searchRow}>
         <View style={styles.search}>
           <PwaIcon name="search" size={16} color={colors.textMuted} />
@@ -225,57 +273,11 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
             <PwaIcon name="close" size={14} color={colors.textMuted} />
           </FastPressable> : null}
         </View>
-        <FastPressable accessibilityRole="button" accessibilityLabel="Действия отчёта" accessibilityState={{ expanded: actionsOpen }}
-          style={styles.pageControl} onPress={() => setActionsOpen(!actionsOpen)}>
-          <PwaIcon name="dotsVertical" size={22} color={colors.primary} />
-        </FastPressable>
-      </View>
-      {actionsOpen && <View style={styles.actionPanel}>
         {!wide ? <FastPressable accessibilityRole="button" style={styles.linkControl}
           onPress={() => { setSort(sort === 'asc' ? 'desc' : 'asc'); refreshFilters(); }}>
           <Text style={styles.linkText}>Название {sort === 'asc' ? '↑' : '↓'}</Text>
         </FastPressable> : null}
-        <WarehouseMultiSelect label="Столбцы" value={columns} options={columnOptions} style={styles.compactControl} onChange={setColumns} />
-        {canAction('exportReports') ? <WarehouseWorkbook
-          url={movementWorkbookUrl(filters, ['name', ...defaultColumns.filter((column) => columns.includes(column))])}
-          filename="Движение-продуктов.xlsx" disabled={!rangeReady} /> : null}
-      </View>}
-      <View style={styles.filters}>
-        <Select title="Период отчёта" value={period} options={movementPeriods} style={{ ...styles.compactControl, width: 166 }}
-          onChange={(value) => { setPeriod(value); refreshFilters(); }} />
-        {locations.length > 1 && <WarehouseMultiSelect label="Склад" value={warehouses} style={styles.compactControl}
-          options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
-          onChange={(value) => { setWarehouses(value); refreshFilters(); }} />}
-        <WarehouseMultiSelect label="Тип" value={kinds} options={kindOptions} style={styles.compactControl}
-          onChange={(value) => { setKinds(value); refreshFilters(); }} />
-        <WarehouseMultiSelect label="Категория" value={selectedCategories} style={styles.compactControl}
-          options={categories.map((value) => ({ value, label: value, translate: false }))}
-          onChange={(value) => { setSelectedCategories(value); refreshFilters(); }} />
-        <Select title="Движение продуктов" placeholder="Движение продуктов" value={movement} options={movementOptions}
-          style={{ ...styles.compactControl, width: movement ? 254 : 167 }}
-          onChange={(value) => { setMovement(value); refreshFilters(); }} />
-        {!nameCondition && <Select title="Добавить фильтр" placeholder="+ Фильтр" value=""
-          options={[{ value: 'name', label: 'Название' }]} style={{ ...styles.compactControl, width: 104 }}
-          onChange={() => { setNameCondition('equals'); refreshFilters(); }} />}
       </View>
-      {nameCondition ? <View style={styles.filters}>
-        <FastPressable accessibilityRole="button" accessibilityLabel="Убрать фильтр по названию"
-          style={[styles.compactControl, styles.conditionLabel]} onPress={() => { setNameCondition(''); setNameValue(''); refreshFilters(); }}>
-          <Text style={styles.body} translate>Название</Text>
-          <PwaIcon name="close" size={14} color={colors.textMuted} />
-        </FastPressable>
-        <Select title="Условие по названию" options={nameConditions} value={nameCondition} style={{ ...styles.compactControl, width: 112 }}
-          onChange={(value) => { setNameCondition(value); refreshFilters(); }} />
-        {nameCondition !== 'empty' && nameCondition !== 'notEmpty' ? <TextInput accessibilityLabel="Значение названия"
-          placeholder="Введите название" value={nameValue} maxLength={160} style={styles.conditionInput}
-          onChangeText={(value) => { setNameValue(value); refreshFilters(); }} /> : null}
-      </View> : null}
-      {period === 'custom' && <View style={styles.filters}>
-        <DateField label="С даты" value={custom.from} maximumDate={parseIsoDate(today) ?? undefined}
-          containerStyle={styles.dateFilter} onChangeText={(from) => { setCustom({ ...custom, from }); refreshFilters(); }} />
-        <DateField label="По дату" value={custom.to} minimumDate={parseIsoDate(custom.from) ?? undefined} maximumDate={parseIsoDate(today) ?? undefined}
-          containerStyle={styles.dateFilter} onChangeText={(to) => { setCustom({ ...custom, to }); refreshFilters(); }} />
-      </View>}
       {(search || period !== 'week' || kinds.length > 0 || selectedCategories.length > 0 || warehouses.length > 0 || movement || nameCondition || sort !== 'asc' || columns.length !== defaultColumns.length) && (
         <FastPressable accessibilityRole="button" style={[styles.linkControl, styles.reset]} onPress={() => {
           setSearch(''); setPeriod('week'); setCustom({ from: '', to: '' }); setKinds([]); setSelectedCategories([]); setWarehouses([]);
@@ -303,12 +305,12 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
               {visibleMetrics.map(({ label }) => <Text key={label} style={[styles.metric, styles.tableHeading]} translate>{label}</Text>)}
             </View>}
             {report.data.rows.map((row) => <View key={row.id} style={wide ? undefined : styles.article}>
-              <FastPressable accessibilityRole="button" accessibilityState={{ expanded: selected === row.id }} accessibilityLabel={row.name}
-                onPress={() => setSelected((current) => current === row.id ? null : row.id)} style={wide ? styles.record : styles.articleTitle}>
+              <FastPressable accessibilityRole="button" accessibilityState={{ expanded: expanded.includes(row.id) }} accessibilityLabel={row.name}
+                onPress={() => setExpanded((current) => current.includes(row.id) ? current.filter((id) => id !== row.id) : [...current, row.id])} style={wide ? styles.record : styles.articleTitle}>
                 <View style={wide ? styles.headers : styles.group}>
                   <View style={[styles.group, wide ? styles.name : styles.documentName,
-                    wide && selected === row.id && styles.expandedName]}>
-                    <PwaIcon name={selected === row.id ? 'chevronDown' : 'chevronRight'} size={16} color={colors.textMuted} />
+                    wide && expanded.includes(row.id) && styles.expandedName]}>
+                    <PwaIcon name={expanded.includes(row.id) ? 'chevronDown' : 'chevronRight'} size={16} color={colors.textMuted} />
                     <Text numberOfLines={1} style={[styles.label, styles.documentName]}>{row.name}</Text>
                   </View>
                   {wide && showKind && <Text style={[styles.kind, styles.body]} translate>{kindLabels[row.kind] ?? row.kind}</Text>}
@@ -322,7 +324,7 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
                   <Text style={styles.figure}>{get(row)}</Text>
                 </View>)}
               </View> : null}
-              {selected === row.id && <Detail key={`${row.id}:${range.from}:${range.to}`} row={row} {...scope} {...range}
+              {expanded.includes(row.id) && <Detail key={`${row.id}:${range.from}:${range.to}`} row={row} {...scope} {...range}
                 onOpenJournal={() => setJournal(row)} onOpenSource={setSource} />}
             </View>)}
             {!report.data.rows.length && <Text style={[styles.muted, styles.empty]} translate>По выбранным условиям продуктов нет.</Text>}
@@ -337,7 +339,7 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
           <Text style={styles.figure}>{price(report.data.closingValue)}</Text>
         </View>}
         {report.data.totalValuationAdjustment !== 0 && <Text style={[styles.muted, styles.adjustment]}>Корректировка оценки: {price(report.data.totalValuationAdjustment)}</Text>}
-        <Pages page={page} total={report.data.totalRows} pageSize={summaryPageSize} onChange={(value) => { setPage(value); setSelected(null); }} />
+        <Pages page={page} total={report.data.totalRows} pageSize={summaryPageSize} onChange={(value) => { setPage(value); setExpanded([]); }} />
       </>}
     {journal && <WarehouseMovementJournal ingredientId={journal.ingredientId} ingredientName={journal.name}
       {...scope} locations={locations} initialPeriod={period} initialCustom={custom} onClose={() => setJournal(null)} />}
@@ -353,11 +355,8 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, minWidth: 0, height: '100%', padding: 0, fontSize: 14 },
   clearSearch: { width: 22, height: 28, alignItems: 'center', justifyContent: 'center' },
   filters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  dateFilter: { flex: 1, minWidth: 120 },
   compactControl: { height: 34, maxWidth: '100%', borderRadius: 4, paddingHorizontal: 8, gap: 6 },
-  conditionLabel: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.border },
   conditionInput: { flex: 1, minWidth: 110, height: 34, borderColor: colors.border, borderWidth: 1, borderRadius: 4, paddingHorizontal: 8, paddingVertical: 0, fontSize: 14 },
-  actionPanel: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: spacing.sm, borderRadius: radius.sm, backgroundColor: colors.background },
   group: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   groupQuantity: { width: '25%', textAlign: 'right', fontVariant: ['tabular-nums'] },
   groupCost: { width: '31%', textAlign: 'right', fontVariant: ['tabular-nums'] },

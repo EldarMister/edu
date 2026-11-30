@@ -22,13 +22,13 @@ function load(file, modules = {}) {
   return module.exports;
 }
 
-function services(file) {
+function services(file, response = { id: 'document', kind: 'inventory', status: 'posted' }) {
   const calls = [];
   const invalidations = [];
   const record = method => async (url, data) => {
     const payload = data === undefined ? undefined : JSON.parse(JSON.stringify(data));
     calls.push({ method, url, payload });
-    return { data: { id: 'document', kind: 'inventory', status: 'posted' } };
+    return { data: response };
   };
   const exported = load(`src/services/api/${file}.ts`, {
     '@/lib/api': { api: { get: record('GET'), patch: record('PATCH'), post: record('POST') } },
@@ -56,6 +56,26 @@ test('purchase PATCH keeps revision, gross price and saved package identity in o
   await update.mutationFn(patch);
   const { id, ...body } = patch;
   assert.deepEqual(calls, [{ method: 'PATCH', url: '/admin/warehouse/purchases/purchase%2F123', payload: body }]);
+});
+
+test('settlement returns backend payment identity and keeps its cache scopes synchronized', async () => {
+  const expected = { paymentIds: ['payment/1'] };
+  const { exported, calls, invalidations } = services('warehousePurchasing', expected);
+  const { pay } = exported.usePurchaseSettlementMutations('purchase/123');
+  const input = { requestKey: 'key', payments: [{ accountId: 'cash', amount: 42 }] };
+  assert.equal(await pay.mutationFn(input), expected);
+  assert.deepEqual(calls, [{ method: 'POST', url: '/admin/warehouse/purchases/purchase%2F123/payments', payload: input }]);
+  await pay.onSuccess();
+  assert.deepEqual(invalidations, [['admin', 'warehouse'], ['admin', 'finance'], ['cash-shifts']]);
+});
+
+test('balance supply history forwards a multiple-warehouse scope', async () => {
+  const { exported, calls } = services('warehouse');
+  await exported.useIngredientSupplies('coffee', undefined, 2, 20, true, 'main,bar').queryFn();
+  const url = new URL(calls[0].url, 'https://example.test');
+  assert.equal(url.searchParams.get('warehouseIds'), 'main,bar');
+  assert.equal(url.searchParams.get('warehouseId'), null);
+  assert.equal(url.searchParams.get('page'), '2');
 });
 
 test('document endpoints retain empty and zero counts, opt-in history and reversal reason', async () => {
@@ -115,6 +135,8 @@ test('quick transfer posts one dated document with a stable key and quantity in 
     '@/utils/warehouseDocumentForm': load('src/utils/warehouseDocumentForm.ts'),
     '@/utils/warehouseTiming': load('src/utils/warehouseTiming.ts'),
     '@/utils/warehouseTransferForm': {},
+    '@/utils/warehouseStockShortages': {},
+    './WarehouseDocumentStockWarnings': {},
     '@/utils/format': {},
     './WarehouseTimingField': {},
     './WarehouseWorkspace': {},

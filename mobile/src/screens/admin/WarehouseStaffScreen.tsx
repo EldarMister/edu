@@ -6,7 +6,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { ActivityIndicator, SafeAreaView, ScrollView, View } from '@/components/themed';
-import { Text, TextInput } from '@/components/typography';
+import { Alert, Text, TextInput } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api, apiError } from '@/lib/api';
@@ -18,7 +18,7 @@ import { useNotifications } from '@/store/notifications';
 import { colors, spacing } from '@/theme';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import { MenuStockCatalogue } from './MenuStockCatalogue';
-import { RecipeCostSummary, RecipeDraftFields } from './MenuRecipeComposition';
+import { QuantityInput, RecipeCostSummary, RecipeDraftFields } from './MenuRecipeComposition';
 import {
   recipeDraftPayload, recipeDraftRows, recipePreviewItems, recipeProcessingLabel, recipeQuantity, validRecipeRows,
   type SavedRecipeItem,
@@ -134,6 +134,7 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
   const notify = useNotifications((state) => state.push);
   const [rows, setRows] = useState(() => recipeDraftRows(recipe.items));
   const [metadata, setMetadata] = useState(() => recipe.metadata ?? {});
+  const [initialValues] = useState(() => JSON.stringify([rows, metadata]));
   const [variantId, setVariantId] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -151,9 +152,25 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
       ? ownRecipe ? recipeDraftPayload(recipeDraftRows(ownRecipe.items)) : recipePreviewItems(rows, variants.map(({ id }) => id))
       : [],
   } as Parameters<typeof useRecipePreview>[0] : null);
+  function close() {
+    if (submitting.current) return;
+    if (!editable || initialValues === JSON.stringify([rows, metadata])) {
+      onClose();
+      return;
+    }
+    Alert.alert('Есть несохранённые изменения', 'Выйти без сохранения?', [
+      { text: 'Продолжить', style: 'cancel' },
+      { text: 'Выйти', style: 'destructive', onPress: onClose },
+    ]);
+  }
+
   async function save() {
     if (!editingBase || submitting.current) return;
     if (!validRows) { setError('Проверьте количество и этапы обработки. Для расчёта от нетто нужен положительный выход.'); return; }
+    if (metadata.outputQuantity !== undefined && metadata.outputQuantity < 0.001) {
+      setError('Укажите выход блюда не меньше 0,001.');
+      return;
+    }
     setError('');
     submitting.current = true;
     setPending(true);
@@ -175,10 +192,10 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
   }
   const footer = editingBase ? <View style={styles.actions}>
     <Button title={pending ? 'Сохранение…' : 'Сохранить'} size="md" disabled={pending} onPress={() => void save()} />
-    <Button title="Отмена" size="md" variant="secondary" disabled={pending} onPress={onClose} />
+    <Button title="Отмена" size="md" variant="secondary" disabled={pending} onPress={close} />
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </View> : undefined;
-  return <WarehouseWorkspace title={recipe.dishName} onClose={() => { if (!submitting.current) onClose(); }} footer={footer}>
+  return <WarehouseWorkspace title={recipe.dishName} onClose={close} footer={footer}>
     <AnchoredSelectScope>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {costs || preview.data?.stockItem || variants.length > 0 ? <View style={styles.card}>
@@ -203,14 +220,14 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
           showCosts={costs} disabled={pending} allowCreate={false} preview={preview} previewVariant={variantId || undefined} />
         <Text style={styles.label} translate>Выход готового блюда</Text>
         <View style={styles.actions}>
-          <TextInput accessibilityLabel="Выход готового блюда" keyboardType="decimal-pad" style={[styles.input, styles.short]}
-            value={metadata.outputQuantity == null ? '' : String(metadata.outputQuantity)}
-            onChangeText={(text) => setMetadata((value) => ({ ...value, outputQuantity: text.trim() ? Number(text.replace(',', '.')) : undefined }))} />
+          <QuantityInput label="Выход готового блюда" style={styles.short} disabled={pending} placeholder=""
+            value={metadata.outputQuantity ?? null}
+            onChange={(outputQuantity) => setMetadata((value) => ({ ...value, outputQuantity: outputQuantity ?? undefined }))} />
           <TextInput accessibilityLabel="Единица выхода" placeholder="г" style={[styles.input, styles.short]} value={metadata.outputUnit ?? ''}
-            onChangeText={(outputUnit) => setMetadata((value) => ({ ...value, outputUnit }))} />
+            editable={!pending} onChangeText={(outputUnit) => setMetadata((value) => ({ ...value, outputUnit }))} />
         </View>
         <Text style={styles.label} translate>Способ приготовления</Text>
-        <TextInput accessibilityLabel="Способ приготовления" multiline style={[styles.input, styles.instructions]} value={metadata.instructions ?? ''}
+        <TextInput accessibilityLabel="Способ приготовления" multiline style={[styles.input, styles.instructions]} value={metadata.instructions ?? ''} editable={!pending}
           onChangeText={(instructions) => setMetadata((value) => ({ ...value, instructions }))} />
       </View> : <>
         {displayed.items.length && !preview.data?.stockItem ? <RecipeReadOnly items={displayed.items} variants={displayed.variants ?? []}

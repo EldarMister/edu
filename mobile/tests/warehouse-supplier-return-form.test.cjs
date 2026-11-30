@@ -107,11 +107,12 @@ function harness(permissions = {}) {
     },
     '@/store/notifications': { useNotifications: () => () => {} }, '@/theme': { colors: {}, spacing: {} },
     './WarehouseWorkspace': { WarehouseWorkspace: 'Workspace' },
+    './WarehouseDocumentStockWarnings': { WarehouseDocumentStockWarnings: 'StockWarnings' },
   }, true);
-  function render(incoming) {
+  function render(incoming, initialReturnRows) {
     cursor = 0;
     return SupplierReturnFields({ incoming, locations: [{ id: 'main', name: 'Главный', isDefault: true }], initialPurchaseId: 'purchase',
-      onClose() { closed++; }, refreshDocument() {} });
+      initialReturnRows, onClose() { closed++; }, refreshDocument() {} });
   }
   function walk(node, items = []) {
     if (Array.isArray(node)) node.forEach((child) => walk(child, items));
@@ -147,6 +148,18 @@ test('receipt return begins preselected, blocks an excess quantity and saves dra
   assert.ok(h.routes[0].body.requestKey);
   assert.equal(h.routes[0].body.finalize, undefined);
   assert.deepEqual(h.routes[0].body.items, [{ ingredientId: 'rice', quantity: 3.25 }]);
+});
+
+test('return opened from a receipt locks the product list and omits untouched zero quantities', async () => {
+  const h = harness();
+  const prefilled = [{ ...row, quantity: '0' }];
+  let tree = h.render(undefined, prefilled);
+  assert.equal(h.find(tree, 'Select', 'title', 'Исходная поставка'), undefined);
+  assert.equal(h.find(tree, 'Select', 'title', 'Продукт возврата'), undefined);
+  assert.equal(h.find(tree, 'Button', 'title', 'Сохранить').props.disabled, true);
+  h.find(tree, 'Button', 'title', 'Сохранить черновик').props.onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(h.routes[0].body.items, []);
 });
 
 test('posts an existing draft atomically in saved units and renders read-only for restricted users', async () => {

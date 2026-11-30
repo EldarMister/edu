@@ -63,6 +63,7 @@ function harness(permissions = {}) {
     '@/lib/api': { apiError: String }, '@/services/api/stockDocuments': { useStockDocumentMutations: () => ({ create: mutation('create'), save: mutation('save'), transition: mutation('transition') }),
       stockDocumentWorkbook: (id, kind) => ({ url: `/admin/warehouse/documents/${id}/${kind}`, filename: 'act.xlsx' }) },
     './WarehouseWorkbook': { WarehouseWorkbook: 'Workbook' },
+    './WarehouseDocumentStockWarnings': { WarehouseDocumentStockWarnings: 'StockWarnings' },
     '@/services/api/warehouse': { useIngredients: () => ({ data: catalog, isSuccess: true }), qty: (quantity, unit) => `${quantity} ${unit}` },
     '@/theme': { colors: {}, spacing: {}, fontSize: {} }, '@/utils/format': { money: String },
     './WarehouseTimingField': { WarehouseTimingField: 'Timing' }, './WarehouseWorkspace': { WarehouseWorkspace: 'Workspace' },

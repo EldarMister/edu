@@ -1,7 +1,6 @@
 import React, { useState, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
-import { AnchoredDropdown } from '@/components/AnchoredDropdown';
 import { Text, TextInput } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -10,7 +9,7 @@ import { Button } from '@/components/ui';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
-import { useIngredientSupplies, type Ingredient, type WarehouseLocation } from '@/services/api/warehouse';
+import { useIngredientSupplies, useWarehousePolicy, type Ingredient, type WarehouseLocation } from '@/services/api/warehouse';
 import { useBalances } from '@/services/api/warehousePurchasing';
 import { UNIT_OPTIONS } from '@/services/api/warehouseUnits';
 import { colors, radius, spacing, useThemeColors } from '@/theme';
@@ -21,11 +20,15 @@ import { CatalogueIngredientEditor } from './MenuStockCatalogue';
 import { WarehouseMovementJournal } from './WarehouseMovementJournal';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
 import { WarehouseMultiSelect } from './WarehouseMultiSelect';
+import { WarehouseColumnButton, WarehouseFilters } from './WarehouseFilters';
+import { WorkspaceHeaderActions } from './WorkspaceHeader';
+import { PreparationBatchSheet } from './PreparationBatchEditor';
 
 const PAGE_SIZE = 50;
 const KINDS = [
   { value: 'raw', label: 'Ингредиент' },
   { value: 'goods', label: 'Товар' }, { value: 'preparation', label: 'Полуфабрикат' },
+  { value: 'prepared_dish', label: 'Готовое блюдо' },
 ];
 const STOCK = [
   { value: '', label: 'Все остатки' }, { value: 'low', label: 'Ниже лимита' },
@@ -34,16 +37,20 @@ const STOCK = [
 const SUPPLY_COLUMNS = ['Дата поставки', 'Склад', 'Поставщик', 'Количество', 'Цена за единицу', 'Сумма'] as const;
 
 const columns = [
-  { value: 'warehouse', label: 'Склад' }, { value: 'kind', label: 'Тип' },
-  { value: 'category', label: 'Категория' }, { value: 'stock', label: 'Остатки' },
-  { value: 'unit', label: 'Ед. измерения' }, { value: 'cost', label: 'Себестоимость' },
-  { value: 'total', label: 'Сумма' }, { value: 'limit', label: 'Лимит' },
+  { value: 'warehouse', label: 'Склад', width: 155 }, { value: 'kind', label: 'Тип', width: 130 },
+  { value: 'category', label: 'Категория', width: 130 }, { value: 'stock', label: 'Остатки', width: 125 },
+  { value: 'unit', label: 'Ед. измерения', width: 130 }, { value: 'cost', label: 'Себестоимость', width: 150 },
+  { value: 'lastPurchasePrice', label: 'Себестоимость последней поставки', width: 180 },
+  { value: 'retailValue', label: 'Сумма по ценам реализации', width: 175 },
+  { value: 'total', label: 'Сумма', width: 120 }, { value: 'limit', label: 'Лимит', width: 125 },
 ] as const;
 type BalanceColumn = typeof columns[number]['value'];
 const defaults: BalanceColumn[] = ['kind', 'category', 'stock', 'cost', 'total', 'limit'];
-const valueColumns: BalanceColumn[] = ['stock', 'cost', 'total', 'limit'];
+const moneyColumns: BalanceColumn[] = ['cost', 'lastPurchasePrice', 'retailValue', 'total'];
+const valueColumns: BalanceColumn[] = [...moneyColumns, 'stock', 'limit'];
 
 function itemKind(item: Ingredient) {
+  if (item.kind === 'prepared_dish') return 'prepared_dish';
   if (item.isPrepared) return 'preparation';
   return item.kind === 'goods' || item.kind === 'beverage' ? 'goods' : 'raw';
 }
@@ -67,10 +74,14 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
   const [history, setHistory] = useState<Ingredient | null>(null);
   const [editing, setEditing] = useState<Ingredient | null>(null);
   const [purchase, setPurchase] = useState<string | null>(null);
+  const [producing, setProducing] = useState<Ingredient | null>(null);
+  const policy = useWarehousePolicy();
+  const canProduce = canAction('warehouseProduce') && !!(policy.data?.warehouseProductionEnabled || policy.data?.productionInUse);
   const costs = canAction('warehouseCosts');
   const [selectedColumns, setSelectedColumns] = useColumnPreference('warehouse-balances', defaults);
-  const availableColumns = columns.filter(({ value }) => costs || value !== 'cost' && value !== 'total');
-  const visibleColumns = availableColumns.filter(({ value }) => selectedColumns.includes(value));
+  const availableColumns = columns.filter(({ value }) => costs || !moneyColumns.includes(value));
+  const availableKeys = availableColumns.map(({ value }) => value);
+  const visibleColumns = selectedColumns.flatMap((selected) => availableColumns.filter(({ value }) => value === selected));
   const canExport = costs && canAction('exportReports');
   const canSeeHistory = costs && canAction('warehouseReports');
   const scopeIds = locations.filter(({ id }) => selectedWarehouses.includes(id)).map(({ id }) => id).sort();
@@ -107,8 +118,8 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
       <FastPressable onPress={() => { setAscending(!ascending); setPage(1); }} style={styles.nameCell} accessibilityRole="button">
         <Text style={styles.muted}>Название {ascending ? '↑' : '↓'}</Text>
       </FastPressable>
-      {visibleColumns.map(({ value, label }) => (
-        <Text key={value} numberOfLines={1} style={[styles.muted, valueColumns.includes(value) ? styles.valueCell : styles.cell]} translate>{label}</Text>
+      {visibleColumns.map(({ value, label, width }) => (
+        <Text key={value} numberOfLines={2} style={[styles.muted, valueColumns.includes(value) ? styles.valueCell : styles.cell, { width }]} translate>{label}</Text>
       ))}
     </View> : null}
     {rows.map((item) => {
@@ -119,12 +130,16 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
       const stock = virtual ? 'По рецепту' : separateUnit ? balanceQuantity(item.stock, '', item.unitType).trim() : balanceQuantity(item.stock, item.unit, item.unitType);
       const threshold = virtual ? '—' : balanceQuantity(item.lowStockThreshold, separateUnit ? '' : item.unit, 'mass').trim();
       const value = virtual ? null : balanceValue(item);
-      const unitCost = virtual ? item.recipeUnitCost : item.avgCost;
+      const unitCost = (virtual ? item.recipeUnitCost : item.avgCost) ?? (!virtual && item.stock === 0 ? 0 : null);
       const values: Record<BalanceColumn, string> = {
         warehouse: warehouseName || 'Все склады', kind: type, category: item.category || '—', stock, unit: item.unit,
-        limit: threshold, cost: unitCost == null ? '—' : balanceMoney(unitCost), total: value == null ? '—' : balanceMoney(value),
+        limit: threshold,
+        cost: unitCost == null ? 'Не рассчитана' : balanceMoney(unitCost),
+        lastPurchasePrice: item.lastPurchasePrice == null ? '—' : balanceMoney(item.lastPurchasePrice),
+        retailValue: item.retailValue == null ? '—' : balanceMoney(item.retailValue),
+        total: virtual ? '—' : value == null ? 'Не рассчитана' : balanceMoney(value),
       };
-      const canEdit = itemKind(item) === 'raw' && canAction('warehouseSettings');
+      const canEdit = canAction('warehouseSettings');
       return <View style={styles.record} key={item.id}>
         <View style={wide ? undefined : styles.mobileSummary}>
           <FastPressable style={wide ? styles.tableRow : styles.rowTitle} accessibilityRole="button"
@@ -134,10 +149,10 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
               <PwaIcon name={open ? 'chevronDown' : 'chevronRight'} size={14} color={colors.textMuted} />
               <Text numberOfLines={wide ? 1 : undefined} style={styles.name}>{item.name}</Text>
             </View>
-            {wide && visibleColumns.map(({ value: column }) => {
+            {wide && visibleColumns.map(({ value: column, width }) => {
               const numeric = valueColumns.includes(column);
-              return <Text key={column} numberOfLines={1} translate={column === 'kind' || column === 'stock' && virtual}
-                style={[numeric ? [styles.value, styles.valueCell] : [styles.muted, styles.cell], column === 'stock' && item.isLow && styles.low]}>
+              return <Text key={column} numberOfLines={1} translate={column === 'kind' || values[column] === 'Не рассчитана' || column === 'stock' && virtual}
+                style={[numeric ? [styles.value, styles.valueCell] : [styles.muted, styles.cell], { width }, column === 'stock' && item.isLow && styles.low]}>
                 {values[column]}
               </Text>;
             })}
@@ -152,26 +167,36 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
           {!wide && <View style={styles.metrics}>
             {visibleColumns.filter(({ value }) => value !== 'kind' && value !== 'category').map(({ value, label }) => (
               <Metric key={value} label={label} value={values[value]} warning={value === 'stock' && item.isLow}
-                translateValue={value === 'stock' && virtual || value === 'warehouse' && !warehouse} />
+                translateValue={values[value] === 'Не рассчитана' || value === 'stock' && virtual || value === 'warehouse' && !warehouse} />
             ))}
           </View>}
         </View>
-        {open && (canSeeHistory || canEdit) ? <View style={[styles.detail, { backgroundColor: palette.inset }]}>
+        {open ? <View style={[styles.detail, { backgroundColor: palette.inset }]}>
           <View style={styles.detailHeading}>
             {canSeeHistory ? <Text style={styles.detailTitle} accessibilityRole="header" translate>Поставки</Text> : null}
             <View style={styles.actions}>
               {canSeeHistory ? <DetailAction label="История" onPress={() => setHistory(item)} /> : null}
-              {canEdit ? <DetailAction label="Изменить" onPress={() => setEditing(item)} /> : null}
+              <DetailAction label={canEdit ? 'Изменить' : 'Открыть'} onPress={() => setEditing(item)} />
+              {canProduce && item.isPrepared && !virtual ? <DetailAction label="Приготовить" onPress={() => setProducing(item)} /> : null}
             </View>
           </View>
           {canSeeHistory ? <Supplies key={(scopeWarehouseId ?? scopeIds.join(',')) + item.id} item={item} warehouseId={scopeWarehouseId} wide={wide}
-            onOpen={canAction('warehouseReceive') ? setPurchase : undefined} /> : null}
+            warehouseIds={scopeIds.length > 1 ? scopeIds.join(',') : undefined} onOpen={setPurchase} /> : null}
         </View> : null}
       </View>;
     })}
   </>;
 
   return <View style={styles.surface}>
+    <WorkspaceHeaderActions>
+      <WarehouseColumnButton columns={['name', ...visibleColumns.map(({ value }) => value)]} available={['name', ...availableKeys]}
+        resetColumns={['name', ...defaults.filter((value) => availableKeys.includes(value))]}
+        label={(key) => columns.find(({ value }) => value === key)?.label ?? 'Название'}
+        onChange={(values) => setSelectedColumns([...values.filter((value) => value !== 'name'),
+          ...selectedColumns.filter((value) => !availableKeys.includes(value))])} />
+      {canExport ? <WarehouseWorkbook iconOnly url={`/admin/warehouse/ingredients/export.xlsx?${params}`}
+        filename="Остатки.xlsx" disabled={!query.isSuccess} /> : null}
+    </WorkspaceHeaderActions>
     <View style={styles.toolbar}>
       <View style={styles.search}>
         <PwaIcon name="search" size={15} color={colors.textMuted} />
@@ -179,27 +204,26 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
           value={search} maxLength={160} onChangeText={changeFilter(setSearch)} />
       </View>
       <View style={styles.filters}>
-        <WarehouseMultiSelect label="Склад" value={selectedWarehouses} style={styles.filter}
-          options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
-          onChange={changeFilter((value: string[]) => { setSelectedWarehouses(value); if (warehouseId) onResetWarehouse(); })} />
-        <WarehouseMultiSelect label="Тип" value={kinds} options={KINDS} onChange={changeFilter(setKinds)} style={styles.filter} />
-        <WarehouseMultiSelect label="Категория" value={selectedCategories} options={[{ value: '', label: 'Без категории' }, ...categories.map((name) => ({
-          value: name, label: name, translate: false,
-        }))]} onChange={changeFilter(setSelectedCategories)} style={styles.filter} />
-        <AnchoredDropdown label="Дополнительные фильтры остатков" width={240} height={100} buttonStyle={styles.reset}
-          trigger={() => <Text style={styles.resetText}><Text translate>+ Фильтр</Text>{stockFilter || unit ? ' •' : ''}</Text>}>
-          {() => <View style={styles.extraFilters}>
-            <Select title="Единица измерения" value={unit} options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]}
-              onChange={changeFilter(setUnit)} style={styles.filter} />
-            <Select title="Остатки" value={stockFilter} options={STOCK} onChange={changeFilter(setStockFilter)} style={styles.filter} />
-          </View>}
-        </AnchoredDropdown>
+        <WarehouseFilters view="balances" filters={[
+          { key: 'warehouse', label: 'Склад', defaultVisible: true,
+            clear: selectedWarehouses.length ? () => { changeFilter(setSelectedWarehouses)([]); onResetWarehouse(); } : undefined,
+            control: <WarehouseMultiSelect label="Склад" value={selectedWarehouses} style={styles.filter}
+              options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
+              onChange={changeFilter((value: string[]) => { setSelectedWarehouses(value); if (warehouseId) onResetWarehouse(); })} /> },
+          { key: 'kind', label: 'Тип', defaultVisible: true, clear: kinds.length ? () => changeFilter(setKinds)([]) : undefined,
+            control: <WarehouseMultiSelect label="Тип" value={kinds} options={KINDS} onChange={changeFilter(setKinds)} style={styles.filter} /> },
+          { key: 'category', label: 'Категория', defaultVisible: true,
+            clear: selectedCategories.length ? () => changeFilter(setSelectedCategories)([]) : undefined,
+            control: <WarehouseMultiSelect label="Категория" value={selectedCategories}
+              options={[{ value: '', label: 'Без категории' }, ...categories.map((name) => ({ value: name, label: name, translate: false }))]}
+              onChange={changeFilter(setSelectedCategories)} style={styles.filter} /> },
+          { key: 'unit', label: 'Единица измерения', clear: unit ? () => changeFilter(setUnit)('') : undefined,
+            control: <Select title="Единица измерения" value={unit} options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]}
+              onChange={changeFilter(setUnit)} style={styles.filter} /> },
+          { key: 'stock', label: 'Остаток', clear: stockFilter ? () => changeFilter(setStockFilter)('') : undefined,
+            control: <Select title="Остатки" value={stockFilter} options={STOCK} onChange={changeFilter(setStockFilter)} style={styles.filter} /> },
+        ]} />
       </View>
-      <WarehouseMultiSelect label="Столбцы" value={visibleColumns.map(({ value }) => value)} options={[...availableColumns]}
-        onChange={(values) => setSelectedColumns([...values, ...selectedColumns.filter((value) => !availableColumns.some((column) => column.value === value))])}
-        style={styles.filter} />
-      {canExport && <WarehouseWorkbook url={`/admin/warehouse/ingredients/export.xlsx?${params}`}
-        filename="Остатки.xlsx" disabled={query.isPending || query.isError || !rows.length} />}
       {filtered ? <FastPressable accessibilityRole="button" style={styles.reset} onPress={() => {
         setSearch(''); setKinds([]); setSelectedCategories([]); setStockFilter(''); setUnit(''); setSelectedWarehouses([]); onResetWarehouse(); setPage(1); setExpandedId(null);
       }}><Text style={styles.resetText} translate>Сбросить всё</Text></FastPressable> : null}
@@ -209,16 +233,20 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
       <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />
     </View> : <>
       {wide ? <ScrollView horizontal keyboardShouldPersistTaps="handled"><View style={styles.table}>{body}</View></ScrollView> : body}
-      {!rows.length ? <Text style={styles.empty} translate>{filtered ? 'Ничего не найдено' : 'Здесь будут остатки на складе'}</Text> : null}
-      {costs && rows.length > 0 && query.data ? <View style={styles.footer}>
-        <Text style={styles.muted} translate>Стоимость остатков</Text>
-        <Text style={styles.value}>{query.data.stockValue == null ? '—' : balanceMoney(query.data.stockValue)}{query.data.incompleteStockValue ? ' + …' : ''}</Text>
+      {!rows.length ? <View style={styles.emptyState}>
+        <Text style={styles.detailTitle} translate>{filtered ? 'Ничего не найдено' : 'Здесь будут остатки на складе'}</Text>
+        <Text style={styles.muted} translate>{filtered ? 'Измените поиск или выбранные фильтры.' : 'Добавьте позиции в каталог и оформите поставку.'}</Text>
+      </View> : null}
+      {costs && rows.length > 0 && query.data && visibleColumns.some(({ value }) => value === 'total') ? <View style={styles.footer}>
+        <Text style={styles.muted} translate>{query.data.incompleteStockValue ? 'Известная стоимость' : 'Всего'}</Text>
+        <Text style={styles.value}>{balanceMoney(query.data.stockValue ?? 0)}</Text>
       </View> : null}
       <Pages page={currentPage} pages={pages} onPage={setPage} />
     </>}
     {history && canSeeHistory ? <WarehouseMovementJournal ingredientId={history.id} ingredientName={history.name}
-      warehouseId={scopeWarehouseId} locations={locations} onClose={() => setHistory(null)} /> : null}
-    {editing ? <CatalogueIngredientEditor item={editing} warehouse={warehouse} onClose={() => setEditing(null)} /> : null}
+      warehouseId={scopeWarehouseId} warehouseIds={scopeIds.length > 1 ? scopeIds : undefined} locations={locations} onClose={() => setHistory(null)} /> : null}
+    {producing ? <PreparationBatchSheet item={producing} warehouseId={scopeWarehouseId} locations={locations} onClose={() => setProducing(null)} /> : null}
+    {editing ? <CatalogueIngredientEditor item={editing} warehouse={warehouse} onHistory={canSeeHistory ? () => { setEditing(null); setHistory(editing); } : undefined} onClose={() => setEditing(null)} /> : null}
     {purchase ? <PurchaseEditor purchaseId={purchase} warehouse={warehouse} warehouseLabel={(id) =>
       locations.find((location) => location.id === id)?.name ?? locations.find((location) => location.isDefault)?.name ?? '—'
     } onClose={() => setPurchase(null)} /> : null}
@@ -247,11 +275,11 @@ function Pages({ page, pages, onPage }: { page: number; pages: number; onPage: (
   </View> : null;
 }
 
-function Supplies({ item, warehouseId, wide, onOpen }: {
-  item: Ingredient; warehouseId?: string; wide: boolean; onOpen?: (id: string) => void;
+function Supplies({ item, warehouseId, warehouseIds, wide, onOpen }: {
+  item: Ingredient; warehouseId?: string; warehouseIds?: string; wide: boolean; onOpen: (id: string) => void;
 }) {
   const [page, setPage] = useState(1);
-  const query = useIngredientSupplies(item.id, warehouseId, page);
+  const query = useIngredientSupplies(item.id, warehouseId, page, 20, true, warehouseIds);
   if (query.isPending) return <ActivityIndicator style={styles.supplyLoading} color={colors.primary} accessibilityLabel="Загрузка поставок" />;
   if (query.isError) return <>
     <Text style={styles.low} accessibilityRole="alert">{apiError(query.error)}</Text>
@@ -267,7 +295,7 @@ function Supplies({ item, warehouseId, wide, onOpen }: {
       {!rows.length ? <Text style={styles.empty} translate>Поставок пока нет</Text> : null}
       {rows.map((supply, index) => {
         const date = warehouseTimeDisplay(supply.date);
-        const dateLabel = <Text style={[styles.supplyDate, onOpen && styles.supplyLink]}>{date}</Text>;
+        const dateLabel = <Text style={[styles.supplyDate, styles.supplyLink]}>{date}{supply.number > 0 ? '  № ' + supply.number : ''}</Text>;
         const values = [
           supply.warehouseName,
           supply.supplier || '—',
@@ -277,8 +305,8 @@ function Supplies({ item, warehouseId, wide, onOpen }: {
         ];
         return <View key={supply.purchaseId} style={[styles.supply, wide && styles.supplyTableRow, index < rows.length - 1 && styles.supplyDivider]}>
           <View style={wide ? styles.supplyColumn : styles.supplyDateBlock}>
-            {onOpen ? <FastPressable accessibilityRole="button" accessibilityLabel={'Поставка от ' + date} hitSlop={3}
-              onPress={() => onOpen(supply.purchaseId)}>{dateLabel}</FastPressable> : dateLabel}
+            <FastPressable accessibilityRole="link" accessibilityLabel={'Поставка от ' + date} hitSlop={3}
+              onPress={() => onOpen(supply.purchaseId)}>{dateLabel}</FastPressable>
           </View>
           {wide ? values.map((value, i) => <Text key={SUPPLY_COLUMNS[i + 1]}
             style={[styles.supplyColumn, styles.value, i >= 2 && styles.alignRight]}>{value}</Text>) :
@@ -309,7 +337,6 @@ const styles = StyleSheet.create({
   filter: { height: 36, borderRadius: radius.sm, paddingHorizontal: 9 },
   reset: { minHeight: 32, alignSelf: 'flex-start', justifyContent: 'center' },
   resetText: { color: colors.primary, fontSize: 13 },
-  extraFilters: { padding: 5, gap: spacing.xs },
   record: { borderTopWidth: 1, borderTopColor: colors.border },
   mobileSummary: { paddingHorizontal: spacing.md, paddingVertical: 14 },
   rowTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
@@ -322,10 +349,10 @@ const styles = StyleSheet.create({
   metricLabel: { color: colors.textMuted, fontSize: 11, lineHeight: 16 },
   metricValue: { color: '#334155', fontSize: 14, lineHeight: 20, fontVariant: ['tabular-nums'] },
   low: { color: colors.danger },
-  table: { minWidth: 1020 },
+  table: { minWidth: 760 },
   tableHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, minHeight: 48 },
   tableRow: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, minHeight: 48 },
-  nameCell: { width: 245, paddingRight: spacing.sm },
+  nameCell: { width: 210, paddingRight: spacing.sm },
   cell: { width: 135, paddingRight: spacing.sm },
   valueCell: { width: 115, textAlign: 'right' },
   detail: { paddingVertical: spacing.lg, paddingHorizontal: spacing.md, gap: spacing.sm },
@@ -336,6 +363,7 @@ const styles = StyleSheet.create({
   actionText: { color: colors.primary, fontSize: 13, lineHeight: 18 },
   footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: spacing.md, gap: spacing.sm },
   empty: { padding: spacing.lg, color: colors.textMuted, textAlign: 'center' },
+  emptyState: { padding: spacing.lg, gap: spacing.sm, alignItems: 'center' },
   supplyLoading: { marginVertical: spacing.lg },
   supplyList: { overflow: 'hidden', borderRadius: radius.sm, backgroundColor: colors.card },
   supply: { padding: spacing.md },

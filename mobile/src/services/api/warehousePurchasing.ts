@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { InvoicePreview } from '@/utils/warehouseInvoiceImport';
 import type { Ingredient } from './warehouse';
+import type { AccountType } from '@/features/finance/api';
 
 export type PurchasePaymentStatus = 'untracked' | 'unpaid' | 'partly_paid' | 'paid' | 'overpaid';
 
@@ -18,7 +19,7 @@ export function usePurchaseSettlementAccounts(enabled: boolean) {
   return useQuery({
     enabled,
     queryKey: [...warehouseKey, 'purchase-settlement-accounts'],
-    queryFn: async () => (await api.get<{ id: string; name: string }[]>(`${purchases}/settlement/accounts`)).data,
+    queryFn: async () => (await api.get<{ id: string; name: string; type: AccountType }[]>(`${purchases}/settlement/accounts`)).data,
   });
 }
 
@@ -30,16 +31,18 @@ export function usePurchaseSettlementMutations(purchaseId: string) {
   }
   const pay = useMutation({
     mutationFn: (input: { requestKey: string; payments: { accountId: string; amount: number; occurredAt?: string; note?: string }[] }) =>
-      api.post(`${url}/payments`, input),
+      api.post<{ paymentIds: string[] }>(`${url}/payments`, input).then(({ data }) => data),
     onSuccess: invalidate,
   });
   const reconcile = useMutation({
-    mutationFn: (input: { paidAmount: number; reason: string }) => api.post(`${url}/settlement/reconcile`, input),
+    mutationFn: (input: { paidAmount: number; reason: string }) =>
+      api.post<{ reconciledAt: string }>(`${url}/settlement/reconcile`, input).then(({ data }) => data),
     onSuccess: invalidate,
   });
   const reverse = useMutation({
     mutationFn: ({ paymentId, reason }: { paymentId: string; reason: string }) =>
-      api.post(`${url}/payments/${encodeURIComponent(paymentId)}/reverse`, { reason }),
+      api.post<{ id: string; reversedAt: string }>(`${url}/payments/${encodeURIComponent(paymentId)}/reverse`, { reason })
+        .then(({ data }) => data),
     onSuccess: invalidate,
   });
   return { pay, reconcile, reverse };
@@ -81,7 +84,7 @@ export function useWarehouseLocationValuation(enabled: boolean) {
   });
 }
 
-export type BalanceRow = Ingredient & { stockValue?: number | null; lastPurchasePrice?: number | null };
+export type BalanceRow = Ingredient & { stockValue?: number | null; lastPurchasePrice?: number | null; retailValue?: number | null };
 export interface BalanceRows {
   rows: BalanceRow[];
   totalRows: number;

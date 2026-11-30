@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
-import { DateField } from '@/components/DateField';
 import { Select, type SelectOption } from '@/components/Select';
 import { Button, Card } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -10,20 +9,15 @@ import { apiError } from '@/lib/api';
 import { useStaff } from '@/services/api/admin';
 import { getMovementCsv, useWarehouseReport, type StockMovementType, type WarehouseLocation, type WarehouseReportFilter, type WarehouseReportMovementRow } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
-import { isAllowedDate, parseIsoDate } from '@/utils/calendarDate';
+import { isAllowedDate } from '@/utils/calendarDate';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import { warehouseLocalTime, warehouseReportRange, warehouseTimeDisplay, type WarehousePeriod } from '@/utils/warehouseTiming';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { MovementSourceLink, MovementSourcePage } from './WarehouseMovementSource';
+import { ReportPeriodFilter } from './ReportPeriodFilter';
 import { shareCsvText } from './print';
 import { journalColumns as columns, journalCost as cost, journalMovementValues, printWarehouseMovement } from './warehouseMovementPrint';
 
-export const movementPeriods: SelectOption<WarehousePeriod>[] = [
-  { value: 'today', label: 'Сегодня' }, { value: 'yesterday', label: 'Вчера' },
-  { value: 'week', label: 'Последние 7 дней' }, { value: 'month', label: 'Последние 30 дней' },
-  { value: 'currentMonth', label: 'Этот месяц' }, { value: 'lastMonth', label: 'Прошлый месяц' },
-  { value: 'all', label: 'Всё время' }, { value: 'custom', label: 'Свой период' },
-];
 const movementTypes: SelectOption<StockMovementType | ''>[] = [
   { value: '', label: 'Все типы движения' },
   { value: 'purchase', label: 'Приход' },
@@ -129,19 +123,13 @@ export function WarehouseMovementJournal({
             disabled={!rangeReady || !report.isSuccess || outputAction !== null} onPress={() => void runOutput('print')} />
         </View>
         <View style={styles.filters}>
-          <Select title="Период отчёта" value={period} options={movementPeriods} style={{ ...styles.filter, width: 166 }}
-            onChange={(value) => { setPeriod(value); setPage(1); }} />
+          <ReportPeriodFilter preset={period} today={today} range={{ dateFrom: range.from, dateTo: range.to }}
+            onPreset={(value) => { setPeriod(value); setCustom({ from: '', to: '' }); setPage(1); }}
+            onRange={(from, to) => { setPeriod('custom'); setCustom({ from, to }); setPage(1); }} />
           {canSection('staff') && <EmployeeFilter value={employee} onChange={(value) => { setEmployee(value); setPage(1); }} />}
           <Select title="Тип движения" value={type} options={movementTypes} style={{ ...styles.filter, width: 178 }}
             onChange={(value) => { setType(value); setPage(1); }} />
         </View>
-        {period === 'custom' && <View style={styles.filters}>
-          <DateField label="С даты" value={custom.from} maximumDate={parseIsoDate(today) ?? undefined}
-            containerStyle={styles.dateFilter} onChangeText={(from) => { setCustom({ ...custom, from }); setPage(1); }} />
-          <DateField label="По дату" value={custom.to} minimumDate={parseIsoDate(custom.from) ?? undefined}
-            maximumDate={parseIsoDate(today) ?? undefined} containerStyle={styles.dateFilter}
-            onChangeText={(to) => { setCustom({ ...custom, to }); setPage(1); }} />
-        </View>}
         {outputError ? <Text style={styles.error} accessibilityRole="alert">{outputError}</Text> : null}
         </View>
         {!rangeReady ? <Text style={[styles.muted, styles.empty]} translate>Укажите начало и конец периода.</Text>
@@ -197,7 +185,6 @@ const styles = StyleSheet.create({
   toolbar: { padding: spacing.md, gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   filters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   filter: { height: 36, maxWidth: '100%', borderRadius: 6, paddingHorizontal: spacing.sm, gap: 6 },
-  dateFilter: { flex: 1, minWidth: 130 },
   button: { height: 36, borderRadius: 6, paddingHorizontal: spacing.md },
   spread: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: spacing.xs },
   totals: { padding: spacing.md },

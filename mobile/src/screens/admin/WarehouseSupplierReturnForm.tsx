@@ -10,13 +10,16 @@ import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useStockDocument, useStockDocumentMutations, type StockDocument } from '@/services/api/stockDocuments';
 import { qty, useIngredients, usePurchase, usePurchases, useWarehouseLocations, type Purchase, type WarehouseLocation } from '@/services/api/warehouse';
-import { unitLabel } from '@/services/api/warehouseUnits';
+import { ALL_UNITS, unitLabel } from '@/services/api/warehouseUnits';
 import { useNotifications } from '@/store/notifications';
 import { colors, spacing } from '@/theme';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import { supplierReturnCandidates, supplierReturnDraftRows, supplierReturnRowsInput, type SupplierReturnRow } from '@/utils/warehouseSupplierReturnForm';
 import { warehouseTimeDisplay } from '@/utils/warehouseTiming';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
+import { documentQuantity } from '@/utils/warehouseDocumentForm';
+import { documentStockShortages } from '@/utils/warehouseStockShortages';
+import { WarehouseDocumentStockWarnings } from './WarehouseDocumentStockWarnings';
 
 export interface WarehouseSupplierReturnFormProps {
   documentId?: string;
@@ -47,17 +50,22 @@ export function WarehouseSupplierReturnForm(props: WarehouseSupplierReturnFormPr
   const { canAction } = usePermissions();
   const allowed = canAction('warehouseReceive') && canAction('warehouseCosts');
   const document = useStockDocument(props.documentId ?? '');
-  const initialPurchase = usePurchase(allowed && !props.documentId && !props.warehouseId ? props.sourcePurchaseId ?? null : null);
-  const initialWarehouse = props.warehouseId ?? initialPurchase.data?.warehouseId ?? undefined;
+  const sourceId = allowed && !props.documentId ? props.sourcePurchaseId : undefined;
+  const initialPurchase = usePurchase(sourceId ?? null);
+  const initialWarehouse = initialPurchase.data?.warehouseId ?? props.warehouseId;
   const locationQuery = useWarehouseLocations(!props.locations?.length);
   const locations = props.locations?.length ? props.locations : locationQuery.data?.locations ?? [];
-  const loading = props.documentId && document.isLoading || initialPurchase.isLoading ||
+  const initialProducts = useIngredients('', initialWarehouse, !!initialPurchase.data);
+  const loading = props.documentId && document.isLoading || initialPurchase.isLoading || initialProducts.isLoading ||
     !props.documentId && !props.locations?.length && locationQuery.isLoading;
+  const sourceError = initialPurchase.error ?? initialProducts.error;
 
-  if (loading || props.documentId && !document.data) {
+  if (loading || props.documentId && !document.data || sourceError) {
     return <WarehouseWorkspace title={title} onClose={props.onClose}>
       <View style={styles.content}>
-        {loading ? <ActivityIndicator color={colors.primary} /> : <QueryError error={document.error} onRetry={() => void document.refetch()} />}
+        {loading ? <ActivityIndicator color={colors.primary} /> : <QueryError error={sourceError ?? document.error}
+          onRetry={() => { if (initialPurchase.isError) void initialPurchase.refetch();
+            else if (initialProducts.isError) void initialProducts.refetch(); else void document.refetch(); }} />}
       </View>
     </WarehouseWorkspace>;
   }
@@ -66,13 +74,17 @@ export function WarehouseSupplierReturnForm(props: WarehouseSupplierReturnFormPr
       <Text style={styles.error}>Документ не является возвратом поставщику.</Text>
     </WarehouseWorkspace>;
   }
+  const initialReturnRows = sourceId ? [...supplierReturnCandidates(initialProducts.data ?? [], initialPurchase.data?.returnableItems).values()]
+    .filter(({ remainingBase }) => remainingBase > 0)
+    .map(({ ingredient }) => ({ key: ingredient.id, ingredientId: ingredient.id, name: ingredient.name, unit: ingredient.displayUnit, quantity: '0' }))
+    : undefined;
   return <SupplierReturnFields
     key={props.documentId ?? props.sourcePurchaseId ?? 'new'}
     incoming={document.data}
     refreshDocument={() => void document.refetch()}
     locations={locations}
     initialWarehouse={initialWarehouse}
-    initialPurchaseId={props.sourcePurchaseId}
+    initialPurchaseId={props.sourcePurchaseId} initialReturnRows={initialReturnRows}
     locationError={!props.locations?.length && locationQuery.isError ? locationQuery.error : null}
     refreshLocations={() => void locationQuery.refetch()}
     onClose={props.onClose}
@@ -96,13 +108,14 @@ interface SupplierReturnFieldsProps {
   locations: WarehouseLocation[];
   initialWarehouse?: string;
   initialPurchaseId?: string;
+  initialReturnRows?: SupplierReturnRow[];
   locationError: unknown;
   refreshLocations: () => void;
   onClose: () => void;
 }
 
 function SupplierReturnFields({
-  incoming, refreshDocument, locations, initialWarehouse, initialPurchaseId, locationError, refreshLocations, onClose,
+  incoming, refreshDocument, locations, initialWarehouse, initialPurchaseId, initialReturnRows, locationError, refreshLocations, onClose,
 }: SupplierReturnFieldsProps) {
   const { canAction } = usePermissions();
   const showCosts = canAction('warehouseCosts');
@@ -113,7 +126,7 @@ function SupplierReturnFields({
   const [document, setDocument] = useState(incoming);
   const [warehouseId, setWarehouseId] = useState(incoming?.warehouseId ?? initialWarehouse ?? defaultWarehouse?.id ?? '');
   const [purchaseId, setPurchaseId] = useState(incoming?.sourcePurchaseId ?? initialPurchaseId ?? '');
-  const [rows, setRows] = useState(() => initialRows(incoming));
+  const [rows, setRows] = useState(() => initialReturnRows ?? initialRows(incoming));
   const [note, setNote] = useState(incoming?.note ?? '');
   const [savedSignature, setSavedSignature] = useState(() => formSignature(warehouseId, purchaseId, note, rows));
   const [requestKey] = useState(() => randomUUID());
@@ -125,12 +138,16 @@ function SupplierReturnFields({
   const busy = mutations.create.isPending || mutations.save.isPending || mutations.transition.isPending;
   const editable = canReturn && (!document || document.status === 'draft');
   const purchase = usePurchase(canReturn ? purchaseId || null : null);
-  const purchases = usePurchases({ warehouseId, status: 'completed' }, editable && !document && !!warehouseId);
-  const ingredients = useIngredients('', warehouseId, editable && !!warehouseId && !!purchaseId);
+  const purchases = usePurchases({ warehouseId, status: 'completed' }, editable && !document && !initialReturnRows && !!warehouseId);
+  const showApprovalStock = document?.status === 'submitted' && !document.effectiveAt;
+  const ingredients = useIngredients('', warehouseId, !!warehouseId && (editable && !!purchaseId || showApprovalStock));
   const purchaseMatches = purchase.data?.status === 'completed' &&
     (purchase.data.warehouseId ?? defaultWarehouse?.id) === warehouseId;
   const candidates = supplierReturnCandidates(ingredients.data ?? [], purchaseMatches ? purchase.data?.returnableItems : undefined);
-  const values = supplierReturnRowsInput(rows, candidates, document?.items);
+  const enteredRows = initialReturnRows ? rows.filter(({ quantity }) => quantity.trim() && documentQuantity(quantity) !== 0) : rows;
+  const values = supplierReturnRowsInput(enteredRows, candidates, document?.items);
+  const shortages = !editable && !showApprovalStock ? [] : documentStockShortages(ingredients.data ?? [],
+    rows.flatMap(({ ingredientId, quantity, unit }) => unit ? [{ ingredientId, quantity: documentQuantity(quantity), unit }] : []));
   const selectedIds = new Set(rows.flatMap(({ ingredientId }) => ingredientId ? [ingredientId] : []));
   const openOptions = [...candidates.values()].filter(({ ingredient, remainingBase }) => remainingBase > 0 && !selectedIds.has(ingredient.id));
   const dirty = formSignature(warehouseId, purchaseId, note, rows) !== savedSignature;
@@ -247,13 +264,13 @@ function SupplierReturnFields({
         <Card style={styles.fields}>
           {document ? <Text style={styles.status}>{statusLabels[document.status]}</Text> : null}
           <ValueField label="Дата возврата" value={date ? warehouseTimeDisplay(date) : 'На момент проведения'} />
-          {editable && !document ? <View style={styles.field}>
+          {editable && !document && !initialReturnRows ? <View style={styles.field}>
             <Text style={styles.label}>Склад</Text>
             <Select title="Склад" placeholder="Выберите склад" value={warehouseId}
               options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
               disabled={busy} onChange={(id) => { if (id !== warehouseId) { setWarehouseId(id); changePurchase(''); } }} />
           </View> : <ValueField label="Склад" value={warehouseName} />}
-          {editable && !document ? <View style={styles.field}>
+          {editable && !document && !initialReturnRows ? <View style={styles.field}>
             <Text style={styles.label}>Исходная поставка</Text>
             <Select title="Исходная поставка" placeholder="Выберите поставку" searchable value={purchaseId}
               options={purchaseOptions} disabled={busy || !warehouseId} onChange={(id) => { if (id !== purchaseId) changePurchase(id); }} />
@@ -272,32 +289,35 @@ function SupplierReturnFields({
           <Button title="Загрузить актуальный документ" variant="secondary" disabled={busy} onPress={reloadDocument} />
         </Card> : null}
         <Card style={styles.linePanel}>
-          <Text style={styles.lineHeading}>Наименование</Text>
+          {initialReturnRows?.length ? <Text style={styles.label} translate>Укажите количество возвращаемых товаров. Для остальных оставьте 0.</Text> : null}
+          <Text style={styles.lineHeading} translate>Наименование</Text>
           {editable ? rows.map((row) => {
             const current = candidates.get(row.ingredientId);
-            const options = (current ? [current, ...openOptions] : openOptions).map(({ ingredient }) => ({
-              value: ingredient.id, label: ingredient.name, searchText: ingredient.category ?? undefined, translate: false,
-            }));
-            if (row.ingredientId && !current) options.unshift({ value: row.ingredientId, label: row.name, searchText: '', translate: false });
+            const options = [...candidates.values()].filter(({ ingredient }) => ingredient.id === row.ingredientId || !selectedIds.has(ingredient.id))
+              .map(({ ingredient, remainingBase }) => ({
+                value: ingredient.id, label: ingredient.name, detail: ingredient.category ?? undefined, translate: false, disabled: remainingBase <= 0,
+              }));
+            if (row.ingredientId && !current) options.unshift({ value: row.ingredientId, label: row.name, detail: undefined, translate: false, disabled: true });
             const units = row.unit ? unitLabel(row.unit) : '';
             const rowError = showLineErrors ? values.errors.get(row.key) : undefined;
-            const limit = values.limits.get(row.key);
+            const limit = values.limits.get(row.key) ?? (current && row.unit === current.ingredient.displayUnit
+              ? current.remainingBase / (ALL_UNITS.find(({ code }) => code === row.unit)?.factor ?? 1) : undefined);
             const amount = values.amounts.get(row.key);
             return <View key={row.key} style={styles.line}>
               <View style={styles.row}>
                 <View style={styles.flex}>
-                  <Select searchable title="Продукт возврата" placeholder="Выберите продукт" value={row.ingredientId} options={options}
+                  {initialReturnRows ? <Text style={styles.value}>{row.name}</Text> : <Select searchable title="Продукт возврата" placeholder="Выберите продукт…" value={row.ingredientId} options={options}
                     disabled={busy || stale || !purchaseMatches || !ingredients.isSuccess} onChange={(id) => {
-                      const candidate = candidates.get(id)?.ingredient;
-                      if (id !== row.ingredientId && candidate) updateRow(row.key, {
-                        ingredientId: id, name: candidate.name, unit: candidate.displayUnit, quantity: '',
+                      const candidate = candidates.get(id);
+                      if (id !== row.ingredientId && candidate && candidate.remainingBase > 0) updateRow(row.key, {
+                        ingredientId: id, name: candidate.ingredient.name, unit: candidate.ingredient.displayUnit, quantity: '',
                       });
-                    }} />
+                    }} />}
                 </View>
-                <FastPressable accessibilityRole="button" accessibilityLabel={row.name ? `Убрать ${row.name}` : 'Убрать строку'}
+                {!initialReturnRows ? <FastPressable accessibilityRole="button" accessibilityLabel={row.name ? `Убрать ${row.name}` : 'Убрать строку'}
                   style={styles.remove} disabled={busy || stale} onPress={() => setRows((currentRows) => currentRows.length > 1 ? currentRows.filter(({ key }) => key !== row.key) : [emptyRow()])}>
                   <Text style={styles.label}>×</Text>
-                </FastPressable>
+                </FastPressable> : null}
               </View>
               <View style={styles.row}>
                 <Field label="Количество" placeholder="0" accessibilityLabel={row.name ? `Количество · ${row.name}` : 'Количество'}
@@ -306,10 +326,7 @@ function SupplierReturnFields({
                 {units ? <Text style={styles.unit}>{units}</Text> : null}
                 {showCosts ? <Text style={styles.lineAmount}>{amount == null ? '—' : balanceMoney(amount)}</Text> : null}
               </View>
-              {limit != null ? <Text style={styles.label}>Можно вернуть{': '}{limit.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} {units}</Text> : null}
-              {current ? <Text style={values.shortages.has(row.key) ? styles.error : styles.label}>
-                На складе {qty(current.ingredient.stock, current.ingredient.unit)}{values.shortages.has(row.key) ? ' · недостаточно остатков' : ''}
-              </Text> : null}
+              {limit != null ? <Text style={styles.label}>К возврату{': '}{limit.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} {units}</Text> : null}
               {rowError && row.quantity ? <Text style={styles.error}>{rowError}</Text> : null}
             </View>;
           }) : document?.items?.map((item) => <View key={item.ingredientId} style={[styles.line, styles.row]}>
@@ -317,12 +334,13 @@ function SupplierReturnFields({
             <Text style={styles.value}>{item.quantity == null ? '—' : qty(item.quantity, item.unit)}</Text>
             {showCosts ? <Text style={styles.lineAmount}>{item.value == null ? '—' : balanceMoney(Math.abs(item.value))}</Text> : null}
           </View>)}
-          {editable ? <FastPressable accessibilityRole="button" accessibilityLabel="Добавить строку возврата" style={styles.addRow}
+          {editable && !initialReturnRows ? <FastPressable accessibilityRole="button" accessibilityLabel="Добавить строку возврата" style={styles.addRow}
             disabled={busy || stale || !openOptions.length || rows.length >= 200} onPress={() => setRows((current) => [...current, emptyRow()])}>
             <Text style={openOptions.length ? styles.link : styles.label}>+ Добавить</Text>
           </FastPressable> : null}
         </Card>
-        {editable && showLineErrors && !openOptions.length && !selectedIds.size ? <Text style={styles.label}>По этой поставке нет доступных продуктов для возврата.</Text> : null}
+        <WarehouseDocumentStockWarnings shortages={shortages} />
+        {editable && showLineErrors && !openOptions.length && !selectedIds.size ? <Text style={styles.label} translate>Все продукты этой поставки уже возвращены.</Text> : null}
         {editable ? <Text style={styles.label}>«Сохранить» проведёт документ и уменьшит остаток. Черновик сохраняет данные без изменения остатков.</Text> : null}
         {!editable && showCosts && document ? <Text style={styles.total}>
           Итого{': '}{document.varianceValue == null ? 'стоимость неизвестна' : balanceMoney(Math.abs(document.varianceValue))}

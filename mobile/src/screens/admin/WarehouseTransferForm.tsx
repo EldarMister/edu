@@ -12,12 +12,14 @@ import { stockDocumentWorkbook, useStockDocument, useStockDocumentMutations, typ
 import { qty, useIngredients, type Ingredient, type WarehouseLocation } from '@/services/api/warehouse';
 import { ALL_UNITS, unitsForType, type UnitCode } from '@/services/api/warehouseUnits';
 import { colors, fontSize, spacing } from '@/theme';
-import { documentQuantities } from '@/utils/warehouseDocumentForm';
+import { documentQuantities, documentQuantity } from '@/utils/warehouseDocumentForm';
+import { documentStockShortages } from '@/utils/warehouseStockShortages';
 import { warehouseTimingError, warehouseTimingFor, warehouseTimingValue, warehouseTimeDisplay, type WarehouseTiming } from '@/utils/warehouseTiming';
 import { changeTransferUnit, transferDraftRows, transferRowsInput, type TransferDraftRow } from '@/utils/warehouseTransferForm';
 import { money } from '@/utils/format';
 import { WarehouseTimingField } from './WarehouseTimingField';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
+import { WarehouseDocumentStockWarnings } from './WarehouseDocumentStockWarnings';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
 
 export function stockTransferInput({
@@ -106,14 +108,19 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
   const mutations = useStockDocumentMutations();
   const pending = mutations.create.isPending || mutations.save.isPending || mutations.transition.isPending;
   const editable = (!document || document.status === 'draft') && canTransfer;
-  const ingredients = useIngredients('', sourceId, editable && !!sourceId);
+  const showApprovalStock = document?.status === 'submitted' && !document.effectiveAt;
+  const ingredients = useIngredients('', sourceId, !!sourceId && (editable || showApprovalStock));
   const catalog = ingredients.data ?? [];
   const byId = new Map(catalog.map((item) => [item.id, item]));
   const rowsForSave = document ? rows : rows.map((row) => ({
     ...row, documentUnit: byId.get(row.ingredientId)?.displayUnit ?? row.documentUnit,
   }));
   const values = transferRowsInput(rowsForSave);
-  const unavailable = !document && ingredients.isSuccess && rows.find(({ ingredientId }) => ingredientId && !byId.has(ingredientId));
+  const unavailable = ingredients.isSuccess && rows.find(({ ingredientId }) => {
+    if (!ingredientId) return false;
+    const item = byId.get(ingredientId);
+    return !item || item.preparationMode === 'virtual';
+  });
   const effectiveAt = warehouseTimingValue(timing, document?.effectiveAt);
   const timingError = warehouseTimingError(timing);
   const dirty = formKey(sourceId, destinationId, rows, note, effectiveAt) !== savedKey;
@@ -123,11 +130,14 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
   const locationValid = !!sourceId && !!destinationId && sourceId !== destinationId && locations.some((location) => location.id === sourceId) && locations.some((location) => location.id === destinationId);
   const formValid = locationValid && !values.error && !unavailable && !timingError && effectiveAt !== undefined && (values.count === 0 || ingredients.isSuccess);
   const historical = timing.mode === 'past';
+  const shortages = historical || (!editable && !showApprovalStock) ? [] : documentStockShortages(catalog,
+    rows.map(({ ingredientId, quantity, unit }) => ({ ingredientId, quantity: documentQuantity(quantity), unit })));
+  const deficient = new Set(shortages.map(({ ingredientId }) => ingredientId));
   const totals = rows.filter((row) => row.ingredientId).map((row) => {
     const item = byId.get(row.ingredientId);
     const factor = ALL_UNITS.find((unit) => unit.code === row.unit)?.factor ?? 1;
     const base = Number(row.quantity.replace(',', '.')) * factor;
-    return !item || historical || item.avgCostBase == null || !row.quantity.trim() || !Number.isFinite(base) || base > item.stockBase + 0.0005 ? null : base * item.avgCostBase;
+    return !item || historical || item.avgCostBase == null || !row.quantity.trim() || !Number.isFinite(base) || deficient.has(row.ingredientId) ? null : base * item.avgCostBase;
   });
   const forecast = values.count && !values.error && totals.every((value) => value != null) ? totals.reduce<number>((total, value) => total + (value ?? 0), 0) : null;
 
@@ -190,21 +200,24 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
       {rows.map((row) => {
         const item = byId.get(row.ingredientId);
         const baseQuantity = Number(row.quantity.replace(',', '.')) * (ALL_UNITS.find((unit) => unit.code === row.unit)?.factor ?? 1);
-        const shortage = !historical && item && Number.isFinite(baseQuantity) && baseQuantity > item.stockBase + 0.0005;
+        const shortage = deficient.has(row.ingredientId);
         const selectedIds = new Set(rows.flatMap((other) => other.key === row.key ? [] : [other.ingredientId]));
-        const choices = catalog.filter((candidate) => candidate.preparationMode !== 'virtual' && (candidate.isActive || candidate.stock !== 0 || candidate.id === row.ingredientId) && !selectedIds.has(candidate.id)).map((candidate) => ({ value: candidate.id, label: candidate.name, searchText: candidate.category ?? undefined, translate: false }));
-        if (row.ingredientId && !choices.some((choice) => choice.value === row.ingredientId)) choices.unshift({ value: row.ingredientId, label: row.name, searchText: '', translate: false });
+        const choices = catalog.filter((candidate) => candidate.preparationMode !== 'virtual' && !selectedIds.has(candidate.id))
+          .map((candidate) => ({ value: candidate.id, label: candidate.name, detail: candidate.category ?? undefined, translate: false, disabled: false }));
+        if (row.ingredientId && !choices.some((choice) => choice.value === row.ingredientId)) {
+          choices.unshift({ value: row.ingredientId, label: row.name, detail: undefined, translate: false, disabled: true });
+        }
         const update = (next: TransferDraftRow) => setRows((current) => current.map((value) => value.key === row.key ? next : value));
         return <View key={row.key} style={styles.line}>
-          {editable ? <View style={styles.row}><View style={styles.flex}><Select searchable title="Продукт перемещения" placeholder="Выберите продукт" value={row.ingredientId} options={choices} disabled={pending || stale || !sourceId} onChange={(id) => {
-            const next = byId.get(id); if (!next || id === row.ingredientId) return;
-            update({ key: row.key, ingredientId: id, name: next.name, quantity: row.quantity, unit: next.displayUnit, documentUnit: next.displayUnit });
+          {editable ? <View style={styles.row}><View style={styles.flex}><Select searchable title="Продукт перемещения" placeholder="Выберите продукт…" value={row.ingredientId} options={choices} disabled={pending || stale || !sourceId || !ingredients.isSuccess} onChange={(id) => {
+            const next = byId.get(id); if (!next || next.preparationMode === 'virtual' || id === row.ingredientId) return;
+            update({ key: row.key, ingredientId: id, name: next.name, quantity: '', unit: next.displayUnit, documentUnit: next.displayUnit });
           }} /></View><FastPressable accessibilityRole="button" accessibilityLabel={`Убрать ${row.name || 'строку'}`} disabled={pending || stale}
             style={styles.remove} onPress={() => setRows((current) => current.length === 1 ? [emptyRow()] : current.filter((value) => value.key !== row.key))}>
             <Text style={styles.label}>×</Text>
           </FastPressable></View> : <Text style={styles.title}>{row.name}</Text>}
           {editable ? <View style={styles.row}><View style={styles.flex}><Field label="Количество" value={row.quantity} onChangeText={(quantity) => update({ ...row, quantity })} keyboardType="decimal-pad" editable={!pending && !stale} /></View><View style={styles.flex}><Text style={styles.label}>Единица</Text><Select title="Единица" value={row.unit} options={unitsForType(ALL_UNITS.find((unit) => unit.code === row.unit)?.type ?? 'count')} disabled={pending || stale} onChange={(unit) => update(changeTransferUnit(row, unit))} /></View></View> : <Text>{qty(Number(row.quantity), row.unit)}</Text>}
-          {editable && item && !historical ? <Text style={shortage ? styles.error : styles.label}>На складе {qty(item.stock, item.unit)}{shortage ? ' · недостаточно для указанного количества' : ''}</Text> : null}
+          {editable && item && !historical ? <Text style={shortage ? styles.error : styles.label}>На складе {qty(item.stock, item.unit)}</Text> : null}
           {editable && !historical && showCost && row.ingredientId ? <Text style={styles.lineAmount}>Сумма: {!item || item.avgCostBase == null || shortage || !row.quantity.trim() || !Number.isFinite(baseQuantity) ? '—' : money(baseQuantity * item.avgCostBase)}</Text> : null}
           {!editable && showCost ? <Text style={styles.label}>{document?.items?.find((line) => line.ingredientId === row.ingredientId)?.value == null ? 'Стоимость неизвестна' : money(Math.abs(document.items.find((line) => line.ingredientId === row.ingredientId)!.value!))}</Text> : null}
         </View>;
@@ -212,6 +225,7 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
       {editable ? <FastPressable accessibilityRole="button" accessibilityLabel="Добавить строку перемещения" style={styles.addRow} disabled={pending || stale || rows.length >= 200 || !sourceId}
         onPress={() => setRows((current) => [...current, emptyRow()])}><Text style={styles.link} translate>+ Добавить</Text></FastPressable> : null}
       </Card>
+      <WarehouseDocumentStockWarnings shortages={shortages} isTransfer />
       {editable && values.error ? <Text style={styles.error}>{values.error}</Text> : null}
       {editable && unavailable ? <Text style={styles.error}>Позиция «{unavailable.name}» больше недоступна для перемещения.</Text> : null}
       {editable ? <Text style={styles.label} translate>«Сохранить» проведёт документ и изменит остатки. Черновик сохраняет данные без изменения остатков.</Text> : null}

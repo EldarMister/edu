@@ -15,9 +15,11 @@ export interface SelectOption<T extends string> {
   label: string;
   translate?: boolean;
   searchText?: string;
+  disabled?: boolean;
+  detail?: string;
 }
 
-type SelectCreateOption = { onCreate: (name: string) => void; label?: (name: string) => string };
+type SelectCreateOption = { onCreate: (name: string) => void; label?: (name: string) => string | undefined };
 
 type SelectProps<T extends string> = {
   value: T;
@@ -58,17 +60,23 @@ function SheetSelect<T extends string>({ value, options, onChange, title, placeh
         <SheetScrollView showsVerticalScrollIndicator={false}>
           {options.map((o) => {
             const active = o.value === value;
+            const unavailable = disabled || !!o.disabled;
             return (
               <FastPressable
                 key={o.value}
-                disabled={disabled}
+                disabled={unavailable}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active, disabled: unavailable }}
                 onPress={() => {
                   onChange(o.value);
                   panel.close();
                 }}
                 style={[styles.option, active && styles.optionActive]}
               >
-                <Text style={[styles.optionText, active && styles.optionTextActive]} translate={o.translate !== false}>{o.label}</Text>
+                <View style={styles.optionContent}>
+                  <Text style={[styles.optionText, active && styles.optionTextActive, unavailable && styles.optionDisabled]} translate={o.translate !== false}>{o.label}</Text>
+                  {o.detail ? <Text style={styles.optionDetail}>{o.detail}</Text> : null}
+                </View>
                 {active ? <PwaIcon name="check" size={18} color={colors.primary} /> : null}
               </FastPressable>
             );
@@ -82,8 +90,9 @@ function SheetSelect<T extends string>({ value, options, onChange, title, placeh
 function PopupSelect<T extends string>({ value, options, onChange, title, placeholder = 'Выберите', style, disabled, searchable, createOption }: SelectProps<T>) {
   const selected = options.find((option) => option.value === value);
   const search = !!createOption || (searchable ?? options.length > 12);
+  const rowHeight = options.some(({ detail }) => detail) ? 48 : 36;
   return <AnchoredDropdown label={title ?? placeholder} disabled={disabled} buttonStyle={[styles.control, style]}
-    width={search ? 260 : 160} height={Math.min(search ? 290 : 256, (search ? 44 : 0) + Math.max(1, options.length + (createOption ? 1 : 0)) * 36 + 12)}
+    width={search ? 260 : 160} height={Math.min(search ? 290 : 256, (search ? 44 : 0) + Math.max(1, options.length + (createOption ? 1 : 0)) * rowHeight + 12)}
     trigger={(open) => <>
       <Text style={[styles.popupValue, !selected && styles.placeholder]} numberOfLines={1} translate={selected?.translate !== false}>
         {selected?.label ?? placeholder}
@@ -101,26 +110,30 @@ function SelectOptions<T extends string>({ value, options, search, onChoose, cre
   value: T; options: SelectOption<T>[]; search: boolean; onChoose: (value: T) => void; createOption?: SelectCreateOption;
 }) {
   const [query, setQuery] = useState('');
-  const visible = options.filter((option) => selectSearchMatches(option, query));
+  const visible = options.filter((option) => selectSearchMatches({ ...option, searchText: [option.searchText, option.detail].filter(Boolean).join(' ') }, query));
   const name = query.trim();
+  const createLabel = createOption?.label ? createOption.label(name) : '+ Добавить ингредиент';
   return <>
     {search && <TextInput value={query} onChangeText={setQuery} style={styles.search}
       placeholder="Поиск" accessibilityLabel="Поиск в списке" autoCorrect={false} maxLength={160} />}
     <FlatList keyboardShouldPersistTaps="handled" data={visible}
       keyExtractor={(option) => option.value}
       ListEmptyComponent={<Text style={styles.empty} translate>{query ? 'Ничего не найдено' : 'Нет доступных вариантов'}</Text>}
-      ListFooterComponent={createOption ? <FastPressable accessibilityRole="button"
+      ListFooterComponent={createOption && createLabel ? <FastPressable accessibilityRole="button"
         style={styles.popupOption} onPress={() => createOption.onCreate(name)}>
         <Text style={styles.optionTextActive} translate={!createOption.label}>
-          {createOption.label?.(name) ?? '+ Добавить ингредиент'}
+          {createLabel}
         </Text>
       </FastPressable> : null}
       renderItem={({ item }) => {
         const selected = item.value === value;
-        return <FastPressable accessibilityRole="button" accessibilityState={{ selected }}
-          style={[styles.popupOption, selected && styles.optionActive]} onPress={() => onChoose(item.value)}>
-          <Text numberOfLines={1} translate={item.translate !== false}
-            style={[styles.popupOptionText, selected && styles.optionTextActive]}>{item.label}</Text>
+        return <FastPressable accessibilityRole="button" accessibilityState={{ selected, disabled: !!item.disabled }}
+          style={[styles.popupOption, selected && styles.optionActive]} disabled={item.disabled} onPress={() => onChoose(item.value)}>
+          <View style={styles.optionContent}>
+            <Text numberOfLines={1} translate={item.translate !== false}
+              style={[styles.popupOptionText, selected && styles.optionTextActive, item.disabled && styles.optionDisabled]}>{item.label}</Text>
+            {item.detail ? <Text numberOfLines={1} style={styles.optionDetail}>{item.detail}</Text> : null}
+          </View>
           {selected && <PwaIcon name="check" size={16} color={colors.primary} />}
         </FastPressable>;
       }} />
@@ -143,6 +156,9 @@ const styles = StyleSheet.create({
   value: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary },
   popupValue: { flexShrink: 1, fontSize: fontSize.sm, color: colors.textPrimary },
   placeholder: { color: colors.textLight },
+  optionContent: { flex: 1, minWidth: 0 },
+  optionDetail: { fontSize: fontSize.xs, color: colors.textMuted },
+  optionDisabled: { color: colors.textMuted },
   option: {
     flexDirection: 'row',
     alignItems: 'center',

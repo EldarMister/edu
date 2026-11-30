@@ -19,6 +19,7 @@ function load(file) {
 }
 const counts = load('utils/warehouseDocumentForm.ts');
 const form = load('utils/warehouseWriteoffForm.ts');
+const { documentStockShortages } = load('utils/warehouseStockShortages.ts');
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 test('partial count draft preserves selected uncounted rows and an explicit zero', () => {
@@ -35,6 +36,21 @@ test('clearing a saved count remains null; invalid values and empty submissions 
   for (const value of ['-1', 'Infinity', '1e3', '2..3', 'abc']) assert.equal(counts.documentQuantities([{ ingredientId: 'x', value }], true).valid, false, value);
   assert.equal(counts.documentQuantities([], true).canSubmit, false);
   assert.equal(counts.documentQuantities([{ ingredientId: 'x', value: '0' }], false).valid, false);
+});
+
+test('stock warnings aggregate matching units and convert deficits to the balance unit', () => {
+  const catalogue = [{ id: 'rice', name: 'Рис', unit: 'кг', stockBase: 1000 }];
+  const demands = [
+    { ingredientId: 'rice', quantity: 0.4, unit: 'kg' },
+    { ingredientId: 'rice', quantity: 625, unit: 'г.' },
+    { ingredientId: 'rice', quantity: 5, unit: 'l' },
+    { ingredientId: 'missing', quantity: 5, unit: 'kg' },
+    { ingredientId: 'rice', quantity: -10, unit: 'g' },
+  ];
+  assert.deepEqual(plain(documentStockShortages(catalogue, demands)), [
+    { ingredientId: 'rice', name: 'Рис', unit: 'кг', available: 1, requested: 1.025, deficit: 0.025 },
+  ]);
+  assert.deepEqual(plain(documentStockShortages(catalogue, [{ ingredientId: 'rice', quantity: 1, unit: 'kg' }])), []);
 });
 
 test('registry uses accounting date, then posting, then creation date', () => {

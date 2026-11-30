@@ -7,6 +7,7 @@ import { Button } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useAdminOrderDetails } from '@/services/api/admin';
+import { useStockDocument } from '@/services/api/stockDocuments';
 import type { WarehouseLocation, WarehouseReportMovementRow } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
 import { OrderDetailsModal } from './OrderDetailsModal';
@@ -20,13 +21,13 @@ import { WarehouseWorkspace } from './WarehouseWorkspace';
 
 type Movement = Pick<WarehouseReportMovementRow, 'sourceType' | 'sourceId' | 'documentLabel'>;
 type Permission = ReturnType<typeof usePermissions>;
-const linkedSources = ['inventory', 'writeoff', 'transfer', 'processing', 'production', 'supplier_return'];
+const linkedSources = ['inventory', 'writeoff', 'transfer', 'processing', 'production', 'supplier_return', 'document'];
 
 function canOpenSource(movement: Movement, { canSection, canAction }: Permission) {
   if (!movement.sourceId || !movement.sourceType) return false;
   if (movement.sourceType === 'order') return canSection('orders');
   if (!canSection('warehouse')) return false;
-  if (movement.sourceType === 'purchase') return canAction('warehouseReceive') && canAction('warehouseCosts');
+  if (movement.sourceType === 'purchase') return canAction('warehouseCosts');
   return linkedSources.includes(movement.sourceType);
 }
 
@@ -58,6 +59,8 @@ export function MovementSourcePage({ movement, locations, onClose }: {
       return <ProductionBatchPage id={id} locations={locations} onClose={onClose} />;
     case 'transfer':
       return <WarehouseTransferForm documentId={id} locations={locations} onClose={onClose} />;
+    case 'document':
+      return <DocumentSource id={id} locations={locations} onClose={onClose} />;
     case 'inventory':
     case 'writeoff':
       return <DocumentSheet id={id} locations={locations} onClose={onClose} />;
@@ -66,6 +69,20 @@ export function MovementSourcePage({ movement, locations, onClose }: {
     default:
       return null;
   }
+}
+
+function DocumentSource({ id, locations, onClose }: { id: string; locations: WarehouseLocation[]; onClose: () => void }) {
+  const query = useStockDocument(id);
+  const document = query.data;
+  if (!document) return <WarehouseWorkspace title="Документ" onClose={onClose} pending={query.isPending}>
+    {query.isError ? <View style={styles.content}>
+      <Text style={styles.error} accessibilityRole="alert">{apiError(query.error)}</Text>
+      <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />
+    </View> : null}
+  </WarehouseWorkspace>;
+  if (document.kind === 'transfer') return <WarehouseTransferForm documentId={id} locations={locations} onClose={onClose} />;
+  if (document.kind === 'supplier_return') return <WarehouseSupplierReturnForm documentId={id} locations={locations} onClose={onClose} />;
+  return <DocumentSheet id={id} locations={locations} onClose={onClose} />;
 }
 
 function OrderSource({ id, onClose }: { id: string; onClose: () => void }) {

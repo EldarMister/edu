@@ -194,7 +194,7 @@ export interface PurchasesOverview {
 
 export type StockMovementType = 'purchase' | 'sale' | 'return' | 'correction' | 'cancel' | 'inventory' | 'writeoff'
   | 'transfer' | 'supplier_return' | 'production' | 'processing';
-export type StockMovementSource = 'purchase' | 'order' | 'manual' | 'inventory' | 'writeoff'
+export type StockMovementSource = 'purchase' | 'order' | 'manual' | 'inventory' | 'writeoff' | 'document'
   | 'transfer' | 'supplier_return' | 'production' | 'processing';
 
 export interface StockMovement {
@@ -546,8 +546,8 @@ interface WarehousePage<T> {
   pageSize: number;
 }
 
-export function useIngredientSupplies(id: string, warehouseId?: string, page = 1, pageSize = 20, enabled = true) {
-  const qs = queryOptions({ warehouseId, page, pageSize });
+export function useIngredientSupplies(id: string, warehouseId?: string, page = 1, pageSize = 20, enabled = true, warehouseIds?: string) {
+  const qs = queryOptions({ warehouseId, warehouseIds, page, pageSize });
   return useQuery({
     queryKey: [...KEY, 'ingredients', 'supplies', id, qs],
     queryFn: () => get<WarehousePage<IngredientSupply> & { total: number }>(

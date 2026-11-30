@@ -8,6 +8,7 @@ export interface InvoiceLine {
   quantity: number | null;
   price: number | null;
   total: number | null;
+  details?: string;
   tax?: { rate: number | null; amount: number | null; totalWithTax: number | null; needsReview: boolean };
 }
 export interface InvoicePreview {
