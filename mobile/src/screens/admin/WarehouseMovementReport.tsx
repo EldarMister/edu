@@ -1,6 +1,6 @@
 import { useColumnPreference } from '@/hooks/useColumnPreference';
-import React, { Fragment, useState } from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import React, { Fragment, useRef, useState } from 'react';
+import { PanResponder, StyleSheet, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
@@ -25,14 +25,15 @@ import { WarehouseWorkbook } from './WarehouseWorkbook';
 const summaryPageSize = 50;
 const detailPageSize = 20;
 const kindLabels: Record<WarehouseItemKind, string> = {
-  raw: 'Ингредиент', beverage: 'Товар', goods: 'Товар',
-  preparation: 'Полуфабрикат', prepared_dish: 'Заготовленное блюдо', consumable: 'Расходник',
+  raw: 'Ингредиент', beverage: 'Напиток', goods: 'Товар',
+  preparation: 'Полуфабрикат', prepared_dish: 'Готовое блюдо', consumable: 'Расходник',
 };
 const kindOptions: SelectOption<WarehouseItemKind>[] = [
   { value: 'raw', label: 'Ингредиент' },
   { value: 'goods', label: 'Товар' },
+  { value: 'beverage', label: 'Напиток' },
   { value: 'preparation', label: 'Полуфабрикат' },
-  { value: 'prepared_dish', label: 'Заготовленное блюдо' },
+  { value: 'prepared_dish', label: 'Готовое блюдо' },
   { value: 'consumable', label: 'Расходник' },
 ];
 const price = (value: number | null | undefined) => value == null ? '—' : balanceMoney(value);
@@ -51,6 +52,44 @@ const metrics = [
 ];
 const columnOptions = [{ value: 'kind', label: 'Тип' }, ...metrics];
 const defaultColumns = columnOptions.map(({ value }) => value);
+const defaultWidths: string[] = [];
+const minWidth = (column: string) => column === 'name' ? 160 : 76;
+const maxWidth = 640;
+const clampWidth = (width: number, column: string) => Math.max(minWidth(column), Math.min(maxWidth, Math.round(width)));
+
+function MovementColumnHandle(props: {
+  column: string; label: string; width: number;
+  onResize: (next: number) => void; onSave: (next: number) => void; onCancel: () => void;
+}) {
+  const current = useRef(props);
+  current.current = props;
+  const start = useRef(props.width);
+  const [responder] = useState(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderGrant: () => {
+      start.current = current.current.width;
+      current.current.onResize(start.current);
+    },
+    onPanResponderMove: (_, { dx }) => current.current.onResize(clampWidth(start.current + dx, current.current.column)),
+    onPanResponderRelease: (_, { dx }) => {
+      if (dx === 0) current.current.onCancel();
+      else current.current.onSave(clampWidth(start.current + dx, current.current.column));
+    },
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderTerminate: () => current.current.onCancel(),
+  }));
+  return <View {...responder.panHandlers} style={styles.resizeHandle} accessible accessibilityRole="adjustable"
+    accessibilityLabel={'Изменить ширину столбца «' + props.label + '»'}
+    accessibilityValue={{ min: minWidth(props.column), max: maxWidth, now: props.width }}
+    accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+    onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+      if (actionName === 'increment' || actionName === 'decrement') {
+        props.onSave(clampWidth(props.width + (actionName === 'increment' ? 16 : -16), props.column));
+      }
+    }}>
+    <View style={styles.resizeLine} />
+  </View>;
+}
 type NameCondition = NonNullable<WarehouseReportFilter<'movement_summary'>['nameCondition']>;
 const nameConditions: SelectOption<NameCondition>[] = [
   { value: 'equals', label: 'Равно' }, { value: 'notEquals', label: 'Не равно' },
@@ -187,6 +226,8 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [warehouses, setWarehouses] = useState<string[]>(() => warehouseId ? [warehouseId] : []);
   const [columns, setColumns] = useColumnPreference('warehouse-movements', defaultColumns);
+  const [savedWidths, saveWidths] = useColumnPreference('warehouse-movement-widths', defaultWidths);
+  const [resizing, setResizing] = useState<{ column: string; width: number }>();
   const [movement, setMovement] = useState<'' | 'true' | 'false'>('');
   const [nameCondition, setNameCondition] = useState<NameCondition | ''>('');
   const [nameValue, setNameValue] = useState('');
@@ -205,7 +246,7 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
     warehouseIds: warehouses.length > 1 ? warehouses : undefined };
   const filters: WarehouseReportFilter<'movement_summary'> = {
     view: 'movement_summary', ...scope, ...range, search: search.trim() || undefined,
-    kinds: kinds.includes('goods') ? [...kinds, 'beverage'] : kinds,
+    kinds,
     categories: selectedCategories, onlyWithMovement: movement === 'true', nameSort: sort,
     nameCondition: nameCondition || undefined,
     nameValue: nameCondition && nameCondition !== 'empty' && nameCondition !== 'notEmpty' ? nameValue.trim() || undefined : undefined,
@@ -213,6 +254,19 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
   const report = useWarehouseReport({ ...filters, page, pageSize: summaryPageSize }, rangeReady);
   const visibleMetrics = metrics.filter(({ value }) => columns.includes(value));
   const showKind = columns.includes('kind');
+  const storedWidths = new Map(savedWidths.map((entry) => { const [column, value] = entry.split(':'); return [column, Number(value)]; }));
+  function widthFor(column: string) {
+    if (resizing?.column === column) return resizing.width;
+    const saved = storedWidths.get(column);
+    if (saved != null && Number.isFinite(saved) && saved >= minWidth(column) && saved <= maxWidth) return saved;
+    return column === 'name' ? 205 : column === 'kind' ? 105 : 110;
+  }
+  function resizeHandle(column: string, label: string) {
+    if (!columns.length) return null;
+    return <MovementColumnHandle column={column} label={label} width={widthFor(column)}
+      onResize={(width) => setResizing({ column, width })} onCancel={() => setResizing(undefined)}
+      onSave={(width) => { saveWidths([...savedWidths.filter((entry) => !entry.startsWith(column + ':')), column + ':' + width]); setResizing(undefined); }} />;
+  }
   function refreshFilters() { setPage(1); setExpanded([]); }
   function changePeriod(preset: WarehousePeriod, from = '', to = '') {
     setPeriod(preset);
@@ -234,7 +288,7 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
     <WorkspaceHeaderActions>
       <WarehouseColumnButton columns={['name', ...columns]} available={['name', ...defaultColumns]} resetColumns={['name', ...defaultColumns]}
         label={(key) => columnOptions.find(({ value }) => value === key)?.label ?? 'Название'}
-        onChange={(keys) => setColumns(keys.filter((key) => key !== 'name'))} />
+        onChange={(keys) => setColumns(keys.filter((key) => key !== 'name'))} onReset={() => saveWidths([])} />
       {canAction('exportReports') ? <WarehouseWorkbook iconOnly label="Экспорт в Excel"
         url={movementWorkbookUrl(filters, ['name', ...columns])}
         filename={range.from && range.to ? `Движение-продуктов-${range.from}-${range.to}.xlsx` : 'Движение-продуктов.xlsx'}
@@ -278,10 +332,10 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
           <Text style={styles.linkText}>Название {sort === 'asc' ? '↑' : '↓'}</Text>
         </FastPressable> : null}
       </View>
-      {(search || period !== 'week' || kinds.length > 0 || selectedCategories.length > 0 || warehouses.length > 0 || movement || nameCondition || sort !== 'asc' || columns.length !== defaultColumns.length) && (
+      {(search || period !== 'week' || kinds.length > 0 || selectedCategories.length > 0 || warehouses.length > 0 || movement || nameCondition || sort !== 'asc' || columns.length !== defaultColumns.length || savedWidths.length > 0) && (
         <FastPressable accessibilityRole="button" style={[styles.linkControl, styles.reset]} onPress={() => {
           setSearch(''); setPeriod('week'); setCustom({ from: '', to: '' }); setKinds([]); setSelectedCategories([]); setWarehouses([]);
-          setMovement(''); setNameCondition(''); setNameValue(''); setSort('asc'); setColumns(defaultColumns); refreshFilters();
+          setMovement(''); setNameCondition(''); setNameValue(''); setSort('asc'); setColumns(defaultColumns); saveWidths([]); refreshFilters();
         }}>
           <Text style={styles.linkText} translate>Сбросить всё</Text>
         </FastPressable>
@@ -293,28 +347,37 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
         <Text style={styles.error}>{apiError(report.error)}</Text>
         <Button title="Повторить" variant="secondary" size="md" onPress={() => void report.refetch()} />
       </View> : <>
-        <ScrollView horizontal={wide} scrollEnabled={wide}>
-          <View style={wide ? [styles.wideTable, { width: 205 + (showKind ? 105 : 0) + visibleMetrics.length * 110 }] : styles.narrowTable}>
+        <ScrollView horizontal={wide} scrollEnabled={wide && !resizing}>
+          <View style={wide ? [styles.wideTable, { width: ['name', ...columns].reduce((total, column) => total + widthFor(column), 0) }] : styles.narrowTable}>
             {wide && <View style={[styles.headers, styles.tableHeader]}>
-              <FastPressable accessibilityRole="button" style={styles.name}
-                accessibilityLabel={sort === 'asc' ? 'Сортировать по названию по убыванию' : 'Сортировать по названию по возрастанию'}
-                onPress={() => { setSort(sort === 'asc' ? 'desc' : 'asc'); refreshFilters(); }}>
-                <Text style={styles.tableHeading}>Название {sort === 'asc' ? '↑' : '↓'}</Text>
-              </FastPressable>
-              {showKind && <Text style={[styles.kind, styles.tableHeading]} translate>Тип</Text>}
-              {visibleMetrics.map(({ label }) => <Text key={label} style={[styles.metric, styles.tableHeading]} translate>{label}</Text>)}
+              <View style={[styles.headerCell, { width: widthFor('name') }]}>
+                <FastPressable accessibilityRole="button" style={styles.name}
+                  accessibilityLabel={sort === 'asc' ? 'Сортировать по названию по убыванию' : 'Сортировать по названию по возрастанию'}
+                  onPress={() => { setSort(sort === 'asc' ? 'desc' : 'asc'); refreshFilters(); }}>
+                  <Text style={styles.tableHeading}>Название {sort === 'asc' ? '↑' : '↓'}</Text>
+                </FastPressable>
+                {resizeHandle('name', 'Название')}
+              </View>
+              {showKind ? <View style={[styles.headerCell, { width: widthFor('kind') }]}>
+                <Text style={styles.tableHeading} translate>Тип</Text>
+                {resizeHandle('kind', 'Тип')}
+              </View> : null}
+              {visibleMetrics.map(({ value, label }) => <View key={value} style={[styles.headerCell, { width: widthFor(value) }]}>
+                <Text numberOfLines={2} style={[styles.metric, styles.tableHeading]} translate>{label}</Text>
+                {resizeHandle(value, label)}
+              </View>)}
             </View>}
             {report.data.rows.map((row) => <View key={row.id} style={wide ? undefined : styles.article}>
               <FastPressable accessibilityRole="button" accessibilityState={{ expanded: expanded.includes(row.id) }} accessibilityLabel={row.name}
                 onPress={() => setExpanded((current) => current.includes(row.id) ? current.filter((id) => id !== row.id) : [...current, row.id])} style={wide ? styles.record : styles.articleTitle}>
                 <View style={wide ? styles.headers : styles.group}>
-                  <View style={[styles.group, wide ? styles.name : styles.documentName,
+                  <View style={[styles.group, wide ? [styles.name, { width: widthFor('name') }] : styles.documentName,
                     wide && expanded.includes(row.id) && styles.expandedName]}>
                     <PwaIcon name={expanded.includes(row.id) ? 'chevronDown' : 'chevronRight'} size={16} color={colors.textMuted} />
                     <Text numberOfLines={1} style={[styles.label, styles.documentName]}>{row.name}</Text>
                   </View>
-                  {wide && showKind && <Text style={[styles.kind, styles.body]} translate>{kindLabels[row.kind] ?? row.kind}</Text>}
-                  {wide && visibleMetrics.map(({ label, get }) => <Text key={label} style={[styles.metric, styles.body]}>{get(row)}</Text>)}
+                  {wide && showKind && <Text style={[styles.body, { width: widthFor('kind') }]} translate>{kindLabels[row.kind] ?? row.kind}</Text>}
+                  {wide && visibleMetrics.map(({ value, get }) => <Text key={value} style={[styles.metric, styles.body, { width: widthFor(value) }]}>{get(row)}</Text>)}
                 </View>
               </FastPressable>
               {!wide && (showKind || visibleMetrics.length > 0) ? <View style={styles.cardMetrics}>
@@ -327,14 +390,21 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
               {expanded.includes(row.id) && <Detail key={`${row.id}:${range.from}:${range.to}`} row={row} {...scope} {...range}
                 onOpenJournal={() => setJournal(row)} onOpenSource={setSource} />}
             </View>)}
+            {wide ? <View style={[styles.headers, styles.tableFooter]}>
+              <Text style={[styles.figure, styles.name, { width: widthFor('name') }]} translate>Всего</Text>
+              {showKind ? <View style={{ width: widthFor('kind') }} /> : null}
+              {visibleMetrics.map(({ value }) => <Text key={value} style={[styles.figure, styles.metric, { width: widthFor(value) }]}>
+                {value === 'openingValue' || value === 'closingValue' ? price(report.data[value]) : ''}
+              </Text>)}
+            </View> : null}
             {!report.data.rows.length && <Text style={[styles.muted, styles.empty]} translate>По выбранным условиям продуктов нет.</Text>}
           </View>
         </ScrollView>
-        {columns.includes('openingValue') && <View style={styles.total}>
+        {!wide && columns.includes('openingValue') && <View style={styles.total}>
           <Text style={styles.figure} translate>Начальная стоимость</Text>
           <Text style={styles.figure}>{price(report.data.openingValue)}</Text>
         </View>}
-        {columns.includes('closingValue') && <View style={styles.total}>
+        {!wide && columns.includes('closingValue') && <View style={styles.total}>
           <Text style={styles.figure} translate>Итоговая стоимость</Text>
           <Text style={styles.figure}>{price(report.data.closingValue)}</Text>
         </View>}
@@ -368,12 +438,15 @@ const styles = StyleSheet.create({
   documentDate: { width: 142 },
   headers: { flexDirection: 'row', alignItems: 'center' },
   tableHeader: { minHeight: 48, backgroundColor: colors.background },
+  tableFooter: { minHeight: 48, backgroundColor: colors.background, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   wideTable: { width: 1190 },
   narrowTable: { flex: 1, width: '100%' },
-  name: { width: 205, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  name: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   expandedName: { backgroundColor: '#F1F6FF' },
-  kind: { width: 105 },
-  metric: { width: 110, textAlign: 'right', paddingHorizontal: spacing.sm, fontVariant: ['tabular-nums'] },
+  metric: { textAlign: 'right', paddingHorizontal: spacing.sm, fontVariant: ['tabular-nums'] },
+  headerCell: { minHeight: 48, justifyContent: 'center', paddingRight: spacing.sm },
+  resizeHandle: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 18, alignItems: 'flex-end', justifyContent: 'center' },
+  resizeLine: { height: 24, width: 1, backgroundColor: colors.border },
   record: { minHeight: 48, justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   article: { padding: spacing.lg, gap: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   articleTitle: { minHeight: 24, justifyContent: 'center' },

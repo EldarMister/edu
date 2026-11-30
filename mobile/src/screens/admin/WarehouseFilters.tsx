@@ -73,13 +73,13 @@ export function WarehouseFilters({ view, filters }: { view: string; filters: War
 }
 
 /** PWA ColumnButton + WarehouseColumnSettings: the first column is required. */
-export function WarehouseColumnButton<Key extends string>({ columns, available, resetColumns, label, onChange }: {
-  columns: Key[]; available: Key[]; resetColumns: Key[]; label: (key: Key) => string; onChange: (columns: Key[]) => void;
+export function WarehouseColumnButton<Key extends string>({ columns, available, resetColumns, label, onChange, onReset }: {
+  columns: Key[]; available: Key[]; resetColumns: Key[]; label: (key: Key) => string; onChange: (columns: Key[]) => void; onReset?: () => void;
 }) {
   const [required] = available;
   return <AnchoredDropdown label="Отображать столбцы" buttonStyle={styles.trigger} width={270} height={Math.min(420, 96 + available.length * 36)}
     trigger={() => <PwaIcon name="columns" size={18} color={colors.textPrimary} />}>
-    {() => <CheckPopover title="Отображать столбцы" onReset={() => onChange(resetColumns)}>
+    {() => <CheckPopover title="Отображать столбцы" onReset={() => { onChange(resetColumns); onReset?.(); }}>
       {available.map((key) => <CheckRow key={key} label={label(key)} checked={columns.includes(key)} disabled={key === required}
         onToggle={() => onChange(available.filter((column) => column === key ? !columns.includes(key) : columns.includes(column)))} />)}
     </CheckPopover>}
