@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FloorPlan, FLOOR_COLUMNS, FLOOR_MAX_ROWS, FLOOR_MIN_SIZE, layoutFloorTables } from '@/components/FloorPlan';
 import { apiError } from '@/lib/api';
+import { BrandLogo } from '@/components/BrandLogo';
 import { tableLabel } from '@/lib/format';
 import { TABLE_STATUS } from '@/lib/status';
 import type { FloorPlanTable, TableStatus } from '@/types';
@@ -16,42 +17,75 @@ const DRAG_THRESHOLD_PX = 8;
 
 const PREVIEW_LEGEND: TableStatus[] = ['free', 'occupied', 'accepted', 'ready', 'waiting_payment'];
 
-/** How the waiter sees this hall on a phone, updated live while the layout is edited. */
-function HallPhonePreview({ hall, placements, selectedId, onSelect }: {
+const PREVIEW_NAV = [
+  { label: 'Столы', d: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
+  { label: 'Меню', d: 'M4 6h16M4 12h16M4 18h10' },
+  { label: 'Заказы', d: 'M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01' },
+  { label: 'Профиль', d: 'M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21c0-4 4-6 8-6s8 2 8 6' },
+];
+
+/** The waiter's "Выбор стола" screen on a phone, updated live while the layout is edited. */
+function HallPhonePreview({ halls, hall, placements, selectedId, hallsLocked, onSelect, onSelectHall }: {
+  halls: AdminHall[];
   hall: AdminHall;
   placements: FloorPlanTable[];
   selectedId: string;
+  hallsLocked: boolean;
   onSelect: (id: string) => void;
+  onSelectHall: (id: string) => void;
 }) {
   const tables = new Map(hall.tables.map((table) => [table.id, table]));
+  // Waiters only see active halls; a disabled hall being edited is still shown so the preview isn't empty.
+  const waiterHalls = halls.filter((entry) => entry.isActive || entry.id === hall.id);
   return <aside className="hall-phone-preview hidden min-w-0 flex-col items-center gap-3 border-l border-border p-4 xl:flex" aria-label="Предпросмотр на телефоне">
     <p className="self-start text-sm font-semibold">Предпросмотр на телефоне</p>
     <div className="hall-phone-frame">
       <div className="hall-phone-screen">
         <div className="hall-phone-status" aria-hidden="true"><span>9:41</span><span className="hall-phone-notch" /><span>100%</span></div>
-        <div className="flex items-center gap-2 px-3 pb-2 pt-1">
-          <span className="rounded-full bg-primary px-3 py-1 text-xs font-medium text-white">{hall.name}</span>
-          {!hall.isActive && <span className="text-[11px] text-text-muted">отключён</span>}
+        <header className="flex shrink-0 items-center justify-between border-b border-border bg-white px-3 py-2.5">
+          <BrandLogo className="!h-7" />
+          <span className="h-2.5 w-2.5 rounded-full bg-success" aria-hidden="true" />
+        </header>
+        <div className="flex min-h-0 flex-1 flex-col px-3 pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xl font-semibold">Выбор стола</h3>
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-text-muted opacity-60">
+              <IconEdit className="h-4 w-4" /> Редактировать
+            </span>
+          </div>
+          <div className="no-scrollbar mt-3 flex shrink-0 gap-2 overflow-x-auto">
+            {waiterHalls.map((entry) => <button key={entry.id} type="button" tabIndex={-1} disabled={hallsLocked}
+              className={`shrink-0 rounded-lg px-3.5 py-2 text-sm font-medium ${entry.id === hall.id
+                ? 'bg-primary text-white' : 'border border-border bg-white text-text-secondary'}`}
+              onClick={() => onSelectHall(entry.id)}>{entry.name}</button>)}
+          </div>
+          <div className="hall-phone-map mt-3 min-h-0 flex-1 overflow-auto rounded-2xl border border-border bg-white p-2">
+            {placements.length ? <FloorPlan fit placements={placements} renderTable={(placement, style) => {
+              const table = tables.get(placement.tableId);
+              if (!table) return null;
+              const selected = placement.tableId === selectedId;
+              const name = placement.label?.trim() || tableLabel(table);
+              return <button key={placement.tableId} type="button" style={style} tabIndex={-1}
+                className="floor-plan-table flex-col gap-0.5 overflow-hidden px-1" data-shape={placement.shape} data-selected={selected}
+                aria-label={name} title={name} onClick={() => onSelect(placement.tableId)}>
+                {!selected && <span className={`absolute right-[15%] top-[15%] h-2 w-2 shrink-0 rounded-full ${TABLE_STATUS[table.status].dot}`} />}
+                <span className="floor-plan-table-number max-w-full truncate font-semibold">{placement.label?.trim() || table.name || table.number}</span>
+              </button>;
+            }} /> : <p className="p-3 text-sm text-text-muted">В этом зале пока нет столов</p>}
+          </div>
+          <div className="no-scrollbar mt-3 flex shrink-0 gap-3 overflow-x-auto border-t border-border py-2">
+            {PREVIEW_LEGEND.map((status) => <span key={status} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-text-muted">
+              <span className={`h-2 w-2 rounded-full ${TABLE_STATUS[status].dot}`} />{TABLE_STATUS[status].label}
+            </span>)}
+          </div>
         </div>
-        <div className="hall-phone-map">
-          {placements.length ? <FloorPlan fit placements={placements} renderTable={(placement, style) => {
-            const table = tables.get(placement.tableId);
-            if (!table) return null;
-            const selected = placement.tableId === selectedId;
-            const name = placement.label?.trim() || tableLabel(table);
-            return <button key={placement.tableId} type="button" style={style} tabIndex={-1}
-              className="floor-plan-table flex-col gap-0.5 overflow-hidden px-1" data-shape={placement.shape} data-selected={selected}
-              aria-label={name} title={name} onClick={() => onSelect(placement.tableId)}>
-              {!selected && <span className={`absolute right-[15%] top-[15%] h-2 w-2 shrink-0 rounded-full ${TABLE_STATUS[table.status].dot}`} />}
-              <span className="floor-plan-table-number max-w-full truncate font-semibold">{placement.label?.trim() || table.name || table.number}</span>
-            </button>;
-          }} /> : <p className="p-3 text-xs text-text-muted">В этом зале пока нет столов</p>}
-        </div>
-        <div className="no-scrollbar flex shrink-0 gap-2.5 overflow-x-auto border-t border-border px-3 py-2">
-          {PREVIEW_LEGEND.map((status) => <span key={status} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[10px] text-text-muted">
-            <span className={`h-1.5 w-1.5 rounded-full ${TABLE_STATUS[status].dot}`} />{TABLE_STATUS[status].label}
+        <nav className="grid shrink-0 grid-cols-4 border-t border-border bg-white px-1 pb-3 pt-1.5" aria-hidden="true">
+          {PREVIEW_NAV.map((item, index) => <span key={item.label}
+            className={`mx-1 flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] ${index === 0 ? 'bg-[var(--edu-selected)] text-primary' : 'text-text-muted'}`}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d={item.d} /></svg>
+            {item.label}
           </span>)}
-        </div>
+        </nav>
       </div>
     </div>
   </aside>;
@@ -284,7 +318,8 @@ export function HallFloorPlanEditor({ halls, editable, onAddHall, onEditHall, on
           onClick={() => { setDraft(null); setError(''); }}>Отменить правки</button>
       </div>}
     </div>
-    {hall ? <HallPhonePreview hall={hall} placements={placements} selectedId={selectedId} onSelect={setSelectedId} />
+    {hall ? <HallPhonePreview halls={halls} hall={hall} placements={placements} selectedId={selectedId} hallsLocked={!!draft}
+      onSelect={setSelectedId} onSelectHall={chooseHall} />
       : <div className="hidden border-l border-border xl:block" />}
   </section>;
 }

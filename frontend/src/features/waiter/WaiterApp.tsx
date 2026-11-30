@@ -119,7 +119,9 @@ export function WaiterApp() {
   const user = useAuth((s) => s.user);
   const push = useNotifications((s) => s.push);
   const t = useT();
-  const { canAction, canOwnerOperation } = usePermissions();
+  const { canAction, canOwnerOperation, effectiveRole } = usePermissions();
+  // Waiters work from the bottom tabs only: no terminal functions (burger) menu.
+  const waiterRole = (effectiveRole ?? user?.role) === 'WAITER';
   const canCreateDelivery = canAction('createDeliveryOrders');
   const canTakePayment = canAction('acceptOrderPayments');
   const canPrintReceipts = canAction('printReceipts');
@@ -1141,7 +1143,7 @@ export function WaiterApp() {
         </div>
         <DesktopNav current={desktopView} onChange={(next) => changeTab(next)} />
         <div className="flex items-center gap-3">
-          <TerminalFunctionsButton open={functionsOpen} onOpen={() => setFunctionsOpen(true)} />
+          {!waiterRole && <TerminalFunctionsButton open={functionsOpen} onOpen={() => setFunctionsOpen(true)} />}
           <ConnectionStatus />
           <span className="hidden text-sm text-text-secondary sm:inline">{user?.name}</span>
         </div>
@@ -1181,6 +1183,7 @@ export function WaiterApp() {
                 </div>
                 {showRegister ? (wideLayout ? registerPanel : null) : <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
                   <OrdersList
+                    showTypeFilter={canCreateDelivery}
                     orders={orders}
                     onOpen={openExistingOrder}
                     onClaimQr={claimQr}
@@ -1211,6 +1214,7 @@ export function WaiterApp() {
             <Panel title={ordersHeading} action={ordersActions}>
               {showRegister ? (!wideLayout ? registerPanel : null) : <div className="no-scrollbar overflow-y-auto">
                 <OrdersList
+                    showTypeFilter={canCreateDelivery}
                   orders={orders}
                   onOpen={openExistingOrder}
                   onClaimQr={claimQr}
@@ -1321,7 +1325,7 @@ export function WaiterApp() {
         printing={printingReceipt || createPrintRequest.isPending}
       />}
 
-      {functionsOpen && <TerminalFunctions
+      {functionsOpen && !waiterRole && <TerminalFunctions
         onClose={() => setFunctionsOpen(false)}
         onArchive={orderArchiveOpen ? undefined : () => setOrderArchiveOpen(true)}
         onAllOrders={canViewAllOrders ? () => {

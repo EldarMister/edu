@@ -162,12 +162,7 @@
   background: #0b0b0d;
 }
 
-.hall-phone-map {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 0 10px 10px;
-}
+.hall-phone-map .floor-plan-scroll { border: 0; background: transparent; }
 
 /* Phones never apply the desktop table scale-up, so neither does the preview. */
 .hall-phone-preview .floor-plan-table { scale: none !important; }
