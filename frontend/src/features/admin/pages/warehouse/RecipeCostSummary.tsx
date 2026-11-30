@@ -1,6 +1,7 @@
 import { apiError } from '@/lib/api';
 import { money, taxRateLabel } from '@/lib/format';
 import { qty } from './api';
+import { PartialCost } from './PartialCost';
 import type { RecipePreview, useRecipePreview } from './recipe-preview-api';
 import { unitLabel } from './units';
 
@@ -22,6 +23,7 @@ export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true,
   const match = preview.data;
   const stockItem = match?.stockItem;
   const missing = stockItem ? match?.productionMissingCosts ?? match?.missingCosts : match?.missingCosts;
+  const partial = match?.partialFoodCost ?? null;
   const metrics = match && showPriceMetrics ? [
     { key: 'food', label: 'Фудкост', value: match.foodCostPercent, format: taxRateLabel },
     { key: 'markup', label: 'Наценка', value: match.markupPercent, format: taxRateLabel },
@@ -32,7 +34,8 @@ export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true,
     {showCosts && <dl className="flex flex-wrap gap-x-5 gap-y-2" aria-live="polite">
       <div><dt className="text-text-muted">{stockItem ? 'Себестоимость по складу' : 'Себестоимость'}</dt>
         <dd className="font-medium tabular-nums">{match?.foodCost == null
-          ? preview.pending ? 'Расчёт…' : match && !match.accountingConfigured ? 'Не настроена' : 'Не рассчитана'
+          ? preview.pending ? 'Расчёт…' : partial != null ? <PartialCost value={partial} missing={missing ?? []} format={money} />
+          : match && !match.accountingConfigured ? 'Не настроена' : 'Не рассчитана'
           : money(match.foodCost)}</dd></div>
       {metrics.map(({ key, label, value, format }) => <div key={key}>
         <dt className="text-text-muted">{label}</dt><dd className="font-medium tabular-nums">{format(value!)}</dd>
@@ -40,7 +43,9 @@ export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true,
     </dl>}
     {stockItem && <RecipeStockBasis stockItem={stockItem} />}
     {showCosts && showMissing && !!missing?.length && <p className="text-text-secondary" role="status">
-      Калькуляция неполная. Нет данных о себестоимости для {missing.join(', ')}.
+      {partial != null && match?.foodCost == null
+        ? <>* Посчитано без учёта: {missing.join(', ')} — по ним нет данных о себестоимости.</>
+        : <>Калькуляция неполная. Нет данных о себестоимости для {missing.join(', ')}.</>}
     </p>}
     {showError && preview.error && <p role="alert" className="text-danger">{apiError(preview.error)}{' '}
       <button type="button" className="underline" onClick={() => void preview.retry()}>Повторить расчёт</button></p>}

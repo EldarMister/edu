@@ -140,6 +140,7 @@ export interface Recipe {
   dishName: string;
   price: number;
   foodCost: number | null;
+  partialFoodCost?: number | null;
   marginPercent: number | null;
   items: RecipeItem[];
 }

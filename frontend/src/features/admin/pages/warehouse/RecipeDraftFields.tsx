@@ -13,6 +13,7 @@ import { displayedProcessingStages, lossFromAmounts, netFromLoss, pieceNetWeight
 import { RecipeProcessingFields } from './RecipeProcessingFields';
 import { QuantityInput, VolumeNetFields } from './RecipeQuantityInput';
 import { RecipeBatchPreview } from './RecipeBatchPreview';
+import { PartialCost } from './PartialCost';
 import { ALL_UNITS, unitLabel, unitsForType, type UnitCode } from './units';
 
 type NamedVariant = { id: string; name: string };
@@ -126,6 +127,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   const output = calculatedOutput ? recipeQuantity(calculatedOutput.amount, unitLabel(calculatedOutput.unit)) : null;
   const scaleCostToBatch = inputPortions > 1 && !previewVariant;
   const footerCost = scaleCostToBatch ? preview.data?.batch?.compositionCost : preview.data?.compositionFoodCost;
+  const footerPartial = scaleCostToBatch ? preview.data?.batch?.compositionPartialCost : preview.data?.compositionPartialCost;
   const totalLabel = scaleCostToBatch ? 'Итого на партию' : inputPortions > 1 ? 'Итого на порцию' : 'Итого';
   const addProduct = !disabled && !addingProduct && <button type="button" ref={addProductButton}
     className={(rows.length ? 'btn-ghost' : 'btn-secondary') + ' btn-md inline-flex items-center gap-1.5 text-primary'}
@@ -204,7 +206,8 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
             </td>
             {showCosts && <td className="text-right align-top max-xl:!px-0">
               {totalLabel}: <strong className="tabular-nums">{footerCost == null
-                ? preview.pending ? 'Расчёт…' : 'не рассчитано' : money(footerCost)}</strong>
+                ? preview.pending ? 'Расчёт…' : footerPartial != null ? <PartialCost value={footerPartial} missing={missingCosts} format={money} />
+                : 'не рассчитано' : money(footerCost)}</strong>
             </td>}
             <td className="max-xl:hidden" />
           </tr>
@@ -223,7 +226,9 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
     {preview.error && <p role="alert" className="text-sm text-danger">{apiError(preview.error)}{' '}
       <button type="button" className="underline" onClick={() => void preview.retry()}>Повторить расчёт</button></p>}
     {showCosts && missingCosts.length > 0 && <p role="status" className="text-sm text-warning">
-      Неполная калькуляция. Нет данных о себестоимости: {missingCosts.join(', ')}.
+      {footerCost == null && footerPartial != null
+        ? <>* Итог посчитан без учёта: {missingCosts.join(', ')} — по ним нет данных о себестоимости.</>
+        : <>Неполная калькуляция. Нет данных о себестоимости: {missingCosts.join(', ')}.</>}
     </p>}
     {newIngredientName !== undefined && <ItemCard compact defaultKind="raw" initialName={newIngredientName}
       onClose={() => setNewIngredientName(undefined)} onSaved={add} />}

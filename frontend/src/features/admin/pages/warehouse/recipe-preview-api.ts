@@ -42,6 +42,7 @@ export interface RecipePreview {
   batch?: {
     items: { ingredientId: string; stockWriteoffAmount: number; lineCost: number | null; lineCostForScaling?: number | null }[];
     compositionCost: number | null;
+    compositionPartialCost?: number | null;
   };
   stockItem: { id: string; name: string; unit: UnitCode; amount: number; warehouseName: string; kind: string } | null;
   output: { amount: number; unit: UnitCode } | null;
@@ -50,7 +51,10 @@ export interface RecipePreview {
   approximateOutput?: { amount: number; unit: UnitCode } | null;
   accountingConfigured: boolean;
   foodCost: number | null;
+  /** Sum of the priced items when some have no cost yet (foodCost stays null). */
+  partialFoodCost?: number | null;
   compositionFoodCost: number | null;
+  compositionPartialCost?: number | null;
   compositionCostForScaling: number | null;
   compositionMissingCosts: string[];
   ingredientCost: number | null;

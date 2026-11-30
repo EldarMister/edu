@@ -3,6 +3,7 @@ import { money } from '@/lib/format';
 import { apiError } from '@/lib/api';
 import { useRecipePreview, type RecipePreview, type RecipePreviewInput } from './recipe-preview-api';
 import { recipeQuantity } from './recipe-draft-values';
+import { PartialCost } from './PartialCost';
 import { unitLabel } from './units';
 
 interface BatchPanelProps {
@@ -28,6 +29,10 @@ export function RecipeBatchPanel({ preview, pending, input, showCosts }: BatchPa
   const batch = (fetchBatch ? batchPreview.data : preview)?.batch;
   const { items, output } = preview ?? {};
   const batchCost = portions === 1 ? preview?.compositionCostForScaling ?? preview?.compositionFoodCost : batch?.compositionCost;
+  const batchPartial = batchCost == null ? (portions === 1 ? preview?.compositionPartialCost : batch?.compositionPartialCost) ?? null : null;
+  const costText = (divisor: number) => batchCost != null ? money(batchCost / divisor)
+    : batchPartial != null ? <PartialCost value={batchPartial / divisor} missing={preview?.compositionMissingCosts ?? []} format={money} />
+    : 'Не рассчитана';
   const loading = pending || (fetchBatch && batchPreview.pending);
   const batchItems = new Map(batch?.items.map((item) => [item.ingredientId, item]));
 
@@ -47,9 +52,9 @@ export function RecipeBatchPanel({ preview, pending, input, showCosts }: BatchPa
               <dd className="font-medium tabular-nums">{output ? recipeQuantity(output.amount * portions, unitLabel(output.unit)) : 'Не указан'}</dd></div>
             {showCosts && <>
               <div><dt className="text-text-muted">Стоимость порции</dt>
-                <dd className="font-medium tabular-nums">{batchCost == null ? 'Не рассчитана' : money(batchCost / portions)}</dd></div>
+                <dd className="font-medium tabular-nums">{costText(portions)}</dd></div>
               <div><dt className="text-text-muted">Стоимость партии</dt>
-                <dd className="font-medium tabular-nums">{batchCost == null ? 'Не рассчитана' : money(batchCost)}</dd></div>
+                <dd className="font-medium tabular-nums">{costText(1)}</dd></div>
             </>}
           </dl>
           <table className="w-full table-fixed text-left">

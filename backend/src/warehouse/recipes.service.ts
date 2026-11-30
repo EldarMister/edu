@@ -156,11 +156,13 @@ export class RecipesService {
         !!directId || recipe.items.length > 0 || setCalculation?.response.accountingConfigured === true, tax);
       return { ...metrics, items: recipe.items, stockItem: direct?.stockItem ?? null,
         ...(batch && { batch: { compositionCost: recipeMetrics(null, batch.value, batch.items.length > 0).foodCost,
+          compositionPartialCost: recipeMetrics(null, batch.value, batch.items.length > 0).partialFoodCost,
           items: batch.items.map(({ ingredientId, stockWriteoffAmount, lineCost, lineCostForScaling }) => ({ ingredientId, stockWriteoffAmount, lineCost, lineCostForScaling })) } }),
         output: recipeOutput(dto.metadata ?? (ownRecipe ? variant?.recipeMetadata : dish?.recipeMetadata),
           recipe.output, composition, compositionVariantId),
         compositionOutput: recipe.output, approximateOutput: recipe.approximateOutput,
         compositionFoodCost: recipeMetrics(null, recipe.value, recipe.items.length > 0).foodCost, compositionMissingCosts: [...recipe.value.missing],
+        compositionPartialCost: recipeMetrics(null, recipe.value, recipe.items.length > 0).partialFoodCost,
         compositionCostForScaling: recipe.items.length && !recipe.value.missing.size ? Number(recipe.value.cost) : null,
         productionCost: direct ? metrics.foodCost : null, productionMissingCosts: direct ? [...direct.value.missing] : [] };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
@@ -188,11 +190,11 @@ export class RecipesService {
       for (const dish of dishes) {
         for (const variant of dish.variants.length ? dish.variants : [null]) {
           const { response } = await service.calculateSaved(dish, calculator, variant?.id);
-          const { price, foodCost, ingredientCost, packagingCost, foodCostPercent, markupPercent, marginAmount, marginPercent,
+          const { price, foodCost, partialFoodCost, ingredientCost, packagingCost, foodCostPercent, markupPercent, marginAmount, marginPercent,
             taxAmount, profit, missingCosts, costKnown, output, approximateOutput, warehouseName, stockItem, compositionFoodCost, productionCost } = response;
           rows.push({ dishId: dish.id, dishName: dish.name, categoryId: dish.categoryId, categoryName: dish.category.name,
             isSet: dish.isSet, catalogKind: dish.catalogKind, isActive: dish.isActive, variantId: variant?.id ?? null, variantName: variant?.name ?? null,
-            price, foodCost, ingredientCost, packagingCost, foodCostPercent, markupPercent, marginAmount, marginPercent, taxAmount,
+            price, foodCost, partialFoodCost, ingredientCost, packagingCost, foodCostPercent, markupPercent, marginAmount, marginPercent, taxAmount,
             profit, missingCosts, costKnown, output, approximateOutput: output ? null : approximateOutput ?? null,
             warehouseName, stockItem, compositionFoodCost, productionCost });
         }
@@ -291,6 +293,7 @@ export class RecipesService {
       productionCost: direct ? metrics.foodCost : null, productionMissingCosts: direct ? [...value.missing] : [],
       compositionFoodCost: recipeMetrics(null, composition.value, composition.items.length > 0).foodCost,
       compositionMissingCosts: [...composition.value.missing],
+      compositionPartialCost: recipeMetrics(null, composition.value, composition.items.length > 0).partialFoodCost,
     } };
   }
 

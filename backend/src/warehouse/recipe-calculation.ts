@@ -46,6 +46,8 @@ export function recipeMetrics(price: Prisma.Decimal | null, value: Valuation, co
   return {
     price: displayedPrice?.toNumber() ?? null,
     foodCost: displayedCost?.toNumber() ?? null,
+    // Poster counts an unpriced item as 0; we show that sum too, but only next to the list of what it leaves out.
+    partialFoodCost: configured && !costKnown ? money(value.cost) : null,
     ingredientCost: costKnown ? money(value.cost.sub(value.packaging)) : null,
     packagingCost: costKnown ? money(value.packaging) : null,
     taxAmount: price == null ? null : money(amount),

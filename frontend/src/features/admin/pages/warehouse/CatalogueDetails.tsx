@@ -9,6 +9,7 @@ import { recipeProcessingLabel } from './RecipeProcessingFields';
 import { RecipeHistoryDrawer } from './RecipeHistoryDrawer';
 import { PreparationPrintButton } from './PreparationPrintButton';
 import { PreparationCost } from './PreparationCost';
+import { PartialCost } from './PartialCost';
 import { normalizeUnitLabel, unitLabel } from './units';
 import { recipeQuantity } from './recipe-draft-values';
 import { QueryState } from './WarehouseUi';
@@ -134,6 +135,8 @@ function DishRecipeDetails({ recipe, costs }: { recipe: Recipe; costs: boolean }
     : recipe.output;
   const hasDetails = !!stockItem || !!components?.length || !!items.length;
   const knownCost = (cost: number | null) => cost == null ? 'Не рассчитана' : money(cost);
+  const partial = foodCost == null ? recipe.partialFoodCost ?? null : null;
+  const totalCost = partial != null ? <PartialCost value={partial} missing={recipe.missingCosts ?? []} format={money} /> : knownCost(foodCost);
   return <>
     {stockItem ? <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
       <div><dt className="text-text-muted">Списывается при продаже</dt><dd className="font-medium">
@@ -142,7 +145,7 @@ function DishRecipeDetails({ recipe, costs }: { recipe: Recipe; costs: boolean }
           : stockItem.name}</dd></div>
       <div><dt className="text-text-muted">Склад</dt><dd>{stockItem.warehouseName ?? 'По маршруту блюда'}</dd></div>
       <div><dt className="text-text-muted">Количество</dt><dd>{recipeQuantity(stockItem.amount, normalizeUnitLabel(stockItem.unit))}</dd></div>
-      {costs && <div><dt className="text-text-muted">Себестоимость</dt><dd>{knownCost(foodCost)}</dd></div>}
+      {costs && <div><dt className="text-text-muted">Себестоимость</dt><dd>{totalCost}</dd></div>}
     </dl> : components?.length ? <div className="overflow-x-auto">
       <table className="poster-table poster-catalogue-detail-table w-full min-w-[400px]">
         <thead><tr><th scope="col">Блюдо в сете</th><th scope="col" className="text-right">Количество</th>
@@ -154,7 +157,7 @@ function DishRecipeDetails({ recipe, costs }: { recipe: Recipe; costs: boolean }
           <td className="text-right tabular-nums">{item.quantity}</td>
           {costs && <td className="whitespace-nowrap text-right">{knownCost(item.foodCost)}</td>}
         </tr>)}</tbody>
-        {costs && <tfoot><tr><td colSpan={2}>Итого</td><td className="whitespace-nowrap text-right">{knownCost(foodCost)}</td></tr></tfoot>}
+        {costs && <tfoot><tr><td colSpan={2}>Итого</td><td className="whitespace-nowrap text-right">{totalCost}</td></tr></tfoot>}
       </table>
     </div> : items.length ? <div className="overflow-x-auto">
       <table className="poster-table poster-catalogue-detail-table w-full min-w-[650px]">
@@ -176,11 +179,11 @@ function DishRecipeDetails({ recipe, costs }: { recipe: Recipe; costs: boolean }
         })}</tbody>
         {(costs || output) && <tfoot><tr><td colSpan={5}>
           {output ? `Выход ${recipeQuantity(output.amount, output.unit ? normalizeUnitLabel(output.unit) : '')}` : 'Итого'}
-        </td>{costs && <td className="whitespace-nowrap text-right">{knownCost(foodCost)}</td>}</tr></tfoot>}
+        </td>{costs && <td className="whitespace-nowrap text-right">{totalCost}</td>}</tr></tfoot>}
       </table>
     </div> : <p className="text-sm text-text-muted">Состав пока не задан.</p>}
     {hasDetails && costs && !!recipe.missingCosts?.length && <p className="mt-2 text-xs text-text-muted">
-      Нет данных для расчёта: {recipe.missingCosts.join(', ')}.</p>}
+      {partial != null ? '* Посчитано без учёта: ' : 'Нет данных для расчёта: '}{recipe.missingCosts.join(', ')}.</p>}
   </>;
 }
 

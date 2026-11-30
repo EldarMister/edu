@@ -101,6 +101,7 @@ test('PostgreSQL: recipe preview, saved card, and costing list use the same ware
       const unfinished = await db.ingredient.create({ data: { name: 'Старая заготовка', isPrepared: true, preparationMode: 'virtual' } });
       const incomplete = await recipes.preview({ dishId: dish.id, items: [{ ingredientId: unfinished.id, amount: 1 }] });
       assert.deepEqual([incomplete.foodCost, incomplete.compositionCostForScaling, incomplete.missingCosts], [null, null, [unfinished.name]]);
+      assert.deepEqual([incomplete.partialFoodCost, incomplete.compositionPartialCost], [0, 0]);
       await db.recipeItem.create({ data: { dishId: dish.id, ingredientId: unfinished.id, amount: 1 } });
       assert.deepEqual((await recipes.getByDish(dish.id)).missingCosts, [unfinished.name]);
       await db.recipeItem.deleteMany({ where: { dishId: dish.id, ingredientId: unfinished.id } });

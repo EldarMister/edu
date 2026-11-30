@@ -44,6 +44,7 @@ import { menuCategoryOptions } from '@/lib/menu-category-scope';
 import { InlineMenuPrice } from './InlineMenuPrice';
 import { RecipeExportButton } from './warehouse/RecipeExportButton';
 import { costPercent, menuOutputLabel, useMenuCosts, type MenuCostRow } from './menu-cost-api';
+import { PartialCostMark, partialCostHint } from './warehouse/PartialCost';
 import { dishTaxInput, dishTaxValue, effectiveMenuTaxId, MenuTaxSelect } from '../../settings/MenuTaxSelect';
 import { useMenuTaxOptions } from '../../settings/taxes-api';
 import {
@@ -184,7 +185,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
         const label = dish.variants.length ? `от ${balanceMoney(minDishUnitPrice(dish))}` : balanceMoney(Number(dish.price));
         return interactive ? priceCell(dish, label) : label;
       }
-      case 'foodCost': return recipeMetric(costs, column, balanceMoney);
+      case 'foodCost': return recipeCost(costs, interactive);
       case 'markupPercent':
       case 'foodCostPercent': return recipeMetric(costs, column, costPercent);
     }
@@ -531,6 +532,19 @@ function recipeMetric(rows: MenuCostRow[] | undefined, metric: 'foodCost' | 'mar
   if (values.length !== rows.length) return 'По вариантам';
   const min = Math.min(...values), max = Math.max(...values);
   return min === max ? format(min) : `${format(min)} – ${format(max)}`;
+}
+/** Like Poster, a card with unpriced items still shows the priced part — marked * with what it leaves out. */
+function recipeCost(rows: MenuCostRow[] | undefined, interactive: boolean) {
+  if (!rows?.length) return '—';
+  const values = rows.flatMap((row) => { const value = row.foodCost ?? row.partialFoodCost; return value == null ? [] : [value]; });
+  if (!values.length) return '—';
+  if (values.length !== rows.length) return 'По вариантам';
+  const min = Math.min(...values), max = Math.max(...values);
+  const label = min === max ? balanceMoney(min) : `${balanceMoney(min)} – ${balanceMoney(max)}`;
+  const partial = rows.filter((row) => row.foodCost == null);
+  if (!partial.length) return label;
+  if (!interactive) return label + '*';
+  return <PartialCostMark hint={partialCostHint([...new Set(partial.flatMap((row) => row.missingCosts))])}>{label}</PartialCostMark>;
 }
 function dishOutput(dish: AdminDish, costs?: MenuCostRow[]) {
   if (costs?.length) {

@@ -14,6 +14,8 @@ export interface MenuCostRow {
   variantName: string | null;
   price: number;
   foodCost: number | null;
+  /** Sum of the priced items when some have no cost yet (foodCost stays null). */
+  partialFoodCost?: number | null;
   foodCostPercent: number | null;
   markupPercent: number | null;
   marginAmount: number | null;

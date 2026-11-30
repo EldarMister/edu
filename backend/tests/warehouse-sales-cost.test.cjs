@@ -104,3 +104,15 @@ test('a return in another warehouse does not clear an unknown stock route', asyn
   assert.equal(result.unknownPriceLines, 1);
   assert.equal(result.complete, false);
 });
+
+test('a recipe with an unpriced ingredient keeps its cost unknown but reports the priced part, as Poster shows it', () => {
+  const { recipeMetrics } = require('../src/warehouse/recipe-calculation.ts');
+  // Poster: potato 200 g at 50,39/kg + pepper never supplied → 10,08.
+  const partial = recipeMetrics(d(120), { cost: d('10.078'), packaging: d(0), missing: new Set(['Перец чёрный молотый']), inactive: new Set() }, true);
+  assert.deepEqual([partial.foodCost, partial.partialFoodCost, partial.costKnown, partial.markupPercent], [null, 10.08, false, null]);
+  assert.deepEqual(partial.missingCosts, ['Перец чёрный молотый']);
+  const complete = recipeMetrics(d(120), { cost: d('10.078'), packaging: d(0), missing: new Set(), inactive: new Set() }, true);
+  assert.deepEqual([complete.foodCost, complete.partialFoodCost], [10.08, null]);
+  const unconfigured = recipeMetrics(d(120), { cost: d(0), packaging: d(0), missing: new Set(), inactive: new Set() }, false);
+  assert.equal(unconfigured.partialFoodCost, null);
+});
