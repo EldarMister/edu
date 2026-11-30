@@ -154,27 +154,32 @@ const STATE_STYLES: Record<
     circle: string;
     ring: string;
     label: string;
+    bubble: string;
   }
 > = {
   ready: {
     circle: 'bg-primary',
     ring: 'border-primary/25',
     label: 'border-primary/35 text-primary',
+    bubble: 'border-primary/60 bg-primary/20',
   },
   speakingSelf: {
     circle: 'bg-success',
     ring: 'border-success/25',
     label: 'border-success/40 text-success',
+    bubble: 'border-success/70 bg-success/25',
   },
   speakingOther: {
     circle: 'bg-warning',
     ring: 'border-warning/30',
     label: 'border-warning/40 text-warning',
+    bubble: 'border-warning/70 bg-warning/25',
   },
   error: {
     circle: 'bg-danger',
     ring: 'border-danger/30',
     label: 'border-danger/40 text-danger',
+    bubble: 'border-danger/60 bg-danger/20',
   },
 };
 
@@ -308,7 +313,48 @@ type LauncherDrag = {
   left: number;
   top: number;
   preview: LauncherPosition | null;
+  lastX: number;
+  lastT: number;
 };
+
+// Angle 0 points away from the screen edge the button is docked to, negative angles point up.
+const LAUNCHER_BUBBLES = [
+  { angle: -78, distance: 50, size: 9, delay: 0 },
+  { angle: -38, distance: 58, size: 12, delay: 260 },
+  { angle: 4, distance: 52, size: 8, delay: 540 },
+  { angle: -58, distance: 66, size: 7, delay: 820 },
+  { angle: 32, distance: 46, size: 10, delay: 1080 },
+  { angle: -14, distance: 62, size: 11, delay: 1340 },
+  { angle: -104, distance: 46, size: 7, delay: 1560 },
+];
+
+function prefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function LauncherBubbles({ className, inward }: { className: string; inward: 1 | -1 }) {
+  return (
+    <>
+      {LAUNCHER_BUBBLES.map((bubble, index) => {
+        const radians = (bubble.angle * Math.PI) / 180;
+        return (
+          <span
+            key={index}
+            aria-hidden="true"
+            className={`radio-bubble pointer-events-none absolute left-1/2 top-1/2 rounded-full border ${className}`}
+            style={{
+              width: bubble.size,
+              height: bubble.size,
+              animationDelay: `${bubble.delay}ms`,
+              ['--bubble-x' as string]: `${Math.cos(radians) * bubble.distance * inward}px`,
+              ['--bubble-y' as string]: `${Math.sin(radians) * bubble.distance}px`,
+            }}
+          />
+        );
+      })}
+    </>
+  );
+}
 
 function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
   visible: boolean;
@@ -322,16 +368,52 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
   const [pressed, setPressed] = useState(false);
   const [docked, setDocked] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const icon = useRef<HTMLSpanElement>(null);
   const drag = useRef<LauncherDrag | null>(null);
   const suppressClick = useRef(false);
+  const tiltReset = useRef<number>();
+
+  function setIconPose(tilt: number | null) {
+    if (!icon.current) return;
+    icon.current.style.transform = tilt === null ? '' : `rotate(${tilt}deg) scale(1.18)`;
+  }
+
+  // The icon leans while the button is carried and lands with a squash when dropped.
+  function playLanding() {
+    setIconPose(null);
+    if (prefersReducedMotion()) return;
+    icon.current?.animate(
+      [
+        { transform: 'translateY(-5px) scale(1.18)' },
+        { transform: 'translateY(2px) scale(1.24, 0.78)', offset: 0.3 },
+        { transform: 'translateY(-4px) scale(0.92, 1.1) rotate(-7deg)', offset: 0.55 },
+        { transform: 'translateY(0) scale(1.05, 0.96) rotate(3deg)', offset: 0.78 },
+        { transform: 'none' },
+      ],
+      { duration: 580, delay: 140, easing: 'ease-out', fill: 'backwards' },
+    );
+    button.current?.animate(
+      [
+        { transform: 'scale(1.1)' },
+        { transform: 'scale(0.9)', offset: 0.35 },
+        { transform: 'scale(1.04)', offset: 0.7 },
+        { transform: 'scale(1)' },
+      ],
+      { duration: 480, delay: 140, easing: 'ease-out', fill: 'backwards' },
+    );
+  }
 
   useEffect(() => {
     if (!visible || opened) {
       drag.current = null;
       setPreview(null);
       setPressed(false);
+      setIconPose(null);
     }
   }, [visible, opened]);
+
+  useEffect(() => () => window.clearTimeout(tiltReset.current), []);
 
   useEffect(() => {
     if (!visible || opened || pressed || docked) return;
@@ -342,7 +424,16 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
   function startDrag(event: PointerEvent<HTMLButtonElement>) {
     if (!event.isPrimary || event.button !== 0 || drag.current || !wrapper.current) return;
     const { left, top } = wrapper.current.getBoundingClientRect();
-    drag.current = { id: event.pointerId, startX: event.clientX, startY: event.clientY, left, top, preview: null };
+    drag.current = {
+      id: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      left,
+      top,
+      preview: null,
+      lastX: event.clientX,
+      lastT: event.timeStamp,
+    };
     suppressClick.current = false;
     setPressed(true);
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -354,6 +445,18 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
     const dx = event.clientX - current.startX;
     const dy = event.clientY - current.startY;
     if (!current.preview && Math.hypot(dx, dy) < 6) return;
+
+    if (!prefersReducedMotion()) {
+      // Lean the icon toward the movement, like something carried on a string.
+      const velocity = (event.clientX - current.lastX) / Math.max(8, event.timeStamp - current.lastT);
+      setIconPose(Math.max(-28, Math.min(28, velocity * 16)));
+      window.clearTimeout(tiltReset.current);
+      tiltReset.current = window.setTimeout(() => {
+        if (drag.current) setIconPose(0);
+      }, 90);
+    }
+    current.lastX = event.clientX;
+    current.lastT = event.timeStamp;
 
     const viewport = document.documentElement;
     const maxX = Math.max(1, viewport.clientWidth - wrapper.current.offsetWidth);
@@ -372,6 +475,8 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
     suppressClick.current = !!current.preview;
     setPressed(false);
     setPreview(null);
+    window.clearTimeout(tiltReset.current);
+    if (current.preview) playLanding();
     if (save && current.preview) {
       const position = nearestDock(current.preview);
       setSaved(position);
@@ -390,12 +495,14 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
   const tucked = !preview && docked;
   const dockOffset = tucked ? (rightSide ? 40 : -40) : 0;
   const view = STATE_STYLES[state];
+  const speaking = state === 'speakingSelf' || state === 'speakingOther';
+  const inward = (position?.x ?? 1) < 0.5 ? 1 : -1;
 
   return (
     <div
       ref={wrapper}
       aria-hidden={opened || undefined}
-      className={`fixed flex h-14 w-14 items-center justify-center ${opened ? 'pointer-events-none z-[91] radio-launcher-exit' : 'z-[70]'} ${position ? '' : 'right-2'} ${preview ? '' : 'transition-[left,transform] motion-reduce:transition-none'}`}
+      className={`fixed flex h-14 w-14 items-center justify-center ${opened ? 'pointer-events-none z-[91] radio-launcher-exit' : 'z-[70]'} ${position ? '' : 'right-2'} ${preview ? '' : 'transition-[left,transform] duration-300 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none'}`}
       style={position
         ? {
             left: preview ? `${position.x * 100}%` : rightSide ? 'calc(100% - 8px)' : '8px',
@@ -404,13 +511,9 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
           }
         : { bottom, transform: tucked ? `translateX(${dockOffset}px)` : undefined }}
     >
-      {!opened && (state === 'speakingSelf' || state === 'speakingOther') && (
-        <span
-          className={`pointer-events-none absolute animate-ptt-soft-pulse rounded-full border ${view.ring}`}
-          style={{ width: 74, height: 74 }}
-        />
-      )}
+      {!opened && speaking && <LauncherBubbles className={view.bubble} inward={inward} />}
       <button
+        ref={button}
         type="button"
         aria-label="Рация"
         disabled={opened}
@@ -427,10 +530,20 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
           if (tucked) setDocked(false);
           onOpen();
         }}
-        className={`ptt-no-select relative flex h-14 w-14 cursor-grab touch-none items-center justify-center rounded-full text-white shadow-[0_8px_20px_rgba(0,91,255,0.26)] transition-colors active:cursor-grabbing motion-safe:active:scale-90 ${view.circle}`}
+        className={`ptt-no-select relative flex h-14 w-14 cursor-grab touch-none items-center justify-center rounded-full text-white transition-[background-color,transform,box-shadow] duration-200 active:cursor-grabbing ${
+          preview
+            ? 'shadow-[0_16px_32px_rgba(0,91,255,0.34)] motion-safe:scale-110'
+            : 'shadow-[0_8px_20px_rgba(0,91,255,0.26)] motion-safe:active:scale-90'
+        } ${view.circle}`}
       >
-        <span className={tucked ? `scale-75 ${rightSide ? '-translate-x-4' : 'translate-x-4'}` : undefined}>
-          <RadioIcon size={25} />
+        <span
+          className={`transition-transform duration-300 motion-reduce:transition-none ${
+            tucked ? `scale-75 ${rightSide ? '-translate-x-4' : 'translate-x-4'}` : ''
+          }`}
+        >
+          <span ref={icon} className="radio-launcher-icon block">
+            <RadioIcon size={25} />
+          </span>
         </span>
       </button>
     </div>

@@ -23,3 +23,26 @@
     animation: radio-sheet-open 460ms cubic-bezier(.2,.72,.32,1) both;
   }
 }
+
+@keyframes radio-bubble {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.35); }
+  18% { opacity: .95; }
+  60% { opacity: .75; transform: translate(-50%, -50%) translate(calc(var(--bubble-x) * .62), calc(var(--bubble-y) * .62 - 4px)) scale(.9); }
+  100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--bubble-x), calc(var(--bubble-y) - 8px)) scale(1.15); }
+}
+
+.radio-bubble { display: none; }
+
+.radio-launcher-icon {
+  transform-origin: 50% 35%;
+  transition: transform 160ms cubic-bezier(.3, 1.5, .5, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .radio-bubble {
+    display: block;
+    opacity: 0;
+    box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .7);
+    animation: radio-bubble 1.8s cubic-bezier(.25, .6, .4, 1) infinite;
+  }
+}
