@@ -45,6 +45,7 @@ function Rates({ title, url, settings, onClose }: { title: string; url: string; 
   const selected = scheduled ?? settings.current;
   const [usePosition, setUsePosition] = React.useState(selected?.usePosition ?? true);
   const [effectiveDay, setEffectiveDay] = React.useState(scheduled?.effectiveDay ?? tomorrow);
+  const [dayValid, setDayValid] = React.useState(true);
   const [amounts, setAmounts] = React.useState(() => inputs(selected && !selected.usePosition ? selected.salary : settings.positionSalary));
   const save = useMutation({
     mutationFn: (rate: Rate) => api.patch(url, rate),
@@ -55,7 +56,7 @@ function Rates({ title, url, settings, onClose }: { title: string; url: string; 
     },
   });
   const salary = Object.fromEntries(fields.map((key) => [key, amounts[key].trim() ? parseMoney(amounts[key]) : 0])) as Record<keyof PositionSalary, number | null>;
-  const valid = effectiveDay >= tomorrow && (usePosition || fields.every((key) =>
+  const valid = dayValid && effectiveDay >= tomorrow && (usePosition || fields.every((key) =>
     salary[key] !== null && salary[key]! >= 0 && salary[key]! <= (key.endsWith('Percent') ? 100 : 9_999_999_999.99)));
   const close = () => { if (!save.isPending) onClose(); };
   return <BottomSheet visible title={title} onClose={close} dismissible={!save.isPending} panelStyle={{ maxWidth: 672 }}
@@ -92,7 +93,7 @@ function Rates({ title, url, settings, onClose }: { title: string; url: string; 
         <Text style={{ color: colors.textMuted, fontSize: 12 }} translate>Личные ставки заменяют ставки должности. Пустая ставка считается нулевой.</Text>
       </> : null}
       <DateField label="Начало действия" value={effectiveDay} onChangeText={setEffectiveDay} editable={!save.isPending}
-        minimumDate={new Date(year, month - 1, day)} />
+        minimumDate={new Date(year, month - 1, day)} onValidityChange={setDayValid} />
       {!valid ? <Text accessibilityRole="alert" style={{ color: colors.danger }} translate>Проверьте дату, суммы и проценты от 0 до 100.</Text> : null}
       {save.error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{apiError(save.error)}</Text>}
     </View>

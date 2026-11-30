@@ -20,6 +20,7 @@ const calendarEnter = FadeIn.duration(sheetTiming.enterMs);
 type Props = Omit<TextInputProps, 'value' | 'onChangeText'> & {
   value: string;
   onChangeText: (value: string) => void;
+  onValidityChange?: (valid: boolean) => void;
   label?: string;
   error?: string;
   minimumDate?: Date;
@@ -33,7 +34,7 @@ const MONTHS = ['январь', 'февраль', 'март', 'апрель', '�
 
 /** The PWA calendar, anchored to its field. Public values remain local ISO dates. */
 export function DateField({
-  value, onChangeText, minimumDate, maximumDate, label, error, containerStyle,
+  value, onChangeText, onValidityChange, minimumDate, maximumDate, label, error, containerStyle,
   openOnMount = false, style, editable = true, readOnly = false, placeholder,
   accessibilityLabel, onFocus, onBlur, maxLength, ...inputProps
 }: Props) {
@@ -61,6 +62,9 @@ export function DateField({
   const openedRef = React.useRef(open);
   openedRef.current = open;
   const cells = React.useMemo(() => calendarCells(month), [month]);
+  const parsedInput = parseDisplayDate(typedDate);
+  const inputValid = !typedDate || !!parsedInput && isAllowedDate(dateToIso(parsedInput), minimum, maximum);
+  React.useEffect(() => { onValidityChange?.(inputValid); }, [inputValid, onValidityChange]);
   const today = dateToIso(new Date());
   const todayAllowed = isAllowedDate(today, minimum, maximum);
   const fieldLabel = accessibilityLabel ?? (label ? `${tr('Выбрать дату')}: ${tr(label)}` : tr('Выбрать дату'));
@@ -147,7 +151,7 @@ export function DateField({
           accessibilityLabel={fieldLabel} accessibilityHint="Формат даты: ДД.ММ.ГГГГ"
           style={[styles.input, style, { flex: 1, height: '100%', borderWidth: 0, paddingHorizontal: 0, paddingVertical: 0, backgroundColor: 'transparent' }]}
           onFocus={event => { setFocused(true); onFocus?.(event); }}
-          onBlur={event => { setFocused(false); setTypedDate(displayDate(value)); onBlur?.(event); }} />
+          onBlur={event => { setFocused(false); if (!onValidityChange) setTypedDate(displayDate(value)); onBlur?.(event); }} />
         <FastPressable style={styles.icon} onPress={() => open ? close() : show()} disabled={!canEdit}
           accessibilityRole="button" accessibilityLabel={fieldLabel} accessibilityState={{ disabled: !canEdit, expanded: open }}>
           <Svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke={mapColor(colors.textSecondary)} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" opacity={canEdit ? 1 : 0.5}>

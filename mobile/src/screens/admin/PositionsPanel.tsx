@@ -250,6 +250,7 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
   const tomorrow = financeDay(new Date(Date.now() + 86_400_000));
   const scheduledDay = position?.salaryEffectiveDay && position.salaryEffectiveDay >= tomorrow ? position.salaryEffectiveDay : null;
   const [effectiveDay, setEffectiveDay] = useState(scheduledDay ?? tomorrow);
+  const [dayValid, setDayValid] = useState(true);
   const initialCategoryRates = () => (position?.categoryRates ?? []).map(({ categoryId, personalPercent, shiftPercent }) => ({
     categoryId, personalPercent: String(personalPercent ?? ''), shiftPercent: String(shiftPercent ?? ''),
   }));
@@ -315,7 +316,7 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
   const individualActions = ACTION_KEYS.filter((action) => action !== 'editPermissions' && !TERMINAL_ACTIONS.includes(action)
     && !SECTIONS.some((section) => SECTION_ACTIONS[section]?.includes(action) && (!permissions.sections[section]
       || (permissions.readOnlySections?.includes(section) && SECTION_WRITE_ACTIONS[section]?.includes(action)))));
-  const canSave = !!name.trim() && hasAccess && validSalary && (!changesSalary || effectiveDay >= tomorrow);
+  const canSave = !!name.trim() && hasAccess && validSalary && (!changesSalary || (dayValid && effectiveDay >= tomorrow));
 
   return <BottomSheet key={panelKey} visible onClose={close} title={position ? 'Редактирование должности' : 'Добавление должности'}
     panelStyle={{ maxWidth: 832 }} dismissible={!save.isPending}
@@ -399,7 +400,7 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
             <Button title="Повторить" variant="secondary" size="md" onPress={() => void categoryQuery.refetch()} />
           </View> : null}
           {categoryRates.length > 0 ? <Text style={styles.hint} translate>Пустое поле использует общий процент. Ноль исключает категорию из расчёта.</Text> : null}
-          {changesSalary || scheduledDay ? <DateField label="Начало действия ставок" value={effectiveDay}
+          {changesSalary || scheduledDay ? <DateField label="Начало действия ставок" value={effectiveDay} onValidityChange={setDayValid}
             minimumDate={parseIsoDate(tomorrow) ?? undefined} onChangeText={setEffectiveDay} editable={!save.isPending} /> : null}
         </View>
       </> : null}
