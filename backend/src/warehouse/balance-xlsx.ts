@@ -100,7 +100,7 @@ export function writeBalanceWorkbook(rows: BalanceItem[], warehouse: string, sel
     const values = {
       name: item.name, warehouse, kind: kindLabels[balanceKind(item)], category: item.category,
       stock: virtual ? 'По рецепту' : item.stock, unit: item.unit,
-      cost: virtual ? item.recipeUnitCost : item.avgCost, lastPurchasePrice: item.lastPurchasePrice,
+      cost: virtual ? item.recipeUnitCost : item.avgCost ?? (item.stock === 0 ? 0 : null), lastPurchasePrice: item.lastPurchasePrice,
       retailValue: item.retailValue, total: virtual ? null : item.stockValue, limit: virtual ? null : item.lowStockThreshold,
     };
     const r = index + 1;

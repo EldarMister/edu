@@ -27,6 +27,19 @@ test('payroll clips work at Bishkek month boundaries, consolidates occupied time
   assert.equal(salary.toFixed(2), '1085.00');
 });
 
+test('monthly rate follows Poster: rate / days in each month × days worked in it', () => {
+  // Poster knowledge base example: 1000 a month, worked 15 Feb – 4 Mar → 1000/28×14 + 1000/31×4 = 629.03.
+  const shifts = [];
+  for (let day = Date.parse('2026-02-15T00:00:00+06:00'); day <= Date.parse('2026-03-04T00:00:00+06:00'); day += 86_400_000) {
+    shifts.push({ startedAt: new Date(day + 10 * 3_600_000), endedAt: new Date(day + 18 * 3_600_000) });
+  }
+  const rates = { hourly: 0, perShift: 0, monthly: 1000, personalPercent: 0, shiftPercent: 0 };
+  const parts = payrollPeriods('2026-02-01', '2026-03-31').map(({ window }) =>
+    calculatePayroll(rates, payrollWorkTime(shifts, window), window.days, new Prisma.Decimal(0), new Prisma.Decimal(0)));
+  assert.deepEqual(parts.map((part) => part.toFixed(2)), ['500.00', '129.03']);
+  assert.equal(parts.reduce((sum, part) => sum.add(part)).toFixed(2), '629.03');
+});
+
 test('calculated and manual accruals cannot reuse each other’s request keys', async () => {
   const amount = new Prisma.Decimal(120);
   const actor = { id: 'owner', cafeId: 'cafe', role: 'OWNER' };

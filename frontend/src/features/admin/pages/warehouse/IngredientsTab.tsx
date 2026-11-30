@@ -186,6 +186,8 @@ export function IngredientsTab({
   const lastPage = Math.ceil(totalRows / pageSize);
   const virtual = (item: Ingredient) => !!item.isPrepared && item.preparationMode === 'virtual';
   const unitCost = (item: Ingredient) => (virtual(item) ? (item.recipeUnitCost ?? null) : item.avgCost);
+  // Like Poster, a never-priced position with nothing in stock shows 0,00 rather than an unknown cost.
+  const balanceCost = (item: Ingredient) => unitCost(item) ?? (!virtual(item) && item.stock === 0 ? 0 : null);
   const listCost = (item: Ingredient) =>
     preparedCatalogue ? (item.recipeTotalCost ?? null) : unitCost(item);
   const quantity = (value: number, item: Ingredient) =>
@@ -350,7 +352,10 @@ export function IngredientsTab({
       case 'category': return item.category || '—';
       case 'stock': return virtual(item) ? 'По рецепту' : balanceQuantity(item.stock, item.unit, item.unitType, includeUnit);
       case 'unit': return item.unit;
-      case 'cost': return unitCost(item) == null ? 'Не рассчитана' : amount(unitCost(item)!);
+      case 'cost': {
+        const cost = balanceCost(item);
+        return cost == null ? 'Не рассчитана' : amount(cost);
+      }
       case 'lastPurchasePrice': return item.lastPurchasePrice == null ? '—' : amount(item.lastPurchasePrice);
       case 'retailValue': return item.retailValue == null ? '—' : amount(item.retailValue);
       case 'total': return virtual(item) ? '—' : item.stockValue == null ? 'Не рассчитана' : amount(item.stockValue);

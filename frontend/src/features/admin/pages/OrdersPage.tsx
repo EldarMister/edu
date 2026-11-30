@@ -288,14 +288,14 @@ function StatusEditorModal({
         </div>
         <div className="space-y-3 px-4 py-4">
           <Select
-            className="h-10 w-full text-sm"
+            className="h-9 w-full text-sm"
             value={value}
             onChange={(next) => onValueChange(next as OrderStatus)}
             options={MANUAL_STATUS_OPTIONS.filter(({ value }) => value !== 'cancelled' || canOwnerOperation('cancelOrders'))
               .map((o) => ({ ...o, label: tr(o.label) }))}
           />
           <textarea
-            className="min-h-[84px] w-full resize-none rounded-xl border border-border bg-white px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
+            className="min-h-[84px] w-full resize-none rounded-lg border border-border bg-white px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
             placeholder={tr('Причина изменения')}
             value={reason}
             onChange={(e) => onReasonChange(e.target.value)}
@@ -310,7 +310,7 @@ function StatusEditorModal({
         <div className="flex justify-end gap-2 border-t border-border px-4 py-3">
           <button
             type="button"
-            className="h-10 rounded-xl border border-border bg-white px-4 text-sm text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
+            className="h-9 rounded-lg border border-border bg-white px-4 text-sm text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
             onClick={onClose}
             disabled={submitting}
           >
@@ -318,7 +318,7 @@ function StatusEditorModal({
           </button>
           <button
             type="button"
-            className="flex h-10 items-center justify-center rounded-xl bg-primary px-4 text-sm font-medium text-white transition hover:bg-primary-dark disabled:opacity-60"
+            className="flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-white transition hover:bg-primary-dark disabled:opacity-60"
             onClick={onConfirm}
             disabled={submitting || order.status === value}
           >
