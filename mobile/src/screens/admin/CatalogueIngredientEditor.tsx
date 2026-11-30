@@ -84,7 +84,6 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const [advanced, setAdvanced] = useState(false);
   const [balancesOpen, setBalancesOpen] = useState(false);
   const [creatingCategory, setCreatingCategory] = useState(false);
-  const [discard, setDiscard] = useState(false);
   const [usage, setUsage] = useState<UsageTarget>();
   const [error, setError] = useState('');
   const ingredientKind = kind === 'raw' || kind === 'consumable';
@@ -112,13 +111,12 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const signature = JSON.stringify([name, kind, unit, category, supplier, threshold, mode, losses, pieceWeight,
     roundable && roundPieceWriteoff, packages, warehouseId, openingQuantity, openingPrice]);
   const initial = useRef(signature);
-  const { markSaved } = useEditorDirty(editable && signature !== initial.current);
+  const { markSaved, confirmClose } = useEditorDirty(editable && signature !== initial.current, () => submit(false));
   const purchaseUnitsEdited = useRef(false);
   const locked = !editable || pending;
   const requestClose = () => {
     if (saving.current || pending) return;
-    if (!editable || signature === initial.current) onClose();
-    else setDiscard(true);
+    confirmClose(onClose);
   };
 
   function changeUnit(next: UnitCode) {
@@ -143,32 +141,32 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
     if (openingPrice) setOpeningPrice(displayAmount(amount(openingPrice) / factor));
   }
 
-  async function submit() {
-    if (locked || saving.current) return;
+  async function submit(closeAfter = true): Promise<boolean> {
+    if (locked || saving.current) return false;
     const minimum = amount(threshold);
     if (!name.trim() || !Number.isFinite(minimum) || minimum < 0) {
       setError('Проверьте название и минимальный остаток.');
-      return;
+      return false;
     }
-    if (pieces && pieceWeightGrams === undefined) return;
+    if (pieces && pieceWeightGrams === undefined) return false;
     const processingLosses = Object.fromEntries(lossFields.map(([method]) => [method, amount(losses[method])]));
     if (mass && Object.values(processingLosses).some((value) =>
       !Number.isFinite(value) || value < -999.99 || value > 99.99 || value !== Number(value.toFixed(2)))) {
       setError('Укажите потери при обработке от −999,99 до 99,99%.');
       setAdvanced(true);
-      return;
+      return false;
     }
     const purchaseUnits = packages.map((entry) => ({ name: entry.name.trim(), factor: amount(entry.factor) }));
     const distinctNames = new Set(purchaseUnits.map((entry) => entry.name.toLocaleLowerCase()));
     if (purchaseUnitsEdited.current && (distinctNames.size !== purchaseUnits.length || purchaseUnits.some((entry) => !entry.name))) {
       setError('Укажите разные названия закупочных единиц');
       setAdvanced(true);
-      return;
+      return false;
     }
     if (purchaseUnitsEdited.current && purchaseUnits.some(({ factor }) => !Number.isFinite(factor) || factor <= 0 || factor >= 100_000_000)) {
       setError('Коэффициент упаковки должен быть больше нуля');
       setAdvanced(true);
-      return;
+      return false;
     }
     const hasOpening = showOpening && !!(openingQuantity.trim() || openingPrice.trim());
     const quantity = amount(openingQuantity);
@@ -177,7 +175,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
       || Number(quantity.toFixed(3)) !== quantity || !openingPrice.trim() || !Number.isFinite(unitPrice) || unitPrice < 0)) {
       setOpeningOpen(true);
       setError('Для начальной поставки укажите количество, цену за единицу и склад.');
-      return;
+      return false;
     }
     saving.current = true;
     setError('');
@@ -198,10 +196,12 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
           initialSupply: { quantity, unitPrice, warehouseId: openingWarehouse, requestKey },
         }) });
       markSaved();
-      onClose();
+      if (closeAfter) onClose();
       onSaved?.(saved);
+      return true;
     } catch (failure) {
       setError(apiError(failure));
+      return false;
     } finally {
       saving.current = false;
     }
@@ -333,12 +333,6 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>{content}</ScrollView>
       </WarehouseWorkspace>}
     {creatingCategory ? <NewIngredientCategory onClose={() => setCreatingCategory(false)} onSaved={setCategory} /> : null}
-    {discard ? <MenuDialog title="Есть несохранённые изменения" onClose={() => setDiscard(false)} footer={<View style={styles.actions}>
-      <Button title="Продолжить редактирование" size="md" variant="secondary" onPress={() => setDiscard(false)} />
-      <Button title="Выйти без сохранения" size="md" variant="danger" onPress={() => { markSaved(); onClose(); }} />
-    </View>}>
-      <Text style={styles.secondary} translate>Изменения в карточке ингредиента ещё не сохранены.</Text>
-    </MenuDialog> : null}
     {usage ? <CatalogueUsageEditor target={usage} warehouseId={warehouse?.id} onClose={() => setUsage(undefined)} /> : null}
   </>;
 }

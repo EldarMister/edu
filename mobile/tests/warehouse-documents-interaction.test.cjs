@@ -21,6 +21,7 @@ function pure(file) {
 /** Renders function components recursively; each component instance keeps hook state by its position in the tree. */
 function harness({ canApprove = true } = {}) {
   const stores = new Map(); let current; let saveBody; const transitions = []; const notices = [];
+  let pendingClose; let closes = 0;
   const state = { doc: undefined };
   const hook = () => current.cursor++;
   const react = {
@@ -42,7 +43,9 @@ function harness({ canApprove = true } = {}) {
       if (name === 'react') return react;
       if (name === 'react-native') return { StyleSheet: { create: (value) => value, hairlineWidth: 1 } };
       if (name === 'expo-crypto') return require('node:crypto');
-      if (name === '@/components/EditorNavigationGuard') return { useEditorDirty: () => ({ markSaved() {} }), confirmEditorNavigation: (next) => next() };
+      if (name === '@/components/EditorNavigationGuard') return { useEditorDirty: (dirty, save) => ({ markSaved() {},
+        confirmClose(next) { if (dirty) pendingClose = { save, next }; else next(); },
+      }) };
       if (name === '@/components/typography') return { Text: 'Text', TextInput: 'TextInput', Alert: { alert(_title, _text, actions) { actions.at(-1)?.onPress?.(); } } };
       if (name === '@/hooks/usePermissions') return { usePermissions: () => ({ canAction: (key) => key === 'warehouseApprove' ? canApprove : true, can: () => false }) };
       if (name === '@/lib/api') return { apiError: (error) => String(error?.message ?? error) };
@@ -114,7 +117,7 @@ function harness({ canApprove = true } = {}) {
   }
   function render(document) {
     if (document) state.doc = document;
-    return renderNode({ type: module.exports.DocumentSheet, props: { id: state.doc.id, locations: [{ id: 'warehouse', name: 'Основной' }], onClose() {} } }, 'root');
+    return renderNode({ type: module.exports.DocumentSheet, props: { id: state.doc.id, locations: [{ id: 'warehouse', name: 'Основной' }], onClose() { closes++; } } }, 'root');
   }
   function flatten(tree, result = []) {
     if (!tree || typeof tree !== 'object') return result;
@@ -124,7 +127,9 @@ function harness({ canApprove = true } = {}) {
       flatten(tree.props?.[slot], result);
     return result;
   }
-  return { render, flatten, state, notices, transitions, get body() { return saveBody; } };
+  return { render, flatten, state, notices, transitions,
+    get pendingClose() { return pendingClose; }, get closes() { return closes; }, get body() { return saveBody; },
+  };
 }
 
 const doc = () => ({ id: 'inventory', warehouseId: 'warehouse', kind: 'inventory', mode: 'partial', reason: null, note: null, status: 'draft', revision: 7,
@@ -145,6 +150,26 @@ test('native partial draft sends zero and selected null without silently droppin
   assert.deepEqual(h.body.items, [{ ingredientId: 'rice', quantity: 0 }, { ingredientId: 'oil', quantity: null }]);
   assert.equal(h.body.revision, 7); assert.equal(h.body.finalize, undefined); assert.equal(h.transitions.length, 0);
   assert.deepEqual(h.notices, ['Черновик сохранён']);
+});
+
+test('guard save applies pending inventory parameters as a draft and preserves counts', async () => {
+  const h = harness();
+  let tree = h.render(doc());
+  fields(h, tree)[1].props.onChangeText('0');
+  link(h, tree, 'Изменить параметры').props.onPress();
+  tree = h.render();
+  h.flatten(tree).find((node) => node.type === 'WarehouseTimingField').props.onChange({ mode: 'past', date: '2026-11-01', time: '10:25' });
+  tree = h.render();
+  h.flatten(tree).find((node) => node.type === 'WarehouseWorkspace').props.onClose();
+  assert.equal(h.closes, 0);
+  assert.equal(await h.pendingClose.save(), true);
+  assert.equal(h.closes, 0);
+  assert.equal(h.body.countedAt, '2026-11-01T04:25:00.000Z');
+  assert.equal(h.body.finalize, undefined);
+  assert.equal(h.body.revision, 7);
+  assert.deepEqual(h.body.items, [{ ingredientId: 'rice', quantity: 2 }, { ingredientId: 'oil', quantity: 0 }]);
+  h.pendingClose.next();
+  assert.equal(h.closes, 1);
 });
 
 test('native finalize sends the current revision and all counts atomically', async () => {

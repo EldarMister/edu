@@ -6,7 +6,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { ActivityIndicator, View } from '@/components/themed';
-import { Alert, Text } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -84,7 +84,7 @@ function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; a
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [dirty, setDirty] = useState(false);
-  const { markSaved } = useEditorDirty(dirty);
+  const { markSaved, confirmClose } = useEditorDirty(dirty);
   const query = usePurchaseSettlementAccounts(action.kind === 'pay');
   const mutations = usePurchaseSettlementMutations(purchase.id);
   const notify = useNotifications((state) => state.push);
@@ -96,10 +96,7 @@ function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; a
 
   function close() {
     if (pending || submitting.current) return;
-    if (!dirty) { onClose(); return; }
-    Alert.alert('Закрыть форму и отменить изменения?', '', [
-      { text: 'Продолжить', style: 'cancel' }, { text: 'Закрыть', style: 'destructive', onPress: () => { markSaved(); onClose(); } },
-    ]);
+    confirmClose(onClose);
   }
   function update(id: string, patch: Partial<Line>) {
     setDirty(true);

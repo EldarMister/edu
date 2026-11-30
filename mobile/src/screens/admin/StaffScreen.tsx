@@ -604,9 +604,12 @@ function ShiftEditModal({ row, canChangeStatus, onClose }: { row: ShiftHistoryRo
   const endInstant = openShift ? null : endedAt === originalEnd ? row.endedAt : shiftTimeIso(endedAt);
   const datesValid = !!startInstant && (openShift || !!endInstant);
   const canSave = datesValid && changed && !!reason.trim();
+  const submitting = React.useRef(false);
+  const guarded = useGuardedEditorClose(changed || !!reason.trim(), onClose, () => submit(false));
 
-  async function submit() {
-    if (!canSave || pending) return;
+  async function submit(closeAfter = true): Promise<boolean> {
+    if (!canSave || pending || submitting.current) return false;
+    submitting.current = true;
     setError('');
     try {
       await actions.update.mutateAsync({
@@ -617,14 +620,19 @@ function ShiftEditModal({ row, canChangeStatus, onClose }: { row: ShiftHistoryRo
         ...(endInstant !== row.endedAt ? { endedAt: endInstant } : {}),
       });
       push({ message: 'Смена обновлена', type: 'success', at: new Date().toISOString() });
-      onClose();
+      guarded.markSaved();
+      if (closeAfter) onClose();
+      return true;
     } catch (err) {
       setError(apiError(err));
+      return false;
+    } finally {
+      submitting.current = false;
     }
   }
 
   return (
-    <BottomSheet visible dismissible={!pending} onClose={onClose} title="Редактировать время смены"
+    <BottomSheet visible dismissible={!pending} onClose={guarded.close} title="Редактировать время смены"
       footer={<Button title="Сохранить" size="lg" fontWeight="600" loading={pending} disabled={!canSave} onPress={() => void submit()} />}>
       <View style={{ gap: spacing.md }}>
         <Text style={styles.muted}>{row.employeeName} · {t(ROLE_LABEL[row.role])} · {t('время Бишкека')}</Text>
@@ -815,7 +823,7 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
   const dirty = name !== (member?.name ?? '') || phone !== (member?.phone ?? '') || prepStation !== (member?.prepStation ?? '')
     || positionId !== (member?.positionId ?? '') || !!password || isActive !== (member?.isActive ?? true);
   const pending = create.isPending || update.isPending;
-  const guarded = useGuardedEditorClose(dirty, onClose);
+  const guarded = useGuardedEditorClose(dirty, onClose, () => onSubmit(false));
   const close = () => { if (!saving.current) guarded.close(); };
   const assignedPosition = positions.data?.find((position) => position.id === positionId);
   const role = assignedPosition?.role ?? member?.role;
@@ -836,16 +844,16 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
     stationOptions.push({ value: prepStation, label: 'Текущая станция · недоступна', translate: true });
   }
 
-  async function onSubmit() {
-    if (saving.current || !validAssignment) return;
+  async function onSubmit(closeAfter = true): Promise<boolean> {
+    if (saving.current || !validAssignment) return false;
     const phoneChanged = phone !== member?.phone;
     if (phoneChanged && !isAccountPhone(phone)) {
       setError(ACCOUNT_PHONE_ERROR);
-      return;
+      return false;
     }
     if (!isEdit && !password) {
       setError('Укажите пароль');
-      return;
+      return false;
     }
     saving.current = true;
     setError('');
@@ -867,11 +875,13 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
         push({ message: 'Сотрудник добавлен', type: 'success', at: new Date().toISOString() });
       }
       guarded.markSaved();
-      onClose();
+      if (closeAfter) onClose();
+      return true;
     } catch (err) {
       const message = apiError(err);
       setError(message);
       push({ message, type: 'error', at: new Date().toISOString() });
+      return false;
     } finally {
       saving.current = false;
     }

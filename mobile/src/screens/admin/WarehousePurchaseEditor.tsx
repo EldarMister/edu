@@ -4,7 +4,7 @@ import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import * as Crypto from 'expo-crypto';
 import { isAxiosError } from 'axios';
 import { Text } from '@/components/typography';
-import { useEditorDirty, confirmEditorNavigation } from '@/components/EditorNavigationGuard';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { AnchoredSelectScope, Select } from '@/components/Select';
@@ -198,7 +198,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const ready = !stockEditable || ingredients.isSuccess && (!compositionEditable || packages.isSuccess);
   const signature = JSON.stringify({ supplier, note, invoiceTime, separateInvoiceDate, timing, lines, discount, warehouseSelection });
   const initialSignature = React.useRef(signature).current;
-  const { markSaved } = useEditorDirty(editable && (signature !== initialSignature || !dateValid || !timingReady));
+  const { markSaved, confirmClose } = useEditorDirty(editable && (signature !== initialSignature || !dateValid || !timingReady), () => save(false, false, true));
 
   const updateLine = (key: string, update: (line: PurchaseFormLine) => PurchaseFormLine) =>
     setLines((current) => current.map((line) => line.key === key ? update(line) : line));
@@ -277,24 +277,24 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       .catch((error) => setErrorText(apiError(error)));
   }
 
-  async function save(complete: boolean, processPayment = false) {
-    if (busy || stale || !editable || working.current || (stockEditable && !ready) || !dateValid || !timingReady) return;
+  async function save(complete: boolean, processPayment = false, stayOpen = false): Promise<boolean> {
+    if (busy || stale || !editable || working.current || (stockEditable && !ready) || !dateValid || !timingReady) return false;
     if (original && completed && !original.updatedAt) {
       setErrorText('Обновите поставку перед исправлением.');
       setStale(true);
-      return;
+      return false;
     }
     setErrorText('');
     setValidationAttempt((attempt) => attempt + 1);
     if (discountError) setDiscountVisible(true);
-    if (stockEditable && (locationError || discountError || rowIssues.size)) return;
+    if (stockEditable && (locationError || discountError || rowIssues.size)) return false;
     if (stockEditable && !enteredLines.length) {
       setErrorText('Добавьте хотя бы один продукт.');
-      return;
+      return false;
     }
     if (stockEditable && (!Number.isFinite(total) || total < 0)) {
       setErrorText('Проверьте общую сумму поставки и скидку.');
-      return;
+      return false;
     }
     // Keep the original link and label when editing other fields, even if the supplier is archived.
     const metadata = {
@@ -304,7 +304,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
     const items = stockEditable ? enteredLines.map((line) => purchaseLineInput(line, ingredientById.get(line.ingredientId))) : undefined;
     if (stockEditable && (!items?.length || items.some((item) => item === null))) {
       setErrorText('Добавьте товары и проверьте количество, единицы и цену.');
-      return;
+      return false;
     }
     const stock = items?.every((item) => item !== null) ? { items, discount: discountAmount, warehouseId } : {};
     working.current = true;
@@ -315,15 +315,18 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       }) : items?.every((item) => item !== null) ? await mutations.create.mutateAsync({
         ...metadata, supplier: supplier.id ? supplier.name : '', requestKey, items, discount: discountAmount, warehouseId, effectiveAt, complete,
       }) : undefined;
+      if (!saved) return false;
       markSaved();
       notify({ message: correcting ? 'Исправления поставки сохранены' : complete
         ? 'Поставка проведена. Остатки обновлены.' : 'Черновик сохранён. Остатки не изменились.', type: 'success', at: new Date().toISOString() });
-      if (processPayment && onProcessPayment && saved) onProcessPayment(saved.id);
-      else onClose();
+      if (!stayOpen && processPayment && onProcessPayment) onProcessPayment(saved.id);
+      else if (!stayOpen) onClose();
+      return true;
     } catch (error) {
       const message = apiError(error);
       setErrorText(message);
       setStale(!!original && isAxiosError(error) && error.response?.status === 409 && message.includes('Поставка изменилась'));
+      return false;
     } finally {
       working.current = false;
     }
@@ -338,7 +341,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
 
   function close() {
     if (busy) return;
-    confirmEditorNavigation(onClose);
+    confirmClose(onClose);
   }
 
   const totalLabel = 'Итого: ' + (Number.isFinite(total) ? balanceMoney(total) : '—');

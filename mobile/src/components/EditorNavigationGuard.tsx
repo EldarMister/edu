@@ -5,6 +5,7 @@ import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { Button } from '@/components/ui';
+import { useAuth } from '@/store/auth';
 import { colors, fontSize, spacing } from '@/theme';
 
 /**
@@ -23,6 +24,19 @@ export function hasUnsavedEditors() {
   return dirtyEditors().length > 0;
 }
 
+type PendingNavigation = { next: () => void; entries: Entry[]; userId: string };
+const useBlocker = create<{ pending: PendingNavigation | null }>(() => ({ pending: null }));
+
+function requestNavigation(next: () => void, entries: Entry[]) {
+  const userId = useAuth.getState().user?.id;
+  if (!userId || !entries.length) {
+    next();
+    return;
+  }
+  if (useBlocker.getState().pending?.userId === userId) return;
+  useBlocker.setState({ pending: { next, entries, userId } });
+}
+
 /** Register a form independently of where its header/footer are rendered. */
 export function useEditorDirty(dirty: boolean, save?: SaveEditor) {
   const entry = React.useRef<Entry>({ dirty: false, saved: false });
@@ -37,62 +51,72 @@ export function useEditorDirty(dirty: boolean, save?: SaveEditor) {
     entry.current.save = save;
   });
   const markSaved = React.useCallback(() => { entry.current.saved = true; entry.current.dirty = false; }, []);
-  return { markSaved };
+  const confirmClose = React.useCallback((next: () => void) => {
+    requestNavigation(next, entry.current.dirty ? [entry.current] : []);
+  }, []);
+  return { markSaved, confirmClose };
 }
 
-const useBlocker = create<{ proceed: (() => void) | null }>(() => ({ proceed: null }));
-
-/** Runs `next` immediately, or after the user confirms leaving unsaved editors. */
+/** Leaving a workspace guards every dirty editor. Closing a nested form only guards that form. */
 export function confirmEditorNavigation(next: () => void) {
-  if (!hasUnsavedEditors()) {
-    next();
-    return;
-  }
-  useBlocker.setState({ proceed: next });
+  requestNavigation(next, dirtyEditors());
 }
 
 /** Mount once near the root of a workspace (admin, terminal, kitchen). */
 export function EditorNavigationGuard() {
-  const proceed = useBlocker((state) => state.proceed);
-  return proceed ? <UnsavedChangesDialog proceed={proceed} /> : null;
+  const pending = useBlocker((state) => state.pending);
+  const userId = useAuth((state) => state.user?.id);
+  const isCurrent = !!pending && pending.userId === userId;
+  React.useLayoutEffect(() => {
+    if (!isCurrent && pending && useBlocker.getState().pending === pending) useBlocker.setState({ pending: null });
+  }, [isCurrent, pending]);
+  return isCurrent ? <UnsavedChangesDialog pending={pending} /> : null;
 }
 
-function UnsavedChangesDialog({ proceed }: { proceed: () => void }) {
-  const [canSave] = React.useState(() => {
-    const pending = dirtyEditors();
-    return pending.length > 0 && pending.every((editor) => editor.save !== undefined);
-  });
+function UnsavedChangesDialog({ pending }: { pending: PendingNavigation }) {
+  const [canSave] = React.useState(() => pending.entries.every((entry) => entry.save !== undefined));
   const [saving, setSaving] = React.useState(false);
   const [saveFailed, setSaveFailed] = React.useState(false);
-  const reset = () => useBlocker.setState({ proceed: null });
-  const leave = () => {
+  const inFlight = React.useRef(false);
+  const isCurrent = () => useBlocker.getState().pending === pending && useAuth.getState().user?.id === pending.userId;
+  const reset = () => { if (isCurrent()) useBlocker.setState({ pending: null }); };
+
+  function proceed() {
+    if (!isCurrent()) return;
     reset();
-    for (const editor of dirtyEditors()) { editor.dirty = false; editor.saved = true; }
-    proceed();
-  };
+    pending.next();
+  }
+
+  function leave() {
+    if (!inFlight.current) proceed();
+  }
 
   async function saveAndLeave() {
-    if (saving) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSaving(true);
     setSaveFailed(false);
     try {
-      for (const editor of dirtyEditors()) {
-        if (editor.dirty && (!editor.save || !await editor.save())) {
+      for (const entry of pending.entries) {
+        if (!isCurrent()) return;
+        if (editors.has(entry) && entry.dirty && (!entry.save || !await entry.save())) {
           setSaveFailed(true);
           return;
         }
       }
-      reset();
       proceed();
+    } catch {
+      if (isCurrent()) setSaveFailed(true);
     } finally {
+      inFlight.current = false;
       setSaving(false);
     }
   }
 
-  const stay = () => { if (!saving) reset(); };
+  const stay = () => { if (!inFlight.current) reset(); };
 
   return <BottomSheet visible title="Есть несохранённые изменения" presentation="center" hideHandle onClose={stay}
-    footer={<View style={canSave ? styles.footerStack : undefined}>
+    dismissible={!saving} footer={<View style={canSave ? styles.footerStack : undefined}>
       {canSave ? <Button title={saving ? 'Сохраняем…' : 'Сохранить и выйти'} size="lg" disabled={saving}
         onPress={() => void saveAndLeave()} /> : null}
       <View style={styles.row}>
