@@ -6,7 +6,7 @@ import { Text, TextInput } from '@/components/typography';
 
 import { FastPressable } from '@/components/FastPressable';
 import { FullscreenSheet } from '@/components/FullscreenSheet';
-import { SheetScrollView } from '@/components/BottomSheet';
+import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { PwaIcon } from '@/components/PwaIcon';
 import { PeriodFilter, REPORT_PERIODS, presetRange } from './KitchenHistoryPeriod';
 import { sheetTiming } from '@/components/motion';
@@ -362,35 +362,39 @@ function HourlyChart({ data, height, showRevenue = false }: {
 function DetailModalShell({
   title,
   subtitle,
+  maxWidth,
   onClose,
   children,
 }: {
   title: string;
   subtitle?: string;
+  maxWidth: number;
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const { width } = useWindowDimensions();
+  const wide = width >= 640;
   const [open, setOpen] = React.useState(true);
   const close = React.useCallback(() => setOpen(false), []);
-  const dismiss = React.useCallback(() => {
-    onClose();
-  }, [onClose]);
+  const header = (
+    <View style={styles.header}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.headerTitle} translate>{title}</Text>
+        {subtitle ? <Text style={styles.headerSub}>{subtitle}</Text> : null}
+      </View>
+      <FastPressable onPress={close} hitSlop={12} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Закрыть">
+        <PwaIcon name="close" size={22} color={colors.textLight} />
+      </FastPressable>
+    </View>
+  );
 
   return (
-    <FullscreenSheet visible={open} onClose={close} onDismiss={dismiss} style={styles.screen}>
-      <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
-        <View style={styles.header}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.headerTitle} translate>{title}</Text>
-            {subtitle ? <Text style={styles.headerSub}>{subtitle}</Text> : null}
-          </View>
-          <FastPressable onPress={close} hitSlop={12} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Закрыть">
-            <PwaIcon name="close" size={22} color={colors.textLight} />
-          </FastPressable>
-        </View>
-        {children}
-      </SafeAreaView>
-    </FullscreenSheet>
+    <BottomSheet visible={open} onClose={close} onDismiss={onClose} headerContent={header}
+      presentation={wide ? 'dialog' : 'bottom'} centerInViewport={wide} hideHandle={wide} maxHeight="92%"
+      panelStyle={wide ? { width: Math.min(maxWidth, width - 2 * spacing.lg), borderBottomLeftRadius: radius.lg, borderBottomRightRadius: radius.lg }
+        : { width: '100%' }} bodyStyle={styles.dialogBody}>
+      {children}
+    </BottomSheet>
   );
 }
 
@@ -433,7 +437,7 @@ function LongestDishesModal({
   // PWA KitchenStats full table; phones keep abbreviated headers so the six columns stay readable.
   const wide = useWindowDimensions().width >= 640;
   return (
-    <DetailModalShell title={title} subtitle={periodLabel} onClose={onClose}>
+    <DetailModalShell title={title} subtitle={periodLabel} maxWidth={768} onClose={onClose}>
       <View style={styles.searchWrap}>
         <TextInput
           style={styles.searchInput}
@@ -487,7 +491,7 @@ function PreparedDishesModal({
   const s = usePagedSearch(dishes);
   const totalCount = s.filtered.reduce((sum, x) => sum + x.count, 0);
   return (
-    <DetailModalShell title={title} subtitle={periodLabel} onClose={onClose}>
+    <DetailModalShell title={title} subtitle={periodLabel} maxWidth={576} onClose={onClose}>
       <View style={styles.searchWrap}>
         <TextInput
           style={styles.searchInput}
@@ -543,7 +547,7 @@ function HourlyModal({
   const hourLabel = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
   return (
-    <DetailModalShell title="Приготовлено по часам" onClose={onClose}>
+    <DetailModalShell title="Приготовлено по часам" maxWidth={896} onClose={onClose}>
       <SheetScrollView ref={handScrollRef} contentContainerStyle={styles.modalScroll} showsVerticalScrollIndicator={false}>
         <HandTargetClip viewRef={handScrollRef}>
         <KitchenPeriod period={period} from={from} to={to} onPreset={setPeriod}
@@ -705,6 +709,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     backgroundColor: colors.white,
   },
+  dialogBody: { paddingHorizontal: 0, paddingVertical: 0 },
   modalScroll: { padding: spacing.lg, paddingTop: 0, gap: spacing.md },
   modalFooter: {
     flexDirection: 'row',
