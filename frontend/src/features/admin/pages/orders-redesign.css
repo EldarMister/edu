@@ -71,6 +71,12 @@
   transition: border-color .18s, box-shadow .18s, background-color .18s;
 }
 
+/* Select brings its own rounded-xl / 15px utilities; keep the page standard. */
+.orders-redesign .orders-filter-control {
+  border-radius: 8px;
+  font-size: 14px;
+}
+
 .orders-period-filter > .report-period-trigger {
   width: 100%;
   padding-inline: 14px;
