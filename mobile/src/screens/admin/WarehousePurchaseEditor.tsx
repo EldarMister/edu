@@ -65,7 +65,7 @@ function PurchasePanel({ title, inline, onClose, onShow, footer, children }: Rea
   onShow?: () => void;
   footer?: React.ReactNode;
 }>) {
-  if (inline) return <View style={styles.panel}>{children}{footer}</View>;
+  if (inline) return <View style={styles.panel} onLayout={onShow}>{children}{footer}</View>;
   return <WarehouseWorkspace title={title} onClose={onClose} onShow={onShow} footer={footer}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>{children}</ScrollView>
   </WarehouseWorkspace>;
@@ -75,6 +75,7 @@ export function PurchaseEditor({ purchaseId, initialCorrecting = false, importIn
   const query = usePurchase(purchaseId);
   const [reloadCount, setReloadCount] = useState(0);
   const [correcting, setCorrecting] = useState(initialCorrecting);
+  const [paymentPromptPending, setPaymentPromptPending] = useState(openPayment);
   const [supplierReturn, setSupplierReturn] = useState<{ documentId: string } | { sourcePurchaseId: string; warehouseId?: string } | null>(null);
   const title = query.data ? `Поставка ${formatPurchaseNumber(query.data.number)}` : purchaseId ? 'Поставка' : 'Новая поставка';
   if (supplierReturn) return <WarehouseSupplierReturnForm {...supplierReturn} onClose={() => setSupplierReturn(null)} />;
@@ -87,7 +88,7 @@ export function PurchaseEditor({ purchaseId, initialCorrecting = false, importIn
   const openedVersion = query.data?.status === 'completed' && !correcting ? query.data.updatedAt : '';
   return <PurchaseForm key={`${purchaseId ?? 'new'}:${reloadCount}:${correcting}:${openedVersion}`}
     {...props} title={title} purchase={query.data} correcting={correcting} onCorrecting={setCorrecting}
-    importInvoice={importInvoice} openPayment={openPayment}
+    importInvoice={importInvoice} openPayment={paymentPromptPending} onPaymentShown={() => setPaymentPromptPending(false)}
     onStartReturn={(sourcePurchaseId, warehouseId) => setSupplierReturn({ sourcePurchaseId, warehouseId })}
     onOpenReturn={(documentId) => setSupplierReturn({ documentId })}
     onReload={async () => {
@@ -97,9 +98,10 @@ export function PurchaseEditor({ purchaseId, initialCorrecting = false, importIn
 }
 
 function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purchase, correcting, onCorrecting,
-  onStartReturn, onOpenReturn, onReload, importInvoice, openPayment, onProcessPayment }: Omit<Props, 'purchaseId' | 'initialCorrecting' | 'importInvoice' | 'openPayment'> & {
+  onStartReturn, onOpenReturn, onReload, importInvoice, openPayment, onPaymentShown, onProcessPayment }: Omit<Props, 'purchaseId' | 'initialCorrecting' | 'importInvoice' | 'openPayment'> & {
   importInvoice: boolean;
   openPayment: boolean;
+  onPaymentShown: () => void;
   title: string;
   purchase?: Purchase;
   correcting: boolean;
@@ -116,7 +118,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const [supplier, setSupplier] = useState(originalSupplier);
   const [newSupplierName, setNewSupplierName] = useState<string>();
   const [readingInvoice, setReadingInvoice] = useState(false);
-  const [workspaceShown, setWorkspaceShown] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
   const [imported, setImported] = useState<{ filename: string; preview: InvoicePreview; entireInvoice: boolean }>();
   const [note, setNote] = useState(original?.note ?? '');
   const [correctionsOpen, setCorrectionsOpen] = useState(false);
@@ -372,7 +374,10 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const issuesFor = (key: string) => validationAttempt ? rowIssues.get(key) : undefined;
 
   return <PurchasePanel title={title} inline={inline} onClose={close}
-    onShow={openPayment ? () => setWorkspaceShown(true) : undefined} footer={footer}>
+    onShow={openPayment ? () => {
+      setShowPayment(true);
+      onPaymentShown();
+    } : undefined} footer={footer}>
     <AnchoredSelectScope>
     <View style={styles.stack}>
       {costs && permissions.can('actions.exportReports') ? <View style={styles.tools}>
@@ -595,8 +600,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           </> : <ReadValue label="Дата накладной" value={warehouseTimeDisplay(original?.date ?? initialOperationAt)} /> : null}
         </View> : null}
       </Card> : null}
-      {purchase?.status === 'completed' && !correcting && (!openPayment || inline || workspaceShown)
-        ? <WarehousePurchaseSettlement purchase={purchase} openPayment={openPayment} /> : null}
+      {purchase?.status === 'completed' && !correcting && (!openPayment || showPayment)
+        ? <WarehousePurchaseSettlement purchase={purchase} openPayment={showPayment} /> : null}
       {completed && <Card style={styles.advanced}>
         <Text style={styles.label} accessibilityRole="header" translate>Возвраты по поставке</Text>
         {returns.isPending && <Text style={styles.muted} translate>Загрузка возвратов…</Text>}
