@@ -100,7 +100,8 @@ export function QueueScreen() {
               <Path d={soundOn ? 'M15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14' : 'm22 9-6 6M16 9l6 6'} />
             </Svg>
           </FastPressable>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.heading, styles.readyTitle, tablet && styles.headingTablet]} translate>Готовы</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit={width < 390}
+            style={[styles.heading, width < 390 && styles.readyTitle, tablet && styles.headingTablet]} translate>Готовы</Text>
         </View>
       </View>
       <View style={styles.columns}>

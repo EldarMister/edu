@@ -130,7 +130,6 @@ export function SlidingTabs<T extends string>({
 
   // Physics state lives on the UI thread, like the PWA requestAnimationFrame loop.
   const trackWidth = useSharedValue(0);
-  const viewportWidth = useSharedValue(0);
   const centers = useSharedValue<number[]>([]);
   const targetCenter = useSharedValue(0);
   const targetWidth = useSharedValue(0);
@@ -148,7 +147,6 @@ export function SlidingTabs<T extends string>({
   const dragMoved = useSharedValue(false);
   const dragStart = useSharedValue(0);
   const dragStartY = useSharedValue(0);
-  const dragStartAt = useSharedValue(0);
   const dragOrigin = useSharedValue(0);
   React.useEffect(() => { direct.value = reduceMotion; }, [direct, reduceMotion]);
 
@@ -258,7 +256,6 @@ export function SlidingTabs<T extends string>({
       }
       dragStart.value = touch.x;
       dragStartY.value = touch.y;
-      dragStartAt.value = Date.now();
       dragOrigin.value = center.value;
       dragMoved.value = false;
     })
@@ -271,9 +268,8 @@ export function SlidingTabs<T extends string>({
         const horizontal = Math.abs(distance);
         const vertical = Math.abs(touch.y - dragStartY.value);
         if (Math.max(horizontal, vertical) < 6) return;
-        // A swipe scrolls overflowing tabs. Holding the active pill before moving drags it.
-        const overflow = viewportWidth.value > 0 && trackWidth.value > viewportWidth.value + 1;
-        if (vertical >= horizontal || (overflow && Date.now() - dragStartAt.value < 220)) {
+        // A gesture starting outside the pill stays available to the scroll view.
+        if (vertical >= horizontal) {
           state.fail();
           return;
         }
@@ -372,8 +368,7 @@ export function SlidingTabs<T extends string>({
   const nativeScroll = Gesture.Native().requireExternalGestureToFail(pan);
   return (
     <GestureDetector gesture={nativeScroll}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} {...scroll}
-        onLayout={(event) => { viewportWidth.value = event.nativeEvent.layout.width; }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} {...scroll}>
         {row}
       </ScrollView>
     </GestureDetector>

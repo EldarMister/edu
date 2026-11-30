@@ -82,6 +82,7 @@ export function KitchenSettingsPanel({ voice }: { voice: boolean }) {
   const { width } = useWindowDimensions();
   const wide = width >= 1024;
   const settings = useKitchenVoiceSettings();
+  const test = useVoiceTest(getKitchenVoiceSettings, false);
   const left = (
     <View style={styles.column}>
       <StaffShiftCard />
@@ -97,9 +98,12 @@ export function KitchenSettingsPanel({ voice }: { voice: boolean }) {
           <View style={wide ? { flex: 1 } : undefined}>{left}</View>
           <Card style={StyleSheet.flatten([styles.voiceCard, wide && { flex: 2 }])}>
             <Text style={styles.voiceTitle} translate>Озвучка</Text>
-            <VoiceControls settings={settings} patch={settings.patch} />
+            <VoiceControls settings={settings} patch={(next) => {
+              settings.patch(next);
+              test.setTestMessage('');
+            }} />
             <View style={styles.section}>
-              <VoicePreview getPreviewSettings={getKitchenVoiceSettings} />
+              <VoicePreview getPreviewSettings={getKitchenVoiceSettings} test={test} />
             </View>
           </Card>
         </View>

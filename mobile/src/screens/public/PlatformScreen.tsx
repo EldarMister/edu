@@ -39,8 +39,10 @@ export function PlatformScreen() {
 
 function PlatformLogin() {
   const navigation = useNavigation();
+  const t = useT();
   const login = usePlatformLogin();
   const [form, setForm] = React.useState({ login: '', password: '' });
+  const [focused, setFocused] = React.useState<'login' | 'password' | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const submit = async () => {
     setError(null);
@@ -59,10 +61,14 @@ function PlatformLogin() {
         <Text style={styles.loginTitle}>EDU POS · Платформа</Text>
         <Text style={styles.loginSubtitle} translate>Панель управления кафе</Text>
         <Text style={styles.label} translate>Логин</Text>
-        <TextInput style={[styles.input, { marginBottom: spacing.md }]} autoFocus autoCapitalize="none" autoComplete="username"
+        <TextInput style={[styles.input, focused === 'login' && styles.inputFocused, { marginBottom: spacing.md }]}
+          accessibilityLabel={t('Логин')} onFocus={() => setFocused('login')} onBlur={() => setFocused(null)}
+          autoFocus autoCapitalize="none" autoComplete="username"
           value={form.login} onChangeText={(value) => setForm((f) => ({ ...f, login: value }))} placeholder="superadmin" />
         <Text style={styles.label} translate>Пароль</Text>
-        <TextInput style={[styles.input, { marginBottom: spacing.lg }]} secureTextEntry autoComplete="current-password"
+        <TextInput style={[styles.input, focused === 'password' && styles.inputFocused, { marginBottom: spacing.lg }]}
+          accessibilityLabel={t('Пароль')} onFocus={() => setFocused('password')} onBlur={() => setFocused(null)}
+          secureTextEntry autoComplete="current-password"
           value={form.password} onChangeText={(value) => setForm((f) => ({ ...f, password: value }))} placeholder="••••••••"
           onSubmitEditing={() => void submit()} />
         {error ? <Text style={[styles.errorText, { marginBottom: spacing.md }]}>{error}</Text> : null}
@@ -474,6 +480,7 @@ const styles = StyleSheet.create({
   loginSubtitle: { marginBottom: 20, fontSize: 14, color: colors.textMuted },
   label: { marginBottom: 6, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
   input: { height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white, paddingHorizontal: 14, fontSize: 15, color: colors.textPrimary },
+  inputFocused: { borderColor: colors.primary },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingHorizontal: 16, paddingVertical: 12 },
   headerLeft: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
