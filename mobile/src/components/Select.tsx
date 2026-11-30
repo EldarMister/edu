@@ -17,6 +17,8 @@ export interface SelectOption<T extends string> {
   searchText?: string;
 }
 
+type SelectCreateOption = { onCreate: (name: string) => void; label?: (name: string) => string };
+
 type SelectProps<T extends string> = {
   value: T;
   options: SelectOption<T>[];
@@ -26,6 +28,7 @@ type SelectProps<T extends string> = {
   style?: ViewStyle;
   disabled?: boolean;
   searchable?: boolean;
+  createOption?: SelectCreateOption;
 };
 
 const AnchoredSelectContext = createContext(false);
@@ -76,33 +79,42 @@ function SheetSelect<T extends string>({ value, options, onChange, title, placeh
   );
 }
 
-function PopupSelect<T extends string>({ value, options, onChange, title, placeholder = 'Выберите', style, disabled, searchable }: SelectProps<T>) {
+function PopupSelect<T extends string>({ value, options, onChange, title, placeholder = 'Выберите', style, disabled, searchable, createOption }: SelectProps<T>) {
   const selected = options.find((option) => option.value === value);
-  const search = searchable ?? options.length > 12;
+  const search = !!createOption || (searchable ?? options.length > 12);
   return <AnchoredDropdown label={title ?? placeholder} disabled={disabled} buttonStyle={[styles.control, style]}
-    width={search ? 260 : 160} height={Math.min(search ? 290 : 256, (search ? 44 : 0) + Math.max(1, options.length) * 36 + 12)}
+    width={search ? 260 : 160} height={Math.min(search ? 290 : 256, (search ? 44 : 0) + Math.max(1, options.length + (createOption ? 1 : 0)) * 36 + 12)}
     trigger={(open) => <>
       <Text style={[styles.popupValue, !selected && styles.placeholder]} numberOfLines={1} translate={selected?.translate !== false}>
         {selected?.label ?? placeholder}
       </Text>
       <View style={open && styles.flipped}><PwaIcon name="chevronDown" size={14} color={colors.textMuted} /></View>
     </>}>
-    {(close) => <SelectOptions value={value} options={options} search={search}
+    {(close) => <SelectOptions value={value} options={options} search={search} createOption={createOption && {
+      label: createOption.label, onCreate: (name) => { close(); createOption.onCreate(name); },
+    }}
       onChoose={(next) => { onChange(next); close(); }} />}
   </AnchoredDropdown>;
 }
 
-function SelectOptions<T extends string>({ value, options, search, onChoose }: {
-  value: T; options: SelectOption<T>[]; search: boolean; onChoose: (value: T) => void;
+function SelectOptions<T extends string>({ value, options, search, onChoose, createOption }: {
+  value: T; options: SelectOption<T>[]; search: boolean; onChoose: (value: T) => void; createOption?: SelectCreateOption;
 }) {
   const [query, setQuery] = useState('');
   const visible = options.filter((option) => selectSearchMatches(option, query));
+  const name = query.trim();
   return <>
     {search && <TextInput value={query} onChangeText={setQuery} style={styles.search}
       placeholder="Поиск" accessibilityLabel="Поиск в списке" autoCorrect={false} maxLength={160} />}
     <FlatList keyboardShouldPersistTaps="handled" data={visible}
       keyExtractor={(option) => option.value}
       ListEmptyComponent={<Text style={styles.empty} translate>{query ? 'Ничего не найдено' : 'Нет доступных вариантов'}</Text>}
+      ListFooterComponent={createOption ? <FastPressable accessibilityRole="button"
+        style={styles.popupOption} onPress={() => createOption.onCreate(name)}>
+        <Text style={styles.optionTextActive} translate={!createOption.label}>
+          {createOption.label?.(name) ?? '+ Добавить ингредиент'}
+        </Text>
+      </FastPressable> : null}
       renderItem={({ item }) => {
         const selected = item.value === value;
         return <FastPressable accessibilityRole="button" accessibilityState={{ selected }}
