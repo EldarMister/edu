@@ -1,7 +1,7 @@
 import { View } from '@/components/themed';
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { Alert, Text } from '@/components/typography';
+import { Text } from '@/components/typography';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQueryClient } from '@tanstack/react-query';
@@ -30,6 +30,7 @@ export function QrMenuScreen() {
   const [joinError, setJoinError] = React.useState('');
   const [closed, setClosed] = React.useState(false);
   const [reopening, setReopening] = React.useState(false);
+  const [confirmToken, setConfirmToken] = React.useState<string>();
   const [page, setPage] = React.useState<'menu' | 'order' | 'submitted'>('menu');
   const [submitted, setSubmitted] = React.useState<StoredSubmitted | null>(null);
   const submittedRef = React.useRef(submitted);
@@ -125,12 +126,22 @@ export function QrMenuScreen() {
       : page === 'order' ? <QrOrderPresentation menu={menu} session={session} guestId={join?.guestId}
         busy={update.isPending || remove.isPending} refreshing={sessionQ.isRefetching} sending={preparing || submit.isPending}
         onRefresh={() => void sessionQ.refetch()} onQuantity={(id, quantity) => void changeQuantity(id, quantity)}
-        onBack={() => setPage('menu')} onSend={() => Alert.alert('Отправить общий заказ?', 'На кухню будут отправлены позиции всех гостей этого стола.', [{ text: 'Отмена', style: 'cancel' }, { text: 'Отправить', onPress: () => void send() }])} />
+        error={error} onBack={() => setPage('menu')} onSend={() => setConfirmToken(tableToken)} />
       : <QrMenuPresentation menu={menu} session={session} category={category} search={search}
         joined={!!join?.guestId} hasSubmitted={!!submitted} refreshing={menuQ.isRefetching}
         onRefresh={() => void menuQ.refetch()} onCategory={setCategory} onSearch={setSearch} onDish={setDish}
         onOrder={() => setPage('order')} onSubmitted={() => setPage('submitted')} />}
-    {joinError || error ? <View><Text accessibilityRole="alert" style={styles.error}>{joinError || error}</Text>{joinError ? <Button title="Повторить вход в меню" variant="secondary" onPress={() => { setJoinError(''); void joinSession(tableToken).then(value => { if (activeToken.current === tableToken) setJoin(value); }).catch(e => { if (activeToken.current === tableToken) setJoinError(apiError(e)); }); }} /> : null}</View> : null}
+    {joinError || (error && page !== 'order') ? <View><Text accessibilityRole="alert" style={styles.error}>{joinError || error}</Text>{joinError ? <Button title="Повторить вход в меню" variant="secondary" onPress={() => { setJoinError(''); void joinSession(tableToken).then(value => { if (activeToken.current === tableToken) setJoin(value); }).catch(e => { if (activeToken.current === tableToken) setJoinError(apiError(e)); }); }} /> : null}</View> : null}
+    <BottomSheet visible={confirmToken === tableToken && page === 'order' && !isClosed}
+      title={(session?.activeGuestCount ?? 0) > 1 ? 'Отправить заказ?' : 'Отправить корзину?'}
+      onClose={() => setConfirmToken(undefined)} presentation="dialog" panelStyle={{ maxWidth: 384 }}
+      footer={<View style={styles.confirmActions}>
+        <Button title="Отмена" variant="secondary" onPress={() => setConfirmToken(undefined)} style={{ flex: 1 }} />
+        <Button title="Отправить" onPress={() => { setConfirmToken(undefined); void send(); }} style={{ flex: 1 }}
+          disabled={!session?.items.length || !join?.guestId || preparing || submit.isPending} />
+      </View>}>
+      <Text translate>Все позиции общего заказа будут отправлены официанту и на кухню.</Text>
+    </BottomSheet>
     <ProductSheet token={tableToken} dish={dish} geoRequired={menu.geo.required} onClose={() => setDish(null)} />
   </QrFrame>;
 }
@@ -179,10 +190,11 @@ function ProductSheet({ token, dish, geoRequired, onClose }: { token: string; di
       <Field label="Комментарий" value={comment} onChangeText={setComment} placeholder="Пожелания к блюду" multiline editable={!busy} />
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     </SheetScrollView>
-    <View style={styles.productFooter}><Button title={`Добавить · ${money(Number(variant?.price ?? dish?.price ?? 0) * quantity)}`} loading={busy} onPress={() => void onAdd()} style={{ borderRadius: 8 }} /></View>
+    <View style={styles.productFooter}><Button title={busy ? "Добавляем…" : "Добавить · " + money(Number(variant?.price ?? dish?.price ?? 0) * quantity)} disabled={busy} onPress={() => void onAdd()} style={{ borderRadius: 8 }} /></View>
   </BottomSheet>;
 }
 const styles = StyleSheet.create({
+  confirmActions: { flexDirection: 'row', gap: 8 },
   productContent: { paddingHorizontal: 20, paddingTop: 12, gap: 16 }, productHeader: { flexDirection: 'row', gap: 16 }, productImage: { width: 112, height: 112, borderRadius: 16 }, productName: { fontSize: 18, lineHeight: 23, fontWeight: '700', color: colors.textPrimary }, productDescription: { marginTop: 8, color: colors.textSecondary, fontSize: 13, lineHeight: 20 }, productPrice: { marginTop: 12, fontSize: 14, fontWeight: '700', color: colors.textPrimary },
   productLabel: { fontSize: 13, fontWeight: '700', color: colors.textPrimary }, variantRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: 12, paddingVertical: 10 }, variantSelected: { borderColor: colors.primary }, variantLeft: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }, radio: { height: 16, width: 16, borderRadius: 8, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }, radioDot: { height: 8, width: 8, borderRadius: 4, backgroundColor: colors.primary }, variantName: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.textPrimary }, variantPrice: { fontSize: 13, fontWeight: '500', color: colors.textPrimary }, quantityRow: { marginTop: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, productFooter: { padding: 20 }, error: { padding: 12, color: colors.danger, fontSize: 13 },
 });

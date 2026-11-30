@@ -1,10 +1,13 @@
 import React from 'react';
-import { Modal, StyleSheet, useWindowDimensions } from 'react-native';
+import { Modal, Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
+import { AnchoredSelectScope, Select } from '@/components/Select';
+import { HandTargetModal } from '@/features/hand-control/targets';
+import { HandPointer } from '@/features/hand-control/HandPointer';
 import { PwaIcon } from '@/components/PwaIcon';
 import { sheetTiming } from '@/components/motion';
 import { useRadioOverlayBlocker } from '@/features/ptt/radioVisibility';
@@ -23,12 +26,13 @@ export const REPORT_PERIODS = [
   { value: 'all', label: 'Всё время' },
 ] as const;
 export type ReportPeriodPreset = typeof REPORT_PERIODS[number]['value'] | 'custom';
-type PresetOption = { value: Exclude<ReportPeriodPreset, 'custom'>; label: string };
+export type PresetOption = { value: Exclude<ReportPeriodPreset, 'custom'>; label: string };
 
 const WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
 const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 const MONTHS_OF = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const PANEL_WIDTH = 480;
+const DEFAULT_PRESETS = REPORT_PERIODS.filter(({ value }) => value !== 'month');
 
 function parts(day: string) {
   const [year, month, date] = day.split('-').map(Number);
@@ -63,7 +67,7 @@ export function reportPeriodRange(preset: ReportPeriodPreset, today: string, fro
 }
 
 export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 'Период отчёта', allCaption = 'Всё время',
-  presets = REPORT_PERIODS.filter(({ value }) => value !== 'month'), includeAll = true, onPreset, onRange }: {
+  presets = DEFAULT_PRESETS, includeAll = true, onPreset, onRange }: {
   preset: ReportPeriodPreset;
   today: string;
   range: { dateFrom?: string; dateTo?: string };
@@ -82,20 +86,44 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
   const [open, setOpen] = React.useState(false);
   useRadioOverlayBlocker(open);
   const [anchor, setAnchor] = React.useState<{ x: number; y: number; height: number } | null>(null);
+  const [viewport, setViewport] = React.useState({ width: screen.width, height: screen.height });
+  const [contentHeight, setContentHeight] = React.useState(405);
+  const panelRef = React.useRef<View>(null);
   const [month, setMonth] = React.useState(() => calendarMonth(today));
   const [start, setStart] = React.useState('');
   const { dateFrom, dateTo } = range;
   const caption = preset === 'all' ? allCaption
     : dateFrom && dateTo ? reportRangeCaption(dateFrom, dateTo) : presets.find(({ value }) => value === preset)?.label ?? 'Выбрать период';
-  const atCurrentMonth = month.getFullYear() === parts(today).year && month.getMonth() === parts(today).month;
+  const currentDay = parts(today);
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const atCurrentMonth = year === currentDay.year && monthIndex === currentDay.month;
+  const firstYear = Math.min(2012, year, Number(dateFrom?.slice(0, 4)) || 2012);
+  const monthOptions = MONTHS.map((label, index) => ({ label, value: String(index) }))
+    .filter(({ value }) => year !== currentDay.year || Number(value) <= currentDay.month);
+  const yearOptions = Array.from({ length: currentDay.year - firstYear + 1 }, (_, index) => {
+    const value = String(firstYear + index);
+    return { label: value, value, translate: false };
+  });
   const rangeStart = start || dateFrom;
   const rangeEnd = start || dateTo;
-  const narrow = screen.width < 480;
-  const width = Math.min(PANEL_WIDTH, screen.width - 16);
+  const width = Math.max(1, Math.min(PANEL_WIDTH, viewport.width - insets.left - insets.right - 16));
+  const narrow = viewport.width < 480;
   const cells = React.useMemo(() => calendarCells(month), [month]);
 
+  const measureTrigger = React.useCallback(() => {
+    trigger.current?.measureInWindow((x, y, measuredWidth, height) => {
+      if (measuredWidth > 0 && height > 0) setAnchor({ x, y, height });
+    });
+  }, []);
+  React.useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(measureTrigger);
+    return () => cancelAnimationFrame(frame);
+  }, [open, measureTrigger, screen.width, screen.height]);
+
   function show() {
-    trigger.current?.measureInWindow((x, y, _width, height) => setAnchor({ x, y, height }));
+    setAnchor(null);
     setMonth(calendarMonth(dateTo && dateTo <= today ? dateTo : today));
     setStart('');
     setOpen(true);
@@ -107,8 +135,13 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
     setOpen(false);
   }
 
-  const top = anchor ? anchor.y + anchor.height + 6 : insets.top + 60;
-  const left = anchor ? Math.max(8, Math.min(anchor.x, screen.width - width - 8)) : 8;
+  const topEdge = 8 + (Platform.OS === 'ios' ? insets.top : 0);
+  const bottomEdge = viewport.height - 8 - (Platform.OS === 'ios' ? insets.bottom : 0);
+  const maxHeight = Math.max(1, bottomEdge - topEdge);
+  const height = Math.min(contentHeight, maxHeight);
+  const below = anchor ? anchor.y + anchor.height + 6 : topEdge;
+  const top = anchor && below + height > bottomEdge ? Math.max(topEdge, anchor.y - height - 6) : below;
+  const left = Math.max(insets.left + 8, Math.min(anchor?.x ?? 8, viewport.width - insets.right - width - 8));
   const monthName = (offset: number) => capital(MONTHS[(parts(today).month + offset + 12) % 12]);
 
   return <>
@@ -120,26 +153,42 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
         <View style={styles.caret} />
       </FastPressable>
     </View>
-    <Modal visible={open} transparent animationType="none" onRequestClose={() => setOpen(false)}>
-      <FastPressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} accessibilityLabel="Закрыть" />
-      <Animated.View entering={FadeIn.duration(sheetTiming.enterMs)} accessibilityViewIsModal accessibilityLabel={t(dialogLabel)}
-        style={[surface, { top: Math.min(top, screen.height - 200), left, width, maxHeight: screen.height - Math.min(top, screen.height - 200) - 8 - insets.bottom }]}>
-        <ScrollView contentContainerStyle={[styles.panelContent, !narrow && styles.panelWide]} bounces={false}>
+    <Modal visible={open} transparent hardwareAccelerated animationType="none" onShow={measureTrigger} onRequestClose={() => setOpen(false)}>
+      <HandTargetModal>
+      <View style={styles.viewport} onLayout={({ nativeEvent: { layout } }) => {
+        setViewport((last) => last.width === layout.width && last.height === layout.height ? last : layout);
+        measureTrigger();
+      }}>
+      <FastPressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} accessibilityLabel="Закрыть" handExclude={panelRef} />
+      {anchor ? <Animated.View ref={panelRef} collapsable={false} entering={FadeIn.duration(sheetTiming.enterMs)}
+        accessibilityViewIsModal accessibilityLabel={t(dialogLabel)} style={[surface, { top, left, width, maxHeight }]}>
+        <ScrollView contentContainerStyle={[styles.panelContent, !narrow && styles.panelWide]} bounces={false}
+          onContentSizeChange={(_, height) => { if (height > 0) setContentHeight(height + 2); }}>
           <View style={styles.calendar}>
             <View style={styles.monthRow}>
               <FastPressable style={styles.arrow} accessibilityLabel="Предыдущий месяц" onPress={() => setMonth((current) => shiftCalendarMonth(current, -1))}>
                 <PwaIcon name="chevronLeft" size={18} color={colors.textPrimary} />
               </FastPressable>
-              <Text style={styles.monthText} accessibilityRole="header">{t(capital(MONTHS[month.getMonth()]))} {month.getFullYear()}</Text>
+              <AnchoredSelectScope>
+                <Select title="Месяц" value={String(monthIndex)} options={monthOptions} searchable={false}
+                  style={styles.monthSelect} onChange={(value) => setMonth(shiftCalendarMonth(month, Number(value) - monthIndex))} />
+                <Select title="Год" value={String(year)} options={yearOptions} searchable={false} style={styles.yearSelect}
+                  onChange={(value) => {
+                    const targetYear = Number(value);
+                    const targetMonth = targetYear === currentDay.year ? Math.min(monthIndex, currentDay.month) : monthIndex;
+                    setMonth(shiftCalendarMonth(month, (targetYear - year) * 12 + targetMonth - monthIndex));
+                  }} />
+              </AnchoredSelectScope>
               <FastPressable style={[styles.arrow, atCurrentMonth && styles.disabled]} disabled={atCurrentMonth}
                 accessibilityLabel="Следующий месяц" onPress={() => setMonth((current) => shiftCalendarMonth(current, 1))}>
                 <PwaIcon name="chevronRight" size={18} color={colors.textPrimary} />
               </FastPressable>
             </View>
             <View style={styles.week}>{WEEKDAYS.map((day) => <Text key={day} style={styles.weekday} translate>{day}</Text>)}</View>
-            {Array.from({ length: cells.length / 7 }, (_, week) => <View key={week} style={styles.week}>
-              {cells.slice(week * 7, week * 7 + 7).map((cell) => {
-                if (cell.outside) return <View key={cell.iso} style={styles.day} />;
+            {Array.from({ length: 6 }, (_, week) => <View key={week} style={styles.week}>
+              {Array.from({ length: 7 }, (_, index) => {
+                const cell = cells[week * 7 + index];
+                if (!cell || cell.outside) return <View key={index} style={styles.day} />;
                 const future = cell.iso > today;
                 const edge = cell.iso === rangeStart || cell.iso === rangeEnd;
                 const inRange = !!(rangeStart && rangeEnd && cell.iso >= rangeStart && cell.iso <= rangeEnd);
@@ -167,7 +216,10 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
             })}
           </View>
         </ScrollView>
-      </Animated.View>
+      </Animated.View> : null}
+      </View>
+      <HandPointer />
+      </HandTargetModal>
     </Modal>
   </>;
 }
@@ -179,13 +231,15 @@ const styles = StyleSheet.create({
   triggerText: { fontSize: 14, color: colors.textPrimary, flexShrink: 1 },
   caret: { width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderTopWidth: 4, borderLeftColor: 'transparent',
     borderRightColor: 'transparent', borderTopColor: colors.textPrimary, marginTop: 2 },
+  viewport: { flex: 1 },
   panel: { position: 'absolute', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 8,
     shadowColor: '#0F172A', shadowOpacity: 0.14, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 10 },
   panelContent: { padding: 12, gap: 12 },
   panelWide: { flexDirection: 'row' },
   calendar: { flex: 1, minWidth: 0 },
   monthRow: { flexDirection: 'row', alignItems: 'center', minHeight: 36, marginBottom: 5, gap: 4 },
-  monthText: { flex: 1, textAlign: 'center', fontSize: 14, fontWeight: '600', color: colors.textPrimary },
+  monthSelect: { flex: 1, minWidth: 0, height: 32, paddingHorizontal: 6, gap: 4, borderRadius: 5 },
+  yearSelect: { width: 72, height: 32, paddingHorizontal: 6, gap: 4, borderRadius: 5 },
   arrow: { width: 32, height: 32, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
   disabled: { opacity: 0.36 },
   week: { flexDirection: 'row', gap: 1 },

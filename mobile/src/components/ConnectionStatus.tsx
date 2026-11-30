@@ -1,6 +1,7 @@
 import { View } from '@/components/themed';
 import React from 'react';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@/components/typography';
 import { colors, fontSize, spacing } from '@/theme';
 import { useThemeColors } from '@/theme/runtime';
@@ -29,12 +30,13 @@ export function ConnectionBadge({ online, compact = false }: { online: boolean; 
 /** Баннер при потере соединения (ТЗ §9, PWA OfflineBanner). */
 export function OfflineBanner() {
   const online = useConnectionStatus();
-  return online ? null : <OfflineNotice />;
+  const { top } = useSafeAreaInsets();
+  return online ? null : <OfflineNotice style={{ ...styles.floating, top }} />;
 }
 
 export function OfflineNotice({ style }: { style?: StyleProp<ViewStyle> }) {
   return (
-    <View style={[styles.banner, style]} accessibilityLiveRegion="polite">
+    <View pointerEvents="none" style={[styles.banner, style]} accessibilityLiveRegion="polite">
       <Text style={styles.bannerText} translate>Нет соединения с сервером. Переподключаемся…</Text>
     </View>
   );
@@ -49,6 +51,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: spacing.lg,
     alignItems: 'center',
+  },
+  floating: {
+    position: 'absolute', left: 0, right: 0, zIndex: 70, elevation: 8,
+    shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 4 },
   },
   bannerText: { color: colors.white, fontSize: fontSize.sm, fontWeight: '500', textAlign: 'center' },
 });

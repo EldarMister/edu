@@ -17,6 +17,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheet } from '@/components/BottomSheet';
+import { SheetPortalHost, SheetPortalProvider } from '@/components/SheetPortal';
 import { useBottomPanelHistory } from '@/components/bottom-panel/context';
 import { FastPressable } from '@/components/FastPressable';
 import { SlidingTabs } from '@/components/SlidingTabs';
@@ -480,6 +481,7 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
   return (
     <View pointerEvents="box-none" style={styles.overlayHost} collapsable={false}
       onLayout={(event) => { const { width: w, height: h } = event.nativeEvent.layout; setHostSize((old) => old?.width === w && old.height === h ? old : { width: w, height: h }); }}>
+      <SheetPortalProvider>
       <RadioLauncher
         visible={!!hostSize && screenAllowsRadio && (open || temporary === 0)}
         opened={open}
@@ -494,6 +496,8 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
       <BottomSheet
         visible={open}
         onClose={closeRadio}
+        inline
+        openingMotion="radio"
         sheet
         panelStyle={styles.pttSheet}
         maxHeight="55%"
@@ -521,6 +525,8 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
           hintDanger={state === 'ready' && !!sender.deniedReason}
         />
       </BottomSheet>
+      <SheetPortalHost />
+      </SheetPortalProvider>
     </View>
   );
 }

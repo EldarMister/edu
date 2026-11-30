@@ -2,7 +2,7 @@ import { ScrollView, View } from '@/components/themed';
 import React from 'react';
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, StyleSheet, useWindowDimensions, type ViewStyle } from 'react-native';
 import { GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, spacing, useThemedStyle } from '@/theme';
 import { Text } from './typography';
@@ -33,6 +33,7 @@ export type BottomPanelProps = {
   maxHeight?: ViewStyle['maxHeight']; bottomInset?: number; paddingBottomInset?: number;
   /** Compatibility flags; expanded is preferred for new panels. */
   fillBody?: boolean; sheet?: boolean; backdropColor?: string;
+  openingMotion?: 'radio';
 };
 
 function containsScroller(node: React.ReactNode): boolean {
@@ -75,7 +76,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   const centered = content.presentation === 'center' || content.presentation === 'dialog';
   const local = inline || persistent;
   const { rendered, active, interactive, measure, motion } = useBottomPanel({ id, parent: parent?.id, visible,
-    persistent, inline: local, draggable: draggable && !centered && !content.fullScreen && dismissible, dismissible, onClose, onDismiss, ownerKey: current.ownerKey });
+    persistent, inline: local, draggable: draggable && !centered && !content.fullScreen && dismissible, dismissible, onClose, onDismiss, ownerKey: current.ownerKey, openingMotion: current.openingMotion });
   const headerPan = useBottomPanelPan(motion);
   const handlePan = useBottomPanelPan(motion);
   const close = React.useCallback(() => motion.close(), [motion.close]);
@@ -110,10 +111,18 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   // The map's persistent compact card alone has a 52% cap.
   const maximum = Math.min(available, persistent ? actualHeight * 0.52 : requestedHeight);
   const bottomPadding = Math.max(content.paddingBottomInset ?? insets.bottom, 10);
-  const animation = useAnimatedStyle(() => ({
-    opacity: motion.measured.value ? 1 : 0,
-    transform: [{ translateY: motion.offset.value }],
-  }));
+  const radioMotion = content.openingMotion === 'radio';
+  const animation = useAnimatedStyle(() => {
+    const translateY = motion.offset.value;
+    if (!radioMotion || motion.closing.value || motion.reduceMotion) {
+      return { opacity: motion.measured.value ? 1 : 0, transform: [{ translateY }] };
+    }
+    const distance = Math.max(1, motion.travel.value - 24);
+    const scaleX = interpolate(translateY, [0, distance], [1, 0.96], Extrapolation.CLAMP);
+    const scaleY = interpolate(translateY, [-6, 0, distance], [1.015, 1, 0.92], Extrapolation.CLAMP);
+    return { opacity: motion.measured.value ? 1 : 0, transformOrigin: 'bottom center',
+      transform: [{ translateY }, { scaleX }, { scaleY }] };
+  });
   const backdrop = useAnimatedStyle(() => ({
     opacity: persistent ? 0 : 0.28 * (1 - Math.min(1, Math.max(0, motion.offset.value / motion.travel.value))),
   }));

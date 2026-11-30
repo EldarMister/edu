@@ -1,11 +1,12 @@
 import React from 'react';
 import { BackHandler, Keyboard } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
-import { cancelAnimation, Easing, runOnJS, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
+import { cancelAnimation, Easing, runOnJS, useReducedMotion, useSharedValue, withSequence, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { panelHistory } from './history';
 import { useBottomPanelHistory } from './context';
 import { panelDragOrigin, PANEL_DURATION, PANEL_OPEN_MS, PanelCompletion, resistPanelOffset, shouldDismissPanel } from './geometry';
 
+const radioOpeningEasing = Easing.bezier(0.2, 0.72, 0.32, 1);
 export const panelEasing = Easing.bezier(0.32, 0.72, 0, 1);
 type Exit = 'close' | 'suspend';
 export type PanelMotion = {
@@ -17,10 +18,11 @@ export type PanelMotion = {
   dismiss: (interaction: number) => void;
 };
 
-export function useBottomPanel({ id, parent, visible, persistent, inline, draggable, dismissible = true, onClose, onDismiss, ownerKey }: {
+export function useBottomPanel({ id, parent, visible, persistent, inline, draggable, dismissible = true, onClose, onDismiss, ownerKey, openingMotion }: {
   id: string; parent?: string; visible: boolean; persistent: boolean; inline: boolean; draggable: boolean;
   onClose: () => void; onDismiss?: () => void; dismissible?: boolean;
   ownerKey?: string;
+  openingMotion?: 'radio';
 }) {
   const stack = useBottomPanelHistory();
   const active = stack.active === id;
@@ -93,8 +95,14 @@ export function useBottomPanel({ id, parent, visible, persistent, inline, dragga
     setInteractive(true);
     cancelAnimation(offset);
     if (returning) offset.value = current.height;
-    offset.value = reduceMotion ? 0 : withTiming(0, { duration: PANEL_OPEN_MS, easing: panelEasing });
-  }, [closing, draggable, enabled, interaction, offset, reduceMotion]);
+    if (reduceMotion) offset.value = 0;
+    else if (openingMotion === 'radio') {
+      offset.value = withSequence(
+        withTiming(-6, { duration: 359, easing: radioOpeningEasing }),
+        withTiming(0, { duration: 101, easing: radioOpeningEasing }),
+      );
+    } else offset.value = withTiming(0, { duration: PANEL_OPEN_MS, easing: panelEasing });
+  }, [closing, draggable, enabled, interaction, offset, openingMotion, reduceMotion]);
 
   const measure = React.useCallback((height: number) => {
     const current = state.current;

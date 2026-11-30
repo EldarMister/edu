@@ -8,9 +8,8 @@ import { useRoute, type RouteProp } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 import { API_BASE } from '@/config/env';
-import { Button, Loading } from '@/components/ui';
+import { Loading } from '@/components/ui';
 import { FastPressable } from '@/components/FastPressable';
-import { ScreenTransition } from '@/components/ScreenTransition';
 import type { RootStackParamList } from '@/navigation/types';
 import { QueueVoice } from '@/services/queueVoice';
 import { colors } from '@/theme';
@@ -42,7 +41,7 @@ export function QueueScreen() {
   const params = useRoute<RouteProp<RootStackParamList, 'Queue'>>().params ?? {};
   const { width } = useWindowDimensions();
   const tablet = width >= 640;
-  const narrow = width < 380;
+  const narrow = width < 480;
   const q = useQuery({
     queryKey: ['queue', params.code, params.cafe],
     queryFn: async () => (await axios.get<QueueBoard>(`${API_BASE}/queue`, {
@@ -76,18 +75,17 @@ export function QueueScreen() {
   const clock = new Date(now).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
   return <SafeAreaView style={styles.safe}>
-    {q.isLoading ? <Loading /> : !q.data ? <View style={styles.emptyScreen}>
+    {q.isLoading ? <Loading /> : q.isError || !q.data ? <View style={styles.emptyScreen}>
       <Text style={styles.errorText} translate>Не удалось загрузить табло очереди</Text>
-      <Button title="Повторить" size="md" onPress={() => void q.refetch()} />
     </View> : !q.data.enabled ? <View style={styles.emptyScreen}>
       <Text style={styles.disabledTitle} translate>Экран очереди отключён</Text>
       <Text style={styles.disabledHint} translate>Включите его в настройках кафе (раздел «Экран очереди заказов»).</Text>
     </View> : <View style={styles.board}>
       <View style={[styles.header, tablet && styles.headerTablet]}>
         <View style={styles.headerCell}>
-          <Text numberOfLines={1} style={[styles.heading, narrow && styles.headingNarrow, width >= 480 && styles.headingWide, tablet && styles.headingTablet]} translate>Готовятся</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.heading, tablet && styles.headingTablet]} translate>Готовятся</Text>
         </View>
-        <Text numberOfLines={1} style={[styles.clock, tablet && styles.clockTablet]}>{clock}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.clock, tablet && styles.clockTablet]}>{clock}</Text>
         <View style={[styles.headerCell, styles.readyHeading, tablet && styles.readyHeadingTablet]}>
           <FastPressable
             onPress={toggleSound}
@@ -102,7 +100,7 @@ export function QueueScreen() {
               <Path d={soundOn ? 'M15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14' : 'm22 9-6 6M16 9l6 6'} />
             </Svg>
           </FastPressable>
-          <Text numberOfLines={1} style={[styles.heading, narrow && styles.headingNarrow, width >= 480 && styles.headingWide, tablet && styles.headingTablet]} translate>Готовы</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.heading, styles.readyTitle, tablet && styles.headingTablet]} translate>Готовы</Text>
         </View>
       </View>
       <View style={styles.columns}>
@@ -125,14 +123,13 @@ function QueueColumn({ board, orders, now, side, tablet, narrow }: {
   const ready = side === 'ready';
   return <View style={[styles.column, !ready && styles.columnBorder]}>
     {orders.length === 0 ? <View style={styles.emptyColumn}>
-      <Text style={[styles.emptyText, tablet && styles.emptyTextTablet]} translate>{ready ? 'Готовых заказов нет' : 'Заказов в работе нет'}</Text>
+      <Text style={styles.emptyText} translate>{ready ? 'Готовых заказов нет' : 'Заказов в работе нет'}</Text>
     </View> : <ScrollView style={styles.scroll} contentContainerStyle={styles.rows} showsVerticalScrollIndicator={false}>
       {orders.map((order, index) => {
         const highlight = ready && index === 0;
         const since = Date.parse(ready ? order.updatedAt : order.createdAt);
         const elapsed = Number.isFinite(since) ? Math.max(0, Math.floor((now - since) / 60_000)) : 0;
-        return <ScreenTransition key={order.id}>
-          <View style={[styles.row, narrow && styles.rowNarrow, tablet && styles.rowTablet, highlight && styles.highlight]}>
+        return <View key={order.id} style={[styles.row, narrow && styles.rowNarrow, tablet && styles.rowTablet, highlight && styles.highlight]}>
             <View style={[styles.rowInfo, tablet && styles.rowInfoTablet]}>
               <Text numberOfLines={1} style={[styles.time, narrow && styles.timeNarrow, tablet && styles.timeTablet, highlight && styles.highlightTime]}>
                 {elapsed > 0 ? <>{elapsed} <Text translate>мин</Text></> : <Text translate>сейчас</Text>}
@@ -140,8 +137,7 @@ function QueueColumn({ board, orders, now, side, tablet, narrow }: {
               <Text numberOfLines={1} style={[styles.status, narrow && styles.statusNarrow, tablet && styles.statusTablet, highlight && styles.highlightStatus]} translate={!!STATUS[order.status]}>{STATUS[order.status] ?? order.status}</Text>
             </View>
             <Text numberOfLines={1} style={[styles.number, narrow && styles.numberNarrow, tablet && styles.numberTablet, ready && styles.readyNumber, highlight && styles.white]}>{String(board.mode === 'table' ? order.tableNumber : order.orderNumber).padStart(2, '0')}</Text>
-          </View>
-        </ScreenTransition>;
+          </View>;
       })}
     </ScrollView>}
   </View>;
@@ -150,18 +146,17 @@ function QueueColumn({ board, orders, now, side, tablet, narrow }: {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.white },
   board: { flex: 1, backgroundColor: colors.white },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 16, borderBottomWidth: 2, borderBottomColor: colors.border },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, paddingVertical: 16, borderBottomWidth: 2, borderBottomColor: colors.border },
   headerTablet: { paddingHorizontal: 40, paddingVertical: 20 },
   headerCell: { flex: 1, minWidth: 0 },
-  heading: { color: colors.textPrimary, fontSize: 20, fontWeight: '800', letterSpacing: -0.5 },
-  headingNarrow: { fontSize: 18 },
-  headingWide: { fontSize: 24 },
+  heading: { color: colors.textPrimary, fontSize: 24, fontWeight: '800', letterSpacing: -0.5 },
   headingTablet: { fontSize: 36 },
-  clock: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '600', letterSpacing: -0.5, fontVariant: ['tabular-nums'], color: colors.textSecondary },
+  clock: { flex: 1, textAlign: 'center', fontSize: 20, fontWeight: '600', letterSpacing: -0.5, fontVariant: ['tabular-nums'], color: colors.textSecondary },
   clockTablet: { fontSize: 30 },
   readyHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
+  readyTitle: { flexShrink: 1 },
   readyHeadingTablet: { gap: 16 },
-  soundButton: { width: 32, height: 32, flexShrink: 0, borderRadius: 999, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  soundButton: { width: 38, height: 38, flexShrink: 0, borderRadius: 999, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   soundButtonTablet: { width: 38, height: 38 },
   soundButtonActive: { backgroundColor: colors.successSoft, borderColor: 'rgba(22, 163, 74, 0.4)' },
   soundButtonPressed: { opacity: 0.65 },
@@ -170,18 +165,18 @@ const styles = StyleSheet.create({
   columnBorder: { borderRightWidth: 2, borderRightColor: colors.border },
   scroll: { flex: 1 },
   rows: { flexGrow: 1 },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderBottomWidth: 1, borderBottomColor: colors.border, paddingHorizontal: 12, paddingVertical: 16 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, borderBottomWidth: 1, borderBottomColor: colors.border, paddingHorizontal: 24, paddingVertical: 16 },
   rowNarrow: { gap: 6, paddingHorizontal: 8 },
   rowTablet: { gap: 16, paddingHorizontal: 40, paddingVertical: 20 },
-  rowInfo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  rowInfo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: 16 },
   rowInfoTablet: { gap: 24 },
-  time: { width: 48, flexShrink: 0, fontSize: 13, fontWeight: '500', fontVariant: ['tabular-nums'], color: colors.textMuted },
+  time: { width: 64, flexShrink: 0, fontSize: 14, fontWeight: '500', fontVariant: ['tabular-nums'], color: colors.textMuted },
   timeNarrow: { width: 40, fontSize: 11 },
   timeTablet: { width: 80, fontSize: 16 },
-  status: { flex: 1, minWidth: 0, fontSize: 14, color: colors.textSecondary },
+  status: { flex: 1, minWidth: 0, fontSize: 16, color: colors.textSecondary },
   statusNarrow: { fontSize: 12 },
   statusTablet: { fontSize: 20 },
-  number: { flexShrink: 0, color: colors.textPrimary, fontSize: 40, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -1 },
+  number: { flexShrink: 0, color: colors.textPrimary, fontSize: 36, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -1 },
   numberNarrow: { fontSize: 34 },
   numberTablet: { fontSize: 60 },
   readyNumber: { color: colors.success },
@@ -190,12 +185,11 @@ const styles = StyleSheet.create({
   highlightStatus: { color: 'rgba(255, 255, 255, 0.9)' },
   white: { color: colors.white },
   emptyColumn: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
-  emptyText: { fontSize: 15, color: colors.textMuted, textAlign: 'center' },
-  emptyTextTablet: { fontSize: 18 },
+  emptyText: { fontSize: 18, color: colors.textMuted, textAlign: 'center' },
   footer: { backgroundColor: colors.textPrimary, color: colors.white, textAlign: 'center', paddingVertical: 12, paddingHorizontal: 12, fontWeight: '600', fontSize: 18, letterSpacing: 0.5 },
   footerTablet: { paddingVertical: 16, fontSize: 24 },
   emptyScreen: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, gap: 8 },
-  errorText: { fontSize: 20, color: colors.textMuted, textAlign: 'center', marginBottom: 12 },
+  errorText: { fontSize: 20, color: colors.textMuted, textAlign: 'center' },
   disabledTitle: { fontSize: 24, fontWeight: '600', color: colors.textPrimary, textAlign: 'center' },
   disabledHint: { fontSize: 16, color: colors.textMuted, textAlign: 'center' },
 });
