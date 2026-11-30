@@ -10,8 +10,8 @@ import { colors, spacing } from '@/theme';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 
 /** Native document page: Android Back and the visible Back button share the dirty guard. */
-export function WarehouseWorkspace({ title, onClose, footer, pending = false, children }: {
-  title: string; onClose: () => void; footer?: ReactNode; pending?: boolean; children?: ReactNode;
+export function WarehouseWorkspace({ title, onClose, footer, headerActions, pending = false, children }: {
+  title: string; onClose: () => void; footer?: ReactNode; headerActions?: ReactNode; pending?: boolean; children?: ReactNode;
 }) {
   useRadioOverlayBlocker(true);
   return <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
@@ -21,6 +21,7 @@ export function WarehouseWorkspace({ title, onClose, footer, pending = false, ch
           <PwaIcon name="chevronLeft" size={22} color={colors.primary} />
         </FastPressable>
         <Text accessibilityRole="header" numberOfLines={2} style={styles.title} translate>{title}</Text>
+        {headerActions}
         <ConnectionStatus />
       </View>
       <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>

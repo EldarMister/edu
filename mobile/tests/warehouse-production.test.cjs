@@ -25,7 +25,7 @@ function load(file, modules = {}, transform = (source) => source) {
 
 test('native production uses the current batch and atomic card routes', async () => {
   const calls = [];
-  const data = { id: 'saved-batch' };
+  const data = { batchId: 'saved-batch', totalCost: 80 };
   const method = (name) => async (url, body) => {
     calls.push({ name, url, body }); return { data };
   };
@@ -40,14 +40,15 @@ test('native production uses the current batch and atomic card routes', async ()
   await api.useProductionJournal('stock').queryFn();
   await api.useProductionBatch('lot/1').queryFn();
   const { produce, reverse } = api.useProductionMutations();
-  await produce.mutationFn({ id: 'rice', requestKey: 'safe-retry' });
+  const produced = await produce.mutationFn({ id: 'rice', requestKey: 'safe-retry', comment: 'Тест' });
+  assert.equal(produced.batchId, 'saved-batch');
   await reverse.mutationFn({ id: 'lot', reason: 'Ошибка' });
   await api.useSavePreparationCard().mutationFn({ name: 'Рис' });
   await api.useSavePreparationCard().mutationFn({ id: 'rice', expectedUpdatedAt: 'saved-version' });
   assert.deepEqual(plain(calls), [
     { name: 'GET', url: '/admin/warehouse/preparation/batches', body: { params: { warehouseId: 'stock' } } },
     { name: 'GET', url: '/admin/warehouse/preparation/batches/lot%2F1' },
-    { name: 'POST', url: '/admin/warehouse/preparation/rice/batches', body: { requestKey: 'safe-retry' } },
+    { name: 'POST', url: '/admin/warehouse/preparation/rice/batches', body: { requestKey: 'safe-retry', comment: 'Тест' } },
     { name: 'POST', url: '/admin/warehouse/preparation/batches/lot/reverse', body: { reason: 'Ошибка' } },
     { name: 'POST', url: '/admin/warehouse/preparation/card', body: { name: 'Рис' } },
     { name: 'PUT', url: '/admin/warehouse/preparation/rice/card', body: { expectedUpdatedAt: 'saved-version' } },
@@ -58,6 +59,7 @@ test('production retains the planned scale and unchanged ingredient norms on a r
   const slots = [];
   const calls = [];
   const notifications = [];
+  const opened = [];
   let index = 0;
   const recipe = {
     id: 'recipe', name: 'Заготовка', unitType: 'mass', mode: 'stocked', outputQuantity: 1, outputUnit: 'kg',
@@ -92,7 +94,7 @@ test('production retains the planned scale and unchanged ingredient norms on a r
       useProductionMutations: () => ({ produce: { mutateAsync: async (body) => {
         calls.push(plain(body));
         if (calls.length === 1) throw new Error('Network interruption');
-        return { totalCost: 80 };
+        return { totalCost: 80, batchId: 'completed-batch' };
       } } }),
     },
     '@/store/notifications': { useNotifications: (select) => select({ push: (notification) => notifications.push(notification) }) },
@@ -100,10 +102,11 @@ test('production retains the planned scale and unchanged ingredient norms on a r
     '@/utils/format': { money: (value) => `${value} с` },
     './WarehouseDirectoryTable': { WarehouseDirectoryField: 'WarehouseDirectoryField' },
     './WarehouseWorkspace': { WarehouseWorkspace: 'Workspace' },
+    './menuRecipeDraft': load('screens/admin/menuRecipeDraft.ts'),
   }, (source) => source.replace('function BatchForm(', 'export function BatchForm('));
   function render() {
     index = 0;
-    return BatchForm({ recipe, initialWarehouse: warehouse, locations: [warehouse], onClose() {} });
+    return BatchForm({ recipe, initialWarehouse: warehouse, locations: [warehouse], onClose() {}, onProduced: (id) => opened.push(id) });
   }
   function flatten(tree) {
     if (Array.isArray(tree)) return tree.flatMap(flatten);
@@ -129,6 +132,7 @@ test('production retains the planned scale and unchanged ingredient norms on a r
     items: [{ ingredientId: 'raw', unit: 'g', quantity: 450 }, { ingredientId: 'salt', unit: 'g', quantity: 4 }],
   };
   assert.deepEqual(calls, [expected, expected]);
+  assert.deepEqual(opened, ['completed-batch']);
   assert.equal(notifications.length, 1);
   assert.equal(notifications[0].message, 'Партия готова · себестоимость 80 с');
 });

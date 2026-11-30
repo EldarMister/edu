@@ -1,11 +1,12 @@
 // Native counterparts of the PWA catalogue chrome used across the «Меню» section:
 // ToolButton / ColumnButton / RowIconButton / RowActionMenu / ColumnSettings / ListLoadError / printReport.
-import React, { useState, type ReactNode } from 'react';
+import React, { type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions, type ViewStyle } from 'react-native';
 import * as Print from 'expo-print';
 import { View } from '@/components/themed';
 import { Alert, Text } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
+import { AnchoredDropdown } from '@/components/AnchoredDropdown';
 import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope } from '@/components/Select';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
@@ -49,11 +50,12 @@ export function ToolIconButton({ icon, label, onPress, disabled, loading, active
 }
 
 /** Labelled secondary toolbar action (Корзина, Импорт, Добавить категорию). */
-export function ToolTextButton({ icon, label, onPress, disabled }: {
-  icon?: PwaIconName; label: string; onPress: () => void; disabled?: boolean;
+export function ToolTextButton({ icon, label, onPress, disabled, hint }: {
+  icon?: PwaIconName; label: string; onPress: () => void; disabled?: boolean; hint?: string;
 }) {
-  return <FastPressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
-    style={[styles.toolText, disabled && styles.disabled]}>
+  const t = useT();
+  return <FastPressable accessibilityRole="button" accessibilityLabel={t(label)} accessibilityHint={hint && t(hint)} disabled={disabled} onPress={onPress}
+    onLongPress={hint ? () => Alert.alert(t(hint)) : undefined} style={[styles.toolText, disabled && styles.disabled]}>
     {icon ? <PwaIcon name={icon} size={17} color={colors.textSecondary} /> : null}
     <Text style={styles.toolLabel} translate>{label}</Text>
   </FastPressable>;
@@ -81,29 +83,23 @@ export function RowIconButton({ icon = 'pencil', label, onPress, active, disable
 
 export type RowAction = { value: string; label: string; danger?: boolean };
 
-/** «…» row menu: the PWA popover becomes a short action sheet. */
-export function RowActionMenu({ label, title, actions, onAction, disabled }: {
+export function RowActionMenu({ label, actions, onAction, disabled }: {
   label: string; title?: string; actions: RowAction[]; onAction: (value: string) => void; disabled?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  return <>
-    <FastPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open, disabled: !!disabled }}
-      disabled={disabled} hitSlop={6} onPress={() => setOpen(true)} style={[styles.rowIcon, disabled && styles.disabled]}>
-      <PwaIcon name="ellipsis" size={16} color={colors.textMuted} />
-    </FastPressable>
-    {open ? <BottomSheet visible title={title} onClose={() => setOpen(false)}>
-      <View style={styles.menu}>
-        {actions.map((action) => {
-          const danger = action.danger ?? action.value === 'delete';
-          return <FastPressable key={action.value} accessibilityRole="menuitem" style={styles.menuItem}
-            onPress={() => { setOpen(false); onAction(action.value); }}>
-            {danger ? <PwaIcon name="trash" size={16} color={colors.danger} /> : null}
-            <Text style={[styles.menuText, danger && { color: colors.danger }]} translate>{action.label}</Text>
-          </FastPressable>;
-        })}
-      </View>
-    </BottomSheet> : null}
-  </>;
+  return <AnchoredDropdown label={label} disabled={disabled || actions.length === 0} buttonStyle={styles.rowIcon}
+    width={176} height={actions.length * 40 + 12} align="end"
+    trigger={() => <PwaIcon name="ellipsis" size={16} color={colors.textMuted} />}>
+    {(close) => <SheetScrollView>
+      {actions.map((action) => {
+        const danger = action.danger ?? action.value === 'delete';
+        return <FastPressable key={action.value} accessibilityRole="menuitem" style={styles.menuItem}
+          onPress={() => { close(); onAction(action.value); }}>
+          {action.value === 'delete' ? <PwaIcon name="trash" size={16} color={colors.danger} /> : null}
+          <Text numberOfLines={1} style={[styles.menuText, danger && { color: colors.danger }]} translate>{action.label}</Text>
+        </FastPressable>;
+      })}
+    </SheetScrollView>}
+  </AnchoredDropdown>;
 }
 
 export function visibleColumns<Key extends string>(saved: readonly string[] | null, defaults: Key[], available = defaults) {
@@ -220,8 +216,7 @@ const styles = StyleSheet.create({
   addText: { fontSize: 14, fontWeight: '600', color: colors.white },
   rowIcon: { width: 32, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   rowIconActive: { backgroundColor: colors.primarySoft },
-  menu: { paddingBottom: spacing.md },
-  menuItem: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm },
+  menuItem: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm },
   menuText: { fontSize: 15, color: colors.textPrimary },
   columnRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   columnLabel: { flex: 1, fontSize: 14, color: colors.textPrimary },

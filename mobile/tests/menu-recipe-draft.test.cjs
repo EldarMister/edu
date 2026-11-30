@@ -77,3 +77,27 @@ test('cost columns show ranges, variant splits and partial costs', () => {
   assert.equal(draft.recipeMetric([row(1), row(2, { markupPercent: null })], 'markupPercent', String), 'По вариантам');
   assert.equal(draft.recipeMetric(undefined, 'foodCostPercent', String), '—');
 });
+
+test('ingredient piece weight accepts a decimal comma and preserves clearing', () => {
+  assert.equal(draft.parsePieceWeightGrams('125,375'), 125.375);
+  assert.equal(draft.parsePieceWeightGrams(''), null);
+  assert.equal(draft.parsePieceWeightGrams('0'), undefined);
+  assert.equal(draft.parsePieceWeightGrams('2,0001'), undefined);
+});
+
+test('preparation yield uses measured volume and piece weights for mass output', () => {
+  assert.equal(draft.preparationYieldBase('mass', [
+    { unitType: 'mass', unitFactor: 1000, netAmount: 0.1 },
+    { unitType: 'count', unitFactor: 1, netAmount: 2.5, pieceWeightGrams: 20 },
+    { unitType: 'volume', unitFactor: 1000, netAmount: 0.05, measuredNetWeightGrams: 40 },
+  ]), 190);
+  assert.equal(draft.preparationYieldBase('mass', [{ unitType: 'volume', unitFactor: 1, netAmount: 10 }]), null);
+  assert.equal(draft.preparationYieldBase('volume', [{ unitType: 'volume', unitFactor: 1000, netAmount: 0.7 }]), 700);
+});
+
+test('preparation writeoff only rounds configured piece amounts and ignores floating-point noise', () => {
+  assert.equal(draft.stockWriteoffQuantity(14.000000000000002, 'pcs', true), 14);
+  assert.equal(draft.stockWriteoffQuantity(1.2, 'pcs', true), 2);
+  assert.equal(draft.stockWriteoffQuantity(1.2, 'pcs', false), 1.2);
+  assert.equal(draft.stockWriteoffQuantity(1.2, 'kg', true), 1.2);
+});

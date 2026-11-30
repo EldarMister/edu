@@ -15,6 +15,7 @@ import { useProductionHistory, useProductionMutations } from '@/services/api/war
 import { ALL_UNITS, unitLabel, unitsForType, type UnitCode } from '@/services/api/warehouseUnits';
 import { useNotifications } from '@/store/notifications';
 import { colors, spacing } from '@/theme';
+import { recipeQuantity, stockWriteoffQuantity } from './menuRecipeDraft';
 import { money } from '@/utils/format';
 import { warehouseDateTimeIso, warehouseLocalTime, warehouseTimeDisplay } from '@/utils/warehouseTiming';
 import { WarehouseDirectoryField } from './WarehouseDirectoryTable';
@@ -27,14 +28,15 @@ type Props = {
   locations: WarehouseLocation[];
   onClose: () => void;
   onBatch?: (id: string) => void;
+  onProduced?: (id: string) => void;
 };
 
-export function PreparationBatchSheet({ item, warehouseId, fixedWarehouse, locations, onClose, onBatch }: Props) {
+export function PreparationBatchSheet({ item, warehouseId, fixedWarehouse, locations, onClose, onBatch, onProduced }: Props) {
   const initialWarehouse = locations.find(({ id }) => id === warehouseId) ??
     locations.find(({ isDefault }) => isDefault) ?? locations[0];
   const query = usePreparationRecipe(item.id, initialWarehouse?.id);
   if (query.data) return <BatchForm key={item.id} recipe={query.data} initialWarehouse={initialWarehouse} fixedWarehouse={fixedWarehouse} locations={locations}
-    onClose={onClose} onBatch={onBatch} />;
+    onClose={onClose} onBatch={onBatch} onProduced={onProduced} />;
   return <WarehouseWorkspace title={`Производство · ${item.name}`} onClose={onClose}>
     <View style={styles.content}>
       {query.isError ? <>
@@ -45,9 +47,9 @@ export function PreparationBatchSheet({ item, warehouseId, fixedWarehouse, locat
   </WarehouseWorkspace>;
 }
 
-function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClose, onBatch }: {
+function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClose, onBatch, onProduced }: {
   recipe: PreparationRecipe; initialWarehouse?: WarehouseLocation; fixedWarehouse?: boolean; locations: WarehouseLocation[];
-  onClose: () => void; onBatch?: (id: string) => void;
+  onClose: () => void; onBatch?: (id: string) => void; onProduced?: (id: string) => void;
 }) {
   const { canAction } = usePermissions();
   const { produce } = useProductionMutations();
@@ -61,6 +63,7 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
   const [planned, setPlanned] = useState('');
   const [unit, setUnit] = useState(recipe.outputUnit);
   const [batchNumber, setBatchNumber] = useState('');
+  const [comment, setComment] = useState('');
   const [expiry, setExpiry] = useState({ date: '', time: '' });
   const [actual, setActual] = useState<Record<string, string>>({});
   const [advanced, setAdvanced] = useState(false);
@@ -73,9 +76,10 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
   const plannedOutput = amount(planned || quantity);
   const scale = (plannedOutput * factor(unit)) / (recipe.outputQuantity * factor(recipe.outputUnit));
   const overridden = Object.keys(actual).length > 0;
-  const expected = recipe.items.map(({ ingredientId, name, unit: itemUnit, quantity: recipeQuantity }) => ({
-    ingredientId, name, unit: itemUnit, quantity: recipeQuantity * scale,
-  }));
+  const expected = recipe.items.map(({ ingredientId, name, unit: itemUnit, quantity, roundPieceWriteoff }) => {
+    const norm = quantity * scale;
+    return { ingredientId, name, unit: itemUnit, norm, quantity: stockWriteoffQuantity(norm, itemUnit, roundPieceWriteoff) };
+  });
   const items = overridden ? expected.map(({ ingredientId, unit: itemUnit, quantity: standard }) => ({
     ingredientId, unit: itemUnit, quantity: ingredientId in actual ? amount(actual[ingredientId]) : standard,
   })) : undefined;
@@ -85,7 +89,7 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
   const valid = canProduce && !!warehouse && positive(actualOutput) && positive(plannedOutput) &&
     (items?.every((item) => positive(item.quantity)) ?? true) && validExpiry;
   const dirty = warehouseId !== (initialWarehouse?.id ?? '') || quantity !== String(recipe.outputQuantity) ||
-    !!planned || unit !== recipe.outputUnit || !!batchNumber || hasExpiry || overridden;
+    !!planned || unit !== recipe.outputUnit || !!batchNumber || !!comment || hasExpiry || overridden;
 
   function changeUnit(next: UnitCode) {
     const ratio = factor(unit) / factor(next);
@@ -120,7 +124,7 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
     try {
       const batch = await produce.mutateAsync({
         id: recipe.id, warehouseId, quantity: actualOutput, plannedQuantity: plannedOutput, unit, requestKey,
-        items, batchNumber: batchNumber.trim() || undefined, expiresAt,
+        items, batchNumber: batchNumber.trim() || undefined, comment: comment.trim() || undefined, expiresAt,
       });
       notify({
         message: canAction('warehouseCosts')
@@ -128,7 +132,8 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
           : 'Партия готова',
         at: new Date().toISOString(),
       });
-      onClose();
+      if (onProduced) onProduced(batch.batchId);
+      else onClose();
     } catch (failure) {
       setError(apiError(failure));
     } finally {
@@ -165,6 +170,7 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
                 </View>
               </WarehouseDirectoryField>
             </View>
+            <Field label="Комментарий" value={comment} onChangeText={setComment} maxLength={1000} multiline editable={!produce.isPending} />
             <Card style={styles.stack}>
               <Disclosure label="Дополнительно" expanded={advanced} onPress={() => setAdvanced(!advanced)} />
               {advanced ? <>
@@ -172,13 +178,17 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
                   value={planned} onChangeText={setPlanned} keyboardType="decimal-pad" editable={!produce.isPending} placeholder={quantity} />
                 <Text style={styles.muted}>{`Отклонение: ${qty(Number.isFinite(actualOutput - plannedOutput) ? actualOutput - plannedOutput : 0, unitLabel(unit))}`}</Text>
                 <Text style={styles.heading} translate>Фактический расход сырья</Text>
-                {expected.map(({ ingredientId, name, unit: itemUnit, quantity: standard }) => {
-                  const norm = Number.isFinite(standard) ? String(Number(standard.toFixed(3))) : '';
-                  const input = actual[ingredientId] ?? norm;
-                  const label = `${name}, ${unitLabel(itemUnit)} · по норме ${norm || '—'}`;
-                  return <Field key={ingredientId} label={label} accessibilityLabel={label} editable={!produce.isPending}
-                    value={input} onChangeText={(value) => setActual((values) => ({ ...values, [ingredientId]: value }))}
-                    keyboardType="decimal-pad" />;
+                {expected.map(({ ingredientId, name, unit: itemUnit, quantity: writeoff, norm }) => {
+                  const normText = Number.isFinite(norm) ? String(Number(norm.toFixed(3))) : '—';
+                  const input = actual[ingredientId] ?? (Number.isFinite(writeoff) ? String(Number(writeoff.toFixed(3))) : '');
+                  const label = name + ', ' + unitLabel(itemUnit) + ' · по норме ' + normText;
+                  return <View key={ingredientId} style={styles.stack}>
+                    <Field label={label} accessibilityLabel={label} editable={!produce.isPending}
+                      value={input} onChangeText={(value) => setActual((values) => ({ ...values, [ingredientId]: value }))}
+                      keyboardType="decimal-pad" />
+                    {actual[ingredientId] == null && itemUnit === 'pcs' && Number.isFinite(norm) && writeoff !== Number(norm.toPrecision(15))
+                      ? <Text style={styles.muted}>{'Спишется ' + recipeQuantity(writeoff, unitLabel(itemUnit))}</Text> : null}
+                  </View>;
                 })}
                 <Field label="Номер партии" accessibilityLabel="Номер партии" maxLength={100}
                   editable={!produce.isPending} value={batchNumber} onChangeText={setBatchNumber} />

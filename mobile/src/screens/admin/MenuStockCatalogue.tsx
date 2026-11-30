@@ -1,10 +1,9 @@
 // Port of PWA warehouse/MenuStockCatalogue.tsx + IngredientsTab.tsx (catalogue mode) for «Ингредиенты» and «Полуфабрикаты».
 import React, { useState } from 'react';
 import { StyleSheet } from 'react-native';
-import { randomUUID } from 'expo-crypto';
 import { ScrollView, View } from '@/components/themed';
-import { Alert, Text, TextInput as PlainTextInput } from '@/components/typography';
-import { Button, Field, Toggle } from '@/components/ui';
+import { Text, TextInput as PlainTextInput } from '@/components/typography';
+import { Button } from '@/components/ui';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
@@ -12,13 +11,12 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
-import { useCatalogueIngredientMutations, type CatalogueIngredient } from '@/services/api/menuCatalogue';
 import {
   qty, useIngredientMutations, useIngredients, useWarehouseLocations, useWarehousePolicy,
-  type Ingredient, type PreparationProcessingMethod, type WarehouseLocation,
+  type Ingredient,
 } from '@/services/api/warehouse';
 import { useIngredientCategories } from '@/services/api/menuWorkspace';
-import { ALL_UNITS, UNIT_OPTIONS, unitLabel, type UnitCode } from '@/services/api/warehouseUnits';
+import { UNIT_OPTIONS, unitConversionFactor, type UnitCode } from '@/services/api/warehouseUnits';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { balanceMoney, balanceQuantity, balanceValue } from '@/utils/warehouseBalance';
@@ -26,13 +24,15 @@ import { colors, fontSize, radius, spacing } from '@/theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
-import { CatalogueUsage, PreparationComposition, PreparationCost } from './MenuCatalogueDetails';
-import { MenuEntryEditor } from './MenuEntryEditor';
+import { CatalogueUsage, PreparationComposition, PreparationCost, type UsageTarget } from './MenuCatalogueDetails';
+import { CatalogueUsageEditor } from './CatalogueUsageEditor';
+import { CatalogueIngredientEditor } from './CatalogueIngredientEditor';
 import { NewIngredientCategory } from './MenuCategoriesWorkspace';
 import { IngredientImportButton, RecipeExportButton } from './MenuListTools';
 import { PreparationCardEditor } from './WarehousePreparationTab';
 import { PreparationBatchSheet } from './PreparationBatchEditor';
 import { ProductionBatchPage } from './WarehouseProductionTab';
+import { WarehouseMovementJournal } from './WarehouseMovementJournal';
 import { PROCESSING_METHODS } from './menuRecipeDraft';
 import { shareCsv } from './print';
 import {
@@ -40,7 +40,9 @@ import {
   ToolIconButton, ToolTextButton, visibleColumns,
 } from './MenuWorkspaceUi';
 
-export function rawCatalogueItems(items: CatalogueIngredient[]) {
+export { CatalogueIngredientEditor } from './CatalogueIngredientEditor';
+
+export function rawCatalogueItems(items: Ingredient[]) {
   return items.filter(item => !item.isPrepared && item.kind !== 'preparation' && item.kind !== 'prepared_dish' && item.kind !== 'goods' && item.kind !== 'beverage');
 }
 
@@ -61,15 +63,10 @@ const prepLabels = { name: 'Название', output: 'Выход', cost: 'Се
 type PrepColumn = keyof typeof prepLabels;
 const prepWidths: Record<PrepColumn, number> = { name: 220, output: 130, cost: 140 };
 type StockFilter = '' | 'low' | 'empty';
-type Editor = { type: 'item'; item: Ingredient | null } | { type: 'preparation'; id?: string } | { type: 'produce'; item: Ingredient }
-  | { type: 'entry'; id: string; kind: 'goods' | 'recipe'; variantId?: string }
+type Editor = { type: 'item'; item: Ingredient | null } | { type: 'preparation'; id?: string; copy?: boolean } | { type: 'produce'; item: Ingredient }
+  | { type: 'usage'; target: UsageTarget }
   | { type: 'batch'; id: string } | null;
 type CatalogueItem = Ingredient & { pieceWeightGrams?: number | null; knownRecipeTotalCost?: number | null; stockValue?: number | null };
-
-function unitConversionFactor(from: UnitCode, to: UnitCode) {
-  const source = ALL_UNITS.find(({ code }) => code === from), target = ALL_UNITS.find(({ code }) => code === to);
-  return source && target && source.type === target.type ? source.factor / target.factor : null;
-}
 
 export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' }: { view?: 'ingredients' | 'preparations'; initialCategory?: string }) {
   const t = useT();
@@ -94,6 +91,7 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   const [sort, setSort] = useState<'asc' | 'desc'>('asc');
   const [details, setDetails] = useState<Map<string, 'usage' | 'composition'>>(new Map());
   const [editor, setEditor] = useState<Editor>(null);
+  const [history, setHistory] = useState<Ingredient | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [creatingCategory, setCreatingCategory] = useState(false);
   const [removing, setRemoving] = useState<Ingredient | null>(null);
@@ -189,6 +187,9 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
       : <FastPressable accessibilityRole="button" style={listStyles.textAction}
         onPress={() => setEditor(preparedCatalogue ? { type: 'preparation', id: item.id } : { type: 'item', item })}>
         <Text style={listStyles.link} translate>Открыть</Text></FastPressable>}
+    {preparedCatalogue && canCreate ? <RowActionMenu label={t('Другие действия') + ': ' + item.name} title={item.name}
+      actions={[{ value: 'copy', label: 'Копировать' }]}
+      onAction={() => setEditor({ type: 'preparation', id: item.id, copy: true })} /> : null}
     {manageIngredients ? <RowActionMenu label={`${t('Другие действия')}: ${item.name}`} title={item.name} actions={[{ value: 'delete', label: 'Удалить' }]}
       onAction={() => { remove.reset(); setRemoving(item); }} /> : null}
     {production && item.isPrepared && item.preparationMode !== 'virtual' && canAction('warehouseProduce')
@@ -275,8 +276,7 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
                 </View>
                 {details.has(item.id) ? <View style={listStyles.detail}>
                   {details.get(item.id) === 'composition' ? <PreparationComposition id={item.id} />
-                    : <CatalogueUsage id={item.id} prepared={preparedCatalogue} onOpen={(target) => setEditor(target.kind === 'preparation'
-                      ? { type: 'preparation', id: target.id } : { type: 'entry', id: target.id, kind: target.kind === 'goods' ? 'goods' : 'recipe', variantId: target.variantId ?? undefined })} />}
+                    : <CatalogueUsage id={item.id} prepared={preparedCatalogue} onOpen={(target) => setEditor({ type: 'usage', target })} />}
                 </View> : null}
               </React.Fragment>)}
               {showTotal ? <View style={[listStyles.row, listStyles.totalRow]}>
@@ -310,12 +310,15 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
       <Text style={listStyles.secondary}>{t('Ингредиент')} «{removing.name}» {t('исчезнет из справочника. Существующие техкарты и складская история сохранятся.')}</Text>
       {remove.error ? <Text accessibilityRole="alert" style={listStyles.error}>{apiError(remove.error)}</Text> : null}
     </MenuDialog> : null}
-    {editor?.type === 'item' ? <CatalogueIngredientEditor item={editor.item as CatalogueIngredient | null} onClose={() => setEditor(null)} /> : null}
-    {editor?.type === 'preparation' ? <PreparationCardEditor id={editor.id} warehouseId={warehouse?.id} onClose={() => setEditor(null)} /> : null}
+    {editor?.type === 'item' ? <CatalogueIngredientEditor item={editor.item} onClose={() => setEditor(null)}
+      onHistory={editor.item ? () => setHistory(editor.item) : undefined} /> : null}
+    {editor?.type === 'preparation' ? <PreparationCardEditor id={editor.id} copy={editor.copy} warehouseId={warehouse?.id} onClose={() => setEditor(null)} /> : null}
     {editor?.type === 'produce' ? (warehouse ? <PreparationBatchSheet item={editor.item} warehouseId={warehouse.id} locations={locations.data?.locations ?? []}
       onClose={() => setEditor(null)} onBatch={(id) => setEditor({ type: 'batch', id })} />
       : <WarehouseWorkspace title="Производство" onClose={() => setEditor(null)} pending={locations.isPending} />) : null}
-    {editor?.type === 'entry' ? <MenuEntryEditor id={editor.id} kind={editor.kind} initialVariantId={editor.variantId} onClose={() => setEditor(null)} /> : null}
+    {editor?.type === 'usage' ? <CatalogueUsageEditor target={editor.target} warehouseId={warehouse?.id} onClose={() => setEditor(null)} /> : null}
+    {history ? <WarehouseMovementJournal ingredientId={history.id} ingredientName={history.name}
+      locations={locations.data?.locations ?? []} onClose={() => setHistory(null)} /> : null}
     {editor?.type === 'batch' ? <ProductionBatchPage id={editor.id} locations={locations.data?.locations ?? []} onClose={() => setEditor(null)} /> : null}
   </View>;
 }
@@ -361,114 +364,4 @@ const listStyles = StyleSheet.create({
   guideSymbol: { fontSize: 28 },
   guideTitle: { fontSize: 16, fontWeight: '600', color: colors.primary, marginBottom: 4 },
   guideClose: { fontSize: 22, color: colors.textMuted },
-});
-
-const lossFields: [PreparationProcessingMethod, string][] = [
-  ['cleaning', 'Потери при очистке, %'], ['boiling', 'Потери при варке, %'],
-  ['frying', 'Потери при жарке, %'], ['stewing', 'Потери при тушении, %'], ['baking', 'Потери при запекании, %'],
-];
-const amount = (value: string) => Number(value.trim().replace(',', '.'));
-
-export function CatalogueIngredientEditor({ item, warehouse, onClose, onSaved }: {
-  item: CatalogueIngredient | null;
-  warehouse?: WarehouseLocation;
-  onClose: () => void;
-  onSaved?: (item: CatalogueIngredient) => void;
-}) {
-  const { canAction } = usePermissions();
-  const editable = canAction(item ? 'warehouseSettings' : 'warehouseReceive');
-  const { save } = useCatalogueIngredientMutations();
-  const [name, setName] = useState(item?.name ?? '');
-  const [unit, setUnit] = useState<UnitCode>(item?.displayUnit ?? 'kg');
-  const [category, setCategory] = useState(item?.category ?? '');
-  const [threshold, setThreshold] = useState(String(item?.lowStockThreshold ?? 0));
-  const [active, setActive] = useState(item?.isActive ?? true);
-  const [advanced, setAdvanced] = useState(false);
-  const [losses, setLosses] = useState(() => Object.fromEntries(lossFields.map(([key]) =>
-    [key, item?.processingLosses?.[key]?.toString() ?? ''])));
-  const showOpening = !item && !onSaved && editable && canAction('warehouseApprove') && canAction('warehouseCosts');
-  const locations = useWarehouseLocations(showOpening);
-  const warehouses = locations.data?.locations ?? [];
-  const [warehouseId, setWarehouseId] = useState('');
-  const openingWarehouse = warehouseId || warehouse?.id || (warehouses.find((item) => item.isDefault) ?? warehouses[0])?.id || '';
-  const [openingQuantity, setOpeningQuantity] = useState('');
-  const [openingPrice, setOpeningPrice] = useState('');
-  const [requestKey] = useState(randomUUID);
-  const [error, setError] = useState('');
-  const signature = JSON.stringify([name, unit, category, threshold, active, losses, warehouseId, openingQuantity, openingPrice]);
-  const baseline = React.useRef(signature);
-  const close = () => {
-    if (save.isPending) return;
-    if (!editable || baseline.current === signature) onClose();
-    else Alert.alert('Есть несохранённые изменения', 'Выйти без сохранения?', [{ text: 'Продолжить', style: 'cancel' }, { text: 'Выйти', style: 'destructive', onPress: onClose }]);
-  };
-  async function submit() {
-    if (!editable || save.isPending) return;
-    const minimum = amount(threshold);
-    if (!name.trim() || threshold.trim() === '' || !Number.isFinite(minimum) || minimum < 0) { setError('Укажите название и минимальный остаток не меньше нуля'); return; }
-    const processingLosses = Object.fromEntries(lossFields.filter(([key]) => losses[key].trim())
-      .map(([key]) => [key, amount(losses[key])]));
-    if (Object.values(processingLosses).some(value => !Number.isFinite(value) || value < 0 || value >= 100)) {
-      setError('Укажите потери при обработке от 0 до 99,99%.'); return;
-    }
-    const hasOpening = showOpening && (openingQuantity.trim() !== '' || openingPrice.trim() !== '');
-    const quantity = amount(openingQuantity);
-    const unitPrice = amount(openingPrice);
-    if (hasOpening && (!openingWarehouse || !Number.isFinite(quantity) || quantity < 0.001
-      || !openingPrice.trim() || !Number.isFinite(unitPrice) || unitPrice < 0)) {
-      setError('Для начальной поставки укажите количество, цену за единицу и склад.'); return;
-    }
-    setError('');
-    try {
-      const saved = await save.mutateAsync({ id: item?.id, name: name.trim(), unit, category: category.trim() || null,
-        lowStockThreshold: minimum, processingLosses, ...(item ? { isActive: active, warehouseId: warehouse?.id } : {}),
-        ...(hasOpening ? { initialSupply: { quantity, unitPrice, warehouseId: openingWarehouse, requestKey } } : {}),
-      });
-      onClose();
-      onSaved?.(saved);
-    }
-    catch (cause) { setError(apiError(cause)); }
-  }
-  return <WarehouseWorkspace title={item ? 'Карточка ингредиента' : 'Новый ингредиент'} onClose={close} footer={editable ? <Button title="Сохранить" loading={save.isPending} onPress={() => void submit()} /> : undefined}>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"><View pointerEvents={editable && !save.isPending ? 'auto' : 'none'} style={styles.stack}>
-      {warehouse && <Text style={styles.notice}>{warehouse.name}</Text>}
-      <Field label="Название" value={name} onChangeText={setName} maxLength={120} editable={editable} />
-      <Field label="Категория" value={category} onChangeText={setCategory} maxLength={120} editable={editable} />
-      <Text style={styles.heading} translate>Единица измерения</Text>
-      {item ? <Text style={styles.text}>{unitLabel(unit)}</Text>
-        : <Select title="Единица измерения" disabled={!editable || save.isPending} value={unit} onChange={setUnit} options={UNIT_OPTIONS} />}
-      <FastPressable accessibilityRole="button" accessibilityState={{ expanded: advanced }}
-        onPress={() => setAdvanced(!advanced)}><Text style={styles.link} translate>Дополнительно</Text></FastPressable>
-      {advanced && <View style={styles.stack}>
-        {lossFields.map(([key, label]) => <Field key={key} label={label} value={losses[key]} keyboardType="decimal-pad"
-          onChangeText={value => setLosses(current => ({ ...current, [key]: value }))} editable={editable} />)}
-        <Field label="Минимальный остаток" value={threshold} onChangeText={setThreshold} keyboardType="decimal-pad" editable={editable} />
-        {item && <View style={styles.toolbar}><Text style={styles.text} translate>Активен</Text><Toggle checked={active} onChange={setActive} /></View>}
-      </View>}
-      {showOpening && <View style={styles.stack}>
-        <Text style={styles.heading} translate>Складской учёт</Text>
-        <Text style={styles.text} translate>Если ингредиент уже есть в наличии, укажите количество, цену и склад. При сохранении будет проведена поставка.</Text>
-        <Field label={`Количество в наличии, ${unitLabel(unit)}`} value={openingQuantity} onChangeText={setOpeningQuantity} keyboardType="decimal-pad" />
-        <Field label={`Цена за ${unitLabel(unit)}, с`} value={openingPrice} onChangeText={setOpeningPrice} keyboardType="decimal-pad" />
-        <Select title="Склад начальной поставки" value={openingWarehouse} onChange={setWarehouseId} disabled={!warehouses.length}
-          options={warehouses.map(location => ({ value: location.id, label: location.name, translate: false }))} />
-        {locations.isError && <CatalogueError error={locations.error} retry={() => void locations.refetch()} />}
-      </View>}
-    </View>{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}</ScrollView>
-  </WarehouseWorkspace>;
-}
-
-
-function CatalogueError({ error, retry }: { error: unknown; retry: () => void }) {
-  return <View style={styles.stack}><Text accessibilityRole="alert" style={styles.error}>{apiError(error)}</Text><Button title="Повторить" variant="secondary" onPress={retry} /></View>;
-}
-const styles = StyleSheet.create({
-  content: { padding: spacing.lg, gap: spacing.md }, stack: { gap: spacing.md }, flex: { flex: 1 },
-  toolbar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  table: { minWidth: 620, borderWidth: 1, borderColor: colors.border, borderRadius: 10, overflow: 'hidden', backgroundColor: colors.card },
-  row: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, minHeight: 52, borderBottomWidth: 1, borderBottomColor: colors.border },
-  heading: { color: colors.textMuted, fontSize: 13, fontWeight: '500' }, text: { color: colors.textPrimary, fontSize: 14 },
-  name: { width: 245, paddingRight: 16 }, category: { width: 150 }, unit: { width: 56 }, cost: { width: 130, textAlign: 'right' },
-  categoryRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
-  link: { color: colors.primary }, muted: { color: colors.textMuted, fontSize: 12 }, notice: { padding: spacing.lg, color: colors.textMuted }, error: { color: colors.danger, fontSize: 14 },
 });

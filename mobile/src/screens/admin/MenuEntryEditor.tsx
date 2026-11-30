@@ -45,8 +45,8 @@ const validPortionCount = (count: number) => Number.isSafeInteger(count) && coun
 const newVariant = (): VariantDraft => ({ key: randomUUID(), name: '', price: '', unit: 'шт' });
 const savedRows = (items: unknown[] | undefined, copy = false) => recipeDraftRows((items ?? []) as SavedRecipeItem[], copy);
 
-export function MenuEntryEditor({ id, kind, categoryId, onClose, initialVariantId, copy = false }: {
-  id?: string; kind: 'goods' | 'recipe'; categoryId?: string; onClose: () => void; initialVariantId?: string; copy?: boolean;
+export function MenuEntryEditor({ id, kind, categoryId, onClose, initialVariantId, openComposition = false, copy = false }: {
+  id?: string; kind: 'goods' | 'recipe'; categoryId?: string; onClose: () => void; initialVariantId?: string; openComposition?: boolean; copy?: boolean;
 }) {
   const [next, setNext] = useState<{ count: number; categoryId: string }>();
   const query = useMenuEntry(id);
@@ -55,13 +55,13 @@ export function MenuEntryEditor({ id, kind, categoryId, onClose, initialVariantI
     <View style={styles.page}><ListLoadError error={query.error} onRetry={() => void query.refetch()} pending={query.isFetching} /></View>
   </WarehouseWorkspace>;
   return <MenuEntryForm key={next?.count ?? `${id ?? 'new'}:${copy}`} incoming={next ? undefined : query.data} kind={kind} copy={copy && !next}
-    categoryId={next?.categoryId ?? categoryId} onClose={onClose} initialVariantId={initialVariantId}
+    categoryId={next?.categoryId ?? categoryId} onClose={onClose} initialVariantId={initialVariantId} openComposition={openComposition}
     onCreateAnother={(selected) => setNext((current) => ({ count: (current?.count ?? 0) + 1, categoryId: selected }))} />;
 }
 
-function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, copy, onCreateAnother }: {
+function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, openComposition, copy, onCreateAnother }: {
   incoming?: MenuEntry; kind: 'goods' | 'recipe'; categoryId?: string; onClose: () => void; initialVariantId?: string;
-  copy: boolean; onCreateAnother: (categoryId: string) => void;
+  openComposition: boolean; copy: boolean; onCreateAnother: (categoryId: string) => void;
 }) {
   const t = useT();
   const { width } = useWindowDimensions();
@@ -90,6 +90,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   const [requestKey] = useState(() => randomUUID());
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const recipeOffset = useRef(0);
+  const scrollToInitialRecipe = useRef(openComposition);
   const [tax, setTax] = useState(() => dishTaxValue(source));
   const [form, setForm] = useState(() => ({
     name: copy && source ? `${source.name.slice(0, 112).trimEnd()} (копия)` : source?.name ?? '',
@@ -416,7 +417,13 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
         </FormRow>}
       </View>
 
-      {!isGoods && canRecipe ? <View onLayout={(event) => { recipeOffset.current = event.nativeEvent.layout.y; }}
+      {!isGoods && canRecipe ? <View onLayout={(event) => {
+        recipeOffset.current = event.nativeEvent.layout.y;
+        if (scrollToInitialRecipe.current) {
+          scrollToInitialRecipe.current = false;
+          requestAnimationFrame(() => scroll.current?.scrollTo({ y: recipeOffset.current, animated: false }));
+        }
+      }}
         pointerEvents={busy ? 'none' : 'auto'} style={styles.section} accessibilityLabel={t('Состав техкарты')}>
         {initial?.recipe.components?.length ? <View style={styles.setBox}>
           <Text style={styles.subheading} translate>Состав сета</Text>

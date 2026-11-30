@@ -19,7 +19,7 @@ import {
   processingQuantities, processingRetention, recipeQuantity, supportsProcessing,
   type ProcessingBasis, type ProcessingMethod, type ProcessingStage, type RecipeDraftRow,
 } from './menuRecipeDraft';
-import { CatalogueIngredientEditor } from './MenuStockCatalogue';
+import { CatalogueIngredientEditor } from './CatalogueIngredientEditor';
 import { DialogButtons, MenuDialog, PartialCostText } from './MenuWorkspaceUi';
 import { taxRateLabel } from './MenuTaxSelect';
 
@@ -84,7 +84,7 @@ const basisOptions: { value: ProcessingBasis; label: string }[] = [
   { value: 'gross', label: 'Расчёт от брутто' }, { value: 'net', label: 'Расчёт от нетто' }, { value: 'manual', label: 'Брутто и нетто вручную' },
 ];
 
-function RecipeProcessingFields({ label, basis, stages, gross, unit, defaults, disabled, onBasis, onStages }: {
+export function RecipeProcessingFields({ label, basis, stages, gross, unit, defaults, disabled, onBasis, onStages }: {
   label: string; basis: ProcessingBasis; stages: readonly ProcessingStage[]; gross: number; unit: string;
   defaults?: Ingredient['processingLosses'] | null; disabled?: boolean;
   onBasis: (basis: ProcessingBasis) => void; onStages: (stages: ProcessingStage[]) => void;
@@ -127,7 +127,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   const ingredients = useIngredients('');
   const warehouses = useWarehouseLocations(rows.length > 0);
   const [addingProduct, setAddingProduct] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<string>();
   const [focusGrossId, setFocusGrossId] = useState<string>();
   const existing = new Set(rows.map((row) => row.ingredientId));
   const active = (ingredients.data ?? []).filter((item) => item.isActive);
@@ -178,9 +178,8 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
           </FastPressable>
         </View>
         <AnchoredSelectScope><Select title="Продукт для состава" value="" placeholder="Найдите продукт…" searchable options={productOptions}
+          createOption={allowCreate && !ingredients.isError ? { onCreate: setCreating } : undefined}
           disabled={disabled || ingredients.isPending} onChange={(id) => { const selected = ingredientsById.get(id); if (selected?.isActive) add(selected); }} /></AnchoredSelectScope>
-        {allowCreate ? <FastPressable accessibilityRole="button" onPress={() => setCreating(true)}>
-          <Text style={styles.link} translate>+ Добавить ингредиент</Text></FastPressable> : null}
         {ingredients.isError ? <Text style={styles.error}>{apiError(ingredients.error)}</Text> : null}
       </View> : null}
       <View style={styles.footer}>
@@ -206,7 +205,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
     {showCosts && missingCosts.length > 0 ? <Text style={styles.warning}>{footerCost == null && footerPartial != null
       ? `* Итог посчитан без учёта: ${missingCosts.join(', ')} — по ним нет данных о себестоимости.`
       : `Неполная калькуляция. Нет данных о себестоимости: ${missingCosts.join(', ')}.`}</Text> : null}
-    {creating ? <CatalogueIngredientEditor item={null} onClose={() => setCreating(false)} onSaved={(item) => add(item)} /> : null}
+    {creating !== undefined ? <CatalogueIngredientEditor item={null} initialName={creating} compact onClose={() => setCreating(undefined)} onSaved={add} /> : null}
   </View></AnchoredSelectScope>;
 }
 

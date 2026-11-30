@@ -449,7 +449,7 @@ function RecipeTrashPage({ onClose }: { onClose: () => void }) {
   </WarehouseWorkspace>;
 }
 
-function ExistingSetPage({ id, onClose }: { id: string; onClose: () => void }) {
+export function ExistingSetPage({ id, onClose }: { id: string; onClose: () => void }) {
   const setsQ = useAdminSets();
   if (setsQ.isPending) return <WarehouseWorkspace title="Сет" onClose={onClose} pending />;
   if (setsQ.isError) return <WarehouseWorkspace title="Сет" onClose={onClose}>

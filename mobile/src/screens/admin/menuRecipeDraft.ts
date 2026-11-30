@@ -94,10 +94,51 @@ export function recipeProcessingLabel(item: Pick<RecipeRowInput, 'processingStag
     .map(({ method }) => PROCESSING_METHODS.find(({ value }) => value === method)?.label ?? method).join(' → ');
 }
 
+export function parsePieceWeightGrams(input: string) {
+  const typed = input.trim().replace(',', '.');
+  if (!typed) return null;
+  if (!/^(?:\d{1,11}(?:\.\d{1,3})?|\.\d{1,3})$/.test(typed)) return undefined;
+  const grams = Number(typed);
+  return grams >= 0.001 && grams <= 99_999_999_999.999 ? grams : undefined;
+}
+
 export function pieceNetWeight(pieces: number | null | undefined, gramsPerPiece: number | null | undefined) {
   if (pieces == null || !Number.isFinite(pieces) || pieces < 0 || gramsPerPiece == null ||
       !Number.isFinite(gramsPerPiece) || gramsPerPiece <= 0) return null;
   return Number((pieces * gramsPerPiece).toFixed(6));
+}
+
+export function stockWriteoffQuantity(gross: number, unit: UnitCode, roundPieces = false) {
+  if (!roundPieces || unit !== 'pcs' || gross <= 0) return gross;
+  return Math.ceil(Number(gross.toPrecision(15)));
+}
+
+type YieldRow = {
+  unitType: UnitType | null;
+  unitFactor: number;
+  netAmount: number | null;
+  pieceWeightGrams?: number | null;
+  measuredNetWeightGrams?: number | null;
+};
+
+export function preparationYieldBase(outputType: UnitType, rows: readonly YieldRow[]) {
+  let total = 0;
+  for (const row of rows) {
+    if (outputType === 'mass' && (row.unitType === 'volume' || row.unitType === 'count') && row.measuredNetWeightGrams != null) {
+      if (!validMeasuredNetWeight(row.measuredNetWeightGrams)) return null;
+      total += row.measuredNetWeightGrams;
+      continue;
+    }
+    if (row.netAmount == null || !Number.isFinite(row.netAmount) || row.netAmount < 0) return null;
+    if (row.netAmount === 0) continue;
+    if (row.unitType === outputType) total += row.netAmount * row.unitFactor;
+    else if (outputType === 'mass' && row.unitType === 'count') {
+      const grams = pieceNetWeight(row.netAmount, row.pieceWeightGrams);
+      if (grams == null) return null;
+      total += grams;
+    } else return null;
+  }
+  return total;
 }
 
 export function validMeasuredNetWeight(grams: number) {

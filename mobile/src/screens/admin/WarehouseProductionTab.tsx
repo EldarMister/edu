@@ -129,7 +129,7 @@ export function WarehouseProductionTab({ warehouseId, locations, warehouseFilter
     {editor?.kind === 'choose' ? <ChoosePreparation warehouseId={defaultWarehouse} onClose={close}
       onChoose={(item) => setEditor({ kind: 'produce', item })} /> : null}
     {editor?.kind === 'produce' ? <PreparationBatchSheet item={editor.item} warehouseId={defaultWarehouse} fixedWarehouse locations={locations}
-      onClose={close} onBatch={openBatch} /> : null}
+      onClose={close} onBatch={openBatch} onProduced={openBatch} /> : null}
     {editor?.kind === 'batch' ? <ProductionBatchPage key={editor.id} id={editor.id} locations={locations} onClose={close} /> : null}
   </View>;
 }

@@ -9,11 +9,11 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { colors, spacing } from '@/theme';
 import { balanceMoney as money, balanceQuantity as qty } from '@/utils/warehouseBalance';
-import { normalizeUnitLabel, unitLabel, type UnitCode } from '@/services/api/warehouseUnits';
+import { normalizeUnitLabel, unitLabel } from '@/services/api/warehouseUnits';
 import { usePreparationRecipe } from '@/services/api/warehouse';
 import { useIngredientDetails, useMenuRecipe, type IngredientDetails, type IngredientUsage, type MenuRecipe } from '@/services/api/menuWorkspace';
 import type { AdminDish } from '@/services/api/admin';
-import { recipeProcessingLabel, recipeQuantity, type ProcessingMethod, type ProcessingStage } from './menuRecipeDraft';
+import { recipeProcessingLabel, recipeQuantity } from './menuRecipeDraft';
 import { PartialCostText } from './MenuWorkspaceUi';
 import { RecipeHistoryDialog } from './MenuRecipeHistory';
 import { Button } from '@/components/ui';
@@ -150,9 +150,9 @@ export function CatalogueUsage({ id, prepared, onOpen }: { id: string; prepared:
   </CatalogueState>;
 }
 
-function IngredientUsageTable({ item, costs, onOpen }: { item: IngredientDetails; costs: boolean; onOpen?: (target: UsageTarget) => void }) {
+export function IngredientUsageTable({ item, costs, onOpen }: { item: IngredientDetails; costs: boolean; onOpen?: (target: UsageTarget) => void }) {
   const canMenu = usePermissions().canSection('menu');
-  const link = (name: string, target: UsageTarget) => onOpen && canMenu && target.kind !== 'set'
+  const link = (name: string, target: UsageTarget) => onOpen && canMenu
     ? <FastPressable accessibilityRole="link" onPress={() => onOpen(target)}><Text style={styles.link}>{name}</Text></FastPressable>
     : <Text style={styles.cellText}>{name}</Text>;
   const rows = item.usage;
@@ -181,14 +181,6 @@ function IngredientUsageTable({ item, costs, onOpen }: { item: IngredientDetails
   })}</View>;
 }
 
-type PreparationItem = {
-  ingredientId: string; name: string; quantity: number; unit: UnitCode; netAmount?: number | null; lossPercent?: number;
-  processingMethod?: ProcessingMethod | null; processingStages?: ProcessingStage[] | null; netWeightGrams?: number | null;
-  lineCost?: number | null; knownLineCost?: number | null;
-};
-type PreparationDetails = { items: PreparationItem[]; outputQuantity: number; outputUnit: UnitCode;
-  totalCost?: number | null; knownTotalCost?: number | null; missingCosts?: string[] };
-
 export function PreparationCost({ value, known, style }: { value: number | null | undefined; known?: number | null; style?: object }) {
   if (value != null) return <Text style={style}>{money(value)}</Text>;
   return <PartialCostText style={style} hint="Неполная себестоимость. Оформите поставку для ингредиентов без закупочной цены.">
@@ -198,7 +190,7 @@ export function PreparationCost({ value, known, style }: { value: number | null 
 export function PreparationComposition({ id, warehouseId }: { id: string; warehouseId?: string }) {
   const query = usePreparationRecipe(id, warehouseId);
   const costs = usePermissions().canAction('warehouseCosts');
-  const recipe = query.data as unknown as PreparationDetails | undefined;
+  const recipe = query.data;
   return <CatalogueState pending={query.isPending} error={query.error} onRetry={() => void query.refetch()}>
     {recipe ? <View style={styles.stack}>
       <Text style={styles.title} translate>Состав</Text>
