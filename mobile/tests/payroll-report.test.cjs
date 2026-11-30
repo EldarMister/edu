@@ -21,7 +21,7 @@ const rows = [
     hourlyPay: 0, shiftPay: 500, monthlyPay: 0, personalCommission: 0, shiftCommission: 0 },
 ];
 const record = (id, amount, paidAmount, extra) => ({
-  id, userId: 'b', employeeName: 'Иван', amount, paidAmount, createdAt: '2026-11-10T10:00:00Z', ...extra,
+  id, userId: 'b', employeeName: 'Иван', month: '2026-11', amount, paidAmount, createdAt: '2026-11-10T10:00:00Z', ...extra,
 });
 const records = [record('wage', 500, 200), record('bonus', 20, 0, { supplemental: true }), record('cancelled', 900, 0, { voidedAt: '2026-11-16T10:00:00Z' })];
 
@@ -63,7 +63,13 @@ function setup(canManage = true) {
     },
     './components': { FinanceLine: 'FinanceLine', FinanceForm: 'FinanceForm', SelectField: 'SelectField', MoneyField: 'MoneyField', financeStyles: {} },
     './format': { financeDay: () => '2026-11-21', financeDateTime: () => '10.11', financeMoney: (number) => number + ' с', parseMoney: Number },
-    './rules': { choice: ({ id, name }) => ({ value: id, label: name }) },
+    './rules': {
+      choice: ({ id, name }) => ({ value: id, label: name }),
+      payrollMonthDots: (month) => month.split('-').reverse().join('.'),
+      payoutOptionLabel: (entry) => entry.id,
+      salaryPaymentLabel: () => 'Выплата',
+    },
+    axios: { isAxiosError: () => false },
   };
   const module = { exports: {} };
   vm.runInNewContext(compiled, { exports: module.exports, React: dependencies.react, require: (name) => dependencies[name] });
@@ -124,7 +130,15 @@ test('salary details expose rates to read-only staff and exclude cancelled accru
   cashier.find(form, 'SelectField', 'Что выплатить').props.onChange('bonus');
   form = cashier.view(payout.type, payout.props);
   assert.equal(cashier.find(form, 'MoneyField', 'Сумма выплаты').props.value, '20');
+  // PWA PayoutForm: the account is chosen explicitly and the partial-payout hint is shown.
+  assert.equal(cashier.find(form, 'FinanceForm').props.disabled, true);
+  assert.equal(cashier.find(form, 'FinanceLine', 'За расчётный месяц').props.value, '11.2026');
+  cashier.find(form, 'SelectField', 'Счёт списания').props.onChange('bank');
+  form = cashier.view(payout.type, payout.props);
+  assert.equal(cashier.find(form, 'FinanceForm').props.disabled, false);
+  assert.equal(cashier.find(form, 'FinanceForm').props.changed, true);
   await cashier.find(form, 'FinanceForm').props.submit();
   assert.equal(cashier.payouts[0].id, 'bonus');
   assert.equal(cashier.payouts[0].values.amount, 20);
+  assert.equal(cashier.payouts[0].values.accountId, 'bank');
 });

@@ -2,18 +2,19 @@ import { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { DateField } from '@/components/DateField';
+import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
 import { financeDay } from './format';
 import { Select, type SelectOption } from '@/components/Select';
 import { View } from '@/components/themed';
-import { Text } from '@/components/typography';
+import { Alert, Text } from '@/components/typography';
 import { Button, Field, Toggle } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
 export function FinanceForm({ title, children, onClose, onComplete, submit, submitLabel = 'Сохранить', disabled, danger,
-  successMessage = 'Изменения сохранены' }: {
+  successMessage = 'Изменения сохранены', changed = false, closeConfirm = 'guard', cancelLabel }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
@@ -24,11 +25,21 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
   danger?: boolean;
   /** Toast after a successful submit; `null` keeps it silent. */
   successMessage?: string | null;
+  /** Unsaved changes (PWA useEditorDirty). Closing a changed form asks first. */
+  changed?: boolean;
+  /**
+   * `guard` — PWA route editors: the shared «Есть несохранённые изменения» dialog.
+   * `confirm` — PWA cash dialogs: window.confirm «Закрыть форму без сохранения?».
+   */
+  closeConfirm?: 'guard' | 'confirm';
+  /** Secondary footer button (PWA dialog footers: «Отменить» / «Отмена» / «Назад»). */
+  cancelLabel?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submitting = useRef(false);
   const push = useNotifications((state) => state.push);
+  const { markSaved } = useEditorDirty(changed);
 
   async function save() {
     if (submitting.current || disabled) return;
@@ -37,6 +48,7 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
     setError('');
     try {
       await submit();
+      markSaved();
       if (successMessage) push({ message: successMessage, type: 'success', at: new Date().toISOString() });
       (onComplete ?? onClose)();
     } catch (error) {
@@ -47,9 +59,28 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
     }
   }
 
+  // The sheet re-opens by itself while `visible` stays true, so an unconfirmed close keeps the form.
+  function requestClose() {
+    if (submitting.current) return;
+    if (!changed) { onClose(); return; }
+    if (closeConfirm === 'confirm') {
+      Alert.alert('Закрыть форму без сохранения?', undefined, [
+        { text: 'Отмена', style: 'cancel' },
+        { text: 'Закрыть', style: 'destructive', onPress: onClose },
+      ]);
+      return;
+    }
+    setTimeout(() => confirmEditorNavigation(onClose), 0);
+  }
+
+  const submitButton = <Button title={submitLabel} loading={busy} disabled={disabled} variant={danger ? 'danger' : 'primary'}
+    onPress={() => void save()} style={cancelLabel ? financeStyles.grow : undefined} />;
   return (
-    <BottomSheet visible title={title} onClose={() => { if (!submitting.current) onClose(); }} draggable={!busy} maxHeight="92%"
-      footer={<Button title={submitLabel} loading={busy} disabled={disabled} variant={danger ? 'danger' : 'primary'} onPress={() => void save()} />}>
+    <BottomSheet visible title={title} onClose={requestClose} draggable={!busy} maxHeight="92%"
+      footer={cancelLabel ? <View style={financeStyles.row}>
+        {submitButton}
+        <Button title={cancelLabel} variant="secondary" disabled={busy} onPress={requestClose} style={financeStyles.grow} />
+      </View> : submitButton}>
       <SheetScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={financeStyles.body}>
         <View pointerEvents={busy ? 'none' : 'auto'} style={financeStyles.stack}>
           {children}
@@ -59,6 +90,67 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
     </BottomSheet>
   );
 }
+
+/** PWA FinanceTable (CashShiftsPage): a scrollable report table with «Нет записей» when empty. */
+export function FinanceTable({ label = 'Таблица отчёта', headers, rows, empty = 'Нет записей', amounts = [], widths = [] }: {
+  label?: string;
+  headers: string[];
+  rows: { key: string; cells: ReactNode[]; deleted?: boolean }[];
+  empty?: string;
+  amounts?: number[];
+  widths?: number[];
+}) {
+  const width = (index: number) => widths[index] ?? 140;
+  const total = headers.reduce((sum, _header, index) => sum + width(index), 0);
+  return (
+    <View style={[financeStyles.card, tableStyles.card]}>
+      <SheetScrollView horizontal accessibilityLabel={label}>
+        <View style={{ minWidth: total }}>
+          <View style={[tableStyles.row, tableStyles.head]}>
+            {headers.map((header, index) => <Text key={index} style={[tableStyles.cell, tableStyles.headText, { width: width(index) },
+              amounts.includes(index) && tableStyles.numeric]} translate>{header}</Text>)}
+          </View>
+          {rows.length ? rows.map(({ key, cells, deleted }) => <View key={key} style={tableStyles.row}>
+            {cells.map((cell, index) => <View key={index} style={[tableStyles.cell, { width: width(index) }]}>
+              {typeof cell === 'string' || typeof cell === 'number'
+                ? <Text style={[tableStyles.value, amounts.includes(index) && tableStyles.numeric,
+                  deleted && index < cells.length - 1 && tableStyles.struck]}>{cell}</Text>
+                : cell}
+            </View>)}
+          </View>) : <Text style={[tableStyles.empty, { width: total }]} translate>{empty}</Text>}
+        </View>
+      </SheetScrollView>
+    </View>
+  );
+}
+
+/** PWA RegisterFilter: an extra filter behind «+ Фильтр», marked «Фильтр •» while it is applied. */
+export function RegisterFilter({ active, children }: { active: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(active);
+  return (
+    <View style={financeStyles.toolbar}>
+      <FastPressable accessibilityRole="button" accessibilityState={{ expanded: open }} hitSlop={6}
+        onPress={() => setOpen((current) => !current)} style={tableStyles.filter}>
+        <Text style={tableStyles.filterText} translate>{active ? 'Фильтр •' : '+ Фильтр'}</Text>
+      </FastPressable>
+      {open ? children : null}
+    </View>
+  );
+}
+
+const tableStyles = StyleSheet.create({
+  card: { padding: 0, gap: 0, overflow: 'hidden' },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 44, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  head: { backgroundColor: colors.background, minHeight: 38 },
+  cell: { paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, justifyContent: 'center' },
+  headText: { color: colors.textMuted, fontWeight: '600', fontSize: 13 },
+  value: { color: colors.textPrimary, fontSize: fontSize.sm },
+  numeric: { textAlign: 'right', fontVariant: ['tabular-nums'] },
+  struck: { textDecorationLine: 'line-through', color: colors.textMuted },
+  empty: { paddingVertical: 40, textAlign: 'center', color: colors.textMuted, fontSize: fontSize.sm },
+  filter: { height: 36, justifyContent: 'center', paddingHorizontal: spacing.sm },
+  filterText: { color: colors.primary, fontSize: fontSize.sm, fontWeight: '500' },
+});
 
 export function SelectField<T extends string>({ label, value, options, onChange, disabled }: {
   label: string;
@@ -121,9 +213,9 @@ export function FinanceSegmented<T extends string>({ label, value, options, onCh
   );
 }
 
-export function FinanceLine({ label, value }: { label: string; value: string }) {
+export function FinanceLine({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <View style={financeStyles.row}>
+    <View style={financeStyles.row} accessible={!!hint || undefined} accessibilityHint={hint}>
       <Text style={[financeStyles.muted, financeStyles.grow]} translate>{label}</Text>
       <Text style={financeStyles.label} translate>{value}</Text>
     </View>

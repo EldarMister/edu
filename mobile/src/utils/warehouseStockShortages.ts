@@ -26,3 +26,25 @@ export function documentStockShortages(catalog: readonly { id: string; name: str
       requested: base / factor, deficit: deficit / factor }];
   });
 }
+
+/** PWA stock-document-form: a ledger cost per base unit expressed per document unit. */
+export function documentUnitCost(unit: string, costBase: number | null | undefined): number | null {
+  const definition = stockUnit(unit);
+  return definition && costBase != null ? definition.factor * costBase : null;
+}
+
+export function documentQuantityFromBase(value: number, unit: string): number | undefined {
+  const definition = stockUnit(unit);
+  return definition ? value / definition.factor : undefined;
+}
+
+export function documentQuantityInUnit(value: number, from: string, to: string): number | undefined {
+  const source = stockUnit(from);
+  const target = stockUnit(to);
+  if (!source || !target || source.type !== target.type) return undefined;
+  return value * source.factor / target.factor;
+}
+
+export function returnableQuantityInUnit(remainingBase: number, unit: string): number | undefined {
+  return documentQuantityFromBase(Math.max(0, remainingBase), unit);
+}

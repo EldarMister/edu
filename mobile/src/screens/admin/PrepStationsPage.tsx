@@ -9,6 +9,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { Button, Field, Toggle } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
+import { useGuardedEditorClose } from '@/components/useGuardedEditorClose';
 import { usePrepStations, usePrepStationMutations } from '@/services/api/prepStations';
 import { useAuth } from '@/store/auth';
 import { colors, fontSize, radius, spacing } from '@/theme';
@@ -31,7 +32,7 @@ export function PrepStationsPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StationStatus>('');
   const [ascending, setAscending] = useState(true);
-  const [editor, setEditor] = useState<PrepStationEntry | 'new' | null>(null);
+  const [editor, setEditor] = useState<{ id?: string } | null>(null);
   const [deleting, setDeleting] = useState<PrepStationEntry | null>(null);
   const needle = search.trim().toLocaleLowerCase('ru');
   const rows = (query.data ?? []).map((station) => ({
@@ -40,11 +41,13 @@ export function PrepStationsPage() {
   })).filter(({ station, label }) => (
     (!status || station.isActive === (status === 'active')) && label.toLocaleLowerCase('ru').includes(needle)
   )).sort((a, b) => a.label.localeCompare(b.label, 'ru') * (ascending ? 1 : -1));
+  const editing = editor ? query.data?.find(({ id }) => id === editor.id) : undefined;
+  const closeEditor = () => setEditor(null);
 
   return <>
     <WorkspaceHeaderCount count={query.isSuccess ? rows.length : undefined} />
     {editable ? <WorkspaceHeaderActions>
-      <Button title="Добавить" accessibilityLabel="Добавить станцию" size="md" onPress={() => setEditor('new')} />
+      <Button title="Добавить" accessibilityLabel="Добавить станцию" size="md" onPress={() => setEditor({})} />
     </WorkspaceHeaderActions> : null}
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {query.isLoading && <AdminLoadingSkeleton />}
@@ -68,13 +71,13 @@ export function PrepStationsPage() {
         </View>
         {rows.map(({ station, label }) => <View key={station.id} style={styles.row}>
           {editable ? <FastPressable style={styles.nameCell} accessibilityRole="button"
-            accessibilityLabel={t('Редактировать станцию') + ': ' + label} onPress={() => setEditor(station)}>
+            accessibilityLabel={t('Редактировать станцию') + ': ' + label} onPress={() => setEditor({ id: station.id })}>
             <Text style={styles.link} numberOfLines={1}>{label}</Text>
           </FastPressable> : <Text style={[styles.nameCell, styles.name]} numberOfLines={1}>{label}</Text>}
           <Text style={[styles.status, styles.muted]} translate>{station.isActive ? 'Активна' : 'В архиве'}</Text>
           {editable && <View style={styles.actions}>
             <FastPressable accessibilityRole="button" accessibilityLabel={t('Редактировать станцию') + ': ' + label}
-              onPress={() => setEditor(station)} style={styles.action}>
+              onPress={() => setEditor({ id: station.id })} style={styles.action}>
               <PwaIcon name="pencil" size={16} color={colors.textMuted} />
             </FastPressable>
             {!station.isBuiltIn && <FastPressable accessibilityRole="button" accessibilityLabel={t('Удалить станцию') + ': ' + label}
@@ -86,9 +89,21 @@ export function PrepStationsPage() {
         {!rows.length && <Text style={[styles.notice, styles.muted]} translate>Станции не найдены</Text>}
       </View>}
     </ScrollView>
-    {editable && editor && <StationEditor station={editor === 'new' ? undefined : editor} onClose={() => setEditor(null)} />}
+    {editor && !editable ? <StationNotice title="Нет доступа" onClose={closeEditor}>
+      <Text accessibilityRole="alert" style={styles.noticeText} translate>У вас нет доступа к редактированию станций.</Text>
+    </StationNotice> : editor?.id && query.isSuccess && !editing ? <StationNotice title="Станция не найдена" onClose={closeEditor}>
+      <Text accessibilityRole="alert" style={styles.noticeText} translate>Станция по этой ссылке не найдена. Вернитесь к списку станций.</Text>
+    </StationNotice> : editor && (!editor.id || editing) ? <StationEditor key={editing?.id ?? 'new'} station={editing} onClose={closeEditor} /> : null}
     {editable && deleting && <DeleteStation station={deleting} onClose={() => setDeleting(null)} />}
   </>;
+}
+
+function StationNotice({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  const { width } = useWindowDimensions();
+  return <BottomSheet visible title={title} presentation={width >= 768 ? 'dialog' : 'bottom'} onClose={onClose}
+    footer={<Button title="Закрыть" variant="secondary" onPress={onClose} />}>
+    <View style={styles.dialogContent}>{children}</View>
+  </BottomSheet>;
 }
 
 function StationEditor({ station, onClose }: { station?: PrepStationEntry; onClose: () => void }) {
@@ -99,6 +114,7 @@ function StationEditor({ station, onClose }: { station?: PrepStationEntry; onClo
   const [active, setActive] = useState(station?.isActive ?? true);
   const [error, setError] = useState('');
   const saving = create.isPending || update.isPending;
+  const guarded = useGuardedEditorClose(name !== (station?.name ?? '') || active !== (station?.isActive ?? true), onClose);
 
   async function save() {
     const value = name.trim();
@@ -109,13 +125,14 @@ function StationEditor({ station, onClose }: { station?: PrepStationEntry; onClo
       else if (station.name !== value || station.isActive !== active) {
         await update.mutateAsync({ id: station.id, name: value, isActive: active });
       }
+      guarded.markSaved();
       onClose();
     } catch (cause) {
       setError(apiError(cause));
     }
   }
 
-  const close = () => { if (!saving) onClose(); };
+  const close = () => { if (!saving) guarded.close(); };
   return <BottomSheet visible title={station ? 'Редактирование станции' : 'Добавление станции'}
     presentation={width >= 768 ? 'dialog' : 'bottom'} dismissible={!saving} onClose={close}
     footer={<View style={styles.footer}>
@@ -174,4 +191,5 @@ const styles = StyleSheet.create({
   link: { fontSize: fontSize.sm, color: colors.primary, fontWeight: '500' },
   notice: { padding: spacing.md, textAlign: 'center' },
   error: { color: colors.danger, fontSize: fontSize.sm },
+  noticeText: { color: colors.textSecondary, fontSize: fontSize.sm },
 });

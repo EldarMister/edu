@@ -35,6 +35,7 @@ import { useCanManageOrderRefunds } from '@/features/refunds/api';
 import { ItemCancellationQueuePage } from '@/features/requests/ItemCancellationQueuePage';
 import { useNotifications } from '@/store/notifications';
 import { ScreenTransition } from '@/components/ScreenTransition';
+import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import { StatisticsScreen } from '@/screens/admin/StatisticsScreen';
 import { OrdersScreen } from '@/screens/admin/OrdersScreen';
 import { TablesScreen, type TablesView } from '@/screens/admin/TablesScreen';
@@ -69,7 +70,7 @@ type SectionIcon = { pwa: PwaIconName } | { admin: 'money' };
 const NEXT_SIDEBAR = { expanded: 'compact', compact: 'hidden', hidden: 'expanded' } as const;
 type SidebarMode = keyof typeof NEXT_SIDEBAR;
 const SIDEBAR_LABEL: Record<SidebarMode, string> = {
-  expanded: 'Свернуть боковую панель', compact: 'Скрыть боковую панель', hidden: 'Развернуть боковую панель',
+  expanded: 'Свернуть боковую панель до иконок', compact: 'Скрыть боковую панель', hidden: 'Развернуть боковую панель',
 };
 const submenuLayout = LinearTransition.duration(180);
 
@@ -149,7 +150,6 @@ function AdminWorkspace() {
   const [staffView, setStaffView] = React.useState<StaffView>('employees');
   const [menuView, setMenuView] = React.useState<MenuView>('goods');
   const [tablesView, setTablesView] = React.useState<TablesView>('map');
-  const settingsGuard = React.useRef<SettingsNavigationGuard | null>(null);
   const [financeView, setFinanceView] = React.useState<FinanceView>('transactions');
   const [cashHandover, setCashHandover] = React.useState<{ date: string; employeeId: string }>();
   const [settingsView, setSettingsView] = React.useState<SettingsView>('general');
@@ -250,16 +250,15 @@ function AdminWorkspace() {
     }
   }, [section, sections, effectiveRole, financeAccess.isPending]);
 
-  const guardNavigation = (next: () => void) => {
-    if (settingsGuard.current) settingsGuard.current(next);
-    else next();
-  };
+  // PWA EditorNavigationGuard: every editor (settings included) registers through useEditorDirty.
+  const guardNavigation = (next: () => void) => confirmEditorNavigation(next);
 
-  const onLogout = () => guardNavigation(() => {
+  // PWA EditorNavigationGuard never blocks the way to /login: logout leaves without the dialog.
+  const onLogout = () => {
     void unregisterPushDevice();
     disconnectSocket();
     logout();
-  });
+  };
 
   const go = (s: Section) => {
     const group = s as Group;
@@ -391,7 +390,7 @@ function AdminWorkspace() {
         onOpenCashShiftSettings={isOwner && canSection('settings') ? openCashShiftSettings : undefined} /> : null
     ) : section === 'settings' ? (
       settingsView === 'taxes' && canSection('settings') ? <TaxesScreen /> :
-        <SettingsScreen key={settingsView} view={settingsView} navigationGuard={settingsGuard} onOpenView={setSettingsView} focusCashShiftSettings={focusCashShiftSettings} />
+        <SettingsScreen key={settingsView} view={settingsView} onOpenView={setSettingsView} focusCashShiftSettings={focusCashShiftSettings} />
     ) : null
   // selectStatistics only reads state that is already a dependency.
   // eslint-disable-next-line react-hooks/exhaustive-deps

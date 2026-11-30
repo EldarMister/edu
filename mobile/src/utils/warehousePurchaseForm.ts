@@ -137,3 +137,86 @@ export function purchasePriceFromTotal(quantity: string, total: string): string 
   const amount = purchaseNumber(total);
   return count > 0 && Number.isFinite(amount) ? String(Math.round(amount / count * 1e8) / 1e8) : '';
 }
+
+const unitPriceDigits = { minimumFractionDigits: 2, maximumFractionDigits: 8 };
+
+/** PWA formatPurchaseUnitPrice: «12,50 с» for display, «12.50» after leaving the input. */
+export function formatPurchaseUnitPrice(value: string, forInput = false): string {
+  const price = purchaseNumber(value);
+  if (!value.trim() || !Number.isFinite(price)) return value;
+  return forInput ? price.toLocaleString('en-US', { ...unitPriceDigits, useGrouping: false })
+    : `${price.toLocaleString('ru-RU', unitPriceDigits)} с`;
+}
+
+/** Text of the «Общая сумма» input: the typed amount, or quantity × price with kopecks. */
+export function purchaseRowTotalText(line: PurchaseFormLine): string {
+  if (line.gross !== undefined) return line.gross;
+  if (!line.quantity.trim() || !line.price.trim()) return '';
+  const total = purchaseLineGross(line);
+  return Number.isFinite(total) ? total.toFixed(2) : '';
+}
+
+export function purchaseLineEntered(line: PurchaseFormLine) {
+  return !!(line.ingredientId || line.quantity.trim() || line.price.trim() || line.gross?.trim() || line.sourceName);
+}
+
+export type PurchaseRowIssues = { product?: string; unit?: string; quantity?: string; price?: string; total?: string; tax?: string };
+
+/** Field messages of a supply row, as in the PWA purchase form. */
+export function purchaseRowIssues(line: PurchaseFormLine): PurchaseRowIssues {
+  const issues: PurchaseRowIssues = {};
+  if (line.taxReview) issues.tax = 'Сверьте налог с накладной и выберите ставку.';
+  if (!line.ingredientId) issues.product = 'Выберите продукт.';
+  if (line.ingredientId && !line.unit) issues.unit = 'Укажите единицу из накладной.';
+  const quantity = purchaseNumber(line.quantity);
+  if (!Number.isFinite(quantity) || !(purchaseQuantity(quantity) > 0)) issues.quantity = 'Введите количество больше нуля.';
+  const value = line.gross ?? line.price;
+  const amount = purchaseNumber(value);
+  const gross = purchaseLineGross(line);
+  if (!value.trim() || !Number.isFinite(amount) || amount < 0 || !Number.isFinite(gross) || gross < 0) {
+    if (line.gross === undefined) issues.price = 'Введите цену. Для бесплатного товара укажите 0.';
+    else issues.total = 'Введите сумму не меньше 0.';
+  }
+  return issues;
+}
+
+/** Errors of every entered row; an empty supply marks its first row. */
+export function purchaseFormIssues(lines: PurchaseFormLine[]) {
+  const issues = new Map<string, PurchaseRowIssues>();
+  const entered = lines.filter(purchaseLineEntered);
+  for (const line of entered) {
+    const found = purchaseRowIssues(line);
+    if (Object.keys(found).length) issues.set(line.key, found);
+  }
+  if (!entered.length && lines[0]) issues.set(lines[0].key, { product: 'Добавьте хотя бы один продукт.' });
+  return issues;
+}
+
+export const purchaseUnitRoundingError = 'Для этой фасовки количество из накладной пришлось бы округлить. Выберите другую единицу.';
+
+/**
+ * A different unit for a recognized invoice line keeps the amount of stock unchanged.
+ * Returns null when the converted quantity would have to be rounded.
+ */
+export function changeInvoiceLineUnit(line: PurchaseFormLine, unit: string, ingredient: Ingredient | undefined,
+  packages: WarehousePackage[]): PurchaseFormLine | null {
+  if (!line.unit && line.sourceName) return { ...line, unit };
+  const next: PurchaseFormLine = { ...line, unit, saved: undefined, gross: undefined };
+  const fromFactor = factorFor(line, ingredient, packages);
+  const toFactor = factorFor(next, ingredient, packages);
+  const count = purchaseNumber(line.quantity);
+  if (!line.sourceName || !fromFactor || !toFactor || !Number.isFinite(count) || count <= 0) {
+    return changePurchaseLineUnit(line, unit, ingredient, packages);
+  }
+  const exact = count * fromFactor / toFactor;
+  const converted = purchaseQuantity(exact);
+  if (!(converted > 0) || Math.abs(exact - converted) > 1e-9) return null;
+  const value = line.gross ?? line.price;
+  const amount = value.trim() && purchaseNumber(value) >= 0 ? purchaseRowTotalText(line) : undefined;
+  const quantity = String(converted);
+  const oldPrice = purchaseNumber(line.price);
+  const price = amount == null
+    ? Number.isFinite(oldPrice) ? String(Math.round(oldPrice / fromFactor * toFactor * 1e8) / 1e8) : ''
+    : purchasePriceFromTotal(quantity, amount);
+  return { ...next, quantity, price, gross: amount };
+}

@@ -24,6 +24,20 @@ export interface DraftWriteoffLine {
 
 export const emptyWriteoffLine = (): DraftWriteoffLine => ({ sourceLineId: randomUUID(), kind: 'ingredient', sourceId: '', quantity: '', unit: 'pcs' });
 
+export type WriteoffLineIssue = { product?: string; quantity?: string };
+
+/** PWA useWriteoffLines issues: one message per field of each started row. */
+export function writeoffLineIssues(rows: DraftWriteoffLine[]): Map<string, WriteoffLineIssue> {
+  return new Map(rows.map((row) => {
+    const text = row.quantity.trim();
+    const quantity = Number(text.replace(',', '.'));
+    const quantityError = !(row.sourceId || row.quantity) ? undefined
+      : !text || !/^\d+(?:[.,]\d+)?$/.test(text) || !Number.isFinite(quantity) || quantity <= 0 ? 'Введите количество больше нуля.'
+        : quantity < 0.000001 ? 'Минимальное количество — 0,000001.' : undefined;
+    return [row.sourceLineId, { product: !row.sourceId && !!(row.quantity || row.imported) ? 'Выберите продукт.' : undefined, quantity: quantityError }];
+  }));
+}
+
 export function writeoffLineInput(row: DraftWriteoffLine): WriteoffSourceInput {
   return { sourceLineId: row.sourceLineId, kind: row.kind, sourceId: row.sourceId, variantId: row.variantId || undefined, quantity: Number(row.quantity.replace(',', '.')), unit: row.unit,
     details: row.details?.trim(),

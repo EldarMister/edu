@@ -5,7 +5,8 @@ import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { PwaIcon } from '@/components/PwaIcon';
-import { Alert, Text } from '@/components/typography';
+import { Text } from '@/components/typography';
+import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -150,6 +151,7 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
   })));
   const snapshot = JSON.stringify([name, kind, category, instructions, mode, enteredOutput, outputUnit, lines]);
   const [baseline] = useState(snapshot);
+  const { markSaved } = useEditorDirty(editable && (snapshot !== baseline || save.isPending));
   const available = (query.data ?? []).filter((item) => item.id !== recipe.id);
   const ingredients = new Map(available.map((item) => [item.id, item]));
   const savedItems = new Map(recipe.items.map((item) => [item.ingredientId, item]));
@@ -203,11 +205,7 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
 
   function close() {
     if (submitting.current || save.isPending) return;
-    if (!editable || snapshot === baseline) { onClose(); return; }
-    Alert.alert('Есть несохранённые изменения', 'Изменения в карточке полуфабриката ещё не сохранены.', [
-      { text: 'Продолжить редактирование', style: 'cancel' },
-      { text: 'Выйти без сохранения', style: 'destructive', onPress: onClose },
-    ]);
+    confirmEditorNavigation(onClose);
   }
 
   function patch(key: string, values: Partial<RecipeLine>) {
@@ -238,6 +236,7 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
         }),
       });
       notify({ message: kind === 'prepared_dish' ? 'Готовое блюдо сохранено' : 'Полуфабрикат сохранён', type: 'success', at: new Date().toISOString() });
+      markSaved();
       onClose();
     } catch (failure) {
       setError(apiError(failure));
@@ -424,7 +423,7 @@ function PreparationLine({ line, index, ingredient, previous, options, allNames,
     </View>
     <Select title={t('Ингредиент') + ' ' + index} value={line.ingredientId} placeholder="Найдите продукт…" searchable
       options={choices} disabled={locked || loading} onChange={onSelect}
-      createOption={onCreate ? { onCreate, label: (name) => !name ? '+ ' + t('Создать ингредиент')
+      createOption={onCreate ? { onCreate, label: (name) => !name ? t('+ Создать ингредиент')
         : allNames.some((item) => item.toLocaleLowerCase() === name.toLocaleLowerCase()) ? undefined : t('Создать ингредиент') + ' «' + name + '»' } : undefined} />
     {mass ? <FastPressable accessibilityRole="button" accessibilityLabel={t('Метод приготовления') + ' ' + index}
       disabled={rowLocked} onPress={() => setProcessing(true)} style={styles.method}>
@@ -455,7 +454,7 @@ function PreparationLine({ line, index, ingredient, previous, options, allNames,
         </View> : null}
         {!pieces ? <View style={styles.row}>
           {mass ? <FastPressable accessibilityRole="button" accessibilityLabel={t('Указать нетто вручную') + ' ' + index}
-            accessibilityState={{ selected: basis === 'manual' }} disabled={rowLocked} onPress={() => changeProcessing(basis === 'manual' ? 'gross' : 'manual')}>
+            accessibilityHint={t('Связать брутто и нетто или указать их вручную')} accessibilityState={{ selected: basis === 'manual' }} disabled={rowLocked} onPress={() => changeProcessing(basis === 'manual' ? 'gross' : 'manual')}>
             <Text style={styles.link}>📎</Text>
           </FastPressable> : null}
           <QuantityInput label={t('Нетто') + ' ' + index + ', ' + unit} value={line.net ? amount(line.net) : null}

@@ -21,6 +21,11 @@ export interface ProductionBatch {
   batchNumber: string | null;
   reversedAt?: string | null;
   reverseReason?: string | null;
+  /** Detail endpoint only: why the batch can no longer be reversed. */
+  reversalBlockedReason?: string;
+  warehouseName?: string | null;
+  actorName?: string | null;
+  comment?: string | null;
   items: {
     actual?: {
       ingredientId: string;

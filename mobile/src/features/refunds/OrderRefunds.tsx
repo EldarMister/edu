@@ -56,7 +56,7 @@ export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 
         <Button title="Рассмотреть заявку" size="md" onPress={() => setReview(pending)} />
       ) : null}
       {history.isSuccess && !pending && canRefundOrder(order) ? (
-        <Button title={mode === 'request' ? 'Запросить возврат' : 'Оформить возврат'} size="md" variant="secondary" onPress={() => setFormOpen(true)} />
+        <Button title={mode === 'request' ? 'Оформить заявку на возврат' : 'Оформить возврат'} size="md" variant="secondary" onPress={() => setFormOpen(true)} />
       ) : null}
       {formOpen ? <OrderRefundForm order={order} mode={mode} onClose={() => setFormOpen(false)} /> : null}
       {review ? <ReviewOrderRefund key={review.id} refund={review} onClose={() => setReview(undefined)} /> : null}

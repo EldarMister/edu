@@ -1,6 +1,8 @@
 import { View } from '@/components/themed';
 import { Button } from '@/components/ui';
 import { accessForUser, type Workspace } from '@/lib/workspaces';
+import { resolvePermissions } from '@/lib/permissions';
+import { useTerminalUi } from '@/store/terminal';
 import { useAuth } from '@/store/auth';
 import { spacing } from '@/theme';
 
@@ -16,7 +18,11 @@ export function WorkspaceSwitcher({ beforeSwitch }: { beforeSwitch?: (next: () =
     { key: 'production', label: access.production === 'bar' ? 'Открыть бар' : 'Открыть кухню' },
   ];
   const available = choices.filter((choice) => choice.key !== current && access[choice.key]);
-  if (!available.length) return null;
+  // PWA WorkspaceLinks: the terminal links to the purchase-invoice import for warehouse receivers.
+  const rights = resolvePermissions(user.role, user.permissions);
+  const receiveFromTerminal = current === 'terminal' && access.admin && (user.role === 'OWNER' || (rights.sections.warehouse
+    && !rights.readOnlySections?.includes('warehouse') && rights.actions.warehouseReceive && rights.actions.warehouseCosts));
+  if (!available.length && !receiveFromTerminal) return null;
   return (
     <View style={{ gap: spacing.sm }}>
       {available.map(({ key, label }) => (
@@ -25,6 +31,14 @@ export function WorkspaceSwitcher({ beforeSwitch }: { beforeSwitch?: (next: () =
           else select(key);
         }} />
       ))}
+      {receiveFromTerminal ? <Button title="Добавить накладную по фото ↗" variant="secondary" size="md" onPress={() => {
+        const open = () => {
+          useTerminalUi.setState({ warehouseTarget: { userId: user.id, view: 'supplies' } });
+          select('admin');
+        };
+        if (beforeSwitch) beforeSwitch(open);
+        else open();
+      }} /> : null}
     </View>
   );
 }

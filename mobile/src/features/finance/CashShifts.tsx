@@ -13,6 +13,7 @@ import { Text } from '@/components/typography';
 import { Button, EmptyState, Field, Loading } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api, apiError } from '@/lib/api';
+import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, spacing } from '@/theme';
 import { cashShiftKey, financeKey, shiftEndpoint, useCashShifts, type CashShift, type EntryKind, type FinanceCategory } from './api';
@@ -64,6 +65,7 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
   const [editing, setEditing] = useState<'open' | 'close' | null>(null);
   const [printing, setPrinting] = useState(false);
   const push = useNotifications((state) => state.push);
+  const isOwner = useAuth((state) => state.user?.role === 'OWNER');
   const { from, to } = period;
   const valid = !!from && !!to && from <= to;
   const shifts = useCashShifts(valid, shiftEndpoint, { from, to });
@@ -116,14 +118,14 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
             ) : !shifts.data.enabled ? (
               <View style={styles.notice}>
                 <Text style={financeStyles.muted} translate>Кассовые смены выключены. Продажи доступны без открытия смены.</Text>
-                 {onOpenSettings ? <FastPressable accessibilityRole="link" onPress={onOpenSettings}>
+                 {isOwner && onOpenSettings ? <FastPressable accessibilityRole="link" onPress={onOpenSettings}>
                    <Text style={styles.settingsLink} translate>Включить в настройках</Text>
                  </FastPressable> : null}
               </View>
             ) : null}
             {rows.length ? (
               <View style={[financeStyles.card, styles.tableCard]}>
-                <SheetScrollView horizontal>
+                <SheetScrollView horizontal accessibilityLabel="Таблица отчёта">
                   <View>
                     <View style={styles.tableRow}>
                       {shiftColumns.map(({ label, width, numeric }) => (
@@ -164,6 +166,10 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
           </>
         )}
       {row ? <CashShiftDetails key={row.id} shift={row} canManage={canManage} onClose={() => setSelection('')} /> : null}
+      <BottomSheet visible={!!selection && !row && !shifts.isPending} title="Кассовая смена" onClose={() => setSelection('')}>
+        {shifts.isError ? <FinanceQueryError error={shifts.error} retry={() => void shifts.refetch()} />
+          : <Text style={financeStyles.muted} translate>Смена не найдена в выбранном периоде.</Text>}
+      </BottomSheet>
       {canManage && editing && (editing === 'open' || current) ? (
         <CashShiftForm current={editing === 'close' ? current : null} onClose={() => setEditing(null)} />
       ) : null}
@@ -188,6 +194,7 @@ export function CashShiftForm({ current, onClose, endpoint = shiftEndpoint, onCo
   const valid = /^\d+(?:[,.]\d{1,2})?$/.test(amount.trim()) && Number(amount.replace(',', '.')) <= 9999999999.99;
   return (
     <FinanceForm title={current ? 'Закрытие кассовой смены' : 'Открытие кассовой смены'} onClose={onClose} onComplete={onComplete}
+      changed={!!(amount || comment || closeStaff)} closeConfirm="confirm" cancelLabel="Отмена"
       disabled={!valid || stale} submitLabel={current ? 'Закончить' : 'Открыть'}
       successMessage={current ? 'Кассовая смена закрыта' : 'Кассовая смена открыта'}
       submit={async () => {
@@ -323,7 +330,8 @@ function CashShiftDetails({ shift, canManage, onClose }: { shift: CashShift; can
         {operation ? <CashOperationForm endpoint={endpoint} collectionAccountName={shift.collectionAccountName}
           operation={operation === 'new' ? undefined : operation} onClose={() => setOperation(null)} /> : null}
         {count && summary ? <CashCountForm key={count} endpoint={endpoint} field={count} amount={summary[count] ?? 0} onClose={() => setCount(undefined)} /> : null}
-        {removal ? <FinanceForm title="Удалить транзакцию?" submitLabel="Удалить" danger successMessage={null} onClose={() => setRemoval(undefined)}
+        {removal ? <FinanceForm title="Удалить транзакцию?" submitLabel="Удалить" danger successMessage={null} cancelLabel="Отмена"
+          onClose={() => setRemoval(undefined)}
           submit={async () => { await api.delete(endpoint + '/operations/' + removal.id); await refresh(); }}>
           <Text style={financeStyles.muted}>{'Операция на ' + financeMoney(Math.abs(removal.amount))
             + ' останется в истории смены с отметкой об удалении. Книжный баланс пересчитается.'}</Text>
@@ -339,7 +347,7 @@ function CashCountForm({ endpoint, field, amount, onClose }: { endpoint: string;
   const refresh = useCashShiftRefresh();
   return (
     <FinanceForm title={field === 'openingAmount' ? 'Открытие смены' : 'Фактический баланс'} disabled={parsed === null || parsed < 0}
-      onClose={onClose} submit={async () => { await api.patch(endpoint + '/counts', { [field]: parsed }); await refresh(); }}>
+      changed={value !== String(amount)} closeConfirm="confirm" cancelLabel="Отмена" onClose={onClose} submit={async () => { await api.patch(endpoint + '/counts', { [field]: parsed }); await refresh(); }}>
       <MoneyField label="Наличные в кассе" value={value} onChange={setValue} />
     </FinanceForm>
   );
@@ -380,6 +388,11 @@ export function CashOperationForm({ endpoint, onClose, operation, cashier = fals
     queryFn: async ({ signal }) => (await api.get<FinanceCategory[]>(baseEndpoint + '/operation-categories', { signal })).data,
     enabled: kind !== 'collection',
   });
+  const initialKind: OperationKind = operation?.kind === 'transfer' || operation?.collection ? 'collection'
+    : operation?.kind === 'income' ? 'income' : 'expense';
+  const changed = kind !== initialKind || amount !== (operation ? String(Math.abs(operation.amount)) : '')
+    || categoryId !== (operation?.categoryId ?? '') || note !== (operation?.note ?? '') || date + 'T' + time !== (initial || 'T')
+    || (hasDealDate ? dealDate : '') !== initialDealDate || (editAuthor && authorId !== initialAuthor);
   const authors = useQuery({
     queryKey: [...cashShiftKey, 'operation-authors'],
     queryFn: async ({ signal }) => (await api.get<OperationAuthor[]>(shiftEndpoint + '/operation-authors', { signal })).data,
@@ -396,6 +409,7 @@ export function CashOperationForm({ endpoint, onClose, operation, cashier = fals
   return (
     <FinanceForm title={operation ? 'Редактирование транзакции' : 'Создать транзакцию'}
       submitLabel={operation ? 'Сохранить' : cashier ? 'Создать' : 'Добавить'} successMessage={null}
+      changed={changed} closeConfirm="confirm" cancelLabel="Отмена"
       disabled={parsed == null || parsed <= 0 || (!!date && !timestamp) || (hasDealDate && !/^\d{4}-\d{2}-\d{2}$/.test(dealDate))}
       onClose={onClose}
       submit={async () => {

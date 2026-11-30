@@ -1,9 +1,13 @@
 import React, { type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
+import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { ScrollView, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
+import { ActivityIndicator } from '@/components/themed';
+import { Button } from '@/components/ui';
+import { apiError } from '@/lib/api';
 import { colors, radius, spacing } from '@/theme';
 
 export function WarehouseDirectorySearch({ label, value, onChange, placeholder = 'Поиск...' }: {
@@ -95,7 +99,26 @@ export function WarehouseDirectorySection({ label, expanded, onPress }: {
   </FastPressable>;
 }
 
+/** PWA «… недоступен» dialog: the opened entry is no longer in the directory (archived or removed). */
+export function WarehouseDirectoryUnavailable({ title, message, pending = false, error, onRetry, onClose }: {
+  title: string; message: string; pending?: boolean; error?: unknown; onRetry?: () => void; onClose: () => void;
+}) {
+  return <BottomSheet visible title={title} presentation="center" hideHandle onClose={onClose}
+    footer={<Button title="Закрыть" variant="secondary" size="md" onPress={onClose} />}>
+    <SheetScrollView contentContainerStyle={styles.unavailable}>
+      {pending ? <ActivityIndicator color={colors.primary} />
+        : error ? <>
+          <Text accessibilityRole="alert" style={styles.errorText}>{apiError(error)}</Text>
+          {onRetry ? <Button title="Повторить" variant="secondary" size="md" onPress={onRetry} /> : null}
+        </> : <Text style={styles.unavailableText} translate>{message}</Text>}
+    </SheetScrollView>
+  </BottomSheet>;
+}
+
 const styles = StyleSheet.create({
+  unavailable: { gap: spacing.sm, paddingBottom: spacing.sm },
+  unavailableText: { color: colors.textSecondary, fontSize: 14 },
+  errorText: { color: colors.danger, fontSize: 14 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, borderWidth: 1, borderColor: colors.border,
     borderRadius: radius.pill, paddingHorizontal: 10, backgroundColor: colors.card },
   input: { flex: 1, color: colors.textPrimary, fontSize: 13, minHeight: 32, paddingVertical: 3 },

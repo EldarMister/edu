@@ -58,6 +58,7 @@ function harness(action = { kind: 'pay' }, width = 400) {
     '@/components/Select': { AnchoredSelectScope: 'Scope', Select: 'Select' },
     '@/components/themed': { View: 'View' },
     '@/components/typography': { Text: 'Text' },
+    '@/components/EditorNavigationGuard': { useEditorDirty: () => ({ markSaved() {} }) },
     '@/components/ui': { Button: 'Button', Field: 'Field' },
     '@/hooks/usePermissions': {},
     '@/features/finance/format': load('features/finance/format.ts'),

@@ -96,3 +96,51 @@ test('decimal comma input and duplicate products keep independent source identit
   assert.equal(legacy[0].unit, 'l');
   assert.equal(legacy[0].quantity, '0.5');
 });
+
+test('document quantity errors follow the PWA wording for counts, write-offs and return caps', () => {
+  assert.equal(counts.documentQuantityError('', true), undefined);
+  assert.equal(counts.documentQuantityError('0', true), undefined);
+  assert.equal(counts.documentQuantityError('-1', true), 'Введите фактическое количество от 0 и выше.');
+  assert.equal(counts.documentQuantityError('', false), 'Введите количество больше нуля.');
+  assert.equal(counts.documentQuantityError('0', false), 'Введите количество больше нуля.');
+  assert.equal(counts.documentQuantityError('2,5', false, 2.5), undefined);
+  assert.equal(counts.documentQuantityError('3', false, 2.5), 'Можно вернуть не больше 2,5.');
+});
+
+test('inventory summary ignores floating-point noise and leaves unknown costs undetermined', () => {
+  const rows = [
+    { quantity: null, difference: null, value: null },
+    { quantity: 1, difference: 0.0000001, value: 0 },
+    { quantity: 2, difference: -1, value: -50 },
+    { quantity: 4, difference: 1, value: null },
+  ];
+  assert.deepEqual(plain(counts.inventoryCountSummary(rows)), { total: 4, counted: 3, uncounted: 1, shortage: 1, surplus: 1, shortageValue: 50, surplusValue: null });
+  assert.equal(rows.filter((row) => counts.inventoryCountMatches(row, 'differences')).length, 2);
+  assert.equal(counts.inventoryQuantity(-0.0000001, 'кг', true), '0 кг');
+  assert.equal(counts.inventoryQuantity(1.5, 'кг', true), '+1,5 кг');
+  assert.equal(counts.formatVariance(-12.345, (value) => `${value} с`), '−12.35 с');
+  assert.equal(counts.formatVariance(null, String), '—');
+  assert.equal(counts.documentLabel({ kind: 'inventory', mode: 'partial' }), 'Частичная инвентаризация');
+});
+
+test('write-off rows report product and minimum quantity issues separately', () => {
+  const issues = form.writeoffLineIssues([
+    { sourceLineId: 'a', kind: 'ingredient', sourceId: '', quantity: '2', unit: 'kg' },
+    { sourceLineId: 'b', kind: 'ingredient', sourceId: 'rice', quantity: '0,0000001', unit: 'kg' },
+    { sourceLineId: 'c', kind: 'ingredient', sourceId: 'rice', quantity: '0', unit: 'kg' },
+    { sourceLineId: 'd', kind: 'ingredient', sourceId: '', quantity: '', unit: 'kg' },
+  ]);
+  assert.equal(issues.get('a').product, 'Выберите продукт.');
+  assert.equal(issues.get('b').quantity, 'Минимальное количество — 0,000001.');
+  assert.equal(issues.get('c').quantity, 'Введите количество больше нуля.');
+  assert.deepEqual(plain(issues.get('d')), {});
+});
+
+test('inventory timing uses count wording while operations keep the operation wording', () => {
+  const timing = load('utils/warehouseTiming.ts');
+  const future = { mode: 'past', date: '2099-01-01', time: '00:00' };
+  const broken = { mode: 'past', date: '2026-02-30', time: '10:00' };
+  assert.equal(timing.warehouseTimingError(future, new Date('2026-11-15T00:00:00Z'), false), 'Дата проверки не может быть в будущем.');
+  assert.equal(timing.warehouseTimingError(broken, undefined, false), 'Укажите дату и время фактического подсчёта.');
+  assert.equal(timing.warehouseTimingError(future, new Date('2026-11-15T00:00:00Z')), 'Дата складской операции не может быть в будущем.');
+});

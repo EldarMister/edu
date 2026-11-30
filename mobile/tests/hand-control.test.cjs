@@ -205,3 +205,18 @@ test('stop, background or lost hand during final measurement cancels activation'
   assert.equal(await activated, false);
   assert.equal(action.clicks(), 0);
 });
+
+test('tracker errors use the PWA session wording for the native camera flow', () => {
+  const { HAND_ERRORS, trackerErrorMessage } = load('errors.ts');
+  assert.equal(trackerErrorMessage('Нет доступа к камере. Разрешите камеру в настройках приложения.', 'loading'), HAND_ERRORS.permission);
+  assert.equal(trackerErrorMessage('Камера занята или недоступна. Закройте использующее её приложение и повторите.', 'loading'), HAND_ERRORS.busy);
+  assert.equal(trackerErrorMessage('Камера отключена. Включите управление снова.', 'running'), HAND_ERRORS.ended);
+  assert.equal(trackerErrorMessage('Камера или модель не отвечает. Включите управление снова.', 'loading'), HAND_ERRORS.loadingTimeout);
+  assert.equal(trackerErrorMessage('Камера или модель не отвечает. Включите управление снова.', 'running'), HAND_ERRORS.recognitionTimeout);
+  assert.equal(trackerErrorMessage('Ошибка модели', 'loading'), HAND_ERRORS.model);
+  assert.equal(trackerErrorMessage('Фоновое распознавание недоступно. Обновите Android System WebView.', 'loading'),
+    'Фоновое распознавание недоступно. Обновите Android System WebView.');
+  assert.equal(trackerErrorMessage('detector failed', 'running'), 'Не удалось распознать руку. detector failed');
+  assert.equal(trackerErrorMessage('', 'loading'), HAND_ERRORS.generic);
+  assert.equal(trackerErrorMessage(undefined, 'running'), HAND_ERRORS.generic);
+});

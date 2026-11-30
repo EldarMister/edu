@@ -8,6 +8,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { useDeletionParticles } from '@/components/DeletionParticles';
 import { Button, Toggle } from '@/components/ui';
+import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -51,7 +52,8 @@ export function TablesScreen({ view = 'map', onViewChange }: { view?: TablesView
   const particles = useDeletionParticles();
   const [localView, setLocalView] = useState<TablesView>(view);
   const mapView = (onViewChange ? view : localView) !== 'list';
-  const setView = (next: TablesView) => { setLocalView(next); onViewChange?.(next); };
+  // PWA: the tables view is part of the route, so an unsaved floor plan asks before switching.
+  const setView = (next: TablesView) => confirmEditorNavigation(() => { setLocalView(next); onViewChange?.(next); });
 
   const [hallModal, setHallModal] = useState<AdminHall | null | 'new'>(null);
   const [hallToDelete, setHallToDelete] = useState<{ hall: AdminHall; confirmation: string } | null>(null);

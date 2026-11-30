@@ -8,6 +8,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StaffShiftGate } from '@/components/StaffShiftGate';
 import { Loading } from '@/components/ui';
 import { Toaster } from '@/components/Toaster';
+import { EditorNavigationGuard } from '@/components/EditorNavigationGuard';
 import { ReceiptPrintSheet } from '@/components/ReceiptPrintSheet';
 import { colors, ThemeScope } from '@/theme';
 import { useTheme } from '@/store/theme';
@@ -154,6 +155,8 @@ export function RootNavigator() {
         <Stack.Screen name="Platform" component={PlatformScreen} />
       </Stack.Navigator></PanelScreenBoundary>
       {isAuthed && (!activeRoot || ['Waiter', 'Kitchen', 'Bar', 'Admin', 'Staff'].includes(activeRoot)) ? <><PttOverlay navigationState={navigationState} /><ReceiptPrintSheet /></> : null}
+      {/* PWA main.tsx mounts the unsaved-changes guard once for every workspace. */}
+      <EditorNavigationGuard />
       {/* PWA App renders the toast stack everywhere, including the platform panel. */}
       <Toaster />
       </View>

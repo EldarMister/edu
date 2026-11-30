@@ -153,9 +153,11 @@ function ExclusionDialog({ options, selectedIds, onClose, onSave }: {
       onPress={() => onSave(options.filter(({ id }) => selected.includes(id)).map(({ id }) => id))} />
   </DialogButtons>}>
     <Text style={styles.muted} translate>Исключение ингредиента не меняет цену блюда.</Text>
+    <View accessibilityLabel="Разрешённые исключения">
     {options.map(({ id, name }) => <Checkbox key={id} checked={selected.includes(id)} label={name || 'Недоступная позиция'}
       disabled={!name && !selected.includes(id)}
       onChange={(checked) => setSelected((current) => checked ? [...current, id] : current.filter((entry) => entry !== id))} />)}
+    </View>
   </MenuDialog>;
 }
 

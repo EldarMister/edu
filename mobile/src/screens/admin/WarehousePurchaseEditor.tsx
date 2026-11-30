@@ -3,10 +3,11 @@ import { StyleSheet, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import * as Crypto from 'expo-crypto';
 import { isAxiosError } from 'axios';
-import { Alert, Text } from '@/components/typography';
+import { Text } from '@/components/typography';
+import { useEditorDirty, confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
-import { Select } from '@/components/Select';
+import { AnchoredSelectScope, Select } from '@/components/Select';
 import { Button, Card, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -20,19 +21,22 @@ import { colors, radius, spacing } from '@/theme';
 import { useNotifications } from '@/store/notifications';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import {
-  changePurchaseLineUnit, newPurchaseLine, purchaseCustomUnits, purchaseLastPrice, purchaseLineGross, purchaseLineInput,
-  purchaseMoney, purchaseNumber, purchasePriceFromTotal, purchaseQuantity, purchaseTaxTotal, savedPurchaseLine, type PurchaseFormLine,
+  changeInvoiceLineUnit, formatPurchaseUnitPrice, newPurchaseLine, purchaseCustomUnits, purchaseFormIssues, purchaseLastPrice, purchaseLineEntered,
+  purchaseLineGross, purchaseLineInput, purchaseMoney, purchaseNumber, purchasePriceFromTotal, purchaseQuantity, purchaseRowTotalText,
+  purchaseTaxTotal, purchaseUnitRoundingError, savedPurchaseLine, type PurchaseFormLine,
 } from '@/utils/warehousePurchaseForm';
 import {
   warehouseDateTimeIso, warehouseLocalTime, warehouseTimeDisplay, warehouseTimingError, warehouseTimingFor, warehouseTimingValue,
 } from '@/utils/warehouseTiming';
-import { WarehouseDateTimeField, WarehouseTimingField } from './WarehouseTimingField';
+import { WarehouseDateTimeField } from './WarehouseTimingField';
+import { WarehouseOperationDateField } from './WarehouseOperationDateField';
+import { Checkbox } from './MenuListTools';
 import { WarehouseSupplierReturnForm } from './WarehouseSupplierReturnForm';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { WarehousePurchaseSettlement } from './WarehousePurchaseSettlement';
 import { WarehouseSupplierForm } from './WarehouseSupplierForm';
 import { WarehousePurchaseInvoiceImport } from './WarehousePurchaseInvoiceImport';
-import { WarehouseToolButton } from './WarehouseUiKit';
+import { WarehouseStatusChip, WarehouseToolButton } from './WarehouseUiKit';
 import { printWarehouseTable } from './warehouseMovementPrint';
 import { usePurchaseTaxOptions } from '@/services/api/warehousePurchasing';
 import { invoiceRows, invoiceSupplierMatch, invoiceUnit, type InvoicePreview } from '@/utils/warehouseInvoiceImport';
@@ -109,19 +113,29 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const originalSupplier = original && (original.supplierId || (original.supplier && original.supplier !== noSupplier.name))
     ? { id: original.supplierId ?? 'legacy-supplier', name: original.supplier } : noSupplier;
   const [supplier, setSupplier] = useState(originalSupplier);
-  const [newSupplier, setNewSupplier] = useState(false);
+  const [newSupplierName, setNewSupplierName] = useState<string>();
   const [readingInvoice, setReadingInvoice] = useState(false);
   const [imported, setImported] = useState<{ filename: string; preview: InvoicePreview; entireInvoice: boolean }>();
   const [note, setNote] = useState(original?.note ?? '');
   const [correctionsOpen, setCorrectionsOpen] = useState(false);
-  const [invoiceTime, setInvoiceTime] = useState(() => warehouseLocalTime(original?.date));
-  const [timing, setTiming] = useState(() => warehouseTimingFor(original?.effectiveAt));
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  // The supply date is the stock operation; the invoice date differs only when it was entered separately.
+  const [initialOperationAt] = useState(() => original?.effectiveAt ?? original?.postedAt ?? new Date().toISOString());
+  const [timing, setTiming] = useState(() => warehouseTimingFor(original ? original.effectiveAt ?? original.postedAt : initialOperationAt));
+  const [invoiceTime, setInvoiceTime] = useState(() => warehouseLocalTime(original?.date ?? initialOperationAt));
+  const [separateInvoiceDate, setSeparateInvoiceDate] = useState(() => {
+    if (!original) return false;
+    const invoice = warehouseLocalTime(original.date);
+    const operation = warehouseLocalTime(initialOperationAt);
+    return invoice.date !== operation.date || invoice.time !== operation.time;
+  });
   const [lines, setLines] = useState<PurchaseFormLine[]>(() => original?.items?.length
     ? original.items.map(savedPurchaseLine) : [newPurchaseLine(Crypto.randomUUID())]);
   const [discount, setDiscount] = useState(String(original?.discount ?? 0));
   const [discountVisible, setDiscountVisible] = useState(Number(original?.discount ?? 0) > 0);
   const [warehouseSelection, setWarehouseSelection] = useState(original?.warehouseId ?? warehouse?.id ?? '');
   const [errorText, setErrorText] = useState('');
+  const [validationAttempt, setValidationAttempt] = useState(0);
   const [stale, setStale] = useState(false);
   const [reloading, setReloading] = useState(false);
   const working = React.useRef(false);
@@ -129,12 +143,18 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const permissions = usePermissions();
   const notify = useNotifications((state) => state.push);
   const completed = original?.status === 'completed';
-  const canEdit = permissions.canEditSection('warehouse') && permissions.can('actions.warehouseReceive') && permissions.can('actions.warehouseCosts');
+  const costs = permissions.can('actions.warehouseCosts');
+  const canEdit = permissions.canEditSection('warehouse') && permissions.can('actions.warehouseReceive') && costs;
   const canCreateSupplier = permissions.canEditSection('warehouse') && permissions.canAction('warehouseSettings');
   const editable = canEdit && (!original || original.status === 'draft' || (completed && correcting));
   const stockEditable = editable && (!completed || original?.canCorrectStock === true);
-  const historical = completed && original?.historicalStockCorrection === true;
+  const historical = completed && correcting && original?.historicalStockCorrection === true;
   const compositionEditable = stockEditable && !historical;
+  const timingEditable = editable && (!original || original.status === 'draft');
+  const effectiveAt = warehouseTimingValue(timing, original?.effectiveAt ?? (!original ? initialOperationAt : undefined));
+  const timingReady = !timingEditable || (effectiveAt !== undefined && !warehouseTimingError(timing));
+  const invoiceDate = warehouseDateTimeIso(invoiceTime, original?.date ?? initialOperationAt);
+  const dateValid = !!invoiceDate;
   const locations = useWarehouseLocations();
   const defaultWarehouse = locations.data?.locations.find(({ isDefault }) => isDefault);
   const warehouseId = warehouseSelection || defaultWarehouse?.id;
@@ -150,23 +170,35 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
     if (line.saved?.taxId === line.taxId && line.saved.taxRate != null) return line.saved.taxRate;
     return Number(taxOptions.data?.find((tax) => tax.id === line.taxId)?.rate ?? 0);
   };
-  const lastPrices = useLastPurchasePrices(lines.map(({ ingredientId }) => ingredientId), warehouseId, original?.id, stockEditable);
-  const returns = useStockDocuments('supplier_return', original?.warehouseId ?? undefined, undefined, !!completed && canEdit);
+  // Previous prices are taken before the supply date, so a back-dated supply compares with older invoices.
+  const previousPriceBefore = correcting ? original?.effectiveAt ?? original?.date ?? undefined
+    : effectiveAt ?? (separateInvoiceDate ? invoiceDate : undefined);
+  const lastPrices = useLastPurchasePrices(lines.map(({ ingredientId }) => ingredientId), warehouseId, original?.id,
+    stockEditable && timingReady && !!warehouseId, previousPriceBefore);
+  const returns = useStockDocuments('supplier_return', original?.warehouseId ?? undefined, undefined, !!completed);
   const linkedReturns = (returns.data ?? []).filter(({ sourcePurchaseId }) => sourcePurchaseId === original?.id);
   const availablePackages = packages.data ?? [];
   const ingredientById = new Map((ingredients.data ?? []).map((ingredient) => [ingredient.id, ingredient]));
   const ingredientOptions = (ingredients.data ?? []).filter(({ isActive, preparationMode }) => isActive && preparationMode !== 'virtual')
-    .map(({ id, name, category }) => ({ value: id, label: name, searchText: category ?? undefined, translate: false }));
+    .map(({ id, name, category }) => ({ value: id, label: name, searchText: category ?? undefined, detail: category ?? undefined, translate: false }));
   const mutations = usePurchaseMutations();
   const busy = readingInvoice || reloading || mutations.create.isPending || mutations.update.isPending || mutations.cancel.isPending;
   const subtotal = purchaseMoney(lines.reduce((total, line) => total + (Number.isFinite(purchaseLineGross(line)) ? purchaseLineGross(line) : 0), 0));
-  const discountAmount = discount.trim() ? purchaseNumber(discount) : 0;
+  const discountInput = discount.trim() ? purchaseNumber(discount) : 0;
+  const discountAmount = purchaseMoney(discountInput);
   const safeDiscount = Number.isFinite(discountAmount) ? discountAmount : 0;
   const taxTotal = !stockEditable && original ? purchaseMoney((original.items ?? []).reduce((sum, item) => sum + (item.taxAmount ?? 0), 0))
     : purchaseTaxTotal(lines.map((line) => ({ amount: Number.isFinite(purchaseLineGross(line)) ? purchaseLineGross(line) : 0, rate: rateFor(line) })), safeDiscount);
-  const total = purchaseMoney(subtotal - safeDiscount + taxTotal);
-  const signature = JSON.stringify({ supplier, note, invoiceTime, timing, lines, discount, warehouseSelection });
+  const total = !stockEditable && original ? original.totalAmount : purchaseMoney(subtotal - safeDiscount + taxTotal);
+  const enteredLines = lines.filter(purchaseLineEntered);
+  const locationError = warehouseId ? '' : 'Выберите склад.';
+  const discountError = !Number.isFinite(discountInput) || discountInput < 0 || discountAmount > subtotal
+    ? 'Скидка должна быть от 0 до суммы товаров.' : '';
+  const rowIssues = purchaseFormIssues(lines);
+  const ready = !stockEditable || ingredients.isSuccess && (!compositionEditable || packages.isSuccess);
+  const signature = JSON.stringify({ supplier, note, invoiceTime, separateInvoiceDate, timing, lines, discount, warehouseSelection });
   const initialSignature = React.useRef(signature).current;
+  const { markSaved } = useEditorDirty(editable && (signature !== initialSignature || !dateValid || !timingReady));
 
   const updateLine = (key: string, update: (line: PurchaseFormLine) => PurchaseFormLine) =>
     setLines((current) => current.map((line) => line.key === key ? update(line) : line));
@@ -181,27 +213,44 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
     return { ...line, ...change };
   }
 
+  function changeUnit(line: PurchaseFormLine, unit: string) {
+    const next = changeInvoiceLineUnit(line, unit, ingredientById.get(line.ingredientId), availablePackages);
+    if (!next) {
+      setErrorText(purchaseUnitRoundingError);
+      return;
+    }
+    if (line.sourceName) setErrorText('');
+    updateLine(line.key, () => next);
+  }
+
+  function changeTiming(next: typeof timing) {
+    setTiming(next);
+    if (!separateInvoiceDate) setInvoiceTime({ date: next.date, time: next.time });
+  }
+
   function addInvoice(preview: InvoicePreview, filename: string, fileIds: string[]) {
-    const entered = lines.filter((line) => line.ingredientId || line.quantity.trim() || line.price.trim() || line.gross?.trim() || line.sourceName);
     const added = invoiceRows(preview.lines, ingredients.data ?? [], taxOptions.data, () => Crypto.randomUUID())
       .map((line) => ({ ...line, invoiceFiles: fileIds }));
-    setLines([...entered, ...added]);
+    setLines([...enteredLines, ...added]);
     const known = invoiceSupplierMatch(preview.supplier, suppliers.data ?? []);
     if (!supplier.id && known) setSupplier({ id: known.id, name: known.name });
-    if (preview.invoiceDate && /^\d{4}-\d{2}-\d{2}$/.test(preview.invoiceDate)) setInvoiceTime((current) => ({ ...current, date: preview.invoiceDate }));
-    setImported({ filename, preview, entireInvoice: entered.length === 0 });
+    if (!separateInvoiceDate && preview.invoiceDate && /^\d{4}-\d{2}-\d{2}$/.test(preview.invoiceDate)) {
+      setSeparateInvoiceDate(true);
+      setInvoiceTime((current) => ({ ...current, date: preview.invoiceDate! }));
+    }
+    setImported({ filename, preview, entireInvoice: enteredLines.length === 0 });
     setErrorText('');
   }
 
   function printSupply() {
     const heading = original ? `Поставка ${formatPurchaseNumber(original.number)}${editable ? ' · черновик печати' : ''}` : 'Новая поставка · черновик печати';
-    const operationAt = warehouseTimingValue(timing, original?.effectiveAt) ?? original?.effectiveAt ?? original?.postedAt ?? original?.date ?? new Date().toISOString();
+    const operationAt = effectiveAt ?? original?.effectiveAt ?? original?.postedAt ?? original?.date ?? initialOperationAt;
     const locationName = locations.data?.locations.find(({ id }) => id === warehouseId)?.name ?? '—';
     const caption = `${warehouseTimeDisplay(operationAt)} · ${locationName} · ${supplier.name}`;
     const hasDiscount = stockEditable && safeDiscount > 0;
     const headings = ['Наименование', 'Фасовка', 'Количество', 'Цена за единицу', hasDiscount ? 'Сумма до скидки без налога' : 'Сумма без налога',
       ...(showTax ? ['Налог', ...(!hasDiscount ? ['Сумма с налогом'] : [])] : [])];
-    const printed = lines.filter((line) => line.ingredientId || line.sourceName).map((line) => {
+    const printed = enteredLines.map((line) => {
       const ingredient = ingredientById.get(line.ingredientId);
       const pack = availablePackages.find(({ id }) => line.unit === `package:${id}`);
       const customIndex = line.unit.startsWith('custom:') ? Number(line.unit.slice(7)) : undefined;
@@ -211,16 +260,16 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       const rate = rateFor(line);
       const tax = !stockEditable && line.saved ? line.saved.taxAmount ?? 0 : purchaseMoney(amount * rate / 100);
       const taxName = line.saved?.taxId === line.taxId ? line.saved?.taxName : taxOptions.data?.find(({ id }) => id === line.taxId)?.name;
-      return [ingredient?.name ?? line.saved?.ingredientName ?? line.sourceName ?? '—', unit,
+      return [line.saved?.ingredientName ?? ingredient?.name ?? line.sourceName ?? '—', unit,
         purchaseNumber(line.quantity).toLocaleString('ru-RU', { maximumFractionDigits: 3 }),
-        line.price.trim() ? balanceMoney(purchaseNumber(line.price)) : '—', balanceMoney(amount),
+        formatPurchaseUnitPrice(line.price), balanceMoney(amount),
         ...(showTax ? [line.taxId ? `${rate}%${taxName ? ` (${taxName})` : ''}` : 'Без налога',
           ...(!hasDiscount ? [balanceMoney(purchaseMoney(amount + tax))] : [])] : [])];
     });
     const summary = [
       safeDiscount > 0 ? `Скидка — ${balanceMoney(safeDiscount)}` : '',
       showTax ? `Налог — ${balanceMoney(taxTotal)}` : '',
-      `Итого — ${balanceMoney(stockEditable ? total : original?.totalAmount ?? 0)}`,
+      `Итого — ${balanceMoney(total)}`,
       !editable && original?.debtAmount != null ? `К оплате — ${balanceMoney(original.debtAmount)}` : '',
       note.trim(),
     ].filter(Boolean).join('\n');
@@ -229,57 +278,45 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   }
 
   async function save(complete: boolean, processPayment = false) {
-    if (busy || stale || !editable || working.current) return;
-    const date = warehouseDateTimeIso(invoiceTime, original?.date);
-    if (!date) {
-      setErrorText('Укажите дату и время накладной.');
-      return;
-    }
+    if (busy || stale || !editable || working.current || (stockEditable && !ready) || !dateValid || !timingReady) return;
     if (original && completed && !original.updatedAt) {
       setErrorText('Обновите поставку перед исправлением.');
       setStale(true);
       return;
     }
-    if (stockEditable && (!warehouseId || !Number.isFinite(discountAmount) || discountAmount < 0 || discountAmount > subtotal)) {
-      if (warehouseId) setDiscountVisible(true);
-      setErrorText(warehouseId ? 'Скидка должна быть от 0 до суммы товаров.' : 'Выберите склад.');
+    setErrorText('');
+    setValidationAttempt((attempt) => attempt + 1);
+    if (discountError) setDiscountVisible(true);
+    if (stockEditable && (locationError || discountError || rowIssues.size)) return;
+    if (stockEditable && !enteredLines.length) {
+      setErrorText('Добавьте хотя бы один продукт.');
       return;
     }
-    const effectiveAt = warehouseTimingValue(timing, original?.effectiveAt);
-    if (!completed && (effectiveAt === undefined || warehouseTimingError(timing))) {
-      setErrorText(warehouseTimingError(timing) || 'Проверьте дату складской операции.');
+    if (stockEditable && (!Number.isFinite(total) || total < 0)) {
+      setErrorText('Проверьте общую сумму поставки и скидку.');
       return;
     }
     // Keep the original link and label when editing other fields, even if the supplier is archived.
     const metadata = {
       ...(original && supplier.id === originalSupplier.id ? {} : { supplier: supplier.id ? supplier.name : '', supplierId: supplier.id || undefined }),
-      date, note: note.trim() || null,
+      date: invoiceDate, note: note.trim() || null,
     };
-    const enteredLines = lines.filter((line) => line.ingredientId || line.quantity.trim() || line.price.trim() || line.gross?.trim() || line.sourceName);
-    if (stockEditable && enteredLines.some((line) => line.taxReview)) {
-      setErrorText('Сверьте налог с накладной и выберите ставку.');
-      return;
-    }
-    if (stockEditable && enteredLines.some((line) => line.ingredientId && !line.unit)) {
-      setErrorText('Укажите единицу из накладной.');
-      return;
-    }
     const items = stockEditable ? enteredLines.map((line) => purchaseLineInput(line, ingredientById.get(line.ingredientId))) : undefined;
     if (stockEditable && (!items?.length || items.some((item) => item === null))) {
       setErrorText('Добавьте товары и проверьте количество, единицы и цену.');
       return;
     }
     const stock = items?.every((item) => item !== null) ? { items, discount: discountAmount, warehouseId } : {};
-    setErrorText('');
     working.current = true;
     try {
       const saved = original ? await mutations.update.mutateAsync({
         id: original.id, expectedUpdatedAt: original.updatedAt, ...metadata, ...stock,
-        ...(!completed ? { effectiveAt, complete } : {}),
+        ...(!completed ? { ...(timingEditable ? { effectiveAt } : {}), complete } : {}),
       }) : items?.every((item) => item !== null) ? await mutations.create.mutateAsync({
         ...metadata, supplier: supplier.id ? supplier.name : '', requestKey, items, discount: discountAmount, warehouseId, effectiveAt, complete,
       }) : undefined;
-      notify({ message: completed ? 'Исправления поставки сохранены' : complete
+      markSaved();
+      notify({ message: correcting ? 'Исправления поставки сохранены' : complete
         ? 'Поставка проведена. Остатки обновлены.' : 'Черновик сохранён. Остатки не изменились.', type: 'success', at: new Date().toISOString() });
       if (processPayment && onProcessPayment && saved) onProcessPayment(saved.id);
       else onClose();
@@ -299,102 +336,91 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
     finally { setReloading(false); }
   }
 
-  function cancelDraft() {
-    if (!original) return;
-    Alert.alert('Отменить поставку?', 'Черновик будет отменён.', [
-      { text: 'Назад', style: 'cancel' },
-      { text: 'Отменить поставку', style: 'destructive', onPress: () => {
-        void mutations.cancel.mutateAsync(original.id).then(onClose).catch((error) => setErrorText(apiError(error)));
-      } },
-    ]);
-  }
-
   function close() {
     if (busy) return;
-    if (!editable || signature === initialSignature) {
-      onClose();
-      return;
-    }
-    Alert.alert('Есть несохранённые изменения', 'Изменения в поставке ещё не сохранены.', [
-      { text: 'Продолжить редактирование', style: 'cancel' },
-      { text: 'Выйти без сохранения', style: 'destructive', onPress: onClose },
-    ]);
+    confirmEditorNavigation(onClose);
   }
 
-  const showCost = permissions.can('actions.warehouseCosts');
-  const totalLabel = 'Итого: ' + balanceMoney(stockEditable ? total : original?.totalAmount ?? 0);
-  const ready = !stockEditable || ingredients.isSuccess && (!compositionEditable || packages.isSuccess);
+  const totalLabel = 'Итого: ' + (Number.isFinite(total) ? balanceMoney(total) : '—');
+  const saveDisabled = busy || stale || !ready || !dateValid || !timingReady;
   const footer = <View style={styles.footer}>
     <View style={styles.actions}>
       {editable ? <>
-        <Button title={completed ? 'Сохранить исправление' : 'Сохранить'} size="md" disabled={busy || stale || !ready}
+        <Button title={correcting ? 'Сохранить исправление' : 'Сохранить'} size="md" disabled={saveDisabled}
           onPress={() => void save(true)} />
-        {completed
-          ? <Button title="Отменить изменения" size="md" variant="secondary" disabled={busy} onPress={() => onCorrecting(false)} />
-          : <>
-            {onProcessPayment && total > 0 && permissions.canEditSection('finance') && permissions.canEditSection('warehouse')
-              ? <Button title="Сохранить и перейти к оплате" size="md" variant="secondary" disabled={busy || stale || !ready}
-                onPress={() => void save(true, true)} /> : null}
-            <Button title="Сохранить черновик" size="md" variant="secondary" disabled={busy || stale || !ready} onPress={() => void save(false)} />
-          </>}
+        {!correcting && onProcessPayment && total > 0 && permissions.canEditSection('finance') && permissions.canEditSection('warehouse')
+          ? <Button title="Сохранить и перейти к оплате" size="md" variant="secondary" disabled={saveDisabled}
+            onPress={() => void save(true, true)} /> : null}
+        {correcting
+          ? <Button title="Отменить изменения" size="md" variant="secondary" disabled={busy} onPress={() => { markSaved(); onCorrecting(false); }} />
+          : <Button title="Сохранить черновик" size="md" variant="secondary" disabled={saveDisabled} onPress={() => void save(false)} />}
       </> : <>
-        <Text style={styles.status} translate>{completed ? 'Поставка проведена' : original?.status === 'cancelled' ? 'Проведение отменено' : 'Черновик'}</Text>
+        <WarehouseStatusChip status={original?.status ?? 'draft'}>
+          {original?.status === 'cancelled' ? 'Проведение отменено' : original?.status === 'draft' ? 'Черновик' : 'Поставка проведена'}
+        </WarehouseStatusChip>
         {completed && canEdit && <Button title={original.canCorrectStock ? 'Исправить' : 'Исправить реквизиты'} size="md"
           onPress={() => onCorrecting(true)} />}
         {completed && canEdit && <Button title="Возврат поставщику" size="md" variant="secondary"
-          disabled={!purchase?.returnableItems?.some((item) => item.remainingQuantityBase > 0)}
+          disabled={(purchase ?? original).returnableItems?.every((item) => item.remainingQuantity <= 0)}
           onPress={() => onStartReturn(original.id, original.warehouseId ?? warehouseId)} />}
       </>}
     </View>
-    {showCost && <Text style={styles.label}>{totalLabel}</Text>}
+    {costs && <Text style={styles.label}>{totalLabel}</Text>}
   </View>;
+  const issuesFor = (key: string) => validationAttempt ? rowIssues.get(key) : undefined;
 
   return <PurchasePanel title={title} inline={inline} onClose={close} footer={footer}>
+    <AnchoredSelectScope>
     <View style={styles.stack}>
-      {showCost && permissions.can('actions.exportReports') ? <View style={styles.tools}>
-        <WarehouseToolButton icon="adminPrinter" label="Печать" disabled={busy || !lines.some((line) => line.ingredientId || line.sourceName)}
+      {costs && permissions.can('actions.exportReports') ? <View style={styles.tools}>
+        <WarehouseToolButton icon="adminPrinter" label="Печать"
+          disabled={busy || !enteredLines.length || (stockEditable && (!ready || !dateValid || !timingReady || !!locationError || !!discountError || !!rowIssues.size))}
           onPress={printSupply} />
       </View> : null}
-      {newSupplier ? <WarehouseSupplierForm onSaved={({ id, name }) => setSupplier({ id, name })} onClose={() => setNewSupplier(false)} /> : null}
-      {completed ? <Text style={styles.muted}>
-        {correcting ? (historical ? 'Изменение количества или цены пересчитает последующие движения. Склад, товары и фасовки закреплены.'
-          : original.correctionBlockedReason ?? 'Исправление сохранит предыдущую версию в истории поставки.')
-          : 'Поставка проведена' + (original.postedAt ? ' ' + warehouseTimeDisplay(original.postedAt) + ' (Бишкек)' : '') + '.'}
-      </Text> : editable ? <Text style={styles.muted} translate>«Сохранить» оприходует товары с выбранного момента. Черновик не меняет остатки. Дата накладной хранится отдельно.</Text> : null}
+      {!costs ? <Text accessibilityRole="alert" style={styles.notice} translate>
+        Для приёмки товара с закупочными ценами нужен доступ к себестоимости. Обратитесь к владельцу.</Text> : null}
+      {newSupplierName !== undefined ? <WarehouseSupplierForm initialName={newSupplierName}
+        onSaved={({ id, name }) => setSupplier({ id, name })} onClose={() => setNewSupplierName(undefined)} /> : null}
+      {completed ? <View style={styles.fieldGroup}>
+        <Text style={styles.muted}>
+          <Text translate>Поставка проведена</Text>{original.postedAt ? ' ' + warehouseTimeDisplay(original.postedAt) + ' (Бишкек)' : ''}.{' '}
+          <Text translate>{original.effectiveAt ? 'Остатки и себестоимость пересчитаны с даты складской операции.' : 'Остатки изменены в момент проведения.'}</Text>
+        </Text>
+        {correcting && !stockEditable ? <Text accessibilityRole="alert" style={styles.muted}>
+          {original.correctionBlockedReason ? original.correctionBlockedReason + ' ' : ''}<Text translate>Доступно исправление реквизитов и комментария.</Text>
+        </Text> : null}
+        {correcting && stockEditable ? <Text style={styles.muted} translate>{historical
+          ? 'Можно исправить количество и цену существующих товаров. Последующие движения и себестоимость будут пересчитаны. Склад, товары и фасовки сохраняются; предыдущая версия останется в истории.'
+          : 'Исправление обновит остатки и себестоимость. Предыдущая версия останется в истории.'}</Text> : null}
+      </View> : editable ? <Text style={styles.muted} translate>«Сохранить» оприходует товары на дату поставки. Черновик не меняет остатки.</Text> : null}
       <Card style={styles.metadata}>
-        {editable
-          ? <WarehouseDateTimeField label="Дата накладной" value={invoiceTime} onChange={setInvoiceTime} disabled={busy} />
-          : <ReadValue label="Дата накладной" value={original?.date ? warehouseTimeDisplay(original.date) : '—'} />}
-        {editable && !completed ? <WarehouseTimingField label="Оприходовать товары" value={timing} onChange={setTiming} disabled={busy} />
-          : <ReadValue label="Дата складской операции" value={original?.effectiveAt || original?.postedAt
-            ? warehouseTimeDisplay((original.effectiveAt ?? original.postedAt)!) + ' · Бишкек'
-            : 'На момент проведения'} />}
+        {timingEditable ? <WarehouseOperationDateField label="Дата и время поставки" value={timing} onChange={changeTiming} disabled={busy} />
+          : <ReadValue label="Дата и время поставки"
+            value={warehouseTimeDisplay(original?.effectiveAt ?? original?.postedAt ?? original?.date ?? initialOperationAt)} />}
         {editable ? <View style={styles.fieldGroup}>
           <Text style={styles.smallLabel} translate>Поставщик</Text>
           <Select title="Поставщик" value={supplier.id} searchable placeholder="Выберите поставщика…" disabled={busy} style={styles.select}
-            options={[...supplierOptions.map(({ id, name }) => ({ value: id, label: name, translate: !id })),
-              ...(canCreateSupplier ? [{ value: addSupplier, label: '+ Добавить нового поставщика' }] : [])]}
+            options={supplierOptions.map(({ id, name }) => ({ value: id, label: name, translate: !id }))}
+            createOption={canCreateSupplier ? { onCreate: setNewSupplierName,
+              label: (name) => name ? '+ Добавить поставщика «' + name + '»' : '+ Добавить нового поставщика' } : undefined}
             onChange={(id) => {
-              if (id === addSupplier) { setNewSupplier(true); return; }
               const selected = supplierOptions.find((option) => option.id === id);
               if (selected) setSupplier(selected);
             }} />
-          {suppliers.isPending ? <Text style={styles.muted} translate>Загрузка поставщиков…</Text> : null}
-          {suppliers.isError && <View style={styles.actions}><Text style={styles.muted} translate>Список поставщиков не загрузился.</Text>
+          {suppliers.isPending ? <Text style={styles.muted} accessibilityRole="text" translate>Загрузка поставщиков…</Text> : null}
+          {suppliers.isError && <View style={styles.actions}><Text style={styles.muted} accessibilityRole="alert" translate>Список поставщиков не загрузился.</Text>
             <InlineAction label="Повторить загрузку" onPress={() => void suppliers.refetch()} /></View>}
         </View> : <ReadValue label="Поставщик" value={supplier.name} />}
         {compositionEditable ? <View style={styles.fieldGroup}>
           <Text style={styles.smallLabel} translate>Склад</Text>
           <Select title="Склад поставки" placeholder="Выберите склад" value={warehouseId ?? ''} disabled={busy} onChange={setWarehouseSelection}
-            style={styles.select} options={(locations.data?.locations ?? []).map(({ id, name }) => ({ value: id, label: name, translate: false }))} />
+            style={selectStyle(!!validationAttempt && !!locationError)}
+            options={(locations.data?.locations ?? []).map(({ id, name }) => ({ value: id, label: name, translate: false }))} />
+          {validationAttempt && locationError ? <Text style={styles.fieldError} translate>{locationError}</Text> : null}
         </View> : <ReadValue label="Склад" value={warehouseLabel(original?.warehouseId ?? warehouseId)} />}
         {editable ? <Field label="Комментарий" value={note} onChangeText={setNote} editable={!busy} maxLength={2000}
           multiline style={styles.note} /> : <ReadValue label="Комментарий" value={note || '—'} />}
       </Card>
-      {compositionEditable && ingredients.isError && <Button title="Повторить загрузку товаров" variant="secondary"
-        onPress={() => void ingredients.refetch()} />}
-      {compositionEditable && packages.isError && <Button title="Повторить загрузку фасовок" variant="secondary"
-        onPress={() => void packages.refetch()} />}
       {compositionEditable && !original ? <View style={styles.fieldGroup}>
         <WarehousePurchaseInvoiceImport initialOpen={importInvoice} disabled={busy || !ready || taxOptions.isPending}
           appliedFiles={new Set(lines.flatMap((line) => line.invoiceFiles ?? []))} onBusy={setReadingInvoice} onRead={addInvoice} />
@@ -410,19 +436,27 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           </> : null}
         </Card> : null}
       </View> : null}
+      {stockEditable && !ready && !ingredients.isError && !packages.isError &&
+        <Text style={styles.muted} accessibilityRole="text" translate>Загрузка продуктов и фасовок…</Text>}
+      {stockEditable && (ingredients.isError || packages.isError) ? <View style={styles.actions}>
+        <Text style={styles.error} accessibilityRole="alert">
+          <Text translate>Не удалось загрузить продукты или фасовки.</Text> {apiError(ingredients.error ?? packages.error)}
+        </Text>
+        <InlineAction label="Повторить загрузку" onPress={() => { void ingredients.refetch(); if (compositionEditable) void packages.refetch(); }} />
+      </View> : null}
       <Card style={styles.products}>
-        {taxOptions.isError ? <View style={styles.actions}><Text style={styles.error} translate>Не удалось загрузить ставки налога.</Text>
+        {taxOptions.isError ? <View style={styles.actions}><Text style={styles.error} accessibilityRole="alert" translate>Не удалось загрузить ставки налога.</Text>
           <InlineAction label="Повторить" onPress={() => void taxOptions.refetch()} /></View> : null}
-        {stockEditable && !ready && !ingredients.isError && !packages.isError &&
-          <Text style={styles.muted} translate>Загрузка продуктов и фасовок…</Text>}
         {lines.map((line) => {
         const ingredient = ingredientById.get(line.ingredientId);
+        const issues = issuesFor(line.key);
         const options = ingredientOptions.some(({ value }) => value === line.ingredientId) || !line.saved ? ingredientOptions
-          : [...ingredientOptions, { value: line.ingredientId, label: line.saved.ingredientName, translate: false }];
+          : [...ingredientOptions, { value: line.ingredientId, label: line.saved.ingredientName, searchText: undefined, detail: undefined, translate: false }];
         const compatible = availablePackages.filter((pack) => pack.isActive && pack.unitType === ingredient?.unitType);
-        const unitOptions = [...(ingredient ? unitsForType(ingredient.unitType) : []), ...purchaseCustomUnits(ingredient)
-          .map(({ name, factor }, index) => ({ value: `custom:${index}`, label: `${name} (${factor} ${ingredient?.unit ?? ''})`, translate: false })), ...compatible
-          .map((pack) => ({ value: `package:${pack.id}`, label: `${pack.name} (${pack.quantity} ${unitLabel(pack.unit)})`, translate: false }))];
+        const unitOptions = [...(ingredient ? unitsForType(ingredient.unitType) : []), ...compatible
+          .map((pack) => ({ value: `package:${pack.id}`, label: `${pack.name} (${pack.quantity} ${unitLabel(pack.unit)})`, translate: false })),
+        ...purchaseCustomUnits(ingredient)
+          .map(({ name, factor }, index) => ({ value: `custom:${index}`, label: `${name} (${factor} ${ingredient?.unit ?? ''})`, translate: false }))];
         const savedUnit = line.saved?.packageName
           ? line.saved.packageName + (line.saved.packageQuantity != null && line.saved.packageUnit
             ? ` (${line.saved.packageQuantity} ${unitLabel(line.saved.packageUnit)})` : '')
@@ -431,25 +465,28 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           const choice = unitOptions.find((option) => option.value === line.unit);
           if (choice) { choice.label = savedUnit; }
         }
-        if (line.saved && !unitOptions.some(({ value }) => value === line.unit)) {
-          unitOptions.push({ value: line.unit, label: savedUnit, translate: false });
+        if (line.unit && !unitOptions.some(({ value }) => value === line.unit)) {
+          unitOptions.push({ value: line.unit, label: line.saved ? savedUnit : unitLabel(line.unit as UnitCode), translate: false });
         }
         const gross = purchaseLineGross(line);
         const previous = lastPrices.data?.find(({ ingredientId }) => ingredientId === line.ingredientId);
         const previousPrice = previous ? purchaseLastPrice(line, previous, ingredient, availablePackages) : undefined;
         const disabled = busy || !ready || !line.ingredientId;
+        const name = ingredient?.name ?? line.saved?.ingredientName;
         return <View key={line.key} style={styles.line}>
           <View style={styles.lineHeading}>
           <View style={styles.product}>
-          {compositionEditable ? <Select title="Наименование продукта" placeholder="Наименование" value={line.ingredientId}
-            options={options} searchable disabled={busy || !ready} style={styles.select}
+          {compositionEditable ? <Select title="Наименование продукта" placeholder={line.sourceName ? 'Сопоставить с продуктом…' : 'Наименование'}
+            value={line.ingredientId} options={options} searchable disabled={busy || !ready}
+            style={selectStyle(!!issues?.product)}
             onChange={(ingredientId) => updateLine(line.key, (previous) => previous.ingredientId === ingredientId ? previous
               : previous.sourceName ? { ...previous, ingredientId, unit: invoiceUnit(previous.sourceUnit ?? '', ingredientById.get(ingredientId)) }
               : ({ ...newPurchaseLine(previous.key), ingredientId, unit: ingredientById.get(ingredientId)?.displayUnit ?? 'kg', quantity: '1' }))} />
-            : <Text style={styles.label}>{ingredient?.name ?? line.saved?.ingredientName}</Text>}
+            : <Text style={styles.label}>{name ?? 'Продукт'}</Text>}
+          {issues?.product ? <Text style={styles.fieldError} translate>{issues.product}</Text> : null}
           {line.sourceName ? <Text style={styles.muted}>В накладной — {line.sourceName}{line.sourceUnit ? ', ' + line.sourceUnit : ''}</Text> : null}
           </View>
-          {compositionEditable && <FastPressable style={styles.remove} accessibilityRole="button" accessibilityLabel="Убрать строку" disabled={busy}
+          {compositionEditable && <FastPressable style={styles.remove} accessibilityRole="button" accessibilityLabel={`Убрать ${name ?? 'строку'}`} disabled={busy}
             onPress={() => setLines((current) => current.length > 1 ? current.filter(({ key }) => key !== line.key) : [newPurchaseLine(Crypto.randomUUID())])}>
             <PwaIcon name="close" size={16} color={colors.textMuted} />
           </FastPressable>}
@@ -457,42 +494,52 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           <View style={[styles.columns, wide && styles.columnsWide]}>
             <View style={[styles.cell, wide && styles.cellWide]}>
               <Text style={styles.smallLabel} translate>Фасовки</Text>
-              {compositionEditable ? <Select title="Единица закупки" placeholder="Выберите единицу" value={line.unit} options={unitOptions}
-                disabled={disabled} style={styles.select}
-                onChange={(unit) => updateLine(line.key, (value) => !value.unit && value.sourceName ? { ...value, unit }
-                  : changePurchaseLineUnit(value, unit, ingredient, availablePackages))} />
+              {compositionEditable ? <Select title="Единица закупки" placeholder="Выберите единицу" value={line.unit}
+                options={!line.ingredientId ? [{ value: line.unit, label: '—', translate: false }] : unitOptions}
+                disabled={disabled} style={selectStyle(!!issues?.unit)}
+                onChange={(unit) => changeUnit(line, unit)} />
                 : <Text style={styles.readValue}>{savedUnit}</Text>}
-              {line.ingredientId && !line.unit ? <Text style={styles.error} translate>Укажите единицу из накладной.</Text> : null}
+              {issues?.unit ? <Text style={styles.fieldError} translate>{issues.unit}</Text> : null}
             </View>
             <View style={[styles.cell, wide && styles.cellWide]}>
-              {stockEditable ? <Field label="Количество" accessibilityLabel="Количество" value={line.quantity} keyboardType="decimal-pad"
-                editable={!disabled} style={styles.numeric} onChangeText={(quantity) => updateLine(line.key, (value) => ({ ...value, quantity, gross: undefined }))} />
-                : <ReadValue stacked label="Количество" value={line.quantity || '—'} />}
+              {stockEditable ? <Field label="Количество" accessibilityLabel={`Количество ${name ?? 'продукта'}`} value={line.quantity} keyboardType="decimal-pad"
+                editable={!disabled} style={[styles.numeric, issues?.quantity ? styles.invalid : null]} selectTextOnFocus
+                onChangeText={(quantity) => updateLine(line.key, (value) => ({ ...value, quantity, gross: undefined }))}
+                onBlur={() => {
+                  const quantity = purchaseNumber(line.quantity);
+                  if (line.quantity.trim() && Number.isFinite(quantity) && quantity >= 0) {
+                    updateLine(line.key, (value) => ({ ...value, quantity: String(purchaseQuantity(quantity)) }));
+                  }
+                }} />
+                : <ReadValue stacked label="Количество" value={line.quantity ? purchaseNumber(line.quantity).toLocaleString('ru-RU') : '—'} />}
+              {issues?.quantity ? <Text style={styles.fieldError} translate>{issues.quantity}</Text> : null}
             </View>
-            {showCost && <>
+            {costs && <>
               <View style={[styles.cell, wide && styles.cellWide]}>
-                {stockEditable ? <Field label="Цена за единицу" accessibilityLabel="Цена за единицу" value={line.price} keyboardType="decimal-pad"
-                  editable={!disabled} style={styles.numeric} onChangeText={(price) => updateLine(line.key, (value) => ({ ...value, price, gross: undefined }))} />
-                  : <ReadValue stacked label="Цена за единицу" value={line.price ? balanceMoney(Number(line.price)) : '—'} />}
+                {stockEditable ? <Field label="Цена за единицу" accessibilityLabel={`Цена ${name ?? 'продукта'}`} value={line.price} keyboardType="decimal-pad"
+                  editable={!disabled} style={[styles.numeric, issues?.price ? styles.invalid : null]}
+                  rightSlot={<Text style={styles.suffix}>с</Text>}
+                  onBlur={() => updateLine(line.key, (value) => ({ ...value, price: formatPurchaseUnitPrice(value.price, true) }))}
+                  onChangeText={(price) => updateLine(line.key, (value) => ({ ...value, price, gross: undefined }))} />
+                  : <ReadValue stacked label="Цена за единицу" value={line.price ? formatPurchaseUnitPrice(line.price) : '—'} />}
                 {stockEditable && previous && previousPrice !== undefined ? <PreviousPrice price={previousPrice} date={previous.date}
-                  current={purchaseNumber(line.price)} disabled={disabled}
+                  current={purchaseNumber(line.price)} disabled={busy}
                   onApply={() => updateLine(line.key, (value) => ({ ...value, price: String(previousPrice), gross: undefined }))} /> : null}
-                {line.sourcePrice != null ? <Text style={styles.warning}>В накладной цена {balanceMoney(line.sourcePrice)}. Проверьте расхождение с суммой строки.</Text> : null}
+                {stockEditable && line.sourcePrice != null ? <Text style={styles.warning}>В накладной цена {formatPurchaseUnitPrice(String(line.sourcePrice))}. Проверьте расхождение с суммой строки.</Text> : null}
+                {issues?.price ? <Text style={styles.fieldError} translate>{issues.price}</Text> : null}
               </View>
               <View style={[styles.cell, wide && styles.cellWide]}>
-                {stockEditable ? <Field label="Общая сумма" accessibilityLabel="Общая сумма" keyboardType="decimal-pad"
-                  value={line.gross ?? (Number.isFinite(gross) ? String(gross) : '')}
-                  editable={!disabled && purchaseNumber(line.quantity) > 0} style={styles.numeric} onChangeText={(sum) => updateLine(line.key, (value) => {
-                    const amount = purchaseNumber(sum);
-                    const quantity = purchaseQuantity(purchaseNumber(value.quantity));
-                    const price = Number.isFinite(amount) && quantity > 0 ? String(Math.round(amount / quantity * 1e8) / 1e8) : value.price;
-                    return { ...value, price, gross: sum };
-                  })} /> : <ReadValue stacked label={showTax ? 'Сумма без налога' : 'Общая сумма'} value={Number.isFinite(gross) ? balanceMoney(gross) : '—'} />}
+                {stockEditable ? <Field label={showTax ? 'Сумма без налога' : 'Общая сумма'} accessibilityLabel={`Общая сумма ${name ?? 'продукта'}`} keyboardType="decimal-pad"
+                  value={purchaseRowTotalText(line)} rightSlot={<Text style={styles.suffix}>с</Text>}
+                  editable={!disabled && purchaseNumber(line.quantity) > 0} style={[styles.numeric, issues?.total ? styles.invalid : null]}
+                  onChangeText={(sum) => updateLine(line.key, (value) => ({ ...value, gross: sum, price: purchasePriceFromTotal(value.quantity, sum) }))} />
+                  : <ReadValue stacked label={showTax ? 'Сумма без налога' : 'Общая сумма'} value={Number.isFinite(gross) ? balanceMoney(gross) : '—'} />}
+                {issues?.total ? <Text style={styles.fieldError} translate>{issues.total}</Text> : null}
               </View>
               {showTax ? <View style={[styles.cell, wide && styles.cellWide]}>
                 <Text style={styles.smallLabel} translate>Налог</Text>
-                {stockEditable ? <Select title="Налог" placeholder="Выберите налог" value={line.taxReview ? '' : line.taxId || 'none'} style={styles.select}
-                  disabled={busy || !line.ingredientId}
+                {stockEditable ? <Select title={`Налог ${name ?? 'продукта'}`} placeholder="Выберите налог" value={line.taxReview ? '' : line.taxId || 'none'}
+                  style={selectStyle(!!issues?.tax)} disabled={busy || !line.ingredientId}
                   options={[{ value: 'none', label: 'Без налога' }, ...(taxOptions.data ?? []).filter((tax) => tax.id !== line.saved?.taxId)
                     .map((tax) => ({ value: tax.id, label: `${Number(tax.rate)}% (${tax.name})`, translate: false })),
                     ...(line.saved?.taxId ? [{ value: line.saved.taxId, label: `${line.saved.taxRate}% (${line.saved.taxName})`, translate: false }] : [])]}
@@ -501,35 +548,62 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
                 {line.sourceTax ? <Text style={styles.muted}>НДС в накладной{line.sourceTax.rate != null ? ' ' + line.sourceTax.rate + '%' : ''}
                   {line.sourceTax.amount != null ? ' · ' + balanceMoney(line.sourceTax.amount) : ''}
                   {line.sourceTax.totalWithTax != null ? ' · Всего ' + balanceMoney(line.sourceTax.totalWithTax) : ''}</Text> : null}
-                {line.taxReview ? <Text style={styles.warning} translate>Сверьте налог с накладной и выберите ставку.</Text> : null}
-                <ReadValue stacked label="Общая сумма" value={Number.isFinite(gross) ? balanceMoney(purchaseMoney(gross * (1 + rateFor(line) / 100))) : '—'} />
+                {line.taxReview ? <Text style={styles.warning} translate>{issues?.tax ?? 'Проверьте сумму и выберите налог.'}</Text> : null}
+                {stockEditable && line.taxId ? <Field label="Общая сумма" accessibilityLabel={`Сумма с налогом ${name ?? ''}`} keyboardType="decimal-pad"
+                  editable={!disabled && purchaseNumber(line.quantity) > 0} style={styles.numeric}
+                  value={purchaseRowTotalText(line) === '' ? '' : String(purchaseMoney(gross * (1 + rateFor(line) / 100)))}
+                  onChangeText={(text) => updateLine(line.key, (value) => {
+                    const net = text.trim() === '' ? '' : String(purchaseMoney(purchaseNumber(text) / (1 + rateFor(value) / 100)));
+                    return { ...value, gross: net, price: purchasePriceFromTotal(value.quantity, net) };
+                  })} />
+                  : <ReadValue stacked label="Общая сумма" value={Number.isFinite(gross) ? balanceMoney(purchaseMoney(gross * (1 + rateFor(line) / 100))) : '—'} />}
               </View> : null}
             </>}
           </View>
         </View>;
         })}
-        <View style={styles.actions}>
-          {compositionEditable && <InlineAction label="+ Добавить ещё" disabled={busy || !ready}
+        <View style={[styles.actions, styles.spread]}>
+          {compositionEditable && <InlineAction label="+ Добавить ещё" disabled={busy}
             onPress={() => setLines((current) => [...current, newPurchaseLine(Crypto.randomUUID())])} />}
           {stockEditable && !discountVisible && <InlineAction label="+ Скидка поставщика" disabled={busy} onPress={() => setDiscountVisible(true)} />}
         </View>
-        {showCost && discountVisible && <View style={styles.fieldGroup}>
+        {costs && discountVisible && <View style={styles.discount}>
           {discountAmount > 0 && <Text style={styles.muted}>До скидки: {balanceMoney(subtotal)}</Text>}
-          {stockEditable ? <Field label="Скидка поставщика" value={discount} onChangeText={setDiscount}
-            keyboardType="decimal-pad" editable={!busy} style={styles.numeric} />
+          {stockEditable ? <Field label="Скидка поставщика" value={discount} onChangeText={setDiscount} accessibilityLabel="Скидка поставщика"
+            keyboardType="decimal-pad" editable={!busy} style={[styles.numeric, validationAttempt && discountError ? styles.invalid : null]}
+            rightSlot={<Text style={styles.suffix}>с</Text>}
+            onBlur={() => { if (Number.isFinite(discountInput) && discountInput >= 0) setDiscount(discountAmount.toFixed(2)); }} />
             : <ReadValue label="Скидка поставщика" value={balanceMoney(discountAmount)} />}
+          {validationAttempt && discountError ? <Text style={[styles.fieldError, styles.right]} translate>{discountError}</Text> : null}
         </View>}
-        {showCost && showTax ? <Text style={styles.taxSummary}>Сумма без налога — {balanceMoney(purchaseMoney(subtotal - safeDiscount))} · Налог — {balanceMoney(taxTotal)}</Text> : null}
+        {costs && showTax ? <Text style={styles.taxSummary}>Сумма без налога — {balanceMoney(purchaseMoney(subtotal - safeDiscount))} · Налог — {balanceMoney(taxTotal)}</Text> : null}
       </Card>
+      {editable || separateInvoiceDate ? <Card style={styles.advanced}>
+        <SectionToggle title="Накладная и дополнительные реквизиты" open={detailsOpen} onPress={() => setDetailsOpen((value) => !value)} />
+        {detailsOpen ? <View style={styles.fieldGroup}>
+          {editable ? <Checkbox label="Дата накладной отличается от даты поставки" checked={separateInvoiceDate} disabled={busy}
+            onChange={(checked) => {
+              setSeparateInvoiceDate(checked);
+              if (!checked) setInvoiceTime({ date: timing.date, time: timing.time });
+            }} /> : null}
+          {separateInvoiceDate ? editable ? <>
+            <WarehouseDateTimeField label="Дата накладной" value={invoiceTime} onChange={setInvoiceTime} disabled={busy} />
+            {!dateValid ? <Text style={styles.fieldError} translate>Укажите дату и время накладной.</Text> : null}
+          </> : <ReadValue label="Дата накладной" value={warehouseTimeDisplay(original?.date ?? initialOperationAt)} /> : null}
+        </View> : null}
+      </Card> : null}
       {purchase?.status === 'completed' && !correcting ? <WarehousePurchaseSettlement purchase={purchase} openPayment={openPayment} /> : null}
-      {completed && canEdit && <Card style={styles.advanced}>
-        <Text style={styles.label} translate>Возвраты по поставке</Text>
-        {returns.isPending && <ActivityIndicator color={colors.primary} />}
-        {returns.isError && <InlineAction label="Повторить загрузку возвратов" onPress={() => void returns.refetch()} />}
-        {returns.isSuccess && !linkedReturns.length && <Text style={styles.muted} translate>Возвратов пока нет.</Text>}
-        {linkedReturns.map((entry) => <View key={entry.id}>
-          <ReadValue label={'Возврат · ' + warehouseTimeDisplay(entry.createdAt)}
-            value={entry.status === 'posted' ? 'Проведён' : entry.status === 'reversed' ? 'Отменён' : entry.status === 'submitted' ? 'На проверке' : 'Черновик'} />
+      {completed && <Card style={styles.advanced}>
+        <Text style={styles.label} accessibilityRole="header" translate>Возвраты по поставке</Text>
+        {returns.isPending && <Text style={styles.muted} translate>Загрузка возвратов…</Text>}
+        {returns.isError && <View style={styles.actions}>
+          <Text style={styles.error} accessibilityRole="alert" translate>Не удалось загрузить возвраты.</Text>
+          <InlineAction label="Повторить" onPress={() => void returns.refetch()} />
+        </View>}
+        {returns.isSuccess && !linkedReturns.length && <Text style={styles.muted} translate>Возвратов пока нет. Новый возврат и его черновик будут доступны здесь.</Text>}
+        {linkedReturns.map((entry) => <View key={entry.id} style={[styles.actions, styles.returnRow]}>
+          <Text style={styles.readValue}><Text translate>Возврат</Text> · {warehouseTimeDisplay(entry.createdAt)}</Text>
+          <WarehouseStatusChip status={entry.status}>{returnStatus(entry.status)}</WarehouseStatusChip>
           <InlineAction label="Открыть возврат" onPress={() => onOpenReturn(entry.id)} />
         </View>)}
       </Card>}
@@ -538,15 +612,22 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           onPress={() => setCorrectionsOpen((value) => !value)} />
         {correctionsOpen && original.corrections.map((entry) => <View key={entry.id} style={styles.line}>
           <Text style={styles.readValue}>{warehouseTimeDisplay(entry.createdAt)} · {entry.actorName ?? 'Сотрудник'}</Text>
-          <Text style={styles.muted}>{entry.reason ?? 'Исправление реквизитов'}{showCost && entry.before.totalAmount !== entry.after.totalAmount
+          <Text style={styles.muted}>{entry.reason ?? 'Исправление реквизитов'}{costs && entry.before.totalAmount !== entry.after.totalAmount
             ? ` · ${balanceMoney(entry.before.totalAmount)} → ${balanceMoney(entry.after.totalAmount)}` : ''}</Text>
         </View>)}
       </Card>}
-      {errorText ? <Text accessibilityRole="alert" style={styles.error}>{errorText}</Text> : null}
+      {errorText ? <Text accessibilityRole="alert" style={styles.error} translate>{errorText}</Text> : null}
       {stale && <Button title="Загрузить изменения" size="md" variant="secondary" loading={reloading} onPress={() => void reload()} />}
-      {editable && original?.status === 'draft' && <Button title="Отменить поставку" size="md" variant="danger" disabled={busy} onPress={cancelDraft} />}
     </View>
+    </AnchoredSelectScope>
   </PurchasePanel>;
+}
+
+const selectStyle = (invalid: boolean) => invalid ? { ...styles.select, ...styles.invalid } : styles.select;
+
+/** PWA stock-document-format labels for the supplier returns of a supply. */
+function returnStatus(status: string) {
+  return status === 'posted' ? 'Проведён' : status === 'reversed' ? 'Сторнирован' : status === 'submitted' ? 'На утверждении' : 'Черновик';
 }
 
 function PreviousPrice({ price, date, current, disabled, onApply }: {
@@ -556,10 +637,10 @@ function PreviousPrice({ price, date, current, disabled, onApply }: {
   const ratio = difference != null && price > 0 ? difference / price : null;
   const percent = ratio == null ? '' : ` (${ratio > 0 ? '+' : ratio < 0 ? '−' : ''}${Math.abs(ratio * 100).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} %)`;
   return <View style={styles.previous}>
-    <Text style={styles.mutedRight}>Прошлая цена — {balanceMoney(price)}{'\n'}{warehouseTimeDisplay(date)}</Text>
+    <Text style={styles.mutedRight}>Прошлая цена — {formatPurchaseUnitPrice(String(price))}{'\n'}{warehouseTimeDisplay(date)}</Text>
     {difference ? <Text style={[styles.mutedRight, difference > 0 ? styles.warning : styles.success]}>
-      Цена {difference > 0 ? 'выросла' : 'снизилась'} на {balanceMoney(Math.abs(difference))}{percent}</Text> : null}
-    {difference !== 0 ? <FastPressable accessibilityRole="button" accessibilityLabel={`Подставить предыдущую цену ${balanceMoney(price)}`}
+      Цена {difference > 0 ? 'выросла' : 'снизилась'} на {formatPurchaseUnitPrice(String(Math.abs(difference)))}{percent}</Text> : null}
+    {difference !== 0 ? <FastPressable accessibilityRole="button" accessibilityLabel={`Подставить предыдущую цену ${formatPurchaseUnitPrice(String(price))}`}
       disabled={disabled} onPress={onApply} style={styles.applyPrice}><Text style={styles.link} translate>Применить прошлую цену</Text></FastPressable> : null}
   </View>;
 }
@@ -621,6 +702,14 @@ const styles = StyleSheet.create({
   tools: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
   taxSummary: { textAlign: 'right', fontSize: 14, color: colors.textPrimary, paddingVertical: 6 },
   previous: { gap: 2, alignItems: 'flex-end' },
+  notice: { borderRadius: radius.sm, padding: 12, fontSize: 14, color: colors.textPrimary, backgroundColor: colors.warningSoft },
+  invalid: { borderColor: colors.danger },
+  fieldError: { color: colors.danger, fontSize: 12 },
+  suffix: { color: colors.textMuted, fontSize: 13 },
+  spread: { justifyContent: 'space-between', alignItems: 'center' },
+  discount: { gap: 5, alignItems: 'flex-end', paddingVertical: 6 },
+  right: { textAlign: 'right', alignSelf: 'stretch' },
+  returnRow: { justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   mutedRight: { color: colors.textMuted, fontSize: 12, textAlign: 'right' },
   applyPrice: { minHeight: 28, justifyContent: 'center' },
 });

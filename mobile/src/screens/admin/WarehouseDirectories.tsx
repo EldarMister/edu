@@ -20,7 +20,7 @@ import { useSupplierSettlements } from '@/services/api/warehousePurchasing';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import {
   WarehouseDirectoryField, WarehouseDirectoryLink, WarehouseDirectorySearch, WarehouseDirectorySection,
-  WarehouseDirectorySort, WarehouseDirectoryTable, WarehouseDirectoryValue, type DirectoryColumn,
+  WarehouseDirectorySort, WarehouseDirectoryTable, WarehouseDirectoryUnavailable, WarehouseDirectoryValue, type DirectoryColumn,
 } from './WarehouseDirectoryTable';
 
 type DirectoryItem = { id: string; name: string; isActive: boolean };
@@ -44,7 +44,8 @@ function useDirectoryFilters() {
   return { search, setSearch, archived, setArchived, ascending, setAscending, rows };
 }
 
-function useDirectoryAction<T extends DirectoryItem>(archive: (id: string) => Promise<unknown>, restore: (item: T) => Promise<unknown>, archiveMessage: string) {
+function useDirectoryAction<T extends DirectoryItem>(archive: (id: string) => Promise<unknown>, restore: (item: T) => Promise<unknown>,
+  archiveQuestion: (item: T) => string) {
   const locked = useRef(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -66,7 +67,8 @@ function useDirectoryAction<T extends DirectoryItem>(archive: (id: string) => Pr
 
   function changeStatus(item: T) {
     if (item.isActive) {
-      Alert.alert(`Архивировать «${item.name}»?`, archiveMessage, [
+      // The PWA asks with a plain confirm() carrying the whole question.
+      Alert.alert('', archiveQuestion(item), [
         { text: 'Отмена', style: 'cancel' },
         { text: 'В архив', style: 'destructive', onPress: () => void apply(item) },
       ]);
@@ -126,16 +128,17 @@ export function WarehouseSuppliersTab() {
   const query = useWarehouseSuppliers(readable, filters.archived);
   const settlement = useSupplierSettlements(readable && canReadCosts);
   const { archive, save } = useWarehouseSupplierMutations();
-  const [editor, setEditor] = useState<{ item?: WarehouseSupplier } | null>(null);
+  const [editor, setEditor] = useState<{ id?: string } | null>(null);
   const action = useDirectoryAction<WarehouseSupplier>(archive.mutateAsync, ({ id, name }) =>
-    save.mutateAsync({ id, name, isActive: true }), 'История поставок сохранится.',
+    save.mutateAsync({ id, name, isActive: true }), (item) => `Архивировать поставщика «${item.name}»? История поставок сохранится.`,
   );
   const totals = new Map(settlement.data?.map((row) => [row.supplierId, row]));
   if (!readable) return null;
   const rows = filters.rows(query.data ?? [], (item) =>
     [item.name, item.phone, item.address, item.note].filter(Boolean).join(' '),
   );
-  const open = (item: WarehouseSupplier) => setEditor({ item });
+  const open = (item: WarehouseSupplier) => setEditor({ id: item.id });
+  const supplier = editor?.id ? query.data?.find((item) => item.id === editor.id) : undefined;
   const columns: DirectoryColumn<WarehouseSupplier>[] = [
     { key: 'name', title: <WarehouseDirectorySort name="Имя" ascending={filters.ascending}
       onToggle={() => filters.setAscending(!filters.ascending)} />, width: 178,
@@ -175,7 +178,10 @@ export function WarehouseSuppliersTab() {
       pending={query.isPending}
       queryError={query.isError ? apiError(query.error) : undefined} retry={() => void query.refetch()}
       editable={editable} action={action} open={open} columns={columns} />
-    {editor ? <WarehouseSupplierForm key={editor.item?.id ?? 'new'} supplier={editor.item} onClose={() => setEditor(null)} /> : null}
+    {editor ? editor.id && !supplier ? <WarehouseDirectoryUnavailable title="Поставщик недоступен"
+      message="Поставщик не найден или находится в архиве." pending={query.isPending} error={query.error}
+      onRetry={() => void query.refetch()} onClose={() => setEditor(null)} />
+      : <WarehouseSupplierForm key={editor.id ?? 'new'} supplier={supplier} onClose={() => setEditor(null)} /> : null}
   </View>;
 }
 
@@ -187,14 +193,15 @@ export function WarehousePackagesTab() {
   const [unit, setUnit] = useState<UnitCode | ''>('');
   const query = useWarehousePackages(readable, { includeInactive: filters.archived, unitType: unit ? unitTypeOf(unit) : undefined });
   const { archive, save } = useWarehousePackageMutations();
-  const [editor, setEditor] = useState<{ item?: WarehousePackage } | null>(null);
+  const [editor, setEditor] = useState<{ id?: string } | null>(null);
   const action = useDirectoryAction<WarehousePackage>(archive.mutateAsync, ({ id, name, unit, quantity }) =>
-    save.mutateAsync({ id, name, unit, quantity, isActive: true }), 'Сохранённые поставки не изменятся.',
+    save.mutateAsync({ id, name, unit, quantity, isActive: true }), (item) => `Архивировать фасовку «${item.name}»? Сохранённые поставки не изменятся.`,
   );
   if (!readable) return null;
   const rows = filters.rows((query.data ?? []).filter((item) => !unit || item.unit === unit), (item) => item.name);
 
-  const open = (item: WarehousePackage) => setEditor({ item });
+  const open = (item: WarehousePackage) => setEditor({ id: item.id });
+  const editing = editor?.id ? query.data?.find((item) => item.id === editor.id) : undefined;
   const filtered = filters.archived || !!filters.search.trim() || !!unit;
   const columns: DirectoryColumn<WarehousePackage>[] = [
     { key: 'name', title: <WarehouseDirectorySort ascending={filters.ascending}
@@ -216,7 +223,10 @@ export function WarehousePackagesTab() {
       pending={query.isPending}
       queryError={query.isError ? apiError(query.error) : undefined} retry={() => void query.refetch()}
       editable={editable} action={action} open={open} columns={columns} />
-    {editor ? <PackageEditor key={editor.item?.id ?? 'new'} item={editor.item} editable={editable} onClose={() => setEditor(null)} /> : null}
+    {editor ? editor.id && !editing ? <WarehouseDirectoryUnavailable title="Фасовка недоступна"
+      message="Фасовка не найдена или находится в архиве. Вернитесь к списку фасовок." pending={query.isPending} error={query.error}
+      onRetry={() => void query.refetch()} onClose={() => setEditor(null)} />
+      : <PackageEditor key={editor.id ?? 'new'} item={editing} editable={editable} onClose={() => setEditor(null)} /> : null}
   </View>;
 }
 
@@ -232,7 +242,7 @@ function PackageEditor({ item, editable, onClose }: { item?: WarehousePackage; e
   const quantityBase = quantity * (ALL_UNITS.find((entry) => entry.code === unit)?.factor ?? 1);
   const validQuantity = quantity >= 0.000001 && quantity < 100000000 && quantityBase >= 0.0005 && quantityBase < 100000000;
 
-  return <DirectoryEditor title={item ? 'Редактирование фасовки' : 'Новая фасовка'} editable={editable}
+  return <DirectoryEditor title={item ? editable ? 'Редактирование фасовки' : 'Фасовка' : 'Новая фасовка'} editable={editable}
     valid={!!name.trim() && validQuantity} dirty={name !== (item?.name ?? '') || unit !== (item?.unit ?? 'kg') || quantityText !== initialQuantity}
     onSave={() => save.mutateAsync({ id: item?.id, name: name.trim(), unit, quantity })} onClose={onClose}>
     <WarehouseDirectoryField label="Название" wide={wide}>

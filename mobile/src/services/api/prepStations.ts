@@ -42,10 +42,14 @@ export function usePrepStationMutations() {
 }
 
 export function prepStationOptions(stations: PrepStationEntry[], selected?: string) {
-  return [
-    ...stations
-      .filter((station) => station.isActive || station.id === selected)
-      .map((station) => ({ value: station.id, label: station.name, translate: station.isBuiltIn })),
-    { value: 'none', label: 'Без отправки' },
-  ];
+  // PWA kitchen/stations.ts routingOptions: archived stations are marked, an unknown selection stays visible.
+  const options: { value: string; label: string; translate?: boolean }[] = stations
+    .filter((station) => station.isActive || station.id === selected)
+    .map((station) => station.isActive
+      ? { value: station.id, label: station.name, translate: station.isBuiltIn }
+      : { value: station.id, label: `${station.name} (архив)`, translate: false });
+  if (selected && selected !== 'none' && !options.some((option) => option.value === selected)) {
+    options.push({ value: selected, label: 'Недоступная станция' });
+  }
+  return [...options, { value: 'none', label: 'Без отправки' }];
 }

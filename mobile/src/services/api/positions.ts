@@ -3,6 +3,13 @@ import { api } from '@/lib/api';
 import type { EmployeePermissions, Role } from '@/types';
 
 export type PositionRole = Exclude<Role, 'OWNER'>;
+/** PWA positions-api POSITION_ROLES: workspace each position role opens. */
+export const POSITION_ROLES: { value: PositionRole; label: string }[] = [
+  { value: 'ADMIN', label: 'Панель управления' },
+  { value: 'WAITER', label: 'Касса и обслуживание' },
+  { value: 'KITCHEN', label: 'Экран кухни' },
+  { value: 'BAR', label: 'Экран бара' },
+];
 export type PositionSalary = { hourly: number; perShift: number; monthly: number; personalPercent: number; shiftPercent: number };
 
 export type PositionCategoryRate = {
@@ -23,7 +30,7 @@ export interface StaffPosition {
   categoryRates?: PositionCategoryRate[];
 }
 
-type AssignablePosition = Pick<StaffPosition, 'id' | 'name' | 'role' | 'permissions'>;
+export type AssignablePosition = Pick<StaffPosition, 'id' | 'name' | 'role' | 'permissions'>;
 const positionsKey = ['admin', 'positions'];
 const endpoint = '/admin/positions';
 

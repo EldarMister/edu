@@ -1,11 +1,14 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { SafeAreaView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { AppHeader } from '@/components/AppHeader';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button, Card, Loading } from '@/components/ui';
-import { FinishShiftButton, ShiftSummarySheet } from '@/components/ShiftSummarySheet';
+import { ShiftCard } from '@/components/ShiftCard';
+import { ShiftRequiredScreen } from '@/components/ShiftRequiredScreen';
+import { ShiftSummarySheet } from '@/components/ShiftSummarySheet';
 import { WorkspaceSwitcher } from '@/components/WorkspaceSwitcher';
 import { api, apiError } from '@/lib/api';
 import { unregisterPushDevice } from '@/services/push';
@@ -14,26 +17,37 @@ import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { colors, spacing } from '@/theme';
 import type { WaiterShift } from '@/types';
-import { timeHM } from '@/utils/format';
 import { shiftRequestKey, useShiftStartRequest } from '@/services/api/shift-request';
 import { usePermissions } from '@/hooks/usePermissions';
-import { WorkShiftsScreen } from '@/screens/admin/WorkShiftsScreen';
 
 const key = ['staff', 'work-shift'];
+/** PWA WorkShiftActions: what the settings card shows and does for the own work shift. */
 const StaffShiftContext = React.createContext<{
-  startedAt: string;
-  ending: boolean;
+  startedAt?: string;
+  request?: 'pending' | 'rejected';
+  busy: boolean;
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+  act: () => void;
   end: () => void;
 } | null>(null);
 
+/** Port of PWA WorkShiftGate: staff outside the terminal start their work shift before working. */
 export function StaffShiftGate({ children }: React.PropsWithChildren) {
   const user = useAuth((state) => state.user);
   const workspace = useAuth((state) => state.workspace);
+  const adminWorkspace = workspace === 'admin';
+  const navigation = useNavigation<{ setParams: (params: object) => void }>();
+  const params = useRoute().params as { section?: string; view?: string } | undefined;
   const [summary, setSummary] = React.useState<WaiterShift | null>(null);
-  const [managing, setManaging] = React.useState(false);
+  const [starting, setStarting] = React.useState(false);
   const { canEditSection, canAction } = usePermissions();
-  const mayManage = workspace === 'admin' && canEditSection('staff') && canAction('closeShift');
+  const mayManage = adminWorkspace && canEditSection('staff') && canAction('closeShift');
+  const profileOpen = adminWorkspace && params?.section === 'profile';
+  const shiftsOpen = mayManage && params?.section === 'staff' && params?.view === 'shifts';
   const submitting = React.useRef(false);
+  const screenStart = React.useRef(false);
   const enabled = !!user && user.role !== 'OWNER' && user.permissions?.workShiftRequired !== false;
   const queryKey = [...key, user?.id];
   const client = useQueryClient();
@@ -62,12 +76,13 @@ export function StaffShiftGate({ children }: React.PropsWithChildren) {
       void client.invalidateQueries({ queryKey: ['admin', 'staff'] });
       void client.invalidateQueries({ queryKey: ['admin', 'finance'] });
     },
-    onError: (error) => {
+    onError: (error, action) => {
       if (!ownsShift()) return;
-      toast({ message: apiError(error), type: 'error', at: new Date().toISOString() });
+      // ShiftRequiredScreen reports its own start failure (PWA start.onError only refreshes).
+      if (action === 'end' || !screenStart.current) toast({ message: apiError(error), type: 'error', at: new Date().toISOString() });
       void client.invalidateQueries({ queryKey });
     },
-    onSettled: () => { submitting.current = false; },
+    onSettled: () => { submitting.current = false; screenStart.current = false; },
   });
   const changeShift = (action: 'start' | 'end') => {
     if (submitting.current) return;
@@ -79,57 +94,72 @@ export function StaffShiftGate({ children }: React.PropsWithChildren) {
   useSocketEvent('waiter:shift_ended', refresh, [client, enabled]);
 
   if (!enabled) return <>{children}</>;
-  if (managing && mayManage) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top', 'bottom']}>
-    <AppHeader left={<Button title="Назад" variant="secondary" onPress={() => setManaging(false)} />} />
-    <WorkShiftsScreen />
-  </SafeAreaView>;
   const shift = query.data?.endedAt ? null : query.data;
-  const startedAt = shift?.startedAt ?? summary?.startedAt;
   const ending = mutate.isPending && mutate.variables === 'end';
-  const waiting = request.data?.status === 'pending';
-  if (shift || ending || summary) return (
-    <StaffShiftContext.Provider value={startedAt ? {
-      startedAt, ending: ending || !!summary, end: () => changeShift('end'),
-    } : null}>
+  // Keep the workspace mounted while the end request and its summary are on screen.
+  if (!starting && (shift || ending || summary || profileOpen || shiftsOpen)) return (
+    <StaffShiftContext.Provider value={{
+      startedAt: shift?.startedAt ?? summary?.startedAt,
+      request: shift ? undefined : request.data?.status,
+      busy: mutate.isPending || !!summary,
+      loading: query.isPending,
+      error: query.data === undefined ? query.error : null,
+      retry: () => void query.refetch(),
+      act: () => changeShift(shift ? 'end' : 'start'),
+      end: () => changeShift('end'),
+    }}>
       {children}
       <ShiftSummarySheet shift={summary} visible={!!summary} onClose={() => setSummary(null)} />
     </StaffShiftContext.Provider>
   );
 
+  const logout = () => {
+    void unregisterPushDevice();
+    disconnectSocket();
+    useAuth.getState().logout();
+  };
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top', 'bottom']}>
-      <AppHeader left={<BrandLogo />} right={<Button title="Выйти" size="md" variant="secondary" onPress={() => {
-        void unregisterPushDevice();
-        disconnectSocket();
-        useAuth.getState().logout();
-      }} />} />
-      <View style={{ flex: 1, justifyContent: 'center', padding: spacing.lg }}>
-        {query.isPending ? <Loading /> : <Card style={{ gap: spacing.md }}>
-          <Text style={{ fontSize: 20, fontWeight: '600' }} translate>{waiting ? 'Ожидается подтверждение' : 'Смена не начата'}</Text>
-          {waiting && <Text>Запрос отправлен ответственному за смены.</Text>}
-          {request.data?.status === 'rejected' && <Text>Запрос отклонён. Можно отправить его снова.</Text>}
-          {query.error ? <Text accessibilityRole="alert" style={{ color: colors.danger }}>{apiError(query.error)}</Text> : null}
-          {query.error
-            ? <Button title="Повторить" variant="secondary" onPress={() => void query.refetch()} />
-            : waiting ? null : <Button title="Начать смену" loading={mutate.isPending} onPress={() => changeShift('start')} />}
-          <WorkspaceSwitcher />
-          {mayManage && <Button title="Смены сотрудников" variant="secondary" onPress={() => setManaging(true)} />}
-        </Card>}
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.white }} edges={['top', 'bottom']}>
+      <AppHeader left={<BrandLogo />} right={<View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm }}>
+        {adminWorkspace && !starting ? <Button title="Личный кабинет" size="md" variant="secondary"
+          onPress={() => navigation.setParams({ section: 'profile', view: undefined })} /> : null}
+        {mayManage && !starting ? <Button title="Смены" size="md" variant="secondary"
+          onPress={() => navigation.setParams({ section: 'staff', view: 'shifts' })} /> : null}
+        <Button title="Выйти" size="md" variant="secondary" onPress={logout} />
+      </View>} />
+      <View style={{ flex: 1, minHeight: 420 }}>
+        {starting || (!query.isPending && !query.isError) ? (
+          <ShiftRequiredScreen onBusyChange={setStarting} request={request.data?.status}
+            startShift={() => new Promise<object | null>((resolve, reject) => {
+              if (submitting.current) { resolve(null); return; }
+              submitting.current = true;
+              screenStart.current = true;
+              mutate.mutate('start', { onSuccess: (started) => resolve(started), onError: reject });
+            })}
+            idleSubtitle="Начните смену, чтобы приступить к работе." />
+        ) : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.lg }}>
+          {query.isPending ? <Loading /> : <>
+            <Text accessibilityRole="alert" style={{ textAlign: 'center' }}>{apiError(query.error)}</Text>
+            <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />
+          </>}
+        </View>}
       </View>
+      {!starting ? <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.md }}><WorkspaceSwitcher /></View> : null}
     </SafeAreaView>
   );
 }
 
+/** PWA WorkShiftSettingsCard: own work shift in the profile and production settings. */
 export function StaffShiftCard() {
   const shift = React.useContext(StaffShiftContext);
   if (!shift) return null;
-  return (
-    <Card style={{ gap: spacing.sm }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm }}>
-        <Text style={{ fontWeight: '600' }} translate>Смена активна</Text>
-        <Text style={{ color: colors.textMuted }}>{timeHM(shift.startedAt)}</Text>
-      </View>
-      <FinishShiftButton startedAt={shift.startedAt} loading={shift.ending} onPress={shift.end} />
-    </Card>
-  );
+  if (shift.loading) return <Card style={{ padding: 20 }}><Loading /></Card>;
+  if (shift.error) return <Card style={{ padding: 20, gap: spacing.md }}>
+    <Text accessibilityRole="alert" style={{ fontSize: 14, color: colors.danger }}>{apiError(shift.error)}</Text>
+    <Button title="Повторить" size="md" variant="secondary" onPress={shift.retry} />
+  </Card>;
+  if (shift.request === 'pending') return <Card style={{ padding: 20 }}>
+    <Text accessibilityRole="text" accessibilityLiveRegion="polite" translate>Ожидается подтверждение начала смены</Text>
+  </Card>;
+  return <ShiftCard startedAt={shift.startedAt} busy={shift.busy} onAction={shift.act} showElapsed />;
 }

@@ -141,6 +141,11 @@ test('quick transfer posts one dated document with a stable key and quantity in 
     './WarehouseTimingField': {},
     './WarehouseWorkspace': {},
     './WarehouseWorkbook': {},
+    '@/components/EditorNavigationGuard': {},
+    '@/store/notifications': {},
+    './WarehouseDocumentsTab': {},
+    './WarehouseDocumentProductPicker': {},
+    './WarehouseOperationDateField': {},
   });
   const fields = {
     warehouseId: 'main', destinationWarehouseId: 'bar', ingredientId: 'coffee', displayUnit: 'kg', unit: 'g',

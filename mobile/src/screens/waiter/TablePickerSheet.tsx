@@ -89,11 +89,11 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
           <View style={styles.confirmFooter}>
             <Text style={styles.confirmTitle} translate>Сменить стол?</Text>
             <Text style={styles.confirmText} translate>
-              В корзине уже есть блюда. Они будут перенесены на стол {pending.table.number}.
+              В корзине уже есть блюда. Перенести корзину на другой стол?
             </Text>
             <View style={styles.confirmActions}>
               <Button title="Отмена" variant="secondary" onPress={() => setPending(null)} style={{ flex: 1 }} />
-              <Button title="Сменить" onPress={() => apply(pending.table, pending.hallName, true)} style={{ flex: 1 }} />
+              <Button title="Перенести" onPress={() => apply(pending.table, pending.hallName, true)} style={{ flex: 1 }} />
             </View>
           </View>
         ) : undefined

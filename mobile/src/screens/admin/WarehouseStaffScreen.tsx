@@ -2,11 +2,13 @@ import React, { useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
+import { WorkShiftBanner } from '@/components/WorkShiftBanner';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { ActivityIndicator, SafeAreaView, ScrollView, View } from '@/components/themed';
-import { Alert, Text, TextInput } from '@/components/typography';
+import { Text, TextInput } from '@/components/typography';
+import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api, apiError } from '@/lib/api';
@@ -62,6 +64,7 @@ export function WarehouseStaffScreen({ onBack }: { onBack: () => void }) {
       </View>
       <ConnectionStatus />
     </View>
+    <WorkShiftBanner />
     <View style={styles.nav} accessibilityLabel="Разделы склада">
       {SECTIONS.map((item) => <Button key={item.key} title={item.label} size="md" variant={section === item.key ? 'primary' : 'secondary'}
         onPress={() => setSection(item.key)} />)}
@@ -135,6 +138,7 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
   const [rows, setRows] = useState(() => recipeDraftRows(recipe.items));
   const [metadata, setMetadata] = useState(() => recipe.metadata ?? {});
   const [initialValues] = useState(() => JSON.stringify([rows, metadata]));
+  const { markSaved } = useEditorDirty(editable && initialValues !== JSON.stringify([rows, metadata]));
   const [variantId, setVariantId] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -154,14 +158,7 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
   } as Parameters<typeof useRecipePreview>[0] : null);
   function close() {
     if (submitting.current) return;
-    if (!editable || initialValues === JSON.stringify([rows, metadata])) {
-      onClose();
-      return;
-    }
-    Alert.alert('Есть несохранённые изменения', 'Выйти без сохранения?', [
-      { text: 'Продолжить', style: 'cancel' },
-      { text: 'Выйти', style: 'destructive', onPress: onClose },
-    ]);
+    confirmEditorNavigation(onClose);
   }
 
   async function save() {
@@ -180,6 +177,7 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
       });
       await queryClient.invalidateQueries({ queryKey: ['admin'] });
       notify({ message: 'Техкарта сохранена', type: 'success', at: new Date().toISOString() });
+      markSaved();
       onClose();
     } catch (failure) {
       const message = apiError(failure);

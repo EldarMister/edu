@@ -66,7 +66,11 @@ function harness(permissions = {}) {
     './WarehouseDocumentStockWarnings': { WarehouseDocumentStockWarnings: 'StockWarnings' },
     '@/services/api/warehouse': { useIngredients: () => ({ data: catalog, isSuccess: true }), qty: (quantity, unit) => `${quantity} ${unit}` },
     '@/theme': { colors: {}, spacing: {}, fontSize: {} }, '@/utils/format': { money: String },
-    './WarehouseTimingField': { WarehouseTimingField: 'Timing' }, './WarehouseWorkspace': { WarehouseWorkspace: 'Workspace' },
+    './WarehouseTimingField': { WarehouseTimingField: 'Timing' }, './WarehouseOperationDateField': { WarehouseOperationDateField: 'Timing' }, './WarehouseWorkspace': { WarehouseWorkspace: 'Workspace' },
+    '@/components/EditorNavigationGuard': { useEditorDirty: () => ({ markSaved() {} }), confirmEditorNavigation: next => next() },
+    '@/store/notifications': { useNotifications: () => () => {} },
+    './WarehouseDocumentsTab': { DocumentSheet: 'DocumentSheet' },
+    './WarehouseDocumentProductPicker': { WarehouseDocumentProductPicker: 'Picker' },
   }, true);
   function render(incoming, copy) {
     cursor = 0;
@@ -81,11 +85,11 @@ const wait = () => new Promise(resolve => setImmediate(resolve));
 
 test('new transfer sends multiple items, selected date and the same request key on retry', async () => {
   const h = harness({ warehouseApprove: false }); let tree = h.render();
-  h.find(tree, 'Select', 'title', 'На склад').props.onChange('bar');
+  h.find(tree, 'Select', 'title', 'Склад получатель').props.onChange('bar');
   h.find(tree, 'Field', 'label', 'Количество').props.onChangeText('2');
-  h.find(tree, 'Timing', 'label', 'Дата перемещения').props.onChange({ mode: 'past', date: '2020-01-01', time: '12:30' });
+  h.find(tree, 'Timing', 'label', 'Дата и время перемещения').props.onChange({ mode: 'past', date: '2020-01-01', time: '12:30' });
   h.find(tree, 'FastPressable', 'accessibilityLabel', 'Добавить строку перемещения').props.onPress(); tree = h.render();
-  h.flatten(tree).filter(node => node.type === 'Select' && node.props.title === 'Продукт перемещения')[1].props.onChange('oil'); tree = h.render();
+  h.flatten(tree).filter(node => node.type === 'Picker' && node.props.label === 'Продукт документа')[1].props.onChange('oil'); tree = h.render();
   h.flatten(tree).filter(node => node.type === 'Field' && node.props.label === 'Количество')[1].props.onChangeText('0,5'); tree = h.render();
   h.fail(); h.find(tree, 'Button', 'title', 'Сохранить').props.onPress(); await wait(); tree = h.render();
   h.find(tree, 'Button', 'title', 'Сохранить').props.onPress(); await wait();

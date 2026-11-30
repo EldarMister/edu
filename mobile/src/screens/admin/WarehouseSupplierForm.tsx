@@ -3,6 +3,7 @@ import { StyleSheet } from 'react-native';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { View } from '@/components/themed';
 import { Alert, Text } from '@/components/typography';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -35,6 +36,7 @@ export function WarehouseSupplierForm({ supplier, initialName = '', onSaved, onC
   const [advanced, setAdvanced] = useState(false);
   const initial = useRef(JSON.stringify(form));
   const dirty = editable && JSON.stringify(form) !== initial.current;
+  const { markSaved } = useEditorDirty(dirty);
   const [error, setError] = useState('');
   const email = form.email.trim();
   const emailError = email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? 'Укажите корректный адрес' : undefined;
@@ -42,7 +44,7 @@ export function WarehouseSupplierForm({ supplier, initialName = '', onSaved, onC
     if (save.isPending) return;
     if (!dirty) { onClose(); return; }
     Alert.alert('Закрыть форму и отменить изменения?', '', [
-      { text: 'Продолжить', style: 'cancel' }, { text: 'Закрыть', style: 'destructive', onPress: onClose },
+      { text: 'Продолжить', style: 'cancel' }, { text: 'Закрыть', style: 'destructive', onPress: () => { markSaved(); onClose(); } },
     ]);
   }
   async function submit() {
@@ -52,6 +54,7 @@ export function WarehouseSupplierForm({ supplier, initialName = '', onSaved, onC
       const saved = await save.mutateAsync({ id: supplier?.id, name: form.name.trim(), taxId: form.taxId.trim() || null,
         phone: form.phone.trim() || null, address: form.address.trim() || null, note: form.note.trim() || null, email: email || null });
       onSaved?.(saved);
+      markSaved();
       onClose();
     } catch (cause) {
       setError(apiError(cause));

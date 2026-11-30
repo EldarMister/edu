@@ -56,3 +56,23 @@ test('processing fee rate accepts 0–100 % with four decimals like the PWA', ()
   assert.equal(parseProcessingFeeRate('100.0001'), null);
   assert.equal(parseProcessingFeeRate('-1'), null);
 });
+
+test('receipt logo accepts PNG, JPG or WEBP up to 500 KB like the PWA ReceiptSettingsPage', () => {
+  const { receiptLogoAllowed, receiptLogoMime, RECEIPT_LOGO_LIMIT } = moduleValue.exports;
+  assert.equal(RECEIPT_LOGO_LIMIT, 500 * 1024);
+  assert.equal(receiptLogoAllowed('image/png', 500 * 1024), true);
+  assert.equal(receiptLogoAllowed('image/webp', undefined), true);
+  assert.equal(receiptLogoAllowed('image/jpeg', 500 * 1024 + 1), false);
+  assert.equal(receiptLogoAllowed('image/gif', 10), false);
+  assert.equal(receiptLogoMime(undefined, 'Logo.JPG'), 'image/jpeg');
+  assert.equal(receiptLogoMime(null, 'logo.webp'), 'image/webp');
+  assert.equal(receiptLogoMime('IMAGE/PNG', 'logo.bin'), 'image/png');
+  assert.equal(receiptLogoMime(undefined, 'logo.svg'), null);
+});
+
+test('captured cafe coordinates are rounded to six decimals like PWA captureLocation', () => {
+  const { geoCoordinate } = moduleValue.exports;
+  assert.equal(geoCoordinate(42.874621987), 42.874622);
+  assert.equal(geoCoordinate(74.5698), 74.5698);
+  assert.equal(geoCoordinate(-0.0000004), -0);
+});

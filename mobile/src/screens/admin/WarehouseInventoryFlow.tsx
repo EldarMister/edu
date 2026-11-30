@@ -8,6 +8,7 @@ import { apiError } from '@/lib/api';
 import { useInventoryContext, type StockDocumentItem } from '@/services/api/stockDocuments';
 import { useWarehouseLocations } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
+import { inventoryQuantity } from '@/utils/warehouseDocumentForm';
 import { formatDocumentListDate } from './WarehouseDocumentRegister';
 import { MovementSourceLink, MovementSourcePage } from './WarehouseMovementSource';
 
@@ -16,12 +17,7 @@ const movementLabels: Record<string, string> = {
   production: 'Производство', processing: 'Обработка', supplier_return: 'Возврат поставщику', manual: 'Ручная корректировка',
 };
 
-/** Keep small real discrepancies visible, while suppressing floating-point noise and negative zero. */
-export function inventoryQuantity(value: number, unit: string, signed = false) {
-  const rounded = Math.round(Math.abs(value) * 1_000_000) / 1_000_000;
-  const sign = rounded === 0 ? '' : value < 0 ? '−' : signed ? '+' : '';
-  return `${sign}${rounded.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} ${unit}`;
-}
+export { inventoryQuantity };
 
 /** PWA InventoryFlowDetails: how the planned balance of one position was formed before the count. */
 export function WarehouseInventoryFlow({ documentId, item }: { documentId: string; item: StockDocumentItem }) {
@@ -31,13 +27,15 @@ export function WarehouseInventoryFlow({ documentId, item }: { documentId: strin
   const [documentsOpen, setDocumentsOpen] = useState(false);
   const context = query.data?.inventoryContext;
   const flow = context?.rows.find(({ ingredientId }) => ingredientId === item.ingredientId);
-  const planned = query.data?.items?.find(({ ingredientId }) => ingredientId === item.ingredientId)?.expected;
+  const stored = query.data?.items?.find(({ ingredientId }) => ingredientId === item.ingredientId);
+  const planned = stored?.expected;
   if (query.isPending) return <ActivityIndicator color={colors.primary} />;
   if (query.isError) return <View style={styles.box}>
     <Text accessibilityRole="alert" style={styles.error}>{apiError(query.error)}</Text>
     <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />
   </View>;
-  if (!context || !flow || planned == null) return <Text style={styles.muted} translate>Расшифровка для этой позиции недоступна.</Text>;
+  if (!context || !flow || planned == null) return <Text style={styles.muted} translate>{stored
+    ? 'Расшифровка для этой позиции недоступна.' : 'Данные появятся после сохранения позиции в инвентаризации.'}</Text>;
   const values = [
     { label: 'Начальный остаток', amount: flow.openingQuantity },
     { label: 'Поступления', amount: flow.incomingQuantity, signed: true },

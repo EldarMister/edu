@@ -361,10 +361,12 @@ export interface ShiftHistoryRow {
   role: Role;
   startedAt: string;
   endedAt: string | null;
+  updatedAt?: string;
   durationMin: number;
   status: ShiftHistoryStatus;
   closedBy: string | null;
   adminComment: string | null;
+  changes?: ShiftHistoryChange[];
   ordersCount: number;
   turnover: number;
   orders: ShiftHistoryOrder[];
@@ -375,8 +377,18 @@ export interface ShiftHistoryResponse {
     shiftsCount: number;
     totalDurationMin: number;
     activeCount: number;
+    unclosedCount?: number;
   };
   range: { from: string; to: string };
+}
+export interface ShiftHistoryChange {
+  id: string;
+  at: string;
+  actorName: string | null;
+  kind: 'correction' | 'manual-close' | 'self-close' | 'auto-close' | 'cash-close';
+  reason: string | null;
+  oldTime: { startedAt: string; endedAt: string | null };
+  newTime: { startedAt: string; endedAt: string | null };
 }
 
 function shiftHistoryQuery(filters: ShiftHistoryFilters): string {
@@ -404,13 +416,19 @@ export function useShiftHistoryActions() {
     qc.invalidateQueries({ queryKey: ['admin', 'staff', 'shift-report'] });
   };
   const update = useMutation({
-    mutationFn: ({ id, ...body }: { id: string; startedAt?: string; endedAt?: string | null }) =>
+    mutationFn: ({ id, ...body }: { id: string; startedAt?: string; endedAt?: string | null; expectedUpdatedAt?: string; reason?: string }) =>
       api.patch(`/admin/staff/shift-history/${id}`, body).then((r) => r.data),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      qc.invalidateQueries({ queryKey: ['admin', 'finance'] });
+    },
   });
   const close = useMutation({
     mutationFn: (id: string) => api.post(`/admin/staff/shift-history/${id}/close`).then((r) => r.data),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      qc.invalidateQueries({ queryKey: ['admin', 'finance'] });
+    },
   });
   return { update, close };
 }
@@ -542,6 +560,8 @@ export function useReceiptPrintActions() {
 
 export interface WaiterOrdersReportItem {
   id: string; orderId: string; orderedAt: string; servedAt: string; orderNumber: string; tableNumber: number;
+  /** Dev backend: payment time and the employee who took the order (all-staff report). */
+  paidAt: string; waiterName: string;
   dishName: string; categoryName: string; quantity: number; unitPrice: number; amount: number;
 }
 export interface WaiterOrdersReportResponse {

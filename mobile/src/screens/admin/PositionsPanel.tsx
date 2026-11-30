@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { useMutation } from '@tanstack/react-query';
 import { View } from '@/components/themed';
-import { Alert, Text, TextInput } from '@/components/typography';
+import { Text, TextInput } from '@/components/typography';
 import { BottomSheet } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -10,23 +10,21 @@ import { DateField } from '@/components/DateField';
 import { Select, AnchoredSelectScope } from '@/components/Select';
 import { Button, Loading, PillTabs, Toggle } from '@/components/ui';
 import { api, apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
+import { useGuardedEditorClose } from '@/components/useGuardedEditorClose';
 import { financeDay, parseMoney } from '@/features/finance/format';
 import { useCategories } from '@/services/api/waiter';
 import { parseIsoDate } from '@/utils/calendarDate';
 import { useAuth } from '@/store/auth';
-import { ACTION_KEYS, ACTION_LABELS, getDefaultPermissionsByRole, READ_ONLY_SECTION_KEYS, resolvePermissions, SECTION_KEYS, SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
+import { ACTION_KEYS, ACTION_LABELS, getDefaultPermissionsByRole, READ_ONLY_SECTION_KEYS, resolvePermissions, SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
 import { useStaffPositionMutations, useStaffPositions, type PositionRole, type PositionSalary, type StaffPosition } from '@/services/api/positions';
 import { colors, spacing } from '@/theme';
 import { WarehouseDirectorySearch, WarehouseDirectorySort } from './WarehouseDirectoryTable';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
+import { POSITION_SECTIONS, positionAccessParts, SECTION_ACTIONS } from './position-permissions';
 import type { ActionKey, EmployeePermissions, OwnerOperations, Role, SectionKey } from '@/types';
 
-const SECTIONS = SECTION_KEYS.filter((key) => key !== 'paymentReconciliation');
-const SECTION_ACTIONS: Partial<Record<SectionKey, ActionKey[]>> = {
-  menu: ['editMenu'], staff: ['manageStaff'], checks: ['refundChecks'],
-  warehouse: ['warehouseReceive', 'warehouseTransfer', 'warehouseWriteoff', 'warehouseCount', 'warehouseApprove',
-    'warehouseRecipes', 'warehouseProduce', 'warehouseCosts', 'warehouseReports', 'warehouseSettings'],
-};
+const SECTIONS = POSITION_SECTIONS;
 const TERMINAL_ACTIONS: ActionKey[] = ['acceptOrderPayments', 'printReceipts', 'requestReceiptPrints', 'createDeliveryOrders', 'viewAllOrders', 'financeCashShifts'];
 const RATES = [
   ['hourly', 'За час, с'], ['perShift', 'За смену, с'], ['monthly', 'За месяц, с'],
@@ -71,27 +69,6 @@ function initialPermissions(position: StaffPosition | null): EmployeePermissions
   return { ...current, adminAccess: false, terminalAccess: false };
 }
 
-function accessSummary(position: StaffPosition) {
-  const permissions = position.permissions;
-  const parts: string[] = [];
-  if (permissions.terminalAccess) {
-    parts.push('Касса');
-    if (permissions.actions.acceptOrderPayments) parts.push('Приём оплаты');
-    if (permissions.actions.printReceipts) parts.push('Печать чеков');
-    if (permissions.actions.createDeliveryOrders) parts.push('Оформление доставки');
-    if (permissions.actions.viewAllOrders) parts.push('Просмотр всех заказов');
-  }
-  if (position.role === 'KITCHEN') parts.push('Экран кухни');
-  if (position.role === 'BAR') parts.push('Экран бара');
-  if (permissions.adminAccess) {
-    for (const key of SECTIONS) {
-      const label = SECTION_LABELS[key];
-      if (permissions.sections[key]) parts.push(permissions.readOnlySections?.includes(key) ? label + ' (просмотр)' : label);
-    }
-  }
-  return parts.join(', ');
-}
-
 const ACCESS_FILTERS = [
   { value: '', label: 'Все должности' },
   { value: 'terminal', label: 'Доступ к кассе' },
@@ -105,12 +82,14 @@ const ROLE_DOTS: Record<Role, string> = {
 
 export function PositionsPanel({ enabled = true }: { enabled?: boolean }) {
   const owner = useAuth((state) => state.user?.role === 'OWNER');
+  const t = useT();
   const { width } = useWindowDimensions();
   const positions = useStaffPositions(enabled && owner);
+  const accessSummary = (role: Role, permissions?: EmployeePermissions) => positionAccessParts(role, permissions).map((part) => t(part)).join(', ');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<AccessFilter>('');
   const [ascending, setAscending] = useState(true);
-  const [editing, setEditing] = useState<StaffPosition | 'new' | null>(null);
+  const [editing, setEditing] = useState<{ id?: string } | null>(null);
   const [deleting, setDeleting] = useState<StaffPosition | null>(null);
   const [editingOwner, setEditingOwner] = useState(false);
   if (!enabled) return null;
@@ -126,10 +105,11 @@ export function PositionsPanel({ enabled = true }: { enabled?: boolean }) {
       : filter === 'admin' ? access.adminAccess : role === 'KITCHEN' || role === 'BAR'));
   }).sort((left, right) => left.name.localeCompare(right.name, 'ru') * (ascending ? 1 : -1));
   const wide = width >= 768;
+  const editingPosition = editing?.id ? saved.find(({ id }) => id === editing.id) : undefined;
   return <View style={styles.group}>
     <WorkspaceHeaderCount count={positions.isSuccess ? rows.length : undefined} />
     <WorkspaceHeaderActions><Button title="Добавить" size="md" accessibilityLabel="Добавить должность"
-      onPress={() => setEditing('new')} /></WorkspaceHeaderActions>
+      onPress={() => setEditing({})} /></WorkspaceHeaderActions>
     <AnchoredSelectScope>
       <View style={styles.toolbar}>
         <WarehouseDirectorySearch label="Поиск должностей" placeholder="Поиск..." value={search} onChange={setSearch} />
@@ -149,20 +129,20 @@ export function PositionsPanel({ enabled = true }: { enabled?: boolean }) {
       </View>
       {rows.map(({ id, name, role, position }) => <View key={id} style={styles.item}>
         <View style={styles.grow}>
-          <FastPressable disabled={!position} onPress={() => setEditing(position)} style={styles.roleName}>
+          <FastPressable disabled={!position} onPress={() => setEditing({ id })} style={styles.roleName}>
             <View style={[styles.roleDot, { backgroundColor: ROLE_DOTS[role] }]} />
             <Text style={styles.name} translate={!position}>{name}</Text>
           </FastPressable>
-          {!wide ? <Text style={styles.hint} translate>{position ? accessSummary(position) || 'Доступ не назначен' : 'Полный доступ'}</Text> : null}
+          {!wide ? <Text style={styles.hint}>{accessSummary(role, position?.permissions)}</Text> : null}
         </View>
         {wide ? <>
-          <Text style={[styles.hint, styles.access]} translate>{position ? accessSummary(position) || 'Доступ не назначен' : 'Полный доступ'}</Text>
+          <Text style={[styles.hint, styles.access]}>{accessSummary(role, position?.permissions)}</Text>
           <Text style={styles.count}>{position?.employees ?? '—'}</Text>
         </> : null}
         <View style={styles.actionSpace}>
           <FastPressable style={styles.icon} accessibilityRole="button"
             accessibilityLabel={position ? 'Редактировать должность ' + name : 'Редактировать права владельца'}
-            onPress={() => position ? setEditing(position) : setEditingOwner(true)}>
+            onPress={() => position ? setEditing({ id }) : setEditingOwner(true)}>
             <PwaIcon name="pencil" color={colors.textMuted} size={16} />
           </FastPressable>
           {position ? <FastPressable style={styles.icon} accessibilityRole="button" accessibilityLabel={'Удалить должность ' + name}
@@ -174,7 +154,11 @@ export function PositionsPanel({ enabled = true }: { enabled?: boolean }) {
       {!rows.length ? <Text style={styles.empty} translate>Должности не найдены</Text> : null}
     </View>}
     {editingOwner ? <OwnerOperationsEditor onClose={() => setEditingOwner(false)} /> : null}
-    {editing ? <PositionEditor position={editing === 'new' ? null : editing} onClose={() => setEditing(null)} /> : null}
+    {editing ? editing.id && !editingPosition ? <BottomSheet visible title="Должность" presentation={width >= 768 ? 'dialog' : 'bottom'}
+      onClose={() => setEditing(null)} footer={<Button title="Закрыть" variant="secondary" onPress={() => setEditing(null)} />}>
+      {positions.isPending ? <Loading /> : positions.isError ? <Text accessibilityRole="alert" style={styles.error}>{apiError(positions.error)}</Text>
+        : <Text translate>Должность по этой ссылке не найдена.</Text>}
+    </BottomSheet> : <PositionEditor key={editingPosition?.id ?? 'new'} position={editingPosition ?? null} onClose={() => setEditing(null)} /> : null}
     {deleting ? <DeletePosition position={deleting} positions={saved} onClose={() => setDeleting(null)} /> : null}
   </View>;
 }
@@ -258,7 +242,6 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
   const categoryQuery = useCategories();
   const categories = categoryQuery.data ?? [];
   const [details, setDetails] = useState(false);
-  const [panelKey, setPanelKey] = useState(0);
   const { save } = useStaffPositionMutations();
   const canChangeWorkspaces = !position?.fixedWorkspace;
   const adminEnabled = permissions.adminAccess === true;
@@ -285,14 +268,8 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
   const dirty = name !== (position?.name ?? '') || role !== (position?.role ?? 'ADMIN')
     || JSON.stringify(permissions) !== JSON.stringify(initialPermissions(position)) || changesSalary;
 
-  const close = () => {
-    if (save.isPending) { setPanelKey((current) => current + 1); return; }
-    if (!dirty) { onClose(); return; }
-    Alert.alert('Выйти без сохранения?', 'Изменения должности будут потеряны.', [
-      { text: 'Продолжить редактирование', style: 'cancel', onPress: () => setPanelKey((current) => current + 1) },
-      { text: 'Выйти', style: 'destructive', onPress: onClose },
-    ], { cancelable: false });
-  };
+  const guarded = useGuardedEditorClose(dirty, onClose);
+  const close = () => { if (!save.isPending) guarded.close(); };
 
   function level(section: SectionKey): Level | 'custom' {
     if (!permissions.sections[section]) return 'none';
@@ -318,7 +295,7 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
       || (permissions.readOnlySections?.includes(section) && SECTION_WRITE_ACTIONS[section]?.includes(action)))));
   const canSave = !!name.trim() && hasAccess && validSalary && (!changesSalary || (dayValid && effectiveDay >= tomorrow));
 
-  return <BottomSheet key={panelKey} visible onClose={close} title={position ? 'Редактирование должности' : 'Добавление должности'}
+  return <BottomSheet visible onClose={close} title={position ? 'Редактирование должности' : 'Добавление должности'}
     panelStyle={{ maxWidth: 832 }} dismissible={!save.isPending}
     footer={<View style={styles.footer}>
       {save.error ? <Text style={styles.error}>{apiError(save.error)}</Text> : null}
@@ -333,12 +310,14 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
             salary: Object.fromEntries(parsedRates) as PositionSalary, salaryEffectiveDay: effectiveDay,
             categoryRates: parsedCategories.map(({ categoryId, personalPercent, shiftPercent }) =>
               ({ categoryId, personalPercent: personalPercent ?? undefined, shiftPercent: shiftPercent ?? undefined })),
-          } : {}) }, { onSuccess: onClose });
+          } : {}) }, { onSuccess: () => { guarded.markSaved(); onClose(); } });
         }} />
       </View>
     </View>}>
     <View style={styles.group}>
-      {tabs.length > 1 ? <PillTabs items={tabs} value={tab} onChange={setTab} /> : null}
+      {tabs.length > 1 ? <View accessibilityRole="tablist" accessibilityLabel="Настройки должности">
+        <PillTabs items={tabs} value={tab} onChange={setTab} />
+      </View> : null}
       {tab === 'general' ? <>
         <View style={styles.field}>
           <Text style={styles.name} translate>Название должности</Text>
@@ -410,9 +389,16 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
           return <AccessRow key={key} label={SECTION_LABELS[key]} value={selected} options={READ_ONLY_SECTION_KEYS.includes(key) ? LEVELS : LEVELS.slice(0, 2)}
             hint={selected === 'custom' ? 'Индивидуальные ограничения' : undefined} onChange={(value) => changeLevel(key, value)} />;
         })}
-        <Button title="Отдельные действия и ограничения" variant="secondary" onPress={() => setDetails(!details)} />
-        {details ? individualActions.map((key) => <PermissionToggle key={key} label={ACTION_LABELS[key]}
-          checked={permissions.actions[key]} onChange={(checked) => changeAction(key, checked)} />) : null}
+        <View style={styles.detailsBlock}>
+          <FastPressable accessibilityRole="button" accessibilityState={{ expanded: details }} onPress={() => setDetails(!details)} style={styles.detailsToggle}>
+            <Text style={styles.detailsSummary} translate>Отдельные действия и ограничения</Text>
+          </FastPressable>
+          {details ? <>
+            {individualActions.map((key) => <PermissionToggle key={key} label={ACTION_LABELS[key]} disabled={save.isPending}
+              checked={permissions.actions[key]} onChange={(checked) => changeAction(key, checked)} />)}
+            <Text style={styles.hint} translate>Управление должностями и передача прав доступны владельцу.</Text>
+          </> : null}
+        </View>
       </> : null}
       {tab === 'terminal' && terminalEnabled ? TERMINAL_ACTIONS.map((key) => <AccessRow key={key}
         label={ACTION_LABELS[key]} options={ACTION_OPTIONS} value={permissions.actions[key] ? 'allowed' : 'denied'}
@@ -475,4 +461,7 @@ const styles = StyleSheet.create({
   footer: { gap: spacing.sm },
   buttons: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
   error: { color: colors.danger, fontSize: 13 },
+  detailsBlock: { marginTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: spacing.sm, gap: spacing.xs },
+  detailsToggle: { paddingVertical: spacing.sm },
+  detailsSummary: { color: colors.primary, fontSize: 14, fontWeight: '500' },
 });

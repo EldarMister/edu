@@ -108,6 +108,9 @@ function harness(permissions = {}) {
     '@/store/notifications': { useNotifications: () => () => {} }, '@/theme': { colors: {}, spacing: {} },
     './WarehouseWorkspace': { WarehouseWorkspace: 'Workspace' },
     './WarehouseDocumentStockWarnings': { WarehouseDocumentStockWarnings: 'StockWarnings' },
+    '@/components/EditorNavigationGuard': { useEditorDirty: () => ({ markSaved() {} }), confirmEditorNavigation: (next) => next() },
+    './WarehouseDocumentsTab': { DocumentSheet: 'DocumentSheet' },
+    './WarehouseDocumentProductPicker': { WarehouseDocumentProductPicker: 'Picker' },
   }, true);
   function render(incoming, initialReturnRows) {
     cursor = 0;
@@ -131,7 +134,7 @@ test('receipt return begins preselected, blocks an excess quantity and saves dra
   const h = harness();
   let tree = h.render();
   assert.equal(h.find(tree, 'Select', 'title', 'Исходная поставка').props.value, 'purchase');
-  h.find(tree, 'Select', 'title', 'Продукт возврата').props.onChange('rice');
+  h.find(tree, 'Picker', 'label', 'Продукт документа').props.onChange('rice');
   tree = h.render();
   h.find(tree, 'Field', 'accessibilityLabel', 'Количество · Рис').props.onChangeText('11');
   tree = h.render();
@@ -155,7 +158,7 @@ test('return opened from a receipt locks the product list and omits untouched ze
   const prefilled = [{ ...row, quantity: '0' }];
   let tree = h.render(undefined, prefilled);
   assert.equal(h.find(tree, 'Select', 'title', 'Исходная поставка'), undefined);
-  assert.equal(h.find(tree, 'Select', 'title', 'Продукт возврата'), undefined);
+  assert.equal(h.find(tree, 'Picker', 'label', 'Продукт документа'), undefined);
   assert.equal(h.find(tree, 'Button', 'title', 'Сохранить').props.disabled, true);
   h.find(tree, 'Button', 'title', 'Сохранить черновик').props.onPress();
   await new Promise((resolve) => setImmediate(resolve));

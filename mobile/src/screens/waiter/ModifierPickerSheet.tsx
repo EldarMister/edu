@@ -12,7 +12,6 @@ import { useT } from '@/lib/i18n';
 import type { CartModifiers } from '@/store/cart';
 import { colors, radius, spacing } from '@/theme';
 import type { CartLine } from '@/types';
-import { money } from '@/utils/format';
 
 type Option = { id: string; name: string; price: number; maxQuantity: number; replacesIngredientId?: string; replacesIngredientName?: string };
 type Group = { id: string; name: string; minSelections: number; maxSelections: number | null; options: Option[] };
@@ -51,8 +50,9 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
   const selection = config?.groups.flatMap(({ options }) => options.filter(({ id }) => quantities[id] > 0)
     .map(({ id, name, price, replacesIngredientName }) => ({ optionId: id, name, price, quantity: quantities[id], replacesIngredientName }))) ?? [];
   // Две замены одного ингредиента взаимоисключающие (PWA ModifierPicker.conflicts).
-  const conflicts = (option: Option) => !!option.replacesIngredientId && !!config?.groups.some((group) => group.options.some((candidate) =>
-    candidate.id !== option.id && (quantities[candidate.id] ?? 0) > 0 && candidate.replacesIngredientId === option.replacesIngredientId));
+  const conflicts = (option: Option, skipIds: readonly string[] = []) => !!option.replacesIngredientId && !!config?.groups.some((group) => group.options.some((candidate) =>
+    candidate.id !== option.id && !skipIds.includes(candidate.id) && (quantities[candidate.id] ?? 0) > 0
+    && candidate.replacesIngredientId === option.replacesIngredientId));
   const extra = selection.reduce((sum, option) => sum + option.price * option.quantity, 0);
   const canConfirm = !!config && valid && !query.isFetching && !query.isError;
 
@@ -68,7 +68,7 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
   return (
     <BottomSheet visible title={line.dish.name} onClose={onClose}
       presentation={tablet ? 'dialog' : 'bottom'} maxHeight="85%" hideHandle={tablet}
-      footer={<Button title={`${t(editing ? 'Сохранить' : 'Добавить')}${extra > 0 ? ` · +${money(extra)}` : ''}`}
+      footer={<Button title={`${t(editing ? 'Сохранить' : 'Добавить')}${extra > 0 ? ` · +${extra.toLocaleString('ru-RU')}` : ''}`}
         disabled={!canConfirm} onPress={() => {
           if (!config || !canConfirm) return;
           const removed = ingredients.filter(({ id }) => excluded.includes(id));
@@ -88,12 +88,42 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
         ) : null}
         {config?.groups.map((group) => {
           const count = countSelected(group, quantities);
+          // PWA ModifierPicker: a group with exactly one required choice is a radio list.
+          if (group.minSelections === 1 && group.maxSelections === 1) {
+            const groupIds = group.options.map(({ id }) => id);
+            return (
+              <View key={group.id} style={styles.group} accessibilityRole="radiogroup" accessibilityLabel={group.name}>
+                <Text accessibilityRole="header" style={styles.title}>{group.name}</Text>
+                <Text style={styles.hint} translate>Выберите один вариант</Text>
+                {group.options.map((option) => {
+                  const checked = quantities[option.id] === 1;
+                  const disabled = conflicts(option, groupIds);
+                  const label = option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : option.name;
+                  return (
+                    <FastPressable key={option.id} accessibilityRole="radio" accessibilityLabel={label}
+                      accessibilityState={{ checked, disabled }} disabled={disabled}
+                      style={[styles.option, disabled && styles.disabled]}
+                      onPress={() => setQuantities((current) => ({
+                        ...current,
+                        ...Object.fromEntries(groupIds.map((id) => [id, Number(id === option.id)])),
+                      }))}>
+                      <View style={[styles.radio, checked && styles.radioChecked]}>
+                        {checked ? <View style={styles.radioDot} /> : null}
+                      </View>
+                      <Text style={[styles.name, styles.description]}>{label}</Text>
+                      {option.price > 0 ? <Text style={styles.hint}>+{option.price.toLocaleString('ru-RU')}</Text> : null}
+                    </FastPressable>
+                  );
+                })}
+              </View>
+            );
+          }
           return (
             <View key={group.id} style={styles.group}>
               <Text accessibilityRole="header" style={styles.title}>{group.name}</Text>
               <Text style={styles.hint}>
-                {group.minSelections > 0 ? `${t('Минимум')} ${group.minSelections}` : t('По желанию')}
-                {group.maxSelections != null ? ` · ${t('Максимум')} ${group.maxSelections}` : ''}
+                {group.minSelections > 0 ? `${t('Не менее')} ${group.minSelections}` : t('По желанию')}
+                {group.maxSelections != null ? `, ${t('не более')} ${group.maxSelections}` : ''}
               </Text>
               {group.options.map((option) => {
                 const quantity = quantities[option.id] ?? 0;
@@ -102,7 +132,7 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
                   <View key={option.id} style={styles.option}>
                     <View style={styles.description}>
                       <Text style={styles.name}>{label}</Text>
-                      {option.price > 0 ? <Text style={styles.hint}>+{money(option.price)}</Text> : null}
+                      {option.price > 0 ? <Text style={styles.hint}>+{option.price.toLocaleString('ru-RU')}</Text> : null}
                     </View>
                     <QuantityButton icon="minus" label={`${t('Убрать')} ${option.name}`}
                       disabled={quantity === 0} onPress={() => changeQuantity(group, option, -1)} />
@@ -163,5 +193,8 @@ const styles = StyleSheet.create({
   exclusion: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 44 },
   checkbox: { height: 22, width: 22, borderRadius: 6, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   checked: { borderColor: colors.primary, backgroundColor: colors.primary },
+  radio: { height: 20, width: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  radioChecked: { borderColor: colors.primary },
+  radioDot: { height: 10, width: 10, borderRadius: 5, backgroundColor: colors.primary },
   error: { color: colors.danger },
 });

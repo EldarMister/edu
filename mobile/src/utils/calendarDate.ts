@@ -74,3 +74,17 @@ export function isAllowedDate(iso: string, minimum?: string, maximum?: string): 
   if (maximum && (!parseIsoDate(maximum) || iso > maximum)) return false;
   return true;
 }
+
+/** PWA date-picker-values validateDateInput: typed DD.MM.YYYY text against the field limits. */
+export function validateDisplayDate(
+  text: string,
+  { min = '', max = '', required = false }: { min?: string; max?: string; required?: boolean } = {},
+): { value?: string; error?: 'required' | 'format' | 'min' | 'max' } {
+  if (!text) return required ? { error: 'required' } : { value: '' };
+  const parsed = parseDisplayDate(text);
+  if (!parsed) return { error: 'format' };
+  const value = dateToIso(parsed);
+  if (min && value < min) return { error: 'min' };
+  if (max && value > max) return { error: 'max' };
+  return { value };
+}

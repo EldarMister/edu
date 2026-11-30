@@ -4,7 +4,9 @@ import React, { useRef, useState } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { ScrollView, View } from '@/components/themed';
-import { Alert, Text, TextInput } from '@/components/typography';
+import { Text, TextInput } from '@/components/typography';
+import { useNavigation } from '@react-navigation/native';
+import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { Button, Toggle } from '@/components/ui';
@@ -147,6 +149,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   const snapshot = JSON.stringify([form, tax, activeVariants, withVariants, scaleRecipeDraftRows(rows, inputPortions, 1), metadata, modifiers,
     recipePortions, producedStockId]);
   const [baseline] = useState(snapshot);
+  // PWA MenuEntryPage: useEditorDirty(snapshot !== baseline || pending || categorySaving).
+  const { markSaved } = useEditorDirty(snapshot !== baseline || pending || categorySaving);
   const busy = pending || photoBusy;
   const weightedLocked = !!dish && isGoods && (!!dish.stockIngredientId || !!dish.hasDirectStock);
   const smallUnit = form.weightedMeasure === 'weight' ? 'г' : 'мл';
@@ -189,8 +193,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   const focusRecipe = () => scroll.current?.scrollTo({ y: recipeOffset.current, animated: true });
   function close() {
     if (busy || categorySaving) return;
-    if (!canEdit || snapshot === baseline) { onClose(); return; }
-    Alert.alert('Есть несохранённые изменения', 'Выйти без сохранения?', [{ text: 'Продолжить', style: 'cancel' }, { text: 'Выйти', style: 'destructive', onPress: onClose }]);
+    // Closing the editor is a navigation in the PWA: the shared unsaved-changes dialog guards it.
+    confirmEditorNavigation(onClose);
   }
   async function addCategory(fields: MenuCategoryInput) {
     if (!canEdit || categorySaving) return;
@@ -250,6 +254,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
         } : {}),
       });
       push({ message: isGoods ? 'Товар сохранён' : 'Блюдо сохранено', type: 'success', at: new Date().toISOString() });
+      markSaved();
       if (createAnother && !dish) onCreateAnother(form.categoryId);
       else onClose();
     } catch (failure) {
@@ -383,7 +388,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
         </FormRow>
       </View>
 
-      <View pointerEvents={busy || (isGoods && !canEdit) ? 'none' : 'auto'} style={[styles.section, isGoods && styles.bordered]}>
+      <View pointerEvents={busy || (isGoods && !canEdit) ? 'none' : 'auto'} style={[styles.section, isGoods && styles.bordered]}
+        accessibilityLabel={t(isGoods ? 'Цена и варианты' : 'Цена и себестоимость')}>
         {isGoods ? <FormRow wide={wide} label="Цена товара">
           <View style={styles.modeBox} accessibilityLabel={t('Формат товара')}>
             <View style={!withVariants ? styles.modeActive : undefined}>
@@ -626,13 +632,25 @@ function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onC
 function ProducedStockField({ items, value, onChange, savedStockId }: {
   items: Ingredient[]; value: string; onChange: (id: string) => void; savedStockId: string;
 }) {
+  const { canAction } = usePermissions();
+  const navigation = useNavigation<{ navigate: (screen: 'Admin', params: object) => void }>();
   const options = items.filter((item) => item.isPrepared && item.preparationMode === 'stocked' && (item.recipeOutputQuantity != null || item.id === savedStockId));
+  // PWA links to ?section=warehouse&view=production (editor=preparation); the native warehouse opens its production view.
+  const openProduction = () => confirmEditorNavigation(() => navigation.navigate('Admin', { section: 'warehouse', view: 'production' }));
   return <View style={styles.stockBox}>
     <Labeled label="Складской учёт блюда">
       <AnchoredSelectScope><Select title="Складской учёт блюда" value={value} onChange={onChange} searchable
         options={[{ value: '', label: 'Списывать ингредиенты по техкарте' }, ...options.map((item) => ({ value: item.id, label: item.name, translate: false }))]} /></AnchoredSelectScope>
     </Labeled>
     {value ? <Text style={styles.secondary} translate>При продаже списывается готовая продукция со склада.</Text> : null}
+    {value && value === savedStockId ? <View style={styles.stockLinks}>
+      <FastPressable accessibilityRole="link" onPress={openProduction}>
+        <Text style={styles.stockLink} translate>Рецептура выпуска</Text>
+      </FastPressable>
+      {canAction('warehouseProduce') ? <FastPressable accessibilityRole="link" onPress={openProduction}>
+        <Text style={styles.stockLink} translate>Провести производство</Text>
+      </FastPressable> : null}
+    </View> : null}
   </View>;
 }
 
@@ -758,6 +776,8 @@ const styles = StyleSheet.create({
   setBox: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.lg },
   setLine: { fontSize: 14, color: colors.textPrimary, paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   stockBox: { gap: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.lg },
+  stockLinks: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  stockLink: { fontSize: fontSize.sm, color: colors.primary },
   newCategory: { marginTop: spacing.md, gap: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,
     backgroundColor: colors.background, padding: spacing.lg },
   newCategoryActions: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },

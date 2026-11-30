@@ -13,8 +13,9 @@ import { useWarehousePackages } from '@/services/api/warehouse';
 import { unitLabel, unitTypeOf, unitsForType } from '@/services/api/warehouseUnits';
 import {
   changeWriteoffPackage, changeWriteoffUnit, emptyWriteoffLine, importWriteoffRows, sameWriteoffSource, writeoffDraftLines, writeoffFormKey,
-  writeoffLineInput, writeoffPreviewPlan, type DraftWriteoffLine,
+  writeoffLineInput, writeoffLineIssues, writeoffPreviewPlan, type DraftWriteoffLine,
 } from '@/utils/warehouseWriteoffForm';
+import { WarehouseDocumentProductPicker } from './WarehouseDocumentProductPicker';
 import { colors, spacing } from '@/theme';
 import { money } from '@/utils/format';
 
@@ -29,9 +30,8 @@ export function useWarehouseWriteoffLines(enabled: boolean, warehouseId: string,
   const [savedKey, setSavedKey] = useState(() => writeoffFormKey(rows));
   const [refreshVersion, setRefreshVersion] = useState(0);
   const entered = rows.filter((row) => row.sourceId || row.quantity);
-  const firstError = rows.some((row) => !row.sourceId && (row.quantity || row.imported)) ? 'Выберите продукт для каждой строки.' : entered.some((row) =>
-    !/^\d+(?:[.,]\d+)?$/.test(row.quantity.trim()) || !Number.isFinite(Number(row.quantity.replace(',', '.'))) || Number(row.quantity.replace(',', '.')) < 0.000001
-  ) ? 'Укажите количество больше нуля для каждой строки.' : '';
+  const issues = writeoffLineIssues(rows);
+  const firstError = [...issues.values()].flatMap((issue) => [issue.product, issue.quantity]).find(Boolean) ?? '';
   // A changed date or warehouse prices the same rows against a different stock context.
   const originalAt = document?.effectiveAt ?? (document?.status === 'posted' ? document.postedAt : null);
   const forcePreview = refreshVersion > 0 || (effectiveAt ?? null) !== (originalAt ?? null) ||
@@ -59,14 +59,19 @@ export function useWarehouseWriteoffLines(enabled: boolean, warehouseId: string,
   const ready = !firstError && options.isSuccess && !calculating && (!needsPreview || preview.isSuccess) && (legacyUnchanged || lines.length === entered.length);
   const total = entered.length === 0 ? 0 : needsPreview ? settled === serialized && preview.isSuccess && !preview.isFetching ? preview.data.total : null
     : document?.sourceTotal ?? (lines.some((line) => line.total == null) ? null : lines.reduce((sum, line) => sum + (line.total ?? 0), 0));
+  // PWA choices: grouped (goods, dishes, preparations, ingredients), then by category and name.
+  const groups = ['Товары', 'Блюда', 'Полуфабрикаты', 'Ингредиенты'];
   const choices = [
     ...(options.data?.ingredients ?? []).map((item) => ({ id: choiceId({ kind: 'ingredient', sourceId: item.id }), kind: 'ingredient' as const, sourceId: item.id, variantId: undefined as string | undefined,
-      name: item.name, unit: item.unitCode, label: `${item.kind === 'preparation' ? 'Полуфабрикат' : 'Ингредиент'} · ${item.name}` })),
+      name: item.name, unit: item.unitCode, label: `${item.kind === 'preparation' ? 'Полуфабрикат' : 'Ингредиент'} · ${item.name}`,
+      detail: item.category ?? undefined, unitLabel: item.unit,
+      group: item.kind === 'goods' || item.kind === 'beverage' ? 'Товары' : item.kind === 'preparation' || item.kind === 'prepared_dish' ? 'Полуфабрикаты' : 'Ингредиенты' })),
     ...(options.data?.dishes ?? []).flatMap((dish) => (dish.variants.length ? dish.variants : [undefined]).map((variant) => ({
       id: choiceId({ kind: 'dish', sourceId: dish.id, variantId: variant?.id }), kind: 'dish' as const, sourceId: dish.id, variantId: variant?.id,
       name: variant ? `${dish.name} · ${variant.name}` : dish.name, unit: dish.unitCode, label: `Блюдо · ${dish.name}${variant ? ` · ${variant.name}` : ''}`,
+      detail: dish.category ?? undefined, unitLabel: dish.unitCode === 'pcs' ? 'порц.' : unitLabel(dish.unitCode), group: 'Блюда',
     }))),
-  ];
+  ].sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group) || (a.detail ?? '').localeCompare(b.detail ?? '', 'ru') || a.name.localeCompare(b.name, 'ru'));
   function adopt(saved: StockDocument) {
     const next = writeoffDraftLines(saved.sourceLines, saved.items);
     setRows(next); setSnapshots(saved.sourceLines ?? []); setSavedKey(writeoffFormKey(next)); setRefreshVersion(0);
@@ -78,20 +83,25 @@ export function useWarehouseWriteoffLines(enabled: boolean, warehouseId: string,
     setRows(next);
     return true;
   }
-  return { rows, setRows, options, packages, choices, firstError, enteredCount: entered.length, ready, calculating, total, lines, preview, snapshots, adopt, importRows,
+  return { rows, setRows, options, packages, choices, issues, firstError, enteredCount: entered.length, ready, calculating, total, lines, preview, snapshots, adopt, importRows,
     dirty: editedRows || lines.some((line) => snapshotById.has(line.sourceLineId) && snapshotById.get(line.sourceLineId)?.recipeSignature !== line.recipeSignature),
     refresh: () => setRefreshVersion((value) => value + 1),
     input: () => entered.map((row) => ({ ...writeoffLineInput(row), recipeSignature: lines.find((line) => line.sourceLineId === row.sourceLineId)?.recipeSignature })),
   };
 }
 
-export function WarehouseWriteoffLines({ editor, sourceLines = [], disabled = false, showCost, recordedAmounts }: {
+export function WarehouseWriteoffLines({ editor, sourceLines = [], total, disabled = false, showCost, recordedAmounts, showErrors = false, requireRows = false }: {
   editor?: ReturnType<typeof useWarehouseWriteoffLines>; sourceLines?: WriteoffSourceLine[]; disabled?: boolean; showCost: boolean;
+  /** Saved document total; computed from the saved lines when omitted. */
+  total?: number | null;
   /** Amounts stored with a posted document; shown instead of a fresh preview while its rows are unchanged. */
   recordedAmounts?: ReadonlyMap<string, number | null>;
+  /** PWA: row errors appear after the first save attempt; posting also requires at least one row. */
+  showErrors?: boolean;
+  requireRows?: boolean;
 }) {
   if (!editor) {
-    const savedTotal = sourceLines.some((line) => line.total == null) ? null : sourceLines.reduce((sum, line) => sum + (line.total ?? 0), 0);
+    const savedTotal = total !== undefined ? total : sourceLines.some((line) => line.total == null) ? null : sourceLines.reduce((sum, line) => sum + (line.total ?? 0), 0);
     return <Card style={styles.panel}>{sourceLines.map((line) => <View key={line.sourceLineId} style={styles.item}>
       <View style={styles.row}><Text style={[styles.title, styles.flex]}>{line.name}</Text>
         <Text>{line.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} {line.packageName ?? (line.kind === 'dish' && line.unitCode === 'pcs' ? 'порц.' : line.unit)}</Text>
@@ -119,8 +129,13 @@ export function WarehouseWriteoffLines({ editor, sourceLines = [], disabled = fa
     {editor.rows.map((row, index) => {
       const packages = (editor.packages.data ?? []).filter((pack) => pack.isActive && unitTypeOf(pack.unit) === unitTypeOf(row.unit));
       const selected = choiceId(row);
-      const choices = editor.choices.map((choice) => ({ value: choice.id, label: choice.label, translate: false }));
-      if (row.sourceId && !choices.some((choice) => choice.value === selected)) choices.push({ value: selected, label: row.name ?? 'Сохранённая позиция', translate: false });
+      const oldLine = oldLines.get(row.sourceLineId);
+      const choices = editor.choices.map((choice) => ({ id: choice.id, name: choice.id === selected && oldLine && sameWriteoffSource(row, oldLine) ? oldLine.name : choice.name,
+        group: choice.group, detail: choice.detail, unit: choice.unitLabel }));
+      if (row.sourceId && !choices.some((choice) => choice.id === selected) && (oldLine || row.name)) choices.push({ id: selected,
+        name: oldLine?.name ?? row.name!, group: row.kind === 'dish' ? 'Блюда' : 'Ингредиенты', detail: undefined, unit: unitLabel(row.unit) });
+      const issue = showErrors ? editor.issues.get(row.sourceLineId) : undefined;
+      const productError = issue?.product ?? (showErrors && requireRows && !editor.enteredCount && index === 0 ? 'Добавьте хотя бы один продукт.' : undefined);
       const measures = unitsForType(unitTypeOf(row.unit)).map((unit) => ({ value: unit.value as string,
         label: row.kind === 'dish' && unit.value === 'pcs' ? 'порц.' : unit.label, translate: false }));
       packages.forEach((pack) => measures.push({ value: `pack:${pack.id}`, label: `${pack.name} · ${pack.quantity} ${unitLabel(pack.unit)}`, translate: false }));
@@ -131,11 +146,13 @@ export function WarehouseWriteoffLines({ editor, sourceLines = [], disabled = fa
       return <View key={row.sourceLineId} style={styles.item}>
         <View style={styles.row}>
         <View style={styles.flex}>
-        <Select searchable title="Продукт списания" placeholder="Выберите продукт" value={row.sourceId ? selected : ''} options={choices} disabled={disabled || editor.options.isPending} onChange={(id) => {
-          const choice = editor.choices.find((value) => value.id === id);
-          if (choice && id !== selected) update(row, { sourceLineId: row.sourceLineId, kind: choice.kind, sourceId: choice.sourceId, variantId: choice.variantId,
-            name: choice.name, unit: choice.unit, quantity: row.imported ? '' : '1', details: row.details, imported: row.imported });
-        }} />
+        <WarehouseDocumentProductPicker label={`Продукт или блюдо · строка ${index + 1}`} value={row.sourceId ? selected : ''} options={choices}
+          disabled={disabled} loading={editor.options.isPending} loadError={editor.options.isError ? 'Не удалось загрузить продукты.' : undefined}
+          onRetry={() => void editor.options.refetch()} fallbackName={oldLine?.name ?? row.name} error={productError} onChange={(id) => {
+            const choice = editor.choices.find((value) => value.id === id);
+            if (choice && id !== selected) update(row, { sourceLineId: row.sourceLineId, kind: choice.kind, sourceId: choice.sourceId, variantId: choice.variantId,
+              name: choice.name, unit: choice.unit, quantity: row.imported ? '' : '1', details: row.details, imported: row.imported });
+          }} />
         {row.imported ? <Text style={styles.muted}>Из файла · {row.imported}</Text> : null}
         </View>
         <FastPressable style={styles.remove} accessibilityRole="button" accessibilityLabel={`Убрать ${line?.name ?? row.name ?? 'строку'}`} disabled={disabled}
@@ -143,7 +160,7 @@ export function WarehouseWriteoffLines({ editor, sourceLines = [], disabled = fa
           <Text style={styles.muted}>×</Text>
         </FastPressable>
         </View>
-        <View style={styles.row}><View style={styles.flex}><Field label={row.packageId ? 'Количество фасовок' : 'Количество'} keyboardType="decimal-pad" value={row.quantity} editable={!disabled && !!row.sourceId} onChangeText={(quantity) => update(row, { ...row, quantity })} /></View>
+        <View style={styles.row}><View style={styles.flex}><Field label={row.packageId ? 'Количество фасовок' : 'Количество'} keyboardType="decimal-pad" value={row.quantity} editable={!disabled && !!row.sourceId} error={issue?.quantity} onChangeText={(quantity) => update(row, { ...row, quantity })} /></View>
           <View style={styles.flex}><Text style={styles.unitLabel} translate>Ед. / фасовка</Text><Select searchable={packages.length > 5} title="Единица или фасовка" value={row.packageId ? `pack:${row.packageId}` : row.unit} options={measures} disabled={disabled || !row.sourceId || editor.packages.isPending} onChange={(unit) => {
             if (unit.startsWith('pack:')) { const pack = packages.find((value) => value.id === unit.slice(5)); if (pack && pack.id !== row.packageId) update(row, changeWriteoffPackage(row, pack)); }
             else update(row, changeWriteoffUnit(row, unit as DraftWriteoffLine['unit']));
@@ -165,7 +182,6 @@ export function WarehouseWriteoffLines({ editor, sourceLines = [], disabled = fa
         style={styles.action} onPress={editor.refresh}><Text style={styles.muted} translate>Обновить расчёт</Text></FastPressable>}
     </View>
     {editor.calculating ? <View style={[styles.row, styles.loading]}><ActivityIndicator color={colors.primary} /><Text style={styles.muted} translate>Расчёт состава…</Text></View> : null}
-    {editor.firstError ? <Text style={[styles.loading, styles.error]} accessibilityRole="alert">{editor.firstError}</Text> : null}
     {editor.preview.isError ? <View style={styles.loading}>
       <Text style={styles.error} accessibilityRole="alert">{apiError(editor.preview.error)}</Text>
       <FastPressable accessibilityRole="button" style={styles.action} onPress={editor.refresh}><Text style={styles.link} translate>Обновить расчёт</Text></FastPressable>

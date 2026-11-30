@@ -131,7 +131,7 @@ export function CashHandoverRegister({ initialFilter, allowExport }: {
       {data.canConfigure
         ? <SwitchField label={data.enabled ? 'Включено' : 'Выключено'} checked={data.enabled} disabled={setEnabled.isPending}
           onChange={(enabled) => setEnabled.mutate(enabled)} />
-        : <Text style={financeStyles.muted} translate>Выключено</Text>}
+        : <Text style={financeStyles.muted} translate>{data.enabled ? 'Включено владельцем' : 'Выключено'}</Text>}
       {setEnabled.isError ? <Text accessibilityRole="alert" style={financeStyles.error}>{apiError(setEnabled.error)}</Text> : null}
     </View> : null}
     <FinanceSegmented filled label="Вид отчёта" value={daily ? 'days' : 'employees'} onChange={(key) => setDaily(key === 'days')}

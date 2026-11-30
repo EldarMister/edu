@@ -3,6 +3,7 @@ import { StyleSheet, useWindowDimensions } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Field } from '@/components/ui';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -111,6 +112,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const signature = JSON.stringify([name, kind, unit, category, supplier, threshold, mode, losses, pieceWeight,
     roundable && roundPieceWriteoff, packages, warehouseId, openingQuantity, openingPrice]);
   const initial = useRef(signature);
+  const { markSaved } = useEditorDirty(editable && signature !== initial.current);
   const purchaseUnitsEdited = useRef(false);
   const locked = !editable || pending;
   const requestClose = () => {
@@ -195,6 +197,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
         : await mutations.create.mutateAsync({ ...body, ...(hasOpening && {
           initialSupply: { quantity, unitPrice, warehouseId: openingWarehouse, requestKey },
         }) });
+      markSaved();
       onClose();
       onSaved?.(saved);
     } catch (failure) {
@@ -332,7 +335,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
     {creatingCategory ? <NewIngredientCategory onClose={() => setCreatingCategory(false)} onSaved={setCategory} /> : null}
     {discard ? <MenuDialog title="Есть несохранённые изменения" onClose={() => setDiscard(false)} footer={<View style={styles.actions}>
       <Button title="Продолжить редактирование" size="md" variant="secondary" onPress={() => setDiscard(false)} />
-      <Button title="Выйти без сохранения" size="md" variant="danger" onPress={onClose} />
+      <Button title="Выйти без сохранения" size="md" variant="danger" onPress={() => { markSaved(); onClose(); }} />
     </View>}>
       <Text style={styles.secondary} translate>Изменения в карточке ингредиента ещё не сохранены.</Text>
     </MenuDialog> : null}

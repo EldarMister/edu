@@ -171,7 +171,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
             ))}
           </View>}
         </View>
-        {open ? <View style={[styles.detail, { backgroundColor: palette.inset }]}>
+        {open ? <View style={[styles.detail, { backgroundColor: palette.inset }]} accessibilityLabel={`Поставки: ${item.name}`}>
           <View style={styles.detailHeading}>
             {canSeeHistory ? <Text style={styles.detailTitle} accessibilityRole="header" translate>Поставки</Text> : null}
             <View style={styles.actions}>
@@ -237,11 +237,14 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
         <Text style={styles.detailTitle} translate>{filtered ? 'Ничего не найдено' : 'Здесь будут остатки на складе'}</Text>
         <Text style={styles.muted} translate>{filtered ? 'Измените поиск или выбранные фильтры.' : 'Добавьте позиции в каталог и оформите поставку.'}</Text>
       </View> : null}
-      {costs && rows.length > 0 && query.data && visibleColumns.some(({ value }) => value === 'total') ? <View style={styles.footer}>
-        <Text style={styles.muted} translate>{query.data.incompleteStockValue ? 'Известная стоимость' : 'Всего'}</Text>
-        <Text style={styles.value}>{balanceMoney(query.data.stockValue ?? 0)}</Text>
-      </View> : null}
-      <Pages page={currentPage} pages={pages} onPage={setPage} />
+      {costs && rows.length > 0 && query.data && visibleColumns.some(({ value }) => value === 'total') ? <>
+        <View style={styles.footer}>
+          <Text style={styles.muted} translate>{query.data.incompleteStockValue ? 'Известная стоимость' : 'Всего'}</Text>
+          <Text style={styles.value}>{balanceMoney(query.data.stockValue ?? 0)}</Text>
+        </View>
+        {query.data.incompleteStockValue ? <Text style={[styles.muted, styles.note]} translate>Стоимость части остатков неизвестна. Итог неполный.</Text> : null}
+      </> : null}
+      <Pages page={currentPage} pages={pages} total={query.data?.totalRows ?? 0} onPage={(next) => { setPage(next); setExpandedId(null); }} />
     </>}
     {history && canSeeHistory ? <WarehouseMovementJournal ingredientId={history.id} ingredientName={history.name}
       warehouseId={scopeWarehouseId} warehouseIds={scopeIds.length > 1 ? scopeIds : undefined} locations={locations} onClose={() => setHistory(null)} /> : null}
@@ -267,11 +270,11 @@ function DetailAction({ label, onPress, disabled = false }: { label: string; onP
   </FastPressable>;
 }
 
-function Pages({ page, pages, onPage }: { page: number; pages: number; onPage: (page: number) => void }) {
-  return pages > 1 ? <View style={styles.footer}>
+function Pages({ page, pages, total, onPage }: { page: number; pages: number; total: number; onPage: (page: number) => void }) {
+  return pages > 1 ? <View style={styles.footer} accessibilityLabel="Страницы остатков">
     <Button title="Назад" size="md" variant="secondary" disabled={page <= 1} onPress={() => onPage(page - 1)} />
-    <Text style={styles.muted}>{page} / {pages}</Text>
-    <Button title="Далее" size="md" variant="secondary" disabled={page >= pages} onPress={() => onPage(page + 1)} />
+    <Text style={styles.muted}>{(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} из {total}</Text>
+    <Button title="Вперёд" size="md" variant="secondary" disabled={page >= pages} onPress={() => onPage(page + 1)} />
   </View> : null;
 }
 
@@ -319,7 +322,7 @@ function Supplies({ item, warehouseId, warehouseIds, wide, onOpen }: {
         </View>;
       })}
     </View>
-    {pages > 1 ? <View style={styles.supplyPages}>
+    {pages > 1 ? <View style={styles.supplyPages} accessibilityLabel="Страницы поставок">
       <Text style={styles.muted}>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} из {total}</Text>
       <DetailAction label="Назад" disabled={page <= 1} onPress={() => setPage(page - 1)} />
       <Text style={styles.muted}>{page} / {pages}</Text>
@@ -379,5 +382,6 @@ const styles = StyleSheet.create({
   supplyTableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52 },
   supplyColumn: { flex: 1, minWidth: 0, paddingHorizontal: spacing.xs },
   alignRight: { textAlign: 'right', fontVariant: ['tabular-nums'] },
+  note: { paddingHorizontal: spacing.md, paddingBottom: spacing.sm, fontSize: 12 },
   supplyPages: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.lg, paddingTop: spacing.md },
 });

@@ -3,6 +3,7 @@ import { StyleSheet, useWindowDimensions } from 'react-native';
 import { Select } from '@/components/Select';
 import { ScrollView, View } from '@/components/themed';
 import { Alert, Text } from '@/components/typography';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, EmptyState, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -14,7 +15,7 @@ import { useWarehouseLocationValuation } from '@/services/api/warehousePurchasin
 import { balanceMoney } from '@/utils/warehouseBalance';
 import {
   WarehouseDirectoryField, WarehouseDirectoryLink, WarehouseDirectorySearch, WarehouseDirectorySection,
-  WarehouseDirectorySort, WarehouseDirectoryTable, WarehouseDirectoryValue, type DirectoryColumn,
+  WarehouseDirectorySort, WarehouseDirectoryTable, WarehouseDirectoryUnavailable, WarehouseDirectoryValue, type DirectoryColumn,
 } from './WarehouseDirectoryTable';
 
 export { WarehouseTransferSheet } from './WarehouseTransferForm';
@@ -27,7 +28,8 @@ export function WarehouseLocationsPage({ data }: { data: WarehouseLocations }) {
   const valuation = useWarehouseLocationValuation(canReadCosts);
   const valuationByWarehouse = new Map(valuation.data?.map((row) => [row.warehouseId, row]));
   const wide = useWindowDimensions().width >= 640;
-  const [editing, setEditing] = useState<WarehouseLocation | 'new' | null>(null);
+  const [editing, setEditing] = useState<{ id?: string } | null>(null);
+  const editingLocation = editing?.id ? data.locations.find((location) => location.id === editing.id) : undefined;
   const [search, setSearch] = useState('');
   const [ascending, setAscending] = useState(true);
   const [showRoutes, setShowRoutes] = useState(false);
@@ -61,8 +63,7 @@ export function WarehouseLocationsPage({ data }: { data: WarehouseLocations }) {
       cell: (location) => <WarehouseDirectoryValue>{data.locations.indexOf(location) + 1}</WarehouseDirectoryValue> },
     { key: 'name', title: <WarehouseDirectorySort ascending={ascending} onToggle={() => setAscending(!ascending)} />, width: 215,
       cell: (location) => <View style={styles.nameCell}>
-        {editable ? <WarehouseDirectoryLink label={location.name} onPress={() => setEditing(location)} />
-          : <WarehouseDirectoryValue>{location.name}</WarehouseDirectoryValue>}
+        <WarehouseDirectoryLink label={location.name} onPress={() => setEditing({ id: location.id })} />
         {location.isDefault ? <Text style={styles.muted} translate>По умолчанию</Text> : null}
       </View> },
     { key: 'address', title: 'Адрес', width: 202, cell: (location) => <WarehouseDirectoryValue>{location.address || '—'}</WarehouseDirectoryValue> },
@@ -73,14 +74,15 @@ export function WarehouseLocationsPage({ data }: { data: WarehouseLocations }) {
         return <View><WarehouseDirectoryValue>{value ? balanceMoney(value.stockValue) : '—'}</WarehouseDirectoryValue>{unknownNote(value?.unknownCount ?? 0)}</View>;
       } }] : []),
     { key: 'actions', width: 80, cell: (location) => editable
-      ? <WarehouseRowIconButton icon="edit" label={`Редактировать: ${location.name}`} onPress={() => setEditing(location)} /> : null },
+      ? <WarehouseRowIconButton icon="edit" label={`Редактировать: ${location.name}`} onPress={() => setEditing({ id: location.id })} />
+      : <WarehouseDirectoryLink label="Открыть" accessibilityLabel={`Открыть: ${location.name}`} onPress={() => setEditing({ id: location.id })} translate /> },
   ];
   if (canReadCosts) columns[0].footer = unknownCount ? 'Известная стоимость' : 'Итого';
 
   return <View style={styles.surface}>
     <View style={[styles.content, styles.toolbar]}>
       <View style={styles.search}><WarehouseDirectorySearch label="Поиск склада" value={search} onChange={setSearch} /></View>
-      {editable ? <Button title="Добавить" size="md" onPress={() => setEditing('new')} /> : null}
+      {editable ? <Button title="Добавить" size="md" onPress={() => setEditing({})} /> : null}
     </View>
     {canReadCosts && valuation.isError ? <View style={styles.content}>
       <Text accessibilityRole="alert" style={styles.error}>Не удалось загрузить стоимость остатков.</Text>
@@ -97,32 +99,38 @@ export function WarehouseLocationsPage({ data }: { data: WarehouseLocations }) {
       </WarehouseDirectoryField>)}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     </View> : null}
-    {editable && editing ? <LocationEditor location={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} /> : null}
+    {editing ? editing.id && !editingLocation ? <WarehouseDirectoryUnavailable title="Склад недоступен" message="Склад не найден."
+      onClose={() => setEditing(null)} />
+      : <LocationEditor key={editing.id ?? 'new'} location={editingLocation} onClose={() => setEditing(null)} /> : null}
   </View>;
 }
 
 function LocationEditor({ location, onClose }: { location?: WarehouseLocation; onClose: () => void }) {
+  const { canAction, canEditSection } = usePermissions();
+  const editable = canEditSection('warehouse') && canAction('warehouseSettings');
   const { save } = useWarehouseLocationMutations();
   const wide = useWindowDimensions().width >= 640;
   const [name, setName] = useState(location?.name ?? '');
   const [address, setAddress] = useState(location?.address ?? '');
   const [error, setError] = useState('');
   const saving = React.useRef(false);
-  const dirty = name !== (location?.name ?? '') || address !== (location?.address ?? '');
+  const dirty = editable && (name !== (location?.name ?? '') || address !== (location?.address ?? ''));
+  const { markSaved } = useEditorDirty(dirty);
   function close() {
     if (saving.current) return;
     if (!dirty) return onClose();
-    Alert.alert('Закрыть без сохранения?', 'Изменения будут потеряны.', [
+    Alert.alert('Закрыть форму и отменить изменения?', '', [
       { text: 'Продолжить', style: 'cancel' },
-      { text: 'Закрыть', style: 'destructive', onPress: onClose },
+      { text: 'Закрыть', style: 'destructive', onPress: () => { markSaved(); onClose(); } },
     ]);
   }
   async function submit() {
-    if (!name.trim() || saving.current) return;
+    if (!editable || !name.trim() || saving.current) return;
     saving.current = true;
     setError('');
     try {
       await save.mutateAsync({ id: location?.id, name: name.trim(), address: address.trim() || null });
+      markSaved();
       onClose();
     } catch (cause) {
       setError(apiError(cause));
@@ -131,15 +139,15 @@ function LocationEditor({ location, onClose }: { location?: WarehouseLocation; o
     }
   }
 
-  return <WarehouseWorkspace title={location ? 'Редактировать склад' : 'Новый склад'} onClose={close}
-    footer={<Button title="Сохранить" loading={save.isPending} disabled={!name.trim() || !dirty} onPress={() => void submit()} />}>
+  return <WarehouseWorkspace title={location ? editable ? 'Редактирование склада' : 'Склад' : 'Новый склад'} onClose={close}
+    footer={editable ? <Button title="Сохранить" loading={save.isPending} disabled={!name.trim()} onPress={() => void submit()} /> : undefined}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Card style={styles.stack}>
         <WarehouseDirectoryField label="Название" wide={wide}>
-          <Field accessibilityLabel="Название" value={name} onChangeText={setName} maxLength={80} editable={!save.isPending} />
+          <Field accessibilityLabel="Название" value={name} onChangeText={setName} maxLength={80} editable={editable && !save.isPending} />
         </WarehouseDirectoryField>
         <WarehouseDirectoryField label="Адрес" wide={wide}>
-          <Field accessibilityLabel="Адрес" value={address} onChangeText={setAddress} maxLength={500} editable={!save.isPending}
+          <Field accessibilityLabel="Адрес" value={address} onChangeText={setAddress} maxLength={500} editable={editable && !save.isPending}
             multiline style={styles.multiline} />
         </WarehouseDirectoryField>
       </Card>

@@ -93,7 +93,7 @@ function RevisionComposition({ revision, isSet }: { revision: RecipeRevision; is
     </View> : null}
     {shared.length > 0 ? <View style={styles.stack}>
       {ownVariants.length > 0 ? <Text style={styles.title} translate>Общий состав</Text> : null}
-      <View style={styles.list}>{shared.map((item) => <IngredientRow key={(item.variantId ?? '') + ':' + item.ingredientId} item={item} />)}</View>
+      <View style={styles.list} accessibilityLabel="Ингредиенты прежнего состава">{shared.map((item) => <IngredientRow key={(item.variantId ?? '') + ':' + item.ingredientId} item={item} />)}</View>
     </View> : null}
     {ownVariants.map(({ id, name, ownRecipe }) => <View key={id} style={styles.stack}>
       <Text style={styles.title}>Состав варианта · {name ?? id}</Text>
@@ -102,7 +102,7 @@ function RevisionComposition({ revision, isSet }: { revision: RecipeRevision; is
         .map((item) => <IngredientRow key={item.ingredientId} item={item} showVariant={false} />)}</View>
       {ownRecipe?.instructions ? <Disclosure title="Технология приготовления"><Text style={styles.text}>{ownRecipe.instructions}</Text></Disclosure> : null}
     </View>)}
-    {revision.components?.length ? <View style={styles.list}>{revision.components.map((component) => <View key={component.id} style={styles.binding}>
+    {revision.components?.length ? <View style={styles.list} accessibilityLabel="Прежний состав сета">{revision.components.map((component) => <View key={component.id} style={styles.binding}>
       <View style={styles.flex}><Text style={styles.text}>{component.name ?? 'Блюдо · ID ' + component.dishId}</Text>
         {component.variantName || component.variantId ? <Text style={styles.muted}>{component.variantName ?? 'ID ' + component.variantId}</Text> : null}</View>
       <Text style={styles.text}>{component.quantity == null ? '—' : recipeQuantity(component.quantity, 'шт')}</Text>

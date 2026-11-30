@@ -9,26 +9,29 @@ import { colors, radius, spacing } from '@/theme';
 import { parseIsoDate } from '@/utils/calendarDate';
 import { warehouseLocalTime, warehouseTimingError, type WarehouseLocalTime, type WarehouseTiming } from '@/utils/warehouseTiming';
 
-export function WarehouseDateTimeField({ label, value, onChange, disabled, limitToToday = false }: {
+export function WarehouseDateTimeField({ label, value, onChange, disabled, limitToToday = false, dateLabel, timeLabel }: {
   label: string;
   value: WarehouseLocalTime;
   onChange: (value: WarehouseLocalTime) => void;
   disabled?: boolean;
   limitToToday?: boolean;
+  /** Accessible names of the two inputs, as the PWA aria-labels. */
+  dateLabel?: string;
+  timeLabel?: string;
 }) {
   const maximumDate = limitToToday ? parseIsoDate(warehouseLocalTime().date) ?? undefined : undefined;
   return <View style={styles.group}>
     <Text translate style={styles.label}>{label}</Text>
     <View style={styles.dateTime}>
       <DateField containerStyle={{ flex: 2 }} value={value.date} maximumDate={maximumDate} editable={!disabled}
-        style={styles.input} onChangeText={(date) => onChange({ ...value, date })} accessibilityLabel={`${label}: дата`} />
+        style={styles.input} onChangeText={(date) => onChange({ ...value, date })} accessibilityLabel={dateLabel ?? `${label}: дата`} />
       <Field containerStyle={{ flex: 1 }} style={styles.input} value={value.time} editable={!disabled}
         onChangeText={(text) => {
           const digits = text.replace(/\D/g, '').slice(0, 4);
           const time = digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
           onChange({ ...value, time });
         }}
-        placeholder="ЧЧ:ММ" keyboardType="number-pad" maxLength={5} accessibilityLabel={`${label}: время`} />
+        placeholder="ЧЧ:ММ" keyboardType="number-pad" maxLength={5} accessibilityLabel={timeLabel ?? `${label}: время`} />
     </View>
   </View>;
 }
@@ -38,6 +41,7 @@ const times = [
   { mode: 'past', title: 'На указанную дату' },
 ] as const;
 
+/** PWA InventoryTimingFields (inventory) or a dated operation with the two modes. */
 export function WarehouseTimingField({ label, value, onChange, disabled, inventory = false }: {
   label: string;
   value: WarehouseTiming;
@@ -45,10 +49,10 @@ export function WarehouseTimingField({ label, value, onChange, disabled, invento
   disabled?: boolean;
   inventory?: boolean;
 }) {
-  const error = warehouseTimingError(value);
+  const error = warehouseTimingError(value, undefined, !inventory);
   return <View style={styles.group}>
     <Text translate style={styles.label}>{label}</Text>
-    <View style={styles.segment}>
+    <View style={styles.segment} accessibilityLabel={inventory ? 'Время проверки остатков' : label}>
       {times.map(({ mode, title }, index) => {
         const selected = value.mode === mode;
         return <FastPressable key={mode} accessibilityRole="button" accessibilityState={{ selected, disabled }}
@@ -60,6 +64,8 @@ export function WarehouseTimingField({ label, value, onChange, disabled, invento
     </View>
     {value.mode === 'past' && <>
       <WarehouseDateTimeField label={inventory ? 'Дата и время подсчёта' : 'Дата и время операции'} value={value} limitToToday disabled={disabled}
+        dateLabel={inventory ? 'Дата фактического подсчёта' : 'Дата складской операции'}
+        timeLabel={inventory ? 'Время фактического подсчёта' : 'Время складской операции'}
         onChange={(dateTime) => onChange({ ...value, ...dateTime })} />
       <Text translate style={styles.hint}>{inventory
         ? 'Время Бишкека. Укажите момент, на который посчитали продукты.'

@@ -93,7 +93,7 @@ export function WarehouseWriteoffFileImport({ disabled, onBusy, onRead }: {
         <Text style={styles.muted} translate>Выберите фото, PDF или таблицу с наименованиями и количеством.</Text>
       </View>
       <View style={styles.actions}>
-        <Button title={reading ? 'Распознавание…' : 'Выбрать файл'} size="md" variant="secondary" disabled={disabled || reading} onPress={() => void read()} />
+        <Button title={reading ? 'Распознавание…' : 'Выбрать файл'} accessibilityLabel="Файл списания" size="md" variant="secondary" disabled={disabled || reading} onPress={() => void read()} />
         {reading ? <FastPressable accessibilityRole="button" onPress={() => active.current?.abort()} style={styles.cancel}>
           <Text style={styles.link} translate>Отменить</Text>
         </FastPressable> : null}

@@ -6,7 +6,7 @@ import { Text, TextInput } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Select, type SelectOption } from '@/components/Select';
-import { Button, Card } from '@/components/ui';
+import { Card } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { movementWorkbookUrl, useIngredients, useWarehouseReport, type WarehouseItemKind, type WarehouseLocation, type WarehouseMovementSummaryRow, type WarehouseReportFilter, type WarehouseReportMovementRow } from '@/services/api/warehouse';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -79,7 +79,7 @@ function MovementColumnHandle(props: {
     onPanResponderTerminate: () => current.current.onCancel(),
   }));
   return <View {...responder.panHandlers} style={styles.resizeHandle} accessible accessibilityRole="adjustable"
-    accessibilityLabel={'Изменить ширину столбца «' + props.label + '»'}
+    accessibilityLabel={'Ширина столбца «' + props.label + '»'}
     accessibilityValue={{ min: minWidth(props.column), max: maxWidth, now: props.width }}
     accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
     onAccessibilityAction={({ nativeEvent: { actionName } }) => {
@@ -102,10 +102,9 @@ const movementOptions: SelectOption<'' | 'true' | 'false'>[] = [
 ];
 
 function Pages({ page, total, pageSize, onChange }: { page: number; total: number; pageSize: number; onChange: (page: number) => void }) {
-  if (total <= pageSize && page === 1) return null;
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
-  return <View style={styles.pagination}>
-    <Text style={styles.muted}>{Math.min(total, (page - 1) * pageSize + 1)}–{Math.min(total, page * pageSize)} из {total}</Text>
+  return <View style={styles.pagination} accessibilityLabel="Страницы отчёта">
+    <Text style={styles.muted} translate={!total}>{total ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} из ${total}` : '0 строк'}</Text>
     <PageControl glyph="«" label="Первая страница" disabled={page <= 1} onPress={() => onChange(1)} />
     <PageControl glyph="‹" label="Предыдущая страница" disabled={page <= 1} onPress={() => onChange(page - 1)} />
     <Text style={styles.muted}>Страница {page} из {lastPage}</Text>
@@ -136,21 +135,23 @@ function Detail({ row, warehouseId, warehouseIds, from, to, onOpenJournal, onOpe
   onOpenJournal: () => void;
   onOpenSource: (row: WarehouseReportMovementRow) => void;
 }) {
-  const [page, setPage] = useState(1);
   const [open, setOpen] = useState({ incoming: true, outgoing: true });
   const [documents, setDocuments] = useState(false);
-  const report = useWarehouseReport({ view: 'movements', warehouseId, warehouseIds, ingredientId: row.ingredientId, from, to, page, pageSize: detailPageSize });
-  if (report.isPending) return <View style={styles.detail}><ActivityIndicator /></View>;
-  if (report.isError) return <View style={styles.detail}>
+  const report = useWarehouseReport({ view: 'movements', warehouseId, warehouseIds, ingredientId: row.ingredientId, from, to, page: 1, pageSize: detailPageSize });
+  if (report.isPending) return <View style={styles.detail} accessibilityLabel="Загрузка движений"><ActivityIndicator /></View>;
+  if (report.isError) return <View style={styles.detail} accessibilityRole="alert">
     <Text style={styles.error}>{apiError(report.error)}</Text>
-    <Button title="Повторить" variant="secondary" size="md" onPress={() => void report.refetch()} />
+    <FastPressable accessibilityRole="button" style={styles.linkControl} onPress={() => void report.refetch()}>
+      <Text style={styles.linkText} translate>Повторить загрузку</Text>
+    </FastPressable>
   </View>;
+  const groupsKnown = !!report.data.movementGroups;
   return <View style={styles.detail}>
-    <View style={styles.detailTable}>
+    {groupsKnown ? <View style={styles.detailTable} accessibilityLabel={`Сводка движения: ${row.name}`}>
     <View style={styles.detailRow}>
       <Text style={[styles.tableHeading, styles.documentName]} translate>Тип</Text>
       <Text style={[styles.tableHeading, styles.groupQuantity]} translate>Количество</Text>
-      <Text style={[styles.tableHeading, styles.groupCost]} translate>Себестоимость</Text>
+      <Text style={[styles.tableHeading, styles.groupCost]} translate accessibilityHint="Средняя себестоимость за единицу">Себестоимость</Text>
     </View>
     {movementSections.map(({ direction, title, types }) => {
       const groups = (report.data.movementGroups ?? []).filter((group) => group.direction === direction);
@@ -178,7 +179,7 @@ function Detail({ row, warehouseId, warehouseIds, from, to, onOpenJournal, onOpe
         ))}
       </Fragment>;
     })}
-    </View>
+    </View> : null}
     <View style={styles.journalActions}>
       <FastPressable accessibilityRole="button" accessibilityState={{ expanded: documents }}
         style={styles.linkControl} onPress={() => setDocuments(!documents)}>
@@ -189,9 +190,9 @@ function Detail({ row, warehouseId, warehouseIds, from, to, onOpenJournal, onOpe
         <Text style={styles.linkText} translate>Открыть журнал</Text>
       </FastPressable>
     </View>
-    {documents && <>
+    {(documents || !groupsKnown) && <>
       {report.data.rows.length > 0 ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
-        <View style={styles.documentTable}>
+        <View style={styles.documentTable} accessibilityLabel={`Документы движения: ${row.name}`}>
           <View style={styles.detailRow}>
             <Text style={[styles.tableHeading, styles.documentDate]} translate>Дата</Text>
             <Text style={[styles.tableHeading, styles.documentName]} translate>Документ</Text>
@@ -201,15 +202,17 @@ function Detail({ row, warehouseId, warehouseIds, from, to, onOpenJournal, onOpe
           {report.data.rows.map((movement) => <View key={movement.id} style={styles.detailRow}>
             <Text style={[styles.body, styles.documentDate]}>{movement.createdAt ? warehouseTimeDisplay(movement.createdAt) : '—'}</Text>
             <View style={styles.documentName}>
-              <MovementSourceLink movement={movement} fallback={movement.warehouseName} onOpen={() => onOpenSource(movement)} />
+              <MovementSourceLink movement={movement} fallback="" onOpen={() => onOpenSource(movement)} />
             </View>
             <Text style={[styles.body, styles.groupQuantity]}>{qty(movement.quantity, movement.unit)}</Text>
             <Text style={[styles.body, styles.groupCost]}>{price(movement.totalCost)}</Text>
           </View>)}
         </View>
       </ScrollView> : <Text style={styles.muted} translate>За этот период движений нет.</Text>}
-      <Pages page={page} total={report.data.totalRows} pageSize={detailPageSize} onChange={setPage} />
     </>}
+    {documents && report.data.totalRows > detailPageSize ? <Text style={styles.muted}>
+      <Text translate>Показаны последние</Text> {detailPageSize} <Text translate>из</Text> {report.data.totalRows}. <Text translate>Полный список — по ссылке выше.</Text>
+    </Text> : null}
   </View>;
 }
 
@@ -284,7 +287,7 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
       onChangeText={(value) => { setNameValue(value); refreshFilters(); }} /> : null}
   </View>;
 
-  return <Card style={styles.report}>
+  return <View accessibilityLabel="Отчёт по движению продуктов"><Card style={styles.report}>
     <WorkspaceHeaderActions>
       <WarehouseColumnButton columns={['name', ...columns]} available={['name', ...defaultColumns]} resetColumns={['name', ...defaultColumns]}
         label={(key) => columnOptions.find(({ value }) => value === key)?.label ?? 'Название'}
@@ -343,9 +346,11 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
     </View>
     {!rangeReady ? <Text style={[styles.muted, styles.empty]} translate>Укажите начало и конец периода.</Text>
       : report.isPending ? <View style={styles.empty}><ActivityIndicator color={colors.primary} /></View>
-      : report.isError ? <View style={styles.detail}>
+      : report.isError ? <View style={styles.detail} accessibilityRole="alert">
         <Text style={styles.error}>{apiError(report.error)}</Text>
-        <Button title="Повторить" variant="secondary" size="md" onPress={() => void report.refetch()} />
+        <FastPressable accessibilityRole="button" style={styles.linkControl} onPress={() => void report.refetch()}>
+          <Text style={styles.linkText} translate>Повторить загрузку</Text>
+        </FastPressable>
       </View> : <>
         <ScrollView horizontal={wide} scrollEnabled={wide && !resizing}>
           <View style={wide ? [styles.wideTable, { width: ['name', ...columns].reduce((total, column) => total + widthFor(column), 0) }] : styles.narrowTable}>
@@ -414,7 +419,7 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
     {journal && <WarehouseMovementJournal ingredientId={journal.ingredientId} ingredientName={journal.name}
       {...scope} locations={locations} initialPeriod={period} initialCustom={custom} onClose={() => setJournal(null)} />}
     {source && <MovementSourcePage movement={source} locations={locations} onClose={() => setSource(null)} />}
-  </Card>;
+  </Card></View>;
 }
 
 const styles = StyleSheet.create({

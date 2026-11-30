@@ -3,6 +3,7 @@ import { gridLayout, type terminalColumns } from '@/lib/layout';
 import React, { memo, useCallback, useMemo, useState } from 'react';
 import { Image, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
+import { useT } from '@/lib/i18n';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { FastPressable } from '@/components/FastPressable';
@@ -695,6 +696,7 @@ function VariantSheet({
   onClose: () => void;
   onAdd: (variant: DishVariant) => void;
 }) {
+  const t = useT();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const lastDishRef = React.useRef(dish);
   if (dish) lastDishRef.current = dish;
@@ -723,7 +725,8 @@ function VariantSheet({
         <Button title="Добавить" onPress={() => selected && onAdd(selected)} disabled={!selected} style={{ borderRadius: radius.sm }} />
       }
     >
-      <SheetScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={false} contentContainerStyle={styles.variantList}>
+      <SheetScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={false} contentContainerStyle={styles.variantList}
+        accessibilityRole="radiogroup" accessibilityLabel={t('Выбор варианта')}>
         {variants.map((v) => {
           const isSel = v.id === selectedId;
           // Цена варианта с учётом скидки блюда (как в PWA VariantPickerSheet).
@@ -732,6 +735,8 @@ function VariantSheet({
           return (
             <FastPressable
               key={v.id}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: isSel, disabled: !!isOutOfStock }}
               disabled={isOutOfStock}
               onPress={() => setSelectedId(v.id)}
               style={[styles.variant, isSel && styles.variantSel, isOutOfStock && styles.variantDisabled]}

@@ -15,10 +15,11 @@ import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, spacing } from '@/theme';
 import { shareCsv } from '@/screens/admin/print';
 import { WarehouseMultiSelect } from '@/screens/admin/WarehouseMultiSelect';
+import { WarehouseRowMenu } from '@/screens/admin/WarehouseUiKit';
 import { useTrashedFinanceAccounts, useFinanceWrites, type FinanceAccount, type FinanceCategory, type FinanceData, type FinanceEntry } from './api';
 import { AccountForm, ArchiveAccountForm, CategoryForm, RemoveCategoryForm, ReverseTransactionForm,
   TransactionCommentForm, TransactionForm } from './Forms';
-import { FinanceLine, FinanceQueryError, financeStyles } from './components';
+import { FinanceLine, FinanceQueryError, RegisterFilter, financeStyles } from './components';
 import { TransactionCell } from './TransactionCell';
 import { entryCategoryLabel, entryLabel, entryLabels, financeDateTime, financeDay, financeLocalTime, financeMoney } from './format';
 import { categoryAccepts, categoryAncestors, categoryChoices, choice, isAutomaticFeeCategory } from './rules';
@@ -219,7 +220,9 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
                               ? { id: row.id, categoryId: value || null } : { id: row.id, note: value })} />
                         </View>;
                       }
-                      return <FastPressable key={key} onPress={() => open(row.id)} style={[styles.cell, { width }]}>
+                      return <FastPressable key={key} onPress={() => open(row.id)} style={[styles.cell, { width }]}
+                        accessibilityLabel={key === 'balance' && row.balanceAfter != null
+                          ? `Баланс счёта «${accounts.get(row.accountId) ?? '—'}» после транзакции: ${values.balance}` : undefined}>
                         <Text numberOfLines={2} style={[
                           key === 'amount' ? [styles.numeric, styles.value, amount < 0 && styles.negative]
                             : key === 'balance' ? [styles.numeric, styles.value, (row.balanceAfter ?? 0) < 0 && styles.negative]
@@ -236,8 +239,8 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
                           onPress={() => open(row.id)} style={styles.rowIcon}>
                           <Text style={styles.link} translate>Открыть</Text>
                         </FastPressable>}
-                      {row.reversible ? <RowIcon icon="trash" danger label={'Удалить транзакцию ' + (row.note || financeDateTime(row.occurredAt))}
-                        onPress={() => open(row.id, 'reverse')} /> : null}
+                      {row.reversible ? <WarehouseRowMenu label={row.note || financeDateTime(row.occurredAt)}
+                        actions={[{ label: 'Удалить', danger: true, onAction: () => open(row.id, 'reverse') }]} /> : null}
                     </View>
                   </View>
                 );
@@ -252,6 +255,9 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
         {entry ? <TransactionDetail entry={entry} accounts={accounts} categoryName={entry.categoryId ? categoriesById.get(entry.categoryId)?.name : undefined}
           onEdit={() => setEditing('edit')} onReverse={() => setEditing('reverse')}
           onOpenPurchase={canOpenPurchase && onOpenPurchase ? onOpenPurchase : undefined} /> : null}
+      </BottomSheet>
+      <BottomSheet visible={!!selected && !entry} title="Транзакция недоступна" onClose={() => { setSelected(''); setEditing(null); }}>
+        <Text accessibilityRole="alert" style={financeStyles.muted} translate>Проверьте период или права доступа к транзакции.</Text>
       </BottomSheet>
       {entry && editing === 'edit' && entry.detailsEditable ? <TransactionForm key={entry.id} entry={entry} data={data}
         onClose={() => setEditing(null)} onComplete={() => { setEditing(null); setSelected(''); }} /> : null}
@@ -324,9 +330,11 @@ export function AccountDirectory({ data, onOpenCashFlow }: { data: FinanceData; 
     <View style={financeStyles.stack}>
       <View style={financeStyles.toolbar}>
         <Field accessibilityLabel="Быстрый поиск" placeholder="Быстрый поиск" value={search} onChangeText={setSearch} containerStyle={styles.search} />
-        <Select title="Тип счёта" value={type} onChange={setType} options={[
-          { value: '', label: 'Все счета' }, { value: 'cash', label: 'Наличные' }, { value: 'noncash', label: 'Безналичные' },
-        ]} />
+        <RegisterFilter active={!!type}>
+          <Select title="Тип счёта" value={type} onChange={setType} options={[
+            { value: '', label: 'Все счета' }, { value: 'cash', label: 'Наличные' }, { value: 'noncash', label: 'Безналичные' },
+          ]} />
+        </RegisterFilter>
       </View>
       {data.canManage ? <View style={financeStyles.toolbar}>
         <Button icon="trash" title="Корзина" size="md" variant="secondary" onPress={() => setTrashOpen(true)} />
@@ -357,7 +365,7 @@ export function AccountDirectory({ data, onOpenCashFlow }: { data: FinanceData; 
                   <Text style={styles.link}>→</Text>
                 </FastPressable> : null}
                 {data.canManage && !account.isDefault && !account.isCollection
-                  ? <RowIcon icon="trash" danger label={'Удалить ' + account.name} onPress={() => setArchive(account)} /> : null}
+                  ? <WarehouseRowMenu label={account.name} actions={[{ label: 'Удалить', danger: true, onAction: () => setArchive(account) }]} /> : null}
               </View> : null}
             </View>
           </View>
@@ -379,13 +387,14 @@ function AccountTrash({ onClose }: { onClose: () => void }) {
       <SheetScrollView contentContainerStyle={financeStyles.body}>
         {trash.isPending ? <Loading /> : null}
         {trash.isError ? <FinanceQueryError error={trash.error} retry={() => void trash.refetch()} /> : null}
+        {trash.isSuccess ? <Text style={financeStyles.heading} translate>Удалённые счета</Text> : null}
         {trash.isSuccess && !trash.data.length ? <EmptyState text="Корзина счетов пуста" /> : null}
         {trash.data?.map((account) => (
           <View style={financeStyles.card} key={account.id}>
             <FinanceLine label={account.name} value={financeMoney(account.balance)} />
             <Text style={financeStyles.muted} translate>{account.type === 'cash' ? 'Наличные' : 'Безналичный счёт'}</Text>
             <FinanceLine label="Дата удаления" value={financeDateTime(account.archivedAt)} />
-            <Button size="md" title="Восстановить" variant="secondary" disabled={restoreAccount.isPending}
+            <Button size="md" title="Восстановить" accessibilityLabel={'Восстановить ' + account.name} variant="secondary" disabled={restoreAccount.isPending}
               onPress={() => restoreAccount.mutate(account.id)} />
           </View>
         ))}
@@ -432,10 +441,12 @@ export function CategoryDirectory({ data }: { data: FinanceData }) {
     <View style={financeStyles.stack}>
       <View style={financeStyles.toolbar}>
         <Field accessibilityLabel="Быстрый поиск" placeholder="Быстрый поиск" value={search} onChangeText={setSearch} containerStyle={styles.search} />
-        <Select title="Тип категории" value={kind} onChange={setKind} options={[
-          { value: '', label: 'Все категории' }, { value: 'income', label: 'Доходы' }, { value: 'expense', label: 'Расходы' },
-          { value: 'both', label: 'Доходы и расходы' },
-        ]} />
+        <RegisterFilter active={!!kind}>
+          <Select title="Тип категории" value={kind} onChange={setKind} options={[
+            { value: '', label: 'Все категории' }, { value: 'income', label: 'Доходы' }, { value: 'expense', label: 'Расходы' },
+            { value: 'both', label: 'Доходы и расходы' },
+          ]} />
+        </RegisterFilter>
         {data.canManage ? <Button title="Добавить категорию" size="md" onPress={() => setEditor('new')} /> : null}
       </View>
       {setCategoryVisibility.isError ? <Text accessibilityRole="alert" style={financeStyles.error}>{apiError(setCategoryVisibility.error)}</Text> : null}
@@ -451,7 +462,7 @@ export function CategoryDirectory({ data }: { data: FinanceData }) {
             <View style={styles.listRow} key={category.id}>
               <View style={[financeStyles.row, { paddingLeft: Math.min(depth, 4) * spacing.lg }]}>
                 {hasChildren && !filtered ? (
-                  <FastPressable accessibilityRole="button" accessibilityLabel={(open ? 'Свернуть ' : 'Развернуть ') + category.name}
+                  <FastPressable accessibilityRole="button" accessibilityLabel={(open ? 'Свернуть ' : 'Раскрыть ') + category.name}
                     accessibilityState={{ expanded: open }} hitSlop={8} style={styles.expander}
                     onPress={() => setExpanded((items) => items.includes(category.id)
                       ? items.filter((item) => item !== category.id) : [...items, category.id])}>
@@ -461,7 +472,8 @@ export function CategoryDirectory({ data }: { data: FinanceData }) {
                 <Text style={[financeStyles.label, financeStyles.grow]}>{category.name}</Text>
                 {data.canManage ? <View style={styles.actions}>
                   <RowIcon icon="pencil" label={'Редактировать ' + category.name} onPress={() => setEditor(category)} />
-                  {!automaticFee ? <RowIcon icon="trash" danger label={'Удалить ' + category.name} onPress={() => setRemove(category)} /> : null}
+                  {!automaticFee ? <WarehouseRowMenu label={category.name}
+                    actions={[{ label: 'Удалить', danger: true, onAction: () => setRemove(category) }]} /> : null}
                 </View> : null}
               </View>
               <FinanceLine label="Допустимые транзакции" value={categoryType[category.kind]} />

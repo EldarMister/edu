@@ -428,6 +428,8 @@ function LongestDishesModal({
   onClose: () => void;
 }) {
   const s = usePagedSearch(dishes);
+  // PWA KitchenStats full table; phones keep abbreviated headers so the six columns stay readable.
+  const wide = useWindowDimensions().width >= 640;
   return (
     <DetailModalShell title={title} subtitle={periodLabel} onClose={onClose}>
       <View style={styles.searchWrap}>
@@ -441,14 +443,23 @@ function LongestDishesModal({
       </View>
       <SheetScrollView contentContainerStyle={styles.modalScroll} showsVerticalScrollIndicator={false}>
         <MiniTable
-          columns={[
+          columns={wide ? [
+            { label: 'Блюдо' },
+            { label: 'Среднее время', align: 'right' },
+            { label: 'Мин. время', align: 'right' },
+            { label: 'Макс. время', align: 'right' },
+            { label: 'Кол-во', align: 'right' },
+            { label: 'Выручка', align: 'right' },
+          ] : [
             { label: 'Блюдо' },
             { label: 'Ср.', align: 'right' },
             { label: 'Мин.', align: 'right' },
             { label: 'Макс.', align: 'right' },
             { label: 'Кол-во', align: 'right' },
           ]}
-          rows={s.rows.map((x) => [x.name, minutes(x.avgMin), minutes(x.minMin), minutes(x.maxMin), `${x.count}`])}
+          rows={s.rows.map((x) => wide
+            ? [x.name, minutes(x.avgMin), minutes(x.minMin), minutes(x.maxMin), `${x.count} шт`, money(x.revenue)]
+            : [x.name, minutes(x.avgMin), minutes(x.minMin), minutes(x.maxMin), `${x.count}`])}
           empty="Ничего не найдено"
         />
       </SheetScrollView>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { usePermissions } from '@/hooks/usePermissions';
 import { WarehouseDocumentRegister, type DocumentRegisterScope } from './WarehouseDocumentRegister';
+import { DocumentSheet } from './WarehouseDocumentsTab';
 import { WarehouseTransferForm } from './WarehouseTransferForm';
 
 export function WarehouseTransfersTab(scope: DocumentRegisterScope) {
@@ -17,7 +18,8 @@ export function WarehouseTransfersTab(scope: DocumentRegisterScope) {
       canCreate={canTransfer} onCreate={locations.length > 1 ? () => setCreating(true) : undefined}
       onOpen={setOpen} onCopy={canTransfer && locations.length > 1 ? setCopy : undefined} canExport={canAction('exportReports')} />
     {creating ? <WarehouseTransferForm source={source} locations={locations} onClose={() => setCreating(false)} /> : null}
-    {open ? <WarehouseTransferForm key={open} documentId={open} locations={locations} onClose={() => setOpen(undefined)} /> : null}
+    {open ? <DocumentSheet key={open} id={open} locations={locations} onClose={() => setOpen(undefined)}
+      onCopyTransfer={canTransfer && locations.length > 1 ? (id) => { setOpen(undefined); setCopy(id); } : undefined} /> : null}
     {copy ? <WarehouseTransferForm key={'copy-' + copy} copyDocumentId={copy} locations={locations} onClose={() => setCopy(undefined)} /> : null}
   </>;
 }

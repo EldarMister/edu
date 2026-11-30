@@ -32,13 +32,22 @@ const FADE_MS = 260;
 export function ShiftRequiredScreen({
   onBusyChange,
   bottomSafe = true,
+  startShift: startStaffShift,
+  request: requestStatus,
+  idleSubtitle = TEXT.idle.subtitle,
 }: {
   onBusyChange: (busy: boolean) => void;
   bottomSafe?: boolean;
+  /** PWA WorkShiftGate passes its own /staff/shifts/start request; the waiter uses /waiter/shifts/start. */
+  startShift?: () => Promise<object | null>;
+  request?: 'pending' | 'rejected';
+  /** PWA idleSubtitle: «Начните смену, чтобы приступить к работе.» outside the terminal. */
+  idleSubtitle?: string;
 }) {
   const [phase, setPhase] = React.useState<ShiftAnimState>('idle');
   const startShift = useStartShift();
-  const request = useShiftStartRequest(true);
+  const ownRequest = useShiftStartRequest(!startStaffShift);
+  const request = { data: startStaffShift ? (requestStatus ? { status: requestStatus } : null) : ownRequest.data };
   const pushToast = useNotifications((s) => s.push);
 
   const fade = React.useRef(new Animated.Value(1)).current;
@@ -67,8 +76,8 @@ export function ShiftRequiredScreen({
     onBusyChange(true);
     setPhase('loading');
     const startedAt = Date.now();
-    startShift.mutate(undefined, {
-      onSuccess: (shift) => {
+    const handlers = {
+      onSuccess: (shift: object | null) => {
         if (!shift) {
           setPhase('idle');
           onBusyChange(false);
@@ -80,7 +89,7 @@ export function ShiftRequiredScreen({
           setPhase('success');
         }, remaining);
       },
-      onError: (err) => {
+      onError: (err: unknown) => {
         if (successTimerRef.current) {
           clearTimeout(successTimerRef.current);
           successTimerRef.current = null;
@@ -93,7 +102,9 @@ export function ShiftRequiredScreen({
           at: new Date().toISOString(),
         });
       },
-    });
+    };
+    if (startStaffShift) startStaffShift().then(handlers.onSuccess, handlers.onError);
+    else startShift.mutate(undefined, handlers);
   };
 
   const onStart = () => {
@@ -107,7 +118,7 @@ export function ShiftRequiredScreen({
   const waiting = phase === 'idle' && request.data?.status === 'pending';
   const title = waiting ? 'Ожидается подтверждение' : TEXT[phase].title;
   const subtitle = waiting ? 'Запрос отправлен ответственному за смены.' : phase === 'idle' && request.data?.status === 'rejected'
-    ? 'Запрос отклонён. Можно отправить его снова.' : TEXT[phase].subtitle;
+    ? 'Запрос отклонён. Можно отправить его снова.' : phase === 'idle' ? idleSubtitle : TEXT[phase].subtitle;
 
   return (
     <SafeAreaView style={styles.safe} edges={bottomSafe ? ['bottom'] : []}>
@@ -116,7 +127,7 @@ export function ShiftRequiredScreen({
         <View style={styles.content}>
           <ShiftStartAnimation state={phase} />
           <Text style={styles.title} translate>{title}</Text>
-          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+          {subtitle ? <Text style={styles.subtitle} translate>{subtitle}</Text> : null}
         </View>
 
         {/* Кнопка в нижней части экрана */}

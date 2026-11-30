@@ -138,7 +138,7 @@ export function OrderRefundForm({ order, mode, onClose }: { order: Order; mode: 
   return (
     <BottomSheet visible onClose={() => { if (!mutation.isPending) onClose(); }} title={label}
       draggable={!mutation.isPending} maxHeight="92%"
-      footer={<Button title={label} disabled={!canSubmit} loading={mutation.isPending} onPress={() => void submit()} />}>
+      footer={<View style={styles.footerRow}><Button title="Отмена" variant="secondary" disabled={mutation.isPending} onPress={onClose} style={styles.footerButton} /><Button title={mutation.isPending ? 'Сохраняем…' : label} disabled={!canSubmit} onPress={() => void submit()} style={styles.footerButton} /></View>}>
       <SheetScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.stack}>
         <View style={styles.group}>
           <Text style={styles.strong} translate>Что вернуть</Text>
@@ -231,6 +231,8 @@ export function ReviewOrderRefund({ refund, onClose }: { refund: OrderRefund; on
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.md, paddingBottom: spacing.sm },
+  footerRow: { flexDirection: 'row', gap: spacing.sm },
+  footerButton: { flex: 1 },
   group: { gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   amountCard: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },

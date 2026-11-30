@@ -9,6 +9,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { colors, radius, softShadow, spacing, useThemeColors } from '@/theme';
 import { dishUnitPrice, money } from '@/utils/format';
+import { useT } from '@/lib/i18n';
 import type { Dish } from '@/types';
 
 const BASE_DIAL_MAX = 1000;
@@ -55,6 +56,7 @@ export function WeightPickerSheet({
   onClose: () => void;
   onAdd: (amount: number) => void;
 }) {
+  const t = useT();
   const { width, height } = useWindowDimensions();
   const palette = useThemeColors();
   const dialSize = Math.max(0, Math.min(width, 448) - 140);
@@ -157,7 +159,7 @@ export function WeightPickerSheet({
             <Text style={styles.title} translate>Весовой</Text>
             <Text style={styles.subtitle} translate>{measure === 'volume' ? 'Выберите объём' : 'Выберите вес'}</Text>
           </View>
-          <FastPressable onPress={onClose} hitSlop={8} style={styles.closeButton}>
+          <FastPressable onPress={onClose} hitSlop={8} style={styles.closeButton} accessibilityRole="button" accessibilityLabel={t('Закрыть')}>
             <PwaIcon name="close" size={23} color="#334155" strokeWidth={2} />
           </FastPressable>
         </View>
@@ -169,7 +171,8 @@ export function WeightPickerSheet({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.dialRow}>
+        {/* PWA WeightPickerSheet: dialog «Выбор веса». */}
+        <View style={styles.dialRow} accessibilityLabel={t('Выбор веса')}>
           <View style={[styles.steps, styles.leftSteps]}>
             <Step label="−50" disabled={amount === 0} onPress={() => setAmount((value) => clampAmount(value - 50))} />
             <Step label="−100" disabled={amount === 0} onPress={() => setAmount((value) => clampAmount(value - 100))} />
@@ -224,6 +227,7 @@ export function WeightPickerSheet({
             {editing ? (
               <TextInput
                 autoFocus
+                accessibilityLabel={measure === 'volume' ? t('Объём в миллилитрах') : t('Вес в граммах')}
                 value={input}
                 onChangeText={setInput}
                 onBlur={commitInput}
@@ -235,6 +239,8 @@ export function WeightPickerSheet({
             ) : (
               <FastPressable
                 style={styles.editHitbox}
+                accessibilityRole="button"
+                accessibilityLabel={`${t(measure === 'volume' ? 'Изменить объём' : 'Изменить вес')}: ${amount} ${measure === 'volume' ? t('миллилитров') : t('грамм')}`}
                 onPress={() => {
                   setInput(String(amount));
                   setEditing(true);

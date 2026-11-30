@@ -5,6 +5,7 @@ import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { Alert, Text } from '@/components/typography';
+import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, Field } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -20,6 +21,8 @@ import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { documentQuantity } from '@/utils/warehouseDocumentForm';
 import { documentStockShortages } from '@/utils/warehouseStockShortages';
 import { WarehouseDocumentStockWarnings } from './WarehouseDocumentStockWarnings';
+import { DocumentSheet } from './WarehouseDocumentsTab';
+import { WarehouseDocumentProductPicker } from './WarehouseDocumentProductPicker';
 
 export interface WarehouseSupplierReturnFormProps {
   documentId?: string;
@@ -46,7 +49,18 @@ function formSignature(warehouseId: string, purchaseId: string, note: string, ro
   return JSON.stringify([warehouseId, purchaseId, note, rows.filter(({ ingredientId, quantity }) => ingredientId || quantity).map(({ ingredientId, unit, quantity }) => [ingredientId, unit, quantity])]);
 }
 
+/** PWA StartDocumentModal for returns; a saved return opens in the shared document page (PWA StockDocumentModal). */
 export function WarehouseSupplierReturnForm(props: WarehouseSupplierReturnFormProps) {
+  if (props.documentId) return <SavedSupplierReturn {...props} documentId={props.documentId} />;
+  return <NewSupplierReturn {...props} />;
+}
+
+function SavedSupplierReturn({ documentId, locations, onClose }: WarehouseSupplierReturnFormProps & { documentId: string }) {
+  const query = useWarehouseLocations(!locations?.length);
+  return <DocumentSheet id={documentId} locations={locations?.length ? locations : query.data?.locations ?? []} onClose={onClose} />;
+}
+
+function NewSupplierReturn(props: WarehouseSupplierReturnFormProps) {
   const { canAction } = usePermissions();
   const allowed = canAction('warehouseReceive') && canAction('warehouseCosts');
   const document = useStockDocument(props.documentId ?? '');
@@ -131,6 +145,7 @@ function SupplierReturnFields({
   const [savedSignature, setSavedSignature] = useState(() => formSignature(warehouseId, purchaseId, note, rows));
   const [requestKey] = useState(() => randomUUID());
   const [error, setError] = useState('');
+  const [attempted, setAttempted] = useState(false);
   const [showReverse, setShowReverse] = useState(false);
   const [reverseReason, setReverseReason] = useState('');
   const working = useRef(false);
@@ -151,6 +166,7 @@ function SupplierReturnFields({
   const selectedIds = new Set(rows.flatMap(({ ingredientId }) => ingredientId ? [ingredientId] : []));
   const openOptions = [...candidates.values()].filter(({ ingredient, remainingBase }) => remainingBase > 0 && !selectedIds.has(ingredient.id));
   const dirty = formSignature(warehouseId, purchaseId, note, rows) !== savedSignature;
+  const { markSaved } = useEditorDirty(dirty);
   const stale = !!incoming && !!document && incoming.revision > document.revision;
   const formReady = !!warehouseId && purchaseMatches && ingredients.isSuccess && !ingredients.isError && !purchase.isError && values.errors.size === 0;
   const total = values.items.length === values.amounts.size && !values.errors.size
@@ -176,11 +192,7 @@ function SupplierReturnFields({
 
   function close() {
     if (working.current) return;
-    if (!dirty) return onClose();
-    Alert.alert('Есть несохранённые изменения', 'Выйти без сохранения?', [
-      { text: 'Продолжить', style: 'cancel' },
-      { text: 'Выйти', style: 'destructive', onPress: onClose },
-    ]);
+    confirmEditorNavigation(onClose);
   }
 
   function changePurchase(id: string) {
@@ -202,6 +214,7 @@ function SupplierReturnFields({
   }
 
   async function save(post: boolean) {
+    setAttempted(true);
     if (working.current || !editable || !formReady || stale || (post && !values.items.length)) return;
     working.current = true;
     setError('');
@@ -209,7 +222,8 @@ function SupplierReturnFields({
       const input = { items: values.items, note: note.trim(), finalize: post ? 'post' as const : undefined };
       const saved = document ? await mutations.save.mutateAsync({ id: document.id, revision: document.revision, ...input })
         : await mutations.create.mutateAsync({ kind: 'supplier_return', warehouseId, sourcePurchaseId: purchaseId, requestKey, ...input });
-      notify({ type: 'success', message: post ? 'Возврат проведён' : 'Черновик сохранён', at: new Date().toISOString() });
+      markSaved();
+      notify({ type: 'success', message: saved.status === 'posted' ? 'Документ проведён' : saved.status === 'submitted' ? 'Документ отправлен на утверждение' : 'Черновик сохранён', at: new Date().toISOString() });
       if (post || !document) onClose();
       else adopt(saved);
     } catch (cause) {
@@ -272,15 +286,20 @@ function SupplierReturnFields({
           </View> : <ValueField label="Склад" value={warehouseName} />}
           {editable && !document && !initialReturnRows ? <View style={styles.field}>
             <Text style={styles.label}>Исходная поставка</Text>
-            <Select title="Исходная поставка" placeholder="Выберите поставку" searchable value={purchaseId}
-              options={purchaseOptions} disabled={busy || !warehouseId} onChange={(id) => { if (id !== purchaseId) changePurchase(id); }} />
+            <Select title="Исходная поставка" placeholder={purchases.isPending ? 'Загрузка поставок…' : 'Выберите поставку'} searchable value={purchaseId}
+              options={purchaseOptions} disabled={busy || !warehouseId || purchases.isPending || purchases.isError} onChange={(id) => { if (id !== purchaseId) changePurchase(id); }} />
+            {attempted && !purchaseId ? <Text style={styles.error} translate>Выберите исходную поставку.</Text> : null}
+            {purchases.isError ? <View style={styles.field}>
+              <Text accessibilityRole="alert" style={styles.error} translate>Не удалось загрузить поставки.</Text>
+              <FastPressable accessibilityRole="button" onPress={() => void purchases.refetch()}><Text style={styles.link} translate>Повторить загрузку</Text></FastPressable>
+            </View> : null}
+            {purchases.isSuccess && !purchases.data?.length ? <Text style={styles.label} translate>На этом складе пока нет проведённых поставок.</Text> : null}
           </View> : <ValueField label="Исходная поставка" value={purchase.data ? purchaseLabel(purchase.data) : '—'} />}
           {editable ? <Field label="Комментарий" multiline style={styles.note} value={note} onChangeText={setNote} maxLength={1000} editable={!busy && !stale} />
             : note ? <ValueField label="Комментарий" value={note} /> : null}
         </Card>
         {locationError != null ? <QueryError error={locationError} onRetry={refreshLocations} /> : null}
-        {editable && (purchase.isLoading || purchases.isLoading && !purchaseId || ingredients.isLoading) ? <ActivityIndicator color={colors.primary} /> : null}
-        {editable && !purchaseId && purchases.isError ? <QueryError error={purchases.error} onRetry={() => void purchases.refetch()} /> : null}
+        {editable && (purchase.isLoading || ingredients.isLoading) ? <Text style={styles.label} accessibilityRole="text" translate>Загрузка продуктов…</Text> : null}
         {editable && purchase.isError ? <QueryError error={purchase.error} onRetry={() => void purchase.refetch()} /> : null}
         {editable && ingredients.isError ? <QueryError error={ingredients.error} onRetry={() => void ingredients.refetch()} /> : null}
         {editable && purchase.data && !purchaseMatches ? <Text style={styles.error}>Выберите проведённую поставку для этого склада.</Text> : null}
@@ -306,8 +325,10 @@ function SupplierReturnFields({
             return <View key={row.key} style={styles.line}>
               <View style={styles.row}>
                 <View style={styles.flex}>
-                  {initialReturnRows ? <Text style={styles.value}>{row.name}</Text> : <Select searchable title="Продукт возврата" placeholder="Выберите продукт…" value={row.ingredientId} options={options}
-                    disabled={busy || stale || !purchaseMatches || !ingredients.isSuccess} onChange={(id) => {
+                  {initialReturnRows ? <Text style={styles.value}>{row.name}</Text> : <WarehouseDocumentProductPicker label="Продукт документа" value={row.ingredientId}
+                    options={options.map((option) => ({ id: option.value, name: option.label, detail: option.detail, disabled: option.disabled }))} fallbackName={row.name}
+                    disabled={busy || stale || !purchaseMatches} loading={ingredients.isPending && !!purchaseId} loadError={ingredients.isError ? 'Не удалось загрузить продукты.' : undefined}
+                    onRetry={() => void ingredients.refetch()} onChange={(id) => {
                       const candidate = candidates.get(id);
                       if (id !== row.ingredientId && candidate && candidate.remainingBase > 0) updateRow(row.key, {
                         ingredientId: id, name: candidate.ingredient.name, unit: candidate.ingredient.displayUnit, quantity: '',
@@ -341,6 +362,8 @@ function SupplierReturnFields({
         </Card>
         <WarehouseDocumentStockWarnings shortages={shortages} />
         {editable && showLineErrors && !openOptions.length && !selectedIds.size ? <Text style={styles.label} translate>Все продукты этой поставки уже возвращены.</Text> : null}
+        {editable && attempted && purchaseMatches && !values.items.length && !values.errors.size
+          ? <Text style={styles.error} translate>{initialReturnRows ? 'Укажите количество для возврата.' : 'Добавьте хотя бы один продукт.'}</Text> : null}
         {editable ? <Text style={styles.label}>«Сохранить» проведёт документ и уменьшит остаток. Черновик сохраняет данные без изменения остатков.</Text> : null}
         {!editable && showCosts && document ? <Text style={styles.total}>
           Итого{': '}{document.varianceValue == null ? 'стоимость неизвестна' : balanceMoney(Math.abs(document.varianceValue))}

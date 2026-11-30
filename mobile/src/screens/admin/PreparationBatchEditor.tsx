@@ -6,7 +6,8 @@ import { DateField } from '@/components/DateField';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
-import { Alert, Text } from '@/components/typography';
+import { Text } from '@/components/typography';
+import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -85,11 +86,12 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
   })) : undefined;
   const canProduce = recipe.items.length > 0 && recipe.mode !== 'virtual' && canAction('warehouseProduce');
   const hasExpiry = !!(expiry.date || expiry.time);
-  const validExpiry = !hasExpiry || (!!expiresAt && Date.parse(expiresAt) > Date.now());
+  const futureExpiry = !expiresAt || Date.parse(expiresAt) > Date.now();
   const valid = canProduce && !!warehouse && positive(actualOutput) && positive(plannedOutput) &&
-    (items?.every((item) => positive(item.quantity)) ?? true) && validExpiry;
+    (items?.every((item) => positive(item.quantity)) ?? true) && futureExpiry;
   const dirty = warehouseId !== (initialWarehouse?.id ?? '') || quantity !== String(recipe.outputQuantity) ||
     !!planned || unit !== recipe.outputUnit || !!batchNumber || !!comment || hasExpiry || overridden;
+  const { markSaved } = useEditorDirty(dirty || produce.isPending);
 
   function changeUnit(next: UnitCode) {
     const ratio = factor(unit) / factor(next);
@@ -101,26 +103,23 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
 
   function close() {
     if (submitting.current) return;
-    if (!dirty) { onClose(); return; }
-    Alert.alert('Закрыть без сохранения?', 'Введённые данные будут потеряны.', [
-      { text: 'Продолжить', style: 'cancel' },
-      { text: 'Закрыть', style: 'destructive', onPress: onClose },
-    ]);
+    confirmEditorNavigation(onClose);
   }
 
   function openBatch(id: string) {
     if (!onBatch || submitting.current) return;
-    if (!dirty) { onBatch(id); return; }
-    Alert.alert('Открыть партию?', 'Введённые данные будут потеряны.', [
-      { text: 'Продолжить редактирование', style: 'cancel' },
-      { text: 'Открыть', onPress: () => onBatch(id) },
-    ]);
+    confirmEditorNavigation(() => onBatch(id));
   }
 
   async function submit() {
-    if (submitting.current || !valid) return;
-    submitting.current = true;
+    if (submitting.current) return;
     setError('');
+    if (hasExpiry && !expiresAt) {
+      setError('Укажите дату и время окончания срока годности.');
+      return;
+    }
+    if (!valid) return;
+    submitting.current = true;
     try {
       const batch = await produce.mutateAsync({
         id: recipe.id, warehouseId, quantity: actualOutput, plannedQuantity: plannedOutput, unit, requestKey,
@@ -132,6 +131,7 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
           : 'Партия готова',
         at: new Date().toISOString(),
       });
+      markSaved();
       if (onProduced) onProduced(batch.batchId);
       else onClose();
     } catch (failure) {
@@ -144,7 +144,7 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
   const footer = canProduce ? <View style={styles.footer}>
     <Text style={styles.muted}>{`Выход: ${qty(Number.isFinite(actualOutput) ? actualOutput : 0, unitLabel(unit))}`}</Text>
     <View style={styles.actions}>
-      <Button title="Провести производство" size="md" loading={produce.isPending} disabled={!valid} onPress={() => void submit()} />
+      <Button title="Провести производство" size="md" loading={produce.isPending} disabled={!valid && !(hasExpiry && !expiresAt)} onPress={() => void submit()} />
       <Button title="Отмена" variant="secondary" size="md" disabled={produce.isPending} onPress={close} />
     </View>
   </View> : null;
@@ -200,7 +200,7 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
                     value={expiry.time} onChangeText={(time) => setExpiry((value) => ({ ...value, time }))}
                     containerStyle={styles.unit} placeholder="ЧЧ:ММ" maxLength={5} />
                 </View>
-                {!validExpiry ? <Text style={styles.error} accessibilityRole="alert" translate>Укажите дату и время в будущем.</Text> : null}
+                {!futureExpiry ? <Text style={styles.error} accessibilityRole="alert" translate>Укажите дату и время в будущем.</Text> : null}
               </> : null}
             </Card>
           </>}
@@ -213,7 +213,7 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
           </FastPressable>
         ))}
       </Card> : null}
-      {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
+      {error ? <Text style={styles.error} accessibilityRole="alert" translate>{error}</Text> : null}
     </ScrollView>
   </WarehouseWorkspace>;
 }

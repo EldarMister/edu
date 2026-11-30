@@ -130,6 +130,7 @@ export function PaymentSheet({
   const [successVisible, setSuccessVisible] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [receiptLoading, setReceiptLoading] = useState(false);
   const [renderOrder, setRenderOrder] = useState<Order | null>(order);
   const [stateOrderId, setStateOrderId] = useState<string | null>(order?.id ?? null);
   const operationEpoch = React.useRef(0);
@@ -293,6 +294,24 @@ export function PaymentSheet({
     }
   };
 
+  // PWA PaymentModal.loadReceipt: after a saved payment the receipt can be requested again.
+  const reloadReceipt = async () => {
+    if (receiptLoading) return;
+    const owner = operationOwner(activeOrder.id);
+    setReceiptLoading(true);
+    setError('');
+    try {
+      const value = await fetchReceipt(owner.orderId);
+      if (!ownsOperation(owner)) return;
+      receiptOrderRef.current = owner.orderId;
+      setReceipt(value);
+    } catch (failure) {
+      if (ownsOperation(owner)) setError(apiError(failure));
+    } finally {
+      if (mountedRef.current) setReceiptLoading(false);
+    }
+  };
+
   const requestPrint = async () => {
     if (!currentReceipt || printPendingRef.current || (!canPrint && (!activeOrder.waiter || !canAction('requestReceiptPrints')))) return;
     const owner = operationOwner(activeOrder.id);
@@ -410,7 +429,11 @@ export function PaymentSheet({
               {canPrint || activeOrder.waiter && canAction('requestReceiptPrints') ? <Button icon="adminPrinter" title="Печать чека" loading={printingDirect || print.isPending} onPress={() => void requestPrint()} style={{ flex: 1 }} /> : null}
             </View>
           ) : isPaymentComplete ? (
-            <Button title="Готово" variant="secondary" onPress={close} />
+            <View style={styles.receiptActions}>
+              <Button title="Готово" variant="secondary" onPress={close} style={{ flex: 1 }} />
+              <Button title="Загрузить чек повторно" loading={receiptLoading} disabled={receiptLoading}
+                onPress={() => void reloadReceipt()} style={{ flex: 1 }} />
+            </View>
           ) : (
             // PWA mobile-payment-footer: одна кнопка на всю ширину; разделение счёта — из подробного заказа.
             <View style={styles.payActions}>
@@ -673,9 +696,8 @@ function PaymentReceiptErrorContent({ error }: { error: string }) {
     <View style={styles.paymentCompleteError}>
       <PwaIcon name="check" size={30} color={colors.success} strokeWidth={2.5} />
       <Text style={styles.paymentCompleteTitle} translate>Оплата принята</Text>
-      <Text style={styles.paymentCompleteText} translate>
-        {error || 'Чек пока не удалось загрузить. Оплата уже сохранена.'}
-      </Text>
+      <Text style={styles.paymentCompleteText} translate>Не удалось загрузить чек. Оплата уже сохранена.</Text>
+      {error ? <Text accessibilityRole="alert" style={[styles.paymentCompleteText, { color: colors.danger }]}>{error}</Text> : null}
     </View>
   );
 }

@@ -9,6 +9,7 @@ import { AnchoredSelectScope, Select } from '@/components/Select';
 import { ScrollView, View } from '@/components/themed';
 import { Alert, Text, TextInput } from '@/components/typography';
 import { Button, EmptyState, Loading } from '@/components/ui';
+import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { TAX_DIRECTORY_ENDPOINT, TAX_TYPE_LABELS, parseTaxRate, useTaxDirectory, useTaxMutations } from '@/services/api/taxes';
@@ -35,7 +36,8 @@ export function TaxesScreen() {
   const [rateOpen, setRateOpen] = React.useState(false);
   const [sort, setSort] = React.useState<'asc' | 'desc'>('asc');
   const [shown, setShown] = useColumnPreference('settings-taxes', defaultColumns);
-  const [editor, setEditor] = React.useState<MenuTax | 'new' | null>(null);
+  // PWA useEditorRoute: the editor is addressed by tax id ('new' adds a tax).
+  const [editor, setEditor] = React.useState<string | null>(null);
   const [error, setError] = React.useState('');
   const [printing, setPrinting] = React.useState(false);
   const invalidRate = rate !== '' && parseTaxRate(rate) === undefined;
@@ -61,7 +63,7 @@ export function TaxesScreen() {
     cell: (tax) => <WarehouseDirectoryValue>{TAX_TYPE_LABELS[tax.type]}</WarehouseDirectoryValue> });
   if (editable) columns.push({ key: 'actions', width: 96, cell: (tax) => (
     <View style={styles.actions}>
-      <FastPressable accessibilityRole="button" accessibilityLabel={`Редактировать налог «${tax.name}»`} onPress={() => setEditor(tax)} style={styles.icon}>
+      <FastPressable accessibilityRole="button" accessibilityLabel={`Редактировать налог «${tax.name}»`} onPress={() => setEditor(tax.id)} style={styles.icon}>
         <PwaIcon name="pencil" size={18} color={colors.textMuted} />
       </FastPressable>
       <FastPressable accessibilityRole="button" accessibilityLabel={`Удалить налог «${tax.name}»`} disabled={remove.isPending}
@@ -126,33 +128,76 @@ export function TaxesScreen() {
       ) : visible.length ? <WarehouseDirectoryTable rows={visible} columns={columns} />
         : <EmptyState text={invalidRate ? 'Укажите ставку от 0 до 100 с точностью до двух знаков.'
           : filtered ? 'Нет налогов по выбранным условиям' : 'Налоговых ставок пока нет'} />}
-      {!!editor && <TaxEditor tax={editor === 'new' ? undefined : editor} onClose={() => setEditor(null)} />}
+      {editor === null ? null : !editable
+        ? <TaxNotice title="Налог" text="Редактирование налогов недоступно для вашей роли." onClose={() => setEditor(null)} />
+        : editor === 'new' ? <TaxEditor key="new" onClose={() => setEditor(null)} />
+          : <TaxById key={editor} id={editor} onClose={() => setEditor(null)} />}
     </ScrollView>
   );
+}
+
+/** PWA TaxById: the editor resolves the tax from the unfiltered directory; a deleted tax shows «Налог не найден». */
+function TaxById({ id, onClose }: { id: string; onClose: () => void }) {
+  const query = useTaxDirectory({ sort: 'asc' });
+  const tax = query.data?.find((rate) => rate.id === id);
+  if (tax) return <TaxEditor tax={tax} onClose={onClose} />;
+  return <TaxNotice title="Редактирование налога" pending={query.isPending}
+    text={query.error ? apiError(query.error) : 'Налог не найден.'} error={!!query.error} onClose={onClose} />;
+}
+
+function TaxNotice({ title, text, pending = false, error = false, onClose }: {
+  title: string; text: string; pending?: boolean; error?: boolean; onClose: () => void;
+}) {
+  return <BottomSheet visible title={title} presentation="center" hideHandle onClose={onClose}
+    footer={<Button title="Закрыть" variant="secondary" size="md" onPress={onClose} />}>
+    <SheetScrollView contentContainerStyle={{ gap: spacing.sm }}>
+      {pending ? <Loading /> : <Text style={error ? styles.error : styles.muted} accessibilityRole={error ? 'alert' : 'text'}
+        translate={!error}>{text}</Text>}
+    </SheetScrollView>
+  </BottomSheet>;
 }
 
 function TaxEditor({ tax, onClose }: { tax?: MenuTax; onClose: () => void }) {
   const [name, setName] = React.useState(tax?.name ?? '');
   const [rate, setRate] = React.useState(tax ? String(tax.rate) : '');
-  const [type, setType] = React.useState<MenuTaxType>(tax?.type ?? 'turnover');
+  const initialType = tax?.type ?? 'turnover';
+  const [type, setType] = React.useState<MenuTaxType>(initialType);
   const { save } = useTaxMutations();
+  const submitting = React.useRef(false);
   const percent = parseTaxRate(rate);
   const valid = !!name.trim() && percent !== undefined;
+  const dirty = name !== (tax?.name ?? '') || rate !== (tax ? String(tax.rate) : '') || type !== initialType;
+  const { markSaved } = useEditorDirty(dirty, saveTax);
+  // PWA: closing the editor is a navigation, so unsaved changes go through the shared guard.
+  const close = () => { if (!submitting.current) confirmEditorNavigation(onClose); };
+
+  async function saveTax() {
+    if (!name.trim() || percent === undefined || submitting.current) return false;
+    submitting.current = true;
+    try {
+      await save.mutateAsync({ id: tax?.id, name: name.trim(), rate: percent, type });
+      markSaved();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      submitting.current = false;
+    }
+  }
 
   return <BottomSheet visible title={tax ? 'Редактирование налога' : 'Добавление налога'}
-    presentation="center" hideHandle onClose={() => { if (!save.isPending) onClose(); }}
+    presentation="center" hideHandle onClose={close}
     footer={<View style={styles.footer}>
-      <Button title="Сохранить" size="md" loading={save.isPending} disabled={!valid} onPress={() => save.mutate(
-        { id: tax?.id, name: name.trim(), rate: percent!, type }, { onSuccess: onClose },
-      )} />
-      <Button title="Отмена" variant="secondary" size="md" onPress={onClose} disabled={save.isPending} />
+      <Button title="Сохранить" size="md" loading={save.isPending} disabled={!valid || save.isPending}
+        onPress={() => void saveTax().then((saved) => { if (saved) onClose(); })} />
+      <Button title="Отмена" variant="secondary" size="md" onPress={close} disabled={save.isPending} />
     </View>}>
     <SheetScrollView contentContainerStyle={{ gap: spacing.sm }} keyboardShouldPersistTaps="handled">
       <Text style={styles.label} translate>Название</Text>
-      <TextInput accessibilityLabel="Название" value={name} onChangeText={setName} maxLength={80} style={styles.input} />
+      <TextInput accessibilityLabel="Название" value={name} onChangeText={setName} maxLength={80} editable={!save.isPending} style={styles.input} />
       <Text style={styles.label} translate>Процент</Text>
       <View style={styles.unitRow}>
-        <TextInput accessibilityLabel="Процент" value={rate} onChangeText={setRate} keyboardType="decimal-pad" maxLength={6}
+        <TextInput accessibilityLabel="Процент" value={rate} onChangeText={setRate} keyboardType="decimal-pad" maxLength={6} editable={!save.isPending}
           style={[styles.input, styles.unitInput, rate !== '' && percent === undefined && { borderColor: colors.danger }]} />
         <Text style={styles.muted}>%</Text>
       </View>

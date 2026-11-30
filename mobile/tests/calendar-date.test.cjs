@@ -125,3 +125,14 @@ test('parsing, calendar cells and month navigation preserve days in UTC offsets 
     assert.deepEqual(result, expected, zone);
   }
 });
+
+test('typed dates are validated like the PWA DatePicker (required, format, min, max)', () => {
+  const { validateDisplayDate } = moduleValue.exports;
+  assert.deepEqual({ ...validateDisplayDate('') }, { value: '' });
+  assert.deepEqual({ ...validateDisplayDate('', { required: true }) }, { error: 'required' });
+  assert.deepEqual({ ...validateDisplayDate('31.04.2026') }, { error: 'format' });
+  assert.deepEqual({ ...validateDisplayDate('01.02') }, { error: 'format' });
+  assert.deepEqual({ ...validateDisplayDate('01.02.2026', { min: '2026-02-02' }) }, { error: 'min' });
+  assert.deepEqual({ ...validateDisplayDate('03.02.2026', { max: '2026-02-02' }) }, { error: 'max' });
+  assert.deepEqual({ ...validateDisplayDate('02.02.2026', { min: '2026-02-02', max: '2026-02-02' }) }, { value: '2026-02-02' });
+});

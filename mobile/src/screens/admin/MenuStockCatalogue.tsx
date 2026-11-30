@@ -32,7 +32,7 @@ import { IngredientImportButton, RecipeExportButton } from './MenuListTools';
 import { PreparationCardEditor } from './WarehousePreparationTab';
 import { PreparationBatchSheet } from './PreparationBatchEditor';
 import { ProductionBatchPage } from './WarehouseProductionTab';
-import { WarehouseMovementJournal } from './WarehouseMovementJournal';
+import { WarehouseMovementJournal, lastThirtyDays } from './WarehouseMovementJournal';
 import { PROCESSING_METHODS } from './menuRecipeDraft';
 import { shareCsv } from './print';
 import {
@@ -317,7 +317,8 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
       onClose={() => setEditor(null)} onBatch={(id) => setEditor({ type: 'batch', id })} />
       : <WarehouseWorkspace title="Производство" onClose={() => setEditor(null)} pending={locations.isPending} />) : null}
     {editor?.type === 'usage' ? <CatalogueUsageEditor target={editor.target} warehouseId={warehouse?.id} onClose={() => setEditor(null)} /> : null}
-    {history ? <WarehouseMovementJournal ingredientId={history.id} ingredientName={history.name}
+    {history ? <WarehouseMovementJournal title="История позиции" ingredientId={history.id} ingredientName={history.name}
+      initialPeriod="custom" initialCustom={lastThirtyDays()}
       locations={locations.data?.locations ?? []} onClose={() => setHistory(null)} /> : null}
     {editor?.type === 'batch' ? <ProductionBatchPage id={editor.id} locations={locations.data?.locations ?? []} onClose={() => setEditor(null)} /> : null}
   </View>;

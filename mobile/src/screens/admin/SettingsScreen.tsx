@@ -1,13 +1,15 @@
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { ScrollView, View, PaperView } from '@/components/themed';
 import React, { useEffect, useState } from 'react';
-import { BackHandler, Image, Linking, Share, StyleSheet, useWindowDimensions } from 'react-native';
-import { Alert, Text, TextInput } from '@/components/typography';
+import { BackHandler, Clipboard, Image, Linking, StyleSheet, useWindowDimensions } from 'react-native';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { useThemeColor } from '@/theme/runtime';
+import { Text, TextInput } from '@/components/typography';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import * as Location from 'expo-location';
-import * as Print from 'expo-print';
 import { Button, Card, Toggle } from '@/components/ui';
+import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -27,7 +29,11 @@ import {
   type SettingsInput,
 } from '@/services/api/settings';
 import { useAuth } from '@/store/auth';
-import { changedSettingsFields, mergeSavedSettingsDraft, parseProcessingFeeRate } from '@/utils/settingsDraft';
+import {
+  changedSettingsFields, geoCoordinate, mergeSavedSettingsDraft, parseProcessingFeeRate, receiptLogoAllowed, receiptLogoMime,
+  RECEIPT_LOGO_TYPES,
+} from '@/utils/settingsDraft';
+import { DEFAULT_RECEIPT_TEXT, formatReceiptPhones, receiptFooterText } from '@/lib/receipt';
 import { DEFAULT_WAITER_PERMISSIONS, type WaiterOrderPermissions } from '@/lib/order-permissions';
 import { OrderPermissionsSettings } from './OrderPermissionsSettings';
 import { WarehouseAccountingSettings } from './WarehouseAccountingSettings';
@@ -37,7 +43,6 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useT } from '@/lib/i18n';
 import type { SettingsView } from '@/navigation/adminWorkspaceNavigation';
 import type { ReceiptPrintSettings } from '@/types';
-import { waitForNativePrintReturn } from './nativePrintLifecycle';
 
 type FiscalProvider = '' | 'ekassa' | 'yakassa' | 'mock';
 type QueueMode = 'table' | 'number';
@@ -101,7 +106,7 @@ function settingsForm(data: Settings): Form {
   return {
     waiterOrderPermissions: data.waiterOrderPermissions ?? DEFAULT_WAITER_PERMISSIONS,
     cafeName: data.cafeName, address: data.address, phone: data.phone, phone2: data.phone2,
-    instagram: data.instagram ?? '', website: data.website ?? '', receiptText: data.receiptText,
+    instagram: data.instagram ?? '', website: data.website ?? '', receiptText: data.receiptText ?? DEFAULT_RECEIPT_TEXT,
     language: data.language, payQr: data.payQr, payCash: data.payCash, payCard: data.payCard,
     cardProcessingFeeRate: String(data.cardProcessingFeeRate ?? 0), qrProcessingFeeRate: String(data.qrProcessingFeeRate ?? 0),
     cardSettlementAccountId: data.cardSettlementAccountId ?? '', qrSettlementAccountId: data.qrSettlementAccountId ?? '',
@@ -123,11 +128,15 @@ function settingsForm(data: Settings): Form {
   };
 }
 
-/** Настройки владельца — порт PWA SettingsPage для mobile. */
+/**
+ * Настройки владельца — порт PWA SettingsPage / ReceiptSettingsPage / FiscalSettingsPage.
+ * Unsaved changes are guarded by the shared EditorNavigationGuard (useEditorDirty).
+ */
 export type SettingsNavigationGuard = (next: () => void) => void;
 type SettingsProps = {
   view: SettingsView;
-  navigationGuard: React.MutableRefObject<SettingsNavigationGuard | null>;
+  /** @deprecated settings register with useEditorDirty; kept for older callers. */
+  navigationGuard?: React.MutableRefObject<SettingsNavigationGuard | null>;
   /** Switch the settings tab (PWA «Заполнить реквизиты» link). */
   onOpenView?: (view: SettingsView) => void;
   focusCashShiftSettings?: boolean;
@@ -144,39 +153,10 @@ function AppearanceSettings() {
   </View>;
 }
 
-function PrinterSettings({ narrow }: { narrow: boolean }) {
+// PWA ReceiptSettingsPage has no printer block: the test print lives in the admin profile (AdminProfileScreen).
+
+function CafeSettingsScreen({ view, onOpenView, focusCashShiftSettings }: SettingsProps) {
   const t = useT();
-  const [printing, setPrinting] = useState(false);
-  const [printError, setPrintError] = useState(false);
-
-  async function testPrint() {
-    setPrinting(true);
-    setPrintError(false);
-    try {
-      const html = `<!doctype html><html><head><meta charset="utf-8"></head><body><p style="width:48mm;margin:5mm;font:14px sans-serif">EDU POS · ${t('Пробная печать')}</p></body></html>`;
-      await waitForNativePrintReturn(() => Print.printAsync({ html }));
-    } catch {
-      setPrintError(true);
-    } finally {
-      setPrinting(false);
-    }
-  }
-
-  return <View style={[styles.settingBlock, !narrow && styles.col]}>
-    <View style={styles.inlineTitle}>
-      <PwaIcon name="adminPrinter" size={20} color={colors.textSecondary} />
-      <Text style={styles.sectionTitle} translate>Принтер чеков</Text>
-    </View>
-    <View style={styles.printerPanel}>
-      <Text style={styles.helper} translate>Выберите принтер в системном окне печати.</Text>
-      <Button icon="adminPrinter" title="Пробная печать" size="md" variant="secondary" loading={printing} onPress={() => void testPrint()} />
-      {printError && <Text accessibilityRole="alert" style={styles.errorText} translate>Пробная печать не выполнена.</Text>}
-      <View style={styles.nested}><ThemeSwitch /></View>
-    </View>
-  </View>;
-}
-
-function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftSettings }: SettingsProps) {
   const settingsScroll = React.useRef<ScrollView>(null);
   const settingsContent = React.useRef<View>(null);
   const cashShiftSettings = React.useRef<View>(null);
@@ -206,7 +186,9 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
   const push = useNotifications((state) => state.push);
   const [form, setForm] = useState<Form | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [fiscalCheck, setFiscalCheck] = useState<'ok' | 'fail' | null>(null);
+  const [fiscalCheck, setFiscalCheck] = useState<'ok' | null>(null);
+  // PWA ReceiptSettingsPage / FiscalSettingsPage report save and validation errors inline (role="alert").
+  const [saveError, setSaveError] = useState('');
   const baseline = React.useRef<{ settingsId: string; userId?: string; form: Form } | null>(null);
   const formRef = React.useRef(form);
   formRef.current = form;
@@ -226,12 +208,13 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
     if (!editable) return;
+    setSaveError('');
     setForm((current) => {
       if (!current) return current;
       const next = { ...current, [key]: value };
       if (!next.payQr && !next.payCash && !next.payCard) {
         push({
-          message: 'Должен быть включён хотя бы один способ оплаты',
+          message: t('Должен быть включён хотя бы один способ оплаты'),
           type: 'error',
           at: new Date().toISOString(),
         });
@@ -284,7 +267,7 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
   });
 
   async function createDeliveryKey() {
-    try { const result = await deliveryKey.mutateAsync(); setGeneratedKey(result.apiKey); push({ message: 'Новый API-ключ создан. Скопируйте его сейчас.', type: 'success', at: new Date().toISOString() }); }
+    try { const result = await deliveryKey.mutateAsync(); setGeneratedKey(result.apiKey); push({ message: t('Новый API-ключ создан. Скопируйте его сейчас.'), type: 'success', at: new Date().toISOString() }); }
     catch (err) { push({ message: apiError(err), type: 'error', at: new Date().toISOString() }); }
   }
   async function pickQrImage() {
@@ -319,41 +302,74 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
   async function pickReceiptLogo() {
     setUploading(true);
     try {
-      const types = ['image/png', 'image/jpeg', 'image/webp'];
-      const result = await DocumentPicker.getDocumentAsync({ type: types, copyToCacheDirectory: true });
+      const result = await DocumentPicker.getDocumentAsync({ type: [...RECEIPT_LOGO_TYPES], copyToCacheDirectory: true });
       if (result.canceled) return;
       const file = result.assets[0];
-      const mime = file.mimeType || 'image/png';
-      if (!types.includes(mime)) throw new Error('Выберите PNG, JPG или WEBP.');
+      const info = file.size == null ? await FileSystem.getInfoAsync(file.uri) : null;
+      const size = file.size ?? (info?.exists ? info.size : undefined);
+      const mime = receiptLogoMime(file.mimeType, file.name);
+      // PWA ReceiptSettingsPage.chooseLogo: PNG/JPG/WEBP up to 500 KB, otherwise an inline error.
+      if (!mime || !receiptLogoAllowed(mime, size)) {
+        setSaveError(t('Загрузите PNG, JPG или WEBP размером до 500 КБ.'));
+        return;
+      }
       const base64 = await FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.Base64 });
-      if (base64.length > 667_000) throw new Error('Размер логотипа не должен превышать 500 КБ.');
+      if (!receiptLogoAllowed(mime, Math.floor(base64.length * 3 / 4))) {
+        setSaveError(t('Загрузите PNG, JPG или WEBP размером до 500 КБ.'));
+        return;
+      }
       set('receiptLogoData', `data:${mime};base64,${base64}`);
     } catch (err) {
-      push({ message: err instanceof Error ? err.message : apiError(err), type: 'error', at: new Date().toISOString() });
+      setSaveError(apiError(err));
     } finally {
       setUploading(false);
     }
   }
 
+  // PWA captureLocation: fix the cafe coordinates from the owner's device position (6 decimals, 10 s timeout).
   async function locate() {
     setLocating(true);
     try {
+      if (!await Location.hasServicesEnabledAsync().catch(() => false)) {
+        push({ message: t('Геолокация недоступна на этом устройстве'), type: 'error', at: new Date().toISOString() });
+        return;
+      }
       const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) throw new Error('Разрешите доступ к геолокации');
-      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      setForm((current) => current ? { ...current, qrGeoLat: String(position.coords.latitude), qrGeoLng: String(position.coords.longitude) } : current);
+      if (!permission.granted) throw new Error('location-permission');
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const position = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('location-timeout')), 10_000); }),
+      ]).finally(() => clearTimeout(timer));
+      const lat = geoCoordinate(position.coords.latitude);
+      const lng = geoCoordinate(position.coords.longitude);
+      setSaveError('');
+      setForm((current) => current ? { ...current, qrGeoLat: String(lat), qrGeoLng: String(lng) } : current);
       setDirty(true);
-    } catch (err) { push({ message: apiError(err), type: 'error', at: new Date().toISOString() }); }
-    finally { setLocating(false); }
+      push({ message: t('Координаты получены. Нажмите «Сохранить изменения»'), type: 'success', at: new Date().toISOString() });
+    } catch {
+      push({ message: t('Не удалось получить геолокацию. Разрешите доступ.'), type: 'error', at: new Date().toISOString() });
+    } finally { setLocating(false); }
   }
+
+  const copyText = (value: string, message: string) => {
+    try {
+      Clipboard.setString(value);
+      push({ message: t(message), type: 'success', at: new Date().toISOString() });
+    } catch (err) {
+      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
+    }
+  };
 
   const validFees = !form || (parseProcessingFeeRate(form.cardProcessingFeeRate) !== null
     && parseProcessingFeeRate(form.qrProcessingFeeRate) !== null);
 
+  const inlineErrors = view !== 'general';
   const saveSettings = async ({ silent = false }: { silent?: boolean } = {}) => {
-    if (!form || !editable || update.isPending || !validFees) return false;
+    if (!form || !editable || !dirty || update.isPending || uploading || testFiscal.isPending || !validFees) return false;
     const submitted = form;
     const settingsId = data?.id;
+    setSaveError('');
     try {
       const body = toSettingsInput(submitted);
       const patch = baseline.current ? changedSettingsFields(body, toSettingsInput(baseline.current.form)) : body;
@@ -366,65 +382,55 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
       setForm(next.form);
       setDirty(next.dirty);
       if (!silent) {
-        push({ message: 'Настройки сохранены', type: 'success', at: new Date().toISOString() });
+        push({ message: t('Настройки сохранены'), type: 'success', at: new Date().toISOString() });
       }
       return true;
     } catch (err) {
-      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
+      if (inlineErrors) setSaveError(apiError(err));
+      else push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
       return false;
     }
   };
 
+  // PWA FiscalSettingsPage.runTest: the result stays inline next to the buttons.
   const runFiscalCheck = async () => {
+    setSaveError('');
     setFiscalCheck(null);
     try {
       const res = await testFiscal.mutateAsync();
-      setFiscalCheck(res.ok ? 'ok' : 'fail');
-      if (!res.ok) {
-        push({
-          message: 'ККМ не ответила. Проверьте провайдера, URL и ключ.',
-          type: 'error',
-          at: new Date().toISOString(),
-        });
-      }
+      if (res.ok) setFiscalCheck('ok');
+      else setSaveError(t('Проверка эмуляции не прошла'));
     } catch (err) {
-      setFiscalCheck('fail');
-      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
+      setSaveError(apiError(err));
     }
   };
 
+  // PWA SettingsPage / ReceiptSettingsPage / FiscalSettingsPage: useEditorDirty(editable && dirty, save).
+  useEditorDirty(editable && dirty, () => saveSettings());
+
+  // Android back on a dirty form asks the shared unsaved-changes dialog; leaving restores the saved values.
   React.useEffect(() => {
     if (!dirty || !editable) return;
-    const guard: SettingsNavigationGuard = (next) => {
-      if (update.isPending) return;
-      Alert.alert('Несохранённые изменения', 'Сохранить изменения перед выходом?', [
-        { text: 'Отмена', style: 'cancel' },
-        { text: 'Выйти без сохранения', style: 'destructive', onPress: next },
-        { text: 'Сохранить и выйти', onPress: () => { void saveSettings().then((ok) => { if (ok) next(); }); } },
-      ], { cancelable: true });
-    };
-    navigationGuard.current = guard;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      guard(() => {
-        navigationGuard.current = null;
+      confirmEditorNavigation(() => {
         setDirty(false);
-        if (baseline.current) setForm(baseline.current.form);
+        setSaveError('');
+        if (baseline.current) {
+          formRef.current = baseline.current.form;
+          setForm(baseline.current.form);
+        }
       });
       return true;
     });
-    return () => {
-      if (navigationGuard.current === guard) navigationGuard.current = null;
-      back.remove();
-    };
-  });
+    return () => back.remove();
+  }, [dirty, editable]);
 
   if (isLoading) return <AdminLoadingSkeleton layout="form" />;
 
   if (isError || !data) {
     return (
       <View style={{ flex: 1 }}>
-        <View style={styles.errorBox}><Text style={styles.errorText}>{apiError(error)}</Text></View>
-        <AppearanceSettings />
+        <View style={styles.errorBox}><Text accessibilityRole="alert" style={styles.errorText}>{apiError(error)}</Text></View>
       </View>
     );
   }
@@ -452,15 +458,19 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
       <View style={[styles.settingsGrid, desktop && { flexDirection: 'row' }]} onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>
       <Card style={{ ...styles.card, ...(desktop ? { width: gridWidth > 0 ? (gridWidth - 32) / 3 * 2 + 16 : undefined, flex: gridWidth > 0 ? undefined : 2, minWidth: 0 } : {}) }}>
         <Text style={styles.cardTitle} translate>Информация о кафе</Text>
-        <Input label="Название кафе" value={form.cafeName} onChangeText={(v) => set('cafeName', v)} />
-        <Input label="Адрес" value={form.address} onChangeText={(v) => set('address', v)} />
+        <Input label="Название кафе" value={form.cafeName} onChangeText={(v) => set('cafeName', v)} placeholder="EDU CAFE" />
+        <Input label="Адрес" value={form.address} onChangeText={(v) => set('address', v)} placeholder="г. Бишкек, ул. Киевская 120" />
         <View style={[styles.twoCols, narrow && styles.singleCol]}>
-          <Input label="Номер телефона" value={form.phone} onChangeText={(v) => set('phone', v)} style={narrow ? undefined : styles.col} />
-          <Input label="Доп. номер" value={form.phone2} onChangeText={(v) => set('phone2', v)} style={narrow ? undefined : styles.col} />
+          <Input label="Номер телефона" value={form.phone} onChangeText={(v) => set('phone', v)} placeholder="+996 500 123 456"
+            keyboardType="phone-pad" style={narrow ? undefined : styles.col} />
+          <Input label="Доп. номер" value={form.phone2} onChangeText={(v) => set('phone2', v)} placeholder="+996 700 123 456"
+            keyboardType="phone-pad" style={narrow ? undefined : styles.col} />
         </View>
         <View style={[styles.twoCols, narrow && styles.singleCol]}>
-          <Input label="Instagram" value={form.instagram} onChangeText={(v) => set('instagram', v)} style={narrow ? undefined : styles.col} />
-          <Input label="Сайт" value={form.website} onChangeText={(v) => set('website', v)} style={narrow ? undefined : styles.col} />
+          <Input label="Instagram" value={form.instagram} onChangeText={(v) => set('instagram', v)} placeholder="@edu_cafe"
+            autoCapitalize="none" style={narrow ? undefined : styles.col} />
+          <Input label="Сайт" value={form.website} onChangeText={(v) => set('website', v)} placeholder="edu-cafe.kg"
+            autoCapitalize="none" keyboardType="url" style={narrow ? undefined : styles.col} />
         </View>
         {isOwner ? <View ref={cashShiftSettings} collapsable={false} onLayout={focusCashShifts}>
           <CashShiftSettings collectionAccountId={form.cashCollectionAccountId} disabled={!editable}
@@ -471,7 +481,7 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
           desc="Владелец или сотрудник с правом управления сменами подтверждает запрос в разделе «Персонал → Смены»."
           checked={form.workShiftApprovalRequired} onChange={(value) => set('workShiftApprovalRequired', value)} />
         <View style={[styles.settingBlock, !narrow && styles.col]}>
-          <View style={styles.inlineTitle}><Text style={[styles.sectionTitle, { flex: 1 }]} translate>Гео-проверка QR-заказа</Text><Toggle checked={form.qrGeoEnabled} onChange={(value) => set('qrGeoEnabled', value)} /></View>
+          <View style={styles.inlineTitle}><IconPin /><Text style={[styles.sectionTitle, { flex: 1 }]} numberOfLines={1} translate>Гео-проверка QR-заказа</Text><Toggle checked={form.qrGeoEnabled} onChange={(value) => set('qrGeoEnabled', value)} /></View>
           {form.qrGeoEnabled ? <View style={styles.geoBox}><View style={styles.geoRow}><View style={{ flex: 1 }}><Text style={styles.helper} translate>Координаты кафе</Text><Text style={styles.coordinates} numberOfLines={1} translate={!(form.qrGeoLat && form.qrGeoLng)}>{form.qrGeoLat && form.qrGeoLng ? `${form.qrGeoLat}, ${form.qrGeoLng}` : 'не заданы'}</Text></View><Button size="md" title={form.qrGeoLat && form.qrGeoLng ? 'Обновить' : 'Задать'} variant="secondary" loading={locating} style={styles.compactAction} onPress={() => void locate()} /></View><View style={styles.radiusRow}><Text style={styles.label} translate>Радиус</Text><TextInput style={[styles.input, styles.radiusInput]} value={form.qrGeoRadius} onChangeText={(value) => set('qrGeoRadius', value)} keyboardType="number-pad" /><Text style={styles.helper} translate>м</Text></View></View> : null}
         </View>
       </Card>
@@ -479,9 +489,9 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
       <View style={[styles.settingsSide, desktop && { width: gridWidth > 0 ? (gridWidth - 32) / 3 : undefined, flex: gridWidth > 0 ? undefined : 1 }]}>
       <Card style={styles.card}>
         <Text style={styles.sectionTitle} translate>Способы оплаты</Text>
-        <ToggleRow title="QR-код" desc="Оплата через QR-код" checked={form.payQr} onChange={(v) => set('payQr', v)} />
-        <ToggleRow title="Наличные" desc="Оплата наличными средствами" checked={form.payCash} onChange={(v) => set('payCash', v)} />
-        <ToggleRow title="Карта" desc="Оплата банковской картой" checked={form.payCard} onChange={(v) => set('payCard', v)} />
+        <ToggleRow icon="qr" tone="primary" title="QR-код" desc="Оплата через QR-код" checked={form.payQr} onChange={(v) => set('payQr', v)} />
+        <ToggleRow icon="cash" tone="success" title="Наличные" desc="Оплата наличными средствами" checked={form.payCash} onChange={(v) => set('payCash', v)} />
+        <ToggleRow icon="card" tone="warning" title="Карта" desc="Оплата банковской картой" checked={form.payCard} onChange={(v) => set('payCard', v)} />
         <Text style={[styles.helper, noMethod && { color: colors.danger }]} translate>
           {noMethod
             ? 'Должен быть включён хотя бы один способ оплаты'
@@ -537,29 +547,62 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
 
 
       <Card style={styles.card}>
-        <ToggleRow
-          title="Экран очереди заказов"
-          desc="Табло «Готовятся / Готовы» для монитора в зале. Откройте /queue на отдельном экране."
-          checked={form.queueDisplayEnabled}
-          onChange={(v) => set('queueDisplayEnabled', v)}
-        />
+        <View style={styles.cardHeader}>
+          <View style={styles.cardHeaderTitle}>
+            <IconMonitor />
+            <Text style={[styles.sectionTitle, { flexShrink: 1 }]} numberOfLines={1} translate>Экран очереди заказов</Text>
+          </View>
+          <Toggle checked={form.queueDisplayEnabled} onChange={(v) => set('queueDisplayEnabled', v)} />
+        </View>
+        <Text style={[styles.helper, { marginTop: -4 }]} translate>Табло «Готовятся / Готовы» для монитора в зале. Откройте /queue на отдельном экране.</Text>
         {form.queueDisplayEnabled ? (
-          <View style={styles.nested}>
-            <Text style={styles.label} translate>Что показывать</Text>
-            <View style={styles.segmented}>{QUEUE_OPTIONS.map(option => <FastPressable key={option.value} onPress={() => set('queueDisplayMode', option.value)} style={[styles.segment, form.queueDisplayMode === option.value && styles.segmentActive]}><Text style={[styles.segmentLabel, form.queueDisplayMode === option.value && { color: colors.primary }]} translate>{option.label}</Text></FastPressable>)}</View>
+          <View style={{ gap: spacing.md }}>
+            <View style={{ gap: 6 }}>
+              <Text style={styles.label} translate>Что показывать</Text>
+              <View style={styles.segmented}>{QUEUE_OPTIONS.map(option => <FastPressable key={option.value} accessibilityRole="button" accessibilityState={{ selected: form.queueDisplayMode === option.value }} onPress={() => set('queueDisplayMode', option.value)} style={[styles.segment, form.queueDisplayMode === option.value && styles.segmentActive]}><Text style={[styles.segmentLabel, form.queueDisplayMode === option.value && { color: colors.primary }]} translate>{option.label}</Text></FastPressable>)}</View>
+            </View>
             {queueUrl ? (
-              <View style={styles.noteBox}>
-                <Text style={styles.noteText} translate>Откройте эту ссылку на мониторе/ТВ:</Text>
-                <Text selectable style={styles.queueUrl} onPress={() => void Linking.openURL(queueUrl)}>{queueUrl}</Text>
+              <View style={styles.linkBox}>
+                <Text style={styles.helper} translate>Откройте эту ссылку на мониторе/ТВ:</Text>
+                <View style={styles.copyRow}>
+                  <Text selectable numberOfLines={1} style={[styles.code, { flex: 1 }]}>{queueUrl}</Text>
+                  <Button size="md" title="Копировать" variant="secondary" style={styles.compactAction}
+                    onPress={() => copyText(queueUrl, 'Ссылка скопирована')} />
+                </View>
+                <Button size="md" title="Открыть экран очереди" variant="secondary" style={styles.compactAction}
+                  onPress={() => void Linking.openURL(queueUrl).catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() }))} />
               </View>
             ) : (
-              <Text style={styles.helper} translate>Сохраните изменения — появится ссылка для монитора.</Text>
+              <Text style={[styles.helper, styles.hintBox]} translate>Сохраните изменения — появится ссылка для монитора.</Text>
             )}
           </View>
         ) : null}
       </Card>
 
-      <Card style={styles.card}><ToggleRow title="Онлайн-заказы / Доставка" desc="Приём заказов с внешнего сайта или приложения через API EDU POS." checked={form.deliveryEnabled} onChange={(v) => { setGeneratedKey(null); set('deliveryEnabled', v); }} />{form.deliveryEnabled ? <View style={styles.nested}><Text style={styles.label} translate>Адрес API</Text><Text selectable style={styles.queueUrl}>{API_BASE}/integration/v1</Text><Text style={styles.label} translate>API-ключ</Text><Text selectable style={styles.queueUrl} translate>{generatedKey ?? data.deliveryApiKeyPrefix ?? 'Ключ ещё не создан'}</Text>{generatedKey ? <><Text style={styles.warning} translate>Сохраните ключ сейчас: повторно полный ключ показан не будет.</Text><Button title="Копировать ключ" variant="secondary" onPress={() => void Share.share({ message: generatedKey }).catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() }))} /></> : null}{isOwner ? <Button title={data.deliveryApiKeyConfigured ? 'Перевыпустить ключ' : 'Создать API-ключ'} variant="secondary" loading={deliveryKey.isPending} disabled={dirty || !data.deliveryEnabled} onPress={() => void createDeliveryKey()} /> : <Text style={styles.helper} translate>Создавать и перевыпускать API-ключ может только владелец.</Text>}{isOwner && (dirty || !data.deliveryEnabled) ? <Text style={styles.helper} translate>Сначала сохраните включение доставки, затем создайте ключ.</Text> : null}</View> : null}</Card>
+      <Card style={styles.card}>
+        <ToggleRow title="Онлайн-заказы / Доставка" desc="Приём заказов с внешнего сайта или приложения через API EDU POS." checked={form.deliveryEnabled}
+          onChange={(v) => { setGeneratedKey(null); set('deliveryEnabled', v); }} />
+        {form.deliveryEnabled ? <View style={styles.linkBox}>
+          <View style={{ gap: 4 }}>
+            <Text style={styles.helper} translate>Адрес API</Text>
+            <Text selectable style={styles.code}>{API_BASE}/integration/v1</Text>
+          </View>
+          <View style={{ gap: 4 }}>
+            <Text style={styles.helper} translate>API-ключ</Text>
+            <Text selectable style={styles.code} translate={!generatedKey && !data.deliveryApiKeyPrefix}>{generatedKey ?? data.deliveryApiKeyPrefix ?? 'Ключ ещё не создан'}</Text>
+            {generatedKey ? <Text style={[styles.warning, { fontWeight: '500' }]} translate>Сохраните ключ сейчас: повторно полный ключ показан не будет.</Text> : null}
+          </View>
+          {generatedKey || isOwner ? <View style={styles.qrActions}>
+            {generatedKey ? <Button size="md" title="Копировать ключ" variant="secondary" style={styles.compactAction}
+              onPress={() => copyText(generatedKey, 'Ключ скопирован')} /> : null}
+            {isOwner ? <Button size="md" variant="secondary" style={styles.compactAction}
+              title={deliveryKey.isPending ? 'Создаём…' : data.deliveryApiKeyConfigured ? 'Перевыпустить ключ' : 'Создать API-ключ'}
+              disabled={dirty || !data.deliveryEnabled || deliveryKey.isPending} onPress={() => void createDeliveryKey()} /> : null}
+          </View> : null}
+          {isOwner && (dirty || !data.deliveryEnabled) ? <Text style={styles.helper} translate>Сначала сохраните включение доставки, затем создайте ключ.</Text> : null}
+          {!isOwner ? <Text style={styles.helper} translate>Создавать и перевыпускать API-ключ может только владелец.</Text> : null}
+        </View> : null}
+      </Card>
 
       </View>
       </View>
@@ -567,17 +610,15 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
         <Card style={styles.card}>
           <View style={styles.inputBlock}>
             <Text style={styles.label} translate>Язык чека</Text>
-            <Select title="Язык чека" value={form.receiptLanguage} options={LANG_OPTIONS} onChange={(value) => set('receiptLanguage', value)} />
+            <Select title="Язык чека" value={form.receiptLanguage} options={LANG_OPTIONS} disabled={uploading || update.isPending}
+              onChange={(value) => set('receiptLanguage', value)} />
           </View>
           <View style={styles.requisites}>
             <Text style={styles.sectionTitle} translate>Реквизиты для товарного чека и счёта</Text>
             <ToggleRow title="Печатать название заведения" desc={data.cafeName || 'Не указано'} checked={form.receiptPrintCafeName} onChange={(value) => set('receiptPrintCafeName', value)} />
             <ToggleRow title="Печатать адрес" desc={data.address || 'Не указано'} checked={form.receiptPrintAddress} onChange={(value) => set('receiptPrintAddress', value)} />
-            <ToggleRow title="Печатать телефон для связи" desc={[data.phone, data.phone2].filter(Boolean).join(', ') || 'Не указано'} checked={form.receiptPrintPhone} onChange={(value) => set('receiptPrintPhone', value)} />
-            {editable && onOpenView ? <FastPressable accessibilityRole="link" onPress={() => {
-              const open = () => onOpenView('general');
-              if (navigationGuard.current) navigationGuard.current(open); else open();
-            }}>
+            <ToggleRow title="Печатать телефон для связи" desc={formatReceiptPhones(data.phone, data.phone2) || 'Не указано'} checked={form.receiptPrintPhone} onChange={(value) => set('receiptPrintPhone', value)} />
+            {editable && onOpenView ? <FastPressable accessibilityRole="link" onPress={() => confirmEditorNavigation(() => onOpenView('general'))}>
               <Text style={styles.link} translate>Заполнить реквизиты</Text>
             </FastPressable> : null}
           </View>
@@ -586,47 +627,50 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
             <Image accessibilityLabel="Логотип на чеке" source={{ uri: form.receiptLogoData }} resizeMode="contain" style={{ width: '100%', height: '100%' }} />
           </PaperView> : null}
           {editable ? <View style={styles.qrActions}>
-            <Button size="md" title="Загрузить логотип" variant="secondary" loading={uploading} onPress={() => void pickReceiptLogo()} />
-            {form.receiptLogoData ? <Button size="md" title="Удалить логотип" variant="secondary" onPress={() => set('receiptLogoData', '')} /> : null}
+            <Button size="md" title="Загрузить логотип" variant="secondary" loading={uploading} disabled={update.isPending} onPress={() => void pickReceiptLogo()} />
+            {form.receiptLogoData ? <Button size="md" title="Удалить логотип" variant="secondary" disabled={uploading || update.isPending} onPress={() => set('receiptLogoData', '')} /> : null}
           </View> : null}
         <View style={styles.inputBlock}>
           <Text style={styles.label} translate>Текст в чеке</Text>
           <TextInput
-            value={form.receiptText}
+            accessibilityLabel="Текст в чеке"
+            value={receiptFooterText(form.receiptText, form.receiptLanguage)}
             onChangeText={(v) => set('receiptText', v.slice(0, RECEIPT_LIMIT))}
             multiline
+            editable={!uploading && !update.isPending}
             maxLength={RECEIPT_LIMIT}
-            placeholder="Спасибо за покупку!"
-            placeholderTextColor={colors.textLight}
             style={[styles.input, styles.textArea]}
           />
-          <Text style={styles.counter}>{form.receiptText.length}/{RECEIPT_LIMIT}</Text>
+          <Text style={styles.counter}>{receiptFooterText(form.receiptText, form.receiptLanguage).length}/{RECEIPT_LIMIT}</Text>
         </View>
-          {isOwner && <>
+          {isOwner && <View style={styles.inputBlock}>
             <Text style={styles.label} translate>Список печати счетов и чеков</Text>
-            <Select value={form.receiptPrintRequestsOnly ? 'requests' : 'all'} options={[
+            <Select title="Список печати счетов и чеков" value={form.receiptPrintRequestsOnly ? 'requests' : 'all'} disabled={uploading || update.isPending} options={[
               { value: 'all', label: 'Все доступные счета и чеки' },
               { value: 'requests', label: 'Только по заявкам официантов' },
             ]} onChange={(value) => set('receiptPrintRequestsOnly', value === 'requests')} />
-          </>}
-          <PrinterSettings narrow={narrow} />
+          </View>}
         </Card>
       ) : (
         <>
         <Card style={styles.card}>
           <View style={styles.inputBlock}>
             <Text style={styles.label} translate>Режим ККМ</Text>
-            <Select title="Режим ККМ" value={form.fiscalProvider} disabled={update.isPending || testFiscal.isPending} options={[
+            <Select title="Режим ККМ" value={form.fiscalProvider} disabled={!editable || update.isPending || testFiscal.isPending} options={[
               ...FISCAL_OPTIONS,
-              ...(data.fiscalProvider === 'ekassa' ? [{ value: 'ekassa' as const, label: 'eKassa · Ожидает подключения' }] : []),
-              ...(data.fiscalProvider === 'yakassa' ? [{ value: 'yakassa' as const, label: 'YaKassa · Ожидает подключения' }] : []),
+              ...(data.fiscalProvider === 'ekassa' ? [{ value: 'ekassa' as const, label: 'eKassa · Ожидает подключения', disabled: true }] : []),
+              ...(data.fiscalProvider === 'yakassa' ? [{ value: 'yakassa' as const, label: 'YaKassa · Ожидает подключения', disabled: true }] : []),
             ]} onChange={(value) => set('fiscalProvider', value)} />
           </View>
-          {form.fiscalProvider === 'mock' && <Text style={styles.helper} translate>Эмуляция формирует тестовый чек для проверки печати.</Text>}
-          {isOwner && data.fiscalProvider === 'mock' && !dirty && <Button size="md" title={testFiscal.isPending ? 'Проверка…' : 'Проверить эмуляцию'}
-            variant="secondary" disabled={testFiscal.isPending} onPress={() => void runFiscalCheck()} />}
-          {fiscalCheck === 'ok' ? <Text accessibilityRole="text" style={[styles.helper, { color: colors.success }]} translate>Эмуляция работает</Text> : null}
-          {fiscalCheck === 'fail' ? <Text accessibilityRole="alert" style={styles.errorText} translate>Проверка эмуляции не прошла</Text> : null}
+          {form.fiscalProvider === 'mock' && <Text style={styles.noteText} translate>Эмуляция формирует тестовый чек для проверки печати.</Text>}
+          {editable ? <View style={styles.fiscalActions}>
+            <Button size="md" title="Сохранить изменения" disabled={!dirty || update.isPending} loading={update.isPending}
+              onPress={() => void saveSettings()} />
+            {isOwner && data.fiscalProvider === 'mock' && !dirty ? <Button size="md" title={testFiscal.isPending ? 'Проверка…' : 'Проверить эмуляцию'}
+              variant="secondary" disabled={testFiscal.isPending} onPress={() => void runFiscalCheck()} /> : null}
+            {fiscalCheck === 'ok' ? <Text accessibilityRole="text" style={[styles.noteText, { color: colors.success }]} translate>Эмуляция работает</Text> : null}
+          </View> : null}
+          {saveError ? <Text accessibilityRole="alert" style={styles.errorText}>{saveError}</Text> : null}
         </Card>
         <Card style={styles.card}>
           <Text style={styles.sectionTitle} translate>Подключение кассы</Text>
@@ -650,15 +694,16 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftS
         </>
       )}
       </View>
-      {editable && (
+      {view === 'receipt' && saveError ? <Text accessibilityRole="alert" style={styles.errorText}>{saveError}</Text> : null}
+      {editable && view !== 'fiscal' && (
       <View style={styles.savePanel}>
         <Text style={[styles.saveText, dirty && { color: colors.warning }]} translate>
           {dirty ? 'Есть несохранённые изменения' : 'Все изменения сохранены'}
         </Text>
         <Button
-          title={update.isPending ? 'Сохраняем...' : 'Сохранить изменения'}
+          title={update.isPending ? 'Сохраняем…' : 'Сохранить изменения'}
           size="md"
-          disabled={!dirty || update.isPending || !validFees}
+          disabled={!dirty || update.isPending || uploading || !validFees}
           loading={update.isPending}
           onPress={() => void saveSettings()}
           style={styles.saveBtn}
@@ -682,26 +727,58 @@ function Input({
   );
 }
 
+const PAY_TONES = {
+  primary: { background: colors.primarySoft, color: colors.primary },
+  success: { background: colors.successSoft, color: colors.success },
+  warning: { background: colors.warningSoft, color: colors.warning },
+} as const;
+
 function ToggleRow({
   title,
   desc,
   checked,
   onChange,
+  icon,
+  tone = 'primary',
 }: {
   title: string;
   desc: string;
   checked: boolean;
   onChange: (value: boolean) => void;
+  /** PWA PayRow: payment methods show a tinted icon tile. */
+  icon?: 'qr' | 'cash' | 'card';
+  tone?: keyof typeof PAY_TONES;
 }) {
   return (
     <View style={styles.toggleRow}>
+      {icon ? <View style={[styles.payIcon, { backgroundColor: PAY_TONES[tone].background }]}>
+        <PwaIcon name={icon} size={20} color={PAY_TONES[tone].color} />
+      </View> : null}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.toggleTitle} translate>{title}</Text>
-        <Text style={styles.helper}>{desc}</Text>
+        <Text style={styles.helper} translate>{desc}</Text>
       </View>
       <Toggle checked={checked} onChange={onChange} />
     </View>
   );
+}
+
+/** PWA SettingsPage IconMonitor (queue display card). */
+function IconMonitor({ size = 20, color = colors.textSecondary }: { size?: number; color?: string }) {
+  const mapColor = useThemeColor();
+  return <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={mapColor(color)} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    <Rect x={2} y={3} width={20} height={14} rx={2} />
+    <Path d="M8 21h8M12 17v4" />
+  </Svg>;
+}
+
+/** PWA SettingsPage IconPin (QR geo check). */
+function IconPin({ size = 20, color = colors.textSecondary }: { size?: number; color?: string }) {
+  const mapColor = useThemeColor();
+  return <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={mapColor(color)} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    <Path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+    <Circle cx={12} cy={10} r={3} />
+  </Svg>;
 }
 
 const styles = StyleSheet.create({
@@ -772,7 +849,14 @@ const styles = StyleSheet.create({
   toggleTitle: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
   nested: { gap: spacing.md, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
   queueUrl: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
-  fiscalActions: { gap: spacing.sm },
+  fiscalActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  cardHeaderTitle: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0 },
+  linkBox: { gap: 8, padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12 },
+  copyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  code: { borderRadius: 8, backgroundColor: colors.background, paddingHorizontal: 12, paddingVertical: 8, fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
+  hintBox: { borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, paddingHorizontal: 12, paddingVertical: 8 },
+  payIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   fiscalResult: { fontSize: fontSize.sm, fontWeight: '600' },
   savePanel: {
     flexDirection: 'row',

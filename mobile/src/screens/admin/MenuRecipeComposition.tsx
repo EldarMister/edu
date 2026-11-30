@@ -281,6 +281,7 @@ function CompositionRow({ row, ingredient, productOptions, canReplace, autoFocus
         {!wide ? <Text style={styles.cellLabel} translate>Продукт</Text> : null}
         <View style={styles.rowActions}>
           <FastPressable accessibilityRole="button" accessibilityLabel={'Параметры строки: ' + row.name} disabled={disabled} hitSlop={4}
+            accessibilityHint={variants.length ? 'Склад и нормы по вариантам' : 'Склад списания'}
             onPress={() => setDialog('settings')} style={styles.iconBtn}><PwaIcon name="adminSettings" size={16} color={colors.textMuted} /></FastPressable>
           <FastPressable accessibilityRole="button" accessibilityLabel={'Убрать ' + row.name} disabled={disabled} hitSlop={4}
             onPress={onRemove} style={styles.iconBtn}><PwaIcon name="close" size={16} color={colors.textMuted} /></FastPressable>

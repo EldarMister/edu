@@ -96,17 +96,31 @@ export function CashHandoverSetting({ disabled = false }: { disabled?: boolean }
   </Card>;
 }
 
-export function CashShiftBanner() {
+export type CashShiftEditor = 'open' | 'close' | 'operation';
+
+/** PWA CashShiftBanner: promptOnEntry opens the opening form once; the terminal can drive the editor from its menu. */
+export function CashShiftBanner({ promptOnEntry = false, editor: controlledEditor, setEditor: setControlledEditor }: {
+  promptOnEntry?: boolean;
+  editor?: CashShiftEditor | null;
+  setEditor?: (editor: CashShiftEditor | null) => void;
+} = {}) {
   const { canAction, canSection, canEditSection } = usePermissions();
   const workspace = useAuth((state) => state.workspace);
   const finance = workspace === 'admin' && canSection('finance');
   const allowed = finance || canAction('financeCashShifts');
   const canManage = finance ? canEditSection('finance') : canAction('financeCashShifts');
   const query = useCashShift(allowed);
-  const [editor, setEditor] = useState<'open' | 'close' | 'operation' | null>(null);
+  const [ownEditor, setOwnEditor] = useState<CashShiftEditor | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const editor = controlledEditor !== undefined ? controlledEditor : ownEditor;
+  const setEditor = setControlledEditor ?? setOwnEditor;
   if (!allowed || !query.data?.enabled) return null;
   const current = query.data.current;
-  const close = () => setEditor(null);
+  const showOpening = canManage && !current && (editor === 'open' || (editor === null && promptOnEntry && !dismissed));
+  const close = () => {
+    setDismissed(true);
+    setEditor(null);
+  };
   return <>
     <View style={styles.banner}>
       {current ? <Text style={styles.hint}><Text translate>В кассе по расчёту</Text> <Text style={styles.strong}>{money(current.expectedAmount)}</Text></Text>
@@ -117,11 +131,11 @@ export function CashShiftBanner() {
           onPress={() => setEditor(current ? 'close' : 'open')} />
       </View> : null}
     </View>
-    {canManage && editor === 'open' && !current ? <CashShiftForm current={null} endpoint={endpoint} onClose={close} /> : null}
+    {showOpening ? <CashShiftForm current={null} endpoint={endpoint} onClose={close} /> : null}
     {canManage && editor === 'close' && current ? <CashShiftForm key={current.id} current={current} endpoint={endpoint} onClose={close} /> : null}
     {canManage && editor === 'operation' && current ? (
       <CashOperationForm endpoint={endpoint + '/' + current.id} cashier={workspace === 'terminal'}
-        collectionAccountName={current.collectionAccountName} onClose={close} />
+        collectionAccountName={current.collectionAccountName} onClose={() => setEditor(null)} />
     ) : null}
   </>;
 }

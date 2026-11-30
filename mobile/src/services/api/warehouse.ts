@@ -723,14 +723,14 @@ export interface LastPurchasePrice {
   supplier: string;
 }
 
-export function useLastPurchasePrices(ingredientIds: string[], warehouseId?: string, excludePurchaseId?: string, enabled = true) {
+export function useLastPurchasePrices(ingredientIds: string[], warehouseId?: string, excludePurchaseId?: string, enabled = true, before?: string) {
   const ids = [...new Set(ingredientIds.filter(Boolean))].sort();
   return useQuery({
-    queryKey: [...KEY, 'purchases', 'last-prices', ids, warehouseId, excludePurchaseId],
+    queryKey: [...KEY, 'purchases', 'last-prices', ids, warehouseId, excludePurchaseId, before],
     queryFn: async () => {
       const requests: Promise<LastPurchasePrice[]>[] = [];
       for (let offset = 0; offset < ids.length; offset += 100) {
-        const qs = queryOptions({ ingredientIds: ids.slice(offset, offset + 100).join(','), warehouseId, excludePurchaseId });
+        const qs = queryOptions({ ingredientIds: ids.slice(offset, offset + 100).join(','), warehouseId, excludePurchaseId, before });
         requests.push(get<LastPurchasePrice[]>(`/admin/warehouse/purchases/last-prices?${qs}`));
       }
       return (await Promise.all(requests)).flat();

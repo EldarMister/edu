@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { StyleSheet } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { DateField } from '@/components/DateField';
 import { View } from '@/components/themed';
+import { Select } from '@/components/Select';
 import { Text } from '@/components/typography';
 import { Field, Loading } from '@/components/ui';
 import { WarehouseMultiSelect } from '@/screens/admin/WarehouseMultiSelect';
@@ -10,9 +12,9 @@ import {
   type AccountType, type CategoryKind, type FinanceAccount, type FinanceCategory, type FinanceData,
   type FinanceEntry, type TransactionKind,
 } from './api';
-import { FinanceForm, FinanceLine, FinanceQueryError, MoneyField, SelectField, SwitchField, financeStyles } from './components';
+import { FinanceForm, FinanceLine, FinanceQueryError, FinanceSegmented, MoneyField, SelectField, SwitchField, financeStyles } from './components';
 import { financeDay, financeLocalTime, financeMoney, parseMoney } from './format';
-import { acceptsTransaction, categoryChoices, choice, compatibleParent, isAutomaticFeeCategory, transactionDate } from './rules';
+import { acceptsTransaction, categoryChoices, choice, compatibleParent, isAutomaticFeeCategory, transactionDate, transactionTime } from './rules';
 
 export const accountTypes: { value: AccountType; label: string }[] = [
   { value: 'cash', label: 'Наличные' }, { value: 'noncash', label: 'Безналичный счёт' },
@@ -33,8 +35,10 @@ export function AccountForm({ account, onClose }: { account?: FinanceAccount; on
   const [isDefault, setDefault] = useState(account?.isDefault ?? false);
   const boundType = account?.isDefault || account?.isCollection || account?.hasCashShifts;
   const openingBalance = parseMoney(balance);
+  const [initial] = useState(() => JSON.stringify([name, type, balance, isDefault]));
   return (
     <FinanceForm title={account ? 'Редактирование счёта' : 'Добавление счёта'} onClose={onClose}
+      changed={JSON.stringify([name, type, balance, isDefault]) !== initial}
       disabled={!name.trim() || openingBalance === null}
       submit={() => {
         const values = { name: name.trim(), type, openingBalance: openingBalance!, isDefault };
@@ -81,8 +85,11 @@ export function CategoryForm({ data, category, onClose }: { data: FinanceData; c
   const kind: CategoryKind = income ? (expense ? 'both' : 'income') : 'expense';
   const parents = categoryChoices(data.categories, (parent) => compatibleParent(data.categories, parent, category?.id));
   const employees = data.employees.filter(({ adminAccess }) => adminAccess);
+  const snapshot = JSON.stringify([name, income, expense, parentId, showOnPos, showInProfitLoss, userIds, positionIds]);
+  const [initial] = useState(snapshot);
   return (
     <FinanceForm title={category ? 'Редактирование категории' : 'Добавление категории транзакций'} onClose={onClose}
+      changed={snapshot !== initial}
       disabled={!name.trim() || (!income && !expense) || (!!parentId && !parents.some(({ value }) => value === parentId))}
       submit={() => saveCategory.mutateAsync({ id: category?.id, values: {
         name: name.trim(), kind, parentId: parentId || null, showOnPos, showInProfitLoss, userIds, positionIds,
@@ -92,10 +99,12 @@ export function CategoryForm({ data, category, onClose }: { data: FinanceData; c
       <Text style={financeStyles.label} translate>Допустимые транзакции</Text>
       <SwitchField label="Доходы" checked={income} onChange={setIncome} disabled={automaticFee} />
       <SwitchField label="Расходы" checked={expense} onChange={setExpense} disabled={automaticFee} />
-      <SelectField label="Показывать на кассе" value={showOnPos ? 'yes' : 'no'} options={yesNo} onChange={(value) => setShowOnPos(value === 'yes')} />
+      <Text style={financeStyles.label} translate>Показывать на кассе</Text>
+      <FinanceSegmented label="Показывать на кассе" value={showOnPos ? 'yes' : 'no'} options={yesNo} onChange={(value) => setShowOnPos(value === 'yes')} />
       <Text style={financeStyles.muted} translate>При выборе «Да» кассир сможет выбрать эту категорию при внесении или расходе наличных в кассовой смене.</Text>
-      {automaticFee ? <FinanceLine label="Отображать в P&L" value="Да. Сюда попадает комиссия при закрытии кассовой смены." />
-        : <SelectField label="Отображать в P&L" value={showInProfitLoss ? 'yes' : 'no'} options={yesNo}
+      <Text style={financeStyles.label} translate>Отображать в P&L</Text>
+      {automaticFee ? <Text style={financeStyles.muted} translate>Да. Сюда попадает комиссия при закрытии кассовой смены.</Text>
+        : <FinanceSegmented label="Отображать в P&L" value={showInProfitLoss ? 'yes' : 'no'} options={yesNo}
           onChange={(value) => setShowInProfitLoss(value === 'yes')} />}
       {data.canEditPermissions ? (
         <View style={[financeStyles.stack, financeStyles.divider]}>
@@ -117,21 +126,22 @@ export function RemoveCategoryForm({ category, categories, onClose }: { category
   const replacements = categoryChoices(categories, (candidate) => context?.replacementIds.includes(candidate.id) ?? false);
   const needsReplacement = (context?.entryCount ?? 0) > 0;
   return (
-    <FinanceForm title="Удалить категорию?" submitLabel="Удалить" danger onClose={onClose}
-      disabled={!context || (needsReplacement && !replacements.some(({ value }) => value === replacementId))}
+    <FinanceForm title="Удаление категории" submitLabel="Удалить" danger onClose={onClose} cancelLabel="Отмена" successMessage={null}
+      disabled={!context || removal.isError || (needsReplacement && !replacements.some(({ value }) => value === replacementId))}
       submit={() => deleteCategory.mutateAsync({ id: category.id, replacementId: replacementId || undefined })}>
-      <Text style={financeStyles.label}>{category.name}</Text>
+      <Text style={financeStyles.label}>{'Удалить категорию «' + category.name + '»?'}</Text>
       {removal.isPending ? <Loading /> : null}
       {removal.isError ? <FinanceQueryError error={removal.error} retry={() => void removal.refetch()} /> : null}
       {context ? (
         <>
-          <FinanceLine label="Транзакции" value={String(context.entryCount)} />
-          <FinanceLine label="Подкатегории" value={String(context.childCount)} />
+          {needsReplacement ? <>
+            <Text style={financeStyles.muted} translate>Выберите, куда перенести транзакции. Суммы и остатки по счетам сохранятся.</Text>
+            {replacements.length ? (
+              <Select title="Категория для переноса" placeholder="Выберите категорию" value={replacementId} onChange={setReplacementId}
+                options={replacements} searchable={replacements.length > 8} />
+            ) : <Text accessibilityRole="alert" style={financeStyles.error} translate>Сначала создайте категорию, подходящую для переноса транзакций.</Text>}
+          </> : null}
           {context.childCount > 0 ? <Text style={financeStyles.muted} translate>Подкатегории перейдут на уровень выше.</Text> : null}
-          {needsReplacement ? (
-            <SelectField label="Перенести транзакции в категорию" value={replacementId} onChange={setReplacementId}
-              options={[{ value: '', label: 'Выберите категорию' }, ...replacements]} />
-          ) : null}
         </>
       ) : null}
     </FinanceForm>
@@ -168,12 +178,16 @@ export function TransactionForm({ data, entry, initialAccountId, initialCategory
   const [note, setNote] = useState(entry?.note ?? '');
   const [initialTimestamp] = useState(() => financeLocalTime(entry ? new Date(entry.occurredAt) : undefined));
   const [date, setDate] = useState(initialTimestamp.slice(0, 10));
-  const [time, setTime] = useState(initialTimestamp.slice(11));
+  const [hour, setHour] = useState(initialTimestamp.slice(11, 13));
+  const [minute, setMinute] = useState(initialTimestamp.slice(14, 16));
   const [separateDealDate, setSeparateDealDate] = useState(!!entry?.dealDate);
   const [dealDate, setDealDate] = useState(entry?.dealDate?.slice(0, 10) ?? initialTimestamp.slice(0, 10));
   const hasDealDate = kind !== 'transfer' && separateDealDate;
   const validAmount = parseMoney(amount);
-  const timestamp = transactionDate(date, time);
+  const time = transactionTime(hour, minute);
+  const timestamp = time ? transactionDate(date, time) : null;
+  const snapshot = JSON.stringify([kind, accountId, categoryId, destinationAccountId, amount, date, hour, minute, note, hasDealDate && dealDate]);
+  const [initialSnapshot] = useState(snapshot);
   const futureTimestamp = !!timestamp && timestamp.getTime() > Date.now();
   const accountOptions = data.accounts.map(choice);
   const eligible = categoryChoices(data.categories, (category) => acceptsTransaction(category, kind));
@@ -184,6 +198,7 @@ export function TransactionForm({ data, entry, initialAccountId, initialCategory
   const validDealDate = !hasDealDate || /^\d{4}-\d{2}-\d{2}$/.test(dealDate);
   return (
     <FinanceForm title={entry ? 'Редактирование транзакции' : 'Добавить транзакцию'} onClose={onClose} onComplete={onComplete}
+      changed={snapshot !== initialSnapshot} cancelLabel="Отменить"
       disabled={!validAmount || validAmount <= 0 || !timestamp || futureTimestamp || !validAccount || !validRoute
         || !validDealDate || !kinds.some(({ value }) => value === kind)}
       submit={() => {
@@ -197,7 +212,8 @@ export function TransactionForm({ data, entry, initialAccountId, initialCategory
         };
         return entry ? editTransactionDetails.mutateAsync({ id: entry.id, values }) : postTransaction.mutateAsync({ ...values, requestKey });
       }}>
-      <SelectField label="Тип" value={kind} options={kinds} onChange={(value) => {
+      <Text style={financeStyles.label} translate>Тип</Text>
+      <FinanceSegmented label="Тип" value={kind} options={kinds} onChange={(value) => {
         setKind(value);
         if (!data.categories.some((category) => category.id === categoryId && acceptsTransaction(category, value))) setCategoryId('');
       }} />
@@ -212,10 +228,14 @@ export function TransactionForm({ data, entry, initialAccountId, initialCategory
         <SelectField label="Категория" value={categoryId} onChange={setCategoryId}
           options={[{ value: '', label: owner ? 'Без категории' : 'Выберите категорию' }, ...eligible]} />
       )}
-      <View style={financeStyles.row}>
+      <View style={[financeStyles.row, styles.dateTime]}>
         <DateField label="Дата транзакции" value={date} onChangeText={setDate} maximumDate={new Date(financeDay() + 'T12:00:00')}
           containerStyle={financeStyles.grow} />
-        <Field label="Время" value={time} onChangeText={setTime} maxLength={5} placeholder="чч:мм" keyboardType="numbers-and-punctuation" />
+        <Field accessibilityLabel="Часы транзакции" value={hour} onChangeText={setHour} maxLength={2} keyboardType="number-pad"
+          onBlur={() => setHour((value) => value.length === 1 ? '0' + value : value)} style={styles.timePart} />
+        <Text style={styles.timeSeparator} accessibilityElementsHidden importantForAccessibility="no">:</Text>
+        <Field accessibilityLabel="Минуты транзакции" value={minute} onChangeText={setMinute} maxLength={2} keyboardType="number-pad"
+          onBlur={() => setMinute((value) => value.length === 1 ? '0' + value : value)} style={styles.timePart} />
       </View>
       {futureTimestamp ? <Text accessibilityRole="alert" style={financeStyles.error} translate>Дата и время транзакции ещё не наступили.</Text> : null}
       {kind !== 'transfer' ? <>
@@ -225,7 +245,7 @@ export function TransactionForm({ data, entry, initialAccountId, initialCategory
         }} />
         {hasDealDate ? <DateField label="Дата сделки" value={dealDate} onChangeText={setDealDate} /> : null}
       </> : null}
-      <Field label="Комментарий" value={note} onChangeText={setNote} maxLength={500} multiline />
+      <Field label="Комментарий" value={note} onChangeText={setNote} maxLength={500} />
     </FinanceForm>
   );
 }
@@ -242,9 +262,9 @@ export function TransactionCommentForm({ entry, categories, owner = true, onClos
   const [note, setNote] = useState(entry.note ?? '');
   const kind = entry.kind === 'income' || (entry.kind !== 'expense' && entry.amount >= 0) ? 'income' : 'expense';
   const options = categoryChoices(categories, (category) => category.id === entry.categoryId || acceptsTransaction(category, kind));
-  const changed = categoryId !== (entry.categoryId ?? '') || note !== (entry.note ?? '');
+  const changed = categoryId !== (entry.categoryId ?? '') || note.trim() !== (entry.note ?? '');
   return (
-    <FinanceForm title="Редактирование транзакции" onClose={onClose} onComplete={onComplete}
+    <FinanceForm title="Редактирование транзакции" onClose={onClose} onComplete={onComplete} changed={changed} cancelLabel="Отменить"
       disabled={(!owner && !categoryId) || !changed}
       submit={() => editTransaction.mutateAsync({ id: entry.id, categoryId: categoryId || null, note: note.trim() })}>
       <SelectField label="Категория" value={categoryId} onChange={setCategoryId}
@@ -264,3 +284,9 @@ export function ReverseTransactionForm({ entry, onClose, onComplete }: { entry: 
     </FinanceForm>
   );
 }
+
+const styles = StyleSheet.create({
+  dateTime: { alignItems: 'flex-end' },
+  timePart: { width: 48, paddingHorizontal: 4, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  timeSeparator: { paddingBottom: 12 },
+});

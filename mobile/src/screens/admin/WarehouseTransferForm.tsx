@@ -5,6 +5,7 @@ import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { FastPressable } from '@/components/FastPressable';
 import { Select } from '@/components/Select';
 import { Alert, Text } from '@/components/typography';
+import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, Field } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -13,11 +14,14 @@ import { qty, useIngredients, type Ingredient, type WarehouseLocation } from '@/
 import { ALL_UNITS, unitsForType, type UnitCode } from '@/services/api/warehouseUnits';
 import { colors, fontSize, spacing } from '@/theme';
 import { documentQuantities, documentQuantity } from '@/utils/warehouseDocumentForm';
-import { documentStockShortages } from '@/utils/warehouseStockShortages';
+import { documentQuantityInUnit, documentStockShortages } from '@/utils/warehouseStockShortages';
 import { warehouseTimingError, warehouseTimingFor, warehouseTimingValue, warehouseTimeDisplay, type WarehouseTiming } from '@/utils/warehouseTiming';
 import { changeTransferUnit, transferDraftRows, transferRowsInput, type TransferDraftRow } from '@/utils/warehouseTransferForm';
 import { money } from '@/utils/format';
-import { WarehouseTimingField } from './WarehouseTimingField';
+import { WarehouseOperationDateField } from './WarehouseOperationDateField';
+import { DocumentSheet } from './WarehouseDocumentsTab';
+import { WarehouseDocumentProductPicker } from './WarehouseDocumentProductPicker';
+import { useNotifications } from '@/store/notifications';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { WarehouseDocumentStockWarnings } from './WarehouseDocumentStockWarnings';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
@@ -69,16 +73,39 @@ export function WarehouseTransferSheet({ ingredient, from, locations, onClose }:
   return <WarehouseTransferForm initialIngredient={ingredient} source={from} locations={locations} onClose={onClose} closeAfterPost />;
 }
 
+/** PWA StartDocumentModal for transfers; a saved transfer opens in the shared document page (PWA StockDocumentModal). */
 export function WarehouseTransferForm(props: WarehouseTransferFormProps) {
-  const [activeId, setActiveId] = useState(props.documentId);
-  const queryId = activeId ?? props.copyDocumentId;
-  const query = useStockDocument(queryId ?? '');
-  if (queryId && !query.data) return <WarehouseWorkspace title="Перемещение" onClose={props.onClose}>
-    <View style={styles.content}>{query.isLoading ? <ActivityIndicator color={colors.primary} /> : <><Text style={styles.error}>{apiError(query.error)}</Text><Button title="Повторить" variant="secondary" onPress={() => void query.refetch()} /></>}</View>
+  if (props.documentId) return <DocumentSheet id={props.documentId} locations={props.locations} onClose={props.onClose} />;
+  if (props.copyDocumentId) return <CopyTransfer {...props} id={props.copyDocumentId} />;
+  return <TransferDocumentFields {...props} />;
+}
+
+/** PWA CopyTransfer: the source warehouse and every position must still be available. */
+function CopyTransfer({ id, ...props }: WarehouseTransferFormProps & { id: string }) {
+  const query = useStockDocument(id);
+  const source = query.data?.kind === 'transfer' ? query.data : undefined;
+  const items = useIngredients('', source?.warehouseId, !!source);
+  const pending = query.isPending || (!!source && items.isPending);
+  let error = query.error ? apiError(query.error) : items.error ? apiError(items.error) : '';
+  if (!pending && !source && !error) error = 'Исходное перемещение не найдено.';
+  if (source && items.isSuccess) {
+    const catalog = new Map(items.data.map((item) => [item.id, item]));
+    for (const row of source.items ?? []) {
+      const item = catalog.get(row.ingredientId);
+      const quantity = item && item.preparationMode !== 'virtual' && row.quantity != null ? documentQuantityInUnit(row.quantity, row.unit, item.unit) : undefined;
+      if (quantity === undefined || quantity <= 0) {
+        error = `Позиция «${row.name}» больше недоступна для перемещения.`;
+        break;
+      }
+    }
+    if (!props.locations.some((location) => location.id === source.warehouseId)) error = 'Склад-отправитель больше недоступен.';
+    if (!error) return <TransferDocumentFields key={id} {...props} copy={{ ...source,
+      destinationWarehouseId: props.locations.some((location) => location.id === source.destinationWarehouseId) ? source.destinationWarehouseId : '' }} />;
+  }
+  return <WarehouseWorkspace title="Копирование перемещения" onClose={props.onClose} pending={pending}>
+    <View style={styles.content}>{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      {query.isError || items.isError ? <Button title="Повторить" variant="secondary" onPress={() => { void query.refetch(); void items.refetch(); }} /> : null}</View>
   </WarehouseWorkspace>;
-  if (query.data && query.data.kind !== 'transfer') return <WarehouseWorkspace title="Перемещение" onClose={props.onClose}><Text style={styles.error}>Документ не является перемещением.</Text></WarehouseWorkspace>;
-  return <TransferDocumentFields {...props} incoming={activeId ? query.data : undefined} copy={activeId ? undefined : query.data}
-    onSaved={(document) => { setActiveId(document.id); props.onSaved?.(document); }} />;
 }
 
 const statusLabels = { draft: 'Черновик', submitted: 'На утверждении', posted: 'Проведён', reversed: 'Сторнирован' } as const;
@@ -104,8 +131,10 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
   const [requestKey] = useState(() => randomUUID());
   const [reverseReason, setReverseReason] = useState('');
   const [error, setError] = useState('');
+  const [attempted, setAttempted] = useState(false);
   const inFlight = useRef(false);
   const mutations = useStockDocumentMutations();
+  const notify = useNotifications((state) => state.push);
   const pending = mutations.create.isPending || mutations.save.isPending || mutations.transition.isPending;
   const editable = (!document || document.status === 'draft') && canTransfer;
   const showApprovalStock = document?.status === 'submitted' && !document.effectiveAt;
@@ -124,6 +153,7 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
   const effectiveAt = warehouseTimingValue(timing, document?.effectiveAt);
   const timingError = warehouseTimingError(timing);
   const dirty = formKey(sourceId, destinationId, rows, note, effectiveAt) !== savedKey;
+  const { markSaved } = useEditorDirty(dirty);
   const stale = !!incoming && !!document && incoming.revision > document.revision;
   const sourceName = locations.find((location) => location.id === sourceId)?.name ?? 'Недоступный склад';
   const destinationName = locations.find((location) => location.id === destinationId)?.name ?? 'Недоступный склад';
@@ -149,10 +179,10 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
   useEffect(() => { if (stale && !dirty && !pending && incoming) adopt(incoming); }, [incoming?.revision, stale, dirty, pending]);
   function close() {
     if (inFlight.current) return;
-    if (!dirty) onClose();
-    else Alert.alert('Есть несохранённые изменения', 'Выйти без сохранения?', [{ text: 'Продолжить', style: 'cancel' }, { text: 'Выйти', style: 'destructive', onPress: onClose }]);
+    confirmEditorNavigation(onClose);
   }
   async function save(post: boolean) {
+    setAttempted(true);
     if (inFlight.current || !editable || stale || !formValid || (post && !values.canPost)) return;
     inFlight.current = true; setError('');
     try {
@@ -160,7 +190,13 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
       const saved = document ? await mutations.save.mutateAsync({ id: document.id, revision: document.revision, ...input })
         : await mutations.create.mutateAsync({ kind: 'transfer', warehouseId: sourceId, destinationWarehouseId: destinationId, requestKey, ...input });
       adopt(saved); onSaved?.(saved);
-      if (post && closeAfterPost) onClose();
+      if (!document) {
+        // PWA CreateDocument: a new transfer closes with the result; the saved draft opens from the register.
+        markSaved();
+        notify({ message: saved.status === 'posted' ? 'Документ проведён' : saved.status === 'submitted' ? 'Документ отправлен на утверждение' : 'Черновик сохранён',
+          type: 'success', at: new Date().toISOString() });
+        onClose();
+      } else if (post && closeAfterPost) onClose();
     } catch (cause) { setError(apiError(cause)); } finally { inFlight.current = false; }
   }
   async function transition(action: 'approve' | 'reopen' | 'reverse') {
@@ -172,8 +208,8 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
     } catch (cause) { setError(apiError(cause)); } finally { inFlight.current = false; }
   }
   const footer = editable ? <View style={styles.actions}>
-    <Button title="Сохранить" size="md" style={styles.action} disabled={!formValid || !values.canPost || pending || stale} onPress={() => Alert.alert('Провести перемещение?', `${sourceName} → ${destinationName}. Проверьте дату и количества.`, [{ text: 'Назад', style: 'cancel' }, { text: 'Провести', onPress: () => void save(true) }])} />
-    <Button title="Сохранить черновик" variant="secondary" size="md" style={styles.action} disabled={!formValid || pending || stale || (!!document && !dirty)} onPress={() => void save(false)} />
+    <Button title="Сохранить" size="md" style={styles.action} disabled={!formValid || !values.canPost || pending || stale} onPress={() => void save(true)} />
+    <Button title="Сохранить черновик" variant="secondary" size="md" style={styles.action} disabled={(!!document && !formValid) || pending || stale || (!!document && !dirty)} onPress={() => void save(false)} />
     {showCost ? <Text style={styles.footerTotal}>{historical ? 'Стоимость после проведения' : 'Итого: ' + (!values.count && !values.error ? money(0) : forecast == null ? 'стоимость неполная' : money(forecast))}</Text> : null}
   </View> : document?.status === 'submitted' ? <View style={styles.actions}>
     {canApprove ? <Button title="Вернуть в черновик" variant="secondary" size="md" style={styles.action} disabled={pending || stale} onPress={() => void transition('reopen')} /> : null}
@@ -186,14 +222,15 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
         ? <View style={styles.tools}><WarehouseWorkbook iconOnly label="Скачать акт XLSX" {...stockDocumentWorkbook(document.id, 'transfer')} /></View> : null}
       <Card style={styles.fields}>
         {document ? <><Text style={styles.status}>{statusLabels[document.status]}</Text><Text style={styles.label}>Создан: {warehouseTimeDisplay(document.createdAt)}{document.createdByName ? ` · ${document.createdByName}` : ''}</Text></> : null}
-        {editable ? <WarehouseTimingField label="Дата перемещения" value={timing} onChange={setTiming} disabled={pending || stale} /> : <Text style={styles.title}>Учётная дата: {document?.effectiveAt || document?.postedAt ? warehouseTimeDisplay(document.effectiveAt ?? document.postedAt!) : 'На момент проведения'}</Text>}
+        {editable ? <WarehouseOperationDateField label="Дата и время перемещения" value={timing} onChange={setTiming} disabled={pending || stale} /> : <Text style={styles.title}>Учётная дата: {document?.effectiveAt || document?.postedAt ? warehouseTimeDisplay(document.effectiveAt ?? document.postedAt!) : 'На момент проведения'}</Text>}
         <View style={styles.field}><Text style={styles.label}>Со склада</Text>{document ? <Text style={styles.title}>{sourceName}</Text> : <Select title="Со склада" placeholder="Выберите склад" value={sourceId} options={locations.map(({ id, name }) => ({ value: id, label: name, translate: false }))} disabled={pending} onChange={(value) => { setSourceId(value); if (destinationId === value) setDestinationId(''); }} />}</View>
-        <View style={styles.field}><Text style={styles.label}>На склад</Text>{document ? <Text style={styles.title}>{destinationName}</Text> : <Select title="На склад" placeholder="Выберите склад" value={destinationId} options={locations.filter((location) => location.id !== sourceId).map(({ id, name }) => ({ value: id, label: name, translate: false }))} disabled={pending || !sourceId} onChange={setDestinationId} />}</View>
+        <View style={styles.field}><Text style={styles.label}>На склад</Text>{document ? <Text style={styles.title}>{destinationName}</Text> : <Select title="Склад получатель" placeholder="Выберите склад" value={destinationId} options={locations.filter((location) => location.id !== sourceId).map(({ id, name }) => ({ value: id, label: name, translate: false }))} disabled={pending || !sourceId} onChange={setDestinationId} />}
+          {attempted && !destinationId ? <Text style={styles.error} translate>Выберите склад, на который перемещаете продукты.</Text> : null}</View>
         {document && editable ? <Text style={styles.label}>Склады сохранённого документа не меняются. Для другого направления создайте новое перемещение.</Text> : null}
         {editable ? <Field label="Комментарий" multiline style={styles.note} value={note} onChangeText={setNote} maxLength={1000} editable={!pending && !stale} /> : note ? <Text>{note}</Text> : null}
       </Card>
       {stale && dirty ? <Card style={styles.fields}><Text style={styles.error}>Документ изменён другим сотрудником. Ваш ввод сохранён на экране; загрузите актуальную версию перед сохранением.</Text><Button title="Загрузить актуальный документ" variant="secondary" disabled={pending} onPress={() => Alert.alert('Заменить ваш ввод?', 'Будут загружены последние сохранённые значения.', [{ text: 'Назад', style: 'cancel' }, { text: 'Загрузить', onPress: () => incoming && adopt(incoming) }])} /></Card> : null}
-      {editable && ingredients.isLoading ? <ActivityIndicator color={colors.primary} /> : null}
+      {editable && ingredients.isLoading ? <Text style={styles.label} translate>Загрузка продуктов…</Text> : null}
       {editable && ingredients.isError ? <Card style={styles.fields}><Text style={styles.error}>{apiError(ingredients.error)}</Text><Button title="Повторить загрузку продуктов" variant="secondary" onPress={() => void ingredients.refetch()} /></Card> : null}
       <Card style={styles.linePanel}>
       <Text style={styles.lineHeading} translate>Наименование</Text>
@@ -209,7 +246,10 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
         }
         const update = (next: TransferDraftRow) => setRows((current) => current.map((value) => value.key === row.key ? next : value));
         return <View key={row.key} style={styles.line}>
-          {editable ? <View style={styles.row}><View style={styles.flex}><Select searchable title="Продукт перемещения" placeholder="Выберите продукт…" value={row.ingredientId} options={choices} disabled={pending || stale || !sourceId || !ingredients.isSuccess} onChange={(id) => {
+          {editable ? <View style={styles.row}><View style={styles.flex}><WarehouseDocumentProductPicker label="Продукт документа" value={row.ingredientId}
+            options={choices.map((choice) => ({ id: choice.value, name: choice.label, detail: choice.detail, disabled: choice.disabled }))} fallbackName={row.name}
+            disabled={pending || stale || !sourceId} loading={ingredients.isPending && !!sourceId} loadError={ingredients.isError ? 'Не удалось загрузить продукты.' : undefined}
+            onRetry={() => void ingredients.refetch()} onChange={(id) => {
             const next = byId.get(id); if (!next || next.preparationMode === 'virtual' || id === row.ingredientId) return;
             update({ key: row.key, ingredientId: id, name: next.name, quantity: '', unit: next.displayUnit, documentUnit: next.displayUnit });
           }} /></View><FastPressable accessibilityRole="button" accessibilityLabel={`Убрать ${row.name || 'строку'}`} disabled={pending || stale}

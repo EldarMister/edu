@@ -74,7 +74,8 @@ function MenuCategoriesPage({ search, toolbar, clearSearch }: { search: string; 
   const { reorder, update } = useCategoryMutations();
   const push = useNotifications((state) => state.push);
   const particles = useDeletionParticles();
-  const [editor, setEditor] = useState<AdminCategory | 'new' | 'trash' | null>(null);
+  // PWA editor route: categories are opened by id, so a removed category shows «Категория недоступна».
+  const [editor, setEditor] = useState<{ id: string } | 'new' | 'trash' | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ category: AdminCategory; play?: () => void } | null>(null);
   const sorted = (categoriesQ.data ?? []).filter((category) => !category.id.startsWith('menu-root:')).sort((a, b) => a.sortOrder - b.sortOrder);
   const categoryPaths = new Map(menuCategoryOptions(sorted).map(({ value, label }) => [value, label]));
@@ -90,9 +91,16 @@ function MenuCategoriesPage({ search, toolbar, clearSearch }: { search: string; 
     try { await reorder.mutateAsync(ids); }
     catch (failure) { push({ message: apiError(failure), type: 'error', at: new Date().toISOString() }); }
   }
-  if (editor === 'trash') return <CategoryTrashPage onClose={() => setEditor(null)} />;
-  const editing = editor && editor !== 'new' ? editor : null;
-  const position = editing ? sorted.findIndex(({ id }) => id === editing.id) + 1 : 1;
+  if (editor === 'trash') return editable ? <CategoryTrashPage onClose={() => setEditor(null)} />
+    : <WarehouseWorkspace title="Корзина категорий" onClose={() => setEditor(null)}>
+      <View style={styles.pageContent}>
+        <Text accessibilityRole="alert" style={styles.cellText} translate>У вас нет доступа к восстановлению категорий.</Text>
+      </View>
+    </WarehouseWorkspace>;
+  const editingId = editor && editor !== 'new' ? editor.id : null;
+  const editingIndex = editingId ? sorted.findIndex(({ id }) => id === editingId) : -1;
+  const editing = editingIndex >= 0 ? sorted[editingIndex] : null;
+  const position = editingIndex + 1 || 1;
   return <View style={styles.flex}>
     <SheetScrollView contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
       <View style={styles.card}>
@@ -114,7 +122,7 @@ function MenuCategoriesPage({ search, toolbar, clearSearch }: { search: string; 
             {editable ? <View style={styles.actionCol} /> : null}
           </View>
           {rows.map((category) => <View key={category.id} ref={(row: NativeView | null) => particles.register(category.id, row)} collapsable={false} style={styles.row}>
-            <FastPressable accessibilityRole="button" style={[styles.flex, styles.nameCell]} onPress={() => setEditor(category)}>
+            <FastPressable accessibilityRole="button" style={[styles.flex, styles.nameCell]} onPress={() => setEditor({ id: category.id })}>
               {category.imageUrl ? <Image source={{ uri: resolveApiImage(category.imageUrl) ?? undefined }} style={styles.thumb} /> : null}
               <Text style={styles.link} numberOfLines={2}>{categoryPaths.get(category.id) ?? category.name}
                 {!category.isActive ? <Text style={styles.muted} translate>{'  '}Скрыта</Text> : null}</Text>
@@ -122,7 +130,7 @@ function MenuCategoriesPage({ search, toolbar, clearSearch }: { search: string; 
             <Text style={[styles.cellText, styles.stationCol]} numberOfLines={2}>{stationNames.get(category.prepStation) ?? category.prepStation}</Text>
             <Text style={[styles.cellText, styles.countCol]}>{category._count.dishes}</Text>
             {editable ? <View style={[styles.actionCol, styles.actions]}>
-              <RowIconButton label={`${t('Изменить категорию')} ${category.name}`} onPress={() => setEditor(category)} />
+              <RowIconButton label={`${t('Изменить категорию')} ${category.name}`} onPress={() => setEditor({ id: category.id })} />
               <RowActionMenu label={`${t('Действия категории')} ${category.name}`} title={category.name} disabled={reorder.isPending || update.isPending}
                 actions={[...(sorted[0]?.id === category.id ? [] : [{ value: 'up', label: 'Поднять выше' }]),
                   ...(sorted.at(-1)?.id === category.id ? [] : [{ value: 'down', label: 'Опустить ниже' }]),
@@ -147,7 +155,12 @@ function MenuCategoriesPage({ search, toolbar, clearSearch }: { search: string; 
       </View>
     </SheetScrollView>
     {editor === 'new' && editable ? <MenuCategoryForm key="new" onClose={() => setEditor(null)} /> : null}
-    {editing ? <MenuCategoryForm key={editing.id} category={editing} position={position} categoryCount={sorted.length} onClose={() => setEditor(null)} /> : null}
+    {editing ? <MenuCategoryForm key={editing.id} category={editing} position={position} categoryCount={sorted.length} onClose={() => setEditor(null)} />
+      : editingId ? <MenuDialog title="Категория" onClose={() => setEditor(null)}>
+        {categoriesQ.isPending ? <AdminLoadingSkeleton /> : categoriesQ.isError
+          ? <ListLoadError error={categoriesQ.error} onRetry={() => void categoriesQ.refetch()} pending={categoriesQ.isFetching} />
+          : <Text style={styles.mutedText} translate>Категория недоступна.</Text>}
+      </MenuDialog> : null}
     {deleteTarget ? <DeleteCategorySheet category={deleteTarget.category} categories={sorted} onRemoved={deleteTarget.play}
       onDone={() => setDeleteTarget(null)} /> : null}
     {particles.overlay}
@@ -434,6 +447,10 @@ export function IngredientCategoriesPage({ search, toolbar, onOpenCategory }: {
       else await shareCsv(title, [headings, ...data]);
     } catch (failure) { push({ message: apiError(failure), type: 'error', at: new Date().toISOString() }); }
   }
+  // PWA IngredientCategoriesPage: an open editor whose rights were revoked shows «Нет доступа».
+  if (editing !== null && !canManage) return <WarehouseWorkspace title="Нет доступа" onClose={() => setEditing(null)}>
+    <View style={styles.pageContent}><Text accessibilityRole="alert" style={styles.secondaryText} translate>У вас нет доступа к редактированию категорий ингредиентов.</Text></View>
+  </WarehouseWorkspace>;
   if (editing !== null && canManage) {
     const missing = query.isSuccess && !rename.isPending && !query.data.some((row) => row.name === editing);
     if (missing) return <WarehouseWorkspace title="Категория не найдена" onClose={() => setEditing(null)}>

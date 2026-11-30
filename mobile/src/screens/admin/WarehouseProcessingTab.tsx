@@ -6,6 +6,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { Select, type SelectOption } from '@/components/Select';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { Alert, Text } from '@/components/typography';
+import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -17,17 +18,18 @@ import {
 import { unitTypeOf, unitsForType } from '@/services/api/warehouseUnits';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, radius, spacing } from '@/theme';
-import { allocatedProcessingShare, changeProcessingUnit, processingDraftRow, processingRowsInput, type ProcessingDraftRow } from '@/utils/warehouseProcessingForm';
+import { allocatedProcessingShare, changeProcessingUnit, processingDraftRow, processingFormInput, type ProcessingDraftRow } from '@/utils/warehouseProcessingForm';
 import { warehouseDateTimeIso, warehouseTimeDisplay,
   warehouseTimingError, warehouseTimingFor, warehouseTimingValue } from '@/utils/warehouseTiming';
 import { CatalogueIngredientEditor } from './MenuStockCatalogue';
-import { WarehouseTimingField } from './WarehouseTimingField';
+import { WarehouseOperationDateField } from './WarehouseOperationDateField';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { WarehouseColumnButton, WarehouseFilters, visibleWarehouseColumns } from './WarehouseFilters';
 import { useWarehouseListPeriod } from './WarehouseListPeriod';
-import { WarehouseRowIconButton } from './WarehouseUiKit';
+import { WarehouseConfirmDialog, WarehouseRowIconButton, WarehouseStatusChip } from './WarehouseUiKit';
 import { WarehouseWorkbook } from './WarehouseWorkbook';
+import { formatDocumentListDate } from './WarehouseDocumentRegister';
 
 const statuses = { draft: 'Черновик', posted: 'Проведена', reversed: 'Проведение отменено' } as const;
 const formatPrice = (value: number | null | undefined) => value == null ? '—'
@@ -64,9 +66,9 @@ export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter
   const cell = (document: ProcessingDocument, column: ProcessingColumn) => column === 'date'
     ? <View key={column} style={styles.dateColumn}>
       <FastPressable accessibilityRole="button" onPress={() => setEditor({ id: document.id })}>
-        <Text style={styles.link}>{warehouseTimeDisplay(document.date)}</Text>
+        <Text style={styles.link}>{formatDocumentListDate(document.date)}</Text>
       </FastPressable>
-      {document.status !== 'posted' && <Text style={styles.muted}>{statuses[document.status]}</Text>}
+      {document.status !== 'posted' && <View style={styles.statusRow}><WarehouseStatusChip status={document.status}>{statuses[document.status]}</WarehouseStatusChip></View>}
     </View>
     : <Text key={column} style={styles.productsColumn}>{column === 'note' ? document.note || '—' : rowSummary(document[column])}</Text>;
 
@@ -167,11 +169,14 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
   const [inputs, setInputs] = useState(() => initialRows(false));
   const [outputs, setOutputs] = useState(() => initialRows(true));
   const [savedValues, setSavedValues] = useState(() => workingValues(initialDocument?.effectiveAt ?? null, note, inputs, outputs));
+  // Costs of the saved lines no longer apply once the composition changes (PWA rowsChanged).
+  const [rowsChanged, setRowsChanged] = useState(!!copy);
   const [requestKey] = useState(() => randomUUID());
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [reversing, setReversing] = useState(false);
   const [reason, setReason] = useState('');
-  const [ingredientTarget, setIngredientTarget] = useState<{ key: string; output: boolean }>();
+  const [ingredientTarget, setIngredientTarget] = useState<{ key: string; output: boolean; name: string }>();
   const busy = useRef(false);
   const { save, transition } = useProcessingMutations();
   const editable = (!document || document.status === 'draft') && canAction('warehouseProduce');
@@ -181,9 +186,12 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
   const timingError = warehouseTimingError(timing);
   const values = workingValues(effectiveAt, note, inputs, outputs);
   const dirty = editable && values !== savedValues;
+  const { markSaved } = useEditorDirty(editable && (!!timingError || effectiveAt === undefined || dirty));
   const stale = !!document && !!initialDocument && document.revision < initialDocument.revision;
   const share = allocatedProcessingShare(outputs);
   const locationOptions = locations.map(({ id, name }) => ({ value: id, label: name, translate: false }));
+  const changeInputs = (rows: ProcessingDraftRow[]) => { setInputs(rows); setRowsChanged(true); };
+  const changeOutputs = (rows: ProcessingDraftRow[]) => { setOutputs(rows); setRowsChanged(true); };
 
   function adopt(saved: ProcessingDocument) {
     const nextInputs = saved.inputs.length ? saved.inputs.map(processingDraftRow) : [emptyRow(defaultId)];
@@ -193,28 +201,21 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
     setNote(saved.note ?? '');
     setInputs(nextInputs);
     setOutputs(nextOutputs);
+    setRowsChanged(false);
     setSavedValues(workingValues(saved.effectiveAt ?? null, saved.note ?? '', nextInputs, nextOutputs));
   }
 
   function close() {
     if (busy.current) return;
-    if (!dirty) { onClose(); return; }
-    Alert.alert('Закрыть переработку?', 'Несохранённые изменения будут сброшены.', [
-      { text: 'Продолжить редактирование', style: 'cancel' },
-      { text: 'Закрыть', style: 'destructive', onPress: onClose },
-    ]);
+    confirmEditorNavigation(onClose);
   }
 
   async function saveDocument(complete: boolean) {
-    if (busy.current || !editable || stale) return;
-    if (effectiveAt === undefined || timingError) { setError(timingError || 'Укажите дату и время переработки.'); return; }
-    const input = processingRowsInput(inputs, false);
-    const output = processingRowsInput(outputs, true);
-    const validation = input.error || output.error || (complete && (!input.lines.length || !output.lines.length)
-      ? 'Добавьте исходный и полученный продукт.'
-      : complete && share !== 100 ? 'Распределите 100% себестоимости между полученными продуктами.' : '');
-    if (validation) { setError(validation); return; }
-    const payload: ProcessingValues = { effectiveAt, note: note.trim(), inputs: input.lines, outputs: output.lines };
+    if (busy.current || !editable || stale || timingError) return;
+    if (effectiveAt === undefined) { setError('Укажите дату и время переработки.'); return; }
+    const checked = processingFormInput(inputs, outputs, complete);
+    if (checked.error) { setError(checked.error); return; }
+    const payload: ProcessingValues = { effectiveAt, note: note.trim(), inputs: checked.lines, outputs: checked.outputs };
     busy.current = true;
     setPending(true);
     setError('');
@@ -229,7 +230,8 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
         saved = await transition.mutateAsync({ id: saved.id, revision: saved.revision, action: 'post' });
       }
       adopt(saved);
-      notify({ message: complete ? 'Переработка проведена' : 'Черновик переработки сохранён', at: new Date().toISOString() });
+      markSaved();
+      notify({ message: complete ? 'Переработка проведена' : 'Черновик переработки сохранён', type: 'success', at: new Date().toISOString() });
       onClose();
     } catch (failure) {
       setError(apiError(failure));
@@ -247,7 +249,9 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
     try {
       const saved = await transition.mutateAsync({ id: document.id, revision: document.revision, action: 'reverse', note: reason.trim() });
       adopt(saved);
-      notify({ message: 'Проведение переработки отменено', at: new Date().toISOString() });
+      markSaved();
+      setReversing(false);
+      notify({ message: 'Проведение переработки отменено', type: 'danger', at: new Date().toISOString() });
       onClose();
     } catch (failure) {
       setError(apiError(failure));
@@ -258,15 +262,19 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
   }
 
   const showCost = canAction('warehouseCosts');
+  const totalText = !showCost ? undefined : editable && rowsChanged ? 'Итого будет рассчитано после сохранения'
+    : document ? document.totalCost != null ? 'Итого: ' + formatPrice(document.totalCost) : 'Итого: стоимость неизвестна' : undefined;
   const footer = <View style={styles.footer}>
     {editable ? <View style={styles.actions}>
       <Button title="Сохранить" size="md" disabled={pending || stale || !!timingError || !catalogue.isSuccess} onPress={() => void saveDocument(true)} />
       <Button title="Сохранить черновик" size="md" variant="secondary" disabled={pending || stale || !!timingError || !catalogue.isSuccess}
         onPress={() => void saveDocument(false)} />
-    </View> : document && <Text style={styles.muted} translate>{statuses[document.status]}</Text>}
-    {showCost && <Text style={styles.heading}>
-      Итого: {editable && dirty || !document ? 'Рассчитается после сохранения' : formatPrice(document.totalCost)}
-    </Text>}
+    </View> : <View style={styles.actions}>
+      <WarehouseStatusChip status={document?.status ?? 'draft'}>{statuses[document?.status ?? 'draft']}</WarehouseStatusChip>
+      {document?.status === 'posted' && canAction('warehouseApprove') ? <Button title="Отменить проведение" size="md" variant="secondary"
+        disabled={pending || stale || !!document.reversalBlockedReason} onPress={() => { setReason(''); setError(''); setReversing(true); }} /> : null}
+    </View>}
+    {totalText ? <Text style={styles.heading} translate={totalText.startsWith('Итого будет') || totalText.endsWith('неизвестна')}>{totalText}</Text> : null}
   </View>;
 
   return <WarehouseWorkspace title={document ? 'Переработка' : 'Новая переработка'} onClose={close} footer={footer}>
@@ -277,16 +285,20 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
       </View> : null}
       <Card style={styles.metadata}>
         {editable ? <>
-          <WarehouseTimingField label="Дата и время" value={timing} onChange={setTiming} disabled={pending || stale} />
+          <WarehouseOperationDateField label="Дата и время переработки" value={timing} onChange={setTiming} disabled={pending || stale} />
           <Field label="Комментарий" value={note} onChangeText={setNote} maxLength={1000} multiline
             style={styles.note} editable={!pending && !stale} />
         </> : <>
-          <Value label="Дата и время" value={document ? warehouseTimeDisplay(document.date) : '—'} />
+          {document ? <Value label="Дата и время переработки" value={warehouseTimeDisplay(document.date)} /> : null}
           <Value label="Комментарий" value={note || '—'} />
         </>}
-        {document && <Value label="Статус" value={statuses[document.status]} />}
-        {document?.reversedAt && <Value label="Проведение отменено" value={warehouseTimeDisplay(document.reversedAt)} />}
-        {document?.reverseReason && <Value label="Причина отмены" value={document.reverseReason} />}
+        {document && <View style={styles.valueRow}>
+          <Text style={styles.muted} translate>Статус</Text>
+          <WarehouseStatusChip status={document.status}>{statuses[document.status]}</WarehouseStatusChip>
+        </View>}
+        {document?.postedAt ? <Value label="Проведено" value={warehouseTimeDisplay(document.postedAt)} /> : null}
+        {document?.status === 'reversed' && document.reversedAt ? <Value label="Проведение отменено" value={warehouseTimeDisplay(document.reversedAt)} /> : null}
+        {document?.status === 'reversed' && document.reverseReason ? <Value label="Причина отмены" value={document.reverseReason} /> : null}
       </Card>
       {stale && <Card style={styles.stack}>
         <Text style={styles.error}>Документ изменён другим сотрудником.</Text>
@@ -300,62 +312,67 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
       </Card>}
       {editable && catalogue.isPending && <ActivityIndicator color={colors.primary} />}
       {editable && catalogue.isError && <QueryError error={catalogue.error} retry={() => void catalogue.refetch()} />}
-      <LineGroup title="Исходные продукты" rows={inputs} onChange={setInputs} {...{ defaultId, eligible, locationOptions, editable, showCost }}
-        onCreateIngredient={canAction('warehouseReceive') ? (key) => setIngredientTarget({ key, output: false }) : undefined}
+      <LineGroup title="Исходные продукты" rows={inputs} onChange={changeInputs} {...{ defaultId, eligible, locationOptions, editable, showCost, rowsChanged }}
+        onCreateIngredient={canAction('warehouseReceive') ? (key, name) => setIngredientTarget({ key, output: false, name }) : undefined}
         disabled={pending || stale || (editable && !catalogue.isSuccess)} />
-      <LineGroup title="Полученные продукты" output rows={outputs} onChange={setOutputs} {...{ defaultId, eligible, locationOptions, editable, showCost }}
-        onCreateIngredient={canAction('warehouseReceive') ? (key) => setIngredientTarget({ key, output: true }) : undefined}
+      <LineGroup title="Полученные продукты" output rows={outputs} onChange={changeOutputs} {...{ defaultId, eligible, locationOptions, editable, showCost, rowsChanged }}
+        onCreateIngredient={canAction('warehouseReceive') ? (key, name) => setIngredientTarget({ key, output: true, name }) : undefined}
         disabled={pending || stale || (editable && !catalogue.isSuccess)} />
-      {editable && <Text style={styles.muted}>Распределено {share.toLocaleString('ru-RU', { maximumFractionDigits: 4 })}% себестоимости. «Сохранить» проведёт переработку и изменит остатки. Черновик сохранит данные без изменения остатков.</Text>}
-      {document?.status === 'posted' && canAction('warehouseApprove') && <Card style={styles.stack}>
-        {document.reversalBlockedReason && <Text style={styles.error}>{document.reversalBlockedReason}</Text>}
-        <Field label="Причина отмены" value={reason} onChangeText={setReason} editable={!pending && !stale} maxLength={2000} multiline />
-        <Button title="Отменить проведение" variant="danger" disabled={pending || stale || !!document.reversalBlockedReason || !reason.trim()} onPress={() => {
-          Alert.alert('Отменить проведение переработки?', 'Полученные продукты будут списаны, исходные продукты вернутся на склад.', [
-            { text: 'Назад', style: 'cancel' },
-            { text: 'Отменить проведение', style: 'destructive', onPress: () => void reverse() },
-          ]);
-        }} />
-      </Card>}
-      {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
+      {editable && <Text style={styles.hint}>
+        <Text translate>Стоимость исходных продуктов определяется по остаткам на дату переработки. Распределите её между полученными продуктами.</Text>
+        {' '}<Text translate>Сейчас распределено:</Text> {share.toLocaleString('ru-RU', { maximumFractionDigits: 4 })}%.
+        {' '}<Text translate>«Сохранить» проведёт переработку и изменит остатки. Черновик сохраняет данные без изменения остатков.</Text>
+        {' '}<Text translate>Если указали прошедшую дату, система пересчитает связанные складские движения.</Text>
+      </Text>}
+      {error && !reversing ? <Text style={styles.error} accessibilityRole="alert" translate>{error}</Text> : null}
+      {document?.reversalBlockedReason ? <Text accessibilityRole="text" style={styles.blocked}>{document.reversalBlockedReason}</Text> : null}
     </ScrollView>
-    {ingredientTarget && <CatalogueIngredientEditor item={null} onClose={() => setIngredientTarget(undefined)}
-      onSaved={(ingredient) => (ingredientTarget.output ? setOutputs : setInputs)((rows) => rows.map((row) =>
+    {reversing && document ? <WarehouseConfirmDialog title="Отменить проведение" confirmLabel="Отменить проведение" pendingLabel="Отменяем…"
+      pending={pending} error={error || undefined} onClose={() => setReversing(false)} onConfirm={() => void reverse()}>
+      <Field label="Причина отмены проведения переработки" value={reason} onChangeText={setReason} editable={!pending}
+        maxLength={2000} multiline style={styles.note} autoFocus />
+    </WarehouseConfirmDialog> : null}
+    {ingredientTarget && <CatalogueIngredientEditor item={null} compact defaultKind="raw" initialName={ingredientTarget.name}
+      onClose={() => setIngredientTarget(undefined)}
+      onSaved={(ingredient) => (ingredientTarget.output ? changeOutputs : changeInputs)((ingredientTarget.output ? outputs : inputs).map((row) =>
         row.key === ingredientTarget.key ? { ...row, ingredientId: ingredient.id, name: ingredient.name,
           unit: ingredient.displayUnit, savedLine: undefined } : row))} />}
   </WarehouseWorkspace>;
 }
 
-function LineGroup({ title, rows, onChange, defaultId, eligible, locationOptions, editable, disabled, showCost, output = false, onCreateIngredient }: {
+function LineGroup({ title, rows, onChange, defaultId, eligible, locationOptions, editable, disabled, showCost, rowsChanged, output = false, onCreateIngredient }: {
   title: string; rows: ProcessingDraftRow[]; onChange: (rows: ProcessingDraftRow[]) => void;
   defaultId: string; eligible: Ingredient[]; locationOptions: SelectOption<string>[];
-  editable: boolean; disabled: boolean; showCost: boolean; output?: boolean;
-  onCreateIngredient?: (key: string) => void;
+  editable: boolean; disabled: boolean; showCost: boolean; rowsChanged: boolean; output?: boolean;
+  onCreateIngredient?: (key: string, name: string) => void;
 }) {
   const productLabel = output ? 'Полученный продукт' : 'Исходный продукт';
   const productOptions = eligible.map((item) => ({
     value: item.id, label: item.name, translate: false, searchText: item.category ?? undefined,
   }));
   return <Card style={styles.products}>
-    <Text style={styles.heading}>{title}</Text>
+    <Text style={styles.heading} accessibilityRole="header" translate>{title}</Text>
     {!rows.length && !editable && <Text style={styles.muted}>Нет продуктов</Text>}
     {rows.map((row) => {
       const update = (next: ProcessingDraftRow) => onChange(rows.map((line) => line.key === row.key ? next : line));
       const patch = (value: Partial<ProcessingDraftRow>) => update({ ...row, ...value, savedLine: undefined });
       const saved = row.savedLine;
       const location = locationOptions.find((option) => option.value === row.warehouseId);
+      const ingredient = eligible.find((item) => item.id === row.ingredientId);
+      const costsOutdated = editable && rowsChanged;
+      const unitCost = saved?.unitCost == null || costsOutdated ? row.ingredientId && editable ? 'По остатку' : '—' : formatPrice(saved.unitCost);
+      const lineCost = saved?.lineCost == null || costsOutdated ? '—' : formatPrice(saved.lineCost);
       return <View key={row.key} style={styles.line}>
         {editable ? <>
           <View style={styles.lineHeading}>
             <View style={styles.filter}>
               <Select title={productLabel} placeholder={row.name || 'Выберите продукт'} searchable
                 value={row.ingredientId} options={productOptions} disabled={disabled} style={styles.select}
+                createOption={onCreateIngredient ? { onCreate: (name) => onCreateIngredient(row.key, name) } : undefined}
                 onChange={(id) => {
                   const item = eligible.find((entry) => entry.id === id);
                   if (item && id !== row.ingredientId) patch({ ingredientId: id, name: item.name, unit: item.displayUnit });
                 }} />
-              {onCreateIngredient && !row.ingredientId && <InlineProcessingAction label="Создать ингредиент" disabled={disabled}
-                onPress={() => onCreateIngredient(row.key)} />}
             </View>
             <FastPressable style={styles.remove} accessibilityRole="button" accessibilityLabel="Удалить строку" disabled={disabled}
               onPress={() => onChange(rows.length > 1 ? rows.filter((line) => line.key !== row.key) : [emptyRow(defaultId, output ? '100' : '')])}>
@@ -363,16 +380,17 @@ function LineGroup({ title, rows, onChange, defaultId, eligible, locationOptions
             </FastPressable>
           </View>
           <View style={styles.stackSmall}>
-            <Text style={styles.muted}>Склад</Text>
+            <Text style={styles.muted} translate>Склад</Text>
             <Select title="Склад продукта" placeholder="Выберите склад" value={row.warehouseId} options={locationOptions} disabled={disabled}
               style={styles.select} onChange={(value) => patch({ warehouseId: value })} />
           </View>
           <View style={styles.toolbar}>
             <Field label="Количество" value={row.quantity} onChangeText={(quantity) => patch({ quantity })} containerStyle={styles.filter}
-              accessibilityLabel="Количество" keyboardType="decimal-pad" style={styles.numeric} editable={!disabled && !!row.ingredientId} />
+              accessibilityLabel={`Количество · ${ingredient?.name ?? row.name ?? (output ? 'полученный продукт' : 'исходный продукт')}`}
+              keyboardType="decimal-pad" style={styles.numeric} editable={!disabled && !!row.ingredientId} />
             <View style={styles.filter}>
-              <Text style={styles.muted}>Единица</Text>
-              <Select title="Единица количества" value={row.unit} options={unitsForType(unitTypeOf(row.unit))}
+              <Text style={styles.muted} translate>Единица</Text>
+              <Select title="Единица количества" value={row.unit} options={unitsForType(ingredient?.unitType ?? unitTypeOf(row.unit))}
                 disabled={disabled || !row.ingredientId} style={styles.select} onChange={(unit) => update(changeProcessingUnit(row, unit))} />
             </View>
           </View>
@@ -380,14 +398,14 @@ function LineGroup({ title, rows, onChange, defaultId, eligible, locationOptions
             onChangeText={(share) => patch({ share })} rightSlot={<Text style={styles.muted}>%</Text>}
             keyboardType="decimal-pad" style={styles.numeric} editable={!disabled && !!row.ingredientId} />}
         </> : <>
-          <Text style={styles.heading}>{row.name}</Text>
-          <Value label="Склад" value={saved?.warehouseName || location?.label || '—'} />
+          <Text style={styles.heading}>{row.name || 'Продукт'}</Text>
+          <Value label="Склад" value={location?.label || saved?.warehouseName || '—'} />
           <Value label="Количество" value={saved ? qty(saved.quantity, saved.unitLabel) : '—'} />
         </>}
-        {showCost && row.ingredientId ? <View style={styles.stackSmall}>
-          <Value label="Себестоимость" value={formatPrice(saved?.unitCost)} />
-          {!editable && <Value label="Пропорция себестоимости" value={saved ? String(saved.costSharePercent) + '%' : '—'} />}
-          <Value label="Итого" value={formatPrice(saved?.lineCost)} />
+        {showCost && (row.ingredientId || !editable) ? <View style={styles.stackSmall}>
+          <Value label="Себестоимость" value={unitCost} translateValue={unitCost === 'По остатку'} />
+          {!editable && <Value label="Пропорция себестоимости" value={saved?.costSharePercent == null ? '—' : String(saved.costSharePercent) + '%'} />}
+          <Value label="Итого" value={lineCost} />
         </View> : null}
       </View>;
     })}
@@ -402,8 +420,9 @@ function InlineProcessingAction({ label, disabled, onPress }: { label: string; d
   </FastPressable>;
 }
 
-function Value({ label, value }: { label: string; value: string }) {
-  return <View style={styles.valueRow}><Text style={styles.muted}>{label}</Text><Text style={styles.value}>{value}</Text></View>;
+function Value({ label, value, translateValue = false }: { label: string; value: string; translateValue?: boolean }) {
+  return <View style={styles.valueRow}><Text style={styles.muted} translate>{label}</Text>
+    <Text style={styles.value} translate={translateValue}>{value}</Text></View>;
 }
 
 function QueryError({ error, retry }: { error: unknown; retry: () => void }) {
@@ -447,4 +466,7 @@ const styles = StyleSheet.create({
   error: { color: colors.danger, fontSize: fontSize.sm },
   valueRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm },
   value: { color: colors.textPrimary, flexShrink: 1, textAlign: 'right' },
+  statusRow: { marginTop: 4, alignItems: 'flex-start' },
+  hint: { fontSize: 12, lineHeight: 16, color: colors.textMuted },
+  blocked: { borderRadius: radius.sm, padding: 12, fontSize: fontSize.sm, color: colors.textSecondary, backgroundColor: colors.background },
 });

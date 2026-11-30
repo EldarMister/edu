@@ -36,6 +36,8 @@ const pageSize = 100;
 
 type Scope = Pick<WarehouseReportFilter<'movements'>, 'warehouseId' | 'warehouseIds'>;
 type Props = Scope & {
+  /** «История позиции» in the menu catalogue, «Движение товара» elsewhere. */
+  title?: string;
   ingredientId: string;
   ingredientName: string;
   locations: WarehouseLocation[];
@@ -46,12 +48,19 @@ type Props = Scope & {
 
 function EmployeeFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const staff = useStaff('', '');
-  return <Select title="Сотрудник" value={value} onChange={onChange} style={{ ...styles.filter, width: 144 }}
+  return <Select title="Сотрудник отчёта" value={value} onChange={onChange} style={{ ...styles.filter, width: 144 }}
     options={[{ value: '', label: 'Все сотрудники' }, ...(staff.data ?? []).map(({ id, name }) => ({ value: id, label: name, translate: false }))]} />;
 }
 
+/** PWA MenuStockCatalogue history: the 30 days before today in Bishkek. */
+export function lastThirtyDays(now = new Date()) {
+  const to = warehouseLocalTime(now).date;
+  const from = new Date(Date.parse(`${to}T00:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10);
+  return { from, to };
+}
+
 export function WarehouseMovementJournal({
-  ingredientId, ingredientName, locations, warehouseId, warehouseIds, initialPeriod = 'week',
+  title = 'Движение товара', ingredientId, ingredientName, locations, warehouseId, warehouseIds, initialPeriod = 'week',
   initialCustom = { from: '', to: '' }, onClose,
 }: Props) {
   const { width } = useWindowDimensions();
@@ -108,7 +117,7 @@ export function WarehouseMovementJournal({
     onClose();
   }
 
-  return <WarehouseWorkspace title="Движение товара" onClose={close}>
+  return <WarehouseWorkspace title={title} onClose={close}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.context}>
         <Text style={styles.name}>{ingredientName}</Text>
@@ -158,7 +167,7 @@ export function WarehouseMovementJournal({
                       {index === 0 && row.createdAt && <Text style={styles.muted}>{warehouseTimeDisplay(row.createdAt)}</Text>}
                     </View>)}
                     <View style={[styles.cell, { width: cellWidth(6) }]}>
-                      <MovementSourceLink movement={row} fallback="Текущий остаток" onOpen={() => setSource(row)} />
+                      <MovementSourceLink movement={row} fallback="Текущий остаток" linkFallback="Открыть источник" onOpen={() => setSource(row)} />
                       {row.employeeName && <Text style={styles.muted}>{row.employeeName}</Text>}
                     </View>
                   </View>;

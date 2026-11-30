@@ -86,6 +86,7 @@ test('production retains the planned scale and unchanged ingredient norms on a r
     '@/components/Select': { Select: 'Select' },
     '@/components/DateField': { DateField: 'DateField' },
     '@/components/typography': { Text: 'Text', Alert: {} },
+    '@/components/EditorNavigationGuard': { useEditorDirty: () => ({ markSaved() {} }), confirmEditorNavigation: (next) => next() },
     '@/hooks/usePermissions': { usePermissions: () => ({ canAction: () => true }) },
     '@/lib/api': { apiError: String },
     '@/services/api/warehouse': { qty: String },

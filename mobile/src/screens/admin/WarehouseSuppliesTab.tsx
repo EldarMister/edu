@@ -150,7 +150,7 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
     ? <WarehouseStatusChip status={purchase.status}>{cell(purchase, key)}</WarehouseStatusChip>
     : <Text numberOfLines={2} style={[styles.value, moneyColumns.includes(key) && styles.money]}>{cell(purchase, key)}</Text>;
 
-  return <View style={styles.stack}>
+  return <View style={styles.stack} accessibilityLabel="Реестр поставок">
     <View style={styles.header}>
       {query.isSuccess ? <Text style={styles.muted}>Всего: {records.length}</Text> : <View />}
       <View style={styles.actions}>
@@ -219,7 +219,7 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
                     : <View key={key} style={[styles.cell, { width: supplyColumns[key].width }]}>{valueCell(purchase, key)}</View>)}
                   <View style={styles.tableActions}>{actions(purchase)}</View>
                 </View>
-                {expanded.has(purchase.id) && <SupplyLines id={purchase.id} />}
+                {expanded.has(purchase.id) && <SupplyLines id={purchase.id} number={purchase.number} />}
               </View>)}
               {columns.some((key) => moneyColumns.includes(key)) ? <View style={[styles.tableRow, styles.totalRow]}>
                 {columns.map((key, index) => <View key={key} style={[styles.cell, { width: supplyColumns[key].width }]}>
@@ -242,14 +242,14 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
                   <View style={styles.metric} key={key}><Text style={styles.muted} translate>{supplyColumns[key].label}</Text>{valueCell(purchase, key)}</View>)}
               </View>
               {actions(purchase)}
-              {expanded.has(purchase.id) && <SupplyLines id={purchase.id} />}
+              {expanded.has(purchase.id) && <SupplyLines id={purchase.id} number={purchase.number} />}
             </View>)}
             {columns.filter((key) => moneyColumns.includes(key)).map((key) => <View key={key} style={[styles.spread, styles.footer]}>
               <Text style={styles.strong} translate>{key === 'totalAmount' ? 'Итого' : supplyColumns[key].label}</Text>
               <View style={styles.footerValue}><Text style={styles.strong}>{footerText(key)}</Text>{footerNote(key)}</View>
             </View>)}
           </>}
-          {pages > 1 ? <View style={[styles.pagination, styles.footer]}>
+          {pages > 1 ? <View style={[styles.pagination, styles.footer]} accessibilityLabel="Страницы поставок">
             <Text style={styles.muted}>{offset + 1}–{Math.min(offset + PAGE_SIZE, records.length)} из {records.length}</Text>
             <FastPressable accessibilityRole="button" accessibilityLabel="Предыдущая страница поставок" disabled={currentPage <= 1}
               style={[styles.pageButton, currentPage <= 1 && styles.disabled]} onPress={() => update(setPage)(currentPage - 1)}><Text>‹</Text></FastPressable>
@@ -266,9 +266,9 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
   </View>;
 }
 
-function SupplyLines({ id }: { id: string }) {
+function SupplyLines({ id, number }: { id: string; number: number }) {
   const query = usePurchase(id);
-  return <View style={styles.details}>
+  return <View style={styles.details} accessibilityLabel={`Позиции поставки ${number}`}>
     {query.isPending ? <ActivityIndicator color={colors.primary} /> : query.isError ? <>
       <Text style={styles.error} accessibilityRole="alert">{apiError(query.error)}</Text>
       <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />

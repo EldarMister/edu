@@ -4,6 +4,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
 import { colors, spacing } from '@/theme';
 import { money } from '@/utils/format';
+import { useT } from '@/lib/i18n';
 import type { Order, PaymentMethod } from '@/types';
 import React from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
@@ -33,6 +34,7 @@ export function WidePayment({ order, enabled, qrConfigured, served, busy, error,
   onSplitItems?: () => void;
   onConfirm: (amounts: TenderAmounts, active: TenderMethod) => void;
 }) {
+  const t = useT();
   const { height } = useWindowDimensions();
   const keyHeight = Math.min(116, Math.max(48, (height - 160) / 6));
   const [draft, setDraft] = React.useState(empty);
@@ -95,8 +97,9 @@ export function WidePayment({ order, enabled, qrConfigured, served, busy, error,
 
   return (
     <View style={styles.layout}>
-      <View style={styles.keypad}>
-        {presets.length > 0 && <View style={styles.buttonRow}>
+      {/* PWA PaymentKeypad: labelled groups for the amount keypad and the cash presets. */}
+      <View style={styles.keypad} accessibilityLabel={t('Клавиатура ввода суммы')}>
+        {presets.length > 0 && <View style={styles.buttonRow} accessibilityLabel={t('Быстрые суммы наличными')}>
           {presets.map((preset) => <PaymentKey key={preset} height={keyHeight} label={money(preset)}
             disabled={busy || !!selected && selected !== 'cash'} onPress={() => {
               setActive('cash');
@@ -106,12 +109,12 @@ export function WidePayment({ order, enabled, qrConfigured, served, busy, error,
         </View>}
         {rows.map((row) => <View key={row[0]} style={styles.buttonRow}>
           {row.map((key) => <PaymentKey key={key} height={keyHeight} label={key}
-            accessibilityLabel={key === '⌫' ? 'Удалить последнюю цифру' : undefined}
+            accessibilityLabel={key === '⌫' ? t('Стереть цифру') : undefined}
             disabled={busy || !selected} onPress={() => pressKey(key)} />)}
         </View>)}
         <View style={styles.buttonRow}>
           <PaymentKey height={keyHeight} label="Точная сумма" disabled={busy || !selected} wide onPress={exactAmount} />
-          <PaymentKey height={keyHeight} label="C" accessibilityLabel="Очистить сумму"
+          <PaymentKey height={keyHeight} label="C" accessibilityLabel={t('Очистить сумму')}
             disabled={busy || !selected} onPress={() => pressKey('C')} />
         </View>
       </View>

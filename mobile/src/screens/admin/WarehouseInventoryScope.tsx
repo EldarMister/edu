@@ -6,6 +6,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { Text, TextInput } from '@/components/typography';
 import { Card } from '@/components/ui';
 import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import type { Ingredient } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
 
@@ -19,6 +20,7 @@ export function WarehouseInventoryScope({ products, selected, onChange, disabled
   products: Ingredient[]; selected: string[]; onChange: (ids: string[]) => void;
   disabled: boolean; loading: boolean; error: unknown; onRetry: () => void;
 }) {
+  const t = useT();
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<string[]>([]);
   const query = search.trim().toLocaleLowerCase('ru');
@@ -42,19 +44,20 @@ export function WarehouseInventoryScope({ products, selected, onChange, disabled
       {count > 0 ? <PwaIcon name={count === items.length ? 'check' : 'minus'} size={14} color={colors.white} /> : null}
     </FastPressable>;
   }
-  function branch(label: string, key: string, items: Ingredient[]) {
+  function branch(label: string, key: string, items: Ingredient[], scopeLabel: string, group = false) {
     const expanded = !!query || open.includes(key);
+    const count = items.filter(({ id }) => selectedIds.has(id)).length;
     return <View style={styles.row}>
-      {scope('Выбрать ' + label, items)}
+      {scope(scopeLabel, items)}
       <FastPressable accessibilityRole="button" accessibilityState={{ expanded }} disabled={!items.length}
         onPress={() => toggle(key)} style={[styles.row, styles.heading]}>
         <PwaIcon name={expanded ? 'chevronDown' : 'chevronRight'} size={15} color={colors.textMuted} />
         <Text style={styles.name} translate>{label}</Text>
-        <Text style={styles.muted}>{items.filter(({ id }) => selectedIds.has(id)).length} / {items.length}</Text>
+        <Text style={styles.muted} translate={group && !items.length}>{group && !items.length ? 'Нет продуктов' : `${count} из ${items.length}`}</Text>
       </FastPressable>
     </View>;
   }
-  return <Card style={styles.panel}>
+  return <View accessibilityLabel="Продукты частичной инвентаризации"><Card style={styles.panel}>
     <Text style={styles.muted} translate>Выберите продукты или категории, которые будете проверять.</Text>
     <TextInput accessibilityLabel="Быстрый поиск продуктов и категорий" style={styles.search} placeholder="Быстрый поиск"
       value={search} onChangeText={setSearch} />
@@ -64,9 +67,10 @@ export function WarehouseInventoryScope({ products, selected, onChange, disabled
         <Text style={styles.link} translate>Снять выбор</Text>
       </FastPressable>}
     </View>
-    {loading ? <ActivityIndicator color={colors.primary} /> : error ? <FastPressable accessibilityRole="button" onPress={onRetry}>
-      <Text style={styles.danger}>{apiError(error)}</Text><Text style={styles.link} translate>Повторить загрузку</Text>
-    </FastPressable> : <>
+    {loading ? <View style={styles.row}><ActivityIndicator color={colors.primary} /><Text style={styles.muted} translate>Загрузка продуктов…</Text></View>
+      : error ? <FastPressable accessibilityRole="button" onPress={onRetry}>
+        <Text style={styles.danger} accessibilityRole="alert">{t('Не удалось загрузить продукты.')} {apiError(error)}</Text><Text style={styles.link} translate>Повторить загрузку</Text>
+      </FastPressable> : <>
       <View style={styles.row}>{scope('Выбрать все найденные продукты', shown)}
         <Text style={styles.name} translate>{query ? 'Все найденные продукты' : 'Все продукты'}</Text><Text style={styles.muted}>{shown.length}</Text></View>
       {groups.map((group) => {
@@ -74,14 +78,14 @@ export function WarehouseInventoryScope({ products, selected, onChange, disabled
           : item.kind === 'preparation' || item.kind === 'prepared_dish' ? 'prepared' : 'ingredients'));
         const categories = [...new Set(items.map((item) => item.category?.trim() || 'Без категории'))].sort((a, b) => a.localeCompare(b, 'ru'));
         return <View key={group.id} style={styles.group}>
-          {branch(group.label, group.id, items)}
+          {branch(group.label, group.id, items, `${t('Выбрать группу')} ${t(group.label)}`, true)}
           {(!!query || open.includes(group.id)) && categories.map((category) => {
             const key = group.id + ':' + category;
             const members = items.filter((item) => (item.category?.trim() || 'Без категории') === category);
             return <View style={styles.indent} key={key}>
-              {branch(category, key, members)}
+              {branch(category, key, members, `${t('Выбрать категорию')} ${category} ${t('в группе')} ${t(group.label)}`)}
               {(!!query || open.includes(key)) && members.map((item) => <View style={[styles.row, styles.indent]} key={item.id}>
-                {scope('Выбрать ' + item.name, [item])}
+                {scope(`${t('Выбрать')} ${item.name}`, [item])}
                 <Text style={styles.name}>{item.name}</Text><Text style={styles.muted}>{item.unit}</Text>
               </View>)}
             </View>;
@@ -90,7 +94,7 @@ export function WarehouseInventoryScope({ products, selected, onChange, disabled
       })}
       {!shown.length && <Text style={styles.muted} translate>{query ? 'Продукты не найдены. Измените поиск.' : 'Нет продуктов для проверки.'}</Text>}
     </>}
-  </Card>;
+  </Card></View>;
 }
 
 const styles = StyleSheet.create({

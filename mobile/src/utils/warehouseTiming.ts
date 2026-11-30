@@ -51,11 +51,13 @@ export function warehouseTimingValue(value: WarehouseTiming, saved?: string | nu
   return value.mode === 'current' ? null : warehouseDateTimeIso(value, saved);
 }
 
-export function warehouseTimingError(value: WarehouseTiming, now = new Date()): string {
+/** `operation = false` uses the inventory wording (PWA inventoryTimingError). */
+export function warehouseTimingError(value: WarehouseTiming, now = new Date(), operation = true): string {
   if (value.mode === 'current') return '';
   const instant = warehouseDateTimeIso(value);
-  if (!instant) return 'Укажите дату и время складской операции.';
-  return Date.parse(instant) > now.getTime() ? 'Дата складской операции не может быть в будущем.' : '';
+  if (!instant) return operation ? 'Укажите дату и время складской операции.' : 'Укажите дату и время фактического подсчёта.';
+  if (Date.parse(instant) <= now.getTime()) return '';
+  return operation ? 'Дата складской операции не может быть в будущем.' : 'Дата проверки не может быть в будущем.';
 }
 
 export type WarehousePeriod = 'today' | 'yesterday' | 'week' | 'month' | 'currentMonth' | 'lastMonth' | 'all' | 'custom';

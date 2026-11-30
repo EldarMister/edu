@@ -58,6 +58,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
     'react-native-safe-area-context': safeArea,
     '@react-navigation/native': { useNavigation: () => ({ navigate: (...args) => navigations.push(args) }) },
     '@/components/typography': { Text: 'Text', TextInput: 'TextInput' },
+    '@/lib/i18n': { useT: () => (value) => value },
     '@/components/FastPressable': { FastPressable: 'FastPressable' },
     '@/components/ui': { Button: 'Button', EmptyState: 'EmptyState', Loading: 'Loading', PillTabs: 'PillTabs' },
     '@/components/BottomSheet': { BottomSheet: 'BottomSheet', SheetScrollView: 'SheetScrollView' },

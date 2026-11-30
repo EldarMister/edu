@@ -1,21 +1,31 @@
 import { REPORT_PERIODS, ReportPeriodFilter, reportPeriodRange } from './ReportPeriodFilter';
 import { warehouseLocalTime } from '@/utils/warehouseTiming';
-import { ActivityIndicator, ScrollView, View } from '@/components/themed';
-import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, View } from '@/components/themed';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, useWindowDimensions, type View as NativeView } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useDeletionParticles } from '@/components/DeletionParticles';
-import { Alert, Text, TextInput } from '@/components/typography';
+import { Text, TextInput } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { DateField } from '@/components/DateField';
-import { Button, Toggle } from '@/components/ui';
+import { Button, Field as InputField, Loading, Toggle } from '@/components/ui';
+import { ACCOUNT_PHONE_ERROR, isAccountPhone, PhoneInput } from '@/components/PhoneInput';
+import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
+import { useGuardedEditorClose } from '@/components/useGuardedEditorClose';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { usePrepStations } from '@/services/api/prepStations';
-import { displayOrderNumber, money, timeHM } from '@/utils/format';
+import { useSocketEvent } from '@/services/socket';
+import { displayOrderNumber, money } from '@/utils/format';
+import { financeDateTime, financeDay, financeLocalTime } from '@/features/finance/format';
+import { useFinanceAccess } from '@/features/finance/api';
+import { openPayrollEmployee } from '@/features/finance/Payroll';
 import {
   useReportEmployees,
   useShiftHistory,
@@ -23,6 +33,7 @@ import {
   useShiftReport,
   useStaff,
   useStaffMutations,
+  type ShiftHistoryChange,
   type ShiftHistoryFilters,
   type ShiftHistoryResponse,
   type ShiftHistoryRow,
@@ -37,6 +48,7 @@ import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { WarehouseDirectorySearch } from './WarehouseDirectoryTable';
 import { EmployeeSalarySheet } from './EmployeeSalarySheet';
 import { useAssignableStaffPositions } from '@/services/api/positions';
+import { positionAccessParts } from './position-permissions';
 import { WaiterOrdersReport } from './WaiterOrdersReport';
 import { shareCsv } from './print';
 import { ShiftDateTimeField } from './ShiftDateTimeField';
@@ -46,13 +58,14 @@ import { AdminIcon } from './adminIcons';
 import { ColumnCheckbox, ColumnMenu } from './ColumnPopover';
 import { ToolButton, WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { WorkspaceTabs } from './WorkspaceTabs';
+import { durationLabel, shiftLabel, shiftStatusLabel, shiftTimeIso, staffDate as dateDMY, staffTime as timeHM } from './staff-format';
 
 const ROLE_LABEL: Record<Role, string> = {
+  OWNER: 'Владелец',
+  ADMIN: 'Администратор',
   WAITER: 'Официант',
   KITCHEN: 'Кухня',
   BAR: 'Бар',
-  ADMIN: 'Администратор',
-  OWNER: 'Владелец',
 };
 
 type StaffTab = 'current' | 'history' | 'waiter';
@@ -73,45 +86,7 @@ const HISTORY_ROLE_OPTIONS: { value: Role | ''; label: string }[] = [
   { value: 'ADMIN', label: 'Администратор' },
 ];
 
-const todayYmd = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-const shiftDateLabel = (ymd: string) => {
-  const d = new Date(`${ymd}T00:00:00`);
-  return Number.isNaN(d.getTime()) ? ymd : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
-};
-const addDays = (ymd: string, delta: number) => {
-  const d = new Date(`${ymd}T00:00:00`);
-  d.setDate(d.getDate() + delta);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-function durationLabel(min: number | null) {
-  if (min == null) return '—';
-  if (min < 60) return `${min} мин`;
-  return `${Math.floor(min / 60)} ч ${min % 60} мин`;
-}
-function shiftLabel(row: ShiftReportRow) {
-  if (!row.shiftStart) return '—';
-  const end = row.shiftEnd ? timeHM(row.shiftEnd) : row.shiftOpen ? 'сейчас' : '—';
-  return `${timeHM(row.shiftStart)} – ${end}`;
-}
-function signedMoney(n: number) {
-  const r = Math.round(n);
-  return `${r > 0 ? '+' : ''}${money(n)}`;
-}
-function dateDMY(iso: string) {
-  return new Date(iso).toLocaleDateString('ru-RU');
-}
-function toDateTimeLocal(iso: string | null | undefined) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-function fromDateTimeLocal(value: string) {
-  return value ? new Date(value).toISOString() : null;
-}
+const toDateTimeLocal = (iso: string | null | undefined) => iso ? financeLocalTime(new Date(iso)) : '';
 
 /** Персонал — порт PWA StaffPage: «Сотрудники» (справочник + отчёт по смене за дату) и «Отчет официанта». */
 export function StaffScreen({ initialTab = 'current' }: {
@@ -122,8 +97,8 @@ export function StaffScreen({ initialTab = 'current' }: {
   const t = useT();
   const { width } = useWindowDimensions();
   const { stations } = usePrepStations();
-  const stationNames = useMemo(() => new Map(stations.map(({ id, name }) => [id, name])), [stations]);
-  const [date, setDate] = useState(todayYmd());
+  const stationNames = useMemo(() => new Map(stations.map(({ id, name, isBuiltIn }) => [id, isBuiltIn ? t(name) : name])), [stations, t]);
+  const [date, setDate] = useState(financeDay());
   const [tab, setTab] = useState<StaffTab>(initialTab === 'history' ? 'current' : initialTab);
   const [search, setSearch] = useState('');
   const [position, setPosition] = useState('');
@@ -131,7 +106,7 @@ export function StaffScreen({ initialTab = 'current' }: {
   const [deleting, setDeleting] = useState<{ id: string; name: string; play?: () => void } | null>(null);
   const [deleteName, setDeleteName] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [editing, setEditing] = useState<StaffMember | null | 'new'>(null);
+  const [editor, setEditor] = useState<{ id?: string } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [hiddenColumns, setHiddenColumns] = useColumnPreference<'shift' | 'turnover'>('staff-directory', []);
   const showShift = !hiddenColumns.includes('shift');
@@ -140,6 +115,16 @@ export function StaffScreen({ initialTab = 'current' }: {
   const currentUserId = useAuth((state) => state.user?.id);
   const { isOwner, canAction } = usePermissions();
   const mayManageStaff = isOwner || canAction('manageStaff');
+  const canEditMember = (member: StaffMember) => mayManageStaff && (member.canManage ?? isOwner);
+
+  const client = useQueryClient();
+  const refreshShifts = () => {
+    void client.invalidateQueries({ queryKey: ['admin', 'staff', 'list'] });
+    void client.invalidateQueries({ queryKey: ['admin', 'staff', 'shift-report'] });
+  };
+  useSocketEvent('waiter:shift_started', refreshShifts, [client]);
+  useSocketEvent('waiter:shift_ended', refreshShifts, [client]);
+  useSocketEvent('waiter:shift_updated', refreshShifts, [client]);
 
   const reportQ = useShiftReport(date, tab === 'current');
   const staffQ = useStaff('', '');
@@ -171,10 +156,12 @@ export function StaffScreen({ initialTab = 'current' }: {
     })
     .sort((a, b) => Number(b.role === 'WAITER') - Number(a.role === 'WAITER') || a.name.localeCompare(b.name, 'ru'));
   const columns = [{ key: 'chevron', label: '', width: 36 }, { key: 'name', label: 'Сотрудник / Должность', width: 220 },
-    ...(showShift ? [{ key: 'shift', label: 'Смена', width: 140 }] : []),
+    ...(showShift ? [{ key: 'shift', label: 'Смена', width: 190 }] : []),
     ...(showTurnover ? [{ key: 'turnover', label: 'Оборот', width: 120, right: true }] : []),
     { key: 'actions', label: 'Действия', width: 96, right: true }];
   const tableWidth = Math.max(columns.reduce((total, column) => total + column.width, 0), width - 2 * spacing.lg - 2);
+  const editorMember = editor?.id ? memberById.get(editor.id) : undefined;
+  const openLabel = t('в смене');
 
   const exportReport = async () => {
     setExporting(true);
@@ -183,7 +170,7 @@ export function StaffScreen({ initialTab = 'current' }: {
         ['Сотрудник', 'Должность', 'Смена', 'Оборот'],
         ...rows.map(({ id, name, role }) => {
           const row = reportById.get(id);
-          return [name, positionName(memberById.get(id), role), row ? shiftLabel(row) : '—', row?.isWaiter ? row.turnover : '—'];
+          return [name, positionName(memberById.get(id), role), row ? shiftLabel(row, openLabel) : '—', row?.isWaiter ? row.turnover : '—'];
         }),
       ]);
     } catch (error) { push({ message: apiError(error), type: 'error', at: new Date().toISOString() }); }
@@ -202,6 +189,21 @@ export function StaffScreen({ initialTab = 'current' }: {
     }
   }
 
+  function renderStaffEditor() {
+    if (!editor) return null;
+    const close = () => setEditor(null);
+    if (!mayManageStaff || (editorMember && !canEditMember(editorMember))) {
+      return <StaffEditorNotice onClose={close}><Text accessibilityRole="alert" style={styles.noticeText} translate>Недостаточно прав для редактирования.</Text></StaffEditorNotice>;
+    }
+    if (editor.id && !editorMember) {
+      return <StaffEditorNotice onClose={close}>{staffQ.isPending ? <Loading />
+        : <Text accessibilityRole="alert" style={styles.noticeText} translate={!staffQ.isError}>
+          {staffQ.isError ? apiError(staffQ.error) : 'Сотрудник не найден.'}
+        </Text>}</StaffEditorNotice>;
+    }
+    return <StaffEditor key={editor.id ?? 'new'} member={editorMember ?? null} onClose={close} />;
+  }
+
   return (
     <View style={styles.particleFrame}>
       {tab === 'current' ? <>
@@ -218,16 +220,16 @@ export function StaffScreen({ initialTab = 'current' }: {
           </ColumnMenu>
           <ToolButton icon={<PwaIcon name="export" size={20} color={colors.primary} />} label="Экспорт"
             disabled={!reportQ.data || !rows.length || exporting} onPress={() => void exportReport()} />
-          {mayManageStaff ? <Button title={t('Добавить сотрудника')} icon="plus" size="md" onPress={() => setEditing('new')} /> : null}
+          {mayManageStaff ? <Button title={t('Добавить сотрудника')} icon="plus" size="md" onPress={() => setEditor({})} /> : null}
         </WorkspaceHeaderActions>
       </> : null}
       <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {tab === 'current' ? <AnchoredSelectScope>
           <View style={styles.staffToolbar}>
             <View style={styles.staffFilters}>
-              <WarehouseDirectorySearch label="Поиск сотрудников" value={search} onChange={setSearch} />
-              <Select value={position} options={positions} onChange={setPosition} title="Должность" searchable style={styles.filterField} />
-              <Select value={status} options={STATUS_OPTIONS} onChange={setStatus} title="Статус сотрудника" style={styles.filterField} />
+              <WarehouseDirectorySearch label="Поиск сотрудников" placeholder="Поиск сотрудников" value={search} onChange={setSearch} />
+              <Select value={position} options={positions} onChange={setPosition} title="Должность" placeholder="Должность" searchable style={styles.filterField} />
+              <Select value={status} options={STATUS_OPTIONS} onChange={setStatus} title="Статус сотрудника" placeholder="Статус" style={styles.filterField} />
             </View>
             <View style={styles.staffToolbarActions}>
               <Text style={styles.toolbarLabel} translate>Дата смены:</Text>
@@ -254,13 +256,13 @@ export function StaffScreen({ initialTab = 'current' }: {
                 {rows.map(({ id, name, role }) => {
                   const member = memberById.get(id);
                   const report = reportById.get(id);
-                  const canEdit = mayManageStaff && !!member && (member.canManage ?? isOwner);
+                  const canEdit = !!member && canEditMember(member);
                   return <ShiftRow key={id} rowRef={(view) => particles.register(id, view)} name={name}
                     nameWidth={220 + tableWidth - columns.reduce((total, item) => total + item.width, 0)}
                     report={report} positionName={positionName(member, role)} inactive={member?.isActive === false}
-                    showShift={showShift} showTurnover={showTurnover}
+                    showShift={showShift} showTurnover={showTurnover} openLabel={openLabel}
                     open={expanded === id} onToggle={() => setExpanded((current) => (current === id ? null : id))}
-                    onEdit={canEdit ? () => setEditing(member) : undefined}
+                    onEdit={canEdit ? () => setEditor({ id }) : undefined}
                     onDelete={canEdit && id !== currentUserId ? () => { setDeleteName(''); setDeleting({ id, name, play: particles.capture(id) }); } : undefined} />;
                 })}
               </View></SheetScrollView>}
@@ -286,23 +288,31 @@ export function StaffScreen({ initialTab = 'current' }: {
           </View>
         </BottomSheet>
       )}
-      {editing !== null ? (
-        <StaffModal member={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
-      ) : null}
+      {renderStaffEditor()}
       {particles.overlay}
     </View>
   );
 }
 
+function StaffEditorNotice({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  return <BottomSheet visible title="Карточка сотрудника" onClose={onClose}
+    footer={<Button title="Закрыть" variant="secondary" onPress={onClose} />}>
+    <View style={styles.noticeBody}>{children}</View>
+  </BottomSheet>;
+}
+
 /** PWA WorkShiftHistory: shift history with filters, now shown in the shifts workspace. */
 export function WorkShiftHistory() {
+  const { width } = useWindowDimensions();
+  const client = useQueryClient();
   const push = useNotifications((s) => s.push);
-  const { canAction, canEditSection } = usePermissions();
-  const mayManageStaff = canEditSection('staff') && canAction('manageStaff');
+  const { isOwner, canAction, canEditSection } = usePermissions();
+  const mayManageStaff = isOwner || canAction('manageStaff');
   const mayCloseShift = canEditSection('staff') && canAction('closeShift');
   const [filters, setFilters] = useState<ShiftHistoryFilters>({ period: 'today' });
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editingShift, setEditingShift] = useState<ShiftHistoryRow | null>(null);
+  const [closingShift, setClosingShift] = useState<ShiftHistoryRow | null>(null);
   const [exporting, setExporting] = useState(false);
   const historyQ = useShiftHistory(filters, true);
   const shiftActions = useShiftHistoryActions();
@@ -310,46 +320,62 @@ export function WorkShiftHistory() {
   const reportEmployees = useReportEmployees(true);
   const staffOptions = useMemo(() => [
     { value: '', label: 'Все сотрудники' },
-    ...(reportEmployees.data ?? staffQ.data ?? []).map((m) => ({ value: m.id, label: m.name })),
+    ...(reportEmployees.data ?? staffQ.data ?? []).map((m) => ({ value: m.id, label: m.name, translate: false })),
   ], [reportEmployees.data, staffQ.data]);
+  const refresh = () => { void client.invalidateQueries({ queryKey: ['admin', 'staff', 'shift-history'] }); };
+  useSocketEvent('waiter:shift_started', refresh, [client]);
+  useSocketEvent('waiter:shift_ended', refresh, [client]);
+  useSocketEvent('waiter:shift_updated', refresh, [client]);
 
   const exportHistory = async () => {
     setExporting(true);
     try {
-      await shareCsv(`shift-history-${filters.period}-${todayYmd()}`, [
+      await shareCsv(`shift-history-${filters.period}-${financeDay()}`, [
         ['Сотрудник', 'Роль', 'Дата', 'Пришел', 'Ушел', 'Отработал', 'Статус'],
         ...(historyQ.data?.items ?? []).map((row) => [row.employeeName, ROLE_LABEL[row.role], dateDMY(row.startedAt), timeHM(row.startedAt),
-          row.endedAt ? timeHM(row.endedAt) : '—', durationLabel(row.durationMin), row.status === 'active' ? 'В смене' : row.status === 'unclosed' ? 'Не закрыта' : 'Завершена']),
+          row.endedAt ? timeHM(row.endedAt) : '—', durationLabel(row.durationMin), shiftStatusLabel(row.status)]),
       ]);
     } catch (error) { push({ message: apiError(error), type: 'error', at: new Date().toISOString() }); }
     finally { setExporting(false); }
   };
 
-  const closeShift = (row: ShiftHistoryRow) =>
-    Alert.alert('Закрыть смену?', `Смена сотрудника «${row.employeeName}» будет закрыта текущим временем.`, [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Закрыть',
-        onPress: () => shiftActions.close.mutateAsync(row.id)
-          .then(() => push({ message: 'Смена закрыта', type: 'success', at: new Date().toISOString() }))
-          .catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() })),
-      },
-    ]);
+  async function closeShift() {
+    if (!closingShift || shiftActions.close.isPending) return;
+    try {
+      await shiftActions.close.mutateAsync(closingShift.id);
+      push({ message: 'Смена закрыта', type: 'success', at: new Date().toISOString() });
+      setClosingShift(null);
+    } catch (error) {
+      push({ message: apiError(error), type: 'error', at: new Date().toISOString() });
+    }
+  }
 
   return <View style={{ gap: spacing.md }}>
-    {canAction('exportReports') ? <WorkspaceHeaderActions>
-      <ToolButton icon={<PwaIcon name="export" size={20} color={colors.primary} />} label="Экспорт CSV"
+    <WorkspaceHeaderActions>
+      <ToolButton icon={<PwaIcon name="export" size={20} color={colors.primary} />} label="Экспорт"
         disabled={!historyQ.data?.items.length || exporting} onPress={() => void exportHistory()} />
-    </WorkspaceHeaderActions> : null}
+    </WorkspaceHeaderActions>
     <AnchoredSelectScope>
       <HistoryFilters filters={filters} setFilters={setFilters} staffOptions={staffOptions} loading={historyQ.isFetching}
-        onRefresh={() => historyQ.refetch()} />
+        onRefresh={() => void historyQ.refetch()} />
     </AnchoredSelectScope>
-    {historyQ.isError ? <Text style={{ color: colors.danger }}>{apiError(historyQ.error)}</Text> : null}
-    <ShiftHistoryList data={historyQ.data} isLoading={historyQ.isLoading} expanded={expanded}
+    {historyQ.isError ? <View style={styles.historyError}>
+      <Text accessibilityRole="alert" style={styles.error}>{apiError(historyQ.error)}</Text>
+      <FastPressable accessibilityRole="button" onPress={() => void historyQ.refetch()}>
+        <Text style={[styles.error, styles.underline]} translate>Повторить</Text>
+      </FastPressable>
+    </View> : <ShiftHistoryList data={historyQ.data} isLoading={historyQ.isLoading} expanded={expanded} wide={width >= 1280}
       onToggle={(id) => setExpanded((current) => (current === id ? null : id))}
-      onEdit={mayManageStaff ? setEditingShift : undefined} onClose={mayCloseShift ? closeShift : undefined} />
-    {editingShift ? <ShiftEditModal row={editingShift} onClose={() => setEditingShift(null)} /> : null}
+      onEdit={canEditSection('staff') && mayManageStaff ? setEditingShift : undefined} onClose={mayCloseShift ? setClosingShift : undefined} />}
+    {editingShift ? <ShiftEditModal row={editingShift} canChangeStatus={mayCloseShift} onClose={() => setEditingShift(null)} /> : null}
+    {closingShift ? <BottomSheet visible title="Завершить смену вручную" presentation={width >= 768 ? 'dialog' : 'bottom'}
+      dismissible={!shiftActions.close.isPending} onClose={() => setClosingShift(null)}
+      footer={<View style={styles.deleteActions}>
+        <Button title="Отмена" variant="secondary" size="md" disabled={shiftActions.close.isPending} onPress={() => setClosingShift(null)} />
+        <Button title="Завершить смену" size="md" loading={shiftActions.close.isPending} onPress={() => void closeShift()} />
+      </View>}>
+      <Text style={styles.deleteText} translate>Завершить открытую смену сотрудника «{closingShift.employeeName}» текущим временем?</Text>
+    </BottomSheet> : null}
   </View>;
 }
 
@@ -362,13 +388,13 @@ function HistoryFilters({
 }: {
   filters: ShiftHistoryFilters;
   setFilters: React.Dispatch<React.SetStateAction<ShiftHistoryFilters>>;
-  staffOptions: { value: string; label: string }[];
+  staffOptions: { value: string; label: string; translate?: boolean }[];
   loading: boolean;
   onRefresh: () => void;
 }) {
   const today = warehouseLocalTime().date;
   return (
-    <View style={styles.historyFilters}>
+    <View style={styles.historyFilters} accessibilityRole="toolbar" accessibilityLabel="Фильтры истории смен">
       <ReportPeriodFilter preset={filters.period} today={today} label="Период истории смен" presets={HISTORY_PERIOD_OPTIONS}
         range={reportPeriodRange(filters.period, today, filters.from, filters.to)}
         onPreset={(period) => {
@@ -382,151 +408,172 @@ function HistoryFilters({
         options={staffOptions}
         onChange={(employeeId) => setFilters((current) => ({ ...current, employeeId: employeeId || undefined }))}
         title="Сотрудник"
+        style={styles.historySelect}
       />
       <Select
         value={filters.role ?? ''}
         options={HISTORY_ROLE_OPTIONS}
         onChange={(role) => setFilters((current) => ({ ...current, role: role || undefined }))}
-        title="Роль"
+        title="Роль сотрудника"
+        style={styles.historySelect}
       />
       <FastPressable onPress={onRefresh} disabled={loading} style={[styles.refreshBtn, loading && styles.disabled]}>
-        <PwaIcon name="rotateCcw" size={16} color={colors.textSecondary} strokeWidth={2} />
+        {loading ? <ActivityIndicator size="small" color={colors.textSecondary} />
+          : <PwaIcon name="rotateCcw" size={16} color={colors.textSecondary} strokeWidth={2} />}
         <Text style={styles.refreshText} translate>Обновить</Text>
       </FastPressable>
     </View>
   );
 }
 
-function ShiftHistoryList({
-  data,
-  isLoading,
-  expanded,
-  onToggle,
-  onEdit,
-  onClose,
-}: {
+const HISTORY_COLUMNS = [{ label: '', width: 36 }, { label: 'Сотрудник / роль', width: 200 }, { label: 'Дата', width: 110 }, { label: 'Пришел', width: 90 },
+  { label: 'Ушел', width: 90 }, { label: 'Отработал', width: 120 }, { label: 'Статус', width: 130 }, { label: 'Действия', width: 190 }];
+const HISTORY_TABLE_WIDTH = HISTORY_COLUMNS.reduce((total, column) => total + column.width, 0);
+
+function ShiftHistoryList({ data, isLoading, expanded, wide, onToggle, onEdit, onClose }: {
   data: ShiftHistoryResponse | undefined;
   isLoading: boolean;
   expanded: string | null;
+  wide: boolean;
   onToggle: (id: string) => void;
   onEdit?: (row: ShiftHistoryRow) => void;
   onClose?: (row: ShiftHistoryRow) => void;
 }) {
+  const t = useT();
   const rows = data?.items ?? [];
-  if (isLoading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.primary} />
-      </View>
-    );
-  }
-  if (rows.length === 0) {
-    return <Text style={styles.empty} translate>Нет смен за выбранный период</Text>;
-  }
+  const actions = (row: ShiftHistoryRow) => <ShiftRowActions row={row} onEdit={onEdit} onClose={onClose} />;
   return (
     <View style={styles.staffTableCard}>
-      <SheetScrollView horizontal showsHorizontalScrollIndicator><View style={{ width: HISTORY_TABLE_WIDTH }}>
-      <View style={styles.staffTableHead}>{HISTORY_COLUMNS.map((column, index) => <Text key={index} style={[styles.staffTableHeading, { width: column.width, textAlign: index === HISTORY_COLUMNS.length - 1 ? 'right' : 'left' }]} translate>{column.label}</Text>)}</View>
-      {rows.map((row) => (
-        <ShiftHistoryCard
-          key={row.id}
-          row={row}
-          open={expanded === row.id}
-          onToggle={() => onToggle(row.id)}
-          onEdit={onEdit ? () => onEdit(row) : undefined}
-          onClose={onClose ? () => onClose(row) : undefined}
-        />
-      ))}
-      </View></SheetScrollView><View style={styles.historySummary}>
-        <Text style={styles.summaryText} translate>Всего смен: <Text style={styles.summaryValue}>{data?.summary.shiftsCount ?? 0}</Text></Text>
-        <Text style={styles.summaryText} translate>Общая выработка: <Text style={styles.summaryValue}>{durationLabel(data?.summary.totalDurationMin ?? 0)}</Text></Text>
-        <Text style={styles.summaryText} translate>В смене сейчас: <Text style={styles.summaryValue}>{data?.summary.activeCount ?? 0}</Text></Text>
-      </View>
+      {isLoading ? <AdminLoadingSkeleton /> : rows.length === 0 ? <Text style={styles.empty} translate>Нет смен за выбранный период</Text> : <>
+        {wide ? <SheetScrollView horizontal showsHorizontalScrollIndicator><View style={{ minWidth: HISTORY_TABLE_WIDTH, flex: 1 }}>
+          <View style={styles.staffTableHead}>{HISTORY_COLUMNS.map((column, index) => <Text key={index}
+            style={[styles.staffTableHeading, { width: column.width, textAlign: index === HISTORY_COLUMNS.length - 1 ? 'right' : 'left' }]} translate>{column.label}</Text>)}</View>
+          {rows.map((row) => {
+            const open = expanded === row.id;
+            return <View key={row.id}>
+              <FastPressable onPress={() => onToggle(row.id)} style={styles.staffTableRow}>
+                <FastPressable style={[styles.staffCell, { width: 36, paddingHorizontal: 8 }]} onPress={() => onToggle(row.id)}
+                  accessibilityRole="button" accessibilityLabel={`${t('Подробности смены')} ${row.employeeName}`} accessibilityState={{ expanded: open }}>
+                  <Chevron open={open} />
+                </FastPressable>
+                <View style={[styles.staffCell, { width: 200 }]}>
+                  <Text style={styles.staffName} numberOfLines={1}>{row.employeeName}</Text>
+                  <Text style={styles.staffRole} translate>{ROLE_LABEL[row.role]}</Text>
+                </View>
+                <Text style={[styles.staffCellText, { width: 110 }]}>{dateDMY(row.startedAt)}</Text>
+                <Text style={[styles.staffCellText, { width: 90 }]}>{timeHM(row.startedAt)}</Text>
+                <Text style={[styles.staffCellText, { width: 90 }]}>{row.endedAt ? timeHM(row.endedAt) : '—'}</Text>
+                <Text style={[styles.staffCellText, styles.staffCellStrong, { width: 120 }]}>{durationLabel(row.durationMin)}</Text>
+                <View style={[styles.staffCell, { width: 130 }]}><ShiftStatusBadge status={row.status} /></View>
+                <View style={[styles.staffCell, { width: 190 }]}>{actions(row)}</View>
+              </FastPressable>
+              {open ? <View style={styles.historyExpanded}><ShiftHistoryDetails row={row} /></View> : null}
+            </View>;
+          })}
+        </View></SheetScrollView> : rows.map((row) => {
+          const open = expanded === row.id;
+          return <View key={row.id} style={styles.historyItem}>
+            <View style={styles.historyItemHead}>
+              <FastPressable style={styles.flexShrink} accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => onToggle(row.id)}>
+                <Text style={styles.staffName}>{row.employeeName}</Text>
+                <Text style={styles.staffRole} translate>{ROLE_LABEL[row.role]}</Text>
+              </FastPressable>
+              <ShiftStatusBadge status={row.status} />
+            </View>
+            <View style={styles.historyItemTimes}>
+              <Text style={styles.muted}>{financeDateTime(row.startedAt)} — {row.endedAt ? financeDateTime(row.endedAt) : '—'}</Text>
+              <Text style={styles.muted}>{durationLabel(row.durationMin)}</Text>
+            </View>
+            {actions(row)}
+            {open ? <ShiftHistoryDetails row={row} /> : null}
+          </View>;
+        })}
+        <View style={styles.historySummary}>
+          <Text style={styles.summaryText}>{t('Всего смен:')} <Text style={styles.summaryValue}>{data?.summary.shiftsCount ?? 0}</Text></Text>
+          <Text style={styles.summaryText}>·</Text>
+          <Text style={styles.summaryText}>{t('Общая выработка:')} <Text style={styles.summaryValue}>{durationLabel(data?.summary.totalDurationMin ?? 0)}</Text></Text>
+          <Text style={styles.summaryText}>·</Text>
+          <Text style={styles.summaryText}>{t('В смене сейчас:')} <Text style={styles.summaryValue}>{data?.summary.activeCount ?? 0}</Text></Text>
+          {data?.summary.unclosedCount ? <Text style={[styles.summaryText, { color: colors.warning }]}>{t('Не закрыто:')} {data.summary.unclosedCount}</Text> : null}
+        </View>
+      </>}
     </View>
   );
 }
 
-const HISTORY_COLUMNS = [{ label: '', width: 36 }, { label: 'Сотрудник / роль', width: 200 }, { label: 'Дата', width: 120 }, { label: 'Пришел', width: 90 }, { label: 'Ушел', width: 90 }, { label: 'Отработал', width: 120 }, { label: 'Статус', width: 130 }, { label: 'Действия', width: 130 }];
-const HISTORY_TABLE_WIDTH = HISTORY_COLUMNS.reduce((total, column) => total + column.width, 0);
+function ShiftRowActions({ row, onEdit, onClose }: { row: ShiftHistoryRow; onEdit?: (row: ShiftHistoryRow) => void; onClose?: (row: ShiftHistoryRow) => void }) {
+  return <View style={styles.rowActions}>
+    {onEdit ? <FastPressable onPress={() => onEdit(row)} style={styles.iconBtn} hitSlop={6} accessibilityRole="button" accessibilityLabel="Редактировать время смены">
+      <AdminIcon name="edit" size={16} color={colors.textMuted} />
+    </FastPressable> : null}
+    {row.status !== 'closed' && onClose ? <Button title="Завершить смену" size="md" style={styles.closeShiftBtn} onPress={() => onClose(row)} /> : null}
+  </View>;
+}
 
-function ShiftHistoryCard({
-  row,
-  open,
-  onToggle,
-  onEdit,
-  onClose,
-}: {
-  row: ShiftHistoryRow;
-  open: boolean;
-  onToggle: () => void;
-  onEdit?: () => void;
-  onClose?: () => void;
-}) {
-  return (
-    <View>
-      <FastPressable onPress={onToggle} style={styles.staffTableRow}>
-        <View style={[styles.staffCell, { width: 36, paddingHorizontal: 8 }]}>
-        <View style={open ? styles.chevronUp : undefined}>
-          <PwaIcon name="chevronDown" size={14} color={colors.textMuted} strokeWidth={2} />
-        </View>
-        </View><View style={[styles.staffCell, { width: 200 }]}>
-          <Text style={styles.staffName} numberOfLines={1}>{row.employeeName}</Text>
-          <Text style={styles.staffRole}>{ROLE_LABEL[row.role]}</Text>
-        </View>
-        <Text style={[styles.staffCellText, { width: 120 }]}>{dateDMY(row.startedAt)}</Text>
-        <Text style={[styles.staffCellText, { width: 90 }]}>{timeHM(row.startedAt)}</Text>
-        <Text style={[styles.staffCellText, { width: 90 }]}>{row.endedAt ? timeHM(row.endedAt) : '—'}</Text>
-        <Text style={[styles.staffCellText, styles.staffCellStrong, { width: 120 }]}>{durationLabel(row.durationMin)}</Text>
-        <View style={[styles.staffCell, { width: 130 }]}><ShiftStatusBadge status={row.status} /></View>
-      <View style={[styles.actions, { width: 130, justifyContent: 'flex-end', paddingHorizontal: 12 }]}>
-        {onEdit && <FastPressable onPress={onEdit} style={styles.iconBtn} accessibilityLabel="Редактировать время смены">
-          <PwaIcon name="pencil" size={15} color={colors.textSecondary} strokeWidth={2} />
-        </FastPressable>}
-        {onClose && row.status !== 'closed' ? (
-          <FastPressable onPress={onClose} style={[styles.smallAction, styles.warningAction]}>
-            <Text style={styles.warningActionText} translate>Закрыть</Text>
-          </FastPressable>
-        ) : null}
-      </View></FastPressable>
-      {open ? <View style={styles.staffExpanded}><ShiftHistoryDetails row={row} /></View> : null}
-    </View>
-  );
+function Chevron({ open }: { open: boolean }) {
+  return <View style={open ? styles.chevronOpen : undefined}>
+    <PwaIcon name="chevronRight" size={16} color={colors.textLight} strokeWidth={2} />
+  </View>;
 }
 
 function ShiftStatusBadge({ status }: { status: ShiftHistoryRow['status'] }) {
-  const label = status === 'active' ? 'В смене' : status === 'unclosed' ? 'Не закрыта' : 'Завершена';
   const tone =
     status === 'active'
       ? { backgroundColor: colors.successSoft, color: colors.success }
       : status === 'unclosed'
         ? { backgroundColor: colors.warningSoft, color: colors.warning }
-        : { backgroundColor: colors.slate100, color: colors.textSecondary };
+        : { backgroundColor: colors.background, color: colors.textSecondary };
   return (
     <View style={[styles.statusBadge, { backgroundColor: tone.backgroundColor }]}>
-      <Text style={[styles.statusText, { color: tone.color }]} translate>{label}</Text>
+      <Text style={[styles.statusText, { color: tone.color }]} translate>{shiftStatusLabel(status)}</Text>
     </View>
   );
 }
 
+const SHIFT_CHANGE_LABEL: Record<ShiftHistoryChange['kind'], string> = {
+  correction: 'Исправление времени', 'manual-close': 'Ручное закрытие', 'self-close': 'Сотрудник закрыл смену',
+  'auto-close': 'Автоматическое закрытие', 'cash-close': 'Закрытие вместе с кассовой сменой',
+};
+
 function ShiftHistoryDetails({ row }: { row: ShiftHistoryRow }) {
+  const t = useT();
+  const [changesOpen, setChangesOpen] = useState(false);
+  const wide = useWindowDimensions().width >= 768;
   return (
-    <View style={styles.details}>
-      <Text style={styles.detailsTitle} translate>Детали смены:</Text>
-      <DetailLine label="Начало" value={`${dateDMY(row.startedAt)} ${timeHM(row.startedAt)}`} />
-      <DetailLine label="Окончание" value={row.endedAt ? `${dateDMY(row.endedAt)} ${timeHM(row.endedAt)}` : '—'} />
-      <DetailLine label="Кто закрыл" value={row.closedBy ?? '—'} />
-      <DetailLine label="Заказов" value={String(row.ordersCount)} />
-      <DetailLine label="Оборот за смену" value={money(row.turnover)} />
-      {row.orders.length > 0 ? (
-        <View style={styles.orderList}>
-          {row.orders.slice(0, 12).map((order) => (
-            <View key={order.id} style={styles.orderLine}>
-              <Text style={styles.orderNumber}>{displayOrderNumber(order.orderNumber)}</Text>
-              <Text style={styles.orderAmount}>{money(order.amount)}</Text>
-            </View>
-          ))}
+    <View style={styles.historyDetails}>
+      <View style={[styles.historyDetailColumns, wide && styles.historyDetailColumnsWide]}>
+        <View style={[styles.detailGroup, wide && { width: 360 }]}>
+          <DetailLine label="Начало" value={`${dateDMY(row.startedAt)} ${timeHM(row.startedAt)}`} />
+          <DetailLine label="Окончание" value={row.endedAt ? `${dateDMY(row.endedAt)} ${timeHM(row.endedAt)}` : '—'} />
+          <DetailLine label="Длительность" value={durationLabel(row.durationMin)} />
+          <DetailLine label="Кто закрыл" value={row.closedBy ?? '—'} />
         </View>
-      ) : null}
+        <View style={[styles.detailGroup, styles.flexShrink]}>
+          <DetailLine label="Связанные заказы" value={`${row.ordersCount}`} />
+          <DetailLine label="Оборот за смену" value={money(row.turnover)} />
+          {row.orders.length > 0 ? (
+            <View style={styles.orderGrid}>
+              {row.orders.slice(0, 12).map((order, index) => (
+                <View key={order.id} style={[styles.orderCell, index % 2 === 0 && styles.orderCellLeft]}>
+                  <Text style={styles.orderNumber}>{displayOrderNumber(order.orderNumber)}</Text>
+                  <Text style={styles.orderAmount}>{money(order.amount)}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
+      </View>
+      {row.changes?.length ? <View>
+        <FastPressable accessibilityRole="button" accessibilityState={{ expanded: changesOpen }} onPress={() => setChangesOpen((open) => !open)}>
+          <Text style={styles.changesToggle} translate>История изменений</Text>
+        </FastPressable>
+        {changesOpen ? row.changes.map((change, index) => <View key={change.id} style={[styles.change, index > 0 && styles.changeBorder]}>
+          <Text style={styles.changeTitle}>{t(SHIFT_CHANGE_LABEL[change.kind])} · {financeDateTime(change.at)}{change.actorName ? ` · ${change.actorName}` : ''}</Text>
+          <Text style={styles.changeText}>{t('Было')} {financeDateTime(change.oldTime.startedAt)} — {financeDateTime(change.oldTime.endedAt)}</Text>
+          <Text style={styles.changeText}>{t('Стало')} {financeDateTime(change.newTime.startedAt)} — {financeDateTime(change.newTime.endedAt)}</Text>
+          {change.reason ? <Text style={styles.changeReason}>{change.reason}</Text> : null}
+        </View>) : null}
+      </View> : null}
     </View>
   );
 }
@@ -540,47 +587,62 @@ function DetailLine({ label, value }: { label: string; value: string }) {
   );
 }
 
-function ShiftEditModal({ row, onClose }: { row: ShiftHistoryRow; onClose: () => void }) {
+function ShiftEditModal({ row, canChangeStatus, onClose }: { row: ShiftHistoryRow; canChangeStatus: boolean; onClose: () => void }) {
+  const t = useT();
   const actions = useShiftHistoryActions();
   const push = useNotifications((s) => s.push);
-  const [startedAt, setStartedAt] = useState(toDateTimeLocal(row.startedAt));
-  const [endedAt, setEndedAt] = useState(toDateTimeLocal(row.endedAt));
+  const originalStart = toDateTimeLocal(row.startedAt);
+  const originalEnd = toDateTimeLocal(row.endedAt);
+  const [startedAt, setStartedAt] = useState(originalStart);
+  const [endedAt, setEndedAt] = useState(originalEnd);
   const [openShift, setOpenShift] = useState(!row.endedAt);
+  const [reason, setReason] = useState('');
   const [error, setError] = useState('');
+  const pending = actions.update.isPending;
+  const changed = startedAt !== originalStart || openShift !== !row.endedAt || (!openShift && endedAt !== originalEnd);
+  const startInstant = startedAt === originalStart ? row.startedAt : shiftTimeIso(startedAt);
+  const endInstant = openShift ? null : endedAt === originalEnd ? row.endedAt : shiftTimeIso(endedAt);
+  const datesValid = !!startInstant && (openShift || !!endInstant);
+  const canSave = datesValid && changed && !!reason.trim();
 
-  const submit = async () => {
+  async function submit() {
+    if (!canSave || pending) return;
     setError('');
     try {
       await actions.update.mutateAsync({
         id: row.id,
-        startedAt: fromDateTimeLocal(startedAt) ?? undefined,
-        endedAt: openShift ? null : fromDateTimeLocal(endedAt),
+        ...(row.updatedAt ? { expectedUpdatedAt: row.updatedAt } : {}),
+        reason: reason.trim(),
+        ...(startInstant !== row.startedAt ? { startedAt: startInstant } : {}),
+        ...(endInstant !== row.endedAt ? { endedAt: endInstant } : {}),
       });
       push({ message: 'Смена обновлена', type: 'success', at: new Date().toISOString() });
       onClose();
     } catch (err) {
       setError(apiError(err));
     }
-  };
+  }
 
   return (
-    <BottomSheet
-      visible
-      onClose={onClose}
-      title="Редактировать время смены"
-      footer={<Button title="Сохранить" size="lg" loading={actions.update.isPending} onPress={submit} />}
-    >
+    <BottomSheet visible dismissible={!pending} onClose={onClose} title="Редактировать время смены"
+      footer={<Button title="Сохранить" size="lg" fontWeight="600" loading={pending} disabled={!canSave} onPress={() => void submit()} />}>
       <View style={{ gap: spacing.md }}>
-        <Text style={styles.muted}>{row.employeeName} · {ROLE_LABEL[row.role]}</Text>
+        <Text style={styles.muted}>{row.employeeName} · {t(ROLE_LABEL[row.role])} · {t('время Бишкека')}</Text>
         <ShiftDateTimeField label="Начало смены" value={startedAt} onChange={setStartedAt} />
         <View style={styles.checkRow}>
-          <Text style={styles.checkLabel} translate>Смена ещё открыта</Text>
-          <Toggle checked={openShift} onChange={setOpenShift} />
+          <Text style={styles.checkLabel} translate>Смена еще открыта</Text>
+          <Toggle checked={openShift} disabled={!canChangeStatus || pending} accessibilityLabel="Смена еще открыта" onChange={(checked) => {
+            setOpenShift(checked);
+            if (!checked && !endedAt) setEndedAt(financeLocalTime());
+          }} />
         </View>
-        {!openShift ? (
-          <ShiftDateTimeField label="Окончание смены" value={endedAt} onChange={setEndedAt} />
-        ) : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {!openShift ? <ShiftDateTimeField label="Окончание смены" value={endedAt} onChange={setEndedAt} /> : null}
+        <View>
+          <Text style={styles.fieldLabel} translate>Причина исправления</Text>
+          <TextInput accessibilityLabel="Причина исправления" style={[styles.input, styles.textarea]} multiline maxLength={500}
+            value={reason} editable={!pending} onChangeText={setReason} textAlignVertical="top" />
+        </View>
+        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       </View>
     </BottomSheet>
   );
@@ -595,6 +657,7 @@ function ShiftRow({
   inactive,
   showShift,
   showTurnover,
+  openLabel,
   open,
   onToggle,
   onEdit,
@@ -608,6 +671,7 @@ function ShiftRow({
   inactive: boolean;
   showShift: boolean;
   showTurnover: boolean;
+  openLabel: string;
   open: boolean;
   onToggle: () => void;
   onEdit?: () => void;
@@ -620,15 +684,13 @@ function ShiftRow({
       <FastPressable onPress={waiterReport ? onToggle : undefined} disabled={!waiterReport} style={styles.staffTableRow}
         accessibilityState={waiterReport ? { expanded: open } : undefined}>
         <View style={[styles.staffCell, { width: 36, paddingHorizontal: 8 }]}>
-          {waiterReport ? <View style={open ? styles.chevronUp : undefined}>
-            <PwaIcon name="chevronDown" size={14} color={colors.textMuted} strokeWidth={2} />
-          </View> : null}
+          {waiterReport ? <Chevron open={open} /> : null}
         </View>
         <View style={[styles.staffCell, { width: nameWidth }]}>
           <Text style={styles.staffName} numberOfLines={1}>{name}</Text>
           <Text style={styles.staffRole} numberOfLines={1}>{positionName}{inactive ? ` · ${t('Неактивен')}` : ''}</Text>
         </View>
-        {showShift ? <Text style={[styles.staffCellText, { width: 140 }]}>{report ? shiftLabel(report) : '—'}</Text> : null}
+        {showShift ? <Text style={[styles.staffCellText, { width: 190 }]}>{report ? shiftLabel(report, openLabel) : '—'}</Text> : null}
         {showTurnover ? <Text style={[styles.staffCellText, styles.staffCellStrong, { width: 120, textAlign: 'right' }]}>
           {waiterReport ? money(waiterReport.turnover) : '—'}
         </Text> : null}
@@ -641,35 +703,42 @@ function ShiftRow({
           </FastPressable> : null}
         </View>
       </FastPressable>
-      {waiterReport && open ? <View style={styles.staffExpanded}><ShiftDetails row={waiterReport} /></View> : null}
+      {waiterReport && open ? <View style={styles.staffExpanded}><ShiftDetails row={waiterReport} onEdit={onEdit} /></View> : null}
     </View>
   );
 }
 
-function ShiftDetails({ row }: { row: ShiftReportRow }) {
+function ShiftDetails({ row, onEdit }: { row: ShiftReportRow; onEdit?: () => void }) {
+  const t = useT();
+  const wide = useWindowDimensions().width >= 1024;
   return (
-    <View style={styles.details}>
-      <Text style={styles.detailsTitle} translate>Товарная разбивка:</Text>
-      {row.categories.length === 0 ? (
-        <Text style={styles.muted} translate>Продаж нет</Text>
-      ) : (
-        row.categories.map((cat) => <CategoryRow key={cat.categoryId} cat={cat} />)
-      )}
+    <View style={[styles.details, wide && styles.detailsWide]}>
+      <View style={styles.detailsColumn}>
+        <Text style={styles.detailsTitle} translate>Товарная разбивка:</Text>
+        {row.categories.length === 0 ? (
+          <Text style={styles.muted} translate>Продаж нет</Text>
+        ) : (
+          row.categories.map((cat) => <CategoryRow key={cat.categoryId} cat={cat} />)
+        )}
+        {onEdit ? <FastPressable accessibilityRole="button" onPress={onEdit} style={styles.profileLink}>
+          <Text style={styles.link} translate>Редактировать профиль</Text>
+        </FastPressable> : null}
+      </View>
 
-      <Text style={[styles.detailsTitle, { marginTop: spacing.md }]} translate>
-        Отменённые чеки ({row.cancellations.length}):
-      </Text>
-      {row.cancellations.length === 0 ? (
-        <Text style={styles.muted} translate>Отмен нет</Text>
-      ) : (
-        row.cancellations.map((c, i) => (
-          <Text key={i} style={styles.cancelLine} translate>
-            <Text style={styles.muted}>{timeHM(c.time)}</Text> — {c.name}{' '}
-            <Text style={styles.detailPrimary}>({money(c.amount)})</Text>
-            <Text style={styles.muted} translate> — Причина: {c.reason}</Text>
-          </Text>
-        ))
-      )}
+      <View style={[styles.detailsColumn, wide && styles.detailsColumnBorder]}>
+        <Text style={styles.detailsTitle}>{t('Отмененные чеки')} ({row.cancellations.length}):</Text>
+        {row.cancellations.length === 0 ? (
+          <Text style={styles.muted} translate>Отмен нет</Text>
+        ) : (
+          row.cancellations.map((c, i) => (
+            <Text key={i} style={styles.cancelLine}>
+              <Text style={styles.muted}>{timeHM(c.time)}</Text> — {c.name}{' '}
+              <Text style={styles.detailPrimary}>({money(c.amount)})</Text>
+              <Text style={styles.muted}> — {t('Причина')}: {c.reason}</Text>
+            </Text>
+          ))
+        )}
+      </View>
     </View>
   );
 }
@@ -678,10 +747,8 @@ function CategoryRow({ cat }: { cat: ShiftReportCategory }) {
   const [open, setOpen] = useState(false);
   return (
     <View>
-      <FastPressable onPress={() => setOpen((o) => !o)} style={styles.catRow}>
-        <View style={open ? styles.chevronUp : undefined}>
-          <PwaIcon name="chevronDown" size={13} color={colors.textMuted} strokeWidth={2} />
-        </View>
+      <FastPressable onPress={() => setOpen((o) => !o)} style={styles.catRow} accessibilityState={{ expanded: open }}>
+        <Chevron open={open} />
         <Text style={styles.catName} numberOfLines={1}>
           {cat.name}
         </Text>
@@ -721,20 +788,35 @@ function CategoryRow({ cat }: { cat: ShiftReportCategory }) {
   );
 }
 
-function StaffModal({ member, onClose }: { member: StaffMember | null; onClose: () => void }) {
+/** PWA StaffEditor: «Карточка сотрудника» / «Добавление сотрудника». */
+function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose: () => void }) {
+  const t = useT();
+  const navigation = useNavigation<{ navigate: (screen: 'Admin', params: object) => void }>();
   const isEdit = !!member;
   const [salaryOpen, setSalaryOpen] = useState(false);
-  const { isOwner } = usePermissions();
   const { create, update } = useStaffMutations();
   const push = useNotifications((s) => s.push);
   const [name, setName] = useState(member?.name ?? '');
   const [phone, setPhone] = useState(member?.phone ?? '');
-  const [positionId, setPositionId] = useState(member?.positionId ?? '');
   const [prepStation, setPrepStation] = useState(member?.prepStation ?? '');
+  const [positionId, setPositionId] = useState(member?.positionId ?? '');
   const currentUser = useAuth((state) => state.user);
+  const { isOwner } = usePermissions();
+  const financeAccess = useFinanceAccess(!isOwner && !!member);
+  const canViewEmployeePayroll = !!member && member.role !== 'OWNER' && (isOwner || !!financeAccess.data?.canViewAll);
   const canAssignPosition = member?.role !== 'OWNER' && (!member || member.id !== currentUser?.id);
   const positions = useAssignableStaffPositions(canAssignPosition);
   const { stations } = usePrepStations();
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isActive, setIsActive] = useState(member?.isActive ?? true);
+  const [error, setError] = useState('');
+  const saving = React.useRef(false);
+  const dirty = name !== (member?.name ?? '') || phone !== (member?.phone ?? '') || prepStation !== (member?.prepStation ?? '')
+    || positionId !== (member?.positionId ?? '') || !!password || isActive !== (member?.isActive ?? true);
+  const pending = create.isPending || update.isPending;
+  const guarded = useGuardedEditorClose(dirty, onClose);
+  const close = () => { if (!saving.current) guarded.close(); };
   const assignedPosition = positions.data?.find((position) => position.id === positionId);
   const role = assignedPosition?.role ?? member?.role;
   const hasStation = role === 'KITCHEN' || role === 'BAR';
@@ -742,99 +824,164 @@ function StaffModal({ member, onClose }: { member: StaffMember | null; onClose: 
   if (member?.positionId && !positionOptions.some(({ value }) => value === member.positionId)) {
     positionOptions.push({ value: member.positionId, label: member.positionName ?? ROLE_LABEL[member.role], translate: !member.positionName });
   }
-  const hasValidAssignment = !canAssignPosition || (positions.isSuccess && !!assignedPosition);
+  const validAssignment = !canAssignPosition || (!!assignedPosition && positions.isSuccess);
   const stationOptions = [
     { value: '', label: role === 'BAR' ? 'Бар (по умолчанию)' : 'Кухня (по умолчанию)', translate: true },
     ...stations.filter((station) => (station.isActive || station.id === prepStation) && station.id !== (role === 'BAR' ? 'kitchen' : 'bar'))
-      .map(({ id, name: label, isBuiltIn, isActive: active }) => ({ value: id, label: label + (active ? '' : ' · неактивен'), translate: isBuiltIn && active })),
+      .map(({ id, name: label, isBuiltIn, isActive: active }) => ({
+        value: id, label: (isBuiltIn ? t(label) : label) + (active ? '' : ` · ${t('неактивна')}`), translate: false,
+      })),
   ];
   if (prepStation && !stationOptions.some(({ value }) => value === prepStation)) {
-    stationOptions.push({ value: prepStation, label: 'Текущий цех недоступен', translate: true });
+    stationOptions.push({ value: prepStation, label: 'Текущая станция · недоступна', translate: true });
   }
-  const [password, setPassword] = useState('');
-  const [isActive, setIsActive] = useState(member?.isActive ?? true);
-  const [error, setError] = useState('');
-  const pending = create.isPending || update.isPending;
 
-  const onSubmit = async () => {
+  async function onSubmit() {
+    if (saving.current || !validAssignment) return;
+    const phoneChanged = phone !== member?.phone;
+    if (phoneChanged && !isAccountPhone(phone)) {
+      setError(ACCOUNT_PHONE_ERROR);
+      return;
+    }
+    if (!isEdit && !password) {
+      setError('Укажите пароль');
+      return;
+    }
+    saving.current = true;
     setError('');
-    if (!hasValidAssignment || pending) return;
-    const assignment = { ...(canAssignPosition ? { positionId } : {}), ...(hasStation ? { prepStation: prepStation || null } : {}) };
+    const assignmentPatch = canAssignPosition ? { positionId } : {};
     try {
       if (isEdit) {
-        await update.mutateAsync({ id: member!.id, name, ...(phone !== member!.phone ? { phone } : {}), isActive, ...assignment, ...(password ? { password } : {}) });
+        await update.mutateAsync({
+          id: member!.id,
+          name,
+          ...(phoneChanged ? { phone } : {}),
+          ...(hasStation ? { prepStation: prepStation || null } : {}),
+          isActive,
+          ...assignmentPatch,
+          ...(password ? { password } : {}),
+        });
         push({ message: 'Сотрудник обновлён', type: 'success', at: new Date().toISOString() });
       } else {
-        if (!password) {
-          setError('Укажите пароль');
-          return;
-        }
-        await create.mutateAsync({ name, phone, password, ...assignment, positionId });
+        await create.mutateAsync({ name, phone, password, positionId, ...(hasStation ? { prepStation: prepStation || null } : {}) });
         push({ message: 'Сотрудник добавлен', type: 'success', at: new Date().toISOString() });
       }
+      guarded.markSaved();
       onClose();
     } catch (err) {
-      setError(apiError(err));
+      const message = apiError(err);
+      setError(message);
+      push({ message, type: 'error', at: new Date().toISOString() });
+    } finally {
+      saving.current = false;
     }
+  }
+
+  const openPayroll = () => {
+    if (!member) return;
+    confirmEditorNavigation(() => {
+      openPayrollEmployee(member.id);
+      onClose();
+      navigation.navigate('Admin', { section: 'finance', view: 'payroll' });
+    });
   };
 
   return (
     <BottomSheet
       visible
-      onClose={onClose}
-      title={isEdit ? 'Изменить сотрудника' : 'Новый сотрудник'}
-      footer={<Button title={isEdit ? 'Сохранить' : 'Добавить'} size="lg" loading={pending} disabled={!hasValidAssignment} onPress={onSubmit} />}
+      onClose={close}
+      dismissible={!pending}
+      title={isEdit ? 'Карточка сотрудника' : 'Добавление сотрудника'}
+      panelStyle={{ maxWidth: 576 }}
+      footer={<View style={styles.deleteActions}>
+        <Button title="Отмена" variant="secondary" size="md" disabled={pending} onPress={close} />
+        <Button title="Сохранить" size="md" loading={pending} disabled={!validAssignment} onPress={() => void onSubmit()} />
+      </View>}
     >
-      <View style={{ gap: spacing.md }}>
-        <Field label="Имя">
-          <TextInput style={styles.input} value={name} onChangeText={setName} placeholderTextColor={colors.textLight} />
-        </Field>
-        <Field label="Телефон">
-          <TextInput style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholderTextColor={colors.textLight} />
-        </Field>
-        {canAssignPosition ? <Field label="Должность">
-          <Select value={positionId} onChange={(id) => { setPositionId(id); if (id !== member?.positionId) setPrepStation(''); }}
-            options={positionOptions} title="Должность" placeholder="Выберите должность" disabled={positions.isLoading} />
-          {positions.isError ? <Text style={styles.error}>{apiError(positions.error)}</Text> : null}
-        </Field> : <Field label="Должность"><Text style={styles.checkLabel}>{member?.positionName ?? ROLE_LABEL[member?.role ?? 'OWNER']}</Text></Field>}
-        {isOwner && member && member.role !== 'OWNER' && <Button title="Настроить личные ставки" size="md"
-          variant="secondary" onPress={() => setSalaryOpen(true)} />}
-        {hasStation ? <Field label="Цех приготовления">
-          <Select value={prepStation} onChange={setPrepStation} options={stationOptions} title="Цех приготовления" />
-        </Field> : null}
-        <Field label={isEdit ? 'Новый пароль (если менять)' : 'Пароль'}>
-          <TextInput
-            style={styles.input}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            placeholder={isEdit ? 'Оставьте пустым' : 'Пароль для входа'}
-            placeholderTextColor={colors.textLight}
+      <View style={styles.editorBody}>
+        <InputField label="Имя и фамилия сотрудника" accessibilityLabel="Имя и фамилия сотрудника" value={name} onChangeText={setName}
+          editable={!pending} autoFocus={!isEdit} style={styles.compactInput} />
+        <EditorField label="Номер телефона">
+          <PhoneInput value={phone} onChange={setPhone} disabled={pending} compact />
+        </EditorField>
+        <EditorField label="Должность">
+          <Select
+            title="Должность"
+            value={member?.role === 'OWNER' ? 'owner' : positionId}
+            placeholder={positions.isPending && canAssignPosition ? 'Загрузка должностей…' : 'Выберите должность'}
+            disabled={!canAssignPosition || positions.isPending || positions.isError || pending}
+            onChange={(value) => {
+              const nextPosition = positions.data?.find(({ id }) => id === value);
+              if (!nextPosition) return;
+              setPositionId(value);
+              if (nextPosition.role !== role) setPrepStation('');
+            }}
+            options={member?.role === 'OWNER' ? [{ value: 'owner', label: 'Владелец' }] : positionOptions}
+            style={styles.compactSelect}
           />
-        </Field>
-        {isEdit ? (
+          <Text style={styles.hint} translate>Должность определяет права доступа и ставки по умолчанию.</Text>
+          {(isOwner && member && member.role !== 'OWNER') || canViewEmployeePayroll ? <View style={styles.links}>
+            {isOwner && member && member.role !== 'OWNER' ? <FastPressable accessibilityRole="button" onPress={() => setSalaryOpen(true)}>
+              <Text style={styles.link} translate>Настроить личные ставки</Text>
+            </FastPressable> : null}
+            {canViewEmployeePayroll ? <FastPressable accessibilityRole="link" onPress={openPayroll}>
+              <Text style={styles.link} translate>Зарплата сотрудника</Text>
+            </FastPressable> : null}
+          </View> : null}
+          {assignedPosition ? <View style={styles.accessBox}>
+            <Text style={styles.accessTitle} translate>Доступ по должности</Text>
+            <Text style={styles.accessText}>{positionAccessParts(assignedPosition.role, assignedPosition.permissions).map((part) => t(part)).join(', ')}</Text>
+          </View> : null}
+          {canAssignPosition && positions.isError ? <View style={styles.inlineError}>
+            <Text accessibilityRole="alert" style={styles.hintError} translate>Не удалось загрузить должности.</Text>
+            <FastPressable accessibilityRole="button" onPress={() => void positions.refetch()}>
+              <Text style={[styles.hintError, styles.underline]} translate>Повторить</Text>
+            </FastPressable>
+          </View> : null}
+          {canAssignPosition && positions.isSuccess && !positions.data.length ? <Text accessibilityRole="text" style={styles.hint} translate>
+            {isOwner ? 'Сначала создайте должность в разделе «Персонал → Должности».' : 'Нет доступных должностей. Владелец должен настроить права и должности.'}
+          </Text> : null}
+        </EditorField>
+        {hasStation ? <EditorField label="Станция приготовления">
+          <Select title="Станция приготовления" value={prepStation} onChange={setPrepStation} disabled={!canAssignPosition || pending}
+            options={stationOptions} style={styles.compactSelect} />
+          <Text style={styles.hint} translate>Определяет, заказы какого цеха видит сотрудник.</Text>
+        </EditorField> : null}
+        <InputField
+          label={isEdit ? 'Новый пароль' : 'Пароль для входа'}
+          accessibilityLabel={isEdit ? 'Новый пароль' : 'Пароль для входа'}
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry={!showPassword}
+          autoComplete="new-password"
+          textContentType="newPassword"
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!pending}
+          placeholder={isEdit ? 'Оставьте пустым' : 'Пароль для входа'}
+          style={styles.compactInput}
+          rightSlot={<FastPressable accessibilityRole="button" accessibilityLabel={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+            onPress={() => setShowPassword((visible) => !visible)} hitSlop={8}>
+            <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={18} color={colors.textMuted} />
+          </FastPressable>}
+        />
+        {isEdit ? <EditorField label="Статус">
           <View style={styles.checkRow}>
-            <Text style={styles.checkLabel} translate>Активен (может входить)</Text>
-            <Toggle checked={isActive} onChange={setIsActive} />
+            <Text style={styles.checkLabel} translate>Может входить в систему</Text>
+            <Toggle checked={isActive} disabled={member?.id === currentUser?.id || pending} onChange={setIsActive}
+              accessibilityLabel="Может входить в систему" />
           </View>
-        ) : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        </EditorField> : null}
+        {error ? <Text accessibilityRole="alert" style={styles.error} translate>{error}</Text> : null}
       </View>
-      {salaryOpen && member && <EmployeeSalarySheet id={member.id} name={member.name} onClose={() => setSalaryOpen(false)} />}
+      {salaryOpen && member ? <EmployeeSalarySheet id={member.id} name={member.name} onClose={() => setSalaryOpen(false)} /> : null}
     </BottomSheet>
   );
 }
 
-function TabBtn({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
+function EditorField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <FastPressable onPress={onPress} style={[styles.tabBtn, active && styles.tabBtnActive]}>
-      <Text style={[styles.tabText, active && styles.tabTextActive]} translate>{label}</Text>
-    </FastPressable>
-  );
-}
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <View>
+    <View style={{ gap: 6 }}>
       <Text style={styles.fieldLabel} translate>{label}</Text>
       {children}
     </View>
@@ -849,13 +996,10 @@ const styles = StyleSheet.create({
   staffToolbar: { gap: 12 },
   staffFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   filterField: { minWidth: 140 },
-  deleteActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
-  staffTitle: { fontSize: 18, fontWeight: '600', color: colors.textPrimary },
+  deleteActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
   staffToolbarActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   toolbarLabel: { fontSize: 14, color: colors.textSecondary },
   toolbarButton: { height: 36, borderRadius: 8, paddingHorizontal: 12 },
-  addStaff: { height: 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, borderRadius: 8, backgroundColor: colors.primary },
-  addStaffText: { fontSize: 14, fontWeight: '500', color: colors.white },
   staffTableCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.white, overflow: 'hidden' },
   staffTableHead: { flexDirection: 'row', backgroundColor: colors.background, borderBottomWidth: 1, borderColor: colors.border },
   staffTableHeading: { paddingHorizontal: 12, paddingVertical: 10, fontSize: 12, fontWeight: '500', color: colors.textMuted },
@@ -863,113 +1007,86 @@ const styles = StyleSheet.create({
   staffCell: { paddingHorizontal: 12, paddingVertical: 10 },
   staffCellText: { paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: colors.textSecondary },
   staffCellStrong: { fontWeight: '500', color: colors.textPrimary },
-  staffExpanded: { paddingHorizontal: 12, paddingBottom: 12, backgroundColor: colors.background },
-  historySummary: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: colors.background },
-  tabsRow: { flexDirection: 'row', gap: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },
-  tabBtn: { paddingVertical: spacing.sm, borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  tabBtnActive: { borderBottomColor: colors.primary },
-  tabText: { fontSize: fontSize.base, fontWeight: '500', color: colors.textMuted },
-  tabTextActive: { color: colors.primary },
-
-  dateRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.lg },
-  dateArrow: { width: 32, height: 32, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  dateLabel: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary, minWidth: 150, textAlign: 'center' },
-  historyFilters: { gap: spacing.sm },
+  staffExpanded: { paddingHorizontal: 12, paddingVertical: 12, backgroundColor: colors.background, borderBottomWidth: 1, borderColor: colors.border },
+  historyExpanded: { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: colors.background, borderBottomWidth: 1, borderColor: colors.border },
+  historySummary: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 4, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.background, borderTopWidth: 1, borderColor: colors.border },
+  historyFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  historySelect: { minWidth: 176, height: 40, flexGrow: 1 },
+  historyError: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 24 },
+  historyItem: { padding: 12, gap: 8, borderBottomWidth: 1, borderColor: colors.border },
+  historyItemHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
+  historyItemTimes: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 4 },
+  flexShrink: { flex: 1, minWidth: 0 },
+  rowActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
+  closeShiftBtn: { height: 32, paddingHorizontal: 12 },
   refreshBtn: {
-    height: 42,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    backgroundColor: colors.white,
-  },
-  disabled: { opacity: 0.6 },
-  refreshText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-
-  center: { paddingVertical: 60, alignItems: 'center' },
-  empty: { paddingVertical: 40, textAlign: 'center', color: colors.textMuted },
-
-  card: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, borderRadius: radius.md, padding: spacing.md },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  chevronUp: { transform: [{ rotate: '180deg' }] },
-  staffName: { fontSize: 14, fontWeight: '500', color: colors.textPrimary, flexShrink: 1 },
-  staffRole: { marginTop: 2, fontSize: fontSize.xs, color: colors.textMuted },
-  actions: { flexDirection: 'row', gap: 2 },
-  iconBtn: { width: 30, height: 30, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
-  historyActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
-  smallAction: {
-    minHeight: 34,
+    height: 40,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    backgroundColor: colors.white,
-  },
-  smallActionText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-  warningAction: { borderColor: colors.warning, backgroundColor: colors.warningSoft },
-  warningActionText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.warning },
-  statusBadge: { borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 3 },
-  statusText: { fontSize: fontSize.xs, fontWeight: '600' },
-  summaryBox: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    backgroundColor: colors.white,
-    padding: spacing.md,
-    gap: 4,
-  },
-  summaryText: { fontSize: fontSize.sm, color: colors.textMuted },
-  summaryValue: { fontWeight: '700', color: colors.textSecondary },
-
-  finRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
-  finItem: { minWidth: 90 },
-  finLabel: { fontSize: fontSize.xs, color: colors.textMuted },
-  finValue: { marginTop: 2, fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
-  cashInput: {
-    marginTop: 2,
-    height: 32,
-    width: 96,
+    paddingHorizontal: 12,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.sm,
-    paddingHorizontal: 8,
-    fontSize: fontSize.sm,
-    color: colors.textPrimary,
-    textAlign: 'right',
+    backgroundColor: colors.white,
   },
+  disabled: { opacity: 0.6 },
+  refreshText: { fontSize: fontSize.sm, color: colors.textSecondary },
+  empty: { paddingVertical: 48, textAlign: 'center', color: colors.textMuted },
+  chevronOpen: { transform: [{ rotate: '90deg' }] },
+  staffName: { fontSize: 14, fontWeight: '500', color: colors.textPrimary, flexShrink: 1 },
+  staffRole: { marginTop: 2, fontSize: fontSize.xs, color: colors.textMuted },
+  actions: { flexDirection: 'row', gap: 2 },
+  iconBtn: { width: 30, height: 30, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+  statusBadge: { alignSelf: 'flex-start', borderRadius: 6, paddingHorizontal: spacing.sm, paddingVertical: 2 },
+  statusText: { fontSize: fontSize.xs, fontWeight: '500' },
+  summaryText: { fontSize: fontSize.xs, color: colors.textMuted },
+  summaryValue: { fontWeight: '500', color: colors.textSecondary },
 
-  details: { marginTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
-  detailsTitle: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary, marginBottom: 6 },
+  historyDetails: { gap: 8 },
+  historyDetailColumns: { gap: 8 },
+  historyDetailColumnsWide: { flexDirection: 'row', columnGap: 32 },
+  detailGroup: { gap: 6 },
+  details: { gap: 24 },
+  detailsWide: { flexDirection: 'row' },
+  detailsColumn: { flex: 1, minWidth: 0 },
+  detailsColumnBorder: { borderLeftWidth: 1, borderColor: colors.border, paddingLeft: 24 },
+  detailsTitle: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary, marginBottom: 8 },
   muted: { fontSize: fontSize.sm, color: colors.textMuted },
   detailPrimary: { color: colors.textPrimary },
-  detailLine: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, paddingVertical: 3 },
-  detailLabel: { fontSize: fontSize.sm, color: colors.textMuted },
-  detailValue: { flex: 1, textAlign: 'right', fontSize: fontSize.sm, fontWeight: '600', color: colors.textSecondary },
-  orderList: { marginTop: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, overflow: 'hidden' },
-  orderLine: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, paddingHorizontal: spacing.sm, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border },
+  detailLine: { flexDirection: 'row', gap: 16 },
+  detailLabel: { width: 140, fontSize: fontSize.sm, color: colors.textMuted },
+  detailValue: { flex: 1, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
+  orderGrid: { marginTop: 4, flexDirection: 'row', flexWrap: 'wrap', maxWidth: 576, borderWidth: 1, borderColor: colors.border, borderRadius: 8, backgroundColor: colors.white, overflow: 'hidden' },
+  orderCell: { width: '50%', flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingHorizontal: 8, paddingVertical: 6, borderBottomWidth: 1, borderColor: colors.border },
+  orderCellLeft: { borderRightWidth: 1 },
   orderNumber: { fontSize: fontSize.sm, color: colors.textSecondary },
-  orderAmount: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
-  cancelLine: { fontSize: fontSize.sm, color: colors.textSecondary, marginBottom: 4 },
+  orderAmount: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
+  changesToggle: { fontSize: fontSize.sm, fontWeight: '500', color: colors.primary, paddingVertical: 4 },
+  change: { gap: 4, paddingVertical: 8 },
+  changeBorder: { borderTopWidth: 1, borderColor: colors.border },
+  changeTitle: { fontSize: fontSize.xs, fontWeight: '500', color: colors.textPrimary },
+  changeText: { fontSize: fontSize.xs, color: colors.textSecondary },
+  changeReason: { fontSize: fontSize.xs, color: colors.textMuted },
+  cancelLine: { fontSize: fontSize.sm, color: colors.textSecondary, marginBottom: 6 },
+  profileLink: { marginTop: 12, alignSelf: 'flex-start' },
+  link: { fontSize: fontSize.sm, fontWeight: '500', color: colors.primary },
 
-  catRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 6 },
-  catName: { flex: 1, minWidth: 0, fontSize: fontSize.sm, color: colors.textPrimary },
-  catQty: { fontSize: fontSize.sm, color: colors.textSecondary },
-  catItems: { paddingLeft: 22, gap: 4, paddingBottom: 4 },
+  catRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 4, paddingHorizontal: 6 },
+  catName: { flexShrink: 1, fontSize: fontSize.sm, color: colors.textPrimary },
+  catQty: { marginLeft: 'auto', fontSize: fontSize.sm, color: colors.textSecondary },
+  catItems: { paddingLeft: 28, gap: 2, paddingVertical: 2 },
   catItemRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   catItemName: { flex: 1, minWidth: 0, fontSize: fontSize.sm, color: colors.textSecondary },
   catItemQty: { fontSize: fontSize.sm, color: colors.textSecondary },
-  compBox: { marginTop: 2, borderLeftWidth: 1, borderLeftColor: colors.border, paddingLeft: 10, gap: 2 },
+  compBox: { marginTop: 2, borderLeftWidth: 1, borderLeftColor: colors.border, paddingLeft: 12, gap: 2 },
   compName: { flex: 1, minWidth: 0, fontSize: fontSize.xs, color: colors.textMuted },
   compQty: { fontSize: fontSize.xs, color: colors.textMuted },
 
+  editorBody: { gap: 12, paddingVertical: 8 },
+  noticeBody: { paddingVertical: spacing.sm },
+  noticeText: { fontSize: fontSize.sm, color: colors.textSecondary },
   input: {
     height: 44,
     borderWidth: 1,
@@ -980,8 +1097,19 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     backgroundColor: colors.white,
   },
-  fieldLabel: { marginBottom: 6, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
-  checkRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  checkLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
+  textarea: { height: undefined, minHeight: 64, paddingTop: 10, paddingBottom: 10 },
+  compactInput: { height: 36, borderRadius: 6, fontSize: fontSize.sm },
+  compactSelect: { height: 36, borderRadius: 6 },
+  hint: { marginTop: 8, fontSize: fontSize.xs, color: colors.textMuted },
+  hintError: { fontSize: fontSize.xs, color: colors.danger },
+  inlineError: { marginTop: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  underline: { textDecorationLine: 'underline' },
+  links: { marginTop: 8, flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 8 },
+  accessBox: { marginTop: 8, borderRadius: 8, backgroundColor: colors.background, padding: 12 },
+  accessTitle: { fontSize: fontSize.xs, fontWeight: '500', color: colors.textPrimary },
+  accessText: { marginTop: 4, fontSize: fontSize.xs, color: colors.textSecondary },
+  fieldLabel: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
+  checkRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, minHeight: 36 },
+  checkLabel: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary },
   error: { fontSize: fontSize.sm, color: colors.danger },
 });

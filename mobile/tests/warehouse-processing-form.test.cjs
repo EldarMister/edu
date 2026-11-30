@@ -19,7 +19,7 @@ function load(file, dependencies = {}) {
   return module.exports;
 }
 
-const { allocatedProcessingShare, changeProcessingUnit, processingRowsInput } = load('utils/warehouseProcessingForm.ts');
+const { allocatedProcessingShare, changeProcessingUnit, processingFormInput, processingRowsInput } = load('utils/warehouseProcessingForm.ts');
 const row = { key: 'flour', ingredientId: 'flour', warehouseId: 'main', name: 'Мука', quantity: '1,25', unit: 'kg', share: '73,3333' };
 
 test('processing converts physical quantity, allows the same item in another warehouse and allocates four-place shares', () => {
@@ -33,8 +33,24 @@ test('processing converts physical quantity, allows the same item in another war
   const splitAtMidpoint = [{ ...row, share: '0,00015' }, { ...second, share: '99,99975' }];
   assert.equal(allocatedProcessingShare(splitAtMidpoint), 100);
   assert.deepEqual(processingRowsInput(splitAtMidpoint, true).lines.map((line) => line.costSharePercent), [0.0002, 99.9998]);
-  assert.ok(processingRowsInput([{ ...second, share: '150' }], true).error);
+  assert.equal(processingFormInput([row], [{ ...second, share: '150' }], false).error,
+    'Доля себестоимости каждого полученного продукта должна быть от 0 до 100%.');
   assert.ok(processingRowsInput([{ ...second, quantity: '0,0001' }], true).error);
+});
+
+test('processing validation uses the PWA wording and order', () => {
+  const empty = { ...row, key: 'empty', ingredientId: '', quantity: '', share: '' };
+  assert.equal(processingRowsInput([row, { ...row, key: 'x', ingredientId: '', quantity: '2' }], false).error,
+    'Исходные продукты, строка 2: выберите продукт.');
+  assert.equal(processingRowsInput([{ ...row, quantity: '0' }], true).error, 'Полученные продукты, строка 1: укажите количество больше нуля.');
+  assert.equal(processingRowsInput([row, { ...row, key: 'copy' }], false).error,
+    'Исходные продукты: объедините одинаковые продукты одного склада в одну строку.');
+  assert.equal(processingFormInput([empty], [{ ...row, share: '100' }], true).error, 'Добавьте исходный продукт.');
+  assert.equal(processingFormInput([row], [empty], true).error, 'Добавьте полученный продукт.');
+  assert.equal(processingFormInput([row], [{ ...row, share: '73,3333' }], true).error,
+    'Распределите 100% себестоимости между полученными продуктами. Сейчас: 73,3333%.');
+  assert.equal(processingFormInput([row], [{ ...row, share: '73,3333' }], false).error, '');
+  assert.equal(processingFormInput([row], [{ ...row, share: '100' }], true).outputs[0].costSharePercent, 100);
 });
 
 function editorHarness() {
@@ -89,13 +105,15 @@ function editorHarness() {
     '@/store/notifications': { useNotifications: () => () => {} },
     '@/theme': { colors: {}, fontSize: {}, spacing: {}, radius: {} },
     './WarehouseWorkspace': { WarehouseWorkspace: 'Workspace' },
-    './WarehouseTimingField': { WarehouseTimingField: 'Timing' },
+    './WarehouseOperationDateField': { WarehouseOperationDateField: 'Timing' },
+    '@/components/EditorNavigationGuard': { useEditorDirty: () => ({ markSaved() {} }), confirmEditorNavigation: (next) => next() },
+    './WarehouseDocumentRegister': { formatDocumentListDate: (value) => value },
     './MenuStockCatalogue': { CatalogueIngredientEditor: 'IngredientEditor' },
     './print': { shareCsv: async () => {} },
     '@/hooks/useColumnPreference': { useColumnPreference: (_key, defaults) => [defaults, () => {}] },
     './WarehouseFilters': { WarehouseColumnButton: 'Columns', WarehouseFilters: 'Filters', visibleWarehouseColumns: (_saved, defaults) => defaults },
     './WarehouseListPeriod': { useWarehouseListPeriod: () => ({ range: {}, filter: null, reset() {}, changed: false }) },
-    './WarehouseUiKit': { WarehouseRowIconButton: 'RowIcon' },
+    './WarehouseUiKit': { WarehouseRowIconButton: 'RowIcon', WarehouseConfirmDialog: 'Confirm', WarehouseStatusChip: 'Status' },
     './WarehouseWorkbook': { WarehouseWorkbook: 'Workbook' },
   });
   function render() {

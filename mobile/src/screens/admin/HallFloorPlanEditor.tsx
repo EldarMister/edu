@@ -8,6 +8,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { FloorPlanCanvas } from '@/components/FloorPlanCanvas';
 import { useDeletionParticles } from '@/components/DeletionParticles';
 import { Button } from '@/components/ui';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useFloorPlanMutations, type AdminHall, type AdminTableItem } from '@/services/api/admin';
@@ -54,6 +55,8 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
   const particles = useDeletionParticles();
   const hall = halls.find(({ id }) => id === hallId) ?? halls[0];
   const activeDraft = draft?.hallId === hall?.id ? draft : null;
+  // PWA HallFloorPlanEditor: an unsaved layout blocks leaving the page through the shared guard.
+  const { markSaved } = useEditorDirty(!!draft);
   const placements = hall ? layoutFloorTables(hall.tables, activeDraft?.tables ?? hall.floorPlan) : [];
   const tablesById = new Map(hall?.tables.map((table) => [table.id, table]));
   const canDiscard = editable && !save.isPending;
@@ -110,6 +113,7 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
     try {
       setError('');
       await save.mutateAsync({ id: activeDraft.hallId, version: activeDraft.version, tables: placements });
+      markSaved();
       setDraft(null);
       return true;
     } catch (failure) {

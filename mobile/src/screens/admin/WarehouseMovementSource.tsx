@@ -15,8 +15,6 @@ import { DocumentSheet } from './WarehouseDocumentsTab';
 import { ProcessingEditor } from './WarehouseProcessingTab';
 import { ProductionBatchPage } from './WarehouseProductionTab';
 import { PurchaseEditor } from './WarehousePurchaseEditor';
-import { WarehouseSupplierReturnForm } from './WarehouseSupplierReturnForm';
-import { WarehouseTransferForm } from './WarehouseTransferForm';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 
 type Movement = Pick<WarehouseReportMovementRow, 'sourceType' | 'sourceId' | 'documentLabel'>;
@@ -31,14 +29,17 @@ function canOpenSource(movement: Movement, { canSection, canAction }: Permission
   return linkedSources.includes(movement.sourceType);
 }
 
-export function MovementSourceLink({ movement, fallback, onOpen }: {
+export function MovementSourceLink({ movement, fallback, linkFallback, onOpen }: {
   movement: Movement; fallback: string; onOpen: () => void;
+  /** Label of an openable source without a document name (PWA «Открыть источник»). */
+  linkFallback?: string;
 }) {
   const permissions = usePermissions();
-  const label = movement.documentLabel ?? fallback;
-  return canOpenSource(movement, permissions)
-    ? <FastPressable accessibilityRole="link" onPress={onOpen}><Text style={styles.link}>{label}</Text></FastPressable>
-    : <Text style={styles.text}>{label}</Text>;
+  const openable = canOpenSource(movement, permissions);
+  const label = movement.documentLabel ?? (openable && linkFallback ? linkFallback : fallback);
+  return openable
+    ? <FastPressable accessibilityRole="link" onPress={onOpen}><Text style={styles.link} translate={!movement.documentLabel}>{label}</Text></FastPressable>
+    : <Text style={styles.text} translate={!movement.documentLabel}>{label}</Text>;
 }
 
 export function MovementSourcePage({ movement, locations, onClose }: {
@@ -51,16 +52,15 @@ export function MovementSourcePage({ movement, locations, onClose }: {
     case 'purchase':
       return <PurchaseEditor purchaseId={id} warehouseLabel={(warehouseId) =>
         locations.find((location) => location.id === warehouseId)?.name ?? '—'} onClose={onClose} />;
-    case 'supplier_return':
-      return <WarehouseSupplierReturnForm documentId={id} locations={locations} onClose={onClose} />;
     case 'processing':
       return <ProcessingEditor id={id} locations={locations} onClose={onClose} />;
     case 'production':
       return <ProductionBatchPage id={id} locations={locations} onClose={onClose} />;
-    case 'transfer':
-      return <WarehouseTransferForm documentId={id} locations={locations} onClose={onClose} />;
     case 'document':
       return <DocumentSource id={id} locations={locations} onClose={onClose} />;
+    // PWA SourceDocumentModal: every stock document opens in StockDocumentModal.
+    case 'supplier_return':
+    case 'transfer':
     case 'inventory':
     case 'writeoff':
       return <DocumentSheet id={id} locations={locations} onClose={onClose} />;
@@ -80,8 +80,6 @@ function DocumentSource({ id, locations, onClose }: { id: string; locations: War
       <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />
     </View> : null}
   </WarehouseWorkspace>;
-  if (document.kind === 'transfer') return <WarehouseTransferForm documentId={id} locations={locations} onClose={onClose} />;
-  if (document.kind === 'supplier_return') return <WarehouseSupplierReturnForm documentId={id} locations={locations} onClose={onClose} />;
   return <DocumentSheet id={id} locations={locations} onClose={onClose} />;
 }
 

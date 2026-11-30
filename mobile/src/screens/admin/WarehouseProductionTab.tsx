@@ -120,7 +120,7 @@ export function WarehouseProductionTab({ warehouseId, locations, warehouseFilter
           </View>
         </View>)}
       </> : null}
-      {lastPage > 1 ? <View style={styles.pagination}>
+      {lastPage > 1 ? <View style={styles.pagination} accessibilityLabel="Страницы производства">
         <Button title="Назад" size="md" variant="secondary" disabled={currentPage <= 1} onPress={() => setPage(currentPage - 1)} />
         <Text style={styles.muted}>{(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, totalRows)} из {totalRows}</Text>
         <Button title="Вперёд" size="md" variant="secondary" disabled={currentPage >= lastPage} onPress={() => setPage(currentPage + 1)} />
@@ -200,14 +200,17 @@ export function ProductionBatchPage({ id, locations, onClose }: { id: string; lo
       {batch ? <>
         <Card style={styles.stack}>
           {batch.reversedAt ? <Text style={styles.warning}>{`Проведение отменено: ${batch.reverseReason ?? '—'}`}</Text> : null}
-          <Text style={styles.muted}>{`${batch.batchNumber ?? batch.id} · ${warehouseTimeDisplay(batch.producedAt)}`}</Text>
-          {location ? <Detail label="Склад" value={location} /> : null}
+          {batch.reversalBlockedReason ? <Text style={styles.blocked}>{batch.reversalBlockedReason}</Text> : null}
+          <Text style={styles.muted}>{`${batch.batchNumber ? `Партия № ${batch.batchNumber} · ` : ''}${warehouseTimeDisplay(batch.producedAt)}`}</Text>
+          <Detail label="Склад" value={batch.warehouseName ?? location ?? '—'} />
+          <Detail label="Сотрудник" value={batch.actorName ?? '—'} />
           <View style={styles.quantities}>
             <BatchQuantity label="План" value={qty(batch.plannedQuantity, unitLabel(batch.unit))} />
             <BatchQuantity label="Факт" value={qty(batch.actualQuantity, unitLabel(batch.unit))} />
             <BatchQuantity label="Отклонение" value={qty(batch.yieldDifference, unitLabel(batch.unit))} />
             {showCosts ? <BatchQuantity label="Себестоимость" value={cost(batch.totalCost)} /> : null}
           </View>
+          {batch.comment ? <Detail label="Комментарий" value={batch.comment} /> : null}
           {batch.expiresAt ? <Detail label="Годен до" value={warehouseTimeDisplay(batch.expiresAt)} /> : null}
         </Card>
         <Card style={styles.stack}>
@@ -224,7 +227,8 @@ export function ProductionBatchPage({ id, locations, onClose }: { id: string; lo
                 loading={reverse.isPending} onPress={() => void reverseBatch()} />
               <Button title="Назад" variant="secondary" size="md" disabled={reverse.isPending} onPress={close} />
             </View>
-          </> : <Button title="Отменить проведение" variant="secondary" size="md" onPress={() => { setError(''); setConfirm(true); }} />}
+          </> : <Button title="Отменить проведение" variant="secondary" size="md" disabled={!!batch.reversalBlockedReason}
+            onPress={() => { setError(''); setConfirm(true); }} />}
         </Card> : null}
         <View style={styles.actions}><Button icon="adminPrinter" title="Печать" variant="secondary" size="md"
           onPress={() => { setError(''); void printBatch(batch, location, showCosts).catch((failure) => setError(apiError(failure))); }} /></View>
@@ -285,6 +289,7 @@ function printBatch(batch: ProductionBatch, location: string | undefined, showCo
 }
 
 const styles = StyleSheet.create({
+  blocked: { borderRadius: 8, padding: 12, fontSize: 14, color: colors.textSecondary, backgroundColor: colors.background },
   stack: { gap: spacing.sm },
   page: { gap: spacing.sm },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },

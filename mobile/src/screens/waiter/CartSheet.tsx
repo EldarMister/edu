@@ -12,6 +12,7 @@ import { ModifierSummary } from '@/components/ModifierSummary';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { cartLineKey, cartLineName, cartTotals, linePrice, useCart } from '@/store/cart';
 import { money } from '@/utils/format';
+import { useT } from '@/lib/i18n';
 import { setChanged } from '@/utils/set';
 import type { CartLine } from '@/types';
 import { ModifierPickerSheet } from './ModifierPickerSheet';
@@ -38,6 +39,7 @@ export function CartSheet({
   roundTotal?: boolean;
   embedded?: boolean;
 }) {
+  const t = useT();
   const focused = useIsFocused();
   const {
     lines,
@@ -166,7 +168,8 @@ export function CartSheet({
                 ) : null}
                 <ModifierSummary details={l} />
                 {l.takeaway && !delivery ? (
-                  <FastPressable disabled={submitting || l.editAllowed === false} onPress={() => setTakeaway(i, false)} style={styles.takeawayChip} hitSlop={6}>
+                  <FastPressable disabled={submitting || l.editAllowed === false} onPress={() => setTakeaway(i, false)} style={styles.takeawayChip} hitSlop={6}
+                    accessibilityRole="button" accessibilityLabel={t('Снять «с собой»')}>
                     <PwaIcon name="bag" size={12} color={colors.textSecondary} strokeWidth={2} />
                     <Text style={styles.takeawayChipText} translate>С собой</Text>
                   </FastPressable>

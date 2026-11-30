@@ -12,6 +12,7 @@ import { HandTargetContext, HandTargetRegistry, type TargetHit } from './targets
 import { HandControlContext, HandPointerContext, type HandPointerState, type HandStatus as Status } from './context';
 import { HandPointer } from './HandPointer';
 import { waitForCameraForeground } from './cameraLifecycle';
+import { HAND_ERRORS, trackerErrorMessage, type TrackerPhase } from './errors';
 
 const STATUS: Record<Status, string> = {
   off: 'Управление выключено', loading: 'Подключаем камеру и модель…', searching: 'Покажите руку камере',
@@ -24,8 +25,9 @@ let assetPromise: Promise<string> | null = null;
 function loadTracker() {
   if (!assetPromise) assetPromise = (async () => {
     const asset = Asset.fromModule(require('../../../assets/hand-control/tracker.html'));
-    await asset.downloadAsync();
-    if (!asset.localUri) throw new Error('Не удалось загрузить модель управления рукой.');
+    // PWA model.ts: a failed model download asks to check the connection and retry.
+    await asset.downloadAsync().catch(() => { throw new Error(HAND_ERRORS.modelLoad); });
+    if (!asset.localUri) throw new Error(HAND_ERRORS.modelLoad);
     return asset.localUri;
   })().finally(() => { assetPromise = null; });
   return assetPromise;
@@ -45,6 +47,7 @@ export function KitchenHandControlProvider({ activeLayer, children }: { activeLa
   const generation = React.useRef(0);
   const requested = React.useRef(false);
   const requestingPermission = React.useRef(false);
+  const phase = React.useRef<TrackerPhase>('loading');
   const gesture = React.useRef(new PinchGesture<TargetHit>());
   const position = React.useRef<Point | null>(null);
   const lastSample = React.useRef(0);
@@ -69,7 +72,7 @@ export function KitchenHandControlProvider({ activeLayer, children }: { activeLa
   }, [clearPointer]);
   const start = React.useCallback(async () => {
     const epoch = ++generation.current;
-    requested.current = true; setError(''); setStatus('loading');
+    requested.current = true; phase.current = 'loading'; setError(''); setStatus('loading');
     try {
       if (Platform.OS === 'android') {
         // Android's own permission activity temporarily backgrounds our activity.
@@ -77,7 +80,7 @@ export function KitchenHandControlProvider({ activeLayer, children }: { activeLa
         requestingPermission.current = true;
         try {
           const permission = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA);
-          if (permission !== PermissionsAndroid.RESULTS.GRANTED) throw new Error('Нет доступа к камере. Разрешите камеру в настройках приложения.');
+          if (permission !== PermissionsAndroid.RESULTS.GRANTED) throw new Error(HAND_ERRORS.permission);
           if (!await waitForCameraForeground(AppState)) {
             if (epoch === generation.current) stop('paused');
             return;
@@ -91,7 +94,7 @@ export function KitchenHandControlProvider({ activeLayer, children }: { activeLa
       setTrackerUri(source);
     } catch (cause) {
       if (epoch !== generation.current) return;
-      stop('error'); setError(cause instanceof Error ? cause.message : 'Не удалось включить управление рукой.');
+      stop('error'); setError(cause instanceof Error && cause.message ? cause.message : HAND_ERRORS.generic);
     }
   }, [stop]);
   React.useEffect(() => {
@@ -162,10 +165,10 @@ export function KitchenHandControlProvider({ activeLayer, children }: { activeLa
     if (!requested.current || event.nativeEvent.data.length > 20_000) return;
     try {
       const data = JSON.parse(event.nativeEvent.data);
-      if (data.type === 'ready') setStatus('searching');
+      if (data.type === 'ready') { phase.current = 'running'; setStatus('searching'); }
       else if (data.type === 'sample') void onSample(data.sample);
       else if (data.type === 'paused') stop('paused');
-      else if (data.type === 'error') { stop('error'); setError(String(data.message || 'Не удалось распознать руку.')); }
+      else if (data.type === 'error') { const message = trackerErrorMessage(data.message, phase.current); stop('error'); setError(message); }
     } catch { /* Ignore malformed messages; they cannot activate a native control. */ }
   }, [onSample, stop]);
   const toggle = React.useCallback(() => { if (requested.current) stop(); else void start(); }, [start, stop]);
@@ -204,7 +207,7 @@ export function KitchenHandControlSetting({ bare = false }: { bare?: boolean } =
       <Toggle accessibilityLabel="Управление рукой" checked={control.enabled} onChange={control.toggle} />
     </View>
     {(control.enabled || control.status === 'paused') && <Text style={styles.status} translate>{STATUS[control.status]}</Text>}
-    {!!control.error && <Text style={[styles.status, { color: colors.danger }]}>{control.error}</Text>}
+    {!!control.error && <Text accessibilityRole="alert" style={[styles.status, { color: colors.danger }]} translate>{control.error}</Text>}
   </View>;
 }
 

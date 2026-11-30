@@ -11,6 +11,7 @@ function harness() {
   const changes = [];
   let data = openShift;
   let summary = null;
+  let route;
   let options;
   const request = { isPending: false, variables: null, mutate(action) { changes.push(action); this.variables = action; this.isPending = true; } };
   const client = { cancelQueries: async () => {}, invalidateQueries: async () => {}, setQueryData: (_, value) => { data = value; } };
@@ -31,6 +32,9 @@ function harness() {
     '@/components/BrandLogo': { BrandLogo: 'BrandLogo' },
     '@/components/ui': { Button: 'Button', Card: 'Card', Loading: 'Loading' },
     '@/components/ShiftSummarySheet': { ShiftSummarySheet: 'ShiftSummarySheet' },
+    '@/components/ShiftCard': { ShiftCard: 'ShiftCard' },
+    '@/components/ShiftRequiredScreen': { ShiftRequiredScreen: 'ShiftRequiredScreen' },
+    '@react-navigation/native': { useNavigation: () => ({ setParams() {} }), useRoute: () => ({ params: route }) },
     '@/components/WorkspaceSwitcher': { WorkspaceSwitcher: 'WorkspaceSwitcher' },
     '@/lib/api': { api: {}, apiError: String },
     '@/services/push': {},
@@ -53,6 +57,7 @@ function harness() {
     changes, auth,
     render: () => module.exports.StaffShiftGate({ children: 'Kitchen board' }),
     refetchedClosed: () => { data = null; },
+    openRoute: (params) => { route = params; },
     async finish() {
       const closed = { ...openShift, endedAt: '2026-11-21T11:20:00Z', stats: { ordersCount: 3, totalAmount: '500' } };
       await options.onSuccess(closed, 'end');
@@ -86,4 +91,21 @@ test('finishing a shift in a previous workspace does not open its summary in the
   env.auth.workspace = 'admin';
   await env.finish();
   assert.equal(env.render().props.children[1].props.visible, false);
+});
+
+test('an admin without a work shift can open the profile and staff shifts like the PWA gate', () => {
+  const env = harness();
+  env.auth.workspace = 'admin';
+  env.refetchedClosed();
+  const start = env.render();
+  assert.equal(start.type, 'SafeAreaView');
+  const screen = start.props.children[1].props.children[0];
+  assert.equal(screen.type, 'ShiftRequiredScreen');
+  assert.equal(screen.props.idleSubtitle, 'Начните смену, чтобы приступить к работе.');
+  env.openRoute({ section: 'profile' });
+  const profile = env.render();
+  assert.equal(profile.props.children[0], 'Kitchen board');
+  assert.equal(profile.props.value.startedAt, undefined);
+  profile.props.value.act();
+  assert.deepEqual(env.changes, ['start']);
 });

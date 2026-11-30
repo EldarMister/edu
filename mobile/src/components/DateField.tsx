@@ -7,7 +7,7 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import { Text, TextInput } from '@/components/typography';
 import { useT } from '@/lib/i18n';
 import { colors, useThemedStyle, useThemeColor } from '@/theme';
-import { calendarCells, calendarMonth, dateToIso, displayDate, isAllowedDate, parseDisplayDate, shiftCalendarMonth } from '@/utils/calendarDate';
+import { calendarCells, calendarMonth, dateToIso, displayDate, isAllowedDate, parseDisplayDate, shiftCalendarMonth, validateDisplayDate } from '@/utils/calendarDate';
 import { FastPressable } from './FastPressable';
 import { PwaIcon } from './PwaIcon';
 import { sheetTiming } from './motion';
@@ -27,6 +27,8 @@ type Props = Omit<TextInputProps, 'value' | 'onChangeText'> & {
   maximumDate?: Date;
   containerStyle?: ViewStyle;
   openOnMount?: boolean;
+  /** PWA DatePicker `required`: an empty field reports «Укажите дату». */
+  required?: boolean;
 };
 type Anchor = { x: number; y: number; width: number; height: number };
 const WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
@@ -36,7 +38,7 @@ const MONTHS = ['январь', 'февраль', 'март', 'апрель', '�
 export function DateField({
   value, onChangeText, onValidityChange, minimumDate, maximumDate, label, error, containerStyle,
   openOnMount = false, style, editable = true, readOnly = false, placeholder,
-  accessibilityLabel, onFocus, onBlur, maxLength, ...inputProps
+  accessibilityLabel, onFocus, onBlur, maxLength, required = false, ...inputProps
 }: Props) {
   const tr = useT();
   const calendarSurface = useThemedStyle(styles.calendar);
@@ -65,6 +67,15 @@ export function DateField({
   const parsedInput = parseDisplayDate(typedDate);
   const inputValid = !typedDate || !!parsedInput && isAllowedDate(dateToIso(parsedInput), minimum, maximum);
   React.useEffect(() => { onValidityChange?.(inputValid); }, [inputValid, onValidityChange]);
+  // PWA DatePicker: the typed text is validated inline once complete or after leaving the field.
+  const [touched, setTouched] = React.useState(false);
+  const validation = validateDisplayDate(typedDate, { min: minimum, max: maximum, required });
+  const validationError = validation.error === 'required' ? tr('Укажите дату')
+    : validation.error === 'format' ? tr('Введите дату в формате ДД.ММ.ГГГГ')
+    : validation.error === 'min' ? `${tr('Дата не раньше')} ${displayDate(minimum)}`
+    : validation.error === 'max' ? `${tr('Дата не позже')} ${displayDate(maximum)}`
+    : '';
+  const shownError = error || (canEdit && (touched || typedDate.length >= 10) ? validationError : '');
   const today = dateToIso(new Date());
   const todayAllowed = isAllowedDate(today, minimum, maximum);
   const fieldLabel = accessibilityLabel ?? (label ? `${tr('Выбрать дату')}: ${tr(label)}` : tr('Выбрать дату'));
@@ -78,7 +89,7 @@ export function DateField({
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
-  React.useEffect(() => { setTypedDate(displayDate(value)); }, [value]);
+  React.useEffect(() => { setTypedDate(displayDate(value)); setTouched(false); }, [value]);
   React.useEffect(() => { if (!canEdit) setOpen(false); }, [canEdit]);
   React.useEffect(() => {
     if (!open) return;
@@ -100,6 +111,7 @@ export function DateField({
   const choose = (next: string) => {
     if (next && !isAllowedDate(next, minimum, maximum)) return;
     setTypedDate(displayDate(next));
+    setTouched(false);
     onChangeText(next);
     close();
   };
@@ -140,10 +152,10 @@ export function DateField({
     <View style={[styles.container, containerStyle]}>
       {label ? <Text style={styles.label} translate>{label}</Text> : null}
       <View ref={anchorRef} collapsable={false} onLayout={() => { if (open) measureAnchor(); }}
-        style={[styles.field, { height: fieldHeight }, (focused || open) && styles.fieldFocused, error ? styles.fieldError : null,
+        style={[styles.field, { height: fieldHeight }, (focused || open) && styles.fieldFocused, shownError ? styles.fieldError : null,
           resolvedStyle.borderColor && { borderColor: focused || open ? '#397EFF' : resolvedStyle.borderColor },
           resolvedStyle.borderRadius != null && { borderRadius: resolvedStyle.borderRadius }]}>
-        {(focused || open) && !error ? <View pointerEvents="none" style={styles.focusRing} /> : null}
+        {(focused || open) && !shownError ? <View pointerEvents="none" style={styles.focusRing} /> : null}
         <TextInput {...inputProps} ref={inputRef} editable={canEdit} readOnly={readOnly}
           value={typedDate} onChangeText={typeDate} maxLength={maxLength ?? 10}
           keyboardType={inputProps.keyboardType ?? 'number-pad'} autoCapitalize="none"
@@ -151,7 +163,7 @@ export function DateField({
           accessibilityLabel={fieldLabel} accessibilityHint="Формат даты: ДД.ММ.ГГГГ"
           style={[styles.input, style, { flex: 1, height: '100%', borderWidth: 0, paddingHorizontal: 0, paddingVertical: 0, backgroundColor: 'transparent' }]}
           onFocus={event => { setFocused(true); onFocus?.(event); }}
-          onBlur={event => { setFocused(false); if (!onValidityChange) setTypedDate(displayDate(value)); onBlur?.(event); }} />
+          onBlur={event => { setFocused(false); setTouched(true); if (!onValidityChange) setTypedDate(displayDate(value)); onBlur?.(event); }} />
         <FastPressable style={styles.icon} onPress={() => open ? close() : show()} disabled={!canEdit}
           accessibilityRole="button" accessibilityLabel={fieldLabel} accessibilityState={{ disabled: !canEdit, expanded: open }}>
           <Svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke={mapColor(colors.textSecondary)} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" opacity={canEdit ? 1 : 0.5}>
@@ -159,7 +171,7 @@ export function DateField({
           </Svg>
         </FastPressable>
       </View>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {shownError ? <Text accessibilityRole="alert" style={styles.error}>{shownError}</Text> : null}
     </View>
     <Modal visible={open && canEdit} transparent animationType="none" hardwareAccelerated onRequestClose={close} onShow={measureAnchor}>
       <HandTargetModal>

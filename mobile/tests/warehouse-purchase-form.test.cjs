@@ -92,3 +92,38 @@ test('mobile report periods use the Bishkek day and inclusive preset boundaries'
   assert.deepEqual(json(timing.warehouseReportRange('lastMonth', now)), { from: '2025-12-01', to: '2025-12-31' });
   assert.deepEqual(json(timing.warehouseReportRange('yesterday', now)), { from: '2026-01-01', to: '2026-01-01' });
 });
+
+test('row validation matches the PWA price, total and quantity messages', () => {
+  const line = { key: 'a', ingredientId: 'rice', quantity: '2', unit: 'kg', price: '' };
+  assert.deepEqual(json(form.purchaseRowIssues(line)), { price: 'Введите цену. Для бесплатного товара укажите 0.' });
+  assert.deepEqual(json(form.purchaseRowIssues({ ...line, price: '0' })), {});
+  assert.deepEqual(json(form.purchaseRowIssues({ ...line, price: '5', gross: '-1' })), { total: 'Введите сумму не меньше 0.' });
+  assert.deepEqual(json(form.purchaseRowIssues({ ...line, quantity: '0.0001', price: '3' })), { quantity: 'Введите количество больше нуля.' });
+  assert.deepEqual(json(form.purchaseRowIssues({ ...line, ingredientId: '', price: '1', taxReview: true })),
+    { tax: 'Сверьте налог с накладной и выберите ставку.', product: 'Выберите продукт.' });
+  const empty = form.purchaseFormIssues([{ key: 'first', ingredientId: '', quantity: '', unit: 'kg', price: '' }]);
+  assert.deepEqual(json(Object.fromEntries(empty)), { first: { product: 'Добавьте хотя бы один продукт.' } });
+});
+
+test('unit prices and row totals are formatted like the PWA inputs', () => {
+  assert.equal(form.formatPurchaseUnitPrice('12,5', true), '12.50');
+  assert.equal(form.formatPurchaseUnitPrice('0.123456789', true), '0.12345679');
+  assert.equal(form.formatPurchaseUnitPrice('abc', true), 'abc');
+  assert.equal(form.purchaseRowTotalText({ key: 'a', ingredientId: 'x', quantity: '3', unit: 'kg', price: '1.5' }), '4.50');
+  assert.equal(form.purchaseRowTotalText({ key: 'a', ingredientId: 'x', quantity: '', unit: 'kg', price: '1.5' }), '');
+  assert.equal(form.purchaseRowTotalText({ key: 'a', ingredientId: 'x', quantity: '3', unit: 'kg', price: '1', gross: '7' }), '7');
+});
+
+test('an invoice line keeps its stock amount when the unit changes, or refuses to round it', () => {
+  const ingredient = { id: 'milk', displayUnit: 'l', unitType: 'volume', unit: 'л' };
+  const line = { key: 'a', ingredientId: 'milk', quantity: '1500', unit: 'ml', price: '0.1', gross: '150', sourceName: 'Молоко' };
+  const liters = form.changeInvoiceLineUnit(line, 'l', ingredient, []);
+  assert.equal(liters.quantity, '1.5');
+  assert.equal(liters.gross, '150');
+  assert.equal(liters.price, '100');
+  assert.equal(form.changeInvoiceLineUnit({ ...line, quantity: '1.5' }, 'l', ingredient, []), null);
+  assert.equal(form.purchaseUnitRoundingError, 'Для этой фасовки количество из накладной пришлось бы округлить. Выберите другую единицу.');
+  const unmatched = form.changeInvoiceLineUnit({ ...line, unit: '' }, 'kg', ingredient, []);
+  assert.equal(unmatched.unit, 'kg');
+  assert.equal(unmatched.quantity, '1500');
+});

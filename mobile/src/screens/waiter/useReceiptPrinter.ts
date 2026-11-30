@@ -20,7 +20,7 @@ export function useReceiptPrinter() {
       try {
         const result = (await api.post<FiscalResult | null>(`/fiscal/orders/${orderId}/print`, undefined, { params: { requestId }, signal })).data;
         if (result?.success) fiscal = result;
-        else if (result?.error) push({ message: `Ошибка ККМ: ${result.error}`, type: 'error', at: new Date().toISOString() });
+        else if (result?.error) push({ message: `ККМ вернула ошибку: ${result.error}`, type: 'error', at: new Date().toISOString() });
       } catch (error) {
         if (signal?.aborted || isAxiosError(error) && [401, 403].includes(error.response?.status ?? 0)) throw error;
         push({ message: `ККМ недоступна: ${apiError(error)}`, type: 'error', at: new Date().toISOString() });

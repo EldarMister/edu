@@ -199,7 +199,12 @@ export function ProfileScreen() {
           </Card>
 
           {/* Смена (только официант) */}
-          {trackShift ? (
+          {/* PWA WaiterProfile: a pending start request replaces the shift card with a status line. */}
+          {trackShift && !shiftActive && shiftRequest.data?.status === 'pending' ? (
+            <Card style={styles.shiftCard}>
+              <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.pendingShift} translate>Ожидается подтверждение начала смены</Text>
+            </Card>
+          ) : trackShift ? (
           <Card style={styles.shiftCard}>
               <View style={styles.cardHead}>
                 <Text style={styles.cardTitle} translate>Смена</Text>
@@ -250,7 +255,7 @@ export function ProfileScreen() {
                   <View style={styles.notifTopRow}>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.notifTitle} translate>Системные уведомления</Text>
-                      <Text style={styles.notifSub}>{pushStatusText(pushNotifications.status)}</Text>
+                      <Text style={styles.notifSub} translate>{pushStatusText(pushNotifications.status)}</Text>
                     </View>
                     {showEnablePush ? (
                       <Button
@@ -812,7 +817,7 @@ function pushStatusText(status: PushStatus) {
     case 'unsupported':
       return 'Это устройство не поддерживает push-уведомления.';
     case 'checking':
-      return 'Проверяем статус уведомлений...';
+      return 'Проверяем статус уведомлений…';
     case 'error':
       return 'Не удалось включить. Проверьте разрешения и настройки push.';
     default:
@@ -821,6 +826,7 @@ function pushStatusText(status: PushStatus) {
 }
 
 const styles = StyleSheet.create({
+  pendingShift: { fontSize: 15, color: colors.textPrimary },
   safe: { flex: 1, backgroundColor: colors.white },
   container: { width: '100%', maxWidth: 800, alignSelf: 'center', padding: spacing.md, gap: spacing.lg },
   panelTitle: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },

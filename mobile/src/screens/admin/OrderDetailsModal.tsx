@@ -5,7 +5,6 @@ import { Text } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { OrderStatusBadges } from '@/components/StatusBadge';
-import QRCode from 'react-native-qrcode-svg';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { apiError } from '@/lib/api';
 import { OrderRefunds } from '@/features/refunds/OrderRefunds';
@@ -187,16 +186,19 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
 }
 
 function FiscalBlock({ order, readOnly }: { order: Order; readOnly: boolean }) {
+  const t = useT();
   const retry = useRetryFiscal();
   const push = useNotifications((s) => s.push);
   const hasReceipt = !!order.fiscalReceiptNumber;
+  // PWA FiscalBlock: emulated receipts (MOCK-…) are shown as a test receipt without sign and GNS QR.
+  const simulated = !!order.fiscalReceiptNumber?.startsWith('MOCK-');
   const hasError = !hasReceipt && !!order.fiscalError;
   if (!hasReceipt && !hasError) return null;
 
   const onRetry = async () => {
     try {
       const res = await retry.mutateAsync(order.id);
-      if (res?.success) push({ message: 'Фискальный чек пробит', type: 'success', at: new Date().toISOString() });
+      if (res?.success) push({ message: res.simulated ? 'Эмуляция завершена' : 'Фискальный чек получен', type: 'success', at: new Date().toISOString() });
       else push({ message: res?.error ?? 'ККМ вернул ошибку', type: 'error', at: new Date().toISOString() });
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
@@ -204,23 +206,22 @@ function FiscalBlock({ order, readOnly }: { order: Order; readOnly: boolean }) {
   };
 
   if (hasReceipt) {
-    const qr = order.fiscalQrCode ?? '';
+    const qr = simulated ? '' : order.fiscalQrCode ?? '';
     const isImage = qr.startsWith('data:image');
     return (
       <View style={styles.fiscalOk}>
-        <View style={styles.fiscalHeadRow}>
+        <View style={[styles.fiscalHeadRow, { justifyContent: 'flex-start' }]}>
           <View style={styles.fiscalOkBadge}>
-            <Text style={styles.fiscalOkBadgeText} translate>Фискальный чек</Text>
+            <Text style={styles.fiscalOkBadgeText} translate>{simulated ? 'Тестовый чек' : 'Фискальный чек'}</Text>
           </View>
           <Text style={styles.fiscalNumber}>№ {order.fiscalReceiptNumber}</Text>
         </View>
-        {order.fiscalSign ? <Text style={styles.fiscalSign} translate>Фискальный признак: {order.fiscalSign}</Text> : null}
+        {!simulated && order.fiscalSign ? <Text style={styles.fiscalSign}>{t('Фискальный признак')}: {order.fiscalSign}</Text> : null}
         {qr ? (
           isImage ? (
-            <Image source={{ uri: qr }} style={styles.fiscalQr} resizeMode="contain" />
+            <Image accessibilityLabel="QR ГНС" source={{ uri: qr }} style={styles.fiscalQr} resizeMode="contain" />
           ) : (
-            <FastPressable onPress={() => void Linking.openURL(qr).catch((error) => push({ message: apiError(error), type: 'error', at: new Date().toISOString() }))} style={{ marginTop: 8 }}>
-              <QRCode value={qr} size={112} quietZone={8} ecl="M" />
+            <FastPressable accessibilityRole="link" onPress={() => void Linking.openURL(qr).catch((error) => push({ message: apiError(error), type: 'error', at: new Date().toISOString() }))} style={{ marginTop: 8 }}>
               <Text style={styles.fiscalLink}>{qr}</Text>
             </FastPressable>
           )
