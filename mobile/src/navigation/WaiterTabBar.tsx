@@ -4,12 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  Easing,
   runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -17,14 +15,14 @@ import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
+import { SlidingTabIcon, type SlidingTabMotion } from '@/components/SlidingTabs';
 import { colors, fontSize, useThemedStyle, waiterLayout } from '@/theme';
 import type { WaiterTabParamList } from './types';
 
 type RouteName = keyof WaiterTabParamList;
-type Motion = 'hop' | 'turn' | 'pop' | 'wave';
 
 const ICONS: Record<RouteName, PwaIconName> = { Tables: 'grid', Menu: 'menu', Orders: 'list', Profile: 'user' };
-const MOTIONS: Record<RouteName, Motion> = { Tables: 'hop', Menu: 'turn', Orders: 'pop', Profile: 'wave' };
+const MOTIONS: Record<RouteName, SlidingTabMotion> = { Tables: 'hop', Menu: 'turn', Orders: 'pop', Profile: 'wave' };
 // PWA SlidingTabs: пружина 330/27 (масса 1) и пилюля под иконкой 33px, не шире 60px.
 const SPRING = { stiffness: 330, damping: 27, mass: 1 };
 const PILL_HEIGHT = 33;
@@ -124,7 +122,8 @@ export function WaiterTabBar({
       'worklet';
       const touch = event.allTouches[0];
       const half = width.value / 2;
-      if (!touch || !visible.value || touch.x < center.value - half || touch.x > center.value + half) {
+      if (!touch || !visible.value || touch.x < center.value - half || touch.x > center.value + half
+        || touch.y < PILL_TOP_OFFSET || touch.y > PILL_TOP_OFFSET + PILL_HEIGHT) {
         gesture.fail();
         return;
       }
@@ -201,6 +200,7 @@ export function WaiterTabBar({
                 accessibilityLabel={options?.tabBarAccessibilityLabel ?? label}
                 testID={options?.tabBarButtonTestID}
                 onLayout={onSlotLayout(index)}
+                onPressIn={() => { suppressPress.current = false; }}
                 onPress={() => {
                   if (suppressPress.current) {
                     suppressPress.current = false;
@@ -211,10 +211,12 @@ export function WaiterTabBar({
                 style={styles.tabButton}
               >
                 <View style={styles.iconWrap}>
-                  <MotionIcon name={ICONS[name]} color={color} motion={MOTIONS[name]} active={focused} reduceMotion={reduceMotion} />
+                  <SlidingTabIcon motion={MOTIONS[name]} active={focused}>
+                    <PwaIcon name={ICONS[name]} size={22} color={color} />
+                  </SlidingTabIcon>
                   {badge > 0 ? (
                     <View style={styles.ordersBadge}>
-                      <Text style={styles.ordersBadgeText}>{badge > 99 ? '99+' : badge}</Text>
+                      <Text style={styles.ordersBadgeText}>{badge}</Text>
                     </View>
                   ) : null}
                 </View>
@@ -227,65 +229,6 @@ export function WaiterTabBar({
         </View>
       </GestureDetector>
     </View>
-  );
-}
-
-const EASE = Easing.bezier(0.26, 0.75, 0.32, 1);
-const step = (value: number, fraction: number) => withTiming(value, { duration: Math.round(570 * fraction), easing: EASE });
-
-/** Иконка вкладки с движением PWA (keyframes hop / turn / pop / wave, 570 мс). */
-function MotionIcon({ name, color, motion, active, reduceMotion }: {
-  name: PwaIconName; color: string; motion: Motion; active: boolean; reduceMotion: boolean;
-}) {
-  const translateY = useSharedValue(0);
-  const scaleX = useSharedValue(1);
-  const scaleY = useSharedValue(1);
-  const rotate = useSharedValue(0);
-  const rotateY = useSharedValue(0);
-  const wasActive = React.useRef(active);
-
-  React.useEffect(() => {
-    const started = active && !wasActive.current;
-    wasActive.current = active;
-    if (!started || reduceMotion) return;
-    if (motion === 'hop') {
-      translateY.value = withSequence(step(-9, 0.36), step(1, 0.31), step(-3, 0.16), step(0, 0.17));
-      scaleX.value = withSequence(step(1.08, 0.36), step(1.2, 0.31), step(1.04, 0.16), step(1, 0.17));
-      scaleY.value = withSequence(step(1.12, 0.36), step(0.83, 0.31), step(1.04, 0.16), step(1, 0.17));
-    } else if (motion === 'turn') {
-      rotateY.value = 0;
-      rotateY.value = withSequence(step(220, 0.53), step(380, 0.34), step(360, 0.13));
-      scaleX.value = withSequence(step(1.23, 0.53), step(1.07, 0.34), step(1, 0.13));
-      scaleY.value = withSequence(step(1.23, 0.53), step(1.07, 0.34), step(1, 0.13));
-    } else if (motion === 'pop') {
-      scaleX.value = 0.78;
-      scaleY.value = 0.78;
-      scaleX.value = withSequence(step(1.27, 0.44), step(0.95, 0.31), step(1, 0.25));
-      scaleY.value = withSequence(step(1.27, 0.44), step(0.95, 0.31), step(1, 0.25));
-      translateY.value = withSequence(step(-3, 0.44), step(0, 0.56));
-    } else {
-      rotate.value = withSequence(step(-22, 0.27), step(17, 0.28), step(-8, 0.23), step(0, 0.22));
-      translateY.value = withSequence(step(-3, 0.27), step(-2, 0.28), step(0, 0.45));
-      scaleX.value = withSequence(step(1.13, 0.27), step(1.1, 0.28), step(1, 0.45));
-      scaleY.value = withSequence(step(1.13, 0.27), step(1.1, 0.28), step(1, 0.45));
-    }
-  }, [active, motion, reduceMotion, rotate, rotateY, scaleX, scaleY, translateY]);
-
-  const style = useAnimatedStyle(() => ({
-    transform: [
-      { perspective: 100 },
-      { translateY: translateY.value },
-      { rotate: `${rotate.value}deg` },
-      { rotateY: `${rotateY.value}deg` },
-      { scaleX: scaleX.value },
-      { scaleY: scaleY.value },
-    ],
-  }));
-
-  return (
-    <Animated.View style={style}>
-      <PwaIcon name={name} size={22} color={color} />
-    </Animated.View>
   );
 }
 

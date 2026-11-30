@@ -26,6 +26,7 @@ export function CartSheet({
   delivery = false,
   typeControl,
   roundTotal = false,
+  embedded = false,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -35,6 +36,7 @@ export function CartSheet({
   delivery?: boolean;
   typeControl?: React.ReactNode;
   roundTotal?: boolean;
+  embedded?: boolean;
 }) {
   const focused = useIsFocused();
   const {
@@ -111,42 +113,25 @@ export function CartSheet({
     </View>
   );
 
-  return (
-    <BottomSheet
-      visible={visible && focused}
-      onClose={() => { setModifierTarget(null); onClose(); }}
-      inline
-      sheet
-      animationPreset="cart"
-      footer={footer}
-      footerStyle={styles.footer}
-      bodyStyle={{ paddingVertical: 0 }}
-      maxHeight="78%"
-      headerContent={<View style={styles.header}>
-
-      <View style={styles.headRow}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.title} numberOfLines={1} translate>
-            {typeControl ? 'Новый заказ' : 'Корзина'}
-          </Text>
-        </View>
-        <View style={styles.headActions}>
-          {typeControl}
-          {hasLines && !delivery ? (
-            <View style={styles.takeawayRow}>
-              <Text style={styles.takeawayLabel} translate>С собой</Text>
-              <TakeawaySwitch
-                on={allTakeaway}
-                disabled={submitting}
-                onChange={setAllTakeaway}
-              />
-            </View>
-          ) : null}
-        </View>
+  const header = <View style={styles.header}>
+    <View style={styles.headRow}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.title} numberOfLines={1} translate>{typeControl ? 'Новый заказ' : 'Корзина'}</Text>
       </View>
-      </View>}
-    >
-      <SheetScrollView style={styles.lines} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <View style={styles.headActions}>
+        {typeControl}
+        {hasLines && !delivery ? (
+          <View style={styles.takeawayRow}>
+            <Text style={styles.takeawayLabel} translate>С собой</Text>
+            <TakeawaySwitch on={allTakeaway} disabled={submitting} onChange={setAllTakeaway} />
+          </View>
+        ) : null}
+      </View>
+    </View>
+  </View>;
+
+  const body = (<>
+      <SheetScrollView style={embedded ? styles.embeddedLines : styles.lines} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {!hasLines ? (
           <View style={styles.emptyBox}>
             <Text style={styles.empty} translate>Корзина пуста</Text>
@@ -224,6 +209,19 @@ export function CartSheet({
           setModifierTarget(null);
         }} />
       ) : null}
+  </>);
+
+  if (embedded) return <View style={styles.embedded}>
+    {header}
+    {body}
+    {footer}
+  </View>;
+
+  return (
+    <BottomSheet visible={visible && focused} onClose={() => { setModifierTarget(null); onClose(); }}
+      inline sheet animationPreset="cart" footer={footer} footerStyle={styles.footer}
+      bodyStyle={{ paddingVertical: 0 }} maxHeight="78%" headerContent={header}>
+      {body}
     </BottomSheet>
   );
 }
@@ -284,6 +282,8 @@ const styles = StyleSheet.create({
   setToggle: { color: colors.primary },
   removedComponent: { color: colors.textLight, textDecorationLine: 'line-through' },
   lines: { flexShrink: 1, minHeight: 0 },
+  embedded: { flex: 1, minHeight: 0, paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
+  embeddedLines: { flex: 1, minHeight: 0 },
   footer: { borderTopWidth: 0, paddingTop: spacing.md },
   footerContent: { gap: 0 },
   takeawayChip: {

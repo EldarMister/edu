@@ -310,6 +310,7 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
   const orderTabs = (
     <SlidingTabs
       label="Статусы заказов"
+      scroll={{ style: sm ? styles.tabsScroll : styles.tabsScrollFull, contentContainerStyle: styles.tabsContent, keyboardShouldPersistTaps: 'handled' }}
       items={TABS.map((item) => {
         const selected = !showSettings && !showStats && tab === item.key;
         const count = item.key === 'new' || item.key === 'in_work' ? activeOrderCounts[item.key] : selected ? orders.length : 0;
@@ -339,6 +340,7 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
   const sideTabs = (
     <SlidingTabs
       label="Разделы кухни"
+      scroll={{ style: styles.sideScroll, contentContainerStyle: styles.tabsContent }}
       items={sideItems}
       value={showStats ? 'stats' : showSettings ? 'settings' : stopListOpen ? 'stopList' : null}
       onChange={(key) => {
@@ -414,15 +416,10 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
 
       {/* Вкладки + разделы кухни */}
       <View style={[styles.tabsBar, !sm && styles.tabsBarStacked, { paddingHorizontal: sm ? 20 : 12 }]}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={sm ? styles.tabsScroll : styles.tabsScrollFull}
-          contentContainerStyle={styles.tabsContent} keyboardShouldPersistTaps="handled">
-          {orderTabs}
-        </ScrollView>
+        {orderTabs}
         <View style={styles.sideGroup}>
           {!showSettings && !showStats && historyTab ? historyPeriod.filter : null}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sideScroll} contentContainerStyle={styles.tabsContent}>
-            {sideTabs}
-          </ScrollView>
+          {sideTabs}
         </View>
       </View>
 

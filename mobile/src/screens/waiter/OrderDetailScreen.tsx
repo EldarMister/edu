@@ -64,11 +64,13 @@ const DEFAULT_ITEM_CANCEL_REASON = ITEM_CANCEL_REASONS[0];
 type AdministratorTarget = { item?: OrderItem };
 
 /** Порт PWA OrderPanel: подробный заказ терминала. */
-export function OrderDetailScreen() {
+type InlineOrder = { orderId: string; onSelectCheck: (id: string) => void; onClose: () => void };
+
+export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder } = {}) {
   const route = useRoute<R>();
   const t = useT();
   const navigation = useNavigation<any>();
-  const { orderId } = route.params;
+  const orderId = inlineOrder?.orderId ?? route.params.orderId;
   const orders = useActiveOrders();
   const dishes = useDishes();
   const settings = usePublicSettings();
@@ -113,10 +115,11 @@ export function OrderDetailScreen() {
 
   const onError = (e: unknown) => push({ message: apiError(e), type: 'error', at: new Date().toISOString() });
   const navigateToMenu = React.useCallback(() => {
+    if (inlineOrder) return;
     InteractionManager.runAfterInteractions(() => {
       navigation.getParent()?.navigate('Menu');
     });
-  }, [navigation]);
+  }, [inlineOrder, navigation]);
 
   React.useEffect(() => {
     if (order) setPaymentOrder(order);
@@ -144,7 +147,8 @@ export function OrderDetailScreen() {
   function openFamilyCheck(id: string) {
     setPayOpen(false);
     setPaymentOrder(null);
-    navigation.replace('OrderDetail', { orderId: id, fromSplitFamily: true });
+    if (inlineOrder) inlineOrder.onSelectCheck(id);
+    else navigation.replace('OrderDetail', { orderId: id, fromSplitFamily: true });
   }
 
   function openPayment(target: Order, splitMode?: AmountSplitMode) {
@@ -181,6 +185,7 @@ export function OrderDetailScreen() {
         const next = paymentTarget && orderCheckFamily(paymentTarget, orders.data ?? [])
           .find((candidate) => candidate.id !== paymentTarget.id);
         if (next) openFamilyCheck(next.id);
+        else if (inlineOrder) inlineOrder.onClose();
         else navigation.getParent()?.navigate('Tables');
       }}
     />
@@ -313,7 +318,8 @@ export function OrderDetailScreen() {
           const current = useCart.getState();
           if (current.tableId === orderCartDestination(order).id && current.lines === draft.lines && (current.activeOrderId === order.id || current.editingOrderId === order.id)) current.clear();
           push({ message: 'Заказ отменён', type: 'danger', at: new Date().toISOString() });
-          navigation.getParent()?.navigate('Tables');
+          if (inlineOrder) inlineOrder.onClose();
+          else navigation.getParent()?.navigate('Tables');
         },
         onError: (error) => {
           if (isAxiosError(error) && error.response?.status === 403) openAdministratorPrompt();
@@ -496,7 +502,7 @@ export function OrderDetailScreen() {
           <Text style={styles.title} numberOfLines={1} translate>
             Заказ {displayOrderNumber(order.orderNumber)}{' '}
             <Text style={styles.titleMuted}>
-              {orderLocation(order)}
+              {orderLocation(order, t)}
             </Text>
           </Text>
           {!showEdit ? <View style={styles.inlineBadges}>

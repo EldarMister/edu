@@ -12,6 +12,7 @@ type ButtonSize = 'lg' | 'md';
 /** Кнопка — повторяет .btn-primary/.btn-secondary/.btn-danger + btn-lg/btn-md из PWA. */
 export function Button({
   title,
+  accessibilityLabel = title,
   onPress,
   variant = 'primary',
   size = 'lg',
@@ -23,6 +24,7 @@ export function Button({
   style,
 }: {
   title: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   variant?: ButtonVariant;
   size?: ButtonSize;
@@ -44,7 +46,7 @@ export function Button({
   return (
     <FastPressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!isDisabled, busy: !!loading }}
       onPress={onPress}
       disabled={isDisabled}
@@ -173,7 +175,7 @@ export function PillTabs<T extends string>({
   onChange,
   style,
 }: {
-  items: { key: T; label: string; translate?: boolean }[];
+  items: { key: T; label: string; translate?: boolean; leading?: React.ReactNode; disabled?: boolean }[];
   value: T;
   onChange: (key: T) => void;
   style?: ViewStyle;
@@ -186,9 +188,13 @@ export function PillTabs<T extends string>({
           return (
             <FastPressable
               key={it.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active, disabled: it.disabled }}
+              disabled={it.disabled}
               onPress={() => onChange(it.key)}
-              style={[styles.pill, active && styles.pillActive]}
+              style={[styles.pill, active && styles.pillActive, it.disabled && styles.disabledPill]}
             >
+              {it.leading}
               <Text style={[styles.pillText, active && styles.pillTextActive]} translate={it.translate !== false}>{it.label}</Text>
             </FastPressable>
           );
@@ -336,6 +342,8 @@ const styles = StyleSheet.create({
   pillOuter: { height: waiterLayout.pillHeight, flexGrow: 0, flexShrink: 0 },
   pillRow: { gap: spacing.sm },
   pill: {
+    flexDirection: 'row',
+    gap: 6,
     height: waiterLayout.pillHeight,
     alignItems: 'center',
     justifyContent: 'center',
@@ -345,6 +353,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  disabledPill: { opacity: 0.5 },
   pillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   pillText: { fontSize: fontSize.tab, color: colors.textSecondary, fontWeight: '500' },
   pillTextActive: { color: colors.white },

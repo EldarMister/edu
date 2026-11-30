@@ -1,7 +1,7 @@
 import { FlatList, ScrollView, View, SafeAreaView } from '@/components/themed';
-import { gridLayout } from '@/lib/layout';
+import { gridLayout, type terminalColumns } from '@/lib/layout';
 import React, { memo, useCallback, useMemo, useState } from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -25,12 +25,14 @@ import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useConnectionStatus } from '@/services/socket';
 import { CartSheet } from './CartSheet';
+import { OrderDetailScreen } from './OrderDetailScreen';
 import { OrderTypeSelect } from './OrderFulfillmentFields';
 import { isOffsite, type TerminalOrderType } from './orderRules';
 import { ModifierPickerSheet } from './ModifierPickerSheet';
 import { TablePickerSheet } from './TablePickerSheet';
 import { WeightPickerSheet } from './WeightPickerSheet';
 import { orderLocation } from './orderRules';
+import { resolveApiImage } from '@/screens/admin/menuImage';
 import type { CartLine, CartSetComponent, Category, Dish, DishVariant } from '@/types';
 
 
@@ -42,8 +44,11 @@ function currentVariantQuantity(variantId: string): number {
   return useCart.getState().lines.reduce((sum, line) => sum + (line.variant?.id === variantId ? line.quantity : 0), 0);
 }
 
-export function MenuScreen() {
-  const { width: menuWidth } = useWindowDimensions();
+type TabletMenu = { columns: ReturnType<typeof terminalColumns>; tables: React.ReactNode };
+
+export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
+  const { width: windowWidth } = useWindowDimensions();
+  const menuWidth = tablet ? tablet.columns.menu - 2 : windowWidth;
   const menuGrid = gridLayout(menuWidth, 12, 10, 210, 5, 2);
   const navigation = useNavigation<any>();
   const connected = useConnectionStatus();
@@ -54,6 +59,7 @@ export function MenuScreen() {
   const tableNumber = useCart((s) => s.tableNumber);
   const hallName = useCart((s) => s.hallName);
   const activeOrderId = useCart((s) => s.activeOrderId);
+  const clearTable = useCart((s) => s.clearTable);
   const editingOrderId = useCart((s) => s.editingOrderId);
   const editingOrderNumber = useCart((s) => s.editingOrderNumber);
   const cartLines = useCart((s) => s.lines);
@@ -151,7 +157,7 @@ export function MenuScreen() {
       if (!stillOwns()) return;
       clearReplacement();
       push({ message: `${orderItemName(target.item)} заменено`, type: 'success', at: new Date().toISOString() });
-      if (mounted.current && useCart.getState().tableId === target.table.id) {
+      if (!tablet && mounted.current && useCart.getState().tableId === target.table.id) {
         navigation.navigate('Orders', { screen: 'OrderDetail', params: { orderId: target.orderId } });
       }
     }).catch((error: unknown) => {
@@ -159,7 +165,7 @@ export function MenuScreen() {
     }).finally(() => {
       if (pendingReplacement.current === target) pendingReplacement.current = null;
     });
-  }, [clearReplacement, navigation, push, replaceRejected]);
+  }, [clearReplacement, navigation, push, replaceRejected, tablet]);
 
   const addSelectedLine = useCallback((line: CartLine, modifiers?: CartModifiers) => {
     const draft = useCart.getState();
@@ -221,15 +227,15 @@ export function MenuScreen() {
       dish={item}
       qty={cartQuantities[item.id] ?? 0}
       lineCount={cartLineCounts[item.id] ?? 0}
-      disabled={!item.isAvailable || tableSubmitting}
+      disabled={!item.isAvailable || !tableId || tableSubmitting}
       onAdd={onAddDish}
       onDec={onDecDish}
     />
-  ), [cartLineCounts, cartQuantities, onAddDish, onDecDish, tableSubmitting, menuGrid.itemWidth]);
+  ), [cartLineCounts, cartQuantities, onAddDish, onDecDish, tableId, tableSubmitting, menuGrid.itemWidth]);
 
   const dishKey = useCallback((dish: Dish) => dish.id, []);
 
-  if (!tableId) {
+  if (!tableId && !tablet) {
     return (
       <SafeAreaView style={styles.safe} edges={[]}>
         <EmptyState text="Выберите стол на вкладке «Столы», чтобы открыть меню" />
@@ -274,6 +280,7 @@ export function MenuScreen() {
       const cleared = completeSubmission(owner.tableId, owner.lines, orderId);
       if (!stillOnTable || !cleared || !mounted.current) return;
       setCartOpen(false);
+      if (tablet && mode === 'update') return;
       if (mode === 'update' && orderId) {
         navigation.navigate('Orders', { screen: 'OrderDetail', params: { orderId } });
       } else {
@@ -350,28 +357,47 @@ export function MenuScreen() {
     }
   }
 
-  return (
+  const cartSheet = (embedded: boolean) => (
+    <CartSheet
+      visible={(embedded || cartOpen) && !replacing}
+      embedded={embedded}
+      onClose={() => setCartOpen(false)}
+      onSubmit={onSubmit}
+      submitting={submitting}
+      submitLabel={submitLabel}
+      delivery={deliveryOrder}
+      typeControl={canCreateDelivery && !activeOrderId && !editingOrderId ? <OrderTypeSelect value={newDelivery ? 'delivery' : 'dine_in'}
+        disabled={submitting} onChange={switchOrderType} /> : undefined}
+      roundTotal={roundCart}
+    />
+  );
+
+  const menu = (
     <SafeAreaView style={styles.safe} edges={[]}>
+      {tablet ? <View style={styles.tabletTitleRow}>
+        <Text style={styles.tabletTitle} translate>Меню</Text>
+        {deliveryOrder ? <Text style={styles.tabletDelivery} translate>Доставка</Text> : null}
+      </View> : null}
       {editingOrderId ? (
         <View style={styles.editingBar}>
           <Text style={styles.editingLabel} translate>Редактирование {displayOrderNumber(editingOrderNumber ?? '')}</Text>
           <FastPressable disabled={tableSubmitting || editOrder.isPending} onPress={() => {
             cancelEditing();
             setCartOpen(false);
-            navigation.navigate('Orders');
+            if (!tablet) navigation.navigate('Orders');
           }}><Text style={styles.editingCancel} translate>Отмена</Text></FastPressable>
         </View>
       ) : null}
       {/* Выбранный стол + поиск */}
       <View style={styles.searchRow}>
-        <FastPressable style={[styles.tableChip, tablePickerOpen && styles.tableChipActive]}
+        {!tablet ? <FastPressable style={[styles.tableChip, tablePickerOpen && styles.tableChipActive]}
           accessibilityRole="button" accessibilityLabel={deliveryOrder ? 'Доставка' : selectedOrder ? orderLocation(selectedOrder) : `Стол ${tableNumber}${hallName ? ` · ${hallName}` : ''}`}
           disabled={tableSubmitting || deliveryOrder || !!editingOrderId} onPress={() => setTablePickerOpen(true)}>
           <Text style={styles.tableChipText} numberOfLines={1} translate>
             {deliveryOrder ? selectedOrder ? orderLocation(selectedOrder) : 'Доставка' : `Стол ${tableNumber}`}
           </Text>
           {!deliveryOrder ? <PwaIcon name="chevronDown" size={14} color={colors.textMuted} strokeWidth={2} /> : null}
-        </FastPressable>
+        </FastPressable> : null}
         <View style={styles.searchWrap}>
           <PwaIcon name="search" size={18} color={colors.textLight} strokeWidth={2} />
           <TextInput
@@ -386,7 +412,16 @@ export function MenuScreen() {
 
       {/* Категории */}
       <PillTabs
-        items={[{ key: 'all', label: 'Все' }, ...sortedCategories.map((c) => ({ key: c.id, label: c.pathLabel || c.name, translate: false }))]}
+        items={[{ key: 'all', label: 'Все' }, ...sortedCategories.map((category) => {
+          const uri = resolveApiImage(category.imageUrl);
+          return {
+            key: category.id,
+            label: category.pathLabel || category.name,
+            translate: false,
+            disabled: setsCategoryIds.has(category.id) && (!tableId || tableSubmitting),
+            leading: uri ? <Image source={{ uri }} style={styles.categoryImage} resizeMode="cover" /> : null,
+          };
+        })]}
         value={categoryId}
         onChange={(next) => {
           if (next !== 'all' && setsCategoryIds.has(next)) {
@@ -434,7 +469,7 @@ export function MenuScreen() {
             <Text style={styles.replacementCancelText} translate>Отмена</Text>
           </FastPressable>
         </View>
-      ) : (
+      ) : !tablet ? (
       <>
       <View style={styles.cartBar}>
         <FastPressable
@@ -459,19 +494,9 @@ export function MenuScreen() {
         />
       </View>
       </>
-      )}
+      ) : null}
 
-      <CartSheet
-        visible={cartOpen && !replacing}
-        onClose={() => setCartOpen(false)}
-        onSubmit={() => onSubmit()}
-        submitting={submitting}
-        submitLabel={submitLabel}
-        delivery={deliveryOrder}
-        typeControl={canCreateDelivery && !activeOrderId && !editingOrderId ? <OrderTypeSelect value={newDelivery ? 'delivery' : 'dine_in'}
-          disabled={submitting} onChange={switchOrderType} /> : undefined}
-        roundTotal={roundCart}
-      />
+      {!tablet ? cartSheet(false) : null}
 
       <VariantSheet
         dish={variantDish}
@@ -533,6 +558,31 @@ export function MenuScreen() {
         setChoosingDineInTable(false);
       }} />
     </SafeAreaView>
+  );
+
+  if (!tablet) return menu;
+  const { gap, tables, order } = tablet.columns;
+  return (
+    <View style={[styles.tabletWorkspace, { padding: gap, gap }]}>
+      <View style={[styles.tabletPanel, { width: tables }]}>{tablet.tables}</View>
+      <View style={[styles.tabletPanel, styles.tabletMenu]}>{menu}</View>
+      <View style={[styles.tabletPanel, { width: order }]}>
+        {activeOrderId && !cartLines.length && !editingOrderId ? (
+          <OrderDetailScreen key={activeOrderId} inlineOrder={{
+            orderId: activeOrderId,
+            onSelectCheck: (id) => {
+              const check = orders.data?.find((candidate) => candidate.id === id);
+              if (check && tableId && tableNumber !== null) useCart.getState().selectTable({
+                id: tableId, number: tableNumber, hallName: hallName ?? undefined,
+              }, id);
+            },
+            onClose: clearTable,
+          }} />
+        ) : !tableId && !canCreateDelivery ? (
+          <EmptyState text="Выберите стол, чтобы открыть заказ" />
+        ) : cartSheet(true)}
+      </View>
+    </View>
   );
 }
 
@@ -1189,6 +1239,13 @@ function InlineVariantSheet({
 }
 
 const styles = StyleSheet.create({
+  categoryImage: { width: 24, height: 24, borderRadius: 4 },
+  tabletWorkspace: { flex: 1, flexDirection: 'row', backgroundColor: colors.background },
+  tabletPanel: { minWidth: 0, overflow: 'hidden', borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  tabletMenu: { flex: 1 },
+  tabletTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 12, paddingTop: 8 },
+  tabletTitle: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
+  tabletDelivery: { backgroundColor: colors.primarySoft, color: colors.primary, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, fontSize: 12, fontWeight: '500' },
   editingBar: { marginHorizontal: spacing.md, marginTop: spacing.sm, marginBottom: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.primaryFaint, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   editingLabel: { color: colors.primary, fontSize: fontSize.sm, flexShrink: 1 },
   editingCancel: { color: colors.primary, fontSize: fontSize.sm, fontWeight: '600' },

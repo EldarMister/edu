@@ -10,9 +10,28 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { disconnectSocket } from '@/services/socket';
 import { unregisterPushDevice } from '@/services/push';
 import { useAuth } from '@/store/auth';
+import type { TerminalWarehouseView } from '@/store/terminal';
+import { canOpenWorkspace, workspacePermissions } from '@/lib/workspaces';
+import { warehouseNavigation } from '@/navigation/adminWorkspaceNavigation';
+import type { AuthUser } from '@/types';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
 export type CashShiftEditor = 'open' | 'close' | 'operation';
+
+function terminalWarehouseLinks(user: AuthUser | null) {
+  if (!user || !canOpenWorkspace(user, 'admin')) return [];
+  const admin = workspacePermissions(user, 'admin');
+  const owner = user.role === 'OWNER';
+  if (!owner && !admin.sections.warehouse) return [];
+  const readOnly = !owner && admin.readOnlySections?.includes('warehouse');
+  return warehouseNavigation((action) => owner || admin.actions[action], 0, undefined, readOnly)
+    .filter((entry): entry is { section: 'warehouse'; key: TerminalWarehouseView; label: string } =>
+      entry.key === 'supplies' || entry.key === 'inventory');
+}
+
+export function canOpenTerminalFunctions(user: AuthUser | null) {
+  return !!user && (user.role !== 'WAITER' || terminalWarehouseLinks(user).length > 0);
+}
 
 /** PWA TerminalFunctionsButton: квадратная кнопка-бургер «Функции» в шапке терминала. */
 export function TerminalFunctionsButton({ open, onOpen }: { open: boolean; onOpen: () => void }) {
@@ -26,11 +45,8 @@ export function TerminalFunctionsButton({ open, onOpen }: { open: boolean; onOpe
 
 type FunctionAction = { label: string; icon: PwaIconName; disabled?: boolean; onPress: () => void };
 
-/**
- * Порт PWA TerminalFunctions: меню «Функции» кассира/администратора — чеки, касса,
- * рабочее место. Склад в PWA открывается ссылкой в админке (новой вкладкой).
- */
-export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, onPrintQueue, canWork, onCashShift, onDelivery, onProfile }: {
+/** Меню терминала с переходами в складские разделы админки. */
+export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, onPrintQueue, canWork, onCashShift, onWarehouse, onDelivery, onProfile }: {
   visible: boolean;
   onClose: () => void;
   onArchive?: () => void;
@@ -38,11 +54,13 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   onPrintQueue?: () => void;
   canWork: boolean;
   onCashShift: (editor: CashShiftEditor) => void;
+  onWarehouse: (view: TerminalWarehouseView) => void;
   onDelivery?: () => void;
   onProfile: () => void;
 }) {
   const { width } = useWindowDimensions();
   const logout = useAuth((state) => state.logout);
+  const user = useAuth((state) => state.user);
   const { canAction } = usePermissions();
   const canManageCash = canAction('financeCashShifts');
   const cashShift = useCashShift(visible && canManageCash);
@@ -60,6 +78,9 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
     if (current) cash.push({ label: 'Операция с наличными', icon: 'cash', onPress: () => onCashShift('operation') });
   }
 
+  const warehouse: FunctionAction[] = terminalWarehouseLinks(user)
+    .map(({ key, label }) => ({ label, icon: 'adminWarehouse', onPress: () => onWarehouse(key) }));
+
   const workspace: FunctionAction[] = [];
   if (onDelivery) workspace.push({ label: 'Новая доставка', icon: 'cart', onPress: onDelivery, disabled: !canWork });
   workspace.push(
@@ -70,6 +91,7 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   const groups = [
     { label: 'Чеки', actions: receipts },
     { label: 'Касса', actions: cash },
+    { label: 'Склад', actions: warehouse },
     { label: 'Рабочее место', actions: workspace },
   ].filter(({ actions }) => actions.length > 0);
   const twoColumns = width >= 640;

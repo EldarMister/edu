@@ -13,6 +13,7 @@ import { colors, ThemeScope } from '@/theme';
 import { useTheme } from '@/store/theme';
 import { darkPalette } from '@/theme/palette';
 import { useAuth } from '@/store/auth';
+import { useTerminalUi } from '@/store/terminal';
 import { accessForUser, canOpenWorkspace, workspaceRole } from '@/lib/workspaces';
 import { useRefundRealtime } from '@/features/refunds/useRefundRealtime';
 import { useRealtimeSync } from '@/hooks/useRealtimeSync';
@@ -72,6 +73,13 @@ export function RootNavigator() {
   const user = useAuth((s) => s.user);
   const token = useAuth((s) => s.accessToken);
   const workspace = useAuth((s) => s.workspace);
+  const warehouseTarget = useTerminalUi((state) => state.warehouseTarget);
+  const requestedWarehouse = warehouseTarget?.userId === user?.id ? warehouseTarget?.view : undefined;
+  React.useEffect(() => {
+    if (warehouseTarget && (workspace === 'admin' || warehouseTarget.userId !== user?.id)) {
+      useTerminalUi.setState({ warehouseTarget: null });
+    }
+  }, [user?.id, warehouseTarget, workspace]);
   const production = user ? accessForUser(user).production : null;
   const role = user && workspace ? workspaceRole(user, workspace) : undefined;
   const canOpenProduction = !!user && workspace === 'admin' && canOpenWorkspace(user, 'kitchen');
@@ -129,7 +137,9 @@ export function RootNavigator() {
         ) : workspace === 'production' && production === 'bar' ? (
           <Stack.Screen name="Bar" component={BarNavigator} />
         ) : workspace === 'admin' ? (
-          <Stack.Screen name="Admin">{() => <StaffShiftGate><AdminNavigator /></StaffShiftGate>}</Stack.Screen>
+          <Stack.Screen name="Admin" initialParams={requestedWarehouse ? { section: 'warehouse', view: requestedWarehouse } : undefined}>
+            {() => <StaffShiftGate><AdminNavigator /></StaffShiftGate>}
+          </Stack.Screen>
         ) : (
           <Stack.Screen name="Staff" component={StaffScreen} />
         )}

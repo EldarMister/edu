@@ -45,7 +45,7 @@ import { useCurrentShift } from '@/services/api/waiter';
 
 type TableModal = 'close' | 'move' | 'transfer' | null;
 
-export function TablesScreen() {
+export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const actionSurface = useThemedStyle(styles.tableActionsMenu);
   const navigation = useNavigation<any>();
   const user = useAuth((s) => s.user);
@@ -96,12 +96,13 @@ export function TablesScreen() {
       { id: tbl.id, number: tbl.number, hallName: hall.name },
       activeOrder?.id ?? null,
     );
+    if (embedded) return;
     if (activeOrder) {
       navigation.navigate('Orders', { screen: 'OrderDetail', params: { orderId: activeOrder.id } });
     } else {
       navigation.navigate('Menu');
     }
-  }, [navigation, ordersByTable, push, selectTable, user?.id]);
+  }, [embedded, navigation, ordersByTable, push, selectTable, user?.id]);
 
   const selectedTable = useMemo(
     () => (halls.data ?? []).flatMap((h) => h.tables).find((tbl) => tbl.id === selectedTableId) ?? null,
@@ -197,7 +198,7 @@ export function TablesScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
       <View style={styles.panel}>
-        <View style={styles.titleRow}>
+        <View style={[styles.titleRow, embedded && styles.embeddedTitleRow]}>
           <Text style={styles.panelTitle} translate>Выбор стола</Text>
           <View style={styles.actionsAnchor}>
             <FastPressable
@@ -464,6 +465,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.white },
   panel: { flex: 1, paddingHorizontal: spacing.sm, paddingTop: spacing.sm },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm },
+  embeddedTitleRow: { flexWrap: 'wrap', gap: spacing.sm },
   hallTabs: { marginBottom: spacing.md },
   deliveryButton: { alignSelf: 'flex-start', marginBottom: spacing.sm },
   panelTitle: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },

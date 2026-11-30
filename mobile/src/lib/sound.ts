@@ -1,13 +1,14 @@
 import { Audio } from 'expo-av';
 import { Asset } from 'expo-asset';
 
-export type SoundKind = 'notify' | 'newOrder' | 'payment' | 'accept';
+export type SoundKind = 'notify' | 'newOrder' | 'payment' | 'accept' | 'administratorPrompt';
 
 const SOURCES: Record<SoundKind, number> = {
   notify: require('../../assets/sounds/notify.mp3'),
   newOrder: require('../../assets/sounds/new_order.mp3'),
   payment: require('../../assets/sounds/payment_sound.mp3'),
   accept: require('../../assets/sounds/accept.mp3'),
+  administratorPrompt: require('../../assets/sounds/call-administrator.mp3'),
 };
 
 const activeSounds = new Set<Audio.Sound>();
@@ -32,10 +33,30 @@ export function configureAudioRecording(active: boolean) {
   return configureAudioPlayback();
 }
 
-export async function beep(kind: SoundKind = 'notify'): Promise<boolean> {
+function trackPlayback(sound: Audio.Sound, signal?: AbortSignal) {
+  const release = () => {
+    activeSounds.delete(sound);
+    signal?.removeEventListener('abort', release);
+    sound.setOnPlaybackStatusUpdate(null);
+    void sound.unloadAsync().catch(() => undefined);
+  };
+  if (signal?.aborted) {
+    release();
+    return false;
+  }
+  activeSounds.add(sound);
+  signal?.addEventListener('abort', release, { once: true });
+  sound.setOnPlaybackStatusUpdate((status) => {
+    if (!status.isLoaded || status.didJustFinish) release();
+  });
+  return true;
+}
+
+export async function beep(kind: SoundKind = 'notify', signal?: AbortSignal): Promise<boolean> {
   let sound: Audio.Sound | null = null;
   try {
     await configureAudioPlayback();
+    if (signal?.aborted) return false;
 
     const created = await Audio.Sound.createAsync(
       SOURCES[kind],
@@ -49,27 +70,18 @@ export async function beep(kind: SoundKind = 'notify'): Promise<boolean> {
       true,
     );
     sound = created.sound;
-    const playbackSound = sound;
-
-    activeSounds.add(playbackSound);
-    playbackSound.setOnPlaybackStatusUpdate((status) => {
-      if (!status.isLoaded || status.didJustFinish) {
-        activeSounds.delete(playbackSound);
-        playbackSound.setOnPlaybackStatusUpdate(null);
-        void playbackSound.unloadAsync().catch(() => undefined);
-      }
-    });
-
-    return true;
+    return trackPlayback(sound, signal);
   } catch (err) {
     if (sound) {
       activeSounds.delete(sound);
       await sound.unloadAsync().catch(() => undefined);
     }
+    if (signal?.aborted) return false;
     try {
       const asset = loadedAssets[kind] ?? Asset.fromModule(SOURCES[kind]);
       if (!asset.localUri) await asset.downloadAsync();
       loadedAssets[kind] = asset;
+      if (signal?.aborted) return false;
 
       const created = await Audio.Sound.createAsync(
         { uri: asset.localUri ?? asset.uri },
@@ -80,16 +92,7 @@ export async function beep(kind: SoundKind = 'notify'): Promise<boolean> {
           progressUpdateIntervalMillis: 100,
         },
       );
-      const fallbackSound = created.sound;
-      activeSounds.add(fallbackSound);
-      fallbackSound.setOnPlaybackStatusUpdate((status) => {
-        if (!status.isLoaded || status.didJustFinish) {
-          activeSounds.delete(fallbackSound);
-          fallbackSound.setOnPlaybackStatusUpdate(null);
-          void fallbackSound.unloadAsync().catch(() => undefined);
-        }
-      });
-      return true;
+      return trackPlayback(created.sound, signal);
     } catch (fallbackErr) {
       // Звук не должен ломать основной сценарий.
       console.warn('[sound] Не удалось воспроизвести звук:', fallbackErr);

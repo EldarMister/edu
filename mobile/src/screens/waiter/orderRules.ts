@@ -30,10 +30,10 @@ export function canRequestPreliminaryBill(order: Order): boolean {
 }
 
 /** Доставка использует общий скрытый стол 0; идентичность заказа задаёт его id. */
-export function orderLocation(order: Order): string {
+export function orderLocation(order: Order, translate: (label: string) => string = (label) => label): string {
   return isOffsite(order.source)
-    ? `${orderTypeLabel(orderType(order.source))}${order.externalOrderId ? ` · ${order.externalOrderId}` : ''}`
-    : `Стол ${order.table.number}${hallSuffix(order.table)}`;
+    ? `${translate(orderTypeLabel(orderType(order.source)))}${order.externalOrderId ? ` · ${order.externalOrderId}` : ''}`
+    : `${order.table.name || `${translate('Стол')} ${order.table.number}`}${hallSuffix(order.table)}`;
 }
 
 export function deliveryDetails(order: Order): string | null {

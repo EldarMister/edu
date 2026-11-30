@@ -6,6 +6,7 @@ import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { useT } from '@/lib/i18n';
+import { beep } from '@/lib/sound';
 
 /**
  * Порт PWA InsufficientPermissionsModal: «Недостаточно прав». Для блюда (itemName)
@@ -29,7 +30,11 @@ export function InsufficientPermissionsSheet({
   const trimmed = reason.trim();
 
   React.useEffect(() => {
-    if (visible) setReason('');
+    if (!visible) return;
+    setReason('');
+    const playback = new AbortController();
+    void beep('administratorPrompt', playback.signal);
+    return () => playback.abort();
   }, [visible, itemName]);
 
   return (

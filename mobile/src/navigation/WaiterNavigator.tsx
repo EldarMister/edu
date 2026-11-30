@@ -1,7 +1,10 @@
 import { View, SafeAreaView } from '@/components/themed';
 import { PanelScreenBoundary } from '@/components/bottom-panel/context';
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { SlidingTabs } from '@/components/SlidingTabs';
+import { terminalColumns, terminalTabletWidth } from '@/lib/layout';
 import { createBottomTabNavigator, type BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, waiterLayout } from '@/theme';
@@ -33,6 +36,7 @@ const Tab = createBottomTabNavigator<WaiterTabParamList>();
 
 export function WaiterNavigator() {
   const insets = useSafeAreaInsets();
+  const wide = useWindowDimensions().width >= terminalTabletWidth;
   const orders = useActiveOrders();
   const trackShift = useAuth((state) => state.user?.permissions?.workShiftRequired !== false);
   const workspace = useAuth((state) => state.workspace);
@@ -46,13 +50,14 @@ export function WaiterNavigator() {
   const shiftResolved = shiftQ.isFetched || shiftQ.data !== undefined;
   // Пока идёт запуск смены, экран удерживается, даже когда смена уже активна.
   const [busy, setBusy] = React.useState(false);
+  const [topBarHeight, setTopBarHeight] = React.useState(0);
   const [activeTab, setActiveTab] = React.useState<keyof WaiterTabParamList>('Tables');
   const setShiftGateOpen = useRadioVisibility((s) => s.setShiftGateOpen);
   const showShiftLoading = trackShift && !shiftResolved;
   const showGate = trackShift && (busy || (shiftResolved && !shiftActive));
   const showGateOverlay = showGate && activeTab !== 'Profile';
   const canWork = !trackShift || shiftActive;
-  const tabBarHeight = waiterLayout.navBarHeight + insets.bottom;
+  const tabBarHeight = wide ? 0 : waiterLayout.navBarHeight + insets.bottom;
 
   // PWA WaiterApp: «Функции», архив, печать чеков и кассовые формы живут над вкладками.
   const tabNavigation = React.useRef<BottomTabNavigationProp<WaiterTabParamList> | null>(null);
@@ -74,7 +79,7 @@ export function WaiterNavigator() {
     return () => setShiftGateOpen(false);
   }, [setShiftGateOpen, showGateOverlay]);
 
-  const goTo = (route: keyof WaiterTabParamList) => tabNavigation.current?.navigate(route as never);
+  const goTo = (route: keyof WaiterTabParamList) => tabNavigation.current?.navigate((wide && route === 'Menu' ? 'Tables' : route) as never);
 
   // Первичная проверка смены — белый экран с лоадером (без шапки/навигации).
   if (showShiftLoading) {
@@ -89,14 +94,21 @@ export function WaiterNavigator() {
   // overlay поверх рабочих вкладок, но нижняя навигация и профиль остаются доступны.
   return (
     <SheetPortalProvider>
-    <SafeAreaView style={styles.workSafe} edges={['top']}>
+    <SafeAreaView style={styles.workSafe} edges={wide ? ['top', 'bottom', 'left', 'right'] : ['top']}>
       <PanelScreenBoundary mode="inline" style={{ flex: 1 }}>
-      <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={() => setFunctionsOpen(true)} />
-      <CashShiftBanner />
+      {!wide ? <>
+        <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={() => setFunctionsOpen(true)} />
+        <CashShiftBanner />
+      </> : null}
       <View style={styles.tabsHost}>
         <Tab.Navigator
           tabBar={(props) => {
             tabNavigation.current = props.navigation as unknown as BottomTabNavigationProp<WaiterTabParamList>;
+            if (wide) return <View onLayout={(event) => setTopBarHeight(event.nativeEvent.layout.height)}>
+              <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={() => setFunctionsOpen(true)}
+                navigationTabs={<TerminalTopTabs {...props} onActiveRouteChange={setActiveTab} />} />
+              <CashShiftBanner />
+            </View>;
             return (
               <WaiterTabBar
                 {...props}
@@ -107,19 +119,20 @@ export function WaiterNavigator() {
           }}
           screenOptions={{
             headerShown: false,
+            tabBarPosition: wide ? 'top' : 'bottom',
             tabBarActiveTintColor: colors.primary,
             tabBarInactiveTintColor: colors.textMuted,
             tabBarStyle: { height: tabBarHeight },
             tabBarLabelStyle: { fontSize: fontSize.xs, marginTop: 2 },
           }}
         >
-          <Tab.Screen name="Tables" component={TablesScreen} options={{ title: 'Столы' }} />
-          <Tab.Screen name="Menu" component={MenuScreen} options={{ title: 'Меню' }} />
+          <Tab.Screen name="Tables" component={TablesRoute} options={{ title: 'Столы' }} />
+          <Tab.Screen name="Menu" component={MenuRoute} options={{ title: 'Меню' }} />
           <Tab.Screen name="Orders" component={OrdersNavigator} options={{ title: 'Заказы' }} />
           <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Профиль' }} />
         </Tab.Navigator>
         {showGateOverlay ? (
-          <View style={[styles.shiftGateOverlay, { bottom: tabBarHeight }]}>
+          <View style={[styles.shiftGateOverlay, { bottom: tabBarHeight, top: wide ? topBarHeight : 0 }]}>
             <ShiftRequiredScreen onBusyChange={setBusy} bottomSafe={false} />
           </View>
         ) : null}
@@ -154,6 +167,12 @@ export function WaiterNavigator() {
         setArchiveOpen(false);
         setCashEditor(editor);
       }}
+      onWarehouse={(view) => {
+        const { user, setWorkspace } = useAuth.getState();
+        if (!user) return;
+        useTerminalUi.setState({ warehouseTarget: { userId: user.id, view } });
+        setWorkspace('admin');
+      }}
       onDelivery={canCreateDelivery ? () => {
         setArchiveOpen(false);
         if (!canWork) return;
@@ -184,7 +203,43 @@ export function WaiterNavigator() {
   );
 }
 
+function TablesRoute() {
+  const { width } = useWindowDimensions();
+  const { left, right } = useSafeAreaInsets();
+  return width >= terminalTabletWidth
+    ? <MenuScreen tablet={{ columns: terminalColumns(width - left - right), tables: <TablesScreen embedded /> }} />
+    : <TablesScreen />;
+}
+
+function MenuRoute() {
+  const { width } = useWindowDimensions();
+  const navigation = useNavigation<BottomTabNavigationProp<WaiterTabParamList>>();
+  const wide = width >= terminalTabletWidth;
+  useFocusEffect(React.useCallback(() => {
+    if (wide) navigation.navigate('Tables');
+  }, [navigation, wide]));
+  return wide ? null : <MenuScreen />;
+}
+
+const terminalTopItems = [
+  { key: 'Tables', label: 'Столы / Заказ' },
+  { key: 'Orders', label: 'Заказы' },
+  { key: 'Profile', label: 'Профиль' },
+] as const;
+
+function TerminalTopTabs({ state, navigation, onActiveRouteChange }: Pick<Parameters<typeof WaiterTabBar>[0], 'state' | 'navigation' | 'onActiveRouteChange'>) {
+  const route = state.routes[state.index].name as keyof WaiterTabParamList;
+  React.useEffect(() => onActiveRouteChange(route), [onActiveRouteChange, route]);
+  return <SlidingTabs label="Разделы" items={terminalTopItems} value={route === 'Menu' ? 'Tables' : route}
+    onChange={(name) => navigation.navigate(name)} draggable gap={4} pillStyle={styles.topPill}
+    itemStyle={() => styles.topTab} textStyle={(active) => [styles.topText, active && styles.topTextActive]} />;
+}
+
 const styles = StyleSheet.create({
+  topPill: { backgroundColor: colors.primaryFaint, borderRadius: 8 },
+  topTab: { paddingVertical: 8, paddingHorizontal: 12 },
+  topText: { color: colors.textSecondary, fontSize: fontSize.sm },
+  topTextActive: { color: colors.primary },
   plainSafe: { flex: 1, backgroundColor: colors.white },
   workSafe: { flex: 1, backgroundColor: colors.primary },
   tabsHost: { flex: 1, position: 'relative' },

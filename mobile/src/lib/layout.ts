@@ -17,3 +17,12 @@ export function tableGridLayout(count: number, width: number, height: number, ga
 }
 
 export const tabletContentWidth = 1280;
+export const terminalTabletWidth = 768;
+
+export function terminalColumns(width: number) {
+  const gap = width >= tabletContentWidth ? 16 : 8;
+  const available = width - gap * 2;
+  const tables = Math.min(360, Math.floor(available * 0.22));
+  const order = Math.min(380, Math.floor(available * 0.26));
+  return { gap, tables, order, menu: available - tables - order - gap * 2 };
+}

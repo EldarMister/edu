@@ -1,22 +1,84 @@
 import React from 'react';
-import { StyleSheet, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { StyleSheet, type LayoutChangeEvent, type ScrollViewProps, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  cancelAnimation,
+  Easing,
+  interpolate,
   runOnJS,
   useAnimatedStyle,
   useFrameCallback,
   useReducedMotion,
   useSharedValue,
+  withTiming,
 } from 'react-native-reanimated';
-import { View } from '@/components/themed';
+import { ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { useThemedStyle } from '@/theme';
+
+const iconMoves = {
+  hop: {
+    offsets: [0, 0.36, 0.67, 0.83, 1],
+    y: [0, -9, 1, -3, 0], xScale: [1, 1.08, 1.2, 1.04, 1], yScale: [1, 1.12, 0.83, 1.04, 1],
+  },
+  turn: {
+    offsets: [0, 0.53, 0.87, 1], turn: [0, 220, 380, 360], xScale: [1, 1.23, 1.07, 1],
+  },
+  pop: {
+    offsets: [0, 0.44, 0.75, 1], y: [0, -3, 0, 0], xScale: [0.78, 1.27, 0.95, 1],
+  },
+  wave: {
+    offsets: [0, 0.27, 0.55, 0.78, 1], y: [0, -3, -2, 0, 0],
+    rotate: [0, -22, 17, -8, 0], xScale: [1, 1.13, 1.1, 1, 1],
+  },
+} satisfies Record<string, {
+  offsets: number[]; y?: number[]; rotate?: number[]; turn?: number[]; xScale: number[]; yScale?: number[];
+}>;
+
+export type SlidingTabMotion = keyof typeof iconMoves;
+
+/** PWA tab icon keyframes share a single 570ms easing curve. */
+export function SlidingTabIcon({ motion, active, children }: {
+  motion: SlidingTabMotion; active: boolean; children: React.ReactNode;
+}) {
+  const reduced = useReducedMotion();
+  const progress = useSharedValue(1);
+  const previous = React.useRef(active);
+  React.useEffect(() => {
+    const selected = active && !previous.current;
+    previous.current = active;
+    if (selected && !reduced) {
+      progress.value = 0;
+      progress.value = withTiming(1, { duration: 570, easing: Easing.bezier(0.26, 0.75, 0.32, 1) });
+    } else if (!active || reduced) {
+      cancelAnimation(progress);
+      progress.value = 1;
+    }
+  }, [active, motion, progress, reduced]);
+  const frames: (typeof iconMoves)[SlidingTabMotion] & {
+    y?: number[]; rotate?: number[]; turn?: number[]; yScale?: number[];
+  } = iconMoves[motion];
+  const style = useAnimatedStyle(() => {
+    const position = progress.value;
+    const scaleX = interpolate(position, frames.offsets, frames.xScale);
+    return { transform: [
+      { perspective: 100 },
+      { translateY: frames.y ? interpolate(position, frames.offsets, frames.y) : 0 },
+      { rotate: frames.rotate ? interpolate(position, frames.offsets, frames.rotate) + 'deg' : '0deg' },
+      { rotateY: frames.turn ? interpolate(position, frames.offsets, frames.turn) + 'deg' : '0deg' },
+      { scaleX },
+      { scaleY: frames.yScale ? interpolate(position, frames.offsets, frames.yScale) : scaleX },
+    ] };
+  });
+  return <Animated.View style={style}>{children}</Animated.View>;
+}
 
 export type SlidingTabItem<T extends string> = {
   key: T;
   label: string;
   icon?: React.ReactNode;
+  motion?: SlidingTabMotion;
   /** Счётчик/бейдж справа от подписи (PWA `accessory`). */
   accessory?: React.ReactNode | ((active: boolean) => React.ReactNode);
 };
@@ -41,6 +103,7 @@ export function SlidingTabs<T extends string>({
   itemStyle,
   textStyle,
   translate = true,
+  scroll,
 }: {
   items: readonly SlidingTabItem<T>[];
   value: T | null;
@@ -54,6 +117,7 @@ export function SlidingTabs<T extends string>({
   itemStyle: (active: boolean) => StyleProp<ViewStyle>;
   textStyle: (active: boolean) => StyleProp<TextStyle>;
   translate?: boolean;
+  scroll?: Pick<ScrollViewProps, 'style' | 'contentContainerStyle' | 'keyboardShouldPersistTaps'>;
 }) {
   const reduceMotion = useReducedMotion();
   const activeIndex = items.findIndex((item) => item.key === value);
@@ -66,6 +130,7 @@ export function SlidingTabs<T extends string>({
 
   // Physics state lives on the UI thread, like the PWA requestAnimationFrame loop.
   const trackWidth = useSharedValue(0);
+  const viewportWidth = useSharedValue(0);
   const centers = useSharedValue<number[]>([]);
   const targetCenter = useSharedValue(0);
   const targetWidth = useSharedValue(0);
@@ -82,6 +147,8 @@ export function SlidingTabs<T extends string>({
   const dragging = useSharedValue(false);
   const dragMoved = useSharedValue(false);
   const dragStart = useSharedValue(0);
+  const dragStartY = useSharedValue(0);
+  const dragStartAt = useSharedValue(0);
   const dragOrigin = useSharedValue(0);
   React.useEffect(() => { direct.value = reduceMotion; }, [direct, reduceMotion]);
 
@@ -190,6 +257,8 @@ export function SlidingTabs<T extends string>({
         return;
       }
       dragStart.value = touch.x;
+      dragStartY.value = touch.y;
+      dragStartAt.value = Date.now();
       dragOrigin.value = center.value;
       dragMoved.value = false;
     })
@@ -199,7 +268,15 @@ export function SlidingTabs<T extends string>({
       if (!touch) return;
       const distance = touch.x - dragStart.value;
       if (!dragMoved.value) {
-        if (Math.abs(distance) < 6) return;
+        const horizontal = Math.abs(distance);
+        const vertical = Math.abs(touch.y - dragStartY.value);
+        if (Math.max(horizontal, vertical) < 6) return;
+        // A swipe scrolls overflowing tabs. Holding the active pill before moving drags it.
+        const overflow = viewportWidth.value > 0 && trackWidth.value > viewportWidth.value + 1;
+        if (vertical >= horizontal || (overflow && Date.now() - dragStartAt.value < 220)) {
+          state.fail();
+          return;
+        }
         dragMoved.value = true;
         dragging.value = true;
         state.activate();
@@ -250,9 +327,10 @@ export function SlidingTabs<T extends string>({
 
   const themedPill = useThemedStyle(pillStyle);
 
-  return (
+  const row = (
     <GestureDetector gesture={pan}>
       <View
+        accessibilityRole="tablist"
         accessibilityLabel={label}
         style={[styles.row, { gap }, style]}
         onLayout={(event) => {
@@ -271,6 +349,7 @@ export function SlidingTabs<T extends string>({
               accessibilityRole={pressed ? 'togglebutton' : 'tab'}
               accessibilityState={pressed ? { checked: active } : { selected: active }}
               accessibilityLabel={item.label}
+              onPressIn={() => { suppressPress.current = false; }}
               onPress={() => {
                 if (suppressPress.current) {
                   suppressPress.current = false;
@@ -280,13 +359,23 @@ export function SlidingTabs<T extends string>({
               }}
               style={itemStyle(active)}
             >
-              {item.icon}
+              {item.icon && item.motion ? <SlidingTabIcon motion={item.motion} active={active}>{item.icon}</SlidingTabIcon> : item.icon}
               <Text style={textStyle(active)} translate={translate} numberOfLines={1}>{item.label}</Text>
               {accessory}
             </FastPressable>
           );
         })}
       </View>
+    </GestureDetector>
+  );
+  if (!scroll) return row;
+  const nativeScroll = Gesture.Native().requireExternalGestureToFail(pan);
+  return (
+    <GestureDetector gesture={nativeScroll}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} {...scroll}
+        onLayout={(event) => { viewportWidth.value = event.nativeEvent.layout.width; }}>
+        {row}
+      </ScrollView>
     </GestureDetector>
   );
 }

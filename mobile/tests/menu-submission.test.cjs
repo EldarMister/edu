@@ -76,6 +76,8 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
     '@/utils/prepStation': { cartStations: () => ({ hasPrep: true, kitchen: true }) },
     '@/lib/api': { apiError: error => error.message }, '@/services/socket': { useConnectionStatus: () => true },
     './CartSheet': { CartSheet: 'CartSheet' },
+    './OrderDetailScreen': { OrderDetailScreen: 'OrderDetailScreen' },
+    '@/screens/admin/menuImage': { resolveApiImage: value => value },
     './OrderFulfillmentFields': fields,
     './ModifierPickerSheet': { ModifierPickerSheet: 'ModifierPickerSheet' },
     './TablePickerSheet': { TablePickerSheet: 'TablePickerSheet' },
@@ -85,7 +87,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
   const all = node => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(all) : [node, ...all(node.props?.children)];
   cart.getState().selectTable(first); cart.getState().add(dish);
   return { cart, auth, replacement, requests, navigations, notices, cartModule,
-    render() { cursor = 0; effects = []; tree = MenuScreen(); effects.forEach(fn => fn()); return tree; },
+    render(tablet) { cursor = 0; effects = []; tree = MenuScreen({ tablet }); effects.forEach(fn => fn()); return tree; },
     submit() { all(tree).find(x => x.type === 'CartSheet').props.onSubmit(); },
     cartSheet() { return all(tree).find(x => x.type === 'CartSheet')?.props; },
     modifierPicker() { return all(tree).find(x => x.type === 'ModifierPickerSheet')?.props; },
@@ -226,4 +228,29 @@ test('switching a table draft to delivery keeps its dishes without customer fiel
   assert.equal(h.cart.getState().lines, lines);
   h.requests[0].resolve({ id: 'delivery-order' });
   await flush();
+});
+
+test('the tablet workspace embeds the same cart and order details in the right column', () => {
+  const h = harness();
+  const { terminalColumns } = load('src/lib/layout.ts');
+  const columns = terminalColumns(768);
+  assert.equal(columns.tables + columns.menu + columns.order + 4 * columns.gap, 768);
+  const tablet = { columns, tables: React.createElement('Tables') };
+  const tree = h.render(tablet);
+  assert.equal(tree.props.children[0].props.children.type, 'Tables');
+  assert.equal(h.cartSheet().embedded, true);
+  h.cart.getState().clear();
+  h.cart.getState().selectTable(first, 'order-active');
+  const right = h.render(tablet).props.children[2].props.children;
+  assert.equal(right.type, 'OrderDetailScreen');
+  assert.equal(right.props.inlineOrder.orderId, 'order-active');
+});
+
+test('a named order table keeps its name and hall in the terminal title', () => {
+  const { orderLocation } = load('src/screens/waiter/orderRules.ts', {
+    '@/lib/order-permissions': {},
+    '@/utils/format': { hallSuffix: table => table.hall?.name ? ' · ' + table.hall.name : '' },
+  });
+  assert.equal(orderLocation({ table: { number: 6, name: 'У окна', hall: { name: 'Зал' } } }), 'У окна · Зал');
+  assert.equal(orderLocation({ table: { number: 6 } }, () => 'Столдун аты'), 'Столдун аты 6');
 });
