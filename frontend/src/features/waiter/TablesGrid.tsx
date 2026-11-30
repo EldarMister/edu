@@ -26,16 +26,26 @@ export function TablesGrid({
   onSelect,
   useMap = false,
   trailingAction,
+  hallId: controlledHallId,
+  onHallChange,
 }: {
   halls: Hall[];
   selectedTableId: string | null;
   onSelect: (tableId: string) => void;
   useMap?: boolean;
   trailingAction?: ReactNode;
+  /** Optional controlled hall (used by the floor editor's phone preview). */
+  hallId?: string;
+  onHallChange?: (hallId: string) => void;
 }) {
   const t = useT();
-  const [hallId, setHallId] = useState(() => halls.find((hall) =>
+  const [ownHallId, setOwnHallId] = useState(() => halls.find((hall) =>
     hall.tables.some(({ id }) => id === selectedTableId))?.id ?? halls[0]?.id ?? '');
+  const hallId = controlledHallId ?? ownHallId;
+  const setHallId = (id: string) => {
+    onHallChange?.(id);
+    if (controlledHallId === undefined) setOwnHallId(id);
+  };
   const hall = halls.find((h) => h.id === hallId) ?? halls[0];
   const showMap = hall?.useFloorPlan ?? useMap;
   const viewportRef = useRef<HTMLDivElement>(null);

@@ -1472,7 +1472,7 @@ function UndoActionIcon() {
   return <img src="/undo-action-icon.png" width={48} height={48} className="h-12 w-12 shrink-0" alt="" />;
 }
 
-function Panel({
+export function Panel({
   title,
   action,
   children,
@@ -1552,7 +1552,7 @@ const NAV = [
   { key: 'profile', label: 'Профиль', icon: <IconUser />, motion: 'wave' },
 ] as const;
 
-function BottomNav({
+export function BottomNav({
   tab,
   setTab,
   ordersCount,

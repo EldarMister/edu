@@ -148,7 +148,7 @@ export function TablesPage() {
       ) : hallsQ.isError ? (
         <p role="alert" className="text-sm text-danger">{apiError(hallsQ.error)}</p>
       ) : mapView ? (
-        <HallFloorPlanEditor halls={halls} editable={editable}
+        <HallFloorPlanEditor halls={halls} editable={editable} useMap={settings.data?.useFloorPlan}
           onAddHall={() => setHallModal('new')}
           onEditHall={setHallModal}
           onRemoveHall={(hall) => setHallToDelete({ hall, confirmation: '' })}
