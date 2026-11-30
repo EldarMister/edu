@@ -21,6 +21,7 @@ export function SplitOrderSheet({ order, onClose, onSplit }: {
   onSplit: (source: Order, next: Order) => void;
 }) {
   const { width } = useWindowDimensions();
+  const tablet = width >= 768;
   const t = useT();
   const mutation = useSplitOrder();
   const [selected, setSelected] = useState<Record<string, string>>({});
@@ -64,18 +65,19 @@ export function SplitOrderSheet({ order, onClose, onSplit }: {
   }
 
   const close = () => { if (!submitting.current) onClose(); };
-  return <BottomSheet visible title="Разделить по позициям" presentation={width >= 768 ? 'dialog' : 'bottom'}
-    onClose={close} dismissible={!mutation.isPending} footer={<View style={styles.actions}>
-      <Button title="Отмена" variant="secondary" disabled={mutation.isPending} onPress={close} />
-      <Button title="Создать отдельный чек" loading={mutation.isPending} disabled={!valid} onPress={() => void submit()} />
+  return <BottomSheet visible title="Разделить по позициям" presentation={tablet ? 'dialog' : 'bottom'}
+    hideHandle={tablet} panelStyle={styles.panel} onClose={close} dismissible={!mutation.isPending}
+    footer={<View style={styles.actions}>
+      <Button title="Отмена" size="md" variant="secondary" disabled={mutation.isPending} onPress={close} />
+      <Button title="Создать отдельный чек" size="md" loading={mutation.isPending} disabled={!valid} onPress={() => void submit()} />
     </View>}>
     <SheetScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.muted}>{displayOrderNumber(order.orderNumber)}. {t('Отметьте позиции и количество для нового чека.')}</Text>
-      {items.map((item) => {
+      <Text style={styles.hint}>{displayOrderNumber(order.orderNumber)}. {t('Отметьте позиции и количество для нового чека.')}</Text>
+      <View style={styles.items}>{items.map((item, index) => {
         const name = orderItemDisplayName(item);
         const value = selected[item.id];
         const checked = value !== undefined;
-        return <View key={item.id} style={styles.row}>
+        return <View key={item.id} style={[styles.row, index > 0 && styles.divider]}>
           <FastPressable accessibilityRole="checkbox" accessibilityState={{ checked, disabled: mutation.isPending }}
             accessibilityLabel={name} style={styles.selection} disabled={mutation.isPending}
             onPress={() => change(item.id, checked ? undefined : String(item.quantity))}>
@@ -87,29 +89,40 @@ export function SplitOrderSheet({ order, onClose, onSplit }: {
               <Text style={styles.muted}>×{item.quantity} · {money(item.finalPrice)}</Text>
             </View>
           </FastPressable>
-          {checked && splitItemCanChangeQuantity(item) ? <Field label="Перенести" value={value} keyboardType="number-pad"
-            accessibilityLabel={`Количество · ${name}`} editable={!mutation.isPending}
-            onChangeText={(quantity) => change(item.id, quantity)} containerStyle={styles.quantity} /> : null}
+          {checked && splitItemCanChangeQuantity(item) ? <View style={styles.quantityRow}>
+            <Text style={styles.hint} translate>Перенести</Text>
+            <Field value={value} keyboardType="number-pad" selectTextOnFocus
+              accessibilityLabel={`${t('Количество')} · ${name}`} editable={!mutation.isPending}
+              onChangeText={(quantity) => change(item.id, quantity)} style={styles.quantity} />
+          </View> : null}
         </View>;
-      })}
-      {!keepsSource && <Text style={styles.error} translate>Оставьте хотя бы одну позицию в исходном чеке.</Text>}
+      })}</View>
+      {!keepsSource && <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.warning} translate>
+        Оставьте хотя бы одну позицию в исходном чеке.
+      </Text>}
       {mutation.isError && <Text accessibilityRole="alert" style={styles.error}>{apiError(mutation.error)}</Text>}
     </SheetScrollView>
   </BottomSheet>;
 }
 
 const styles = StyleSheet.create({
-  content: { padding: spacing.md, gap: spacing.sm },
+  panel: { maxWidth: 576 },
+  content: { paddingHorizontal: spacing.md, gap: spacing.md },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: spacing.sm },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', padding: spacing.sm,
-    gap: spacing.sm, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, minHeight: 54 },
-  selection: { flex: 1, minWidth: 150, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  items: { borderColor: colors.border, borderWidth: 1, borderRadius: radius.md },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minHeight: 64,
+    paddingHorizontal: 12, paddingVertical: 10, columnGap: 16, rowGap: 8 },
+  divider: { borderTopWidth: 1, borderColor: colors.border },
+  selection: { flex: 1, minWidth: 104, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   item: { flex: 1, minWidth: 0 },
-  itemName: { fontWeight: '600' },
-  muted: { color: colors.textMuted },
-  checkBox: { width: 22, height: 22, borderRadius: 5, borderColor: colors.border, borderWidth: 1,
+  itemName: { fontWeight: '500' },
+  hint: { fontSize: 14, color: colors.textSecondary },
+  muted: { fontSize: 14, color: colors.textMuted },
+  checkBox: { width: 20, height: 20, borderRadius: 5, borderColor: colors.border, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center' },
   checked: { backgroundColor: colors.primary, borderColor: colors.primary },
-  quantity: { minWidth: 88 },
-  error: { color: colors.danger },
+  quantityRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  quantity: { width: 72, paddingHorizontal: spacing.sm },
+  warning: { fontSize: 14, color: colors.warning },
+  error: { fontSize: 14, color: colors.danger },
 });

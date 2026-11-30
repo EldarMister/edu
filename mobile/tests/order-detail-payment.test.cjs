@@ -219,8 +219,9 @@ test('payment sheet survives active-order removal, detail loading, fallback and 
   assert.deepEqual(env.navigations, ['Tables']);
 });
 
-test('item split leaves payment openable on the source and advances to the other check after payment', () => {
-  const env = screenHarness();
+test('item split selects the source cart, then opens the sibling cart after payment', () => {
+  const selections = [];
+  const env = screenHarness({ cart: { selectTable: (table, check) => selections.push([table.id, check]) } });
   const waiting = {
     id: 'order-102', orderNumber: 102, status: 'waiting_payment', source: 'pos',
     waiter: { id: 'waiter-1' }, table: { id: 'table-2', number: 2 }, finalAmount: 420,
@@ -244,11 +245,29 @@ test('item split leaves payment openable on the source and advances to the other
   split.props.onSplit(source, other);
   assert.equal(paymentSlot(env.render()).props.order, source);
   assert.equal(paymentSlot(env.render()).props.visible, false);
+  assert.deepEqual(selections, [['table-2', 'order-102']]);
 
   paymentSlot(env.render()).props.onPaid();
+  assert.deepEqual(selections, [['table-2', 'order-102'], ['table-2', 'order-103']]);
   assert.deepEqual(JSON.parse(JSON.stringify(env.navigations)), [
     { name: 'OrderDetail', params: { orderId: 'order-103', fromSplitFamily: true } },
   ]);
+});
+
+test('closing the last paid check leaves its table selected without a closed active check', () => {
+  const selections = [];
+  const env = screenHarness({ cart: {
+    activeOrderId: 'order-102',
+    selectTable: (table, check) => selections.push([table.id, check]),
+  } });
+  env.queries.active = { data: [{
+    id: 'order-102', orderNumber: 102, status: 'paid', source: 'pos',
+    waiter: { id: 'waiter-1' }, table: { id: 'table-2', number: 2 }, items: [],
+  }], isLoading: false, isFetched: true };
+
+  paymentSlot(env.render()).props.onPaid();
+  assert.deepEqual(selections, [['table-2', undefined]]);
+  assert.deepEqual(env.navigations, ['Tables']);
 });
 
 test('initial loading and missing order keep the same payment slot and show their fallback', () => {

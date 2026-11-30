@@ -570,12 +570,6 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
         {activeOrderId && !cartLines.length && !editingOrderId ? (
           <OrderDetailScreen key={activeOrderId} inlineOrder={{
             orderId: activeOrderId,
-            onSelectCheck: (id) => {
-              const check = orders.data?.find((candidate) => candidate.id === id);
-              if (check && tableId && tableNumber !== null) useCart.getState().selectTable({
-                id: tableId, number: tableNumber, hallName: hallName ?? undefined,
-              }, id);
-            },
             onClose: clearTable,
           }} />
         ) : !tableId && !canCreateDelivery ? (

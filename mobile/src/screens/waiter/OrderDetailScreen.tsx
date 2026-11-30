@@ -64,7 +64,7 @@ const DEFAULT_ITEM_CANCEL_REASON = ITEM_CANCEL_REASONS[0];
 type AdministratorTarget = { item?: OrderItem };
 
 /** Порт PWA OrderPanel: подробный заказ терминала. */
-type InlineOrder = { orderId: string; onSelectCheck: (id: string) => void; onClose: () => void };
+type InlineOrder = { orderId: string; onClose: () => void };
 
 export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder } = {}) {
   const route = useRoute<R>();
@@ -144,11 +144,11 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     setSplitOrder(target);
   }
 
-  function openFamilyCheck(id: string) {
+  function openFamilyCheck(check: Order) {
     setPayOpen(false);
     setPaymentOrder(null);
-    if (inlineOrder) inlineOrder.onSelectCheck(id);
-    else navigation.replace('OrderDetail', { orderId: id, fromSplitFamily: true });
+    selectTable(orderCartDestination(check), check.id);
+    if (!inlineOrder) navigation.replace('OrderDetail', { orderId: check.id, fromSplitFamily: true });
   }
 
   function openPayment(target: Order, splitMode?: AmountSplitMode) {
@@ -184,9 +184,14 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
         setPaymentOrder(null);
         const next = paymentTarget && orderCheckFamily(paymentTarget, orders.data ?? [])
           .find((candidate) => candidate.id !== paymentTarget.id);
-        if (next) openFamilyCheck(next.id);
+        if (next) openFamilyCheck(next);
         else if (inlineOrder) inlineOrder.onClose();
-        else navigation.getParent()?.navigate('Tables');
+        else {
+          if (paymentTarget && !isOffsite(paymentTarget.source) && useCart.getState().activeOrderId === paymentTarget.id) {
+            selectTable(orderCartDestination(paymentTarget));
+          }
+          navigation.getParent()?.navigate('Tables');
+        }
       }}
     />
   );
@@ -545,7 +550,10 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
         </View> : null}
         {family.length > 1 ? <Select title="Чеки стола" value={order.id} disabled={busy} style={styles.checkSelect}
           options={family.map((check) => ({ value: check.id, label: `${t('Чек')} ${displayOrderNumber(check.orderNumber)}`, translate: false }))}
-          onChange={(id) => { if (id !== order.id) openFamilyCheck(id); }} /> : null}
+          onChange={(id) => {
+            const check = family.find((candidate) => candidate.id === id && candidate.id !== order.id);
+            if (check) openFamilyCheck(check);
+          }} /> : null}
       </View>
 
       <SheetScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
@@ -636,6 +644,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
       {splitOrder && <SplitOrderSheet key={splitOrder.id} order={splitOrder} onClose={() => setSplitOrder(null)}
         onSplit={(source, next) => {
           setSplitOrder(null);
+          selectTable(orderCartDestination(source), source.id);
           setPaymentOrder(source);
           push({ message: `${t('Создан чек')} ${displayOrderNumber(next.orderNumber)}`, type: 'success', at: new Date().toISOString() });
         }} />}
