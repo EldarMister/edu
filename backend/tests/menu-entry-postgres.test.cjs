@@ -6,6 +6,9 @@ const { PrismaClient } = require('@prisma/client');
 const { runWithTenant, tenantPrismaMiddleware } = require('../src/tenant/tenant-context.ts');
 const { MenuEntryService } = require('../src/admin/menu-entry.service.ts');
 const { CatalogController } = require('../src/admin/catalog.controller.ts');
+const { CatalogService } = require('../src/admin/catalog.service.ts');
+const { MenuPriceBatchDto } = require('../src/admin/menu-prices.dto.ts');
+const { getDefaultPermissionsByRole } = require('../src/common/permissions.ts');
 const { RecipesService } = require('../src/warehouse/recipes.service.ts');
 const { MenuModifiersService } = require('../src/warehouse/menu-modifiers.ts');
 const { IngredientsService } = require('../src/warehouse/ingredients.service.ts');
@@ -197,6 +200,26 @@ test(
             assert.equal(recipe.modifiers.groups[0].options[0].name, 'Добавить молоко');
           },
         );
+        await t.test('menu editor accepts batch input and reopens canonical recipe rows', async () => {
+          const pipe = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
+          const batch = await pipe.transform({
+            ...recipeDto,
+            requestKey: randomUUID(),
+            dish: { ...recipeDto.dish, name: 'Капучино из партии' },
+            recipe: {
+              inputPortions: 10,
+              metadata: { recipePortions: 10 },
+              items: [{ ingredientId: milk.id, amount: 2, unit: 'l', netAmount: 1.9, measuredNetWeightGrams: 2100 }],
+            },
+          }, { type: 'body', metatype: MenuEntryDto });
+          const created = await service.save(null, batch, actor);
+          assert.deepEqual([created.recipe.metadata.recipePortions, created.recipe.foodCost, created.recipe.output],
+            [10, 20, { amount: 210, unit: 'g' }]);
+          const reopened = await service.get(created.dish.id);
+          const [milkRow] = reopened.recipe.items;
+          assert.deepEqual([milkRow.amount, milkRow.netAmount, milkRow.netWeightGrams, milkRow.measuredNetWeightGrams],
+            [0.2, 0.19, 210, 210]);
+        });
         await t.test(
           'invalid modifier rolls back changed name, composition and revision',
           async () => {
@@ -259,6 +282,8 @@ test(
               modifiers.groups[0].options[0].id,
             );
             assert.equal(result.recipe.items[0].amount, 0.25);
+            const [previous] = await new RecipesService(db).compositionRevisions(recipe.dish.id);
+            assert.equal(previous.replacedBy, actor.name);
             assert.equal(
               await db.recipeRevision.count({
                 where: { dishId: recipe.dish.id },
@@ -610,6 +635,23 @@ test(
             }
           },
         );
+        await t.test('main screen accepts zero-price goods and recipes, and previews never create a category', async () => {
+          const { MAIN_SCREEN, mainMenuCategoryId } = require('../src/admin/main-menu-category.ts');
+          const root = mainMenuCategoryId();
+          await new RecipesService(db).preview({ categoryId: MAIN_SCREEN, price: 0, items: [] });
+          assert.equal(await db.category.count({ where: { id: root } }), 0);
+          const saveOnMain = (name, catalogKind) => service.save(null, {
+            catalogKind, requestKey: randomUUID(), dish: { ...product.dish, name, categoryId: MAIN_SCREEN, price: 0 },
+            ...(catalogKind === 'recipe' ? { recipe: { items: [] } } : {}),
+          }, actor);
+          const [first, second] = await Promise.all([saveOnMain('Пробный товар', 'goods'), saveOnMain('Пробное блюдо', 'recipe')]);
+          for (const { dish } of [first, second]) {
+            assert.equal(dish.categoryId, root);
+            assert.equal(Number(dish.price), 0);
+            assert.equal(dish.prepStation, 'none');
+          }
+          assert.equal(await db.category.count({ where: { name: 'Главный экран' } }), 1);
+        });
       });
     } finally {
       await db.$transaction(async (tx) => {
@@ -622,3 +664,158 @@ test(
     }
   },
 );
+
+test('PostgreSQL: menu import previews, saves stock and recipe composition, retries and rolls back a failed batch', { skip: !url }, async () => {
+  const db = new PrismaClient({ datasourceUrl: url });
+  db.$use(tenantPrismaMiddleware);
+  db.$use((params, next) => {
+    if (params.model === 'Dish' && params.action === 'create' && params.args.data.name === 'Ошибка записи QA') {
+      throw new Error('Ошибка записи QA');
+    }
+    return next(params);
+  });
+  const cafe = await db.cafe.create({ data: { name: 'Menu import QA ' + randomUUID() } });
+  const actor = { id: randomUUID(), role: 'OWNER', name: 'QA', cafeId: cafe.id };
+  const service = new MenuEntryService(db, new RecipesService(db), new MenuModifiersService(db), { emitBroadcast() {} }, { async log() {} });
+  const file = (lines) => ({ originalname: 'menu.csv', buffer: Buffer.from(lines.join('\n')) });
+  try {
+    await runWithTenant({ cafeId: cafe.id }, async () => {
+      const ingredient = await db.ingredient.create({ data: { name: 'Мука QA', unitType: 'mass', displayUnit: 'kg' } });
+      const recipes = file(['Название;Цена;Компонент;Брутто;Ед. измерения', 'Лепёшка QA;70,5;Мука QA;0,09;кг']);
+      const preview = await service.importCatalogue('recipe', recipes, false, true, actor);
+      assert.equal(preview.count, 1);
+      assert.deepEqual(preview.errors, []);
+      assert.equal(await db.dish.count(), 0);
+      await assert.rejects(service.importCatalogue('recipe', recipes, true, false, actor), /нет права изменять состав/);
+      assert.deepEqual(await service.importCatalogue('recipe', recipes, true, true, actor), { count: 1 });
+      const item = await db.recipeItem.findFirstOrThrow({ where: { ingredientId: ingredient.id } });
+      assert.equal(Number(item.amount), 90);
+      assert.deepEqual(await service.importCatalogue('recipe', recipes, true, true, actor), { count: 0 });
+
+      const goods = file(['Название;Цена;Ед. измерения', 'Вода QA;40;шт']);
+      const results = await Promise.all([
+        service.importCatalogue('goods', goods, true, true, actor),
+        service.importCatalogue('goods', goods, true, true, actor),
+      ]);
+      assert.deepEqual(results.map(({ count }) => count).sort(), [0, 1]);
+      const product = await db.dish.findFirstOrThrow({ where: { name: 'Вода QA' } });
+      const stock = await db.ingredient.findUniqueOrThrow({ where: { id: product.stockIngredientId } });
+      assert.equal(stock.kind, 'goods');
+      assert.equal(Number(stock.stock), 0);
+
+      const failed = file(['Название;Цена', 'Не сохранится QA;25', 'Ошибка записи QA;30']);
+      await assert.rejects(service.importCatalogue('goods', failed, true, true, actor), /Ошибка записи QA/);
+      assert.equal(await db.dish.count(), 2);
+      assert.equal(await db.ingredient.count(), 2);
+    });
+  } finally {
+    await db.$transaction([
+      db.dish.deleteMany({ where: { cafeId: cafe.id } }),
+      db.category.deleteMany({ where: { cafeId: cafe.id } }),
+      db.ingredient.deleteMany({ where: { cafeId: cafe.id } }),
+      db.cafe.delete({ where: { id: cafe.id } }),
+    ]);
+    await db.$disconnect();
+  }
+});
+
+test('PostgreSQL: food-cost basket updates menu list prices atomically with tenant and editor guards', { skip: !url }, async () => {
+  const db = new PrismaClient({ datasourceUrl: url });
+  db.$use(tenantPrismaMiddleware);
+  const prefix = randomUUID();
+  const [cafe, foreign] = await Promise.all([
+    db.cafe.create({ data: { name: `Menu price QA ${prefix}` } }),
+    db.cafe.create({ data: { name: `Other menu price QA ${prefix}` } }),
+  ]);
+  const events = [];
+  const catalog = new CatalogService(db, { emitBroadcast: (...args) => events.push(args) }, {});
+  const controller = new CatalogController(catalog, {});
+  const change = (dish, price, variant) => ({
+    dishId: dish.id, variantId: variant?.id ?? null, price,
+    expectedPrice: Number(variant?.price ?? dish.price),
+    expectedUnit: dish.isWeighted ? 'ml' : 'pcs',
+    expectedPriceBase: dish.isWeighted ? dish.weightedPriceBase : 1,
+  });
+  try {
+    const otherDish = await runWithTenant({ cafeId: foreign.id }, async () => {
+      const category = await db.category.create({ data: { name: 'Другая категория' } });
+      return db.dish.create({ data: { categoryId: category.id, name: 'Другое кафе', price: 200 } });
+    });
+    await runWithTenant({ cafeId: cafe.id }, async () => {
+      const actor = await db.user.create({ data: { name: 'QA', role: 'ADMIN', phone: prefix, passwordHash: 'local-fixture' } });
+      actor.permissions = getDefaultPermissionsByRole('ADMIN');
+      actor.permissions.sections.menu = true;
+      actor.permissions.actions.editMenu = true;
+      const guard = new PermissionsGuard(new Reflector());
+      const context = {
+        getHandler: () => controller.applyMenuPrices,
+        getClass: () => CatalogController,
+        switchToHttp: () => ({ getRequest: () => ({ user: actor, method: 'POST' }) }),
+      };
+      assert.equal(guard.canActivate(context), true);
+      actor.permissions.actions.editMenu = false;
+      assert.throws(() => guard.canActivate(context), /нет доступа/);
+      actor.permissions.actions.editMenu = true;
+      actor.permissions.readOnlySections = ['menu'];
+      assert.throws(() => guard.canActivate(context), /только просмотр/);
+      actor.permissions.readOnlySections = [];
+
+      const category = await db.category.create({ data: { name: 'Напитки' } });
+      const coffee = await db.dish.create({
+        data: { id: `${prefix}:a`, categoryId: category.id, name: 'Кофе', price: 150,
+          variants: { create: [{ name: '250 мл', price: 150, sortOrder: 0 }, { name: '400 мл', price: 180, sortOrder: 1 }] } },
+        include: { variants: { orderBy: { sortOrder: 'asc' } } },
+      });
+      const [small, large] = coffee.variants;
+      const tea = await db.dish.create({
+        data: { id: `${prefix}:b`, categoryId: category.id, name: 'Чай на розлив', price: 220,
+          isWeighted: true, weightedPriceBase: 1000, weightedMeasure: 'volume' },
+      });
+      const request = { changes: [change(coffee, 189.50, small), change(tea, 249.75)] };
+      const pipe = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
+      const body = { type: 'body', metatype: MenuPriceBatchDto };
+      await assert.rejects(pipe.transform({ changes: [{ ...request.changes[0], price: 1.001 }] }, body), /Bad Request/);
+      const validated = await pipe.transform(request, body);
+
+      await assert.rejects(catalog.applyMenuPrices({ changes: [request.changes[0], change(otherDish, 250)] }, actor), /Позиция меню недоступна/);
+      await assert.rejects(catalog.applyMenuPrices({ changes: [request.changes[0], request.changes[0]] }, actor), /указана дважды/);
+      await assert.rejects(catalog.applyMenuPrices({ changes: [change(coffee, 160)] }, actor), /Изменились варианты/);
+      await assert.rejects(catalog.applyMenuPrices({ changes: [request.changes[0], { ...request.changes[1], expectedUnit: 'g' }] }, actor), /Изменилась единица цены/);
+      await assert.rejects(catalog.applyMenuPrices({ changes: [request.changes[0], { ...request.changes[1], expectedPrice: 219 }] }, actor), /уже изменилась/);
+      assert.equal(Number((await db.dishVariant.findUniqueOrThrow({ where: { id: small.id } })).price), 150);
+      assert.equal(await db.recipeRevision.count(), 0);
+      assert.equal(await db.auditLog.count(), 0);
+      assert.equal(events.length, 0);
+
+      const results = await Promise.all([controller.applyMenuPrices(validated, actor), controller.applyMenuPrices(validated, actor)]);
+      assert.deepEqual(results.map(({ changed }) => changed).sort(), [0, 2]);
+      const current = await db.dish.findUniqueOrThrow({ where: { id: coffee.id }, include: {
+        variants: { orderBy: { sortOrder: 'asc' } },
+      } });
+      assert.equal(Number(current.price), 180);
+      assert.equal(current.recipeVersion, coffee.recipeVersion + 1);
+      assert.deepEqual(current.variants.map(({ id, price }) => [id, Number(price)]), [[small.id, 189.5], [large.id, 180]]);
+      const weighted = await db.dish.findUniqueOrThrow({ where: { id: tea.id } });
+      assert.deepEqual([Number(weighted.price), weighted.weightedPriceBase, weighted.weightedMeasure], [249.75, 1000, 'volume']);
+      assert.equal(await db.recipeRevision.count(), 2);
+      const audits = await db.auditLog.findMany({ where: { actionType: 'MENU_ITEM_PRICE_CHANGED' } });
+      assert.deepEqual(audits.map((row) => [row.metadata.variantId, row.oldValue.price, row.newValue.price]).sort(), [
+        [small.id, 150, 189.5], [null, 220, 249.75],
+      ].sort());
+      assert.deepEqual(events, [['menu:updated', { cafeId: cafe.id, dishIds: [coffee.id, tea.id] }]]);
+
+      const editor = new MenuEntryService(db, new RecipesService(db), new MenuModifiersService(db), {}, {});
+      await assert.rejects(editor.save(coffee.id, { catalogKind: 'recipe', expectedVersion: coffee.recipeVersion,
+        dish: { name: coffee.name, categoryId: category.id, price: 150 } }, actor), /Позиция уже изменена/);
+    });
+    assert.equal(Number((await db.dish.findUniqueOrThrow({ where: { id: otherDish.id } })).price), 200);
+  } finally {
+    const where = { cafeId: { in: [cafe.id, foreign.id] } };
+    await db.auditLog.deleteMany({ where });
+    await db.dish.deleteMany({ where });
+    await db.category.deleteMany({ where });
+    await db.user.deleteMany({ where });
+    await db.cafe.deleteMany({ where: { id: where.cafeId } });
+    await db.$disconnect();
+  }
+});

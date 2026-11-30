@@ -1,11 +1,12 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { netOrderAmount, netPaymentAmount } from '../orders/order-net';
+import { amountWithoutDelivery, netOrderAmount, netPaymentAmount } from '../orders/order-net';
 import { Prisma, StockMovementType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { getCafeId } from '../tenant/tenant-context';
 import { warehouseDateRange } from './report-range';
 import { reportIngredientFilters } from './report-ingredient-filters';
-import { WarehouseMovementExportQuery, WarehouseReportQuery, WarehouseReportView } from './reports.dto';
+import { FoodCostReportQuery, WarehouseMovementExportQuery, WarehouseReportQuery, WarehouseReportView } from './reports.dto';
+import { readFoodCostReport } from './food-cost-report';
 import { warehouseBalances } from './warehouse-location';
 import { reportWarehouses } from './report-warehouses';
 import { internalTransferLegs } from './report-transfer-flow';
@@ -32,6 +33,12 @@ export class WarehouseReportsService {
 
   async report(query: WarehouseReportQuery) {
     return this.prisma.$transaction((tx) => this.readReport(tx, query), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  foodCost(query: FoodCostReportQuery) {
+    return this.prisma.$transaction((tx) => readFoodCostReport(tx, query), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000,
+    });
   }
 
   private async readReport(db: Prisma.TransactionClient, query: WarehouseReportQuery) {
@@ -70,7 +77,7 @@ export class WarehouseReportsService {
     const orders = await db.order.findMany({ where: { cafeId,
       OR: [{ status: 'paid' }, { paymentStatus: 'refunded' }],
       ...(period ? { closedAt: period } : {}), ...(query.employeeId ? { waiterId: query.employeeId } : {}),
-    }, select: { id: true, paymentStatus: true, finalAmount: true, refundedAmount: true, serviceChargeAmount: true,
+    }, select: { id: true, paymentStatus: true, finalAmount: true, refundedAmount: true, serviceChargeAmount: true, deliveryFee: true,
       payments: { select: { amount: true, status: true, refundedAmount: true } },
       items: { where: { status: { notIn: ['cancelled', 'rejected'] } }, select: { id: true, stockSourceLineId: true, stockAccountingSnapshot: true } },
     } });
@@ -81,8 +88,11 @@ export class WarehouseReportsService {
     for (const order of orders) {
       const paid = order.payments.length ? order.payments.filter((payment) => payment.status === 'paid').reduce((sum, payment) => sum.add(netPaymentAmount(payment)), zero)
         : order.paymentStatus === 'refunded' ? zero : netOrderAmount(order);
-      const merchandise = Prisma.Decimal.max(order.finalAmount.sub(order.serviceChargeAmount), 0);
-      const retained = order.finalAmount.gt(0) ? Prisma.Decimal.min(paid.div(order.finalAmount), 1) : zero;
+      // Refunds of individual items leave the delivery fee paid until a full refund.
+      const payableWithoutDelivery = amountWithoutDelivery(order);
+      const paidWithoutDelivery = Prisma.Decimal.max(paid.sub(order.deliveryFee ?? 0), 0);
+      const merchandise = Prisma.Decimal.max(payableWithoutDelivery.sub(order.serviceChargeAmount), 0);
+      const retained = payableWithoutDelivery.gt(0) ? Prisma.Decimal.min(paidWithoutDelivery.div(payableWithoutDelivery), 1) : zero;
       revenue = revenue.add(merchandise.mul(retained));
     }
     const cost = movements.reduce((sum, movement) => sum.sub(movement.change.mul(movement.costAtMoment))
@@ -114,12 +124,14 @@ export class WarehouseReportsService {
     }
     const unknownPriceLines = [...consumption.values()].filter((entry) => entry.unknown && entry.sold.gt(entry.released)).length;
     const complete = !missingCostLines && !unknownPriceLines;
-    return { ordersCount: orders.length, netRevenue: Number(revenue.toDecimalPlaces(2)), actualCost: complete ? Number(cost.toDecimalPlaces(2)) : null,
-      grossMargin: complete ? Number(revenue.sub(cost).toDecimalPlaces(2)) : null,
+    const reportedRevenue = revenue.toDecimalPlaces(2);
+    const reportedCost = complete ? cost.toDecimalPlaces(2) : null;
+    return { ordersCount: orders.length, netRevenue: reportedRevenue.toNumber(), actualCost: reportedCost?.toNumber() ?? null,
+      grossMargin: reportedCost === null ? null : reportedRevenue.sub(reportedCost).toNumber(),
       marginPercent: complete && revenue.gt(0) ? Number(revenue.sub(cost).div(revenue).mul(100).toDecimalPlaces(2)) : null,
       foodCostPercent: complete && revenue.gt(0) ? Number(cost.div(revenue).mul(100).toDecimalPlaces(2)) : null,
       missingCostLines, unknownPriceLines, complete,
-      note: 'Оплаченные чеки по дате закрытия, после скидок и возвратов, без платы за обслуживание. Маржа до зарплаты, аренды и прочих расходов.',
+      note: 'Оплаченные чеки по дате закрытия, после скидок и возвратов, без платы за обслуживание и доставку. Маржа до зарплаты, аренды и прочих расходов.',
     };
   }
 

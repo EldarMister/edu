@@ -20,6 +20,69 @@ function loadTypeScript(filename) {
 
 const values = loadTypeScript(resolve(__dirname, '../src/features/admin/pages/warehouse/purchase-form-values.ts'));
 const balances = loadTypeScript(resolve(__dirname, '../src/features/admin/pages/warehouse/balance-format.ts'));
+const invoices = loadTypeScript(resolve(__dirname, '../src/features/admin/pages/warehouse/invoice-import-values.ts'));
+
+test('invoice files have the same identity after renaming, and a different identity when contents change', async () => {
+  const metadata = { lastModified: 1667000000000 };
+  const files = [
+    new File(['Мука;2;100'], 'invoice.csv', metadata),
+    new File(['Мука;2;100'], 'renamed.csv', metadata),
+    new File(['Мука;3;100'], 'invoice.csv', metadata),
+  ];
+  const [original, renamed, changed] = await invoices.invoiceFileIds(files);
+  assert.equal(original, renamed);
+  assert.notEqual(original, changed);
+});
+
+test('invoice supplier matching ignores OCR punctuation and leaves ambiguous names for review', () => {
+  const supplier = { id: 'one', name: 'Демо · Бакалея и молочные продукты' };
+  const duplicate = { id: 'two', name: 'Демо Бакалея и молочные продукты' };
+  assert.equal(invoices.invoiceSupplierMatch('Демо + Бакалея и молочные продукты', [supplier]), supplier);
+  assert.equal(invoices.invoiceSupplierMatch('Демо Бакалея и молочные продукты', [supplier, duplicate]), undefined);
+  assert.equal(invoices.invoiceSupplierMatch('Бакалея и молочные продукты', [supplier]), undefined);
+});
+
+test('invoice review only selects unique active products and compatible units', () => {
+  const flour = { id: 'flour', name: 'Мука', unitType: 'mass', isActive: true };
+  const rows = invoices.invoiceRows([
+    { name: 'Мука пшеничная', unit: 'кг', quantity: 2, price: 14, total: 32 },
+    { name: 'Мука', unit: 'мешок', quantity: 1, price: 42, total: null },
+    { name: 'Упаковка', unit: 'шт.', quantity: 1, price: 0, total: 0 },
+    { name: 'Соус', unit: 'кг', quantity: 1, price: 30, total: 30 },
+  ], [flour, { ...flour, name: 'Соус', preparationMode: 'virtual' }]);
+  assert.equal(rows[0].ingredientId, flour.id);
+  assert.equal(rows[0].unit, 'kg');
+  assert.equal(rows[0].sourcePrice, 14);
+  assert.equal(rows[0].price, '16');
+  assert.equal(rows[1].unit, '');
+  assert.equal(rows[2].ingredientId, '');
+  assert.equal(rows[2].price, '0');
+  assert.equal(rows[3].ingredientId, '');
+  assert.equal(invoices.invoiceRows([{ name: 'Мука', unit: 'кг', quantity: 1, price: 14, total: 14 }],
+    [flour, { ...flour, id: 'duplicate' }])[0].ingredientId, '');
+});
+
+test('input VAT follows the discounted amounts of taxable lines only', () => {
+  assert.equal(values.purchaseTaxTotal([{ amount: 100, rate: 3 }], 0), 3);
+  assert.equal(values.purchaseTaxTotal([{ amount: 30, rate: 0 }, { amount: 70, rate: 3 }], 10), 1.89);
+});
+
+test('invoice preview reuses only one matching VAT rate and never re-taxes the gross amount', () => {
+  const line = { name: 'Мука', unit: 'кг', quantity: 2, price: 100, total: 200,
+    tax: { rate: 3, amount: 6, totalWithTax: 206, needsReview: false } };
+  const options = [{ id: 'input-tax', rate: '3.00' }];
+  const [row] = invoices.invoiceRows([line], [], options);
+  assert.equal(row.taxId, 'input-tax');
+  assert.equal(row.taxReview, false);
+  assert.equal(row.price, '100');
+  assert.equal(row.total, '200');
+  assert.equal(values.purchaseRowTotal(row) + values.purchaseTaxTotal([{ amount: 200, rate: 3 }], 0), 206);
+  for (const taxes of [[], [...options, { id: 'another', rate: 3 }]]) {
+    const [ambiguous] = invoices.invoiceRows([line], [], taxes);
+    assert.equal(ambiguous.taxId, null);
+    assert.equal(ambiguous.taxReview, true);
+  }
+});
 
 test('balance valuation uses the precise base-unit price and preserves unknown costs', () => {
   assert.equal(balances.balanceValue({ stock: 22, avgCost: 46.59, stockBase: 22000, avgCostBase: 0.04659091 }), 1025);
@@ -94,11 +157,11 @@ test('a saved 5 kg package is not reinterpreted after the directory package beco
   assert.equal(values.purchaseUnitFactor('package:rice-bag', undefined, packages), 10000);
 });
 
-test('reselecting the same product preserves the entered package, quantity, price, and exact invoice total', () => {
-  const row = { key: 'line', ingredientId: 'rice', quantity: '2', unit: 'package:rice-bag', price: '125', total: '250' };
+test('reselecting preserves invoice values and switching products clears the old tax', () => {
+  const row = { key: 'line', ingredientId: 'rice', quantity: '2', unit: 'package:rice-bag', price: '125', total: '250', taxId: 'rice-tax' };
   assert.equal(values.selectPurchaseProduct(row, { id: 'rice', displayUnit: 'kg', avgCost: 20 }), row);
   const switched = values.selectPurchaseProduct(row, { id: 'water', displayUnit: 'l', avgCost: 30 });
-  assert.deepEqual(switched, { key: 'line', ingredientId: 'water', quantity: '1', unit: 'l', price: '', total: undefined });
+  assert.deepEqual(switched, { key: 'line', ingredientId: 'water', quantity: '1', unit: 'l', price: '', total: undefined, taxId: null });
 });
 
 test('a stock average never silently becomes a supplier invoice price', () => {

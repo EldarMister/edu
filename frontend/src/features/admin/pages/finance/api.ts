@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { PositionSalary } from '../positions-api';
+import type { PositionCategoryRate, PositionSalary } from '../positions-api';
 
 export type AccountType = 'cash' | 'noncash';
 export type CategoryKind = 'income' | 'expense' | 'both';
@@ -12,6 +12,7 @@ export interface FinanceAccount {
   type: AccountType;
   isDefault: boolean;
   isCollection?: boolean;
+  hasCashShifts?: boolean;
   openingBalance: number | null;
   createdAt: string;
   balance: number | null;
@@ -20,8 +21,10 @@ export interface FinanceCategory {
   id: string;
   name: string;
   kind: CategoryKind;
+  systemKey?: string | null;
   parentId: string | null;
   showOnPos?: boolean;
+  showInProfitLoss?: boolean;
   userIds: string[];
   positionIds: string[];
 }
@@ -38,8 +41,10 @@ export interface FinanceEntry {
   counterpartyArchived?: boolean;
   note?: string;
   occurredAt: string;
+  dealDate?: string | null;
   actorName?: string;
   sourceKey?: string;
+  purchaseId?: string | null;
   cashShiftId?: string;
   editable?: boolean;
   detailsEditable?: boolean;
@@ -94,10 +99,12 @@ export interface CashShift {
   closedAt?: string | null;
   closingComment?: string | null;
   openingAmount: number;
+  openingExpectedAmount: number;
   expectedAmount: number;
   actualAmount: number | null;
   difference: number | null;
   collectionAmount: number;
+  collectionAccountName?: string | null;
   openingDifference: number;
   number: number;
 }
@@ -185,6 +192,8 @@ export function useCashHandoverWrites() {
 }
 
 type AccountInput = { name: string; type: AccountType; openingBalance?: number; isDefault?: boolean };
+type SaveAccountInput = { id?: undefined; values: AccountInput }
+  | { id: string; values: Partial<AccountInput> };
 interface TrashedAccount extends Pick<FinanceAccount, 'id' | 'name' | 'type'> {
   archivedAt: string;
   balance: number;
@@ -197,7 +206,7 @@ export function useTrashedFinanceAccounts() {
     retry: false,
   });
 }
-type CategoryInput = Pick<FinanceCategory, 'name' | 'kind' | 'parentId' | 'showOnPos' | 'userIds' | 'positionIds'>;
+type CategoryInput = Pick<FinanceCategory, 'name' | 'kind' | 'parentId' | 'showOnPos' | 'showInProfitLoss' | 'userIds' | 'positionIds'>;
 type TransactionValues = {
   kind: TransactionKind;
   accountId: string;
@@ -206,6 +215,7 @@ type TransactionValues = {
   amount: number;
   note?: string;
   occurredAt?: string;
+  dealDate?: string | null;
 };
 type AccrualInput = { userId: string; month: string; amount: number; note?: string; requestKey: string; supplemental?: boolean };
 type PayoutInput = { accountId: string; amount: number; note?: string; requestKey: string };
@@ -244,12 +254,9 @@ export function useFinanceWrites() {
   ]);
   return {
     saveAccount: useMutation({
-      mutationFn: ({ id, values }: { id?: string; values: AccountInput }) => {
-        if (!id) return api.post(entrypoint + '/accounts', values);
-        return api.patch(entrypoint + '/accounts/' + id, {
-          name: values.name, isDefault: values.isDefault, openingBalance: values.openingBalance,
-        });
-      }, onSuccess: () => Promise.all([onSuccess(), cache.invalidateQueries({ queryKey: cashShiftKey })]),
+      mutationFn: ({ id, values }: SaveAccountInput) => id
+        ? api.patch(entrypoint + '/accounts/' + id, values) : api.post(entrypoint + '/accounts', values),
+      onSuccess: () => Promise.all([onSuccess(), cache.invalidateQueries({ queryKey: cashShiftKey })]),
     }),
     archiveAccount: useMutation({
       mutationFn: (id: string) => api.delete(entrypoint + '/accounts/' + id),
@@ -266,8 +273,8 @@ export function useFinanceWrites() {
       onSuccess: () => Promise.all([onSuccess(), cache.invalidateQueries({ queryKey: cashShiftKey })]),
     }),
     setCategoryVisibility: useMutation({
-      mutationFn: ({ id, showOnPos }: { id: string; showOnPos: boolean }) =>
-        api.patch(entrypoint + '/categories/' + id, { showOnPos }),
+      mutationFn: ({ id, ...visibility }: { id: string; showOnPos?: boolean; showInProfitLoss?: boolean }) =>
+        api.patch(entrypoint + '/categories/' + id, visibility),
       onSuccess: () => Promise.all([onSuccess(), cache.invalidateQueries({ queryKey: cashShiftKey })]),
     }),
     deleteCategory: useMutation({
@@ -329,6 +336,13 @@ export interface PayrollStaffRow {
   rateMonth: string | null;
   rates: PositionSalary;
   ratesByMonth?: { month: string; rates: PositionSalary }[];
+  rateIntervals: {
+    from: string; to: string; effectiveDay: string | null; position: string | null; personal?: boolean; rates: PositionSalary;
+    categoryRates: PositionCategoryRate[]; hours: number; shifts: number; days: number;
+    sales: { orderId: string; number: string; closedAt: string; kind: 'personalPercent' | 'shiftPercent';
+      openerRecorded: boolean; categoryId: string | null; categoryName?: string; base: number; percent: number; amount: number }[];
+  }[];
+  workShifts: { id: string; startedAt: string; endedAt: string }[];
   personalSales: number;
   shiftSales: number;
   hourlyPay: number;
@@ -353,13 +367,15 @@ export interface PayrollReport {
   })[];
 }
 
-export function usePayroll(period: string | { from: string; to: string }, enabled = true) {
+export type PayrollPeriod = string | { from: string; to: string };
+
+export function usePayroll(period: PayrollPeriod, enabled = true, userId?: string) {
   const params = typeof period === 'string' ? { month: period } : period;
   const valid = typeof period === 'string' ? /^\d{4}-(0[1-9]|1[0-2])$/.test(period)
     : Boolean(period.from && period.to && period.from <= period.to);
   return useQuery({
-    queryKey: [...financeKey, 'payroll', params], enabled: enabled && valid,
-    queryFn: async () => (await api.get<PayrollReport>(entrypoint + '/payroll', { params })).data,
+    queryKey: [...financeKey, 'payroll', params, userId], enabled: enabled && valid,
+    queryFn: async () => (await api.get<PayrollReport>(entrypoint + '/payroll' + (userId ? '/employees/' + userId : ''), { params })).data,
   });
 }
 

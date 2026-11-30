@@ -4,6 +4,7 @@ import type {
   Category,
   CartLine,
   Dish,
+  DishModifierConfiguration,
   Hall,
   Order,
   PaymentMethod,
@@ -34,6 +35,13 @@ export function useDishes() {
   });
 }
 
+export function useDishModifiers(dishId: string, variantId?: string) {
+  return useQuery({
+    queryKey: ['dish-modifiers', dishId, variantId],
+    queryFn: async ({ signal }) => (await api.get<DishModifierConfiguration>(`/dishes/${dishId}/modifiers`, { signal, params: { variantId } })).data,
+  });
+}
+
 export function useActiveOrders() {
   return useQuery({
     queryKey: ['orders', 'active'],
@@ -52,27 +60,34 @@ export function useOrderDetails(id: string | null) {
 export function useCurrentShift(enabled = true) {
   return useQuery({
     queryKey: ['waiter', 'shift', 'current'],
-    queryFn: async () => (await api.get<WaiterShift | null>('/waiter/shifts/current')).data,
+    queryFn: async ({ signal }) => (await api.get<WaiterShift | null>('/staff/shifts/current', { signal })).data || null,
     enabled,
+    refetchInterval: 30_000,
   });
 }
 
 export function useStartShift() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async () => (await api.post<WaiterShift>('/waiter/shifts/start')).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['waiter', 'shift'] }),
+    mutationFn: async () => (await api.post<WaiterShift>('/staff/shifts/start')).data,
+    onSuccess: async (shift) => {
+      await qc.cancelQueries({ queryKey: ['waiter', 'shift', 'current'], exact: true });
+      qc.setQueryData(['waiter', 'shift', 'current'], shift);
+    },
+    onError: () => qc.invalidateQueries({ queryKey: ['waiter', 'shift'] }),
   });
 }
 
 export function useEndShift() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async () => (await api.post<WaiterShift>('/waiter/shifts/end')).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['waiter', 'shift'] });
+    mutationFn: async () => (await api.post<WaiterShift>('/staff/shifts/end')).data,
+    onSuccess: async () => {
+      await qc.cancelQueries({ queryKey: ['waiter', 'shift', 'current'], exact: true });
+      qc.setQueryData(['waiter', 'shift', 'current'], null);
       qc.invalidateQueries({ queryKey: ['orders'] });
     },
+    onError: () => qc.invalidateQueries({ queryKey: ['waiter', 'shift'] }),
   });
 }
 
@@ -95,6 +110,9 @@ function linesToItems(lines: CartLine[]) {
   return lines.map((l) => ({
     dishId: l.dish.id,
     variantId: l.variant?.id,
+    weightGrams: l.weightGrams,
+    modifierSelections: l.modifierSelections?.map(({ optionId, quantity }) => ({ optionId, quantity })),
+    excludedIngredientIds: l.excludedIngredientIds,
     quantity: l.quantity,
     comment: l.comment?.trim() || undefined,
     takeaway: l.takeaway || undefined,
@@ -200,19 +218,50 @@ export function useCancelOrder() {
   });
 }
 
+export function useSplitOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ orderId, ...payload }: {
+      orderId: string;
+      items: { itemId: string; quantity: number }[];
+      expectedUpdatedAt: string;
+      idempotencyKey: string;
+    }) => (await api.post<{ sourceOrder: Order; newOrder: Order }>('/orders/' + orderId + '/split', payload)).data,
+    retry: networkRetry,
+    onSuccess: async ({ sourceOrder, newOrder }) => {
+      const key = ['orders', 'active'];
+      await qc.cancelQueries({ queryKey: key });
+      qc.setQueryData<Order[]>(key, (current = []) => [
+        ...current.filter((order) => order.id !== sourceOrder.id && order.id !== newOrder.id),
+        ...[sourceOrder, newOrder].filter((order) => order.status !== 'paid' && order.status !== 'cancelled'),
+      ]);
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['orders'] });
+      void qc.invalidateQueries({ queryKey: ['halls'] });
+      void qc.invalidateQueries({ queryKey: ['waiter', 'shift'] });
+    },
+  });
+}
+
 export function usePay() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (p: {
       orderId: string;
       method: PaymentMethod;
+      expectedAmount: number;
       cashAmount?: number;
       qrAmount?: number;
+      cardAmount?: number;
+      splitPayments?: { method: Exclude<PaymentMethod, 'mixed'>; amount: number }[];
     }) => (await api.post<Order>('/payments', p)).data,
+    retry: networkRetry,
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['orders'] });
       qc.invalidateQueries({ queryKey: ['halls'] });
       qc.invalidateQueries({ queryKey: ['waiter', 'shift'] });
+      qc.invalidateQueries({ queryKey: ['cash-shifts'] });
     },
   });
 }

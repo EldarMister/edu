@@ -1,13 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { OrderStatus, PaymentMethod, PaymentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { allocateOrderItemCents, netItemAmount, netItemQuantity, netOrderAmount, netPaymentAmount } from '../orders/order-net';
+import { allocateOrderItemCents, amountWithoutDelivery, netItemAmount, netItemQuantity, netOrderAmount, netPaymentAmount } from '../orders/order-net';
 import { StatsQueryDto } from './dto';
 import { SettingsService } from '../settings/settings.service';
 import { warehouseDay } from '../warehouse/report-range';
 import { buildStatisticsReports, statisticsMovementSelect, statisticsOrderSelect } from './statistics-reports';
 
-type StatsPeriod = 'today' | 'week' | 'month' | 'all' | 'custom';
+type StatsPeriod = NonNullable<StatsQueryDto['period']>;
 
 const HOUR = 3_600_000;
 const BISHKEK_OFFSET = 6 * HOUR;
@@ -87,6 +87,7 @@ export class StatisticsService {
           finalAmount: true,
           refundedAmount: true,
           serviceChargeAmount: true,
+          deliveryFee: true,
           paymentMethod: true,
           closedAt: true,
           waiterId: true,
@@ -163,7 +164,7 @@ export class StatisticsService {
     // Проданные напитки: позиции из категории «Напитки» (по названию категории блюда).
     const drinksMap = new Map<string, number>();
     for (const order of currentOrders) {
-      const productPayable = new Prisma.Decimal(order.finalAmount).sub(order.serviceChargeAmount ?? 0);
+      const productPayable = amountWithoutDelivery(order).sub(order.serviceChargeAmount ?? 0);
       const itemPayables = allocateOrderItemCents(Prisma.Decimal.max(0, productPayable), order.items);
       const day = order.closedAt ? warehouseDay(order.closedAt) : null;
       for (const [index, item] of order.items.entries()) {
@@ -237,6 +238,7 @@ export class StatisticsService {
   private async resolveRange(period: StatsPeriod, query: StatsQueryDto) {
     const today = startOfDay();
     if (period === 'today') return { from: today, to: endExclusive(today) };
+    if (period === 'yesterday') return { from: addDays(today, -1), to: today };
     if (period === 'week') return { from: addDays(today, -6), to: endExclusive(today) };
     if (period === 'month') return { from: addDays(today, -29), to: endExclusive(today) };
     if (period === 'custom') {
@@ -267,7 +269,7 @@ export class StatisticsService {
     to: Date,
     period: StatsPeriod,
   ) {
-    if (period === 'today') {
+    if (period === 'today' || period === 'yesterday') {
       const points = Array.from({ length: 24 }, (_, hour) => ({
         label: `${String(hour).padStart(2, '0')}:00`,
         amount: 0,

@@ -1,8 +1,10 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { Prisma, Role } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
+import { hasPermission, resolvePermissions } from '../common/permissions';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PrismaService } from '../prisma/prisma.service';
@@ -10,10 +12,14 @@ import { getCafeId } from '../tenant/tenant-context';
 import { assertWarehousePermission } from './warehouse-permissions';
 import { lockIngredients } from './stock-lock';
 import { postStockMovement } from './stock-posting';
+import { parseStockEffectiveAt } from './stock-effective-time';
+import { replayHistoricalStock } from './historical-stock-replay';
 import { inventoryReversalBlockedReason } from './closed-inventory-period';
 import { purchaseDateRange } from './purchases-query.dto';
 import { assertUnitMatchesType, costFromBase, fromBase, normalizeUnit, toBase, unitLabel } from './units';
 import { getWarehouseBalance, resolveWarehouse } from './warehouse-location';
+import { warehouseDateColumn, warehouseMoneyFormat, warehouseRegisterColumns, warehouseRegisterRows,
+  sendWarehouseWorkbook, WarehouseRegisterExportDto, writeWarehouseRegister, writeWarehouseWorkbook } from './warehouse-register-xlsx';
 
 type Actor = Pick<AuthUser, 'id' | 'name' | 'role' | 'cafeId'> & Partial<Pick<AuthUser, 'permissions'>>;
 const include = { lines: { orderBy: { sortOrder: 'asc' as const } } };
@@ -22,6 +28,17 @@ type Line = Omit<Prisma.ProcessingLineUncheckedCreateInput, 'id' | 'cafeId' | 'd
   quantity: Prisma.Decimal; unitCost: Prisma.Decimal; lineCost: Prisma.Decimal; costSharePercent: Prisma.Decimal;
 };
 const zero = () => new Prisma.Decimal(0);
+const processingRegisterColumns = {
+  date: warehouseDateColumn,
+  inputs: { label: 'Исходные продукты', width: 52 },
+  outputs: { label: 'Полученные продукты', width: 52 },
+  note: { label: 'Комментарий', width: 42 },
+};
+const quantityText = new Intl.NumberFormat('ru', { useGrouping: false, maximumFractionDigits: 6 });
+
+function processingProductSummary(lines: { name: string; quantity: number; unitLabel: string }[]) {
+  return lines.map((line) => `${line.name} · ${quantityText.format(line.quantity)} ${line.unitLabel}`).join(', ');
+}
 function tenant(actor?: Actor) {
   const cafeId = getCafeId();
   if (!cafeId || (actor && actor.cafeId !== cafeId)) throw new BadRequestException('Заведение не назначено');
@@ -42,6 +59,7 @@ class ProcessingRowDto {
 }
 class ProcessingSaveDto {
   @IsOptional() @IsString() @MaxLength(40) date?: string;
+  @IsOptional() @IsString() @MaxLength(40) effectiveAt?: string | null;
   @IsOptional() @IsString() @MaxLength(2000) note?: string;
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ProcessingRowDto) inputs: ProcessingRowDto[];
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ProcessingRowDto) outputs: ProcessingRowDto[];
@@ -57,15 +75,68 @@ export class ProcessingService {
   constructor(private readonly prisma: PrismaService) {}
 
   async list(query: { from?: string; to?: string; warehouseId?: string; search?: string } = {}) {
+    return this.listDocuments(query);
+  }
+
+  private async listDocuments(query: { from?: string; to?: string; warehouseId?: string; search?: string; ids?: string[] }) {
     const cafeId = tenant();
     const period = purchaseDateRange(query.from, query.to);
     const search = query.search?.trim();
-    const rows = await this.prisma.processingDocument.findMany({ where: { cafeId,
+    const rows = await this.prisma.processingDocument.findMany({ where: { cafeId, id: query.ids && { in: query.ids },
       date: period,
       lines: query.warehouseId ? { some: { warehouseId: query.warehouseId } } : undefined,
       OR: search ? [{ note: { contains: search, mode: 'insensitive' } }, { lines: { some: { name: { contains: search, mode: 'insensitive' } } } }] : undefined,
     }, include, orderBy: [{ date: 'desc' }, { id: 'desc' }] });
     return rows.map((row) => this.serialize(row));
+  }
+
+  async registerWorkbook(dto: WarehouseRegisterExportDto) {
+    const columns = warehouseRegisterColumns(dto.columns, processingRegisterColumns);
+    const rows = warehouseRegisterRows(dto.ids, await this.listDocuments({ ids: dto.ids }));
+    return writeWarehouseRegister('Переработки', columns.map((key) => processingRegisterColumns[key]), rows.map((row) => {
+      const cells = {
+        date: row.date,
+        inputs: processingProductSummary(row.inputs),
+        outputs: processingProductSummary(row.outputs),
+        note: row.note,
+      };
+      return columns.map((key) => cells[key]);
+    }));
+  }
+
+  async actWorkbook(id: string, showCosts: boolean) {
+    const document = this.serialize(await this.load(this.prisma, id));
+    const columns = [
+      { label: 'Продукт', width: 40 },
+      { label: 'Склад', width: 26 },
+      { label: 'Количество', width: 16, format: '#,##0.######' },
+      { label: 'Ед. изм.', width: 12 },
+      ...(showCosts ? [
+        { label: 'Себестоимость за единицу', width: 27, format: warehouseMoneyFormat },
+        { label: 'Распределение себестоимости', width: 30, format: '0.####%' },
+        { label: 'Всего', width: 20, format: warehouseMoneyFormat },
+      ] : []),
+    ];
+    const sections = [
+      { name: 'Исходные продукты', lines: document.inputs },
+      { name: 'Полученные продукты', lines: document.outputs },
+    ];
+    return writeWarehouseWorkbook([
+      {
+        name: 'Акт переработки',
+        columns: [{ label: 'Документ', width: 42 }, warehouseDateColumn,
+          { label: 'Комментарий', width: 42 }, ...(showCosts ? [{ label: 'Всего', width: 20, format: warehouseMoneyFormat }] : [])],
+        rows: [[document.id, document.date, document.note, ...(showCosts ? [document.totalCost] : [])]],
+      },
+      ...sections.map(({ name, lines }) => ({
+        name,
+        columns,
+        rows: lines.map((line) => [
+          line.name, line.warehouseName, line.quantity, line.unitLabel,
+          ...(showCosts ? [line.unitCost, line.costSharePercent / 100, line.lineCost] : []),
+        ]),
+      })),
+    ]);
   }
 
   async findOne(id: string) {
@@ -78,6 +149,7 @@ export class ProcessingService {
     const cafeId = tenant(actor);
     assertWarehousePermission(actor, 'warehouseProduce');
     const requestKey = dto.requestKey?.trim() || null;
+    const effectiveAt = parseStockEffectiveAt(dto.effectiveAt);
     return this.prisma.$transaction(async (tx) => {
       if (requestKey) {
         await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${`processing:${cafeId}:${requestKey}`}))) AS request_lock`;
@@ -87,7 +159,9 @@ export class ProcessingService {
           // revalue its already posted historical lines at today's average cost.
           const incoming = this.fingerprintInput(dto);
           const saved = this.fingerprint(existing.lines);
-          if (incoming !== saved || (dto.note?.trim() || null) !== existing.note || (dto.date && dateValue(dto.date).getTime() !== existing.date.getTime())) {
+          if (incoming !== saved || (dto.note?.trim() || null) !== existing.note
+            || effectiveAt?.getTime() !== existing.effectiveAt?.getTime()
+            || (!effectiveAt && dto.date && dateValue(dto.date).getTime() !== existing.date.getTime())) {
             throw new ConflictException('Этот запрос уже использован для другой переработки');
           }
           return this.serialize(existing);
@@ -95,7 +169,8 @@ export class ProcessingService {
       }
       const rows = await this.normalize(tx, dto);
       const valued = await this.value(tx, rows, dto.complete === true);
-      const created = await tx.processingDocument.create({ data: { cafeId, requestKey, date: dateValue(dto.date), note: dto.note?.trim() || null,
+      const created = await tx.processingDocument.create({ data: { cafeId, requestKey,
+        date: effectiveAt ?? dateValue(dto.date), effectiveAt, note: dto.note?.trim() || null,
         createdById: actor.id, createdByName: actor.name, totalCost: valued.totalCost, hasUnknownCost: valued.hasUnknownCost,
       } });
       if (rows.length) await tx.processingLine.createMany({ data: rows.map((line) => ({ ...line, cafeId, documentId: created.id })) });
@@ -110,12 +185,16 @@ export class ProcessingService {
       const current = await this.load(tx, id, true);
       this.revision(current, dto.revision);
       if (current.status !== 'draft') throw new ConflictException('Проведённая переработка неизменяема. Создайте обратную операцию');
+      const effectiveAt = parseStockEffectiveAt(dto.effectiveAt);
+      const stockDate = effectiveAt === undefined ? current.effectiveAt : effectiveAt;
+      const clearedDate = effectiveAt === null && !!current.effectiveAt;
+      const date = stockDate ?? (dto.date || clearedDate ? dateValue(dto.date) : undefined);
       const rows = await this.normalize(tx, dto);
       const valued = await this.value(tx, rows, false);
       await tx.processingLine.deleteMany({ where: { documentId: id, cafeId: current.cafeId } });
       if (rows.length) await tx.processingLine.createMany({ data: rows.map((line) => ({ ...line, cafeId: current.cafeId, documentId: id })) });
       const saved = await tx.processingDocument.update({ where: { id, cafeId: current.cafeId }, data: {
-        date: dto.date ? dateValue(dto.date) : undefined, note: dto.note?.trim() || null,
+        date, effectiveAt, note: dto.note?.trim() || null,
         revision: { increment: 1 }, totalCost: valued.totalCost, hasUnknownCost: valued.hasUnknownCost,
       }, include });
       return this.serialize(dto.complete ? await this.postWithin(tx, actor, saved) : saved);
@@ -167,28 +246,42 @@ export class ProcessingService {
     if (current.status !== 'draft') throw new ConflictException('Переработка уже проведена или отменена');
     if (current.date.getTime() > Date.now()) throw new BadRequestException('Дата и время переработки не могут быть в будущем. Сохраните черновик или измените дату');
     await lockIngredients(tx, current.lines.map((line) => line.ingredientId));
+    const { cafeId, effectiveAt } = current;
+    const recordedAt = new Date();
+    const insertedMovementIds: string[] = [];
     const rows: Line[] = current.lines.map(({ id: _id, cafeId: _cafeId, documentId: _documentId, ...line }) => ({ ...line }));
     const valued = await this.value(tx, rows, true);
     for (let index = 0; index < rows.length; index++) {
       const row = rows[index], warehouse = await resolveWarehouse(tx, row.warehouseId);
       await tx.processingLine.update({ where: { id: current.lines[index].id }, data: { unitCost: row.unitCost, lineCost: row.lineCost, costSharePercent: row.costSharePercent, costKnown: row.costKnown } });
-      await postStockMovement(tx, { ingredientId: row.ingredientId, warehouse, change: row.direction === 'input' ? row.quantity.negated() : row.quantity,
+      const { movement } = await postStockMovement(tx, { ingredientId: row.ingredientId, warehouse, change: row.direction === 'input' ? row.quantity.negated() : row.quantity,
         cost: row.unitCost, costKnown: row.costKnown, value: row.direction === 'output' ? row.lineCost : undefined,
         valuation: row.direction === 'output' ? 'average' : 'preserve',
-        movement: { type: 'processing', sourceType: 'processing', sourceId: current.id, actorId: actor.id, actorName: actor.name,
+        allowNegative: effectiveAt ? true : undefined,
+        movement: { ...(effectiveAt ? { createdAt: effectiveAt, recordedAt } : {}),
+          type: 'processing', sourceType: 'processing', sourceId: current.id, actorId: actor.id, actorName: actor.name,
           reason: 'processing', comment: current.note ?? 'Переработка', recipeSnapshot: { direction: row.direction, processingLineId: current.lines[index].id,
             costSharePercent: Number(row.costSharePercent), costKnown: row.costKnown === true } },
       });
+      if (effectiveAt) insertedMovementIds.push(movement.id);
     }
-    return tx.processingDocument.update({ where: { id: current.id, cafeId: current.cafeId }, data: {
-      status: 'posted', postedAt: new Date(), postedById: actor.id, postedByName: actor.name, revision: { increment: 1 },
+    const posted = await tx.processingDocument.update({ where: { id: current.id, cafeId }, data: {
+      status: 'posted', postedAt: effectiveAt ? recordedAt : new Date(), postedById: actor.id, postedByName: actor.name, revision: { increment: 1 },
       totalCost: valued.totalCost, hasUnknownCost: valued.hasUnknownCost,
     }, include });
+    if (!effectiveAt) return posted;
+    await replayHistoricalStock(tx, { cafeId, effectiveAt, insertedMovementIds });
+    await tx.auditLog.create({ data: { cafeId, userId: actor.id, userName: actor.name, userRole: actor.role,
+      actionType: 'WAREHOUSE_PROCESSING_POSTED_RETROSPECTIVELY', entityType: 'PROCESSING_DOCUMENT', entityId: current.id,
+      description: 'Переработка проведена с пересчётом себестоимости',
+      metadata: { effectiveAt: effectiveAt.toISOString(), recordedAt: recordedAt.toISOString(), movementIds: insertedMovementIds },
+    } });
+    return this.load(tx, posted.id);
   }
 
   private reversalBlockedReason(tx: Prisma.TransactionClient, document: Document) {
     if (document.status !== 'posted' || !document.postedAt) return Promise.resolve(null);
-    return inventoryReversalBlockedReason(tx, document.cafeId, document.postedAt, document.lines);
+    return inventoryReversalBlockedReason(tx, document.cafeId, document.effectiveAt ?? document.postedAt, document.lines);
   }
 
   private async normalize(tx: Prisma.TransactionClient, dto: ProcessingSaveDto): Promise<Line[]> {
@@ -283,6 +376,17 @@ class ProcessingController {
   constructor(private readonly processing: ProcessingService) {}
   @Get() list(@Query() query: { from?: string; to?: string; warehouseId?: string; search?: string }) { return this.processing.list(query); }
   @Get(':id') one(@Param('id') id: string) { return this.processing.findOne(id); }
+  @Post('register.xlsx')
+  @RequirePermission('actions.exportReports')
+  async exportRegister(@Body() dto: WarehouseRegisterExportDto, @Res() response: Response) {
+    sendWarehouseWorkbook(response, await this.processing.registerWorkbook(dto), 'processing-register.xlsx');
+  }
+  @Get(':id/act.xlsx')
+  @RequirePermission('actions.exportReports')
+  async exportAct(@CurrentUser() user: AuthUser, @Param('id') id: string, @Res() response: Response) {
+    const showCosts = hasPermission(resolvePermissions(user.role as Role, user.permissions), 'actions.warehouseCosts');
+    sendWarehouseWorkbook(response, await this.processing.actWorkbook(id, showCosts), 'processing-act.xlsx');
+  }
   @Post() @RequirePermission('actions.warehouseProduce') create(@CurrentUser() actor: AuthUser, @Body() dto: ProcessingSaveDto) { return this.processing.create(actor, dto); }
   @Patch(':id') @RequirePermission('actions.warehouseProduce') update(@CurrentUser() actor: AuthUser, @Param('id') id: string, @Body() dto: ProcessingSaveDto) { return this.processing.update(actor, id, dto); }
   @Post(':id/post') @RequirePermission('actions.warehouseProduce') post(@CurrentUser() actor: AuthUser, @Param('id') id: string, @Body() dto: RevisionDto) { return this.processing.post(actor, id, dto.revision); }

@@ -39,16 +39,23 @@ export function useWaiterCabinet(period: 'day' | 'week' | 'month' = 'week') {
   });
 }
 
-export function useWaiterOrderHistory(enabled: boolean) {
+export type ArchiveFilter = 'all' | 'cash' | 'card' | 'qr' | 'refunds';
+
+type ArchiveOrder = CabinetRecentOrder & {
+  closedAt?: string | null;
+  items?: Pick<Order['items'][number], 'dishNameSnapshot' | 'dishVariantNameSnapshot'>[];
+};
+
+export function useWaiterOrderHistory(filter: ArchiveFilter, { dateFrom, dateTo }: { dateFrom?: string; dateTo?: string }) {
+  const period = dateFrom && dateTo ? 'custom' : 'all';
   return useInfiniteQuery({
-    queryKey: ['orders', 'waiter-history'],
+    queryKey: ['orders', 'waiter-history', filter, dateFrom, dateTo],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => (await api.get<{
-      items: CabinetRecentOrder[];
+      items: ArchiveOrder[];
       nextCursor: string | null;
-    }>('/orders/history', { params: { cursor: pageParam }, signal })).data,
+    }>('/orders/history', { params: { cursor: pageParam, filter, period, dateFrom, dateTo }, signal })).data,
     getNextPageParam: (page) => page.nextCursor,
-    enabled,
   });
 }
 
@@ -92,6 +99,7 @@ export function useCurrentShift(enabled = true) {
   return useQuery({
     queryKey: ['waiter', 'shift', 'current'],
     enabled,
+    refetchInterval: (query) => query.state.data ? false : 10_000,
     queryFn: async () => (await api.get<WaiterShift | null>('/waiter/shifts/current')).data,
   });
 }
@@ -144,7 +152,7 @@ export function useTransferTable() {
 export function useStartShift() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async () => (await api.post<WaiterShift>('/waiter/shifts/start')).data,
+    mutationFn: async () => (await api.post<WaiterShift | null>('/waiter/shifts/start?awaitApproval=true')).data || null,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['waiter', 'shift'] });
     },
@@ -187,9 +195,7 @@ function linesToItems(lines: CartLine[]) {
 }
 
 export interface DeliveryDetails {
-  customerName: string;
-  customerPhone: string;
-  deliveryAddress: string;
+  type: 'delivery';
 }
 
 type OrderDestination = { tableId: string; delivery?: never } | { tableId?: never; delivery: DeliveryDetails };
@@ -216,6 +222,21 @@ export function useCreateOrder() {
       qc.invalidateQueries({ queryKey: ['orders'] });
       qc.invalidateQueries({ queryKey: ['halls'] });
       qc.invalidateQueries({ queryKey: ['waiter', 'shift'] });
+    },
+  });
+}
+
+export function useUpdateOrderFulfillment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ orderId, ...payload }: OrderDestination & {
+      orderId: string; expectedUpdatedAt: string; comment?: string;
+    }) => (await api.patch<Order>(`/orders/${orderId}/fulfillment`, payload)).data,
+    onSuccess: (updated) => qc.setQueryData<Order[]>(['orders', 'active'], (orders) =>
+      orders?.map((order) => order.id === updated.id ? updated : order)),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['orders'] });
+      void qc.invalidateQueries({ queryKey: ['halls'] });
     },
   });
 }

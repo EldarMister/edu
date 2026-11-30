@@ -17,6 +17,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Role, DiscountType, TableStatus, OrderStatus } from '@prisma/client';
+import { TablePlanEditDto } from './floor-plan.dto';
 
 // ---------- Залы ----------
 export class CreateHallDto {
@@ -56,6 +57,9 @@ export class CreateTableDto {
 
   @IsInt() @Min(1) @Max(2147483647)
   seats: number;
+
+  @IsOptional() @ValidateNested() @Type(() => TablePlanEditDto)
+  placement?: TablePlanEditDto;
 }
 export class UpdateTableDto {
   @IsOptional() @IsString()
@@ -75,13 +79,27 @@ export class UpdateTableDto {
 
   @IsOptional() @IsEnum(TableStatus)
   status?: TableStatus;
+
+  @IsOptional() @ValidateNested() @Type(() => TablePlanEditDto)
+  placement?: TablePlanEditDto;
 }
 
 // ---------- Категории ----------
-export class CreateCategoryDto {
+class CategorySettingsDto {
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
+  parentId?: string | null;
+
+  @IsOptional() @IsIn(['inherit', 'none', 'explicit'])
+  taxMode?: 'inherit' | 'none' | 'explicit';
+
   @IsOptional() @IsUUID()
   taxId?: string | null;
 
+  @IsOptional() @IsString() @MaxLength(1500000)
+  imageUrl?: string;
+}
+
+export class CreateCategoryDto extends CategorySettingsDto {
   @IsString() @IsNotEmpty() @MaxLength(60)
   name: string;
 
@@ -91,12 +109,9 @@ export class CreateCategoryDto {
   @IsOptional() @IsString() @MaxLength(64)
   prepStation?: string;
 }
-export class UpdateCategoryDto {
+export class UpdateCategoryDto extends CategorySettingsDto {
   @IsOptional() @IsInt() @Min(1)
   position?: number;
-
-  @IsOptional() @IsUUID()
-  taxId?: string | null;
 
   @IsOptional() @IsString() @MaxLength(60)
   name?: string;
@@ -114,7 +129,7 @@ export class UpdateCategoryDto {
 /** Удаление категории: что сделать с блюдами внутри. */
 export class DeleteCategoryDto {
   // move — перенести блюда в другую категорию; delete — удалить вместе с блюдами.
-  @IsOptional() @IsString()
+  @IsOptional() @IsIn(['move', 'delete'])
   strategy?: 'move' | 'delete';
 
   @IsOptional() @IsString()
@@ -430,12 +445,21 @@ export class UpdateShiftHistoryDto {
 
   @IsOptional() @IsString()
   endedAt?: string | null;
+
+  @IsOptional() @IsString() @MaxLength(40)
+  expectedUpdatedAt?: string;
+
+  @IsOptional() @IsString() @MaxLength(500)
+  reason?: string;
 }
 
 // ---------- Заказы (фильтр/пагинация) ----------
 export class OrderQueryDto {
   @IsOptional() @IsString()
   tab?: 'all' | 'active' | 'paid' | 'cancelled';
+
+  @IsOptional() @IsIn(['dine_in', 'delivery', 'pickup'])
+  orderType?: 'dine_in' | 'delivery' | 'pickup';
 
   @IsOptional() @IsString()
   search?: string;
@@ -452,9 +476,15 @@ export class OrderQueryDto {
   @IsOptional() @IsString()
   dateTo?: string;
 
+  @IsOptional() @IsIn(['closed'])
+  dateField?: 'closed';
+
   // Фильтр по способу оплаты (qr|cash|card|mixed).
   @IsOptional() @IsString()
   paymentMethod?: string;
+
+  @IsOptional() @IsIn(['with', 'without'])
+  comments?: 'with' | 'without';
 
   // Фильтр по официанту.
   @IsOptional() @IsString()
@@ -465,6 +495,11 @@ export class OrderQueryDto {
 
   @IsOptional() @Type(() => Number) @IsInt() @Min(1)
   pageSize?: number;
+}
+
+export class OrderExportQueryDto extends OrderQueryDto {
+  @IsOptional() @IsIn(['true', 'false'])
+  includeDetails?: 'true' | 'false';
 }
 
 export class UpdateOrderStatusDto {
@@ -478,7 +513,7 @@ export class UpdateOrderStatusDto {
 // ---------- Статистика ----------
 export class StatsQueryDto {
   @IsOptional() @IsString()
-  period?: 'today' | 'week' | 'month' | 'all' | 'custom';
+  period?: 'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom';
 
   @IsOptional() @IsString()
   from?: string;

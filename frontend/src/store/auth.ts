@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { queryClient } from '@/lib/queryClient';
+import { unlinkNativePush } from '@/lib/native-shell';
+import { workspaceForPath } from '@/lib/workspaces';
 import type { AuthUser } from '@/types';
 
 interface AuthState {
@@ -55,6 +57,10 @@ export const useAuth = create<AuthState>()(
       accessToken: null,
       refreshToken: null,
       setSession: ({ user, accessToken, refreshToken }) => {
+        const previous = get();
+        if (previous.user && previous.user.id !== user.id && previous.accessToken) {
+          unlinkNativePush(previous.user.id, previous.accessToken, workspaceForPath(window.location.pathname, previous.user));
+        }
         const session = { user, accessToken, refreshToken };
         queryClient.clear();
         set(session);
@@ -79,6 +85,10 @@ export const useAuth = create<AuthState>()(
         }
       },
       logout: () => {
+        const previous = get();
+        if (previous.user && previous.accessToken) {
+          unlinkNativePush(previous.user.id, previous.accessToken, workspaceForPath(window.location.pathname, previous.user));
+        }
         // Чистим React Query кэш, чтобы при логине другого пользователя на этом же
         // устройстве не «мигали» чужие данные (мультитенантная гигиена).
         queryClient.clear();

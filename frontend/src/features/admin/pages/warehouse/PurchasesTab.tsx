@@ -4,8 +4,11 @@ import { EditorPage, useEditorDirty } from './EditorPage';
 import { Select } from '@/components/Select';
 import { Spinner } from '@/components/Spinner';
 import { apiError } from '@/lib/api';
+import { printReport } from '@/lib/report-output';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
+import { IconPrinter } from '../../components/icons';
+import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { useStockDocuments } from './stock-documents-api';
 import { useSuppliers } from './settings-api';
 import { usePackages } from './extended-api';
@@ -13,6 +16,10 @@ import { DocumentField, DocumentFooter } from './WarehouseUi';
 import { DocumentProductPicker } from './DocumentProductPicker';
 import { focusDocumentInput } from './document-focus';
 import { StockOperationDateField } from './StockOperationDateField';
+import { PurchaseSettlementPanel } from './PurchaseSettlementPanel';
+import { SupplierForm } from './SupplierForm';
+import { PurchaseInvoiceImport } from './PurchaseInvoiceImport';
+import { invoiceRows, invoiceSupplierMatch, invoiceUnit, type InvoiceLine, type InvoicePreview } from './invoice-import-values';
 import { inventoryLocalTime, inventoryTimeDisplay, inventoryTimingError, inventoryTimingFor, inventoryTimingValue } from './inventory-time';
 import './document-workspace.css';
 import './inventory-workspace.css';
@@ -22,6 +29,7 @@ import {
   usePurchase,
   usePurchaseMutations,
   useLastPurchasePrices,
+  usePurchaseTaxOptions,
   purchaseNumber,
   type Purchase,
   type WarehouseLocation,
@@ -35,6 +43,7 @@ import {
   purchasePriceFromTotal,
   purchaseRowTotal,
   purchaseRowTotalText,
+  purchaseTaxTotal,
   purchaseUnitFactor,
   roundPurchaseMoney,
   roundPurchaseQuantity,
@@ -49,7 +58,10 @@ export function PurchaseModal({
   onClose,
   onReturn,
   onOpenDocument,
+  onProcessPayment,
+  openPayment = false,
   edit = false,
+  importInvoice = false,
 }: {
   id?: string;
   warehouseId: string;
@@ -57,13 +69,16 @@ export function PurchaseModal({
   onClose: () => void;
   onReturn?: (id: string, warehouseId: string) => void;
   onOpenDocument?: (id: string) => void;
+  onProcessPayment?: (id: string) => void;
+  openPayment?: boolean;
   edit?: boolean;
+  importInvoice?: boolean;
 }) {
   const query = usePurchase(id ?? null);
   const permissions = usePermissions();
   const [requestedCorrection, setCorrecting] = useState(edit);
   const correcting = requestedCorrection && query.data?.status === 'completed' &&
-    permissions.canAction('warehouseReceive') && permissions.canAction('warehouseCosts');
+    permissions.canEditSection('warehouse') && permissions.canAction('warehouseReceive') && permissions.canAction('warehouseCosts');
   return (
     <EditorPage
       open
@@ -92,7 +107,10 @@ export function PurchaseModal({
           onClose={onClose}
           onReturn={onReturn}
           onOpenDocument={onOpenDocument}
+          onProcessPayment={onProcessPayment}
+          openPayment={openPayment}
           correcting={correcting}
+          importInvoice={importInvoice}
           onCorrecting={setCorrecting}
         />
       )}
@@ -100,7 +118,9 @@ export function PurchaseModal({
   );
 }
 
-type Row = PurchaseRowValues & { key: string; ingredientId: string; unit: string };
+type Row = PurchaseRowValues & { key: string; ingredientId: string; unit: string; taxId?: string | null;
+  invoiceFiles?: string[];
+  sourceName?: string; sourceUnit?: string; sourcePrice?: number | null; sourceTax?: InvoiceLine['tax']; taxReview?: boolean };
 const priceChangeFormatter = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 const emptyRow = (): Row => ({
   key: crypto.randomUUID(),
@@ -116,8 +136,11 @@ function PurchaseForm({
   onClose,
   onReturn,
   onOpenDocument,
+  onProcessPayment,
+  openPayment,
   correcting,
   onCorrecting,
+  importInvoice,
 }: {
   purchase?: Purchase;
   warehouseId: string;
@@ -125,30 +148,42 @@ function PurchaseForm({
   onClose: () => void;
   onReturn?: (id: string, warehouseId: string) => void;
   onOpenDocument?: (id: string) => void;
+  onProcessPayment?: (id: string) => void;
+  openPayment: boolean;
   correcting: boolean;
   onCorrecting: (value: boolean) => void;
+  importInvoice: boolean;
 }) {
   const purchaseSnapshot = useRef(latestPurchase).current;
   const purchase = !correcting && latestPurchase?.status === 'completed' ? latestPurchase : purchaseSnapshot;
-  const { can } = usePermissions();
+  const { can, canEditSection } = usePermissions();
   const costs = can('actions.warehouseCosts');
+  const canReceive = canEditSection('warehouse') && can('actions.warehouseReceive') && costs;
+  const canCreateSupplier = canEditSection('warehouse') && can('actions.warehouseSettings');
   const [requestKey] = useState(() => crypto.randomUUID());
   const [location, setLocation] = useState(purchase?.warehouseId ?? warehouseId);
   const suppliers = useSuppliers();
-  const [supplier, setSupplier] = useState(purchase?.supplier ?? '');
+  const noSupplier = { id: '', name: 'Без поставщика' };
+  const originalSupplier = purchase && (purchase.supplierId || (purchase.supplier && purchase.supplier !== noSupplier.name))
+    ? { id: purchase.supplierId ?? 'legacy-supplier', name: purchase.supplier }
+    : noSupplier;
+  const [supplier, setSupplier] = useState(originalSupplier);
+  const [newSupplierName, setNewSupplierName] = useState<string>();
+  const supplierOptions = [noSupplier, ...(suppliers.data ?? [])];
+  if (!supplierOptions.some(({ id }) => id === originalSupplier.id)) supplierOptions.push(originalSupplier);
   const [initialOperationAt] = useState(() => purchase?.effectiveAt ?? purchase?.postedAt ?? new Date().toISOString());
   const [date, setDate] = useState(() => inventoryLocalTime(purchase?.date ?? initialOperationAt));
   const [separateInvoiceDate, setSeparateInvoiceDate] = useState(() => !!purchase && inventoryLocalTime(purchase.date) !== inventoryLocalTime(initialOperationAt));
   const [dateValid, setDateValid] = useState(true);
   const [timing, setTiming] = useState(() => inventoryTimingFor(purchase ? purchase.effectiveAt ?? purchase.postedAt : initialOperationAt));
   const [timingValid, setTimingValid] = useState(true);
-  const [focusedPrice, setFocusedPrice] = useState<string | null>(null);
   const packages = usePackages();
   const [rows, setRows] = useState<Row[]>(
     () =>
       purchase?.items?.map((item) => ({
         key: item.id,
         ingredientId: item.ingredientId,
+        taxId: item.taxId ?? null,
         quantity: String(item.quantity),
         unit: item.packageId ? `package:${item.packageId}` : item.unitCode,
         price: item.purchasePrice == null ? '' : String(item.purchasePrice),
@@ -159,14 +194,23 @@ function PurchaseForm({
   const [discountVisible, setDiscountVisible] = useState(Number(purchase?.discount ?? 0) > 0);
   const [note, setNote] = useState(purchase?.note ?? '');
   const [error, setError] = useState('');
+  const [readingInvoice, setReadingInvoice] = useState(false);
+  const [imported, setImported] = useState<{ filename: string; preview: InvoicePreview; entireInvoice: boolean }>();
   const [validationAttempt, setValidationAttempt] = useState(0);
   const formRef = useRef<HTMLDivElement>(null);
   const formId = useId();
   const mutations = usePurchaseMutations();
   const ingredients = useIngredients('', location);
   const byId = new Map((ingredients.data ?? []).map((item) => [item.id, item]));
-  const editable = can('actions.warehouseReceive') && costs && (!purchase || purchase.status === 'draft' || correcting);
+  const editable = canReceive && (!purchase || purchase.status === 'draft' || correcting);
   const stockEditable = editable && (purchase?.status !== 'completed' || purchase.canCorrectStock === true);
+  const taxOptions = usePurchaseTaxOptions(stockEditable);
+  const showTax = !!taxOptions.data?.length || !!purchase?.items?.some(item => item.taxId) || rows.some(row => row.sourceTax);
+  function rateFor(row: Row) {
+    if (!row.taxId) return 0;
+    const saved = purchase?.items?.find(item => item.id === row.key && item.ingredientId === row.ingredientId && item.taxId === row.taxId);
+    return saved?.taxRate ?? Number(taxOptions.data?.find(tax => tax.id === row.taxId)?.rate ?? 0);
+  }
   const historicalCorrection = correcting && purchase?.historicalStockCorrection === true;
   const compositionEditable = stockEditable && !historicalCorrection;
   const timingEditable = editable && (!purchase || purchase.status === 'draft');
@@ -176,13 +220,14 @@ function PurchaseForm({
   const signature = JSON.stringify({ location, supplier, date, separateInvoiceDate, timing, rows, discount, note });
   const initialSignature = useRef(signature);
   const { markSaved } = useEditorDirty(editable && (signature !== initialSignature.current || !dateValid || !timingReady));
-  const previousPriceBefore = correcting ? purchase?.effectiveAt ?? purchase?.date : effectiveAt ?? undefined;
+  const previousPriceBefore = correcting ? purchase?.effectiveAt ?? purchase?.date : effectiveAt ??
+    (separateInvoiceDate ? inventoryTimingValue({ mode: 'past', local: date }, purchase?.date ?? initialOperationAt) ?? undefined : undefined);
   const previousPriceItems = stockEditable && timingReady && location ? rows.map((row) => row.ingredientId) : [];
   const lastPrices = useLastPurchasePrices(previousPriceItems, location, purchase?.id, previousPriceBefore);
   const returns = useStockDocuments(purchase?.warehouseId ?? undefined, 'supplier_return');
   const linkedReturns = (returns.data ?? []).filter((document) => document.sourcePurchaseId === purchase?.id);
   const catalogReady = ingredients.isSuccess && packages.isSuccess;
-  const busy =
+  const busy = readingInvoice ||
     mutations.create.isPending ||
     mutations.update.isPending ||
     mutations.complete.isPending ||
@@ -190,16 +235,19 @@ function PurchaseForm({
   const subtotal = roundPurchaseMoney(rows.reduce((sum, row) => sum + purchaseRowTotal(row), 0));
   const discountInput = Number(discount || 0);
   const discountAmount = roundPurchaseMoney(discountInput);
-  const total = !stockEditable && purchase ? purchase.totalAmount : roundPurchaseMoney(subtotal - discountAmount);
-  const enteredRows = rows.filter((row) => row.ingredientId || row.quantity || row.price || row.total);
-  const supplierError = supplier.trim() ? '' : 'Укажите поставщика.';
+  const taxTotal = !stockEditable && purchase ? roundPurchaseMoney((purchase.items ?? []).reduce((sum, item) => sum + (item.taxAmount ?? 0), 0))
+    : purchaseTaxTotal(rows.map(row => ({ amount: purchaseRowTotal(row), rate: rateFor(row) })), discountAmount);
+  const total = !stockEditable && purchase ? purchase.totalAmount : roundPurchaseMoney(subtotal - discountAmount + taxTotal);
+  const enteredRows = rows.filter((row) => row.ingredientId || row.quantity || row.price || row.total || row.sourceName);
   const locationError = location ? '' : 'Выберите склад.';
   const discountError = !Number.isFinite(discountInput) || discountInput < 0 || discountAmount > subtotal
     ? 'Скидка должна быть от 0 до суммы товаров.' : '';
-  const rowErrors = new Map<string, { product?: string; quantity?: string; price?: string; total?: string }>();
+  const rowErrors = new Map<string, { product?: string; unit?: string; quantity?: string; price?: string; total?: string; tax?: string }>();
   for (const row of enteredRows) {
-    const issues: { product?: string; quantity?: string; price?: string; total?: string } = {};
+    const issues: { product?: string; unit?: string; quantity?: string; price?: string; total?: string; tax?: string } = {};
+    if (row.taxReview) issues.tax = 'Сверьте налог с накладной и выберите ставку.';
     if (!row.ingredientId) issues.product = 'Выберите продукт.';
+    if (row.ingredientId && !row.unit) issues.unit = 'Укажите единицу из накладной.';
     if (!Number.isFinite(Number(row.quantity)) || !(roundPurchaseQuantity(Number(row.quantity)) > 0))
       issues.quantity = 'Введите количество больше нуля.';
     if (!(row.total ?? row.price).trim() || !Number.isFinite(Number(row.total ?? row.price)) ||
@@ -219,7 +267,9 @@ function PurchaseForm({
     setRows((current) => {
       const index = current.findIndex((row) => row.key === key);
       if (index < 0) return current;
-      const selected = selectPurchaseProduct(current[index], item);
+      const source = current[index];
+      const selected = source.sourceName ? { ...source, ingredientId: item.id, unit: invoiceUnit(source.sourceUnit ?? '', item) }
+        : selectPurchaseProduct(source, item);
       return selected === current[index]
         ? current
         : current.map((row, rowIndex) => rowIndex === index ? selected : row);
@@ -228,25 +278,102 @@ function PurchaseForm({
   function update(key: string, patch: Partial<Row>) {
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   }
+  function selectTax(row: Row, taxId: string) {
+    const change: Partial<Row> = { taxId: taxId || null, taxReview: false };
+    if (row.taxReview && row.sourceTax?.totalWithTax != null && !row.price && row.total == null) {
+      const rate = Number(taxOptions.data?.find(tax => tax.id === taxId)?.rate ?? 0);
+      change.total = String(roundPurchaseMoney(row.sourceTax.totalWithTax / (1 + rate / 100)));
+      change.price = purchasePriceFromTotal(row.quantity, change.total);
+    }
+    update(row.key, change);
+  }
   function changeUnit(row: Row, unit: string) {
+    if (!row.unit && row.sourceName) {
+      update(row.key, { unit });
+      return;
+    }
     const item = byId.get(row.ingredientId);
     const original = purchase?.items?.find((entry) => entry.id === row.key && entry.ingredientId === row.ingredientId);
-    update(row.key, {
-      unit,
-      price: convertPurchasePrice(
-        row.price,
-        purchaseUnitFactor(row.unit, item, packages.data, original),
-        purchaseUnitFactor(unit, item, packages.data, original),
-      ),
-      total: undefined,
-    });
+    const fromFactor = purchaseUnitFactor(row.unit, item, packages.data, original);
+    const toFactor = purchaseUnitFactor(unit, item, packages.data, original);
+    const price = convertPurchasePrice(row.price, fromFactor, toFactor);
+    const count = Number(row.quantity);
+    if (row.sourceName && fromFactor && toFactor && Number.isFinite(count) && count > 0) {
+      // A different unit for a recognized invoice line must keep the amount of stock unchanged.
+      const exact = count * fromFactor / toFactor;
+      const converted = roundPurchaseQuantity(exact);
+      if (!(converted > 0) || Math.abs(exact - converted) > 1e-9) {
+        setError('Для этой фасовки количество из накладной пришлось бы округлить. Выберите другую единицу.');
+        return;
+      }
+      const amount = (row.total ?? row.price).trim() && Number(row.total ?? row.price) >= 0
+        ? purchaseRowTotalText(row) : undefined;
+      const quantity = String(converted);
+      setError('');
+      update(row.key, { unit, quantity, price: amount == null ? price : purchasePriceFromTotal(quantity, amount), total: amount });
+      return;
+    }
+    update(row.key, { unit, price, total: undefined });
   }
-  async function save(complete: boolean) {
+  function addInvoice(preview: InvoicePreview, filename: string, fileIds: string[]) {
+    const added = invoiceRows(preview.lines, ingredients.data ?? [], taxOptions.data)
+      .map(row => ({ ...row, invoiceFiles: fileIds }));
+    setRows(current => [...current.filter(row => row.ingredientId || row.quantity || row.price || row.total || row.sourceName), ...added]);
+    const knownSupplier = invoiceSupplierMatch(preview.supplier, suppliers.data ?? []);
+    if (!supplier.id && knownSupplier) setSupplier({ id: knownSupplier.id, name: knownSupplier.name });
+    if (!separateInvoiceDate && preview.invoiceDate) {
+      setSeparateInvoiceDate(true);
+      setDate(preview.invoiceDate + 'T' + date.slice(11));
+      setDateValid(true);
+    }
+    setImported({ filename, preview, entireInvoice: enteredRows.length === 0 });
+    setError('');
+  }
+  function printSupply() {
+    const title = purchase ? `Поставка ${purchaseNumber(purchase.number)}${editable ? ' · черновик печати' : ''}` : 'Новая поставка · черновик печати';
+    const operationDate = effectiveAt ?? purchase?.effectiveAt ?? purchase?.postedAt ?? purchase?.date ?? initialOperationAt;
+    const locationName = locations.find((entry) => entry.id === location)?.name ?? '—';
+    const caption = `${inventoryTimeDisplay(operationDate)} · ${locationName} · ${supplier.name}`;
+    const previewHasDiscount = stockEditable && discountAmount > 0;
+    const headings = ['Наименование', 'Фасовка', 'Количество', 'Цена за единицу',
+      previewHasDiscount ? 'Сумма до скидки без налога' : 'Сумма без налога',
+      ...(showTax ? ['Налог', ...(!previewHasDiscount ? ['Сумма с налогом'] : [])] : [])];
+    const data = enteredRows.map((row) => {
+      const item = byId.get(row.ingredientId);
+      const original = purchase?.items?.find((entry) => entry.id === row.key && entry.ingredientId === row.ingredientId);
+      const pack = packages.data?.find((entry) => row.unit === `package:${entry.id}`);
+      const customPack = row.unit.startsWith('pack:') ? item?.purchaseUnits?.[Number(row.unit.slice(5))]?.name ?? item?.purchaseUnit : undefined;
+      const savedPack = original?.packageId && row.unit === `package:${original.packageId}` ? original.packageName : undefined;
+      const unit = savedPack || pack?.name || customPack || (row.unit ? unitLabel(row.unit as UnitCode) : '—');
+      const amount = !stockEditable && original ? original.total : purchaseRowTotal(row);
+      const rate = rateFor(row);
+      const tax = !stockEditable && original ? original.taxAmount ?? 0 : roundPurchaseMoney(amount * rate / 100);
+      const taxName = original?.taxId === row.taxId ? original?.taxName : taxOptions.data?.find((entry) => entry.id === row.taxId)?.name;
+      return [
+        original?.ingredientName ?? item?.name ?? row.sourceName ?? '—', unit,
+        Number(row.quantity).toLocaleString('ru-RU', { maximumFractionDigits: 3 }),
+        formatPurchaseUnitPrice(row.price), balanceMoney(amount),
+        ...(showTax ? [row.taxId ? `${rate}%${taxName ? ` (${taxName})` : ''}` : 'Без налога',
+          ...(!previewHasDiscount ? [balanceMoney(roundPurchaseMoney(amount + tax))] : [])] : []),
+      ];
+    });
+    const summary = [
+      discountAmount > 0 ? `Скидка — ${balanceMoney(discountAmount)}` : '',
+      showTax ? `Налог — ${balanceMoney(taxTotal)}` : '',
+      `Итого — ${balanceMoney(total)}`,
+      !editable && purchase?.debtAmount != null ? `К оплате — ${balanceMoney(purchase.debtAmount)}` : '',
+      note.trim(),
+    ].filter(Boolean).join('\n');
+    if (!printReport(title, caption, headings, data, { title: 'Итого по поставке', text: summary })) {
+      push({ message: 'Разрешите открытие окна печати в браузере.', at: new Date().toISOString() });
+    }
+  }
+  async function save(complete: boolean, processPayment = false) {
     if (busy || !editable || (stockEditable && !catalogReady) || !dateValid || !date || !timingReady) return;
     setError('');
     setValidationAttempt((attempt) => attempt + 1);
     if (discountError) setDiscountVisible(true);
-    if (supplierError || (stockEditable && (locationError || discountError || rowErrors.size))) return;
+    if (stockEditable && (locationError || discountError || rowErrors.size)) return;
     if (stockEditable && !enteredRows.length) {
       setError('Добавьте хотя бы один продукт.');
       return;
@@ -256,10 +383,12 @@ function PurchaseForm({
       return;
     }
     try {
+      // Keep the original link and label when editing other fields, even if the supplier is archived.
+      const supplierChange = purchase && supplier.id === originalSupplier.id ? {}
+        : { supplier: supplier.id ? supplier.name : '', supplierId: supplier.id || undefined };
       const body = {
         warehouseId: location,
-        supplier: supplier.trim(),
-        supplierId: suppliers.data?.find((s) => s.name === supplier.trim())?.id,
+        ...supplierChange,
         date: inventoryTimingValue({ mode: 'past', local: date }, purchase?.date ?? initialOperationAt)!,
         ...(timingEditable ? { effectiveAt } : {}),
         note: note.trim(),
@@ -273,7 +402,7 @@ function PurchaseForm({
               ? [{ name: item.purchaseUnit, factor: item.purchaseFactor }]
               : [];
           const globalPackage = row.unit.startsWith('package:') ? row.unit.slice(8) : undefined;
-          const original = purchase?.items?.find((entry) => entry.id === row.key && entry.ingredientId === row.ingredientId && entry.packageId === globalPackage);
+          const original = purchase?.items?.find((entry) => entry.id === row.key && entry.ingredientId === row.ingredientId && (entry.packageId ?? undefined) === globalPackage);
           const lineValue =
             row.total === undefined
               ? { purchasePrice: Number(row.price) }
@@ -283,6 +412,7 @@ function PurchaseForm({
               ingredientId: row.ingredientId,
               quantity,
               packageId: globalPackage,
+              taxId: row.taxId ?? null,
               ...(original ? { purchaseItemId: original.id } : {}),
               ...lineValue,
             };
@@ -291,6 +421,8 @@ function PurchaseForm({
           return {
             ingredientId: row.ingredientId,
             quantity: quantity * factor,
+            taxId: row.taxId ?? null,
+            ...(original ? { purchaseItemId: original.id } : {}),
             unit: pack ? item?.displayUnit : row.unit,
             ...(row.total === undefined && !pack
               ? { purchasePrice: Number(row.price) / factor }
@@ -298,20 +430,26 @@ function PurchaseForm({
           };
         }),
       };
-      if (purchase) {
-        await mutations.update.mutateAsync({ id: purchase.id,
-          ...(purchase.status === 'completed' && !stockEditable ? { date: body.date, supplier: body.supplier, supplierId: body.supplierId, note: body.note } : body),
-          expectedUpdatedAt: purchase.updatedAt, complete: purchase.status === 'completed' ? false : complete });
-      } else await mutations.create.mutateAsync({ ...body, complete, requestKey });
+      const saved = purchase
+        ? await mutations.update.mutateAsync({ id: purchase.id,
+          ...(purchase.status === 'completed' && !stockEditable ? { date: body.date, ...supplierChange, note: body.note } : body),
+          expectedUpdatedAt: purchase.updatedAt, complete: purchase.status === 'completed' ? false : complete })
+        : await mutations.create.mutateAsync({ ...body, supplier: supplier.id ? supplier.name : '', complete, requestKey });
       markSaved();
       push({ type: 'success', at: new Date().toISOString(), message: correcting ? 'Исправления поставки сохранены' : complete ? 'Поставка проведена. Остатки обновлены.' : 'Черновик сохранён. Остатки не изменились.' });
-      onClose();
+      if (processPayment && onProcessPayment) onProcessPayment(saved.id);
+      else onClose();
     } catch (err) {
       setError(apiError(err));
     }
   }
   return (
     <div ref={formRef} className="poster-form poster-form--document poster-purchase-form space-y-6">
+      {costs && can('actions.exportReports') && <WorkspaceHeaderActions>
+        <button type="button" className="workspace-tool"
+          disabled={busy || !enteredRows.length || (stockEditable && (!catalogReady || !dateValid || !timingReady || !!locationError || !!discountError || !!rowErrors.size))}
+          onClick={printSupply}><IconPrinter />Печать</button>
+      </WorkspaceHeaderActions>}
       {!costs && (
         <p role="alert" className="rounded-lg bg-warning/10 p-3 text-sm">
           Для приёмки товара с закупочными ценами нужен доступ к себестоимости. Обратитесь к владельцу.
@@ -335,24 +473,29 @@ function PurchaseForm({
         </DocumentField>}
         <DocumentField label="Поставщик">
           {editable ? (
-            <>
-              <DocumentProductPicker
-                label="Поставщик"
-                placeholder="Выберите поставщика или введите название"
-                allowCustomValue
-                value={supplier}
-                options={(suppliers.data ?? []).map((entry) => ({ id: entry.name, name: entry.name }))}
-                onChange={setSupplier}
-                error={validationAttempt ? supplierError || undefined : undefined}
-                disabled={busy}
-              />
-              {suppliers.isPending && <p role="status" className="mt-1 text-xs text-text-muted">Загрузка поставщиков. Можно ввести название вручную.</p>}
-              {suppliers.isError && <p role="alert" className="mt-1 text-xs text-text-muted">Список поставщиков не загрузился. Введите название или <button type="button" className="text-primary" onClick={() => void suppliers.refetch()}>повторите загрузку</button>.</p>}
-            </>
+            <DocumentProductPicker
+              label="Поставщик"
+              value={supplier.id}
+              options={supplierOptions}
+              fallbackName={supplier.name}
+              onChange={(id) => {
+                const selected = supplierOptions.find((option) => option.id === id);
+                if (selected) setSupplier({ id: selected.id, name: selected.name });
+              }}
+              onCreate={canCreateSupplier ? setNewSupplierName : undefined}
+              createLabel={(name) => name ? '+ Добавить поставщика «' + name + '»' : '+ Добавить нового поставщика'}
+              disabled={busy}
+            />
           ) : (
-            <span className="poster-readonly">{supplier || '—'}</span>
+            <span className="poster-readonly">{supplier.name}</span>
           )}
+          {editable && suppliers.isPending && <p role="status" className="mt-1 text-xs text-text-muted">Загрузка поставщиков…</p>}
+          {editable && suppliers.isError && <p role="alert" className="mt-1 text-xs text-text-muted">
+            Список поставщиков не загрузился. <button type="button" className="text-primary" onClick={() => void suppliers.refetch()}>Повторить загрузку</button>
+          </p>}
         </DocumentField>
+        {newSupplierName !== undefined && <SupplierForm initialName={newSupplierName}
+          onSaved={({ id, name }) => setSupplier({ id, name })} onClose={() => setNewSupplierName(undefined)} />}
         <DocumentField label="Склад">
           {compositionEditable ? (
             <div data-invalid={!!validationAttempt && !!locationError || undefined}>
@@ -388,6 +531,20 @@ function PurchaseForm({
         </DocumentField>
       </div>
       <div className="poster-purchase-products">
+        {compositionEditable && !purchase && <div className="mb-4">
+          <PurchaseInvoiceImport initialOpen={importInvoice} disabled={busy || !catalogReady || taxOptions.isPending}
+            appliedFiles={new Set(rows.flatMap(row => row.invoiceFiles ?? []))} onBusy={setReadingInvoice} onRead={addInvoice} />
+          {imported && <div role="status" className="mt-2 rounded-lg border border-border p-3 text-sm">
+            <p>Проверьте позиции из файла «{imported.filename}» перед сохранением. Распознано строк — {imported.preview.lines.length}.</p>
+            {imported.preview.supplier && <p>Поставщик в накладной — {imported.preview.supplier}.
+              {!supplier.id && ' Выберите поставщика или оставьте поставку без него.'}</p>}
+            {imported.preview.total != null && <p>Итого в накладной — {balanceMoney(imported.preview.total)}</p>}
+            {imported.entireInvoice && imported.preview.total != null && Math.abs(total - imported.preview.total) >= 0.009 &&
+              <p className="text-warning">Разница с итогом поставки — {balanceMoney(Math.abs(total - imported.preview.total))}. Проверьте строки, скидку и налог.</p>}
+            {!!imported.preview.warnings.length && <details className="mt-1"><summary className="cursor-pointer text-warning">Замечания к распознаванию</summary>
+              {imported.preview.warnings.map((line, i) => <p key={i}>{line}</p>)}</details>}
+          </div>}
+        </div>}
         {stockEditable && (ingredients.isPending || packages.isPending) && <p role="status" className="mb-3 text-sm text-text-muted">Загрузка продуктов и фасовок…</p>}
         {stockEditable && (ingredients.isError || packages.isError) && (
           <div role="alert" className="mb-3 text-sm text-danger">
@@ -396,13 +553,15 @@ function PurchaseForm({
           </div>
         )}
         <div className="poster-document-table overflow-x-auto">
+          {taxOptions.isError && <p className="mb-2 text-sm text-danger" role="alert">Не удалось загрузить ставки налога. <button type="button" className="text-primary" onClick={() => void taxOptions.refetch()}>Повторить</button></p>}
           <table className="poster-table poster-purchase-table w-full min-w-[850px] table-fixed text-left text-sm">
             <colgroup>
               <col />
-              <col style={{ width: '16%' }} />
-              <col style={{ width: '17%' }} />
-              <col style={{ width: '17%' }} />
-              <col style={{ width: '17%' }} />
+              <col style={{ width: showTax ? '11%' : '16%' }} />
+              <col style={{ width: showTax ? '10%' : '17%' }} />
+              <col style={{ width: showTax ? '14%' : '17%' }} />
+              <col style={{ width: showTax ? '13%' : '17%' }} />
+              {showTax && <><col style={{ width: '13%' }} /><col style={{ width: '13%' }} /></>}
               <col style={{ width: 40 }} />
             </colgroup>
             <thead>
@@ -411,7 +570,8 @@ function PurchaseForm({
                 <th className="px-2 pb-3 font-normal">Фасовки</th>
                 <th className="px-2 pb-3 text-right font-normal">Количество</th>
                 <th className="px-2 pb-3 text-right font-normal">{costs && <>Цена<br />за единицу</>}</th>
-                <th className="px-2 pb-3 text-right font-normal">{costs && <>Общая<br />сумма</>}</th>
+                <th className="px-2 pb-3 text-right font-normal">{costs && (showTax ? <>Сумма<br />без налога</> : <>Общая<br />сумма</>)}</th>
+                {showTax && <><th className="px-2 pb-3 font-normal">Налог</th><th className="px-2 pb-3 text-right font-normal">Общая сумма</th></>}
                 <th />
               </tr>
             </thead>
@@ -457,7 +617,7 @@ function PurchaseForm({
                       : ''}`;
                   }
                 }
-                if (!options.some((o) => o.value === row.unit))
+                if (row.unit && !options.some((o) => o.value === row.unit))
                   options.push({
                     value: row.unit,
                     label: original?.packageName ?? unitLabel((original?.unit ?? row.unit) as UnitCode),
@@ -474,6 +634,7 @@ function PurchaseForm({
                       {compositionEditable ? (
                         <DocumentProductPicker
                           id={`${errorId}-product-input`}
+                          placeholder={row.sourceName ? 'Сопоставить с продуктом…' : undefined}
                           value={row.ingredientId}
                           options={(ingredients.data ?? []).filter((entry) => entry.preparationMode !== 'virtual').map((entry) => ({ ...entry, detail: entry.category ?? undefined }))}
                           onChange={(id) => choose(row.key, id)}
@@ -492,11 +653,14 @@ function PurchaseForm({
                       ) : (
                         <span>{original?.ingredientName ?? item?.name ?? 'Продукт'}</span>
                       )}
+                      {row.sourceName && <p className="mt-1 text-xs text-text-muted">В накладной — {row.sourceName}{row.sourceUnit ? ', ' + row.sourceUnit : ''}</p>}
                     </td>
                     <td className="px-2 py-2">
                       {compositionEditable ? (
                         <Select
                           ariaLabel="Единица закупки"
+                          ariaInvalid={!!issues?.unit}
+                          placeholder="Выберите единицу"
                           className="h-9 w-full"
                           value={row.unit}
                           options={
@@ -516,6 +680,7 @@ function PurchaseForm({
                             : original?.unit ?? options.find((entry) => entry.value === row.unit)?.label ?? row.unit}
                         </span>
                       )}
+                      {issues?.unit && <p className="mt-1 text-xs text-danger">{issues.unit}</p>}
                     </td>
                     <td className="px-2 py-2">
                       {stockEditable ? (
@@ -567,22 +732,26 @@ function PurchaseForm({
                                 aria-label={`Цена ${item?.name ?? 'продукта'}`}
                                 aria-invalid={!!issues?.price || undefined}
                                 aria-describedby={issues?.price ? `${errorId}-price` : undefined}
-                                value={focusedPrice === row.key ? row.price : formatPurchaseUnitPrice(row.price, true)}
-                                onFocus={() => setFocusedPrice(row.key)}
-                                onBlur={() => setFocusedPrice(null)}
+                                value={row.price}
+                                onBlur={() => update(row.key, { price: formatPurchaseUnitPrice(row.price, true) })}
                                 disabled={busy || !row.ingredientId}
                                 onChange={(e) => update(row.key, { price: e.target.value, total: undefined })}
                               />
                               <span className="poster-value-unit__suffix">с</span>
                             </div>
-                            {previousPriceAmount && <button type="button" className="mt-1 block w-full text-right text-xs text-primary hover:underline"
-                              aria-label={`Подставить предыдущую цену ${previousPriceAmount}`} disabled={busy}
-                              title={previousPriceDetails} onClick={() => update(row.key, { price: previousConverted, total: undefined })}>
-                              Предыдущая: {previousPriceAmount}
-                              {previousPriceDelta && previousPriceDelta.difference !== 0 && (
-                                <span aria-hidden="true"> {previousPriceDelta.difference > 0 ? '↑' : '↓'}</span>
-                              )}
-                            </button>}
+                            {previousPriceAmount && <div className="mt-1 space-y-1 text-right text-xs">
+                              <p className="text-text-muted" title={previousPriceDetails}>Прошлая цена — {previousPriceAmount}
+                                {previousPrice && <><br />{formatDocumentDate(previousPrice.date)}</>}
+                              </p>
+                              {previousPriceDelta && previousPriceDelta.difference !== 0 && <p className={previousPriceDelta.difference > 0 ? 'text-warning' : 'text-success'}>
+                                Цена {previousPriceDelta.difference > 0 ? 'выросла' : 'снизилась'} на {formatPurchaseUnitPrice(String(Math.abs(previousPriceDelta.difference)))}
+                                {previousPriceDelta.ratio != null && <> ({priceChangeFormatter.format(previousPriceDelta.ratio)})</>}
+                              </p>}
+                              {(!previousPriceDelta || previousPriceDelta.difference !== 0) && <button type="button" className="text-primary hover:underline"
+                                aria-label={`Подставить предыдущую цену ${previousPriceAmount}`} disabled={busy} title={previousPriceDetails}
+                                onClick={() => update(row.key, { price: previousConverted, total: undefined })}>Применить прошлую цену</button>}
+                            </div>}
+                            {row.sourcePrice != null && <p className="mt-1 text-xs text-warning">В накладной цена {formatPurchaseUnitPrice(String(row.sourcePrice))}. Проверьте расхождение с суммой строки.</p>}
                             {issues?.price && <p id={`${errorId}-price`} className="mt-1 text-xs text-danger">{issues.price}</p>}
                           </>
                         ) : (
@@ -626,6 +795,32 @@ function PurchaseForm({
                           </span>
                         ))}
                     </td>
+                    {showTax && <>
+                      <td className="px-2 py-2">
+                        {stockEditable ? <Select ariaLabel={`Налог ${item?.name ?? 'продукта'}`} ariaInvalid={!!issues?.tax}
+                          placeholder="Выберите налог" value={row.taxReview ? '' : row.taxId || 'none'}
+                          options={[{ value: 'none', label: 'Без налога' }, ...(taxOptions.data ?? []).filter(t => t.id !== original?.taxId)
+                            .map(t => ({ value: t.id, label: `${Number(t.rate)}% (${t.name})` })),
+                            ...(original?.taxId ? [{ value: original.taxId, label: `${original.taxRate}% (${original.taxName})` }] : [])]}
+                          disabled={busy || !row.ingredientId} onChange={taxId => selectTax(row, taxId === 'none' ? '' : taxId)} />
+                        : <span>{original?.taxId ? `${original.taxRate}% (${original.taxName})` : 'Без налога'}</span>}
+                        {row.sourceTax && <p className="mt-1 text-xs text-text-muted">
+                          НДС в накладной{row.sourceTax.rate != null ? ' ' + row.sourceTax.rate + '%' : ''}
+                          {row.sourceTax.amount != null ? ' · ' + balanceMoney(row.sourceTax.amount) : ''}
+                          {row.sourceTax.totalWithTax != null ? ' · Всего ' + balanceMoney(row.sourceTax.totalWithTax) : ''}
+                        </p>}
+                        {row.taxReview && <p className="mt-1 text-xs text-warning">{issues?.tax ?? 'Проверьте сумму и выберите налог.'}</p>}
+                      </td>
+                      <td className="px-2 py-2 text-right">
+                        {stockEditable && row.taxId ? <input className="input h-9 w-full text-right" aria-label={`Сумма с налогом ${item?.name ?? ''}`}
+                          type="number" inputMode="decimal" min="0" step="0.01" disabled={busy || !row.ingredientId || !(Number(row.quantity) > 0)}
+                          value={purchaseRowTotalText(row) === '' ? '' : String(roundPurchaseMoney(purchaseRowTotal(row) * (1 + rateFor(row) / 100)))}
+                          onChange={e => {
+                            const net = e.target.value === '' ? '' : String(roundPurchaseMoney(Number(e.target.value) / (1 + rateFor(row) / 100)));
+                            update(row.key, { total: net, price: purchasePriceFromTotal(row.quantity, net) });
+                          }} /> : <span>{balanceMoney(roundPurchaseMoney(purchaseRowTotal(row) * (1 + rateFor(row) / 100)))}</span>}
+                      </td>
+                    </>}
                     <td className="!px-0 py-2 text-center">
                       {compositionEditable && (
                         <button
@@ -699,6 +894,7 @@ function PurchaseForm({
             {!!validationAttempt && discountError && <p id={`${formId}-discount-error`} className="w-full text-right text-xs text-danger">{discountError}</p>}
           </div>
         )}
+        {costs && showTax && <p className="text-right text-sm">Сумма без налога — {balanceMoney(roundPurchaseMoney(subtotal - discountAmount))} · Налог — {balanceMoney(taxTotal)}</p>}
       </div>
       {(editable || separateInvoiceDate) && (
         <details className="poster-advanced">
@@ -718,6 +914,7 @@ function PurchaseForm({
           </div>
         </details>
       )}
+      {purchase?.status === 'completed' && !correcting && <PurchaseSettlementPanel purchase={purchase} openPayment={openPayment} />}
       {purchase?.status === 'completed' && <section className="space-y-3 border-t border-border pt-4">
         <h3 className="font-medium">Возвраты по поставке</h3>
         {returns.isPending && <p className="text-sm text-text-muted">Загрузка возвратов…</p>}
@@ -752,6 +949,10 @@ function PurchaseForm({
             >
               {correcting ? 'Сохранить исправление' : 'Сохранить'}
             </button>
+            {!correcting && onProcessPayment && total > 0 && canEditSection('finance') && canEditSection('warehouse') &&
+              <button type="button" className="btn-secondary btn-md"
+                disabled={busy || (stockEditable && !catalogReady) || !dateValid || !date || !timingReady}
+                onClick={() => void save(true, true)}>Сохранить и перейти к оплате</button>}
             {correcting ? <button type="button" className="btn-secondary btn-md" disabled={busy} onClick={() => { markSaved(); onCorrecting(false); }}>Отменить изменения</button> : <button
               type="button"
               className="btn-secondary btn-md"
@@ -770,8 +971,8 @@ function PurchaseForm({
                   ? 'Черновик'
                   : 'Поставка проведена'}
             </span>
-            {purchase?.status === 'completed' && can('actions.warehouseReceive') && costs && <button type="button" className="btn-primary btn-md" onClick={() => onCorrecting(true)}>{purchase.canCorrectStock ? 'Исправить' : 'Исправить реквизиты'}</button>}
-            {purchase?.status === 'completed' && can('actions.warehouseReceive') && costs && onReturn && (
+            {purchase?.status === 'completed' && canReceive && <button type="button" className="btn-primary btn-md" onClick={() => onCorrecting(true)}>{purchase.canCorrectStock ? 'Исправить' : 'Исправить реквизиты'}</button>}
+            {purchase?.status === 'completed' && canReceive && onReturn && (
               <button
                 type="button"
                 className="btn-secondary btn-md"

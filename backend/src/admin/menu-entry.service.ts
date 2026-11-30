@@ -17,8 +17,11 @@ import { SERVER_EVENTS } from '../realtime/events';
 import { AuditService, AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { MenuEntryDto } from './menu-entry.dto';
+import { MAIN_SCREEN, ensureMainMenuCategory } from './main-menu-category';
 import { dishTaxFields } from '../settings/order-taxes';
 import { createHash } from 'node:crypto';
+import { getCafeId } from '../tenant/tenant-context';
+import { prepareMenuImport, readMenuImport, type ImportKind, type MenuImportFile } from './menu-import';
 
 @Injectable()
 export class MenuEntryService {
@@ -34,9 +37,10 @@ export class MenuEntryService {
     return this.prisma.$transaction(
       async (tx) => {
         const dish = await tx.dish.findUnique({
-          where: { id },
+          where: { id, archivedAt: null },
           include: {
-            category: true,
+            category: { select: { id: true, cafeId: true, name: true, prepStation: true, taxId: true, sortOrder: true,
+              isActive: true, createdAt: true, updatedAt: true, parentId: true } },
             variants: { orderBy: { sortOrder: 'asc' } },
             setComponents: true,
           },
@@ -44,7 +48,7 @@ export class MenuEntryService {
         if (!dish) throw new NotFoundException('Позиция меню не найдена');
         return {
           dish: JSON.parse(JSON.stringify(withDishImageRef(dish))),
-          recipe: await new RecipesService(tx as PrismaService).getByDish(id),
+          recipe: await new RecipesService(tx as PrismaService).getMenuRecipe(id),
           modifiers: await new MenuModifiersService(tx as PrismaService).get(id),
         };
       },
@@ -53,6 +57,42 @@ export class MenuEntryService {
   }
 
   async save(id: string | null, dto: MenuEntryDto, actor: AuditActor) {
+    const result = await this.writeEntry(id, dto, actor);
+    await this.notifySaved(id, dto, actor, result);
+    return this.get(result.id);
+  }
+
+  async importCatalogue(kind: ImportKind, file: MenuImportFile, apply: boolean, canEditRecipe: boolean, actor: AuditActor) {
+    const cafeId = getCafeId();
+    if (!cafeId) throw new BadRequestException('Заведение не назначено.');
+    const rows = readMenuImport(file, kind);
+    const prepare = (tx: Prisma.TransactionClient) => prepareMenuImport(tx, cafeId, kind, rows, canEditRecipe);
+    if (!apply) {
+      const { preview, errors, entries } = await this.prisma.$transaction(prepare, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+      return { rows: preview, errors, count: entries.length };
+    }
+    const count = await this.importEntries(actor, async (tx) => {
+      const { entries, errors } = await prepare(tx);
+      if (errors.length) throw new BadRequestException(`Строка ${errors[0].row}. ${errors[0].message}`);
+      return entries;
+    });
+    return { count };
+  }
+
+  private async importEntries(actor: AuditActor, prepare: (tx: Prisma.TransactionClient) => Promise<MenuEntryDto[]>) {
+    const saved = await this.prisma.$transaction(async (tx) => {
+      await lockRecipeGraph(tx);
+      await lockStationRouting(tx);
+      const entries = await prepare(tx);
+      const results: { dto: MenuEntryDto; result: { id: string; replay: boolean } }[] = [];
+      for (const dto of entries) results.push({ dto, result: await this.writeEntry(null, dto, actor, tx) });
+      return results;
+    }, { timeout: 60000 });
+    for (const { dto, result } of saved) await this.notifySaved(null, dto, actor, result);
+    return saved.length;
+  }
+
+  private async writeEntry(id: string | null, dto: MenuEntryDto, actor: AuditActor, transaction?: Prisma.TransactionClient) {
     if (!id && !dto.requestKey?.trim())
       throw new BadRequestException('Не указан ключ создания позиции');
     const fingerprint = createHash('sha256')
@@ -70,8 +110,7 @@ export class MenuEntryService {
     const createKey = `${dto.requestKey}:${fingerprint}`;
     const imageUrl =
       dto.dish.imageUrl === undefined ? undefined : await normalizeDishImage(dto.dish.imageUrl);
-    const result = await this.prisma.$transaction(
-      async (tx) => {
+    const write = async (tx: Prisma.TransactionClient) => {
         // Match stock/recipe and station writers' lock order. All children commit together.
         await lockRecipeGraph(tx);
         await lockStationRouting(tx);
@@ -85,6 +124,7 @@ export class MenuEntryService {
             },
           });
           if (duplicate) {
+            if (duplicate.archivedAt) throw new ConflictException('Эта техкарта уже находится в корзине');
             if (duplicate.menuCreateKey !== createKey)
               throw new ConflictException(
                 'Ключ создания уже использован с другим содержимым позиции',
@@ -94,7 +134,7 @@ export class MenuEntryService {
         }
         const previous = id
           ? await tx.dish.findUnique({
-              where: { id },
+              where: { id, archivedAt: null },
               include: { variants: true },
             })
           : null;
@@ -128,8 +168,8 @@ export class MenuEntryService {
             throw new BadRequestException('Единица существующего товара не меняется');
         }
         if (!dto.dish.name.trim()) throw new BadRequestException('Укажите название');
-        const category = await tx.category.findUnique({
-          where: { id: dto.dish.categoryId },
+        const category = dto.dish.categoryId === MAIN_SCREEN ? await ensureMainMenuCategory(tx) : await tx.category.findUnique({
+          where: { id: dto.dish.categoryId, archivedAt: null },
         });
         if (!category) throw new BadRequestException('Категория не найдена');
         await assertAssignableStation(tx, dto.dish.prepStation);
@@ -159,6 +199,28 @@ export class MenuEntryService {
           throw new BadRequestException('Остаток изменяется через поставки и инвентаризацию');
         if (dto.catalogKind === 'goods' && dto.recipe?.items.length)
           throw new BadRequestException('У товара нет состава техкарты');
+        if (dto.catalogKind === 'goods' && variants?.some(({ ownRecipe }) => ownRecipe !== undefined))
+          throw new BadRequestException('Отдельная техкарта доступна только для вариантов блюда');
+        const producedStockId = dto.recipe?.producedStockIngredientId;
+        let producedStockBinding: { stockIngredientId: string | null; stockAmount: number } | undefined;
+        if (producedStockId !== undefined) {
+          if (dto.catalogKind !== 'recipe') throw new BadRequestException('Складской выпуск относится к техкарте блюда');
+          if (producedStockId === null) {
+            if (previous?.stockIngredientId && !await tx.ingredient.findFirst({ where: { id: previous.stockIngredientId, isPrepared: true } }))
+              throw new BadRequestException('Существующую складскую привязку можно изменить только в её настройках');
+            producedStockBinding = { stockIngredientId: null, stockAmount: 1 };
+          } else {
+            const output = await tx.ingredient.findFirst({ where: { id: producedStockId, isActive: true, isPrepared: true, preparationMode: 'stocked',
+              preparationRecipe: { is: { items: { some: {} } } } } });
+            if (!output) throw new BadRequestException('Выберите позицию с рецептурой и учётом производства партиями');
+            const weighted = dto.dish.isWeighted ?? previous?.isWeighted ?? false;
+            const measure = dto.dish.weightedMeasure ?? previous?.weightedMeasure ?? 'weight';
+            if (weighted && output.unitType !== (measure === 'volume' ? 'volume' : 'mass'))
+              throw new BadRequestException('Единица измерения складского выпуска не соответствует весовой продаже');
+            producedStockBinding = { stockIngredientId: output.id, stockAmount: weighted
+              ? dto.dish.weightedPriceBase ?? previous?.weightedPriceBase ?? 100 : toBase(1, normalizeUnit(output.displayUnit)) };
+          }
+        }
         const price = variants?.length
           ? Math.min(...variants.map((variant) => variant.price))
           : (dto.dish.price ?? Number(previous?.price ?? 0));
@@ -181,8 +243,9 @@ export class MenuEntryService {
           discountType: dto.dish.discountType,
           discountValue: dto.dish.discountValue,
           cookingTime: dto.dish.cookingTime,
+          ...producedStockBinding,
         };
-        if (previous) await this.recipes.archiveRevision(tx, previous.id);
+        if (previous) await this.recipes.archiveRevision(tx, previous.id, actor);
         let dish = previous
           ? await tx.dish.update({ where: { id: previous.id }, data })
           : await tx.dish.create({
@@ -252,6 +315,9 @@ export class MenuEntryService {
               price: new Prisma.Decimal(variant.price),
               sortOrder,
               unit: unitLabel(unit),
+              ...(variant.ownRecipe !== undefined && {
+                recipeMetadata: variant.ownRecipe ? (variant.ownRecipe.metadata ?? {}) as Prisma.InputJsonValue : Prisma.DbNull,
+              }),
             };
             const saved = variant.id
               ? await tx.dishVariant.update({
@@ -262,8 +328,20 @@ export class MenuEntryService {
                   data: { dishId: dish.id, ...variantData },
                 });
             if (variant.clientKey) variantIdsByClientKey.set(variant.clientKey, saved.id);
+            if (variant.ownRecipe !== undefined) {
+              if (variant.ownRecipe && (dish.stockIngredientId || saved.stockIngredientId))
+                throw new BadRequestException('Отдельная техкарта варианта недоступна при продаже готовой позиции со склада');
+              if (variant.ownRecipe && !variant.ownRecipe.items.length)
+                throw new BadRequestException(`Добавьте продукты в состав варианта «${saved.name}»`);
+              await this.recipes.saveRecipeItems(tx, dish.id, variant.ownRecipe?.items ?? [], {
+                variantId: saved.id, inputPortions: variant.ownRecipe?.inputPortions,
+              });
+            }
           }
         }
+        if (dish.stockIngredientId && dto.catalogKind === 'recipe' && await tx.dishVariant.findFirst({
+          where: { dishId: dish.id, recipeMetadata: { not: Prisma.DbNull } }, select: { id: true },
+        })) throw new BadRequestException('Сначала переведите варианты блюда на общий состав');
         if (dto.catalogKind === 'goods') {
           if (previous?.isWeighted && dish.weightedPriceBase !== previous.weightedPriceBase) {
             dish = await tx.dish.update({
@@ -346,57 +424,12 @@ export class MenuEntryService {
           }
         }
         if (dto.recipe) {
-          const itemIds = dto.recipe.items.map((row) => row.ingredientId);
-          if (new Set(itemIds).size !== itemIds.length)
-            throw new BadRequestException('Ингредиент указан дважды');
-          const existingRows = await tx.recipeItem.findMany({
-            where: { dishId: dish.id },
-          });
-          for (const row of dto.recipe.items) {
-            const ingredient = await tx.ingredient.findUnique({
-              where: { id: row.ingredientId },
-            });
-            const existing = existingRows.find((item) => item.ingredientId === row.ingredientId);
-            if (!ingredient || (!ingredient.isActive && !existing))
-              throw new BadRequestException('Ингредиент недоступен');
-            const mappedRow = row.variantAmounts
-              ? {
-                  ...row,
-                  variantAmounts: Object.fromEntries(
-                    Object.entries(row.variantAmounts).map(([key, amount]) => [
-                      variantIdsByClientKey.get(key) ?? key,
-                      amount,
-                    ]),
-                  ),
-                }
-              : row;
-            const rowData = await this.recipes.rowData(
-              tx,
-              dish.id,
-              ingredient.unitType,
-              ingredient.displayUnit,
-              mappedRow,
-              existing,
-              ingredient.processingLosses,
-            );
-            await tx.recipeItem.upsert({
-              where: {
-                dishId_ingredientId: {
-                  dishId: dish.id,
-                  ingredientId: row.ingredientId,
-                },
-              },
-              create: {
-                dishId: dish.id,
-                ingredientId: row.ingredientId,
-                ...rowData,
-              },
-              update: rowData,
-            });
-          }
-          await tx.recipeItem.deleteMany({
-            where: { dishId: dish.id, ingredientId: { notIn: itemIds } },
-          });
+          const rows = dto.recipe.items.map((row) => row.variantAmounts ? {
+            ...row,
+            variantAmounts: Object.fromEntries(Object.entries(row.variantAmounts)
+              .map(([key, amount]) => [variantIdsByClientKey.get(key) ?? key, amount])),
+          } : row);
+          await this.recipes.saveRecipeItems(tx, dish.id, rows, { inputPortions: dto.recipe.inputPortions });
           if (dto.recipe.metadata !== undefined)
             await tx.dish.update({
               where: { id: dish.id },
@@ -413,9 +446,11 @@ export class MenuEntryService {
             data: { recipeVersion: { increment: 1 } },
           });
         return { id: dish.id, replay: false };
-      },
-      { timeout: 30000 },
-    );
+    };
+    return transaction ? write(transaction) : this.prisma.$transaction(write, { timeout: 30000 });
+  }
+
+  private async notifySaved(id: string | null, dto: MenuEntryDto, actor: AuditActor, result: { id: string; replay: boolean }) {
     if (!result.replay) {
       this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, {
         dishId: result.id,
@@ -429,7 +464,6 @@ export class MenuEntryService {
         newValue: { catalogKind: dto.catalogKind, name: dto.dish.name },
       });
     }
-    return this.get(result.id);
   }
 }
 

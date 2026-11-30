@@ -2,8 +2,10 @@ require('ts-node/register/transpile-only');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Prisma } = require('@prisma/client');
+const XLSX = require('xlsx');
 const { calculateSaleTaxes, recordOrderTaxes, dishTaxFields } = require('../src/settings/order-taxes.ts');
 const { TaxesService } = require('../src/settings/taxes.service.ts');
+const { writeGoodsWorkbook } = require('../src/admin/goods-xlsx.ts');
 const { runWithTenant } = require('../src/tenant/tenant-context.ts');
 
 const decimal = (value) => new Prisma.Decimal(value);
@@ -26,6 +28,7 @@ test('VAT and turnover are calculated from prices after discounts and rounded on
 test('at payment a dish inherits the category rate, overrides it or can be exempt', async () => {
   let snapshot;
   const foreign = { ...vat, cafeId: 'another' };
+  const zero = { ...vat, id: 'zero', name: 'НДС 0%', rate: decimal(0) };
   const tx = {
     settings: { findFirst: async ({ where }) => {
       assert.deepEqual(where, { cafeId: 'cafe' });
@@ -35,6 +38,8 @@ test('at payment a dish inherits the category rate, overrides it or can be exemp
       { id: 'inherit', taxExempt: false, tax: null, category: { tax: vat } },
       { id: 'override', taxExempt: false, tax: turnover, category: { tax: vat } },
       { id: 'exempt', taxExempt: true, tax: null, category: { tax: vat } },
+      { id: 'zero', taxExempt: false, tax: zero, category: { tax: vat } },
+      { id: 'unassigned', taxExempt: false, tax: null, category: { tax: null } },
       { id: 'foreign', taxExempt: false, tax: foreign, category: { tax: null } },
     ] },
     orderTax: { createMany: async ({ data }) => { snapshot = data; } },
@@ -42,10 +47,12 @@ test('at payment a dish inherits the category rate, overrides it or can be exemp
   const soldAt = new Date('2026-11-21T12:00:00+06:00');
   const item = (dishId, finalPrice, status = 'served') => ({ id: 'line-' + dishId, dishId, finalPrice: decimal(finalPrice), status });
   await recordOrderTaxes(tx, 'order', 'cafe',
-    [item('inherit', '112'), item('override', '50'), item('exempt', '70'), item('foreign', '20'), item('inherit', '20', 'cancelled')],
+    [item('inherit', '112'), item('override', '50'), item('exempt', '70'), item('zero', '20'),
+      item('unassigned', '20'), item('foreign', '20'), item('inherit', '20', 'cancelled')],
     soldAt);
-  assert.deepEqual(snapshot.map((row) => [row.taxId, String(row.amount), row.soldAt]), [['vat', '12', soldAt], ['turnover', '2', soldAt]]);
-  assert.deepEqual(snapshot.map((row) => row.itemAmounts), [{ 'line-inherit': '112' }, { 'line-override': '50' }]);
+  assert.deepEqual(snapshot.map((row) => [row.taxId, String(row.amount), row.soldAt]),
+    [['vat', '12', soldAt], ['turnover', '2', soldAt], ['zero', '0', soldAt]]);
+  assert.deepEqual(snapshot.map((row) => row.itemAmounts), [{ 'line-inherit': '112' }, { 'line-override': '50' }, { 'line-zero': '20' }]);
   await recordOrderTaxes(tx, 'order', 'cafe',
     [item('exempt', '0.67'), item('inherit', '0.67'), item('override', '0.67')], soldAt, decimal(2));
   assert.deepEqual(snapshot.map((row) => [row.taxId, String(row.salesAmount), row.itemAmounts]), [
@@ -85,4 +92,45 @@ test('a reversal belongs to its own business day and uses the original rate and 
     assert.deepEqual(sale.map((row) => [row.kind, row.rate, String(row.amount)]), [['fiscal', 12, '12']]);
     assert.deepEqual(reversal.map((row) => [row.kind, row.rate, String(row.amount)]), [['reversal', 12, '-12']]);
   });
+});
+
+function workbookRows(buffer) {
+  const book = XLSX.read(buffer, { type: 'buffer' });
+  return XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1 });
+}
+
+test('tax statistics separate refunds backed by a KKM receipt from ordinary and test refunds', async () => {
+  const reversal = { taxId: vat.id, name: vat.name, rate: '12', type: vat.type, salesAmount: '56', amount: '6' };
+  const service = new TaxesService({
+    orderTax: { findMany: async () => [] },
+    orderRefund: { findMany: async ({ where, select }) => {
+      assert.equal(where.cafeId, 'cafe');
+      assert.equal(where.status, 'approved');
+      assert.equal(select.fiscalRefundReference, true);
+      return ['123', null, 'MOCK-123'].map((fiscalRefundReference) => ({ fiscalRefundReference, taxReversals: [reversal] }));
+    } },
+  }, {});
+  const summary = (rows) => rows.map(({ kind, operation, amount }) => [kind, operation, String(amount)]);
+  await runWithTenant({ cafeId: 'cafe' }, async () => {
+    assert.deepEqual(summary(await service.report({ kind: 'reversal' })), [
+      ['reversal', 'fiscalReversal', '-6'], ['reversal', 'nonFiscalReversal', '-12'],
+    ]);
+    assert.deepEqual(summary(await service.report({ kind: 'fiscalReversal' })), [['reversal', 'fiscalReversal', '-6']]);
+    assert.deepEqual(summary(await service.report({ kind: 'nonFiscalReversal' })), [['reversal', 'nonFiscalReversal', '-12']]);
+    const [, reportRow] = workbookRows(await service.exportReport({ kind: 'fiscalReversal' }));
+    assert.deepEqual(reportRow.slice(3), ['Возврат с чеком ККМ', -56, -6]);
+  });
+});
+
+test('goods export matches tax sorting, with no-tax and exempt products before taxed products', () => {
+  const item = (name, taxId, inheritedTax, taxExempt = false) => ({
+    name, taxId, taxExempt, category: { name: 'Категория', taxId: inheritedTax },
+    goodsUnits: [], variants: [],
+  });
+  const goods = [item('Абрикос', 'vat', null), item('Банан', null, 'vat'), item('Вода', null, null), item('Груша', null, 'vat', true)];
+  const taxes = new Map([[vat.id, vat.name]]);
+  const order = (taxSort) => workbookRows(writeGoodsWorkbook(goods, { taxSort }, ['name', 'tax'], new Map(), taxes))
+    .slice(1).map(([name]) => name);
+  assert.deepEqual(order('asc'), ['Вода', 'Груша', 'Абрикос', 'Банан']);
+  assert.deepEqual(order('desc'), ['Абрикос', 'Банан', 'Вода', 'Груша']);
 });

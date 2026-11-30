@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -20,11 +21,30 @@ import { PurchaseExportQuery, PurchaseListQuery, purchaseDateRange } from './pur
 import { purchaseExportColumns, writePurchaseWorkbook } from './purchases-xlsx';
 import { parseStockEffectiveAt } from './stock-effective-time';
 import { receiptMovementValue, replayHistoricalStock } from './historical-stock-replay';
+import { lockPurchaseRow, purchaseFundingAccounts, purchaseSettlement, purchaseSettlementHistory, purchaseSettlementTotals } from './purchase-settlement';
 
 const postingTransaction = { timeout: 30_000 };
+const noSupplier = 'Без поставщика';
+type PurchaseSupplier = Pick<CreatePurchaseDto, 'supplier' | 'supplierId'>;
+
+async function resolvePurchaseSupplier(tx: Prisma.TransactionClient, dto: PurchaseSupplier) {
+  const { supplier, supplierId } = await resolveWarehouseSupplier(tx, dto);
+  return { supplier: supplier ?? noSupplier, supplierId };
+}
+
+function matchesPurchaseSupplier(saved: { supplier: string; supplierId: string | null }, input: PurchaseSupplier) {
+  if (input.supplierId) return saved.supplierId === input.supplierId;
+  const name = input.supplier?.trim();
+  if (!name) return saved.supplierId === null && saved.supplier === noSupplier;
+  return saved.supplier.trim().toLocaleLowerCase() === name.toLocaleLowerCase();
+}
 
 // Нормализованная позиция закупки: введённые (display) + базовые значения.
 type NormalizedItem = {
+  taxId: string | null;
+  taxName: string | null;
+  taxRate: Prisma.Decimal | null;
+  taxAmount: Prisma.Decimal;
   packageId?: string;
   packageName?: string;
   packageUnit?: string;
@@ -44,6 +64,15 @@ type NormalizedItem = {
 export class PurchasesService {
   constructor(private prisma: PrismaService) {}
 
+  async taxOptions(db: Prisma.TransactionClient = this.prisma) {
+    const cafeId = getCafeId();
+    if (!cafeId) throw new ForbiddenException('Заведение не назначено');
+    const settings = await db.settings.findFirst({ where: { cafeId }, select: { taxesEnabled: true } });
+    if (!settings?.taxesEnabled) return [];
+    return db.menuTax.findMany({ where: { cafeId, type: 'vat' }, orderBy: { name: 'asc' },
+      select: { id: true, name: true, rate: true } });
+  }
+
   private serializeItem(item: {
     id: string;
     ingredientId: string;
@@ -52,7 +81,8 @@ export class PurchasesService {
     quantityBase: Prisma.Decimal;
     purchasePrice: Prisma.Decimal;
     total: Prisma.Decimal;
-  grossTotal: Prisma.Decimal;
+    grossTotal: Prisma.Decimal;
+    taxId: string | null; taxName: string | null; taxRate: Prisma.Decimal | null; taxAmount: Prisma.Decimal;
     ingredient?: { name: string } | null;
     packageId?: string | null; packageName?: string | null; packageUnit?: string | null;
     packageQuantity?: Prisma.Decimal | null; packageFactor?: Prisma.Decimal | null;
@@ -69,6 +99,8 @@ export class PurchasesService {
       quantityBase: Number(item.quantityBase),
       purchasePrice: Number(item.purchasePrice),
       total: Number(item.total), grossTotal: Number(item.grossTotal),
+      taxId: item.taxId, taxName: item.taxName, taxRate: item.taxRate === null ? null : Number(item.taxRate),
+      taxAmount: Number(item.taxAmount), totalWithTax: Number(item.total.add(item.taxAmount)),
     };
   }
 
@@ -118,35 +150,46 @@ export class PurchasesService {
     return rows.sort((a, b) => order * ((a.effectiveAt ?? a.stockPostedAt ?? a.date).getTime() - (b.effectiveAt ?? b.stockPostedAt ?? b.date).getTime() || a.number - b.number));
   }
 
-  async findAll(params: PurchaseListQuery) {
-    const where = await this.listWhere(this.prisma, params);
-    const purchases = await this.prisma.purchase.findMany({
-      where,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      include: {
-        _count: { select: { items: true } },
-        items: {
-          take: 3,
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: { ingredient: { select: { name: true } } },
+  async findAll(params: PurchaseListQuery, includeFundingAccounts = false) {
+    return this.prisma.$transaction(async (tx) => {
+      const where = await this.listWhere(tx, params);
+      const purchases = await tx.purchase.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        include: {
+          _count: { select: { items: true } },
+          items: {
+            take: 3,
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            select: { ingredient: { select: { name: true } } },
+          },
         },
-      },
-    });
-    return this.sortByOperationDate(purchases, params.dateSort).map(({ items, ...purchase }) => ({
-      ...this.serialize(purchase),
-      productNames: [...new Set(items.map((item) => item.ingredient.name))],
-    }));
+      });
+      const totals = await purchaseSettlementTotals(tx, purchases);
+      const rows = this.sortByOperationDate(purchases, params.dateSort).map(({ items, ...purchase }) => ({
+        ...this.serialize(purchase), ...purchaseSettlement(purchase, totals.get(purchase.id)),
+        productNames: [...new Set(items.map((item) => item.ingredient.name))],
+      })).filter((purchase) => !params.paymentStatus || purchase.paymentStatus === params.paymentStatus);
+      if (!includeFundingAccounts) return rows;
+      const accounts = await purchaseFundingAccounts(tx, purchases);
+      return rows.map((row) => ({ ...row, fundingAccounts: [...(accounts.get(row.id) ?? [])] }));
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
-  async exportXlsx(params: PurchaseExportQuery) {
+  async exportXlsx(params: PurchaseExportQuery, includeFundingAccounts = false) {
     const columns = purchaseExportColumns(params.columns);
+    if (columns.includes('fundingAccounts') && !includeFundingAccounts) throw new ForbiddenException('Нет доступа к финансовым счетам');
     const data = await this.prisma.$transaction(async (tx) => {
       const where = await this.listWhere(tx, params);
       const purchases = await tx.purchase.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: {
         items: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: { ingredient: { select: { name: true, category: true } } } },
       } });
       const warehouses = await tx.warehouse.findMany({ select: { id: true, name: true, isDefault: true } });
-      return { purchases, warehouses };
+      const totals = await purchaseSettlementTotals(tx, purchases);
+      const rows = purchases.map((purchase) => ({ ...purchase, ...purchaseSettlement(purchase, totals.get(purchase.id)) }))
+        .filter((purchase) => !params.paymentStatus || purchase.paymentStatus === params.paymentStatus);
+      const accounts = columns.includes('fundingAccounts') ? await purchaseFundingAccounts(tx, rows) : null;
+      return { purchases: rows.map((row) => ({ ...row, fundingAccounts: accounts?.get(row.id) })), warehouses };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     return writePurchaseWorkbook(this.sortByOperationDate(data.purchases, params.dateSort), new Map(data.warehouses.map(({ id, name }) => [id, name])),
       data.warehouses.find(({ isDefault }) => isDefault)?.name ?? 'Основной склад', columns);
@@ -169,7 +212,7 @@ export class PurchasesService {
     return { count: completed.length, suppliers: suppliers.size, sum };
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, includeSettlement = false) {
     return this.prisma.$transaction(async (tx) => {
     const purchase = await tx.purchase.findUnique({
       where: { id },
@@ -212,7 +255,10 @@ export class PurchasesService {
         actorName: movement.actorName, reason: movement.comment, before: snapshot.before, after: snapshot.after }] : [];
     }).sort((a, b) => +b.createdAt - +a.createdAt || b.id.localeCompare(a.id));
     const postedAt = purchase.stockPostedAt ?? eligibility.stockPostedAt;
-    return { ...this.serialize(purchase), canCorrectStock: eligibility.canCorrectStock, historicalStockCorrection: eligibility.historicalAt !== null,
+    const totals = await purchaseSettlementTotals(tx, [purchase]);
+    const settlementHistory = includeSettlement ? await purchaseSettlementHistory(tx, purchase) : undefined;
+    return { ...this.serialize(purchase), ...purchaseSettlement(purchase, totals.get(purchase.id)), ...settlementHistory,
+      canCorrectStock: eligibility.canCorrectStock, historicalStockCorrection: eligibility.historicalAt !== null,
       correctionBlockedReason: eligibility.correctionBlockedReason, stockPostedAt: postedAt, postedAt, returnableItems, corrections };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
@@ -229,17 +275,18 @@ export class PurchasesService {
       ? Prisma.sql`AND (p.warehouse_id = ${warehouse.id} OR p.warehouse_id IS NULL)` : Prisma.sql`AND p.warehouse_id = ${warehouse.id}`;
     const excludeSql = params.excludePurchaseId ? Prisma.sql`AND p.id <> ${params.excludePurchaseId}` : Prisma.empty;
     const before = parseStockEffectiveAt(params.before);
-    const dateSql = before ? Prisma.sql`AND COALESCE(p.effective_at, p.date) <= (${before} AT TIME ZONE 'UTC')` : Prisma.empty;
+    const priceDate = Prisma.sql`COALESCE(p.effective_at, p.date)`;
+    const dateSql = before ? Prisma.sql`AND ${priceDate} <= (${before} AT TIME ZONE 'UTC')` : Prisma.empty;
     const prices = await this.prisma.$queryRaw<Array<{ ingredientId: string; unitCode: string; quantity: Prisma.Decimal;
       grossTotal: Prisma.Decimal; date: Date; purchaseId: string; supplier: string }>>(Prisma.sql`
       SELECT DISTINCT ON (pi.ingredient_id) pi.ingredient_id AS "ingredientId", i.display_unit AS "unitCode",
         SUM(pi.quantity_base) AS quantity, SUM(pi.quantity * pi.purchase_price) AS "grossTotal",
-        COALESCE(p.effective_at, p.date) AS date, p.id AS "purchaseId", p.supplier
+        ${priceDate} AS date, p.id AS "purchaseId", p.supplier
       FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id JOIN ingredients i ON i.id = pi.ingredient_id
       WHERE p.cafe_id = ${cafeId} AND i.cafe_id = ${cafeId} AND p.status = 'completed'
         AND pi.ingredient_id IN (${Prisma.join(ids)}) ${warehouseSql} ${excludeSql} ${dateSql}
       GROUP BY pi.ingredient_id, i.display_unit, p.id, p.date, p.effective_at, p.supplier, p.created_at
-      ORDER BY pi.ingredient_id, COALESCE(p.effective_at, p.date) DESC, p.created_at DESC, p.id DESC
+      ORDER BY pi.ingredient_id, ${priceDate} DESC, p.created_at DESC, p.id DESC
     `);
     return prices.map((row) => {
       const unitCode = normalizeUnit(row.unitCode);
@@ -251,47 +298,50 @@ export class PurchasesService {
   }
 
   async create(dto: CreatePurchaseDto, actor?: AuthUser) {
+    const purchaseId = await this.prisma.$transaction((tx) => this.createInTransaction(tx, dto, actor), postingTransaction);
+    return this.findOne(purchaseId);
+  }
+
+  async createInTransaction(tx: Prisma.TransactionClient, dto: CreatePurchaseDto, actor?: Pick<AuthUser, 'id' | 'name' | 'role'>) {
     const discount = new Prisma.Decimal(dto.discount ?? 0).toDecimalPlaces(2);
     this.validateDate(dto.date, dto.complete === true);
     this.validateAttachments(dto.attachments);
     const effectiveAt = parseStockEffectiveAt(dto.effectiveAt);
-    const warehouse = await resolveWarehouse(this.prisma, dto.warehouseId);
-    const purchaseId = await this.prisma.$transaction(async (tx) => {
-      const cafeId = getCafeId();
-      if (!cafeId) throw new BadRequestException('Заведение не назначено');
-      if (dto.requestKey) {
-        await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${`purchase-request:${cafeId}:${dto.requestKey}`}))) AS request_lock`;
-        const previous = await tx.purchase.findUnique({ where: { cafeId_requestKey: { cafeId, requestKey: dto.requestKey } }, include: { items: true } });
-        if (previous) {
-          const lineKey = (item: { ingredientId: string; quantityBase: Prisma.Decimal; grossTotal: Prisma.Decimal }) => `${item.ingredientId}:${item.quantityBase}:${item.grossTotal}`;
-          if (previous.warehouseId !== (warehouse?.id ?? null) || !previous.discount.eq(discount)
-            || previous.effectiveAt?.getTime() !== effectiveAt?.getTime()
-            || (dto.supplierId ? previous.supplierId !== dto.supplierId : previous.supplier.trim().toLocaleLowerCase() !== dto.supplier?.trim().toLocaleLowerCase())
-            || JSON.stringify(previous.items.map(lineKey).sort()) !== JSON.stringify(this.retryItems(dto.items, previous.items).map(lineKey).sort())) {
-            throw new ConflictException('Ключ повторного запроса уже использован для другого прихода');
-          }
-          return previous.id;
+    const warehouse = await resolveWarehouse(tx, dto.warehouseId);
+    const cafeId = getCafeId();
+    if (!cafeId) throw new BadRequestException('Заведение не назначено');
+    if (dto.requestKey) {
+      await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${`purchase-request:${cafeId}:${dto.requestKey}`}))) AS request_lock`;
+      const previous = await tx.purchase.findUnique({ where: { cafeId_requestKey: { cafeId, requestKey: dto.requestKey } }, include: { items: true } });
+      if (previous) {
+        const lineKey = (item: { ingredientId: string; quantityBase: Prisma.Decimal; grossTotal: Prisma.Decimal; taxId?: string | null }) =>
+          JSON.stringify([item.ingredientId, item.quantityBase, item.grossTotal, item.taxId ?? null]);
+        if (previous.warehouseId !== (warehouse?.id ?? null) || !previous.discount.eq(discount)
+          || previous.effectiveAt?.getTime() !== effectiveAt?.getTime()
+          || !matchesPurchaseSupplier(previous, dto)
+          || JSON.stringify(previous.items.map(lineKey).sort()) !== JSON.stringify(this.retryItems(dto.items, previous.items).map(lineKey).sort())) {
+          throw new ConflictException('Ключ повторного запроса уже использован для другого прихода');
         }
+        return previous.id;
       }
-      const items = this.discountItems(await this.normalizeItems(dto.items, tx), discount);
-      const total = items.reduce((acc, item) => acc.add(item.total), new Prisma.Decimal(0));
-      const supplier = await resolveWarehouseSupplier(tx, { ...dto, required: true });
-      if (dto.complete) await lockIngredients(tx, items.map((item) => item.ingredientId));
-      const purchase = await tx.purchase.create({
-        data: {
-          date: dto.date ? new Date(dto.date) : new Date(),
-          effectiveAt,
-          supplier: supplier.supplier!, supplierId: supplier.supplierId, requestKey: dto.requestKey, note: dto.note?.trim() || null, attachments: dto.attachments ?? [], discount,
-          warehouseId: warehouse?.id ?? null,
-          totalAmount: new Prisma.Decimal(total),
-          items: { create: items.map((item) => this.itemCreateData(item)) },
-        },
-        include: { items: true },
-      });
-      if (dto.complete) await this.completePurchase(tx, purchase, actor);
-      return purchase.id;
-    }, postingTransaction);
-    return this.findOne(purchaseId);
+    }
+    const items = this.discountItems(await this.normalizeItems(dto.items, tx), discount);
+    const total = items.reduce((acc, item) => acc.add(item.total).add(item.taxAmount), new Prisma.Decimal(0));
+    const supplier = await resolvePurchaseSupplier(tx, dto);
+    if (dto.complete) await lockIngredients(tx, items.map((item) => item.ingredientId));
+    const purchase = await tx.purchase.create({
+      data: {
+        date: dto.date ? new Date(dto.date) : new Date(),
+        effectiveAt,
+        ...supplier, requestKey: dto.requestKey, note: dto.note?.trim() || null, attachments: dto.attachments ?? [], discount,
+        warehouseId: warehouse?.id ?? null,
+        totalAmount: new Prisma.Decimal(total),
+        items: { create: items.map((item) => this.itemCreateData(item)) },
+      },
+      include: { items: true },
+    });
+    if (dto.complete) await this.completePurchase(tx, purchase, actor);
+    return purchase.id;
   }
 
   /** A retry is interpreted using the original unit snapshot, even after a
@@ -308,7 +358,7 @@ export class PurchasesService {
       }
       const quantity = new Prisma.Decimal(item.quantity).toDecimalPlaces(3);
       const factor = original.packageFactor ?? original.quantityBase.div(original.quantity);
-      return { ingredientId: item.ingredientId, quantityBase: quantity.mul(factor).toDecimalPlaces(3),
+      return { ingredientId: item.ingredientId, taxId: item.taxId, quantityBase: quantity.mul(factor).toDecimalPlaces(3),
         grossTotal: (item.total != null ? new Prisma.Decimal(item.total) : quantity.mul(item.purchasePrice!)).toDecimalPlaces(2) };
     });
   }
@@ -332,10 +382,10 @@ export class PurchasesService {
       }
       const rawItems = dto.items ? await this.normalizeItems(dto.items, tx, purchase.items) : undefined;
       if (dto.discount !== undefined && !rawItems) throw new BadRequestException('Для изменения скидки передайте позиции прихода');
-      const supplier = dto.supplier !== undefined || dto.supplierId !== undefined ? await resolveWarehouseSupplier(tx, { ...dto, required: true }) : undefined;
+      const supplier = dto.supplier !== undefined || dto.supplierId !== undefined ? await resolvePurchaseSupplier(tx, dto) : undefined;
       const discount = new Prisma.Decimal(dto.discount ?? purchase.discount).toDecimalPlaces(2);
       const items = rawItems ? this.discountItems(rawItems, discount) : undefined;
-      const total = items?.reduce((sum, item) => sum.add(item.total), new Prisma.Decimal(0));
+      const total = items?.reduce((sum, item) => sum.add(item.total).add(item.taxAmount), new Prisma.Decimal(0));
       if (items) {
         await tx.purchaseItem.deleteMany({ where: { purchaseId: id } });
         for (const item of items) {
@@ -347,7 +397,7 @@ export class PurchasesService {
         data: {
           date: dto.date !== undefined ? new Date(dto.date) : undefined,
           effectiveAt,
-          supplier: supplier?.supplier ?? undefined, supplierId: supplier?.supplierId, note: dto.note === undefined ? undefined : dto.note?.trim() || null,
+          ...supplier, note: dto.note === undefined ? undefined : dto.note?.trim() || null,
           attachments: dto.attachments, discount,
           warehouseId: warehouse !== undefined ? warehouse?.id ?? null : undefined,
           totalAmount: total !== undefined ? new Prisma.Decimal(total) : undefined,
@@ -373,8 +423,16 @@ export class PurchasesService {
     if (dto.discount !== undefined && !normalized) throw new BadRequestException('Для изменения скидки передайте позиции прихода');
     const discount = new Prisma.Decimal(dto.discount ?? purchase.discount).toDecimalPlaces(2);
     const items = normalized ? this.discountItems(normalized, discount) : undefined;
-    const supplier = dto.supplier !== undefined || dto.supplierId !== undefined
-      ? await resolveWarehouseSupplier(tx, { ...dto, required: true }) : undefined;
+    const changeSupplier = (dto.supplier !== undefined || dto.supplierId !== undefined) && !matchesPurchaseSupplier(purchase, dto);
+    const supplier = changeSupplier
+      ? await resolvePurchaseSupplier(tx, dto) : undefined;
+    // Keep settlements attributed to the supplier who actually received them.
+    if (supplier && (purchase.supplierId ? supplier.supplierId !== purchase.supplierId : supplier.supplier !== purchase.supplier)) {
+      const settlements = await tx.financeEntry.aggregate({ where: { purchaseId: purchase.id }, _sum: { amount: true } });
+      if (!(purchase.settlementOpeningPaid ?? new Prisma.Decimal(0)).sub(settlements._sum.amount ?? 0).isZero()) {
+        throw new ConflictException('Перед изменением поставщика отмените связанные платежи');
+      }
+    }
     const plans = new Map<string, { ingredientId: string; warehouse: typeof previousWarehouse; quantity: Prisma.Decimal; value: Prisma.Decimal }>();
     const add = (line: { ingredientId: string; quantityBase: Prisma.Decimal; total: Prisma.Decimal }, warehouse: typeof previousWarehouse, sign: number) => {
       const key = `${warehouse?.id ?? 'default'}:${line.ingredientId}`;
@@ -424,10 +482,10 @@ export class PurchasesService {
     }
     const updated = await tx.purchase.update({ where: { id: purchase.id }, data: {
       date: dto.date === undefined ? undefined : new Date(dto.date),
-      supplier: supplier?.supplier ?? undefined, supplierId: supplier?.supplierId,
+      ...supplier,
       note: dto.note === undefined ? undefined : dto.note?.trim() || null, attachments: dto.attachments,
       discount, warehouseId: nextWarehouse?.id ?? null,
-      totalAmount: items?.reduce((sum, item) => sum.add(item.total), new Prisma.Decimal(0)),
+      totalAmount: items?.reduce((sum, item) => sum.add(item.total).add(item.taxAmount), new Prisma.Decimal(0)),
       updatedAt: new Date(Math.max(Date.now(), purchase.updatedAt.getTime() + 1)),
     }, include: { items: { include: { ingredient: { select: { name: true } } } } } });
     const after = JSON.parse(JSON.stringify(this.serialize(updated))) as Prisma.InputJsonValue;
@@ -486,13 +544,11 @@ export class PurchasesService {
     return this.findOne(id);
   }
 
-  private async lockPurchase(tx: Prisma.TransactionClient, id: string) {
-    const cafeId = getCafeId();
-    const tenant = cafeId ? Prisma.sql` AND cafe_id = ${cafeId}` : Prisma.empty;
-    await tx.$queryRaw`SELECT id FROM purchases WHERE id = ${id}${tenant} FOR UPDATE`;
+  private lockPurchase(tx: Prisma.TransactionClient, id: string) {
+    return lockPurchaseRow(tx, id);
   }
 
-  private async completePurchase(tx: Prisma.TransactionClient, purchase: Prisma.PurchaseGetPayload<{ include: { items: true } }>, actor?: AuthUser) {
+  private async completePurchase(tx: Prisma.TransactionClient, purchase: Prisma.PurchaseGetPayload<{ include: { items: true } }>, actor?: Pick<AuthUser, 'id' | 'name' | 'role'>) {
     if (purchase.status === PurchaseStatus.completed) throw new ConflictException('Закупка уже проведена');
     if (purchase.status === PurchaseStatus.cancelled) throw new BadRequestException('Отменённую закупку нельзя провести');
     if (!purchase.items.length) throw new BadRequestException('В закупке нет позиций');
@@ -514,7 +570,7 @@ export class PurchasesService {
       if (!ingredient) throw new NotFoundException('Сырьё закупки не найдено');
 
       if (item.quantityBase.lte(0)) throw new BadRequestException('Количество должно быть больше нуля');
-      total = total.add(item.total);
+      total = total.add(item.total).add(item.taxAmount);
       const result = await postStockMovement(tx, { ingredientId: item.ingredientId, warehouse,
         change: item.quantityBase, cost: item.total.div(item.quantityBase), costKnown: true, value: item.total, valuation: 'average',
         movement: { type: 'purchase', sourceType: 'purchase', sourceId: purchase.id,
@@ -534,7 +590,7 @@ export class PurchasesService {
     }
     await tx.purchase.update({
       where: { id: purchase.id },
-      data: { status: PurchaseStatus.completed, totalAmount: total, warehouseId: warehouse?.id ?? null, stockPostedAt },
+      data: { status: PurchaseStatus.completed, totalAmount: total, warehouseId: warehouse?.id ?? null, stockPostedAt, settlementKnownAt: postedAt },
     });
   }
 
@@ -546,6 +602,7 @@ export class PurchasesService {
       quantity: new Prisma.Decimal(i.quantity),
       purchasePrice: new Prisma.Decimal(i.purchasePrice),
       total: new Prisma.Decimal(i.total), grossTotal: i.grossTotal,
+      taxId: i.taxId, taxName: i.taxName, taxRate: i.taxRate, taxAmount: i.taxAmount,
       quantityBase: new Prisma.Decimal(i.quantityBase),
       unitPriceBase: new Prisma.Decimal(i.unitPriceBase),
     };
@@ -568,10 +625,10 @@ export class PurchasesService {
     for (const item of items) {
       if (!item.purchaseItemId) continue;
       const saved = savedById.get(item.purchaseItemId);
-      if (!saved || !item.packageId || saved.ingredientId !== item.ingredientId || saved.packageId !== item.packageId) {
-        throw new BadRequestException('Сохранённая строка фасовки не относится к этой позиции прихода');
+      if (!saved || saved.ingredientId !== item.ingredientId || saved.packageId !== (item.packageId ?? null)) {
+        throw new BadRequestException('Сохранённая строка не относится к этой позиции прихода');
       }
-      if (usedSnapshots.has(saved.id)) throw new BadRequestException('Сохранённая строка фасовки указана несколько раз');
+      if (usedSnapshots.has(saved.id)) throw new BadRequestException('Сохранённая строка поставки указана несколько раз');
       usedSnapshots.add(saved.id);
     }
     const ids = [...new Set(items.map((i) => i.ingredientId).filter(Boolean))];
@@ -583,6 +640,8 @@ export class PurchasesService {
     const packageIds = [...new Set(items.flatMap((item) => item.packageId ? [item.packageId] : []))];
     const packages = packageIds.length ? await db.warehousePackage.findMany({ where: { id: { in: packageIds }, isActive: true } }) : [];
     const byPackage = new Map(packages.map((item) => [item.id, item]));
+    const needsTaxLookup = items.some(i => i.taxId && (!i.purchaseItemId || savedById.get(i.purchaseItemId)?.taxId !== i.taxId));
+    const taxes = needsTaxLookup ? await this.taxOptions(db) : [];
 
     return items.map((i) => {
       if (!i.ingredientId) throw new BadRequestException('Выберите сырьё в каждой позиции');
@@ -592,7 +651,23 @@ export class PurchasesService {
       if (ingredient.preparationMode === 'virtual') throw new BadRequestException('Заготовка без остатка не может поступать на склад');
       if (!Number.isFinite(i.quantity) || i.quantity <= 0) throw new BadRequestException('Количество должно быть больше 0');
       const quantity = new Prisma.Decimal(i.quantity).toDecimalPlaces(3);
-      const snapshot = i.purchaseItemId ? savedById.get(i.purchaseItemId)! : undefined;
+      const original = i.purchaseItemId ? savedById.get(i.purchaseItemId) : undefined;
+      const snapshot = i.packageId ? original : undefined;
+      let taxSource = original;
+      if (!original && i.taxId === undefined) {
+        const matches = savedItems.filter(saved => !usedSnapshots.has(saved.id) && saved.ingredientId === i.ingredientId
+          && saved.packageId === (i.packageId ?? null) && (!i.unit || saved.unit === i.unit));
+        if (matches.some(saved => saved.taxId)) {
+          const sameProduct = items.filter(other => !other.purchaseItemId && other.ingredientId === i.ingredientId
+            && (other.packageId ?? null) === (i.packageId ?? null) && other.unit === i.unit);
+          if (matches.length !== 1 || sameProduct.length !== 1) throw new BadRequestException('Укажите налог для каждой повторяющейся позиции поставки.');
+          taxSource = matches[0];
+        }
+      }
+      const taxId = i.taxId === undefined ? taxSource?.taxId : i.taxId;
+      const tax = taxId && taxId === taxSource?.taxId && taxSource.taxRate != null
+        ? { id: taxId, name: taxSource.taxName, rate: taxSource.taxRate } : taxes.find(t => t.id === taxId);
+      if (taxId && !tax) throw new BadRequestException('Выберите действующий налог на добавленную стоимость.');
       const pack = i.packageId ? byPackage.get(i.packageId) : undefined;
       if (i.packageId && !pack && !snapshot) throw new BadRequestException('Фасовка не найдена или находится в архиве');
       if (!snapshot && pack && pack.unitType !== ingredient.unitType) throw new BadRequestException('Фасовка несовместима с единицей товара');
@@ -613,6 +688,7 @@ export class PurchasesService {
       const quantityBase = quantity.mul(factor).toDecimalPlaces(3);
       if (quantityBase.lte(0) || quantityBase.gte('100000000000')) throw new BadRequestException('Количество вне допустимого диапазона');
       return { ingredientId: i.ingredientId, unit, quantity, total, grossTotal: total, quantityBase,
+        taxId: tax?.id ?? null, taxName: tax?.name ?? null, taxRate: tax?.rate ?? null, taxAmount: new Prisma.Decimal(0),
         ...(snapshot ? { packageId: snapshot.packageId!, packageName: snapshot.packageName ?? snapshot.unit,
           packageUnit: snapshot.packageUnit ?? undefined, packageQuantity: snapshot.packageQuantity ?? undefined, packageFactor: factor }
           : pack ? { packageId: pack.id, packageName: pack.name, packageUnit: pack.unit, packageQuantity: pack.quantity, packageFactor: factor }
@@ -632,7 +708,8 @@ export class PurchasesService {
       const share = target.sub(allocated);
       allocated = target;
       const total = item.total.sub(share);
-      return { ...item, total, unitPriceBase: total.div(item.quantityBase).toDecimalPlaces(8) };
+      const taxAmount = total.mul(item.taxRate ?? 0).div(100).toDecimalPlaces(2);
+      return { ...item, total, taxAmount, unitPriceBase: total.div(item.quantityBase).toDecimalPlaces(8) };
     });
   }
 

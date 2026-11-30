@@ -1,9 +1,11 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { Modal } from '@/components/Modal';
 import { DatePicker } from '@/components/DatePicker';
 import { Select } from '@/components/Select';
 import { apiError } from '@/lib/api';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
+import { usePermissions } from '@/hooks/usePermissions';
 import { EditorPage } from '../warehouse/EditorPage';
 import { DocumentField } from '../warehouse/WarehouseUi';
 import {
@@ -132,13 +134,21 @@ export function AccountForm({ account, onClose }: { account?: FinanceAccount; on
   const [type, setType] = useState<AccountType>(account?.type ?? 'noncash');
   const [opening, setOpening] = useState(() => (account?.openingBalance ?? 0).toFixed(2).replace('.', ','));
   const [isDefault, setDefault] = useState(account?.isDefault ?? false);
+  const boundType = account?.isDefault || account?.isCollection || account?.hasCashShifts;
   const openingBalance = parseMoney(opening);
   return <FormPage title={account ? 'Редактирование счёта' : 'Добавление счёта'} onClose={onClose}
     disabled={!name.trim() || openingBalance == null}
-    onSubmit={() => saveAccount.mutateAsync({ id: account?.id, values: { name: name.trim(), type, openingBalance: openingBalance!, isDefault } })}>
+    onSubmit={() => {
+      const values = { name: name.trim(), type, openingBalance: openingBalance!, isDefault };
+      return saveAccount.mutateAsync(account
+        ? { id: account.id, values: { ...values, type: type === account.type ? undefined : type } }
+        : { values });
+    }}>
     <DocumentField label="Название"><input className="input w-full" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required /></DocumentField>
     <DocumentField label="Валюта"><input className="input w-full" value="Кыргызский сом (KGS)" readOnly /></DocumentField>
-    {account ? <DocumentField label="Тип"><input className="input w-full" value={accountTypes.find((entry) => entry.value === type)?.label ?? ''} readOnly /></DocumentField>
+    {boundType ? <DocumentField label="Тип"><input className="input w-full" value={accountTypes.find((entry) => entry.value === type)?.label ?? ''} readOnly />
+      <small className="mt-1.5 block text-text-muted">Тип зафиксирован привязкой счёта к оплатам, инкассации или кассовым сменам.</small>
+    </DocumentField>
       : <Choice label="Тип" value={type} onChange={setType} options={accountTypes} />}
     <Amount label="Начальный баланс" value={opening} onChange={setOpening}
       hint="Остаток до первых операций. Для уже сверенной кассы исправится актуализация при первом открытии; фактические остатки смен сохранятся." />
@@ -181,26 +191,32 @@ export function CategoryForm({ category, categories, employees, positions, canEd
   const [expense, setExpense] = useState(() => !!category && categoryAccepts(category, 'expense'));
   const [parentId, setParent] = useState(category?.parentId ?? '');
   const [showOnPos, setShowOnPos] = useState(category?.showOnPos ?? false);
+  const [showInProfitLoss, setShowInProfitLoss] = useState(category?.showInProfitLoss ?? true);
   const [userIds, setUserIds] = useState(category?.userIds ?? []);
   const [positionIds, setPositionIds] = useState(category?.positionIds ?? []);
+  const automaticFee = category?.systemKey === 'payment-processing-fees';
   const kind: CategoryKind = income ? (expense ? 'both' : 'income') : 'expense';
   const byId = new Map(categories.map((entry) => [entry.id, entry]));
   const parentOptions = categoryOptions(categories, (entry) => !category || (entry.id !== category.id
     && !categoryAncestors(entry, byId).some(({ id }) => id === category.id)));
   return <FormPage title={category ? 'Редактирование категории' : 'Добавление категории транзакций'}
     disabled={!name.trim() || (!income && !expense)} onClose={onClose}
-    onSubmit={() => saveCategory.mutateAsync({ id: category?.id, values: { name: name.trim(), kind, parentId: parentId || null, showOnPos, userIds, positionIds } })}>
+    onSubmit={() => saveCategory.mutateAsync({ id: category?.id, values: { name: name.trim(), kind, parentId: parentId || null, showOnPos, showInProfitLoss, userIds, positionIds } })}>
     <DocumentField label="Название"><input className="input w-full" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required /></DocumentField>
     <Choice label="Родительская категория" value={parentId} onChange={setParent} options={parentOptions} empty="Главный уровень" />
     <DocumentField label="Допустимые транзакции">
       <div className="grid gap-2 py-2">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={income} onChange={(event) => setIncome(event.target.checked)} />Доходы</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={expense} onChange={(event) => setExpense(event.target.checked)} />Расходы</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={income} disabled={automaticFee} onChange={(event) => setIncome(event.target.checked)} />Доходы</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={expense} disabled={automaticFee} onChange={(event) => setExpense(event.target.checked)} />Расходы</label>
       </div>
     </DocumentField>
     <OperationKind label="Показывать на кассе" value={showOnPos ? 'yes' : 'no'} onChange={(value) => setShowOnPos(value === 'yes')}
       options={[{ value: 'yes', label: 'Да' }, { value: 'no', label: 'Нет' }]}
       hint="При выборе «Да» кассир сможет выбрать эту категорию при внесении или расходе наличных в кассовой смене." />
+    {automaticFee ? <DocumentField label="Отображать в P&L">
+      <p className="py-2 text-sm text-text-secondary">Да. Сюда попадает комиссия при закрытии кассовой смены.</p>
+    </DocumentField> : <OperationKind label="Отображать в P&L" value={showInProfitLoss ? 'yes' : 'no'} onChange={(value) => setShowInProfitLoss(value === 'yes')}
+      options={[{ value: 'yes', label: 'Да' }, { value: 'no', label: 'Нет' }]} />}
     {canEditPermissions && <div className="border-t border-border pt-4">
       <h2 className="mb-3 font-semibold text-text-primary">Ограниченный доступ к категории</h2>
       <div className="grid gap-4">
@@ -242,8 +258,12 @@ export function TransactionForm({ accounts, categories, owner, entry, initialAcc
   const [hour, setHour] = useState(initialDateTime.slice(11, 13));
   const [minute, setMinute] = useState(initialDateTime.slice(14, 16));
   const [dateInputValid, setDateInputValid] = useState(true);
+  const [separateDealDate, setSeparateDealDate] = useState(!!entry?.dealDate);
+  const [dealDate, setDealDate] = useState(entry?.dealDate?.slice(0, 10) ?? date);
+  const [dealDateValid, setDealDateValid] = useState(true);
   const [note, setNote] = useState(entry?.note ?? '');
-  const snapshot = JSON.stringify([kind, accountId, categoryId, destinationAccountId, amount, date, hour, minute, note]);
+  const hasDealDate = kind !== 'transfer' && separateDealDate;
+  const snapshot = JSON.stringify([kind, accountId, categoryId, destinationAccountId, amount, date, hour, minute, note, hasDealDate && dealDate]);
   const [originalSnapshot] = useState(snapshot);
   const validAmount = parseMoney(amount);
   const time = [hour, minute].map((part) => part.padStart(2, '0')).join(':');
@@ -260,13 +280,13 @@ export function TransactionForm({ accounts, categories, owner, entry, initialAcc
   const validCategory = categoryId ? eligible.some(({ value }) => value === categoryId) : owner;
   return <FormPage title={entry ? 'Редактирование транзакции' : 'Добавить транзакцию'} onClose={onClose} dialog
     changed={snapshot !== originalSnapshot}
-    disabled={!validAccount || !validDate || validAmount == null || validAmount <= 0 || (kind === 'transfer' ? !validDestination : !validCategory)}
+    disabled={!validAccount || !validDate || (hasDealDate && (!dealDate || !dealDateValid)) || validAmount == null || validAmount <= 0 || (kind === 'transfer' ? !validDestination : !validCategory)}
     onSubmit={() => {
       const keepTimestamp = dateTime === initialDateTime;
       const values = {
         kind, accountId, amount: validAmount!, categoryId: kind === 'transfer' ? undefined : categoryId || undefined,
         destinationAccountId: kind === 'transfer' ? destinationAccountId : undefined,
-        note: note.trim() || undefined, occurredAt: keepTimestamp ? undefined : effectiveTime.toISOString(),
+        note: note.trim() || undefined, occurredAt: keepTimestamp ? undefined : effectiveTime.toISOString(), dealDate: hasDealDate ? dealDate : null,
       };
       return entry ? editTransactionDetails.mutateAsync({ id: entry.id, values }) : postTransaction.mutateAsync({ ...values, requestKey });
     }}>
@@ -298,6 +318,14 @@ export function TransactionForm({ accounts, categories, owner, entry, initialAcc
       </div>
       {futureDateTime && <p className="mt-1.5 text-xs text-danger" role="alert">Дата и время транзакции ещё не наступили.</p>}
     </DocumentField>
+    {kind !== 'transfer' && <DocumentField label="Дата сделки"><label className="flex items-center gap-2">
+      <input type="checkbox" checked={separateDealDate} onChange={(event) => {
+        setSeparateDealDate(event.target.checked);
+        if (event.target.checked && !entry?.dealDate) setDealDate(date);
+      }} />Дата сделки другая</label>
+      {hasDealDate && <DatePicker value={dealDate} onChange={setDealDate} onValidityChange={setDealDateValid}
+        className="input mt-2 w-[140px]" aria-label="Дата сделки" required />}
+    </DocumentField>}
     <Comment value={note} onChange={setNote} compact />
   </FormPage>;
 }
@@ -310,6 +338,7 @@ export function TransactionDetail({ entry, accounts, categories, owner, onClose 
   onClose: () => void;
 }) {
   const { editTransaction } = useFinanceWrites();
+  const permissions = usePermissions();
   const [categoryId, setCategory] = useState(entry.categoryId ?? '');
   const [note, setNote] = useState(entry.note ?? '');
   const [showReverse, setShowReverse] = useState(false);
@@ -323,12 +352,17 @@ export function TransactionDetail({ entry, accounts, categories, owner, onClose 
   const fields = <>
     <DocumentField label="Тип"><p>{entryLabel(entry)}</p></DocumentField>
     <DocumentField label="Дата и время"><p>{financeDateTime(entry.occurredAt)}</p></DocumentField>
+    {entry.dealDate && <DocumentField label="Дата сделки"><p>{entry.dealDate.slice(0, 10).split('-').reverse().join('.')}</p></DocumentField>}
     {entry.kind === 'transfer' ? <>
       <DocumentField label="На счёт"><p>{incoming ? primary : counterparty}</p></DocumentField>
       <DocumentField label="Со счёта"><p>{incoming ? counterparty : primary}</p></DocumentField>
     </> : <DocumentField label="Счёт"><p>{primary}</p></DocumentField>}
     <DocumentField label="Сумма"><p className="font-semibold tabular-nums">{financeMoney(entry.amount)}</p></DocumentField>
     <DocumentField label="Сотрудник"><p>{entry.actorName || '—'}</p></DocumentField>
+    {entry.purchaseId && permissions.canSection('warehouse') && permissions.canAction('warehouseCosts') &&
+      <DocumentField label="Основание"><Link className="text-primary" to={{ search: new URLSearchParams({
+        section: 'warehouse', view: 'supplies', editor: 'purchase', id: entry.purchaseId,
+      }).toString() }}>Открыть поставку</Link></DocumentField>}
     {entry.editable ? <>
       <TransactionChoice label="Категория" value={categoryId} onChange={setCategory} options={eligible}
         placeholder="Выберите категорию" optional={owner} />

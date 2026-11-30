@@ -4,7 +4,7 @@ import { OrderStatusBadges } from '@/components/StatusBadge';
 import { Spinner } from '@/components/Spinner';
 import { WorkspacePending } from './WorkspacePending';
 import { usePermissions } from '@/hooks/usePermissions';
-import { displayOrderNumber, money, orderPlaceLabel, paymentCell, timeHM } from '@/lib/format';
+import { displayOrderNumber, money, orderPlaceLabel, paymentCell } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { IconEdit, IconX } from './icons';
 
@@ -13,6 +13,7 @@ const CANCELLABLE = new Set([
   'draft', 'sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready',
   'picked_up', 'served', 'waiting_payment', 'partially_rejected',
 ]);
+const businessDateTime = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Asia/Bishkek', dateStyle: 'short', timeStyle: 'short' });
 
 const orderColumns = {
   number: { label: '№ заказа', width: 92, className: 'font-medium text-text-primary' },
@@ -21,12 +22,14 @@ const orderColumns = {
   waiter: { label: 'Официант', width: 128 },
   amount: { label: 'Сумма', width: 104, className: 'text-right font-medium text-text-primary' },
   status: { label: 'Статус заказа', width: 198, className: 'order-status-cell pl-4' },
-  payment: { label: 'Способ оплаты', width: 164, className: 'whitespace-nowrap' },
+  payment: { label: 'Способ оплаты', width: 164 },
+  comment: { label: 'Комментарий', width: 220 },
   actions: { label: 'Действия', width: 100, className: 'px-1 text-center' },
 } satisfies Record<string, { label: string; width: number; className?: string }>;
 
 type OrderColumn = keyof typeof orderColumns;
-export const defaultOrderColumns = Object.keys(orderColumns) as OrderColumn[];
+export const availableOrderColumns = Object.keys(orderColumns) as OrderColumn[];
+export const defaultOrderColumns: OrderColumn[] = availableOrderColumns.filter((key) => key !== 'comment');
 export function orderColumnLabel(column: OrderColumn) {
   return orderColumns[column].label;
 }
@@ -36,6 +39,7 @@ export function orderTableWidth(columns: OrderColumn[]) {
 
 type Props = {
   items: Order[];
+  byClose?: boolean;
   isLoading: boolean;
   error: string | null;
   columns: OrderColumn[];
@@ -43,32 +47,34 @@ type Props = {
   isFetchingNextPage: boolean;
   hasNextPage: boolean | undefined;
   onOpen: (order: Order) => void;
-  onEdit: (order: Order) => void;
-  onCancel: (order: Order) => void;
+  onEdit?: (order: Order) => void;
+  onCancel?: (order: Order) => void;
 };
 
-export function OrdersTable({ items, isLoading, error, columns, loadMoreRef, isFetchingNextPage, hasNextPage, onOpen, onEdit, onCancel }: Props) {
+export function OrdersTable({ items, byClose = false, isLoading, error, columns, loadMoreRef, isFetchingNextPage, hasNextPage, onOpen, onEdit, onCancel }: Props) {
   const tr = useT();
   const { canEditSection, canOwnerOperation } = usePermissions();
   const editable = canEditSection('orders');
   const minWidth = orderTableWidth(columns);
 
   function renderRow(order: Order) {
+    const date = byClose ? order.closedAt : order.createdAt;
     const cells: Record<OrderColumn, ReactNode> = {
       number: <button type="button" className="rounded-sm text-left hover:text-primary hover:underline focus-visible:outline-primary">
         {displayOrderNumber(order.orderNumber)}
       </button>,
-      date: <>{new Date(order.createdAt).toLocaleDateString('ru-RU')} {timeHM(order.createdAt)}</>,
-      table: order.source === 'delivery'
-        ? <span className="inline-flex rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">{tr('Доставка')}</span>
+      date: date ? businessDateTime.format(new Date(date)) : '—',
+      table: order.source === 'delivery' || order.source === 'pickup'
+        ? <span className="inline-flex rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">{tr(order.source === 'pickup' ? 'Самовывоз' : 'Доставка')}</span>
         : orderPlaceLabel(order, tr),
       waiter: order.waiter?.name ?? (order.source === 'delivery' ? tr('Онлайн-заказ') : 'QR menu'),
       amount: money(order.finalAmount),
       status: <OrderStatusBadges order={order} size="sm" className="flex flex-wrap items-center gap-1" />,
-      payment: paymentCell(order),
+      payment: paymentCell(order, tr),
+      comment: order.comment ? <span className="block truncate" title={order.comment}>{order.comment}</span> : '—',
       actions: <div className="flex items-center justify-center gap-1">
-        {editable && order.status !== 'paid' && <OrderRowAction label={tr('Изменить статус')} onClick={() => onEdit(order)}><IconEdit className="h-4 w-4" /></OrderRowAction>}
-        {editable && canOwnerOperation('cancelOrders') && CANCELLABLE.has(order.status) && <OrderRowAction label={tr('Отменить')} danger onClick={() => onCancel(order)}><IconX className="h-4 w-4" /></OrderRowAction>}
+        {editable && onEdit && order.status !== 'paid' && <OrderRowAction label={tr('Изменить статус')} onClick={() => onEdit(order)}><IconEdit className="h-4 w-4" /></OrderRowAction>}
+        {editable && onCancel && canOwnerOperation('cancelOrders') && CANCELLABLE.has(order.status) && <OrderRowAction label={tr('Отменить')} danger onClick={() => onCancel(order)}><IconX className="h-4 w-4" /></OrderRowAction>}
       </div>,
     };
     return (
@@ -96,7 +102,7 @@ export function OrdersTable({ items, isLoading, error, columns, loadMoreRef, isF
               {columns.map((key) => <col key={key} style={{ width: (orderColumns[key].width / minWidth) * 100 + '%' }} />)}
             </colgroup>
             <thead><tr>
-              {columns.map((key) => <Th key={key} className={orderColumnClass(key)}>{tr(orderColumnLabel(key))}</Th>)}
+              {columns.map((key) => <Th key={key} className={orderColumnClass(key)}>{tr(key === 'date' && byClose ? 'Дата закрытия' : orderColumnLabel(key))}</Th>)}
             </tr></thead>
             <tbody>{items.map(renderRow)}</tbody>
           </table>
@@ -118,7 +124,7 @@ function OrderRowAction({ label, danger = false, onClick, children }: { label: s
   return (
     <button
       type="button"
-      className={`orders-row-action ${danger ? 'orders-row-action-danger' : ''}`}
+      className={danger ? 'orders-row-action orders-row-action-danger' : 'row-action-icon'}
       title={label}
       aria-label={label}
       onClick={(event) => { event.stopPropagation(); onClick(); }}

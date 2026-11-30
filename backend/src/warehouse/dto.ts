@@ -10,6 +10,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -28,6 +29,10 @@ export class PurchaseUnitDto {
 export class IngredientMetadataDto {
   @IsOptional() @IsObject()
   processingLosses?: Record<string, number>;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(99999999999.999)
+  pieceWeightGrams?: number | null;
+  @IsOptional() @IsBoolean()
+  roundPieceWriteoff?: boolean;
   @IsOptional() @IsString() @MaxLength(160)
   supplierId?: string | null;
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => PurchaseUnitDto)
@@ -49,7 +54,24 @@ export class IngredientMetadataDto {
   preparationMode?: 'stocked' | 'virtual';
 }
 
+class IngredientOpeningSupplyDto {
+  @IsString() @IsNotEmpty() @MaxLength(160)
+  warehouseId: string;
+
+  @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001)
+  quantity: number;
+
+  @IsNumber() @Min(0)
+  unitPrice: number;
+
+  @IsString() @IsNotEmpty() @MaxLength(80)
+  requestKey: string;
+}
+
 export class CreateIngredientDto extends IngredientMetadataDto {
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => IngredientOpeningSupplyDto)
+  initialSupply?: IngredientOpeningSupplyDto;
+
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
   warehouseId?: string;
 
@@ -126,7 +148,10 @@ export class UpdateRecipeItemDto {
 // ---------- Закупки ----------
 
 export class PurchaseItemInputDto {
-  // Only PATCH may reuse the package snapshot of this exact saved purchase line.
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
+  taxId?: string | null;
+
+  // PATCH can preserve the package and tax snapshots of this saved line.
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
   purchaseItemId?: string;
 
@@ -174,7 +199,7 @@ export class CreatePurchaseDto extends PurchaseMetadataDto {
   @IsOptional() @IsString()
   date?: string;
 
-  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
+  @IsOptional() @IsString() @MaxLength(160)
   supplier?: string;
 
   @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true })

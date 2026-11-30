@@ -51,7 +51,7 @@ export function QrPaymentCard({ qrImageUrl }: { qrImageUrl: string | null }) {
     setBusy(true);
     try {
       await update.mutateAsync({ qrImageUrl: '' });
-      push({ message: 'QR-код удалён', type: 'success', at: new Date().toISOString() });
+      push({ message: 'QR-код удалён', type: 'danger', at: new Date().toISOString() });
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     } finally {

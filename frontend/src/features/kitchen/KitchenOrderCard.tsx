@@ -48,8 +48,7 @@ export function KitchenOrderCard({
   now,
   submitting,
   readOnly = false,
-  pendingItemIds,
-  pendingType,
+  pendingTypes,
   pendingPartial,
   onAccept,
   onBatch,
@@ -60,8 +59,7 @@ export function KitchenOrderCard({
   submitting: boolean;
   readOnly?: boolean;
   /** Блюда заказа с отложенным (ещё не подтверждённым) действием. */
-  pendingItemIds: string[];
-  pendingType: 'reject' | 'ready' | null;
+  pendingTypes: ReadonlyMap<string, 'reject' | 'ready'>;
   /** Количество в частичных действиях, ещё находящихся в окне отмены. */
   pendingPartial: { itemId: string; quantity: number }[];
   onAccept: () => void;
@@ -75,7 +73,7 @@ export function KitchenOrderCard({
   const badgeStatus = kitchenCardBadgeStatus(order, tab);
   const historyAt = order.stationHistoryAt ?? order.createdAt;
   const qrOrder = isQrOrder(order);
-  const deliveryOrder = order.source === 'delivery';
+  const deliveryOrder = order.source === 'delivery' || order.source === 'pickup';
   const visibleOrderComment = kitchenOrderComment(order.comment, qrOrder);
   // Частичный отказ/ожидание решения — только если отказ есть среди позиций ЭТОЙ станции.
   // Станции независимы: отказ на баре не блокирует кухню и наоборот.
@@ -118,7 +116,7 @@ export function KitchenOrderCard({
 
   // Позицию можно выбрать, если она ещё «живая» и по ней нет отложенного действия.
   const isSelectable = (status: OrderItemStatus, id: string) =>
-    canSelect && !FINAL_ITEM_STATUSES.includes(status) && !pendingItemIds.includes(id);
+    canSelect && !FINAL_ITEM_STATUSES.includes(status) && !pendingTypes.has(id);
 
   // Чистим выбор от позиций, которые стали невыбираемыми (обновление по сокету / отложенное действие).
   useEffect(() => {
@@ -132,7 +130,7 @@ export function KitchenOrderCard({
       return next.size === prev.size ? prev : next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusById, pendingItemIds, canSelect]);
+  }, [statusById, pendingTypes, canSelect]);
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -230,7 +228,8 @@ export function KitchenOrderCard({
     opts?: { container?: boolean },
   ) {
     const selectable = !opts?.container && isSelectable(status, id);
-    const pending = pendingItemIds.includes(id);
+    const pendingType = pendingTypes.get(id);
+    const pending = pendingType !== undefined;
     const pendingQuantity = pendingQuantityById.get(id);
     const pendingPartially = pending && pendingQuantity !== undefined;
     const cancelled = status === 'cancelled';
@@ -319,7 +318,7 @@ export function KitchenOrderCard({
           <p className="text-lg font-bold leading-tight text-text-primary">{displayOrderNumber(order.orderNumber)}</p>
           {deliveryOrder ? (
             <p className="mt-1 text-[13px] text-text-muted">
-              {order.externalOrderId ? `Внешний заказ ${order.externalOrderId}` : 'Онлайн-заказ'}
+              {order.externalOrderId ? `Внешний заказ ${order.externalOrderId}` : order.pickupTime ? `К ${order.pickupTime}` : null}
             </p>
           ) : (
             <p className="mt-1 text-[13px] text-text-muted">{tableLabel(order.table)}{hallSuffix(order.table)}</p>
@@ -343,7 +342,7 @@ export function KitchenOrderCard({
             </p>
           ) : (
             <div className="mt-0.5">
-              <OrderBadge status={badgeStatus} />
+              <OrderBadge status={badgeStatus} source={order.source} />
             </div>
           )}
         </div>
@@ -360,7 +359,7 @@ export function KitchenOrderCard({
           )}
           {deliveryOrder && (
             <span className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-[11px] font-semibold text-warning">
-              <DeliveryIcon /> Доставка
+              <DeliveryIcon /> {order.source === 'pickup' ? 'Самовывоз' : 'Доставка'}
             </span>
           )}
         </div>
@@ -390,7 +389,9 @@ export function KitchenOrderCard({
           const header = (
             <>
               <span className="font-semibold">{it.quantity}×</span> {itemName}
-              {it.modifierSelections?.map((option) => <span key={option.optionId} className="block text-sm text-primary">+ {option.name} ×{option.quantity}</span>)}
+              {it.modifierSelections?.map((option) => <span key={option.optionId} className="block text-sm text-primary">
+                {option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : `+ ${option.name} ×${option.quantity}`}
+              </span>)}
               {it.excludedIngredientNames?.map((name) => <span key={name} className="block text-sm text-warning">Без {name}</span>)}
               {itemComment && <span className="text-warning font-medium"> · {itemComment}</span>}
               {/* Точечная метка «с собой» — только если весь заказ не навынос. */}

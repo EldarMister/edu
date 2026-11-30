@@ -11,7 +11,18 @@ export const WRITEOFF_REASONS: { value: WriteoffReason; label: string }[] = [
   { value: 'other', label: 'Другое' },
 ];
 
-export type StockDocumentDisplayStatus = StockDocumentStatus | 'reopened';
+export function writeoffReasonLabel(document: StockDocument) {
+  return document.reasonLabel ?? WRITEOFF_REASONS.find(({ value }) => value === document.reason)?.label ?? 'Без причины';
+}
+
+export function writeoffPostedTotals(documents: StockDocument[]) {
+  const posted = documents.filter(({ status, deletedAt }) => status === 'posted' && !deletedAt);
+  const known = posted.filter(({ varianceValue }) => varianceValue != null);
+  return { count: posted.length, amount: known.reduce((sum, { varianceValue }) => sum + Math.abs(varianceValue!), 0),
+    partial: known.length !== posted.length };
+}
+
+export type StockDocumentDisplayStatus = StockDocumentStatus | 'reopened' | 'deleted';
 
 const STATUS_LABEL: Record<StockDocumentDisplayStatus, string> = {
   draft: 'Черновик',
@@ -19,11 +30,13 @@ const STATUS_LABEL: Record<StockDocumentDisplayStatus, string> = {
   posted: 'Проведён',
   reopened: 'Открыта для редактирования',
   reversed: 'Сторнирован',
+  deleted: 'Удалено',
 };
 
-const DOCUMENT_DATE = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+const DOCUMENT_DATE = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bishkek' });
 
 export function documentDisplayStatus(document: StockDocument): StockDocumentDisplayStatus {
+  if (document.deletedAt) return 'deleted';
   return document.status === 'draft' && document.reopenedAt ? 'reopened' : document.status;
 }
 

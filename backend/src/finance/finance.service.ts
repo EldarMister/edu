@@ -10,8 +10,10 @@ import {
   FinanceQueryDto, FinanceTransactionDto, SalaryAccrualDto, SalaryPaymentDto,
   FinanceTransactionEditDto, FinanceTransactionMetadataDto, PayrollReportDto, SalaryAccrualEditDto, SalaryCorrectionDto,
 } from './finance.dto';
-import { assertDrawerBalance, ensureFinanceAccounts, lockFinance } from './finance-ledger';
+import { ensureFinanceAccounts, findAccount, lockFinance, shiftForEntry } from './finance-ledger';
 import { cashHandoverKey } from './cash-custody';
+import { readProfitLoss } from './profit-loss';
+import { processingFeeCategoryKey } from './payment-processing-fees';
 import { currentPayrollMonth, payrollPeriodReport, payrollReport } from './payroll';
 import { canReverseEntry, type AccountShift } from './entry-reversal';
 import { editSalaryAccrual, salaryAccrualDetails, reverseSalaryPayment } from './salary-corrections';
@@ -25,6 +27,23 @@ const zero = new Prisma.Decimal(0);
 const note = (value?: string | null) => value?.trim() || null;
 const money = (value: number) => new Prisma.Decimal(value);
 const monthOf = (date: Date) => warehouseDay(date).slice(0, 7);
+
+async function isSettlementAccountSelected(db: Db, cafeId: string, id: string) {
+  const routes = { cafeId, OR: [{ cardSettlementAccountId: id }, { qrSettlementAccountId: id }] };
+  const [settings, openShift] = await Promise.all([
+    db.settings.findFirst({ where: routes, select: { id: true } }),
+    db.cashShift.findFirst({ where: { ...routes, closedAt: null }, select: { id: true } }),
+  ]);
+  return !!(settings || openShift);
+}
+
+async function isCollectionAccountSelected(db: Db, cafeId: string, id: string) {
+  const [settings, shift] = await Promise.all([
+    db.settings.findFirst({ where: { cafeId, cashCollectionAccountId: id }, select: { id: true } }),
+    db.cashShift.findFirst({ where: { cafeId, collectionAccountId: id }, select: { id: true } }),
+  ]);
+  return !!(settings || shift);
+}
 
 function businessMidnight(day: string) {
   const date = new Date(day + 'T00:00:00+06:00');
@@ -40,6 +59,12 @@ function transactionDate(value?: string) {
     throw new BadRequestException('Укажите дату, которая не позже текущего времени');
   }
   return date;
+}
+
+function accountingDate(value: string | null | undefined) {
+  if (!value) return null;
+  businessMidnight(value);
+  return new Date(value + 'T00:00:00Z');
 }
 
 function period(query: FinanceQueryDto) {
@@ -68,24 +93,6 @@ function grantWhere(user: AuthUser): Prisma.FinanceCategoryWhereInput {
       OR: [{ userIds: { has: user.id } }, ...(user.positionId ? [{ positionIds: { has: user.positionId } }] : [])],
     }),
   };
-}
-
-async function findAccount(db: Db, cafeId: string, id: string) {
-  const account = await db.financeAccount.findFirst({ where: { cafeId, id, archivedAt: null } });
-  if (!account) throw new NotFoundException('Счёт не найден');
-  return account;
-}
-
-async function shiftForEntry(db: Db, cafeId: string, accountId: string, at: Date, amount?: Prisma.Decimal) {
-  const shift = await db.cashShift.findFirst({ where: { cafeId, accountId }, orderBy: [{ openedAt: 'desc' }, { id: 'desc' }] });
-  if (!shift) return undefined;
-  if (shift.closedAt) {
-    if (at < shift.closedAt) throw new ConflictException('Дата операции относится к закрытому кассовому периоду');
-    return undefined;
-  }
-  if (at < shift.openedAt) throw new BadRequestException('Дата операции раньше открытия кассовой смены');
-  if (amount) await assertDrawerBalance(db, shift, amount);
-  return shift.id;
 }
 
 const manualKey = 'manual:';
@@ -202,6 +209,15 @@ export class FinanceService {
       level: canManage ? 'full' : canViewAll ? 'view' : limited ? 'limited' : 'none' };
   }
 
+  async profitLoss(user: AuthUser, query: FinanceQueryDto) {
+    const cafeId = financeTenant(user, false);
+    const bounds = period(query);
+    const report = await this.prisma.$transaction((tx) => readProfitLoss(tx, cafeId, bounds), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 60000,
+    });
+    return { ...report, from: warehouseDay(bounds.from), to: warehouseDay(new Date(+bounds.to - 1)) };
+  }
+
   async overview(user: AuthUser, query: FinanceQueryDto) {
     const cafeId = tenant(user);
     const canViewAll = canViewFinance(user);
@@ -312,6 +328,7 @@ export class FinanceService {
         positions: positions.filter((position) => resolvePositionPermissions(position).adminAccess).map(({ id, name }) => ({ id, name })),
         accounts: accounts.map((account) => ({
           ...account, openingBalance: Number(account.openingBalance),
+          hasCashShifts: shifts.has(account.id),
           balance: Number(account.openingBalance.add(byAccount.get(account.id) ?? zero)),
         })),
         payroll: payroll.map(({ payments, ...line }) => ({
@@ -345,10 +362,24 @@ export class FinanceService {
       await lockFinance(db, cafeId);
       const account = await findAccount(db, cafeId, id);
       const name = input.name == null ? account.name : title(input.name);
+      const type = input.type ?? account.type;
       await this.accountName(db, cafeId, name, id);
-      if (input.isDefault && account.isCollection) throw new BadRequestException('Сейф для инкассаций нельзя использовать как счёт для оплат');
+      const collectionAccount = account.isCollection || (account.type === 'cash' && (type !== account.type || input.isDefault === true)
+        && await isCollectionAccountSelected(db, cafeId, id));
+      if (type !== account.type) {
+        const linkedShift = await db.cashShift.findFirst({ where: { cafeId, accountId: id }, select: { id: true } });
+        const linkedNoncashPayments = account.type === 'noncash' && (
+          await isSettlementAccountSelected(db, cafeId, id) || await db.financeEntry.findFirst({
+            where: { cafeId, accountId: id, kind: { in: ['sale', 'refund'] } }, select: { id: true },
+          })
+        );
+        if (account.isDefault || collectionAccount || linkedShift || linkedNoncashPayments) {
+          throw new ConflictException('Нельзя изменить тип счёта, связанного с оплатами, инкассацией или кассовыми сменами');
+        }
+      }
+      if (input.isDefault && collectionAccount) throw new BadRequestException('Счёт инкассации нельзя использовать как основную кассу');
       if (input.isDefault === false && account.isDefault) throw new BadRequestException('Назначьте другой счёт этого типа основным');
-      if (input.isDefault && !account.isDefault) await this.clearDefault(db, cafeId, account.type);
+      if (input.isDefault && !account.isDefault) await this.clearDefault(db, cafeId, type);
       const openingBalance = input.openingBalance == null ? account.openingBalance : money(input.openingBalance);
       const openingDelta = openingBalance.sub(account.openingBalance);
       if (!openingDelta.isZero()) {
@@ -370,7 +401,7 @@ export class FinanceService {
         }
       }
       return db.financeAccount.update({ where: { cafeId, id }, data: {
-        name, isDefault: input.isDefault ?? account.isDefault, openingBalance,
+        name, type, isDefault: input.isDefault ?? account.isDefault, openingBalance,
       } });
     });
   }
@@ -405,19 +436,25 @@ export class FinanceService {
       if (account.isDefault || account.isCollection) {
         throw new ConflictException('Счёт используется для оплат или инкассации');
       }
+      if (account.type === 'noncash' && await isSettlementAccountSelected(db, cafeId, id)) {
+        throw new ConflictException('Счёт выбран для безналичных оплат или используется в открытой кассовой смене');
+      }
+      if (account.type === 'cash' && await isCollectionAccountSelected(db, cafeId, id)) {
+        throw new ConflictException('Счёт выбран для инкассации или используется в кассовой смене');
+      }
       const linkedShift = await db.cashShift.findFirst({ where: { cafeId, accountId: id }, select: { id: true } });
       const linkedEntry = await db.financeEntry.findFirst({
         where: {
           cafeId,
           AND: [
             { OR: [{ accountId: id }, { counterpartyAccountId: id }] },
-            { OR: [{ cashShiftId: { not: null } }, { kind: { in: ['sale', 'refund', 'salary'] } },
+            { OR: [{ cashShiftId: { not: null } }, { purchaseId: { not: null } }, { kind: { in: ['sale', 'refund', 'salary'] } },
               { sourceKey: { startsWith: cashHandoverKey } }] },
           ],
         },
         select: { id: true },
       });
-      if (linkedShift || linkedEntry) throw new ConflictException('Счёт связан с кассовой сменой, продажами или выплатой зарплаты');
+      if (linkedShift || linkedEntry) throw new ConflictException('Счёт связан с кассовой сменой, продажами, закупками или выплатой зарплаты');
       return db.financeAccount.update({ where: { cafeId, id }, data: { archivedAt: new Date() } });
     });
     if (result) await this.audit.log({
@@ -506,9 +543,12 @@ export class FinanceService {
 
   private async categoryRemovalPlan(db: Db, cafeId: string, id: string) {
     const category = await db.financeCategory.findFirst({
-      where: { cafeId, id }, select: { id: true, name: true, kind: true, parentId: true },
+      where: { cafeId, id }, select: { id: true, name: true, kind: true, parentId: true, systemKey: true },
     });
     if (!category) throw new NotFoundException('Категория не найдена');
+    if (category.systemKey === processingFeeCategoryKey) {
+      throw new ConflictException('Категория используется для автоматического учёта комиссии');
+    }
     const [usage, childCount] = await Promise.all([
       db.financeEntry.groupBy({ by: ['kind'], where: { cafeId, categoryId: id }, _count: { _all: true } }),
       db.financeCategory.count({ where: { cafeId, parentId: id } }),
@@ -530,6 +570,9 @@ export class FinanceService {
       if (id && !previous) throw new NotFoundException('Категория не найдена');
       const kind = input.kind ?? previous?.kind;
       if (!kind) throw new BadRequestException('Выберите тип категории');
+      if (previous?.systemKey === processingFeeCategoryKey && (kind !== 'expense' || input.showInProfitLoss === false)) {
+        throw new ConflictException('Комиссия за безналичную оплату учитывается в расходах P&L');
+      }
       const name = title(input.name ?? previous?.name ?? '');
       const parentId = input.parentId === undefined ? previous?.parentId ?? null : input.parentId;
       if (parentId && parentId !== previous?.parentId) {
@@ -568,7 +611,8 @@ export class FinanceService {
           throw new BadRequestException('Выберите должности с доступом к админ-панели этого заведения');
         }
       }
-      const data = { name, kind, parentId, userIds, positionIds, showOnPos: input.showOnPos ?? previous?.showOnPos ?? false };
+      const data = { name, kind, parentId, userIds, positionIds, showOnPos: input.showOnPos ?? previous?.showOnPos ?? false,
+        showInProfitLoss: input.showInProfitLoss ?? previous?.showInProfitLoss ?? true };
       return id ? db.financeCategory.update({ where: { cafeId, id }, data })
         : db.financeCategory.create({ data: { cafeId, ...data } });
     });
@@ -638,6 +682,7 @@ export class FinanceService {
       }
 
       const occurredAt = input.occurredAt ? transactionDate(input.occurredAt) : before.occurredAt;
+      const dealDate = transfer ? null : input.dealDate === undefined ? before.dealDate : accountingDate(input.dealDate);
       await findAccount(db, cafeId, input.accountId);
       if (destination) await findAccount(db, cafeId, destination);
       if (!canEditAt(occurredAt, shifts.get(input.accountId)) || (destination && !canEditAt(occurredAt, shifts.get(destination)))) {
@@ -653,9 +698,9 @@ export class FinanceService {
       const comment = note(input.note);
       if (before.kind === input.kind && before.accountId === input.accountId && before.categoryId === categoryId
         && before.counterpartyAccountId === destination && before.amount.eq(amount) && before.note === comment
-        && +before.occurredAt === +occurredAt) return { before, updated: before };
+        && +before.occurredAt === +occurredAt && before.dealDate?.getTime() === dealDate?.getTime()) return { before, updated: before };
       const values = { kind: input.kind, accountId: input.accountId, categoryId, counterpartyAccountId: destination,
-        amount, note: comment, occurredAt };
+        amount, note: comment, occurredAt, dealDate };
       const updated = await db.financeEntry.update({ where: { cafeId, id: before.id }, data: values });
       if (destination) {
         const incomingValues = { ...values, accountId: destination, amount: amount.negated(), counterpartyAccountId: input.accountId };
@@ -673,7 +718,7 @@ export class FinanceService {
     if (before !== updated) {
       const details = (entry: FinanceEntry) => ({
         kind: entry.kind, accountId: entry.accountId, counterpartyAccountId: entry.counterpartyAccountId,
-        categoryId: entry.categoryId, amount: entry.amount.toString(), note: entry.note, occurredAt: entry.occurredAt.toISOString(),
+        categoryId: entry.categoryId, amount: entry.amount.toString(), note: entry.note, occurredAt: entry.occurredAt.toISOString(), dealDate: entry.dealDate,
       });
       await this.audit.log({
         actor: user, actionType: AuditAction.FINANCE_TRANSACTION_UPDATED, entityType: AuditEntity.FINANCE_TRANSACTION,
@@ -717,7 +762,7 @@ export class FinanceService {
         cashShiftId: line.cashShiftId, counterpartyAccountId: line.counterpartyAccountId,
         kind: line.kind === 'transfer' ? 'transfer' as const : 'adjustment' as const,
         sourceKey: reversalKey + line.id, amount: line.amount.negated(), note: description,
-        occurredAt: line.occurredAt, createdAt: reversedAt,
+        occurredAt: line.occurredAt, dealDate: line.dealDate, createdAt: reversedAt,
       })) });
       return { id, reversedAt };
     });
@@ -736,6 +781,7 @@ export class FinanceService {
     }
     if (!transfer && input.destinationAccountId) throw new BadRequestException('Счёт получателя нужен только для перевода');
     const sourceKey = manualKey + input.requestKey;
+    const dealDate = transfer ? null : accountingDate(input.dealDate);
     return this.prisma.$transaction(async (db) => {
       await lockFinance(db, cafeId);
       let category: FinanceCategory | null = null;
@@ -750,6 +796,7 @@ export class FinanceService {
         if (existing.kind !== input.kind || existing.actorId !== user.id || existing.accountId !== input.accountId ||
           existing.categoryId !== (category?.id ?? null) || existing.counterpartyAccountId !== (input.destinationAccountId ?? null) ||
           !existing.amount.eq(amount) || existing.note !== description ||
+          existing.dealDate?.getTime() !== dealDate?.getTime() ||
           (input.occurredAt && existing.occurredAt.getTime() !== at.getTime())) throw new ConflictException('Этот запрос уже использован для другой операции');
         return existing;
       }
@@ -757,7 +804,7 @@ export class FinanceService {
       const shiftId = await shiftForEntry(db, cafeId, input.accountId, at, amount);
       const entry = await db.financeEntry.create({
         data: { cafeId, accountId: input.accountId, actorId: user.id, sourceKey, kind: input.kind, amount,
-          cashShiftId: shiftId, categoryId: category?.id, counterpartyAccountId: input.destinationAccountId, note: description, occurredAt: at },
+          cashShiftId: shiftId, categoryId: category?.id, counterpartyAccountId: input.destinationAccountId, note: description, occurredAt: at, dealDate },
       });
       if (transfer && input.destinationAccountId) {
         await findAccount(db, cafeId, input.destinationAccountId);
@@ -771,15 +818,15 @@ export class FinanceService {
     });
   }
 
-  async payroll(user: AuthUser, { month, from, to }: PayrollReportDto) {
+  async payroll(user: AuthUser, { month, from, to }: PayrollReportDto, employeeId?: string) {
     const cafeId = financeTenant(user, false);
     if (month && !from && !to) {
-      return this.prisma.$transaction((db) => payrollReport(db, cafeId, month), {
+      return this.prisma.$transaction((db) => payrollReport(db, cafeId, month, employeeId, undefined, !!employeeId), {
         isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
       });
     }
     if (month || !from || !to) throw new BadRequestException('Выберите период зарплаты');
-    return this.prisma.$transaction((db) => payrollPeriodReport(db, cafeId, from, to), {
+    return this.prisma.$transaction((db) => payrollPeriodReport(db, cafeId, from, to, employeeId, !!employeeId), {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
       timeout: 15_000,
     });
@@ -807,11 +854,14 @@ export class FinanceService {
       if (row.available <= 0 || row.available !== input.amount) {
         throw new ConflictException('Сумма к начислению изменилась. Пересчитайте зарплату');
       }
-      const { rates, hours, shifts, days, personalSales, shiftSales, rateMonth, estimate } = row;
+      const { rates, hours, shifts, days, personalSales, shiftSales, rateMonth, estimate,
+        hourlyPay, shiftPay, monthlyPay, personalCommission, shiftCommission, rateIntervals } = row;
       return db.salaryAccrual.create({ data: {
         cafeId, userId: row.userId, employeeName: row.name, month: input.month,
         amount: row.available, note: description, actorId: user.id, requestKey: input.requestKey,
-        calculation: { rates, hours, shifts, days, personalSales, shiftSales, rateMonth, estimate },
+        calculation: { rates, hours, shifts, days, personalSales, shiftSales, rateMonth, estimate,
+          hourlyPay, shiftPay, monthlyPay, personalCommission, shiftCommission,
+          rateIntervals: rateIntervals.map(({ sales, ...interval }) => interval) },
       } });
     });
   }

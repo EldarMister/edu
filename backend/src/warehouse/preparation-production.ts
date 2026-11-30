@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { createHash, randomUUID } from 'node:crypto';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
@@ -12,21 +12,22 @@ import { lockIngredients, lockWarehouseCatalog } from './stock-lock';
 import { assertUnitMatchesType, costFromBase, fromBase, normalizeUnit, toBase, unitLabel, unitType as unitTypeOf, type UnitCode } from './units';
 import { getWarehouseBalance, resolveWarehouse, warehouseBalances } from './warehouse-location';
 import { IngredientsService } from './ingredients.service';
-import { lockRecipeGraph, RecipeResolver, warehouseKey } from './recipe-resolution';
+import { archivePreparation, lockRecipeGraph, RecipeResolver, recipeStockAmount, warehouseKey } from './recipe-resolution';
+import { massProcessing, measuredNetWeight, nonMassProcessing, processingSnapshot, processingStageResults, readProcessingStages } from './recipe-processing';
+import { ProcessingOptionsDto } from './recipe-processing.dto';
 import { postStockMovement } from './stock-posting';
 import { inventoryReversalBlockedReason } from './closed-inventory-period';
+import { warehouseDateRange } from './report-range';
+import { recipeExportProcessing, type RecipeExportCard } from './recipe-export-workbook';
 
 class CreatePreparationDto {
   @IsString() @IsNotEmpty() @MaxLength(120) name: string;
   @IsString() @MaxLength(16) unit: string;
 }
-class PreparationInputDto {
+class PreparationInputDto extends ProcessingOptionsDto {
   @IsString() @IsNotEmpty() ingredientId: string;
   @IsNumber() @Min(0.000001) quantity: number;
   @IsString() @MaxLength(16) unit: string;
-  @IsOptional() @IsNumber() @Min(0) netAmount?: number;
-  @IsOptional() @IsNumber() @Min(0) @Max(100) lossPercent?: number;
-  @IsOptional() @IsIn(['cleaning', 'boiling', 'frying', 'stewing', 'baking']) processingMethod?: string | null;
 }
 class PreparationRecipeDto {
   @IsNumber() @Min(0.000001) outputQuantity: number;
@@ -41,6 +42,7 @@ class PreparationCardDto extends PreparationRecipeDto {
   @IsString() @MaxLength(16) unit: string;
   @IsOptional() @IsString() @MaxLength(120) category?: string | null;
   @IsOptional() @IsString() @MaxLength(100) requestKey?: string;
+  @IsOptional() @IsIn(['preparation', 'prepared_dish']) kind?: 'preparation' | 'prepared_dish';
 }
 class ProducePreparationDto {
   @IsNumber() @Min(0.000001) quantity: number;
@@ -51,6 +53,17 @@ class ProducePreparationDto {
   @IsOptional() @IsString() @MaxLength(100) requestKey?: string;
   @IsOptional() @IsString() @MaxLength(100) batchNumber?: string;
   @IsOptional() @IsString() @MaxLength(40) expiresAt?: string;
+  @IsOptional() @IsString() @MaxLength(1000) comment?: string;
+}
+class ProductionJournalQuery {
+  @IsOptional() @IsString() @MaxLength(160) warehouseId?: string;
+  @IsOptional() @IsString() @MaxLength(160) search?: string;
+  @IsOptional() @IsString() @MaxLength(10) from?: string;
+  @IsOptional() @IsString() @MaxLength(10) to?: string;
+  @IsOptional() @IsIn(['posted', 'reversed']) status?: 'posted' | 'reversed';
+  @IsOptional() @IsIn(['asc', 'desc']) sort?: 'asc' | 'desc';
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
 }
 class ReversePreparationDto {
   @IsString() @IsNotEmpty() @MaxLength(1000) reason: string;
@@ -92,14 +105,52 @@ export class PreparationProductionService {
       let rowCost = new Prisma.Decimal(0), rowKnown = true;
       for (const part of await resolver.expand(item.ingredientId, item.amount, warehouse)) {
         const balance = await getWarehouseBalance(this.prisma, warehouse, part.ingredient);
-        rowCost = rowCost.add(part.amount.mul(balance.avgCost));
         if (!balance.valuationKnown) { missingCosts.add(part.ingredient.name); rowKnown = false; }
+        else rowCost = rowCost.add(part.amount.mul(balance.avgCost));
       }
       totalCost = totalCost.add(rowCost); itemCosts.set(item.ingredientId, { cost: rowCost, known: rowKnown });
     }
-    return { id, updatedAt: ingredient.updatedAt.toISOString(), name: ingredient.name, category: ingredient.category, displayUnit: ingredient.displayUnit, unitType: ingredient.unitType, mode: ingredient.preparationMode,
-      instructions: recipe?.instructions ?? '', outputQuantity: recipe ? fromBase(Number(recipe.outputAmount), outputUnit) : 1, outputUnit, totalCost: missingCosts.size || !recipe?.items.length ? null : Number(totalCost.toDecimalPlaces(2)), costKnown: !missingCosts.size && !!recipe?.items.length, missingCosts: [...missingCosts],
-      items: recipe?.items.map((item) => ({ ingredientId: item.ingredientId, name: item.ingredient.name, lineCost: itemCosts.get(item.ingredientId)?.known ? Number(itemCosts.get(item.ingredientId)!.cost.toDecimalPlaces(2)) : null, costKnown: itemCosts.get(item.ingredientId)?.known ?? false, quantity: fromBase(Number(item.amount), item.unit as UnitCode), netAmount: item.netAmount == null ? null : fromBase(Number(item.netAmount), item.unit as UnitCode), lossPercent: Number(item.lossPercent), processingMethod: item.processingMethod, unit: item.unit })) ?? [] };
+    return { id, updatedAt: ingredient.updatedAt.toISOString(), name: ingredient.name, category: ingredient.category, displayUnit: ingredient.displayUnit,
+      unitType: ingredient.unitType, mode: ingredient.preparationMode, kind: ingredient.kind === 'prepared_dish' ? 'prepared_dish' as const : 'preparation' as const,
+      instructions: recipe?.instructions ?? '', outputQuantity: recipe ? fromBase(Number(recipe.outputAmount), outputUnit) : 1, outputUnit, knownTotalCost: Number(totalCost.toDecimalPlaces(2)), totalCost: missingCosts.size || !recipe?.items.length ? null : Number(totalCost.toDecimalPlaces(2)), costKnown: !missingCosts.size && !!recipe?.items.length, missingCosts: [...missingCosts],
+      items: recipe?.items.map((item) => {
+        const unit = item.unit as UnitCode;
+        const stages = readProcessingStages(item.processingStages);
+        const cost = itemCosts.get(item.ingredientId);
+        const measuredNetWeightGrams = item.measuredNetWeightGrams == null ? null : Number(item.measuredNetWeightGrams);
+        const pieceWeight = item.ingredient.unitType === 'count' ? item.ingredient.pieceWeightGrams : null;
+        const netAmount = item.netAmount ?? item.amount.mul(new Prisma.Decimal(100).sub(item.lossPercent)).div(100);
+        const netWeightGrams = measuredNetWeightGrams ?? (pieceWeight ? Number(pieceWeight.mul(netAmount).toDecimalPlaces(3)) : null);
+        return { ingredientId: item.ingredientId, name: item.ingredient.name, lineCost: cost?.known ? Number(cost.cost.toDecimalPlaces(2)) : null,
+          costKnown: cost?.known ?? false, knownLineCost: Number(cost?.cost.toDecimalPlaces(2) ?? 0), quantity: fromBase(Number(item.amount), unit),
+          netAmount: item.netAmount == null ? null : fromBase(Number(item.netAmount), unit), lossPercent: Number(item.lossPercent),
+          measuredNetWeightGrams, netWeightGrams, roundPieceWriteoff: item.ingredient.roundPieceWriteoff,
+          stockWriteoffAmount: fromBase(Number(recipeStockAmount(item.amount, item.ingredient.roundPieceWriteoff)), unit),
+          processingMethod: item.processingMethod, processingStages: stages, processingBasis: item.processingBasis,
+          processingStageResults: processingStageResults(stages, item.amount, unit), unit: item.unit };
+      }) ?? [] };
+  }
+
+  async exportCards(ids: string[], includeComposition: boolean): Promise<RecipeExportCard[]> {
+    return this.prisma.$transaction(async (tx) => {
+      const orderedIds = [...new Set(ids)];
+      const existing = await tx.ingredient.findMany({ where: { cafeId: this.cafeId(), id: { in: orderedIds }, isPrepared: true, isActive: true },
+        select: { id: true } });
+      const visible = new Set(existing.map(({ id }) => id));
+      const service = new PreparationProductionService(tx as PrismaService);
+      const cards: RecipeExportCard[] = [];
+      for (const id of orderedIds) {
+        if (!visible.has(id)) continue;
+        const card = await service.getRecipe(id);
+        cards.push({ name: card.name, category: card.category, type: card.kind === 'prepared_dish' ? 'Готовое блюдо' : 'Полуфабрикат',
+          output: card.items.length ? { amount: card.outputQuantity, unit: unitLabel(card.outputUnit) } : null, cost: card.totalCost,
+          items: includeComposition ? card.items.map((item) => ({ name: item.name, gross: item.quantity, unit: unitLabel(normalizeUnit(item.unit)),
+            net: item.netAmount, netGrams: item.netWeightGrams, cost: item.lineCost,
+            processing: recipeExportProcessing(item.processingStages, item.processingMethod),
+          })) : [] });
+      }
+      return cards;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 });
   }
 
   async saveRecipe(id: string, dto: PreparationRecipeDto) {
@@ -114,6 +165,7 @@ export class PreparationProductionService {
   async saveCard(dto: PreparationCardDto, id?: string) {
     const cafeId = this.cafeId();
     if (!dto.name?.trim()) throw new BadRequestException('Укажите название полуфабриката');
+    if (dto.kind === 'prepared_dish' && dto.mode !== 'stocked') throw new BadRequestException('Для готового блюда включите складской выпуск');
     const unit = normalizeUnit(dto.unit);
     const targetId = id ?? (dto.requestKey
       ? 'preparation:' + createHash('sha256').update(cafeId + ':' + dto.requestKey).digest('hex')
@@ -127,6 +179,7 @@ export class PreparationProductionService {
         if (!existing?.isPrepared || !existing.isActive) throw new NotFoundException('Полуфабрикат не найден');
         if (dto.expectedUpdatedAt !== existing.updatedAt.toISOString()) throw new ConflictException('Полуфабрикат уже изменён. Обновите страницу перед сохранением.');
         if (existing.displayUnit !== unit) throw new BadRequestException('Единица измерения существующего полуфабриката не меняется');
+        if (dto.kind !== undefined && existing.kind !== dto.kind) throw new BadRequestException('Тип существующей складской позиции не меняется в техкарте');
         await tx.ingredient.update({ where: { id, cafeId }, data: { name: dto.name.trim(), category: dto.category?.trim() || null } });
       } else if (existing) {
         // The same create request may arrive after a response was lost. It must
@@ -135,7 +188,7 @@ export class PreparationProductionService {
         return;
       } else {
         await tx.ingredient.create({ data: { id: targetId, cafeId, name: dto.name.trim(), category: dto.category?.trim() || null,
-          unitType: unitTypeOf(unit), displayUnit: unit, kind: 'preparation', isPrepared: true, preparationMode: dto.mode ?? 'virtual' } });
+          unitType: unitTypeOf(unit), displayUnit: unit, kind: dto.kind ?? 'preparation', isPrepared: true, preparationMode: dto.mode ?? 'virtual' } });
       }
       await this.writeRecipe(tx, targetId, dto);
     });
@@ -146,19 +199,30 @@ export class PreparationProductionService {
     const ingredient = await this.prepared(tx, id);
     const recipe = await tx.preparationRecipe.findUnique({ where: { ingredientId: id }, include: { items: { include: { ingredient: true } } } });
     const amount = (quantity: number, unit: string) => new Prisma.Decimal(quantity).mul(toBase(1, normalizeUnit(unit))).toDecimalPlaces(3);
-    let matches = ingredient.name === dto.name.trim() && ingredient.category === (dto.category?.trim() || null) &&
+    let matches = ingredient.name === dto.name.trim() && ingredient.category === (dto.category?.trim() || null) && ingredient.kind === (dto.kind ?? 'preparation') &&
       ingredient.displayUnit === normalizeUnit(dto.unit) && ingredient.preparationMode === (dto.mode ?? 'virtual') &&
       recipe?.outputUnit === normalizeUnit(dto.outputUnit) && recipe.outputAmount.eq(amount(dto.outputQuantity, dto.outputUnit)) &&
       (recipe.instructions ?? '') === (dto.instructions ?? '') && recipe.items.length === dto.items.length;
     for (const input of dto.items) {
       const saved = recipe?.items.find((item) => item.ingredientId === input.ingredientId);
-      const gross = amount(input.quantity, input.unit);
-      const loss = input.lossPercent ?? Number((saved?.ingredient.processingLosses as Record<string, number> | null)?.[input.processingMethod ?? ''] ?? 0);
-      const net = input.netAmount === undefined ? gross.mul(100 - loss).div(100).toDecimalPlaces(3) : amount(input.netAmount, input.unit);
-      matches = matches && !!saved && saved.unit === normalizeUnit(input.unit) && saved.amount.eq(gross) &&
-        !!saved.netAmount?.eq(net) && (saved.processingMethod ?? null) === (input.processingMethod ?? null);
+      if (!saved) { matches = false; break; }
+      const gross = this.amount(input.quantity, input.unit, saved.ingredient.unitType);
+      const processing = this.inputProcessing(input, gross, saved.ingredient, saved);
+      matches = matches && saved.unit === gross.unit && saved.amount.eq(processing.amount) &&
+        (processing.netAmount == null ? saved.netAmount == null : saved.netAmount?.eq(processing.netAmount) === true) &&
+        (processing.measuredNetWeightGrams == null ? saved.measuredNetWeightGrams == null : saved.measuredNetWeightGrams?.eq(processing.measuredNetWeightGrams) === true) &&
+        saved.processingMethod === processing.processingMethod && saved.processingBasis === processing.processingBasis &&
+        JSON.stringify(readProcessingStages(saved.processingStages)) === JSON.stringify(processing.processingStages);
     }
     if (!matches) throw new BadRequestException('Ключ создания уже использован с другим названием или составом полуфабриката');
+  }
+
+  private inputProcessing(input: PreparationInputDto, gross: { amount: Prisma.Decimal; unit: UnitCode },
+    ingredient: Prisma.IngredientGetPayload<{}>, previous?: Prisma.PreparationRecipeItemGetPayload<{}>) {
+    const processing = ingredient.unitType === 'mass' ? massProcessing(gross.amount, gross.unit, input, previous, ingredient.processingLosses)
+      : { amount: gross.amount, ...nonMassProcessing(gross.amount, gross.unit, input, previous), processingStages: [], processingBasis: null };
+    return { ...processing, measuredNetWeightGrams: measuredNetWeight(ingredient.unitType, gross.amount,
+      input.measuredNetWeightGrams, previous?.measuredNetWeightGrams) };
   }
 
   private async writeRecipe(tx: Prisma.TransactionClient, id: string, dto: PreparationRecipeDto) {
@@ -169,22 +233,27 @@ export class PreparationProductionService {
     const { unit: outputUnit, amount: outputAmount } = this.amount(dto.outputQuantity, dto.outputUnit, output.unitType);
     const mode = dto.mode ?? output.preparationMode;
     if (!['virtual', 'stocked'].includes(mode)) throw new BadRequestException('Неизвестный режим заготовки');
+    if (output.kind === 'prepared_dish' && mode === 'virtual' && output.preparationMode !== 'virtual')
+      throw new BadRequestException('Для готового блюда включите складской выпуск');
     if (mode === 'virtual' && output.preparationMode !== mode) {
       const balances = await tx.warehouseStock.findMany({ where: { ingredientId: id } });
       if (!output.stock.isZero() || balances.some((balance) => !balance.stock.isZero())) throw new BadRequestException('Сначала израсходуйте или спишите остаток заготовки перед переходом в режим без остатка');
       if (await tx.dish.count({ where: { stockIngredientId: id } }) || await tx.dishVariant.count({ where: { stockIngredientId: id } })) throw new BadRequestException('Сначала отключите прямую продажу этой заготовки');
     }
-    const ingredients = await tx.ingredient.findMany({ where: { cafeId, isActive: true, id: { in: ids } } });
+    const [ingredients, previousRows] = await Promise.all([
+      tx.ingredient.findMany({ where: { cafeId, id: { in: ids } } }),
+      tx.preparationRecipeItem.findMany({ where: { cafeId, recipeId: id } }),
+    ]);
     const byId = new Map(ingredients.map((ingredient) => [ingredient.id, ingredient]));
+    const previous = new Map(previousRows.map((row) => [row.ingredientId, row]));
     const items = dto.items.map((item) => {
       const ingredient = byId.get(item.ingredientId);
-      if (!ingredient) throw new NotFoundException('Ингредиент техкарты не найден');
+      if (!ingredient || !ingredient.isActive && !previous.has(item.ingredientId)) throw new NotFoundException('Ингредиент техкарты не найден');
       const gross = this.amount(item.quantity, item.unit, ingredient.unitType);
-      const lossPercent = item.lossPercent ?? Number((ingredient.processingLosses as Record<string, number> | null)?.[item.processingMethod ?? ''] ?? 0);
-      if (!Number.isFinite(lossPercent) || lossPercent < 0 || lossPercent > 100) throw new BadRequestException('Проверьте процент потерь');
-      const netAmount = item.netAmount === undefined ? gross.amount.mul(100 - lossPercent).div(100).toDecimalPlaces(3) : new Prisma.Decimal(item.netAmount).mul(toBase(1, gross.unit)).toDecimalPlaces(3);
-      if (netAmount.lt(0) || netAmount.gt(gross.amount)) throw new BadRequestException('Нетто должно быть от нуля до брутто');
-      return { cafeId, recipeId: id, ingredientId: item.ingredientId, ...gross, netAmount, lossPercent: item.netAmount !== undefined ? new Prisma.Decimal(100).sub(netAmount.mul(100).div(gross.amount)).toDecimalPlaces(2) : lossPercent, processingMethod: item.processingMethod };
+      const processing = this.inputProcessing(item, gross, ingredient, previous.get(item.ingredientId));
+      if (!processing.amount.gt(0)) throw new BadRequestException('Брутто ингредиента должно быть больше нуля');
+      return { cafeId, recipeId: id, ingredientId: item.ingredientId, unit: gross.unit, ...processing,
+        processingStages: processing.processingStages.length ? processing.processingStages : Prisma.DbNull };
     });
     const edges = await tx.preparationRecipeItem.findMany({ where: { cafeId }, select: { recipeId: true, ingredientId: true } });
     const graph = new Map<string, string[]>();
@@ -197,6 +266,7 @@ export class PreparationProductionService {
       for (const child of graph.get(node) ?? []) visit(child, next);
     };
     visit(id, new Set());
+    await archivePreparation(tx, output);
     await tx.ingredient.update({ where: { id }, data: { preparationMode: mode } });
     await tx.preparationRecipe.upsert({ where: { ingredientId: id }, create: { cafeId, ingredientId: id, outputUnit, outputAmount, instructions: dto.instructions }, update: { outputUnit, outputAmount, instructions: dto.instructions } });
     await tx.preparationRecipeItem.deleteMany({ where: { recipeId: id } });
@@ -242,7 +312,8 @@ export class PreparationProductionService {
         return { ingredientId: item.ingredientId, ...this.amount(item.quantity, item.unit, ingredient.unitType) };
       }) : recipe.items.map((item) => ({ ingredientId: item.ingredientId, amount: item.amount.mul(planned).div(recipe.outputAmount), unit: item.unit }));
       const resolver = new RecipeResolver(tx), parts: Awaited<ReturnType<RecipeResolver['expand']>> = [];
-      for (const input of inputs) parts.push(...await resolver.expand(input.ingredientId, input.amount, warehouse, [id]));
+      for (const input of inputs) parts.push(...await resolver.expand(input.ingredientId, input.amount, warehouse,
+        { path: [id], exactStockQuantity: !!dto.items }));
       await lockIngredients(tx, [id, ...parts.map((part) => part.ingredient.id)]);
       const grouped = new Map<string, { ingredient: typeof output; amount: Prisma.Decimal }>();
       for (const part of parts) {
@@ -252,6 +323,7 @@ export class PreparationProductionService {
       let totalCost = new Prisma.Decimal(0);
       let costKnown = true;
       const batchId = randomUUID(), actualItems: Prisma.InputJsonValue[] = [];
+      const producedAt = new Date();
       for (const { ingredient, amount: unrounded } of grouped.values()) {
         const consumed = unrounded.toDecimalPlaces(3);
         if (consumed.lte(0)) throw new BadRequestException('Увеличьте объём партии: расход меньше точности учёта');
@@ -264,36 +336,62 @@ export class PreparationProductionService {
         actualItems.push({ ingredientId: ingredient.id, name: ingredient.name, amount: consumed.toString(), unit: ingredient.displayUnit,
           quantity: fromBase(Number(consumed), ingredient.displayUnit as UnitCode), cost: cost.toString(), costAtMoment: balance.avgCost.toString(), costKnown: balance.valuationKnown });
         await postStockMovement(tx, { ingredientId: ingredient.id, warehouse, change: consumed.negated(),
-          movement: { type: 'production', sourceType: 'production', sourceId: batchId, actorId: actor?.id, actorName: actor?.name,
+          movement: { type: 'production', sourceType: 'production', sourceId: batchId, actorId: actor?.id, actorName: actor?.name, createdAt: producedAt,
             comment: 'Производство ' + (dto.batchNumber ?? batchId) + ': сырьё для «' + output.name + '»' } });
       }
       await postStockMovement(tx, { ingredientId: id, warehouse, change: amount, cost: totalCost.div(amount), costKnown, valuation: 'average',
-        movement: { type: 'production', sourceType: 'production', sourceId: batchId, actorId: actor?.id, actorName: actor?.name,
+        movement: { type: 'production', sourceType: 'production', sourceId: batchId, actorId: actor?.id, actorName: actor?.name, createdAt: producedAt,
           comment: 'Производство ' + (dto.batchNumber ?? batchId) + ': выпуск «' + output.name + '»' } });
       const batch = await tx.preparationBatch.create({ data: { id: batchId, cafeId, warehouseId: warehouse.id, ingredientId: id, requestKey,
         plannedQuantity: planned, actualQuantity: amount, totalCost: totalCost.toDecimalPlaces(2), costKnown, items: { requestFingerprint, actual: actualItems,
-          recipe: recipe.items.map((item) => ({ ingredientId: item.ingredientId, amount: item.amount.toString(), unit: item.unit, netAmount: item.netAmount?.toString() ?? null, lossPercent: item.lossPercent.toString(), processingMethod: item.processingMethod })),
+          recipe: recipe.items.map((item) => ({ ingredientId: item.ingredientId, amount: item.amount.toString(), unit: item.unit,
+            netAmount: item.netAmount?.toString() ?? null, lossPercent: item.lossPercent.toString(), processingMethod: item.processingMethod, ...processingSnapshot(item) })),
           recipeInstructions: recipe.instructions, recipeOutputAmount: recipe.outputAmount.toString(), preparationRecipes: [...new Map(parts.flatMap((part) => part.preparations).map((snapshot) => [snapshot.signature, snapshot])).values()],
-          actorId: actor?.id ?? null, actorName: actor?.name ?? null }, expiresAt, batchNumber: dto.batchNumber } });
-      return this.serializeBatch(batch, output, unit);
+          actorId: actor?.id ?? null, actorName: actor?.name ?? null, ingredientName: output.name, warehouseName: warehouse.name },
+        producedAt, expiresAt, batchNumber: dto.batchNumber?.trim() || null, comment: dto.comment?.trim() || null } });
+      return this.serializeBatch(batch, output, unit, warehouse.name);
     });
   }
 
   async journal(warehouseId?: string) {
+    return (await this.readJournal({ warehouseId }, 200)).rows;
+  }
+
+  async journalPage(query: ProductionJournalQuery) {
+    return this.readJournal(query, query.pageSize ?? 50);
+  }
+
+  private async readJournal(query: ProductionJournalQuery, pageSize: number) {
     const cafeId = this.cafeId();
     return this.prisma.$transaction(async (tx) => {
-      const warehouse = warehouseId === undefined ? null : await resolveWarehouse(tx, warehouseId);
+      const warehouse = query.warehouseId === undefined ? null : await resolveWarehouse(tx, query.warehouseId);
+      const search = query.search?.trim();
+      const names = search ? await tx.ingredient.findMany({ where: { cafeId, name: { contains: search, mode: 'insensitive' } }, select: { id: true } }) : [];
+      const contains = search ? { contains: search, mode: 'insensitive' as const } : undefined;
+      const where: Prisma.PreparationBatchWhereInput = {
+        cafeId, ...(warehouse ? { warehouseId: warehouse.id } : {}),
+        producedAt: warehouseDateRange(query.from, query.to),
+        reversedAt: query.status === 'reversed' ? { not: null } : query.status === 'posted' ? null : undefined,
+        ...(contains ? { OR: [{ ingredientId: { in: names.map(({ id }) => id) } }, { batchNumber: contains }, { comment: contains }] } : {}),
+      };
+      const totalRows = await tx.preparationBatch.count({ where });
+      const page = Math.min(query.page ?? 1, Math.max(1, Math.ceil(totalRows / pageSize)));
+      const sort = query.sort ?? 'desc';
       const batches = await tx.preparationBatch.findMany({
-        where: { cafeId, ...(warehouse ? { warehouseId: warehouse.id } : {}) },
-        orderBy: [{ producedAt: 'desc' }, { id: 'desc' }], take: 200,
+        where, orderBy: [{ producedAt: sort }, { id: sort }], skip: (page - 1) * pageSize, take: pageSize,
       });
-      const ingredients = await tx.ingredient.findMany({ where: { cafeId, id: { in: [...new Set(batches.map((batch) => batch.ingredientId))] } } });
+      const [ingredients, warehouses] = await Promise.all([
+        tx.ingredient.findMany({ where: { cafeId, id: { in: [...new Set(batches.map((batch) => batch.ingredientId))] } } }),
+        tx.warehouse.findMany({ where: { cafeId, id: { in: [...new Set(batches.map((batch) => batch.warehouseId))] } } }),
+      ]);
       const byId = new Map(ingredients.map((ingredient) => [ingredient.id, ingredient]));
-      return batches.map((batch) => {
+      const warehouseNames = new Map(warehouses.map(({ id, name }) => [id, name]));
+      const rows = batches.map((batch) => {
         const ingredient = byId.get(batch.ingredientId);
         if (!ingredient) throw new NotFoundException('Складская позиция производственной партии не найдена');
-        return this.serializeBatch(batch, ingredient);
+        return this.serializeBatch(batch, ingredient, undefined, warehouseNames.get(batch.warehouseId));
       });
+      return { rows, totalRows, page, pageSize };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
@@ -311,7 +409,8 @@ export class PreparationProductionService {
       select: { ingredientId: true, warehouseId: true },
     });
     const reversalBlockedReason = await this.reversalBlockedReason(this.prisma, batch, movements);
-    return { ...this.serializeBatch(batch, ingredient), ...(reversalBlockedReason ? { reversalBlockedReason } : {}) };
+    const warehouse = await this.prisma.warehouse.findFirst({ where: { id: batch.warehouseId, cafeId: batch.cafeId } });
+    return { ...this.serializeBatch(batch, ingredient, undefined, warehouse?.name), ...(reversalBlockedReason ? { reversalBlockedReason } : {}) };
   }
 
   async reverse(id: string, reason: string, actor: Pick<AuthUser, 'id' | 'name'>) {
@@ -357,15 +456,19 @@ export class PreparationProductionService {
     if (date && !Number.isFinite(date.getTime())) throw new BadRequestException('Укажите действительную дату срока годности');
     return createHash('sha256').update(JSON.stringify({ id, quantity: base(dto.quantity, dto.unit), planned: base(dto.plannedQuantity ?? dto.quantity, dto.unit), warehouseId: dto.warehouseId ?? null,
       items: dto.items?.map((item) => ({ ingredientId: item.ingredientId, amount: base(item.quantity, item.unit) })).sort((a, b) => a.ingredientId.localeCompare(b.ingredientId)) ?? null,
-      batchNumber: dto.batchNumber?.trim() ?? '', expiresAt: date?.toISOString() ?? null })).digest('hex');
+      batchNumber: dto.batchNumber?.trim() ?? '', expiresAt: date?.toISOString() ?? null,
+      ...(dto.comment?.trim() ? { comment: dto.comment.trim() } : {}) })).digest('hex');
   }
-  private serializeBatch(batch: Prisma.PreparationBatchGetPayload<{}>, ingredient: Prisma.IngredientGetPayload<{}>, unit = ingredient.displayUnit as UnitCode) {
-    const savedItems = batch.items as { actual?: Record<string, unknown>[] } | null;
+  private serializeBatch(batch: Prisma.PreparationBatchGetPayload<{}>, ingredient: Prisma.IngredientGetPayload<{}>,
+    unit = ingredient.displayUnit as UnitCode, warehouseName?: string) {
+    const savedItems = batch.items as { actual?: Record<string, unknown>[]; actorName?: string | null; ingredientName?: string; warehouseName?: string } | null;
     const items = savedItems && { ...savedItems, actual: savedItems.actual?.map((item) => {
       const known = typeof item.costKnown === 'boolean' ? item.costKnown : batch.costKnown;
       return { ...item, costKnown: known, cost: known ? item.cost : null, costAtMoment: known ? item.costAtMoment : null };
     }) };
-    return { ...batch, items, batchId: batch.id, ingredientName: ingredient.name, quantity: fromBase(Number(batch.actualQuantity), unit), unit,
+    return { ...batch, items, batchId: batch.id, ingredientName: savedItems?.ingredientName ?? ingredient.name, kind: ingredient.kind,
+      warehouseName: savedItems?.warehouseName ?? warehouseName ?? null, actorName: savedItems?.actorName ?? null,
+      quantity: fromBase(Number(batch.actualQuantity), unit), unit,
       plannedQuantity: fromBase(Number(batch.plannedQuantity), unit), actualQuantity: fromBase(Number(batch.actualQuantity), unit),
       yieldDifference: fromBase(Number(batch.actualQuantity.sub(batch.plannedQuantity)), unit), totalCost: batch.costKnown ? Number(batch.totalCost) : null,
       unitCost: batch.costKnown ? Number(batch.totalCost.div(batch.actualQuantity).mul(toBase(1, unit)).toDecimalPlaces(2)) : null };
@@ -400,6 +503,8 @@ class PreparationProductionController {
   updateCard(@Param('id') id: string, @Body() dto: PreparationCardDto) { return this.preparation.saveCard(dto, id); }
   @Get('batches')
   journal(@Query('warehouseId') warehouseId?: string) { return this.preparation.journal(warehouseId); }
+  @Get('journal')
+  journalPage(@Query() query: ProductionJournalQuery) { return this.preparation.journalPage(query); }
   @Get('batches/:batchId') batch(@Param('batchId') id: string) { return this.preparation.batch(id); }
   @Post('batches/:batchId/reverse') @Roles(Role.OWNER, Role.ADMIN) @RequirePermission('actions.warehouseApprove')
   reverse(@Param('batchId') id: string, @Body() dto: ReversePreparationDto, @CurrentUser() actor: AuthUser) { return this.preparation.reverse(id, dto.reason, actor); }
@@ -410,5 +515,5 @@ class PreparationProductionController {
   @Post(':id/batches') @RequirePermission('actions.warehouseProduce')
   produce(@Param('id') id: string, @Body() dto: ProducePreparationDto, @CurrentUser() actor: AuthUser) { return this.preparation.produce(id, dto, actor); }
 }
-@Module({ controllers: [PreparationProductionController], providers: [PreparationProductionService] })
+@Module({ controllers: [PreparationProductionController], providers: [PreparationProductionService], exports: [PreparationProductionService] })
 export class PreparationProductionModule {}

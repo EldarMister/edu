@@ -233,8 +233,12 @@ model Cafe {
   financeEntries FinanceEntry[]
   salaryAccruals SalaryAccrual[]
   employeeSalaryRates EmployeeSalaryRate[]
+  employeeSalaryOverrides EmployeeSalaryOverride[]
+  workShiftRequests WorkShiftRequest[]
   warehouseSuppliers WarehouseSupplier[]
   warehousePackages WarehousePackage[]
+  ingredientCategories IngredientCategory[]
+  writeoffReasons WriteoffReason[]
   processingDocuments ProcessingDocument[]
   id              String     @id @default(uuid())
   name            String
@@ -312,8 +316,10 @@ model FinanceCategory {
   cafeId      String              @map("cafe_id")
   name        String
   kind        FinanceCategoryKind
+  systemKey   String?             @map("system_key")
   parentId    String?             @map("parent_id")
   showOnPos   Boolean             @default(false) @map("show_on_pos")
+  showInProfitLoss Boolean        @default(true) @map("show_in_profit_loss")
   userIds     String[]            @default([]) @map("user_ids")
   positionIds String[]            @default([]) @map("position_ids")
   createdAt   DateTime            @default(now()) @map("created_at")
@@ -324,6 +330,7 @@ model FinanceCategory {
 
   @@unique([cafeId, id])
   @@unique([cafeId, kind, name])
+  @@unique([cafeId, systemKey])
   @@index([cafeId, parentId])
   @@map("finance_categories")
 }
@@ -360,9 +367,11 @@ model FinanceEntry {
   accountId             String           @map("account_id")
   kind                  FinanceEntryKind
   amount                Decimal          @db.Decimal(18, 2)
+  paymentMethod         PaymentMethod?   @map("payment_method")
   categoryId            String?          @map("category_id")
   counterpartyAccountId String?          @map("counterparty_account_id")
   salaryAccrualId       String?          @map("salary_accrual_id")
+  purchaseId            String?          @map("purchase_id")
   cashShiftId           String?          @map("cash_shift_id")
   cashCustodianId       String?          @map("cash_custodian_id")
   cashCustodyDay        DateTime?        @map("cash_custody_day") @db.Date
@@ -371,17 +380,20 @@ model FinanceEntry {
   sourceKey             String?          @map("source_key")
   note                  String?
   occurredAt            DateTime         @default(now()) @map("occurred_at")
+  dealDate              DateTime?        @map("deal_date") @db.Date
   createdAt             DateTime         @default(now()) @map("created_at")
   cafe                  Cafe             @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   account               FinanceAccount   @relation("FinanceAccountEntries", fields: [cafeId, accountId], references: [cafeId, id], onDelete: NoAction)
   counterparty          FinanceAccount?  @relation("FinanceCounterAccount", fields: [cafeId, counterpartyAccountId], references: [cafeId, id], onDelete: NoAction)
   category              FinanceCategory? @relation(fields: [cafeId, categoryId], references: [cafeId, id], onDelete: NoAction)
   salaryAccrual         SalaryAccrual?   @relation(fields: [cafeId, salaryAccrualId], references: [cafeId, id], onDelete: NoAction)
+  purchase              Purchase?        @relation(fields: [cafeId, purchaseId], references: [cafeId, id], onDelete: NoAction)
 
   @@unique([cafeId, sourceKey])
   @@index([cafeId, occurredAt])
   @@index([cafeId, accountId, occurredAt])
   @@index([cafeId, salaryAccrualId])
+  @@index([cafeId, purchaseId])
   @@index([cafeId, cashShiftId])
   @@index([cafeId, cashCustodyDay, cashCustodianId], map: "finance_entries_cash_custody_idx")
   @@map("finance_entries")
@@ -399,6 +411,7 @@ model User {
   prepStation  String?  @map("prep_station")
   isActive     Boolean  @default(true) @map("is_active")
   deletedAt    DateTime? @map("deleted_at")
+  lastLoginAt  DateTime? @map("last_login_at")
   // Совместимость со старыми записями; права сотрудников задаются в StaffPosition.
   permissions  Json?    @map("permissions")
   positionId   String?  @map("position_id")
@@ -407,7 +420,9 @@ model User {
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   orders               Order[]               @relation("WaiterOrders")
+  openedPayrollOrders  Order[]               @relation("PayrollOrderOpener")
   waiterShifts         WaiterShift[]         @relation("WaiterShifts")
+  workShiftRequest     WorkShiftRequest?
   payments             Payment[]
   kitchenEvents        KitchenEvent[]
   penalties            PenaltyReward[]       @relation("PenaltyTarget")
@@ -447,15 +462,16 @@ model StaffPosition {
 model StaffPositionSalaryRate {
   cafeId          String   @map("cafe_id")
   positionId      String   @map("position_id")
-  effectiveMonth  String   @map("effective_month")
+  effectiveDay    String   @map("effective_day")
   hourly          Decimal  @default(0) @db.Decimal(14, 2)
   perShift        Decimal  @default(0) @map("per_shift") @db.Decimal(14, 2)
   monthly         Decimal  @default(0) @db.Decimal(14, 2)
   personalPercent Decimal  @default(0) @map("personal_percent") @db.Decimal(5, 2)
   shiftPercent    Decimal  @default(0) @map("shift_percent") @db.Decimal(5, 2)
+  categoryRates   Json     @default("[]") @map("category_rates")
   position StaffPosition @relation(fields: [cafeId, positionId], references: [cafeId, id], onDelete: Cascade, map: "staff_position_salary_rates_position_fkey")
 
-  @@id([cafeId, positionId, effectiveMonth])
+  @@id([cafeId, positionId, effectiveDay])
   @@map("staff_position_salary_rates")
 }
 
@@ -463,7 +479,7 @@ model StaffPositionSalaryRate {
 model EmployeeSalaryRate {
   cafeId          String   @map("cafe_id")
   userId          String   @map("user_id")
-  effectiveMonth  String   @map("effective_month")
+  effectiveDay    String   @map("effective_day")
   positionId      String?  @map("position_id")
   positionName    String   @map("position_name")
   hourly          Decimal  @default(0) @db.Decimal(14, 2)
@@ -471,10 +487,27 @@ model EmployeeSalaryRate {
   monthly         Decimal  @default(0) @db.Decimal(14, 2)
   personalPercent Decimal  @default(0) @map("personal_percent") @db.Decimal(5, 2)
   shiftPercent    Decimal  @default(0) @map("shift_percent") @db.Decimal(5, 2)
+  categoryRates   Json     @default("[]") @map("category_rates")
   cafe            Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
 
-  @@id([cafeId, userId, effectiveMonth])
+  @@id([cafeId, userId, effectiveDay])
   @@map("employee_salary_rates")
+}
+
+model EmployeeSalaryOverride {
+  cafeId          String   @map("cafe_id")
+  userId          String   @map("user_id")
+  effectiveDay    String   @map("effective_day")
+  usePosition     Boolean  @map("use_position")
+  hourly          Decimal  @default(0) @db.Decimal(14, 2)
+  perShift        Decimal  @default(0) @map("per_shift") @db.Decimal(14, 2)
+  monthly         Decimal  @default(0) @db.Decimal(14, 2)
+  personalPercent Decimal  @default(0) @map("personal_percent") @db.Decimal(5, 2)
+  shiftPercent    Decimal  @default(0) @map("shift_percent") @db.Decimal(5, 2)
+  cafe            Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@id([cafeId, userId, effectiveDay])
+  @@map("employee_salary_overrides")
 }
 
 model Hall {
@@ -537,6 +570,9 @@ model Category {
   name        String
   sortOrder   Int         @default(0) @map("sort_order")
   isActive    Boolean     @default(true) @map("is_active")
+  archivedAt  DateTime?   @map("archived_at")
+  activeBeforeArchive Boolean? @map("active_before_archive")
+  archiveRootId String?   @map("archive_root_id")
   prepStation String @default("kitchen") @map("prep_station")
   createdAt   DateTime    @default(now()) @map("created_at")
   updatedAt   DateTime    @updatedAt @map("updated_at")
@@ -544,7 +580,16 @@ model Category {
   dishes Dish[]
   taxId  String? @map("tax_id")
   tax    MenuTax? @relation(fields: [taxId], references: [id], onDelete: NoAction)
+  parentId   String?   @map("parent_id")
+  parent     Category? @relation("MenuCategoryTree", fields: [cafeId, parentId], references: [cafeId, id], onDelete: NoAction, onUpdate: NoAction)
+  children   Category[] @relation("MenuCategoryTree")
+  inheritTax Boolean   @default(false) @map("inherit_tax")
+  imageUrl   String?   @map("image_url")
+  imageKey   String?   @map("image_key")
 
+  @@unique([cafeId, id])
+  @@index([cafeId, parentId])
+  @@index([cafeId, archiveRootId])
   @@index([taxId])
   @@map("categories")
 }
@@ -580,6 +625,9 @@ model Dish {
   cookingTime       Int?         @map("cooking_time") // минуты, опционально
   isAvailable       Boolean      @default(true) @map("is_available") // временно отключить
   isActive          Boolean      @default(true) @map("is_active")
+  archivedAt        DateTime?    @map("archived_at")
+  activeBeforeArchive Boolean?   @map("active_before_archive")
+  archivedWithCategoryId String? @map("archived_with_category_id")
   sortOrder         Int          @default(0) @map("sort_order")
   trackInventory    Boolean      @default(false) @map("track_inventory")
   stock             Int?
@@ -621,6 +669,7 @@ model Dish {
   recipeMetadata Json? @map("recipe_metadata")
   stockIngredient Ingredient? @relation("DirectStockIngredient", fields: [stockIngredientId], references: [id], onDelete: Restrict)
   allowIngredientExclusions Boolean @default(false) @map("allow_ingredient_exclusions")
+  excludableIngredientIds Json? @map("excludable_ingredient_ids")
   modifierGroups MenuModifierGroup[]
   recipeRevisions RecipeRevision[]
   recipeItems        RecipeItem[]
@@ -629,6 +678,7 @@ model Dish {
   tax                MenuTax? @relation(fields: [taxId], references: [id], onDelete: NoAction)
 
   @@index([taxId])
+  @@index([cafeId, archivedWithCategoryId])
   @@map("dishes")
 }
 
@@ -668,15 +718,18 @@ model DishVariant {
   stock        Int?
   initialStock Int?     @map("initial_stock")
   unit         String   @default("шт")
+  recipeMetadata Json? @map("recipe_metadata")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   dish               Dish                    @relation(fields: [dishId], references: [id], onDelete: Cascade)
   orderItems         OrderItem[]
   setComponents      SetComponent[]
+  recipeItems        RecipeItem[]
   finalOrderSetItems OrderItemSetComponent[] @relation("FinalVariant")
 
   @@index([dishId])
+  @@unique([dishId, id])
   @@map("dish_variants")
 }
 
@@ -691,13 +744,16 @@ model Order {
   splitFromOrderId       String?        @map("split_from_order_id")
   // nullable: заказ из QR-меню создаётся без официанта (source=qr).
   waiterId               String?        @map("waiter_id")
-  // Источник заказа: pos — в зале, qr — QR-меню, delivery — доставка с кассы или из интеграции.
+  payrollOpenedById      String?        @map("payroll_opened_by_id")
+  // Источник заказа: pos — в зале, qr — QR-меню, delivery — доставка, pickup — самовывоз.
   source                 String         @default("pos")
   // Внешний идентификатор есть только у заказов из интеграции.
   externalOrderId        String?        @map("external_order_id")
   deliveryCustomerName   String?        @map("delivery_customer_name")
   deliveryCustomerPhone  String?        @map("delivery_customer_phone")
   deliveryAddress        String?        @map("delivery_address")
+  deliveryFee            Decimal        @default(0) @map("delivery_fee") @db.Decimal(10, 2)
+  pickupTime             String?        @map("pickup_time")
   waiterShiftId          String?        @map("waiter_shift_id")
   status                 OrderStatus    @default(draft)
   totalAmount            Decimal        @default(0) @map("total_amount") @db.Decimal(10, 2)
@@ -729,6 +785,7 @@ model Order {
   splitFromOrder       Order?                @relation("SplitOrderFamily", fields: [splitFromOrderId], references: [id], onDelete: NoAction)
   splitOrders          Order[]               @relation("SplitOrderFamily")
   waiter               User?                 @relation("WaiterOrders", fields: [waiterId], references: [id])
+  payrollOpenedBy      User?                 @relation("PayrollOrderOpener", fields: [payrollOpenedById], references: [id], onDelete: Restrict)
   waiterShift          WaiterShift?          @relation(fields: [waiterShiftId], references: [id])
   items                OrderItem[]
   payments             Payment[]
@@ -749,6 +806,7 @@ model Order {
   @@index([tableId])
   @@index([splitFromOrderId])
   @@index([waiterId])
+  @@index([payrollOpenedById])
   @@index([waiterShiftId])
   @@map("orders")
 }
@@ -806,6 +864,11 @@ model CashShift {
   difference     Decimal?  @db.Decimal(14, 2)
   closingComment String?   @map("closing_comment") @db.VarChar(500)
   closeEmployeeShifts Boolean @default(false) @map("close_employee_shifts")
+  cardProcessingFeeRate Decimal @default(0) @map("card_processing_fee_rate") @db.Decimal(7, 4)
+  qrProcessingFeeRate   Decimal @default(0) @map("qr_processing_fee_rate") @db.Decimal(7, 4)
+  cardSettlementAccountId String? @map("card_settlement_account_id")
+  qrSettlementAccountId   String? @map("qr_settlement_account_id")
+  collectionAccountId     String? @map("collection_account_id")
 
   deletedOperations CashShiftDeletedOperation[]
 
@@ -832,6 +895,19 @@ model CashShiftDeletedOperation {
   @@unique([cafeId, sourceKey])
   @@index([cafeId, cashShiftId, occurredAt], map: "cash_shift_deleted_operations_shift_history_idx")
   @@map("cash_shift_deleted_operations")
+}
+
+model WorkShiftRequest {
+  userId      String    @id @map("user_id")
+  cafeId      String    @map("cafe_id")
+  requestId   String    @default(uuid()) @map("request_id")
+  requestedAt DateTime  @default(now()) @map("requested_at")
+  rejectedAt  DateTime? @map("rejected_at")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cafe        Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId])
+  @@map("work_shift_requests")
 }
 
 model WaiterShift {
@@ -883,6 +959,7 @@ model OrderItem {
   dishId                  String?            @map("dish_id")
   dishVariantId           String?            @map("dish_variant_id")
   dishNameSnapshot        String             @map("dish_name_snapshot")
+  payrollCategoryId       String?            @map("payroll_category_id")
   dishVariantNameSnapshot String?            @map("dish_variant_name_snapshot")
   // Выбранный вес позиции. Цена остаётся фиксированной ценой блюда.
   weightGrams             Int?               @map("weight_grams")
@@ -1127,6 +1204,7 @@ model Settings {
   taxesEnabled Boolean @default(false) @map("taxes_enabled")
   useFloorPlan Boolean @default(false) @map("use_floor_plan")
   cashShiftsEnabled            Boolean @default(false) @map("cash_shifts_enabled")
+  cashShiftRequireClosedOrders Boolean @default(false) @map("cash_shift_require_closed_orders")
   cashHandoverEnabled          Boolean @default(false) @map("cash_handover_enabled")
   waiterOrderPermissions Json? @map("waiter_order_permissions")
   cafeId                       String? @unique @map("cafe_id")
@@ -1152,10 +1230,18 @@ model Settings {
   payQr                        Boolean @default(true) @map("pay_qr")
   payCash                      Boolean @default(true) @map("pay_cash")
   payCard                      Boolean @default(true) @map("pay_card")
+  cardProcessingFeeRate        Decimal @default(0) @map("card_processing_fee_rate") @db.Decimal(7, 4)
+  qrProcessingFeeRate          Decimal @default(0) @map("qr_processing_fee_rate") @db.Decimal(7, 4)
+  cardSettlementAccountId      String? @map("card_settlement_account_id")
+  qrSettlementAccountId        String? @map("qr_settlement_account_id")
+  cashCollectionAccountId      String? @map("cash_collection_account_id")
   qrImageUrl                   String? @map("qr_image_url") // data URL загруженного QR-кода (один на заведение)
   printerConnected             Boolean @default(false) @map("printer_connected")
   receiptPrintRequestsOnly     Boolean @default(false) @map("receipt_print_requests_only")
   allowNegativeIngredientStock Boolean @default(false) @map("allow_negative_ingredient_stock")
+  expenseWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("expense_writeoff_reasons")
+  archivedBuiltinWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("archived_builtin_writeoff_reasons")
+  workShiftApprovalRequired Boolean @default(false) @map("work_shift_approval_required")
   warehouseProductionEnabled Boolean @default(false) @map("warehouse_production_enabled")
   warehouseProcessingEnabled Boolean @default(false) @map("warehouse_processing_enabled")
 
@@ -1338,6 +1424,8 @@ model Ingredient {
   // Тип единицы и display-единица, выбранная админом (g|kg|ml|l|pcs).
   unitType          IngredientUnitType @default(count) @map("unit_type")
   displayUnit       String             @default("pcs") @map("display_unit")
+  pieceWeightGrams  Decimal?           @map("piece_weight_grams") @db.Decimal(14, 3)
+  roundPieceWriteoff Boolean           @default(false) @map("round_piece_writeoff")
   // ВНИМАНИЕ: stock/avgCost/lowStockThreshold хранятся в БАЗОВЫХ единицах (g|ml|pcs).
   valuationKnown Boolean @default(false) @map("valuation_known")
   stock             Decimal            @default(0) @db.Decimal(14, 3) // в базовых единицах
@@ -1360,6 +1448,7 @@ model Ingredient {
   purchaseUnit String? @map("purchase_unit")
   purchaseFactor Decimal? @map("purchase_factor") @db.Decimal(14, 6)
   preparationMode String @default("stocked") @map("preparation_mode")
+  preparationRevisions PreparationRecipeRevision[]
   directDishes Dish[] @relation("DirectStockIngredient")
   directVariants DishVariant[] @relation("DirectVariantIngredient")
   isPrepared    Boolean @default(false) @map("is_prepared")
@@ -1381,6 +1470,7 @@ model RecipeItem {
   cafeId       String?  @map("cafe_id")
   id           String   @id @default(uuid())
   dishId       String   @map("dish_id")
+  variantId    String?  @map("variant_id")
   ingredientId String   @map("ingredient_id")
   amount       Decimal  @db.Decimal(14, 3) // количество на 1 порцию в БАЗОВЫХ единицах
   amountUnit   String   @default("pcs") @map("amount_unit") // display-единица, выбранная при вводе
@@ -1388,16 +1478,20 @@ model RecipeItem {
   warehouseId String? @map("warehouse_id")
   warehouse Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   processingMethod String? @map("processing_method")
+  processingStages Json? @map("processing_stages")
+  processingBasis String? @map("processing_basis")
   variantAmounts Json? @map("variant_amounts")
   netAmount Decimal? @map("net_amount") @db.Decimal(14, 3)
-  lossPercent Decimal @default(0) @map("loss_percent") @db.Decimal(5, 2)
+  measuredNetWeightGrams Decimal? @map("measured_net_weight_grams") @db.Decimal(14, 3)
+  lossPercent Decimal @default(0) @map("loss_percent") @db.Decimal(20, 2)
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   dish       Dish       @relation(fields: [dishId], references: [id], onDelete: Cascade)
+  variant    DishVariant? @relation(fields: [dishId, variantId], references: [dishId, id], onDelete: Cascade)
   ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
 
-  @@unique([dishId, ingredientId])
+  @@unique([dishId, variantId, ingredientId])
   @@index([dishId])
   @@index([ingredientId])
   @@map("recipe_items")
@@ -1439,6 +1533,29 @@ model WarehouseStock {
   @@map("warehouse_stock")
 }
 
+model IngredientCategory {
+  cafeId String @map("cafe_id")
+  name   String
+  cafe   Cafe @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@id([cafeId, name])
+  @@map("ingredient_categories")
+}
+
+model WriteoffReason {
+  id             String @id @default(uuid())
+  cafeId         String @map("cafe_id")
+  name           String
+  normalizedName String @map("normalized_name")
+  expense        Boolean @default(false)
+  archivedAt     DateTime? @map("archived_at")
+  cafe           Cafe @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  documents      WarehouseDocument[]
+
+  @@unique([cafeId, id])
+  @@map("writeoff_reasons")
+}
+
 model WarehouseDocument {
   id              String                  @id @default(uuid())
   cafeId          String                  @map("cafe_id")
@@ -1446,6 +1563,8 @@ model WarehouseDocument {
   kind            WarehouseDocumentKind
   mode            WarehouseInventoryMode?
   reason          WarehouseWriteoffReason?
+  writeoffReasonId String? @map("writeoff_reason_id")
+  writeoffReason   WriteoffReason? @relation(fields: [cafeId, writeoffReasonId], references: [cafeId, id], onDelete: NoAction)
   note            String?
   sourceLines     Json?                   @map("source_lines")
   destinationWarehouseId String? @map("destination_warehouse_id")
@@ -1457,6 +1576,7 @@ model WarehouseDocument {
   reversalReason String? @map("reversal_reason")
   status          WarehouseDocumentStatus @default(draft)
   revision        Int                     @default(0)
+  deletedAt       DateTime?               @map("deleted_at")
   createdAt       DateTime                @default(now()) @map("created_at")
   submittedAt     DateTime?               @map("submitted_at")
   postedAt        DateTime?               @map("posted_at")
@@ -1474,6 +1594,7 @@ model WarehouseDocument {
 
   @@unique([cafeId, id])
   @@unique([cafeId, requestKey])
+  @@index([cafeId, writeoffReasonId])
   @@index([cafeId, warehouseId, kind, createdAt], map: "warehouse_documents_cafe_id_warehouse_id_kind_created_at_idx")
   @@map("warehouse_documents")
 }
@@ -1522,6 +1643,18 @@ model PreparationRecipe {
   @@map("preparation_recipes")
 }
 
+model PreparationRecipeRevision {
+  id           BigInt     @id @default(autoincrement())
+  cafeId       String     @map("cafe_id")
+  ingredientId String     @map("ingredient_id")
+  replacedAt   DateTime   @default(now()) @map("replaced_at")
+  snapshot     String?
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, ingredientId, replacedAt], map: "preparation_recipe_revisions_cafe_id_ingredient_id_replaced_idx")
+  @@map("preparation_recipe_revisions")
+}
+
 model PreparationRecipeItem {
   cafeId String @map("cafe_id")
   recipeId String @map("recipe_id")
@@ -1529,8 +1662,11 @@ model PreparationRecipeItem {
   amount Decimal @db.Decimal(14, 3)
   unit String
   netAmount Decimal? @map("net_amount") @db.Decimal(14, 3)
-  lossPercent Decimal @default(0) @map("loss_percent") @db.Decimal(5, 2)
+  measuredNetWeightGrams Decimal? @map("measured_net_weight_grams") @db.Decimal(14, 3)
+  lossPercent Decimal @default(0) @map("loss_percent") @db.Decimal(20, 2)
   processingMethod String? @map("processing_method")
+  processingStages Json? @map("processing_stages")
+  processingBasis String? @map("processing_basis")
   recipe PreparationRecipe @relation(fields: [recipeId], references: [ingredientId], onDelete: Cascade)
   ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
 
@@ -1547,6 +1683,8 @@ model Purchase {
   date        DateTime       @default(now())
   effectiveAt DateTime?      @map("effective_at")
   stockPostedAt DateTime?    @map("stock_posted_at")
+  settlementKnownAt DateTime? @map("settlement_known_at")
+  settlementOpeningPaid Decimal? @map("settlement_opening_paid") @db.Decimal(12, 2)
   supplier    String
   supplierId String? @map("supplier_id")
   supplierRecord WarehouseSupplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
@@ -1560,10 +1698,12 @@ model Purchase {
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
   items PurchaseItem[]
+  settlementEntries FinanceEntry[]
   warehouseId String? @map("warehouse_id")
   warehouse Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
 
   @@unique([cafeId, requestKey])
+  @@unique([cafeId, id])
   @@index([cafeId, warehouseId])
   @@index([status])
   @@index([createdAt])
@@ -1587,6 +1727,11 @@ model PurchaseItem {
   purchasePrice Decimal  @map("purchase_price") @db.Decimal(20, 8) // цена за display-единицу
   total         Decimal  @db.Decimal(12, 2)
   grossTotal Decimal @default(0) @map("gross_total") @db.Decimal(12, 2)
+  // Immutable purchase-tax snapshot. Stock valuation uses the untaxed line total.
+  taxId String? @map("tax_id")
+  taxName String? @map("tax_name")
+  taxRate Decimal? @map("tax_rate") @db.Decimal(5, 2)
+  taxAmount Decimal @default(0) @map("tax_amount") @db.Decimal(12, 2)
   // Конвертированные значения — основа остатков и себестоимости.
   quantityBase  Decimal  @default(0) @map("quantity_base") @db.Decimal(14, 3) // в базовых единицах
   unitPriceBase Decimal  @default(0) @map("unit_price_base") @db.Decimal(20, 8) // цена за базовую единицу
@@ -1663,9 +1808,11 @@ model PreparationBatch {
   producedAt DateTime @default(now()) @map("produced_at")
   expiresAt DateTime? @map("expires_at")
   batchNumber String? @map("batch_number")
+  comment String?
   requestKey String @default(uuid()) @map("request_key")
   @@unique([cafeId, requestKey])
   @@index([cafeId, ingredientId, producedAt])
+  @@index([cafeId, producedAt])
   @@map("preparation_batches")
   costKnown Boolean @default(false) @map("cost_known")
 }
@@ -1725,6 +1872,7 @@ model ProcessingDocument {
   id String @id @default(uuid())
   cafeId String @map("cafe_id")
   date DateTime @default(now())
+  effectiveAt DateTime? @map("effective_at")
   note String?
   requestKey String? @map("request_key")
   status String @default("draft")
@@ -1794,6 +1942,7 @@ model MenuModifierOption {
   name String
   price Decimal @default(0) @db.Decimal(10,2)
   ingredientId String? @map("ingredient_id")
+  replacesIngredientId String? @map("replaces_ingredient_id")
   amount Decimal @default(0) @db.Decimal(14,3)
   amountUnit String @default("pcs") @map("amount_unit")
   fromCommonWarehouse Boolean @default(false) @map("from_common_warehouse")

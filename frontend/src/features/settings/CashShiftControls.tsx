@@ -3,15 +3,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 import { Modal } from '@/components/Modal';
 import { Toggle } from '@/components/Toggle';
+import { Select } from '@/components/Select';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api, apiError } from '@/lib/api';
 import { money } from '@/lib/format';
 import { useNotifications } from '@/store/notifications';
 import { cashShiftKey, financeKey, type CashShift } from '@/features/admin/pages/finance/api';
 import { CashOperationDialog } from '@/features/admin/pages/finance/CashOperationDialog';
+import { useCashCollectionAccounts } from './api';
 
-type CurrentShift = Pick<CashShift, 'id' | 'expectedAmount'>;
-type CashShiftState = { enabled: boolean; current: CurrentShift | null };
+type CurrentShift = Pick<CashShift, 'id' | 'expectedAmount' | 'collectionAccountName'>;
+type CashShiftState = { enabled: boolean; requireClosedOrders: boolean; current: CurrentShift | null };
 const key = cashShiftKey;
 export function useCashShiftAccess() {
   const { canSection, canEditSection, canAction } = usePermissions();
@@ -26,33 +29,62 @@ export function useCashShiftState(enabled = true) {
   });
 }
 
-export function CashShiftSettings() {
+export function CashShiftSettings({ collectionAccountId, onCollectionAccountChange }: {
+  collectionAccountId: string;
+  onCollectionAccountChange: (accountId: string) => void;
+}) {
   const section = useRef<HTMLElement>(null);
   const { hash } = useLocation();
   const query = useCashShiftState();
+  const accounts = useCashCollectionAccounts();
   const qc = useQueryClient();
   const change = useMutation({
-    mutationFn: async (enabled: boolean) => (await api.patch('/cash-shifts/setting', { enabled })).data,
+    mutationFn: async (setting: Partial<Pick<CashShiftState, 'enabled' | 'requireClosedOrders'>>) =>
+      (await api.patch('/cash-shifts/setting', setting)).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: key }),
   });
   useEffect(() => {
     if (hash === '#cash-shift-settings') section.current?.scrollIntoView({ block: 'nearest' });
   }, [hash]);
+  const safe = accounts.data?.find(({ isCollection }) => isCollection);
+  const collectionOptions = [
+    { value: '', label: safe ? `По умолчанию: ${safe.name}` : 'Сейф по умолчанию' },
+    ...(accounts.data ?? []).map(({ id, name }) => ({ value: id, label: name })),
+  ];
   return <section ref={section} id="cash-shift-settings" className="card space-y-2 p-5">
     <div className="flex items-center justify-between gap-4">
       <h3 className="font-semibold text-text-primary">Использовать кассовые смены</h3>
       <Toggle ariaLabel="Использовать кассовые смены" checked={query.data?.enabled ?? false}
-        disabled={!query.data || change.isPending} onChange={(enabled) => change.mutate(enabled)} />
+        disabled={!query.data || change.isPending} onChange={(enabled) => change.mutate({ enabled })} />
     </div>
     <p className="text-sm text-text-secondary">При включении для оплаты нужна открытая кассовая смена. Кассир считает наличные в начале и в конце смены.</p>
+    {query.data?.enabled && <div className="flex items-center justify-between gap-4 border-t border-border pt-3">
+      <span className="text-sm">Требовать закрытия всех заказов перед закрытием кассовой смены</span>
+      <Toggle ariaLabel="Требовать закрытия всех заказов" checked={query.data.requireClosedOrders}
+        disabled={change.isPending} onChange={(requireClosedOrders) => change.mutate({ requireClosedOrders })} />
+    </div>}
+    <div className="grid gap-1.5 border-t border-border pt-3 text-sm">
+      <span>Счёт для инкассации</span>
+      <Select ariaLabel="Счёт для инкассации" className="h-9 w-full" disabled={!accounts.isSuccess || change.isPending}
+        options={collectionOptions} value={collectionAccountId} onChange={onCollectionAccountChange} />
+      <p className="text-xs text-text-muted">На этот счёт поступают наличные при инкассации. Счёт фиксируется при открытии смены.</p>
+      {accounts.isError && <p role="alert" className="text-xs text-danger">
+        Не удалось загрузить счета. <button type="button" className="underline" onClick={() => void accounts.refetch()}>Повторить</button>
+      </p>}
+    </div>
     {(change.error || query.error) && <p role="alert" className="text-sm text-danger">{apiError(change.error ?? query.error)}</p>}
   </section>;
 }
 
-export function CashShiftBanner({ promptOnEntry = false }: { promptOnEntry?: boolean }) {
+export type CashShiftEditor = 'open' | 'close' | 'operation';
+
+export function CashShiftBanner({ promptOnEntry = false, editor, setEditor }: {
+  promptOnEntry?: boolean;
+  editor: CashShiftEditor | null;
+  setEditor: (editor: CashShiftEditor | null) => void;
+}) {
   const { canView, canManage } = useCashShiftAccess();
   const query = useCashShiftState(canView);
-  const [editor, setEditor] = useState<'open' | 'close' | 'operation' | null>(null);
   const [dismissed, setDismissed] = useState(false);
   if (!canView || !query.data?.enabled) return null;
   const current = query.data.current;
@@ -71,7 +103,8 @@ export function CashShiftBanner({ promptOnEntry = false }: { promptOnEntry?: boo
         </button>
       </div>}
     </div>
-    {canManage && editor === 'operation' && current && <CashOperationDialog shiftId={current.id} cashier onClose={() => setEditor(null)} />}
+    {canManage && editor === 'operation' && current && <CashOperationDialog shiftId={current.id} cashier
+      collectionAccountName={current.collectionAccountName} onClose={() => setEditor(null)} />}
     {showOpening && <CashShiftForm current={null} onClose={closeEditor} />}
     {canManage && editor === 'close' && current && <CashShiftForm key={current.id} current={current} onClose={closeEditor} />}
   </>;
@@ -87,6 +120,9 @@ export function CashShiftForm({ current, onClose, endpoint = '/cash-shifts', onC
   const [amount, setAmount] = useState('');
   const [closingComment, setClosingComment] = useState('');
   const [closeEmployeeShifts, setCloseEmployeeShifts] = useState(false);
+  const submitted = useRef(false);
+  const dirty = !!(amount || closingComment || closeEmployeeShifts);
+  const { markSaved } = useEditorDirty(dirty);
   const { canAction } = usePermissions();
   const { canManage } = useCashShiftAccess();
   const mayCloseEmployeeShifts = canAction('closeShift');
@@ -110,20 +146,27 @@ export function CashShiftForm({ current, onClose, endpoint = '/cash-shifts', onC
         closeEmployeeShifts && mayCloseEmployeeShifts ? qc.invalidateQueries({ queryKey: ['staff', 'work-shift'] }) : undefined,
         closeEmployeeShifts && mayCloseEmployeeShifts ? qc.invalidateQueries({ queryKey: ['admin', 'staff'] }) : undefined,
       ]);
+      markSaved();
       notify({ type: 'success', message: close ? 'Кассовая смена закрыта' : 'Кассовая смена открыта', at: new Date().toISOString() });
       (onComplete ?? onClose)();
     },
     onError: () => { void qc.invalidateQueries({ queryKey: key }); },
+    onSettled: () => { submitted.current = false; },
   });
   const valid = /^\d+(?:[,.]\d{1,2})?$/.test(amount.trim()) && Number(amount.replace(',', '.')) <= 9999999999.99;
+  const dismiss = () => {
+    if (!submitted.current && (!dirty || window.confirm('Закрыть форму без сохранения?'))) onClose();
+  };
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (canManage && valid && !mutate.isPending) mutate.mutate(Number(amount.replace(',', '.')));
+    if (!canManage || !valid || submitted.current) return;
+    submitted.current = true;
+    mutate.mutate(Number(amount.replace(',', '.')));
   }
   if (!canManage) return null;
-  return <Modal open title={title} panelClassName="max-w-xl"
-    onClose={() => { if (!mutate.isPending) onClose(); }}
+  return <Modal open title={title} onClose={dismiss}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
+      <button type="button" className="btn-secondary btn-md" disabled={mutate.isPending} onClick={dismiss}>Отмена</button>
       <button type="submit" form={form} className="btn-primary btn-md min-w-28" disabled={!valid || mutate.isPending}>
         {close ? 'Закончить' : 'Открыть'}
       </button>

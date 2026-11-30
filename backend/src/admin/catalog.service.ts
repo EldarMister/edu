@@ -3,16 +3,26 @@ import { Prisma, TableStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { getCafeId } from '../tenant/tenant-context';
+import { mainMenuCategoryId } from './main-menu-category';
+import { archiveRecipes, earliestRestorableDate } from './recipe-trash';
+import { archiveCategory, listTrashedCategories, restoreCategoryGroup } from './category-trash';
 import { SERVER_EVENTS } from '../realtime/events';
 import { AuditService, type AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { normalizeDishImage, withDishImageRef } from '../dishes/dish-image';
 import { normalizeUnit, unitLabel } from '../warehouse/units';
 import { projectDishStock } from '../warehouse/dish-stock-projection';
+import { lockRecipeGraph } from '../warehouse/recipe-resolution';
+import { archiveDishRecipe } from '../warehouse/recipe-revisions';
 import { assertAssignableStation, BUILTIN_STATIONS, defaultCategoryStation, lockStationRouting, stationCatalog } from '../kitchen/preparation-stations';
 import { goodsExportColumns, writeGoodsWorkbook, type GoodsExportQuery } from './goods-xlsx';
-import { assertMenuTax, dishTaxFields } from '../settings/order-taxes';
-import { type SaveFloorPlanDto, withinFloorPlan } from './floor-plan.dto';
+import { dishTaxFields } from '../settings/order-taxes';
+import { categorySettings, categoryTaxMode, updateInheritedTaxes } from './menu-category-tax';
+import { categoryImageRef, categoryPhoto } from '../categories/category-image';
+import { type SaveFloorPlanDto, type TablePlanEditDto, withinFloorPlan } from './floor-plan.dto';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
+import type { MenuPriceBatchDto } from './menu-prices.dto';
+import { saveMenuPrices } from './menu-prices';
 import {
   CreateCategoryDto,
   CreateDishDto,
@@ -40,6 +50,11 @@ type NormalizedDishVariant = {
 };
 
 const categoryOrder: Prisma.CategoryOrderByWithRelationInput[] = [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }];
+const categorySelect = { id: true, name: true, parentId: true, sortOrder: true, isActive: true, prepStation: true, taxId: true,
+  inheritTax: true, imageKey: true, _count: { select: { dishes: { where: { archivedAt: null } } } } } as const;
+function adminCategory({ imageKey, inheritTax, ...category }: Prisma.CategoryGetPayload<{ select: typeof categorySelect }>) {
+  return { ...category, taxMode: categoryTaxMode({ inheritTax, taxId: category.taxId }), imageUrl: categoryImageRef(category.id, imageKey) };
+}
 
 /** Управление каталогом (залы, столы, категории, блюда) для админа/владельца. */
 @Injectable()
@@ -154,7 +169,7 @@ export class CatalogService {
     return { ok: true };
   }
 
-  async createTable(dto: CreateTableDto) {
+  async createTable(dto: CreateTableDto, actor?: AuditActor) {
     const { hallId, seats, number: requestedNumber } = dto;
     const name = dto.name === undefined ? undefined : dto.name?.trim() || null;
     if (hallId.startsWith('delivery-hall:')) throw new NotFoundException('Зал не найден');
@@ -189,17 +204,42 @@ export class CatalogService {
         }
       }
 
-      return tx.table.create({ data: { hallId, number, name, seats, sortOrder: number } });
+      const created = await tx.table.create({ data: { hallId, number, name, seats, sortOrder: number } });
+      if (dto.placement) await this.saveTablePlacement(tx, created.hallId, created.id, dto.placement);
+      return created;
+    });
+    if (actor) await this.audit.log({
+      actor, tableId: table.id, entityId: table.id, entityType: AuditEntity.TABLE, actionType: AuditAction.TABLE_CREATED,
+      description: 'Стол добавлен',
+      newValue: { name: table.name, number: table.number, seats: table.seats, ...(dto.placement ? { shape: dto.placement.shape } : {}) },
     });
     this.events.emitBroadcast(SERVER_EVENTS.TABLES_UPDATED, { tableId: table.id, hallId: table.hallId, action: 'create-table' });
     return table;
   }
 
-  async updateTable(id: string, dto: UpdateTableDto) {
-    const table = await this.prisma.table.findUnique({ where: { id } });
-    if (!table) throw new NotFoundException('Стол не найден');
+  async updateTable(id: string, dto: UpdateTableDto, actor?: AuditActor) {
+    const { placement, ...fields } = dto;
     const name = dto.name === undefined ? undefined : dto.name?.trim() || null;
-    const updated = await this.prisma.table.update({ where: { id }, data: { ...dto, name } });
+    const { table, updated } = await this.prisma.$transaction(async (tx) => {
+      const table = await tx.table.findUnique({ where: { id } });
+      if (!table) throw new NotFoundException('Стол не найден');
+      const updated = await tx.table.update({ where: { id }, data: { ...fields, name } });
+      if (placement) await this.saveTablePlacement(tx, updated.hallId, id, placement);
+      return { table, updated };
+    });
+    if (actor) {
+      const keys = ['name', 'number', 'seats', 'isActive'] as const;
+      const changes = keys.filter((key) => table[key] !== updated[key]);
+      if (changes.length || placement) await this.audit.log({
+        actor, tableId: id, entityId: id, entityType: AuditEntity.TABLE, actionType: AuditAction.TABLE_UPDATED,
+        description: 'Настройки стола изменены',
+        oldValue: Object.fromEntries(changes.map((key) => [key, table[key]])),
+        newValue: {
+          ...Object.fromEntries(changes.map((key) => [key, updated[key]])),
+          ...(placement ? { shape: placement.shape, label: placement.label?.trim() || null } : {}),
+        },
+      });
+    }
     if (dto.status && dto.status !== table.status) {
       this.events.emitBroadcast(SERVER_EVENTS.TABLE_STATUS_CHANGED, {
         id: updated.id,
@@ -210,6 +250,36 @@ export class CatalogService {
     }
     this.events.emitBroadcast(SERVER_EVENTS.TABLES_UPDATED, { tableId: updated.id, hallId: updated.hallId, action: 'update-table' });
     return updated;
+  }
+
+  private async saveTablePlacement(tx: Prisma.TransactionClient, hallId: string, tableId: string, placement: TablePlanEditDto) {
+    if (!withinFloorPlan(placement)) throw new BadRequestException('Стол должен находиться в границах карты');
+    const hall = await tx.hall.findUnique({ where: { id: hallId }, select: { floorPlan: true } });
+    if (!hall) throw new NotFoundException('Зал не найден');
+    const saved = Array.isArray(hall.floorPlan) ? hall.floorPlan : [];
+    const otherTables = saved.filter((entry) => !entry || typeof entry !== 'object' || !('tableId' in entry) || entry.tableId !== tableId);
+    const { version, x, y, width, height, shape, label } = placement;
+    const floorPlan = [...otherTables, { tableId, x, y, width, height, shape, ...(label?.trim() ? { label: label.trim() } : {}) }];
+    const updated = await tx.hall.updateMany({
+      where: { id: hallId, floorPlanVersion: version },
+      data: { floorPlan: floorPlan as Prisma.InputJsonValue, floorPlanVersion: { increment: 1 } },
+    });
+    if (!updated.count) throw new ConflictException('Карта зала изменилась. Откройте стол заново');
+  }
+
+  async tableChanges(id: string) {
+    const table = await this.prisma.table.findUnique({ where: { id }, select: { id: true } });
+    if (!table) throw new NotFoundException('Стол не найден');
+    return this.prisma.auditLog.findMany({
+      where: {
+        entityType: AuditEntity.TABLE, entityId: id,
+        actionType: { in: [AuditAction.TABLE_CREATED, AuditAction.TABLE_UPDATED] },
+        createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: { id: true, userName: true, description: true, oldValue: true, newValue: true, createdAt: true },
+    });
   }
 
   async deleteTable(id: string) {
@@ -251,21 +321,25 @@ export class CatalogService {
     };
   }
 
-  categoriesAll() {
-    return this.prisma.category.findMany({
+  async categoriesAll() {
+    const categories = await this.prisma.category.findMany({
+      where: { archivedAt: null },
       orderBy: categoryOrder,
-      select: { id: true, name: true, sortOrder: true, isActive: true, prepStation: true, taxId: true, _count: { select: { dishes: true } } },
+      select: categorySelect,
     });
+    return categories.map(adminCategory);
   }
 
   async createCategory(dto: CreateCategoryDto, actor: AuditActor) {
+    const photo = await categoryPhoto(dto.imageUrl);
     const category = await this.prisma.$transaction(async (tx) => {
       await lockStationRouting(tx);
       const prepStation = dto.prepStation ?? await defaultCategoryStation(tx);
       await assertAssignableStation(tx, prepStation);
-      await assertMenuTax(tx, dto.taxId);
+      const settings = await categorySettings(tx, dto);
       return tx.category.create({
-        data: { name: dto.name, sortOrder: dto.sortOrder ?? 0, prepStation, taxId: dto.taxId },
+        data: { name: dto.name, sortOrder: dto.sortOrder ?? 0, prepStation, ...settings, ...photo },
+        select: categorySelect,
       });
     });
     await this.audit.log({
@@ -277,19 +351,23 @@ export class CatalogService {
       newValue: { name: category.name, taxId: category.taxId },
     });
     this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { categoryId: category.id, action: 'create-category' });
-    return category;
+    return adminCategory(category);
   }
 
   async updateCategory(id: string, dto: UpdateCategoryDto, actor: AuditActor) {
-    const before = await this.ensureCategory(id);
-    const { position, ...fields } = dto;
-    const updated = await this.prisma.$transaction(async (tx) => {
+    if (id === mainMenuCategoryId()) throw new BadRequestException('Главный экран — корневой раздел меню');
+    const { position, parentId, taxId, taxMode, imageUrl, ...fields } = dto;
+    const photo = await categoryPhoto(imageUrl);
+    const { before, updated } = await this.prisma.$transaction(async (tx) => {
+      if (fields.isActive !== undefined) await lockRecipeGraph(tx);
       await lockStationRouting(tx);
+      const before = await tx.category.findUnique({ where: { id, archivedAt: null }, select: categorySelect });
+      if (!before) throw new NotFoundException('Категория не найдена');
       await assertAssignableStation(tx, fields.prepStation);
-      await assertMenuTax(tx, fields.taxId);
-      const data = { ...fields, prepStation: fields.prepStation ?? undefined };
+      const settings = await categorySettings(tx, { parentId, taxId, taxMode }, before);
+      const data = { ...fields, prepStation: fields.prepStation ?? undefined, ...photo, ...settings };
       if (position != null) {
-        const categories = await tx.category.findMany({ orderBy: categoryOrder, select: { id: true, sortOrder: true } });
+        const categories = await tx.category.findMany({ where: { id: { not: mainMenuCategoryId() }, archivedAt: null }, orderBy: categoryOrder, select: { id: true, sortOrder: true } });
         const index = categories.findIndex((category) => category.id === id);
         if (index < 0) throw new NotFoundException('Категория не найдена');
         if (position < 1 || position > categories.length) {
@@ -304,46 +382,39 @@ export class CatalogService {
         }
         data.sortOrder = position - 1;
       }
-      return tx.category.update({ where: { id }, data });
+      const updated = await tx.category.update({ where: { id }, data, select: categorySelect });
+      if (updated.taxId !== before.taxId) await updateInheritedTaxes(tx, id, updated.taxId);
+      return { before, updated };
     });
     await this.audit.log({
       actor,
       actionType: AuditAction.CATEGORY_UPDATED,
       entityType: AuditEntity.CATEGORY,
       entityId: id,
-      description: `${actor.name ?? 'Сотрудник'} изменил категорию «${before.name}»`,
+      description: before.isActive !== updated.isActive
+        ? `${actor.name ?? 'Сотрудник'} ${updated.isActive ? 'показал на кассе' : 'скрыл с кассы'} категорию «${updated.name}»`
+        : `${actor.name ?? 'Сотрудник'} изменил категорию «${before.name}»`,
       oldValue: { name: before.name, isActive: before.isActive, taxId: before.taxId, sortOrder: before.sortOrder },
       newValue: { name: updated.name, isActive: updated.isActive, taxId: updated.taxId, sortOrder: updated.sortOrder },
     });
     this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { categoryId: id, action: 'update-category' });
-    return updated;
+    return adminCategory(updated);
   }
 
   async deleteCategory(id: string, dto: DeleteCategoryDto, actor: AuditActor) {
-    const before = await this.ensureCategory(id);
-    const dishes = await this.prisma.dish.count({ where: { categoryId: id } });
-
-    if (dishes > 0) {
-      if (dto.strategy === 'move') {
-        // Переносим блюда в другую категорию, затем удаляем пустую.
-        if (!dto.targetCategoryId || dto.targetCategoryId === id) {
-          throw new BadRequestException('Выберите категорию, в которую перенести блюда');
-        }
-        await this.ensureCategory(dto.targetCategoryId);
-        await this.prisma.dish.updateMany({
-          where: { categoryId: id },
-          data: { categoryId: dto.targetCategoryId },
-        });
-      } else if (dto.strategy === 'delete') {
-        // Удаляем категорию вместе с блюдами (каскад удалит блюда; история заказов
-        // сохраняется по снимкам, ссылки обнуляются).
-      } else {
-        throw new BadRequestException('В категории есть блюда. Выберите: перенести их или удалить вместе с категорией.');
+    if (id === mainMenuCategoryId()) throw new BadRequestException('Главный экран — корневой раздел меню');
+    const { before, dishes } = await this.prisma.$transaction(async (tx) => {
+      await lockRecipeGraph(tx);
+      await lockStationRouting(tx);
+      const before = await tx.category.findUnique({ where: { id, cafeId: getCafeId() ?? null, archivedAt: null },
+        select: { id: true, name: true, parentId: true, taxId: true } });
+      if (!before) throw new NotFoundException('Категория не найдена');
+      if (dto.strategy === 'move' && !dto.targetCategoryId) {
+        throw new BadRequestException('Выберите категорию, в которую перенести позиции');
       }
-    }
-
-    // Каскад: при удалении категории удалятся её блюда (если их не перенесли).
-    await this.prisma.category.delete({ where: { id } });
+      const dishes = await archiveCategory(tx, before, dto.strategy === 'move' ? dto.targetCategoryId : undefined);
+      return { before, dishes };
+    });
     await this.audit.log({
       actor,
       actionType: AuditAction.CATEGORY_DELETED,
@@ -353,17 +424,35 @@ export class CatalogService {
         `${actor.name ?? 'Сотрудник'} удалил категорию «${before.name}»` +
         (dishes > 0 ? (dto.strategy === 'move' ? ' (блюда перенесены)' : ' (вместе с блюдами)') : ''),
       oldValue: { name: before.name },
-      metadata: { dishes, strategy: dishes > 0 ? dto.strategy : undefined },
+      metadata: { dishes, strategy: dto.strategy ?? 'delete' },
     });
     this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { categoryId: id });
     return { ok: true };
+  }
+
+  trashedCategories() {
+    return this.prisma.$transaction(listTrashedCategories, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  async restoreCategory(id: string, actor: AuditActor) {
+    const category = await this.prisma.$transaction(async (tx) => {
+      await lockRecipeGraph(tx);
+      await lockStationRouting(tx);
+      return restoreCategoryGroup(tx, id);
+    });
+    await this.audit.log({
+      actor, actionType: AuditAction.CATEGORY_RESTORED, entityType: AuditEntity.CATEGORY, entityId: id,
+      description: `${actor.name ?? 'Сотрудник'} восстановил категорию «${category.name}» из корзины`,
+    });
+    this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { categoryId: id, action: 'restore-category' });
+    return category;
   }
 
   /** Меняет порядок категорий по переданному списку id. */
   async reorderCategories(ids: string[], actor: AuditActor) {
     await this.prisma.$transaction(async (tx) => {
       await lockStationRouting(tx);
-      const categories = await tx.category.findMany({ where: { id: { in: ids } }, select: { id: true } });
+      const categories = await tx.category.findMany({ where: { id: { in: ids }, archivedAt: null }, select: { id: true } });
       if (categories.length !== ids.length) throw new BadRequestException('Категория не найдена');
       for (const [sortOrder, id] of ids.entries()) {
         await tx.category.update({ where: { id }, data: { sortOrder } });
@@ -384,11 +473,13 @@ export class CatalogService {
   /** Массовый перенос всех блюд из одной категории в другую. */
   async moveCategoryDishes(fromCategoryId: string, toCategoryId: string, actor: AuditActor) {
     if (fromCategoryId === toCategoryId) throw new BadRequestException('Категории совпадают');
-    const from = await this.ensureCategory(fromCategoryId);
-    const to = await this.ensureCategory(toCategoryId);
-    const res = await this.prisma.dish.updateMany({
-      where: { categoryId: fromCategoryId },
-      data: { categoryId: toCategoryId },
+    const { from, to, res } = await this.prisma.$transaction(async (tx) => {
+      await lockRecipeGraph(tx);
+      await lockStationRouting(tx);
+      const from = await this.ensureCategory(fromCategoryId, tx);
+      const to = await this.ensureCategory(toCategoryId, tx);
+      const res = await tx.dish.updateMany({ where: { categoryId: fromCategoryId, archivedAt: null }, data: { categoryId: toCategoryId } });
+      return { from, to, res };
     });
     await this.audit.log({
       actor,
@@ -405,6 +496,7 @@ export class CatalogService {
   /** Все блюда (включая неактивные) с категорией — для управления меню. */
   async dishesAll(params: { categoryId?: string; search?: string; goodsOnly?: boolean }) {
     const where: Prisma.DishWhereInput = {
+      archivedAt: null,
       ...(params.goodsOnly ? { catalogKind: 'goods' } : {}),
       ...(params.categoryId ? { categoryId: params.categoryId } : {}),
       ...(params.search ? { name: { contains: params.search, mode: 'insensitive' } } : {}),
@@ -446,7 +538,8 @@ export class CatalogService {
     const [goods, stations, taxes] = await Promise.all([
       this.goodsAll(),
       cafeId ? this.prisma.preparationStation.findMany({ where: { cafeId }, select: { id: true, name: true, isActive: true } }) : [],
-      columns.includes('tax') ? this.prisma.menuTax.findMany({ where: { cafeId: cafeId ?? null }, select: { id: true, name: true, rate: true } }) : [],
+      columns.includes('tax') || query.taxSort
+        ? this.prisma.menuTax.findMany({ where: { cafeId: cafeId ?? null }, select: { id: true, name: true, rate: true } }) : [],
     ]);
     const names = new Map((cafeId ? stationCatalog(stations, cafeId) : BUILTIN_STATIONS).map((station) => [station.id, station.name]));
     return writeGoodsWorkbook(goods, query, columns, names,
@@ -519,12 +612,12 @@ export class CatalogService {
     if (dto.trackInventory || Number(dto.stock ?? 0) !== 0 || dto.variants?.some((variant) => Number(variant.stock ?? 0) !== 0)) {
       throw new BadRequestException('Складской учёт настраивается в «Состав и себестоимость». Остатки вносятся приходом или инвентаризацией');
     }
-    await this.ensureCategory(dto.categoryId);
     const variants = this.normalizeVariants(dto.variants);
     const price = this.resolveDishPrice(dto.price, variants);
     const imageUrl = await normalizeDishImage(dto.imageUrl);
     const dish = await this.prisma.$transaction(async (tx) => {
       await lockStationRouting(tx);
+      await this.ensureCategory(dto.categoryId, tx);
       await assertAssignableStation(tx, dto.prepStation);
       return tx.dish.create({
         data: {
@@ -578,7 +671,7 @@ export class CatalogService {
 
   async updateDish(id: string, dto: UpdateDishDto, actor: AuditActor) {
     const dish = await this.prisma.dish.findUnique({
-      where: { id },
+      where: { id, archivedAt: null },
       include: { _count: { select: { variants: true } }, variants: true },
     });
     if (!dish) throw new NotFoundException('Блюдо не найдено');
@@ -602,9 +695,11 @@ export class CatalogService {
     if (dto.voiceName !== undefined) data.voiceName = dto.voiceName?.trim() || null;
     if (dto.imageUrl !== undefined) data.imageUrl = await normalizeDishImage(dto.imageUrl);
     if (dto.unit !== undefined) data.unit = this.normalizeInventoryUnit(dto.unit);
-    if (dto.categoryId) await this.ensureCategory(dto.categoryId);
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockRecipeGraph(tx);
       await lockStationRouting(tx);
+      if (dto.categoryId) await this.ensureCategory(dto.categoryId, tx);
+      if (!await tx.dish.findUnique({ where: { id, archivedAt: null }, select: { id: true } })) throw new NotFoundException('Блюдо не найдено');
       await assertAssignableStation(tx, dto.prepStation);
       Object.assign(data, await dishTaxFields(tx, dto));
       if (variants !== undefined) {
@@ -696,13 +791,22 @@ export class CatalogService {
     return withDishImageRef(updated);
   }
 
+  async applyMenuPrices(dto: MenuPriceBatchDto, actor: AuthUser) {
+    const { changedDishIds, ...result } = await saveMenuPrices(this.prisma, dto, actor);
+    if (result.changed) this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { cafeId: actor.cafeId, dishIds: changedDishIds });
+    return result;
+  }
+
   async deleteDish(id: string, actor: AuditActor) {
-    const dish = await this.prisma.dish.findUnique({ where: { id } });
-    if (!dish) throw new NotFoundException('Блюдо не найдено');
-    const used = await this.prisma.orderItem.count({ where: { dishId: id } });
-    // Полностью убираем блюдо из меню. История заказов не ломается: позиции
-    // хранят снимок названия/цены, а ссылки на блюдо обнуляются (ON DELETE SET NULL).
-    await this.prisma.dish.delete({ where: { id } });
+    const { dish, used } = await this.prisma.$transaction(async (tx) => {
+      await lockRecipeGraph(tx);
+      const dish = await tx.dish.findUnique({ where: { id, archivedAt: null } });
+      if (!dish) throw new NotFoundException('Блюдо не найдено');
+      const used = await tx.orderItem.count({ where: { dishId: id } });
+      if (!dish.isSet && dish.catalogKind === 'recipe') await archiveRecipes(tx, [dish]);
+      else await tx.dish.delete({ where: { id } });
+      return { dish, used };
+    });
     await this.audit.log({
       actor,
       actionType: AuditAction.MENU_ITEM_DELETED,
@@ -716,21 +820,47 @@ export class CatalogService {
     return { ok: true };
   }
 
+  async trashedRecipes() {
+    const recipes = await this.prisma.dish.findMany({ where: { isSet: false, catalogKind: 'recipe', archivedAt: { gt: earliestRestorableDate() },
+      archivedWithCategoryId: null, category: { archivedAt: null } },
+      orderBy: [{ archivedAt: 'desc' }, { id: 'asc' }],
+      select: { id: true, name: true, archivedAt: true, prepStation: true, category: { select: { id: true, name: true, prepStation: true } } } });
+    return recipes.map(({ prepStation, category: { prepStation: categoryStation, ...category }, ...recipe }) => ({
+      ...recipe, category, prepStation: prepStation ?? categoryStation,
+    }));
+  }
+
+  async restoreRecipe(id: string, actor: AuditActor) {
+    const recipe = await this.prisma.$transaction(async (tx) => {
+      await lockRecipeGraph(tx);
+      const dish = await tx.dish.findFirst({ where: { id, isSet: false, catalogKind: 'recipe', archivedAt: { gt: earliestRestorableDate() },
+        archivedWithCategoryId: null, category: { archivedAt: null } } });
+      if (!dish) throw new NotFoundException('Техкарта отсутствует в корзине или срок восстановления истёк');
+      return tx.dish.update({ where: { id }, data: { archivedAt: null, activeBeforeArchive: null, isActive: dish.activeBeforeArchive ?? true },
+        select: { id: true, name: true } });
+    });
+    await this.audit.log({ actor, actionType: AuditAction.MENU_ITEM_UPDATED, entityType: AuditEntity.MENU_ITEM, entityId: id,
+      description: `${actor.name ?? 'Сотрудник'} восстановил техкарту «${recipe.name}» из корзины` });
+    this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { dishId: id });
+    return recipe;
+  }
+
   // ===================== СЕТЫ =====================
 
   /** Все сеты (включая неактивные) с составом — для управления. */
   setsAll() {
     return this.prisma.dish.findMany({
-      where: { isSet: true },
+      where: { isSet: true, archivedAt: null },
       orderBy: [{ isActive: 'desc' }, { sortOrder: 'asc' }, { name: 'asc' }],
       include: this.dishInclude(),
     });
   }
 
   async createSet(dto: CreateSetDto, actor: AuditActor) {
-    await this.validateSetComponents(dto.components);
     const set = await this.prisma.$transaction(async (tx) => {
+      await lockRecipeGraph(tx);
       await lockStationRouting(tx);
+      await this.validateSetComponents(dto.components, tx);
       await assertAssignableStation(tx, dto.prepStation);
       const categoryId = await this.ensureSetsCategory(tx);
       return tx.dish.create({
@@ -760,30 +890,45 @@ export class CatalogService {
   }
 
   async updateSet(id: string, dto: UpdateSetDto, actor: AuditActor) {
-    const set = await this.prisma.dish.findUnique({ where: { id } });
-    if (!set || !set.isSet) throw new NotFoundException('Сет не найден');
-    if (dto.components) await this.validateSetComponents(dto.components);
-
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const { set, updated } = await this.prisma.$transaction(async (tx) => {
+      if (dto.components) await lockRecipeGraph(tx);
       await lockStationRouting(tx);
+      const set = await tx.dish.findUnique({ where: { id, isSet: true, archivedAt: null }, select: { name: true, price: true } });
+      if (!set) throw new NotFoundException('Сет не найден');
       await assertAssignableStation(tx, dto.prepStation);
+      let compositionChanged = false;
       if (dto.components) {
-        await tx.setComponent.deleteMany({ where: { setId: id } });
-        await tx.setComponent.createMany({
-          data: this.mapSetComponents(dto.components).map((c) => ({ ...c, setId: id })),
+        await this.validateSetComponents(dto.components, tx);
+        const components = this.mapSetComponents(dto.components);
+        const saved = await tx.setComponent.findMany({
+          where: { setId: id },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
         });
+        compositionChanged = saved.length !== components.length || components.some((component, index) => {
+          const previous = saved[index];
+          return previous.dishId !== component.dishId || previous.dishVariantId !== component.dishVariantId
+            || previous.quantity !== component.quantity || previous.removable !== component.removable
+            || previous.replaceable !== component.replaceable;
+        });
+        if (compositionChanged) {
+          await archiveDishRecipe(tx, id, actor);
+          await tx.setComponent.deleteMany({ where: { setId: id } });
+          await tx.setComponent.createMany({ data: components.map((component) => ({ ...component, setId: id })) });
+        }
       }
-      return tx.dish.update({
-        where: { id },
+      const updated = await tx.dish.update({
+        where: { id, archivedAt: null },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.price !== undefined ? { price: new Prisma.Decimal(dto.price) } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          ...(compositionChanged ? { recipeVersion: { increment: 1 } } : {}),
           prepStation: dto.prepStation,
           ...await dishTaxFields(tx, dto),
         },
         include: this.dishInclude(),
       });
+      return { set, updated };
     });
 
     await this.audit.log({
@@ -814,10 +959,10 @@ export class CatalogService {
    * Компоненты сета должны быть существующими активными обычными блюдами (не сетами).
    * Вариант (если указан) должен принадлежать своему блюду.
    */
-  private async validateSetComponents(components: SetComponentDto[]) {
+  private async validateSetComponents(components: SetComponentDto[], db: Prisma.TransactionClient = this.prisma) {
     const ids = [...new Set(components.map((c) => c.dishId))];
     if (ids.length === 0) throw new BadRequestException('Добавьте блюда в состав сета');
-    const dishes = await this.prisma.dish.findMany({
+    const dishes = await db.dish.findMany({
       where: { id: { in: ids } },
       select: { id: true, isSet: true, isActive: true, variants: { select: { id: true } } },
     });
@@ -839,17 +984,17 @@ export class CatalogService {
 
   /** Категория «Сеты» (создаётся при необходимости). */
   private async ensureSetsCategory(tx: Prisma.TransactionClient): Promise<string> {
-    const existing = await tx.category.findFirst({ where: { name: 'Сеты' } });
+    const existing = await tx.category.findFirst({ where: { name: 'Сеты', archivedAt: null } });
     if (existing) return existing.id;
-    const agg = await tx.category.aggregate({ _max: { sortOrder: true } });
+    const agg = await tx.category.aggregate({ where: { archivedAt: null }, _max: { sortOrder: true } });
     const cat = await tx.category.create({
       data: { name: 'Сеты', sortOrder: (agg._max.sortOrder ?? 0) + 1, prepStation: await defaultCategoryStation(tx) },
     });
     return cat.id;
   }
 
-  private async ensureCategory(id: string) {
-    const cat = await this.prisma.category.findUnique({ where: { id } });
+  private async ensureCategory(id: string, tx: Prisma.TransactionClient) {
+    const cat = await tx.category.findUnique({ where: { id, archivedAt: null } });
     if (!cat) throw new NotFoundException('Категория не найдена');
     return cat;
   }

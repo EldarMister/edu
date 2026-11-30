@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,6 +25,8 @@ export function Button({
   loading,
   disabled,
   danger,
+  leadingIcon,
+  accent,
   style,
 }: {
   title: string;
@@ -34,6 +37,8 @@ export function Button({
   disabled?: boolean;
   /** Вторичная кнопка с красным текстом (как «Выйти»). */
   danger?: boolean;
+  leadingIcon?: React.ReactNode;
+  accent?: boolean;
   style?: ViewStyle;
 }) {
   const isDisabled = disabled || loading;
@@ -41,7 +46,7 @@ export function Button({
   const bg =
     variant === 'primary' ? colors.primary : variant === 'danger' ? colors.danger : colors.white;
   const fg =
-    variant === 'secondary' ? (danger ? colors.danger : colors.textPrimary) : colors.white;
+    variant === 'secondary' ? (danger ? colors.danger : accent ? colors.primary : colors.textPrimary) : colors.white;
 
   return (
     <Pressable
@@ -57,14 +62,12 @@ export function Button({
       {loading ? (
         <ActivityIndicator color={fg} />
       ) : (
-        <Text
-          style={[
-            styles.btnText,
-            { color: fg, fontSize: size === 'lg' ? fontSize.base : fontSize.sm },
-          ]}
-        >
-          {title}
-        </Text>
+        <View style={styles.btnContent}>
+          {leadingIcon}
+          <Text style={[
+            styles.btnText, { color: fg, fontSize: size === 'lg' ? fontSize.base : fontSize.sm },
+          ]}>{title}</Text>
+        </View>
       )}
     </Pressable>
   );
@@ -159,7 +162,7 @@ export function PillTabs<T extends string>({
   onChange,
   style,
 }: {
-  items: { key: T; label: string }[];
+  items: { key: T; label: string; image?: string }[];
   value: T;
   onChange: (key: T) => void;
   style?: ViewStyle;
@@ -178,6 +181,7 @@ export function PillTabs<T extends string>({
             onPress={() => onChange(it.key)}
             style={[styles.pill, active && styles.pillActive]}
           >
+            {it.image && <Image source={{ uri: it.image }} style={styles.pillImage} accessible={false} />}
             <Text style={[styles.pillText, active && styles.pillTextActive]}>{it.label}</Text>
           </Pressable>
         );
@@ -226,14 +230,19 @@ export function SegmentTabs<T extends string>({
 }
 
 /** Круглая кнопка ±, как в корзине PWA (dec красная, inc синяя). */
-export function RoundBtn({ kind, onPress }: { kind: 'inc' | 'dec'; onPress: () => void }) {
+export function RoundBtn({ kind, onPress, disabled = false, accessibilityLabel }: {
+  kind: 'inc' | 'dec'; onPress: () => void; disabled?: boolean; accessibilityLabel?: string;
+}) {
   const isDec = kind === 'dec';
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [
         styles.roundBtn,
-        { borderColor: isDec ? colors.red400 : colors.primary, opacity: pressed ? 0.6 : 1 },
+        { borderColor: isDec ? colors.red400 : colors.primary, opacity: disabled ? 0.4 : pressed ? 0.6 : 1 },
       ]}
     >
       <Text style={[styles.roundBtnText, { color: isDec ? colors.red500 : colors.primary }]}>
@@ -244,6 +253,7 @@ export function RoundBtn({ kind, onPress }: { kind: 'inc' | 'dec'; onPress: () =
 }
 
 const styles = StyleSheet.create({
+  btnContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   btn: {
     borderRadius: radius.md,
     alignItems: 'center',
@@ -280,6 +290,8 @@ const styles = StyleSheet.create({
 
   pillRow: { gap: spacing.sm, paddingVertical: 2 },
   pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 18,
     paddingVertical: 11,
     borderRadius: radius.md,
@@ -288,6 +300,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   pillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  pillImage: { width: 22, height: 22, marginRight: 6, borderRadius: 4 },
   pillText: { fontSize: fontSize.base, color: colors.textSecondary, fontWeight: '600' },
   pillTextActive: { color: colors.white },
 

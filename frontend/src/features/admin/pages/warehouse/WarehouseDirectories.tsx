@@ -1,16 +1,23 @@
+import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { IconEllipsis } from '../../components/icons';
+import { RowIconButton } from '../../components/RowIconButton';
 import { createPortal } from 'react-dom';
 import { usePageFilter, useEditorRoute } from './workspace-route';
-import { EditorPage } from './EditorPage';
+import { WarehouseFilters } from './WarehouseFilters';
+import { EditorPage, useEditorDirty } from './EditorPage';
+import { Modal } from '@/components/Modal';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { Select } from '@/components/Select';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
-import { useSuppliers, useSupplierMutations, type Supplier } from './settings-api';
+import { useSuppliers, useSupplierMutations, useSupplierSettlements, useWarehouseLocationValuation, type Supplier } from './settings-api';
 import { useWarehouseLocationMutations, type WarehouseLocations, type WarehouseLocation } from './api';
 import { usePackages, usePackageMutations, type PackageUnit } from './extended-api';
 import { UNIT_OPTIONS, unitLabel, type UnitCode } from './units';
 import { DocumentField, DocumentFooter, QueryState } from './WarehouseUi';
+import { balanceMoney } from './balance-format';
+import { SupplierForm } from './SupplierForm';
 
 function DirectoryNameHeader({ ascending, onToggle, children = 'Название' }: {
   ascending: boolean;
@@ -37,7 +44,8 @@ function DirectoryActions({
   label: string;
 }) {
   const menuId = useId();
-  const editable = usePermissions().can('actions.warehouseSettings');
+  const permissions = usePermissions();
+  const editable = permissions.canEditSection('warehouse') && permissions.canAction('warehouseSettings');
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
@@ -68,15 +76,14 @@ function DirectoryActions({
   }, [position]);
   return (
     <div className="poster-row-actions justify-end">
-      <button type="button" aria-label={`${editable ? 'Редактировать' : 'Открыть'}: ${label}`} onClick={onEdit}>
-        {editable ? 'Ред.' : 'Открыть'}
-      </button>
+      {editable ? <RowIconButton icon="edit" label={`Редактировать: ${label}`} onClick={onEdit} />
+        : <button type="button" aria-label={`Открыть: ${label}`} onClick={onEdit}>Открыть</button>}
       {editable && onArchive && (
         <>
           <button
             type="button"
             ref={trigger}
-            className="px-2"
+            className="row-action-icon"
             aria-label={`Другие действия: ${label}`}
             aria-haspopup="menu"
             aria-expanded={!!position}
@@ -93,7 +100,7 @@ function DirectoryActions({
               });
             }}
           >
-            •••
+            <IconEllipsis className="h-4 w-4" aria-hidden="true" />
           </button>
           {position &&
             createPortal(
@@ -142,8 +149,11 @@ function MissingDirectoryItem({
 }
 
 export function SuppliersPage() {
-  const editable = usePermissions().can('actions.warehouseSettings');
+  const permissions = usePermissions();
+  const editable = permissions.canEditSection('warehouse') && permissions.canAction('warehouseSettings');
+  const canReadCosts = permissions.canAction('warehouseCosts');
   const q = useSuppliers();
+  const settlement = useSupplierSettlements(canReadCosts);
   const mutations = useSupplierMutations();
   const [search, setSearch] = usePageFilter('search');
   const [sort, setSort] = usePageFilter('sort', 'asc');
@@ -160,46 +170,49 @@ export function SuppliersPage() {
       setError(apiError(failure));
     }
   }
-  if (editor?.type === 'supplier') {
-    const supplier = q.data?.find((item) => item.id === editor.id);
-    if (editor.id && !supplier)
-      return (
-        <MissingDirectoryItem onClose={closeEditor} title="Поставщик недоступен">
-          <QueryState pending={q.isPending} error={q.error}>
-            <p className="text-sm text-text-secondary">
-              Поставщик не найден или находится в архиве. Вернитесь к списку поставщиков.
-            </p>
-          </QueryState>
-        </MissingDirectoryItem>
-      );
-    return <SupplierForm key={editor.id ?? 'new'} supplier={supplier} onClose={closeEditor} />;
-  }
+  const supplier = editor?.type === 'supplier' && editor.id ? q.data?.find((item) => item.id === editor.id) : undefined;
+  const totals = new Map(settlement.data?.map((row) => [row.supplierId, row]));
+  const footer = rows.reduce((sum, supplier) => {
+    const amounts = totals.get(supplier.id);
+    return {
+      purchaseCount: sum.purchaseCount + (supplier.purchaseCount ?? 0),
+      purchaseTotal: sum.purchaseTotal + (amounts?.purchaseTotal ?? 0),
+      knownDebt: sum.knownDebt + (amounts?.knownDebt ?? 0),
+      missingSettlementCount: sum.missingSettlementCount + (amounts?.missingSettlementCount ?? 0),
+    };
+  }, { purchaseCount: 0, purchaseTotal: 0, knownDebt: 0, missingSettlementCount: 0 });
   return (
     <div className="poster-directory-surface">
+      {editable && <WorkspaceHeaderActions>
+        <button type="button" className="btn-primary btn-md" onClick={() => openEditor({ type: 'supplier' })}>Добавить</button>
+      </WorkspaceHeaderActions>}
       <div className="poster-toolbar">
         <WorkspaceSearch value={search} onChange={setSearch} label="Поиск поставщика" placeholder="Поиск..." />
-        {editable && <button type="button" className="btn-primary btn-md ml-auto" onClick={() => openEditor({ type: 'supplier' })}>Добавить</button>}
       </div>
       {error && (
         <p role="alert" className="py-3 text-danger">
           {error}
         </p>
       )}
+      {canReadCosts && settlement.isError && <p role="alert" className="py-3 text-danger">Не удалось загрузить взаиморасчёты. <button type="button" className="text-primary" onClick={() => void settlement.refetch()}>Повторить</button></p>}
       <QueryState pending={q.isPending} error={q.error}>
         <div className="overflow-x-auto">
-          <table className="poster-table poster-directory-table poster-directory-table--suppliers w-full min-w-[760px]">
-            <colgroup><col style={{ width: '26%' }} /><col style={{ width: '18%' }} /><col style={{ width: '25%' }} /><col /><col style={{ width: 110 }} /></colgroup>
+          <table className={`poster-table poster-directory-table poster-directory-table--suppliers w-full ${canReadCosts ? 'min-w-[1030px]' : 'min-w-[870px]'}`}>
             <thead>
               <tr>
                 <DirectoryNameHeader ascending={sort !== 'desc'} onToggle={() => setSort(sort === 'desc' ? 'asc' : 'desc')}>Имя</DirectoryNameHeader>
                 <th>Телефон</th>
                 <th>Адрес</th>
                 <th>Комментарий</th>
+                <th className="text-right">Количество поставок</th>
+                {canReadCosts && <><th className="text-right">Сумма поставок</th><th className="text-right">Задолженность</th></>}
                 <th><span className="sr-only">Действия</span></th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((supplier) => (
+              {rows.map((supplier) => {
+                const result = totals.get(supplier.id);
+                return (
                 <tr key={supplier.id}>
                   <td>
                     <button
@@ -214,6 +227,14 @@ export function SuppliersPage() {
                   <td><span className="block truncate" title={supplier.phone || undefined}>{supplier.phone || '—'}</span></td>
                   <td><span className="block truncate" title={supplier.address || undefined}>{supplier.address || '—'}</span></td>
                   <td><span className="block truncate" title={supplier.note || undefined}>{supplier.note || '—'}</span></td>
+                  <td className="text-right tabular-nums">{supplier.purchaseCount ?? '—'}</td>
+                  {canReadCosts && <>
+                    <td className="text-right tabular-nums">{result ? balanceMoney(result.purchaseTotal) : '—'}</td>
+                    <td className="text-right tabular-nums">
+                      {result ? balanceMoney(result.knownDebt) : '—'}
+                      {!!result?.missingSettlementCount && <span className="block text-xs text-text-muted">По сверенным. Требуют сверки: {result.missingSettlementCount}</span>}
+                    </td>
+                  </>}
                   <td>
                     <DirectoryActions
                       label={supplier.name}
@@ -223,117 +244,44 @@ export function SuppliersPage() {
                     />
                   </td>
                 </tr>
-              ))}
+                );
+              })}
               {!rows.length && (
                 <tr>
-                  <td colSpan={5} className="poster-directory-empty text-center text-text-muted">
+                  <td colSpan={canReadCosts ? 8 : 6} className="poster-directory-empty text-center text-text-muted">
                     {search ? 'Поставщики не найдены' : 'Здесь будут ваши поставщики'}
                   </td>
                 </tr>
               )}
             </tbody>
+            {!!rows.length && <tfoot><tr>
+              <td colSpan={4} className="font-medium">Итого</td>
+              <td className="text-right tabular-nums">{rows.every((supplier) => supplier.purchaseCount != null) ? footer.purchaseCount : '—'}</td>
+              {canReadCosts && <>
+                <td className="text-right tabular-nums">{settlement.data ? balanceMoney(footer.purchaseTotal) : '—'}</td>
+                <td className="text-right tabular-nums">
+                  {settlement.data ? balanceMoney(footer.knownDebt) : '—'}
+                  {!!footer.missingSettlementCount && <span className="block text-xs text-text-muted">По сверенным. Требуют сверки: {footer.missingSettlementCount}</span>}
+                </td>
+              </>}
+              <td />
+            </tr></tfoot>}
           </table>
         </div>
       </QueryState>
+      {editor?.type === 'supplier' && (editor.id && !supplier ? <Modal open onClose={closeEditor} title="Поставщик недоступен">
+        <QueryState pending={q.isPending} error={q.error}>
+          <p className="text-sm text-text-secondary">Поставщик не найден или находится в архиве.</p>
+        </QueryState>
+      </Modal> : <SupplierForm key={editor.id ?? 'new'} supplier={supplier} onClose={closeEditor} />)}
     </div>
   );
 }
-function SupplierForm({ supplier, onClose }: { supplier?: Supplier; onClose: () => void }) {
-  const editable = usePermissions().can('actions.warehouseSettings');
-  const formId = useId();
-  const { save } = useSupplierMutations();
-  const [form, setForm] = useState({
-    name: supplier?.name ?? '',
-    taxId: supplier?.taxId ?? '',
-    phone: supplier?.phone ?? '',
-    address: supplier?.address ?? '',
-    note: supplier?.note ?? '',
-    email: supplier?.email ?? '',
-  });
-  const [error, setError] = useState('');
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!editable || save.isPending || !form.name.trim()) return;
-    try {
-      await save.mutateAsync({ id: supplier?.id, ...form, name: form.name.trim() });
-      onClose();
-    } catch (err) {
-      setError(apiError(err));
-    }
-  }
-  return (
-    <EditorPage
-      open
-      onClose={onClose}
-      title={supplier ? editable ? 'Редактирование поставщика' : 'Поставщик' : 'Новый поставщик'}
-    >
-      <form id={formId} className="poster-form poster-form--directory poster-document--modern" onSubmit={submit}>
-        <fieldset disabled={!editable} className="min-w-0">
-        <div className="poster-document-panel">
-        {(
-          [
-            { key: 'name', label: 'Название' },
-            { key: 'taxId', label: 'ИНН' },
-            { key: 'phone', label: 'Телефон' },
-            { key: 'address', label: 'Адрес' },
-            { key: 'note', label: 'Комментарий' },
-          ] as const
-        ).map(({ key, label }) => (
-          <DocumentField key={key} label={label}>
-            {key === 'address' || key === 'note' ? (
-              <textarea
-                className="input h-16 w-full py-2"
-                value={form[key]}
-                onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-              />
-            ) : (
-              <input
-                className="input w-full"
-                type={key === 'phone' ? 'tel' : 'text'}
-                required={key === 'name'}
-                value={form[key]}
-                onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-              />
-            )}
-          </DocumentField>
-        ))}
-        <details className="poster-advanced">
-          <summary>Дополнительно</summary>
-          <div className="pt-3">
-            <DocumentField label="Электронная почта">
-              <input
-                className="input w-full"
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-              />
-            </DocumentField>
-          </div>
-        </details>
-        {error && (
-          <p role="alert" className="text-danger">
-            {error}
-          </p>
-        )}
-        </div>
-        {editable && <DocumentFooter>
-          <button
-            type="submit"
-            form={formId}
-            className="btn-primary btn-md"
-            disabled={save.isPending || !form.name.trim()}
-          >
-            Сохранить
-          </button>
-        </DocumentFooter>}
-        </fieldset>
-      </form>
-    </EditorPage>
-  );
-}
-
 export function LocationsPage({ data }: { data: WarehouseLocations }) {
-  const editable = usePermissions().can('actions.warehouseSettings');
+  const permissions = usePermissions();
+  const editable = permissions.canEditSection('warehouse') && permissions.canAction('warehouseSettings');
+  const canReadCosts = permissions.canAction('warehouseCosts');
+  const valuation = useWarehouseLocationValuation(canReadCosts);
   const { editor, openEditor, closeEditor } = useEditorRoute();
   const [search, setSearch] = usePageFilter('search');
   const [sort, setSort] = usePageFilter('sort', 'asc');
@@ -342,6 +290,13 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
   const rows = data.locations.filter((item) =>
     `${item.name} ${item.address ?? ''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
   ).sort((a, b) => a.name.localeCompare(b.name, 'ru') * (sort === 'desc' ? -1 : 1));
+  const valuationByWarehouse = new Map(valuation.data?.map((row) => [row.warehouseId, row]));
+  const visibleValuations = rows.flatMap(({ id }) => {
+    const row = valuationByWarehouse.get(id);
+    return row ? [row] : [];
+  });
+  const stockValue = visibleValuations.reduce((value, row) => value + row.stockValue, 0);
+  const unknownCount = visibleValuations.reduce((count, row) => count + row.unknownCount, 0);
   async function assign(stationId: string, warehouseId: string) {
     try {
       await setRoute.mutateAsync({ stationId, warehouseId: warehouseId || null });
@@ -349,35 +304,33 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
       setError(apiError(failure));
     }
   }
-  if (editor?.type === 'location') {
-    const location = data.locations.find((item) => item.id === editor.id);
-    if (editor.id && !location)
-      return (
-        <MissingDirectoryItem onClose={closeEditor} title="Склад недоступен">
-          <p className="text-sm text-text-secondary">Склад не найден. Вернитесь к списку складов.</p>
-        </MissingDirectoryItem>
-      );
-    return <LocationForm key={editor.id ?? 'new'} location={location} onClose={closeEditor} />;
-  }
+  const location = editor?.type === 'location' && editor.id ? data.locations.find((item) => item.id === editor.id) : undefined;
   return (
     <div className="poster-directory-surface">
+      {editable && <WorkspaceHeaderActions>
+        <button type="button" className="btn-primary btn-md" onClick={() => openEditor({ type: 'location' })}>Добавить</button>
+      </WorkspaceHeaderActions>}
       <div className="poster-toolbar">
         <WorkspaceSearch label="Поиск склада" value={search} onChange={setSearch} placeholder="Поиск..." />
-        {editable && <button type="button" className="btn-primary btn-md ml-auto" onClick={() => openEditor({ type: 'location' })}>Добавить</button>}
       </div>
+      {canReadCosts && valuation.isError && <p role="alert" className="px-4 py-3 text-danger">Не удалось загрузить стоимость остатков. <button type="button" className="text-primary" onClick={() => void valuation.refetch()}>Повторить</button></p>}
       <div className="overflow-x-auto">
-      <table className="poster-table poster-directory-table poster-directory-table--locations w-full min-w-[580px]">
-        <colgroup><col style={{ width: 68 }} /><col style={{ width: '42%' }} /><col /><col style={{ width: 96 }} /></colgroup>
+      <table className={`poster-table poster-directory-table poster-directory-table--locations w-full ${canReadCosts ? 'min-w-[740px]' : 'min-w-[580px]'}`}>
+        <colgroup><col style={{ width: 68 }} /><col style={{ width: '34%' }} /><col />
+          {canReadCosts && <col style={{ width: 180 }} />}<col style={{ width: 96 }} /></colgroup>
         <thead>
           <tr>
             <th className="w-16">№</th>
             <DirectoryNameHeader ascending={sort !== 'desc'} onToggle={() => setSort(sort === 'desc' ? 'asc' : 'desc')} />
             <th>Адрес</th>
+            {canReadCosts && <th className="text-right">Сумма остатков</th>}
             <th><span className="sr-only">Действия</span></th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((location) => (
+          {rows.map((location) => {
+            const value = valuationByWarehouse.get(location.id);
+            return (
             <tr key={location.id}>
               <td>{data.locations.findIndex((item) => item.id === location.id) + 1}</td>
               <td>
@@ -392,6 +345,10 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
                 {location.isDefault && <span className="ml-2 text-xs text-text-muted">По умолчанию</span>}
               </td>
               <td><span className="block truncate" title={location.address || undefined}>{location.address || '—'}</span></td>
+              {canReadCosts && <td className="text-right tabular-nums">
+                {value ? balanceMoney(value.stockValue) : '—'}
+                {!!value?.unknownCount && <span className="block text-xs text-text-muted">Без оценки: {value.unknownCount}</span>}
+              </td>}
               <td>
                 <DirectoryActions
                   label={location.name}
@@ -399,15 +356,24 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
                 />
               </td>
             </tr>
-          ))}
+            );
+          })}
           {!rows.length && (
             <tr>
-              <td colSpan={4} className="poster-directory-empty text-center text-text-muted">
+              <td colSpan={canReadCosts ? 5 : 4} className="poster-directory-empty text-center text-text-muted">
                 Склады не найдены
               </td>
             </tr>
           )}
         </tbody>
+        {canReadCosts && !!rows.length && <tfoot><tr>
+          <td colSpan={3} className="font-medium">{unknownCount ? 'Известная стоимость' : 'Итого'}</td>
+          <td className="text-right tabular-nums">
+            {visibleValuations.length === rows.length ? balanceMoney(stockValue) : '—'}
+            {!!unknownCount && <span className="block text-xs text-text-muted">Без оценки: {unknownCount}</span>}
+          </td>
+          <td />
+        </tr></tfoot>}
       </table>
       </div>
       <details className="poster-advanced mt-6">
@@ -435,37 +401,53 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
           )}
         </div>
       </details>
+      {editor?.type === 'location' && (editor.id && !location ? <Modal open onClose={closeEditor} title="Склад недоступен">
+        <p className="text-sm text-text-secondary">Склад не найден.</p>
+      </Modal> : <LocationForm key={editor.id ?? 'new'} location={location} onClose={closeEditor} />)}
     </div>
   );
 }
 function LocationForm({ location, onClose }: { location?: WarehouseLocation; onClose: () => void }) {
-  const editable = usePermissions().can('actions.warehouseSettings');
+  const permissions = usePermissions();
+  const editable = permissions.canEditSection('warehouse') && permissions.canAction('warehouseSettings');
   const formId = useId();
   const [name, setName] = useState(location?.name ?? '');
   const [address, setAddress] = useState(location?.address ?? '');
+  const dirty = editable && (name !== (location?.name ?? '') || address !== (location?.address ?? ''));
+  const { markSaved } = useEditorDirty(dirty);
   const [error, setError] = useState('');
   const { save } = useWarehouseLocationMutations();
+  function close() {
+    if (save.isPending || dirty && !confirm('Закрыть форму и отменить изменения?')) return;
+    markSaved();
+    onClose();
+  }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!editable || save.isPending || !name.trim()) return;
     try {
       await save.mutateAsync({ id: location?.id, name: name.trim(), address });
+      markSaved();
       onClose();
     } catch (err) {
       setError(apiError(err));
     }
   }
   return (
-    <EditorPage
+    <Modal
       open
-      onClose={onClose}
+      onClose={close}
       title={location ? editable ? 'Редактирование склада' : 'Склад' : 'Новый склад'}
+      footer={editable && <div className="flex justify-end gap-2">
+        <button type="button" className="btn-secondary btn-sm" onClick={close} disabled={save.isPending}>Отмена</button>
+        <button type="submit" form={formId} className="btn-primary btn-sm" disabled={save.isPending || !name.trim()}>Сохранить</button>
+      </div>}
     >
       <form id={formId} className="poster-form poster-form--directory poster-document--modern" onSubmit={submit}>
-        <fieldset disabled={!editable} className="min-w-0">
+        <fieldset disabled={!editable || save.isPending} className="min-w-0">
         <div className="poster-document-panel">
         <DocumentField label="Название">
-          <input className="input w-full" required value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="input w-full" required autoFocus={editable} value={name} onChange={(e) => setName(e.target.value)} />
         </DocumentField>
         <DocumentField label="Адрес">
           <textarea
@@ -480,19 +462,9 @@ function LocationForm({ location, onClose }: { location?: WarehouseLocation; onC
           </p>
         )}
         </div>
-        {editable && <DocumentFooter>
-          <button
-            type="submit"
-            form={formId}
-            className="btn-primary btn-md"
-            disabled={save.isPending || !name.trim()}
-          >
-            Сохранить
-          </button>
-        </DocumentFooter>}
         </fieldset>
       </form>
-    </EditorPage>
+    </Modal>
   );
 }
 
@@ -533,16 +505,16 @@ export function PackagesPage() {
   }
   return (
     <div className="poster-directory-surface">
+      {editable && <WorkspaceHeaderActions>
+        <button type="button" className="btn-primary btn-md" onClick={() => openEditor({ type: 'package' })}>Добавить</button>
+      </WorkspaceHeaderActions>}
       <div className="poster-toolbar">
+        <WarehouseFilters view="packages" onClear={() => setUnit('')} filters={[
+          { key: 'unit', label: 'Единица измерения', defaultVisible: true, clear: unit ? { unit: '' } : undefined,
+            control: <Select ariaLabel="Единица фасовки" className="poster-filter w-44" value={unit}
+              onChange={setUnit} options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]} /> },
+        ]} />
         <WorkspaceSearch label="Поиск фасовок" value={search} onChange={setSearch} placeholder="Поиск..." />
-        <Select
-          ariaLabel="Единица фасовки"
-          className="poster-filter w-44"
-          value={unit}
-          onChange={setUnit}
-          options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]}
-        />
-        {editable && <button type="button" className="btn-primary btn-md ml-auto" onClick={() => openEditor({ type: 'package' })}>Добавить</button>}
       </div>
       {error && (
         <p role="alert" className="py-3 text-danger">

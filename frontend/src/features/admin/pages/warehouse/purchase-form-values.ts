@@ -27,7 +27,7 @@ export function roundPurchaseQuantity(value: number): number {
   return Math.round((value + Number.EPSILON * Math.abs(value)) * 1000) / 1000;
 }
 
-export function selectPurchaseProduct<T extends PurchaseRowValues & { ingredientId: string; unit: string }>(
+export function selectPurchaseProduct<T extends PurchaseRowValues & { ingredientId: string; unit: string; taxId?: string | null }>(
   row: T,
   product: { id: string; displayUnit: UnitCode; avgCost: number | null },
 ): T {
@@ -40,6 +40,7 @@ export function selectPurchaseProduct<T extends PurchaseRowValues & { ingredient
     // Average stock cost is not the price on a new supplier invoice.
     price: '',
     total: undefined,
+    taxId: null,
   };
 }
 
@@ -77,6 +78,23 @@ export function purchaseRowTotalText(row: PurchaseRowValues): string {
   if (!row.quantity.trim() || !row.price.trim()) return '';
   const total = purchaseRowTotal(row);
   return Number.isFinite(total) ? total.toFixed(2) : '';
+}
+
+/** Allocate an invoice-wide discount in cents the same way as the posting transaction. */
+export function purchaseTaxTotal(lines: { amount: number; rate: number }[], discount: number) {
+  const subtotal = roundPurchaseMoney(lines.reduce((sum, row) => sum + row.amount, 0));
+  if (!(subtotal > 0)) return 0;
+  let running = 0;
+  let allocated = 0;
+  let tax = 0;
+  for (const row of lines) {
+    running = roundPurchaseMoney(running + row.amount);
+    const target = roundPurchaseMoney(running * discount / subtotal);
+    const discountedAmount = roundPurchaseMoney(row.amount - (target - allocated));
+    tax += roundPurchaseMoney(discountedAmount * row.rate / 100);
+    allocated = target;
+  }
+  return roundPurchaseMoney(tax);
 }
 
 export function purchasePriceFromTotal(quantity: string, total: string): string {

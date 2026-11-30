@@ -1,60 +1,158 @@
-import type { ReactNode } from 'react';
+import { IconExport } from '@/features/admin/components/icons';
+import { Fragment, useState, type ReactNode } from 'react';
+import { ColumnButton } from '../../components/ColumnControl';
+import { RowIconButton } from '../../components/RowIconButton';
+import { RowActionMenu } from '../../components/RowActionMenu';
 import { Select } from '@/components/Select';
+import { Modal } from '@/components/Modal';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useColumnPreference } from '@/hooks/useColumnPreference';
+import { useNotifications } from '@/store/notifications';
+import { apiError } from '@/lib/api';
 import {
   qty,
   useProductionJournal,
+  type ProductionBatch,
   type WarehouseLocation,
 } from './api';
-import { useStockDocuments, type StockDocument, type StockDocumentKind } from './stock-documents-api';
-import { documentDisplayStatus, documentStatus, formatDocumentDate, formatVariance, WRITEOFF_REASONS, type StockDocumentDisplayStatus } from './stock-document-format';
+import { downloadTransferRegister, downloadWriteoffRegister, useRemoveWriteoff, useRestoreWriteoff, useStockDocument, useStockDocuments, useWriteoffReasons, type StockDocument, type StockDocumentKind } from './stock-documents-api';
+import { documentDisplayStatus, documentStatus, formatDocumentDate, formatVariance, WRITEOFF_REASONS, writeoffPostedTotals, writeoffReasonLabel, type StockDocumentDisplayStatus } from './stock-document-format';
 import { useListPeriod } from './ListPeriodFilter';
 import { balanceMoney } from './balance-format';
 import { QueryState } from './WarehouseUi';
 import { unitLabel } from './units';
-import { usePageFilter, usePageFilters } from './workspace-route';
+import { usePageFilters } from './workspace-route';
+import { WarehouseFilters } from './WarehouseFilters';
+import { useWriteoffOptions } from './writeoff-api';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { warehouseDay } from './warehouse-period';
 import { WarehouseMultiFilter, warehouseMultiFilterValues } from './WarehouseMultiFilter';
 
+import { visibleWarehouseColumns, WarehouseColumnSettings } from './WarehouseColumnSettings';
+import { RemoveDirectoryEntry } from './RemoveDirectoryEntry';
+import { WriteoffReasonBadge } from './WriteoffReasonBadge';
+
+const registerColumnLabels = {
+  date: 'Дата', products: 'Товары', note: 'Комментарий', amount: 'Сумма', employee: 'Сотрудник',
+  warehouses: 'Склад', categories: 'Категории', reason: 'Причина',
+};
+type RegisterColumn = keyof typeof registerColumnLabels;
+const transferColumns: RegisterColumn[] = ['date', 'products', 'note', 'amount', 'employee', 'warehouses'];
+const writeoffColumns: RegisterColumn[] = ['date', 'warehouses', 'products', 'amount', 'employee', 'reason', 'categories', 'note'];
+export const noWriteoffReason = '__none';
+const writeoffProductKey = ({ kind, sourceId }: { kind: 'ingredient' | 'dish'; sourceId: string }) => `${kind}:${sourceId}`;
+
+function parseDocumentAmount(value: string) {
+  const parsed = Number(value.trim().replace(',', '.'));
+  return value.trim() && Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
 export function DocumentList({
-  kind, warehouseId, filters, locations, onOpen, onCreate,
+  kind, warehouseId, filters, locations, onOpen, onCreate, onCopy,
 }: {
-  kind: StockDocumentKind;
+  kind: Exclude<StockDocumentKind, 'supplier_return'>;
   warehouseId?: string;
   locations: WarehouseLocation[];
   filters?: ReactNode;
   onOpen: (id: string) => void;
   onCreate: () => void;
+  onCopy?: (id: string) => void;
 }) {
   const [conditions, updateConditions] = usePageFilters({
-    [kind + 'Search']: '', [kind + 'Status']: '', [kind + 'Reason']: '', [kind + 'Category']: '',
+    [kind + 'Search']: '', [kind + 'Status']: '', [kind + 'Reason']: '', [kind + 'Category']: '', [kind + 'Employee']: '',
+    [kind + 'Warehouses']: '', [kind + 'Products']: '', [kind + 'Comment']: '', [kind + 'MinAmount']: '', [kind + 'MaxAmount']: '',
     [kind + 'Page']: '1', [kind + 'Sort']: 'desc', warehouse: '',
     [kind + 'Period']: kind === 'transfer' ? 'month' : 'all', [kind + 'From']: '', [kind + 'To']: '',
   });
   const search = conditions[kind + 'Search'];
   const status = conditions[kind + 'Status'];
-  const reason = conditions[kind + 'Reason'];
-  const categories = kind === 'writeoff' ? warehouseMultiFilterValues(conditions[kind + 'Category']) : [];
+  const reasonValue = conditions[kind + 'Reason'];
+  const employeeFilter = conditions[kind + 'Employee'];
+  const transfer = kind === 'transfer';
+  const inventory = kind === 'inventory';
+  const writeoff = kind === 'writeoff';
+  const selectedReasons = writeoff ? warehouseMultiFilterValues(reasonValue) : [];
+  const selectedProducts = new Set(writeoff ? warehouseMultiFilterValues(conditions.writeoffProducts) : []);
+  const reasons = useWriteoffReasons(writeoff, true);
+  const writeoffOptions = useWriteoffOptions(writeoff);
+  const remove = useRemoveWriteoff();
+  const restore = useRestoreWriteoff();
+  const [removing, setRemoving] = useState<StockDocument | null>(null);
+  const [restoring, setRestoring] = useState<StockDocument | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const toggle = (id: string) => setExpanded((last) => last === id ? null : id);
+  const warehouseSelection = conditions[kind + 'Warehouses'] || warehouseId || '';
+  const selectedWarehouses = inventory ? [] : warehouseMultiFilterValues(warehouseSelection);
+  const categories = kind === 'writeoff' ? warehouseMultiFilterValues(conditions.writeoffCategory) : [];
   const ascending = conditions[kind + 'Sort'] === 'asc';
-  const changeFilter = (name: 'Search' | 'Status' | 'Reason', value: string) => updateConditions({ [kind + name]: value, [kind + 'Page']: '1' });
-  const period = useListPeriod(kind, kind === 'transfer' ? 'month' : 'all');
-  const query = useStockDocuments(warehouseId, kind, search);
+  const changeFilter = (name: 'Search' | 'Status' | 'Reason' | 'Products' | 'Employee' | 'Comment' | 'MinAmount' | 'MaxAmount', value: string) =>
+    updateConditions({ [kind + name]: value, [kind + 'Page']: '1' });
+  const period = useListPeriod(kind, transfer ? 'month' : 'all');
+  const query = useStockDocuments(inventory ? warehouseId : undefined, kind, search, writeoff);
   const categoryOptions = [...new Set([...categories, ...(query.data ?? []).flatMap((document) => document.categories ?? [])])]
     .sort((a, b) => a.localeCompare(b, 'ru'));
+  const productOptions = new Map<string, string>();
+  for (const document of query.data ?? []) {
+    for (const product of document.writeoffProducts ?? []) productOptions.set(writeoffProductKey(product), product.name);
+  }
+  for (const product of writeoffOptions.data?.ingredients ?? []) {
+    productOptions.set(writeoffProductKey({ kind: 'ingredient', sourceId: product.id }), product.name);
+  }
+  for (const product of writeoffOptions.data?.dishes ?? []) {
+    productOptions.set(writeoffProductKey({ kind: 'dish', sourceId: product.id }), product.name);
+  }
   const { can } = usePermissions();
   const costs = can('actions.warehouseCosts');
+  const [columnPreference, saveColumns] = useColumnPreference(transfer ? 'warehouse-transfers' : 'warehouse-writeoffs');
+  const [editingColumns, setEditingColumns] = useState<HTMLButtonElement | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const notify = useNotifications((state) => state.push);
+  const availableColumns = (transfer ? transferColumns : writeoffColumns).filter((key) => costs || key !== 'amount');
+  const defaultColumns = transfer ? availableColumns : availableColumns.filter((key) => key !== 'categories' && key !== 'note');
+  const selectedColumns = visibleWarehouseColumns(columnPreference, defaultColumns, availableColumns);
+  function columnLabel(key: RegisterColumn) {
+    if (transfer && key === 'products') return 'Наименование';
+    if (transfer && key === 'warehouses') return 'Склады';
+    return registerColumnLabels[key];
+  }
+  const comment = inventory ? '' : conditions[kind + 'Comment'].trim().toLocaleLowerCase('ru');
+  const minAmount = !inventory && costs ? parseDocumentAmount(conditions[kind + 'MinAmount']) : null;
+  const maxAmount = !inventory && costs ? parseDocumentAmount(conditions[kind + 'MaxAmount']) : null;
   const canCreate = can(`actions.${kind === 'inventory' ? 'warehouseCount' : kind === 'writeoff' ? 'warehouseWriteoff' : 'warehouseTransfer'}`);
-  const inventory = kind === 'inventory';
-  const transfer = kind === 'transfer';
+  const canApprove = can('actions.warehouseApprove');
+  function writeoffMenu(document: StockDocument) {
+    if (!writeoff) return null;
+    const canManage = document.status === 'draft' || document.status === 'submitted' ? canCreate : canApprove;
+    const label = `списание от ${formatDocumentListDate(operationDate(document))}`;
+    if (document.deletedAt) return canManage ? <RowActionMenu label={label} actions={[{ label: 'Восстановить',
+      onAction: () => { restore.reset(); setRestoring(document); } }]} /> : null;
+    const actions = [
+      ...(canCreate && onCopy ? [{ label: 'Копировать', onAction: () => onCopy(document.id) }] : []),
+      ...(canManage ? [{ label: 'Удалить', danger: true, onAction: () => { remove.reset(); setRemoving(document); } }] : []),
+    ];
+    return actions.length > 0
+      ? <RowActionMenu label={label} actions={actions} />
+      : null;
+  }
   const statuses: StockDocumentDisplayStatus[] = inventory
-    ? ['draft', 'submitted', 'posted', 'reopened', 'reversed'] : ['draft', 'submitted', 'posted', 'reversed'];
+    ? ['draft', 'submitted', 'posted', 'reopened', 'reversed']
+    : ['draft', 'submitted', 'posted', 'reversed', ...(writeoff ? ['deleted'] as const : [])];
   const operationDate = (document: StockDocument) => document.countedAt ?? document.effectiveAt ?? document.postedAt ?? document.createdAt;
+  const documentEmployee = (document: StockDocument) => document.postedByName ?? document.createdByName;
+  const employees = !inventory ? [...new Set((query.data ?? []).map(documentEmployee).filter((name): name is string => !!name))]
+    .sort((a, b) => a.localeCompare(b, 'ru')) : [];
   const names = new Map(locations.map((location) => [location.id, location.name]));
   const rows = (query.data ?? []).filter((document) =>
     (!status || documentDisplayStatus(document) === status) &&
-    (!reason || document.reason === reason) &&
+    (!selectedReasons.length || selectedReasons.includes(document.writeoffReasonId ?? document.reason ?? noWriteoffReason)) &&
+    (!selectedProducts.size || document.writeoffProducts?.some((product) => selectedProducts.has(writeoffProductKey(product)))) &&
+    (inventory || !employeeFilter || documentEmployee(document) === employeeFilter) &&
+    (!comment || document.note?.toLocaleLowerCase('ru').includes(comment)) &&
+    (minAmount == null || (document.varianceValue != null && Math.abs(document.varianceValue) >= minAmount)) &&
+    (maxAmount == null || (document.varianceValue != null && Math.abs(document.varianceValue) <= maxAmount)) &&
+    (!selectedWarehouses.length || selectedWarehouses.includes(document.warehouseId) ||
+      selectedWarehouses.includes(document.destinationWarehouseId ?? '')) &&
     (!categories.length || document.categories?.some((category) => categories.includes(category))) &&
     period.includes(operationDate(document)),
   ).sort((a, b) => (new Date(operationDate(a)).getTime() - new Date(operationDate(b)).getTime()) * (ascending ? 1 : -1));
@@ -64,17 +162,16 @@ export function DocumentList({
   const visibleRows = inventory ? rows : rows.slice((page - 1) * pageSize, page * pageSize);
   const columns = inventory
     ? ['Склад', 'Проверка остатков на', 'Дата и время проведения', 'Тип', ...(costs ? ['Результат'] : []), 'Статус', '']
-    : transfer
-      ? ['Дата', 'Наименование', ...(costs ? ['Сумма'] : []), 'Сотрудник', 'Склады', '']
-      : ['Дата', 'Склад', 'Товары', ...(costs ? ['Сумма'] : []), 'Сотрудник', 'Причина', ''];
-  const filtered = !!(search || status || reason || categories.length || period.active || warehouseId);
+    : [...selectedColumns.map(columnLabel), ''];
+  const filtered = !!(search || status || employeeFilter || comment || minAmount != null || maxAmount != null || selectedProducts.size ||
+    selectedReasons.length || categories.length || period.active || warehouseId || selectedWarehouses.length);
   const resetFilters = () => updateConditions({ [kind + 'Search']: '', [kind + 'Status']: '', [kind + 'Reason']: '',
-    [kind + 'Page']: '1', [kind + 'Period']: 'all', [kind + 'From']: '', [kind + 'To']: '', [kind + 'Category']: '', warehouse: '' });
+    [kind + 'Page']: '1', [kind + 'Period']: 'all', [kind + 'From']: '', [kind + 'To']: '', [kind + 'Category']: '',
+    [kind + 'Employee']: '', [kind + 'Warehouses']: '', [kind + 'Products']: '', [kind + 'Comment']: '', [kind + 'MinAmount']: '', [kind + 'MaxAmount']: '', warehouse: '' });
   const products = (document: StockDocument) => document.productNames?.length
     ? document.productNames.join(', ') + (document.itemsCount > document.productNames.length ? '…' : '')
     : document.itemsCount ? document.itemsCount + ' позиций' : 'Без продуктов';
-  const writeoffReason = (document: StockDocument) => WRITEOFF_REASONS.find((item) => item.value === document.reason)?.label ?? '—';
-  const employee = (document: StockDocument) => document.postedByName ?? document.createdByName ?? '—';
+  const employee = (document: StockDocument) => documentEmployee(document) ?? '—';
   const warehouses = (document: StockDocument) =>
     (names.get(document.warehouseId) ?? 'Склад') + (document.destinationWarehouseId ? ' → ' + (names.get(document.destinationWarehouseId) ?? 'Склад') : '');
   const amount = (document: StockDocument) => document.varianceValue == null
@@ -83,12 +180,50 @@ export function DocumentList({
   const dateCell = (value: string | null) => value
     ? <time dateTime={value} title={formatDocumentDate(value)}>{formatDocumentListDate(value)}</time>
     : <span className="text-text-muted">—</span>;
-  const dateColumn = inventory ? 1 : 0;
+  const dateColumn = inventory ? 1 : selectedColumns.indexOf('date');
   const countTime = (document: StockDocument) => document.countedAt ?? document.postedAt;
+  async function exportRegister() {
+    setExporting(true);
+    try {
+      const download = writeoff ? downloadWriteoffRegister : downloadTransferRegister;
+      await download(rows.map(({ id }) => id), selectedColumns);
+    } catch (error) {
+      notify({ message: apiError(error), type: 'error', at: new Date().toISOString() });
+    } finally {
+      setExporting(false);
+    }
+  }
   const statusCell = (document: StockDocument) => {
     const state = documentDisplayStatus(document);
     return <span className="document-status" data-status={state}>{documentStatus(state)}</span>;
   };
+  const registerDate = (document: StockDocument) => <>
+    <button type="button" className="flex max-w-full items-center gap-2 whitespace-normal text-left text-primary"
+      aria-expanded={writeoff ? expanded === document.id : undefined} onClick={() => writeoff ? toggle(document.id) : onOpen(document.id)}>
+      {writeoff && <span aria-hidden>{expanded === document.id ? '⌄' : '›'}</span>}
+      {dateCell(operationDate(document))}
+    </button>
+    {(document.status !== 'posted' || document.deletedAt) && <div className="mt-1 whitespace-normal">{statusCell(document)}</div>}
+  </>;
+  function registerCell(key: RegisterColumn, document: StockDocument) {
+    if (key === 'date') return <td key={key}>{registerDate(document)}</td>;
+    if (key === 'products') return <td key={key} title={products(document)}>
+      <button className="line-clamp-2 w-full break-words text-left" onClick={() => onOpen(document.id)}>{products(document)}</button>
+    </td>;
+    if (key === 'amount') return <td key={key} className="whitespace-nowrap text-right tabular-nums" title={amount(document)}>{amount(document)}</td>;
+    if (key === 'reason') return <td key={key}>
+      <WriteoffReasonBadge id={document.writeoffReasonId ?? document.reason}>{writeoffReasonLabel(document)}</WriteoffReasonBadge>
+    </td>;
+    const values = {
+      note: document.note || '—',
+      employee: employee(document),
+      warehouses: warehouses(document),
+      categories: document.categories?.join(', ') || '—',
+    };
+    const value = values[key];
+    return <td key={key} title={value}><span className="line-clamp-2 break-words">{value}</span></td>;
+  }
+  const postedTotals = writeoffPostedTotals(rows);
   const empty = <div className="poster-list-empty">
     <svg aria-hidden viewBox="0 0 40 40" fill="none"><path d="M11 11h18l6 16v6H5v-6l6-16Z" stroke="currentColor" strokeWidth="2.5"/><path d="M6 26h8l3 5h6l3-5h8" stroke="currentColor" strokeWidth="2.5"/></svg>
     <h3>{filtered ? 'Ничего не найдено' : inventory ? 'Здесь будут инвентаризации' : transfer ? 'Здесь будут перемещения' : 'Здесь будут списания'}</h3>
@@ -98,43 +233,71 @@ export function DocumentList({
   return (
     <div className={inventory ? 'poster-inventory-list' : 'poster-register-surface'}>
       {inventory && <WorkspaceHeaderCount count={query.isSuccess ? rows.length : undefined} />}
-      {inventory && <WorkspaceHeaderActions>{period.filter}</WorkspaceHeaderActions>}
+      <WorkspaceHeaderActions>
+        {!inventory && <ColumnButton expanded={!!editingColumns} onClick={(event) => setEditingColumns(editingColumns ? null : event.currentTarget)} />}
+        {!inventory && can('actions.exportReports') && <button type="button" className="workspace-tool" disabled={!rows.length || exporting}
+          onClick={exportRegister}><IconExport />Экспорт Excel</button>}
+        {canCreate && <button type="button" className="btn-primary btn-md" onClick={onCreate}>Добавить</button>}
+      </WorkspaceHeaderActions>
       <div className="poster-toolbar">
+        <WarehouseFilters view={kind} onClear={(patch) => updateConditions({ ...patch, [kind + 'Page']: '1' })} filters={[
+          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter,
+            clear: period.preset !== (transfer ? 'month' : 'all')
+              ? { [kind + 'Period']: transfer ? 'month' : 'all', [kind + 'From']: '', [kind + 'To']: '' } : undefined },
+          { key: 'warehouse', label: transfer ? 'Склады' : 'Склад', defaultVisible: true,
+            clear: warehouseSelection ? { [kind + 'Warehouses']: '', warehouse: '' } : undefined,
+            control: inventory ? filters : <WarehouseMultiFilter label={transfer ? 'Склады' : 'Склад'} value={warehouseSelection}
+              options={locations.map(({ id, name }) => ({ value: id, label: name }))}
+              onChange={(value) => updateConditions({ [kind + 'Warehouses']: value, warehouse: '', [kind + 'Page']: '1' })} /> },
+          { key: 'status', label: 'Статус документа', clear: status ? { [kind + 'Status']: '' } : undefined,
+            control: <Select ariaLabel="Статус документа" value={status} onChange={(value) => changeFilter('Status', value)}
+              options={[{ value: '', label: 'Все статусы' }, ...statuses.map((value) => ({ value, label: documentStatus(value) }))]} /> },
+          ...(writeoff ? [
+            { key: 'reason', label: 'Причина', defaultVisible: true, clear: selectedReasons.length ? { writeoffReason: '' } : undefined,
+              control: <WarehouseMultiFilter label="Причина" value={reasonValue} onChange={(value) => changeFilter('Reason', value)}
+                options={[{ value: noWriteoffReason, label: 'Без причины' },
+                  ...(reasons.data?.map(({ id, label, archived }) => ({ value: id, label: archived ? `${label} (удалена)` : label })) ?? WRITEOFF_REASONS)]} /> },
+            { key: 'category', label: 'Категории', clear: categories.length ? { writeoffCategory: '' } : undefined,
+              control: <WarehouseMultiFilter label="Категории" value={conditions.writeoffCategory}
+                options={categoryOptions.map((category) => ({ value: category, label: category }))}
+                onChange={(value) => updateConditions({ writeoffCategory: value, writeoffPage: '1' })} /> },
+            { key: 'products', label: 'Товары', clear: selectedProducts.size ? { writeoffProducts: '' } : undefined,
+              control: <WarehouseMultiFilter label="Товары" value={conditions.writeoffProducts}
+                options={[...productOptions].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'ru'))}
+                onChange={(value) => changeFilter('Products', value)} /> },
+          ] : []),
+          ...(!inventory ? [
+            { key: 'employee', label: 'Сотрудник', clear: employeeFilter ? { [kind + 'Employee']: '' } : undefined,
+              control: <Select ariaLabel="Сотрудник" value={employeeFilter} onChange={(value) => changeFilter('Employee', value)}
+                options={[{ value: '', label: 'Все сотрудники' }, ...employees.map((name) => ({ value: name, label: name }))]} /> },
+            { key: 'comment', label: 'Комментарий', clear: comment ? { [kind + 'Comment']: '' } : undefined,
+              control: <input aria-label="Комментарий" placeholder="Комментарий" className="input w-40"
+                value={conditions[kind + 'Comment']} onChange={(event) => changeFilter('Comment', event.target.value)} /> },
+          ] : []),
+          ...(!inventory && costs ? [
+            { key: 'amount', label: 'Сумма', clear: minAmount != null || maxAmount != null ? { [kind + 'MinAmount']: '', [kind + 'MaxAmount']: '' } : undefined,
+              control: <fieldset className="flex max-w-full items-center gap-2">
+                <legend className="sr-only">Сумма, с</legend>
+                <input aria-label="Сумма от" placeholder="Сумма от" className="input w-28" type="number" min="0" step="any"
+                  value={conditions[kind + 'MinAmount']} onChange={(event) => changeFilter('MinAmount', event.target.value)} />
+                <input aria-label="Сумма до" placeholder="Сумма до" className="input w-28" type="number" min="0" step="any"
+                  value={conditions[kind + 'MaxAmount']} onChange={(event) => changeFilter('MaxAmount', event.target.value)} />
+              </fieldset> },
+          ] : []),
+        ]} />
         <WorkspaceSearch label="Поиск документов" placeholder={inventory ? 'Быстрый поиск' : 'Поиск...'} value={search} onChange={(value) => changeFilter('Search', value)} />
-        {!inventory && period.filter}
-        {filters}
-        {canCreate && <button type="button" className="btn-primary btn-md ml-auto" onClick={onCreate}>Добавить</button>}
-        {kind === 'writeoff' && <WarehouseMultiFilter label="Категории" value={conditions[kind + 'Category']}
-          options={categoryOptions.map((category) => ({ value: category, label: category }))}
-          onChange={(value) => updateConditions({ [kind + 'Category']: value, [kind + 'Page']: '1' })} />}
-        {kind === 'writeoff' && <Select ariaLabel="Причина списания" value={reason} onChange={(value) => changeFilter('Reason', value)}
-          options={[{ value: '', label: 'Причина' }, ...WRITEOFF_REASONS]} />}
-        <details className="poster-list-filter">
-          <summary>+ Фильтр{status ? ' · 1' : ''}</summary>
-          <div className="poster-list-filter-content">
-            <Select ariaLabel="Статус документа" value={status} onChange={(value) => changeFilter('Status', value)} className="w-48"
-              options={[{ value: '', label: 'Все статусы' }, ...statuses.map((value) => ({
-                value, label: documentStatus(value),
-              }))]} />
-          </div>
-        </details>
         {filtered && <button type="button" className="text-sm text-text-muted" onClick={resetFilters}>Сбросить всё</button>}
       </div>
+      {!inventory && editingColumns && <WarehouseColumnSettings anchor={editingColumns} columns={selectedColumns} defaults={availableColumns} resetColumns={defaultColumns}
+        label={columnLabel} onClose={() => setEditingColumns(null)}
+        onChange={(selection) => {
+          const joined = selection.join(',');
+          saveColumns(joined === defaultColumns.join(',') ? '' : joined);
+        }} />}
       <QueryState pending={query.isPending} error={query.error}>
         <div className="hidden overflow-x-auto md:block">
-          <table className={`poster-table poster-register-table w-full min-w-[780px] text-left text-sm ${inventory ? '' : 'table-fixed'}`}>
-            {!inventory && (
-              <colgroup>
-                <col style={{ width: transfer ? '14%' : '13%' }} />
-                {!transfer && <col style={{ width: '14%' }} />}
-                <col style={{ width: transfer ? (costs ? '34%' : '44%') : (costs ? '29%' : '39%') }} />
-                {costs && <col style={{ width: '10%' }} />}
-                <col style={{ width: transfer ? '16%' : '14%' }} />
-                <col />
-                <col style={{ width: 88 }} />
-              </colgroup>
-            )}
-            <thead><tr>{columns.map((heading, index) => <th key={index} className={['Сумма', 'Результат'].includes(heading) ? 'text-right' : ''}
+          <table className="poster-table poster-register-table w-full min-w-[780px] text-left text-sm">
+            <thead><tr>{columns.map((heading, index) => <th key={index} scope="col" className={['Сумма', 'Результат'].includes(heading) ? 'text-right' : ''}
               aria-sort={index === dateColumn ? ascending ? 'ascending' : 'descending' : undefined}>
               {index === dateColumn ? <button type="button" className="flex items-center gap-2" onClick={() => updateConditions({ [kind + 'Sort']: ascending ? 'desc' : 'asc', [kind + 'Page']: '1' })}>
                 {heading} <span aria-hidden="true">{ascending ? '↑' : '↓'}</span>
@@ -142,7 +305,7 @@ export function DocumentList({
             </th>)}</tr></thead>
             <tbody>
               {!rows.length && <tr><td colSpan={columns.length}>{empty}</td></tr>}
-              {visibleRows.map((document) => <tr key={document.id}>
+              {visibleRows.map((document) => <Fragment key={document.id}><tr data-writeoff-deleted={!!document.deletedAt || undefined}>
                 {inventory ? <>
                   <td><button className="text-primary" onClick={() => onOpen(document.id)}>{warehouses(document)}</button></td>
                   <td className="whitespace-nowrap">{countTime(document) ? dateCell(countTime(document)) : 'При проведении'}</td>
@@ -150,38 +313,49 @@ export function DocumentList({
                   <td>{document.mode === 'full' ? 'Полная' : 'Частичная'}</td>
                   {costs && <td className="whitespace-nowrap text-right tabular-nums">{amount(document)}</td>}
                   <td>{statusCell(document)}</td>
-                </> : <>
-                  <td className="whitespace-normal">
-                    <button className="block max-w-full whitespace-normal text-left text-primary" onClick={() => onOpen(document.id)}>{dateCell(operationDate(document))}</button>
-                    {document.status !== 'posted' && <div className="mt-1 whitespace-normal">{statusCell(document)}</div>}
-                  </td>
-                  {!transfer && <td title={warehouses(document)}><span className="line-clamp-2 break-words">{warehouses(document)}</span></td>}
-                  <td title={products(document)}>
-                    <button className="line-clamp-2 w-full break-words text-left" onClick={() => onOpen(document.id)}>{products(document)}</button>
-                  </td>
-                  {costs && <td className="whitespace-nowrap text-right tabular-nums" title={amount(document)}><span className="block truncate">{amount(document)}</span></td>}
-                  <td title={employee(document)}>
-                    <span className="line-clamp-2 break-words">{employee(document)}</span>
-                  </td>
-                  <td title={transfer ? warehouses(document) : undefined}>
-                    <span className="line-clamp-2 break-words">
-                      {transfer ? warehouses(document) : writeoffReason(document)}
-                    </span>
-                  </td>
-                </>}
-                <td><div className="poster-row-actions"><button onClick={() => onOpen(document.id)}>{document.status === 'draft' ? 'Ред.' : inventory ? 'Посмотреть' : 'Открыть'}</button></div></td>
-              </tr>)}
+                </> : selectedColumns.map((key) => registerCell(key, document))}
+                <td><div className="poster-row-actions">
+                  {document.deletedAt && dateColumn < 0 && statusCell(document)}
+                  {writeoff && dateColumn < 0 && <button type="button" aria-expanded={expanded === document.id} onClick={() => toggle(document.id)}>Состав</button>}
+                  {!document.deletedAt && (document.status === 'draft' || (writeoff && document.status === 'posted' && canCreate && canApprove))
+                    ? <RowIconButton icon="edit" label="Редактировать документ" onClick={() => onOpen(document.id)} />
+                    : <button type="button" onClick={() => onOpen(document.id)}>{inventory ? 'Посмотреть' : 'Открыть'}</button>}
+                  {transfer && canCreate && onCopy && <button type="button" onClick={() => onCopy(document.id)}>Копировать</button>}
+                  {writeoffMenu(document)}
+                </div></td>
+              </tr>
+              {writeoff && expanded === document.id && <tr><td colSpan={columns.length} className="!bg-background !p-3">
+                <WriteoffRegisterDetails id={document.id} costs={costs} />
+              </td></tr>}</Fragment>)}
             </tbody>
+            {writeoff && rows.length > 0 && <tfoot><tr className="border-t border-border font-medium">
+              {selectedColumns.map((column, index) => <td key={column} className={column === 'amount' ? 'text-right tabular-nums' : ''}>
+                {column === 'amount' ? <>{index === 0 && 'Итого: '}{balanceMoney(postedTotals.amount)}{postedTotals.partial && ' · неполная оценка'}</>
+                  : index === 0 ? `Проведено: ${postedTotals.count}` : null}
+              </td>)}
+              <td />
+            </tr></tfoot>}
           </table>
         </div>
         <div className="divide-y divide-border md:hidden">
           {!rows.length && empty}
-          {visibleRows.map((document) => <button key={document.id} className="block w-full space-y-2 p-4 text-left" onClick={() => onOpen(document.id)}>
-            <span className="flex justify-between gap-2"><span className="font-medium text-primary">{inventory ? warehouses(document) : products(document)}</span>{costs && <span className="whitespace-nowrap">{amount(document)}</span>}</span>
+          {visibleRows.map((document) => <div key={document.id} data-writeoff-deleted={!!document.deletedAt || undefined}>
+            <button className="block w-full space-y-2 p-4 text-left" onClick={() => onOpen(document.id)}>
+            <span className="flex justify-between gap-2"><span className="font-medium text-primary">{inventory ? warehouses(document) : products(document)}</span>{costs && (inventory || selectedColumns.includes('amount')) && <span className="whitespace-nowrap">{amount(document)}</span>}</span>
             <span className="block text-xs text-text-muted">{inventory && !countTime(document) ? 'При проведении' : formatDocumentListDate(operationDate(document))} · {inventory ? document.mode === 'full' ? 'Полная' : 'Частичная' : warehouses(document)}</span>
-            {kind === 'writeoff' && <span className="block text-xs text-text-secondary">Причина: {writeoffReason(document)}</span>}
+            {!inventory && selectedColumns.includes('note') && document.note && <span className="block text-xs text-text-secondary">{document.note}</span>}
+            {writeoff && selectedColumns.includes('reason') && <span className="block text-xs text-text-secondary">
+              <WriteoffReasonBadge id={document.writeoffReasonId ?? document.reason}>{writeoffReasonLabel(document)}</WriteoffReasonBadge>
+            </span>}
             <span className="flex items-center justify-between gap-2 text-xs">{statusCell(document)}<span>{inventory && document.postedAt && !document.reopenedAt ? 'Проведена ' + formatDocumentDate(document.postedAt) : inventory ? document.createdByName : employee(document)}</span></span>
-          </button>)}
+          </button>{writeoff && <div className="px-4 pb-3">
+            <div className="flex items-center justify-between gap-2">
+              <button type="button" className="text-sm text-primary" aria-expanded={expanded === document.id}
+                onClick={() => toggle(document.id)}>Позиции списания</button>
+              {writeoffMenu(document)}
+            </div>
+            {expanded === document.id && <div className="mt-2 bg-background"><WriteoffRegisterDetails id={document.id} costs={costs} /></div>}
+          </div>}</div>)}
         </div>
         {(!inventory || !!rows.length) && <div className="poster-register-footer flex flex-wrap items-center gap-4">
           {!inventory ? <nav aria-label="Страницы документов" className="flex flex-wrap items-center gap-3">
@@ -192,11 +366,55 @@ export function DocumentList({
             <button type="button" className="min-h-8 px-1 disabled:opacity-35" aria-label="Последняя страница" disabled={!pageCount || page >= pageCount} onClick={() => updateConditions({ [kind + 'Page']: String(pageCount) })}>»</button>
             <span>{rows.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, rows.length)} из {rows.length}</span>
           </nav> : <>Всего: {rows.length}</>}
-          {costs && rows.length > 0 && <span>{inventory ? 'Результат' : 'Сумма'}: {rows.some((document) => document.varianceValue == null) ? '—' : inventory ? formatVariance(rows.reduce((sum, document) => sum + document.varianceValue!, 0)) : balanceMoney(rows.reduce((sum, document) => sum + Math.abs(document.varianceValue!), 0))}</span>}
+          {!writeoff && costs && rows.length > 0 && <span>{inventory ? 'Результат' : 'Сумма'}: {rows.some((document) => document.varianceValue == null) ? '—' : inventory ? formatVariance(rows.reduce((sum, document) => sum + document.varianceValue!, 0)) : balanceMoney(rows.reduce((sum, document) => sum + Math.abs(document.varianceValue!), 0))}</span>}
+          {writeoff && costs && rows.length > 0 && <span className="md:hidden">Итого по проведённым {balanceMoney(postedTotals.amount)}{postedTotals.partial && ' · неполная оценка'}</span>}
         </div>}
       </QueryState>
+      {removing && <RemoveDirectoryEntry title="Удалить списание?" pending={remove.isPending} error={remove.error}
+        onClose={() => setRemoving(null)} onRemove={() => remove.mutate(removing, { onSuccess: () => {
+          if (expanded === removing.id) setExpanded(null);
+          setRemoving(null);
+          notify({ message: 'Списание удалено', type: 'danger', at: new Date().toISOString() });
+        } })}>
+        {removing.status === 'posted'
+          ? 'Позиции вернутся на склад. Документ останется в списке со статусом «Удалено», его можно восстановить.'
+          : 'Документ останется в списке со статусом «Удалено», его можно восстановить.'}
+      </RemoveDirectoryEntry>}
+      {restoring && <Modal open manageFocus title="Восстановить списание?" onClose={() => { if (!restore.isPending) setRestoring(null); }}
+        footer={<div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary btn-md" disabled={restore.isPending} onClick={() => setRestoring(null)}>Отмена</button>
+          <button type="button" className="btn-primary btn-md" disabled={restore.isPending}
+            onClick={() => restore.mutate(restoring, { onSuccess: (saved) => {
+              const message = saved.status === 'posted' ? 'Списание восстановлено, остатки обновлены.'
+                : saved.status === 'reversed' ? 'Документ восстановлен со статусом «Сторнирован».' : 'Документ восстановлен.';
+              notify({ message, type: 'success', at: new Date().toISOString() });
+              setRestoring(null);
+            } })}>Восстановить</button>
+        </div>}>
+        <p className="text-sm text-text-secondary">Документ вернётся в работу. Если удаление отменило складское проведение, позиции снова будут списаны.</p>
+        {restore.error && <p role="alert" className="mt-3 text-sm text-danger">{apiError(restore.error)}</p>}
+      </Modal>}
     </div>
   );
+}
+
+function WriteoffRegisterDetails({ id, costs }: { id: string; costs: boolean }) {
+  const query = useStockDocument(id);
+  const document = query.data;
+  const lines = document?.sourceLines?.map((line) => ({ id: line.sourceLineId, name: line.name, details: line.details,
+    quantity: line.quantity, unit: line.packageName ?? line.unit, cost: line.total }))
+    ?? (document?.items ?? []).map((line) => ({ id: line.ingredientId, name: line.name, details: undefined,
+      quantity: line.quantity, unit: line.unit, cost: line.value }));
+  return <QueryState pending={query.isPending} error={query.error} empty={!lines.length}>
+    <div className="overflow-x-auto"><table className="poster-table w-full min-w-[400px] text-left text-sm">
+      <thead><tr><th>Наименование</th><th>Детали</th><th>Количество</th>{costs && <th className="text-right">Сумма</th>}</tr></thead>
+      <tbody>{lines.map((line) => <tr key={line.id}>
+        <td>{line.name}</td><td className="whitespace-normal break-words">{line.details || '—'}</td>
+        <td className="whitespace-nowrap">{line.quantity == null ? '—' : qty(line.quantity, line.unit)}</td>
+        {costs && <td className="whitespace-nowrap text-right">{line.cost == null ? '—' : balanceMoney(Math.abs(line.cost))}</td>}
+      </tr>)}</tbody>
+    </table></div>
+  </QueryState>;
 }
 
 export function ProductionList({
@@ -205,70 +423,104 @@ export function ProductionList({
   onOpen,
   onCreate,
 }: {
-  warehouseId: string;
+  warehouseId?: string;
   filters?: ReactNode;
   onOpen: (id: string) => void;
   onCreate: () => void;
 }) {
-  const query = useProductionJournal(warehouseId);
   const { can } = usePermissions();
-  const [search, setSearch] = usePageFilter('productionSearch');
-  const rows = (query.data ?? []).filter((m) =>
-    m.ingredientName.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
-  );
+  const costs = can('actions.warehouseCosts');
+  const [state, update] = usePageFilters({
+    productionSearch: '', productionStatus: '', productionSort: 'desc', productionPage: '1',
+    productionPeriod: 'all', productionFrom: '', productionTo: '', warehouse: '',
+  });
+  const period = useListPeriod('production');
+  const sort = state.productionSort === 'asc' ? 'asc' : 'desc';
+  const status = ['posted', 'reversed'].includes(state.productionStatus) ? state.productionStatus : undefined;
+  const parsedPage = Number(state.productionPage);
+  const pageSize = 50;
+  const query = useProductionJournal({ warehouseId, search: state.productionSearch.trim().slice(0, 160) || undefined,
+    from: period.range.dateFrom, to: period.range.dateTo, status, sort,
+    page: Number.isSafeInteger(parsedPage) && parsedPage > 0 ? Math.min(parsedPage, 1000000) : 1, pageSize });
+  const rows = query.data?.rows ?? [];
+  const totalRows = query.data?.totalRows ?? 0;
+  const page = query.data?.page ?? 1;
+  const lastPage = Math.ceil(totalRows / pageSize);
+  const emptyLabel = state.productionSearch || status || period.active || warehouseId
+    ? 'По выбранным условиям производств нет.' : 'Производств пока нет.';
+  const fields = [
+    { title: 'Дата', show: (batch: ProductionBatch) => <time dateTime={batch.producedAt} title={formatDocumentDate(batch.producedAt)}>
+      {formatDocumentListDate(batch.producedAt)}</time> },
+    { title: 'Склад', show: (batch: ProductionBatch) => batch.warehouseName ?? '—' },
+    { title: 'Техкарты и полуфабрикаты', show: (batch: ProductionBatch) => <button type="button" className="text-primary text-left" onClick={() => onOpen(batch.id)}>
+      {batch.ingredientName}{batch.batchNumber && <span className="ml-2 text-xs text-text-muted">№ {batch.batchNumber}</span>}</button> },
+    { title: 'Комментарий', show: (batch: ProductionBatch) => batch.comment ?? '—' },
+    { title: 'Кол-во', show: (batch: ProductionBatch) => qty(batch.actualQuantity, unitLabel(batch.unit)), numeric: true },
+    ...(costs ? [{ title: 'Сумма', show: (batch: ProductionBatch) => batch.totalCost == null ? '—' : balanceMoney(batch.totalCost), numeric: true }] : []),
+    { title: 'Сотрудник', show: (batch: ProductionBatch) => batch.actorName ?? '—' },
+    { title: 'Статус', show: (batch: ProductionBatch) => batch.reversedAt ? 'Сторнирована' : 'Проведена' },
+  ];
   return (
     <div>
-      <WorkspaceHeaderCount count={query.isSuccess ? rows.length : undefined} />
+      <WorkspaceHeaderCount count={query.isSuccess ? totalRows : undefined} />
+      {can('actions.warehouseProduce') && <WorkspaceHeaderActions>
+        <button type="button" className="btn-primary btn-md" onClick={onCreate}>Произвести</button>
+      </WorkspaceHeaderActions>}
       <div className="poster-toolbar">
-        <WorkspaceSearch label="Поиск производства" value={search} onChange={setSearch} />
-        {filters}
-        {can('actions.warehouseProduce') && <button type="button" className="btn-primary btn-md ml-auto" onClick={onCreate}>Произвести</button>}
+        <WarehouseFilters view="production" onClear={(patch) => update({ ...patch, productionPage: '1' })} filters={[
+          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter,
+            clear: period.active ? { productionPeriod: 'all', productionFrom: '', productionTo: '' } : undefined },
+          { key: 'warehouse', label: 'Склад', defaultVisible: true, control: filters, clear: warehouseId ? { warehouse: '' } : undefined },
+          { key: 'status', label: 'Статус производства', defaultVisible: true, clear: status ? { productionStatus: '' } : undefined,
+            control: <Select ariaLabel="Статус производства" className="poster-filter h-9 min-w-36" value={status ?? ''}
+              onChange={(value) => update({ productionStatus: value, productionPage: '1' })}
+              options={[{ value: '', label: 'Все статусы' }, { value: 'posted', label: 'Проведена' }, { value: 'reversed', label: 'Сторнирована' }]} /> },
+        ]} />
+        <WorkspaceSearch label="Поиск производства" value={state.productionSearch} onChange={(value) => update({ productionSearch: value, productionPage: '1' })} />
       </div>
       <QueryState pending={query.isPending} error={query.error}>
-        <div className="overflow-x-auto">
-          <table className="poster-table w-full min-w-[650px] text-left text-sm">
+        <div className="hidden overflow-x-auto md:block">
+          <table className="poster-table w-full min-w-[980px] text-left text-sm">
             <thead>
               <tr>
-                <th>Дата</th>
-                <th>Полуфабрикат</th>
-                <th>Количество</th>
-                <th>Статус</th>
-                <th />
+                {fields.map((field) => field.title === 'Дата'
+                  ? <th key={field.title} scope="col" aria-sort={sort === 'asc' ? 'ascending' : 'descending'}>
+                    <button type="button" onClick={() => update({ productionSort: sort === 'asc' ? 'desc' : 'asc', productionPage: '1' })}>
+                      Дата <span aria-hidden>{sort === 'asc' ? '↑' : '↓'}</span></button></th>
+                  : <th key={field.title} scope="col" className={field.numeric ? 'text-right' : undefined}>{field.title}</th>)}
               </tr>
             </thead>
             <tbody>
               {!rows.length && (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-text-muted">
-                    {search ? 'Производства не найдены. Измените поиск.' : 'Производств пока нет.'}
+                  <td colSpan={fields.length} className="py-12 text-center text-text-muted">
+                    {emptyLabel}
                   </td>
                 </tr>
               )}
-              {rows.map((m) => (
-                <tr key={m.id}>
-                  <td className="whitespace-nowrap">
-                    <time dateTime={m.producedAt} title={formatDocumentDate(m.producedAt)}>
-                      {formatDocumentListDate(m.producedAt)}
-                    </time>
-                  </td>
-                  <td>
-                    <button className="text-primary" onClick={() => onOpen(m.id)}>
-                      {m.ingredientName}
-                    </button>
-                    {m.batchNumber && <span className="ml-2 text-xs text-text-muted">№ {m.batchNumber}</span>}
-                  </td>
-                  <td>{qty(m.actualQuantity, unitLabel(m.unit))}</td>
-                  <td>{m.reversedAt ? 'Сторнирована' : 'Проведена'}</td>
-                  <td>
-                    <div className="poster-row-actions">
-                      <button onClick={() => onOpen(m.id)}>Открыть</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {rows.map((row) => <tr key={row.id}>{fields.map((field) => <td key={field.title}
+                className={field.numeric ? 'whitespace-nowrap text-right tabular-nums' : 'break-words'}>{field.show(row)}</td>)}</tr>)}
             </tbody>
           </table>
         </div>
+        <div className="divide-y divide-border md:hidden">
+          {rows.length > 0 && <button type="button" className="py-2 text-sm text-primary"
+            onClick={() => update({ productionSort: sort === 'asc' ? 'desc' : 'asc', productionPage: '1' })}>
+            {sort === 'asc' ? 'Сначала старые' : 'Сначала новые'}
+          </button>}
+          {rows.map((row) => <article key={row.id} className="py-3">
+            <button type="button" className="font-medium text-primary" onClick={() => onOpen(row.id)}>{row.ingredientName}
+              {row.batchNumber && <span className="ml-2 text-xs text-text-muted">№ {row.batchNumber}</span>}</button>
+            <dl className="poster-balance-mobile-values mt-2">{fields.filter(({ title }) => title !== 'Техкарты и полуфабрикаты')
+              .map((field) => <div key={field.title}><dt>{field.title}</dt><dd className="break-words">{field.show(row)}</dd></div>)}</dl>
+          </article>)}
+          {!rows.length && <p className="py-10 text-center text-sm text-text-muted">{emptyLabel}</p>}
+        </div>
+        {lastPage > 1 && <nav className="poster-balance-pagination" aria-label="Страницы производства">
+          <button type="button" disabled={page <= 1} onClick={() => update({ productionPage: String(page - 1) })}>Назад</button>
+          <span>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, totalRows)} из {totalRows}</span>
+          <button type="button" disabled={page >= lastPage} onClick={() => update({ productionPage: String(page + 1) })}>Вперёд</button>
+        </nav>}
       </QueryState>
     </div>
   );

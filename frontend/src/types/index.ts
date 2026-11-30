@@ -22,6 +22,7 @@ export type ActionKey =
   | 'closeShift'
   | 'financeCashShifts'
   | 'createDeliveryOrders'
+  | 'viewAllOrders'
   | 'acceptOrderPayments'
   | 'printReceipts'
   | 'requestReceiptPrints'
@@ -112,6 +113,9 @@ export interface Hall {
 export interface Category {
   id: string;
   name: string;
+  pathLabel?: string;
+  imageUrl?: string | null;
+  ancestorIds?: string[];
   sortOrder: number;
   prepStation?: PrepStation;
 }
@@ -272,6 +276,7 @@ export interface Order {
   totalAmount: string;
   discountAmount: string;
   serviceChargeAmount: string;
+  deliveryFee?: string;
   roundOrderTotal?: boolean;
   roundingAmount?: string;
   finalAmount: string;
@@ -282,16 +287,18 @@ export interface Order {
   requiresWaiterDecision: boolean;
   createdAt: string;
   updatedAt?: string;
+  closedAt?: string | null;
   table: TableItem & { hall?: { name: string } };
   waiter: { id: string; name: string } | null;
-  source?: 'pos' | 'qr' | 'delivery';
+  source?: 'pos' | 'qr' | 'delivery' | 'pickup';
   externalOrderId?: string | null;
   deliveryCustomerName?: string | null;
   deliveryCustomerPhone?: string | null;
   deliveryAddress?: string | null;
+  pickupTime?: string | null;
   items: OrderItem[];
-  /** Разбивка по способам оплаты. Приходит в списке заказов админки. */
-  payments?: { method: PaymentMethod; amount: string; source?: PaymentSource }[];
+  /** Разбивка по способам оплаты. Имя кассира доступно в деталях заказа. */
+  payments?: { method: PaymentMethod; amount: string; source?: PaymentSource; cashier?: { name: string } }[];
   // ККМ / фискализация (null = ККМ выключена или чек ещё не пробит).
   fiscalReceiptNumber?: string | null;
   fiscalSign?: string | null;
@@ -347,6 +354,7 @@ export interface Receipt extends Partial<ReceiptPrintSettings> {
   totalAmount: string;
   discountAmount: string;
   serviceChargeAmount: string;
+  deliveryFee?: string;
   roundingAmount?: string;
   finalAmount: string;
   paymentMethod: PaymentMethod | null;
@@ -431,7 +439,7 @@ export interface CartLine {
   set?: { components: CartSetComponent[] };
 }
 
-export type NotificationType = 'info' | 'success' | 'error';
+export type NotificationType = 'info' | 'success' | 'error' | 'danger';
 
 export interface AppNotification {
   id: string;
@@ -444,4 +452,4 @@ export interface AppNotification {
   durationMs?: number;
 }
 
-export interface MenuModifierSelection { optionId: string; quantity: number; name: string; price: string | number; }
+export interface MenuModifierSelection { optionId: string; quantity: number; name: string; price: string | number; replacesIngredientName?: string; }

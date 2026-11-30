@@ -12,7 +12,7 @@ export type WarehouseView =
   | 'locations'
   | 'packages'
   | 'production';
-export type MenuView = 'goods' | 'recipes' | 'preparations' | 'ingredients' | 'categories' | 'ingredientCategories';
+export type MenuView = 'goods' | 'recipes' | 'preparations' | 'ingredients' | 'categories';
 export const WAREHOUSE_NAV: { key: WarehouseView; label: string; permission?: string; costs?: boolean }[] = [
   { key: 'balances', label: 'Остатки' },
   { key: 'supplies', label: 'Поставки', permission: 'warehouseReceive', costs: true },
@@ -26,18 +26,20 @@ export const WAREHOUSE_NAV: { key: WarehouseView; label: string; permission?: st
   { key: 'packages', label: 'Фасовки', permission: 'warehouseSettings' },
   { key: 'production', label: 'Производство', permission: 'warehouseProduce' },
 ];
-export function warehouseViewAllowed(view: { permission?: string; costs?: boolean }, permissions: ReturnType<typeof usePermissions>) {
+export function warehouseViewAllowed(
+  view: { permission?: string; costs?: boolean },
+  permissions: Pick<ReturnType<typeof usePermissions>, 'canSection' | 'canEditSection' | 'canAction' | 'can'>,
+) {
   const readOnly = permissions.canSection('warehouse') && !permissions.canEditSection('warehouse');
   return (!view.costs || permissions.canAction('warehouseCosts')) &&
     (!view.permission || permissions.can(`actions.${view.permission}`) || (readOnly && view.permission !== 'warehouseReports'));
 }
 export const MENU_NAV: { key: MenuView; label: string }[] = [
   { key: 'goods', label: 'Товары' },
-  { key: 'recipes', label: 'Блюда' },
+  { key: 'recipes', label: 'Техкарты' },
   { key: 'preparations', label: 'Полуфабрикаты' },
   { key: 'ingredients', label: 'Ингредиенты' },
-  { key: 'categories', label: 'Категории товаров и блюд' },
-  { key: 'ingredientCategories', label: 'Категории ингредиентов' },
+  { key: 'categories', label: 'Категории' },
 ];
 
 export function warehouseViewInUse(view: WarehouseView, warehouseCount: number, policy?: {

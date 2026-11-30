@@ -1,7 +1,9 @@
+import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { useState, type ReactNode } from 'react';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
-import { IconPrinter, IconTables } from '../../components/icons';
+import { IconPrinter, IconExport } from '../../components/icons';
+import { ColumnButton } from '../../components/ColumnControl';
 import { WarehouseColumnSettings } from '../warehouse/WarehouseColumnSettings';
 import './finance-register.css';
 
@@ -53,10 +55,13 @@ export function printRegister(title: string, output: Output) {
   const heading = doc.createElement('h1');
   heading.textContent = title;
   const table = doc.createElement('table');
+  const head = table.createTHead();
+  const body = table.createTBody();
   output.forEach((values, index) => {
-    const row = (index ? table : table.createTHead()).insertRow();
+    const row = (index ? body : head).insertRow();
     values.forEach((value) => {
       const cell = doc.createElement(index ? 'td' : 'th');
+      if (index === 0) cell.setAttribute('scope', 'col');
       cell.textContent = typeof value === 'number' ? value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : value ?? '';
       row.append(cell);
     });
@@ -83,7 +88,7 @@ export function FinanceRegister({
   reportActions?: boolean;
 }) {
   const [selection, setSelection] = useColumnPreference(columnPreference ?? title);
-  const [showColumns, setShowColumns] = useState(false);
+  const [showColumns, setShowColumns] = useState<HTMLButtonElement | null>(null);
   const [printError, setPrintError] = useState(false);
   const { canAction } = usePermissions();
   const byKey = new Map(columns.map((column) => [column.key, column]));
@@ -104,25 +109,21 @@ export function FinanceRegister({
   ];
 
   return <section className="finance-register" aria-label={title}>
-    <div className="finance-register-toolbar print:hidden">
+    {filters && <div className="finance-register-toolbar print:hidden">
       <div className="finance-register-filters">{filters}</div>
-      <div className="finance-register-tools">
-        {defaultColumns && <button type="button" className="finance-tool" onClick={() => setShowColumns(true)}>
-          <IconTables aria-hidden="true" /> Столбцы
+    </div>}
+    <WorkspaceHeaderActions>
+      {defaultColumns && <ColumnButton expanded={!!showColumns} onClick={(event) => setShowColumns(showColumns ? null : event.currentTarget)} />}
+      {reportActions && <>
+        {canAction('exportReports') && <button type="button" className="workspace-tool" disabled={!rows.length} onClick={() => downloadRegister(title, output())}>
+          <IconExport />Экспорт
         </button>}
-        {reportActions && rows.length > 0 && <>
-          {canAction('exportReports') && <button type="button" className="finance-tool" onClick={() => downloadRegister(title, output())}>
-            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7">
-              <path d="M12 3v12m-4-8 4-4 4 4M6 13H4v7h16v-7h-2" />
-            </svg> Экспорт
-          </button>}
-          <button type="button" className="finance-tool" onClick={() => setPrintError(!printRegister(title, output()))}>
-            <IconPrinter aria-hidden="true" /> Печать
-          </button>
-        </>}
-        {tools}
-      </div>
-    </div>
+        <button type="button" className="workspace-tool" disabled={!rows.length} onClick={() => setPrintError(!printRegister(title, output()))}>
+          <IconPrinter aria-hidden="true" /> Печать
+        </button>
+      </>}
+      {tools}
+    </WorkspaceHeaderActions>
     {printError && <p className="px-4 py-2 text-sm text-danger" role="alert">Разрешите всплывающие окна для печати отчёта.</p>}
     <div className="finance-register-scroll" tabIndex={0} role="region" aria-label="Таблица">
       <table className="finance-register-table" style={{ minWidth }}>
@@ -156,9 +157,9 @@ export function FinanceRegister({
         </tr></tfoot>}
       </table>
     </div>
-    {showColumns && defaultColumns && <WarehouseColumnSettings columns={visible.map(({ key }) => key)} defaults={keys} resetColumns={defaultColumns}
+    {showColumns && defaultColumns && <WarehouseColumnSettings anchor={showColumns} columns={visible.map(({ key }) => key)} defaults={keys} resetColumns={defaultColumns}
       label={(key) => byKey.get(key)?.label ?? key}
-      onClose={() => setShowColumns(false)}
-      onApply={(selected) => { setSelection(selected.join(',')); setShowColumns(false); }} />}
+      onClose={() => setShowColumns(null)}
+      onChange={(selected) => { setSelection(selected.join(',')); }} />}
   </section>;
 }

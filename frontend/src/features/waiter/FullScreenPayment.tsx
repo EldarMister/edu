@@ -8,6 +8,8 @@ import type { Order } from '@/types';
 import { PaymentKeypad, type PaymentKey } from './PaymentKeypad';
 import { normalizeAmount, quickCashAmounts, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
 import { PaymentQrPreview } from './PaymentQrPreview';
+import { SplitBillMenu } from './SplitBillMenu';
+import type { AmountSplitMode, SplitMode } from './splitBillModel';
 
 const METHODS = [
   { value: 'cash', label: 'Наличные', Icon: IconCash },
@@ -27,7 +29,7 @@ function animatePaymentButton(event: MouseEvent<HTMLDivElement>) {
 }
 
 export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, open, busy, error,
-  splitOpen, onClose, onSplit, onSplitItems, onConfirm }: {
+  splitOpen, onClose, onSplitAmount, onSplitItems, onConfirm }: {
   order: Order;
   enabled: readonly string[];
   qrImageUrl: string | null;
@@ -37,7 +39,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
   error: string;
   splitOpen: boolean;
   onClose: () => void;
-  onSplit: () => void;
+  onSplitAmount: (mode: AmountSplitMode) => void;
   onSplitItems?: () => void;
   onConfirm: (amounts: TenderAmounts, active: TenderMethod) => void;
 }) {
@@ -45,6 +47,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
   const [draft, setDraft] = useState(EMPTY);
   const [active, setActive] = useState<TenderMethod>();
   const replaceAmount = useRef(true);
+  const [splitAnchor, setSplitAnchor] = useState<HTMLButtonElement | null>(null);
   const splitTrigger = useRef<HTMLButtonElement>(null);
   const prevSplitOpen = useRef(false);
   const total = Number(order.finalAmount);
@@ -58,7 +61,10 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
   const { amounts, remaining, change, over } = tenderTotals(total, entered);
   const showQrWarning = !qrImageUrl && (selected === 'qr' || entered.qr > 0);
   const qrMissing = !qrImageUrl && (entered.qr > 0 || (total === 0 && selected === 'qr'));
-  const canSplit = methods.some(({ value }) => value !== 'qr' || !!qrImageUrl) && Math.round(total * 100) >= 2;
+  const canSplitAmount = methods.some(({ value }) => value !== 'qr' || !!qrImageUrl) && Math.round(total * 100) >= 2;
+  const availableSplitModes: SplitMode[] = [];
+  if (allItemsServed && canSplitAmount) availableSplitModes.push('amount', 'equal');
+  if (allItemsServed && onSplitItems) availableSplitModes.push('items');
   const cashDue = amounts.cash + remaining;
   const cashPresets = enabled.includes('cash') ? quickCashAmounts(cashDue) : [];
   const canConfirm = selected && allItemsServed && !busy && !remaining && !over && !qrMissing;
@@ -136,8 +142,6 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
               <h3 className="text-lg font-medium text-text-secondary">{t('К оплате')}</h3>
               <p className="text-3xl font-semibold tabular-nums text-text-primary xl:text-4xl">{money(total)}</p>
             </div>
-            {onSplitItems && <button type="button" className="mt-2 py-1 text-sm font-medium text-primary hover:underline"
-              disabled={busy || splitOpen} onClick={onSplitItems}>{t('Разделить по позициям')}</button>}
           </div>
 
           {!allItemsServed && <p role="alert" className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
@@ -190,9 +194,14 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
 
           <div className="mt-auto flex flex-wrap items-center gap-3 border-t border-border pt-4">
             <button ref={splitTrigger} type="button" className="payment-button btn-secondary btn-lg grow whitespace-nowrap"
-              disabled={busy || !allItemsServed || !canSplit} onClick={onSplit}>
-              {t('Разделить по сумме')}
+              disabled={busy || splitOpen || !availableSplitModes.length}
+              aria-haspopup="dialog" aria-expanded={!!splitAnchor}
+              onClick={(event) => setSplitAnchor(splitAnchor ? null : event.currentTarget)}>
+              {t('Разделить')}
             </button>
+            {splitAnchor && !busy && !splitOpen && <SplitBillMenu anchor={splitAnchor} modes={['amount', 'items', 'equal']}
+              availableModes={availableSplitModes} onClose={() => setSplitAnchor(null)}
+              onSelect={(mode) => { if (mode === 'items') onSplitItems?.(); else onSplitAmount(mode); }} />}
             <button type="button" className="payment-button btn-primary btn-lg grow font-semibold"
               disabled={!canConfirm} onClick={() => { if (canConfirm) onConfirm(amounts, selected); }}>
               {busy ? <Spinner /> : t('Принять оплату')}

@@ -1,6 +1,7 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Modal } from '@/components/Modal';
-import { EditorPage, EditorFooterTarget } from './EditorPage';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Select } from '@/components/Select';
 import { Spinner } from '@/components/Spinner';
 import { apiError } from '@/lib/api';
@@ -12,18 +13,25 @@ import {
   type ProcessingMethod,
   qty,
   useIngredient,
+  useIngredientCategories,
   useIngredientMutations,
+  useWarehouseLocations,
   type Ingredient,
   type IngredientDetails,
   type ItemKind,
 } from './api';
+import { NewIngredientCategory } from './NewIngredientCategory';
 import { useSuppliers } from './settings-api';
-import { DocumentField, DocumentFooter } from './WarehouseUi';
-import { UNIT_OPTIONS, unitLabel, type UnitCode } from './units';
+import { DocumentField } from './WarehouseUi';
+import { UNIT_OPTIONS, unitConversionFactor, unitLabel, unitTypeOf, unitsForType, type UnitCode } from './units';
+import { IngredientUsageTable } from './CatalogueDetails';
+import { EditorPage } from './EditorPage';
+import { parsePieceWeightGrams } from './recipe-draft-values';
 
 export function ItemCard({
   id,
   defaultKind,
+  initialName,
   onClose,
   onSaved,
   onHistory,
@@ -33,21 +41,26 @@ export function ItemCard({
   compact?: boolean;
   id?: string;
   defaultKind?: ItemKind;
+  initialName?: string;
   onClose: () => void;
   onSaved?: (item: Ingredient) => void;
   onHistory?: (id: string) => void;
   onRecipe?: (item: Ingredient) => void;
 }) {
   const query = useIngredient(id ?? null);
+  const mutations = useIngredientMutations();
+  const pending = mutations.create.isPending || mutations.update.isPending;
   const title = id
     ? 'Редактирование ингредиента'
     : defaultKind === 'goods'
       ? 'Добавление товара'
       : 'Добавление ингредиента';
-  const Container = compact ? Modal : EditorPage;
-  return (
-    <EditorFooterTarget.Provider value={null}>
-      <Container open onClose={onClose} title={title} panelClassName="max-w-2xl">
+  const content = !id || query.data ? (
+    <ItemForm key={id ?? 'new'} title={title} item={query.data} defaultKind={defaultKind} initialName={initialName}
+      onClose={onClose} onSaved={onSaved} onHistory={onHistory} onRecipe={onRecipe} compact={compact}
+      mutations={mutations} pending={pending} />
+  ) : (
+    <ItemFrame compact={compact} onClose={onClose} title={title}>
         {id && query.isPending && (
           <div className="flex justify-center p-8">
             <Spinner />
@@ -58,49 +71,69 @@ export function ItemCard({
             {apiError(query.error)}
           </p>
         )}
-        {(!id || query.data) && (
-          <ItemForm
-            key={id ?? 'new'}
-            item={query.data}
-            defaultKind={defaultKind}
-            onClose={onClose}
-            onSaved={onSaved}
-            onHistory={onHistory}
-            onRecipe={onRecipe}
-            compact={compact}
-          />
-        )}
-      </Container>
-    </EditorFooterTarget.Provider>
+    </ItemFrame>
   );
+  return compact ? createPortal(content, document.body) : content;
+}
+
+function ItemFrame({ compact, title, onClose, footer, children }: {
+  compact: boolean;
+  title: string;
+  onClose: () => void;
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
+  return compact ? <Modal open manageFocus title={title} onClose={onClose} panelClassName="max-w-lg" footer={footer}>
+    {children}
+  </Modal> : <EditorPage title={title} onClose={onClose} footer={footer}>
+    {children}
+  </EditorPage>;
 }
 
 function ItemForm({
+  title,
   item,
   defaultKind,
+  initialName,
   onClose,
   onSaved,
   onHistory,
   onRecipe,
   compact,
+  mutations,
+  pending,
 }: {
+  title: string;
   item?: IngredientDetails;
   defaultKind?: ItemKind;
+  initialName?: string;
   onClose: () => void;
   onSaved?: (item: Ingredient) => void;
   onHistory?: (id: string) => void;
   onRecipe?: (item: Ingredient) => void;
   compact: boolean;
+  mutations: ReturnType<typeof useIngredientMutations>;
+  pending: boolean;
 }) {
   const formId = useId();
-  const mutations = useIngredientMutations();
+  const pieceWeightErrorId = useId();
+  const saving = useRef(false);
+  const openingDetails = useRef<HTMLDetailsElement>(null);
   const { can } = usePermissions();
   const editable = can(item ? 'actions.warehouseSettings' : 'actions.warehouseReceive');
   const costs = can('actions.warehouseCosts');
-  const [name, setName] = useState(item?.name ?? '');
+  const categoriesId = useId();
+  const [name, setName] = useState(item?.name ?? initialName ?? '');
   const kind: ItemKind = item?.kind ?? defaultKind ?? 'raw';
   const [unit, setUnit] = useState<UnitCode>(item?.displayUnit ?? (defaultKind === 'goods' ? 'pcs' : 'kg'));
   const [category, setCategory] = useState(item?.category ?? '');
+  const [creatingCategory, setCreatingCategory] = useState(false);
+  const ingredientKind = kind === 'raw' || kind === 'consumable';
+  const catalogue = useIngredientCategories();
+  const categories = [...new Set([
+    ...(catalogue.data ?? []).map(({ name }) => name),
+    ...(category ? [category] : []),
+  ])].sort((a, b) => a.localeCompare(b, 'ru'));
   const [supplier, setSupplier] = useState(item?.supplier ?? '');
   const [threshold, setThreshold] = useState(String(item?.lowStockThreshold ?? 0));
   const suppliers = useSuppliers(editable);
@@ -108,18 +141,77 @@ function ItemForm({
   const [losses, setLosses] = useState<Partial<Record<ProcessingMethod, number>>>(
     item?.processingLosses ?? {},
   );
+  const [pieceWeight, setPieceWeight] = useState(item?.pieceWeightGrams == null ? '' : String(item.pieceWeightGrams));
+  const [roundPieceWriteoff, setRoundPieceWriteoff] = useState(item ? item.roundPieceWriteoff === true : true);
   const [error, setError] = useState('');
-  const pending = mutations.create.isPending || mutations.update.isPending;
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const prepared = kind === 'preparation' || kind === 'prepared_dish';
+  const showOpening = !item && !compact && !prepared && editable && costs && can('actions.warehouseApprove');
+  const locations = useWarehouseLocations(showOpening);
+  const warehouses = locations.data?.locations ?? [];
+  const [warehouseId, setWarehouseId] = useState('');
+  const openingWarehouse = warehouseId || (warehouses.find((location) => location.isDefault) ?? warehouses[0])?.id || '';
+  const [openingQuantity, setOpeningQuantity] = useState('');
+  const [openingPrice, setOpeningPrice] = useState('');
+  const [openingNotice, setOpeningNotice] = useState('');
+  const [openingRequestKey] = useState(() => crypto.randomUUID());
+  const mass = unitTypeOf(unit) === 'mass';
+  const pieces = unitTypeOf(unit) === 'count';
+  const canRoundPieces = pieces && (kind === 'raw' || kind === 'consumable');
+  const pieceWeightGrams = parsePieceWeightGrams(pieceWeight);
+  const unitOptions = item ? unitsForType(item.unitType) : UNIT_OPTIONS;
+  const values = JSON.stringify([name, unit, category, supplier, threshold, mode, losses, pieceWeight,
+    canRoundPieces && roundPieceWriteoff, warehouseId, openingQuantity, openingPrice]);
+  const initialValues = useRef(values);
+  const dirty = editable && initialValues.current !== values;
+  const { markSaved } = useEditorDirty(dirty);
+
+  function requestClose() {
+    if (pending || saving.current) return;
+    if (dirty) setConfirmDiscard(true);
+    else onClose();
+  }
+
+  function changeUnit(next: UnitCode) {
+    if (next === unit) return;
+    const factor = unitConversionFactor(unit, next);
+    const quantity = Number(openingQuantity) * (factor ?? 0);
+    const format = (value: number) => String(Number(value.toPrecision(15)));
+    setUnit(next);
+    setOpeningNotice('');
+    if (factor == null) setThreshold('0');
+    else if (threshold.trim()) setThreshold(format(Number(threshold) * factor));
+    if (!openingQuantity && !openingPrice) return;
+    const preciseQuantity = Math.round(quantity * 1000) / 1000;
+    if (factor == null || (openingQuantity && (quantity < 0.001 || format(quantity) !== format(preciseQuantity)))) {
+      setOpeningQuantity('');
+      setOpeningPrice('');
+      setOpeningNotice('Единица изменилась. Укажите количество и цену для начальной поставки.');
+      return;
+    }
+    if (openingQuantity) setOpeningQuantity(String(preciseQuantity));
+    if (openingPrice) setOpeningPrice(format(Number(openingPrice) / factor));
+  }
   async function save(event: React.FormEvent) {
     event.preventDefault();
     event.stopPropagation();
-    if (pending || !editable) return;
+    if (pending || saving.current || !editable) return;
     if (!name.trim() || !Number.isFinite(Number(threshold)) || Number(threshold) < 0) {
       setError('Проверьте название и минимальный остаток.');
       return;
     }
+    if (pieces && pieceWeightGrams === undefined) return;
+    const hasOpening = showOpening && (openingQuantity !== '' || openingPrice !== '');
+    const quantity = Number(openingQuantity);
+    const unitPrice = Number(openingPrice);
+    if (hasOpening && (!Number.isFinite(quantity) || quantity < 0.001 || !openingPrice
+      || !Number.isFinite(unitPrice) || unitPrice < 0 || !openingWarehouse)) {
+      if (openingDetails.current) openingDetails.current.open = true;
+      setError('Для начальной поставки укажите количество, цену за единицу и склад.');
+      return;
+    }
     setError('');
+    saving.current = true;
     try {
       const body = {
         name: name.trim(),
@@ -133,15 +225,23 @@ function ItemForm({
             : (suppliers.data?.find((s) => s.name === supplier.trim())?.id ?? null),
         lowStockThreshold: Number(threshold),
         preparationMode: mode,
-        processingLosses: losses,
+        ...(mass ? { processingLosses: losses } : {}),
+        ...(pieces ? { pieceWeightGrams } : {}),
+        ...(canRoundPieces ? { roundPieceWriteoff } : {}),
       };
       const saved = item
         ? await mutations.update.mutateAsync({ ...body, id: item.id })
-        : await mutations.create.mutateAsync(body);
+        : await mutations.create.mutateAsync({
+          ...body,
+          ...(hasOpening && { initialSupply: { quantity, unitPrice, warehouseId: openingWarehouse, requestKey: openingRequestKey } }),
+        });
+      markSaved();
       onClose();
       onSaved?.(saved);
     } catch (err) {
       setError(apiError(err));
+    } finally {
+      saving.current = false;
     }
   }
   const lossLabels: Record<ProcessingMethod, string> = {
@@ -152,12 +252,23 @@ function ItemForm({
     baking: '% потерь при запекании',
   };
   return (
+    <>
+    <ItemFrame compact={compact} onClose={requestClose} title={title}
+      footer={<div className={`flex flex-wrap gap-2 ${compact ? 'justify-end' : ''}`}>
+        <button type="button" className="btn-ghost btn-md" disabled={pending} onClick={requestClose}>
+          {editable ? 'Отмена' : 'Закрыть'}
+        </button>
+        {editable && <button type="submit" form={formId} className="btn-primary btn-md"
+          disabled={pending || !name.trim() || (pieces && pieceWeightGrams === undefined)}>
+          {pending ? 'Сохранение…' : 'Сохранить'}
+        </button>}
+      </div>}>
     <form id={formId} onSubmit={save} className="poster-form poster-form--ingredient">
-      <fieldset disabled={!editable} className="space-y-4">
+      <fieldset disabled={!editable || pending} className="space-y-4">
         <DocumentField label="Название">
           <input
             aria-label="Название ингредиента"
-            autoFocus={!item}
+            data-dialog-initial-focus
             className="input w-full"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -165,35 +276,64 @@ function ItemForm({
             required
           />
         </DocumentField>
+        {ingredientKind && <DocumentField label="Категория">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select ariaLabel="Категория ингредиента" className="h-10 min-w-[176px] flex-1" searchable
+              value={category} onChange={setCategory} disabled={!editable || pending}
+              options={[{ value: '', label: 'Без категории' }, ...categories.map((name) => ({ value: name, label: name }))]} />
+            {can('actions.warehouseSettings') && <button type="button" className="btn-ghost btn-md"
+              onClick={() => setCreatingCategory(true)}>Добавить категорию</button>}
+          </div>
+          {catalogue.isError && <p role="alert" className="mt-1 text-xs text-danger">
+            Не удалось загрузить категории. <button type="button" className="underline" onClick={() => void catalogue.refetch()}>Повторить</button>
+          </p>}
+        </DocumentField>}
         <DocumentField label="Ед. измерения">
-          {item ? (
-            <div>
-              <span className="block py-2.5 text-sm">{unitLabel(unit)}</span>
-              <p className="text-xs text-text-muted">Единица измерения задана при создании ингредиента.</p>
-            </div>
-          ) : (
+          {unitOptions.length > 1 ? (
             <Select
               ariaLabel="Единица измерения"
               className="h-10 w-[136px]"
               value={unit}
-              onChange={(v) => setUnit(v as UnitCode)}
-              options={UNIT_OPTIONS}
+              onChange={(v) => changeUnit(v as UnitCode)}
+              options={unitOptions}
             />
-          )}
+          ) : <span className="block py-2.5 text-sm">{unitLabel(unit)}</span>}
         </DocumentField>
+        {pieces && <DocumentField label="Вес одной штуки">
+          <div className="poster-number-unit w-[136px]">
+            <input aria-label="Вес одной штуки, г" aria-invalid={pieceWeightGrams === undefined || undefined}
+              aria-describedby={pieceWeightGrams === undefined ? pieceWeightErrorId : undefined}
+              className="input min-w-0 w-full" inputMode="decimal" maxLength={15} placeholder="—"
+              value={pieceWeight} onChange={(event) => setPieceWeight(event.target.value)} />
+            <span>г</span>
+          </div>
+          {pieceWeightGrams === undefined && <span id={pieceWeightErrorId} className="mt-1 block text-xs text-danger">
+            Укажите положительный вес с точностью до трёх знаков после запятой.
+          </span>}
+        </DocumentField>}
+        {canRoundPieces && <DocumentField label="Списание со склада">
+          <Select ariaLabel="Списание со склада" className="h-10 w-[170px]"
+            value={roundPieceWriteoff ? 'round' : 'exact'} onChange={(value) => setRoundPieceWriteoff(value === 'round')}
+            options={[{ value: 'round', label: 'Округлять' }, { value: 'exact', label: 'Без округления' }]} />
+        </DocumentField>}
         <details className="poster-advanced">
           <summary>Дополнительно</summary>
           <div className="space-y-4 pt-5">
-            {PROCESSING_METHODS.map((method) => (
+            {!ingredientKind && <DocumentField label="Категория">
+              <input aria-label="Категория складской позиции" className="input w-full" list={categoriesId}
+                value={category} onChange={(event) => setCategory(event.target.value)} />
+              <datalist id={categoriesId}>{categories.map((entry) => <option key={entry} value={entry} />)}</datalist>
+            </DocumentField>}
+            {mass && PROCESSING_METHODS.map((method) => (
               <DocumentField key={method.value} label={lossLabels[method.value]}>
                 <div className="poster-number-unit w-[136px]">
                   <input
                     aria-label={lossLabels[method.value]}
                     className="input min-w-0 w-full"
                     type="number"
-                    min="0"
+                    min="-999.99"
                     max="99.99"
-                    step="any"
+                    step="0.01"
                     value={losses[method.value] ?? 0}
                     onChange={(e) => setLosses({ ...losses, [method.value]: Number(e.target.value) })}
                   />
@@ -201,14 +341,7 @@ function ItemForm({
                 </div>
               </DocumentField>
             ))}
-            <DocumentField label="Категория">
-              <input
-                aria-label="Категория ингредиента"
-                className="input w-full"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-              />
-            </DocumentField>
+            {mass && <p className="text-xs text-text-muted">Отрицательный процент обозначает увеличение веса после обработки.</p>}
             <DocumentField label="Минимальный остаток">
               <div className="poster-number-unit w-[220px]">
                 <input
@@ -254,6 +387,35 @@ function ItemForm({
             )}
           </div>
         </details>
+        {showOpening && <details ref={openingDetails} open={!compact} className="border-t border-border pt-4">
+          <summary className="cursor-pointer text-base font-semibold text-text-primary">Складской учёт</summary>
+          <div className="mt-3 space-y-4">
+          <p className="max-w-3xl text-sm text-text-secondary">
+            Если ингредиент уже есть в наличии, укажите количество, цену и склад. При сохранении будет проведена поставка.
+          </p>
+          {openingNotice && <p role="status" className="text-sm text-text-secondary">{openingNotice}</p>}
+          <DocumentField label="Количество в наличии">
+            <div className="poster-number-unit w-52 max-w-full">
+              <input aria-label="Количество в наличии" className="input" type="number" inputMode="decimal"
+                min="0.001" step="0.001" value={openingQuantity} onChange={(event) => setOpeningQuantity(event.target.value)} />
+              <span>{unitLabel(unit)}</span>
+            </div>
+          </DocumentField>
+          <DocumentField label={`Цена за ${unitLabel(unit)}`}>
+            <div className="poster-number-unit w-52 max-w-full">
+              <input aria-label={`Цена за ${unitLabel(unit)}`} className="input" type="number" inputMode="decimal"
+                min="0" step="any" value={openingPrice} onChange={(event) => setOpeningPrice(event.target.value)} />
+              <span>с</span>
+            </div>
+          </DocumentField>
+          <DocumentField label="Склад">
+            <Select ariaLabel="Склад начальной поставки" className="h-10 w-52 max-w-full" value={openingWarehouse}
+              onChange={setWarehouseId} disabled={pending || !warehouses.length}
+              options={warehouses.map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))} />
+          </DocumentField>
+          {locations.isError && <p role="alert" className="text-sm text-danger">{apiError(locations.error)}</p>}
+          </div>
+        </details>}
       </fieldset>
       {item && (
         <details className="poster-advanced mt-5">
@@ -296,11 +458,7 @@ function ItemForm({
                   : `${money(item.lastPurchasePrice)} / ${item.unit}`}
               </p>
             )}
-            {!!item.usedInDishes?.length && (
-              <p className="mt-3 text-sm text-text-secondary">
-                Используется в меню: {item.usedInDishes.map((dish) => dish.name).join(', ')}
-              </p>
-            )}
+            <div className="mt-5"><IngredientUsageTable item={item} /></div>
             <div className="poster-row-actions mt-3">
               {onHistory && can('actions.warehouseReports') && costs && (
                 <button type="button" onClick={() => onHistory(item.id)}>
@@ -321,22 +479,18 @@ function ItemForm({
           {error}
         </p>
       )}
-      {editable && (
-        <DocumentFooter>
-          <button
-            type="submit"
-            form={formId}
-            className="btn-primary btn-md"
-            disabled={pending || !name.trim()}
-          >
-            {pending ? <Spinner /> : 'Сохранить'}
-          </button>
-          {compact && <button type="button" className="btn-ghost btn-md" onClick={onClose}>
-            Отмена
-          </button>}
-        </DocumentFooter>
-      )}
     </form>
+    </ItemFrame>
+    {creatingCategory && <NewIngredientCategory onClose={() => setCreatingCategory(false)} onSaved={setCategory} />}
+    {confirmDiscard && createPortal(<Modal open manageFocus title="Есть несохранённые изменения" onClose={() => setConfirmDiscard(false)}
+      footer={<div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className="btn-secondary btn-md" data-dialog-initial-focus
+          onClick={() => setConfirmDiscard(false)}>Продолжить редактирование</button>
+        <button type="button" className="btn-danger btn-md" onClick={() => { markSaved(); onClose(); }}>Выйти без сохранения</button>
+      </div>}>
+      <p className="text-sm text-text-secondary">Изменения в карточке ингредиента ещё не сохранены.</p>
+    </Modal>, document.body)}
+    </>
   );
 }
 

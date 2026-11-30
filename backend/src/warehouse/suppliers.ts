@@ -5,6 +5,7 @@ import { RequirePermission } from '../common/decorators/require-permission.decor
 import { Roles } from '../common/decorators/roles.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { getCafeId } from '../tenant/tenant-context';
+import { purchaseSettlement, purchaseSettlementTotals } from './purchase-settlement';
 
 function cafeId() {
   const value = getCafeId();
@@ -19,7 +20,7 @@ async function lockName(tx: Prisma.TransactionClient, tenant: string, name: stri
 /** Resolve once at document creation. The text remains an immutable supplier
  * snapshot even when the shared supplier card is renamed later. */
 export async function resolveWarehouseSupplier(tx: Prisma.TransactionClient, input: {
-  supplier?: string | null; supplierId?: string | null; required?: boolean;
+  supplier?: string | null; supplierId?: string | null;
 }) {
   const tenant = cafeId();
   if (input.supplierId) {
@@ -28,10 +29,7 @@ export async function resolveWarehouseSupplier(tx: Prisma.TransactionClient, inp
     return { supplierId: record.id, supplier: record.name };
   }
   const name = input.supplier?.trim();
-  if (!name) {
-    if (input.required) throw new BadRequestException('Укажите поставщика');
-    return { supplierId: null, supplier: null };
-  }
+  if (!name) return { supplierId: null, supplier: null };
   await lockName(tx, tenant, name);
   const candidates = await tx.warehouseSupplier.findMany({ where: { cafeId: tenant }, orderBy: { isActive: 'desc' }, select: { id: true, name: true, isActive: true } });
   const existing = candidates.find((entry) => entry.name.trim().toLowerCase() === name.toLowerCase());
@@ -60,8 +58,47 @@ export class WarehouseSuppliersService {
   constructor(private readonly prisma: PrismaService) {}
 
   list(includeInactive = false) {
-    return this.prisma.warehouseSupplier.findMany({ where: { cafeId: cafeId(), ...(includeInactive ? {} : { isActive: true }) },
-      orderBy: [{ isActive: 'desc' }, { name: 'asc' }] });
+    const tenant = cafeId();
+    return this.prisma.$transaction(async (db) => {
+      const [suppliers, purchases] = await Promise.all([
+        db.warehouseSupplier.findMany({ where: { cafeId: tenant, ...(includeInactive ? {} : { isActive: true }) },
+          orderBy: [{ isActive: 'desc' }, { name: 'asc' }] }),
+        db.purchase.groupBy({ where: { cafeId: tenant, status: 'completed' }, by: ['supplierId', 'supplier'], _count: { _all: true } }),
+      ]);
+      const idsByName = new Map(suppliers.map(({ id, name }) => [name.trim().toLocaleLowerCase('ru'), id]));
+      const counts = new Map<string, number>();
+      for (const purchase of purchases) {
+        const id = purchase.supplierId ?? idsByName.get(purchase.supplier.trim().toLocaleLowerCase('ru'));
+        if (id) counts.set(id, (counts.get(id) ?? 0) + purchase._count._all);
+      }
+      return suppliers.map((supplier) => ({ ...supplier, purchaseCount: counts.get(supplier.id) ?? 0 }));
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  async settlements() {
+    const tenant = cafeId();
+    return this.prisma.$transaction(async (db) => {
+      const [suppliers, completed] = await Promise.all([
+        db.warehouseSupplier.findMany({ where: { cafeId: tenant }, select: { id: true, name: true } }),
+        db.purchase.findMany({ where: { cafeId: tenant, status: 'completed' }, select: {
+          id: true, supplier: true, supplierId: true, status: true, totalAmount: true, settlementKnownAt: true, settlementOpeningPaid: true,
+        } }),
+      ]);
+      const idsByName = new Map(suppliers.map(({ id, name }) => [name.trim().toLocaleLowerCase('ru'), id]));
+      const totals = await purchaseSettlementTotals(db, completed);
+      const rows = new Map(suppliers.map(({ id }) => [id, { supplierId: id, purchaseTotal: new Prisma.Decimal(0),
+        knownDebt: new Prisma.Decimal(0), missingSettlementCount: 0 }]));
+      for (const purchase of completed) {
+        const supplierId = purchase.supplierId ?? idsByName.get(purchase.supplier.trim().toLocaleLowerCase('ru'));
+        const row = supplierId ? rows.get(supplierId) : undefined;
+        if (!row) continue;
+        const settlement = purchaseSettlement(purchase, totals.get(purchase.id));
+        row.purchaseTotal = row.purchaseTotal.add(purchase.totalAmount);
+        if (settlement.debtAmount == null) row.missingSettlementCount += 1;
+        else row.knownDebt = row.knownDebt.add(settlement.debtAmount);
+      }
+      return [...rows.values()].map((row) => ({ ...row, purchaseTotal: Number(row.purchaseTotal), knownDebt: Number(row.knownDebt) }));
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async save(dto: SupplierDto, id?: string) {
@@ -97,6 +134,8 @@ export class WarehouseSuppliersService {
 class WarehouseSuppliersController {
   constructor(private readonly suppliers: WarehouseSuppliersService) {}
   @Get() list(@Query('includeInactive') all?: string) { return this.suppliers.list(all === 'true'); }
+  @Get('settlements') @RequirePermission('actions.warehouseCosts')
+  settlements() { return this.suppliers.settlements(); }
   @Post() @RequirePermission('actions.warehouseSettings')
   create(@Body() dto: SupplierDto) { return this.suppliers.save(dto); }
   @Patch(':id') @RequirePermission('actions.warehouseSettings')

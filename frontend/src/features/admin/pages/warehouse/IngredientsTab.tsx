@@ -2,12 +2,14 @@ import { Fragment, useId, useState, type ReactNode } from 'react';
 import { Select } from '@/components/Select';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api, apiError } from '@/lib/api';
+import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { useAuth } from '@/store/auth';
-import { PROCESSING_METHODS, useIngredients, type Ingredient } from './api';
+import { PROCESSING_METHODS, qty, useBalances, useIngredientCategories, useIngredientMutations, useIngredients, type Ingredient } from './api';
 import { QueryState } from './WarehouseUi';
 import { usePageFilter, usePageFilters } from './workspace-route';
+import { WarehouseFilters } from './WarehouseFilters';
 import { useWarehousePolicy } from './settings-api';
-import { UNIT_OPTIONS, unitLabel } from './units';
+import { UNIT_OPTIONS, unitConversionFactor } from './units';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { BalanceSupplies } from './BalanceSupplies';
@@ -15,6 +17,16 @@ import { balanceMoney, balanceQuantity, balanceValue } from './balance-format';
 import { CatalogueUsage, PreparationComposition } from './CatalogueDetails';
 import { WarehouseMultiFilter, warehouseMultiFilterValues } from './WarehouseMultiFilter';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './WarehouseColumnSettings';
+import { RecipeExportButton } from './RecipeExportButton';
+import { printReport, exportCsv } from '@/lib/report-output';
+import { IngredientImportButton } from './IngredientImportButton';
+import { PreparationCost } from './PreparationCost';
+import { IconExport, IconPrinter } from '../../components/icons';
+import { ColumnButton } from '../../components/ColumnControl';
+import { RowIconButton } from '../../components/RowIconButton';
+import { RowActionMenu } from '../../components/RowActionMenu';
+import { NewIngredientCategory } from './NewIngredientCategory';
+import { RemoveDirectoryEntry } from './RemoveDirectoryEntry';
 
 const balanceColumns = {
   name: { label: 'Название', width: 210 },
@@ -24,6 +36,8 @@ const balanceColumns = {
   stock: { label: 'Остатки', width: 125, numeric: true },
   unit: { label: 'Ед. измерения', width: 130, optional: true },
   cost: { label: 'Себестоимость', width: 150, numeric: true, costs: true },
+  lastPurchasePrice: { label: 'Себестоимость последней поставки', width: 180, numeric: true, costs: true, optional: true },
+  retailValue: { label: 'Сумма по ценам реализации', width: 175, numeric: true, costs: true, optional: true },
   total: { label: 'Сумма', width: 120, numeric: true, costs: true },
   limit: { label: 'Лимит', width: 125, numeric: true },
 } satisfies Record<string, { label: string; width: number; numeric?: boolean; costs?: boolean; optional?: boolean }>;
@@ -33,9 +47,26 @@ function columnSpec(key: BalanceColumn): { label: string; width: number; numeric
   return balanceColumns[key];
 }
 
+const ingredientColumns = {
+  name: { label: 'Название', width: 160 },
+  category: { label: 'Категория', width: 110 },
+  unit: { label: 'Ед. измерения', width: 105 },
+  pieceWeight: { label: 'Вес штуки', width: 125, numeric: true, optional: true },
+  losses: { label: 'Потери', width: 145 },
+  stock: { label: 'Остатки на складах', width: 150, numeric: true },
+  cost: { label: 'Себестоимость', width: 115, numeric: true, costs: true },
+  total: { label: 'Сумма остатков', width: 115, numeric: true, costs: true },
+} satisfies Record<string, { label: string; width: number; numeric?: boolean; costs?: boolean; optional?: boolean }>;
+type IngredientColumn = keyof typeof ingredientColumns;
+
+function ingredientColumnSpec(key: IngredientColumn): { label: string; width: number; numeric?: boolean; costs?: boolean; optional?: boolean } {
+  return ingredientColumns[key];
+}
+
 export type StockFilter = '' | 'low' | 'empty';
 export function IngredientsTab({
   warehouseId,
+  warehouseIds,
   warehouseName,
   filter,
   onFilter,
@@ -47,6 +78,7 @@ export function IngredientsTab({
   filters,
 }: {
   warehouseId?: string;
+  warehouseIds?: string;
   warehouseName?: string;
   filter: StockFilter;
   onFilter: (value: StockFilter) => void;
@@ -57,7 +89,7 @@ export function IngredientsTab({
   catalogue?: false | 'ingredients' | 'preparations';
   filters?: ReactNode;
 }) {
-  const { can, effectiveRole } = usePermissions();
+  const { can, canEditSection, effectiveRole } = usePermissions();
   const userId = useAuth((state) => state.user?.id);
   const costs = can('actions.warehouseCosts');
   const canExport = (effectiveRole === 'OWNER' || effectiveRole === 'ADMIN') && costs && can('actions.exportReports');
@@ -67,7 +99,11 @@ export function IngredientsTab({
     try { return localStorage.getItem(columnStorageKey) ?? ''; }
     catch { return ''; }
   });
-  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [columnsOpen, setColumnsOpen] = useState<HTMLButtonElement | null>(null);
+  const [creatingCategory, setCreatingCategory] = useState(false);
+  const [removing, setRemoving] = useState<Ingredient | null>(null);
+  const { remove } = useIngredientMutations();
+  const categoryQuery = useIngredientCategories(catalogue === 'ingredients');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
   const columnOptions = (Object.keys(balanceColumns) as BalanceColumn[]).filter((key) => costs || !columnSpec(key).costs);
@@ -76,50 +112,78 @@ export function IngredientsTab({
   const dataColumns = columns.slice(1);
   const suppliesVisible = can('actions.warehouseReports') && costs;
   const preparedCatalogue = catalogue === 'preparations';
-  const [expanded, setExpanded] = usePageFilter('balanceExpanded');
+  const prepLabels: Record<string, string> = { name: 'Название', output: 'Выход', cost: 'Себестоимость' };
+  const prepAvailable = costs ? ['name', 'output', 'cost'] : ['name', 'output'];
+  const [prepPreference, savePrepColumns] = useColumnPreference('menu-preparations');
+  const prepColumns = visibleWarehouseColumns(prepPreference, prepAvailable);
+  const canExportPreparations = preparedCatalogue && can('sections.menu') && can('actions.exportReports');
+  const [ingredientColumnPreference, saveIngredientColumns] = useColumnPreference('menu-ingredients');
+  const [ingredientColumnsOpen, setIngredientColumnsOpen] = useState<HTMLButtonElement | null>(null);
+  const ingredientOptions = (Object.keys(ingredientColumns) as IngredientColumn[]).filter((key) => costs || !ingredientColumnSpec(key).costs);
+  const ingredientDefaults = ingredientOptions.filter((key) => !ingredientColumnSpec(key).optional);
+  const selectedIngredientColumns = ingredientColumnPreference
+    ? visibleWarehouseColumns(ingredientColumnPreference, ingredientOptions) : ingredientDefaults;
+  const ingredientDataColumns = selectedIngredientColumns.slice(1);
+  const catalogueColumnCount = (preparedCatalogue ? prepColumns.length : selectedIngredientColumns.length) + 1;
+  const [balanceFilters, updateBalanceFilters] = usePageFilters({ search: '', kind: '', category: '', unit: '', stockFilter: '',
+    warehouse: '', balanceWarehouses: '', balancePage: '1', balanceExpanded: '', balanceSort: 'asc' });
+  const { search, kind, category, unit, balanceExpanded: expanded, balanceSort: sort } = balanceFilters;
+  function setBalanceFilter(patch: Partial<typeof balanceFilters>) {
+    updateBalanceFilters({ ...patch, balancePage: '1', balanceExpanded: '' });
+  }
+  const setExpanded = (value: string) => updateBalanceFilters({ balanceExpanded: value });
   const [catalogueExpanded, setCatalogueExpanded] = usePageFilter('catalogueExpanded');
-  const catalogueDetail = catalogueExpanded.startsWith('composition:')
-    ? { id: catalogueExpanded.slice('composition:'.length), kind: 'composition' as const }
-    : catalogueExpanded.startsWith('usage:')
-      ? { id: catalogueExpanded.slice('usage:'.length), kind: 'usage' as const }
-      : null;
+  const catalogueDetailsOpen = new Map(catalogueExpanded.split(',').flatMap((entry) => {
+    const divider = entry.indexOf(':');
+    const kind = entry.slice(0, divider), id = entry.slice(divider + 1);
+    return id && (kind === 'composition' || kind === 'usage') ? [[id, kind] as const] : [];
+  }));
   const detailId = useId();
-  const [search, setSearch] = usePageFilter('search');
-  const [kind, setKind] = usePageFilter('kind');
-  const [category, setCategory] = usePageFilter('category');
-  const [unit, setUnit] = usePageFilter('unit');
-  const [sort, setSort] = usePageFilter('balanceSort', 'asc');
   const [catalogueSort, setCatalogueSort] = usePageFilter('nameSort', 'asc');
-  const [, updateBalanceFilters] = usePageFilters({ search: '', kind: '', category: '', unit: '', stockFilter: '', warehouse: '' });
   const balanceKinds = warehouseMultiFilterValues(kind);
   const balanceCategories = warehouseMultiFilterValues(category);
   const policy = useWarehousePolicy();
   const production = policy.data?.warehouseProductionEnabled || policy.data?.productionInUse;
-  const query = useIngredients('', warehouseId);
-  const catalogueRows = (query.data ?? []).filter((item) =>
+  const searchText = search.trim().toLocaleLowerCase();
+  const params = new URLSearchParams({ columns: columns.join(','), sort: sort === 'desc' ? 'desc' : 'asc' });
+  if (warehouseId) params.set('warehouseId', warehouseId);
+  if (warehouseIds) params.set('warehouseIds', warehouseIds);
+  if (searchText) params.set('search', search.trim().slice(0, 160));
+  if (unit) params.set('unit', unit);
+  if (filter === 'low' || filter === 'empty') params.set('stockFilter', filter);
+  balanceKinds.forEach((value) => params.append('kinds', value));
+  balanceCategories.forEach((value) => params.append('categories', value));
+  const pageSize = 50;
+  const requestedPage = Number(balanceFilters.balancePage);
+  const balances = useBalances(new URLSearchParams([...params, ['page', String(
+    Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 1000000) : 1)], ['pageSize', String(pageSize)]]), !catalogue);
+  const catalogueQuery = useIngredients('', warehouseId, !!catalogue);
+  const query = catalogue ? catalogueQuery : balances;
+  const catalogueRows = (catalogueQuery.data ?? []).filter((item) =>
     preparedCatalogue
       ? item.isPrepared
       : catalogue === 'ingredients'
         ? !item.isPrepared && item.kind !== 'goods' && item.kind !== 'beverage'
         : true,
   );
-  const searchText = search.trim().toLocaleLowerCase();
-  const rows = catalogueRows.filter(
+  const rows = catalogue ? catalogueRows.filter(
     (item) =>
       (!searchText ||
         [item.name, item.category].some((value) =>
           value?.toLocaleLowerCase().includes(searchText),
         )) &&
-      (catalogue || !balanceKinds.length || balanceKinds.includes(balanceKind(item)) || balanceKinds.includes(item.kind ?? '')) &&
-      (catalogue ? !category || item.category === category : !balanceCategories.length || balanceCategories.includes(item.category ?? '')) &&
+      (!category || item.category === category) &&
       (!unit || item.displayUnit === unit) &&
       (preparedCatalogue || !filter || (filter === 'empty' ? item.stock <= 0 : item.isLow && item.stock > 0)),
-  );
-  if (!catalogue) rows.sort((a, b) => a.name.localeCompare(b.name, 'ru') * (sort === 'desc' ? -1 : 1));
-  else rows.sort((a, b) => a.name.localeCompare(b.name, 'ru') * (catalogueSort === 'desc' ? -1 : 1));
-  const categories = [
-    ...new Set(catalogueRows.flatMap((item) => (item.category ? [item.category] : []))),
-  ].sort();
+  ).sort((a, b) => a.name.localeCompare(b.name, 'ru') * (catalogueSort === 'desc' ? -1 : 1)) : balances.data?.rows ?? [];
+  const categories = catalogue ? [...new Set([
+    ...(categoryQuery.data ?? []).map(({ name }) => name),
+    ...catalogueRows.flatMap((item) => item.category ? [item.category] : []),
+  ])].sort((a, b) => a.localeCompare(b, 'ru'))
+    : balances.data?.categories ?? [];
+  const totalRows = balances.data?.totalRows ?? 0;
+  const page = balances.data?.page ?? 1;
+  const lastPage = Math.ceil(totalRows / pageSize);
   const virtual = (item: Ingredient) => !!item.isPrepared && item.preparationMode === 'virtual';
   const unitCost = (item: Ingredient) => (virtual(item) ? (item.recipeUnitCost ?? null) : item.avgCost);
   const listCost = (item: Ingredient) =>
@@ -129,51 +193,57 @@ export function IngredientsTab({
   const amount = balanceMoney;
   const stock = (item: Ingredient) => (virtual(item) ? 'По рецепту' : quantity(item.stock, item));
   const kindLabel = (item: Ingredient) =>
-    item.isPrepared ? 'Полуфабрикат' : ['goods', 'beverage'].includes(item.kind ?? '') ? 'Товар' : 'Ингредиент';
+    item.kind === 'prepared_dish' ? 'Готовое блюдо' : item.isPrepared ? 'Полуфабрикат' : ['goods', 'beverage'].includes(item.kind ?? '') ? 'Товар' : 'Ингредиент';
   const includeUnit = !columns.includes('unit');
   const threshold = (item: Ingredient) => virtual(item) ? '—'
     : item.lowStockThreshold.toLocaleString('ru-RU', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
       + (includeUnit ? ` ${item.unit}` : '');
   const output = (item: Ingredient) =>
     item.recipeOutputQuantity != null && item.recipeOutputUnit
-      ? balanceQuantity(item.recipeOutputQuantity, unitLabel(item.recipeOutputUnit))
+      ? balanceQuantity(item.recipeOutputQuantity * (unitConversionFactor(item.recipeOutputUnit, item.displayUnit) ?? 1), item.unit, item.unitType)
       : 'Не задан';
   const valuedRows = rows.filter((item) => !virtual(item));
-  const total = valuedRows.reduce((sum, item) => sum + (balanceValue(item) ?? 0), 0);
-  const unknown = valuedRows.some((item) => item.avgCost == null && item.stock !== 0);
-  const toggleCatalogue = (id: string, kind: 'usage' | 'composition') =>
-    setCatalogueExpanded(catalogueDetail?.id === id && catalogueDetail.kind === kind ? '' : `${kind}:${id}`);
+  const total = catalogue ? valuedRows.reduce((sum, item) => sum + (balanceValue(item) ?? 0), 0) : balances.data?.stockValue ?? 0;
+  const unknown = catalogue ? valuedRows.some((item) => item.avgCost == null && item.stockBase !== 0) : !!balances.data?.incompleteStockValue;
+  const toggleCatalogue = (id: string, kind: 'usage' | 'composition') => {
+    const next = new Map(catalogueDetailsOpen);
+    if (next.get(id) === kind) next.delete(id); else next.set(id, kind);
+    setCatalogueExpanded([...next].map(([id, kind]) => `${kind}:${id}`).join(','));
+  };
   const catalogueDetails = (item: Ingredient) => (
-    <div className="poster-catalogue-detail" role="region" aria-label={`${catalogueDetail?.kind === 'composition' ? 'Состав' : 'Использование'}: ${item.name}`}>
-      {catalogueDetail?.kind === 'composition'
+    <div className="poster-catalogue-detail" role="region" aria-label={`${catalogueDetailsOpen.get(item.id) === 'composition' ? 'Состав' : 'Использование'}: ${item.name}`}>
+      {catalogueDetailsOpen.get(item.id) === 'composition'
         ? <PreparationComposition id={item.id} warehouseId={warehouseId} />
         : <CatalogueUsage id={item.id} prepared={preparedCatalogue} />}
     </div>
   );
+  const canEditItem = can(preparedCatalogue ? 'actions.warehouseRecipes' : 'actions.warehouseSettings');
+  const manageIngredients = catalogue === 'ingredients' && canEditItem && canEditSection('warehouse') && canEditSection('menu');
   const actions = (item: Ingredient) => (
     <div className={`poster-row-actions ${catalogue ? 'justify-end' : 'poster-balance-actions'}`}>
-      {catalogue && (
+      {preparedCatalogue ? (
         <button type="button"
-          aria-label={`${preparedCatalogue ? 'Состав' : 'Детали'}: ${item.name}`}
-          aria-expanded={catalogueDetail?.id === item.id && catalogueDetail.kind === (preparedCatalogue ? 'composition' : 'usage')}
-          onClick={() => toggleCatalogue(item.id, preparedCatalogue ? 'composition' : 'usage')}>
-          {preparedCatalogue ? 'Состав' : 'Детали'}
+          aria-label={`Состав: ${item.name}`}
+          aria-expanded={catalogueDetailsOpen.get(item.id) === 'composition'}
+          onClick={() => toggleCatalogue(item.id, 'composition')}>
+          Состав
         </button>
+      ) : catalogue && (
+        <RowIconButton icon="details" label={`Детали: ${item.name}`}
+          expanded={catalogueDetailsOpen.get(item.id) === 'usage'} onClick={() => toggleCatalogue(item.id, 'usage')} />
       )}
       {!catalogue && can('actions.warehouseReports') && costs && (
         <button type="button" onClick={() => onHistory(item.id)}>
           История
         </button>
       )}
-      <button type="button" onClick={() => onOpen(item)}>
-        {preparedCatalogue
-          ? can('actions.warehouseRecipes')
-            ? catalogue ? 'Ред.' : 'Изменить'
-            : 'Открыть'
-          : can('actions.warehouseSettings')
-            ? catalogue ? 'Ред.' : 'Изменить'
-            : 'Открыть'}
-      </button>
+      {catalogue && canEditItem ? (
+        <RowIconButton icon="edit" label={`Редактировать: ${item.name}`} onClick={() => onOpen(item)} />
+      ) : (
+        <button type="button" onClick={() => onOpen(item)}>{canEditItem ? 'Изменить' : 'Открыть'}</button>
+      )}
+      {manageIngredients && <RowActionMenu label={item.name} action="Удалить"
+        onAction={() => { remove.reset(); setRemoving(item); }} />}
       {production &&
         item.isPrepared &&
         item.preparationMode !== 'virtual' &&
@@ -190,9 +260,10 @@ export function IngredientsTab({
         <>
           <div className="poster-balance-detail-heading"><h3>Поставки</h3>{actions(item)}</div>
           <BalanceSupplies
-            key={`${warehouseId ?? 'all'}:${item.id}`}
+            key={`${warehouseId ?? warehouseIds ?? 'all'}:${item.id}`}
             ingredientId={item.id}
             warehouseId={warehouseId}
+            warehouseIds={warehouseIds}
             unitType={item.unitType}
           />
         </>
@@ -216,6 +287,16 @@ export function IngredientsTab({
       <span className="truncate">{item.name}</span>
     </button>
   );
+  const unitFilter = <Select ariaLabel="Единица измерения" className="poster-filter max-w-52" value={unit}
+    onChange={(value) => setBalanceFilter({ unit: value })}
+    options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]} />;
+  const stockSelect = <Select ariaLabel="Остатки" className={catalogue ? 'w-full' : 'poster-filter max-w-52'} value={filter}
+    onChange={(value) => catalogue ? onFilter(value as StockFilter) : setBalanceFilter({ stockFilter: value })}
+    options={[
+      { value: '', label: 'Все остатки' },
+      { value: 'low', label: 'Ниже лимита' },
+      { value: 'empty', label: 'Закончилось' },
+    ]} />;
   const filtered = !!(
     searchText ||
     category ||
@@ -223,9 +304,45 @@ export function IngredientsTab({
     (!catalogue && kind) ||
     (!preparedCatalogue && filter)
   );
-  const canCreate = preparedCatalogue ? can('actions.warehouseRecipes') : can('actions.warehouseReceive');
-  const showTotal = !preparedCatalogue && costs && rows.length > 0 && (catalogue || columns.includes('total'));
+  const canCreate = (!catalogue || canEditSection('menu')) && canEditSection('warehouse') &&
+    (preparedCatalogue ? can('actions.warehouseRecipes') : can('actions.warehouseReceive'));
+  const guideKey = 'edu-preparation-guide:' + (userId ?? '');
+  const [hiddenGuide, setHiddenGuide] = useState(() => {
+    try { return localStorage.getItem(guideKey) === 'hidden' ? guideKey : ''; } catch { return ''; }
+  });
+  const showGuide = preparedCatalogue && catalogueQuery.isSuccess && catalogueRows.length === 0 && hiddenGuide !== guideKey;
+  function hideGuide() {
+    setHiddenGuide(guideKey);
+    try { localStorage.setItem(guideKey, 'hidden'); } catch { /* Keep hidden in this session. */ }
+  }
+  const showTotal = !preparedCatalogue && costs && rows.length > 0 &&
+    (catalogue ? selectedIngredientColumns.includes('total') : columns.includes('total'));
   const totalLabel = unknown ? 'Известная стоимость' : catalogue ? 'Итого' : 'Всего';
+  function ingredientCell(item: Ingredient, key: IngredientColumn): ReactNode {
+    switch (key) {
+      case 'name': return item.name;
+      case 'category': return item.category || 'Без категории';
+      case 'unit': return item.unit;
+      case 'pieceWeight': return item.unitType === 'count' && item.pieceWeightGrams != null
+        ? qty(item.pieceWeightGrams, 'г') : '—';
+      case 'losses': return item.unitType === 'mass' ? <div className="flex flex-wrap justify-between gap-x-2 text-xs">
+        {PROCESSING_METHODS.map((method) => {
+          const loss = item.processingLosses?.[method.value] ?? 0;
+          const label = `${method.label}: ${loss}%`;
+          return <span key={method.value} title={label} aria-label={label}>{loss}%</span>;
+        })}
+      </div> : <span className="block md:text-center">—</span>;
+      case 'stock': return stock(item);
+      case 'cost': {
+        const value = listCost(item);
+        return value == null ? '—' : amount(value);
+      }
+      case 'total': {
+        const value = balanceValue(item);
+        return value == null ? '—' : amount(value);
+      }
+    }
+  }
   function balanceCell(item: Ingredient, key: BalanceColumn) {
     switch (key) {
       case 'warehouse': return warehouseName || 'Все склады';
@@ -233,8 +350,10 @@ export function IngredientsTab({
       case 'category': return item.category || '—';
       case 'stock': return virtual(item) ? 'По рецепту' : balanceQuantity(item.stock, item.unit, item.unitType, includeUnit);
       case 'unit': return item.unit;
-      case 'cost': return unitCost(item) == null ? '—' : amount(unitCost(item)!);
-      case 'total': return virtual(item) || balanceValue(item) == null ? '—' : amount(balanceValue(item)!);
+      case 'cost': return unitCost(item) == null ? 'Не рассчитана' : amount(unitCost(item)!);
+      case 'lastPurchasePrice': return item.lastPurchasePrice == null ? '—' : amount(item.lastPurchasePrice);
+      case 'retailValue': return item.retailValue == null ? '—' : amount(item.retailValue);
+      case 'total': return virtual(item) ? '—' : item.stockValue == null ? 'Не рассчитана' : amount(item.stockValue);
       case 'limit': return threshold(item);
       default: return item.name;
     }
@@ -245,13 +364,6 @@ export function IngredientsTab({
     setExporting(true);
     setExportError('');
     try {
-      const params = new URLSearchParams({ columns: columns.join(','), sort: sort === 'desc' ? 'desc' : 'asc' });
-      if (warehouseId) params.set('warehouseId', warehouseId);
-      if (searchText) params.set('search', search.trim());
-      if (unit) params.set('unit', unit);
-      if (filter) params.set('stockFilter', filter);
-      balanceKinds.forEach((value) => params.append('kinds', value));
-      balanceCategories.forEach((value) => params.append('categories', value));
       const response = await api.get<Blob>(`/admin/warehouse/ingredients/export.xlsx?${params}`, { responseType: 'blob' });
       const downloadUrl = URL.createObjectURL(response.data);
       const link = document.createElement('a');
@@ -264,6 +376,18 @@ export function IngredientsTab({
     } finally {
       setExporting(false);
     }
+  }
+
+  function reportCatalogue(print: boolean) {
+    const title = preparedCatalogue ? 'Полуфабрикаты' : 'Ингредиенты';
+    const headings = preparedCatalogue ? prepColumns.map((key) => prepLabels[key]) : selectedIngredientColumns.map((key) => ingredientColumnSpec(key).label);
+    const data = rows.map((item) => preparedCatalogue ? prepColumns.map((key) => key === 'name' ? item.name : key === 'output' ? output(item)
+      : listCost(item) == null ? '—' : amount(listCost(item)!)) : selectedIngredientColumns.map((key) => key === 'losses'
+        ? item.unitType === 'mass' ? PROCESSING_METHODS.map(({ value, label }) => `${label} ${item.processingLosses?.[value] ?? 0}%`).join(', ') : '—'
+        : key === 'category' && !print ? item.category ?? '' : String(ingredientCell(item, key))));
+    if (print) {
+      if (!printReport(title, '', headings, data)) setExportError('Разрешите открытие окна печати в браузере.');
+    } else exportCsv(title, headings, data);
   }
 
   const emptyState = (
@@ -293,14 +417,55 @@ export function IngredientsTab({
   return (
     <div className={catalogue ? undefined : 'poster-balance-surface'}>
       {catalogue && <WorkspaceHeaderCount count={query.data ? catalogueRows.length : undefined} />}
+      {catalogue && <WorkspaceHeaderActions>
+        <div className="catalogue-header-actions">
+          <ColumnButton expanded={!!ingredientColumnsOpen} onClick={(event) => setIngredientColumnsOpen(ingredientColumnsOpen ? null : event.currentTarget)} />
+          {canExportPreparations && <RecipeExportButton kind="preparations" ids={rows.map(({ id }) => id)} pending={!catalogueQuery.isSuccess} />}
+          {!preparedCatalogue && can('actions.exportReports') && <button type="button" className="workspace-tool" disabled={!query.isSuccess}
+            title="Экспорт CSV" onClick={() => reportCatalogue(false)}><IconExport /><span className="catalogue-action-label">Экспорт</span></button>}
+          {!preparedCatalogue && canCreate && <IngredientImportButton />}
+          <button type="button" className="workspace-tool" title="Печать" disabled={!query.isSuccess} onClick={() => reportCatalogue(true)}>
+            <IconPrinter /><span className="catalogue-action-label">Печать</span></button>
+          {manageIngredients && <button type="button" className="workspace-tool"
+            onClick={() => setCreatingCategory(true)}>Добавить категорию</button>}
+          {canCreate && <button type="button" className="catalogue-add" onClick={onCreate}>Добавить</button>}
+        </div>
+      </WorkspaceHeaderActions>}
+      {creatingCategory && <NewIngredientCategory onClose={() => setCreatingCategory(false)} />}
+      {removing && <RemoveDirectoryEntry title="Удалить ингредиент?" pending={remove.isPending} error={remove.error}
+        onClose={() => setRemoving(null)} onRemove={() => remove.mutate(removing.id, {
+          onSuccess: () => setRemoving(null),
+        })}>
+        Ингредиент «{removing.name}» исчезнет из справочника. Существующие техкарты и складская история сохранятся.
+      </RemoveDirectoryEntry>}
+      {showGuide && <aside className="preparation-guide" aria-label="О полуфабрикатах">
+        <span className="preparation-guide-symbol" aria-hidden="true">🥟</span>
+        <div>
+          <h2>{canCreate ? <button type="button" onClick={onCreate}>Добавьте полуфабрикат</button> : 'Полуфабрикаты'}</h2>
+          <p>Объедините ингредиенты в заготовку и добавляйте её в состав блюд. Например, один раз укажите состав теста и используйте его в техкартах булочек и круассанов.</p>
+        </div>
+        <button type="button" className="preparation-guide-close" aria-label="Скрыть подсказку о полуфабрикатах" title="Скрыть подсказку"
+          onClick={hideGuide}>×</button>
+      </aside>}
+      {catalogue && exportError && <p role="alert" className="py-2 text-sm text-danger">{exportError}</p>}
+      {preparedCatalogue && ingredientColumnsOpen && <WarehouseColumnSettings anchor={ingredientColumnsOpen} columns={prepColumns} defaults={prepAvailable}
+        label={(key) => prepLabels[key]} onClose={() => setIngredientColumnsOpen(null)}
+        onChange={(selection) => { savePrepColumns(selection.join(',')); }} />}
+      {catalogue === 'ingredients' && ingredientColumnsOpen && <WarehouseColumnSettings anchor={ingredientColumnsOpen} columns={selectedIngredientColumns} defaults={ingredientOptions}
+        resetColumns={ingredientDefaults} label={(key) => ingredientColumnSpec(key).label}
+        onClose={() => setIngredientColumnsOpen(null)} onChange={(selection) => {
+          const value = selection.join(',');
+          saveIngredientColumns(value === ingredientDefaults.join(',') ? '' : value);
+        }} />}
       {!catalogue && <>
-        {canExport && <WorkspaceHeaderActions>
-          <button type="button" className="supply-header-action" disabled={exporting || !query.isSuccess}
-            onClick={() => void exportBalances()}>{exporting ? 'Выгрузка…' : 'Экспорт'}</button>
-        </WorkspaceHeaderActions>}
-        {columnsOpen && <WarehouseColumnSettings columns={columns} defaults={columnOptions} resetColumns={defaultColumns}
-          label={(key) => columnSpec(key).label} onClose={() => setColumnsOpen(false)}
-          onApply={(selection) => {
+        <WorkspaceHeaderActions>
+          <ColumnButton expanded={!!columnsOpen} onClick={(event) => setColumnsOpen(columnsOpen ? null : event.currentTarget)} />
+          {canExport && <button type="button" className="workspace-tool" disabled={exporting || !query.isSuccess}
+            onClick={() => void exportBalances()}><IconExport />{exporting ? 'Выгрузка…' : 'Экспорт'}</button>}
+        </WorkspaceHeaderActions>
+        {columnsOpen && <WarehouseColumnSettings anchor={columnsOpen} columns={columns} defaults={columnOptions} resetColumns={defaultColumns}
+          label={(key) => columnSpec(key).label} onClose={() => setColumnsOpen(null)}
+          onChange={(selection) => {
             const selected = selection.join(',');
             const value = selected === defaultColumns.join(',') ? '' : selected;
             setColumnFilter(value);
@@ -308,102 +473,56 @@ export function IngredientsTab({
               try { localStorage.setItem(columnStorageKey, value); }
               catch { /* The selection remains available in the open table. */ }
             }
-            setColumnsOpen(false);
           }} />}
         {exportError && <p role="alert" className="py-2 text-sm text-danger">{exportError}</p>}
       </>}
       <div className="poster-toolbar">
-        <WorkspaceSearch label="Поиск позиции" placeholder={catalogue ? 'Быстрый поиск' : 'Поиск...'} value={search} onChange={setSearch} />
-        {filters}
-        {catalogue && canCreate && <button type="button" className="btn-primary btn-md ml-auto" onClick={onCreate}>Добавить</button>}
-        {!catalogue && (
-          <WarehouseMultiFilter
-            label="Тип"
-            value={kind}
-            onChange={setKind}
-            options={[
-              { value: 'ingredient', label: 'Ингредиент' },
-              { value: 'goods', label: 'Товар' },
-              { value: 'preparation', label: 'Полуфабрикат' },
-            ]}
-          />
-        )}
-        {!preparedCatalogue && (
-          <>
-            {catalogue ? <Select
-              ariaLabel="Категория"
-              className="poster-filter w-40"
-              value={category}
-              onChange={setCategory}
+        {!catalogue && <WarehouseFilters view="balances" onClear={setBalanceFilter} filters={[
+          { key: 'warehouse', label: 'Склад', defaultVisible: true,
+            clear: warehouseId || warehouseIds ? { warehouse: '', balanceWarehouses: '' } : undefined, control: filters },
+          { key: 'kind', label: 'Тип', defaultVisible: true, clear: balanceKinds.length ? { kind: '' } : undefined,
+            control: <WarehouseMultiFilter label="Тип" value={kind} onChange={(value) => setBalanceFilter({ kind: value })}
               options={[
-                { value: '', label: 'Категория' },
-                ...categories.map((value) => ({ value, label: value })),
-              ]}
-            /> : <WarehouseMultiFilter label="Категория" value={category} onChange={setCategory} options={[
-              { value: '', label: 'Без категории' },
-              ...categories.map((value) => ({ value, label: value })),
-            ]} />}
-            {catalogue && <Select
-              ariaLabel="Единица измерения"
-              className="poster-filter w-40"
-              value={unit}
-              onChange={setUnit}
-              options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]}
-            />}
-          </>
-        )}
-        <details className="relative">
+                { value: 'ingredient', label: 'Ингредиент' },
+                { value: 'goods', label: 'Товар' },
+                { value: 'preparation', label: 'Полуфабрикат' },
+                { value: 'prepared_dish', label: 'Готовое блюдо' },
+              ]} /> },
+          { key: 'category', label: 'Категория', defaultVisible: true, clear: balanceCategories.length ? { category: '' } : undefined,
+            control: <WarehouseMultiFilter label="Категория" value={category} onChange={(value) => setBalanceFilter({ category: value })}
+              options={[{ value: '', label: 'Без категории' }, ...categories.map((value) => ({ value, label: value }))]} /> },
+          { key: 'unit', label: 'Единица измерения', clear: unit ? { unit: '' } : undefined, control: unitFilter },
+          { key: 'stock', label: 'Остаток', clear: filter ? { stockFilter: '' } : undefined, control: stockSelect },
+        ]} />}
+        <WorkspaceSearch label="Поиск позиции" placeholder={catalogue ? 'Быстрый поиск' : 'Поиск...'} value={search} onChange={(value) => setBalanceFilter({ search: value })} />
+        {catalogue && !preparedCatalogue && <>
+          <Select ariaLabel="Категория" className="poster-filter max-w-52" value={category}
+            onChange={(value) => setBalanceFilter({ category: value })}
+            options={[{ value: '', label: 'Категория' }, ...categories.map((value) => ({ value, label: value }))]} />
+          {unitFilter}
+        </>}
+        {catalogue && <details className="relative">
           <summary className="cursor-pointer list-none text-sm text-primary">
-            + Фильтр{filter || (!catalogue && unit) || (preparedCatalogue && category) ? ' •' : ''}
+            + Фильтр{filter || (preparedCatalogue && category) ? ' •' : ''}
           </summary>
           <div className="absolute left-0 top-full z-30 mt-2 w-60 space-y-3 border border-border bg-white p-3 shadow-md">
-            {preparedCatalogue && (
-              <Select
-                ariaLabel="Категория"
-                className="w-full"
-                value={category}
-                onChange={setCategory}
-                options={[
-                  { value: '', label: 'Все категории' },
-                  ...categories.map((value) => ({ value, label: value })),
-                ]}
-              />
-            )}
-            {!catalogue && (
-              <Select
-                ariaLabel="Единица измерения"
-                className="w-full"
-                value={unit}
-                onChange={setUnit}
-                options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]}
-              />
-            )}
-            {!preparedCatalogue && (
-              <Select
-                ariaLabel="Остатки"
-                className="w-full"
-                value={filter}
-                onChange={(value) => onFilter(value as StockFilter)}
-                options={[
-                  { value: '', label: 'Все остатки' },
-                  { value: 'low', label: 'Ниже лимита' },
-                  { value: 'empty', label: 'Закончилось' },
-                ]}
-              />
-            )}
+            {preparedCatalogue ? <Select ariaLabel="Категория" className="w-full" value={category}
+              onChange={(value) => setBalanceFilter({ category: value })}
+              options={[{ value: '', label: 'Все категории' }, ...categories.map((value) => ({ value, label: value }))]} />
+              : stockSelect}
           </div>
-        </details>
-        {!catalogue && (filtered || warehouseId) && <button type="button" className="poster-balance-reset"
-          onClick={() => updateBalanceFilters({ search: '', kind: '', category: '', unit: '', stockFilter: '', warehouse: '' })}>
+        </details>}
+        {!catalogue && (filtered || warehouseId || warehouseIds) && <button type="button" className="poster-balance-reset"
+          onClick={() => setBalanceFilter({ search: '', kind: '', category: '', unit: '', stockFilter: '', warehouse: '', balanceWarehouses: '' })}>
           Сбросить всё
         </button>}
-        {!catalogue && <button type="button" className="supply-header-action ml-auto shrink-0 print:hidden"
-          onClick={() => setColumnsOpen(true)}>Столбцы</button>}
       </div>
       <QueryState pending={query.isPending} error={query.error}>
         <div className="hidden overflow-x-auto md:block">
-          <table className={`poster-table w-full ${catalogue ? `poster-catalogue-table ${preparedCatalogue ? 'min-w-[680px]' : 'min-w-[1000px]'}` : 'poster-balance-table table-fixed'}`}
-            style={catalogue ? undefined : { minWidth: columns.reduce((width, key) => width + columnSpec(key).width, 0) }}>
+          <table className={`poster-table w-full ${catalogue ? `poster-catalogue-table ${preparedCatalogue ? 'min-w-[680px]' : ''}` : 'poster-balance-table table-fixed'}`}
+            style={preparedCatalogue ? undefined : { minWidth: catalogue === 'ingredients'
+              ? selectedIngredientColumns.reduce((width, key) => width + ingredientColumnSpec(key).width, manageIngredients ? 140 : 100)
+              : columns.reduce((width, key) => width + columnSpec(key).width, 0) }}>
             {!catalogue && (
               <colgroup>
                 {columns.map((key) => <col key={key} style={{ width: columnSpec(key).width }} />)}
@@ -421,33 +540,21 @@ export function IngredientsTab({
                     <button
                       type="button"
                       className="flex items-center gap-2"
-                      onClick={() => setSort(sort === 'desc' ? 'asc' : 'desc')}
+                      onClick={() => setBalanceFilter({ balanceSort: sort === 'desc' ? 'asc' : 'desc' })}
                     >
                       Название <span aria-hidden>{sort === 'desc' ? '↓' : '↑'}</span>
                     </button>
                   )}
                 </th>
                 {catalogue ? <>
-                {!preparedCatalogue && (
-                  <>
-                    <th>Категория</th>
-                    <th>Ед. измерения</th>
-                    {catalogue === 'ingredients' && <th className="text-center">Потери</th>}
-                  </>
-                )}
-                <th className="text-right">
-                  {preparedCatalogue ? 'Выход' : 'Остатки на складах'}
-                </th>
-                {costs && (
-                  <>
-                    <th className="text-right">Себестоимость</th>
-                    {!preparedCatalogue && (
-                      <th className="text-right">Сумма остатков</th>
-                    )}
-                  </>
-                )}
-                <th><span className="sr-only">Действия</span></th>
-                </> : dataColumns.map((key) => <th key={key} scope="col" className={columnSpec(key).numeric ? 'text-right' : undefined}>
+                  {preparedCatalogue ? <>
+                    {prepColumns.slice(1).map((key) => <th key={key} className="text-right">{prepLabels[key]}</th>)}
+                  </> : ingredientDataColumns.map((key) => <th key={key} scope="col" data-column={key}
+                    className={ingredientColumnSpec(key).numeric ? 'text-right' : key === 'losses' ? 'text-center' : undefined}>
+                    {ingredientColumnSpec(key).label}
+                  </th>)}
+                  <th><span className="sr-only">Действия</span></th>
+                </> : dataColumns.map((key) => <th key={key} scope="col" data-column={key} className={columnSpec(key).numeric ? 'text-right' : undefined}>
                   {columnSpec(key).label}
                 </th>)}
               </tr>
@@ -455,72 +562,37 @@ export function IngredientsTab({
             <tbody>
               {rows.map((item) => (
                 <Fragment key={item.id}>
-                <tr data-expanded={(catalogue ? catalogueDetail?.id === item.id : expanded === item.id) ? 'true' : undefined}>
+                <tr data-expanded={(catalogue ? catalogueDetailsOpen.has(item.id) : expanded === item.id) ? 'true' : undefined}>
                   <td>
                     {catalogue ? <button
                       type="button"
                       className={`text-left ${preparedCatalogue ? 'text-primary' : 'text-text-primary'}`}
                       title={preparedCatalogue ? 'Где используется полуфабрикат' : 'Остатки и использование ингредиента'}
-                      aria-expanded={catalogueDetail?.id === item.id && catalogueDetail.kind === 'usage'}
+                      aria-expanded={catalogueDetailsOpen.get(item.id) === 'usage'}
                       onClick={() => toggleCatalogue(item.id, 'usage')}
                     >
                       {item.name}
                     </button> : toggle(item, `${detailId}-desktop-${item.id}`)}
                   </td>
                   {catalogue ? <>
-                  {!preparedCatalogue && (
-                    <>
-                      <td title={item.category || undefined}>{item.category || 'Без категории'}</td>
-                      <td>{item.unit}</td>
-                      {catalogue === 'ingredients' && (
-                        <td>
-                          {item.unitType === 'mass' ||
-                          PROCESSING_METHODS.some(
-                            (method) => Number(item.processingLosses?.[method.value]) > 0,
-                          ) ? (
-                            <div className="flex justify-between gap-3 text-xs">
-                              {PROCESSING_METHODS.map((method) => (
-                                <span
-                                  key={method.value}
-                                  title={`${method.label}: ${item.processingLosses?.[method.value] ?? 0}%`}
-                                  aria-label={`${method.label}: ${item.processingLosses?.[method.value] ?? 0}%`}
-                                >
-                                  {item.processingLosses?.[method.value] ?? 0}%
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="block text-center">—</span>
-                          )}
-                        </td>
-                      )}
-                    </>
-                  )}
-                  <td className="text-right whitespace-nowrap">
-                    {preparedCatalogue ? output(item) : stock(item)}
-                  </td>
-                  {costs && (
-                    <>
-                      <td className="text-right whitespace-nowrap">
-                        {listCost(item) == null ? '—' : amount(listCost(item)!)}
-                      </td>
-                      {!preparedCatalogue && (
-                        <td className="text-right whitespace-nowrap">
-                          {!virtual(item) && balanceValue(item) != null ? amount(balanceValue(item)!) : '—'}
-                        </td>
-                      )}
-                    </>
-                  )}
-                  <td>{actions(item)}</td>
+                    {preparedCatalogue ? <>
+                      {prepColumns.slice(1).map((key) => <td key={key} className="text-right whitespace-nowrap">
+                        {key === 'output' ? output(item) : <PreparationCost value={listCost(item)} known={item.knownRecipeTotalCost} />}
+                      </td>)}
+                    </> : ingredientDataColumns.map((key) => <td key={key} data-column={key}
+                      className={ingredientColumnSpec(key).numeric ? 'text-right whitespace-nowrap tabular-nums' : undefined}>
+                      {ingredientCell(item, key)}
+                    </td>)}
+                    <td>{actions(item)}</td>
                   </> : dataColumns.map((key) => {
                     const value = balanceCell(item, key);
                     return <td key={key} className={columnSpec(key).numeric ? 'text-right whitespace-nowrap' : 'truncate'}
                       data-column={key} title={value}>{value}</td>;
                   })}
                 </tr>
-                {catalogue && catalogueDetail?.id === item.id && (
+                {catalogue && catalogueDetailsOpen.has(item.id) && (
                   <tr className="poster-catalogue-detail-row">
-                    <td colSpan={preparedCatalogue ? (costs ? 4 : 3) : (costs ? 8 : 6)}>
+                    <td colSpan={catalogueColumnCount}>
                       {catalogueDetails(item)}
                     </td>
                   </tr>
@@ -537,7 +609,7 @@ export function IngredientsTab({
               {!rows.length && (
                 <tr>
                   <td
-                    colSpan={!catalogue ? columns.length : preparedCatalogue ? (costs ? 4 : 3) : (costs ? 8 : 6)}
+                    colSpan={catalogue ? catalogueColumnCount : columns.length}
                     className="py-12 text-center text-text-muted"
                   >
                     {emptyState}
@@ -548,10 +620,10 @@ export function IngredientsTab({
             {showTotal && (
               <tfoot>
                 {catalogue ? <tr>
-                  <td colSpan={catalogue === 'ingredients' ? 6 : 5}>
-                    {totalLabel}
-                  </td>
-                  <td className="whitespace-nowrap text-right tabular-nums">{amount(total)}</td>
+                  <td>{totalLabel}</td>
+                  {ingredientDataColumns.map((key) => <td key={key} className="whitespace-nowrap text-right tabular-nums">
+                    {key === 'total' ? amount(total) : null}
+                  </td>)}
                   <td />
                 </tr> : <tr>
                   <td>{totalLabel}</td>
@@ -569,20 +641,23 @@ export function IngredientsTab({
               {catalogue ? <>
               <div className="flex items-start justify-between gap-3">
                 <button type="button" className="text-left text-sm text-primary"
-                  aria-expanded={catalogueDetail?.id === item.id && catalogueDetail.kind === 'usage'}
+                  aria-expanded={catalogueDetailsOpen.get(item.id) === 'usage'}
                   onClick={() => toggleCatalogue(item.id, 'usage')}>
                   {item.name}
                 </button>
-                {costs && (
+                {preparedCatalogue && prepColumns.includes('cost') && (
                   <span className="shrink-0 text-sm">
-                    {listCost(item) == null ? '—' : amount(listCost(item)!)}
+                    <PreparationCost value={listCost(item)} known={item.knownRecipeTotalCost} />
                   </span>
                 )}
               </div>
-              <div className="mt-1 flex justify-between gap-3 text-xs text-text-muted">
-                <span>{preparedCatalogue ? 'Выход' : item.category || 'Без категории'}</span>
-                <span>{preparedCatalogue ? output(item) : stock(item)}</span>
-              </div>
+              {preparedCatalogue ? prepColumns.includes('output') && <div className="mt-1 flex justify-between gap-3 text-xs text-text-muted">
+                <span>Выход</span><span>{output(item)}</span>
+              </div> : ingredientDataColumns.length > 0 && <dl className="poster-balance-mobile-values mt-2">
+                {ingredientDataColumns.map((key) => <div key={key}>
+                  <dt>{ingredientColumnSpec(key).label}</dt><dd>{ingredientCell(item, key)}</dd>
+                </div>)}
+              </dl>}
               </> : <>
                 {toggle(item, `${detailId}-mobile-${item.id}`)}
                 {dataColumns.length > 0 && <dl className="poster-balance-mobile-values mt-2">
@@ -590,7 +665,7 @@ export function IngredientsTab({
                 </dl>}
               </>}
               {catalogue ? <div className="mt-2">{actions(item)}</div> : expanded === item.id && details(item, `${detailId}-mobile-${item.id}`)}
-              {catalogue && catalogueDetail?.id === item.id && catalogueDetails(item)}
+              {catalogue && catalogueDetailsOpen.has(item.id) && catalogueDetails(item)}
             </article>
           ))}
           {!rows.length && emptyState}
@@ -604,13 +679,12 @@ export function IngredientsTab({
         {unknown && showTotal && (
           <p className="mt-2 text-xs text-text-muted">Стоимость части остатков неизвестна. Итог неполный.</p>
         )}
+        {!catalogue && lastPage > 1 && <nav aria-label="Страницы остатков" className="poster-balance-pagination">
+          <button type="button" disabled={page <= 1} onClick={() => updateBalanceFilters({ balancePage: String(page - 1), balanceExpanded: '' })}>Назад</button>
+          <span>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, totalRows)} из {totalRows}</span>
+          <button type="button" disabled={page >= lastPage} onClick={() => updateBalanceFilters({ balancePage: String(page + 1), balanceExpanded: '' })}>Вперёд</button>
+        </nav>}
       </QueryState>
     </div>
   );
-}
-
-function balanceKind(item: Ingredient) {
-  if (item.isPrepared) return 'preparation';
-  if (item.kind === 'goods' || item.kind === 'beverage') return 'goods';
-  return 'ingredient';
 }

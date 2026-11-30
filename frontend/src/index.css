@@ -150,7 +150,7 @@
   }
 
   .toast-shell {
-    max-height: 72px;
+    max-height: 180px;
     margin-bottom: 8px;
     opacity: 1;
     transform: translate3d(0, 0, 0);
@@ -168,6 +168,23 @@
     opacity: 0;
     pointer-events: none;
     transform: translate3d(0, -18px, 0);
+    animation: none;
+    overflow: hidden;
+  }
+
+  .toast-card {
+    --toast-color: 48 50 55;
+    background-color: rgb(var(--toast-color) / 0.9);
+    color: white;
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+  }
+
+  .toast-card[data-tone='success'] { --toast-color: 24 104 68; }
+  .toast-card:is([data-tone='error'], [data-tone='danger']) { --toast-color: 153 39 52; }
+  .toast-symbol { stroke: rgb(var(--toast-color)); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .toast-shell { animation: none; transition: none; }
   }
 }
 

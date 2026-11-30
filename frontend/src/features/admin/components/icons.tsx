@@ -1,6 +1,6 @@
 // Минимальные line-иконки (по духу референсов — без декоративности).
-type P = { className?: string };
-const S = ({ children, className }: P & { children: React.ReactNode }) => (
+type P = { className?: string; 'aria-hidden'?: React.AriaAttributes['aria-hidden'] };
+const S = ({ children, className, 'aria-hidden': ariaHidden }: P & { children: React.ReactNode }) => (
   <svg
     width="20"
     height="20"
@@ -11,6 +11,7 @@ const S = ({ children, className }: P & { children: React.ReactNode }) => (
     strokeLinecap="round"
     strokeLinejoin="round"
     className={className}
+    aria-hidden={ariaHidden}
   >
     {children}
   </svg>
@@ -96,6 +97,11 @@ export const IconEye = (p: P) => (
     <circle cx="12" cy="12" r="3" />
   </S>
 );
+export const IconEllipsis = (p: P) => (
+  <S {...p}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3.5" />
+  </S>
+);
 export const IconEyeOff = (p: P) => (
   <S {...p}>
     <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c6.5 0 10 7 10 7a13.2 13.2 0 0 1-1.67 2.4M6.6 6.6A13.3 13.3 0 0 0 2 11s3.5 7 10 7a9 9 0 0 0 4.2-1M1 1l22 22" />
@@ -130,12 +136,27 @@ export const IconSettings = (p: P) => (
     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.2.62.78 1.05 1.43 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
   </S>
 );
+export const IconSplit = (p: P) => (
+  <S {...p}><path d="M12 21v-5a5 5 0 0 0-1.5-3.5L5 7m0 0h5M5 7v5m7 4a5 5 0 0 1 1.5-3.5L19 7m0 0h-5m5 0v5" /></S>
+);
 export const IconPrinter = (p: P) => (
-  <S {...p}>
+  <S aria-hidden="true" {...p}>
     <path d="M6 9V2h12v7" />
     <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
     <rect x="6" y="14" width="12" height="8" rx="1" />
   </S>
+);
+export const IconSliders = (p: P) => (
+  <S {...p}><path d="M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M10 15v6" /></S>
+);
+export const IconColumns = (p: P) => (
+  <S {...p}><rect x="2" y="4" width="20" height="16" rx="1.5" /><path d="M2 9h20M9 4v16M16 4v16" /></S>
+);
+export const IconExport = (p: P) => (
+  <S aria-hidden="true" {...p}><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M12 15V3m-4 4 4-4 4 4" /></S>
+);
+export const IconImport = (p: P) => (
+  <S aria-hidden="true" {...p}><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M12 3v12m-4-4 4 4 4-4" /></S>
 );
 export const IconGlobe = (p: P) => (
   <S {...p}>

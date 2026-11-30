@@ -1,9 +1,12 @@
+import { SplitBillMenu } from './SplitBillMenu';
+import type { SplitMode } from './splitBillModel';
+import { IconPrinter, IconSplit } from '@/features/admin/components/icons';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
 import { useEffect, useState } from 'react';
 import type { Order, OrderItemStatus, OrderSetComponent } from '@/types';
 import { OrderStatusBadges } from '@/components/StatusBadge';
-import { ORDER_STATUS, orderStationStatuses } from '@/lib/status';
+import { ORDER_STATUS } from '@/lib/status';
 import { usePendingItemCancellations } from '@/features/requests/item-cancellations';
 import { displayOrderNumber, money, orderItemDisplayName, orderPlaceLabel } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -108,6 +111,8 @@ export function OrderPanel({
   onCancelOrder,
   onEdit,
   onSplitOrder,
+  splitModes,
+  fulfillmentEditor,
   relatedChecks,
   onSelectCheck,
 }: {
@@ -129,11 +134,14 @@ export function OrderPanel({
   onCancelOrder: () => void;
   /** Открыть редактирование заказа (переиспользует логику корзины/сетов). */
   onEdit?: () => void;
-  onSplitOrder?: () => void;
+  onSplitOrder?: (mode: SplitMode) => void;
+  splitModes: readonly SplitMode[];
+  fulfillmentEditor?: React.ReactNode;
   relatedChecks: Pick<Order, 'id' | 'orderNumber'>[];
   onSelectCheck: (id: string) => void;
 }) {
   const t = useT();
+  const [splitAnchor, setSplitAnchor] = useState<HTMLButtonElement | null>(null);
   const [billItemId, setBillItemId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState<string>(ITEM_CANCEL_REASONS[0]);
   const [cancelOther, setCancelOther] = useState('');
@@ -169,19 +177,25 @@ export function OrderPanel({
     );
   }
 
-  const showReadyInHeader = order.status === 'ready' && orderStationStatuses(order).length === 0;
-  const statusBadges = <OrderStatusBadges order={order} size="sm" className="flex flex-wrap items-center gap-1" />;
+  const canPrintBill = onPreliminaryReceipt && [
+    'sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready',
+    'picked_up', 'partially_rejected', 'served', 'waiting_payment',
+  ].includes(order.status) && !order.requiresWaiterDecision && !unclaimedQr;
+  const showSplit = !!onSplitOrder && splitModes.length > 0;
+  const splitDisabled = submitting || preliminaryPending;
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="border-b border-border pb-1.5">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="shrink-0 border-b border-border pb-1.5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold leading-tight text-text-primary">
-            {t('Заказ')} {displayOrderNumber(order.orderNumber)}
-            <span className="ml-2 text-[13px] font-normal text-text-muted">{orderPlaceLabel(order, t)}</span>
+          <h2 className="flex min-w-0 flex-1 items-baseline gap-2 text-[15px] font-semibold leading-tight text-text-primary">
+            <span className="shrink-0 whitespace-nowrap">{t('Заказ')} {displayOrderNumber(order.orderNumber)}</span>
+            <span className="min-w-0 truncate text-[13px] font-normal text-text-muted">{orderPlaceLabel(order, t)}</span>
           </h2>
-          <div className="flex shrink-0 items-center gap-2">
-            {showReadyInHeader && statusBadges}
+          <div className="min-w-0 max-w-[55%]">
+            <OrderStatusBadges order={order} size="sm" />
+          </div>
+          <div className="flex shrink-0 items-center gap-2 empty:hidden">
             {unclaimedQr && (
               <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
                 QR
@@ -206,19 +220,24 @@ export function OrderPanel({
           className="mt-2 h-9 w-full max-w-52" disabled={submitting}
           options={relatedChecks.map((check) => ({ value: check.id, label: `${t('Чек')} ${displayOrderNumber(check.orderNumber)}` }))}
           onChange={onSelectCheck} />}
-        {!showReadyInHeader && <div className="mt-1.5">{statusBadges}</div>}
       </div>
 
       {/* Позиции — компактный список */}
-      <div className="no-scrollbar flex-1 space-y-1.5 overflow-y-auto py-2">
-        {order.source === 'delivery' && order.deliveryAddress && (
+      <div className="no-scrollbar min-h-0 flex-1 space-y-1.5 overflow-y-auto py-2">
+        {(order.source === 'delivery' || order.source === 'pickup') && (
           <div className="mb-2 space-y-1 rounded-lg border border-border px-3 py-2 text-sm">
-            <p className="break-words font-medium text-text-primary">{order.deliveryAddress}</p>
+            <p className="break-words font-medium text-text-primary">{order.deliveryAddress || order.pickupTime}</p>
             <p className="flex flex-wrap gap-x-3 text-text-secondary">
               {order.deliveryCustomerName && <span>{order.deliveryCustomerName}</span>}
               {order.deliveryCustomerPhone && <a className="text-primary" href={`tel:${order.deliveryCustomerPhone}`}>{order.deliveryCustomerPhone}</a>}
             </p>
           </div>
+        )}
+        {fulfillmentEditor}
+        {order.comment && (
+          <p className="mb-2 break-words rounded-lg bg-background px-3 py-2 text-sm text-text-secondary">
+            {order.comment}
+          </p>
         )}
         {order.items.map((it) => {
           const rejected = it.status === 'rejected';
@@ -291,7 +310,9 @@ export function OrderPanel({
               {cancellationRequested && !rejected && !cancelled && (
                 <p className="mt-1 text-xs font-medium text-warning">{t('Отмена запрошена')}</p>
               )}
-              {it.modifierSelections?.map((option) => <p key={option.optionId} className="mt-1 text-sm text-text-secondary">+ {option.name} ×{option.quantity}</p>)}
+              {it.modifierSelections?.map((option) => <p key={option.optionId} className="mt-1 text-sm text-text-secondary">
+                {option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : `+ ${option.name} ×${option.quantity}`}
+              </p>)}
               {it.excludedIngredientNames?.map((name) => <p key={name} className="mt-1 text-sm text-warning">Без {name}</p>)}
               {hasExtra && (
                 <div className="mt-1.5 text-xs">
@@ -343,12 +364,10 @@ export function OrderPanel({
       </div>
 
       {/* Низ */}
-      <div className="border-t border-border pt-3">
-        {order.comment && (
-          <p className="mb-2 rounded-lg bg-background px-3 py-2 text-sm text-text-secondary">
-            {order.comment}
-          </p>
-        )}
+      <div className="shrink-0 border-t border-border pt-3">
+        {Number(order.deliveryFee) > 0 && <div className="mb-1 flex items-center justify-between text-sm text-text-secondary">
+          <span>{t('Доставка')}</span><span>{money(order.deliveryFee ?? 0)}</span>
+        </div>}
         <div className="flex items-center justify-between">
           <span className="text-[15px] font-medium text-text-secondary">{t('Итого')}</span>
           <span className="text-xl font-semibold text-text-primary">{money(order.finalAmount)}</span>
@@ -360,37 +379,35 @@ export function OrderPanel({
               {t('Этот QR-заказ видят все официанты. Нажмите «Взять заказ», чтобы закрепить его за собой.')}
             </div>
           )}
-          {onSplitOrder && <button type="button" className="mb-2 block py-1 text-sm font-medium text-primary hover:underline"
-            disabled={submitting || preliminaryPending} onClick={onSplitOrder}>{t('Разделить по позициям')}</button>}
-          <div className="flex gap-2">
-          {onPreliminaryReceipt && [
-            'sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready',
-            'picked_up', 'partially_rejected', 'waiting_payment',
-          ].includes(order.status) && !order.requiresWaiterDecision && !unclaimedQr && (
-            <button
-              className="btn btn-lg shrink-0 border border-primary bg-white px-4 font-medium text-primary hover:bg-primary/5"
-              disabled={preliminaryPending}
-              onClick={onPreliminaryReceipt}
-            >
-              {preliminaryPending ? <Spinner /> : t('Счёт')}
-            </button>
+          {(canPrintBill || showSplit) && (
+            <div className="mb-2 flex gap-2">
+              {canPrintBill && <button type="button"
+                className="btn btn-lg min-w-0 flex-1 border border-primary bg-white px-2 font-medium text-primary hover:bg-primary/5"
+                disabled={preliminaryPending} onClick={onPreliminaryReceipt}>
+                {preliminaryPending ? <Spinner /> : <><IconPrinter />{t('Счёт')}</>}
+              </button>}
+              {showSplit && <button type="button"
+                className="btn btn-lg min-w-0 flex-1 border border-primary bg-white px-2 font-medium text-primary hover:bg-primary/5"
+                disabled={splitDisabled} aria-haspopup="dialog" aria-expanded={!!splitAnchor}
+                onClick={(event) => setSplitAnchor(splitAnchor ? null : event.currentTarget)}>
+                <IconSplit className="size-[18px]" aria-hidden="true" />
+                {t('Разделить счёт')}
+              </button>}
+            </div>
           )}
-          <div className="min-w-0 flex-1">
+          {splitAnchor && showSplit && !splitDisabled && <SplitBillMenu anchor={splitAnchor} availableModes={splitModes}
+            onClose={() => setSplitAnchor(null)} onSelect={onSplitOrder} />}
           <ActionButton
             order={order}
             submitting={submitting}
-            preliminaryPending={preliminaryPending}
             claimPending={claimPending}
             onClaimQr={onClaimQr}
             onPickedUp={onPickedUp}
             onServed={onServed}
             onToPayment={onToPayment}
-            onPreliminaryReceipt={onPreliminaryReceipt}
             onContinueAfterRejection={onContinueAfterRejection}
             onCancelOrder={onCancelOrder}
           />
-          </div>
-          </div>
         </div>
       </div>
       <Modal
@@ -589,25 +606,21 @@ function PartialRejectionPanel({
 function ActionButton({
   order,
   submitting,
-  preliminaryPending,
   claimPending,
   onClaimQr,
   onPickedUp,
   onServed,
   onToPayment,
-  onPreliminaryReceipt,
   onContinueAfterRejection,
   onCancelOrder,
 }: {
   order: Order;
   submitting: boolean;
-  preliminaryPending: boolean;
   claimPending?: boolean;
   onClaimQr?: () => void;
   onPickedUp: () => void;
   onServed: () => void;
   onToPayment?: () => void;
-  onPreliminaryReceipt?: () => void;
   onContinueAfterRejection: () => void;
   onCancelOrder: () => void;
 }) {
@@ -615,6 +628,7 @@ function ActionButton({
   const [actionCooldown, setActionCooldown] = useState(0);
   const s = order.status;
   const delivery = order.source === 'delivery';
+  const needsCourier = delivery && Boolean(order.externalOrderId || order.deliveryAddress);
   const spin = submitting ? <Spinner /> : null;
   const unclaimedQr = order.source === 'qr' && !order.waiter;
   const waitingDecision = s === 'partially_rejected' && order.requiresWaiterDecision;
@@ -667,7 +681,7 @@ function ActionButton({
 
   // «Забрал с кухни» — только если есть готовая позиция, реально отправленная на станцию.
   if (
-    !delivery && hasReadyStationItem &&
+    !delivery && order.source !== 'pickup' && hasReadyStationItem &&
     !['paid', 'cancelled', 'rejected', 'waiting_payment', 'picked_up', 'served', 'ready'].includes(s)
   ) {
     return (
@@ -681,8 +695,8 @@ function ActionButton({
   if (s === 'ready') {
     return (
       <button className="btn-primary btn-lg w-full font-semibold" disabled={submitting || cooldownActive}
-        onClick={() => runProtectedAction(delivery ? onPickedUp : onServed)}>
-        {cooldownActive ? actionCooldown : spin ?? t(delivery ? 'Передать курьеру' : 'Вынес гостям')}
+        onClick={() => runProtectedAction(needsCourier ? onPickedUp : onServed)}>
+        {cooldownActive ? actionCooldown : spin ?? t(needsCourier ? 'Передать курьеру' : delivery || order.source === 'pickup' ? 'Выдать заказ' : 'Вынес гостям')}
       </button>
     );
   }
@@ -703,30 +717,21 @@ function ActionButton({
     );
   }
   if (s === 'served') {
-    if (!onToPayment && !onPreliminaryReceipt) return null;
+    if (!onToPayment) return null;
     return (
       <div className="space-y-2">
-        {onToPayment && !allActiveItemsServed && (
+        {!allActiveItemsServed && (
           <div className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
             {t('Нельзя перейти к оплате: есть неподанные блюда.')}
           </div>
         )}
-        <div className="flex gap-2">
-          {onPreliminaryReceipt && <button
-            className="btn btn-lg shrink-0 border border-primary bg-white px-4 font-medium text-primary hover:bg-primary/5"
-            disabled={preliminaryPending}
-            onClick={onPreliminaryReceipt}
-          >
-            {preliminaryPending ? <Spinner /> : t('Счёт')}
-          </button>}
-          {onToPayment && <button
-            className="btn-primary btn-lg flex-1 font-semibold"
-            disabled={submitting || cooldownActive || !allActiveItemsServed}
-            onClick={() => runProtectedAction(onToPayment)}
-          >
-            {cooldownActive ? actionCooldown : spin ?? t('Перейти к оплате')}
-          </button>}
-        </div>
+        <button
+          className="btn-primary btn-lg w-full font-semibold"
+          disabled={submitting || cooldownActive || !allActiveItemsServed}
+          onClick={() => runProtectedAction(onToPayment)}
+        >
+          {cooldownActive ? actionCooldown : spin ?? t('Перейти к оплате')}
+        </button>
       </div>
     );
   }

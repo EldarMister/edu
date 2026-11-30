@@ -26,6 +26,9 @@ export interface AdminHall {
 }
 export interface AdminCategory {
   taxId?: string | null;
+  parentId?: string | null;
+  taxMode?: 'inherit' | 'none' | 'explicit';
+  imageUrl?: string | null;
   id: string;
   name: string;
   sortOrder: number;
@@ -33,6 +36,8 @@ export interface AdminCategory {
   prepStation: PrepStation;
   _count: { dishes: number };
 }
+export type MenuCategoryInput = { name: string; prepStation?: PrepStation; parentId?: string | null;
+  taxMode?: AdminCategory['taxMode']; taxId?: string | null; imageUrl?: string };
 export interface AdminDish {
   taxId?: string | null;
   taxExempt?: boolean;
@@ -98,6 +103,8 @@ export interface StaffMember {
   id: string;
   name: string;
   phone: string;
+  login?: string | null;
+  lastLoginAt?: string | null;
   role: Role;
   isActive: boolean;
   createdAt: string;
@@ -211,7 +218,7 @@ function useInvalidate(keys: string[][]) {
 }
 
 // ========== СТАТИСТИКА ==========
-export type StatsPeriod = 'today' | 'week' | 'month' | 'all' | 'custom';
+export type StatsPeriod = 'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom';
 
 type StatsPeriodParams = { period: StatsPeriod; from?: string; to?: string };
 
@@ -231,14 +238,15 @@ export function useStatistics(params: StatsPeriodParams, enabled = true) {
   });
 }
 
-type ProductStats = {
+export type ProductStats = {
   id: string; name: string; categoryId: string; category: string; waiterId: string; waiter: string;
   quantity: number; gross: number; discount: number; revenue: number; cost: number | null; profit: number | null;
+  productKey: string; variantKey: string; baseName: string; costBasis: number | null; profitBasis: number | null;
 };
 
 export interface StatisticsReports {
   range: { from: string | null; to: string };
-  sales: { date: string; revenue: number; orders: number; avgCheck: number; discount: number }[];
+  sales: { date: string; paidAmount: number; refundedAmount: number; revenue: number; orders: number; avgCheck: number; discount: number }[];
   products: ProductStats[];
   categories: { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax: number | null; profit: number | null }[];
   staff: { id: string; name: string; revenue: number; orders: number; avgCheck: number; avgSeconds: number | null; profit: number | null }[];
@@ -269,11 +277,22 @@ export interface OrdersFilter {
   page: number;
   sort?: 'default' | 'date' | 'amount';
   sortDirection?: 'asc' | 'desc';
+  orderType?: 'dine_in' | 'delivery' | 'pickup';
   dateFrom?: string;
   dateTo?: string;
+  dateField?: 'closed';
   paymentMethod?: string;
+  comments?: 'with' | 'without';
   waiterId?: string;
 }
+
+export type OrderListFilters = Omit<OrdersFilter, 'page'>;
+
+const orderRegisters = {
+  admin: { path: '/admin/orders', key: ['admin', 'orders'] },
+  terminal: { path: '/terminal/orders', key: ['orders', 'register'] },
+} as const;
+type OrderRegisterScope = keyof typeof orderRegisters;
 
 function ordersQueryString(params: Partial<OrdersFilter>) {
   const q = new URLSearchParams();
@@ -281,11 +300,34 @@ function ordersQueryString(params: Partial<OrdersFilter>) {
   if (params.search) q.set('search', params.search);
   if (params.sort && params.sort !== 'default') q.set('sort', params.sort);
   if (params.sortDirection) q.set('sortDirection', params.sortDirection);
+  if (params.orderType) q.set('orderType', params.orderType);
   if (params.dateFrom) q.set('dateFrom', params.dateFrom);
   if (params.dateTo) q.set('dateTo', params.dateTo);
+  if (params.dateField) q.set('dateField', params.dateField);
   if (params.paymentMethod) q.set('paymentMethod', params.paymentMethod);
+  if (params.comments) q.set('comments', params.comments);
   if (params.waiterId) q.set('waiterId', params.waiterId);
   return q;
+}
+
+export async function downloadOrdersWorkbook(filters: OrderListFilters, includeDetails: boolean) {
+  const params = ordersQueryString(filters);
+  if (includeDetails) params.set('includeDetails', 'true');
+  const { data } = await api.get<Blob>(`/admin/orders/export.xlsx?${params}`, { responseType: 'blob' });
+  const url = URL.createObjectURL(data);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'Чеки.xlsx';
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function useOrderWaiters(scope: OrderRegisterScope = 'admin') {
+  const register = orderRegisters[scope];
+  return useQuery({
+    queryKey: [...register.key, 'waiters'],
+    queryFn: () => get<{ id: string; name: string }[]>(register.path + '/waiters'),
+  });
 }
 
 export function useAdminOrders(params: OrdersFilter) {
@@ -299,25 +341,28 @@ export function useAdminOrders(params: OrdersFilter) {
 }
 
 /** Бесконечная подгрузка заказов (длинный список вместо страниц). */
-export function useAdminOrdersInfinite(filters: Omit<OrdersFilter, 'page'> & { tab: string }) {
+export function useAdminOrdersInfinite(filters: OrderListFilters, scope: OrderRegisterScope = 'admin') {
   const PAGE_SIZE = 30;
+  const register = orderRegisters[scope];
   return useInfiniteQuery({
-    queryKey: ['admin', 'orders', 'infinite', filters],
+    queryKey: [...register.key, 'infinite', filters],
+    refetchInterval: scope === 'terminal' ? 10_000 : false,
     initialPageParam: 1,
     queryFn: ({ pageParam }) => {
       const q = ordersQueryString(filters);
       q.set('page', String(pageParam));
       q.set('pageSize', String(PAGE_SIZE));
-      return get<OrdersPage>(`/admin/orders?${q.toString()}`);
+      return get<OrdersPage>(register.path + '?' + q.toString());
     },
     getNextPageParam: (last) => (last.page < last.pages ? last.page + 1 : undefined),
   });
 }
 
-export function useAdminOrderDetails(id: string | null) {
+export function useAdminOrderDetails(id: string | null, scope: OrderRegisterScope = 'admin') {
+  const register = orderRegisters[scope];
   return useQuery({
-    queryKey: ['admin', 'orders', 'detail', id],
-    queryFn: () => get<Order>(`/orders/${id}`),
+    queryKey: [...register.key, 'detail', id],
+    queryFn: () => get<Order>((scope === 'terminal' ? register.path : '/orders') + '/' + id),
     enabled: !!id,
   });
 }
@@ -363,14 +408,17 @@ export interface OrdersSummary {
   unpaid: number;
   cancelled: number;
   revenue: number;
+  tenderRevenue?: number | null;
 }
 
-/** Сводка по периоду/фильтрам — для строки итогов (статус-фильтр игнорируется). */
-export function useOrdersSummary(params: Omit<OrdersFilter, 'page' | 'tab'>) {
+/** Сводка по фильтрам журнала без сортировки и пагинации. */
+export function useOrdersSummary(params: Omit<OrderListFilters, 'sort' | 'sortDirection'>, scope: OrderRegisterScope = 'admin') {
   const q = ordersQueryString(params);
+  const register = orderRegisters[scope];
   return useQuery({
-    queryKey: ['admin', 'orders', 'summary', params],
-    queryFn: () => get<OrdersSummary>(`/admin/orders/summary?${q.toString()}`),
+    queryKey: [...register.key, 'summary', params],
+    refetchInterval: scope === 'terminal' ? 10_000 : false,
+    queryFn: () => get<OrdersSummary>(register.path + '/summary?' + q.toString()),
   });
 }
 
@@ -501,16 +549,29 @@ export function useHallMutations() {
   return { create, update, remove };
 }
 
+type TablePlacement = Omit<FloorPlanTable, 'tableId'> & { version: number };
+export type TableChange = {
+  id: string; userName: string | null; description: string | null;
+  oldValue: Record<string, unknown> | null; newValue: Record<string, unknown> | null; createdAt: string;
+};
+export function useTableChanges(id: string | undefined) {
+  return useQuery({
+    queryKey: ['admin', 'table-changes', id],
+    queryFn: () => get<TableChange[]>(`/admin/tables/${id}/changes`),
+    enabled: !!id,
+  });
+}
+
 export function useTableMutations() {
   const qc = useQueryClient();
-  const invalidate = useInvalidate([['admin', 'halls'], ['admin', 'tables', 'overview']]);
+  const invalidate = useInvalidate([['admin', 'halls'], ['admin', 'tables', 'overview'], ['admin', 'table-changes'], ['halls']]);
   const create = useMutation({
-    mutationFn: (b: { hallId: string; number?: number; name?: string | null; seats: number }) =>
+    mutationFn: (b: { hallId: string; number?: number; name?: string | null; seats: number; placement?: TablePlacement }) =>
       api.post('/admin/tables', b).then((r) => r.data),
     onSuccess: invalidate,
   });
   const update = useMutation({
-    mutationFn: ({ id, ...b }: { id: string; number?: number; name?: string | null; seats?: number; isActive?: boolean }) =>
+    mutationFn: ({ id, ...b }: { id: string; number?: number; name?: string | null; seats?: number; isActive?: boolean; placement?: TablePlacement }) =>
       api.patch(`/admin/tables/${id}`, b).then((r) => r.data),
     onSuccess: invalidate,
   });
@@ -567,30 +628,47 @@ export function useAdminGoods(enabled: boolean) {
   });
 }
 
-export function useCategoryMutations() {
-  const qc = useQueryClient();
-  const invalidate = useInvalidate([
-    ['admin', 'categories'],
-    ['admin', 'menu', 'overview'],
-    ['admin', 'dishes'],
-  ]);
-  const create = useMutation({
-    mutationFn: (b: { name: string; prepStation?: PrepStation; taxId?: string | null }) =>
-      api.post('/admin/categories', b).then((r) => r.data),
+const menuCategoryQueries = [
+  ['admin', 'categories'], ['admin', 'menu', 'overview'], ['admin', 'dishes'], ['admin', 'sets'],
+  ['admin', 'category-trash'], ['admin', 'recipe-trash'], ['admin', 'warehouse'], ['categories'], ['dishes'],
+];
+
+export function useCategoryTrash() {
+  const invalidate = useInvalidate(menuCategoryQueries);
+  const list = useQuery({
+    queryKey: ['admin', 'category-trash'],
+    queryFn: () => get<Array<{ id: string; name: string; archivedAt: string; itemCount: number; parentInTrash: string | null }>>('/admin/categories/trash'),
+  });
+  const restore = useMutation({
+    mutationFn: (id: string) => api.post(`/admin/categories/${encodeURIComponent(id)}/restore`),
     onSuccess: invalidate,
   });
+  return { list, restore };
+}
+
+export function useCategoryMutations() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidate(menuCategoryQueries);
+  const create = useMutation({
+    mutationFn: (b: MenuCategoryInput) =>
+      api.post<Omit<AdminCategory, '_count'>>('/admin/categories', b).then((r) => r.data),
+    onSuccess: async (category) => {
+      await qc.cancelQueries({ queryKey: ['admin', 'categories'], exact: true });
+      qc.setQueryData<AdminCategory[]>(['admin', 'categories'], (categories = []) => [
+        ...categories.filter(({ id }) => id !== category.id), { ...category, _count: { dishes: 0 } },
+      ]);
+      invalidate();
+    },
+  });
   const update = useMutation({
-    mutationFn: ({ id, ...b }: { id: string; name?: string; isActive?: boolean; prepStation?: PrepStation; sortOrder?: number; position?: number; taxId?: string | null }) =>
+    mutationFn: ({ id, ...b }: Partial<MenuCategoryInput> & { id: string; isActive?: boolean; sortOrder?: number; position?: number }) =>
       api.patch(`/admin/categories/${id}`, b).then((r) => r.data),
     onSuccess: invalidate,
   });
   const remove = useMutation({
     mutationFn: ({ id, strategy, targetCategoryId }: { id: string; strategy?: 'move' | 'delete'; targetCategoryId?: string }) =>
       api.delete(`/admin/categories/${id}`, { data: { strategy, targetCategoryId } }).then((r) => r.data),
-    onSuccess: (_result, { id }) => {
-      qc.setQueryData<AdminCategory[]>(['admin', 'categories'], (categories) => categories?.filter((category) => category.id !== id));
-      invalidate();
-    },
+    onSuccess: invalidate,
   });
   const reorder = useMutation({
     mutationFn: (ids: string[]) => api.patch('/admin/categories/reorder', { ids }).then((r) => r.data),
@@ -646,6 +724,21 @@ export function useDishMutations() {
     },
   });
   return { create, update, remove };
+}
+
+export function useRecipeTrash() {
+  const qc = useQueryClient();
+  const list = useQuery({
+    queryKey: ['admin', 'recipe-trash'],
+    queryFn: () => get<Array<{ id: string; name: string; archivedAt: string; prepStation: string;
+      category: { id: string; name: string } }>>('/admin/menu/recipes/trash'),
+  });
+  const restore = useMutation({
+    mutationFn: (id: string) => api.post('/admin/menu/recipes/' + id + '/restore'),
+    onSuccess: () => Promise.all([['admin', 'recipe-trash'], ['admin', 'dishes'], ['admin', 'warehouse'], ['admin', 'categories'],
+      ['admin', 'menu', 'overview']].map((queryKey) => qc.invalidateQueries({ queryKey }))),
+  });
+  return { list, restore };
 }
 
 // ---------- Сеты ----------
@@ -798,10 +891,20 @@ export interface ShiftHistoryRow {
   role: Role;
   startedAt: string;
   endedAt: string | null;
+  updatedAt: string;
   durationMin: number;
   status: ShiftHistoryStatus;
   closedBy: string | null;
   adminComment: string | null;
+  changes?: {
+    id: string;
+    at: string;
+    actorName: string | null;
+    kind: 'correction' | 'manual-close' | 'self-close' | 'auto-close' | 'cash-close';
+    reason: string | null;
+    oldTime: { startedAt: string; endedAt: string | null };
+    newTime: { startedAt: string; endedAt: string | null };
+  }[];
   ordersCount: number;
   turnover: number;
   orders: ShiftHistoryOrder[];
@@ -812,6 +915,7 @@ export interface ShiftHistoryResponse {
     shiftsCount: number;
     totalDurationMin: number;
     activeCount: number;
+    unclosedCount?: number;
   };
   range: { from: string; to: string };
 }
@@ -833,7 +937,7 @@ export function useShiftHistory(filters: ShiftHistoryFilters, enabled = true) {
 export function useShiftHistoryActions() {
   const invalidate = useInvalidate([['admin', 'staff'], ['admin', 'finance']]);
   const update = useMutation({
-    mutationFn: ({ id, ...body }: { id: string; startedAt?: string; endedAt?: string | null }) =>
+    mutationFn: ({ id, ...body }: { id: string; startedAt?: string; endedAt?: string | null; expectedUpdatedAt?: string; reason?: string }) =>
       api.patch(`/admin/staff/shift-history/${id}`, body).then((r) => r.data),
     onSuccess: invalidate,
   });
@@ -842,15 +946,6 @@ export function useShiftHistoryActions() {
     onSuccess: invalidate,
   });
   return { update, close };
-}
-
-export function useSetCashHanded() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (b: { waiterId: string; date?: string; cashHanded: number }) =>
-      api.post('/admin/staff/cash-handed', b).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'staff', 'shift-report'] }),
-  });
 }
 
 const staffListKey = ['admin', 'staff', 'list'];

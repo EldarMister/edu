@@ -1,5 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import type { WriteoffReason } from './stock-documents-api';
+import { financeKey } from '../finance/api';
 export interface Supplier {
   id: string;
   name: string;
@@ -9,13 +11,34 @@ export interface Supplier {
   isActive: boolean;
   address?: string | null;
   taxId?: string | null;
+  purchaseCount?: number;
 }
 const KEY = ['admin', 'warehouse'] as const;
+export function useWarehouseLocationValuation(enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: [...KEY, 'locations', 'valuation'],
+    queryFn: async () => (await api.get<{
+      warehouseId: string; stockValue: number; unknownCount: number;
+    }[]>('/admin/warehouse/locations/valuation')).data,
+  });
+}
+
 export function useSuppliers(enabled = true) {
   return useQuery({
     enabled,
     queryKey: [...KEY, 'suppliers'],
     queryFn: async () => (await api.get<Supplier[]>('/admin/warehouse/suppliers')).data,
+  });
+}
+
+export function useSupplierSettlements(enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: [...KEY, 'suppliers', 'settlements'],
+    queryFn: async () => (await api.get<{
+      supplierId: string; purchaseTotal: number; knownDebt: number; missingSettlementCount: number;
+    }[]>('/admin/warehouse/suppliers/settlements')).data,
   });
 }
 export function useSupplierMutations() {
@@ -35,8 +58,8 @@ export function useSupplierMutations() {
       taxId?: string;
     }) =>
       (id
-        ? await api.patch(`/admin/warehouse/suppliers/${id}`, body)
-        : await api.post('/admin/warehouse/suppliers', body)
+        ? await api.patch<Supplier>(`/admin/warehouse/suppliers/${id}`, body)
+        : await api.post<Supplier>('/admin/warehouse/suppliers', body)
       ).data,
     onSuccess: invalidate,
   });
@@ -47,6 +70,7 @@ export function useSupplierMutations() {
   return { save, archive };
 }
 export interface WarehousePolicy {
+  expenseWriteoffReasons?: WriteoffReason[];
   warehouseProductionEnabled: boolean;
   warehouseProcessingEnabled: boolean;
   productionInUse: boolean;
@@ -65,8 +89,11 @@ export function useWarehousePolicy(enabled = true) {
 export function useUpdateWarehousePolicy() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: Partial<Pick<WarehousePolicy, 'allowNegativeIngredientStock' | 'warehouseProductionEnabled' | 'warehouseProcessingEnabled'>>) =>
+    mutationFn: (body: Partial<Pick<WarehousePolicy, 'allowNegativeIngredientStock' | 'warehouseProductionEnabled' | 'warehouseProcessingEnabled' | 'expenseWriteoffReasons'>>) =>
       api.patch('/admin/warehouse/policy', body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: async (_, changes) => {
+      await qc.invalidateQueries({ queryKey: KEY });
+      if (changes.expenseWriteoffReasons) await qc.invalidateQueries({ queryKey: [...financeKey, 'profit-loss'] });
+    },
   });
 }

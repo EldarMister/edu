@@ -44,6 +44,10 @@ const { OrderRefundsService } = require('../src/orders/order-refunds.service.ts'
 const { IngredientStockService } = require('../src/warehouse/ingredient-stock.service.ts');
 const { getDefaultPermissionsByRole } = require('../src/common/permissions.ts');
 const { tenantPrismaMiddleware, runWithTenant } = require('../src/tenant/tenant-context.ts');
+const { AdminOrdersController } = require('../src/admin/admin-orders.controller.ts');
+const { TerminalOrdersController } = require('../src/admin/terminal-orders.controller.ts');
+const { AdminOrdersService } = require('../src/admin/admin-orders.service.ts');
+const XLSX = require('xlsx');
 
 const databaseUrl = process.env.ORDER_FEATURE_TEST_DATABASE_URL;
 if (databaseUrl && (!['localhost', '127.0.0.1'].includes(new URL(databaseUrl).hostname)
@@ -66,6 +70,7 @@ test('HTTP + PostgreSQL: independent terminal and administration access with sta
   const providers = [
     [PrismaService, db], [AuditService, audit], [AuthService, new AuthService(db, new JwtService())],
     [OrdersService, orders], [PaymentsService, new PaymentsService(db, orders, settings)],
+    [AdminOrdersService, new AdminOrdersService(db)],
     [WaiterShiftsService, shifts], [StaffService, staff], [TablesService, new TablesService(db, events)],
     [JwtStrategy, new JwtStrategy(db)],
     [CatalogService, new CatalogService(db, events, audit)], [MenuEntryService, {}], [HallsService, new HallsService(db)],
@@ -74,7 +79,7 @@ test('HTTP + PostgreSQL: independent terminal and administration access with sta
   ].map(([provide, useValue]) => ({ provide, useValue }));
   class HttpFixtureModule {}
   Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })],
-    controllers: [AuthController, OrdersController, OrderRefundsController, PaymentsController, FiscalController, WaiterShiftsController, StaffShiftsController, StaffController, PositionsController, TablesController, SettingsController, ReceiptPrintsController, CatalogController, HallsController], providers })(HttpFixtureModule);
+    controllers: [AuthController, OrdersController, AdminOrdersController, TerminalOrdersController, OrderRefundsController, PaymentsController, FiscalController, WaiterShiftsController, StaffShiftsController, StaffController, PositionsController, TablesController, SettingsController, ReceiptPrintsController, CatalogController, HallsController], providers })(HttpFixtureModule);
   const app = await NestFactory.create(HttpFixtureModule, { logger: false });
   app.setGlobalPrefix('api');
   app.use((_req, _res, next) => runWithTenant({}, next));
@@ -264,11 +269,109 @@ test('HTTP + PostgreSQL: independent terminal and administration access with sta
         ['card', 30.25, 'normal'],
         ['cash', 19.75, 'normal'],
       ]);
+      const receiptQuery = { token, workspace: 'admin' };
+      await db.orderItem.updateMany({ where: { orderId: mixed.id }, data: {
+        dishId: null, dishNameSnapshot: 'Исторический чай', dishVariantNameSnapshot: 'Большой стакан',
+      } });
+      await db.orderItem.create({ data: { cafeId: cafe.id, orderId: mixed.id, dishNameSnapshot: 'Удалённый десерт',
+        status: 'cancelled', priceSnapshot: 0, finalPrice: 0 } });
+      await db.payment.create({ data: { cafeId: cafe.id, orderId: mixed.id, cashierId: fixture.owner.id, method: 'qr', status: 'pending', amount: 10 } });
+      const filters = new URLSearchParams({ tab: 'paid', paymentMethod: 'card', search: ' Исторический чай ' });
+      const list = await request(`/admin/orders?${filters}`, receiptQuery);
+      assert.deepEqual(list.items.map(({ id }) => id), [mixed.id]);
+      assert.deepEqual(list.items[0].payments.map(({ method }) => method).sort(), ['card', 'cash']);
+      const cardSummary = await request(`/admin/orders/summary?${filters}`, receiptQuery);
+      assert.equal(cardSummary.tenderRevenue, 30.25);
+      assert.equal(cardSummary.revenue, 50);
+      filters.set('search', 'Большой стакан');
+      filters.set('paymentMethod', 'cash');
+      assert.equal((await request(`/admin/orders/summary?${filters}`, receiptQuery)).tenderRevenue, 19.75);
+      filters.set('paymentMethod', 'qr');
+      assert.equal((await request(`/admin/orders?${filters}`, receiptQuery)).total, 0);
+      filters.set('paymentMethod', 'mixed');
+      filters.set('search', 'Удалённый десерт');
+      assert.equal((await request(`/admin/orders?${filters}`, receiptQuery)).total, 0);
+      await db.payment.deleteMany({ where: { orderId: mixed.id, status: 'pending' } });
       await request('/admin/settings', { ...admin, body: { payCard: false } });
       await request('/waiter/shifts/end', { token, workspace: 'terminal', method: 'POST', status: 201 });
       assert.equal((await request('/auth/me', { token, workspace: 'terminal' })).role, 'OWNER');
       assert.equal((await db.user.findUnique({ where: { id: fixture.owner.id } })).role, 'OWNER');
       assert.equal(auditEntries.find((entry) => entry.actor?.id === fixture.owner.id && entry.actor?.workspace === 'terminal').actor.identityRole, 'OWNER');
+    });
+    await t.test('receipt workbook uses the complete filtered register and distinguishes opening and closing dates', async () => {
+      const table = await newTable();
+      const opened = new Date('2026-07-02T17:58:00Z');
+      const closed = new Date('2026-07-02T18:02:00Z');
+      const viewer = await runWithTenant({ cafeId: cafe.id }, async () => {
+        const permissions = getDefaultPermissionsByRole('ADMIN');
+        permissions.actions.exportReports = false;
+        permissions.sections.staff = false;
+        const position = await db.staffPosition.create({ data: { name: 'Orders viewer', role: 'ADMIN', permissions } });
+        const user = await db.user.create({ data: { name: 'Orders viewer', role: 'ADMIN', positionId: position.id,
+          phone: `+996${randomInt(100_000_000, 1_000_000_000)}`, passwordHash: await bcrypt.hash('workspace-test-password', 4) } });
+        const defaults = { tableId: table.id, waiterId: fixture.mixed.id, createdAt: opened, closedAt: closed };
+        await db.order.create({ data: { ...defaults, orderNumber: 'TENDER-XLSX-1', status: 'paid', paymentStatus: 'paid', paymentMethod: 'mixed',
+          finalAmount: 100, refundedAmount: 5, comment: 'Подарочный заказ', payments: { create: [
+            { method: 'cash', amount: 60, cashierId: fixture.owner.id },
+            { method: 'card', amount: 40, refundedAmount: 5, cashierId: fixture.owner.id },
+          ] }, items: { create: [
+            { dishNameSnapshot: 'Чай', dishVariantNameSnapshot: 'Большой', quantity: 2, refundedQuantity: 1, priceSnapshot: 50, finalPrice: 100, status: 'served' },
+            { dishNameSnapshot: 'Удалённая строка', priceSnapshot: 20, finalPrice: 20, status: 'cancelled' },
+          ] },
+        } });
+        await db.order.create({ data: { ...defaults, orderNumber: 'TENDER-XLSX-2', status: 'paid', paymentStatus: 'paid', paymentMethod: 'card',
+          finalAmount: 24, refundedAmount: 4, comment: '',
+        } });
+        await db.order.create({ data: { ...defaults, orderNumber: 'TENDER-XLSX-3', status: 'cancelled', paymentMethod: 'card', finalAmount: 10 } });
+        return user;
+      });
+      const { accessToken } = await request('/auth/login', { method: 'POST', body: { phone: viewer.phone, password: 'workspace-test-password' } });
+      const readOnly = { token: accessToken, workspace: 'admin' };
+      const query = new URLSearchParams({ tab: 'paid', dateField: 'closed', dateFrom: '2026-07-03', dateTo: '2026-07-03',
+        paymentMethod: 'card', waiterId: fixture.mixed.id, search: 'TENDER-XLSX-', sort: 'amount', sortDirection: 'asc', pageSize: '1' });
+      await request('/admin/staff', { ...readOnly, status: 403 });
+      assert.ok((await request('/admin/orders/waiters', readOnly)).some(({ id }) => id === fixture.mixed.id));
+      const list = await request(`/admin/orders?${query}`, readOnly);
+      assert.equal(list.total, 2);
+      assert.equal(list.items[0].orderNumber, 'TENDER-XLSX-2');
+      const summary = await request(`/admin/orders/summary?${query}`, readOnly);
+      assert.deepEqual(summary, { total: 2, paid: 2, unpaid: 0, cancelled: 0, revenue: 115, tenderRevenue: 55 });
+      await request(`/admin/orders/export.xlsx?${query}`, { ...readOnly, status: 403 });
+
+      async function workbook(details, filters = query) {
+        const response = await fetch(`${base}/admin/orders/export.xlsx?${filters}&includeDetails=${details}`, {
+          headers: { Authorization: `Bearer ${sessions.owner}`, 'X-EDU-Workspace': 'admin' },
+        });
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get('content-type'), /spreadsheetml/);
+        return XLSX.read(Buffer.from(await response.arrayBuffer()), { type: 'buffer', cellNF: true });
+      }
+      assert.deepEqual((await workbook(false)).SheetNames, ['Чеки']);
+      const book = await workbook(true);
+      assert.deepEqual(book.SheetNames, ['Чеки', 'Позиции']);
+      const receipts = XLSX.utils.sheet_to_json(book.Sheets['Чеки']);
+      assert.deepEqual(receipts.map((row) => [row['№ чека'], row['Выручка после возвратов'], row['Карта после возвратов']]),
+        [['TENDER-XLSX-2', 20, 20], ['TENDER-XLSX-1', 95, 35]]);
+      assert.equal(receipts[1]['Наличные после возвратов'], 60);
+      assert.equal(receipts[1]['Комментарий'], 'Подарочный заказ');
+      assert.match(book.Sheets['Чеки'].B2.w, /^02\.07\.2026 23:58$/);
+      assert.match(book.Sheets['Чеки'].C2.w, /^03\.07\.2026 00:02$/);
+      const items = XLSX.utils.sheet_to_json(book.Sheets['Позиции']);
+      assert.deepEqual(items.map((row) => [row['Позиция'], row['Вариант'], row['Возвращённое количество']]), [['Чай', 'Большой', 1]]);
+      assert.equal(items[0]['ID чека'], receipts[1]['ID чека']);
+
+      const withComments = new URLSearchParams(query);
+      withComments.set('comments', 'with');
+      assert.deepEqual((await request(`/admin/orders?${withComments}`, readOnly)).items.map((order) => order.orderNumber), ['TENDER-XLSX-1']);
+      assert.deepEqual(await request(`/admin/orders/summary?${withComments}`, readOnly),
+        { total: 1, paid: 1, unpaid: 0, cancelled: 0, revenue: 95, tenderRevenue: 35 });
+      const filteredBook = await workbook(true, withComments);
+      assert.deepEqual(XLSX.utils.sheet_to_json(filteredBook.Sheets['Чеки']).map((row) => row['№ чека']), ['TENDER-XLSX-1']);
+      const withoutComments = new URLSearchParams(query);
+      withoutComments.set('comments', 'without');
+      assert.deepEqual((await request(`/admin/orders?${withoutComments}`, readOnly)).items.map((order) => order.orderNumber), ['TENDER-XLSX-2']);
+      withComments.set('search', 'Подарочный');
+      assert.equal((await request(`/admin/orders?${withComments}`, readOnly)).total, 1);
     });
     await t.test('mixed cashier works independently of disabled admin orders and read-only staff', async () => {
       const token = sessions.mixed;
@@ -311,6 +414,43 @@ test('HTTP + PostgreSQL: independent terminal and administration access with sta
       assert.equal(account.access.terminal, false);
       assert.equal(account.access.admin, true);
       await request('/admin/staff', { token: sessions.mixed, workspace: 'admin' });
+    });
+    await t.test('cashier can read the venue order register without management access', async () => {
+      const owner = { token: sessions.owner, workspace: 'admin' };
+      const cashier = { token: sessions.cashier, workspace: 'terminal' };
+      const waiter = { token: sessions.legacy, workspace: 'terminal', status: 403 };
+      const register = '/terminal/orders';
+      const position = (await request('/admin/positions', owner)).find(({ id }) => id === fixture.cashierPosition.id);
+      assert.equal(position.permissions.actions.viewAllOrders, true);
+      const filters = '?tab=paid&orderType=dine_in';
+      const list = await request(register + filters, cashier);
+      assert.ok(list.items.some(({ id }) => id === mixedOrder.id));
+      assert.deepEqual(list, await request('/admin/orders' + filters, owner));
+      assert.deepEqual(await request(register + '/summary', cashier), await request('/admin/orders/summary', owner));
+      const staff = await request(register + '/waiters', cashier);
+      assert.ok(staff.some(({ id }) => id === fixture.mixed.id));
+      const detailPath = register + '/' + mixedOrder.id;
+      assert.equal((await request(detailPath, cashier)).id, mixedOrder.id);
+      for (const path of [register, register + '/summary', register + '/waiters', detailPath]) {
+        await request(path, waiter);
+      }
+      await request('/admin/orders', { ...cashier, workspace: 'admin', status: 403 });
+      await request('/orders/' + mixedOrder.id, { ...cashier, status: 403 });
+      await request(register + '/' + randomUUID(), { ...cashier, status: 404 });
+
+      const setRegister = (allowed) => request('/admin/positions/' + position.id, {
+        ...owner, method: 'PATCH', body: { name: position.name, permissions: {
+          ...position.permissions, actions: { ...position.permissions.actions, viewAllOrders: allowed },
+        } },
+      });
+      try {
+        await setRegister(false);
+        await request(detailPath, { ...cashier, status: 403 });
+        await request('/orders/active', cashier);
+      } finally {
+        await setRegister(true);
+      }
+      await request(detailPath, cashier);
     });
     await t.test('position disables work tracking and keeps order creation and payment available', async () => {
       const token = sessions.mixed;
@@ -522,6 +662,53 @@ test('HTTP + PostgreSQL: independent terminal and administration access with sta
       const ticket = await request('/receipt-prints', { ...terminal, method: 'POST', status: 201,
         body: { orderId: first.id, type: 'receipt' } });
       assert.equal(ticket.orderSource, 'delivery');
+
+      const deliveryDraft = { items: body.items, idempotencyKey: randomUUID() };
+      await createDelivery(terminal, { ...deliveryDraft, type: 'pickup' }, 400);
+      const simpleDelivery = await createDelivery(terminal, { ...deliveryDraft, type: 'delivery' });
+      assert.equal(simpleDelivery.source, 'delivery');
+      assert.equal(simpleDelivery.deliveryCustomerName, null);
+      assert.equal(simpleDelivery.deliveryCustomerPhone, null);
+      assert.equal(simpleDelivery.deliveryAddress, null);
+      assert.equal(simpleDelivery.deliveryFee, '0');
+      assert.equal(simpleDelivery.tableId, first.tableId);
+      assert.ok(simpleDelivery.items.every(({ takeaway }) => takeaway));
+
+      const fulfillment = (id, version, destination, status = 200) => request(`/orders/${id}/fulfillment`, {
+        ...terminal, method: 'PATCH', status, body: { expectedUpdatedAt: version, ...destination },
+      });
+      const conversionTable = await newTable();
+      const beforeConversion = await request('/orders', { ...terminal, method: 'POST', status: 201, body: {
+        tableId: conversionTable.id, items: [{ dishId: cookedDish.id, quantity: 1 }],
+      } });
+      await fulfillment(beforeConversion.id, beforeConversion.updatedAt, { delivery: { type: 'pickup' } }, 400);
+      const converted = await fulfillment(beforeConversion.id, beforeConversion.updatedAt, { delivery: { type: 'delivery' } });
+      assert.equal(converted.source, 'delivery');
+      assert.equal(converted.deliveryAddress, null);
+      assert.equal(converted.finalAmount, beforeConversion.finalAmount);
+      assert.equal(converted.items[0].id, beforeConversion.items[0].id);
+      await fulfillment(beforeConversion.id, beforeConversion.updatedAt, { tableId: conversionTable.id }, 409);
+      const priorData = await fulfillment(second.id, second.updatedAt, { delivery: { type: 'delivery' } });
+      assert.equal(priorData.deliveryAddress, second.deliveryAddress);
+      assert.equal(priorData.deliveryFee, second.deliveryFee);
+
+      await runWithTenant({ cafeId: cafe.id }, () => orders.kitchenReadyStation(simpleDelivery.id, fixture.kitchen.id, 'kitchen'));
+      for (const step of ['served', 'to-payment']) {
+        await request('/orders/' + simpleDelivery.id + '/' + step, { ...terminal, method: 'POST', status: 201 });
+      }
+      await request('/payments', { ...terminal, method: 'POST', status: 201, body: { orderId: simpleDelivery.id, method: 'cash' } });
+      const deliveryReceipt = await request('/payments/' + simpleDelivery.id + '/receipt', terminal);
+      assert.equal(deliveryReceipt.source, 'delivery');
+      assert.equal(deliveryReceipt.deliveryFee, '0');
+      assert.equal(deliveryReceipt.finalAmount, simpleDelivery.finalAmount);
+      const cashier = { token: sessions.cashier, workspace: 'terminal' };
+      const register = await request('/terminal/orders?orderType=delivery', cashier);
+      assert.ok(register.items.some(({ id }) => id === first.id));
+      assert.ok(register.items.every(({ source }) => source === 'delivery'));
+
+      const repeat = await request('/receipt-prints', { ...terminal, method: 'POST', status: 201,
+        body: { orderId: simpleDelivery.id, type: 'receipt' } });
+      assert.equal(repeat.orderSource, 'delivery');
       await request(`/admin/positions/${fixture.mixedPosition.id}`, { ...owner, method: 'PATCH', body: {
         name: fixture.mixedPosition.name, permissions,
       } });
@@ -577,6 +764,7 @@ test('HTTP + PostgreSQL: independent terminal and administration access with sta
     });
   } finally {
     await app.close();
+    await db.auditLog.deleteMany({ where: { cafeId: cafe.id } });
     await db.order.deleteMany({ where: { cafeId: cafe.id } });
     await db.table.deleteMany({ where: { cafeId: cafe.id } });
     await db.hall.deleteMany({ where: { cafeId: cafe.id } });

@@ -8,6 +8,12 @@ const get = async <T>(url: string) => (await api.get<T>(url)).data;
 import type { UnitCode, UnitType } from './units';
 
 export type ProcessingMethod = 'cleaning' | 'boiling' | 'frying' | 'stewing' | 'baking';
+export type ProcessingBasis = 'gross' | 'net' | 'manual';
+export type ProcessingStage = { method: ProcessingMethod; lossPercent: number };
+export interface RecipeProcessing {
+  processingStages?: ProcessingStage[] | null;
+  processingBasis?: ProcessingBasis | null;
+}
 export const PROCESSING_METHODS: { value: ProcessingMethod; label: string }[] = [
   { value: 'cleaning', label: 'Очистка' },
   { value: 'boiling', label: 'Варка' },
@@ -28,9 +34,12 @@ export interface Ingredient {
   recipeOutputQuantity?: number | null;
   recipeOutputUnit?: UnitCode | null;
   recipeTotalCost?: number | null;
+  knownRecipeTotalCost?: number | null;
   recipeUnitCost?: number | null; // cost per display unit for virtual preparations
   valuationKnown?: boolean;
   processingLosses?: Partial<Record<ProcessingMethod, number>>;
+  pieceWeightGrams?: number | null;
+  roundPieceWriteoff?: boolean;
   kind?: ItemKind;
   category?: string | null;
   supplier?: string | null;
@@ -52,6 +61,9 @@ export interface Ingredient {
   costUnitLabel: string; // «с/кг»
   stockBase: number;
   avgCostBase: number | null;
+  stockValue?: number | null;
+  lastPurchasePrice?: number | null;
+  retailValue?: number | null;
   isActive: boolean;
   isLow: boolean;
 }
@@ -62,11 +74,18 @@ export interface IngredientsOverview {
   avgCost: number | null;
 }
 
-export interface RecipeItem {
+export interface RecipeItem extends RecipeProcessing {
   costKnown?: boolean;
   processingMethod?: ProcessingMethod | null;
   warehouseId?: string | null;
-  netAmount?: number;
+  warehouseName?: string;
+  baseAmount?: number;
+  netAmount?: number | null;
+  measuredNetWeightGrams?: number | null;
+  pieceWeightGrams?: number | null;
+  roundPieceWriteoff?: boolean;
+  stockWriteoffAmount?: number;
+  netWeightGrams?: number | null;
   lossPercent?: number;
   variantAmounts?: Record<string, number>;
   id: string;
@@ -92,18 +111,23 @@ export interface RecipeMetadata {
   outputQuantity?: number;
   outputUnit?: string;
   photoUrl?: string;
+  recipePortions?: number;
 }
 export interface Recipe {
   costKnown?: boolean;
   version?: number;
   metadata?: RecipeMetadata | null;
+  output?: { amount: number; unit: string } | null;
   stockIngredientId?: string | null;
   stockAmount?: number;
+  stockItem?: { id: string; name: string; amount: number; unit: UnitCode | string; warehouseName?: string; kind?: ItemKind } | null;
   variants?: { id: string; name: string }[];
+  variantRecipes?: Record<string, { items: RecipeItem[]; metadata: RecipeMetadata }>;
   components?: {
     dishId: string;
     dishName: string;
     variantId?: string;
+    variantName?: string | null;
     quantity: number;
     foodCost: number | null;
     accountingConfigured: boolean;
@@ -121,8 +145,26 @@ export interface Recipe {
 }
 
 export type PurchaseStatus = 'draft' | 'completed' | 'cancelled';
+export type PurchasePaymentStatus = 'untracked' | 'unpaid' | 'partly_paid' | 'paid' | 'overpaid';
+
+export interface PurchasePayment {
+  id: string;
+  occurredAt: string;
+  accountName: string;
+  actorName: string | null;
+  amount: number;
+  note: string | null;
+  reversedAt: string | null;
+  reversalReason: string | null;
+  reversible: boolean;
+}
 
 export interface PurchaseItem {
+  taxId?: string | null;
+  taxName?: string | null;
+  taxRate?: number | null;
+  taxAmount?: number;
+  totalWithTax?: number;
   grossTotal?: number;
   packageId?: string | null;
   packageName?: string | null;
@@ -149,6 +191,7 @@ export interface Purchase {
   returnableItems?: { ingredientId: string; name: string; unit: string; unitCode: UnitCode; receivedQuantity: number; returnedQuantity: number; remainingQuantity: number; receivedQuantityBase: number; returnedQuantityBase: number; remainingQuantityBase: number; remainingBase: number }[];
   corrections?: { id: string; createdAt: string; actorName: string | null; reason: string; before: { totalAmount: number }; after: { totalAmount: number } }[];
   productNames?: string[];
+  fundingAccounts?: string[];
   supplierId?: string | null;
   note?: string | null;
   attachments?: string[];
@@ -159,6 +202,12 @@ export interface Purchase {
   date: string;
   supplier: string;
   totalAmount: number;
+  paymentStatus: PurchasePaymentStatus | null;
+  paidAmount: number | null;
+  debtAmount: number | null;
+  creditAmount: number | null;
+  payments?: PurchasePayment[];
+  reconciliation?: { paidAmount: number; userName: string | null; description: string; createdAt: string } | null;
   status: PurchaseStatus;
   itemsCount: number;
   items?: PurchaseItem[];
@@ -340,6 +389,25 @@ export function useIngredients(search: string, warehouseId?: string, enabled = t
   });
 }
 
+export interface BalanceRows {
+  rows: Ingredient[];
+  totalRows: number;
+  page: number;
+  pageSize: number;
+  categories: string[];
+  stockValue: number | null;
+  incompleteStockValue: boolean;
+}
+
+export function useBalances(params: URLSearchParams, enabled: boolean) {
+  const query = params.toString();
+  return useQuery({
+    queryKey: [...KEY, 'balances', query],
+    queryFn: () => get<BalanceRows>(`/admin/warehouse/ingredients/balances?${query}`),
+    enabled,
+  });
+}
+
 export function useIngredientsOverview(warehouseId?: string) {
   return useQuery({
     queryKey: [...KEY, 'ingredients', 'overview', warehouseId],
@@ -351,8 +419,25 @@ export function useIngredientsOverview(warehouseId?: string) {
 export interface IngredientDetails extends Ingredient {
   balances: { warehouseId: string; warehouseName: string; stock: number; avgCost: number | null }[];
   usedInDishes: { id: string; name: string }[];
+  usage?: IngredientUsage[];
   lastPurchasePrice: number | null;
 }
+export type IngredientUsage = {
+  sourceId: string;
+  targetId: string;
+  variantId?: string;
+  name: string;
+  kind: 'recipe' | 'stock' | 'variant' | 'preparation' | 'modifier';
+  label: string | null;
+  active: boolean;
+  catalogKind: string | null;
+  isSet: boolean;
+  quantity?: number;
+  unit?: string;
+  netQuantity?: number;
+  netUnit?: string;
+  lineCost?: number | null;
+};
 export function useIngredient(id: string | null) {
   return useQuery({
     queryKey: [...KEY, 'ingredient', id],
@@ -361,7 +446,9 @@ export function useIngredient(id: string | null) {
   });
 }
 export interface IngredientInput {
+  roundPieceWriteoff?: boolean;
   processingLosses?: Partial<Record<ProcessingMethod, number>>;
+  pieceWeightGrams?: number | null;
   kind?: ItemKind;
   category?: string | null;
   supplier?: string | null;
@@ -375,6 +462,7 @@ export interface IngredientInput {
   unit: string;
   stock?: number;
   avgCost?: number;
+  initialSupply?: { quantity: number; unitPrice: number; warehouseId: string; requestKey: string };
   lowStockThreshold?: number;
   isActive?: boolean;
 }
@@ -393,10 +481,49 @@ export function useIngredientMutations() {
     onSuccess: invalidate,
   });
   const remove = useMutation({
-    mutationFn: (id: string) => api.delete(`/admin/warehouse/ingredients/${id}`).then((r) => r.data),
+    mutationFn: (id: string) => api.delete(`/admin/warehouse/ingredients/${id}`, {
+      params: { scope: 'ingredients' },
+    }).then((r) => r.data),
     onSuccess: invalidate,
   });
   return { create, update, remove };
+}
+
+export interface IngredientCategory {
+  name: string;
+  count: number;
+  stockByUnit?: { kg: number; l: number; pcs: number };
+  stockValue?: number | null;
+}
+
+const ingredientCategoriesUrl = '/admin/warehouse/ingredients/categories';
+
+export function useIngredientCategories(enabled = true, includeStock = false) {
+  return useQuery({
+    queryKey: [...KEY, 'ingredient-categories', includeStock],
+    queryFn: () => get<IngredientCategory[]>(includeStock ? `${ingredientCategoriesUrl}?includeStock=true` : ingredientCategoriesUrl),
+    enabled,
+  });
+}
+
+export function useIngredientCategoryMutations() {
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: KEY });
+  const save = useMutation({
+    mutationFn: async ({ name, from }: { name: string; from?: string }) => {
+      const response = from === undefined
+        ? await api.post<IngredientCategory>(ingredientCategoriesUrl, { name })
+        : await api.post<IngredientCategory>(`${ingredientCategoriesUrl}/rename`, { from, to: name });
+      return response.data;
+    },
+    onSuccess: invalidate,
+  });
+  const remove = useMutation({
+    mutationFn: ({ name, removeIngredients }: { name: string; removeIngredients: boolean }) =>
+      api.delete(`${ingredientCategoriesUrl}/${encodeURIComponent(name)}`, { params: { removeIngredients } }),
+    onSuccess: invalidate,
+  });
+  return { save, remove };
 }
 
 // ---------- Техкарта ----------
@@ -412,13 +539,14 @@ export function useRecipe(dishId: string | null, variantId?: string) {
   });
 }
 
-export interface RecipeRowInput {
+export interface RecipeRowInput extends RecipeProcessing {
   processingMethod?: ProcessingMethod | null;
   amount: number;
   unit?: string;
   fromCommonWarehouse?: boolean;
   warehouseId?: string | null;
   netAmount?: number;
+  measuredNetWeightGrams?: number | null;
   lossPercent?: number;
   variantAmounts?: Record<string, number>;
 }
@@ -472,24 +600,30 @@ interface PreparationRecipeInput {
   mode?: 'stocked' | 'virtual';
   outputQuantity: number;
   outputUnit: UnitCode;
-  items: {
+  items: (RecipeProcessing & {
     ingredientId: string;
     quantity: number;
     unit: UnitCode;
-    netAmount?: number;
+    netAmount?: number | null;
+    measuredNetWeightGrams?: number | null;
     lossPercent?: number;
     processingMethod?: ProcessingMethod | null;
-  }[];
+  })[];
 }
 
 export interface PreparationRecipe extends Omit<PreparationRecipeInput, 'items'> {
+  kind?: 'preparation' | 'prepared_dish';
   totalCost?: number | null;
+  knownTotalCost?: number | null;
   missingCosts?: string[];
   id: string;
   name: string;
   displayUnit: UnitCode;
   unitType: UnitType;
-  items: (PreparationRecipeInput['items'][number] & { name: string; lineCost?: number | null; costKnown?: boolean })[];
+  items: (PreparationRecipeInput['items'][number] & {
+    roundPieceWriteoff?: boolean; stockWriteoffAmount?: number;
+    name: string; lineCost?: number | null; knownLineCost?: number | null; costKnown?: boolean; netWeightGrams?: number | null;
+  })[];
 }
 
 const PREPARATION_URL = '/admin/warehouse/preparation';
@@ -516,7 +650,11 @@ export interface ProductionBatch {
   id: string;
   batchId: string;
   ingredientName: string;
+  kind?: ItemKind;
   warehouseId: string;
+  warehouseName?: string | null;
+  actorName?: string | null;
+  comment?: string | null;
   plannedQuantity: number;
   actualQuantity: number;
   yieldDifference: number;
@@ -528,10 +666,11 @@ export interface ProductionBatch {
   batchNumber: string | null;
   items: { actual: { ingredientId: string; name: string; quantity: number; unit: UnitCode; cost: string | null; costKnown?: boolean }[] };
 }
-export function useProductionJournal(warehouseId?: string) {
+export function useProductionJournal(params: { warehouseId?: string; search?: string; from?: string; to?: string;
+  status?: string; sort: 'asc' | 'desc'; page: number; pageSize: number }) {
   return useQuery({
-    queryKey: [...KEY, 'production', 'journal', warehouseId],
-    queryFn: () => get<ProductionBatch[]>(`${PREPARATION_URL}/batches?${warehouseQuery(warehouseId)}`),
+    queryKey: [...KEY, 'production', 'journal', params],
+    queryFn: () => api.get<{ rows: ProductionBatch[]; totalRows: number; page: number }>(`${PREPARATION_URL}/journal`, { params }).then((r) => r.data),
   });
 }
 export function useProductionBatches(id: string) {
@@ -571,6 +710,7 @@ export function usePreparationMutations() {
       plannedQuantity?: number;
       requestKey?: string;
       batchNumber?: string;
+      comment?: string;
       expiresAt?: string;
       items?: { ingredientId: string; quantity: number; unit: UnitCode }[];
     }) =>
@@ -597,6 +737,7 @@ export function usePreparationMutations() {
 
 type PurchaseListParams = {
   status: string;
+  paymentStatus?: string;
   search: string;
   warehouseId?: string;
   suppliers?: string[];
@@ -610,6 +751,7 @@ type PurchaseListParams = {
 export function purchaseListQuery(params: PurchaseListParams) {
   const q = warehouseQuery(params.warehouseId);
   if (params.status) q.set('status', params.status);
+  if (params.paymentStatus) q.set('paymentStatus', params.paymentStatus);
   if (params.search) q.set('search', params.search);
   if (params.from) q.set('from', params.from);
   if (params.to) q.set('to', params.to);
@@ -715,6 +857,11 @@ export function usePurchaseMutations() {
   return { create, update, complete, cancel };
 }
 
+export function usePurchaseTaxOptions(enabled: boolean) {
+  return useQuery({ queryKey: [...KEY, 'purchase-tax-options'], enabled,
+    queryFn: () => get<{ id: string; name: string; rate: string }[]>('/admin/warehouse/purchases/tax-options') });
+}
+
 export function useLastPurchasePrices(ingredientIds: string[], warehouseId?: string, excludePurchaseId?: string, before?: string) {
   const ids = [...new Set(ingredientIds.filter(Boolean))].sort().join(',');
   const query = new URLSearchParams({ ingredientIds: ids });
@@ -724,8 +871,17 @@ export function useLastPurchasePrices(ingredientIds: string[], warehouseId?: str
   return useQuery({
     queryKey: [...KEY, 'last-purchase-prices', ids, warehouseId, excludePurchaseId, before],
     enabled: !!ids,
-    queryFn: () => get<{ ingredientId: string; unit: string; unitCode: UnitCode; unitPrice: number; date: string; purchaseId: string; supplier: string }[]>(
-      `/admin/warehouse/purchases/last-prices?${query}`),
+    queryFn: async () => {
+      type LastPrice = { ingredientId: string; unit: string; unitCode: UnitCode; unitPrice: number; date: string; purchaseId: string; supplier: string };
+      const selected = ids.split(',');
+      const prices: LastPrice[] = [];
+      for (let offset = 0; offset < selected.length; offset += 60) {
+        const batch = new URLSearchParams(query);
+        batch.set('ingredientIds', selected.slice(offset, offset + 60).join(','));
+        prices.push(...await get<LastPrice[]>(`/admin/warehouse/purchases/last-prices?${batch}`));
+      }
+      return prices;
+    },
   });
 }
 

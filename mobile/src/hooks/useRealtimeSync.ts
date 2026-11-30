@@ -26,10 +26,13 @@ export function useRealtimeSync() {
     };
     const invalidateMenu = () => {
       qc.invalidateQueries({ queryKey: ['dishes'] });
+      qc.invalidateQueries({ queryKey: ['dish-modifiers'] });
       qc.invalidateQueries({ queryKey: ['categories'] });
     };
     const invalidateSettings = () => {
       qc.invalidateQueries({ queryKey: ['settings'] });
+      qc.invalidateQueries({ queryKey: ['auth', 'me'] });
+      qc.invalidateQueries({ queryKey: ['cash-shifts'] });
       invalidateOrders();
     };
 

@@ -5,6 +5,8 @@ const { Prisma } = require('@prisma/client');
 const { buildStatisticsReports } = require('../src/admin/statistics-reports.ts');
 const { StatisticsService } = require('../src/admin/statistics.service.ts');
 const { StatisticsController } = require('../src/admin/statistics.controller.ts');
+const { AdminOrdersService } = require('../src/admin/admin-orders.service.ts');
+const { warehouseDay } = require('../src/warehouse/report-range.ts');
 
 const item = {
   id: 'espresso', dishId: 'coffee', dishVariantId: 'double', dishNameSnapshot: 'Эспрессо',
@@ -29,14 +31,31 @@ const movement = {
 
 test('daily sales, payment splits and report dimensions aggregate the same closed check in Bishkek', () => {
   const result = buildStatisticsReports([order], [movement], true);
-  assert.deepEqual(result.sales, [{ date: '2026-11-16', orders: 1, revenue: 60, discount: 5, avgCheck: 60 }]);
+  assert.deepEqual(result.sales, [{ date: '2026-11-16', orders: 1, paidAmount: 60, refundedAmount: 0, revenue: 60, discount: 5, avgCheck: 60 }]);
   assert.deepEqual(result.payments, [{ date: '2026-11-16', orders: 1, cash: 20, card: 40, qr: 0, other: 0, total: 60 }]);
-  const [product] = result.products;
+  const [{ productKey, variantKey, baseName, costBasis, profitBasis, ...product }] = result.products;
+  assert.deepEqual([baseName, costBasis, profitBasis], ['Эспрессо', 8, 47]);
+  assert.equal(typeof productKey, 'string');
+  assert.equal(typeof variantKey, 'string');
   assert.deepEqual({ ...product, id: undefined }, { id: undefined, name: 'Эспрессо · Двойной',
     categoryId: 'coffee-category', category: 'Кофе', waiterId: 'alice', waiter: 'Алиса', quantity: 2,
     gross: 60, discount: 5, revenue: 55, cost: 8, profit: 47 });
   assert.deepEqual(result.categories, [{ id: 'coffee-category', name: 'Кофе', quantity: 2, revenue: 55, cost: 8, tax: 0, profit: 47 }]);
   assert.deepEqual(result.staff, [{ id: 'alice', name: 'Алиса', orders: 1, revenue: 60, avgCheck: 60, avgSeconds: 60, profit: 52 }]);
+});
+
+test('sold product rows identify the same dish and variant across waiters without losing sale evidence', () => {
+  const other = { ...order, id: 'order-b', waiterId: 'bob', waiter: { name: 'Борис' }, items: [{ ...item, id: 'other-espresso' }] };
+  const single = { ...item, id: 'single', dishVariantId: 'single', dishVariantNameSnapshot: 'Одинарный' };
+  const variant = { ...order, id: 'order-c', items: [single] };
+  const [first, second, third] = buildStatisticsReports([order, other, variant], [], false).products;
+  assert.equal(first.productKey, second.productKey);
+  assert.equal(first.productKey, third.productKey);
+  assert.equal(first.variantKey, second.variantKey);
+  assert.notEqual(first.variantKey, third.variantKey);
+  assert.notEqual(first.id, second.id);
+  assert.equal(first.costBasis, null);
+  assert.equal(first.profitBasis, null);
 });
 
 test('costs follow split line origin and return; historical payment fallback retains disabled methods', () => {
@@ -86,7 +105,7 @@ test('split check rounding and partial mixed refund reconcile across payment met
   };
   const result = buildStatisticsReports([check], [], false);
   assert.deepEqual(result.products.map(({ name, revenue }) => [name, revenue]), [['Торт', 33], ['Эспрессо · Двойной', 32.99]]);
-  assert.equal(result.sales[0].revenue, 65.99);
+  assert.deepEqual([result.sales[0].paidAmount, result.sales[0].refundedAmount, result.sales[0].revenue], [98.99, 33, 65.99]);
   assert.equal(result.categories[0].revenue, 65.99);
   assert.equal(result.staff[0].revenue, 65.99);
   assert.equal(result.payments[0].total, 65.99);
@@ -139,4 +158,24 @@ test('cost fields require warehouse report access for delegated administrators',
   assert.equal(controller.reports({}, { ...admin, permissions: { ...admin.permissions,
     actions: { warehouseCosts: true, warehouseReports: false } } }), false);
   assert.equal(controller.reports({}, { role: 'OWNER' }), true);
+});
+
+test('yesterday uses Bishkek business days and receipt drill-down uses the same closing date', async () => {
+  const today = new Date(warehouseDay(new Date()) + 'T00:00:00+06:00');
+  const yesterday = new Date(+today - 86_400_000);
+  let reportWhere;
+  const reportService = new StatisticsService({
+    $transaction: (callback) => callback({ order: { findMany: async ({ where }) => { reportWhere = where; return []; } } }),
+  }, {});
+  await reportService.reports({ period: 'yesterday' }, false);
+  assert.deepEqual(reportWhere, { status: 'paid', closedAt: { gte: yesterday, lt: today } });
+
+  let receiptQuery;
+  const orders = new AdminOrdersService({ order: {
+    findMany: async (query) => { receiptQuery = query; return []; }, count: async () => 0,
+  } });
+  const day = warehouseDay(yesterday);
+  await orders.list({ tab: 'paid', dateField: 'closed', dateFrom: day, dateTo: day });
+  assert.deepEqual(receiptQuery.where, { status: 'paid', closedAt: { gte: yesterday, lte: new Date(+today - 1) } });
+  assert.deepEqual(receiptQuery.orderBy, [{ closedAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }]);
 });

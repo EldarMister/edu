@@ -1,4 +1,5 @@
-import { DatePicker } from '@/components/DatePicker';
+import { ReportPeriodFilter, type PeriodPreset } from './warehouse/ReportPeriodFilter';
+import { warehouseDay, warehousePeriodRange } from './warehouse/warehouse-period';
 import { useState } from 'react';
 import { WorkspacePending } from '../components/WorkspacePending';
 import { timeHM } from '@/lib/format';
@@ -16,6 +17,8 @@ const ACTION_LABELS: Record<string, string> = {
   ORDER_ITEM_ADDED: 'Добавление блюда',
   ORDER_ITEM_REMOVED: 'Удаление блюда',
   ORDER_ITEM_QUANTITY_CHANGED: 'Изменение количества',
+  TABLE_CREATED: 'Добавление стола',
+  TABLE_UPDATED: 'Изменение стола',
   TABLE_CLOSED: 'Закрытие стола',
   TABLE_MOVED: 'Перенос стола',
   TABLE_TRANSFERRED: 'Передача стола',
@@ -26,9 +29,14 @@ const ACTION_LABELS: Record<string, string> = {
   CATEGORY_CREATED: 'Добавление категории',
   CATEGORY_UPDATED: 'Изменение категории',
   CATEGORY_DELETED: 'Удаление категории',
+  CATEGORY_RESTORED: 'Восстановление категории',
+  WAREHOUSE_WRITEOFF_EDITED: 'Редактирование проведённого списания',
+  WAREHOUSE_WRITEOFF_DELETED: 'Удаление списания',
+  WAREHOUSE_WRITEOFF_RESTORED: 'Восстановление списания',
   STAFF_CREATED: 'Добавление сотрудника',
   STAFF_UPDATED: 'Изменение сотрудника',
   STAFF_DELETED: 'Удаление сотрудника',
+  STAFF_SHIFT_CHANGED: 'Изменение рабочей смены',
   POSITION_CREATED: 'Добавление должности',
   POSITION_UPDATED: 'Изменение должности',
   POSITION_DELETED: 'Удаление должности',
@@ -64,8 +72,10 @@ const ROLE_LABELS: Record<string, string> = {
 
 export function AuditPage() {
   const tr = useT();
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const today = warehouseDay();
+  const [period, setPeriod] = useState<PeriodPreset>('all');
+  const [range, setRange] = useState({ from: '', to: '' });
+  const { dateFrom: from = '', dateTo: to = '' } = warehousePeriodRange(period, today, range.from, range.to);
   const [userId, setUserId] = useState('');
   const [actionType, setActionType] = useState('');
   const [page, setPage] = useState(1);
@@ -82,8 +92,8 @@ export function AuditPage() {
   }
 
   function clearFilters() {
-    setFrom('');
-    setTo('');
+    setPeriod('all');
+    setRange({ from: '', to: '' });
     setUserId('');
     setActionType('');
     setPage(1);
@@ -95,19 +105,13 @@ export function AuditPage() {
     <div className="space-y-4">
       {/* Фильтры */}
       <div className="card flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-end">
-        <Field label={tr('С даты')}>
-          <DatePicker
-            className="input h-10"
-            value={from}
-            onChange={(value) => resetTo1(setFrom)(value)}
-          />
-        </Field>
-        <Field label={tr('По дату')}>
-          <DatePicker
-            className="input h-10"
-            value={to}
-            onChange={(value) => resetTo1(setTo)(value)}
-          />
+        <Field label={tr('Период')}>
+          <ReportPeriodFilter preset={period} today={today} label={tr('Период журнала')} range={{ dateFrom: from, dateTo: to }}
+            onPreset={resetTo1(setPeriod)} onRange={(start, end) => {
+              setRange({ from: start, to: end });
+              setPeriod('custom');
+              setPage(1);
+            }} />
         </Field>
         <Field label={tr('Сотрудник')}>
           <select

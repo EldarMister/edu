@@ -32,6 +32,18 @@ test(
       await runWithTenant({ cafeId: cafe.id }, async () => {
         const ingredients = new IngredientsService(db);
         const service = new PreparationProductionService(db);
+        await t.test('ingredient imports preview mapped cells, skip repeats and apply valid batches atomically', async () => {
+          const rows = [{ name: 'Кардамон из Excel', category: 'Специи', unit: 'кг' },
+            { name: 'Помело из CSV', category: '', unit: 'шт.' }];
+          const preview = await ingredients.importCatalogue({ rows, apply: false });
+          assert.equal(preview.count, 2);
+          assert.equal(await db.ingredient.count({ where: { name: rows[0].name } }), 0);
+          await assert.rejects(ingredients.importCatalogue({ rows: [...rows, { ...rows[0], unit: 'шт' }], apply: true }), /ошибками/);
+          assert.equal(await db.ingredient.count({ where: { name: rows[0].name } }), 0);
+          const results = await Promise.all([1, 2].map(() => ingredients.importCatalogue({ rows, apply: true })));
+          assert.deepEqual(results.map(({ count }) => count).sort(), [0, 2]);
+          assert.deepEqual((await ingredients.importCatalogue({ rows, apply: false })).rows.map((row) => row.status), ['skip', 'skip']);
+        });
         const flour = await ingredients.create({ name: 'Мука', unit: 'kg' });
         const payload = {
           name: 'Тесто',
@@ -145,6 +157,28 @@ test(
             /циклическую/,
           );
           assert.equal((await service.getRecipe(card.id)).name, 'Тесто пельменное');
+        });
+        await t.test('saved preparation exposes calculated and measured piece weights for preview and export', async () => {
+          const bread = await ingredients.create({ name: 'Булочка', unit: 'pcs', pieceWeightGrams: 200 });
+          const cheese = await ingredients.create({ name: 'Сыр', unit: 'pcs', pieceWeightGrams: 300 });
+          const saved = await service.saveCard({
+            ...payload,
+            name: 'Булочка с сыром',
+            unit: 'g',
+            outputQuantity: 85,
+            outputUnit: 'g',
+            requestKey: randomUUID(),
+            items: [
+              { ingredientId: bread.id, quantity: 0.25, unit: 'pcs' },
+              { ingredientId: cheese.id, quantity: 0.2, unit: 'pcs', measuredNetWeightGrams: 35 },
+            ],
+          });
+          const rows = new Map(saved.items.map((row) => [row.ingredientId, row]));
+          assert.equal(rows.get(bread.id).netWeightGrams, 50);
+          assert.equal(rows.get(bread.id).measuredNetWeightGrams, null);
+          assert.equal(rows.get(cheese.id).netWeightGrams, 35);
+          assert.equal(rows.get(cheese.id).measuredNetWeightGrams, 35);
+          assert.equal(saved.outputQuantity, 85);
         });
         await t.test(
           'virtual catalogue costs come from recipe leaves, including nested units and unknown prices',

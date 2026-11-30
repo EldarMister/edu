@@ -51,7 +51,14 @@
   margin: 14px 0 17px;
 }
 
-.orders-filter-control {
+.orders-filters > .filter-visibility-trigger {
+  flex-basis: 44px;
+  height: 46px;
+  border-radius: 11px;
+}
+
+.orders-filter-control,
+.orders-period-filter > .report-period-trigger {
   height: 46px;
   border: 1px solid light-dark(#dce5f2, rgb(var(--edu-border)));
   border-radius: 11px;
@@ -64,14 +71,21 @@
   transition: border-color .18s, box-shadow .18s, background-color .18s;
 }
 
-.orders-filter-control:hover {
+.orders-period-filter > .report-period-trigger {
+  width: 100%;
+  padding-inline: 14px;
+}
+
+.orders-filter-control:hover,
+.orders-period-filter > .report-period-trigger:hover {
   border-color: light-dark(#b9c9df, #595959);
   background: rgb(var(--edu-card));
 }
 
 .orders-filter-control:focus,
 .orders-filter-control:focus-visible,
-.orders-filter-control.is-open {
+.orders-filter-control.is-open,
+.orders-period-filter > .report-period-trigger:is(:focus-visible, [aria-expanded="true"]) {
   border-color: light-dark(#397eff, rgb(var(--edu-link)));
   box-shadow: 0 0 0 3px rgba(0, 91, 255, .11);
 }
@@ -83,6 +97,7 @@
 .orders-status-select { width: 158px; }
 .orders-payment-select { width: 220px; }
 .orders-waiter-select { width: 188px; }
+.orders-comment-select { width: 176px; }
 .orders-sort-select { width: 177px; }
 
 .orders-search-input::placeholder { color: light-dark(#93a3be, rgb(var(--edu-text-light))); font-weight: 400; }
@@ -108,6 +123,21 @@
   padding: 0 12px 0 42px;
   font-weight: 400;
 }
+.orders-search-input::-webkit-search-cancel-button { display: none; }
+.orders-search-wrap.has-value .orders-search-input { padding-right: 36px; }
+.orders-search-clear {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: rgb(var(--edu-text-muted));
+}
+.orders-search-clear:hover { background-color: rgb(var(--edu-border) / .55); }
 
 .orders-table-card {
   border: 1px solid light-dark(#e4ebf5, rgb(var(--edu-border)));
@@ -205,5 +235,6 @@
 }
 @media (max-width: 480px) {
   .orders-filters > .orders-filter-control,
-  .orders-search-wrap { width: 100%; max-width: none; }
+  .orders-period-filter { flex: 1 1 auto; width: auto; max-width: 100%; }
+  .orders-search-wrap { flex-basis: 100%; max-width: none; }
 }

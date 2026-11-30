@@ -1,5 +1,9 @@
+import { useRef, type ReactNode } from 'react';
 import { Select, type SelectOption } from '@/components/Select';
 import { useT } from '@/lib/i18n';
+import { FilterVisibility } from './FilterVisibility';
+import { IconX } from './icons';
+import { ORDER_TYPES } from '@/features/waiter/OrderFulfillmentFields';
 
 export type OrderSort = 'default' | 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc';
 
@@ -18,6 +22,16 @@ const PAYMENT_OPTIONS = [
   { value: 'card', label: 'Карта' },
 ];
 
+const COMMENT_OPTIONS = [
+  { value: '', label: 'Комментарии' },
+  { value: 'with', label: 'С комментарием' },
+  { value: 'without', label: 'Без комментария' },
+];
+
+export function normalizeOrderPaymentMethod(value: string) {
+  return PAYMENT_OPTIONS.some((option) => option.value === value) ? value : '';
+}
+
 const SORT_OPTIONS: { value: OrderSort; label: string }[] = [
   { value: 'default', label: 'По умолчанию' },
   { value: 'date_desc', label: 'Дата: новые → старые' },
@@ -26,16 +40,28 @@ const SORT_OPTIONS: { value: OrderSort; label: string }[] = [
   { value: 'amount_asc', label: 'Сумма: меньше → больше' },
 ];
 
+export type OrderFilter = 'period' | 'status' | 'type' | 'payment' | 'waiter' | 'comments' | 'sort';
+
+const DEFAULT_FILTERS: OrderFilter[] = ['period', 'status'];
+
 type Props = {
+  scope: 'admin' | 'terminal';
+  periodFilter: ReactNode;
+  periodActive: boolean;
+  onClearFilters: (filters: OrderFilter[]) => void;
+  orderType: string;
+  onOrderTypeChange: (value: string) => void;
   tab: string;
   paymentMethod: string;
   waiterId: string;
+  comments: string;
   waiterOptions: SelectOption[];
   sort: OrderSort;
   search: string;
   onTabChange: (value: string) => void;
   onPaymentMethodChange: (value: string) => void;
   onWaiterChange: (value: string) => void;
+  onCommentsChange: (value: string) => void;
   onSortChange: (value: OrderSort) => void;
   onSearchChange: (value: string) => void;
 };
@@ -43,12 +69,48 @@ type Props = {
 export function OrdersFilters(props: Props) {
   const tr = useT();
   const ctrl = 'orders-filter-control';
+  const filters: { key: OrderFilter; label: string; active: boolean; control: ReactNode }[] = [
+    {
+      key: 'period', label: 'Период', active: props.periodActive,
+      control: <div className="orders-period-filter">{props.periodFilter}</div>,
+    },
+    {
+      key: 'status', label: 'Статус заказа', active: props.tab !== 'all',
+      control: <Select className={`${ctrl} orders-status-select`} ariaLabel={tr('Статус заказа')}
+        value={props.tab} onChange={props.onTabChange} options={STATUS_OPTIONS.map((o) => ({ ...o, label: tr(o.label) }))} />,
+    },
+    {
+      key: 'type', label: 'Тип заказа', active: !!props.orderType,
+      control: <Select className={ctrl} ariaLabel={tr('Тип заказа')} value={props.orderType} onChange={props.onOrderTypeChange}
+        options={[{ value: '', label: tr('Все типы заказов') }, ...ORDER_TYPES.map(({ value, label }) => ({ value, label: tr(label) }))]} />,
+    },
+    {
+      key: 'payment', label: 'Способ оплаты', active: !!props.paymentMethod,
+      control: <Select className={`${ctrl} orders-payment-select`} ariaLabel={tr('Способ оплаты')}
+        value={props.paymentMethod} onChange={props.onPaymentMethodChange} options={PAYMENT_OPTIONS.map((o) => ({ ...o, label: tr(o.label) }))} />,
+    },
+    {
+      key: 'waiter', label: 'Официант', active: !!props.waiterId,
+      control: <Select className={`${ctrl} orders-waiter-select`} ariaLabel={tr('Официант')}
+        value={props.waiterId} onChange={props.onWaiterChange} options={props.waiterOptions} />,
+    },
+    {
+      key: 'comments', label: 'Комментарии к чекам', active: !!props.comments,
+      control: <Select className={`${ctrl} orders-comment-select`} ariaLabel={tr('Комментарии к чекам')}
+        value={props.comments} onChange={props.onCommentsChange} options={COMMENT_OPTIONS.map((o) => ({ ...o, label: tr(o.label) }))} />,
+    },
+    {
+      key: 'sort', label: 'Сортировка', active: props.sort !== 'default',
+      control: <Select className={`${ctrl} orders-sort-select`} ariaLabel={tr('Сортировка')}
+        value={props.sort} onChange={(value) => props.onSortChange(value as OrderSort)} options={SORT_OPTIONS.map((o) => ({ ...o, label: tr(o.label) }))} />,
+    },
+  ];
   return (
     <div className="orders-filters">
-      <Select className={`${ctrl} orders-status-select`} value={props.tab} onChange={props.onTabChange} options={STATUS_OPTIONS.map((o) => ({ ...o, label: tr(o.label) }))} />
-      <Select className={`${ctrl} orders-payment-select`} value={props.paymentMethod} onChange={props.onPaymentMethodChange} options={PAYMENT_OPTIONS.map((o) => ({ ...o, label: tr(o.label) }))} />
-      <Select className={`${ctrl} orders-waiter-select`} value={props.waiterId} onChange={props.onWaiterChange} options={props.waiterOptions} />
-      <Select className={`${ctrl} orders-sort-select`} value={props.sort} onChange={(value) => props.onSortChange(value as OrderSort)} options={SORT_OPTIONS.map((option) => ({ ...option, label: tr(option.label) }))} />
+      <FilterVisibility view={props.scope + '-orders'} onClear={props.onClearFilters}
+        filters={filters.map(({ key, active, ...filter }) => ({
+          ...filter, key, defaultVisible: DEFAULT_FILTERS.includes(key), clear: active ? key : undefined,
+        }))} />
       <OrdersSearchField value={props.search} onChange={props.onSearchChange} />
     </div>
   );
@@ -56,13 +118,19 @@ export function OrdersFilters(props: Props) {
 
 function OrdersSearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const tr = useT();
+  const input = useRef<HTMLInputElement>(null);
   return (
-    <div className="orders-search-wrap">
+    <div className={`orders-search-wrap${value ? ' has-value' : ''}`}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <circle cx="10.8" cy="10.8" r="6.8" />
         <path d="m16 16 4.5 4.5" />
       </svg>
-      <input className="orders-filter-control orders-search-input" placeholder={tr('Поиск по заказам')} aria-label={tr('Поиск по заказам')} value={value} onChange={(event) => onChange(event.target.value)} />
+      <input ref={input} type="search" className="orders-filter-control orders-search-input" placeholder={tr('Номер чека, блюдо или сотрудник')}
+        aria-label={tr('Поиск по заказам')} value={value} onChange={(event) => onChange(event.target.value)} />
+      {value && <button type="button" className="orders-search-clear" aria-label={tr('Очистить поиск')} onClick={() => {
+        onChange('');
+        input.current?.focus();
+      }}><IconX className="h-4 w-4" aria-hidden="true" /></button>}
     </div>
   );
 }

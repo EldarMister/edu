@@ -2,6 +2,7 @@ require('ts-node/register/transpile-only');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const XLSX = require('xlsx');
 const { PrismaClient, Prisma } = require('@prisma/client');
 const { runWithTenant, tenantPrismaMiddleware } = require('../src/tenant/tenant-context.ts');
 const { IngredientsService } = require('../src/warehouse/ingredients.service.ts');
@@ -18,6 +19,11 @@ const { resolveWarehouse } = require('../src/warehouse/warehouse-location.ts');
 const url = process.env.ORDER_FEATURE_TEST_DATABASE_URL;
 if (url && (!['localhost', '127.0.0.1'].includes(new URL(url).hostname) || !new URL(url).pathname.includes('test'))) {
   throw new Error('Only a dedicated local test database is allowed');
+}
+
+function inventoryWorkbookRows(buffer) {
+  const workbook = XLSX.read(buffer);
+  return XLSX.utils.sheet_to_json(workbook.Sheets['Инвентаризация'], { header: 1, defval: null });
 }
 
 test('PostgreSQL: inventory confirms current physical stock and owner approval is atomic', { skip: !url }, async () => {
@@ -54,6 +60,9 @@ test('PostgreSQL: inventory confirms current physical stock and owner approval i
       assert.equal(full.itemsCount, 2);
       const counted = await docs.update(admin, full.id, { revision: full.revision, items: [{ ingredientId: cola.id, quantity: 21 }] });
       assert.equal(counted.items.find(({ ingredientId }) => ingredientId === cola.id).expected, 24);
+      const draftExport = inventoryWorkbookRows(await docs.inventoryWorkbook(full.id, true));
+      assert.deepEqual(draftExport.find(([name]) => name === 'Кола').slice(8), [24, 21, -3, 12, -36]);
+      assert.deepEqual(draftExport.find(([name]) => name === 'Сироп').slice(8), [2, null, null, 40, null]);
       await assert.rejects(docs.submit(admin, full.id, counted.revision));
       const filled = await docs.update(admin, full.id, { revision: counted.revision, items: [
         { ingredientId: cola.id, quantity: 21 }, { ingredientId: syrup.id, quantity: 0 },
@@ -84,6 +93,14 @@ test('PostgreSQL: inventory confirms current physical stock and owner approval i
       assert.equal(posted.items.find(({ ingredientId }) => ingredientId === cola.id).expected, 22, 'approval compares the count against stock after the intervening sale');
       const inventoryMoves = await movements.findAll({ warehouseId: bar.id, sourceType: 'inventory', type: 'inventory' });
       assert.deepEqual(inventoryMoves.filter(({ sourceId }) => sourceId === full.id).map(({ change }) => change).sort(), [-1, -2]);
+      const postedExport = inventoryWorkbookRows(await docs.inventoryWorkbook(full.id, true));
+      assert.deepEqual(postedExport.find(([name]) => name === 'Кола').slice(8), [22, 21, -1, 12, -12]);
+      assert.deepEqual(postedExport.find(([name]) => name === 'Сироп').slice(8), [2, 0, -2, 40, -80]);
+      assert.equal(postedExport.find(([name]) => name === 'Итоговая разница в деньгах').at(-1), -92);
+      const withoutCosts = inventoryWorkbookRows(await docs.inventoryWorkbook(full.id, false));
+      assert.equal(withoutCosts.find(([name]) => name === 'Наименование').at(-1), 'Разница');
+      assert.deepEqual(withoutCosts.find(([name]) => name === 'Кола').slice(8), [22, 21, -1]);
+      assert.equal(withoutCosts.some(([name]) => name === 'Итоговая разница в деньгах'), false);
 
       const startPartial = async (quantity) => {
         const draft = await docs.create(admin, { warehouseId: bar.id, kind: 'inventory', mode: 'partial',
@@ -117,9 +134,9 @@ test('PostgreSQL: inventory confirms current physical stock and owner approval i
       assert.deepEqual(listedWriteoffs[0].productNames, ['Кола']);
       assert.equal(listedWriteoffs[0].items, undefined, 'list preview must not include full document lines');
       assert.equal(listedWriteoffs[0].varianceValue, -24, 'preview does not change the signed ledger result');
-      const missingReason = await docs.create(admin, { warehouseId: bar.id, kind: 'writeoff', reason: 'other',
+      const otherWithoutComment = await docs.create(admin, { warehouseId: bar.id, kind: 'writeoff', reason: 'other',
         items: [{ ingredientId: cola.id, quantity: 1 }] });
-      await assert.rejects(docs.submit(admin, missingReason.id, missingReason.revision));
+      assert.equal((await docs.submit(admin, otherWithoutComment.id, otherWithoutComment.revision)).status, 'submitted');
       const excessive = await docs.create(admin, { warehouseId: bar.id, kind: 'writeoff', reason: 'damage',
         items: [{ ingredientId: cola.id, quantity: 99 }] });
       const excessiveSubmitted = await docs.submit(admin, excessive.id, excessive.revision).catch(() => null);
@@ -170,6 +187,7 @@ test('PostgreSQL: inventory confirms current physical stock and owner approval i
       const returned = await docs.create(owner, { warehouseId: bar.id, kind: 'supplier_return',
         sourcePurchaseId: receipt.id, finalize: 'post', items: [{ ingredientId: cola.id, quantity: 1 }] });
       assert.equal(returned.status, 'posted'); assert.equal(await stock(cola, bar.id), 13);
+      await assert.rejects(docs.inventoryWorkbook(returned.id, true), { status: 404 });
       await assert.rejects(docs.create(owner, { warehouseId: bar.id, kind: 'supplier_return',
         sourcePurchaseId: receipt.id, finalize: 'post', items: [{ ingredientId: cola.id, quantity: 3 }] }));
       assert.equal(await stock(cola, bar.id), 13);
@@ -190,6 +208,7 @@ test('PostgreSQL: inventory confirms current physical stock and owner approval i
     await runWithTenant({ cafeId: foreign.id }, async () => {
       await assert.rejects(docs.list(identifiers.warehouseId, 'inventory'));
       await assert.rejects(docs.get(identifiers.documentId));
+      await assert.rejects(docs.inventoryWorkbook(identifiers.documentId, true), { status: 404 });
       assert.deepEqual(await docs.list(undefined, 'writeoff', 'fourth product'), [], 'search respects tenant isolation');
     });
   } finally {
@@ -211,6 +230,90 @@ test('PostgreSQL: inventory confirms current physical stock and owner approval i
     } finally {
       await db.$disconnect();
     }
+  }
+});
+
+test('PostgreSQL: transfer act exports posted quantities and historical valuation with permission-safe columns', { skip: !url }, async () => {
+  const db = new PrismaClient({ datasourceUrl: url });
+  db.$use(tenantPrismaMiddleware);
+  const cafe = await db.cafe.create({ data: { name: `Transfer act ${randomUUID()}` } });
+  const foreign = await db.cafe.create({ data: { name: `Foreign transfer act ${randomUUID()}` } });
+  const docs = new WarehouseDocumentsService(db);
+  const readAct = async (id, showCosts = true) => {
+    const workbook = XLSX.read(await docs.transferAct(id, showCosts), { type: 'buffer' });
+    return XLSX.utils.sheet_to_json(workbook.Sheets['Акт перемещения'], { header: 1 });
+  };
+  try {
+    await runWithTenant({ cafeId: cafe.id }, async () => {
+      const owner = await db.user.create({ data: { name: 'Owner', role: 'OWNER', phone: randomUUID(), passwordHash: 'test' } });
+      const locations = new WarehouseLocationsService(db, { emitBroadcast() {} });
+      const source = (await locations.list(cafe.id)).locations.find((item) => item.isDefault);
+      const destination = await locations.save(cafe.id, 'Склад получателя');
+      const ingredients = new IngredientsService(db);
+      const flour = await ingredients.create({ name: 'Мука', unit: 'kg', stock: 5, avgCost: 80 });
+      const syrup = await ingredients.create({ name: 'Сироп без цены', unit: 'l', stock: 5 });
+      const note = '=Текст комментария';
+      const input = { warehouseId: source.id, destinationWarehouseId: destination.id, kind: 'transfer', note,
+        items: [{ ingredientId: flour.id, quantity: 1.25 }, { ingredientId: syrup.id, quantity: 0.75 }] };
+      const draft = await docs.create(owner, input);
+      await assert.rejects(docs.transferAct(draft.id, true), { status: 400 });
+      const posted = await docs.create(owner, { ...input, finalize: 'post' });
+      await runWithTenant({ cafeId: foreign.id }, () => assert.rejects(docs.transferAct(posted.id, true), { status: 404 }));
+      await new PurchasesService(db).create({ supplier: 'Новая стоимость', warehouseId: source.id, complete: true,
+        items: [{ ingredientId: flour.id, unit: 'kg', quantity: 1, purchasePrice: 200 }] });
+      const known = await docs.create(owner, { ...input, note: 'Только мука', finalize: 'post',
+        items: [{ ingredientId: flour.id, quantity: 1 }] });
+      const exportRows = async (showCosts) => {
+        const workbook = XLSX.read(await docs.transferRegister({
+          ids: [posted.id, 'unavailable', known.id], columns: ['date', 'note', 'warehouses', 'amount'],
+        }, showCosts), { type: 'buffer', cellNF: true });
+        const sheet = workbook.Sheets['Перемещения'];
+        assert.equal(sheet.A2.t, 'n');
+        assert.equal(sheet.A2.z, 'dd.mm.yyyy hh:mm');
+        assert.equal(sheet.B2.t, 's', 'a note starting with an equals sign stays text');
+        assert.equal(sheet.B2.f, undefined);
+        return XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null });
+      };
+      const exported = await exportRows(true);
+      assert.deepEqual(exported[0], ['Дата', 'Комментарий', 'Склады', 'Сумма']);
+      assert.deepEqual(exported[1].slice(1), [note, source.name + ' → ' + destination.name, null]);
+      assert.deepEqual(exported[2].slice(1, 3), ['Только мука', source.name + ' → ' + destination.name]);
+      assert.equal(typeof exported[2][3], 'number');
+      assert.deepEqual((await exportRows(false))[0], ['Дата', 'Комментарий', 'Склады']);
+      const foreignWorkbook = XLSX.read(await runWithTenant({ cafeId: foreign.id }, () =>
+        docs.transferRegister({ ids: [posted.id], columns: ['date', 'note'] }, true)));
+      assert.deepEqual(XLSX.utils.sheet_to_json(foreignWorkbook.Sheets['Перемещения'], { header: 1 }), [['Дата', 'Комментарий']]);
+      await assert.rejects(docs.transferRegister({ ids: [posted.id], columns: ['date', 'invalid'] }, true), { status: 400 });
+      const rows = await readAct(posted.id);
+      assert.deepEqual(rows[0], ['Акт перемещения']);
+      const find = (label) => rows.find(([key]) => key === label);
+      assert.deepEqual([find('Документ')[1], find('Со склада')[1], find('На склад')[1], find('Комментарий')[1]],
+        [posted.id, source.name, destination.name, note]);
+      assert.match(find('Дата и время (Бишкек)')[1], /\d{2}\.\d{2}\.\d{4}/);
+      assert.deepEqual(find('Мука'), ['Мука', 'кг', 1.25, 100]);
+      assert.deepEqual(find('Сироп без цены'), ['Сироп без цены', 'л', 0.75, 'Не рассчитано']);
+      assert.equal(find('Итого')[3], 'Не рассчитано');
+      const noCosts = await readAct(posted.id, false);
+      assert.deepEqual(noCosts.find(([label]) => label === 'Мука'), ['Мука', 'кг', 1.25]);
+      assert.deepEqual(noCosts.find(([label]) => label === 'Наименование'), ['Наименование', 'Ед. изм.', 'Количество']);
+      assert.equal(noCosts.some(([label]) => label === 'Итого'), false);
+      assert.equal(await db.stockMovement.count({ where: { sourceId: posted.id } }), 4, 'downloading does not post stock');
+      await docs.reverse(owner, posted.id, 'Проверка сторно', posted.revision);
+      const reversed = await readAct(posted.id);
+      assert.deepEqual(reversed.find(([label]) => label === 'Статус'), ['Статус', 'Сторнировано']);
+      assert.deepEqual(reversed.find(([label]) => label === 'Мука'), ['Мука', 'кг', 1.25, 100]);
+    });
+  } finally {
+    for (const { id: cafeId } of [cafe, foreign]) {
+      await db.stockMovement.deleteMany({ where: { cafeId } });
+      await db.warehouseDocument.deleteMany({ where: { cafeId } });
+      await db.purchase.deleteMany({ where: { cafeId } });
+      await db.warehouseStock.deleteMany({ where: { cafeId } });
+      await db.ingredient.deleteMany({ where: { cafeId } });
+      await db.user.deleteMany({ where: { cafeId } });
+      await db.cafe.delete({ where: { id: cafeId } });
+    }
+    await db.$disconnect();
   }
 });
 
@@ -295,6 +398,9 @@ test('PostgreSQL: inventory context reconciles the counted warehouse and posting
       assert.equal(postedWithContext.inventoryContext.cutoffAt.getTime(), posted.postedAt.getTime());
       assert.deepEqual(postedWithContext.inventoryContext.rows, draftWithContext.inventoryContext.rows,
         'later stock and attempted reversal cannot change the closed period; own correction is never counted');
+      const exported = inventoryWorkbookRows(await docs.inventoryWorkbook(posted.id, true));
+      assert.deepEqual(exported.find(([name]) => name === 'Молоко').slice(3),
+        [10, 22, -17, -2, -3, 10, 7, -3, null, null]);
     });
   } finally {
     await db.warehouseDocument.deleteMany({ where: { cafeId: cafe.id } });

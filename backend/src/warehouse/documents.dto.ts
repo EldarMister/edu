@@ -41,9 +41,21 @@ export class WriteoffSourceLineDto {
   unit?: string;
   @IsOptional() @IsString() @MaxLength(64)
   recipeSignature?: string;
+  @IsOptional() @IsString() @MaxLength(300)
+  details?: string;
+}
+
+export class WriteoffReasonDto {
+  @IsString() @IsNotEmpty() @MaxLength(120)
+  name: string;
+
+  @IsBoolean()
+  expense: boolean;
 }
 
 export class WriteoffPreviewDto {
+  @IsOptional() @IsString() @MaxLength(35)
+  effectiveAt?: string | null;
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
   documentId?: string;
   @IsString() @IsNotEmpty() @MaxLength(160)
@@ -70,6 +82,9 @@ export class UpdateWarehouseDocumentDto extends WarehouseDocumentRevisionDto {
   @IsOptional() @IsEnum(WarehouseWriteoffReason)
   reason?: WarehouseWriteoffReason | null;
 
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
+  writeoffReasonId?: string | null;
+
   @IsOptional() @IsString() @MaxLength(1000)
   note?: string | null;
 
@@ -86,6 +101,11 @@ export class UpdateWarehouseDocumentDto extends WarehouseDocumentRevisionDto {
 export class ReverseWarehouseDocumentDto extends WarehouseDocumentRevisionDto {
   @IsString() @IsNotEmpty() @MaxLength(1000)
   note: string;
+}
+
+export class EditPostedWriteoffDto extends UpdateWarehouseDocumentDto {
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
+  warehouseId?: string;
 }
 
 export class CreateWarehouseDocumentDto extends UpdateWarehouseDocumentDto {
@@ -114,4 +134,7 @@ export class WarehouseDocumentsQueryDto {
 
   @IsOptional() @IsEnum(WarehouseDocumentKind)
   kind?: WarehouseDocumentKind;
+
+  @IsOptional() @IsIn(['true', 'false'])
+  includeDeletedWriteoffs?: string;
 }

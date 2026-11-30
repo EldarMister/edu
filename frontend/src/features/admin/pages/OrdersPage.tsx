@@ -8,16 +8,19 @@ import { displayOrderNumber, money, orderPlaceLabel } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
-import { OrdersFilters, type OrderSort } from '../components/OrdersFilters';
-import { defaultOrderColumns, orderColumnLabel, orderTableWidth, OrdersTable } from '../components/OrdersTable';
-import { IconTables } from '../components/icons';
+import { normalizeOrderPaymentMethod, OrdersFilters, type OrderFilter, type OrderSort } from '../components/OrdersFilters';
+import { availableOrderColumns, defaultOrderColumns, orderColumnLabel, orderTableWidth, OrdersTable } from '../components/OrdersTable';
+import { OrdersExportButton } from '../components/OrdersExportButton';
+import { ColumnButton } from '../components/ColumnControl';
 import { CancelOrderModal } from '../components/CancelOrderModal';
 import { OrderDetailsModal } from '../components/OrderDetailsModal';
 import { useCanManageOrderRefunds } from '@/features/refunds/api';
-import { useAdminOrderDetails, useAdminOrdersInfinite, useOrdersSummary, useCancelOrder, useStaff, useUpdateOrderStatus } from '../api';
+import { useAdminOrderDetails, useAdminOrdersInfinite, useOrdersSummary, useCancelOrder, useOrderWaiters, useUpdateOrderStatus, type OrderListFilters } from '../api';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
+import { ORDER_TYPES } from '@/features/waiter/OrderFulfillmentFields';
 import { useListPeriod } from './warehouse/ListPeriodFilter';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './warehouse/WarehouseColumnSettings';
+import { usePageFilters } from './warehouse/workspace-route';
 import './orders-redesign.css';
 
 const MANUAL_STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
@@ -37,53 +40,65 @@ function sortRequest(sort: OrderSort): { sort: 'default' | 'date' | 'amount'; so
   return { sort: 'default' };
 }
 
-export function OrdersPage() {
-  const [tab, setTab] = useState('all');
-  const [paymentMethod, setPaymentMethod] = useState('');
+export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' } = {}) {
+  const readOnly = scope === 'terminal';
+  const tr = useT();
+  const [{ ordersTab: tab, ordersPaymentMethod, ordersComments, ordersType }, updateView] = usePageFilters({
+    ordersTab: 'all', ordersPaymentMethod: '', ordersComments: '', ordersType: '',
+    ordersPeriod: 'all', ordersFrom: '', ordersTo: '', ordersPage: '1', ordersExpanded: '',
+  });
+  const byClose = tab === 'paid';
+  const paymentMethod = normalizeOrderPaymentMethod(ordersPaymentMethod);
+  const comments = ordersComments === 'with' || ordersComments === 'without' ? ordersComments : undefined;
+  const showTenderRevenue = paymentMethod !== '' && paymentMethod !== 'mixed';
   const [waiterId, setWaiterId] = useState('');
-  const period = useListPeriod('orders');
+  const period = useListPeriod('orders', 'all', tr(byClose ? 'Дата закрытия' : 'Период'));
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<OrderSort>('default');
-  const [columnsOpen, setColumnsOpen] = useState(false);
-  const [savedColumns, saveColumns] = useColumnPreference('admin-orders');
-  const columns = visibleWarehouseColumns(savedColumns, defaultOrderColumns);
+  const [columnsOpen, setColumnsOpen] = useState<HTMLButtonElement | null>(null);
+  const [savedColumns, saveColumns] = useColumnPreference(scope + '-orders');
+  const columnOptions = readOnly ? availableOrderColumns.filter((key) => key !== 'actions') : availableOrderColumns;
+  const defaultColumns = readOnly ? defaultOrderColumns.filter((key) => key !== 'actions') : defaultOrderColumns;
+  const columns = visibleWarehouseColumns(savedColumns, defaultColumns, columnOptions);
 
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [detailsOrder, setDetailsOrder] = useState<Order | null>(null);
-  const detail = useAdminOrderDetails(detailsOrder?.id ?? null);
+  const detail = useAdminOrderDetails(detailsOrder?.id ?? null, scope);
   const canManageRefunds = useCanManageOrderRefunds();
-  const { canEditSection, canOwnerOperation } = usePermissions();
+  const { canAction, canEditSection, canOwnerOperation } = usePermissions();
   const [statusTarget, setStatusTarget] = useState<Order | null>(null);
   const [manualStatus, setManualStatus] = useState<OrderStatus>('served');
   const [manualReason, setManualReason] = useState('');
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
-  const tr = useT();
   const push = useNotifications((s) => s.push);
   const cancelOrder = useCancelOrder();
   const updateStatus = useUpdateOrderStatus();
 
-  const waiters = useStaff('WAITER', '');
+  const waiters = useOrderWaiters(scope);
   const waiterOptions = [
     { value: '', label: tr('Все официанты') },
     ...(waiters.data ?? []).map((w) => ({ value: w.id, label: w.name })),
   ];
 
-  const filters = { search, paymentMethod, waiterId, ...period.range };
-  const requestSort = sortRequest(sort);
+  function clearFilters(hidden: OrderFilter[]) {
+    const patch = {
+      ...(hidden.includes('period') && { ordersPeriod: 'all', ordersFrom: '', ordersTo: '', ordersPage: '1', ordersExpanded: '' }),
+      ...(hidden.includes('status') && { ordersTab: 'all' }),
+      ...(hidden.includes('type') && { ordersType: '' }),
+      ...(hidden.includes('payment') && { ordersPaymentMethod: '' }),
+      ...(hidden.includes('comments') && { ordersComments: '' }),
+    };
+    if (Object.keys(patch).length) updateView(patch);
+    if (hidden.includes('waiter')) setWaiterId('');
+    if (hidden.includes('sort')) setSort('default');
+  }
 
-  const ordersQ = useAdminOrdersInfinite({ tab, ...requestSort, ...filters });
-  const summaryQ = useOrdersSummary(filters);
-  const loadedItems = ordersQ.data?.pages.flatMap((p) => p.items) ?? [];
-  const items =
-    sort === 'default'
-      ? loadedItems
-      : [...loadedItems].sort((a, b) => {
-          const comparison = sort.startsWith('date')
-            ? new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-            : Number(a.finalAmount) - Number(b.finalAmount);
-          return sort.endsWith('_asc') ? comparison : -comparison;
-        });
+  const filters: OrderListFilters = { tab, search, paymentMethod, waiterId, comments, orderType: ORDER_TYPES.find(({ value }) => value === ordersType)?.value, ...period.range, ...(byClose && { dateField: 'closed' }) };
+  const listFilters = { ...filters, ...sortRequest(sort) };
+  const ordersQ = useAdminOrdersInfinite(listFilters, scope);
+  const summaryQ = useOrdersSummary(filters, scope);
+  const items = ordersQ.data?.pages.flatMap((p) => p.items) ?? [];
   const ordersError = ordersQ.isError ? apiError(ordersQ.error) : null;
   const s = summaryQ.data;
   const summaryPlaceholder = summaryQ.isPending
@@ -99,7 +114,7 @@ export function OrdersPage() {
       (entries) => {
         if (entries[0].isIntersecting && !isFetchingNextPage) fetchNextPage();
       },
-      { root: el.closest('main'), rootMargin: '200px' },
+      { root: el.closest('[data-orders-scroll], main'), rootMargin: '200px' },
     );
     io.observe(el);
     return () => io.disconnect();
@@ -109,7 +124,7 @@ export function OrdersPage() {
     if (!cancelTarget) return;
     try {
       await cancelOrder.mutateAsync({ orderId: cancelTarget.id, reason });
-      push({ message: 'Заказ отменён', type: 'success', at: new Date().toISOString() });
+      push({ message: 'Заказ отменён', type: 'danger', at: new Date().toISOString() });
       setCancelTarget(null);
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
@@ -142,10 +157,8 @@ export function OrdersPage() {
       ? { width: `max(100%, calc(${orderTableWidth(columns)}px + 2 * var(--orders-gutter)))` }
       : undefined}>
       <WorkspaceHeaderActions>
-        <button type="button" className="btn-secondary btn-md" onClick={() => setColumnsOpen(true)}>
-          <IconTables className="h-4 w-4" /> {tr('Столбцы')}
-        </button>
-        {period.filter}
+        <ColumnButton label={tr('Столбцы')} expanded={!!columnsOpen} onClick={(event) => setColumnsOpen(columnsOpen ? null : event.currentTarget)} />
+        {!readOnly && canAction('exportReports') && <OrdersExportButton filters={listFilters} disabled={!items.length || !!ordersError} />}
       </WorkspaceHeaderActions>
       <div className="orders-controls">
         <div className="orders-summary workspace-enter" aria-busy={summaryQ.isPending}>
@@ -157,19 +170,31 @@ export function OrdersPage() {
           <Sep />
           <Sum label={tr('Отменено')} value={s?.cancelled ?? summaryPlaceholder} />
           <Sep />
-          <Sum label={tr('Выручка')} value={s ? money(s.revenue) : summaryPlaceholder} />
+          <Sum label={tr(showTenderRevenue ? 'Выручка по чекам' : 'Выручка')} value={s ? money(s.revenue) : summaryPlaceholder} />
+          {showTenderRevenue && <>
+            <Sep />
+            <Sum label={tr('По выбранному способу оплаты')} value={s?.tenderRevenue != null ? money(s.tenderRevenue) : summaryPlaceholder} />
+          </>}
         </div>
 
         <OrdersFilters
+          scope={scope}
+          periodFilter={period.filter}
+          periodActive={period.active}
+          onClearFilters={clearFilters}
+          orderType={ordersType}
+          onOrderTypeChange={(ordersType) => updateView({ ordersType })}
           tab={tab}
           paymentMethod={paymentMethod}
           waiterId={waiterId}
+          comments={comments ?? ''}
           waiterOptions={waiterOptions}
           sort={sort}
           search={search}
-          onTabChange={setTab}
-          onPaymentMethodChange={setPaymentMethod}
+          onTabChange={(ordersTab) => updateView({ ordersTab })}
+          onPaymentMethodChange={(ordersPaymentMethod) => updateView({ ordersPaymentMethod })}
           onWaiterChange={setWaiterId}
+          onCommentsChange={(ordersComments) => updateView({ ordersComments })}
           onSortChange={setSort}
           onSearchChange={setSearch}
         />
@@ -177,6 +202,7 @@ export function OrdersPage() {
 
       <OrdersTable
         columns={columns}
+        byClose={byClose}
         items={items}
         isLoading={ordersQ.isLoading}
         error={ordersError}
@@ -184,15 +210,14 @@ export function OrdersPage() {
         isFetchingNextPage={isFetchingNextPage}
         hasNextPage={hasNextPage}
         onOpen={setDetailsOrder}
-        onEdit={openStatusEditor}
-        onCancel={setCancelTarget}
+        onEdit={readOnly ? undefined : openStatusEditor}
+        onCancel={readOnly ? undefined : setCancelTarget}
       />
-      {columnsOpen && <WarehouseColumnSettings columns={columns} defaults={defaultOrderColumns}
-        label={(key) => tr(orderColumnLabel(key))} onClose={() => setColumnsOpen(false)}
-        onApply={(selected) => {
+      {columnsOpen && <WarehouseColumnSettings anchor={columnsOpen} columns={columns} defaults={columnOptions} resetColumns={defaultColumns}
+        label={(key) => tr(orderColumnLabel(key))} onClose={() => setColumnsOpen(null)}
+        onChange={(selected) => {
           const value = selected.join(',');
-          saveColumns(value === defaultOrderColumns.join(',') ? '' : value);
-          setColumnsOpen(false);
+          saveColumns(value === defaultColumns.join(',') ? '' : value);
         }} />}
       <CancelOrderModal
         open={!!cancelTarget}
@@ -218,10 +243,11 @@ export function OrdersPage() {
       />
       <OrderDetailsModal
         order={detail.data ?? detailsOrder}
-        refundMode={canManageRefunds ? 'manage' : undefined}
+        refundMode={!readOnly && canManageRefunds ? 'manage' : undefined}
+        readOnly={readOnly}
         onClose={() => setDetailsOrder(null)}
         onOrderChange={setDetailsOrder}
-        allowItemCancellation={canEditSection('orders') && canOwnerOperation('cancelItems')}
+        allowItemCancellation={!readOnly && canEditSection('orders') && canOwnerOperation('cancelItems')}
       />
     </div>
   );

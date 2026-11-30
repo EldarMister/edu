@@ -10,6 +10,8 @@ const { PurchasesService } = require('../src/warehouse/purchases.service.ts');
 const { postStockMovement } = require('../src/warehouse/stock-posting.ts');
 const { lockIngredients } = require('../src/warehouse/stock-lock.ts');
 const { MenuModifiersService } = require('../src/warehouse/menu-modifiers.ts');
+const { MenuEntryService } = require('../src/admin/menu-entry.service.ts');
+const { WarehouseDocumentsService } = require('../src/warehouse/documents.service.ts');
 const { WarehouseReportsService } = require('../src/warehouse/reports.service.ts');
 const { RecipesService } = require('../src/warehouse/recipes.service.ts');
 const { PreparationProductionService } = require('../src/warehouse/preparation-production.ts');
@@ -58,6 +60,278 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
         await orders.cancelOrder(ticket.id, owner, 'Бутылки возвращены до выдачи');
         assert.equal(await balance(cola.id), 10);
         assert.equal((await recipes.getByDish(menu.id)).foodCost, 40);
+      });
+
+      await t.test('piece rounding applies to recipe consumption after scaling, with exact supplies, yields and historical returns', async () => {
+        const egg = await ingredients.create({ name: 'Яйцо с округлением', unit: 'pcs', roundPieceWriteoff: true, pieceWeightGrams: 50,
+          initialSupply: { warehouseId: main.id, quantity: 10.5, unitPrice: 14, requestKey: randomUUID() } }, owner);
+        assert.deepEqual([egg.roundPieceWriteoff, await balance(egg.id)], [true, 10.5]);
+        assert.equal((await ingredients.findAll({})).find(({ id }) => id === egg.id).roundPieceWriteoff, true);
+        await assert.rejects(ingredients.create({ name: 'Молоко', unit: 'l', roundPieceWriteoff: true }), /штучных/);
+        await assert.rejects(ingredients.create({ name: 'Товар', kind: 'goods', unit: 'pcs', roundPieceWriteoff: true }), /штучных/);
+        const menu = await dish('Омлет с половиной яйца');
+        const items = [{ ingredientId: egg.id, amount: 0.5, unit: 'pcs' }];
+        const card = (await recipes.saveDraft(menu.id, { expectedVersion: 1, items })).recipe;
+        assert.deepEqual([card.output, card.items[0].amount, card.items[0].stockWriteoffAmount, card.items[0].avgCost, card.foodCost],
+          [{ amount: 25, unit: 'g' }, 0.5, 1, 14, 14]);
+        const preview = await recipes.preview({ dishId: menu.id, items, batchPortions: 2 });
+        assert.deepEqual([preview.batch.items[0].stockWriteoffAmount, preview.batch.compositionCost], [1, 14]);
+        const small = await recipes.preview({ dishId: menu.id, items: [{ ...items[0], amount: 0.1 }], batchPortions: 11 });
+        assert.deepEqual([small.items[0].stockWriteoffAmount, small.batch.items[0].stockWriteoffAmount, small.batch.compositionCost], [1, 2, 28]);
+        const stages = new WarehouseDocumentsService(db);
+        const sourceLine = { kind: 'dish', sourceId: menu.id, sourceLineId: 'half-egg', quantity: 1 };
+        const effectiveAt = new Date().toISOString();
+        const writeoff = (when) => stages.writeoffPreview({ warehouseId: main.id, effectiveAt: when, sourceLines: [sourceLine] });
+        assert.equal((await writeoff(effectiveAt)).sourceLines[0].parts[0].quantity, 1);
+        const manual = await stages.writeoffPreview({ warehouseId: main.id, sourceLines: [{
+          kind: 'ingredient', sourceId: egg.id, sourceLineId: 'counted', quantity: 0.25, unit: 'pcs',
+        }] });
+        assert.equal(manual.sourceLines[0].parts[0].quantity, 0.25);
+        const ticket = await order([{ dishId: menu.id, quantity: 3 }]);
+        const movement = await db.stockMovement.findFirstOrThrow({ where: { sourceId: ticket.id, ingredientId: egg.id, type: 'sale' } });
+        assert.deepEqual([Number(movement.change), Number(movement.costAtMoment), await balance(egg.id)], [-2, 14, 8.5]);
+        const cream = await preparation.saveCard({ name: 'Яичная заготовка', unit: 'g', mode: 'virtual', outputQuantity: 25, outputUnit: 'g',
+          items: [{ ingredientId: egg.id, quantity: 0.5, unit: 'pcs' }] });
+        const component = await recipes.preview({ dishId: menu.id, items: [{ ingredientId: cream.id, amount: 25, unit: 'g' }], batchPortions: 2 });
+        assert.deepEqual([cream.items[0].stockWriteoffAmount, cream.totalCost, component.foodCost, component.batch.compositionCost], [1, 14, 14, 14]);
+        const recommended = (await ingredients.findAll({})).find(({ id }) => id === cream.id);
+        assert.deepEqual([recommended.recipeTotalCost, recommended.recipeUnitCost], [14, 0.56]);
+        await ingredients.update(egg.id, { roundPieceWriteoff: false });
+        assert.equal((await writeoff(effectiveAt)).sourceLines[0].parts[0].quantity, 1);
+        assert.equal((await writeoff()).sourceLines[0].parts[0].quantity, 0.5);
+        assert.equal((await recipes.getByDish(menu.id)).foodCost, 7);
+        await orders.cancelOrder(ticket.id, owner, 'Возвращаем историческое списание');
+        assert.equal(await balance(egg.id), 10.5);
+        const nextTicket = await order([{ dishId: menu.id, quantity: 1 }]);
+        assert.equal(await balance(egg.id), 10);
+        await ingredients.update(egg.id, { roundPieceWriteoff: true });
+        await orders.cancelOrder(nextTicket.id, owner, 'Возвращаем дробное историческое списание');
+        assert.equal(await balance(egg.id), 10.5);
+      });
+
+      await t.test('partial cancellations of rounded pieces follow the original portion ranges, including a zero return and reopening', async () => {
+        const egg = await ingredients.create({ name: 'Яйцо для возврата частями', unit: 'pcs', roundPieceWriteoff: true, stock: 10, avgCost: 14 });
+        const menu = await dish('Половина яйца для частичной отмены');
+        await recipes.addItem(menu.id, { ingredientId: egg.id, amount: 0.5, unit: 'pcs' });
+        const ticket = await order([{ dishId: menu.id, quantity: 3 }]);
+        const source = ticket.items[0];
+        assert.equal(await balance(egg.id), 8);
+        await ingredients.update(egg.id, { roundPieceWriteoff: false });
+        const edit = (quantity) => orders.editOrder(ticket.id, owner, [{ id: source.id, dishId: menu.id, quantity }], undefined, 'Отмена порции');
+        await edit(2);
+        assert.equal(await balance(egg.id), 9);
+        const reduced = await edit(1);
+        assert.equal(await balance(egg.id), 9);
+        const returns = (cycle) => db.stockMovement.findMany({ where: { sourceId: ticket.id, ingredientId: egg.id, type: 'return', saleCycle: cycle } });
+        const zeroReturn = (await returns(0)).find((row) => row.change.isZero());
+        const cancelled = reduced.items.find(({ id }) => id === zeroReturn.orderItemId);
+        await db.$transaction(tx => stock.restoreDishSale(tx, ticket.id, [{ ...cancelled, sourceLineId: source.id, sourceStatus: 'new' }], 'Дубликат'));
+        assert.equal((await returns(0)).length, 2);
+        await orders.cancelOrder(ticket.id, owner, 'Последняя порция');
+        assert.equal(await balance(egg.id), 10);
+        const credited = await returns(0);
+        assert.deepEqual(credited.map((row) => Number(row.change)).sort(), [0, 1, 1]);
+        await orders.adminUpdateStatus(ticket.id, owner, 'sent_to_kitchen');
+        assert.equal(await balance(egg.id), 8);
+        const reopened = await db.stockMovement.findMany({ where: { sourceId: ticket.id, ingredientId: egg.id, type: 'sale', saleCycle: 1 } });
+        assert.deepEqual(reopened.map((row) => [row.orderItemId, Number(row.change)]).sort(),
+          credited.map((row) => [row.orderItemId, -Number(row.change) || 0]).sort());
+        await orders.adminUpdateStatus(ticket.id, owner, 'cancelled', 'Проверка повторной отмены');
+        assert.equal(await balance(egg.id), 10);
+        assert.deepEqual((await returns(1)).map((row) => Number(row.change)).sort(), [0, 1, 1]);
+      });
+
+      await t.test('weight per piece derives recipe yield and preserves fractional piece supply, cost and debit', async () => {
+        const request = { name: 'Яйцо для расчёта выхода', unit: 'pcs', pieceWeightGrams: 54.3,
+          initialSupply: { warehouseId: main.id, quantity: 2.5, unitPrice: 20, requestKey: randomUUID() } };
+        const egg = await ingredients.create(request, owner);
+        assert.equal((await ingredients.create(request, owner)).id, egg.id);
+        assert.deepEqual([egg.unitType, egg.pieceWeightGrams, await balance(egg.id)], ['count', 54.3, 2.5]);
+        await assert.rejects(ingredients.create({ name: 'Вес штуки для литра', unit: 'l', pieceWeightGrams: 50 }), /штучных/);
+        await assert.rejects(ingredients.update(egg.id, { pieceWeightGrams: 0 }), /больше нуля/);
+        const flour = await ingredients.create({ name: 'Мука для расчёта выхода', unit: 'g', stock: 1000, avgCost: 0.1 });
+        const unweighed = await ingredients.create({ name: 'Штучное без веса', unit: 'pcs' });
+        const menu = await dish('Выпечка с половинкой яйца');
+        const items = [{ ingredientId: egg.id, amount: 0.5, unit: 'pcs' }, { ingredientId: flour.id, amount: 100, netAmount: 75, unit: 'g' }];
+        const [piece] = (await recipes.preview({ dishId: menu.id, items })).items;
+        assert.deepEqual([piece.amount, piece.netAmount, piece.pieceWeightGrams, piece.netWeightGrams, piece.lineCost], [0.5, 0.5, 54.3, 27.15, 10]);
+        const saved = await recipes.saveDraft(menu.id, { expectedVersion: 1, items });
+        assert.deepEqual(saved.recipe.output, { amount: 102.15, unit: 'g' });
+        assert.equal(saved.recipe.foodCost, 20);
+        assert.deepEqual((await recipes.costSummary({ dishIds: menu.id })).rows[0].output, saved.recipe.output);
+        assert.equal((await recipes.preview({ dishId: menu.id, items: [...items, { ingredientId: unweighed.id, amount: 1 }] })).output, null);
+        assert.deepEqual((await recipes.preview({ dishId: menu.id, items: [items[0], { ingredientId: unweighed.id, amount: 1 }] })).output,
+          { amount: 1.5, unit: 'pcs' });
+        assert.deepEqual((await recipes.preview({ dishId: menu.id, items, metadata: { outputQuantity: 95, outputUnit: 'г' } })).output,
+          { amount: 95, unit: 'g' });
+
+        const ticket = await order([{ dishId: menu.id, quantity: 1 }]);
+        const debit = await db.stockMovement.findFirstOrThrow({ where: { sourceId: ticket.id, ingredientId: egg.id, type: 'sale' } });
+        assert.equal(Number(debit.change), -0.5);
+        assert.equal(await balance(egg.id), 2);
+        await ingredients.update(egg.id, { pieceWeightGrams: null });
+        assert.equal((await recipes.getByDish(menu.id)).output, null);
+        await orders.cancelOrder(ticket.id, owner, 'Проверка возврата половинки');
+        assert.equal(await balance(egg.id), 2.5);
+        assert.equal(Number((await db.stockMovement.findUniqueOrThrow({ where: { id: debit.id } })).change), -0.5);
+      });
+
+      await t.test('measured gram yield for liquid uses explicit measurements and keeps stock and cost in ml', async () => {
+        const milk = await ingredients.create({ name: 'Молоко с измеренным выходом', unit: 'l', stock: 2, avgCost: 200 });
+        const coffee = await ingredients.create({ name: 'Кофе для измеренного выхода', unit: 'g', stock: 1000, avgCost: 1 });
+        const weightedPiece = await ingredients.create({ name: 'Порционная добавка', unit: 'pcs', pieceWeightGrams: 20, stock: 10, avgCost: 2 });
+        const menu = await dish('Молочный напиток с измеренным выходом');
+        const large = await db.dishVariant.create({ data: { dishId: menu.id, name: 'Большой', price: 350 } });
+        const liquid = { ingredientId: milk.id, amount: 0.15, netAmount: 0.12, unit: 'l', variantAmounts: { [large.id]: 0.3 } };
+        const solids = { ingredientId: coffee.id, amount: 8, unit: 'g' };
+        const measured = { ...liquid, measuredNetWeightGrams: 210 };
+        const oldPreview = await recipes.preview({ dishId: menu.id, items: [liquid, solids] });
+        assert.deepEqual([oldPreview.output, oldPreview.items[0].netAmount, oldPreview.items[0].netWeightGrams], [null, 0.12, null]);
+        const preview = await recipes.preview({ dishId: menu.id, items: [measured, solids, { ingredientId: weightedPiece.id, amount: 0.5, unit: 'pcs' }] });
+        assert.deepEqual([preview.output, preview.items[0].netAmount, preview.items[0].netWeightGrams, preview.items[0].lineCost],
+          [{ amount: 228, unit: 'g' }, 0.12, 210, 30]);
+        const water = await ingredients.create({ name: 'Вода без измерения', unit: 'ml' });
+        const missingWeight = await recipes.preview({ dishId: menu.id, items: [measured, solids, { ingredientId: water.id, amount: 50, unit: 'ml' }] });
+        assert.equal(missingWeight.output, null);
+        const saved = await recipes.saveDraft(menu.id, { expectedVersion: 1, items: [measured, solids] });
+        assert.deepEqual(saved.recipe.output, { amount: 218, unit: 'g' });
+        const variant = await recipes.getByDish(menu.id, large.id);
+        const measuredRow = variant.items.find(({ ingredientId }) => ingredientId === milk.id);
+        assert.deepEqual([variant.output, variant.foodCost, measuredRow.amount, measuredRow.netAmount, measuredRow.measuredNetWeightGrams, measuredRow.netWeightGrams],
+          [{ amount: 428, unit: 'g' }, 68, 0.3, 0.24, 210, 420]);
+        const sold = await order([{ dishId: menu.id, variantId: large.id, quantity: 1 }]);
+        const debit = await db.stockMovement.findFirstOrThrow({ where: { sourceId: sold.id, ingredientId: milk.id, type: 'sale' } });
+        assert.deepEqual([Number(debit.change), Number(debit.costAtMoment), debit.recipeSnapshot.measuredNetWeightGrams, await balance(milk.id)],
+          [-300, 0.2, '210', 1700]);
+
+        const id = saved.recipe.items.find(({ ingredientId }) => ingredientId === milk.id).id;
+        const readWeight = (recipe) => recipe.items.find(({ ingredientId }) => ingredientId === milk.id).measuredNetWeightGrams;
+        assert.equal(readWeight(await recipes.updateItem(id, { amount: 150, unit: 'ml' })), 210);
+        assert.equal(readWeight(await recipes.updateItem(id, { amount: 150, unit: 'ml', measuredNetWeightGrams: 0 })), 0);
+        const zero = await recipes.preview({ dishId: menu.id, items: [liquid] });
+        assert.deepEqual([zero.output, zero.items[0].netWeightGrams], [{ amount: 0, unit: 'g' }, 0]);
+        const cleared = await recipes.updateItem(id, { amount: 150, unit: 'ml', measuredNetWeightGrams: null });
+        assert.deepEqual([readWeight(cleared), cleared.output, cleared.items.find(({ ingredientId }) => ingredientId === milk.id).netAmount], [null, null, 120]);
+        assert.equal((await db.stockMovement.findUniqueOrThrow({ where: { id: debit.id } })).recipeSnapshot.measuredNetWeightGrams, '210');
+        await assert.rejects(recipes.preview({ dishId: menu.id, items: [{ ...solids, measuredNetWeightGrams: 8 }] }), /объёмных/);
+        await assert.rejects(recipes.preview({ dishId: menu.id, items: [{ ...liquid, amount: 0, netAmount: 0, measuredNetWeightGrams: 1 }] }), /брутто больше нуля/);
+        await assert.rejects(recipes.preview({ dishId: menu.id, items: [{ ...liquid, measuredNetWeightGrams: 0.0001 }] }), /точностью/);
+
+        const prep = await preparation.create({ name: 'Молочная заготовка с взвешенным выходом', unit: 'g' });
+        const prepRow = { ingredientId: milk.id, quantity: 150, unit: 'ml', netAmount: 120 };
+        const savePrep = (row) => preparation.saveRecipe(prep.id, { outputQuantity: 210, outputUnit: 'g', items: [row] });
+        await savePrep({ ...prepRow, measuredNetWeightGrams: 210 });
+        const prepAfterOmit = await savePrep(prepRow);
+        assert.deepEqual([prepAfterOmit.items[0].quantity, prepAfterOmit.items[0].netAmount, prepAfterOmit.items[0].netWeightGrams,
+          prepAfterOmit.outputQuantity, prepAfterOmit.totalCost], [150, 120, 210, 210, 30]);
+        const batch = await preparation.produce(prep.id, { quantity: 420, unit: 'g' }, owner);
+        assert.deepEqual([batch.totalCost, batch.items.recipe[0].measuredNetWeightGrams, await balance(milk.id), await balance(prep.id)], [60, '210', 1400, 420]);
+        const prepZero = await savePrep({ ...prepRow, measuredNetWeightGrams: 0 });
+        assert.equal(prepZero.items[0].measuredNetWeightGrams, 0);
+        const prepClear = await savePrep({ ...prepRow, measuredNetWeightGrams: null });
+        assert.equal(prepClear.items[0].netWeightGrams, null);
+        assert.equal((await preparation.batch(batch.id)).items.recipe[0].measuredNetWeightGrams, '210');
+      });
+
+      await t.test('batch recipe derives one sandwich and measured/manual yield leaves actual stock norms unchanged', async () => {
+        const [sausage, cheese, bread] = await Promise.all([
+          ingredients.create({ name: 'Колбаса для бутерброда', unit: 'pcs', pieceWeightGrams: 400, stock: 10, avgCost: 300 }),
+          ingredients.create({ name: 'Сыр для бутерброда', unit: 'pcs', pieceWeightGrams: 300, stock: 10, avgCost: 300 }),
+          ingredients.create({ name: 'Хлеб для бутерброда', unit: 'pcs', pieceWeightGrams: 300, stock: 10, avgCost: 40 }),
+        ]);
+        const menu = await dish('Бутерброд из рецептуры партии', { price: 150, taxExempt: true });
+        const large = await db.dishVariant.create({ data: { dishId: menu.id, name: 'С двойным сыром', price: 220 } });
+        const batch = [
+          { ingredientId: sausage.id, amount: 2, unit: 'pcs' },
+          { ingredientId: cheese.id, amount: 2, unit: 'pcs', variantAmounts: { [large.id]: 4 } },
+          { ingredientId: bread.id, amount: 4, unit: 'pcs' },
+        ];
+        const input = { dishId: menu.id, items: batch, inputPortions: 10 };
+        const preview = await recipes.preview(input);
+        assert.deepEqual([preview.foodCost, preview.foodCostPercent, preview.markupPercent, preview.marginAmount, preview.output],
+          [136, 90.67, 10.29, 14, { amount: 260, unit: 'g' }]);
+        assert.deepEqual([preview.compositionCostForScaling * 10, preview.output.amount * 10], [1360, 2600]);
+        assert.deepEqual(preview.items.map((row) => [row.amount, row.netWeightGrams, row.lineCost]), [[0.2, 80, 60], [0.2, 60, 60], [0.4, 120, 16]]);
+        await assert.rejects(recipes.preview({ ...input, items: [{ ...batch[0], amount: 0.001 }] }), /меньше допустимой точности/);
+
+        const measured = [batch[0], { ...batch[1], measuredNetWeightGrams: 400 }, batch[2]];
+        const measuredPreview = await recipes.preview({ ...input, items: measured });
+        assert.deepEqual([measuredPreview.items[1].measuredNetWeightGrams, measuredPreview.items[1].netWeightGrams,
+          measuredPreview.output.amount, measuredPreview.foodCost], [40, 40, 240, 136]);
+        const saved = await recipes.saveDraft(menu.id, { expectedVersion: 1, inputPortions: 10, items: measured,
+          metadata: { recipePortions: 10, outputQuantity: 250, outputUnit: 'g' } });
+        assert.deepEqual([saved.recipe.metadata.recipePortions, saved.recipe.output, saved.recipe.compositionOutput],
+          [10, { amount: 250, unit: 'g' }, { amount: 240, unit: 'g' }]);
+        const canonical = await db.recipeItem.findFirstOrThrow({ where: { dishId: menu.id, variantId: null, ingredientId: cheese.id } });
+        assert.deepEqual([Number(canonical.amount), Number(canonical.measuredNetWeightGrams), Number(canonical.variantAmounts[large.id])], [0.2, 40, 0.4]);
+        const variant = await recipes.getByDish(menu.id, large.id);
+        assert.deepEqual([variant.foodCost, variant.output, variant.items.find(({ ingredientId }) => ingredientId === cheese.id).netWeightGrams],
+          [196, { amount: 280, unit: 'g' }, 80]);
+        assert.deepEqual(await Promise.all([sausage.id, cheese.id, bread.id].map((id) => balance(id))), [10, 10, 10]);
+        const sold = await order([{ dishId: menu.id, variantId: large.id, quantity: 1 }]);
+        const moves = await db.stockMovement.findMany({ where: { type: 'sale', sourceId: sold.id } });
+        assert.deepEqual(Object.fromEntries(moves.map(({ ingredientId, change }) => [ingredientId, Number(change)])),
+          { [sausage.id]: -0.2, [cheese.id]: -0.4, [bread.id]: -0.4 });
+        assert.equal(await db.stockMovement.count({ where: { type: 'writeoff', sourceId: sold.id } }), 0);
+        await orders.cancelOrder(sold.id, owner, 'Проверка возврата партии');
+        assert.deepEqual(await Promise.all([sausage.id, cheese.id, bread.id].map((id) => balance(id))), [10, 10, 10]);
+      });
+
+      await t.test('an independent portion drives costing, exclusions, writeoff and sale without touching the shared recipe', async () => {
+        const dough = await ingredients.create({ name: 'Тесто двух порций', unit: 'g', stock: 1000, avgCost: 0.1 });
+        const ham = await ingredients.create({ name: 'Ветчина общей порции', unit: 'g', stock: 1000, avgCost: 0.2 });
+        const filling = await ingredients.create({ name: 'Начинка отдельной порции', unit: 'pcs', stock: 10, avgCost: 20, pieceWeightGrams: 50 });
+        const modifiers = new MenuModifiersService(db);
+        const entry = new MenuEntryService(db, recipes, modifiers, events, audit);
+        const body = {
+          catalogKind: 'recipe', requestKey: randomUUID(),
+          dish: { name: 'Пирог в двух вариантах', categoryId: category.id, prepStation: 'kitchen', variants: [
+            { clientKey: 'shared', name: 'Обычный', price: 100 },
+            { clientKey: 'own', name: 'Особый', price: 150, ownRecipe: {
+              metadata: { instructions: 'Собрать с начинкой', outputQuantity: 230, outputUnit: 'g' },
+              items: [{ ingredientId: dough.id, amount: 140, unit: 'g' }, { ingredientId: filling.id, amount: 2, unit: 'pcs' }],
+            } },
+          ] },
+          recipe: { items: [
+            { ingredientId: dough.id, amount: 100, unit: 'g', variantAmounts: { shared: 120 } },
+            { ingredientId: ham.id, amount: 50, unit: 'g' },
+          ] },
+          modifiers: { allowIngredientExclusions: true, groups: [] },
+        };
+        const saved = await entry.save(null, body, owner);
+        const [common, own] = saved.dish.variants;
+        assert.deepEqual(new Set(saved.recipe.items.map(({ ingredientId }) => ingredientId)), new Set([dough.id, ham.id]));
+        assert.deepEqual(Object.fromEntries(saved.recipe.variantRecipes[own.id].items.map(({ ingredientId, amount }) => [ingredientId, amount])),
+          { [dough.id]: 140, [filling.id]: 2 });
+        const commonCost = await recipes.getByDish(saved.dish.id, common.id);
+        const ownCost = await recipes.getByDish(saved.dish.id, own.id);
+        assert.equal(commonCost.foodCost, 22);
+        assert.deepEqual([ownCost.foodCost, ownCost.output, ownCost.metadata.instructions],
+          [54, { amount: 230, unit: 'g' }, 'Собрать с начинкой']);
+        assert.deepEqual(new Set((await modifiers.get(saved.dish.id, true, own.id)).excludableIngredients.map(({ id }) => id)),
+          new Set([dough.id, filling.id]));
+        const docs = new WarehouseDocumentsService(db);
+        const writeoff = await docs.writeoffPreview({ warehouseId: main.id, sourceLines: [{
+          sourceLineId: randomUUID(), kind: 'dish', sourceId: saved.dish.id, variantId: own.id, quantity: 1, unit: 'pcs',
+        }] });
+        assert.equal(writeoff.total, 54);
+        assert.deepEqual(new Set(writeoff.sourceLines[0].parts.map(({ ingredientId }) => ingredientId)), new Set([dough.id, filling.id]));
+        const sold = await order([{ dishId: saved.dish.id, variantId: own.id, quantity: 1 }]);
+        const moves = await db.stockMovement.findMany({ where: { type: 'sale', sourceId: sold.id } });
+        assert.deepEqual(Object.fromEntries(moves.map(({ ingredientId, change }) => [ingredientId, Number(change)])),
+          { [dough.id]: -140, [filling.id]: -2 });
+        const shared = await entry.save(saved.dish.id, {
+          catalogKind: 'recipe', expectedVersion: saved.recipe.version,
+          dish: { ...body.dish, variants: [
+            { id: common.id, name: common.name, price: 100 },
+            { id: own.id, name: own.name, price: 150, ownRecipe: null },
+          ] },
+        }, owner);
+        assert.equal(shared.recipe.variantRecipes[own.id], undefined);
+        assert.deepEqual(new Set((await recipes.getByDish(saved.dish.id, own.id)).items.map(({ ingredientId }) => ingredientId)),
+          new Set([dough.id, ham.id]));
+        await orders.cancelOrder(sold.id, owner, 'Возврат порции после смены рецепта');
+        assert.deepEqual(await Promise.all([balance(dough.id), balance(ham.id), balance(filling.id)]), [1000, 1000, 10]);
       });
 
       await t.test('three 200 ml drinks consume 600 ml at the bar and three cups from main', async () => {
@@ -320,6 +594,105 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
         assert.ok((await recipes.revisions(menu.id)).some(row => row.snapshot.modifierGroups?.length));
       });
 
+      await t.test('selected exclusions follow the serving variant, preserve sale price and consume only the chosen addition', async () => {
+        const bread = await ingredients.create({ name: 'Обязательный хлеб', unit: 'kg', stock: 3, avgCost: 100 });
+        const onion = await ingredients.create({ name: 'Лук по выбору', unit: 'kg', stock: 3, avgCost: 50 });
+        const extra = await ingredients.create({ name: 'Вне рецептуры', unit: 'kg', stock: 3, avgCost: 20 });
+        const menu = await dish('Порции с разрешёнными исключениями');
+        const small = await db.dishVariant.create({ data: { dishId: menu.id, name: 'Без лука по норме', price: 300 } });
+        const large = await db.dishVariant.create({ data: { dishId: menu.id, name: 'Большая с луком', price: 500 } });
+        await recipes.addItem(menu.id, { ingredientId: bread.id, amount: 100, unit: 'g' });
+        await recipes.addItem(menu.id, { ingredientId: onion.id, amount: 30, unit: 'g', variantAmounts: { [small.id]: 0 } });
+        const modifiers = new MenuModifiersService(db);
+        const groups = [{ name: 'Добавка отдельно', options: [{ name: 'Дополнительный лук', price: 20,
+          ingredientId: onion.id, amount: 5, unit: 'g', maxQuantity: 2 }] }];
+        assert.deepEqual((await modifiers.save(menu.id, { allowIngredientExclusions: true, groups: [] })).excludableIngredients.map(({ id }) => id).sort(),
+          [bread.id, onion.id].sort());
+        await assert.rejects(modifiers.save(menu.id, { allowIngredientExclusions: true, excludableIngredientIds: [extra.id], groups: [] }), /входят в состав/);
+        const config = await modifiers.save(menu.id, { allowIngredientExclusions: true, excludableIngredientIds: [onion.id], groups });
+        assert.deepEqual(config.excludableIngredientIds, [onion.id]);
+        assert.deepEqual((await modifiers.get(menu.id, true, small.id)).excludableIngredients, []);
+        assert.deepEqual((await modifiers.get(menu.id, true, large.id)).excludableIngredients.map(({ id }) => id), [onion.id]);
+        assert.equal((await modifiers.get(menu.id, true, large.id)).excludableIngredientIds, undefined);
+        const base = { dishId: menu.id, quantity: 1 };
+        await assert.rejects(order([{ ...base, variantId: large.id, excludedIngredientIds: [bread.id] }]), /Нельзя исключить/);
+        await assert.rejects(order([{ ...base, variantId: small.id, excludedIngredientIds: [onion.id] }]), /Нельзя исключить/);
+        const selected = { ...base, variantId: large.id, excludedIngredientIds: [onion.id] };
+        const withoutOnion = await order([selected]);
+        assert.equal(Number(withoutOnion.items[0].finalPrice), 500);
+        assert.deepEqual(withoutOnion.items[0].excludedIngredientNames, ['Лук по выбору']);
+        assert.equal(await db.stockMovement.count({ where: { sourceId: withoutOnion.id, ingredientId: onion.id, type: 'sale' } }), 0);
+        const withAddition = await order([{ ...selected, modifierSelections: [{ optionId: config.groups[0].options[0].id, quantity: 2 }] }]);
+        assert.equal(Number(withAddition.items[0].finalPrice), 540);
+        const onionSales = await db.stockMovement.findMany({ where: { sourceId: withAddition.id, ingredientId: onion.id, type: 'sale' } });
+        assert.deepEqual(onionSales.map((movement) => Number(movement.change)), [-10]);
+        assert.equal(onionSales[0].recipeSnapshot.kind, 'modifier');
+        const disabled = await modifiers.save(menu.id, { allowIngredientExclusions: true, excludableIngredientIds: [], groups: [] });
+        assert.deepEqual(disabled.excludableIngredients, []);
+        await assert.rejects(order([selected]), /Нельзя исключить/);
+      });
+
+      await t.test('direct substitutions use a selected variant, one base removal and the configured replacement quantity and price', async () => {
+        const onion = await ingredients.create({ name: 'Исходный лук для замены', unit: 'kg', stock: 3, avgCost: 50 });
+        const peppers = await ingredients.create({ name: 'Перец для замены', unit: 'kg', stock: 3, avgCost: 80 });
+        const tomato = await ingredients.create({ name: 'Томат для замены', unit: 'kg', stock: 3, avgCost: 70 });
+        const menu = await dish('Техкарта с заменой ингредиента');
+        const large = await db.dishVariant.create({ data: { dishId: menu.id, name: 'Большая с луком', price: 500 } });
+        const small = await db.dishVariant.create({ data: { dishId: menu.id, name: 'Малая без лука', price: 300 } });
+        await recipes.addItem(menu.id, { ingredientId: onion.id, amount: 30, unit: 'g', variantAmounts: { [small.id]: 0 } });
+        const service = new MenuModifiersService(db);
+        const replacementOptions = [
+          { name: 'Перец', ingredientId: peppers.id, replacesIngredientId: onion.id, amount: 20, unit: 'g', price: 25, maxQuantity: 3 },
+          { name: 'Томат', ingredientId: tomato.id, replacesIngredientId: onion.id, amount: 15, unit: 'g', price: 10 },
+        ];
+        await assert.rejects(service.save(menu.id, { allowIngredientExclusions: false,
+          groups: [{ name: 'Замена лука', minSelections: 2, options: replacementOptions }] }), /Недостаточно доступных добавок/);
+        const config = await service.save(menu.id, { allowIngredientExclusions: false,
+          groups: [{ name: 'Замена лука', minSelections: 1, options: replacementOptions }] });
+        const [pepperOption, tomatoOption] = config.groups[0].options;
+        assert.equal(pepperOption.maxQuantity, 1);
+        assert.equal(pepperOption.replacesIngredientName, 'Исходный лук для замены');
+        const smallGroup = (await service.get(menu.id, true, small.id)).groups[0];
+        assert.equal(smallGroup.minSelections, 0);
+        assert.deepEqual(smallGroup.options, []);
+        assert.equal((await service.get(menu.id, true, large.id)).groups[0].minSelections, 1);
+        assert.deepEqual((await service.get(menu.id, true, large.id)).groups[0].options.map(({ replacesIngredientId }) => replacesIngredientId), [onion.id, onion.id]);
+        const selected = { dishId: menu.id, variantId: large.id, quantity: 2, modifierSelections: [{ optionId: pepperOption.id, quantity: 1 }] };
+        const smallOrder = await order([{ dishId: menu.id, variantId: small.id, quantity: 1 }]);
+        assert.equal(Number(smallOrder.items[0].finalPrice), 300);
+        await assert.rejects(order([{ dishId: menu.id, variantId: large.id, quantity: 1 }]), /количество добавок/);
+        await assert.rejects(order([{ ...selected, variantId: small.id }]), /замена|заменить/i);
+        await assert.rejects(order([{ ...selected, modifierSelections: [...selected.modifierSelections, { optionId: tomatoOption.id, quantity: 1 }] }]), /один раз/);
+        const ticket = await order([selected]);
+        assert.equal(Number(ticket.items[0].finalPrice), 1050);
+        assert.deepEqual(ticket.items[0].excludedIngredientIds, []);
+        assert.equal(ticket.items[0].modifierSelections[0].replacesIngredientId, onion.id);
+        assert.equal(await balance(onion.id), 3000);
+        assert.equal(await balance(peppers.id), 2960);
+        const movements = await db.stockMovement.findMany({ where: { sourceId: ticket.id, type: 'sale' } });
+        assert.deepEqual(movements.map(({ ingredientId, change }) => [ingredientId, Number(change)]), [[peppers.id, -40]]);
+        await orders.cancelOrder(ticket.id, owner, 'Замена отменена до готовки');
+        assert.deepEqual([await balance(onion.id), await balance(peppers.id)], [3000, 3000]);
+      });
+
+      await t.test('weighted substitutions scale stock with base recipe while ordinary additions and surcharges remain per portion', async () => {
+        const raw = await ingredients.create({ name: 'Сырьё весового блюда', unit: 'kg', stock: 3, avgCost: 50 });
+        const replacement = await ingredients.create({ name: 'Замена в весовом блюде', unit: 'kg', stock: 3, avgCost: 70 });
+        const menu = await dish('Весовое блюдо с заменой', { price: 500, isWeighted: true, weightedPriceBase: 1000 });
+        await recipes.addItem(menu.id, { ingredientId: raw.id, amount: 100, unit: 'g' });
+        const config = await new MenuModifiersService(db).save(menu.id, { allowIngredientExclusions: false, groups: [{ name: 'Дополнительно', options: [
+          { name: 'Замена', ingredientId: replacement.id, replacesIngredientId: raw.id, amount: 40, unit: 'g', price: 25 },
+          { name: 'Добавка отдельно', ingredientId: replacement.id, amount: 5, unit: 'g', price: 2 },
+        ] }] });
+        const ticket = await order([{ dishId: menu.id, weightGrams: 250, quantity: 2,
+          modifierSelections: config.groups[0].options.map(({ id }) => ({ optionId: id, quantity: 1 })) }]);
+        assert.equal(Number(ticket.items[0].finalPrice), 304);
+        assert.deepEqual([await balance(raw.id), await balance(replacement.id)], [3000, 2970]);
+        const [movement] = await db.stockMovement.findMany({ where: { sourceId: ticket.id, type: 'sale' } });
+        assert.equal(Number(movement.change), -30);
+        assert.deepEqual(movement.recipeSnapshot.parts.map(({ amount }) => Number(amount)).sort((a, b) => a - b), [10, 20]);
+      });
+
       await t.test('modifier validation rejects foreign options, forbidden exclusions, repeats and required selections', async () => {
         const raw = await ingredients.create({ name: 'Начинка валидация', unit: 'pcs', stock: 10, avgCost: 5 });
         const menu = await dish('Обязательная добавка'); await recipes.addItem(menu.id, { ingredientId: raw.id, amount: 1 });
@@ -392,6 +765,59 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
         assert.equal(await balance(raw.id), 1700); assert.equal(batch.totalCost, 20); assert.equal(batch.items.recipeInstructions, 'Очистить и охладить');
       });
 
+      await t.test('ordered processing stages, net anchors and cooked weight gain preserve gross stock accounting', async () => {
+        const rice = await ingredients.create({ name: 'Рис для многоступенчатой обработки', unit: 'kg', stock: 4, avgCost: 100,
+          processingLosses: { cleaning: 20, boiling: -100, frying: 40 } });
+        const stages = [{ method: 'cleaning', lossPercent: 20 }, { method: 'frying', lossPercent: 25 }];
+        const menu = await dish('Крупа с двумя этапами');
+        const staged = { ingredientId: rice.id, amount: 1000, unit: 'g', processingBasis: 'gross', processingStages: stages };
+        const preview = await recipes.preview({ dishId: menu.id, items: [staged] });
+        assert.deepEqual(preview.items[0].processingStageResults.map(({ inputAmount, outputAmount }) => [inputAmount, outputAmount]), [[1000, 800], [800, 600]]);
+        assert.deepEqual([preview.items[0].netAmount, preview.items[0].lossPercent, preview.foodCost], [600, 40, 100]);
+        const saved = await recipes.saveDraft(menu.id, { expectedVersion: 1, items: [staged] });
+        assert.deepEqual(saved.recipe.output, { amount: 600, unit: 'g' });
+        assert.deepEqual(saved.recipe.items[0].processingStages, stages);
+        const sold = await order([{ dishId: menu.id, quantity: 1 }]);
+        const [debit] = await db.stockMovement.findMany({ where: { sourceId: sold.id } });
+        assert.equal(await db.stockMovement.count({ where: { sourceId: sold.id } }), 1);
+        assert.deepEqual([Number(debit.change), Number(debit.costAtMoment), await balance(rice.id)], [-1000, 0.1, 3000]);
+        assert.deepEqual(debit.recipeSnapshot.processingStages, stages);
+
+        const variantMenu = await dish('Порция с точной нормой по этапам');
+        const variant = await db.dishVariant.create({ data: { dishId: variantMenu.id, name: 'Большая', price: 200 } });
+        await recipes.addItem(variantMenu.id, { ...staged, amount: 0.003, variantAmounts: { [variant.id]: 10 } });
+        const variantRecipe = await recipes.getByDish(variantMenu.id, variant.id);
+        assert.deepEqual([variantRecipe.items[0].amount, variantRecipe.items[0].netAmount, variantRecipe.items[0].lossPercent,
+          variantRecipe.items[0].processingStageResults[1].outputAmount], [10, 6, 40, 6]);
+
+        const netMenu = await dish('Норма по нетто');
+        const net = await recipes.addItem(netMenu.id, { ingredientId: rice.id, amount: 200, netAmount: 200, unit: 'g', processingBasis: 'net', processingMethod: 'cleaning' });
+        assert.deepEqual([net.items[0].amount, net.items[0].netAmount, net.foodCost], [250, 200, 25]);
+        const netSale = await order([{ dishId: netMenu.id, quantity: 1 }]);
+        assert.equal(Number((await db.stockMovement.findFirstOrThrow({ where: { sourceId: netSale.id, type: 'sale' } })).change), -250);
+
+        const grown = await recipes.preview({ dishId: menu.id, items: [{ ingredientId: rice.id, amount: 300, unit: 'g', processingStages: null,
+          processingBasis: 'gross', processingMethod: 'boiling' }] });
+        assert.deepEqual([grown.items[0].amount, grown.items[0].netAmount, grown.items[0].lossPercent, grown.foodCost], [300, 600, -100, 30]);
+        const manual = await recipes.updateItem(saved.recipe.items[0].id, { amount: 0.3, netAmount: 0.42, unit: 'kg', processingStages: stages });
+        assert.deepEqual([manual.items[0].amount, manual.items[0].netAmount, manual.items[0].lossPercent, manual.items[0].processingBasis], [0.3, 0.42, -40, 'manual']);
+        const cached = await recipes.updateItem(saved.recipe.items[0].id, { amount: 0.6, unit: 'kg' });
+        assert.equal(cached.items[0].netAmount, 0.84, 'editing gross without a replacement net preserves the stored manual ratio');
+        await ingredients.update(rice.id, { processingLosses: { boiling: -40 } });
+        assert.equal((await recipes.getByDish(netMenu.id)).items[0].amount, 250);
+        assert.equal(Number((await db.stockMovement.findUniqueOrThrow({ where: { id: debit.id } })).change), -1000);
+
+        const prep = await preparation.create({ name: 'Разваренный рис', unit: 'kg' });
+        const gain = [{ method: 'boiling', lossPercent: -100 }];
+        const cooked = await preparation.saveRecipe(prep.id, { outputQuantity: 600, outputUnit: 'g',
+          items: [{ ingredientId: rice.id, quantity: 300, unit: 'g', processingBasis: 'gross', processingStages: gain }] });
+        assert.deepEqual([cooked.items[0].quantity, cooked.items[0].netAmount, cooked.totalCost], [300, 600, 30]);
+        const batch = await preparation.produce(prep.id, { quantity: 600, unit: 'g' }, owner);
+        assert.equal(batch.totalCost, 30);
+        assert.deepEqual(batch.items.recipe[0].processingStages, gain);
+        assert.deepEqual([await balance(rice.id), await balance(prep.id)], [2450, 600]);
+      });
+
       await t.test('unknown opening valuation stays unknown after a paid receipt and through production and sale', async () => {
         const raw = await ingredients.create({ name: 'Сырьё неизвестная стоимость', unit: 'kg', stock: 1 });
         await db.$transaction(async tx => {
@@ -460,6 +886,61 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
         assert.equal(cookedSummary.complete, true); assert.equal(cookedSummary.actualCost, 5); assert.equal(cookedSummary.unknownPriceLines, 0);
         const loss = await db.stockMovement.findFirstOrThrow({ where: { sourceId: cooked.id, type: 'writeoff' } });
         assert.equal(Number(loss.change), 0); assert.equal(loss.costKnown, false);
+      });
+
+      await t.test('paid goods refund restores only the direct part of a shared stock movement after quantity correction', async () => {
+        const goods = await ingredients.create({ name: 'Товар с добавкой из того же остатка', unit: 'pcs', stock: 20, avgCost: 10 });
+        const replacement = await ingredients.create({ name: 'Новый остаток товара после продажи', unit: 'pcs', stock: 20, avgCost: 40 });
+        const menu = await dish('Прямая продажа с общей добавкой', { prepStation: 'kitchen' });
+        await recipes.updateSettings(menu.id, { stockIngredientId: goods.id, stockAmount: 2, stockUnit: 'pcs' });
+        const modifiers = new MenuModifiersService(db);
+        const config = await modifiers.save(menu.id, { allowIngredientExclusions: false, groups: [{ name: 'Дополнительно',
+          options: [{ name: 'Из того же остатка', price: 5, ingredientId: goods.id, amount: 1 }] }] });
+        const selection = { dishId: menu.id, modifierSelections: [{ optionId: config.groups[0].options[0].id, quantity: 1 }] };
+        const ticket = await order([{ ...selection, quantity: 3 }]);
+        const item = ticket.items[0];
+        const sale = await db.stockMovement.findFirstOrThrow({ where: { sourceId: ticket.id, type: 'sale' } });
+        assert.deepEqual([Number(sale.change), sale.recipeSnapshot.parts.map(({ kind, amount }) => [kind, amount]), await balance(goods.id)],
+          [-9, [['direct', '6'], ['modifier', '3']], 11]);
+
+        await orders.editOrder(ticket.id, owner, [{ ...selection, id: item.id, quantity: 2 }], undefined, 'Сняли одну порцию до приготовления');
+        assert.equal(await balance(goods.id), 14);
+        await db.order.update({ where: { id: ticket.id }, data: { status: 'paid', paymentStatus: 'paid', closedAt: new Date() } });
+        await recipes.updateSettings(menu.id, { stockIngredientId: replacement.id, stockAmount: 4, stockUnit: 'pcs' });
+        await modifiers.save(menu.id, { allowIngredientExclusions: false, groups: [] });
+
+        const refund = (id) => db.$transaction((tx) => stock.restockPaidGoods(tx, ticket.id, id, [{ item, quantity: 1 }], 'Вернули товар'));
+        const first = randomUUID(), second = randomUUID();
+        assert.deepEqual(await Promise.all([refund(first), refund(first)]), [true, true]);
+        assert.equal(await balance(goods.id), 16);
+        assert.equal(await refund(second), true);
+        assert.equal(await refund(randomUUID()), false);
+        assert.deepEqual([await balance(goods.id), await balance(replacement.id)], [18, 20]);
+        const returns = await db.stockMovement.findMany({ where: { sourceId: ticket.id, type: 'return' }, orderBy: { change: 'asc' } });
+        assert.deepEqual(returns.map((row) => [Number(row.change), row.saleLineId, Number(row.costAtMoment)]), [[2, item.id, 10], [2, item.id, 10], [3, item.id, 10]]);
+        assert.deepEqual((await db.stockMovement.findUniqueOrThrow({ where: { id: sale.id } })).recipeSnapshot, sale.recipeSnapshot);
+      });
+
+      await t.test('paid goods refund honors the smaller latest debit when an adjusted order was reopened', async () => {
+        const goods = await ingredients.create({ name: 'Товар переоткрытого чека', unit: 'pcs', stock: 20, avgCost: 10 });
+        const menu = await dish('Переоткрытая прямая продажа', { prepStation: 'kitchen' });
+        await recipes.updateSettings(menu.id, { stockIngredientId: goods.id, stockAmount: 2, stockUnit: 'pcs' });
+        const config = await new MenuModifiersService(db).save(menu.id, { allowIngredientExclusions: false, groups: [{ name: 'Добавка',
+          options: [{ name: 'Тот же остаток', price: 5, ingredientId: goods.id, amount: 1 }] }] });
+        const selection = { dishId: menu.id, modifierSelections: [{ optionId: config.groups[0].options[0].id, quantity: 1 }] };
+        const ticket = await order([{ ...selection, quantity: 3 }]);
+        const item = ticket.items[0];
+        await orders.editOrder(ticket.id, owner, [{ ...selection, id: item.id, quantity: 2 }], undefined, 'Уменьшили количество');
+        await orders.cancelOrder(ticket.id, owner, 'Отменили до приготовления');
+        await orders.adminUpdateStatus(ticket.id, owner, 'sent_to_kitchen');
+        const sale = await db.stockMovement.findFirstOrThrow({ where: { sourceId: ticket.id, orderItemId: item.id, type: 'sale', saleCycle: 1 } });
+        assert.deepEqual([Number(sale.change), sale.saleQuantity, sale.recipeSnapshot.parts.map(({ amount }) => amount)], [-6, 2, ['6', '3']]);
+        const before = await balance(goods.id);
+        await db.order.update({ where: { id: ticket.id }, data: { status: 'paid', paymentStatus: 'paid', closedAt: new Date() } });
+        const refundId = randomUUID();
+        assert.equal(await db.$transaction((tx) => stock.restockPaidGoods(tx, ticket.id, refundId, [{ item, quantity: 2 }], 'Возврат товара')), true);
+        const credit = await db.stockMovement.findFirstOrThrow({ where: { orderItemId: refundId + ':' + item.id, type: 'return' } });
+        assert.deepEqual([Number(credit.change), credit.saleCycle, await balance(goods.id)], [4, 1, before + 4]);
       });
 
       await t.test('recipe endpoints reject foreign ingredients and warehouses', async () => {

@@ -3,7 +3,7 @@ import type { CartModifiers } from './cart';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { Order, CartLine, DishVariant, WaiterShift } from '@/types';
+import type { Order, CartLine, DishVariant, ReceiptPrintType, WaiterShift } from '@/types';
 import { useAuth } from '@/store/auth';
 import { apiError } from '@/lib/api';
 import { isAxiosError } from 'axios';
@@ -17,6 +17,7 @@ import { ConnectionStatus, OfflineBanner } from '@/components/ConnectionStatus';
 import { BrandLogo } from '@/components/BrandLogo';
 import { FullScreenLoader, Spinner } from '@/components/Spinner';
 import { Modal } from '@/components/Modal';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { ReceiptPrintsPage } from '@/features/admin/pages/ReceiptPrintsPage';
 import { useOrderReceiptPrinter } from './useOrderReceiptPrinter';
 import { NumberTicker } from '@/components/NumberTicker';
@@ -50,9 +51,8 @@ import {
   useCreateReceiptPrintRequest,
   fetchReceipt,
   type AvailableWaiter,
-  type DeliveryDetails,
 } from './api';
-import { DeliveryDetailsModal } from './DeliveryDetailsModal';
+import { EditOrderFulfillment, orderType, orderTypeLabel, OrderTypeSelect, type TerminalOrderType } from './OrderFulfillmentFields';
 import { useReceiptPrint } from './receiptPrint';
 import { TablesGrid } from './TablesGrid';
 import { DishMenu } from './DishMenu';
@@ -61,18 +61,23 @@ import { CartSheet } from './CartSheet';
 import { cartStations } from '@/lib/prep-station';
 import { OrderPanel } from './OrderPanel';
 import { OrdersList } from './OrdersList';
+import { OrdersPage } from '@/features/admin/pages/OrdersPage';
 import { WaiterProfile } from './WaiterProfile';
-import { WaiterCabinet, WaiterOrderArchive } from './WaiterCabinet';
+import { WaiterCabinet } from './WaiterCabinet';
+import { WaiterOrderArchive } from './WaiterOrderArchive';
+import { TerminalFunctions, TerminalFunctionsButton } from './TerminalFunctions';
 import { useRefundUpdates } from '@/features/refunds/api';
 import { useItemCancellationUpdates, useRequestItemCancellation } from '@/features/requests/item-cancellations';
-import { CashShiftBanner } from '@/features/settings/CashShiftControls';
+import { CashShiftBanner, type CashShiftEditor } from '@/features/settings/CashShiftControls';
 import { WorkspaceLinks } from '@/components/WorkspaceLinks';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { PaymentModal } from './PaymentModal';
-import { canSplitOrder, SplitOrderModal } from './SplitOrderModal';
+import { SplitOrderModal } from './SplitOrderModal';
+import { canSplitAmount, canSplitOrder, type AmountSplitMode, type SplitMode } from './splitBillModel';
 import { ReceiptPrintSheet } from './ReceiptPrintSheet';
 import { ShiftSummaryModal } from './ShiftSummaryModal';
 import { ShiftRequiredScreen } from './ShiftRequiredScreen';
+import { useShiftStartRequest } from '@/features/settings/work-shift-request';
 import { CancelOrderModal } from './CancelOrderModal';
 import { InsufficientPermissionsModal } from './InsufficientPermissionsModal';
 import {
@@ -93,7 +98,6 @@ const CANCEL_UNDO_SECONDS = 6;
 type PendingCancel = { order: Order; reason: string; deadline: number };
 type ReplacementTarget = { order: Order; item: Order['items'][number] };
 const checkFamily = (order: Order) => order.splitFromOrderId ?? order.id;
-const EMPTY_DELIVERY_DETAILS: DeliveryDetails = { customerName: '', customerPhone: '', deliveryAddress: '' };
 const WIDE_TERMINAL = '(min-width: 768px)';
 
 function subscribeToTerminalSize(onChange: () => void) {
@@ -129,6 +133,7 @@ export function WaiterApp() {
   const ordersQ = useActiveOrders();
   const trackShift = user?.permissions?.workShiftRequired !== false;
   const currentShiftQ = useCurrentShift(trackShift);
+  const shiftRequest = useShiftStartRequest(trackShift && currentShiftQ.isSuccess && !currentShiftQ.data);
 
   const cart = useCart();
   const create = useCreateOrder();
@@ -153,12 +158,15 @@ export function WaiterApp() {
   const beginPrint = useReceiptPrint((s) => s.begin);
   const printOrderReceipt = useOrderReceiptPrinter();
   const [printQueueOpen, setPrintQueueOpen] = useState(false);
-  const [printingPreliminary, setPrintingPreliminary] = useState(false);
+  const [functionsOpen, setFunctionsOpen] = useState(false);
+  const [cashShiftEditor, setCashShiftEditor] = useState<CashShiftEditor | null>(null);
+  const [printingReceipt, setPrintingReceipt] = useState(false);
 
   const [tab, setTab] = useState<Tab>('tables');
   const [viewingOrderId, setViewingOrderId] = useState<string | null>(null);
   const [selectedCheckId, setSelectedCheckId] = useState<string | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<Order | null>(null);
+  const [paymentSplitMode, setPaymentSplitMode] = useState<AmountSplitMode>();
   const [splitOrder, setSplitOrder] = useState<Order | null>(null);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
@@ -173,6 +181,7 @@ export function WaiterApp() {
   const [now, setNow] = useState(() => Date.now());
   const [cabinetOpen, setCabinetOpen] = useState(false);
   const [orderArchiveOpen, setOrderArchiveOpen] = useState(false);
+  const [showAllOrders, setShowAllOrders] = useState(false);
   const [shiftSummary, setShiftSummary] = useState<WaiterShift | null>(null);
   const [tableModal, setTableModal] = useState<'close' | 'move' | 'transfer' | null>(null);
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
@@ -182,9 +191,8 @@ export function WaiterApp() {
   const [replacementTarget, setReplacementTarget] = useState<ReplacementTarget | null>(null);
   const [idemKey, setIdemKey] = useState(() => clientId());
   const [deliveryIdemKey, setDeliveryIdemKey] = useState(() => clientId());
-  const [deliveryDetails, setDeliveryDetails] = useState(EMPTY_DELIVERY_DETAILS);
-  const [deliveryDetailsOpen, setDeliveryDetailsOpen] = useState(false);
-  const [deliveryError, setDeliveryError] = useState('');
+  const returnTable = useRef<string | null>(null);
+  const [choosingDineInTable, setChoosingDineInTable] = useState(false);
   const [addItemsIdemKey, setAddItemsIdemKey] = useState(() => clientId());
   // Пока идёт запуск смены, оверлей «Смена не начата» удерживается до конца анимации.
   const [shiftBusy, setShiftBusy] = useState(false);
@@ -203,7 +211,7 @@ export function WaiterApp() {
   // Самый свежий активный заказ по каждому столу (бэкенд отдаёт по убыванию даты).
   const ordersByTable = useMemo(() => {
     const m = new Map<string, Order>();
-    for (const o of orders) if (o.source !== 'delivery' && !m.has(o.table.id)) m.set(o.table.id, o);
+    for (const o of orders) if (orderType(o.source) === 'dine_in' && !m.has(o.table.id)) m.set(o.table.id, o);
     return m;
   }, [orders]);
 
@@ -248,8 +256,13 @@ export function WaiterApp() {
   const roundCart = activeOrder ? editing && activeOrder.roundOrderTotal : settings.data?.roundOrderTotal;
   const viewingOrder = viewingOrderId ? orders.find((o) => o.id === viewingOrderId) : undefined;
   const displayedOrder = viewingOrder ?? activeOrder;
-  const relatedChecks = displayedOrder?.source === 'delivery' || !displayedOrder ? []
+  const relatedChecks = !displayedOrder || orderType(displayedOrder.source) !== 'dine_in' ? []
     : orders.filter((order) => checkFamily(order) === checkFamily(displayedOrder));
+  const splitModes: SplitMode[] = [];
+  if (displayedOrder && canTakePayment && canWork) {
+    if (canSplitOrder(displayedOrder)) splitModes.push('items');
+    if (canSplitAmount(displayedOrder)) splitModes.push('amount', 'equal');
+  }
   const showCart = !viewingOrder && (cart.lines.length > 0 || !activeOrder);
   const activeNavTab: Tab = viewingOrder && tab === 'cart' ? 'orders' : tab;
   // Направления позиций корзины. Только «Без отправки» → готовить нечего,
@@ -259,7 +272,7 @@ export function WaiterApp() {
   // Подпись отправки нового заказа: есть кухня (в т.ч. смешанно) → «на кухню»,
   // только бар → «в бар», только без отправки → «Добавить в заказ».
   const cartSendLabel = newDelivery
-    ? t('Данные доставки')
+    ? t('Отправить заказ')
     : cartOnlyNone
     ? t('Добавить в заказ')
     : cartStationInfo.kitchen
@@ -354,6 +367,13 @@ export function WaiterApp() {
 
   // Смена стола прямо на экране меню (кнопка рядом с поиском).
   function pickMenuTable(tableId: string) {
+    if (choosingDineInTable) {
+      if (returnDraftToTable(tableId)) {
+        setChoosingDineInTable(false);
+        setTablePickerOpen(false);
+      }
+      return;
+    }
     setTablePickerOpen(false);
     if (tableId === selectedTableId) return;
     const otherWaiter = blockedByOther(tableId);
@@ -383,14 +403,43 @@ export function WaiterApp() {
     setViewingOrderId(null);
     setEditingOrderId(null);
     setReplacementTarget(null);
-    setDeliveryError('');
     cart.select({ kind: 'delivery' });
+    setTab('menu');
+  }
+
+  function returnDraftToTable(tableId: string) {
+    if (!ordersByTable.has(tableId) && !blockedByOther(tableId) && cart.moveNewOrderDraft({ kind: 'table', tableId })) {
+      setViewingOrderId(null);
+      setSelectedCheckId(null);
+      setTab('menu');
+      return true;
+    }
+    push({ message: t('Выберите свободный стол без другого черновика'), type: 'error', at: new Date().toISOString() });
+    return false;
+  }
+
+  function switchOrderType(next: TerminalOrderType) {
+    if (!canCreateDelivery || !canWork || editing || activeOrder || create.isPending) return;
+    if (next === 'dine_in') {
+      if (!deliveryCart) return;
+      const previous = returnTable.current;
+      if (previous && halls.some((hall) => hall.tables.some(({ id }) => id === previous)) && returnDraftToTable(previous)) return;
+      setChoosingDineInTable(true);
+      setTablePickerOpen(true);
+      return;
+    }
+    if (!deliveryCart && !cart.moveNewOrderDraft({ kind: 'delivery' })) {
+      push({ message: t('Сначала оформите текущий заказ вне зала'), type: 'error', at: new Date().toISOString() });
+      return;
+    }
+    if (selectedTableId) returnTable.current = selectedTableId;
+    setViewingOrderId(null);
     setTab('menu');
   }
 
   function selectOrderCart(order: Order) {
     setSelectedCheckId(order.id);
-    if (order.source === 'delivery') cart.select({ kind: 'delivery', orderId: order.id });
+    if (orderType(order.source) !== 'dine_in') cart.select({ kind: 'delivery', orderId: order.id });
     else cart.selectTable(order.table.id);
   }
 
@@ -569,7 +618,7 @@ export function WaiterApp() {
   function commitCancel(p: PendingCancel) {
     cancelOrder
       .mutateAsync({ orderId: p.order.id, reason: p.reason })
-      .then(() => push({ message: t('Заказ отменён'), type: 'success', at: new Date().toISOString() }))
+      .then(() => push({ message: t('Заказ отменён'), type: 'danger', at: new Date().toISOString() }))
       .catch((err) => showCancellationError(p.order, err));
   }
 
@@ -596,9 +645,6 @@ export function WaiterApp() {
     setViewingOrderId(order.id);
     selectOrderCart(order);
     setTab(order.requiresWaiterDecision ? 'orders' : 'cart');
-    if (order.status === 'waiting_payment') {
-      void goToPayment(order);
-    }
   }
 
   async function claimQr(order: Order) {
@@ -661,7 +707,7 @@ export function WaiterApp() {
     const nextQuantity = (cart.lines.find((line) => cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line) === key)?.quantity ?? 0) + 1;
     cart.add(dish, variant, weightGrams, modifiers);
     const name = cartLineName({ dish, variant, weightGrams, quantity: 1 });
-    push({ message: `${name} ×${nextQuantity} добавлено`, at: new Date().toISOString(), durationMs: 1800 });
+    push({ message: `${name} ×${nextQuantity} добавлено`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
   }
 
   function addSetToCart(set: Parameters<typeof cart.addSet>[0], components: Parameters<typeof cart.addSet>[1], modifiers?: CartModifiers) {
@@ -676,18 +722,20 @@ export function WaiterApp() {
       return;
     }
     cart.addSet(set, components, modifiers);
-    push({ message: `${set.name} добавлен`, at: new Date().toISOString(), durationMs: 1800 });
+    push({ message: `${set.name} добавлен`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
   }
 
-  async function goToPayment(order: Order) {
+  async function goToPayment(order: Order, splitMode?: AmountSplitMode) {
     if (!canTakePayment) return;
     if (order.status === 'waiting_payment') {
+      setPaymentSplitMode(splitMode);
       setPaymentOrder(order);
       return;
     }
 
     try {
       const updated = await toPayment.mutateAsync(order.id);
+      setPaymentSplitMode(splitMode);
       setPaymentOrder(updated);
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
@@ -716,30 +764,29 @@ export function WaiterApp() {
     setTab(remaining ? 'cart' : 'tables');
   }
 
-  // «Счёт»: создаём запрос на печать предварительного расчёта (тот же поток
-  // подтверждения администратором, что и обычный чек) и открываем лист ожидания.
-  async function requestPreliminaryReceipt(order: Order) {
+  // Для сотрудников без прямой печати отправляем заявку и показываем её статус.
+  async function requestOrderReceipt(order: Order, type: ReceiptPrintType) {
     if (canPrintReceipts) {
       const printWindow = window.open('', '_blank', 'width=380,height=640');
       if (!printWindow) {
         push({ message: t('Разрешите всплывающие окна и повторите печать.'), type: 'error', at: new Date().toISOString() });
         return;
       }
-      setPrintingPreliminary(true);
+      setPrintingReceipt(true);
       try {
-        await printOrderReceipt(order.id, printWindow, { preliminary: true });
+        await printOrderReceipt(order.id, printWindow, { preliminary: type === 'preliminary' });
       } catch (error) {
         printWindow.close();
         push({ message: apiError(error), type: 'error', at: new Date().toISOString() });
       } finally {
-        setPrintingPreliminary(false);
+        setPrintingReceipt(false);
       }
       return;
     }
     if (!canRequestPrint) return;
     try {
       const [request, receipt] = await Promise.all([
-        createPrintRequest.mutateAsync({ orderId: order.id, type: 'preliminary' }),
+        createPrintRequest.mutateAsync({ orderId: order.id, type }),
         fetchReceipt(order.id),
       ]);
       beginPrint(request, receipt);
@@ -787,7 +834,7 @@ export function WaiterApp() {
       setViewingOrderId(updated.id);
       selectOrderCart(updated);
       setTab('orders');
-      push({ message: `${orderItemName(item)} отменено`, type: 'success', at: new Date().toISOString() });
+      push({ message: `${orderItemName(item)} отменено`, type: 'danger', at: new Date().toISOString() });
     } catch (err) {
       if (isAxiosError(err) && err.response?.status === 403) openAdministratorPrompt(order, item);
       else showCancellationError(order, err);
@@ -807,24 +854,20 @@ export function WaiterApp() {
       cart.clear();
       setViewingOrderId(null);
       setTab('tables');
-      push({ message: t('Заказ отменён'), type: 'success', at: new Date().toISOString() });
+      push({ message: t('Заказ отменён'), type: 'danger', at: new Date().toISOString() });
     } catch (err) {
       showCancellationError(order, err);
     }
   }
 
-  async function submitCart(delivery?: DeliveryDetails) {
+  async function submitCart() {
     if (!canUseMenu || !cart.lines.length || create.isPending || addItems.isPending) return;
     if (!canWork) {
       push({ message: t('Сначала начните смену в профиле.'), type: 'error', at: new Date().toISOString() });
       return;
     }
-    if (newDelivery && !delivery) {
-      setDeliveryError('');
-      setDeliveryDetailsOpen(true);
-      return;
-    }
-    const destination = newDelivery && delivery ? { delivery } : selectedTable ? { tableId: selectedTable.id } : null;
+    const destination = newDelivery ? { delivery: { type: 'delivery' as const } }
+      : selectedTable ? { tableId: selectedTable.id } : null;
     try {
       if (activeOrder) {
         await addItems.mutateAsync({
@@ -836,37 +879,33 @@ export function WaiterApp() {
         setAddItemsIdemKey(clientId());
         push({
           message: cartOnlyNone ? t('Позиции добавлены в заказ') : t('Заказ отправлен на кухню'),
-          type: 'success',
+          type: 'info',
           at: new Date().toISOString(),
         });
         setTab('cart');
       } else if (destination) {
-        setDeliveryError('');
         await create.mutateAsync({
           ...destination,
-          comment: cart.commentOpen ? cart.comment : '',
+          comment: newDelivery || cart.commentOpen ? cart.comment : '',
           idempotencyKey: newDelivery ? deliveryIdemKey : idemKey,
           lines: cart.lines,
         });
         cart.clear();
         if (newDelivery) {
           cart.select(null);
-          setDeliveryDetailsOpen(false);
-          setDeliveryDetails(EMPTY_DELIVERY_DETAILS);
           setDeliveryIdemKey(clientId());
         } else {
           setIdemKey(clientId());
         }
         push({
-          message: newDelivery ? t('Заказ доставки оформлен') : cartOnlyNone ? t('Заказ создан') : t('Заказ отправлен на кухню'),
+          message: newDelivery ? t('Заказ создан') : cartOnlyNone ? t('Заказ создан') : t('Заказ отправлен на кухню'),
           type: 'success',
           at: new Date().toISOString(),
         });
         setTab('orders');
       }
     } catch (err) {
-      if (newDelivery) setDeliveryError(apiError(err));
-      else push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
+      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }
   }
 
@@ -927,12 +966,22 @@ export function WaiterApp() {
         />
       }
     >
-      <TablesGrid halls={halls} selectedTableId={selectedTableId} onSelect={selectTable} useMap={settings.data?.useFloorPlan} />
+      <TablesGrid halls={halls} selectedTableId={selectedTableId} onSelect={selectTable} useMap={settings.data?.useFloorPlan}
+        trailingAction={canCreateDelivery && (
+          <button type="button" className="shrink-0 rounded-lg border border-border bg-white px-3.5 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-background disabled:opacity-50 md:hidden"
+            disabled={!canWork || create.isPending} onClick={startDelivery}>
+            {t('Доставка')}
+          </button>
+        )} />
     </Panel>
   );
 
+  const currentOrderType = deliveryCart ? (activeOrder ? orderType(activeOrder.source) : 'delivery') : 'dine_in';
+  const typeControl = canCreateDelivery && !activeOrder && !editing
+    ? <OrderTypeSelect value={newDelivery ? 'delivery' : 'dine_in'} disabled={!canWork || create.isPending} onChange={switchOrderType} />
+    : undefined;
   const deliveryChip = deliveryCart && (
-    <span className="shrink-0 rounded-lg bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{t('Доставка')}</span>
+    <span className="shrink-0 rounded-lg bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{t(orderTypeLabel(currentOrderType))}</span>
   );
 
   const menuPanel = (
@@ -973,20 +1022,22 @@ export function WaiterApp() {
 
   const rightPanel = (
     <Panel title={null}>
-      {!canUseMenu && !displayedOrder ? (
-        <EmptyHint text={t('Выберите стол, чтобы открыть заказ')} />
+      {!canUseMenu && !displayedOrder && !canCreateDelivery ? (
+        <div className="flex h-full items-center justify-center px-6 text-center text-sm text-text-muted">
+          {t('Выберите стол, чтобы открыть заказ')}
+        </div>
       ) : displayedOrder && !showCart ? (
         <OrderPanel
           key={displayedOrder.id}
           order={displayedOrder}
           submitting={actionPending}
-          preliminaryPending={createPrintRequest.isPending || printingPreliminary}
+          preliminaryPending={createPrintRequest.isPending || printingReceipt}
           claimPending={claimQrOrder.isPending}
           onClaimQr={() => claimQr(displayedOrder)}
           onPickedUp={() => runAction(() => pickedUp.mutateAsync(displayedOrder.id))}
           onServed={() => runAction(() => served.mutateAsync(displayedOrder.id))}
           onToPayment={canTakePayment ? () => goToPayment(displayedOrder) : undefined}
-          onPreliminaryReceipt={canPrintReceipts || canRequestPrint ? () => requestPreliminaryReceipt(displayedOrder) : undefined}
+          onPreliminaryReceipt={canPrintReceipts || canRequestPrint ? () => requestOrderReceipt(displayedOrder, 'preliminary') : undefined}
           onContinueAfterRejection={() => continueAfterPartialRejection(displayedOrder)}
           onReplaceRejectedItem={(item) => replaceRejectedFromOrder(displayedOrder, item)}
           onRemoveRejectedItem={(item) => removeRejectedFromOrder(displayedOrder, item)}
@@ -995,7 +1046,18 @@ export function WaiterApp() {
           onInsufficientPermissions={(item) => openAdministratorPrompt(displayedOrder, item)}
           onCancelOrder={() => cancelAfterPartialRejection(displayedOrder)}
           onEdit={() => startEditOrder(displayedOrder)}
-          onSplitOrder={canTakePayment && canWork && canSplitOrder(displayedOrder) ? () => showSplitOrder(displayedOrder) : undefined}
+          splitModes={splitModes}
+          onSplitOrder={(mode) => mode === 'items' ? showSplitOrder(displayedOrder) : void goToPayment(displayedOrder, mode)}
+          fulfillmentEditor={canCreateDelivery && canWork && displayedOrder.updatedAt && displayedOrder.source !== 'qr' && displayedOrder.source !== 'pickup' &&
+            !displayedOrder.externalOrderId && !displayedOrder.splitFromOrderId && relatedChecks.length <= 1 &&
+            ['sent_to_kitchen', 'ready'].includes(displayedOrder.status) &&
+            displayedOrder.items.every((item) => ['new', 'cancelled', 'rejected'].includes(item.status) || item.prepStation === 'none') &&
+            waiterOrderPermission(displayedOrder, 'edit', settings.data?.waiterOrderPermissions).allowed ? (
+              <EditOrderFulfillment order={displayedOrder} tables={halls.flatMap((hall) => hall.tables
+                .filter((table) => table.id === displayedOrder.table.id || table.status === 'free')
+                .map((table) => ({ value: table.id, label: `${tableLabel(table)} · ${hall.name}` })))}
+                onUpdated={(updated) => { selectOrderCart(updated); setViewingOrderId(updated.id); }} />
+            ) : undefined}
           relatedChecks={relatedChecks}
           onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
         />
@@ -1003,6 +1065,8 @@ export function WaiterApp() {
         <CartPanel
           table={selectedTable}
           delivery={!!deliveryCart}
+          typeLabel={t(orderTypeLabel(currentOrderType))}
+          typeControl={typeControl}
           roundTotal={roundCart}
           hallName={selectedHallName}
           mode={editing ? 'edit' : activeOrder ? 'add' : 'create'}
@@ -1020,18 +1084,17 @@ export function WaiterApp() {
     </Panel>
   );
 
-  const newDeliveryButton = canCreateDelivery && (
-    <button type="button" className="btn-primary btn-md shrink-0" disabled={!canWork || create.isPending} onClick={startDelivery}>
-      {t('Новая доставка')}
-    </button>
-  );
+  const canViewAllOrders = canAction('viewAllOrders');
+  const showRegister = canViewAllOrders && showAllOrders;
+  const ordersHeading = t(showRegister ? 'Все заказы' : 'Активные заказы');
+  const registerPanel = <div data-orders-scroll className="orders-workspace min-h-0 flex-1 overflow-auto">
+    <OrdersPage scope="terminal" />
+  </div>;
 
   const ordersActions = (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" aria-label={t('Архив заказов')} className="btn-secondary btn-md" onClick={() => setOrderArchiveOpen(true)}>
-        {t('Архив')}
-      </button>
-      {newDeliveryButton}
+      {canViewAllOrders && <button type="button" className="btn-secondary btn-md"
+        onClick={() => setShowAllOrders(!showRegister)}>{t(showRegister ? 'Мои активные' : 'Все заказы')}</button>}
     </div>
   );
 
@@ -1041,10 +1104,12 @@ export function WaiterApp() {
       trackShift={trackShift}
       shiftLoading={currentShiftQ.isFetching}
       shiftPending={shiftPending}
+      shiftRequest={shiftRequest.data?.status}
       onStartShift={() =>
         runAction(async () => {
-          await startShift.mutateAsync();
-          push({ message: t('Смена начата'), type: 'success', at: new Date().toISOString() });
+          const started = await startShift.mutateAsync();
+          if (!started) await shiftRequest.refetch();
+          push({ message: started ? t('Смена начата') : 'Запрос на начало смены отправлен', type: 'success', at: new Date().toISOString() });
         })
       }
       onEndShift={() =>
@@ -1076,8 +1141,7 @@ export function WaiterApp() {
         </div>
         <DesktopNav current={desktopView} onChange={(next) => changeTab(next)} />
         <div className="flex items-center gap-3">
-          {canHandlePrintQueue && <button type="button" className="btn-secondary btn-md" disabled={!canWork}
-            onClick={() => setPrintQueueOpen(true)}>{t('Печать чека')}</button>}
+          <TerminalFunctionsButton open={functionsOpen} onOpen={() => setFunctionsOpen(true)} />
           <ConnectionStatus />
           <span className="hidden text-sm text-text-secondary sm:inline">{user?.name}</span>
         </div>
@@ -1085,7 +1149,12 @@ export function WaiterApp() {
       <WorkspaceLinks current="terminal" />
       <OfflineBanner inHeader />
       </div>
-      <CashShiftBanner promptOnEntry={canWork && !showShiftGate && tab !== 'profile' && !paymentOrder && !splitOrder} />
+      <CashShiftBanner
+        promptOnEntry={canWork && !showShiftGate && tab !== 'profile' && !paymentOrder && !splitOrder
+          && !functionsOpen && !orderArchiveOpen && !printQueueOpen}
+        editor={cashShiftEditor}
+        setEditor={setCashShiftEditor}
+      />
 
       {showPushBanner && (
         <BackgroundPushBanner onEnable={pushNotifications.enable} />
@@ -1101,16 +1170,16 @@ export function WaiterApp() {
             <div className="min-w-0 w-[26%] max-w-[380px] shrink-0">{rightPanel}</div>
           </>
         ) : desktopView === 'orders' ? (
-          <div className="mx-auto flex h-full w-full max-w-3xl flex-col overflow-hidden">
+          <div className={`mx-auto flex h-full w-full flex-col overflow-hidden ${showRegister ? '' : 'max-w-3xl'}`}>
             {viewingOrder ? (
               <div className="mx-auto h-full w-full max-w-xl">{rightPanel}</div>
             ) : (
               <>
                 <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-lg font-semibold text-text-primary">{t('Активные заказы')}</h2>
+                  <h2 className="text-lg font-semibold text-text-primary">{ordersHeading}</h2>
                   {ordersActions}
                 </div>
-                <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
+                {showRegister ? (wideLayout ? registerPanel : null) : <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
                   <OrdersList
                     orders={orders}
                     onOpen={openExistingOrder}
@@ -1119,7 +1188,7 @@ export function WaiterApp() {
                     onEdit={startEditOrder}
                     onCancel={requestOrderCancellation}
                   />
-                </div>
+                </div>}
               </>
             )}
           </div>
@@ -1139,8 +1208,8 @@ export function WaiterApp() {
           viewingOrder ? (
             rightPanel
           ) : (
-            <Panel title={t('Активные заказы')} action={ordersActions}>
-              <div className="no-scrollbar overflow-y-auto">
+            <Panel title={ordersHeading} action={ordersActions}>
+              {showRegister ? (!wideLayout ? registerPanel : null) : <div className="no-scrollbar overflow-y-auto">
                 <OrdersList
                   orders={orders}
                   onOpen={openExistingOrder}
@@ -1149,7 +1218,7 @@ export function WaiterApp() {
                   onEdit={startEditOrder}
                   onCancel={requestOrderCancellation}
                 />
-              </div>
+              </div>}
             </Panel>
           )
         )}
@@ -1166,7 +1235,11 @@ export function WaiterApp() {
       {/* Оверлей «Смена не начата» поверх контента вкладок (нижняя навигация остаётся видна) */}
       {showShiftGate && (
         <div className="absolute inset-0 z-30">
-          <ShiftRequiredScreen onBusyChange={setShiftBusy} startShift={() => startShift.mutateAsync()} />
+          <ShiftRequiredScreen onBusyChange={setShiftBusy} request={shiftRequest.data?.status} startShift={async () => {
+            const started = await startShift.mutateAsync();
+            if (!started) await shiftRequest.refetch();
+            return started;
+          }} />
         </div>
       )}
       </div>
@@ -1175,6 +1248,7 @@ export function WaiterApp() {
       {tab === 'menu' && !replacementTarget && !showShiftGate && (
         <MenuCartBar
           count={cart.lines.length}
+          canOpenEmpty={newDelivery}
           total={cartTotals(cart.lines, roundCart).final}
           submitting={create.isPending || addItems.isPending || editOrder.isPending}
           submitLabel={cartSubmitLabel}
@@ -1195,19 +1269,14 @@ export function WaiterApp() {
         submitting={create.isPending || addItems.isPending || editOrder.isPending}
         canSubmit={canWork}
         delivery={!!deliveryCart}
+        typeControl={typeControl}
         roundTotal={roundCart}
         submitLabel={cartSubmitLabel}
         onSubmit={async () => {
           await (editing ? saveEditOrder() : submitCart());
-          setCartSheetOpen(false);
+          if (!newDelivery || !useCart.getState().target) setCartSheetOpen(false);
         }}
       />
-
-      {deliveryDetailsOpen && newDelivery && canCreateDelivery && (
-        <DeliveryDetailsModal details={deliveryDetails} error={deliveryError} pending={create.isPending}
-          onChange={setDeliveryDetails} onClose={() => setDeliveryDetailsOpen(false)}
-          onSubmit={(details) => void submitCart(details)} />
-      )}
 
       {/* Блок отмены действия с таймером — пока отмена заказа не ушла на сервер */}
       {pendingCancel && (
@@ -1237,7 +1306,44 @@ export function WaiterApp() {
 
       <BottomNav tab={activeNavTab} setTab={changeTab} ordersCount={ordersAttentionCount} />
 
-      {orderArchiveOpen && <WaiterOrderArchive onClose={() => setOrderArchiveOpen(false)} />}
+      {orderArchiveOpen && <WaiterOrderArchive
+        titleActions={<TerminalFunctionsButton open={functionsOpen} onOpen={() => setFunctionsOpen(true)} />}
+        onClose={() => setOrderArchiveOpen(false)}
+        onNewOrder={() => {
+          setOrderArchiveOpen(false);
+          setEditingOrderId(null);
+          setSelectedCheckId(null);
+          cart.select(null);
+          changeTab('tables');
+        }}
+        canStartOrder={canWork}
+        onPrint={canPrintReceipts || canRequestPrint ? (order) => void requestOrderReceipt(order, 'receipt') : undefined}
+        printing={printingReceipt || createPrintRequest.isPending}
+      />}
+
+      {functionsOpen && <TerminalFunctions
+        onClose={() => setFunctionsOpen(false)}
+        onArchive={orderArchiveOpen ? undefined : () => setOrderArchiveOpen(true)}
+        onAllOrders={canViewAllOrders ? () => {
+          setOrderArchiveOpen(false);
+          changeTab('orders');
+          setShowAllOrders(true);
+        } : undefined}
+        onPrintQueue={canHandlePrintQueue ? () => setPrintQueueOpen(true) : undefined}
+        canWork={canWork}
+        onCashShift={(editor) => {
+          setOrderArchiveOpen(false);
+          setCashShiftEditor(editor);
+        }}
+        onDelivery={canCreateDelivery ? () => {
+          setOrderArchiveOpen(false);
+          startDelivery();
+        } : undefined}
+        onProfile={() => {
+          setOrderArchiveOpen(false);
+          changeTab('profile');
+        }}
+      />}
 
       {canHandlePrintQueue && canWork && printQueueOpen && (
         <Modal open title={t('Печать чека')} onClose={() => setPrintQueueOpen(false)} panelClassName="max-w-5xl max-h-[90dvh]">
@@ -1250,6 +1356,7 @@ export function WaiterApp() {
           key={paymentOrder.id}
           order={paymentOrder}
           wideLayout={wideLayout}
+          initialSplitMode={paymentSplitMode}
           open={!!paymentOrder}
           onClose={() => setPaymentOrder(null)}
           onPaid={() => finishPayment(paymentOrder)}
@@ -1296,7 +1403,7 @@ export function WaiterApp() {
           halls={halls}
           currentTableId={selectedTableId}
           onPick={pickMenuTable}
-          onClose={() => setTablePickerOpen(false)}
+          onClose={() => { setTablePickerOpen(false); setChoosingDineInTable(false); }}
           useMap={settings.data?.useFloorPlan}
         />
       )}
@@ -1387,14 +1494,6 @@ function Panel({
   );
 }
 
-function EmptyHint({ text }: { text: string }) {
-  return (
-    <div className="flex h-full items-center justify-center px-6 text-center text-sm text-text-muted">
-      {text}
-    </div>
-  );
-}
-
 function BackgroundPushBanner({ onEnable }: { onEnable: () => void }) {
   const t = useT();
   return (
@@ -1429,33 +1528,25 @@ function DesktopNav({
   ];
 
   return (
-    <nav className="hidden items-center gap-1 md:flex">
-      {items.map((item) => {
-        const active = current === item.key;
-        return (
-          <button
-            key={item.key}
-            className={`rounded-lg px-3 py-2 text-sm transition-colors ${
-              active
-                ? 'bg-primary/10 text-primary'
-                : 'text-text-secondary hover:bg-background hover:text-text-primary'
-            }`}
-            onClick={() => onChange(item.key)}
-          >
-            {t(item.label)}
-          </button>
-        );
-      })}
-    </nav>
+    <SlidingTabs
+      label={t('Разделы')}
+      items={items.map((item) => ({ ...item, label: t(item.label) }))}
+      value={current}
+      onChange={onChange}
+      draggable
+      className="hidden items-center gap-1 md:flex"
+      pillClassName="rounded-lg bg-[var(--edu-selected)]"
+      itemClassName={(active) => `rounded-lg px-3 py-2 text-sm motion-safe:transition-colors ${active ? 'text-primary' : 'text-text-secondary hover:text-text-primary'}`}
+    />
   );
 }
 
-const NAV: { key: Tab; label: string; icon: JSX.Element }[] = [
-  { key: 'tables', label: 'Столы', icon: <IconGrid /> },
-  { key: 'menu', label: 'Меню', icon: <IconMenu /> },
-  { key: 'orders', label: 'Заказы', icon: <IconList /> },
-  { key: 'profile', label: 'Профиль', icon: <IconUser /> },
-];
+const NAV = [
+  { key: 'tables', label: 'Столы', icon: <IconGrid />, motion: 'hop' },
+  { key: 'menu', label: 'Меню', icon: <IconMenu />, motion: 'turn' },
+  { key: 'orders', label: 'Заказы', icon: <IconList />, motion: 'pop' },
+  { key: 'profile', label: 'Профиль', icon: <IconUser />, motion: 'wave' },
+] as const;
 
 function BottomNav({
   tab,
@@ -1467,32 +1558,19 @@ function BottomNav({
   ordersCount: number;
 }) {
   const t = useT();
+
   return (
-    <nav className="relative z-50 grid shrink-0 grid-cols-4 border-t border-border bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-      {NAV.map((n) => {
-        const active = tab === n.key;
-        const badge = n.key === 'orders' ? ordersCount : 0;
-        return (
-          <button
-            key={n.key}
-            onClick={() => setTab(n.key)}
-            className={`relative flex flex-col items-center gap-1 py-2.5 text-[11px] ${
-              active ? 'text-primary' : 'text-text-muted'
-            }`}
-          >
-            <span className="relative">
-              {n.icon}
-              {badge > 0 && (
-                <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-white">
-                  {badge}
-                </span>
-              )}
-            </span>
-            {t(n.label)}
-          </button>
-        );
-      })}
-    </nav>
+    <SlidingTabs
+      label={t('Разделы')}
+      items={NAV.map((item) => ({ ...item, label: t(item.label), badge: item.key === 'orders' ? ordersCount : undefined }))}
+      value={tab === 'cart' ? null : tab}
+      onChange={setTab}
+      draggable
+      iconPill
+      className="z-50 grid shrink-0 grid-cols-4 border-t border-border bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+      pillClassName="rounded-xl bg-[var(--edu-selected)]"
+      itemClassName={(active) => `flex flex-col items-center gap-1 py-2.5 text-[11px] motion-safe:transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${active ? 'text-primary' : 'text-text-muted'}`}
+    />
   );
 }
 
@@ -1507,6 +1585,7 @@ function pozLabel(n: number): string {
 
 function MenuCartBar({
   count,
+  canOpenEmpty,
   total,
   submitting,
   submitLabel,
@@ -1514,6 +1593,7 @@ function MenuCartBar({
   onSubmit,
 }: {
   count: number;
+  canOpenEmpty: boolean;
   total: number;
   submitting: boolean;
   submitLabel: string;
@@ -1527,7 +1607,7 @@ function MenuCartBar({
         <button
           type="button"
           onClick={onOpenCart}
-          disabled={!hasItems}
+          disabled={!hasItems && !canOpenEmpty}
           className="flex min-w-0 shrink-0 items-center gap-2 rounded-xl border border-border bg-background px-3 py-1.5 text-left transition-colors enabled:hover:border-primary/40 disabled:opacity-60"
         >
           <span className="text-text-secondary">

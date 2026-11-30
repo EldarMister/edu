@@ -1,16 +1,19 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import { Role } from '@prisma/client';
+import type { Response } from 'express';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
+import { hasPermission, resolvePermissions } from '../common/permissions';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
 import {
-  ReverseWarehouseDocumentDto, CreateWarehouseDocumentDto, UpdateWarehouseDocumentDto, WarehouseDocumentRevisionDto,
-  WarehouseDocumentsQueryDto, WriteoffPreviewDto, warehouseWriteoffReasons,
+  ReverseWarehouseDocumentDto, CreateWarehouseDocumentDto, EditPostedWriteoffDto, UpdateWarehouseDocumentDto, WarehouseDocumentRevisionDto,
+  WarehouseDocumentsQueryDto, WriteoffPreviewDto, WriteoffReasonDto,
 } from './documents.dto';
 import { WarehouseDocumentsService } from './documents.service';
 import { assertWarehousePermission } from './warehouse-permissions';
+import { WarehouseRegisterExportDto, sendWarehouseWorkbook } from './warehouse-register-xlsx';
 
 @Controller('admin/warehouse/documents')
 @Roles(Role.OWNER, Role.ADMIN)
@@ -20,27 +23,82 @@ export class WarehouseDocumentsController {
 
   @Get()
   list(@Query() query: WarehouseDocumentsQueryDto) {
-    return this.documents.list(query.warehouseId, query.kind, query.search);
+    return this.documents.list(query.warehouseId, query.kind, query.search, undefined, query.includeDeletedWriteoffs === 'true');
   }
 
   @Get('reasons')
-  reasons() {
-    return Object.entries(warehouseWriteoffReasons).map(([id, label]) => ({ id, label }));
+  reasons(@Query('includeArchived') includeArchived?: string) {
+    return this.documents.reasons(includeArchived === 'true');
+  }
+
+  @Post('reasons')
+  @RequirePermission('sections.warehouse', 'actions.warehouseSettings')
+  createReason(@Body() dto: WriteoffReasonDto) {
+    return this.documents.saveWriteoffReason(dto);
+  }
+
+  @Patch('reasons/:id')
+  @RequirePermission('sections.warehouse', 'actions.warehouseSettings')
+  updateReason(@Param('id') id: string, @Body() dto: WriteoffReasonDto) {
+    return this.documents.saveWriteoffReason(dto, id);
+  }
+
+  @Delete('reasons/:id')
+  @RequirePermission('sections.warehouse', 'actions.warehouseSettings')
+  removeReason(@Param('id') id: string) {
+    return this.documents.removeWriteoffReason(id);
   }
 
   @Get('writeoff-options')
-  writeoffOptions() { return this.documents.writeoffOptions(); }
+  writeoffOptions(@Query('effectiveAt') effectiveAt?: string) { return this.documents.writeoffOptions(effectiveAt); }
 
   @Post('writeoff-preview')
   @RequirePermission('actions.warehouseWriteoff')
   writeoffPreview(@Body() dto: WriteoffPreviewDto) { return this.documents.writeoffPreview(dto); }
 
   @Get(':id')
-  get(@Param('id') id: string, @Query('includeInventoryContext') includeInventoryContext?: string) {
+  get(@Param('id') id: string, @Query('includeInventoryContext') includeInventoryContext?: string,
+    @Query('inventoryIngredientId') inventoryIngredientId?: string, @Query('includeDeletedWriteoffs') includeDeletedWriteoffs?: string) {
     if (includeInventoryContext !== undefined && includeInventoryContext !== 'true' && includeInventoryContext !== 'false') {
       throw new BadRequestException('Параметр includeInventoryContext принимает true или false');
     }
-    return this.documents.get(id, includeInventoryContext === 'true');
+    if (inventoryIngredientId && (typeof inventoryIngredientId !== 'string' || inventoryIngredientId.length > 160))
+      throw new BadRequestException('Некорректный идентификатор складской позиции');
+    return this.documents.get(id, includeInventoryContext === 'true', inventoryIngredientId, includeDeletedWriteoffs === 'true');
+  }
+
+  @Post('transfer-register.xlsx')
+  @RequirePermission('actions.exportReports')
+  async exportTransfers(@CurrentUser() user: AuthUser, @Body() dto: WarehouseRegisterExportDto, @Res() response: Response) {
+    const showCosts = hasPermission(resolvePermissions(user.role as Role, user.permissions), 'actions.warehouseCosts');
+    sendWarehouseWorkbook(response, await this.documents.transferRegister(dto, showCosts), 'transfers.xlsx');
+  }
+
+  @Get(':id/transfer-act.xlsx')
+  @RequirePermission('actions.exportReports')
+  async getTransferAct(@Param('id') id: string, @CurrentUser() user: AuthUser, @Res() response: Response) {
+    const showCosts = hasPermission(resolvePermissions(user.role as Role, user.permissions), 'actions.warehouseCosts');
+    const workbook = await this.documents.transferAct(id, showCosts);
+    response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    response.setHeader('Content-Disposition', 'attachment; filename="transfer-act.xlsx"');
+    response.send(workbook);
+  }
+
+  @Post('writeoff-register.xlsx')
+  @RequirePermission('actions.exportReports')
+  async exportWriteoffs(@CurrentUser() user: AuthUser, @Body() dto: WarehouseRegisterExportDto, @Res() response: Response) {
+    const showCosts = hasPermission(resolvePermissions(user.role as Role, user.permissions), 'actions.warehouseCosts');
+    sendWarehouseWorkbook(response, await this.documents.writeoffRegister(dto, showCosts), 'writeoffs.xlsx');
+  }
+
+  @Get(':id/inventory.xlsx')
+  @RequirePermission('actions.exportReports')
+  async getInventoryWorkbook(@Param('id') id: string, @CurrentUser() user: AuthUser, @Res() response: Response) {
+    const showCosts = hasPermission(resolvePermissions(user.role as Role, user.permissions), 'actions.warehouseCosts');
+    const workbook = await this.documents.inventoryWorkbook(id, showCosts);
+    response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    response.setHeader('Content-Disposition', 'attachment; filename="inventory.xlsx"');
+    response.send(workbook);
   }
 
   @Post()
@@ -86,6 +144,28 @@ export class WarehouseDocumentsController {
     const document = await this.documents.reverse(user, id, dto.note, dto.revision);
     this.events.emitToCafeAdmins(user.cafeId, SERVER_EVENTS.WAREHOUSE_UPDATED, {});
     return document;
+  }
+
+  @Delete('writeoffs/:id')
+  async removeWriteoff(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: WarehouseDocumentRevisionDto) {
+    const result = await this.documents.removeWriteoff(user, id, dto?.revision);
+    this.events.emitToCafeAdmins(user.cafeId, SERVER_EVENTS.WAREHOUSE_UPDATED, {});
+    return result;
+  }
+
+  @Post('writeoffs/:id/restore')
+  async restoreWriteoff(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: WarehouseDocumentRevisionDto) {
+    const result = await this.documents.restoreWriteoff(user, id, dto?.revision);
+    this.events.emitToCafeAdmins(user.cafeId, SERVER_EVENTS.WAREHOUSE_UPDATED, {});
+    return result;
+  }
+
+  @Patch('writeoffs/:id')
+  @RequirePermission('actions.warehouseWriteoff', 'actions.warehouseApprove')
+  async editPostedWriteoff(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: EditPostedWriteoffDto) {
+    const result = await this.documents.editPostedWriteoff(user, id, dto);
+    this.events.emitToCafeAdmins(user.cafeId, SERVER_EVENTS.WAREHOUSE_UPDATED, {});
+    return result;
   }
 
   @Post(':id/reopen')

@@ -1,6 +1,10 @@
 import { useState, type ReactNode } from 'react';
+import { FilterVisibility } from '../../components/FilterVisibility';
+import { RowIconButton } from '../../components/RowIconButton';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Select } from '@/components/Select';
+import { useSocketEvent } from '@/lib/socket';
 import { IconTrash } from '../../components/icons';
 import { WorkspaceHeaderCount } from '../WorkspaceHeader';
 import { WorkspaceSearch } from '../WorkspaceSearch';
@@ -8,7 +12,7 @@ import { EditorPage } from '../warehouse/EditorPage';
 import { QueryState } from '../warehouse/WarehouseUi';
 import { useEditorRoute, usePageFilters } from '../warehouse/workspace-route';
 import { useListPeriod } from '../warehouse/ListPeriodFilter';
-import { useFinance, useFinanceWrites, usePayroll, type FinanceAccount, type FinanceEntry } from './api';
+import { financeKey, useFinance, useFinanceWrites, usePayroll, type FinanceAccount, type FinanceEntry } from './api';
 import { AccountTrashPage, ArchiveAccountDialog } from './AccountTrashPage';
 import { CashShiftsPage } from './CashShiftsPage';
 import { CashHandoverPage } from './CashHandoverPage';
@@ -16,7 +20,8 @@ import { CashFlowMatrix } from './CashFlowMatrix';
 import { FinancePeriod } from './FinancePeriod';
 import { AccountForm, AccrualForm, CategoryForm, PayoutForm, ReverseTransactionDialog, TransactionDetail, TransactionForm } from './FinanceForms';
 import { FinanceRegister } from './FinanceRegister';
-import { FinanceRowMenu } from './FinanceRowMenu';
+import { ProfitLossPage } from './ProfitLossPage';
+import { RowActionMenu } from '../../components/RowActionMenu';
 import { CategoryDirectory } from './CategoryDirectory';
 import { TransactionCell } from './TransactionCell';
 import { categoryAccepts, categoryAncestors, categoryOptions } from './category-options';
@@ -28,15 +33,18 @@ import { SalaryAccrualCard } from './SalaryAccrualCard';
 const nameSort = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'ru');
 const filterByName = (value: string, term: string) => value.toLocaleLowerCase('ru').includes(term.trim().toLocaleLowerCase('ru'));
 const transactionDay = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Asia/Bishkek' });
+const transactionPeriodDefaults = { financeTransactionPeriod: 'all', financeTransactionFrom: '', financeTransactionTo: '' };
+const transactionFilterDefaults = { ...transactionPeriodDefaults, financeScope: '', financeKind: '', financeCategory: '' };
 const transactionColumns = ['date', 'category', 'note', 'amount', 'account'];
 
 export function FinancePage({ view }: { view: FinanceView }) {
+  if (view === 'profitLoss') return <ProfitLossPage />;
   if (view === 'cashShifts') return <CashShiftsPage />;
   if (view === 'cashHandover') return <CashHandoverPage />;
   return <FinanceReport view={view} />;
 }
 
-function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'cashHandover'> }) {
+function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'cashHandover' | 'profitLoss'> }) {
   const route = useEditorRoute();
   const { editor, openEditor, closeEditor } = route;
   const [today] = useState(() => financeDay());
@@ -44,11 +52,11 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
   start.setUTCMonth(start.getUTCMonth() - 2);
   const [{
     financeFrom: from, financeTo: to, financeSearch: search, financeScope: scope,
-    financeKind: kind, financeCategory: categoryId, payrollPosition, payrollMonth,
+    financeKind: kind, financeCategory: categoryId, payrollPosition, payrollMonth, payrollFrom, payrollTo, payrollEmployee,
   }, setFilters] = usePageFilters({
     financeFrom: view === 'cashFlow' ? start.toISOString().slice(0, 10) : today.slice(0, 7) + '-01', financeTo: today, financeSearch: '',
-    financeScope: '', financeKind: '', financeCategory: '', payrollPosition: '',
-    payrollMonth: today.slice(0, 7),
+    ...transactionFilterDefaults, payrollPosition: '',
+    payrollMonth: today.slice(0, 7), payrollFrom: '', payrollTo: '', payrollEmployee: '',
   });
   const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(payrollMonth) && payrollMonth <= today.slice(0, 7) ? payrollMonth : today.slice(0, 7);
   const transactionPeriod = useListPeriod('financeTransaction', 'all');
@@ -64,8 +72,14 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
     month: view === 'payroll' ? month : undefined,
     accountIds: view === 'cashFlow' ? scope || undefined : undefined,
   }, rangeValid);
-  const salary = usePayroll(month, view === 'payroll');
-  const [salaryHistoryId, setSalaryHistory] = useState<string | null>(null);
+  const payrollRange = payrollFrom && payrollTo && payrollFrom <= payrollTo ? { from: payrollFrom, to: payrollTo } : undefined;
+  const salary = usePayroll(payrollRange ?? month, view === 'payroll');
+  const queryClient = useQueryClient();
+  const refreshPayroll = () => {
+    if (view === 'payroll') void queryClient.invalidateQueries({ queryKey: [...financeKey, 'payroll'] });
+  };
+  useSocketEvent('waiter:shift_ended', refreshPayroll, [view, queryClient]);
+  useSocketEvent('waiter:shift_updated', refreshPayroll, [view, queryClient]);
   const [reversingEntryId, setReversingEntryId] = useState<string | null>(null);
   const [archivingAccount, setArchivingAccount] = useState<FinanceAccount | null>(null);
   const data = finance.data;
@@ -115,16 +129,44 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
     {showSearch && <WorkspaceSearch value={search} onChange={setSearch} label="Быстрый поиск" />}
       {view === 'cashFlow'
         ? <FinancePeriod from={from} to={to} onApply={(period) => setFilters({ financeFrom: period.from, financeTo: period.to })} />
-        : view === 'transactions' ? transactionPeriod.filter : null}
+        : null}
     {filters}
     {add && <button type="button" className="btn-primary btn-md ml-auto" onClick={() => openEditor({ type: add.editor })}>{add.label}</button>}
   </div>;
+  const categoryChoices = view === 'transactions' && data ? categoryOptions(data.categories) : [];
+  const transactionToolbar = <div className="finance-register finance-register-toolbar print:hidden">
+    <div className="finance-register-filters">
+      <FilterVisibility<Partial<typeof transactionFilterDefaults>> view="finance-transactions" onClear={(patches) => setFilters(Object.assign({}, ...patches))} filters={[
+        { key: 'period', label: 'Период', defaultVisible: true, control: transactionPeriod.filter,
+          clear: transactionPeriod.active ? transactionPeriodDefaults : undefined },
+        { key: 'account', label: 'Счёт', defaultVisible: true, clear: scope ? { financeScope: '' } : undefined,
+          control: <Select searchable ariaLabel="Счёт" value={scope} onChange={setScope}
+            options={[{ value: '', label: 'Счёт' }, ...(data?.accounts ?? []).map(({ id, name }) => ({ value: id, label: name }))]} /> },
+        { key: 'type', label: 'Тип транзакции', clear: kind ? { financeKind: '' } : undefined,
+          control: <Select ariaLabel="Тип транзакции" value={kind} onChange={(value) => setFilters({ financeKind: value })}
+            options={[{ value: '', label: 'Все операции' }, ...Object.entries(entryLabels).map(([value, label]) => ({ value, label })),
+              { value: 'reversal', label: 'Удалённые' }]} /> },
+        ...(categoryChoices.length || categoryId ? [
+          { key: 'category', label: 'Категория транзакции', clear: categoryId ? { financeCategory: '' } : undefined,
+            control: <Select searchable ariaLabel="Категория транзакции" value={categoryId}
+              onChange={(value) => setFilters({ financeCategory: value })}
+              options={[{ value: '', label: 'Категория' }, ...categoryChoices]} /> },
+        ] : []),
+      ]} />
+      {(scope || kind || categoryId || search || transactionPeriod.active) && <button type="button" className="finance-tool"
+        onClick={() => setFilters({ ...transactionFilterDefaults, financeSearch: '' })}>
+        Сбросить всё
+      </button>}
+      <WorkspaceSearch value={search} onChange={setSearch} label="Быстрый поиск" className="finance-transaction-search" />
+    </div>
+  </div>;
+
   if (!rangeValid) return <>
     {toolbar(null, undefined, false)}
     <p role="alert" className="text-sm text-danger">Укажите начало и конец периода.</p>
   </>;
   if (!data || finance.isError) return <>
-    {toolbar(null, undefined, false)}
+    {view === 'transactions' ? transactionToolbar : toolbar(null, undefined, false)}
     <QueryState pending={finance.isPending} error={finance.error} />
     {finance.isError && <button type="button" className="btn-secondary btn-md" onClick={() => void finance.refetch()}>Повторить</button>}
   </>;
@@ -144,7 +186,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
           { value: '', label: 'Все счета' }, { value: 'cash', label: 'Наличные' }, { value: 'noncash', label: 'Безналичные' },
         ]} /></RegisterFilter></>}
         tools={data.canManage && <>
-          <button type="button" className="finance-tool" onClick={() => openEditor({ type: 'financeAccountTrash' })}>
+          <button type="button" className="workspace-tool" onClick={() => openEditor({ type: 'financeAccountTrash' })}>
             <IconTrash aria-hidden="true" /> Корзина
           </button>
           {addButton('Добавить счёт', 'financeAccount')}
@@ -163,7 +205,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
           {data.canManage && <EditButton name={account.name} onClick={() => openEditor({ type: 'financeAccount', id: account.id })} />}
           <Link className="text-primary text-base" title="Движение денег" aria-label={'Движение денег: ' + account.name}
             to={{ search: new URLSearchParams({ section: 'finance', view: 'cashFlow', financeScope: account.id }).toString() }}>→</Link>
-          {data.canManage && !account.isDefault && !account.isCollection && <FinanceRowMenu label={account.name} action="Удалить"
+          {data.canManage && !account.isDefault && !account.isCollection && <RowActionMenu label={account.name} action="Удалить"
             onAction={() => setArchivingAccount(account)} />}
         </div> }))}
         empty="Счета не найдены" />
@@ -182,12 +224,15 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
       edit={data.canManage ? (id) => openEditor({ type: 'financeCategory', id }) : undefined} />;
   }
 
-  if (view === 'payroll') return <PayrollRegister report={salary} month={month}
-    changeMonth={(value) => { setFilters({ payrollMonth: value }); setSalaryHistory(null); }}
+  if (view === 'payroll') return <PayrollRegister report={salary} month={month} range={payrollRange}
+    periodPicker={<FinancePeriod from={payrollFrom || month + '-01'} to={payrollTo || today}
+      onApply={({ from, to }) => setFilters({ payrollFrom: from, payrollTo: to, payrollEmployee: '' })} />}
+    changeMonth={(value) => setFilters({ payrollMonth: value, payrollFrom: '', payrollTo: '', payrollEmployee: '' })}
     search={search} changeSearch={setSearch} position={payrollPosition}
     changePosition={(value) => setFilters({ payrollPosition: value })}
-    historyId={salaryHistoryId} changeHistory={setSalaryHistory}
-    canAccrue={data.canManage && (data.employees.length > 0 || (salary.data?.staff.length ?? 0) > 0)} canPay={data.canManage && data.accounts.length > 0}
+    historyId={payrollEmployee || null} changeHistory={(id) => setFilters({ payrollEmployee: id ?? '' })}
+    canAccrue={!payrollRange && data.canManage && (data.employees.length > 0 || (salary.data?.staff.length ?? 0) > 0)}
+    canPay={!payrollRange && data.canManage && data.accounts.length > 0}
     accounts={data.accounts} openEditor={openEditor} />;
 
   if (view === 'cashFlow') {
@@ -201,7 +246,6 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
 
   const accountNames = new Map(data.accounts.map(({ id, name }) => [id, name]));
   const categoriesById = new Map(data.categories.map((category) => [category.id, category]));
-  const categoryChoices = categoryOptions(data.categories);
   const editCategoryChoices = (entryKind: 'income' | 'expense') => [
     ...(data.canManage ? [{ value: '', label: 'Без категории' }] : []),
     ...categoryChoices.filter(({ value }) => categoryAccepts(categoriesById.get(value)!, entryKind)),
@@ -227,6 +271,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
   const reversingEntry = data.entries.find(({ id }) => id === reversingEntryId);
   const total = transactions.reduce((sum, entry) => sum + (!scope && entry.kind === 'transfer' ? 0 : Math.round(entry.amount * 100)), 0) / 100;
   return <>
+    {transactionToolbar}
     <WorkspaceHeaderCount count={transactions.length} />
     <FinanceRegister title="Транзакции" columnPreference="finance-transactions" columns={[
       { key: 'date', label: 'Дата', width: 132, sort: { ascending, toggle: toggleSort } },
@@ -237,22 +282,8 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
       ...(data.canViewAll ? [{ key: 'balance', label: 'Баланс', width: 128, numeric: true }] : []),
       { key: 'account', label: 'Счёт', width: 156 },
       { key: 'type', label: 'Тип', width: 112 }, { key: 'actor', label: 'Сотрудник', width: 156 },
-    ]} defaultColumns={transactionColumns}
-      filters={<>{quickSearch}
-        {data.categories.length > 0 && <Select searchable ariaLabel="Категория транзакции" value={categoryId}
-          onChange={(value) => setFilters({ financeCategory: value })}
-          options={[{ value: '', label: 'Категория' }, ...categoryChoices]} />}
-        <Select searchable ariaLabel="Счёт" value={scope} onChange={setScope}
-          options={[{ value: '', label: 'Счёт' }, ...data.accounts.map(({ id, name }) => ({ value: id, label: name }))]} />
-        <RegisterFilter active={!!kind}>
-          <Select ariaLabel="Тип транзакции" value={kind} onChange={(value) => setFilters({ financeKind: value })}
-            options={[{ value: '', label: 'Все операции' }, ...Object.entries(entryLabels).map(([value, label]) => ({ value, label })),
-              { value: 'reversal', label: 'Удалённые' }]} />
-        </RegisterFilter>
-        {(scope || kind || categoryId || search) && <button type="button" className="finance-tool"
-          onClick={() => setFilters({ financeScope: '', financeKind: '', financeCategory: '', financeSearch: '' })}>Сбросить</button>}
-      </>}
-      tools={<>{transactionPeriod.filter}
+    ]} defaultColumns={transactionColumns} filters={null}
+      tools={<>
         {data.accounts.length > 0 && (data.canManage || !data.canViewAll && data.categories.length > 0) && addButton('Добавить транзакцию', 'financeTransaction')}
       </>}
       totals={showDeleted ? undefined : { date: { value: 'Итого' }, amount: { value: total, display: <span className={total < 0 ? 'text-danger' : undefined}>{financeMoney(total)}</span> } }}
@@ -291,12 +322,14 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
             type: { value: entryLabel(entry) }, actor: { value: entry.actorName || '—' },
           },
           action: <div className="flex items-center justify-end gap-2">
-            <button type="button" className="text-primary hover:underline"
-              aria-label={(entry.detailsEditable || entry.editable ? 'Редактировать транзакцию ' : 'Открыть транзакцию ') + financeDateTime(entry.occurredAt)}
-              onClick={() => openEditor({ type: 'financeTransaction', id: entry.id })}>
-              {entry.detailsEditable || entry.editable ? 'Ред.' : 'Открыть'}
-            </button>
-            {entry.reversible && <FinanceRowMenu label={entry.note || financeDateTime(entry.occurredAt)}
+            {entry.detailsEditable || entry.editable ? (
+              <RowIconButton icon="edit" label={'Редактировать транзакцию ' + financeDateTime(entry.occurredAt)}
+                onClick={() => openEditor({ type: 'financeTransaction', id: entry.id })} />
+            ) : (
+              <button type="button" className="text-primary hover:underline" aria-label={'Открыть транзакцию ' + financeDateTime(entry.occurredAt)}
+                onClick={() => openEditor({ type: 'financeTransaction', id: entry.id })}>Открыть</button>
+            )}
+            {entry.reversible && <RowActionMenu label={entry.note || financeDateTime(entry.occurredAt)}
               action="Удалить" onAction={() => setReversingEntryId(entry.id)} />}
           </div>,
         };
@@ -316,7 +349,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
 }
 
 function EditButton({ name, onClick }: { name: string; onClick: () => void }) {
-  return <button type="button" className="text-primary" aria-label={'Редактировать ' + name} onClick={onClick}>Ред.</button>;
+  return <RowIconButton icon="edit" label={'Редактировать ' + name} onClick={onClick} />;
 }
 
 function RegisterFilter({ active, children }: { active: boolean; children: ReactNode }) {

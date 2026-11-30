@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { TableItem } from '@/types';
 import { useCart, cartTotals } from './cart';
 import { displayOrderNumber, hallSuffix, money, tableLabel } from '@/lib/format';
@@ -9,6 +10,8 @@ import { CartLinesList, TakeawaySwitch } from './CartItems';
 export function CartPanel({
   table,
   delivery,
+  typeLabel,
+  typeControl,
   roundTotal,
   hallName,
   mode,
@@ -22,6 +25,8 @@ export function CartPanel({
 }: {
   table: TableItem | null;
   delivery?: boolean;
+  typeLabel?: string;
+  typeControl?: ReactNode;
   roundTotal?: boolean;
   hallName?: string;
   mode: 'create' | 'add' | 'edit';
@@ -55,10 +60,11 @@ export function CartPanel({
                 : t('Новый заказ')}
           </h2>
           <p className="mt-0.5 text-sm text-text-muted">
-            {delivery ? t('Доставка') : table && `${tableLabel(table, t('Стол'))}${hallSuffix({ hall: hallName ? { name: hallName } : null })}`}
+            {delivery ? typeLabel : table && `${tableLabel(table, t('Стол'))}${hallSuffix({ hall: hallName ? { name: hallName } : null })}`}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-4">
+        <div className="flex max-w-[60%] shrink-0 flex-wrap items-center justify-end gap-2">
+          {typeControl}
           {hasLines && !delivery && <TakeawaySwitch on={allTakeaway} onChange={setAllTakeaway} />}
           {mode === 'edit' && onCancelEdit && (
             <button
@@ -72,12 +78,12 @@ export function CartPanel({
       </div>
 
       {/* Позиции — компактный список как в мобильной корзине */}
-      <div className="no-scrollbar flex-1 overflow-y-auto py-3">
+      <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto py-3">
         {hasLines ? (
           <CartLinesList lines={lines} inc={inc} dec={dec} onToggleTakeaway={delivery ? undefined : setLineTakeaway} priceWidth="w-[88px]" />
         ) : (
           <p className="py-10 text-center text-sm text-text-muted">
-            {t('Выберите блюда из меню, чтобы добавить в заказ')}
+            {t(table || delivery ? 'Выберите блюда из меню, чтобы добавить в заказ' : 'Выберите стол, чтобы открыть заказ')}
           </p>
         )}
       </div>

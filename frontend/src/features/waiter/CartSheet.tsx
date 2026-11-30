@@ -1,5 +1,5 @@
 import { SheetHandle } from '@/components/SheetHandle';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/lib/i18n';
 import { money } from '@/lib/format';
 import { Spinner } from '@/components/Spinner';
@@ -24,6 +24,7 @@ export function CartSheet({
   canSubmit,
   submitLabel,
   delivery,
+  typeControl,
   roundTotal,
 }: {
   open: boolean;
@@ -36,6 +37,7 @@ export function CartSheet({
   /** Текст основной кнопки (зависит от режима и направления позиций). */
   submitLabel: string;
   delivery?: boolean;
+  typeControl?: ReactNode;
   roundTotal?: boolean;
 }) {
   const t = useT();
@@ -115,7 +117,8 @@ export function CartSheet({
         <SheetHandle panel={panel} onClose={onClose} enabled={open && visible} />
         <div className="shrink-0 px-4 pb-2">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold text-text-primary">{t('Корзина')}</h2>
+            <h2 className="text-lg font-semibold text-text-primary">{t(typeControl ? 'Новый заказ' : 'Корзина')}</h2>
+            {typeControl}
             {hasLines && !delivery && (
               <span onPointerDown={(e) => e.stopPropagation()}>
                 <TakeawaySwitch on={allTakeaway} onChange={setAllTakeaway} />

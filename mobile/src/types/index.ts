@@ -12,6 +12,12 @@ export interface AuthUser {
   name: string;
   phone: string;
   role: Role;
+  permissions?: {
+    workShiftRequired?: boolean;
+    sections?: { finance?: boolean };
+    readOnlySections?: string[];
+    actions?: { financeCashShifts?: boolean; closeShift?: boolean; acceptOrderPayments?: boolean };
+  };
 }
 
 export interface LoginResponse {
@@ -49,6 +55,9 @@ export interface Hall {
 export interface Category {
   id: string;
   name: string;
+  pathLabel?: string;
+  imageUrl?: string | null;
+  ancestorIds?: string[];
   sortOrder: number;
   prepStation?: PrepStation;
 }
@@ -81,6 +90,11 @@ export interface Dish {
   unit?: string;
   prepStation?: PrepStation | null;
   isSet?: boolean;
+  isWeighted?: boolean;
+  weightedPriceBase?: number;
+  weightedMeasure?: 'weight' | 'volume';
+  hasModifiers?: boolean;
+  allowIngredientExclusions?: boolean;
   setComponents?: SetComponentDef[];
   variants: DishVariant[];
 }
@@ -165,6 +179,7 @@ export interface OrderItem {
   dishVariantNameSnapshot: string | null;
   priceSnapshot: string;
   quantity: number;
+  weightGrams?: number | null;
   discountAmount: string;
   finalPrice: string;
   status: OrderItemStatus;
@@ -175,6 +190,8 @@ export interface OrderItem {
   rejectionDecision?: RejectionDecision | null;
   replacementForItemId?: string | null;
   setComponents?: OrderSetComponent[];
+  modifierSelections?: ModifierSelection[];
+  excludedIngredientNames?: string[];
 }
 
 export interface Order {
@@ -186,9 +203,11 @@ export interface Order {
   serviceChargeAmount: string;
   finalAmount: string;
   paymentMethod: PaymentMethod | null;
+  paymentStatus?: 'pending' | 'paid' | 'refunded' | null;
   comment: string | null;
   requiresWaiterDecision: boolean;
   createdAt: string;
+  updatedAt?: string;
   table: {
     id: string;
     number: number;
@@ -198,7 +217,7 @@ export interface Order {
     hall?: { name: string };
   };
   waiter: { id: string; name: string } | null;
-  source?: 'waiter' | 'qr';
+  source?: 'waiter' | 'qr' | 'delivery' | 'pickup';
   items: OrderItem[];
   payments?: { method: PaymentMethod; amount: string; source?: PaymentSource }[];
   fiscalReceiptNumber?: string | null;
@@ -228,9 +247,29 @@ export interface CartSetComponent {
 export interface CartLine {
   dish: Dish;
   variant?: DishVariant;
+  weightGrams?: number;
+  modifierSelections?: ModifierSelection[];
+  excludedIngredientIds?: string[];
+  excludedIngredientNames?: string[];
   quantity: number;
   comment?: string;
   takeaway?: boolean;
   lineId?: string;
   set?: { components: CartSetComponent[] };
+}
+
+export interface ModifierSelection {
+  optionId: string;
+  name: string;
+  quantity: number;
+  price: string | number;
+  replacesIngredientName?: string;
+}
+
+export type CartCustomization = Pick<CartLine, 'modifierSelections' | 'excludedIngredientIds' | 'excludedIngredientNames' | 'weightGrams'>;
+
+export interface DishModifierConfiguration {
+  groups: { id: string; name: string; minSelections: number; maxSelections: number | null;
+    options: { id: string; name: string; price: number; maxQuantity: number; replacesIngredientId?: string; replacesIngredientName?: string }[] }[];
+  excludableIngredients: { id: string; name: string }[];
 }

@@ -8,27 +8,47 @@ export function Modal({
   open,
   onClose,
   title,
+  contentClassName,
+  titleActions,
   toolbar,
   children,
   footer,
   panelClassName = 'max-w-md',
   suspended = false,
+  dismissible = true,
   bottomSheet = false,
   fullScreen = false,
+  manageFocus = false,
 }: {
   open: boolean;
   onClose: () => void;
   title?: string;
+  contentClassName?: string;
+  titleActions?: ReactNode;
   toolbar?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   panelClassName?: string;
   suspended?: boolean;
+  dismissible?: boolean;
   bottomSheet?: boolean;
   fullScreen?: boolean;
+  manageFocus?: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  useDialogEscape(panel, open && !suspended, onClose);
+  useDialogEscape(panel, open && !suspended && dismissible, onClose);
+  useEffect(() => {
+    if (!open || !manageFocus) return;
+    const opener = document.activeElement;
+    const frame = window.requestAnimationFrame(() => {
+      const target = panel.current?.querySelector<HTMLElement>('[data-dialog-initial-focus]:not(:disabled)');
+      (target ?? focusable(panel.current)[0] ?? panel.current)?.focus({ preventScroll: true });
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open, manageFocus]);
   useEffect(() => {
     if (!open) return;
     openModalCount += 1;
@@ -47,7 +67,7 @@ export function Modal({
     <div className={`modal-backdrop z-[60] flex items-end justify-center p-0 ${bottomSheet || fullScreen ? '' : 'sm:items-center sm:p-4'}`} style={suspended ? { visibility: 'hidden' } : undefined} aria-hidden={suspended || undefined}>
       <div
         className="absolute inset-0"
-        onClick={onClose}
+        onClick={dismissible ? onClose : undefined}
         aria-hidden
       />
       <div
@@ -56,6 +76,18 @@ export function Modal({
         role="dialog"
         aria-modal={!suspended}
         aria-label={title}
+        tabIndex={manageFocus ? -1 : undefined}
+        onKeyDown={manageFocus && !suspended ? (event) => {
+          if (event.key !== 'Tab' || event.defaultPrevented ||
+            event.currentTarget !== Array.from(document.querySelectorAll('[data-modal-panel]')).at(-1)) return;
+          const targets = focusable(event.currentTarget);
+          const first = targets[0];
+          const last = targets.at(-1);
+          if (!first || (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+            event.preventDefault();
+            ((event.shiftKey ? last : first) ?? event.currentTarget).focus();
+          }
+        } : undefined}
         className={fullScreen
           ? 'relative z-10 flex h-dvh w-full flex-col overflow-hidden bg-white'
           : `card relative z-10 flex w-full flex-col rounded-b-none ${bottomSheet ? 'motion-safe:animate-panel-open' : 'max-sm:motion-safe:animate-panel-open sm:rounded-2xl'} ${panelClassName}`}
@@ -63,19 +95,22 @@ export function Modal({
         // иначе на низких телефонах низ модалки с кнопками уезжает за экран.
         style={fullScreen ? undefined : { maxHeight: 'calc(92dvh - env(safe-area-inset-bottom, 0px))' }}
       >
-        {!fullScreen && <SheetHandle panel={panel} onClose={onClose} enabled={!suspended} className={bottomSheet ? '' : 'sm:hidden'} />}
+        {!fullScreen && <SheetHandle panel={panel} onClose={onClose} enabled={!suspended && dismissible} className={bottomSheet ? '' : 'sm:hidden'} />}
         {title && (
           <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3">
             <h3 className="text-base font-semibold text-text-primary">{title}</h3>
-            <button onClick={onClose} className="text-text-light hover:text-text-secondary" aria-label="Закрыть">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M18 6 6 18M6 6l12 12" />
-              </svg>
-            </button>
+            <div className="flex items-center gap-2">
+              {titleActions}
+              <button type="button" disabled={!dismissible} onClick={onClose} className="text-text-light hover:text-text-secondary" aria-label="Закрыть">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
           </div>
         )}
         {toolbar && <div className="shrink-0 border-b border-border px-4">{toolbar}</div>}
-        <div className={fullScreen ? 'min-h-0 flex-1 overflow-y-auto' : 'min-h-0 flex-1 overflow-y-auto px-4 py-3'}>{children}</div>
+        <div className={contentClassName ?? (fullScreen ? 'min-h-0 flex-1 overflow-y-auto' : 'min-h-0 flex-1 overflow-y-auto px-4 py-3')}>{children}</div>
         {footer && (
           <div className="shrink-0 border-t border-border px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             {footer}
@@ -84,4 +119,10 @@ export function Modal({
       </div>
     </div>
   );
+}
+
+function focusable(panel: HTMLElement | null) {
+  return panel ? Array.from(panel.querySelectorAll<HTMLElement>(
+    'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]',
+  )).filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') && element.getClientRects().length > 0) : [];
 }

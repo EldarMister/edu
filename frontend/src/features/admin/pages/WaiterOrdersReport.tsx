@@ -1,9 +1,11 @@
+import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { useMemo, useState } from 'react';
 import { Select } from '@/components/Select';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { WorkspacePending } from '../components/WorkspacePending';
-import { IconPrinter, IconTables } from '../components/icons';
+import { IconPrinter, IconExport } from '../components/icons';
+import { ColumnButton } from '../components/ColumnControl';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { ReportPeriodFilter, type PeriodPreset } from './warehouse/ReportPeriodFilter';
 import { calendarDate, warehouseDay, warehousePeriodRange } from './warehouse/warehouse-period';
@@ -72,7 +74,7 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<{ key: ColumnKey; descending: boolean }>({ key: 'orderedAt', descending: true });
   const [columnPreference, saveColumns] = useColumnPreference('waiter-orders-report');
-  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [columnsOpen, setColumnsOpen] = useState<HTMLButtonElement | null>(null);
   const [printError, setPrintError] = useState(false);
   const resolvedPreference = columnPreference.split(',').map((key) => key === 'servedAt' ? 'paidAt' : key).join(',');
   const columns = visibleWarehouseColumns(resolvedPreference, defaultColumns);
@@ -181,7 +183,7 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
             disabled={staffLoading} className="min-h-10 w-56 max-w-full"
           />
           <div className="[&_.report-period-trigger]:min-h-10 [&_.report-period-trigger]:rounded-lg">
-            <ReportPeriodFilter label="Период отчёта" confirmSelection includeAll={false}
+            <ReportPeriodFilter label="Период отчёта" includeAll={false}
               preset={period} today={today} range={{ dateFrom: from, dateTo: to }}
               onPreset={setPeriod} onRange={(dateFrom, dateTo) => {
                 setCustomRange({ dateFrom, dateTo });
@@ -202,6 +204,15 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
       )}
 
       <div className="min-w-0 rounded-xl border border-border bg-card" aria-busy={report.isLoading || staffLoading}>
+        <WorkspaceHeaderActions>
+          {view === 'orders' && <ColumnButton expanded={!!columnsOpen} onClick={(event) => setColumnsOpen(columnsOpen ? null : event.currentTarget)} />}
+          {canAction('exportReports') && <button type="button" onClick={() => outputReport('csv')} className="workspace-tool" disabled={!hasOutput}>
+            <IconExport />Экспорт CSV
+          </button>}
+          <button type="button" onClick={() => outputReport('print')} className="workspace-tool" disabled={!hasOutput}>
+            <IconPrinter />Печать
+          </button>
+        </WorkspaceHeaderActions>
         <div className="no-print flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-3 py-2">
           <div role="group" aria-label="Раздел отчёта" className="flex flex-wrap gap-1">
             <button type="button" aria-pressed={view === 'orders'} onClick={() => setView('orders')}
@@ -213,16 +224,7 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
             {view === 'orders' && <>
               <WorkspaceSearch value={search} onChange={setSearch} label="Поиск по заказам" placeholder="Блюдо или № заказа"
               className="max-sm:w-full [&_.input]:pl-8 [&_.input]:pr-8" />
-              <button type="button" onClick={() => setColumnsOpen(true)} className="btn-secondary btn-md">
-                <IconTables className="h-4 w-4" /> Столбцы
-              </button>
             </>}
-            {canAction('exportReports') && <button type="button" onClick={() => outputReport('csv')} className="btn-secondary btn-md" disabled={!hasOutput}>
-              Экспорт CSV
-            </button>}
-            <button type="button" onClick={() => outputReport('print')} className="btn-secondary btn-md" disabled={!hasOutput}>
-              <IconPrinter className="h-4 w-4" /> Печать
-            </button>
           </div>
         </div>
         {printError && <p role="alert" className="no-print px-4 py-2 text-sm text-danger">Разрешите всплывающие окна, чтобы распечатать отчёт</p>}
@@ -282,10 +284,9 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
         )}
       </div>
 
-      {columnsOpen && <WarehouseColumnSettings columns={columns} defaults={defaultColumns} label={(key) => columnLabels[key]}
-        onClose={() => setColumnsOpen(false)} onApply={(selected, reset) => {
+      {columnsOpen && <WarehouseColumnSettings anchor={columnsOpen} columns={columns} defaults={defaultColumns} label={(key) => columnLabels[key]}
+        onClose={() => setColumnsOpen(null)} onChange={(selected, reset) => {
           saveColumns(reset && selected.join(',') === defaultColumns.join(',') ? '' : selected.join(','));
-          setColumnsOpen(false);
         }} />}
     </section>
   );

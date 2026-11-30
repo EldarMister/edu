@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { OrdersService } from './orders.service';
-import { CreateOrderDto, CreateTerminalDeliveryDto } from './dto/create-order.dto';
+import { CreateOrderDto, CreateTerminalDeliveryDto, UpdateOrderFulfillmentDto } from './dto/create-order.dto';
 import { AddItemsDto } from './dto/add-items.dto';
 import { EditOrderDto } from './dto/edit-order.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
@@ -44,8 +44,15 @@ export class OrdersController {
 
   @Get('history')
   @Roles(Role.WAITER)
-  history(@CurrentUser() user: AuthUser, @Query('cursor') cursor?: string) {
-    return this.orders.waiterOrderHistory(user.id, cursor);
+  history(
+    @CurrentUser() user: AuthUser,
+    @Query('cursor') cursor?: string,
+    @Query('filter') filter?: string,
+    @Query('period') period?: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+  ) {
+    return this.orders.waiterOrderHistory(user.id, cursor, filter, period, dateFrom, dateTo);
   }
 
   @Get('item-cancellation-requests')
@@ -76,6 +83,13 @@ export class OrdersController {
   @Roles(Role.WAITER)
   addItems(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: AddItemsDto) {
     return this.orders.addItems(id, user, dto.items, dto.idempotencyKey);
+  }
+
+  @Patch(':id/fulfillment')
+  @Roles(Role.WAITER)
+  @RequirePermission('actions.createDeliveryOrders')
+  updateFulfillment(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: UpdateOrderFulfillmentDto) {
+    return this.orders.updateFulfillment(id, user, dto);
   }
 
   @Patch(':id')
