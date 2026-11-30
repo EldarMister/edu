@@ -13,8 +13,9 @@ import { colors, radius, spacing } from '@/theme';
 import type { InvoicePreview } from '@/utils/warehouseInvoiceImport';
 import { pickDocumentFiles, type PickedFile } from './WarehouseWriteoffFileImport';
 
-const invoiceTypes = ['image/jpeg', 'image/png', 'application/pdf', 'text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel',
+const invoiceTypes = ['image/jpeg', 'image/png', 'application/pdf', 'text/csv', 'text/plain', 'text/comma-separated-values', 'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
+const supportedInvoiceExtension = /\.(jpe?g|png|pdf|csv|xlsx?)$/i;
 
 /** A content hash identifies an invoice file so the same document is not added twice. */
 async function invoiceFileIds(files: PickedFile[]) {
@@ -40,26 +41,36 @@ export function WarehousePurchaseInvoiceImport({ initialOpen, disabled, appliedF
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController>();
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => () => {
+    const active = request.current;
+    request.current = undefined;
+    active?.abort();
+  }, []);
 
   async function read() {
     if (request.current || disabled) return;
-    const files = await pickDocumentFiles(invoiceTypes);
-    if (!files.length) return;
-    setError('');
-    if (files.length > 2 || (files.length > 1 && files.some((file) => !/\.(jpe?g|png)$/i.test(file.name)))) {
-      setError('Выберите одну таблицу, один PDF или до двух фотографий одной накладной.');
-      return;
-    }
-    if (files.some((file) => (file.size ?? 0) > 12 * 1024 * 1024)) {
-      setError('Размер каждого файла должен быть до 12 МБ.');
-      return;
-    }
     const controller = new AbortController();
     request.current = controller;
-    setReading(true);
-    onBusy(true);
+    let readingFiles = false;
     try {
+      const files = await pickDocumentFiles(invoiceTypes);
+      if (!files.length || controller.signal.aborted) return;
+      setError('');
+      if (files.length > 2 || (files.length > 1 && files.some((file) => !/\.(jpe?g|png)$/i.test(file.name)))) {
+        setError('Выберите одну таблицу, один PDF или до двух фотографий одной накладной.');
+        return;
+      }
+      if (files.some((file) => !supportedInvoiceExtension.test(file.name))) {
+        setError('Поддерживаются JPEG, PNG, PDF, CSV, XLS и XLSX.');
+        return;
+      }
+      if (files.some((file) => (file.size ?? 0) > 12 * 1024 * 1024)) {
+        setError('Размер каждого файла должен быть до 12 МБ.');
+        return;
+      }
+      readingFiles = true;
+      setReading(true);
+      onBusy(true);
       const fileIds = await invoiceFileIds(files);
       if (controller.signal.aborted) return;
       if (new Set(fileIds).size !== fileIds.length || fileIds.some((id) => appliedFiles.has(id))) {
@@ -74,9 +85,13 @@ export function WarehousePurchaseInvoiceImport({ initialOpen, disabled, appliedF
     } catch (failure) {
       if (!controller.signal.aborted) setError(apiError(failure));
     } finally {
-      request.current = undefined;
-      setReading(false);
-      onBusy(false);
+      if (request.current === controller) {
+        request.current = undefined;
+        if (readingFiles) {
+          setReading(false);
+          onBusy(false);
+        }
+      }
     }
   }
 
@@ -96,7 +111,7 @@ export function WarehousePurchaseInvoiceImport({ initialOpen, disabled, appliedF
           <Text style={styles.link} translate>Отменить распознавание</Text>
         </FastPressable> : null}
       </View>
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error} translate>{error}</Text> : null}
     </View> : null}
   </View>;
 }
