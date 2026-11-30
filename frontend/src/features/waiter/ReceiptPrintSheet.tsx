@@ -134,7 +134,7 @@ export function ReceiptPrintSheet() {
         <p className="mt-2 max-w-[280px] text-sm text-text-secondary">
           {isPrelim
             ? t('Ожидаем подтверждение печати счёта администратором')
-            : t('Ожидаем подтверждение печати чека администратором')}
+            : t('Ожидаем подтверждение печати чека')}
         </p>
         {receipt && <OrderCard />}
       </div>

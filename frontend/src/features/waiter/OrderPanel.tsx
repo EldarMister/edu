@@ -412,9 +412,9 @@ export function OrderPanel({
             onContinueAfterRejection={onContinueAfterRejection}
             onCancelOrder={onCancelOrder}
             leading={canPrintBill && !showSplit ? (compact) => <button type="button"
-              className={`btn btn-lg min-w-0 border border-primary bg-white px-2 font-medium text-primary hover:bg-primary/5 ${compact ? 'w-[36%] shrink-0' : 'w-full'}`}
+              className={`btn btn-lg border border-primary bg-white font-medium text-primary hover:bg-primary/5 ${compact ? 'shrink-0 px-4' : 'w-full px-2'}`}
               disabled={preliminaryPending} onClick={onPreliminaryReceipt}>
-              {preliminaryPending ? <Spinner /> : <><IconPrinter />{t('Счёт')}</>}
+              {preliminaryPending ? <Spinner /> : compact ? t('Счёт') : <><IconPrinter />{t('Счёт')}</>}
             </button> : undefined}
           />
         </div>
