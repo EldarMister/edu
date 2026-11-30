@@ -1,5 +1,6 @@
 import { ColumnCheckbox, ColumnPopover } from '../components/ColumnPopover';
 import { IconExport, IconPrinter } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useState } from 'react';
 import { ColumnButton } from '../components/ColumnControl';
 import { Link, useLocation } from 'react-router-dom';
@@ -190,10 +191,10 @@ export function StatisticsReport({ report, data }: { report: Report; data: Stati
           ))}
         </ColumnPopover>}
       </>}
-      {canAction('exportReports') && <button type="button" className="workspace-tool" disabled={!rows.length}
-        onClick={() => exportCsv(title, headings, outputRows())}><IconExport />{t('Экспорт CSV')}</button>}
-      <button type="button" className="workspace-tool" disabled={!rows.length}
-        onClick={() => setPrintBlocked(!printReport(title, caption, headings, outputRows()))}><IconPrinter />{t('Печать')}</button>
+      {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label={t('Экспорт CSV')} disabled={!rows.length}
+        onClick={() => exportCsv(title, headings, outputRows())} />}
+      <ToolButton icon={<IconPrinter aria-hidden="true" />} label={t('Печать')} disabled={!rows.length}
+        onClick={() => setPrintBlocked(!printReport(title, caption, headings, outputRows()))} />
     </WorkspaceHeaderActions>
     {printBlocked && <p role="alert" className="text-sm text-danger">{t('Разрешите всплывающие окна и повторите печать.')}</p>}
     <section className="card min-w-0 overflow-hidden">

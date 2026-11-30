@@ -1,4 +1,5 @@
 import { IconExport } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { Modal } from '@/components/Modal';
 import { apiError } from '@/lib/api';
@@ -36,11 +37,11 @@ export function OrdersExportButton({ filters, disabled }: { filters: OrderListFi
   }
 
   return <>
-    <button type="button" className="workspace-tool" data-disclosure aria-haspopup="dialog" disabled={disabled} onClick={() => {
+    <ToolButton icon={<IconExport aria-hidden="true" />} label={t('Экспорт')} aria-haspopup="dialog" disabled={disabled} onClick={() => {
       setDetails(false);
       setError('');
       setOpen(true);
-    }}><IconExport />{t('Экспорт')}</button>
+    }} />
     {open && <Modal open manageFocus title={t('Экспорт чеков')} onClose={close} footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" onClick={close} disabled={pending}>{t('Отмена')}</button>
       <button form={formId} type="submit" className="btn-primary btn-md" disabled={pending || disabled}>

@@ -22,6 +22,7 @@ import { printReport, exportCsv } from '@/lib/report-output';
 import { IngredientImportButton } from './IngredientImportButton';
 import { PreparationCost } from './PreparationCost';
 import { IconExport, IconPrinter } from '../../components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { ColumnButton } from '../../components/ColumnControl';
 import { RowIconButton } from '../../components/RowIconButton';
 import { RowActionMenu } from '../../components/RowActionMenu';
@@ -426,11 +427,10 @@ export function IngredientsTab({
         <div className="catalogue-header-actions">
           <ColumnButton expanded={!!ingredientColumnsOpen} onClick={(event) => setIngredientColumnsOpen(ingredientColumnsOpen ? null : event.currentTarget)} />
           {canExportPreparations && <RecipeExportButton kind="preparations" ids={rows.map(({ id }) => id)} pending={!catalogueQuery.isSuccess} />}
-          {!preparedCatalogue && can('actions.exportReports') && <button type="button" className="workspace-tool" disabled={!query.isSuccess}
-            title="Экспорт CSV" onClick={() => reportCatalogue(false)}><IconExport /><span className="catalogue-action-label">Экспорт</span></button>}
+          {!preparedCatalogue && can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV" disabled={!query.isSuccess}
+            onClick={() => reportCatalogue(false)} />}
           {!preparedCatalogue && canCreate && <IngredientImportButton />}
-          <button type="button" className="workspace-tool" title="Печать" disabled={!query.isSuccess} onClick={() => reportCatalogue(true)}>
-            <IconPrinter /><span className="catalogue-action-label">Печать</span></button>
+          <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!query.isSuccess} onClick={() => reportCatalogue(true)} />
           {manageIngredients && <button type="button" className="workspace-tool"
             onClick={() => setCreatingCategory(true)}>Добавить категорию</button>}
           {canCreate && <button type="button" className="catalogue-add" onClick={onCreate}>Добавить</button>}
@@ -465,8 +465,8 @@ export function IngredientsTab({
       {!catalogue && <>
         <WorkspaceHeaderActions>
           <ColumnButton expanded={!!columnsOpen} onClick={(event) => setColumnsOpen(columnsOpen ? null : event.currentTarget)} />
-          {canExport && <button type="button" className="workspace-tool" disabled={exporting || !query.isSuccess}
-            onClick={() => void exportBalances()}><IconExport />{exporting ? 'Выгрузка…' : 'Экспорт'}</button>}
+          {canExport && <ToolButton icon={<IconExport aria-hidden="true" />} label={exporting ? 'Выгрузка…' : 'Экспорт'} disabled={exporting || !query.isSuccess}
+            onClick={() => void exportBalances()} />}
         </WorkspaceHeaderActions>
         {columnsOpen && <WarehouseColumnSettings anchor={columnsOpen} columns={columns} defaults={columnOptions} resetColumns={defaultColumns}
           label={(key) => columnSpec(key).label} onClose={() => setColumnsOpen(null)}

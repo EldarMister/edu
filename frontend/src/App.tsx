@@ -10,6 +10,7 @@ import { homeForUser, workspaceForPath } from '@/lib/workspaces';
 import { getSocket } from '@/lib/socket';
 import { useNativePushAppBridge } from '@/lib/push';
 import { Toaster } from '@/components/Toaster';
+import { TooltipLayer } from '@/components/TooltipLayer';
 import { AudioUnlockButton } from '@/components/AudioUnlockButton';
 import { UpdateModal } from '@/components/UpdateModal';
 import { PttOverlay } from '@/features/ptt/PttOverlay';
@@ -174,6 +175,7 @@ export function App() {
       </Routes>
       {showPtt && <PttOverlay waiterMode={onWaiter} buttonHidden={onWaiter && !waiterButtonVisible} />}
       {!hallPreview && <Toaster />}
+      <TooltipLayer />
       {!hallPreview && <UpdateModal />}
     </>
   );

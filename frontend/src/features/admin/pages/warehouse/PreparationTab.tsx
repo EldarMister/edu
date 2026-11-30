@@ -1,4 +1,5 @@
 import { IconPrinter } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { EditorPage, useEditorDirty } from './EditorPage';
 import { ItemCard } from './ItemCard';
@@ -977,9 +978,7 @@ export function ProductionBatchModal({ id, onClose }: { id: string; onClose: () 
       {batch && (
         <div className="space-y-3">
           <WorkspaceHeaderActions>
-          <button type="button" className="workspace-tool" onClick={() => window.print()}>
-            <IconPrinter />Печать
-          </button>
+          <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={() => window.print()} />
           </WorkspaceHeaderActions>
           {batch.reversedAt && (
             <p className="rounded-lg bg-warning/10 p-3 text-sm">Проведение отменено: {batch.reverseReason}</p>

@@ -1,0 +1,86 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
+type Tip = { text: string; x: number; top: number; bottom: number };
+const GAP = 8;
+const EDGE = 8;
+
+function tooltipTarget(node: EventTarget | null) {
+  const element = node instanceof Element ? node.closest<HTMLElement>('[data-tooltip]') : null;
+  return element?.dataset.tooltip ? element : null;
+}
+
+/** One app-wide hover hint for any element with `data-tooltip` (icon-only toolbar buttons). */
+export function TooltipLayer() {
+  const [tip, setTip] = useState<Tip | null>(null);
+  const [place, setPlace] = useState<{ left: number; top: number; arrow: number; above: boolean } | null>(null);
+  const bubble = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let target: HTMLElement | null = null;
+    let timer = 0;
+    const hide = () => {
+      window.clearTimeout(timer);
+      target = null;
+      setTip(null);
+    };
+    const show = (element: HTMLElement) => {
+      // An open menu sits where the hint would go.
+      if (!element.isConnected || element.getAttribute('aria-expanded') === 'true' || element.matches('details[open] > summary')) return;
+      const rect = element.getBoundingClientRect();
+      setTip({ text: element.dataset.tooltip!, x: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom });
+    };
+    const over = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      const element = tooltipTarget(event.target);
+      if (element === target) return;
+      hide();
+      if (!element) return;
+      target = element;
+      timer = window.setTimeout(() => show(element), 300);
+    };
+    const focus = (event: FocusEvent) => {
+      const element = tooltipTarget(event.target);
+      if (!element || !element.matches(':focus-visible')) return;
+      hide();
+      target = element;
+      show(element);
+    };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') hide(); };
+    document.addEventListener('pointerover', over);
+    document.addEventListener('pointerdown', hide, true);
+    document.addEventListener('focusin', focus);
+    document.addEventListener('focusout', hide);
+    document.addEventListener('keydown', key);
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('pointerover', over);
+      document.removeEventListener('pointerdown', hide, true);
+      document.removeEventListener('focusin', focus);
+      document.removeEventListener('focusout', hide);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!tip || !bubble.current) { setPlace(null); return; }
+    const { width, height } = bubble.current.getBoundingClientRect();
+    const left = Math.min(Math.max(EDGE, tip.x - width / 2), window.innerWidth - width - EDGE);
+    const above = tip.bottom + GAP + height > window.innerHeight - EDGE && tip.top - GAP - height > EDGE;
+    setPlace({ left, top: above ? tip.top - GAP - height : tip.bottom + GAP, arrow: tip.x - left, above });
+  }, [tip]);
+
+  if (!tip) return null;
+  return createPortal(
+    <div ref={bubble} role="tooltip" className={`edu-tooltip${place?.above ? ' is-above' : ''}`}
+      style={{ left: place?.left ?? -9999, top: place?.top ?? 0, visibility: place ? 'visible' : 'hidden',
+        ['--edu-tooltip-arrow' as string]: `${place?.arrow ?? 0}px` }}>
+      {tip.text}
+    </div>,
+    document.body,
+  );
+}

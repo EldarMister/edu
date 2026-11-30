@@ -1,4 +1,5 @@
 import { IconExport } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
@@ -248,9 +249,7 @@ export function WarehouseMovementSummary({ warehouseId, range, onOpen, onHistory
         }}>Сбросить всё</button>}
         <WorkspaceHeaderActions>
           <ColumnButton expanded={!!editingColumns} onClick={(event) => setEditingColumns(editingColumns ? null : event.currentTarget)} />
-          {canExport && <button type="button" className="workspace-tool" disabled={exporting} onClick={() => void download()}>
-            <IconExport />{exporting ? 'Выгрузка…' : 'Экспорт в Excel'}
-          </button>}
+          {canExport && <ToolButton icon={<IconExport aria-hidden="true" />} label={exporting ? 'Выгрузка…' : 'Экспорт в Excel'} disabled={exporting} onClick={() => void download()} />}
         </WorkspaceHeaderActions>
       </div>
       {editingColumns && <WarehouseColumnSettings anchor={editingColumns} columns={columns} defaults={defaultColumns}

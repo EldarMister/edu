@@ -1,4 +1,5 @@
 import { IconExport } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { Fragment, useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
 import { RowIconButton } from '../../components/RowIconButton';
@@ -235,8 +236,8 @@ export function DocumentList({
       {inventory && <WorkspaceHeaderCount count={query.isSuccess ? rows.length : undefined} />}
       <WorkspaceHeaderActions>
         {!inventory && <ColumnButton expanded={!!editingColumns} onClick={(event) => setEditingColumns(editingColumns ? null : event.currentTarget)} />}
-        {!inventory && can('actions.exportReports') && <button type="button" className="workspace-tool" disabled={!rows.length || exporting}
-          onClick={exportRegister}><IconExport />Экспорт Excel</button>}
+        {!inventory && can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт Excel" disabled={!rows.length || exporting}
+          onClick={exportRegister} />}
         {canCreate && <button type="button" className="btn-primary btn-md" onClick={onCreate}>Добавить</button>}
       </WorkspaceHeaderActions>
       <div className="poster-toolbar">

@@ -5,6 +5,7 @@ import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { WorkspacePending } from '../components/WorkspacePending';
 import { IconPrinter, IconExport } from '../components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { ColumnButton } from '../components/ColumnControl';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { ReportPeriodFilter, type PeriodPreset } from './warehouse/ReportPeriodFilter';
@@ -206,12 +207,8 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
       <div className="min-w-0 rounded-xl border border-border bg-card" aria-busy={report.isLoading || staffLoading}>
         <WorkspaceHeaderActions>
           {view === 'orders' && <ColumnButton expanded={!!columnsOpen} onClick={(event) => setColumnsOpen(columnsOpen ? null : event.currentTarget)} />}
-          {canAction('exportReports') && <button type="button" onClick={() => outputReport('csv')} className="workspace-tool" disabled={!hasOutput}>
-            <IconExport />Экспорт CSV
-          </button>}
-          <button type="button" onClick={() => outputReport('print')} className="workspace-tool" disabled={!hasOutput}>
-            <IconPrinter />Печать
-          </button>
+          {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV" onClick={() => outputReport('csv')} disabled={!hasOutput} />}
+          <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={() => outputReport('print')} disabled={!hasOutput} />
         </WorkspaceHeaderActions>
         <div className="no-print flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-3 py-2">
           <div role="group" aria-label="Раздел отчёта" className="flex flex-wrap gap-1">

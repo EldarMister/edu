@@ -25,6 +25,7 @@ import {
   type PreparationStation,
 } from '@/features/kitchen/stations';
 import { IconEdit, IconEllipsis, IconPrinter, IconTrash, IconPlus } from '../components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import type { MenuView } from './warehouse/navigation';
 import { MenuStockCatalogue } from './warehouse/MenuStockCatalogue';
 import { DishComposition } from './warehouse/CatalogueDetails';
@@ -262,10 +263,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
             {!isGoods && <ColumnButton expanded={!!recipeColumnsOpen} onClick={(event) => setRecipeColumnsOpen(recipeColumnsOpen ? null : event.currentTarget)} />}
             {canExportRecipes && <RecipeExportButton kind="recipes" ids={rows.map(({ id }) => id)} pending={!dishesQ.isSuccess} />}
             {editable && <MenuImportButton kind={isGoods ? 'goods' : 'recipe'} />}
-            <button type="button" className="workspace-tool" title="Печать" onClick={printList}
-              disabled={!listQ.isSuccess || !visibleRows.length || showRecipeCosts && costQuery.isPending}>
-              <IconPrinter aria-hidden="true" /><span className="catalogue-action-label">Печать</span>
-            </button>
+            <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={printList}
+              disabled={!listQ.isSuccess || !visibleRows.length || showRecipeCosts && costQuery.isPending} />
             {!isGoods && editable && <button type="button" className="workspace-tool" title="Корзина"
               onClick={() => openEditor({ type: 'recipeTrash' })}><IconTrash aria-hidden="true" /><span className="catalogue-action-label">Корзина</span></button>}
             {!isGoods && editable && (

@@ -8,6 +8,7 @@ import { printReport } from '@/lib/report-output';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
 import { IconPrinter } from '../../components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { useStockDocuments } from './stock-documents-api';
 import { useSuppliers } from './settings-api';
@@ -446,9 +447,9 @@ function PurchaseForm({
   return (
     <div ref={formRef} className="poster-form poster-form--document poster-purchase-form space-y-6">
       {costs && can('actions.exportReports') && <WorkspaceHeaderActions>
-        <button type="button" className="workspace-tool"
+        <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать"
           disabled={busy || !enteredRows.length || (stockEditable && (!catalogReady || !dateValid || !timingReady || !!locationError || !!discountError || !!rowErrors.size))}
-          onClick={printSupply}><IconPrinter />Печать</button>
+          onClick={printSupply} />
       </WorkspaceHeaderActions>}
       {!costs && (
         <p role="alert" className="rounded-lg bg-warning/10 p-3 text-sm">

@@ -11,6 +11,7 @@ import { taxRateLabel } from '@/lib/format';
 import { printReport } from '@/lib/report-output';
 import type { MenuTax, MenuTaxType } from '@/types';
 import { IconTrash, IconExport, IconPrinter } from '../admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../admin/pages/WorkspaceHeader';
 import { WorkspaceSearch } from '../admin/pages/WorkspaceSearch';
 import { balanceMoney } from '../admin/pages/warehouse/balance-format';
@@ -49,14 +50,14 @@ function TaxTableActions({ endpoint, params, table, canExport }: {
     finally { setExporting(false); }
   }
   return <>
-    {canExport && <button type="button" className="workspace-tool" disabled={exporting || !table.rows.length}
-      onClick={() => void exportTable()}><IconExport />{exporting ? 'Выгрузка…' : 'Экспорт'}</button>}
-    <button type="button" className="workspace-tool" disabled={!table.rows.length} onClick={() => {
+    {canExport && <ToolButton icon={<IconExport aria-hidden="true" />} label={exporting ? 'Выгрузка…' : 'Экспорт'} disabled={exporting || !table.rows.length}
+      onClick={() => void exportTable()} />}
+    <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!table.rows.length} onClick={() => {
       setError('');
       if (!printReport(table.title, '', table.headers, table.rows)) {
         setError('Разрешите всплывающие окна для печати.');
       }
-    }}><IconPrinter />Печать</button>
+    }} />
     {error && <span role="alert" className="text-xs text-danger">{error}</span>}
   </>;
 }

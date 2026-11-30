@@ -6,6 +6,7 @@ import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { printReport } from '@/lib/report-output';
 import { IconPrinter, IconExport } from '../../components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { ColumnButton } from '../../components/ColumnControl';
 import type { CashFlow, FinanceAccount, FinanceCategory, FinanceEntry } from './api';
 import { buildCashFlowTable, flowCell, type FlowColumn, type FlowLine, type FlowMovement } from './cash-flow-table';
@@ -171,10 +172,8 @@ export function CashFlowMatrix({ flow, accounts, categories, entries, from, to, 
           </div>}
         </ColumnPopover>}
       </>}
-      {canAction('exportReports') && <button type="button" className="workspace-tool" onClick={() => outputReport('csv')}><IconExport />Экспорт CSV</button>}
-      <button type="button" className="workspace-tool" onClick={() => outputReport('print')}>
-        <IconPrinter />Печать
-      </button>
+      {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV" onClick={() => outputReport('csv')} />}
+      <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={() => outputReport('print')} />
     </WorkspaceHeaderActions>
     <div className="cash-flow-card min-w-0 rounded-xl border border-border bg-card">
       <div className="cash-flow-toolbar">

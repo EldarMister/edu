@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { Modal } from '@/components/Modal';
 import { api, apiError } from '@/lib/api';
 import { IconExport } from '../../components/icons';
+import { ToolButton } from '../../components/ToolButton';
 
 export function RecipeExportButton({ kind, ids, pending }: {
   kind: 'recipes' | 'preparations';
@@ -46,11 +47,11 @@ export function RecipeExportButton({ kind, ids, pending }: {
   }
 
   return <>
-    <button type="button" className="workspace-tool" title="Экспорт" aria-haspopup="dialog" data-disclosure disabled={pending || !ids.length} onClick={() => {
+    <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт" aria-haspopup="dialog" disabled={pending || !ids.length} onClick={() => {
       setComposition(false);
       setError('');
       setOpen(true);
-    }}><IconExport aria-hidden="true" /><span className="catalogue-action-label">Экспорт</span></button>
+    }} />
     {open && <Modal open manageFocus title={recipes ? 'Экспорт техкарт' : 'Экспорт полуфабрикатов'} onClose={close}
       footer={<div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary btn-md" onClick={close} disabled={exporting}>Отмена</button>

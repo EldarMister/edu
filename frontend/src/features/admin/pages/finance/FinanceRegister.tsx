@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { IconPrinter, IconExport } from '../../components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { ColumnButton } from '../../components/ColumnControl';
 import { WarehouseColumnSettings } from '../warehouse/WarehouseColumnSettings';
 import './finance-register.css';
@@ -115,12 +116,8 @@ export function FinanceRegister({
     <WorkspaceHeaderActions>
       {defaultColumns && <ColumnButton expanded={!!showColumns} onClick={(event) => setShowColumns(showColumns ? null : event.currentTarget)} />}
       {reportActions && <>
-        {canAction('exportReports') && <button type="button" className="workspace-tool" disabled={!rows.length} onClick={() => downloadRegister(title, output())}>
-          <IconExport />Экспорт
-        </button>}
-        <button type="button" className="workspace-tool" disabled={!rows.length} onClick={() => setPrintError(!printRegister(title, output()))}>
-          <IconPrinter aria-hidden="true" /> Печать
-        </button>
+        {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт" disabled={!rows.length} onClick={() => downloadRegister(title, output())} />}
+        <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!rows.length} onClick={() => setPrintError(!printRegister(title, output()))} />
       </>}
       {tools}
     </WorkspaceHeaderActions>

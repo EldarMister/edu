@@ -1,4 +1,5 @@
 import { IconExport, IconImport, IconPrinter } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { Fragment, useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
 import { RowIconButton } from '../../components/RowIconButton';
@@ -208,11 +209,11 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
       <WorkspaceHeaderCount count={query.data ? rows.length : undefined} />
       <WorkspaceHeaderActions>
         <ColumnButton expanded={!!settingsOpen} onClick={(event) => setSettingsOpen(settingsOpen ? null : event.currentTarget)} />
-        {canExport && <button type="button" className="workspace-tool" disabled={exporting}
-          onClick={() => void exportWorkbook()}><IconExport />{exporting ? 'Выгрузка…' : 'Экспорт'}</button>}
+        {canExport && <ToolButton icon={<IconExport aria-hidden="true" />} label={exporting ? 'Выгрузка…' : 'Экспорт'} disabled={exporting}
+          onClick={() => void exportWorkbook()} />}
         {canEdit && <button type="button" className="workspace-tool" onClick={() => onCreate(true)}><IconImport />Импорт с ИИ</button>}
-        {canExport && <button type="button" className="workspace-tool" disabled={!query.isSuccess || !rows.length}
-          onClick={printList}><IconPrinter />Печать</button>}
+        {canExport && <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!query.isSuccess || !rows.length}
+          onClick={printList} />}
         {canEdit && <button type="button" className="btn-primary btn-md" onClick={() => onCreate()}>Добавить</button>}
       </WorkspaceHeaderActions>
       {settingsOpen && <WarehouseColumnSettings anchor={settingsOpen} columns={columns} defaults={allowedColumns} resetColumns={resetColumns}

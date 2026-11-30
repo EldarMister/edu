@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { ColumnButton } from '../components/ColumnControl';
 import { IconExport, IconPrinter } from '../components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { RowIconButton } from '../components/RowIconButton';
 import { RowActionMenu } from '../components/RowActionMenu';
 import { useSearchParams } from 'react-router-dom';
@@ -118,11 +119,9 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
       <WorkspaceHeaderActions>
         <div className="catalogue-header-actions">
           <ColumnButton expanded={!!showColumns} onClick={(event) => setShowColumns(showColumns ? null : event.currentTarget)} />
-          {can('actions.exportReports') && <button type="button" className="workspace-tool" title="Экспорт CSV"
-            disabled={!rows.length} onClick={() => report(false)}><IconExport /><span className="catalogue-action-label">Экспорт</span></button>}
-          <button type="button" className="workspace-tool" title="Печать" disabled={!rows.length} onClick={() => report(true)}>
-            <IconPrinter /><span className="catalogue-action-label">Печать</span>
-          </button>
+          {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV"
+            disabled={!rows.length} onClick={() => report(false)} />}
+          <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!rows.length} onClick={() => report(true)} />
           {canManage && <button type="button" className="catalogue-add" onClick={() => setCreating(true)}>Добавить</button>}
         </div>
       </WorkspaceHeaderActions>

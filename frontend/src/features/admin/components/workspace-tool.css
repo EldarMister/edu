@@ -42,6 +42,55 @@ details[open] > .workspace-tool[data-disclosure]::after,
 }
 @media print { .workspace-tool { display: none; } }
 
+/* Icon-only toolbar action (columns, export, print); its name shows in .edu-tooltip on hover. */
+.workspace-tool--icon { width: 36px; height: 36px; min-height: 36px; padding: 0; }
+.workspace-tool--icon[data-disclosure] { width: auto; gap: 4px; padding: 0 7px 0 8px; }
+.workspace-tool--icon[data-disclosure]::after { margin-left: 0; }
+.workspace-tool--icon[aria-expanded='true'] { background: light-dark(#e8f0ff, var(--edu-selected)); }
+
+.edu-tooltip {
+  position: fixed;
+  z-index: 80;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 8px 12px;
+  border: 1px solid light-dark(#e3e8ef, rgb(var(--edu-border)));
+  border-radius: 8px;
+  background: rgb(var(--edu-card));
+  box-shadow: 0 6px 20px rgb(15 23 42 / .14);
+  color: rgb(var(--edu-text));
+  font-size: 14px;
+  line-height: 18px;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: edu-tooltip-in .14s ease-out both;
+}
+.edu-tooltip::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: var(--edu-tooltip-arrow, 50%);
+  width: 9px;
+  height: 9px;
+  border: inherit;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 2px 0 0 0;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+.edu-tooltip.is-above::before { top: auto; bottom: -5px; transform: translateX(-50%) rotate(225deg); }
+@keyframes edu-tooltip-in {
+  from { opacity: 0; translate: 0 -3px; }
+  to { opacity: 1; translate: 0 0; }
+}
+.edu-tooltip.is-above { animation-name: edu-tooltip-in-above; }
+@keyframes edu-tooltip-in-above {
+  from { opacity: 0; translate: 0 3px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .edu-tooltip { animation: none; } }
+@media print { .edu-tooltip { display: none; } }
+
 .row-action-icon {
   display: inline-grid;
   width: 32px;

@@ -1,4 +1,5 @@
 import { IconExport } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, apiError } from '@/lib/api';
@@ -34,8 +35,8 @@ export function ProfitLossPage() {
   }
   return <section aria-label="Отчёт о прибылях и убытках">
     <WorkspaceHeaderActions>
-      {canAction('exportReports') && <button className="workspace-tool" type="button" disabled={busy || !query.data}
-        onClick={() => void download()}><IconExport />Экспорт в Excel</button>}
+      {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт в Excel" disabled={busy || !query.data}
+        onClick={() => void download()} />}
     </WorkspaceHeaderActions>
     <div className="poster-toolbar">
       <FinancePeriod from={pnlFrom} to={pnlTo} onApply={({ from, to }) => update({ pnlFrom: from, pnlTo: to })} />

@@ -31,6 +31,7 @@ import { usePreparationStations, usePreparationStationUpdates } from '@/features
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
 import { IconPlus, IconEdit, IconTrash, IconEye, IconEyeOff, IconExport } from '../components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { WaiterOrdersReport } from './WaiterOrdersReport';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { WorkspaceSearch } from './WorkspaceSearch';
@@ -281,9 +282,7 @@ export function StaffPage({ initialTab = 'employees' }: { initialTab?: StaffTab 
             </ColumnCheckbox>)}
           <ColumnCheckbox checked disabled onChange={() => {}}>{tr('Действия')}</ColumnCheckbox>
         </ColumnPopover>}
-        <button type="button" onClick={exportCsv} disabled={!reportQ.data || !rows.length} className="workspace-tool">
-          <IconExport />{tr('Экспорт')}
-        </button>
+        <ToolButton icon={<IconExport aria-hidden="true" />} label={tr('Экспорт')} onClick={exportCsv} disabled={!reportQ.data || !rows.length} />
         {canManageStaff && <button type="button" className="btn-primary btn-md" onClick={() => openEditor({ type: 'employee' })}>
           <IconPlus className="h-4 w-4" /> {tr('Добавить сотрудника')}
         </button>}
@@ -492,9 +491,7 @@ export function WorkShiftHistory() {
 
   return <div className="space-y-3">
     <WorkspaceHeaderActions>
-      <button type="button" className="workspace-tool" onClick={exportHistoryCsv} disabled={!historyQ.data?.items.length}>
-        <IconExport />Экспорт
-      </button>
+      <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт" onClick={exportHistoryCsv} disabled={!historyQ.data?.items.length} />
     </WorkspaceHeaderActions>
     <HistoryFilters filters={filters} setFilters={setFilters} staffOptions={staffOptions} roleOptions={roleOptions}
       loading={historyQ.isFetching} onRefresh={() => void historyQ.refetch()} />

@@ -1,5 +1,6 @@
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { IconExport } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
 import { RowIconButton } from '../../components/RowIconButton';
@@ -80,8 +81,8 @@ export function ProcessingPage({
     <div className="poster-register-surface min-w-0">
       <WorkspaceHeaderActions>
         <ColumnButton expanded={!!editingColumns} onClick={(event) => setEditingColumns(editingColumns ? null : event.currentTarget)} />
-        {can('actions.exportReports') && <button type="button" className="workspace-tool" disabled={!documents.length || exporting}
-          onClick={exportRegister}><IconExport />Экспорт Excel</button>}
+        {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт Excel" disabled={!documents.length || exporting}
+          onClick={exportRegister} />}
         {canProduce && <button type="button" className="btn-primary btn-md" onClick={onCreate}>Добавить</button>}
       </WorkspaceHeaderActions>
       <div className="poster-toolbar">

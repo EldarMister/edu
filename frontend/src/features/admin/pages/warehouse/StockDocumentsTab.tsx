@@ -1,4 +1,5 @@
 import { IconExport } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useEffect, useId, useRef, useState } from 'react';
 import { EditorPage, useEditorDirty } from './EditorPage';
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
@@ -324,8 +325,8 @@ function CreateDocument({ kind, warehouseId, locations, onClose, onCreated, sour
       >
         {kind === 'writeoff' && <>
           {can('actions.exportReports') && <WorkspaceHeaderActions>
-            <button type="button" className="workspace-tool" disabled={!writeoffLines.enteredCount || busy}
-              onClick={() => exportWriteoffLines(writeoffLines.rows)}><IconExport />Экспорт CSV</button>
+            <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV" disabled={!writeoffLines.enteredCount || busy}
+              onClick={() => exportWriteoffLines(writeoffLines.rows)} />
           </WorkspaceHeaderActions>}
           <WriteoffFileImport disabled={busy || !writeoffLines.options.isSuccess} onBusy={setFileReading} onRead={writeoffLines.importRows} />
         </>}
