@@ -58,14 +58,15 @@ type Props = {
   onProcessPayment?: (id: string) => void;
 };
 
-function PurchasePanel({ title, inline, onClose, footer, children }: React.PropsWithChildren<{
+function PurchasePanel({ title, inline, onClose, onShow, footer, children }: React.PropsWithChildren<{
   title: string;
   inline?: boolean;
   onClose: () => void;
+  onShow?: () => void;
   footer?: React.ReactNode;
 }>) {
   if (inline) return <View style={styles.panel}>{children}{footer}</View>;
-  return <WarehouseWorkspace title={title} onClose={onClose} footer={footer}>
+  return <WarehouseWorkspace title={title} onClose={onClose} onShow={onShow} footer={footer}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>{children}</ScrollView>
   </WarehouseWorkspace>;
 }
@@ -115,6 +116,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const [supplier, setSupplier] = useState(originalSupplier);
   const [newSupplierName, setNewSupplierName] = useState<string>();
   const [readingInvoice, setReadingInvoice] = useState(false);
+  const [workspaceShown, setWorkspaceShown] = useState(false);
   const [imported, setImported] = useState<{ filename: string; preview: InvoicePreview; entireInvoice: boolean }>();
   const [note, setNote] = useState(original?.note ?? '');
   const [correctionsOpen, setCorrectionsOpen] = useState(false);
@@ -369,7 +371,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   </View>;
   const issuesFor = (key: string) => validationAttempt ? rowIssues.get(key) : undefined;
 
-  return <PurchasePanel title={title} inline={inline} onClose={close} footer={footer}>
+  return <PurchasePanel title={title} inline={inline} onClose={close}
+    onShow={openPayment ? () => setWorkspaceShown(true) : undefined} footer={footer}>
     <AnchoredSelectScope>
     <View style={styles.stack}>
       {costs && permissions.can('actions.exportReports') ? <View style={styles.tools}>
@@ -592,7 +595,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           </> : <ReadValue label="Дата накладной" value={warehouseTimeDisplay(original?.date ?? initialOperationAt)} /> : null}
         </View> : null}
       </Card> : null}
-      {purchase?.status === 'completed' && !correcting ? <WarehousePurchaseSettlement purchase={purchase} openPayment={openPayment} /> : null}
+      {purchase?.status === 'completed' && !correcting && (!openPayment || inline || workspaceShown)
+        ? <WarehousePurchaseSettlement purchase={purchase} openPayment={openPayment} /> : null}
       {completed && <Card style={styles.advanced}>
         <Text style={styles.label} accessibilityRole="header" translate>Возвраты по поставке</Text>
         {returns.isPending && <Text style={styles.muted} translate>Загрузка возвратов…</Text>}
