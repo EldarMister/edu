@@ -1,5 +1,5 @@
 import React from 'react';
-import { Modal, StyleSheet, useWindowDimensions } from 'react-native';
+import { Modal, PanResponder, StyleSheet, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { ScrollView, View } from '@/components/themed';
@@ -18,12 +18,13 @@ type Anchor = { x: number; y: number; width: number; height: number };
  * PWA ColumnPopover + ColumnButton/FilterVisibility trigger: an icon tool button that opens a 270px
  * checkbox panel under it with a title and a «Сбросить» footer.
  */
-export function ColumnMenu({ label = 'Столбцы', title = 'Отображать столбцы', icon = 'columns', align = 'end', onReset, children, trigger }: {
+export function ColumnMenu({ label = 'Столбцы', title = 'Отображать столбцы', icon = 'columns', align = 'end', onReset, children, trigger, scrollEnabled = true }: {
   label?: string;
   title?: string;
   icon?: AdminIconName;
   align?: 'start' | 'end';
   onReset?: () => void;
+  scrollEnabled?: boolean;
   children: React.ReactNode;
   /** Custom trigger (filter visibility uses a bordered square); receives the open handler. */
   trigger?: (open: () => void, expanded: boolean) => React.ReactNode;
@@ -59,7 +60,7 @@ export function ColumnMenu({ label = 'Столбцы', title = 'Отобража
           openAbove ? { bottom: screen.height - anchor.y + gap } : { top: anchor.y + anchor.height + gap }]}>
         <View style={[styles.pointer, openAbove ? styles.pointerBelow : styles.pointerAbove, { left: pointer - 5 }]} />
         <Text style={styles.title} accessibilityRole="header" translate>{title}</Text>
-        <ScrollView style={styles.options} contentContainerStyle={styles.optionsContent} bounces={false}>{children}</ScrollView>
+        <ScrollView scrollEnabled={scrollEnabled} style={styles.options} contentContainerStyle={styles.optionsContent} bounces={false}>{children}</ScrollView>
         {onReset ? <View style={styles.footer}>
           <FastPressable style={styles.reset} accessibilityRole="button" onPress={onReset}>
             <ResetIcon />
@@ -69,6 +70,86 @@ export function ColumnMenu({ label = 'Столбцы', title = 'Отобража
       </Animated.View> : null}
     </Modal>
   </>;
+}
+
+const COLUMN_ROW_HEIGHT = 37;
+
+export function ReorderableColumnMenu<Key extends string>({ columns, available, defaults, label, onChange }: {
+  columns: Key[];
+  available: Key[];
+  defaults: Key[];
+  label: (key: Key) => string;
+  onChange: (columns: Key[]) => void;
+}) {
+  const [order, setOrder] = React.useState<Key[]>([]);
+  const [drag, setDrag] = React.useState<{ key: Key; target: Key } | null>(null);
+  const keys = [...new Set([...order, ...columns, ...available])].filter((key) => available.includes(key));
+  const required = available[0];
+  const movable = keys.filter((key) => key !== required && columns.includes(key));
+  const move = (key: Key, target: Key) => {
+    if (key === target || !movable.includes(key) || !movable.includes(target)) return;
+    const next = keys.filter((column) => column !== key);
+    next.splice(keys.indexOf(target), 0, key);
+    setOrder(next);
+    onChange(next.filter((column) => columns.includes(column)));
+  };
+  const destination = (key: Key, dy: number) => {
+    const position = keys.indexOf(key) + Math.round(dy / COLUMN_ROW_HEIGHT);
+    return movable.reduce((closest, column) => Math.abs(keys.indexOf(column) - position) < Math.abs(keys.indexOf(closest) - position)
+      ? column : closest, key);
+  };
+
+  return <ColumnMenu scrollEnabled={!drag} onReset={() => { setOrder([]); onChange(defaults); }}>
+    {keys.map((key) => {
+      const checked = columns.includes(key);
+      const index = movable.indexOf(key);
+      return <View key={key} style={[styles.reorderRow, drag?.key !== key && drag?.target === key && styles.dropTarget]}>
+        <View style={styles.reorderCheckbox}><ColumnCheckbox checked={checked} disabled={key === required}
+          onChange={(show) => {
+            setOrder(keys);
+            onChange(keys.filter((column) => column === key ? show : columns.includes(column)));
+          }}>{label(key)}</ColumnCheckbox></View>
+        {index >= 0 ? <ColumnGrip label={label(key)}
+          previous={index > 0 ? () => move(key, movable[index - 1]) : undefined}
+          next={index < movable.length - 1 ? () => move(key, movable[index + 1]) : undefined}
+          onMove={(dy) => {
+            const target = destination(key, dy);
+            setDrag((previous) => previous?.key === key && previous.target === target ? previous : { key, target });
+          }}
+          onDrop={(dy) => { setDrag(null); move(key, destination(key, dy)); }}
+          onCancel={() => setDrag(null)} /> : null}
+      </View>;
+    })}
+  </ColumnMenu>;
+}
+
+function ColumnGrip({ label, previous, next, onMove, onDrop, onCancel }: {
+  label: string; previous?: () => void; next?: () => void;
+  onMove: (dy: number) => void; onDrop: (dy: number) => void; onCancel: () => void;
+}) {
+  const t = useT();
+  const dragCallbacks = React.useRef({ onMove, onDrop, onCancel });
+  dragCallbacks.current = { onMove, onDrop, onCancel };
+  const responder = React.useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderGrant: () => dragCallbacks.current.onMove(0),
+    onPanResponderMove: (_, gesture) => dragCallbacks.current.onMove(gesture.dy),
+    onPanResponderRelease: (_, gesture) => dragCallbacks.current.onDrop(gesture.dy),
+    onPanResponderTerminate: () => dragCallbacks.current.onCancel(),
+    onPanResponderTerminationRequest: () => false,
+  }), []);
+  return <View {...responder.panHandlers} accessible accessibilityRole="adjustable"
+    accessibilityLabel={t('Перетащить столбец') + ': ' + t(label)}
+    accessibilityActions={[
+      ...(previous ? [{ name: 'decrement', label: t('Переместить вверх') }] : []),
+      ...(next ? [{ name: 'increment', label: t('Переместить вниз') }] : []),
+    ]}
+    onAccessibilityAction={(event) => {
+      if (event.nativeEvent.actionName === 'decrement') previous?.();
+      if (event.nativeEvent.actionName === 'increment') next?.();
+    }} style={styles.grip}>
+    <Text style={styles.gripText}>⠿</Text>
+  </View>;
 }
 
 function ResetIcon() {
@@ -107,6 +188,11 @@ const styles = StyleSheet.create({
   footer: { alignItems: 'center', paddingVertical: 7, borderTopWidth: 1, borderTopColor: colors.border },
   reset: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 6, paddingHorizontal: 10 },
   resetText: { fontSize: 14, fontWeight: '500', color: colors.primary },
+  reorderRow: { height: COLUMN_ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', borderRadius: 6 },
+  reorderCheckbox: { flex: 1, minWidth: 0 },
+  dropTarget: { backgroundColor: colors.primarySoft },
+  grip: { width: 37, height: COLUMN_ROW_HEIGHT, alignItems: 'center', justifyContent: 'center' },
+  gripText: { color: colors.textMuted, fontSize: 21 },
   checkbox: { minHeight: 37, flexDirection: 'row', alignItems: 'center', gap: 9, borderRadius: 6, paddingVertical: 4, paddingHorizontal: 2 },
   box: { width: 18, height: 18, borderRadius: 5, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background,
     alignItems: 'center', justifyContent: 'center' },

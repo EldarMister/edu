@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { PanResponder, StyleSheet, useWindowDimensions, type View as NativeView, type ViewStyle } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -12,7 +11,7 @@ import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useFloorPlanMutations, type AdminHall, type AdminTableItem } from '@/services/api/admin';
-import { TablesScreen as WaiterTablesScreen } from '@/screens/waiter/TablesScreen';
+import { WaiterTablesGrid } from '@/screens/waiter/WaiterTablesGrid';
 import { colors, radius, spacing, useThemedStyle } from '@/theme';
 import type { FloorPlanTable, Hall } from '@/types';
 import { layoutFloorTables, shiftFloorTable, tableLabel } from '@/utils/floorPlan';
@@ -214,44 +213,35 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
         <Button title="Отменить правки" variant="secondary" size="md" disabled={!canDiscard} onPress={() => { setDraft(null); setError(''); }} />
       </View> : null}
     </View>
-    {withPreview ? hall ? <HallPhonePreview halls={previewHalls} hallId={hall.id} useMap={useMap} /> : <View style={styles.previewEmpty} /> : null}
+    {withPreview ? hall ? <HallPhonePreview halls={previewHalls} hallId={hall.id} selectedTableId={selectedId || null} useMap={useMap}
+      onSelect={setSelectedId} onSelectHall={(id) => { if (!draft) chooseHall(id); }} /> : <View style={styles.previewEmpty} /> : null}
   </View>;
 }
 
-/**
- * The waiter's real «Выбор стола» screen in a phone-sized frame, fed with this editor's halls (unsaved layout included)
- * through its own query cache. It is read-only: touches never reach the waiter screen, so no cart or navigation changes.
- */
-function HallPhonePreview({ halls, hallId, useMap }: { halls: Hall[]; hallId: string; useMap?: boolean }) {
+function HallPhonePreview({ halls, hallId, selectedTableId, useMap, onSelect, onSelectHall }: {
+  halls: Hall[];
+  hallId: string;
+  selectedTableId: string | null;
+  useMap?: boolean;
+  onSelect: (id: string) => void;
+  onSelectHall: (id: string) => void;
+}) {
   const t = useT();
-  const main = useQueryClient();
-  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: {
-    staleTime: Infinity, gcTime: Infinity, retry: false, refetchOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
-  } } }));
-  // The waiter screen opens the first hall: the edited hall leads so the preview follows the editor.
-  const ordered = [...halls.filter(({ id }) => id === hallId), ...halls.filter(({ id }) => id !== hallId)];
-  const payload = JSON.stringify(ordered);
-  React.useLayoutEffect(() => {
-    const settings = main.getQueryData<Record<string, unknown>>(['settings', 'public']);
-    client.setQueryData(['settings', 'public'], { ...settings, useFloorPlan: useMap ?? settings?.useFloorPlan ?? false });
-    client.setQueryData(['orders', 'active'], []);
-  }, [client, main, useMap]);
-  React.useLayoutEffect(() => { client.setQueryData(['halls'], JSON.parse(payload)); }, [client, payload]);
-  React.useEffect(() => () => client.clear(), [client]);
   const { width, height } = PREVIEW_VIEWPORT;
   return <View style={styles.preview} accessibilityLabel={t('Предпросмотр на телефоне')}>
     <Text style={styles.previewTitle} translate>Предпросмотр на телефоне</Text>
     <View style={styles.phoneFrame}>
       <View style={[styles.phoneScreen, { width: width * PREVIEW_SCALE, height: height * PREVIEW_SCALE }]}
-        accessibilityLabel={t('Экран официанта на телефоне')} importantForAccessibility="no-hide-descendants">
-        <View pointerEvents="none" style={{ position: 'absolute', width, height, left: -(width - width * PREVIEW_SCALE) / 2,
+        accessibilityLabel={t('Экран официанта на телефоне')}>
+        <View style={{ position: 'absolute', width, height, left: -(width - width * PREVIEW_SCALE) / 2,
           top: -(height - height * PREVIEW_SCALE) / 2, transform: [{ scale: PREVIEW_SCALE }] }}>
           <View style={styles.previewHeader}>
             <BrandLogo />
             <View style={styles.previewOnline} />
           </View>
           <View style={{ flex: 1 }}>
-            <QueryClientProvider client={client}><WaiterTablesScreen /></QueryClientProvider>
+            <WaiterTablesGrid halls={halls} hallId={hallId} selectedTableId={selectedTableId} useMap={useMap}
+              onSelect={(table) => onSelect(table.id)} onHallChange={onSelectHall} />
           </View>
         </View>
       </View>

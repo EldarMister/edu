@@ -5,6 +5,12 @@ import type { EmployeePermissions, Role } from '@/types';
 export type PositionRole = Exclude<Role, 'OWNER'>;
 export type PositionSalary = { hourly: number; perShift: number; monthly: number; personalPercent: number; shiftPercent: number };
 
+export type PositionCategoryRate = {
+  categoryId: string;
+  personalPercent?: number;
+  shiftPercent?: number;
+};
+
 export interface StaffPosition {
   id: string;
   name: string;
@@ -12,7 +18,9 @@ export interface StaffPosition {
   fixedWorkspace?: 'admin' | 'terminal' | 'production' | null;
   permissions: EmployeePermissions;
   employees: number;
-  salary: PositionSalary;
+  salary?: PositionSalary;
+  salaryEffectiveDay?: string | null;
+  categoryRates?: PositionCategoryRate[];
 }
 
 type AssignablePosition = Pick<StaffPosition, 'id' | 'name' | 'role' | 'permissions'>;
@@ -45,7 +53,7 @@ export function useStaffPositionMutations() {
     ]);
   }
   const save = useMutation({
-    mutationFn: ({ id, role, ...body }: Pick<StaffPosition, 'name' | 'role' | 'permissions' | 'salary'> & { id?: string }) =>
+    mutationFn: ({ id, role, ...body }: Pick<StaffPosition, 'name' | 'role' | 'permissions' | 'salary' | 'salaryEffectiveDay' | 'categoryRates'> & { id?: string }) =>
       id ? api.patch<StaffPosition>(endpoint + '/' + id, body).then((response) => response.data)
         : api.post<StaffPosition>(endpoint, { ...body, role }).then((response) => response.data),
     onSuccess: refresh,

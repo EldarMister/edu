@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Share, StyleSheet, useWindowDimensions } from 'react-native';
+import { Clipboard, StyleSheet, useWindowDimensions } from 'react-native';
 import { View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -41,10 +41,10 @@ export function TableEditor({ hall, table, copy, onClose }: {
   const [error, setError] = useState('');
   const pending = create.isPending || update.isPending;
 
-  // No clipboard module in the app: the system share sheet offers «Copy»; the UUID text is also selectable.
-  async function copyId(id: string) {
+  function copyId(id: string) {
     try {
-      await Share.share({ message: id });
+      Clipboard.setString(id);
+      push({ message: 'UUID скопирован', at: new Date().toISOString() });
     } catch {
       setError('Не удалось скопировать UUID');
     }
@@ -95,7 +95,7 @@ export function TableEditor({ hall, table, copy, onClose }: {
     {tab === 'history' && table ? <TableHistory tableId={table.id} /> : <View style={styles.form}>
       {table ? field('UUID', <View style={styles.uuidRow}>
         <Text style={styles.uuid} selectable>{table.id}</Text>
-        <Button title="Копировать" variant="secondary" size="md" onPress={() => void copyId(table.id)} />
+        <Button title="Копировать" variant="secondary" size="md" onPress={() => copyId(table.id)} />
       </View>) : null}
       {field('Название стола', <TextInput style={styles.input} value={name} maxLength={40} onChangeText={setName}
         placeholder={table ? tableLabel({ number: table.number }) : 'Например, У окна'} placeholderTextColor={colors.textLight} />)}

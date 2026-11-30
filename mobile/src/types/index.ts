@@ -387,6 +387,7 @@ export type ReceiptPrintStatus = 'pending' | 'approved' | 'rejected' | 'printed'
 export interface ReceiptPrintRequest {
   id: string;
   source?: 'request' | 'order';
+  orderSource?: Order['source'];
   priority?: boolean;
   orderId: string;
   orderNumber: string;

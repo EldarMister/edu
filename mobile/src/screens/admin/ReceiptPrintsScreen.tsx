@@ -1,6 +1,7 @@
 import { ActivityIndicator, RefreshControl, ScrollView, View } from '@/components/themed';
 import React, { useRef, useState } from 'react';
-import { Platform, StyleSheet } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
+import { PwaIcon } from '@/components/PwaIcon';
 import { Alert, Text } from '@/components/typography';
 import { Button, Card } from '@/components/ui';
 import { FastPressable } from '@/components/FastPressable';
@@ -18,6 +19,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useSocketEvent } from '@/services/socket';
 
 export function ReceiptPrintsScreen({ initialOrderId, terminal = false }: { initialOrderId?: string; terminal?: boolean } = {}) {
+  const viewport = useWindowDimensions();
+  const tableWidth = Math.max(860, viewport.width - 32 - (!terminal && viewport.width >= 1024 && viewport.width > viewport.height ? 208 : 0));
   const q = useReceiptPrintRequests();
   const { approve, reject, printed } = useReceiptPrintActions();
   const printReceipt = useReceiptPrinter();
@@ -59,7 +62,7 @@ export function ReceiptPrintsScreen({ initialOrderId, terminal = false }: { init
         if (!confirmed || controller.signal.aborted) return;
       }
       if (request) await printed.mutateAsync(row.id);
-      notify(`${row.type === 'preliminary' ? 'Счёт' : 'Чек'} ${displayOrderNumber(row.orderNumber)} отправлен на печать`, 'success');
+      notify(`${row.type === 'preliminary' ? 'Счёт' : 'Чек'} ${displayOrderNumber(row.orderNumber)} распечатан`, 'success');
     } catch (error) { if (!controller.signal.aborted) notify(apiError(error), 'error'); }
     finally { printAbort.current = null; running.current = false; setBusy(null); }
   }
@@ -73,8 +76,87 @@ export function ReceiptPrintsScreen({ initialOrderId, terminal = false }: { init
     finally { running.current = false; setBusy(null); }
   }
 
-  const section = (title: string, rows: ReceiptPrintRequest[], empty: string) => <Card style={styles.section}><Text style={styles.title} translate>{title}</Text>{rows.length === 0 ? <Text style={styles.muted}>{empty}</Text> : rows.map((row) => <View key={row.id} style={styles.row}><FastPressable disabled={!canOpenOrder} onPress={() => setOrderId(row.orderId)} style={{ gap: 4 }}><View style={styles.between}><Text style={styles.name} translate>{displayOrderNumber(row.orderNumber)} · {row.type === 'preliminary' ? 'Счёт' : 'Чек'}</Text><Text style={styles.name}>{money(row.amount)}</Text></View><Text style={styles.muted} translate>Стол {row.tableNumber} · {row.waiterName} · {timeHM(row.createdAt)}</Text></FastPressable>{editable && <View style={styles.actions}><Button icon="adminPrinter" title={row.source !== 'order' && row.status !== 'approved' ? 'Принять и печатать' : 'Печать'} size="md" loading={busy === row.id} disabled={!!busy} onPress={() => void print(row)} style={{ flex: 1 }} />{row.source !== 'order' ? <Button title="Отклонить" variant="danger" size="md" disabled={!!busy} onPress={() => void rejectRequest(row)} /> : null}</View>}</View>)}</Card>;
-  return <><ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} tintColor={colors.primary} />}>{q.isLoading ? <ActivityIndicator color={colors.primary} /> : q.isError ? <Card><Text style={{ color: colors.danger }}>{apiError(q.error)}</Text><Button title="Повторить" onPress={() => void q.refetch()} /></Card> : <>{section('Запрошенные на печать', (q.data ?? []).filter((row) => row.source !== 'order'), 'Запросов на печать нет')}{!settings.data?.receiptPrintRequestsOnly && section('Доступные к печати', (q.data ?? []).filter((row) => row.source === 'order'), 'Доступных заказов к печати нет')}</>}</ScrollView>{canOpenOrder && <OrderDetailsModal order={detail.data ?? null} onClose={() => setOrderId(null)} />}</>;
+  const columns = [
+    { label: '№ заказа', fraction: 0.14 }, { label: 'Тип', fraction: 0.14 },
+    { label: 'Стол', fraction: 0.10 }, { label: 'Официант', fraction: 0.18 },
+    { label: 'Сумма', fraction: 0.14 }, { label: 'Время', fraction: 0.14 },
+    { label: 'Действия', fraction: 0.16 },
+  ];
+  const columnWidths = columns.map(({ fraction }) => tableWidth * fraction);
+  const section = (title: string, rows: ReceiptPrintRequest[], empty: string) => <View style={styles.section}>
+    <Text style={styles.title} translate>{title}</Text>
+    {rows.length === 0 ? <Text style={styles.empty} translate>{empty}</Text> : <ScrollView horizontal>
+      <View style={{ width: tableWidth }}>
+        <View style={[styles.row, styles.head]}>
+          {columns.map(({ label }, index) => <Text key={label}
+            style={[styles.heading, { width: columnWidths[index] }, index === 6 && styles.right]} translate>{label}</Text>)}
+        </View>
+        {rows.map((row) => {
+          const preliminary = row.type === 'preliminary';
+          const pending = row.source !== 'order' && row.status !== 'approved';
+          const primary = pending ? 'Принять' : 'Печать';
+          return <View key={row.id} style={styles.row}>
+            <FastPressable disabled={!canOpenOrder} onPress={() => setOrderId(row.orderId)} style={styles.cells}
+              accessibilityRole={canOpenOrder ? 'button' : undefined}>
+              <Text style={[styles.cell, styles.strong, { width: columnWidths[0] }]}>{displayOrderNumber(row.orderNumber)}</Text>
+              <View style={[styles.cell, { width: columnWidths[1] }]}><Text
+                style={[styles.badge, preliminary ? styles.invoice : styles.receipt]} translate>{preliminary ? 'Счёт' : 'Чек'}</Text></View>
+              <Text style={[styles.cell, { width: columnWidths[2] }]} translate>{row.orderSource === 'delivery' ? 'Доставка' : row.tableNumber}</Text>
+              <Text style={[styles.cell, { width: columnWidths[3] }]} numberOfLines={1}>{row.waiterName}</Text>
+              <Text style={[styles.cell, styles.strong, { width: columnWidths[4] }]}>{money(row.amount)}</Text>
+              <Text style={[styles.cell, { width: columnWidths[5], color: colors.textMuted }]}>{timeHM(row.createdAt)}</Text>
+            </FastPressable>
+            <View style={[styles.actions, { width: columnWidths[6] }]}>
+              <FastPressable accessibilityRole="button" accessibilityLabel={primary} disabled={!editable || !!busy} onPress={() => void print(row)}
+                style={[styles.action, styles.accept, (!editable || !!busy) && styles.disabled]}>
+                {busy === row.id ? <ActivityIndicator color={colors.success} size="small" /> :
+                  <PwaIcon name={pending ? 'check' : 'adminPrinter'} size={18} color={colors.success} />}
+              </FastPressable>
+              {pending ? <FastPressable accessibilityRole="button" accessibilityLabel="Отклонить" disabled={!editable || !!busy}
+                onPress={() => void rejectRequest(row)} style={[styles.action, styles.reject, (!editable || !!busy) && styles.disabled]}>
+                <PwaIcon name="close" size={18} color={colors.danger} />
+              </FastPressable> : null}
+            </View>
+          </View>;
+        })}
+      </View>
+    </ScrollView>}
+  </View>;
+
+  return <>
+    <ScrollView contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} tintColor={colors.primary} />}>
+      {q.isLoading ? <ActivityIndicator color={colors.primary} /> : q.isError ? <Card>
+        <Text style={{ color: colors.danger }}>{apiError(q.error)}</Text>
+        <Button title="Повторить" onPress={() => void q.refetch()} />
+      </Card> : <>
+        {section('Запрошенные на печать', (q.data ?? []).filter((row) => row.source !== 'order'), 'Запросов на печать нет')}
+        {settings.isSuccess && !settings.data.receiptPrintRequestsOnly
+          ? section('Доступные к печати', (q.data ?? []).filter((row) => row.source === 'order'), 'Доступных заказов к печати нет') : null}
+      </>}
+    </ScrollView>
+    {canOpenOrder ? <OrderDetailsModal order={detail.data ?? null} onClose={() => setOrderId(null)} /> : null}
+  </>;
 }
 
-const styles = StyleSheet.create({ content: { padding: spacing.lg, gap: spacing.md }, section: { gap: spacing.md }, title: { color: colors.textPrimary, fontWeight: '700', fontSize: 16 }, row: { paddingTop: spacing.md, borderTopColor: colors.border, borderTopWidth: 1, gap: spacing.sm }, between: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm }, name: { fontWeight: '600', color: colors.textPrimary }, muted: { color: colors.textMuted, fontSize: 13 }, actions: { flexDirection: 'row', gap: spacing.sm } });
+const styles = StyleSheet.create({
+  content: { padding: spacing.lg, gap: spacing.lg },
+  section: { backgroundColor: colors.card, borderRadius: 12, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  title: { paddingHorizontal: 16, paddingVertical: 12, color: colors.textPrimary, fontWeight: '600', fontSize: 14 },
+  row: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  cells: { flexDirection: 'row', alignItems: 'center' },
+  head: { backgroundColor: colors.background },
+  heading: { color: colors.textMuted, fontSize: 12, fontWeight: '500', textTransform: 'uppercase', paddingHorizontal: 16, paddingVertical: 12 },
+  right: { textAlign: 'right' },
+  cell: { color: colors.textSecondary, fontSize: 14, paddingHorizontal: 16, paddingVertical: 12 },
+  strong: { color: colors.textPrimary, fontWeight: '500' },
+  badge: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2, fontSize: 12, fontWeight: '500' },
+  invoice: { backgroundColor: '#FEF3C7', color: '#B45309' },
+  receipt: { backgroundColor: colors.primarySoft, color: colors.primary },
+  empty: { paddingHorizontal: 16, paddingVertical: 40, textAlign: 'center', color: colors.textMuted, borderTopWidth: 1, borderColor: colors.border },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
+  action: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 8, borderWidth: 1 },
+  accept: { borderColor: 'rgba(22, 163, 74, 0.4)' },
+  reject: { borderColor: 'rgba(220, 38, 38, 0.4)' },
+  disabled: { opacity: 0.5 },
+});

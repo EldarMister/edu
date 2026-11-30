@@ -195,13 +195,14 @@ function receiptScreen(printNativeReceipt) {
     useRef: initial => ({ current: initial }),
     useEffect: effect => { const cleanup = effect(); if (cleanup) calls.cleanups.push(cleanup); },
   };
-  const native = { Platform: { OS: 'android' }, ActivityIndicator: 'ActivityIndicator', RefreshControl: 'RefreshControl', ScrollView: 'ScrollView', View: 'View', StyleSheet: { create: value => value } };
+  const native = { Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 411, height: 890 }), ActivityIndicator: 'ActivityIndicator', RefreshControl: 'RefreshControl', ScrollView: 'ScrollView', View: 'View', StyleSheet: { create: value => value } };
   const { ReceiptPrintsScreen } = load('src/screens/admin/ReceiptPrintsScreen.tsx', {
     react: hooks,
     'react-native': native,
     '@/components/typography': { Text: 'Text', Alert: { alert: (title, message, buttons, options) => calls.alerts.push({ title, message, buttons, options }) } },
     '@/components/ui': { Button: 'Button', Card: 'Card' },
     '@/components/FastPressable': { FastPressable: 'FastPressable' },
+    '@/components/PwaIcon': { PwaIcon: 'PwaIcon' },
     '@/lib/api': { api: { get: async () => ({ data: { finalAmount: 420 } }) }, apiError: error => error.message },
     '@/store/notifications': { useNotifications: selector => selector({ push: value => calls.notifications.push(value) }) },
     '@/services/api/admin': {
@@ -226,7 +227,7 @@ function receiptScreen(printNativeReceipt) {
   const find = node => {
     if (Array.isArray(node)) { node.forEach(find); return; }
     if (!React.isValidElement(node)) return;
-    if (node.type === 'Button' && node.props.title === 'Принять и печатать') button = node;
+    if (node.type === 'FastPressable' && node.props.accessibilityLabel === 'Принять') button = node;
     find(node.props.children);
   };
   find(ReceiptPrintsScreen());

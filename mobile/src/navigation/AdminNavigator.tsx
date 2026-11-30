@@ -12,6 +12,8 @@ import { Text } from '@/components/typography';
 import { useNavigation, useRoute, type NavigationProp, type RouteProp } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 
+import Svg, { Path, Rect } from 'react-native-svg';
+import { AnchoredDropdown } from '@/components/AnchoredDropdown';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
 import { ThemeSwitch } from '@/components/ThemeSwitch';
@@ -45,14 +47,14 @@ import { AuditScreen } from '@/screens/admin/AuditScreen';
 import { SettingsScreen, type SettingsNavigationGuard } from '@/screens/admin/SettingsScreen';
 import { WarehouseScreen } from '@/screens/admin/WarehouseScreen';
 import { TaxReportScreen } from '@/screens/admin/TaxReportScreen';
-import { ProfileScreen } from '@/screens/profile/ProfileScreen';
+import { AdminProfileScreen } from '@/screens/admin/AdminProfileScreen';
 import { useFinanceAccess } from '@/features/finance/api';
 import { FinanceScreen } from '@/screens/admin/FinanceScreen';
 import { TaxesScreen } from '@/screens/admin/TaxesScreen';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { AdminIcon } from '@/screens/admin/adminIcons';
 import { WorkspaceTabs } from '@/screens/admin/WorkspaceTabs';
-import { WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount } from '@/screens/admin/WorkspaceHeader';
+import { ToolButton, WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount } from '@/screens/admin/WorkspaceHeader';
 import { useWarehouseLocations, useWarehousePolicy } from '@/services/api/warehouse';
 import type { ReceiptPrintRequest, SectionKey } from '@/types';
 import type { RootStackParamList } from './types';
@@ -64,6 +66,11 @@ import {
 
 type Group = WorkspaceEntry['section'];
 type SectionIcon = { pwa: PwaIconName } | { admin: 'money' };
+const NEXT_SIDEBAR = { expanded: 'compact', compact: 'hidden', hidden: 'expanded' } as const;
+type SidebarMode = keyof typeof NEXT_SIDEBAR;
+const SIDEBAR_LABEL: Record<SidebarMode, string> = {
+  expanded: 'Свернуть боковую панель', compact: 'Скрыть боковую панель', hidden: 'Развернуть боковую панель',
+};
 const submenuLayout = LinearTransition.duration(180);
 
 // PWA AdminApp SECTIONS: order and icons; finance and requests show up when they have entries.
@@ -96,8 +103,11 @@ export function AdminNavigator() {
 
 function AdminWorkspace() {
   const t = useT();
-  const { width } = useWindowDimensions();
-  const permanentMenu = width >= 1024;
+  const { width, height } = useWindowDimensions();
+  const [sidebarMode, setSidebarMode] = React.useState<SidebarMode>('expanded');
+  const permanentMenu = width >= 1024 && width > height;
+  const sidebarWidth = !permanentMenu || sidebarMode === 'hidden' ? 0 : sidebarMode === 'compact' ? 56 : 208;
+  const sidebarToggle = <SidebarToggle mode={sidebarMode} onPress={() => setSidebarMode(NEXT_SIDEBAR[sidebarMode])} />;
   const inlineActions = width >= 640;
   const route = useRoute<RouteProp<RootStackParamList, 'Admin'>>();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
@@ -144,6 +154,14 @@ function AdminWorkspace() {
   const [cashHandover, setCashHandover] = React.useState<{ date: string; employeeId: string }>();
   const [settingsView, setSettingsView] = React.useState<SettingsView>('general');
   const [warehouseView, setWarehouseView] = React.useState<WarehouseView>('balances');
+  const [initialPurchaseId, setInitialPurchaseId] = React.useState<string>();
+  const [initialAccountId, setInitialAccountId] = React.useState<string>();
+  const [focusCashShiftSettings, setFocusCashShiftSettings] = React.useState(false);
+  const clearWorkspaceTarget = React.useCallback(() => {
+    setInitialPurchaseId(undefined);
+    setInitialAccountId(undefined);
+    setFocusCashShiftSettings(false);
+  }, []);
   const warehouseAccess = canSection('warehouse');
   const locations = useWarehouseLocations(warehouseAccess);
   const policy = useWarehousePolicy(warehouseAccess);
@@ -183,6 +201,7 @@ function AdminWorkspace() {
     const requested = resolveAdminSection(route.params?.section, requestedView);
     if (!requested || (requested !== 'profile' && !sections.some((s) => s.key === requested))) return;
     setSection(requested);
+    clearWorkspaceTarget();
     setCollapsedGroup(null);
     const entry = workspaces[requested as Group]?.find(({ key }) => key === requestedView);
     if (requested === 'menu' && requestedView === 'ingredientCategories') setMenuView('ingredientCategories');
@@ -196,7 +215,7 @@ function AdminWorkspace() {
       const report = Object.keys(STATISTICS_LABELS).find((key): key is StatisticsView => key === requestedView);
       setStatisticsView(report ?? 'overview');
     }
-  }, [route.params?.section, route.params?.view, route.params?.orderId, route.params?.ordersFilter, sections, workspaces]);
+  }, [route.params?.section, route.params?.view, route.params?.orderId, route.params?.ordersFilter, sections, workspaces, clearWorkspaceTarget]);
 
   const invalidateReceipts = () => { void qc.invalidateQueries({ queryKey: ['admin', 'receipt-prints'] }); };
   useSocketEvent<ReceiptPrintRequest>('receipt_print_request_created', (request) => {
@@ -252,6 +271,7 @@ function AdminWorkspace() {
     guardNavigation(() => {
       navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
       setSection(s);
+      clearWorkspaceTarget();
       setCollapsedGroup(null);
       if (s === 'stats') setStatisticsView('overview');
       if (s === 'requests' && requestEntries[0]) setRequestView(requestEntries[0].key);
@@ -267,6 +287,7 @@ function AdminWorkspace() {
     const change = () => {
       navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
       setSection(entry.section);
+      clearWorkspaceTarget();
       if (entry.section === 'menu') setMenuView(entry.key);
       if (entry.section === 'staff') setStaffView(entry.key);
       if (entry.section === 'stats') setStatisticsView(entry.key);
@@ -296,18 +317,45 @@ function AdminWorkspace() {
 
   const openCashHandover = React.useCallback((date: string, employeeId: string) => {
     navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+    clearWorkspaceTarget();
     setCashHandover({ date, employeeId });
     setSection('finance');
     setFinanceView('cashHandover');
     setCollapsedGroup(null);
-  }, [navigation]);
+  }, [clearWorkspaceTarget, navigation]);
+  const canOpenPurchase = warehouseEntries.some(({ key }) => key === 'supplies') && canAction('warehouseCosts');
+  const canOpenAccountCashFlow = financeEntries.some(({ key }) => key === 'cashFlow');
+  const openPurchase = React.useCallback((id: string) => {
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+    clearWorkspaceTarget();
+    setSection('warehouse');
+    setWarehouseView('supplies');
+    setInitialPurchaseId(id);
+    setCollapsedGroup(null);
+  }, [clearWorkspaceTarget, navigation]);
+  const openAccountCashFlow = React.useCallback((id: string) => {
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+    clearWorkspaceTarget();
+    setSection('finance');
+    setFinanceView('cashFlow');
+    setInitialAccountId(id);
+    setCollapsedGroup(null);
+  }, [clearWorkspaceTarget, navigation]);
+  const openCashShiftSettings = React.useCallback(() => {
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+    clearWorkspaceTarget();
+    setSection('settings');
+    setSettingsView('general');
+    setFocusCashShiftSettings(true);
+    setCollapsedGroup(null);
+  }, [clearWorkspaceTarget, navigation]);
   const hasSection = !!current && current.key === section;
   const orderId = route.params?.orderId;
   const ordersFilter = route.params?.ordersFilter;
   const staffTab = route.params?.view === 'waiter-report' ? 'waiter' : 'current';
   const statisticsReport = statisticsView;
   const sectionContent = React.useMemo(() => (
-    section === 'profile' ? <ProfileScreen /> : !hasSection ? <NoAccessScreen /> : section === 'stats' ? (
+    section === 'profile' ? <AdminProfileScreen /> : !hasSection ? <NoAccessScreen /> : section === 'stats' ? (
       <View style={styles.flex}>
         {statsGroup.reports.length > 0 ? <View style={styles.reportTabs}>
           <WorkspaceTabs label="Отчёты статистики" value={statisticsReport} onChange={selectStatistics}
@@ -326,7 +374,7 @@ function AdminWorkspace() {
     ) : section === 'menu' ? (
       <MenuScreen view={menuScreenView ?? 'goods'} />
     ) : section === 'warehouse' ? (
-      <WarehouseScreen view={currentWarehouse?.key ?? 'balances'} />
+      <WarehouseScreen view={currentWarehouse?.key ?? 'balances'} initialPurchaseId={initialPurchaseId} />
     ) : section === 'staff' ? (
       currentStaff?.key === 'positions' && isOwner ? (
         <ScrollView contentContainerStyle={styles.staffPage} keyboardShouldPersistTaps="handled">
@@ -337,15 +385,20 @@ function AdminWorkspace() {
     ) : section === 'audit' ? (
       <AuditScreen />
     ) : section === 'finance' ? (
-      currentFinanceView ? <FinanceScreen view={currentFinanceView} handover={cashHandover} /> : null
+      currentFinanceView ? <FinanceScreen view={currentFinanceView} handover={cashHandover} initialAccountId={initialAccountId}
+        onOpenPurchase={canOpenPurchase ? openPurchase : undefined}
+        onOpenAccountCashFlow={canOpenAccountCashFlow ? openAccountCashFlow : undefined}
+        onOpenCashShiftSettings={isOwner && canSection('settings') ? openCashShiftSettings : undefined} /> : null
     ) : section === 'settings' ? (
       settingsView === 'taxes' && canSection('settings') ? <TaxesScreen /> :
-        <SettingsScreen key={settingsView} view={settingsView} navigationGuard={settingsGuard} onOpenView={setSettingsView} />
+        <SettingsScreen key={settingsView} view={settingsView} navigationGuard={settingsGuard} onOpenView={setSettingsView} focusCashShiftSettings={focusCashShiftSettings} />
     ) : null
   // selectStatistics only reads state that is already a dependency.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [menuScreenView, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
-    statsGroup, currentFinanceView, currentRequest?.key, settingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter]);
+    statsGroup, currentFinanceView, currentRequest?.key, settingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
+    initialPurchaseId, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
+    openCashShiftSettings, focusCashShiftSettings]);
 
   // PWA currentViewLabel: the open workspace names the page.
   const viewLabel = section === 'stats' ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
@@ -359,8 +412,9 @@ function AdminWorkspace() {
     <GestureDetector gesture={edgeSwipe}>
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <OfflineBanner />
-      <View style={[styles.header, permanentMenu && { marginLeft: DRAWER_WIDTH, paddingHorizontal: spacing.xl }]}>
+      <View style={[styles.header, permanentMenu && { marginLeft: sidebarWidth, paddingHorizontal: spacing.xl }]}>
         <View style={styles.headerLeft}>
+          {permanentMenu && sidebarMode === 'hidden' ? sidebarToggle : null}
           <FastPressable onPress={() => setDrawerOpen(true)} hitSlop={8} style={[styles.burger, permanentMenu && { display: 'none' }]} accessibilityLabel="Меню">
             <PwaIcon name="menu" size={22} color={colors.textSecondary} strokeWidth={2} />
           </FastPressable>
@@ -371,13 +425,16 @@ function AdminWorkspace() {
         {inlineActions ? null : actions}
       </View>
 
-      <ScreenTransition style={[styles.body, permanentMenu && { marginLeft: DRAWER_WIDTH }]} transitionKey={section}>
+      <ScreenTransition style={[styles.body, permanentMenu && { marginLeft: sidebarWidth }]} transitionKey={section}>
         {section === 'orders' && hasSection && <CashShiftBanner />}
         {sectionContent}
       </ScreenTransition>
 
-      <AdminDrawer
-        visible={drawerOpen || permanentMenu}
+      {(!permanentMenu || sidebarWidth > 0) ? <AdminDrawer
+        key={permanentMenu ? 'desktop' : 'mobile'}
+        visible={permanentMenu || drawerOpen}
+        sidebarWidth={sidebarWidth}
+        toggle={permanentMenu ? sidebarToggle : undefined}
         permanent={permanentMenu}
         sections={sections}
         current={section}
@@ -390,7 +447,7 @@ function AdminWorkspace() {
         onSelectWorkspace={goToWorkspace}
         onClose={closeDrawer}
         onLogout={onLogout}
-      />
+      /> : null}
     </SafeAreaView>
     </GestureDetector>
   );
@@ -445,9 +502,20 @@ function NavLabel({ selected, icon, children }: { selected: boolean; icon?: Reac
   </Animated.View>;
 }
 
+function SidebarToggle({ mode, onPress }: { mode: SidebarMode; onPress: () => void }) {
+  return <ToolButton label={SIDEBAR_LABEL[mode]} onPress={onPress} expanded={mode !== 'hidden'} icon={
+    <Svg width={19} height={19} viewBox="0 0 24 24" stroke={colors.textSecondary} fill="none" strokeWidth={1.6}>
+      <Rect x={3} y={5} width={18} height={14} rx={2} />
+      {mode !== 'hidden' ? <Path d={mode === 'compact' ? 'M7 5v14' : 'M10 5v14'} /> : null}
+    </Svg>
+  } />;
+}
+
 function AdminDrawer({
   visible,
   permanent = false,
+  sidebarWidth,
+  toggle,
   sections,
   current,
   activeWorkspace,
@@ -462,6 +530,8 @@ function AdminDrawer({
 }: {
   visible: boolean;
   permanent?: boolean;
+  sidebarWidth: number;
+  toggle?: React.ReactNode;
   sections: { key: Section; label: string; icon: SectionIcon }[];
   current: Section;
   activeWorkspace?: WorkspaceEntry;
@@ -475,6 +545,9 @@ function AdminDrawer({
   onLogout: () => void;
 }) {
   const [render, setRender] = React.useState(visible);
+  const compact = permanent && sidebarWidth === 56;
+  const width = permanent ? sidebarWidth : DRAWER_WIDTH;
+  const t = useT();
   useRadioOverlayBlocker(!permanent && (visible || render));
   const offset = useSharedValue(permanent ? 0 : -DRAWER_WIDTH);
   const startX = useSharedValue(0);
@@ -535,21 +608,41 @@ function AdminDrawer({
   if (!visible && !render) return null;
 
   return (
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, permanent && { width: DRAWER_WIDTH, zIndex: 50 }]}>
+    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, permanent && { width, zIndex: 50 }]}>
       {!permanent && <Animated.View style={[styles.backdrop, backdropStyle]}>
         <FastPressable style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>}
       <GestureDetector gesture={drawerGesture}>
-      <Animated.View style={[drawerSurface, drawerStyle]}>
+      <Animated.View style={[drawerSurface, { width }, drawerStyle]}>
         <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom', 'left']}>
-          <View style={styles.drawerLogo}>
-            <BrandLogo />
+          <View style={[styles.drawerLogo, compact && styles.compactLogo]}>
+            {!compact ? <BrandLogo /> : null}
+            {toggle}
           </View>
-          <ScrollView style={styles.drawerNav} contentContainerStyle={styles.drawerNavContent} accessibilityLabel="Разделы">
+          <ScrollView style={styles.drawerNav} contentContainerStyle={[styles.drawerNavContent, compact && styles.compactNav]} accessibilityLabel="Разделы">
             {sections.map((s) => {
               const active = s.key === current;
               const entries = workspaces[s.key as Group] ?? [];
               const expanded = !!entries.length && active && collapsedGroup !== s.key;
+              if (compact) {
+                const icon = <SectionGlyph icon={s.icon} color={active ? colors.white : colors.textSecondary} />;
+                const buttonStyle = [styles.compactItem, active && styles.navItemActive];
+                return entries.length ? <AnchoredDropdown key={s.key} label={t(s.label)} placement="right"
+                  width={210} height={38 + entries.length * 37} buttonStyle={buttonStyle} trigger={() => icon}>
+                  {(close) => <ScrollView bounces={false} style={styles.flyout}>
+                    <Text style={styles.flyoutTitle} translate>{s.label}</Text>
+                    {entries.map((entry) => {
+                      const selected = activeWorkspace?.section === entry.section && activeWorkspace.key === entry.key;
+                      return <FastPressable key={entry.key} accessibilityRole="button" accessibilityState={{ selected }}
+                        style={[styles.flyoutItem, selected && styles.navItemActive]}
+                        onPress={() => { close(); onSelectWorkspace(entry); }}>
+                        <Text style={[styles.navChildLabel, selected && styles.navChildLabelActive]} numberOfLines={1} translate>{entry.label}</Text>
+                      </FastPressable>;
+                    })}
+                  </ScrollView>}
+                </AnchoredDropdown> : <FastPressable key={s.key} style={buttonStyle} accessibilityRole="button"
+                  accessibilityLabel={t(s.label)} accessibilityState={{ selected: active }} onPress={() => onSelect(s.key)}>{icon}</FastPressable>;
+              }
               const selected = active && !entries.length;
               const tint = selected ? colors.white : colors.textSecondary;
               return (
@@ -580,8 +673,9 @@ function AdminDrawer({
               );
             })}
           </ScrollView>
-          <View style={styles.links}><WorkspaceSwitcher beforeSwitch={onSwitchWorkspace} /></View>
-          <SidebarProfile name={profileName} onOpenProfile={() => onSelect('profile')} onLogout={onLogout} />
+          {!compact ? <View style={styles.links}><WorkspaceSwitcher beforeSwitch={onSwitchWorkspace} /></View> : null}
+          <SidebarProfile key={compact ? 'compact' : 'expanded'} name={profileName} compact={compact}
+            onOpenProfile={() => onSelect('profile')} onLogout={onLogout} />
         </SafeAreaView>
       </Animated.View>
       </GestureDetector>
@@ -590,27 +684,37 @@ function AdminDrawer({
 }
 
 /** PWA SidebarProfile: avatar + name; the menu above holds the theme, the personal account and logout. */
-function SidebarProfile({ name, onOpenProfile, onLogout }: { name?: string; onOpenProfile: () => void; onLogout: () => void }) {
+function SidebarProfile({ name, compact, onOpenProfile, onLogout }: {
+  name?: string; compact: boolean; onOpenProfile: () => void; onLogout: () => void;
+}) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
   const menuSurface = useThemedStyle(styles.profileMenu);
   const caption = name?.trim() || t('Профиль');
+  const avatar = <View style={styles.avatar}><Text style={styles.avatarText}>{Array.from(caption)[0]?.toLocaleUpperCase()}</Text></View>;
+  const items = (close: () => void) => <>
+    <View style={styles.profileTheme}><ThemeSwitch /></View>
+    <FastPressable style={styles.profileAction} accessibilityRole="button" onPress={() => { close(); onOpenProfile(); }}>
+      <PwaIcon name="adminStaff" size={20} color={colors.textSecondary} />
+      <Text style={styles.profileActionText} translate>Личный кабинет</Text>
+    </FastPressable>
+    <View style={styles.profileDivider} />
+    <FastPressable style={styles.profileAction} accessibilityRole="button" onPress={() => { close(); onLogout(); }}>
+      <PwaIcon name="logout" size={20} color={colors.textSecondary} />
+      <Text style={styles.profileActionText} translate>Выйти</Text>
+    </FastPressable>
+  </>;
+  if (compact) return <View style={styles.compactProfile}>
+    <AnchoredDropdown label={caption} width={210} height={145} placement="right" buttonStyle={styles.compactItem}
+      trigger={() => avatar}>{items}</AnchoredDropdown>
+  </View>;
   return <View style={styles.profile}>
     {open ? <View style={menuSurface} accessibilityLabel={t('Профиль')}>
-      <View style={styles.profileTheme}><ThemeSwitch /></View>
-      <FastPressable style={styles.profileAction} accessibilityRole="button" onPress={() => { setOpen(false); onOpenProfile(); }}>
-        <PwaIcon name="adminStaff" size={20} color={colors.textSecondary} />
-        <Text style={styles.profileActionText} translate>Личный кабинет</Text>
-      </FastPressable>
-      <View style={styles.profileDivider} />
-      <FastPressable style={styles.profileAction} accessibilityRole="button" onPress={onLogout}>
-        <PwaIcon name="logout" size={20} color={colors.textSecondary} />
-        <Text style={styles.profileActionText} translate>Выйти</Text>
-      </FastPressable>
+      {items(() => setOpen(false))}
     </View> : null}
     <FastPressable accessibilityRole="button" accessibilityLabel="Профиль" accessibilityState={{ expanded: open }}
       onPress={() => setOpen((value) => !value)} style={[styles.profileButton, open && styles.profileButtonOpen]}>
-      <View style={styles.avatar}><Text style={styles.avatarText}>{Array.from(caption)[0]?.toLocaleUpperCase()}</Text></View>
+      {avatar}
       <Text style={styles.profileName} numberOfLines={1}>{caption}</Text>
       <View style={open ? styles.chevronOpen : undefined}><PwaIcon name="chevronDown" size={15} color={colors.textMuted} strokeWidth={1.5} /></View>
     </FastPressable>
@@ -663,7 +767,14 @@ const styles = StyleSheet.create({
     borderRightWidth: 1,
     borderRightColor: colors.border,
   },
-  drawerLogo: { height: 64, justifyContent: 'center', paddingHorizontal: 20 },
+  drawerLogo: { height: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20 },
+  compactLogo: { justifyContent: 'center', paddingHorizontal: 0 },
+  compactNav: { paddingHorizontal: 8 },
+  compactItem: { height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
+  compactProfile: { padding: 8, borderTopWidth: 1, borderTopColor: colors.border },
+  flyout: { flex: 1, paddingHorizontal: 4 },
+  flyoutTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '600', padding: 8 },
+  flyoutItem: { minHeight: 37, justifyContent: 'center', borderRadius: 6, paddingHorizontal: 9 },
   drawerNav: { flex: 1 },
   drawerNavContent: { paddingHorizontal: spacing.md, gap: 4, paddingVertical: spacing.sm },
   navItem: {

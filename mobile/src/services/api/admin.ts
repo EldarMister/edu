@@ -546,7 +546,7 @@ export interface WaiterOrdersReportItem {
 }
 export interface WaiterOrdersReportResponse {
   waiter: { id: string; name: string }; range: { from: string; to: string }; items: WaiterOrdersReportItem[];
-  summary: { ordersCount: number; dishesCount: number; amount: number; averageServingSeconds: number };
+  summary: { ordersCount: number; dishesCount: number; amount: number; averagePaymentSeconds?: number };
 }
 export function useWaiterOrdersReport(waiterId: string, from: string, to: string) {
   return useQuery({ queryKey: ['admin', 'staff', 'waiter-orders-report', waiterId, from, to], queryFn: () => get<WaiterOrdersReportResponse>(`/admin/staff/waiter-orders-report?waiterId=${encodeURIComponent(waiterId)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`), enabled: Boolean(waiterId && /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)) });

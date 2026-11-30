@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HandTargetModal } from '@/features/hand-control/targets';
 import { useRadioOverlayBlocker } from '@/features/ptt/radioVisibility';
 import { colors, radius } from '@/theme';
-import { anchoredSelectPosition, type SelectAnchor } from '@/utils/anchoredSelect';
+import { anchoredSelectPosition, anchoredSidePosition, type SelectAnchor } from '@/utils/anchoredSelect';
 import { FastPressable } from './FastPressable';
 import { View } from './themed';
 
@@ -14,11 +14,13 @@ type Props = {
   buttonStyle: ViewStyle | (ViewStyle | false | undefined)[];
   width: number;
   height: number;
+  placement?: 'below' | 'right';
+  align?: 'start' | 'end';
   trigger: (open: boolean) => ReactNode;
   children: (close: () => void) => ReactNode;
 };
 
-export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, height, trigger, children }: Props) {
+export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, height, placement = 'below', align = 'start', trigger, children }: Props) {
   const button = useRef<View>(null);
   const popup = useRef<View>(null);
   const dimensions = useWindowDimensions();
@@ -52,12 +54,15 @@ export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, 
     }
   }, [disabled]);
 
-  const position = anchor && anchoredSelectPosition(anchor, viewport, { width, height }, {
+  const safe = {
     top: Platform.OS === 'ios' ? insets.top : 0,
     bottom: Platform.OS === 'ios' ? insets.bottom : 0,
     left: insets.left,
     right: insets.right,
-  });
+  };
+  const position = anchor && (placement === 'right'
+    ? anchoredSidePosition(anchor, viewport, { width, height }, safe)
+    : anchoredSelectPosition(align === 'end' ? { ...anchor, x: anchor.x + anchor.width - Math.max(anchor.width, width) } : anchor, viewport, { width, height }, safe));
 
   return <>
     <FastPressable ref={button} collapsable={false} accessibilityRole="button"

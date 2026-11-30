@@ -6,14 +6,20 @@ import { Alert, Text, TextInput } from '@/components/typography';
 import { BottomSheet } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
-import { Select } from '@/components/Select';
+import { DateField } from '@/components/DateField';
+import { Select, AnchoredSelectScope } from '@/components/Select';
 import { Button, Loading, PillTabs, Toggle } from '@/components/ui';
 import { api, apiError } from '@/lib/api';
+import { financeDay, parseMoney } from '@/features/finance/format';
+import { useCategories } from '@/services/api/waiter';
+import { parseIsoDate } from '@/utils/calendarDate';
 import { useAuth } from '@/store/auth';
 import { ACTION_KEYS, ACTION_LABELS, getDefaultPermissionsByRole, READ_ONLY_SECTION_KEYS, resolvePermissions, SECTION_KEYS, SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
 import { useStaffPositionMutations, useStaffPositions, type PositionRole, type PositionSalary, type StaffPosition } from '@/services/api/positions';
 import { colors, spacing } from '@/theme';
-import type { ActionKey, EmployeePermissions, OwnerOperations, SectionKey } from '@/types';
+import { WarehouseDirectorySearch, WarehouseDirectorySort } from './WarehouseDirectoryTable';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
+import type { ActionKey, EmployeePermissions, OwnerOperations, Role, SectionKey } from '@/types';
 
 const SECTIONS = SECTION_KEYS.filter((key) => key !== 'paymentReconciliation');
 const SECTION_ACTIONS: Partial<Record<SectionKey, ActionKey[]>> = {
@@ -86,54 +92,91 @@ function accessSummary(position: StaffPosition) {
   return parts.join(', ');
 }
 
+const ACCESS_FILTERS = [
+  { value: '', label: 'Все должности' },
+  { value: 'terminal', label: 'Доступ к кассе' },
+  { value: 'admin', label: 'Доступ к админ-панели' },
+  { value: 'production', label: 'Экран приготовления' },
+] as const;
+type AccessFilter = typeof ACCESS_FILTERS[number]['value'];
+const ROLE_DOTS: Record<Role, string> = {
+  OWNER: colors.success, ADMIN: colors.primary, WAITER: colors.primary, KITCHEN: colors.success, BAR: colors.warning,
+};
+
 export function PositionsPanel({ enabled = true }: { enabled?: boolean }) {
-  const positions = useStaffPositions(enabled);
+  const owner = useAuth((state) => state.user?.role === 'OWNER');
+  const { width } = useWindowDimensions();
+  const positions = useStaffPositions(enabled && owner);
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<AccessFilter>('');
+  const [ascending, setAscending] = useState(true);
   const [editing, setEditing] = useState<StaffPosition | 'new' | null>(null);
   const [deleting, setDeleting] = useState<StaffPosition | null>(null);
   const [editingOwner, setEditingOwner] = useState(false);
   if (!enabled) return null;
-  const rows = positions.data ?? [];
-  const term = search.trim().toLocaleLowerCase();
-  return (
-    <View style={styles.group}>
-      <View style={styles.header}>
-        <Button title="Добавить должность" onPress={() => setEditing('new')} />
+  if (!owner) return <Text accessibilityRole="alert" translate>Должностями управляет владелец заведения.</Text>;
+  const saved = positions.data ?? [];
+  const term = search.trim().toLocaleLowerCase('ru');
+  const rows = [
+    { id: 'system:OWNER', name: 'Владелец', role: 'OWNER' as const, position: null },
+    ...saved.map((position) => ({ ...position, position })),
+  ].filter(({ name, role, position }) => {
+    const access = resolvePermissions(role, position?.permissions);
+    return name.toLocaleLowerCase('ru').includes(term) && (!filter || (filter === 'terminal' ? access.terminalAccess
+      : filter === 'admin' ? access.adminAccess : role === 'KITCHEN' || role === 'BAR'));
+  }).sort((left, right) => left.name.localeCompare(right.name, 'ru') * (ascending ? 1 : -1));
+  const wide = width >= 768;
+  return <View style={styles.group}>
+    <WorkspaceHeaderCount count={positions.isSuccess ? rows.length : undefined} />
+    <WorkspaceHeaderActions><Button title="Добавить" size="md" accessibilityLabel="Добавить должность"
+      onPress={() => setEditing('new')} /></WorkspaceHeaderActions>
+    <AnchoredSelectScope>
+      <View style={styles.toolbar}>
+        <WarehouseDirectorySearch label="Поиск должностей" placeholder="Поиск..." value={search} onChange={setSearch} />
+        <Select title="Фильтр должностей" options={[...ACCESS_FILTERS]} value={filter} onChange={setFilter} />
+        {search || filter ? <Button title="Сбросить" size="md" variant="secondary" onPress={() => { setSearch(''); setFilter(''); }} /> : null}
       </View>
-      <TextInput style={styles.input} value={search} onChangeText={setSearch} placeholder="Поиск по названию" placeholderTextColor={colors.textLight} />
-      {positions.isLoading ? <Loading /> : positions.isError ? <Text style={styles.error}>{apiError(positions.error)}</Text> : (
-        <View style={styles.list}>
-          {term === '' || 'владелец'.includes(term) ? <View style={styles.item}>
-            <View style={styles.grow}>
-              <Text style={styles.name} translate>Владелец</Text>
-              <Text style={styles.hint} translate>Полный доступ</Text>
-            </View>
-            <FastPressable style={styles.icon} accessibilityRole="button" accessibilityLabel="Редактировать права владельца"
-              onPress={() => setEditingOwner(true)}>
-              <PwaIcon name="pencil" color={colors.textMuted} size={18} />
-            </FastPressable>
-          </View> : null}
-          {rows.filter(({ name }) => name.toLocaleLowerCase().includes(term)).map((position) => (
-            <View key={position.id} style={styles.item}>
-              <FastPressable style={styles.grow} onPress={() => setEditing(position)}>
-                <Text style={styles.name}>{position.name}</Text>
-                <Text style={styles.hint}>{accessSummary(position) || 'Доступ не назначен'}</Text>
-              </FastPressable>
-              <FastPressable style={styles.icon} accessibilityLabel="Редактировать должность" onPress={() => setEditing(position)}>
-                <PwaIcon name="pencil" color={colors.textMuted} size={18} />
-              </FastPressable>
-              <FastPressable style={styles.icon} accessibilityLabel="Удалить должность" onPress={() => setDeleting(position)}>
-                <PwaIcon name="trash" color={colors.danger} size={18} />
-              </FastPressable>
-            </View>
-          ))}
+    </AnchoredSelectScope>
+    {positions.isPending ? <Loading /> : positions.isError ? <View style={styles.field}>
+      <Text accessibilityRole="alert" style={styles.error}>{apiError(positions.error)}</Text>
+      <Button title="Повторить" size="md" variant="secondary" onPress={() => void positions.refetch()} />
+    </View> : <View style={styles.list}>
+      <View style={[styles.item, styles.columns]}>
+        <View style={styles.grow}><WarehouseDirectorySort name="Название должности" ascending={ascending}
+          onToggle={() => setAscending((value) => !value)} /></View>
+        {wide ? <><Text style={styles.access} translate>Права доступа</Text><Text style={styles.count} translate>Сотрудники</Text></> : null}
+        <View style={styles.actionSpace} />
+      </View>
+      {rows.map(({ id, name, role, position }) => <View key={id} style={styles.item}>
+        <View style={styles.grow}>
+          <FastPressable disabled={!position} onPress={() => setEditing(position)} style={styles.roleName}>
+            <View style={[styles.roleDot, { backgroundColor: ROLE_DOTS[role] }]} />
+            <Text style={styles.name} translate={!position}>{name}</Text>
+          </FastPressable>
+          {!wide ? <Text style={styles.hint} translate>{position ? accessSummary(position) || 'Доступ не назначен' : 'Полный доступ'}</Text> : null}
         </View>
-      )}
-      {editingOwner ? <OwnerOperationsEditor onClose={() => setEditingOwner(false)} /> : null}
-      {editing ? <PositionEditor position={editing === 'new' ? null : editing} onClose={() => setEditing(null)} /> : null}
-      {deleting ? <DeletePosition position={deleting} positions={rows} onClose={() => setDeleting(null)} /> : null}
-    </View>
-  );
+        {wide ? <>
+          <Text style={[styles.hint, styles.access]} translate>{position ? accessSummary(position) || 'Доступ не назначен' : 'Полный доступ'}</Text>
+          <Text style={styles.count}>{position?.employees ?? '—'}</Text>
+        </> : null}
+        <View style={styles.actionSpace}>
+          <FastPressable style={styles.icon} accessibilityRole="button"
+            accessibilityLabel={position ? 'Редактировать должность ' + name : 'Редактировать права владельца'}
+            onPress={() => position ? setEditing(position) : setEditingOwner(true)}>
+            <PwaIcon name="pencil" color={colors.textMuted} size={16} />
+          </FastPressable>
+          {position ? <FastPressable style={styles.icon} accessibilityRole="button" accessibilityLabel={'Удалить должность ' + name}
+            onPress={() => setDeleting(position)}>
+            <PwaIcon name="trash" color={colors.textMuted} size={16} />
+          </FastPressable> : null}
+        </View>
+      </View>)}
+      {!rows.length ? <Text style={styles.empty} translate>Должности не найдены</Text> : null}
+    </View>}
+    {editingOwner ? <OwnerOperationsEditor onClose={() => setEditingOwner(false)} /> : null}
+    {editing ? <PositionEditor position={editing === 'new' ? null : editing} onClose={() => setEditing(null)} /> : null}
+    {deleting ? <DeletePosition position={deleting} positions={saved} onClose={() => setDeleting(null)} /> : null}
+  </View>;
 }
 
 const ownerOperations = [
@@ -203,7 +246,16 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
   const [role, setRole] = useState<PositionRole>(position?.role ?? 'ADMIN');
   const [permissions, setPermissions] = useState(() => initialPermissions(position));
   const [rates, setRates] = useState(() => Object.fromEntries(RATES.map(([key]) =>
-    [key, position?.salary[key] ? String(position.salary[key]) : ''])) as Record<keyof PositionSalary, string>);
+    [key, position?.salary?.[key] ? String(position.salary[key]) : ''])) as Record<keyof PositionSalary, string>);
+  const tomorrow = financeDay(new Date(Date.now() + 86_400_000));
+  const scheduledDay = position?.salaryEffectiveDay && position.salaryEffectiveDay >= tomorrow ? position.salaryEffectiveDay : null;
+  const [effectiveDay, setEffectiveDay] = useState(scheduledDay ?? tomorrow);
+  const initialCategoryRates = () => (position?.categoryRates ?? []).map(({ categoryId, personalPercent, shiftPercent }) => ({
+    categoryId, personalPercent: String(personalPercent ?? ''), shiftPercent: String(shiftPercent ?? ''),
+  }));
+  const [categoryRates, setCategoryRates] = useState(initialCategoryRates);
+  const categoryQuery = useCategories();
+  const categories = categoryQuery.data ?? [];
   const [details, setDetails] = useState(false);
   const [panelKey, setPanelKey] = useState(0);
   const { save } = useStaffPositionMutations();
@@ -219,10 +271,18 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
     const limit = key.endsWith('Percent') ? 100 : 9_999_999_999.99;
     return [key, (!input || /^\d+(\.\d{0,2})?$/.test(input)) && amount <= limit ? amount : null] as const;
   });
-  const validSalary = parsedRates.every(([, amount]) => amount !== null);
+  const parsedCategories = categoryRates.map(({ categoryId, personalPercent, shiftPercent }) => ({
+    categoryId, personalPercent: personalPercent.trim() ? parseMoney(personalPercent) : undefined,
+    shiftPercent: shiftPercent.trim() ? parseMoney(shiftPercent) : undefined,
+  }));
+  const validSalary = parsedRates.every(([, amount]) => amount !== null) && parsedCategories.every((rate) => {
+    const percentages = [rate.personalPercent, rate.shiftPercent].filter((value) => value !== undefined);
+    return percentages.length > 0 && percentages.every((value) => value != null && value >= 0 && value <= 100);
+  });
+  const changesSalary = RATES.some(([key]) => rates[key] !== (position?.salary?.[key] ? String(position.salary[key]) : ''))
+    || JSON.stringify(categoryRates) !== JSON.stringify(initialCategoryRates()) || effectiveDay !== (scheduledDay ?? tomorrow);
   const dirty = name !== (position?.name ?? '') || role !== (position?.role ?? 'ADMIN')
-    || JSON.stringify(permissions) !== JSON.stringify(initialPermissions(position))
-    || RATES.some(([key]) => rates[key] !== (position?.salary[key] ? String(position.salary[key]) : ''));
+    || JSON.stringify(permissions) !== JSON.stringify(initialPermissions(position)) || changesSalary;
 
   const close = () => {
     if (save.isPending) { setPanelKey((current) => current + 1); return; }
@@ -255,19 +315,24 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
   const individualActions = ACTION_KEYS.filter((action) => action !== 'editPermissions' && !TERMINAL_ACTIONS.includes(action)
     && !SECTIONS.some((section) => SECTION_ACTIONS[section]?.includes(action) && (!permissions.sections[section]
       || (permissions.readOnlySections?.includes(section) && SECTION_WRITE_ACTIONS[section]?.includes(action)))));
-  const canSave = !!name.trim() && hasAccess && validSalary;
+  const canSave = !!name.trim() && hasAccess && validSalary && (!changesSalary || effectiveDay >= tomorrow);
 
   return <BottomSheet key={panelKey} visible onClose={close} title={position ? 'Редактирование должности' : 'Добавление должности'}
+    panelStyle={{ maxWidth: 832 }} dismissible={!save.isPending}
     footer={<View style={styles.footer}>
       {save.error ? <Text style={styles.error}>{apiError(save.error)}</Text> : null}
-      {!validSalary ? <Text style={styles.error} translate>Проверьте ставки и проценты (от 0 до 100).</Text> : null}
-      {!hasAccess ? <Text style={styles.hint} translate>Разрешите кассу, раздел админ-панели или экран приготовления.</Text> : null}
+      {!validSalary ? <Text style={styles.error} translate>Укажите ставки от 0 и проценты от 0 до 100.</Text> : null}
+      {!hasAccess ? <Text style={styles.hint} translate>Разрешите хотя бы кассу, один раздел админ-панели или экран приготовления.</Text> : null}
       {position ? <Text style={styles.hint} translate>Сотрудников с этой должностью: {position.employees}</Text> : null}
       <View style={styles.buttons}>
         <Button title="Отмена" variant="secondary" disabled={save.isPending} onPress={close} />
         <Button title="Сохранить" disabled={!canSave} loading={save.isPending} onPress={() => {
           if (!canSave || save.isPending) return;
-          save.mutate({ id: position?.id, name: name.trim(), role, permissions, salary: Object.fromEntries(parsedRates) as PositionSalary }, { onSuccess: onClose });
+          save.mutate({ id: position?.id, name: name.trim(), role, permissions, ...(changesSalary ? {
+            salary: Object.fromEntries(parsedRates) as PositionSalary, salaryEffectiveDay: effectiveDay,
+            categoryRates: parsedCategories.map(({ categoryId, personalPercent, shiftPercent }) =>
+              ({ categoryId, personalPercent: personalPercent ?? undefined, shiftPercent: shiftPercent ?? undefined })),
+          } : {}) }, { onSuccess: onClose });
         }} />
       </View>
     </View>}>
@@ -292,20 +357,50 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
         <View style={styles.field}>
           <Text style={styles.heading} translate>Экран приготовления</Text>
           <Select value={production ? role : 'ADMIN'} options={SCREENS} onChange={setRole} disabled={!!position} title="Экран приготовления" />
-          <Text style={styles.hint} translate>Цех выбирается в карточке сотрудника.</Text>
+          <Text style={styles.hint} translate>Для повара или бармена. Конкретный цех выбирается в карточке сотрудника.</Text>
         </View>
         <View style={styles.field}>
           <Text style={styles.heading} translate>Рабочие смены</Text>
           <PermissionToggle label="Учитывать рабочие смены" checked={permissions.workShiftRequired !== false} onChange={(workShiftRequired) => setPermissions({ ...permissions, workShiftRequired })} />
+          <Text style={styles.hint} translate>Сотрудник начинает смену перед работой. Часы и смены попадают в табель и расчёт зарплаты.</Text>
         </View>
         <View style={styles.field}>
           <Text style={styles.heading} translate>Расчёт зарплаты</Text>
+          <Text style={styles.hint} translate>Выберите один или несколько способов. Расчёт и выплата — в «Финансы → Зарплата».</Text>
           {RATES.map(([key, label]) => <View key={key} style={styles.switchRow}>
             <Text style={styles.switchLabel} translate>{label}</Text>
             <TextInput style={[styles.input, styles.rate]} accessibilityLabel={label} keyboardType="decimal-pad"
               value={rates[key]} onChangeText={(value) => setRates((current) => ({ ...current, [key]: value }))} placeholder="0" placeholderTextColor={colors.textLight} />
           </View>)}
-          <Text style={styles.hint} translate>Ставки складываются и применяются с текущего месяца.</Text>
+          {position?.salaryEffectiveDay ? <Text style={styles.hint} translate>
+            Показанные ставки действуют с {position.salaryEffectiveDay.split('-').reverse().join('.')}.
+          </Text> : null}
+          <Text style={styles.name} translate>Проценты по категориям</Text>
+          {categoryRates.map((row) => <View key={row.categoryId} style={styles.categoryRate}>
+            <Text style={styles.name}>{categories.find(({ id }) => id === row.categoryId)?.name ?? 'Архивная категория'}</Text>
+            {(['personalPercent', 'shiftPercent'] as const).map((key) => <View key={key} style={styles.switchRow}>
+              <Text style={styles.switchLabel} translate>{key === 'personalPercent' ? 'Личный процент' : 'Процент за смену'}</Text>
+              <TextInput style={[styles.input, styles.rate]} keyboardType="decimal-pad" placeholder="Общий"
+                accessibilityLabel={key === 'personalPercent' ? 'Личный процент' : 'Процент за смену'} value={row[key]}
+                editable={!save.isPending} onChangeText={(value) => setCategoryRates((current) =>
+                  current.map((entry) => entry.categoryId === row.categoryId ? { ...entry, [key]: value } : entry))} />
+            </View>)}
+            <Button title="Убрать" size="md" variant="secondary" disabled={save.isPending}
+              onPress={() => setCategoryRates((current) => current.filter(({ categoryId }) => categoryId !== row.categoryId))} />
+          </View>)}
+          <AnchoredSelectScope>
+            <Select title="Добавить категорию" placeholder="Добавить категорию" value="" disabled={!categoryQuery.isSuccess || save.isPending}
+              options={categories.filter(({ id }) => !categoryRates.some(({ categoryId }) => categoryId === id))
+                .map(({ id, name }) => ({ value: id, label: name, translate: false }))}
+              onChange={(categoryId) => setCategoryRates((current) => [...current, { categoryId, personalPercent: '', shiftPercent: '' }])} />
+          </AnchoredSelectScope>
+          {categoryQuery.isError ? <View style={styles.field}>
+            <Text style={styles.error} accessibilityRole="alert" translate>Категории не загрузились.</Text>
+            <Button title="Повторить" variant="secondary" size="md" onPress={() => void categoryQuery.refetch()} />
+          </View> : null}
+          {categoryRates.length > 0 ? <Text style={styles.hint} translate>Пустое поле использует общий процент. Ноль исключает категорию из расчёта.</Text> : null}
+          {changesSalary || scheduledDay ? <DateField label="Начало действия ставок" value={effectiveDay}
+            minimumDate={parseIsoDate(tomorrow) ?? undefined} onChangeText={setEffectiveDay} editable={!save.isPending} /> : null}
         </View>
       </> : null}
       {tab === 'admin' && adminEnabled ? <>
@@ -329,17 +424,20 @@ function DeletePosition({ position, positions, onClose }: { position: StaffPosit
   const { remove } = useStaffPositionMutations();
   const [replacementPositionId, setReplacementPositionId] = useState('');
   const needsReplacement = position.employees > 0;
-  return <BottomSheet visible onClose={onClose} title={`Удалить «${position.name}»?`}
+  return <BottomSheet visible onClose={onClose} title="Удалить должность?" dismissible={!remove.isPending}
     footer={<View style={styles.buttons}>
       <Button title="Отмена" variant="secondary" disabled={remove.isPending} onPress={onClose} />
       <Button title="Удалить" variant="danger" disabled={needsReplacement && !replacementPositionId} loading={remove.isPending}
         onPress={() => remove.mutate({ id: position.id, replacementPositionId: replacementPositionId || undefined }, { onSuccess: onClose })} />
     </View>}>
-    {needsReplacement ? <View style={styles.field}>
-      <Text style={styles.hint} translate>Выберите должность, на которую будут переведены сотрудники.</Text>
+    <Text style={styles.hint} translate>Должность «{position.name}» будет удалена.</Text>
+    {needsReplacement && positions.length === 1 ? <Text style={styles.hint} translate>
+      Создайте другую должность, чтобы перевести сотрудников ({position.employees}).
+    </Text> : needsReplacement ? <View style={styles.field}>
+      <Text style={styles.hint} translate>Выберите новую должность для сотрудников ({position.employees}). Они получат её права и ставки зарплаты.</Text>
       <Select title="Новая должность" placeholder="Выберите должность" value={replacementPositionId} onChange={setReplacementPositionId}
         options={positions.filter(({ id }) => id !== position.id).map(({ id, name }) => ({ value: id, label: name, translate: false }))} />
-    </View> : <Text style={styles.hint} translate>Должность будет удалена из списка.</Text>}
+    </View> : null}
     {remove.error ? <Text style={styles.error}>{apiError(remove.error)}</Text> : null}
   </BottomSheet>;
 }
@@ -347,7 +445,15 @@ function DeletePosition({ position, positions, onClose }: { position: StaffPosit
 const styles = StyleSheet.create({
   group: { gap: spacing.md },
   field: { gap: spacing.sm },
-  header: { alignItems: 'flex-end' },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  columns: { backgroundColor: colors.background, minHeight: 42 },
+  actionSpace: { width: 80, justifyContent: 'flex-end', flexDirection: 'row' },
+  roleName: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  roleDot: { width: 8, height: 8, borderRadius: 4 },
+  access: { flex: 1, color: colors.textSecondary, fontSize: 13 },
+  count: { width: 100, textAlign: 'right', color: colors.textSecondary, fontSize: 13 },
+  empty: { textAlign: 'center', paddingVertical: 32, color: colors.textMuted },
+  categoryRate: { padding: 12, gap: 6, borderWidth: 1, borderColor: colors.border, borderRadius: 8 },
   name: { fontSize: 14, color: colors.textPrimary, fontWeight: '600' },
   heading: { fontSize: 16, color: colors.textPrimary, fontWeight: '600' },
   hint: { color: colors.textMuted, fontSize: 13 },

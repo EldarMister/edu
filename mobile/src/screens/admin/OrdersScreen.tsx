@@ -34,7 +34,7 @@ import { warehouseLocalTime } from '@/utils/warehouseTiming';
 import { OrderDetailsModal } from './OrderDetailsModal';
 import { CancelOrderModal } from './CancelOrderModal';
 import { AdminIcon } from './adminIcons';
-import { ColumnCheckbox, ColumnMenu } from './ColumnPopover';
+import { ColumnCheckbox, ColumnMenu, ReorderableColumnMenu } from './ColumnPopover';
 import { ReportPeriodFilter, reportPeriodRange, type ReportPeriodPreset } from './ReportPeriodFilter';
 import { ToolButton, WorkspaceHeaderActions } from './WorkspaceHeader';
 import { shareWarehouseWorkbook } from './WarehouseWorkbook';
@@ -156,8 +156,7 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
   const columnOptions = readOnly ? AVAILABLE_COLUMNS.filter((key) => key !== 'actions') : AVAILABLE_COLUMNS;
   const defaultColumns = readOnly ? DEFAULT_COLUMNS.filter((key) => key !== 'actions') : DEFAULT_COLUMNS;
   const [savedColumns, saveColumns] = useColumnPreference<OrderColumn>(scope + '-orders-columns', defaultColumns);
-  const columns = columnOptions.filter((key) => savedColumns.includes(key));
-  const visibleColumns = columns.length ? columns : defaultColumns;
+  const visibleColumns = [...new Set([columnOptions[0], ...savedColumns])].filter((key) => columnOptions.includes(key));
   const tableWidth = visibleColumns.reduce((total, key) => total + ORDER_COLUMNS[key].width, 0);
   const available = width - 2 * (width >= 1024 ? spacing.xl : spacing.lg) - 2;
   const scale = tableWidth < available ? available / tableWidth : 1;
@@ -267,13 +266,8 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
   return (
     <>
       <WorkspaceHeaderActions>
-        <ColumnMenu onReset={() => saveColumns(defaultColumns)}>
-          {columnOptions.map((key) => <ColumnCheckbox key={key} checked={visibleColumns.includes(key)}
-            disabled={visibleColumns.length === 1 && visibleColumns.includes(key)}
-            onChange={(checked) => saveColumns(columnOptions.filter((column) => column === key ? checked : visibleColumns.includes(column)))}>
-            {ORDER_COLUMNS[key].label}
-          </ColumnCheckbox>)}
-        </ColumnMenu>
+        <ReorderableColumnMenu columns={visibleColumns} available={columnOptions} defaults={defaultColumns}
+          label={(key) => ORDER_COLUMNS[key].label} onChange={saveColumns} />
         {!readOnly && canAction('exportReports') ? <ToolButton icon={<PwaIcon name="export" size={20} color={colors.primary} />} label="Экспорт"
           disabled={!items.length || !!ordersError} onPress={() => setExportOpen(true)} /> : null}
       </WorkspaceHeaderActions>

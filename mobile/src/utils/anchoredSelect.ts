@@ -22,6 +22,21 @@ export function anchoredSelectPosition(
   return { left, top, width, height };
 }
 
+export function anchoredSidePosition(
+  anchor: SelectAnchor,
+  viewport: { width: number; height: number },
+  desired: { width: number; height: number },
+  insets: { left: number; right: number; top: number; bottom: number },
+) {
+  const left = anchor.x + anchor.width + 8;
+  const topEdge = insets.top + 8;
+  const bottomEdge = viewport.height - insets.bottom - 8;
+  const height = Math.max(1, Math.min(desired.height, bottomEdge - topEdge));
+  const top = Math.max(topEdge, Math.min(anchor.y, bottomEdge - height));
+  const width = Math.max(1, Math.min(desired.width, viewport.width - insets.right - 8 - left));
+  return { top, left, width, height };
+}
+
 export function selectSearchMatches(option: { label: string; searchText?: string }, query: string) {
   const normalized = query.trim().toLocaleLowerCase();
   return !normalized || (option.label + ' ' + (option.searchText ?? '')).toLocaleLowerCase().includes(normalized);

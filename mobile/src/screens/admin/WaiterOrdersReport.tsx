@@ -3,7 +3,6 @@ import React, { useMemo, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { Text } from '@/components/typography';
 import { AnchoredSelectScope, Select } from '@/components/Select';
-import { DateField } from '@/components/DateField';
 import { Button, SegmentTabs } from '@/components/ui';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -14,9 +13,11 @@ import { useNotifications } from '@/store/notifications';
 import { apiError } from '@/lib/api';
 import { colors, spacing } from '@/theme';
 import { displayOrderNumber, money } from '@/utils/format';
-import { warehouseLocalTime, warehouseReportRange, type WarehousePeriod } from '@/utils/warehouseTiming';
+import { warehouseLocalTime } from '@/utils/warehouseTiming';
 import { WarehouseDirectorySearch } from './WarehouseDirectoryTable';
-import { WarehouseMultiSelect } from './WarehouseMultiSelect';
+import { ReorderableColumnMenu } from './ColumnPopover';
+import { ReportPeriodFilter, reportPeriodRange, type ReportPeriodPreset } from './ReportPeriodFilter';
+import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { shareCsv } from './print';
 
 type DishTotal = { name: string; quantity: number; amount: number };
@@ -29,16 +30,9 @@ const COLUMNS: { value: ColumnKey; label: string; width: number }[] = [
   { value: 'quantity', label: 'Кол-во', width: 80 }, { value: 'unitPrice', label: 'Цена', width: 90 },
   { value: 'amount', label: 'Сумма', width: 98 },
 ];
-const optionalColumns = COLUMNS.filter(({ value }) => value !== 'dishName');
-const defaults = optionalColumns.map(({ value }) => value);
+const defaults = COLUMNS.map(({ value }) => value);
 const tabs = [{ key: 'orders', label: 'Позиции заказов' }, { key: 'dishes', label: 'По блюдам' }] as const;
 type ReportTab = typeof tabs[number]['key'];
-const periods: { value: WarehousePeriod; label: string }[] = [
-  { value: 'today', label: 'Сегодня' }, { value: 'yesterday', label: 'Вчера' },
-  { value: 'week', label: 'Последние 7 дней' }, { value: 'month', label: 'Последние 30 дней' },
-  { value: 'currentMonth', label: 'Текущий месяц' }, { value: 'lastMonth', label: 'Прошлый месяц' },
-  { value: 'custom', label: 'Свой период' },
-];
 const reportTime = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Asia/Bishkek', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
 });
@@ -56,15 +50,15 @@ const durationLabel = (seconds: number) => seconds < 60 ? `${seconds} сек` : 
 
 export function WaiterOrdersReport({ staff, staffLoading = false }: { staff: Pick<StaffMember, 'id' | 'name' | 'role'>[]; staffLoading?: boolean }) {
   const today = warehouseLocalTime().date;
-  const [period, setPeriod] = useState<WarehousePeriod>('today');
-  const [customFrom, setCustomFrom] = useState(today);
-  const [customTo, setCustomTo] = useState(today);
-  const { from = today, to = today } = warehouseReportRange(period, new Date(), { from: customFrom, to: customTo });
+  const [period, setPeriod] = useState<ReportPeriodPreset>('today');
+  const [custom, setCustom] = useState({ from: today, to: today });
+  const { dateFrom: from = today, dateTo: to = today } = reportPeriodRange(period, today, custom.from, custom.to);
   const [tab, setTab] = useState<ReportTab>('orders');
   const [search, setSearch] = useState('');
   const [shown, saveColumns] = useColumnPreference('waiter-orders-report', defaults);
   const [sort, setSort] = useState<{ key: ColumnKey; desc: boolean }>({ key: 'orderedAt', desc: true });
-  const columns = COLUMNS.filter(({ value }) => value === 'dishName' || shown.includes(value));
+  const columnKeys = [...new Set<ColumnKey>(['dishName', ...shown])].filter((key) => defaults.includes(key));
+  const columns = columnKeys.map((key) => COLUMNS.find(({ value }) => value === key)!);
   const [waiterId, setWaiterId] = useState('');
   const [exporting, setExporting] = useState(false);
   const { canAction } = usePermissions();
@@ -102,8 +96,8 @@ export function WaiterOrdersReport({ staff, staffLoading = false }: { staff: Pic
     setExporting(true);
     try {
       await shareCsv(`waiter-orders-${data.waiter.name}-${from}-${to}`, [
-        COLUMNS.map(column => column.label),
-        ...visibleRows.map((row) => COLUMNS.map(({ value }) => value === 'unitPrice' || value === 'amount' ? row[value] : rowValue(row, value))),
+        columns.map(column => column.label),
+        ...visibleRows.map((row) => columns.map(({ value }) => value === 'unitPrice' || value === 'amount' ? row[value] : rowValue(row, value))),
       ]);
     } catch (error) { push({ message: apiError(error), type: 'error', at: new Date().toISOString() }); }
     finally { setExporting(false); }
@@ -113,30 +107,31 @@ export function WaiterOrdersReport({ staff, staffLoading = false }: { staff: Pic
   return <View style={styles.panel} accessibilityLabel="Отчёт официанта">
     <View style={[styles.toolbar, { justifyContent: 'flex-end' }]}>
       <AnchoredSelectScope>
-        <Select title="Официант" placeholder="Выберите официанта" searchable disabled={staffLoading || !options.length}
-          value={selectedId} options={options} onChange={setWaiterId} />
-        <Select title="Период отчёта" value={period} options={periods} onChange={setPeriod} />
+        <Select title="Фильтр по сотруднику" placeholder={staffLoading ? "Загрузка…" : "Выберите сотрудника"} searchable disabled={staffLoading || !options.length}
+          value={selectedId} options={options} onChange={setWaiterId} style={{ width: 224, height: 36 }} />
       </AnchoredSelectScope>
+      <ReportPeriodFilter label="Период отчёта" includeAll={false} preset={period} today={today}
+        range={{ dateFrom: from, dateTo: to }} onPreset={setPeriod}
+        onRange={(from, to) => { setCustom({ from, to }); setPeriod('custom'); }} />
     </View>
-    {period === 'custom' && <View style={styles.toolbar}>
-      <DateField value={customFrom} accessibilityLabel="Начало периода" onChangeText={(value) => { setCustomFrom(value); if (value > customTo) setCustomTo(value); }} />
-      <DateField value={customTo} accessibilityLabel="Конец периода" onChangeText={(value) => { setCustomTo(value); if (value < customFrom) setCustomFrom(value); }} />
-    </View>}
     {data && <View style={styles.summary}>
       {[
         ['Сумма по позициям', money(data.summary.amount)], ['Оплачено заказов', data.summary.ordersCount],
         ['Блюд', data.summary.dishesCount],
-        ['Среднее время подачи', data.summary.ordersCount ? durationLabel(data.summary.averageServingSeconds) : '—'],
+        ['Среднее время до оплаты', data.summary.ordersCount && data.summary.averagePaymentSeconds != null ? durationLabel(data.summary.averagePaymentSeconds) : '—'],
       ].map(([label, value]) => <View key={label} style={styles.summaryItem}>
         <Text style={styles.muted} translate>{label}</Text><Text style={styles.label}>{value}</Text>
       </View>)}
     </View>}
+    <WorkspaceHeaderActions>
+      {tab === 'orders' ? <ReorderableColumnMenu columns={columnKeys} available={defaults} defaults={defaults}
+        label={(key) => COLUMNS.find(({ value }) => value === key)?.label ?? key} onChange={saveColumns} /> : null}
+    </WorkspaceHeaderActions>
     <View style={styles.tableFrame}>
       <View style={styles.filters}>
         <SegmentTabs<ReportTab> items={[...tabs]} value={tab} onChange={setTab} />
         {tab === 'orders' && <View style={styles.toolbar}>
           <WarehouseDirectorySearch label="Поиск по заказам" placeholder="Блюдо или № заказа" value={search} onChange={setSearch} />
-          <WarehouseMultiSelect label="Столбцы" value={shown} options={optionalColumns} onChange={saveColumns} />
           {canAction('exportReports') && <Button icon="export" title="Экспорт CSV" size="md" variant="secondary" disabled={!visibleRows.length}
             loading={exporting} onPress={() => void exportReport()} />}
         </View>}

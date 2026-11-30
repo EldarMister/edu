@@ -11,6 +11,13 @@ import { waitForNativePrintReturn } from './nativePrintLifecycle';
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
+export async function printNativeTestReceipt(title: string) {
+  const text = escape(title);
+  const html = '<!doctype html><meta charset="utf-8"><title>' + text
+    + '</title><p style="width:48mm;margin:5mm auto;font:14px sans-serif">EDU POS · ' + text + '</p>';
+  await waitForNativePrintReturn(() => Print.printAsync({ html }));
+}
+
 const imageData = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
 function fiscalQr(value: string | undefined): string {

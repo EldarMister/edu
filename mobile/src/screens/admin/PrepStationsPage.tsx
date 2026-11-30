@@ -14,6 +14,7 @@ import { useAuth } from '@/store/auth';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import type { PrepStationEntry } from '@/types';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { WarehouseDirectorySearch, WarehouseDirectorySort } from './WarehouseDirectoryTable';
 
 type StationStatus = '' | 'active' | 'archived';
@@ -41,6 +42,10 @@ export function PrepStationsPage() {
   )).sort((a, b) => a.label.localeCompare(b.label, 'ru') * (ascending ? 1 : -1));
 
   return <>
+    <WorkspaceHeaderCount count={query.isSuccess ? rows.length : undefined} />
+    {editable ? <WorkspaceHeaderActions>
+      <Button title="Добавить" accessibilityLabel="Добавить станцию" size="md" onPress={() => setEditor('new')} />
+    </WorkspaceHeaderActions> : null}
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {query.isLoading && <AdminLoadingSkeleton />}
       {query.isError && !query.data && <View style={styles.toolbar}>
@@ -50,9 +55,8 @@ export function PrepStationsPage() {
       {query.data && <View style={styles.table}>
         <AnchoredSelectScope>
           <View style={styles.toolbar}>
-            <WarehouseDirectorySearch label="Поиск станций" placeholder={t('Быстрый поиск')} value={search} onChange={setSearch} />
+            <WarehouseDirectorySearch label="Поиск станции" value={search} onChange={setSearch} />
             <Select title="Статус станции" options={STATUS_OPTIONS} value={status} onChange={setStatus} />
-            {editable && <Button title="Добавить" size="md" onPress={() => setEditor('new')} />}
           </View>
         </AnchoredSelectScope>
         <View style={styles.row}>
@@ -64,22 +68,22 @@ export function PrepStationsPage() {
         </View>
         {rows.map(({ station, label }) => <View key={station.id} style={styles.row}>
           {editable ? <FastPressable style={styles.nameCell} accessibilityRole="button"
-            accessibilityLabel={t('Редактировать станцию') + ' ' + label} onPress={() => setEditor(station)}>
+            accessibilityLabel={t('Редактировать станцию') + ': ' + label} onPress={() => setEditor(station)}>
             <Text style={styles.link} numberOfLines={1}>{label}</Text>
           </FastPressable> : <Text style={[styles.nameCell, styles.name]} numberOfLines={1}>{label}</Text>}
           <Text style={[styles.status, styles.muted]} translate>{station.isActive ? 'Активна' : 'В архиве'}</Text>
           {editable && <View style={styles.actions}>
-            <FastPressable accessibilityRole="button" accessibilityLabel={t('Редактировать станцию') + ' ' + label}
+            <FastPressable accessibilityRole="button" accessibilityLabel={t('Редактировать станцию') + ': ' + label}
               onPress={() => setEditor(station)} style={styles.action}>
               <PwaIcon name="pencil" size={16} color={colors.textMuted} />
             </FastPressable>
-            {!station.isBuiltIn && <FastPressable accessibilityRole="button" accessibilityLabel={t('Удалить станцию') + ' ' + label}
+            {!station.isBuiltIn && <FastPressable accessibilityRole="button" accessibilityLabel={t('Удалить станцию') + ': ' + label}
               onPress={() => setDeleting(station)} style={styles.action}>
               <PwaIcon name="trash" size={16} color={colors.danger} />
             </FastPressable>}
           </View>}
         </View>)}
-        {!rows.length && <Text style={[styles.notice, styles.muted]} translate>{needle || status ? 'Станции не найдены' : 'Станций пока нет'}</Text>}
+        {!rows.length && <Text style={[styles.notice, styles.muted]} translate>Станции не найдены</Text>}
       </View>}
     </ScrollView>
     {editable && editor && <StationEditor station={editor === 'new' ? undefined : editor} onClose={() => setEditor(null)} />}
@@ -120,9 +124,12 @@ function StationEditor({ station, onClose }: { station?: PrepStationEntry; onClo
     </View>}>
     <Field label="Название" accessibilityLabel={t('Название станции')} value={name}
       placeholder="Например, «Кухня»" onChangeText={setName} maxLength={80} editable={!saving} />
-    {station && <View style={styles.editorStatus}>
-      <Text style={styles.name} translate>Активна</Text>
-      <Toggle checked={active} onChange={setActive} disabled={saving} accessibilityLabel="Активна" />
+    {station && <View style={styles.statusField}>
+      <Text style={styles.name} translate>Статус</Text>
+      <View style={styles.editorStatus}>
+        <Text style={styles.name} translate>Активна</Text>
+        <Toggle checked={active} onChange={setActive} disabled={saving} accessibilityLabel="Активна" />
+      </View>
     </View>}
     {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
   </BottomSheet>;
@@ -136,7 +143,7 @@ function DeleteStation({ station, onClose }: { station: PrepStationEntry; onClos
   return <BottomSheet visible title="Удалить станцию?" presentation={width >= 768 ? 'dialog' : 'bottom'}
     dismissible={!remove.isPending} onClose={onClose} footer={<View style={styles.footer}>
       <Button title="Отмена" variant="secondary" disabled={remove.isPending} onPress={onClose} />
-      <Button title="Удалить" variant="danger" disabled={!confirmed} loading={remove.isPending} onPress={() => {
+      <Button title={remove.isPending ? "Удаляем…" : "Удалить"} variant="danger" disabled={!confirmed || remove.isPending} onPress={() => {
         if (confirmed && !remove.isPending) remove.mutate({ id: station.id, confirmation }, { onSuccess: onClose });
       }} />
     </View>}>
@@ -158,6 +165,7 @@ const styles = StyleSheet.create({
   name: { fontSize: fontSize.base, color: colors.textPrimary },
   status: { minWidth: 70 },
   muted: { fontSize: fontSize.sm, color: colors.textMuted },
+  statusField: { gap: 4, marginTop: 12 },
   editorStatus: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: spacing.sm },
   actions: { flexDirection: 'row', width: 72 },
   action: { width: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' },

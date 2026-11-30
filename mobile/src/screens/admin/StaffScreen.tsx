@@ -1,3 +1,5 @@
+import { REPORT_PERIODS, ReportPeriodFilter, reportPeriodRange } from './ReportPeriodFilter';
+import { warehouseLocalTime } from '@/utils/warehouseTiming';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, useWindowDimensions, type View as NativeView } from 'react-native';
@@ -22,7 +24,6 @@ import {
   useStaff,
   useStaffMutations,
   type ShiftHistoryFilters,
-  type ShiftHistoryPeriod,
   type ShiftHistoryResponse,
   type ShiftHistoryRow,
   type ShiftReportCategory,
@@ -63,12 +64,7 @@ const STATUS_OPTIONS: { value: StaffStatus; label: string }[] = [
 ];
 const positionKey = (member: StaffMember) => member.positionId ?? member.role;
 
-const HISTORY_PERIOD_OPTIONS: { value: ShiftHistoryPeriod; label: string }[] = [
-  { value: 'today', label: 'Сегодня' },
-  { value: 'week', label: 'Неделя' },
-  { value: 'month', label: 'Месяц' },
-  { value: 'custom', label: 'Произвольный период' },
-];
+const HISTORY_PERIOD_OPTIONS = REPORT_PERIODS.filter(({ value }) => value === 'today' || value === 'week' || value === 'month');
 const HISTORY_ROLE_OPTIONS: { value: Role | ''; label: string }[] = [
   { value: '', label: 'Все роли' },
   { value: 'WAITER', label: 'Официант' },
@@ -370,24 +366,17 @@ function HistoryFilters({
   loading: boolean;
   onRefresh: () => void;
 }) {
+  const today = warehouseLocalTime().date;
   return (
     <View style={styles.historyFilters}>
-      <Select
-        value={filters.period}
-        options={HISTORY_PERIOD_OPTIONS}
-        onChange={(period) => setFilters((current) => ({ ...current, period }))}
-        title="Период"
-      />
-      {filters.period === 'custom' ? (
-        <View style={styles.customDates}>
-          <View style={styles.customDateField}>
-            <DateField label="С даты" value={filters.from ?? ''} onChangeText={(from) => setFilters((current) => ({ ...current, from }))} />
-          </View>
-          <View style={styles.customDateField}>
-            <DateField label="По дату" value={filters.to ?? ''} onChangeText={(to) => setFilters((current) => ({ ...current, to }))} />
-          </View>
-        </View>
-      ) : null}
+      <ReportPeriodFilter preset={filters.period} today={today} label="Период истории смен" presets={HISTORY_PERIOD_OPTIONS}
+        range={reportPeriodRange(filters.period, today, filters.from, filters.to)}
+        onPreset={(period) => {
+          if (period === 'today' || period === 'week' || period === 'month') {
+            setFilters((current) => ({ ...current, period }));
+          }
+        }}
+        onRange={(from, to) => setFilters((current) => ({ ...current, period: 'custom', from, to }))} />
       <Select
         value={filters.employeeId ?? ''}
         options={staffOptions}
@@ -886,8 +875,6 @@ const styles = StyleSheet.create({
   dateArrow: { width: 32, height: 32, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   dateLabel: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary, minWidth: 150, textAlign: 'center' },
   historyFilters: { gap: spacing.sm },
-  customDates: { flexDirection: 'row', gap: spacing.sm },
-  customDateField: { flex: 1, minWidth: 0 },
   refreshBtn: {
     height: 42,
     flexDirection: 'row',

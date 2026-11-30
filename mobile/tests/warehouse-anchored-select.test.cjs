@@ -9,7 +9,7 @@ const loaded = { exports: {} };
 new Function('module', 'exports', ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText)(loaded, loaded.exports);
-const { anchoredSelectPosition: position, selectSearchMatches } = loaded.exports;
+const { anchoredSelectPosition: position, anchoredSidePosition, selectSearchMatches } = loaded.exports;
 const insets = { top: 0, bottom: 0, left: 0, right: 0 };
 
 test('warehouse selector stays attached below its trigger and inside screen edges', () => {
@@ -30,4 +30,10 @@ test('warehouse selector can search labels and barcode metadata without changing
   assert.equal(selectSearchMatches(option, '469013'), true);
   assert.equal(selectSearchMatches(option, 'молоко'), false);
   assert.equal(selectSearchMatches({ label: 'Основной склад' }, ''), true);
+});
+
+test('compact sidebar flyout opens right of the icon and stays above the bottom safe area', () => {
+  const location = anchoredSidePosition({ x: 8, y: 520, width: 40, height: 40 }, { width: 1100, height: 600 },
+    { width: 210, height: 180 }, { ...insets, bottom: 20 });
+  assert.deepEqual(location, { left: 56, top: 392, width: 210, height: 180 });
 });
