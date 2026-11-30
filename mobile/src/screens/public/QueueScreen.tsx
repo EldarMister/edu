@@ -41,6 +41,7 @@ export function QueueScreen() {
   const params = useRoute<RouteProp<RootStackParamList, 'Queue'>>().params ?? {};
   const { width } = useWindowDimensions();
   const tablet = width >= 640;
+  const showStatus = width >= 480;
   const q = useQuery({
     queryKey: ['queue', params.code, params.cafe],
     queryFn: async () => (await axios.get<QueueBoard>(`${API_BASE}/queue`, {
@@ -103,20 +104,21 @@ export function QueueScreen() {
         </View>
       </View>
       <View style={styles.columns}>
-        <QueueColumn board={q.data} orders={q.data.preparing} now={now} side="preparing" tablet={tablet} />
-        <QueueColumn board={q.data} orders={q.data.ready} now={now} side="ready" tablet={tablet} />
+        <QueueColumn board={q.data} orders={q.data.preparing} now={now} side="preparing" tablet={tablet} showStatus={showStatus} />
+        <QueueColumn board={q.data} orders={q.data.ready} now={now} side="ready" tablet={tablet} showStatus={showStatus} />
       </View>
       <Text style={[styles.footer, tablet && styles.footerTablet]} translate>Очередь заказов</Text>
     </View>}
   </SafeAreaView>;
 }
 
-function QueueColumn({ board, orders, now, side, tablet }: {
+function QueueColumn({ board, orders, now, side, tablet, showStatus }: {
   board: QueueBoard;
   orders: QueueOrder[];
   now: number;
   side: 'preparing' | 'ready';
   tablet: boolean;
+  showStatus: boolean;
 }) {
   const ready = side === 'ready';
   return <View style={[styles.column, !ready && styles.columnBorder]}>
@@ -132,7 +134,8 @@ function QueueColumn({ board, orders, now, side, tablet }: {
               <Text numberOfLines={1} style={[styles.time, tablet && styles.timeTablet, highlight && styles.highlightTime]}>
                 {elapsed > 0 ? <>{elapsed} <Text translate>мин</Text></> : <Text translate>сейчас</Text>}
               </Text>
-              <Text numberOfLines={1} style={[styles.status, tablet && styles.statusTablet, highlight && styles.highlightStatus]} translate={!!STATUS[order.status]}>{STATUS[order.status] ?? order.status}</Text>
+              {showStatus ? <Text numberOfLines={1} style={[styles.status, tablet && styles.statusTablet, highlight && styles.highlightStatus]}
+                translate={!!STATUS[order.status]}>{STATUS[order.status] ?? order.status}</Text> : null}
             </View>
             <Text numberOfLines={1} style={[styles.number, tablet && styles.numberTablet, ready && styles.readyNumber, highlight && styles.white]}>{String(board.mode === 'table' ? order.tableNumber : order.orderNumber).padStart(2, '0')}</Text>
           </View>;
@@ -165,12 +168,12 @@ const styles = StyleSheet.create({
   rows: { flexGrow: 1 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, borderBottomWidth: 1, borderBottomColor: colors.border, paddingHorizontal: 24, paddingVertical: 16 },
   rowTablet: { gap: 16, paddingHorizontal: 40, paddingVertical: 20 },
-  rowInfo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: 16, overflow: 'hidden' },
+  rowInfo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 16, overflow: 'hidden' },
   rowInfoTablet: { gap: 24 },
   time: { width: 64, flexShrink: 0, fontSize: 14, fontWeight: '500', fontVariant: ['tabular-nums'], color: colors.textMuted },
   timeTablet: { width: 80, fontSize: 16 },
-  status: { flex: 1, minWidth: 0, fontSize: 16, color: colors.textSecondary },
-  statusTablet: { fontSize: 20 },
+  status: { flex: 1, minWidth: 0, fontSize: 16, height: 23, color: colors.textSecondary },
+  statusTablet: { fontSize: 20, height: 28 },
   number: { flexShrink: 0, color: colors.textPrimary, fontSize: 36, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -1 },
   numberTablet: { fontSize: 60 },
   readyNumber: { color: colors.success },
