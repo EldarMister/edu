@@ -121,6 +121,7 @@
 .orders-search-input {
   width: 100%;
   padding: 0 12px 0 42px;
+  border-radius: 8px; /* same rounding as every other search field */
   font-weight: 400;
 }
 .orders-search-input::-webkit-search-cancel-button { display: none; }

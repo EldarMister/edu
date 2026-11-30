@@ -151,7 +151,7 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
   gap: 8px;
 }
 .poster-workspace :is(.poster-balance-surface, .poster-report-surface, .poster-register-surface, .poster-directory-surface) .poster-search .input {
-  border-radius: 999px;
+  border-radius: 8px;
   height: 32px;
   min-height: 32px;
   font-size: 14px;
