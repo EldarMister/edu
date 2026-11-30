@@ -6,6 +6,7 @@ export type CommissionKind = 'personalPercent' | 'shiftPercent';
 
 export const payrollOrderSelect = {
   id: true, orderNumber: true, closedAt: true, waiterId: true, payrollOpenedById: true, finalAmount: true, refundedAmount: true, deliveryFee: true,
+  serviceChargeAmount: true,
   items: {
     where: { status: { notIn: [OrderItemStatus.cancelled, OrderItemStatus.rejected] } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -34,7 +35,9 @@ export function categoryCommissions(value?: Prisma.JsonValue | Prisma.InputJsonA
 }
 
 export function payrollSale(order: Prisma.OrderGetPayload<{ select: typeof payrollOrderSelect }>) {
-  const amount = netOrderAmount(order);
+  // Like Poster's «% от личных продаж»: commission is on what was sold, not on the delivery fee or service charge.
+  const fees = new Prisma.Decimal(order.deliveryFee ?? 0).add(order.serviceChargeAmount ?? 0);
+  const amount = Prisma.Decimal.max(zero, netOrderAmount(order).sub(fees));
   const categories = new Map<string | null, Prisma.Decimal>();
   const items = order.items ?? [];
   if (amount.gt(0) && items.length && items.some((item) => item.payrollCategoryId)) {

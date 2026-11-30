@@ -166,7 +166,8 @@ export class PurchaseSettlementService {
       const amount = lines.reduce((sum, line) => sum.sub(line.amount), zero);
       if (amount.gt(payable)) throw new BadRequestException('Оплата превышает задолженность по поставке');
       const category = await db.financeCategory.upsert({ where: { cafeId_kind_name: { cafeId, kind: 'expense', name: 'Поставки' } },
-        create: { cafeId, kind: 'expense', name: 'Поставки' }, update: {} });
+        // Stock already reaches the P&L as cost of sales; like Poster, paying the supplier is not an expense there by default.
+        create: { cafeId, kind: 'expense', name: 'Поставки', showInProfitLoss: false }, update: {} });
       const settings = await db.settings.findFirst({ where: { cafeId }, select: { cashShiftsEnabled: true } });
       const paymentIds: string[] = [];
       for (const line of lines) {
