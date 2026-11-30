@@ -412,7 +412,7 @@ function OrderRow({ order, columns, scale, byClose, last, onOpen, onEdit, onCanc
         </View> : text(key, orderPlaceLabel(order, t));
         if (key === 'waiter') return text(key, order.waiter?.name ?? (order.source === 'delivery' ? t('Онлайн-заказ') : 'QR menu'));
         if (key === 'amount') return text(key, money(order.finalAmount), true);
-        if (key === 'payment') return text(key, paymentCell(order));
+        if (key === 'payment') return text(key, paymentCell(order, t));
         if (key === 'comment') return text(key, order.comment || '—');
         if (key === 'status') return <View key={key} style={[styles.tdCell, { width, paddingLeft: 16 }]}>
           <OrderStatusBadges order={order} size="sm" align="start" />

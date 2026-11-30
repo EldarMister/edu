@@ -29,10 +29,6 @@ function terminalWarehouseLinks(user: AuthUser | null) {
       entry.key === 'supplies' || entry.key === 'inventory');
 }
 
-export function canOpenTerminalFunctions(user: AuthUser | null) {
-  return !!user && (user.role !== 'WAITER' || terminalWarehouseLinks(user).length > 0);
-}
-
 /** PWA TerminalFunctionsButton: квадратная кнопка-бургер «Функции» в шапке терминала. */
 export function TerminalFunctionsButton({ open, onOpen }: { open: boolean; onOpen: () => void }) {
   return (

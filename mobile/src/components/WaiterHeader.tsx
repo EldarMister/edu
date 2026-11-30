@@ -8,7 +8,7 @@ import { ConnectionBadge, OfflineNotice } from './ConnectionStatus';
 import { Text } from './typography';
 import { colors, fontSize, spacing } from '@/theme';
 import { useConnectionStatus } from '@/services/socket';
-import { canOpenTerminalFunctions, TerminalFunctionsButton } from '@/screens/waiter/TerminalFunctions';
+import { TerminalFunctionsButton } from '@/screens/waiter/TerminalFunctions';
 
 /**
  * Шапка терминала (PWA WaiterApp header): логотип слева; справа «Функции»
@@ -34,7 +34,7 @@ export function WaiterHeader({ functionsOpen = false, onOpenFunctions, navigatio
           center={navigationTabs}
           right={
             <View style={styles.status}>
-              {canOpenTerminalFunctions(user) && onOpenFunctions ? <TerminalFunctionsButton open={functionsOpen} onOpen={onOpenFunctions} /> : null}
+              {onOpenFunctions ? <TerminalFunctionsButton open={functionsOpen} onOpen={onOpenFunctions} /> : null}
               <ConnectionBadge online />
               {width >= 640 && user?.name ? <Text style={styles.name} numberOfLines={1}>{user.name}</Text> : null}
             </View>
