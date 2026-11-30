@@ -108,7 +108,8 @@ export class RecipeCalculator {
     try {
       for (const part of await this.resolver.expand(ingredient.id, amount, warehouse, { exactStockQuantity })) {
         const balance = await this.balance(part.ingredient, part.warehouse);
-        if (!balance.valuationKnown) result.missing.add(part.ingredient.name);
+        // Poster keeps costing with the last known average once stock runs out; only a never-priced item is unknown.
+        if (!balance.valuationKnown && !balance.avgCost.gt(0)) result.missing.add(part.ingredient.name);
         if (!part.ingredient.isActive) result.inactive.add(part.ingredient.name);
         const cost = part.amount.mul(balance.avgCost);
         result.cost = result.cost.add(cost);
@@ -201,7 +202,11 @@ export class RecipeCalculator {
     const output = totalsByUnit.size === 1 ? { amount: quantity(one[1], one[0]), unit: one[0] }
       : countFallback?.gt(0) ? { amount: quantity(countFallback, 'pcs'), unit: 'pcs' as const }
       : !totalsByUnit.size && hasMeasuredWeight ? { amount: 0, unit: 'g' as const } : null;
-    return { items, value, output };
+    // An exact output needs measured weights for liquids. Poster simply counts 1 ml as 1 g
+    // (fries 140 g + oil 30 ml + sauce 40 g → 212 g); show that as an approximate output meanwhile.
+    const approximateOutput = !output && totalsByUnit.size === 2 && totalsByUnit.has('g') && totalsByUnit.has('ml')
+      ? { amount: quantity(totalsByUnit.get('g')!.add(totalsByUnit.get('ml')!), 'g'), unit: 'g' as const } : null;
+    return { items, value, output, approximateOutput };
   }
 
   async direct(ingredientId: string, amount: Prisma.Decimal, station: string) {

@@ -62,16 +62,23 @@ function sum(rows: Row[], key: string) {
   return rows.reduce((total, row) => total + (typeof row[key] === 'number' ? row[key] : 0), 0);
 }
 
+const numeric = (value: Row[string]) => typeof value === 'number' ? value : 0;
+
+/** Like Poster, a line without a known cost counts with zero cost in the totals, so its profit is its revenue. */
+function knownTotal(rows: Row[], key: string) {
+  if (key !== 'profit') return sum(rows, key);
+  return rows.reduce((total, row) => total + (typeof row.profit === 'number' ? row.profit : numeric(row.revenue) - numeric(row.tax)), 0);
+}
+
 function totalFor(rows: Row[], column: Column) {
   const { key, format } = column;
   if (format === 'date' || format === 'duration' || ['name', 'category', 'waiter'].includes(key)) return null;
   if (key === 'avgCheck') return sum(rows, 'orders') ? sum(rows, 'revenue') / sum(rows, 'orders') : null;
   const rate = rateColumns.find((column) => column === key);
   if (rate) return productSalesMetrics({ quantity: sum(rows, 'quantity'), revenue: sum(rows, 'revenue'),
-    cost: rows.some((row) => row.cost == null) ? null : sum(rows, 'cost'),
-    profit: rows.some((row) => row.profit == null) ? null : sum(rows, 'profit'),
+    cost: knownTotal(rows, 'cost'), profit: knownTotal(rows, 'profit'),
   })[rate];
-  return rows.some((row) => row[key] == null) ? null : sum(rows, key);
+  return rows.length && rows.every((row) => row[key] == null) ? null : knownTotal(rows, key);
 }
 
 function choices(rows: Row[], key: string, label: string, all: string) {
@@ -193,11 +200,11 @@ export function StatisticsReport({ report, data }: { report: Report; data: Stati
       {(showSearch || report === 'payments') && <div className="flex flex-wrap items-center gap-2 px-4 py-4">
         {showSearch && <WorkspaceSearch className="[&_.input]:pl-8 [&_.input]:pr-8" value={search} onChange={setSearch}
           label={t('Быстрый поиск')} placeholder={t('Быстрый поиск')} />}
-        {(report === 'products' || report === 'categories') && <Select className="h-10" ariaLabel={t('Категории')} value={category} onChange={setCategory}
+        {(report === 'products' || report === 'categories') && <Select className="h-9 rounded-lg text-sm" ariaLabel={t('Категории')} value={category} onChange={setCategory}
           options={choices(source, report === 'products' ? 'categoryId' : 'id', report === 'products' ? 'category' : 'name', t('Все категории'))} />}
-        {(report === 'products' || report === 'staff') && <Select className="h-10" ariaLabel={t('Официант')} value={employee} onChange={setEmployee}
+        {(report === 'products' || report === 'staff') && <Select className="h-9 rounded-lg text-sm" ariaLabel={t('Официант')} value={employee} onChange={setEmployee}
           options={choices(source, report === 'products' ? 'waiterId' : 'id', report === 'products' ? 'waiter' : 'name', t('Все сотрудники'))} />}
-        {report === 'payments' && <Select className="h-10" ariaLabel={t('Оплаты')} value={payment} onChange={setPayment}
+        {report === 'payments' && <Select className="h-9 rounded-lg text-sm" ariaLabel={t('Оплаты')} value={payment} onChange={setPayment}
           options={[{ value: '', label: t('Все оплаты') }, ...methods.filter(({ key }) => key !== 'other' || source.some((row) => row.other !== 0))
             .map(({ key, label }) => ({ value: key, label: t(label) }))]} />}
         {(search || category || employee || payment) && <button type="button" className="px-2 text-sm text-primary"

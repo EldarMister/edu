@@ -215,10 +215,11 @@ test('PostgreSQL food cost report reconciles periods, weighted sales, refunds, t
       assert.equal(variantRow.current.cost, null);
       assert.equal(variantRow.catalogKind, 'goods');
       assert.equal(incomplete.current.totals.revenue, 160);
-      assert.equal(incomplete.current.totals.cost, null);
-      assert.equal(incomplete.current.totals.margin, null);
+      // Poster parity: a sale without a known cost counts with zero cost in totals; the position itself stays unknown.
+      assert.equal(incomplete.current.totals.cost, 17.5);
+      assert.notEqual(incomplete.current.totals.margin, null);
       assert.equal(incomplete.ingredients.find((row) => row.id === early.id).previous.purchasePrice, 80);
-      assert.equal((await pnl())['Прибыль после налогообложения'], null);
+      assert.notEqual((await pnl())['Прибыль после налогообложения'], null);
     });
   } finally {
     for (const { id: cafeId } of cafes) {

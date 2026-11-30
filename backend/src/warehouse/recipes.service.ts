@@ -159,7 +159,7 @@ export class RecipesService {
           items: batch.items.map(({ ingredientId, stockWriteoffAmount, lineCost, lineCostForScaling }) => ({ ingredientId, stockWriteoffAmount, lineCost, lineCostForScaling })) } }),
         output: recipeOutput(dto.metadata ?? (ownRecipe ? variant?.recipeMetadata : dish?.recipeMetadata),
           recipe.output, composition, compositionVariantId),
-        compositionOutput: recipe.output,
+        compositionOutput: recipe.output, approximateOutput: recipe.approximateOutput,
         compositionFoodCost: recipeMetrics(null, recipe.value, recipe.items.length > 0).foodCost, compositionMissingCosts: [...recipe.value.missing],
         compositionCostForScaling: recipe.items.length && !recipe.value.missing.size ? Number(recipe.value.cost) : null,
         productionCost: direct ? metrics.foodCost : null, productionMissingCosts: direct ? [...direct.value.missing] : [] };
@@ -189,11 +189,12 @@ export class RecipesService {
         for (const variant of dish.variants.length ? dish.variants : [null]) {
           const { response } = await service.calculateSaved(dish, calculator, variant?.id);
           const { price, foodCost, ingredientCost, packagingCost, foodCostPercent, markupPercent, marginAmount, marginPercent,
-            taxAmount, profit, missingCosts, costKnown, output, warehouseName, stockItem, compositionFoodCost, productionCost } = response;
+            taxAmount, profit, missingCosts, costKnown, output, approximateOutput, warehouseName, stockItem, compositionFoodCost, productionCost } = response;
           rows.push({ dishId: dish.id, dishName: dish.name, categoryId: dish.categoryId, categoryName: dish.category.name,
             isSet: dish.isSet, catalogKind: dish.catalogKind, isActive: dish.isActive, variantId: variant?.id ?? null, variantName: variant?.name ?? null,
             price, foodCost, ingredientCost, packagingCost, foodCostPercent, markupPercent, marginAmount, marginPercent, taxAmount,
-            profit, missingCosts, costKnown, output, warehouseName, stockItem, compositionFoodCost, productionCost });
+            profit, missingCosts, costKnown, output, approximateOutput: output ? null : approximateOutput ?? null,
+            warehouseName, stockItem, compositionFoodCost, productionCost });
         }
       }
       return { rows, total, offset, limit };
@@ -283,7 +284,7 @@ export class RecipesService {
     return { value, response: {
       ...metrics, price: Number(price), dishId: dish.id, dishName: dish.name, items: composition.items, version: dish.recipeVersion,
       metadata: metadata ?? {}, output: recipeOutput(metadata, composition.output, recipeRows, compositionVariantId),
-      compositionOutput: composition.output,
+      compositionOutput: composition.output, approximateOutput: composition.approximateOutput,
       stockIngredientId: directId, stockAmount: Number(directAmount), stockItem: direct?.stockItem ?? null,
       variants: dish.variants.map(({ id, name, stockIngredientId, stockAmount }) => ({ id, name, stockIngredientId, stockAmount: Number(stockAmount) })),
       components, warehouseName: direct?.stockItem?.warehouseName ?? calculator.stationWarehouseName(station),

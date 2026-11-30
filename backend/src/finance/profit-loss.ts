@@ -15,7 +15,7 @@ export async function readProfitLoss(db: Prisma.TransactionClient, cafeId: strin
     db.$queryRaw<{ source: string; value: Prisma.Decimal | null }[]>`
       SELECT CASE WHEN m.source_type = 'writeoff' AND (r.expense OR d.reason = ANY(s.expense_writeoff_reasons))
                   THEN 'expense' ELSE m.source_type::text END AS source,
-             CASE WHEN BOOL_AND(m.cost_known) THEN SUM(-m.change * m.cost_at_moment) END AS value
+             SUM(CASE WHEN m.cost_known THEN -m.change * m.cost_at_moment ELSE 0 END) AS value
       FROM stock_movements m LEFT JOIN warehouse_documents d ON d.cafe_id = m.cafe_id AND d.id = m.source_id
       LEFT JOIN writeoff_reasons r ON r.cafe_id = d.cafe_id AND r.id = d.writeoff_reason_id
       LEFT JOIN settings s ON s.cafe_id = m.cafe_id
@@ -62,17 +62,20 @@ export async function readProfitLoss(db: Prisma.TransactionClient, cafeId: strin
         taxes.set(label, (taxes.get(label) ?? 0) + amount);
         taxByRate.delete(rate.taxId);
       }
-      if (!lines.length && payable > 0) { itemSales += payable; itemCost = null; }
+      // Like Poster, a sale without a known cost (no recipe, no stock link) counts with zero cost,
+      // so the P&L keeps showing numbers instead of blanking out the whole period.
+      if (!lines.length && payable > 0) itemSales += payable;
       for (const line of lines) {
         itemSales += line.revenue;
-        if (line.quantity || line.revenue || line.cost) itemCost = plus(itemCost, line.cost);
+        if (line.quantity || line.revenue || line.cost) itemCost = plus(itemCost, line.cost ?? 0);
       }
     }
     if (checks.length < 2000) break;
   }
   let inventory: Amount = 0, writeoffs: Amount = 0, writtenOffToExpenses: Amount = 0;
   for (const group of stock) {
-    const value = group.value?.toNumber() ?? null;
+    // A movement with an unknown cost counts as zero, as in Poster.
+    const value = group.value?.toNumber() ?? 0;
     if (group.source === 'inventory') inventory = value;
     else if (group.source === 'expense') writtenOffToExpenses = value;
     else writeoffs = value;

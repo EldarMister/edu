@@ -42,12 +42,16 @@ const money = (value: number) => fixed(value, 2);
 const addKnown = (left: number | null, right: number | null) => left == null || right == null ? null : left + right;
 const nullableMoney = (value: number | null) => value == null ? null : money(value);
 
-function addTotals(total: Totals, line: Totals) {
+/**
+ * A position keeps an unknown cost as unknown. Report and day totals follow Poster instead:
+ * a line without a known cost counts with zero cost, so one dish without a recipe does not blank the whole report.
+ */
+function addTotals(total: Totals, line: Totals, unknownAsZero = false) {
   total.quantity += line.quantity;
   total.gross += line.gross;
   total.revenue += line.revenue;
-  total.cost = addKnown(total.cost, line.cost);
-  total.tax = addKnown(total.tax, line.tax);
+  total.cost = unknownAsZero ? (total.cost ?? 0) + (line.cost ?? 0) : addKnown(total.cost, line.cost);
+  total.tax = unknownAsZero ? (total.tax ?? 0) + (line.tax ?? 0) : addKnown(total.tax, line.tax);
 }
 
 function asMetric(totals: Totals) {
@@ -203,8 +207,8 @@ export async function readFoodCostReport(db: Prisma.TransactionClient, input: Re
       const positionDay = position.days.get(date) ?? emptyTotals();
       addTotals(position[period], amounts);
       addTotals(positionDay, amounts);
-      addTotals(totals[period], amounts);
-      addTotals(day, amounts);
+      addTotals(totals[period], amounts, true);
+      addTotals(day, amounts, true);
       position.days.set(date, positionDay);
       positions.set(key, position);
       const byLine = line.costOrigin ? routes.get(line.costOrigin) : null;

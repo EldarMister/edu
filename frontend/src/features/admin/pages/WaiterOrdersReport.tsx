@@ -180,9 +180,9 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
           <Select
             ariaLabel="Фильтр по сотруднику" value={selectedWaiterId} onChange={setWaiterId} options={waiterOptions}
             searchable placeholder={staffLoading ? 'Загрузка…' : 'Выберите сотрудника'}
-            disabled={staffLoading} className="min-h-10 w-56 max-w-full"
+            disabled={staffLoading} className="h-9 w-56 max-w-full rounded-lg text-sm"
           />
-          <div className="[&_.report-period-trigger]:min-h-10 [&_.report-period-trigger]:rounded-lg">
+          <div className="[&_.report-period-trigger]:min-h-9">
             <ReportPeriodFilter label="Период отчёта" includeAll={false}
               preset={period} today={today} range={{ dateFrom: from, dateTo: to }}
               onPreset={setPeriod} onRange={(dateFrom, dateTo) => {

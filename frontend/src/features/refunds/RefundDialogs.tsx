@@ -36,6 +36,14 @@ function ConfirmationFields({ fiscal, monetary, hasItems, value, onChange, disab
           checked={value.restockGoods ?? false} onChange={(event) => onChange({ ...value, restockGoods: event.target.checked })} />
         {t('Вернуть на склад пригодные к продаже товары')}
       </label>}
+      {hasItems && <label className="flex items-start gap-2">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+          checked={value.restockIngredients ?? false} onChange={(event) => onChange({ ...value, restockIngredients: event.target.checked })} />
+        <span>
+          {t('Вернуть на склад и ингредиенты блюд')}
+          <span className="block text-text-muted">{t('Если блюдо не готовили или его не съели: склад вернётся как до продажи, по себестоимости момента продажи.')}</span>
+        </span>
+      </label>}
     </fieldset>
   );
 }

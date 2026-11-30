@@ -4,9 +4,9 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 40px;
+  min-height: 36px;
   padding: 0 10px;
-  border-radius: 5px;
+  border-radius: 8px;
   color: rgb(var(--edu-link));
   font-size: 14px;
   font-weight: 400;

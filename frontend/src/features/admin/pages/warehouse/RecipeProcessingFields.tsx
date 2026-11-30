@@ -1,6 +1,14 @@
 import { useState } from 'react';
+import { Select } from '@/components/Select';
 import { PROCESSING_METHODS, type Ingredient, type ProcessingBasis, type ProcessingMethod, type ProcessingStage, type RecipeRowInput } from './api';
 import { MAX_PROCESSING_STAGES, MIN_STAGE_LOSS, displayedProcessingStages, recipeQuantity } from './recipe-draft-values';
+
+const methodOptions = PROCESSING_METHODS.map(({ value, label }) => ({ value, label }));
+const basisOptions = [
+  { value: 'gross', label: 'Расчёт от брутто' },
+  { value: 'net', label: 'Расчёт от нетто' },
+  { value: 'manual', label: 'Брутто и нетто вручную' },
+];
 
 export function recipeProcessingLabel(item: Pick<RecipeRowInput, 'processingStages' | 'processingMethod' | 'lossPercent'>) {
   const stages = displayedProcessingStages(item);
@@ -45,12 +53,12 @@ export function RecipeProcessingFields({ label, basis, stages, gross, unit, defa
       input = output;
       return <div key={index} className="space-y-1">
         <div className="flex items-center gap-1">
-          <select aria-label={`${label}, этап ${index + 1}`} value={stage.method} disabled={disabled}
-            className="input h-9 min-w-0 flex-1 px-1"
-            onChange={(event) => onStages(stages.map((item, position) => position === index
-              ? selectStage(event.target.value as ProcessingMethod) : item))}>
-            {PROCESSING_METHODS.map(({ value, label: name }) => <option key={value} value={value}>{name}</option>)}
-          </select>
+          <div className="min-w-0 flex-1">
+            <Select ariaLabel={`${label}, этап ${index + 1}`} value={stage.method} disabled={disabled} className="h-9 w-full"
+              options={methodOptions}
+              onChange={(value) => onStages(stages.map((item, position) => position === index
+                ? selectStage(value as ProcessingMethod) : item))} />
+          </div>
           <StagePercent stage={stage} label={`${label}, потери этапа ${index + 1}, %`} disabled={disabled}
             onChange={(lossPercent) => onStages(stages.map((item, position) => position === index ? { ...item, lossPercent } : item))} />
           <button type="button" className="btn-ghost h-9 shrink-0 px-1 text-danger" disabled={disabled}
@@ -59,18 +67,12 @@ export function RecipeProcessingFields({ label, basis, stages, gross, unit, defa
         {previous > 0 && output >= 0 && <p className="text-xs text-text-muted">{recipeQuantity(previous, unit)} → {recipeQuantity(output, unit)}</p>}
       </div>;
     })}
-    {stages.length < MAX_PROCESSING_STAGES && <select aria-label={stages.length ? `${label}, добавить этап` : label}
-      className="input h-9 w-full min-w-0 px-2 text-sm" disabled={disabled} value=""
-      onChange={(event) => { if (event.target.value) onStages([...stages, selectStage(event.target.value as ProcessingMethod)]); }}>
-      <option value="">{stages.length ? 'Добавить этап…' : 'Без обработки'}</option>
-      {PROCESSING_METHODS.map(({ value, label: name }) => <option key={value} value={value}>{name}</option>)}
-    </select>}
+    {stages.length < MAX_PROCESSING_STAGES && <Select ariaLabel={stages.length ? `${label}, добавить этап` : label}
+      className="h-9 w-full" disabled={disabled} value="" placeholder={stages.length ? 'Добавить этап…' : 'Без обработки'}
+      options={methodOptions}
+      onChange={(value) => { if (value) onStages([...stages, selectStage(value as ProcessingMethod)]); }} />}
     {stages.length > 0 && <p className="text-xs text-text-muted">Потери, %. Отрицательное значение увеличивает вес.</p>}
-    <select aria-label={`Основа расчёта: ${label}`} className="w-full bg-transparent text-xs text-text-secondary"
-      value={basis} disabled={disabled} onChange={(event) => onBasis(event.target.value as ProcessingBasis)}>
-      <option value="gross">Расчёт от брутто</option>
-      <option value="net">Расчёт от нетто</option>
-      <option value="manual">Брутто и нетто вручную</option>
-    </select>
+    <Select ariaLabel={`Основа расчёта: ${label}`} className="h-9 w-full" value={basis} disabled={disabled}
+      options={basisOptions} onChange={(value) => onBasis(value as ProcessingBasis)} />
   </div>;
 }

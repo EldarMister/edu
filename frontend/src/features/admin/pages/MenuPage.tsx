@@ -535,14 +535,15 @@ function recipeMetric(rows: MenuCostRow[] | undefined, metric: 'foodCost' | 'mar
 }
 function dishOutput(dish: AdminDish, costs?: MenuCostRow[]) {
   if (costs?.length) {
-    const outputs = costs.flatMap(({ output }) => output ? [output] : []);
+    const approximate = costs.some(({ output, approximateOutput }) => !output && approximateOutput);
+    const outputs = costs.flatMap(({ output, approximateOutput }) => { const value = output ?? approximateOutput; return value ? [value] : []; });
     if (!outputs.length) return '—';
     const units = new Set(outputs.map(({ unit }) => normalizeUnitLabel(unit)));
     if (units.size > 1 || outputs.length !== costs.length) return 'По вариантам';
     const amounts = outputs.map(({ amount }) => amount);
     const min = Math.min(...amounts);
     const max = Math.max(...amounts);
-    return min === max ? menuOutputLabel(outputs[0])
+    return min === max ? menuOutputLabel(outputs[0], approximate)
       : `${balanceQuantity(min, normalizeUnitLabel(outputs[0].unit), undefined, false)} – ${menuOutputLabel({ amount: max, unit: outputs[0].unit })}`;
   }
   if (dish.variants.length) return 'По вариантам';

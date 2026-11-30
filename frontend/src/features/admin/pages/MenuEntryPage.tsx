@@ -820,7 +820,10 @@ function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onC
   return <>
     <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
       <span>Выход порции <strong className="tabular-nums">{output
-        ? recipeQuantity(output.amount, normalizeUnitLabel(output.unit)) : pending ? 'Расчёт…' : 'Не рассчитан'}</strong></span>
+        ? recipeQuantity(output.amount, normalizeUnitLabel(output.unit))
+        : preview?.approximateOutput ? '≈ ' + recipeQuantity(preview.approximateOutput.amount, normalizeUnitLabel(preview.approximateOutput.unit))
+        : pending ? 'Расчёт…' : 'Не рассчитан'}</strong></span>
+      {!output && preview?.approximateOutput && <span className="text-xs text-text-muted">1 мл считается как 1 г — уточните выход для точности</span>}
       {manual && <span className="text-xs text-text-muted">Указан вручную{calculated &&
         ` · По составу ${recipeQuantity(calculated.amount, unitLabel(calculated.unit))}`}</span>}
       {editable && <button type="button" className="text-sm text-primary hover:underline" onClick={() => {

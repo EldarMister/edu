@@ -56,8 +56,8 @@ export function CashHandoverPage() {
     <SlidingTabs label="Вид отчёта" pressed
       items={[{ key: 'employees', label: 'По сотрудникам' }, { key: 'days', label: 'По дням приёма' }] as const}
       value={byReceiptDate ? 'days' : 'employees'} onChange={(key) => setByReceiptDate(key === 'days')}
-      className="flex w-max flex-wrap gap-2" pillClassName="rounded-xl bg-primary"
-      itemClassName={(active) => `inline-flex h-10 items-center rounded-xl border px-4 text-[14px] font-medium motion-safe:transition-colors ${
+      className="flex w-max flex-wrap gap-2" pillClassName="rounded-lg bg-primary"
+      itemClassName={(active) => `inline-flex h-9 items-center rounded-lg border px-4 text-[14px] font-medium motion-safe:transition-colors ${
         active ? 'border-transparent text-white' : 'border-border text-text-primary hover:bg-background'}`} />
     {byReceiptDate ? <FinanceRegister key="cash-handover-daily" title="Поступления наличных по дням" filters={filters}
       empty="За этот период сдачу наличных не проводили"

@@ -46,6 +46,8 @@ export interface RecipePreview {
   stockItem: { id: string; name: string; unit: UnitCode; amount: number; warehouseName: string; kind: string } | null;
   output: { amount: number; unit: UnitCode } | null;
   compositionOutput?: { amount: number; unit: UnitCode } | null;
+  /** Poster-style output (1 ml = 1 g) while liquids have no measured weight. */
+  approximateOutput?: { amount: number; unit: UnitCode } | null;
   accountingConfigured: boolean;
   foodCost: number | null;
   compositionFoodCost: number | null;

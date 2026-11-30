@@ -230,19 +230,23 @@ export class IngredientStockService {
   async restockPaidGoods(
     tx: Prisma.TransactionClient, orderId: string, refundId: string,
     lines: { item: { id: string; stockSourceLineId: string | null }; quantity: number }[], reason: string,
+    includeRecipes = false,
   ) {
     // Keep each refund movement distinct while pointing it to the original sale line.
     const items = lines.map(({ item, quantity }) => ({
       id: refundId + ':' + item.id, sourceLineId: item.stockSourceLineId ?? item.id, quantity,
     }));
-    await this.restoreDishSale(tx, orderId, items, reason, true);
+    // includeRecipes: also return the ingredients of recipe dishes at their sale cost, like deleting a check in Poster.
+    await this.restoreDishSale(tx, orderId, items, reason, !includeRecipes, includeRecipes);
     return !!await tx.stockMovement.findFirst({
       where: { sourceType: 'order', sourceId: orderId, type: 'return', orderItemId: { startsWith: refundId + ':' } },
       select: { id: true },
     });
   }
 
-  async restoreDishSale(tx: Prisma.TransactionClient, orderId: string, lines: OrderLine[], reason?: string, paidGoodsOnly = false) {
+  async restoreDishSale(
+    tx: Prisma.TransactionClient, orderId: string, lines: OrderLine[], reason?: string, paidGoodsOnly = false, restockAll = false,
+  ) {
     await this.lockOrderStock(tx, orderId);
     const sourceIds = [...new Set(lines.flatMap((line) => [line.sourceLineId, line.stockSourceLineId, line.id].filter((id): id is string => !!id)))];
     if (!sourceIds.length) return [];
@@ -326,7 +330,8 @@ export class IngredientStockService {
         const mixed = mixedSales.get(key);
         if (paidGoodsOnly && !direct && !mixed) continue;
         const unstarted = status === 'new' || status === 'accepted';
-        const restorable = paidGoodsOnly || unstarted || (direct && (line.prepStation ?? original?.prepStation) === 'none' && status === 'ready');
+        const restorable = paidGoodsOnly || restockAll || unstarted
+          || (direct && (line.prepStation ?? original?.prepStation) === 'none' && status === 'ready');
         const eventKey = movementKey(line.id, sale);
         if (sale.saleCycle !== latestCycle || recorded.has(eventKey)) continue;
         const quantity = sale.saleQuantity ?? line.sourceLineQuantity ?? original?.quantity ?? line.quantity;
@@ -356,7 +361,9 @@ export class IngredientStockService {
           continue;
         }
         plan.push({ ingredient: sale.ingredient, warehouse: sale.warehouse, lineId: line.id, quantity: line.quantity, cycle: sale.saleCycle,
-          sourceLineId: sourceId, change, cost: sale.costAtMoment, costKnown: sale.costKnown, comment: paidGoodsOnly ? 'Возврат оплаченного товара: ' + reason : 'Возврат до начала приготовления',
+          sourceLineId: sourceId, change, cost: sale.costAtMoment, costKnown: sale.costKnown,
+          comment: paidGoodsOnly ? 'Возврат оплаченного товара: ' + reason
+            : restockAll ? 'Возврат оплаченного заказа со склада: ' + reason : 'Возврат до начала приготовления',
           snapshot: slice ? { ...(sale.recipeSnapshot as Prisma.InputJsonObject), pieceReturn: slice }
             : mixed ? { ...(sale.recipeSnapshot as Prisma.InputJsonObject), restockedDirectGoods: true }
             : sale.recipeSnapshot as Prisma.InputJsonValue ?? undefined });

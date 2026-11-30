@@ -22,14 +22,14 @@ export function MenuCategoryWorkspace() {
     && (categoryType === 'ingredients' || editor?.type === 'ingredientCategory');
   return <>
     {!editor && <div className="mb-4 flex flex-wrap items-center gap-2">
-      <WorkspaceSearch className="min-w-28 !w-auto flex-1 sm:!w-60 sm:flex-none [&>.input]:h-10"
+      <WorkspaceSearch className="min-w-28 !w-auto flex-1 sm:!w-60 sm:flex-none [&>.input]:h-9"
         label="Поиск категорий" value={search} onChange={(value) => update({ search: value })} />
       {canViewIngredients && <SlidingTabs label="Типы категорий" pressed
         items={[{ key: 'menu', label: 'Товары и блюда' }, { key: 'ingredients', label: 'Ингредиенты' }] as const}
         value={showIngredients ? 'ingredients' : 'menu'}
         onChange={(categoryType) => update({ categoryType, search: '', sort: 'asc' })}
-        className="flex flex-wrap gap-2" pillClassName="rounded-xl bg-primary"
-        itemClassName={(active) => `inline-flex h-10 items-center justify-center rounded-xl border px-4 text-[14px] font-medium motion-safe:transition-colors max-sm:px-2 max-sm:text-xs ${active
+        className="flex flex-wrap gap-2" pillClassName="rounded-lg bg-primary"
+        itemClassName={(active) => `inline-flex h-9 items-center justify-center rounded-lg border px-4 text-[14px] font-medium motion-safe:transition-colors max-sm:px-2 max-sm:text-xs ${active
           ? 'border-transparent text-white' : 'border-border text-text-primary hover:bg-background'}`} />}
     </div>}
     {showIngredients ? <IngredientCategoriesPage search={search} /> : <MenuCategoriesPage search={search} clearSearch={() => update({ search: '' })} />}

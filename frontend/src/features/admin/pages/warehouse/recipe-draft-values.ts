@@ -29,7 +29,11 @@ export function validProcessingStages(stages: readonly ProcessingStage[]) {
 }
 
 export function processingQuantities(gross: number, net: number, basis: ProcessingBasis, retention: number) {
-  if (basis === 'net' && retention > 0) return { amount: Number((net / retention).toFixed(6)), netAmount: net };
+  if (basis === 'net' && retention > 0) {
+    const gross = net / retention;
+    // Same precision as Poster shows: 14.117647 g → 14.118 g; small kg/l values keep their grams.
+    return { amount: Number(gross.toFixed(Math.abs(gross) >= 1 ? 3 : 6)), netAmount: net };
+  }
   if (basis === 'gross') return { amount: gross, netAmount: Number((gross * retention).toFixed(6)) };
   return { amount: gross, netAmount: net };
 }

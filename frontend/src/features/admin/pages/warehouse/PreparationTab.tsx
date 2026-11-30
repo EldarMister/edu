@@ -182,7 +182,8 @@ const blankRow = (): RecipeDraft => ({
   processingMethod: '',
 });
 const unitFactor = (unit: UnitCode) => (unit === 'kg' || unit === 'l' ? 1000 : 1);
-const recipeWeight = (amount: number) => String(Number(amount.toFixed(6)));
+// 14.117647 g reads as 14.118 g (stock keeps 0.001 g anyway); small kg/l values keep their grams.
+const recipeWeight = (amount: number) => String(Number(amount.toFixed(Math.abs(amount) >= 1 ? 3 : 6)));
 
 function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: PreparationCard; copy?: boolean; warehouseId?: string; onClose: () => void }) {
   const formId = useId();

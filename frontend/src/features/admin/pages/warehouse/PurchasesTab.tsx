@@ -475,6 +475,7 @@ function PurchaseForm({
           {editable ? (
             <DocumentProductPicker
               label="Поставщик"
+              placeholder="Выберите поставщика…"
               value={supplier.id}
               options={supplierOptions}
               fallbackName={supplier.name}
@@ -693,6 +694,7 @@ function PurchaseForm({
                           step="any"
                           inputMode="decimal"
                           aria-label={`Количество ${item?.name ?? 'продукта'}`}
+                          onFocus={(event) => event.currentTarget.select()}
                           aria-invalid={!!issues?.quantity || undefined}
                           aria-describedby={issues?.quantity ? `${errorId}-quantity` : undefined}
                           value={row.quantity}

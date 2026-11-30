@@ -147,19 +147,19 @@ export function AuditPage() {
             }} />
         </Field>
         <Field label={tr('Сотрудник')}>
-          <Select ariaLabel={tr('Сотрудник')} className="h-10 w-full sm:w-56" searchable value={userId}
+          <Select ariaLabel={tr('Сотрудник')} className="h-9 w-full rounded-lg text-sm sm:w-56" searchable value={userId}
             onChange={resetTo1(setUserId)}
             options={[{ value: '', label: tr('Все сотрудники') },
               ...(filtersQ.data?.users ?? []).map((u) => ({ value: u.id, label: u.name }))]} />
         </Field>
         <Field label={tr('Тип действия')}>
-          <Select ariaLabel={tr('Тип действия')} className="h-10 w-full sm:w-72" searchable value={actionType}
+          <Select ariaLabel={tr('Тип действия')} className="h-9 w-full rounded-lg text-sm sm:w-72" searchable value={actionType}
             onChange={resetTo1(setActionType)}
             options={[{ value: '', label: tr('Все действия') },
               ...(filtersQ.data?.actionTypes ?? []).map((a) => ({ value: a, label: tr(ACTION_LABELS[a] ?? a) }))]} />
         </Field>
         {hasFilters && (
-          <button className="btn-secondary btn-md h-10" onClick={clearFilters}>
+          <button className="btn-secondary btn-md h-9 rounded-lg" onClick={clearFilters}>
             {tr('Сбросить')}
           </button>
         )}
