@@ -15,6 +15,24 @@ const monthLabel = new Intl.DateTimeFormat('ru-RU', { month: 'long', timeZone: '
 const upperFirst = (value: string) => value.slice(0, 1).toLocaleUpperCase('ru') + value.slice(1);
 const totalKey = 'total';
 
+export function orderCashFlowMonths(periods: FlowPeriod[], savedKeys: string[]) {
+  const months = new Map(periods.filter(({ key }) => key !== totalKey).map((period) => [period.key, period]));
+  return Array.from(new Set([...savedKeys, ...months.keys()])).flatMap((key) => {
+    const month = months.get(key);
+    return month ? [month] : [];
+  });
+}
+
+export function moveCashFlowMonth(months: FlowPeriod[], savedKeys: string[], index: number, offset: -1 | 1) {
+  const keys = months.map(({ key }) => key);
+  const target = index + offset;
+  if (target < 0 || target >= keys.length || index < 0 || index >= keys.length) return savedKeys;
+  const [key] = keys.splice(index, 1);
+  keys.splice(target, 0, key);
+  const currentMonths = new Set(keys);
+  return [...keys, ...savedKeys.filter((saved) => !currentMonths.has(saved))];
+}
+
 export function buildCashFlowTable(flow: CashFlow, accounts: FinanceAccount[], categories: FinanceCategory[], entries: FinanceEntry[],
   from: string, to: string) {
   const byAccount = new Map(accounts.map((account) => [account.id, account]));

@@ -18,11 +18,11 @@ import { WarehouseProductionTab } from './WarehouseProductionTab';
 import { WarehouseProcessingTab } from './WarehouseProcessingTab';
 import { WarehouseSuppliesTab } from './WarehouseSuppliesTab';
 
-export function WarehouseScreen({ view = 'balances' }: { view?: WarehouseView }) {
-  return <AnchoredSelectScope><WarehouseContent view={view} /></AnchoredSelectScope>;
+export function WarehouseScreen({ view = 'balances', initialPurchaseId }: { view?: WarehouseView; initialPurchaseId?: string }) {
+  return <AnchoredSelectScope><WarehouseContent view={view} initialPurchaseId={initialPurchaseId} /></AnchoredSelectScope>;
 }
 
-function WarehouseContent({ view }: { view: WarehouseView }) {
+function WarehouseContent({ view, initialPurchaseId }: { view: WarehouseView; initialPurchaseId?: string }) {
   const [warehousesByView, setWarehousesByView] = useState<Partial<Record<WarehouseView, string>>>({});
   const locationsQuery = useWarehouseLocations();
   const locations = locationsQuery.data?.locations ?? [];
@@ -55,7 +55,8 @@ function WarehouseContent({ view }: { view: WarehouseView }) {
     case 'locations': content = <WarehouseLocationsPage data={locationsQuery.data} />; break;
     case 'balances': content = <WarehouseBalances warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
       onResetWarehouse={() => setWarehouse('')} />; break;
-    case 'supplies': content = <WarehouseSuppliesTab warehouseId={warehouseId} warehouseFilter={warehouseFilter}
+    case 'supplies': content = <WarehouseSuppliesTab key={initialPurchaseId} initialPurchaseId={initialPurchaseId}
+      warehouseId={warehouseId} warehouseFilter={warehouseFilter}
       defaultWarehouse={currentWarehouse ?? commonWarehouse} locationName={locationName} onResetWarehouse={() => setWarehouse('')} />; break;
     case 'transfers': content = <WarehouseTransfersTab warehouseId={warehouseId} locations={locations}
       warehouseFilter={warehouseFilter} onResetWarehouse={() => setWarehouse('')} />; break;

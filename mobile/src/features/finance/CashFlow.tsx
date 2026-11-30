@@ -11,10 +11,11 @@ import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { apiError } from '@/lib/api';
 import { shareCsv } from '@/screens/admin/print';
 import { WarehouseMultiSelect } from '@/screens/admin/WarehouseMultiSelect';
+import { ColumnCheckbox, ColumnMenu } from '@/screens/admin/ColumnPopover';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, spacing } from '@/theme';
 import type { AccountType, CashFlow, FinanceData } from './api';
-import { buildCashFlowTable, flowCell, type FlowColumn, type FlowLine, type FlowMovement } from './cash-flow-table';
+import { buildCashFlowTable, flowCell, moveCashFlowMonth, orderCashFlowMonths, type FlowColumn, type FlowLine, type FlowMovement } from './cash-flow-table';
 import { FinanceLine, financeStyles } from './components';
 import { financeDateTime, financeMoney } from './format';
 import { choice } from './rules';
@@ -22,6 +23,7 @@ import { choice } from './rules';
 const optionTypes: { type: AccountType; label: string }[] = [{ type: 'noncash', label: 'карта' }, { type: 'cash', label: 'наличн.' }];
 type CashFlowColumn = 'amounts' | 'percent';
 const defaults: CashFlowColumn[] = [];
+const defaultMonthOrder: string[] = [];
 const columnOptions: { value: CashFlowColumn; label: string }[] = [
   { value: 'amounts', label: 'Карта и наличные, деньги' }, { value: 'percent', label: 'Карта и наличные, %' },
 ];
@@ -52,6 +54,7 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, a
   const [expanded, setExpanded] = useState<string[]>([]);
   const [detail, setDetail] = useState<{ title: string; rows: FlowMovement[] }>();
   const [columns, saveColumns] = useColumnPreference<CashFlowColumn>('finance-cash-flow', defaults);
+  const [monthOrder, saveMonthOrder] = useColumnPreference('finance-cash-flow-periods', defaultMonthOrder);
   const [exporting, setExporting] = useState(false);
   const [printing, setPrinting] = useState(false);
   const notify = useNotifications((state) => state.push);
@@ -60,7 +63,10 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, a
     [flow, included, data.categories, data.entries, from, to]);
   const showAmounts = columns.includes('amounts');
   const showPercent = columns.includes('percent');
-  const sheetColumns = periods.flatMap((period): FlowColumn[] => [
+  const months = orderCashFlowMonths(periods, monthOrder);
+  const totalPeriod = periods.find(({ key }) => key === 'total');
+  const orderedPeriods = totalPeriod ? [...months, totalPeriod] : months;
+  const sheetColumns = orderedPeriods.flatMap((period): FlowColumn[] => [
     { id: period.key, label: showAmounts || showPercent ? period.shortLabel + ', всего' : period.label, period },
     ...(showAmounts ? optionTypes.map(({ label, type }) => ({ id: period.key + ':' + type, label: period.shortLabel + ', ' + label, period, type })) : []),
     ...(showPercent ? optionTypes.map(({ label, type }) => ({ id: period.key + ':' + type + ':%', label: period.shortLabel + ', ' + label + ' %', period, type, percent: true })) : []),
@@ -128,7 +134,29 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, a
       </View> : null}
       <View style={financeStyles.toolbar}>
         <WarehouseMultiSelect label="Счёт" value={accounts} onChange={onAccounts} options={data.accounts.map(choice)} />
-        {flow.accountOpening ? <WarehouseMultiSelect label="Столбцы" value={columns} onChange={saveColumns} options={columnOptions} /> : null}
+        {flow.accountOpening || months.length > 1 ? <ColumnMenu onReset={() => { saveColumns([]); saveMonthOrder([]); }}>
+          {flow.accountOpening ? columnOptions.map(({ value, label }) => (
+            <ColumnCheckbox key={value} checked={columns.includes(value)}
+              onChange={(checked) => saveColumns(checked ? [...columns, value] : columns.filter((key) => key !== value))}>
+              {label}
+            </ColumnCheckbox>
+          )) : null}
+          {months.length > 1 ? <View style={styles.monthOrder}>
+            <Text style={financeStyles.label} translate>Порядок месяцев</Text>
+            {months.map(({ key, label }, index) => <View key={key} style={styles.monthRow}>
+              <Text style={styles.monthLabel} translate>{label}</Text>
+              {([-1, 1] as const).map((step) => {
+                const disabled = index + step < 0 || index + step >= months.length;
+                return <FastPressable key={step} accessibilityRole="button" accessibilityState={{ disabled }}
+                  accessibilityLabel={step === -1 ? 'Сдвинуть «' + label + '» влево' : 'Сдвинуть «' + label + '» вправо'}
+                  disabled={disabled} style={[styles.monthMove, disabled && styles.monthMoveDisabled]}
+                  onPress={() => saveMonthOrder(moveCashFlowMonth(months, monthOrder, index, step))}>
+                  <Text style={styles.monthLabel}>{step === -1 ? '↑' : '↓'}</Text>
+                </FastPressable>;
+              })}
+            </View>)}
+          </View> : null}
+        </ColumnMenu> : null}
         {allowExport ? <Button icon="export" title="Экспорт CSV" size="md" variant="secondary" loading={exporting} onPress={() => void exportFlow()} /> : null}
         <Button icon="adminPrinter" title="Печать" size="md" variant="secondary" loading={printing} onPress={() => void printFlow()} />
       </View>
@@ -180,6 +208,13 @@ const styles = StyleSheet.create({
   cell: { width: 116, textAlign: 'right', padding: spacing.sm },
   amount: { textAlign: 'right', color: colors.textSecondary, fontSize: fontSize.sm },
   drilldown: { color: colors.primary },
+  monthOrder: { borderTopWidth: 1, borderTopColor: colors.border, padding: spacing.xs, gap: spacing.xs },
+  monthRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border, paddingVertical: spacing.xs },
+  monthLabel: { flex: 1, color: colors.textPrimary, fontSize: fontSize.sm },
+  monthMove: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', paddingVertical: 4,
+    borderRadius: 4, borderWidth: 1, borderColor: colors.border },
+  monthMoveDisabled: { opacity: 0.3 },
   summary: { flexDirection: 'row', flexWrap: 'wrap', borderWidth: 1, borderColor: colors.border, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.card },
   summaryCell: { width: '50%', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 4, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth },
   summaryValue: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary, fontVariant: ['tabular-nums'] },

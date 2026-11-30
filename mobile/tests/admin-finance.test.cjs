@@ -68,6 +68,15 @@ test('cash-flow cells preserve cents, transfers, and reversals across filters', 
   assert.equal(value('net'), 1230);
 });
 
+test('cash-flow month order preserves saved months outside the current report and excludes the total', () => {
+  const periods = ['2026-09', '2026-10', '2026-11', 'total'].map((key) => ({ key }));
+  const saved = ['2026-11', '2026-08', '2026-09', '2026-11'];
+  const ordered = flow.orderCashFlowMonths(periods, saved);
+  assert.equal(ordered.map(({ key }) => key).join(','), '2026-11,2026-09,2026-10');
+  assert.equal(flow.moveCashFlowMonth(ordered, saved, 1, -1).join(','), '2026-09,2026-11,2026-10,2026-08');
+  assert.equal(flow.moveCashFlowMonth(ordered, saved, 0, -1), saved);
+});
+
 const period = source('period.ts');
 
 test('finance period presets mirror the PWA report periods', () => {

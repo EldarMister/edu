@@ -130,6 +130,7 @@ type SettingsProps = {
   navigationGuard: React.MutableRefObject<SettingsNavigationGuard | null>;
   /** Switch the settings tab (PWA «Заполнить реквизиты» link). */
   onOpenView?: (view: SettingsView) => void;
+  focusCashShiftSettings?: boolean;
 };
 
 export function SettingsScreen(props: SettingsProps) {
@@ -175,7 +176,17 @@ function PrinterSettings({ narrow }: { narrow: boolean }) {
   </View>;
 }
 
-function CafeSettingsScreen({ view, navigationGuard, onOpenView }: SettingsProps) {
+function CafeSettingsScreen({ view, navigationGuard, onOpenView, focusCashShiftSettings }: SettingsProps) {
+  const settingsScroll = React.useRef<ScrollView>(null);
+  const settingsContent = React.useRef<View>(null);
+  const cashShiftSettings = React.useRef<View>(null);
+  const focusCashShifts = React.useCallback(() => {
+    if (!focusCashShiftSettings) return;
+    const content = settingsContent.current;
+    if (!content) return;
+    cashShiftSettings.current?.measureLayout(content, (_, y) => settingsScroll.current?.scrollTo({ y, animated: false }));
+  }, [focusCashShiftSettings]);
+  React.useEffect(focusCashShifts, [focusCashShifts]);
   const { canAction, canEditSection, canSection } = usePermissions();
   const { width } = useWindowDimensions();
   const narrow = width < 640;
@@ -424,9 +435,9 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView }: SettingsProps
   const queueUrl = data.queueDisplayCode ? `${WEB_URL}/q/${data.queueDisplayCode}` : '';
 
   return (
-    <AnchoredSelectScope><ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+    <AnchoredSelectScope><ScrollView ref={settingsScroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       {!editable ? <Text style={styles.helper} translate>Настройки доступны только для просмотра.</Text> : null}
-      <View style={{ gap: spacing.md }} pointerEvents={editable ? 'auto' : 'none'} accessibilityState={{ disabled: !editable }}>
+      <View ref={settingsContent} collapsable={false} style={{ gap: spacing.md }} pointerEvents={editable ? 'auto' : 'none'} accessibilityState={{ disabled: !editable }}>
       {view === 'general' ? <>
       <Card style={styles.card}>
         <Text style={styles.sectionTitle} translate>Настройки кассы</Text>
@@ -451,8 +462,10 @@ function CafeSettingsScreen({ view, navigationGuard, onOpenView }: SettingsProps
           <Input label="Instagram" value={form.instagram} onChangeText={(v) => set('instagram', v)} style={narrow ? undefined : styles.col} />
           <Input label="Сайт" value={form.website} onChangeText={(v) => set('website', v)} style={narrow ? undefined : styles.col} />
         </View>
-        {isOwner && <CashShiftSettings collectionAccountId={form.cashCollectionAccountId} disabled={!editable}
-          onCollectionAccountChange={(value) => set('cashCollectionAccountId', value)} />}
+        {isOwner ? <View ref={cashShiftSettings} collapsable={false} onLayout={focusCashShifts}>
+          <CashShiftSettings collectionAccountId={form.cashCollectionAccountId} disabled={!editable}
+            onCollectionAccountChange={(value) => set('cashCollectionAccountId', value)} />
+        </View> : null}
         {isOwner && <CashHandoverSetting disabled={!editable} />}
         <ToggleRow title="Требовать подтверждения начала рабочей смены"
           desc="Владелец или сотрудник с правом управления сменами подтверждает запрос в разделе «Персонал → Смены»."

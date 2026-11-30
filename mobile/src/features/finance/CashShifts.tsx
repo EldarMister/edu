@@ -57,7 +57,7 @@ function useCashShiftRefresh() {
   };
 }
 
-export function CashShiftRegister({ canManage }: { canManage: boolean }) {
+export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: boolean; onOpenSettings?: () => void }) {
   const today = financeDay();
   const [period, setPeriod] = useState(() => ({ from: financeDay(new Date(Date.now() - 30 * 86_400_000)), to: today }));
   const [selection, setSelection] = useState('');
@@ -116,6 +116,9 @@ export function CashShiftRegister({ canManage }: { canManage: boolean }) {
             ) : !shifts.data.enabled ? (
               <View style={styles.notice}>
                 <Text style={financeStyles.muted} translate>Кассовые смены выключены. Продажи доступны без открытия смены.</Text>
+                 {onOpenSettings ? <FastPressable accessibilityRole="link" onPress={onOpenSettings}>
+                   <Text style={styles.settingsLink} translate>Включить в настройках</Text>
+                 </FastPressable> : null}
               </View>
             ) : null}
             {rows.length ? (
@@ -447,6 +450,7 @@ export function CashOperationForm({ endpoint, onClose, operation, cashier = fals
 }
 
 const styles = StyleSheet.create({
+  settingsLink: { color: colors.primary, paddingTop: spacing.xs },
   notice: { gap: spacing.sm, padding: spacing.md, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.background, flexWrap: 'wrap' },
   tableCard: { padding: 0, gap: 0, overflow: 'hidden' },
   tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 46, borderBottomWidth: 1, borderBottomColor: colors.border },

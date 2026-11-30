@@ -23,7 +23,14 @@ function cashFlowStart(today: string) {
   return start.toISOString().slice(0, 10);
 }
 
-export function FinanceScreen({ view, handover }: { view: FinanceView; handover?: CashHandoverFilter }) {
+export function FinanceScreen({ view, handover, initialAccountId, onOpenAccountCashFlow, onOpenPurchase, onOpenCashShiftSettings }: {
+  view: FinanceView;
+  handover?: CashHandoverFilter;
+  initialAccountId?: string;
+  onOpenAccountCashFlow?: (accountId: string) => void;
+  onOpenPurchase?: (purchaseId: string) => void;
+  onOpenCashShiftSettings?: () => void;
+}) {
   const { canAction, canSection, canEditSection } = usePermissions();
   const canViewShifts = canSection('finance') || canAction('financeCashShifts');
   const canManageShifts = canSection('finance') ? canEditSection('finance') : canAction('financeCashShifts');
@@ -32,23 +39,29 @@ export function FinanceScreen({ view, handover }: { view: FinanceView; handover?
       keyboardShouldPersistTaps="handled">
       {view === 'profitLoss' ? <ProfitLossRegister />
         : view === 'cashShifts' ? (
-          canViewShifts ? <CashShiftRegister canManage={canManageShifts} /> : <EmptyState text="Нет доступа к кассовым сменам" />
+          canViewShifts ? <CashShiftRegister canManage={canManageShifts} onOpenSettings={onOpenCashShiftSettings} /> : <EmptyState text="Нет доступа к кассовым сменам" />
         ) : view === 'cashHandover' ? (
           <CashHandoverRegister key={handover ? handover.date + ':' + handover.employeeId : 'all'} initialFilter={handover}
             allowExport={canAction('exportReports') || canEditSection('finance')} />
-        ) : <FinanceOverview view={view} allowExport={canAction('exportReports') || canEditSection('finance')} />}
+        ) : <FinanceOverview key={view === 'cashFlow' ? initialAccountId : undefined} view={view}
+           initialAccountId={view === 'cashFlow' ? initialAccountId : undefined}
+           onOpenAccountCashFlow={onOpenAccountCashFlow} onOpenPurchase={onOpenPurchase}
+           allowExport={canAction('exportReports') || canEditSection('finance')} />}
     </SheetScrollView>
   );
 }
 
-function FinanceOverview({ view, allowExport }: {
+function FinanceOverview({ view, allowExport, initialAccountId, onOpenAccountCashFlow, onOpenPurchase }: {
   view: Exclude<FinanceView, 'cashShifts' | 'cashHandover' | 'profitLoss'>;
   allowExport: boolean;
+  initialAccountId?: string;
+  onOpenAccountCashFlow?: (accountId: string) => void;
+  onOpenPurchase?: (purchaseId: string) => void;
 }) {
   const today = financeDay();
   const [transactionPeriod, setTransactionPeriod] = useState({ from: '', to: '' });
   const [flowPeriod, setFlowPeriod] = useState({ from: cashFlowStart(today), to: today });
-  const [flowAccounts, setFlowAccounts] = useState<string[]>([]);
+  const [flowAccounts, setFlowAccounts] = useState(() => initialAccountId ? [initialAccountId] : []);
   const rangeValid = view !== 'cashFlow' || (!!flowPeriod.from && !!flowPeriod.to && flowPeriod.from <= flowPeriod.to);
   const finance = useFinance({
     from: view === 'transactions' ? transactionPeriod.from || '2000-01-01' : view === 'cashFlow' ? flowPeriod.from : undefined,
@@ -66,14 +79,14 @@ function FinanceOverview({ view, allowExport }: {
         : finance.isPending ? <Loading />
         : finance.isError ? <FinanceQueryError error={finance.error} retry={() => void finance.refetch()} />
         : view === 'payroll' ? <PayrollRegister data={finance.data} />
-        : view === 'accounts' ? <AccountDirectory data={finance.data} />
+        : view === 'accounts' ? <AccountDirectory data={finance.data} onOpenCashFlow={onOpenAccountCashFlow} />
         : view === 'categories' ? <CategoryDirectory data={finance.data} />
         : view === 'cashFlow' ? finance.data.flow ? (
           <CashFlowRegister data={finance.data} flow={finance.data.flow} from={flowPeriod.from} to={flowPeriod.to} accounts={flowAccounts}
             onAccounts={setFlowAccounts} allowExport={allowExport} />
         ) : <EmptyState text="Отчёт недоступен." />
         : <TransactionRegister data={finance.data} allowExport={allowExport} filtered={!!transactionPeriod.from}
-          onResetPeriod={() => setTransactionPeriod({ from: '', to: '' })} />}
+          onResetPeriod={() => setTransactionPeriod({ from: '', to: '' })} onOpenPurchase={onOpenPurchase} />}
     </>
   );
 }

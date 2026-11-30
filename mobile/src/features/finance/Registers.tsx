@@ -9,6 +9,7 @@ import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
 import { Button, EmptyState, Field, Loading, Toggle } from '@/components/ui';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
+import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, spacing } from '@/theme';
@@ -18,6 +19,7 @@ import { useTrashedFinanceAccounts, useFinanceWrites, type FinanceAccount, type 
 import { AccountForm, ArchiveAccountForm, CategoryForm, RemoveCategoryForm, ReverseTransactionForm,
   TransactionCommentForm, TransactionForm } from './Forms';
 import { FinanceLine, FinanceQueryError, financeStyles } from './components';
+import { TransactionCell } from './TransactionCell';
 import { entryCategoryLabel, entryLabel, entryLabels, financeDateTime, financeDay, financeLocalTime, financeMoney } from './format';
 import { categoryAccepts, categoryAncestors, categoryChoices, choice, isAutomaticFeeCategory } from './rules';
 
@@ -47,12 +49,13 @@ function RowIcon({ icon, label, onPress, danger }: { icon: PwaIconName; label: s
   );
 }
 
-export function TransactionRegister({ data, allowExport, filtered = false, onResetPeriod }: {
+export function TransactionRegister({ data, allowExport, filtered = false, onResetPeriod, onOpenPurchase }: {
   data: FinanceData;
   allowExport: boolean;
   /** The period filter is narrower than «За всё время». */
   filtered?: boolean;
   onResetPeriod?: () => void;
+  onOpenPurchase?: (purchaseId: string) => void;
 }) {
   const [search, setSearch] = useState('');
   const [accountId, setAccountId] = useState('');
@@ -64,6 +67,9 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
   const [columns, saveColumns] = useColumnPreference<Column>('finance-transactions', DEFAULT_COLUMNS);
   const [exporting, setExporting] = useState<'csv' | 'print' | null>(null);
   const push = useNotifications((state) => state.push);
+  const { editTransaction } = useFinanceWrites();
+  const { canAction, canSection } = usePermissions();
+  const canOpenPurchase = canSection('warehouse') && canAction('warehouseCosts');
 
   function changeColumns(next: Column[]) {
     if (!next.length) return;
@@ -73,6 +79,15 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
   const accounts = new Map(data.accounts.map((account) => [account.id, account.name]));
   const categoriesById = new Map(data.categories.map((category) => [category.id, category]));
   const categoryOptions = categoryChoices(data.categories);
+  const editCategoryChoices = (kind: 'income' | 'expense') => [
+    ...(data.canManage ? [{ value: '', label: 'Без категории', translate: true }] : []),
+    ...categoryOptions.filter(({ value }) => {
+      const category = categoriesById.get(value);
+      return !!category && categoryAccepts(category, kind);
+    }),
+  ];
+  const incomeCategories = editCategoryChoices('income');
+  const expenseCategories = editCategoryChoices('expense');
   const permittedColumns = COLUMN_SPECS.filter(({ key }) => key !== 'balance' || data.canViewAll);
   const selectedColumns = permittedColumns.filter(({ key }) => columns.includes(key));
   const visibleColumns = selectedColumns.length ? selectedColumns : permittedColumns.filter(({ key }) => DEFAULT_COLUMNS.includes(key));
@@ -188,27 +203,43 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
               {rows.map((row, index) => {
                 const values = cells(row);
                 const amount = shownAmount(row);
+                const available = row.kind === 'income' ? incomeCategories : expenseCategories;
+                const currentCategory = row.categoryId;
+                const editOptions = currentCategory && !available.some(({ value }) => value === currentCategory)
+                  ? [...available, { value: currentCategory, label: values.category, translate: false }] : available;
                 const showDate = !index || financeDay(new Date(row.occurredAt)) !== financeDay(new Date(rows[index - 1].occurredAt));
                 return (
-                  <FastPressable accessibilityRole="button" accessibilityLabel={'Открыть транзакцию ' + financeDateTime(row.occurredAt)}
-                    onPress={() => open(row.id)} key={row.id} style={styles.tableRow}>
-                    {visibleColumns.map(({ key, width }) => (
-                      <Text key={key} numberOfLines={2} style={[styles.cell, { width },
-                        key === 'amount' ? [styles.numeric, styles.value, amount < 0 && styles.negative]
-                          : key === 'balance' ? [styles.numeric, styles.value, (row.balanceAfter ?? 0) < 0 && styles.negative]
-                          : key === 'note' && row.reversedAt ? styles.muted : styles.value]}>
-                        {key === 'date' ? showDate ? transactionDay.format(new Date(row.occurredAt)) : ''
-                          : key === 'note' && row.reversedAt ? values.note + ' · Удалена' : values[key]}
-                      </Text>
-                    ))}
+                  <View key={row.id} style={styles.tableRow}>
+                    {visibleColumns.map(({ key, width }) => {
+                      if (row.editable && (key === 'category' || key === 'note')) {
+                        return <View key={key} style={[styles.cell, { width }]}>
+                          <TransactionCell field={key} value={key === 'category' ? row.categoryId ?? '' : row.note ?? ''}
+                            display={values[key]} options={key === 'category' ? editOptions : undefined}
+                            onSave={(value) => editTransaction.mutateAsync(key === 'category'
+                              ? { id: row.id, categoryId: value || null } : { id: row.id, note: value })} />
+                        </View>;
+                      }
+                      return <FastPressable key={key} onPress={() => open(row.id)} style={[styles.cell, { width }]}>
+                        <Text numberOfLines={2} style={[
+                          key === 'amount' ? [styles.numeric, styles.value, amount < 0 && styles.negative]
+                            : key === 'balance' ? [styles.numeric, styles.value, (row.balanceAfter ?? 0) < 0 && styles.negative]
+                            : key === 'note' && row.reversedAt ? styles.muted : styles.value]}>
+                          {key === 'date' ? showDate ? transactionDay.format(new Date(row.occurredAt)) : ''
+                            : key === 'note' && row.reversedAt ? values.note + ' · Удалена' : values[key]}
+                        </Text>
+                      </FastPressable>;
+                    })}
                     <View style={[styles.actionsCell, styles.actions]}>
                       {row.detailsEditable || row.editable
                         ? <RowIcon icon="pencil" label={'Редактировать транзакцию ' + financeDateTime(row.occurredAt)} onPress={() => open(row.id, 'edit')} />
-                        : null}
+                        : <FastPressable accessibilityRole="button" accessibilityLabel={'Открыть транзакцию ' + financeDateTime(row.occurredAt)}
+                          onPress={() => open(row.id)} style={styles.rowIcon}>
+                          <Text style={styles.link} translate>Открыть</Text>
+                        </FastPressable>}
                       {row.reversible ? <RowIcon icon="trash" danger label={'Удалить транзакцию ' + (row.note || financeDateTime(row.occurredAt))}
                         onPress={() => open(row.id, 'reverse')} /> : null}
                     </View>
-                  </FastPressable>
+                  </View>
                 );
               })}
             </View>
@@ -219,7 +250,8 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
       <BottomSheet visible={!!entry && editing === null} title={entry?.editable ? 'Редактирование транзакции' : 'Транзакция'} maxHeight="90%"
         onClose={() => setSelected('')}>
         {entry ? <TransactionDetail entry={entry} accounts={accounts} categoryName={entry.categoryId ? categoriesById.get(entry.categoryId)?.name : undefined}
-          onEdit={() => setEditing('edit')} onReverse={() => setEditing('reverse')} /> : null}
+          onEdit={() => setEditing('edit')} onReverse={() => setEditing('reverse')}
+          onOpenPurchase={canOpenPurchase && onOpenPurchase ? onOpenPurchase : undefined} /> : null}
       </BottomSheet>
       {entry && editing === 'edit' && entry.detailsEditable ? <TransactionForm key={entry.id} entry={entry} data={data}
         onClose={() => setEditing(null)} onComplete={() => { setEditing(null); setSelected(''); }} /> : null}
@@ -235,16 +267,18 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
   );
 }
 
-function TransactionDetail({ entry, accounts, categoryName, onEdit, onReverse }: {
+function TransactionDetail({ entry, accounts, categoryName, onEdit, onReverse, onOpenPurchase }: {
   entry: FinanceEntry;
   accounts: Map<string, string>;
   categoryName?: string;
   onEdit: () => void;
   onReverse: () => void;
+  onOpenPurchase?: (purchaseId: string) => void;
 }) {
   const primary = accounts.get(entry.accountId) ?? '—';
   const counterparty = entry.counterpartyName ?? (entry.counterpartyAccountId ? accounts.get(entry.counterpartyAccountId) ?? '—' : '—');
   const incoming = entry.kind === 'transfer' && entry.amount > 0;
+  const purchaseId = entry.purchaseId;
   return (
     <SheetScrollView contentContainerStyle={financeStyles.body}>
       <FinanceLine label="Тип" value={entryLabel(entry)} />
@@ -256,6 +290,12 @@ function TransactionDetail({ entry, accounts, categoryName, onEdit, onReverse }:
       </> : <FinanceLine label="Счёт" value={primary} />}
       <FinanceLine label="Сумма" value={financeMoney(entry.amount)} />
       <FinanceLine label="Сотрудник" value={entry.actorName || '—'} />
+      {purchaseId && onOpenPurchase ? <View style={financeStyles.stack}>
+        <Text style={financeStyles.label} translate>Основание</Text>
+        <FastPressable accessibilityRole="link" onPress={() => onOpenPurchase(purchaseId)}>
+          <Text style={styles.link} translate>Открыть поставку</Text>
+        </FastPressable>
+      </View> : null}
       <FinanceLine label="Категория" value={categoryName ?? '—'} />
       <FinanceLine label="Комментарий" value={entry.note || '—'} />
       {entry.reversedAt ? <Text style={financeStyles.muted}>{'Удалена ' + financeDateTime(entry.reversedAt)}</Text> : null}
@@ -269,7 +309,7 @@ function Tag({ children }: { children: ReactNode }) {
   return <Text style={styles.tag} translate>{children}</Text>;
 }
 
-export function AccountDirectory({ data }: { data: FinanceData }) {
+export function AccountDirectory({ data, onOpenCashFlow }: { data: FinanceData; onOpenCashFlow?: (accountId: string) => void }) {
   const [search, setSearch] = useState('');
   const [type, setType] = useState('');
   const [ascending, setAscending] = useState(true);
@@ -310,9 +350,13 @@ export function AccountDirectory({ data }: { data: FinanceData }) {
             </View>
             <View style={financeStyles.row}>
               <Text style={[financeStyles.muted, financeStyles.grow]} translate>{account.type === 'cash' ? 'Наличные' : 'Безналичный счёт'}</Text>
-              {data.canManage ? <View style={styles.actions}>
-                <RowIcon icon="pencil" label={'Редактировать ' + account.name} onPress={() => setEditor(account)} />
-                {!account.isDefault && !account.isCollection
+              {data.canViewAll ? <View style={styles.actions}>
+                {data.canManage ? <RowIcon icon="pencil" label={'Редактировать ' + account.name} onPress={() => setEditor(account)} /> : null}
+                {onOpenCashFlow ? <FastPressable accessibilityRole="link" accessibilityLabel={'Движение денег: ' + account.name}
+                  onPress={() => onOpenCashFlow(account.id)} style={styles.rowIcon}>
+                  <Text style={styles.link}>→</Text>
+                </FastPressable> : null}
+                {data.canManage && !account.isDefault && !account.isCollection
                   ? <RowIcon icon="trash" danger label={'Удалить ' + account.name} onPress={() => setArchive(account)} /> : null}
               </View> : null}
             </View>
@@ -464,6 +508,7 @@ const styles = StyleSheet.create({
   actionsCell: { width: 76 },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.xs },
   rowIcon: { padding: 6, borderRadius: 8 },
+  link: { color: colors.primary, fontSize: fontSize.sm },
   totals: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, backgroundColor: colors.background },
   listRow: { gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border },
   nameTags: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },

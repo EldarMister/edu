@@ -55,8 +55,8 @@ const uniqueOptions = (values: (string | null | undefined)[]) => [...new Set(val
   .sort((a, b) => a.localeCompare(b, 'ru')).map((value) => ({ value, label: value, translate: false }));
 type Opened = { id: string | null; correcting?: boolean; importInvoice?: boolean; payment?: boolean };
 
-export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWarehouse, locationName, onResetWarehouse }: {
-  warehouseId?: string; warehouseFilter?: ReactNode; defaultWarehouse?: WarehouseLocation;
+export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWarehouse, locationName, onResetWarehouse, initialPurchaseId }: {
+  warehouseId?: string; warehouseFilter?: ReactNode; defaultWarehouse?: WarehouseLocation; initialPurchaseId?: string;
   locationName: (id?: string | null) => string; onResetWarehouse: () => void;
 }) {
   const { canAction, canEditSection, canSection } = usePermissions();
@@ -66,7 +66,7 @@ export function WarehouseSuppliesTab({ warehouseId, warehouseFilter, defaultWare
   const resetColumns = canSection('finance') ? defaultColumns : defaultColumns.filter((key) => key !== 'fundingAccounts');
   const wide = useWindowDimensions().width >= 1024;
   const [page, setPage] = useState(1);
-  const [opened, setOpened] = useState<Opened | null>(null);
+  const [opened, setOpened] = useState<Opened | null>(() => initialPurchaseId ? { id: initialPurchaseId } : null);
   const [expanded, setExpanded] = useState(new Set<string>());
   const [search, setSearch] = useState('');
   const [selectedSuppliers, setSelectedSuppliers] = useState<string[]>([]);
