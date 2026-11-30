@@ -130,13 +130,29 @@ test('tablet checkout uses the full screen and submits cash plus card directly',
   assert.equal(env.find('WidePayment').props.qrConfigured, false);
   env.find('WidePayment').props.onConfirm({ cash: 30, card: 70, qr: 0 }, 'card');
   assert.deepEqual(JSON.parse(JSON.stringify(env.paymentCalls[0])), {
-    orderId: 'a', method: 'mixed', cashAmount: 30, cardAmount: 70, qrAmount: 0,
+    orderId: 'a', method: 'mixed', expectedAmount: 100, cashAmount: 30, cardAmount: 70, qrAmount: 0,
   });
   env.payments.get('a').resolve(order('a'));
   await settle();
   env.receipts.get('a').resolve({ orderNumber: 'receipt-a' });
   env.finishAnimation();
   await settle();
+});
+
+test('a payment retry sends the refreshed amount after a simultaneous check split', async () => {
+  const env = paymentHarness();
+  env.render(); env.pay();
+  assert.equal(env.paymentCalls[0].expectedAmount, 100);
+
+  const message = 'Сумма заказа изменилась. Обновите заказ перед оплатой';
+  env.payments.get('a').reject(new Error(message));
+  await settle();
+  assert.equal(env.notices[0].message, message);
+  assert.equal(env.receipts.size, 0);
+
+  env.props.order = { ...env.props.order, finalAmount: '37.50' };
+  env.render(); env.pay();
+  assert.equal(env.paymentCalls[1].expectedAmount, 37.5);
 });
 
 test('normal payment preserves success animation, receipt and print owner', async () => {

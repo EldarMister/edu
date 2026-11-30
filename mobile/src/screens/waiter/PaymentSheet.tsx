@@ -256,7 +256,7 @@ export function PaymentSheet({
         if (methods.some((method) => !paymentMethodReady(method, enabled, !!qrSrc))) {
           throw new Error('Выбранный способ оплаты недоступен. Проверьте настройки оплаты.');
         }
-        await pay.mutateAsync(payload);
+        await pay.mutateAsync({ ...payload, expectedAmount: total });
       } catch (e) {
         if (ownsOperation(owner)) {
           const message = apiError(e);

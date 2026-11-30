@@ -374,6 +374,7 @@ export function usePay() {
     mutationFn: async (p: {
       orderId: string;
       method: PaymentMethod;
+      expectedAmount: number;
       cashAmount?: number;
       qrAmount?: number;
       cardAmount?: number;
