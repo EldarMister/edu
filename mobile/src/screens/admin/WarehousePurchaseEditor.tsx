@@ -202,7 +202,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const ready = !stockEditable || ingredients.isSuccess && (!compositionEditable || packages.isSuccess);
   const signature = JSON.stringify({ supplier, note, invoiceTime, separateInvoiceDate, timing, lines, discount, warehouseSelection });
   const initialSignature = React.useRef(signature).current;
-  const { markSaved, confirmClose } = useEditorDirty(editable && (signature !== initialSignature || !dateValid || !timingReady), () => save(false, false, true));
+  const { markSaved, confirmClose } = useEditorDirty(editable && (signature !== initialSignature || !dateValid || !timingReady));
 
   const updateLine = (key: string, update: (line: PurchaseFormLine) => PurchaseFormLine) =>
     setLines((current) => current.map((line) => line.key === key ? update(line) : line));
@@ -281,24 +281,24 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       .catch((error) => setErrorText(apiError(error)));
   }
 
-  async function save(complete: boolean, processPayment = false, stayOpen = false): Promise<boolean> {
-    if (busy || stale || !editable || working.current || (stockEditable && !ready) || !dateValid || !timingReady) return false;
+  async function save(complete: boolean, processPayment = false) {
+    if (busy || stale || !editable || working.current || (stockEditable && !ready) || !dateValid || !timingReady) return;
     if (original && completed && !original.updatedAt) {
       setErrorText('Обновите поставку перед исправлением.');
       setStale(true);
-      return false;
+      return;
     }
     setErrorText('');
     setValidationAttempt((attempt) => attempt + 1);
     if (discountError) setDiscountVisible(true);
-    if (stockEditable && (locationError || discountError || rowIssues.size)) return false;
+    if (stockEditable && (locationError || discountError || rowIssues.size)) return;
     if (stockEditable && !enteredLines.length) {
       setErrorText('Добавьте хотя бы один продукт.');
-      return false;
+      return;
     }
     if (stockEditable && (!Number.isFinite(total) || total < 0)) {
       setErrorText('Проверьте общую сумму поставки и скидку.');
-      return false;
+      return;
     }
     // Keep the original link and label when editing other fields, even if the supplier is archived.
     const metadata = {
@@ -308,7 +308,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
     const items = stockEditable ? enteredLines.map((line) => purchaseLineInput(line, ingredientById.get(line.ingredientId))) : undefined;
     if (stockEditable && (!items?.length || items.some((item) => item === null))) {
       setErrorText('Добавьте товары и проверьте количество, единицы и цену.');
-      return false;
+      return;
     }
     const stock = items?.every((item) => item !== null) ? { items, discount: discountAmount, warehouseId } : {};
     working.current = true;
@@ -319,18 +319,16 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       }) : items?.every((item) => item !== null) ? await mutations.create.mutateAsync({
         ...metadata, supplier: supplier.id ? supplier.name : '', requestKey, items, discount: discountAmount, warehouseId, effectiveAt, complete,
       }) : undefined;
-      if (!saved) return false;
+      if (!saved) return;
       markSaved();
       notify({ message: correcting ? 'Исправления поставки сохранены' : complete
         ? 'Поставка проведена. Остатки обновлены.' : 'Черновик сохранён. Остатки не изменились.', type: 'success', at: new Date().toISOString() });
-      if (!stayOpen && processPayment && onProcessPayment) onProcessPayment(saved.id);
-      else if (!stayOpen) onClose();
-      return true;
+      if (processPayment && onProcessPayment) onProcessPayment(saved.id);
+      else onClose();
     } catch (error) {
       const message = apiError(error);
       setErrorText(message);
       setStale(!!original && isAxiosError(error) && error.response?.status === 409 && message.includes('Поставка изменилась'));
-      return false;
     } finally {
       working.current = false;
     }

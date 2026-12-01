@@ -22,9 +22,10 @@ export { useBottomPanel } from './bottom-panel/useBottomPanel';
 
 export type BottomPanelProps = {
   visible: boolean; onClose: () => void; onDismiss?: () => void;
+  canClose?: () => boolean;
   controller?: PanelController;
   closeActions?: readonly (() => void)[];
-  children: React.ReactNode; title?: string; headerContent?: React.ReactNode; footer?: React.ReactNode;
+  children: React.ReactNode; title?: string; headerContent?: React.ReactNode; footer?: React.ReactNode; overlay?: React.ReactNode;
   expanded?: boolean; fullScreen?: boolean; dismissible?: boolean; persistent?: boolean; containerHeight?: number;
   handlePlacement?: 'outside' | 'inside'; hideHeader?: boolean; hideHandle?: boolean; draggable?: boolean; bodyDraggable?: boolean;
   inline?: boolean; contentKey?: string; presentation?: 'bottom' | 'center' | 'dialog';
@@ -77,7 +78,8 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   const centered = content.presentation === 'center' || content.presentation === 'dialog';
   const local = inline || persistent;
   const { rendered, active, interactive, measure, motion } = useBottomPanel({ id, parent: parent?.id, visible,
-    persistent, inline: local, draggable: draggable && !centered && !content.fullScreen && dismissible, dismissible, onClose, onDismiss, ownerKey: current.ownerKey, openingMotion: current.openingMotion });
+    persistent, inline: local, draggable: draggable && !centered && !content.fullScreen && dismissible, dismissible, onClose,
+    canClose: content.canClose, onDismiss, ownerKey: current.ownerKey, openingMotion: current.openingMotion });
   const headerPan = useBottomPanelPan(motion);
   const handlePan = useBottomPanelPan(motion);
   const close = React.useCallback(() => motion.close(), [motion.close]);
@@ -164,11 +166,13 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
     keyboardShouldPersistTaps="handled">{content.children}</PanelScrollView>;
   const bodyMotion = content.bodyDraggable === false ? { ...motion, draggable: false } : motion;
   const { width: panelWidth, maxWidth, alignSelf, height: _height, maxHeight: _maxHeight, ...surfaceStyle } = content.panelStyle ?? {};
+  const hasOverlay = !!content.overlay;
 
   const panel = <HandTargetModal><PanelCloseContext.Provider value={closeContext}><PanelMotionContext.Provider value={bodyMotion}>
     <GestureHandlerRootView style={styles.root} pointerEvents={interactive ? 'box-none' : 'none'}
       accessibilityElementsHidden={!interactive} importantForAccessibility={interactive ? 'auto' : 'no-hide-descendants'}>
-      <View ref={rootRef} collapsable={false} style={styles.root} pointerEvents="box-none" onLayout={measureContainer}>
+      <View ref={rootRef} collapsable={false} style={styles.root} pointerEvents={hasOverlay ? 'none' : 'box-none'}
+        accessibilityElementsHidden={hasOverlay} importantForAccessibility={hasOverlay ? 'no-hide-descendants' : 'auto'} onLayout={measureContainer}>
         {!persistent ? <Animated.View pointerEvents={active ? 'auto' : 'none'} style={[styles.backdrop, backdrop]}>
           <FastPressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Закрыть панель" handExclude={handPanelRef} />
         </Animated.View> : null}
@@ -194,6 +198,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
           </Animated.View>
         </KeyboardAvoidingView>
       </View>
+      {content.overlay}
       <HandPointer />
     </GestureHandlerRootView>
   </PanelMotionContext.Provider></PanelCloseContext.Provider></HandTargetModal>;
