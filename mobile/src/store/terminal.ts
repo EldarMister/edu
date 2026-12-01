@@ -11,7 +11,7 @@ type TerminalUiState = {
   showAllOrders: boolean;
   /** Открытые оплаты и разделения счёта (PWA WaiterApp paymentOrder / splitOrder). */
   checkoutOpen: number;
-  warehouseTarget: { userId: string; view: TerminalWarehouseView } | null;
+  warehouseTarget: { userId: string; view: TerminalWarehouseView; importInvoice?: boolean } | null;
   setShowAllOrders: (value: boolean) => void;
 };
 

@@ -17,6 +17,9 @@ export type KitchenTabParamList = {
   Profile: undefined;
 };
 
+/** PWA warehouse links: ?section=warehouse&editor=preparation&action=recipe|produce&id=… and editor=purchase&action=import. */
+export type WarehouseEditorTarget = { editor: 'preparation'; action: 'recipe' | 'produce'; id: string } | { editor: 'purchase'; action: 'import'; id?: undefined };
+
 /** Statistics links into the orders register (PWA ordersTab/ordersDateField/ordersFrom/ordersTo/ordersPaymentMethod). */
 export type AdminOrdersFilter = { tab?: string; dateField?: 'closed'; from?: string; to?: string; paymentMethod?: string };
 
@@ -25,7 +28,7 @@ export type RootStackParamList = {
   Waiter: NavigatorScreenParams<WaiterTabParamList> | undefined;
   Kitchen: NavigatorScreenParams<KitchenTabParamList> | undefined;
   Bar: NavigatorScreenParams<KitchenTabParamList> | undefined;
-  Admin: { section?: AdminSection; view?: MenuView | StatisticsView | WarehouseView | FinanceView | RequestView | SettingsView | StaffView | 'waiter-report'; orderId?: string; ordersFilter?: AdminOrdersFilter } | undefined;
+  Admin: { section?: AdminSection; view?: MenuView | StatisticsView | WarehouseView | FinanceView | RequestView | SettingsView | StaffView | 'waiter-report'; orderId?: string; ordersFilter?: AdminOrdersFilter } & Partial<WarehouseEditorTarget> | undefined;
   Staff: undefined;
   PublicHome: undefined;
   QrMenu: { tableToken: string };
