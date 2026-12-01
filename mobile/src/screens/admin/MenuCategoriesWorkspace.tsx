@@ -29,7 +29,7 @@ import { RadioRow } from './MenuListTools';
 import { MenuStockCatalogue } from './MenuStockCatalogue';
 import { shareCsv } from './print';
 import {
-  AddButton, ColumnSettingsSheet, DialogButtons, ListLoadError, MenuDialog, printTableReport, RowActionMenu, RowIconButton,
+  AddButton, ColumnSettingsButton, DialogButtons, ListLoadError, MenuDialog, printTableReport, RowActionMenu, RowIconButton,
   ToolIconButton, ToolTextButton, visibleColumns,
 } from './MenuWorkspaceUi';
 
@@ -433,7 +433,6 @@ export function IngredientCategoriesPage({ search, toolbar, onOpenCategory }: {
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<IngredientCategory | null>(null);
   const [removeIngredients, setRemoveIngredients] = useState(false);
-  const [columnsOpen, setColumnsOpen] = useState(false);
   const sortColumn = (sortBy === 'count' || sortBy === 'value') && columns.includes(sortBy) ? sortBy : 'name';
   const direction = sort === 'desc' ? -1 : 1;
   const searchText = search.trim().toLocaleLowerCase('ru');
@@ -488,7 +487,11 @@ export function IngredientCategoriesPage({ search, toolbar, onOpenCategory }: {
           <View style={styles.toolbar}>
             <Text style={styles.count}>{query.data?.length ?? ''}</Text>
             <View style={styles.flex} />
-            <ToolIconButton icon="columns" label="Столбцы" active={columnsOpen} onPress={() => setColumnsOpen(true)} />
+            <ColumnSettingsButton columns={columns} available={defaults} resetColumns={defaults} label={(column) => ingredientLabels[column]}
+              onChange={(selected, reset) => {
+                saveColumns(reset ? [] : selected);
+                if (!selected.includes(sortColumn)) { setSortBy('name'); setSort('asc'); }
+              }} />
             {canAction('exportReports') ? <ToolIconButton icon="export" label="Экспорт CSV" disabled={!rows.length} onPress={() => void report(false)} /> : null}
             <ToolIconButton icon="adminPrinter" label="Печать" disabled={!rows.length} onPress={() => void report(true)} />
             {canManage ? <AddButton onPress={() => setCreating(true)} /> : null}
@@ -528,11 +531,6 @@ export function IngredientCategoriesPage({ search, toolbar, onOpenCategory }: {
           </ScrollView>}
       </View>
     </SheetScrollView>
-    {columnsOpen ? <ColumnSettingsSheet columns={columns} available={defaults} resetColumns={defaults} label={(column) => ingredientLabels[column]}
-      onClose={() => setColumnsOpen(false)} onChange={(selected, reset) => {
-        saveColumns(reset ? [] : selected);
-        if (!selected.includes(sortColumn)) { setSortBy('name'); setSort('asc'); }
-      }} /> : null}
     {creating ? <NewIngredientCategory onClose={() => setCreating(false)} /> : null}
     {removing ? <MenuDialog title="Удалить категорию ингредиентов?" dismissible={!remove.isPending} onClose={() => setRemoving(null)} footer={<DialogButtons>
       <Button title="Отмена" variant="secondary" disabled={remove.isPending} onPress={() => setRemoving(null)} style={styles.flex} />

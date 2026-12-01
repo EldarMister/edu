@@ -74,12 +74,15 @@ export function ColumnMenu({ label = 'Столбцы', title = 'Отобража
 
 const COLUMN_ROW_HEIGHT = 37;
 
-export function ReorderableColumnMenu<Key extends string>({ columns, available, defaults, label, onChange }: {
+/** PWA WarehouseColumnSettings: checkboxes, a ⠿ grip to reorder checked columns and «Сбросить» to `defaults`. */
+export function ReorderableColumnMenu<Key extends string>({ columns, available, defaults, label, onChange, trigger }: {
   columns: Key[];
   available: Key[];
   defaults: Key[];
   label: (key: Key) => string;
-  onChange: (columns: Key[]) => void;
+  /** `reset` is true for «Сбросить», like the PWA onChange(resetColumns, true). */
+  onChange: (columns: Key[], reset: boolean) => void;
+  trigger?: (open: () => void, expanded: boolean) => React.ReactNode;
 }) {
   const [order, setOrder] = React.useState<Key[]>([]);
   const [drag, setDrag] = React.useState<{ key: Key; target: Key } | null>(null);
@@ -91,7 +94,7 @@ export function ReorderableColumnMenu<Key extends string>({ columns, available, 
     const next = keys.filter((column) => column !== key);
     next.splice(keys.indexOf(target), 0, key);
     setOrder(next);
-    onChange(next.filter((column) => columns.includes(column)));
+    onChange(next.filter((column) => columns.includes(column)), false);
   };
   const destination = (key: Key, dy: number) => {
     const position = keys.indexOf(key) + Math.round(dy / COLUMN_ROW_HEIGHT);
@@ -99,7 +102,7 @@ export function ReorderableColumnMenu<Key extends string>({ columns, available, 
       ? column : closest, key);
   };
 
-  return <ColumnMenu scrollEnabled={!drag} onReset={() => { setOrder([]); onChange(defaults); }}>
+  return <ColumnMenu scrollEnabled={!drag} trigger={trigger} onReset={() => { setOrder([]); onChange(defaults, true); }}>
     {keys.map((key) => {
       const checked = columns.includes(key);
       const index = movable.indexOf(key);
@@ -107,7 +110,7 @@ export function ReorderableColumnMenu<Key extends string>({ columns, available, 
         <View style={styles.reorderCheckbox}><ColumnCheckbox checked={checked} disabled={key === required}
           onChange={(show) => {
             setOrder(keys);
-            onChange(keys.filter((column) => column === key ? show : columns.includes(column)));
+            onChange(keys.filter((column) => column === key ? show : columns.includes(column)), false);
           }}>{label(key)}</ColumnCheckbox></View>
         {index >= 0 ? <ColumnGrip label={label(key)}
           previous={index > 0 ? () => move(key, movable[index - 1]) : undefined}
