@@ -18,7 +18,6 @@ import { colors, radius, spacing } from '@/theme';
 import { money } from '@/utils/format';
 import { warehouseLocalTime, warehouseTimeDisplay } from '@/utils/warehouseTiming';
 import { PreparationBatchSheet } from './PreparationBatchEditor';
-import { PreparationCardEditor } from './WarehousePreparationTab';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { Select } from '@/components/Select';
 import { balanceMoney } from '@/utils/warehouseBalance';
@@ -29,16 +28,11 @@ import {
   WarehouseDirectorySearch,
 } from './WarehouseDirectoryTable';
 
-type Editor = { kind: 'choose' } | { kind: 'produce'; item: Pick<PreparedIngredient, 'id' | 'name'> } | { kind: 'batch'; id: string }
-  | { kind: 'recipe'; id: string };
-type Props = {
-  warehouseId?: string; locations: WarehouseLocation[]; warehouseFilter?: React.ReactNode; onResetWarehouse?: () => void;
-  /** PWA editor=preparation&action=recipe|produce&id=… (menu «Рецептура выпуска» / «Провести производство»). */
-  initialPreparation?: { action: 'recipe' | 'produce'; id: string };
-};
+type Editor = { kind: 'choose' } | { kind: 'produce'; item: PreparedIngredient } | { kind: 'batch'; id: string };
+type Props = { warehouseId?: string; locations: WarehouseLocation[]; warehouseFilter?: React.ReactNode; onResetWarehouse?: () => void };
 const PAGE_SIZE = 50;
 
-export function WarehouseProductionTab({ warehouseId, locations, warehouseFilter, onResetWarehouse, initialPreparation }: Props) {
+export function WarehouseProductionTab({ warehouseId, locations, warehouseFilter, onResetWarehouse }: Props) {
   const { canAction } = usePermissions();
   const canProduce = canAction('warehouseProduce');
   const costs = canAction('warehouseCosts');
@@ -48,10 +42,7 @@ export function WarehouseProductionTab({ warehouseId, locations, warehouseFilter
   const [status, setStatus] = useState('');
   const [sort, setSort] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
-  // PWA PreparationModal: «recipe» opens the preparation card, «produce» the production page titled «Заготовка» until loaded.
-  const [editor, setEditor] = useState<Editor | null>(() => !initialPreparation ? null
-    : initialPreparation.action === 'recipe' ? { kind: 'recipe', id: initialPreparation.id }
-      : canProduce ? { kind: 'produce', item: { id: initialPreparation.id, name: 'Заготовка' } } : null);
+  const [editor, setEditor] = useState<Editor | null>(null);
   const period = useWarehouseListPeriod('all', 'Период', () => setPage(1));
   const query = useProductionJournalPage({ warehouseId, search: search.trim().slice(0, 160) || undefined,
     from: period.range.dateFrom, to: period.range.dateTo, status: status || undefined, sort, page, pageSize: PAGE_SIZE });
@@ -139,7 +130,6 @@ export function WarehouseProductionTab({ warehouseId, locations, warehouseFilter
       onChoose={(item) => setEditor({ kind: 'produce', item })} /> : null}
     {editor?.kind === 'produce' ? <PreparationBatchSheet item={editor.item} warehouseId={defaultWarehouse} fixedWarehouse locations={locations}
       onClose={close} onBatch={openBatch} onProduced={openBatch} /> : null}
-    {editor?.kind === 'recipe' ? <PreparationCardEditor id={editor.id} warehouseId={defaultWarehouse} onClose={close} /> : null}
     {editor?.kind === 'batch' ? <ProductionBatchPage key={editor.id} id={editor.id} locations={locations} onClose={close} /> : null}
   </View>;
 }

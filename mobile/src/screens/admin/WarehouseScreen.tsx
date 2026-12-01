@@ -15,7 +15,11 @@ import { WarehouseMovementReport } from './WarehouseMovementReport';
 import { WarehouseTransfersTab } from './WarehouseTransfersTab';
 import { WarehouseSuppliersTab, WarehousePackagesTab } from './WarehouseDirectories';
 import { WarehouseBalances } from './WarehouseBalances';
-import { WarehouseProductionTab } from './WarehouseProductionTab';
+import { ProductionBatchPage, WarehouseProductionTab } from './WarehouseProductionTab';
+import { PreparationBatchSheet } from './PreparationBatchEditor';
+import { PreparationCardEditor } from './WarehousePreparationTab';
+import { usePermissions } from '@/hooks/usePermissions';
+import type { WarehouseLocation } from '@/services/api/warehouse';
 import { WarehouseProcessingTab } from './WarehouseProcessingTab';
 import { WarehouseSuppliesTab } from './WarehouseSuppliesTab';
 
@@ -45,9 +49,12 @@ function WarehouseContent({ view, initialPurchaseId, initialEditor }: { view: Wa
     ]} onChange={setWarehouse} style={styles.compactFilter} />
   ) : null;
 
+  const target = preparation ? <PreparationTargetEditor key={`${preparation.action}:${preparation.id}`} target={preparation}
+    warehouseId={commonWarehouse?.id} locations={locations} /> : null;
+
   switch (view) {
-    case 'suppliers': return <Surface key={view}><WarehouseSuppliersTab /></Surface>;
-    case 'packages': return <Surface key={view}><WarehousePackagesTab /></Surface>;
+    case 'suppliers': return <Surface key={view}><WarehouseSuppliersTab />{target}</Surface>;
+    case 'packages': return <Surface key={view}><WarehousePackagesTab />{target}</Surface>;
   }
   if (locationsQuery.isPending) return <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>;
   if (!locationsQuery.data) return <View style={styles.center}>
@@ -68,8 +75,7 @@ function WarehouseContent({ view, initialPurchaseId, initialEditor }: { view: Wa
       warehouseFilter={warehouseFilter} onResetWarehouse={() => setWarehouse('')} />; break;
     case 'processing': content = <WarehouseProcessingTab warehouseId={warehouseId} locations={locations}
       warehouseFilter={warehouseFilter} onResetWarehouse={() => setWarehouse('')} />; break;
-    case 'production': content = <WarehouseProductionTab key={preparation && `${preparation.action}:${preparation.id}`}
-      initialPreparation={preparation} warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
+    case 'production': content = <WarehouseProductionTab warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
       onResetWarehouse={() => setWarehouse('')} />; break;
     case 'writeoffs':
     case 'inventory':
@@ -79,7 +85,26 @@ function WarehouseContent({ view, initialPurchaseId, initialEditor }: { view: Wa
     case 'movement': content = <WarehouseMovementReport locations={locations} />; break;
   }
 
-  return <Surface key={view}>{content}</Surface>;
+  return <Surface key={view}>{content}{target}</Surface>;
+}
+
+/**
+ * PWA WarehouseSection renders PreparationModal for ?editor=preparation whatever the open view is, so a role with
+ * warehouse recipes but without the production journal still reaches the preparation card.
+ */
+function PreparationTargetEditor({ target, warehouseId, locations }: {
+  target: { action: 'recipe' | 'produce'; id: string }; warehouseId?: string; locations: WarehouseLocation[];
+}) {
+  const canProduce = usePermissions().canAction('warehouseProduce');
+  const [editor, setEditor] = useState<{ kind: 'recipe' | 'produce' | 'batch'; id: string } | null>(() =>
+    target.action === 'recipe' || canProduce ? { kind: target.action, id: target.id } : null);
+  const close = () => setEditor(null);
+  const openBatch = (id: string) => setEditor({ kind: 'batch', id });
+  if (editor?.kind === 'recipe') return <PreparationCardEditor id={editor.id} warehouseId={warehouseId} onClose={close} />;
+  if (editor?.kind === 'produce') return <PreparationBatchSheet item={{ id: editor.id, name: 'Заготовка' }} warehouseId={warehouseId} fixedWarehouse
+    locations={locations} onClose={close} onBatch={openBatch} onProduced={openBatch} />;
+  if (editor?.kind === 'batch') return <ProductionBatchPage key={editor.id} id={editor.id} locations={locations} onClose={close} />;
+  return null;
 }
 
 function Surface({ children }: React.PropsWithChildren) {
