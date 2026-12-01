@@ -2,6 +2,7 @@ import React, { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { ScrollView, View } from '@/components/themed';
+import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { Text } from '@/components/typography';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Field } from '@/components/ui';
@@ -337,12 +338,16 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>{content}</ScrollView>
       </WarehouseWorkspace>}
     {creatingCategory ? <NewIngredientCategory onClose={() => setCreatingCategory(false)} onSaved={setCategory} /> : null}
-    {discard ? <MenuDialog title="Есть несохранённые изменения" onClose={() => setDiscard(false)} footer={<View style={styles.actions}>
+    {/* PWA ItemCard uses the plain Modal: centred and at most 448 px wide from 640 px, a bottom sheet below. */}
+    {discard ? <BottomSheet visible title="Есть несохранённые изменения" onClose={() => setDiscard(false)}
+      presentation={width >= 640 ? 'dialog' : 'bottom'} centerInViewport={width >= 640} hideHandle={width >= 640}
+      panelStyle={width >= 640 ? { maxWidth: 448, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 } : undefined}
+      footer={<View style={[styles.actions, styles.discardActions]}>
       <Button title="Продолжить редактирование" size="md" variant="secondary" onPress={() => setDiscard(false)} />
       <Button title="Выйти без сохранения" size="md" variant="danger" onPress={() => { markSaved(); onClose(); }} />
     </View>}>
-      <Text style={styles.secondary} translate>Изменения в карточке ингредиента ещё не сохранены.</Text>
-    </MenuDialog> : null}
+      <SheetScrollView><Text style={styles.secondary} translate>Изменения в карточке ингредиента ещё не сохранены.</Text></SheetScrollView>
+    </BottomSheet> : null}
     {usage ? <CatalogueUsageEditor target={usage} warehouseId={warehouse?.id} onClose={() => setUsage(undefined)} /> : null}
   </>;
 }
@@ -353,6 +358,7 @@ const styles = StyleSheet.create({
   compactStack: { gap: spacing.sm, alignItems: 'flex-start' },
   flex: { flex: 1, minWidth: 0 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  discardActions: { justifyContent: 'flex-end' },
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm, width: '100%' },
   number: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, width: 136, maxWidth: '100%' },
   packageFactor: { maxWidth: 108 },
