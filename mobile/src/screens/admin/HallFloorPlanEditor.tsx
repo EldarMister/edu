@@ -13,6 +13,9 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useFloorPlanMutations, type AdminHall, type AdminTableItem } from '@/services/api/admin';
 import { WaiterTablesGrid } from '@/screens/waiter/WaiterTablesGrid';
+import { TablesPanelTitle } from '@/screens/waiter/TablesScreen';
+import { WaiterTabBar } from '@/navigation/WaiterTabBar';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { colors, radius, spacing, useThemedStyle } from '@/theme';
 import type { FloorPlanTable, Hall } from '@/types';
 import { layoutFloorTables, shiftFloorTable, tableLabel } from '@/utils/floorPlan';
@@ -23,6 +26,17 @@ const DRAG_THRESHOLD_PX = 8;
 /** The preview is drawn at a real phone viewport so the waiter's layout matches a phone (PWA HALL_PREVIEW_VIEWPORT). */
 const PREVIEW_VIEWPORT = { width: 390, height: 844 };
 const PREVIEW_SCALE = 0.68;
+/** PWA HallPreviewScreen renders BottomNav on «Столы»; here the real tab bar gets a static, inert navigation state. */
+const PREVIEW_TABS = (['Tables', 'Menu', 'Orders', 'Profile'] as const).map((name) => ({ key: 'preview-' + name, name }));
+const PREVIEW_TAB_BAR = {
+  state: { index: 0, key: 'preview', routeNames: PREVIEW_TABS.map(({ name }) => name), routes: PREVIEW_TABS, type: 'tab', stale: false, history: [] },
+  descriptors: Object.fromEntries(PREVIEW_TABS.map(({ key, name }) => [key, { options: {
+    title: { Tables: 'Столы', Menu: 'Меню', Orders: 'Заказы', Profile: 'Профиль' }[name],
+  } }])),
+  navigation: { emit: () => ({ defaultPrevented: true }), navigate: () => undefined },
+  insets: { top: 0, right: 0, bottom: 0, left: 0 },
+} as unknown as BottomTabBarProps;
+const noopRoute = () => undefined;
 
 type Draft = { hallId: string; version: number; tables: FloorPlanTable[] };
 
@@ -232,7 +246,8 @@ function HallPhonePreview({ halls, hallId, selectedTableId, useMap, onSelect, on
 }) {
   const t = useT();
   const { width, height } = PREVIEW_VIEWPORT;
-  return <View style={styles.preview} accessibilityLabel={t('Предпросмотр на телефоне')}>
+  // PWA scrolls the editor container, so on a short landscape screen the whole phone, tab bar included, stays reachable.
+  return <ScrollView style={styles.preview} contentContainerStyle={styles.previewContent} accessibilityLabel={t('Предпросмотр на телефоне')}>
     <Text style={styles.previewTitle} translate>Предпросмотр на телефоне</Text>
     <View style={styles.phoneFrame}>
       <View style={[styles.phoneScreen, { width: width * PREVIEW_SCALE, height: height * PREVIEW_SCALE }]}
@@ -243,14 +258,18 @@ function HallPhonePreview({ halls, hallId, selectedTableId, useMap, onSelect, on
             <BrandLogo />
             <View style={styles.previewOnline} />
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={styles.previewPanel}>
+            <TablesPanelTitle editable={false} />
             <WaiterTablesGrid halls={halls} hallId={hallId} selectedTableId={selectedTableId} useMap={useMap}
               onSelect={(table) => onSelect(table.id)} onHallChange={onSelectHall} />
+          </View>
+          <View pointerEvents="none">
+            <WaiterTabBar {...PREVIEW_TAB_BAR} ordersCount={0} onActiveRouteChange={noopRoute} />
           </View>
         </View>
       </View>
     </View>
-  </View>;
+  </ScrollView>;
 }
 
 function IconButton({ icon, label, disabled, onPress }: { icon: 'edit' | 'trash' | 'copy'; label: string; disabled?: boolean; onPress: () => void }) {
@@ -403,11 +422,13 @@ const styles = StyleSheet.create({
   noHall: { flex: 1, minHeight: 256, textAlign: 'center', textAlignVertical: 'center', paddingHorizontal: 16, paddingVertical: 96,
     fontSize: 14, color: colors.textMuted },
   muted: { color: colors.textMuted },
-  preview: { width: 320, alignItems: 'center', gap: 12, padding: 16, borderLeftWidth: 1, borderLeftColor: colors.border },
+  preview: { width: 320, flexGrow: 0, borderLeftWidth: 1, borderLeftColor: colors.border },
+  previewContent: { alignItems: 'center', gap: 12, padding: 16, paddingBottom: 32 },
   previewEmpty: { width: 320, borderLeftWidth: 1, borderLeftColor: colors.border },
   previewTitle: { alignSelf: 'flex-start', fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   phoneFrame: { padding: 9, borderRadius: 40, backgroundColor: '#0B0B0D', borderWidth: 2, borderColor: colors.border,
     shadowColor: '#000', shadowOpacity: 0.28, shadowRadius: 20, shadowOffset: { width: 0, height: 18 }, elevation: 12 },
+  previewPanel: { flex: 1, backgroundColor: colors.white, paddingHorizontal: spacing.sm, paddingTop: spacing.sm },
   phoneScreen: { overflow: 'hidden', borderRadius: 31, backgroundColor: colors.background },
   previewHeader: { height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 8, paddingRight: 16,
     borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.white },

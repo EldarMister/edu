@@ -1,4 +1,5 @@
-import { FinishShiftButton, ShiftSummarySheet } from '@/components/ShiftSummarySheet';
+import { ShiftSummarySheet } from '@/components/ShiftSummarySheet';
+import { ShiftCard } from '@/components/ShiftCard';
 import { StaffShiftCard } from '@/components/StaffShiftGate';
 import { WorkspaceSwitcher } from '@/components/WorkspaceSwitcher';
 import { PrivacyPolicyLink } from '@/components/PrivacyPolicyLink';
@@ -206,34 +207,9 @@ export function ProfileScreen() {
               <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.pendingShift} translate>Ожидается подтверждение начала смены</Text>
             </Card>
           ) : trackShift ? (
-          <Card style={styles.shiftCard}>
-              <View style={styles.cardHead}>
-                <Text style={styles.cardTitle} translate>Смена</Text>
-                <View
-                  style={[
-                    styles.pill,
-                    { backgroundColor: shiftActive ? colors.successSoft : colors.background },
-                  ]}
-                >
-                  <Text style={[styles.pillText, { color: shiftActive ? colors.success : colors.textMuted }]} translate>
-                    {shiftActive ? 'Смена активна' : shiftRequest.data?.status === 'pending' ? 'Ожидается подтверждение' : 'Не начата'}
-                  </Text>
-                </View>
-              </View>
-              {shiftActive ? (
-                <View style={styles.shiftRow}>
-                  <Text style={styles.shiftLabel} translate>Начало</Text>
-                  <Text style={styles.shiftValue}>{timeHM(shift!.startedAt)}</Text>
-                </View>
-              ) : null}
-              {shiftActive && shift ? (
-                <FinishShiftButton startedAt={shift.startedAt} loading={endShift.isPending}
-                  style={{ marginTop: spacing.lg }} onPress={() => void onEndShift()} />
-              ) : shiftRequest.data?.status !== 'pending' ? (
-                <Button title="Начать смену" style={{ marginTop: spacing.lg }}
-                  loading={startShift.isPending} disabled={shiftQuery.isLoading} onPress={() => void onStartShift()} />
-              ) : null}
-            </Card>
+            <ShiftCard startedAt={shiftActive ? shift?.startedAt : undefined} showElapsed
+              busy={shiftQuery.isLoading || startShift.isPending || endShift.isPending}
+              onAction={() => void (shiftActive ? onEndShift() : onStartShift())} />
           ) : null}
 
           {!isWaiter && <StaffShiftCard />}
@@ -851,11 +827,6 @@ const styles = StyleSheet.create({
   notificationCard: { gap: spacing.md, padding: 20 },
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   cardTitle: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
-  pill: { borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: 4 },
-  pillText: { fontSize: fontSize.sm, fontWeight: '500' },
-  shiftRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.lg },
-  shiftLabel: { fontSize: fontSize.sm, color: colors.textMuted },
-  shiftValue: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
   cabinetHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 0 },
   backButton: { width: 36, height: 36, marginLeft: -4, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
   cabinetTitle: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
