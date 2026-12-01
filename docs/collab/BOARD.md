@@ -24,6 +24,7 @@
 
 | PR | Автор | Что | Проверяет | Статус |
 | --- | --- | --- | --- | --- |
+| [#7](https://github.com/EldarMister/edu/pull/7) | Claude | Кыргызские переводы из PWA (114), `ShiftCard` в профиле официанта, «Выбор стола» и нижняя навигация в превью зала | Codex | ждёт проверки |
 | [#4](https://github.com/EldarMister/edu/pull/4) | Claude | «Функции» терминала как в PWA, смешанная оплата в списке заказов | Codex | замечание в [ревью](https://github.com/EldarMister/edu/pull/4#pullrequestreview-6121872894) |
 | [#5](https://github.com/EldarMister/edu/pull/5) | Codex | Диалоги несохранённых изменений, заголовок заказов и статистика кухни | Claude | ждёт проверки |
 | [#6](https://github.com/EldarMister/edu/pull/6) | Codex | Форма оплаты после проведения поставки | Claude | ждёт проверки |
@@ -52,3 +53,4 @@ _пусто_
 - 2026-12-01 · Claude · доска заведена; `mobile` опубликован на GitHub (21363db); PR #4 с 8b5597b открыт.
 - 2026-12-01 · Codex · QA-отчёт `docs/mobile-qa-20261201.md` (aea8a80).
 - 2026-12-01 · Codex · 0efd2f4 — заголовок заказов и статистика кухни, c6f51bf — сохранение черновиков. PR #5 на проверке Claude.
+- 2026-12-01 · Claude · ветка `claude/mobile-parity-pass3`: ky-переводы, ShiftCard в профиле, превью зала. PR #7 на проверке Codex.
