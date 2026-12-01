@@ -246,7 +246,8 @@ function HallPhonePreview({ halls, hallId, selectedTableId, useMap, onSelect, on
 }) {
   const t = useT();
   const { width, height } = PREVIEW_VIEWPORT;
-  return <View style={styles.preview} accessibilityLabel={t('Предпросмотр на телефоне')}>
+  // PWA scrolls the editor container, so on a short landscape screen the whole phone, tab bar included, stays reachable.
+  return <ScrollView style={styles.preview} contentContainerStyle={styles.previewContent} accessibilityLabel={t('Предпросмотр на телефоне')}>
     <Text style={styles.previewTitle} translate>Предпросмотр на телефоне</Text>
     <View style={styles.phoneFrame}>
       <View style={[styles.phoneScreen, { width: width * PREVIEW_SCALE, height: height * PREVIEW_SCALE }]}
@@ -268,7 +269,7 @@ function HallPhonePreview({ halls, hallId, selectedTableId, useMap, onSelect, on
         </View>
       </View>
     </View>
-  </View>;
+  </ScrollView>;
 }
 
 function IconButton({ icon, label, disabled, onPress }: { icon: 'edit' | 'trash' | 'copy'; label: string; disabled?: boolean; onPress: () => void }) {
@@ -421,7 +422,8 @@ const styles = StyleSheet.create({
   noHall: { flex: 1, minHeight: 256, textAlign: 'center', textAlignVertical: 'center', paddingHorizontal: 16, paddingVertical: 96,
     fontSize: 14, color: colors.textMuted },
   muted: { color: colors.textMuted },
-  preview: { width: 320, alignItems: 'center', gap: 12, padding: 16, borderLeftWidth: 1, borderLeftColor: colors.border },
+  preview: { width: 320, flexGrow: 0, borderLeftWidth: 1, borderLeftColor: colors.border },
+  previewContent: { alignItems: 'center', gap: 12, padding: 16, paddingBottom: 32 },
   previewEmpty: { width: 320, borderLeftWidth: 1, borderLeftColor: colors.border },
   previewTitle: { alignSelf: 'flex-start', fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   phoneFrame: { padding: 9, borderRadius: 40, backgroundColor: '#0B0B0D', borderWidth: 2, borderColor: colors.border,
