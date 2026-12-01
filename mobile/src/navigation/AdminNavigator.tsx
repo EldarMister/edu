@@ -58,7 +58,7 @@ import { WorkspaceTabs } from '@/screens/admin/WorkspaceTabs';
 import { ToolButton, WorkspaceActionsSlot, WorkspaceHeaderProvider, useWorkspaceHeaderCount } from '@/screens/admin/WorkspaceHeader';
 import { useWarehouseLocations, useWarehousePolicy } from '@/services/api/warehouse';
 import type { ReceiptPrintRequest, SectionKey } from '@/types';
-import type { RootStackParamList } from './types';
+import type { RootStackParamList, WarehouseEditorTarget } from './types';
 import {
   financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, settingsNavigation, staffNavigation, statisticsGroup,
   statisticsNavigation, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
@@ -155,10 +155,12 @@ function AdminWorkspace() {
   const [settingsView, setSettingsView] = React.useState<SettingsView>('general');
   const [warehouseView, setWarehouseView] = React.useState<WarehouseView>('balances');
   const [initialPurchaseId, setInitialPurchaseId] = React.useState<string>();
+  const [warehouseEditor, setWarehouseEditor] = React.useState<WarehouseEditorTarget>();
   const [initialAccountId, setInitialAccountId] = React.useState<string>();
   const [focusCashShiftSettings, setFocusCashShiftSettings] = React.useState(false);
   const clearWorkspaceTarget = React.useCallback(() => {
     setInitialPurchaseId(undefined);
+    setWarehouseEditor(undefined);
     setInitialAccountId(undefined);
     setFocusCashShiftSettings(false);
   }, []);
@@ -209,13 +211,20 @@ function AdminWorkspace() {
     if (entry?.section === 'requests') setRequestView(entry.key);
     if (requested === 'staff') setStaffView(entry?.section === 'staff' ? entry.key : 'employees');
     if (entry?.section === 'warehouse') setWarehouseView(entry.key);
+    const { editor, action, id } = route.params ?? {};
+    if (requested === 'warehouse' && editor === 'preparation' && (action === 'recipe' || action === 'produce') && id) {
+      setWarehouseEditor({ editor, action, id });
+    } else if (requested === 'warehouse' && editor === 'purchase' && action === 'import') {
+      setWarehouseEditor({ editor, action });
+    }
     if (entry?.section === 'settings') setSettingsView(entry.key);
     if (entry?.section === 'finance') setFinanceView(entry.key);
     if (requested === 'stats') {
       const report = Object.keys(STATISTICS_LABELS).find((key): key is StatisticsView => key === requestedView);
       setStatisticsView(report ?? 'overview');
     }
-  }, [route.params?.section, route.params?.view, route.params?.orderId, route.params?.ordersFilter, sections, workspaces, clearWorkspaceTarget]);
+  }, [route.params?.section, route.params?.view, route.params?.orderId, route.params?.ordersFilter, route.params?.editor, route.params?.action,
+    route.params?.id, sections, workspaces, clearWorkspaceTarget]);
 
   const invalidateReceipts = () => { void qc.invalidateQueries({ queryKey: ['admin', 'receipt-prints'] }); };
   useSocketEvent<ReceiptPrintRequest>('receipt_print_request_created', (request) => {
@@ -268,7 +277,7 @@ function AdminWorkspace() {
       return;
     }
     guardNavigation(() => {
-      navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+      navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
       setSection(s);
       clearWorkspaceTarget();
       setCollapsedGroup(null);
@@ -279,12 +288,12 @@ function AdminWorkspace() {
   };
   function selectStatistics(next: StatisticsView) {
     if (next === statisticsView) return;
-    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
     setStatisticsView(next);
   }
   function goToWorkspace(entry: WorkspaceEntry) {
     const change = () => {
-      navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+      navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
       setSection(entry.section);
       clearWorkspaceTarget();
       if (entry.section === 'menu') setMenuView(entry.key);
@@ -315,7 +324,7 @@ function AdminWorkspace() {
     .onStart(() => { runOnJS(openDrawer)(); }), [drawerOpen, openDrawer, permanentMenu]);
 
   const openCashHandover = React.useCallback((date: string, employeeId: string) => {
-    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
     clearWorkspaceTarget();
     setCashHandover({ date, employeeId });
     setSection('finance');
@@ -325,7 +334,7 @@ function AdminWorkspace() {
   const canOpenPurchase = warehouseEntries.some(({ key }) => key === 'supplies') && canAction('warehouseCosts');
   const canOpenAccountCashFlow = financeEntries.some(({ key }) => key === 'cashFlow');
   const openPurchase = React.useCallback((id: string) => {
-    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
     clearWorkspaceTarget();
     setSection('warehouse');
     setWarehouseView('supplies');
@@ -333,7 +342,7 @@ function AdminWorkspace() {
     setCollapsedGroup(null);
   }, [clearWorkspaceTarget, navigation]);
   const openAccountCashFlow = React.useCallback((id: string) => {
-    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
     clearWorkspaceTarget();
     setSection('finance');
     setFinanceView('cashFlow');
@@ -341,7 +350,7 @@ function AdminWorkspace() {
     setCollapsedGroup(null);
   }, [clearWorkspaceTarget, navigation]);
   const openCashShiftSettings = React.useCallback(() => {
-    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined });
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
     clearWorkspaceTarget();
     setSection('settings');
     setSettingsView('general');
@@ -373,7 +382,8 @@ function AdminWorkspace() {
     ) : section === 'menu' ? (
       <MenuScreen view={menuScreenView ?? 'goods'} />
     ) : section === 'warehouse' ? (
-      <WarehouseScreen view={currentWarehouse?.key ?? 'balances'} initialPurchaseId={initialPurchaseId} />
+      <WarehouseScreen view={currentWarehouse?.key ?? 'balances'} initialPurchaseId={initialPurchaseId}
+        initialEditor={warehouseEditor} />
     ) : section === 'staff' ? (
       currentStaff?.key === 'positions' && isOwner ? (
         <ScrollView contentContainerStyle={styles.staffPage} keyboardShouldPersistTaps="handled">
@@ -396,7 +406,7 @@ function AdminWorkspace() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [menuScreenView, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
     statsGroup, currentFinanceView, currentRequest?.key, settingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
-    initialPurchaseId, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
+    initialPurchaseId, warehouseEditor, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
     openCashShiftSettings, focusCashShiftSettings]);
 
   // PWA currentViewLabel: the open workspace names the page.

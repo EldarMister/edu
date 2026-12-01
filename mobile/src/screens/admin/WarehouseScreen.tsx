@@ -6,6 +6,7 @@ import { AnchoredSelectScope, Select } from '@/components/Select';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import type { WarehouseView } from '@/navigation/adminWorkspaceNavigation';
+import type { WarehouseEditorTarget } from '@/navigation/types';
 import { useWarehouseLocations } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
 import { WarehouseLocationsPage } from './WarehouseLocationsSheet';
@@ -18,11 +19,15 @@ import { WarehouseProductionTab } from './WarehouseProductionTab';
 import { WarehouseProcessingTab } from './WarehouseProcessingTab';
 import { WarehouseSuppliesTab } from './WarehouseSuppliesTab';
 
-export function WarehouseScreen({ view = 'balances', initialPurchaseId }: { view?: WarehouseView; initialPurchaseId?: string }) {
-  return <AnchoredSelectScope><WarehouseContent view={view} initialPurchaseId={initialPurchaseId} /></AnchoredSelectScope>;
+export function WarehouseScreen({ view = 'balances', initialPurchaseId, initialEditor }: {
+  view?: WarehouseView; initialPurchaseId?: string; initialEditor?: WarehouseEditorTarget;
+}) {
+  return <AnchoredSelectScope><WarehouseContent view={view} initialPurchaseId={initialPurchaseId} initialEditor={initialEditor} /></AnchoredSelectScope>;
 }
 
-function WarehouseContent({ view, initialPurchaseId }: { view: WarehouseView; initialPurchaseId?: string }) {
+function WarehouseContent({ view, initialPurchaseId, initialEditor }: { view: WarehouseView; initialPurchaseId?: string; initialEditor?: WarehouseEditorTarget }) {
+  const importInvoice = initialEditor?.editor === 'purchase';
+  const preparation = initialEditor?.editor === 'preparation' ? initialEditor : undefined;
   const [warehousesByView, setWarehousesByView] = useState<Partial<Record<WarehouseView, string>>>({});
   const locationsQuery = useWarehouseLocations();
   const locations = locationsQuery.data?.locations ?? [];
@@ -55,14 +60,16 @@ function WarehouseContent({ view, initialPurchaseId }: { view: WarehouseView; in
     case 'locations': content = <WarehouseLocationsPage data={locationsQuery.data} />; break;
     case 'balances': content = <WarehouseBalances warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
       onResetWarehouse={() => setWarehouse('')} />; break;
-    case 'supplies': content = <WarehouseSuppliesTab key={initialPurchaseId} initialPurchaseId={initialPurchaseId}
+    case 'supplies': content = <WarehouseSuppliesTab key={initialPurchaseId ?? (importInvoice ? 'import' : undefined)}
+      initialPurchaseId={initialPurchaseId} initialImport={importInvoice}
       warehouseId={warehouseId} warehouseFilter={warehouseFilter}
       defaultWarehouse={currentWarehouse ?? commonWarehouse} locationName={locationName} onResetWarehouse={() => setWarehouse('')} />; break;
     case 'transfers': content = <WarehouseTransfersTab warehouseId={warehouseId} locations={locations}
       warehouseFilter={warehouseFilter} onResetWarehouse={() => setWarehouse('')} />; break;
     case 'processing': content = <WarehouseProcessingTab warehouseId={warehouseId} locations={locations}
       warehouseFilter={warehouseFilter} onResetWarehouse={() => setWarehouse('')} />; break;
-    case 'production': content = <WarehouseProductionTab warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
+    case 'production': content = <WarehouseProductionTab key={preparation && `${preparation.action}:${preparation.id}`}
+      initialPreparation={preparation} warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
       onResetWarehouse={() => setWarehouse('')} />; break;
     case 'writeoffs':
     case 'inventory':

@@ -33,7 +33,7 @@ export function WorkspaceSwitcher({ beforeSwitch }: { beforeSwitch?: (next: () =
       ))}
       {receiveFromTerminal ? <Button title="Добавить накладную по фото ↗" variant="secondary" size="md" onPress={() => {
         const open = () => {
-          useTerminalUi.setState({ warehouseTarget: { userId: user.id, view: 'supplies' } });
+          useTerminalUi.setState({ warehouseTarget: { userId: user.id, view: 'supplies', importInvoice: true } });
           select('admin');
         };
         if (beforeSwitch) beforeSwitch(open);
