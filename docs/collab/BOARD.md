@@ -18,7 +18,7 @@
 
 | Кто | Ветка | Что | Файлы |
 | --- | --- | --- | --- |
-| — | — | _свободно_ | — |
+| Codex | `codex/purchase-dirty-guard` | Выход из редактора поставки по правилам PWA | `WarehousePurchaseEditor.tsx` |
 
 ## На проверке
 
