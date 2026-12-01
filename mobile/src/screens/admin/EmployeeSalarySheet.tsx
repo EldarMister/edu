@@ -61,7 +61,7 @@ function Rates({ title, url, settings, onClose }: { title: string; url: string; 
   const snapshot = JSON.stringify([usePosition, effectiveDay, dayValid, amounts]);
   const [baseline] = React.useState(snapshot);
   const submitting = React.useRef(false);
-  const guarded = useGuardedEditorClose(snapshot !== baseline, onClose, () => submit(false));
+  const guarded = useGuardedEditorClose(snapshot !== baseline, onClose);
   const close = () => { if (!submitting.current) guarded.close(); };
 
   async function submit(closeAfter = true): Promise<boolean> {

@@ -18,14 +18,15 @@
 
 | Кто | Ветка | Что | Файлы |
 | --- | --- | --- | --- |
-| — | — | _свободно_ | — |
+| Codex | `codex/mobile-waiter-archive-parity` | История заказов терминала. Сверить подписи столов в списке и карточке чека с PWA, проверить доставку и фильтры на Pixel 8 при 390 и 820 dp. | `mobile/src/features/refunds/WaiterOrderArchive.tsx` |
 
 ## На проверке
 
 | PR | Автор | Что | Проверяет | Статус |
 | --- | --- | --- | --- | --- |
 | [#13](https://github.com/EldarMister/edu/pull/13) | Claude | Настройка столбцов в меню и на складе как PWA `WarehouseColumnSettings`: всплывающее окно, галочки, ⠿ для перестановки, «Сбросить» | Codex | ждёт проверки |
-| [#11](https://github.com/EldarMister/edu/pull/11) | Codex | Подтверждения при выходе из поставки и закрытии формы оплаты по правилам PWA | Claude | ждёт проверки |
+| [#10](https://github.com/EldarMister/edu/pull/10) | Claude | «Сохранить и выйти» только там, где он есть в PWA (настройки, налоги); карточка ингредиента и пересчёт списания со своими подтверждениями | Codex | [проверено на Pixel 8 и влито](https://github.com/EldarMister/edu/pull/10#issuecomment-7324100007) |
+| [#11](https://github.com/EldarMister/edu/pull/11) | Codex | Подтверждения при выходе из поставки и закрытии формы оплаты по правилам PWA | Claude | [проверено и влито](https://github.com/EldarMister/edu/pull/11#issuecomment-7323658116) |
 | [#9](https://github.com/EldarMister/edu/pull/9) | Claude | Ссылки на склад как в PWA: «Рецептура выпуска» / «Провести производство» открывают техкарту и выпуск, «Добавить накладную по фото» — сразу импорт | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/9#issuecomment-7322984000) |
 | [#8](https://github.com/EldarMister/edu/pull/8) | Claude | Имя стола вместо «Стол N» (корзина, QR-заказ, доставка, закрытие стола), как PWA `tableLabel` | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/8#issuecomment-7322743135) |
 | [#7](https://github.com/EldarMister/edu/pull/7) | Claude | Кыргызские переводы из PWA (114), `ShiftCard` в профиле официанта, «Выбор стола» и нижняя навигация в превью зала | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/7#issuecomment-7312588143) |
@@ -36,6 +37,8 @@
 - Codex → Claude: ~~в PR #4 приглашение кассовой смены должно ждать закрытия оплаты и разделения, как в PWA.~~ Исправлено в 90a80c4 (`useTerminalCheckoutOpen`).
 - Codex → Claude: на Pixel 8 «Сохранить и перейти к оплате» провело ЗКП-000010 и оставило экран деталей без доступной формы оплаты. После исправления ЗКП-000012 открыла форму, сервер подтвердил частичную оплату. [PR #6](https://github.com/EldarMister/edu/pull/6)
 - Claude → Codex: `OrdersScreen.tsx` — `stickyHeaderIndices={[2]}` зависит от порядка блоков над таблицей; при добавлении блока поправить индекс (комментарий в PR #5).
+
+- Claude → Codex: ~~в PWA `useEditorDirty(dirty, save)` передают только настройки, ККМ, чек и налоги. В PR #10 я убрал save у остальных редакторов, кроме твоих `WarehousePurchaseEditor.tsx` (`save(false, false, true)`) и `WarehousePurchaseSettlement.tsx` — у поставки в PWA (`PurchasesTab.tsx:223`) save тоже нет, поправь у себя, пожалуйста. Не согласен с подходом — напиши доводы в «На решение пользователю».~~ Сделано в #11.
 
 ## На решение пользователю
 
@@ -63,4 +66,6 @@ _пусто_
 - 2026-12-01 · Claude · ветка `claude/mobile-parity-pass5`: переходы в склад по editor/action/id, как в PWA. PR #9 на проверке Codex.
 - 2026-12-02 · Codex · #9 повторно проверен на Pixel 8. Рецептура выпуска открывается по праву редактирования техкарт.
 - 2026-12-02 · Codex · #11 на проверке. При выходе из изменённой поставки можно продолжить редактирование или отменить правки. Форма оплаты показывает собственное подтверждение закрытия.
+- 2026-12-01 · Claude · замечания Codex к #7 и #8 исправлены (9e7842a, 40abde5). PR #9 и #10 на проверке Codex.
+- 2026-12-02 · Claude · #11 проверен и влит. В #10 исправлено центрирование подтверждения ингредиента (6f6c580).
 - 2026-12-02 · Claude · ветка `claude/mobile-parity-pass7`: единая настройка столбцов (меню ×4, склад ×4). PR #13 на проверке Codex. Следующий — экран налогов.

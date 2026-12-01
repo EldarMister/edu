@@ -152,7 +152,9 @@ test('native partial draft sends zero and selected null without silently droppin
   assert.deepEqual(h.notices, ['Черновик сохранён']);
 });
 
-test('guard save applies pending inventory parameters as a draft and preserves counts', async () => {
+// PWA StockDocumentModal registers useEditorDirty(dirty) without a save callback: leaving only offers
+// «Продолжить редактирование» / «Выйти без сохранения», and nothing is sent to the server.
+test('closing a changed inventory asks first and leaves without saving like the PWA', async () => {
   const h = harness();
   let tree = h.render(doc());
   fields(h, tree)[1].props.onChangeText('0');
@@ -162,14 +164,11 @@ test('guard save applies pending inventory parameters as a draft and preserves c
   tree = h.render();
   h.flatten(tree).find((node) => node.type === 'WarehouseWorkspace').props.onClose();
   assert.equal(h.closes, 0);
-  assert.equal(await h.pendingClose.save(), true);
-  assert.equal(h.closes, 0);
-  assert.equal(h.body.countedAt, '2026-11-01T04:25:00.000Z');
-  assert.equal(h.body.finalize, undefined);
-  assert.equal(h.body.revision, 7);
-  assert.deepEqual(h.body.items, [{ ingredientId: 'rice', quantity: 2 }, { ingredientId: 'oil', quantity: 0 }]);
+  assert.equal(h.pendingClose.save, undefined);
   h.pendingClose.next();
+  await wait();
   assert.equal(h.closes, 1);
+  assert.equal(h.body, undefined);
 });
 
 test('native finalize sends the current revision and all counts atomically', async () => {

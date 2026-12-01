@@ -150,7 +150,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
     recipePortions, producedStockId]);
   const [baseline] = useState(snapshot);
   // PWA MenuEntryPage: useEditorDirty(snapshot !== baseline || pending || categorySaving).
-  const { markSaved, confirmClose } = useEditorDirty(snapshot !== baseline || pending || categorySaving, () => save(false, false));
+  const { markSaved, confirmClose } = useEditorDirty(snapshot !== baseline || pending || categorySaving);
   const busy = pending || photoBusy;
   const weightedLocked = !!dish && isGoods && (!!dish.stockIngredientId || !!dish.hasDirectStock);
   const smallUnit = form.weightedMeasure === 'weight' ? 'г' : 'мл';

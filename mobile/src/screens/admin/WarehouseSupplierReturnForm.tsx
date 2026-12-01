@@ -166,7 +166,7 @@ function SupplierReturnFields({
   const selectedIds = new Set(rows.flatMap(({ ingredientId }) => ingredientId ? [ingredientId] : []));
   const openOptions = [...candidates.values()].filter(({ ingredient, remainingBase }) => remainingBase > 0 && !selectedIds.has(ingredient.id));
   const dirty = formSignature(warehouseId, purchaseId, note, rows) !== savedSignature;
-  const { markSaved, confirmClose } = useEditorDirty(editable && dirty, () => save(false, true));
+  const { markSaved, confirmClose } = useEditorDirty(editable && dirty);
   const stale = !!incoming && !!document && incoming.revision > document.revision;
   const formReady = !!warehouseId && purchaseMatches && ingredients.isSuccess && !ingredients.isError && !purchase.isError && values.errors.size === 0;
   const total = values.items.length === values.amounts.size && !values.errors.size

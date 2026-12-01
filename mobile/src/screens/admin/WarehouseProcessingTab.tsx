@@ -186,7 +186,7 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
   const timingError = warehouseTimingError(timing);
   const values = workingValues(effectiveAt, note, inputs, outputs);
   const dirty = editable && values !== savedValues;
-  const { markSaved, confirmClose } = useEditorDirty(editable && (!!timingError || effectiveAt === undefined || dirty), () => saveDocument(false, true));
+  const { markSaved, confirmClose } = useEditorDirty(editable && (!!timingError || effectiveAt === undefined || dirty));
   const stale = !!document && !!initialDocument && document.revision < initialDocument.revision;
   const share = allocatedProcessingShare(outputs);
   const locationOptions = locations.map(({ id, name }) => ({ value: id, label: name, translate: false }));

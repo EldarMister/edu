@@ -605,7 +605,7 @@ function ShiftEditModal({ row, canChangeStatus, onClose }: { row: ShiftHistoryRo
   const datesValid = !!startInstant && (openShift || !!endInstant);
   const canSave = datesValid && changed && !!reason.trim();
   const submitting = React.useRef(false);
-  const guarded = useGuardedEditorClose(changed || !!reason.trim(), onClose, () => submit(false));
+  const guarded = useGuardedEditorClose(changed || !!reason.trim(), onClose);
 
   async function submit(closeAfter = true): Promise<boolean> {
     if (!canSave || pending || submitting.current) return false;
@@ -823,7 +823,7 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
   const dirty = name !== (member?.name ?? '') || phone !== (member?.phone ?? '') || prepStation !== (member?.prepStation ?? '')
     || positionId !== (member?.positionId ?? '') || !!password || isActive !== (member?.isActive ?? true);
   const pending = create.isPending || update.isPending;
-  const guarded = useGuardedEditorClose(dirty, onClose, () => onSubmit(false));
+  const guarded = useGuardedEditorClose(dirty, onClose);
   const close = () => { if (!saving.current) guarded.close(); };
   const assignedPosition = positions.data?.find((position) => position.id === positionId);
   const role = assignedPosition?.role ?? member?.role;

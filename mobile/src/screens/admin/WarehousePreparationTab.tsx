@@ -151,7 +151,7 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
   })));
   const snapshot = JSON.stringify([name, kind, category, instructions, mode, enteredOutput, outputUnit, lines]);
   const [baseline] = useState(snapshot);
-  const { markSaved, confirmClose } = useEditorDirty(editable && (snapshot !== baseline || save.isPending), () => submit(false));
+  const { markSaved, confirmClose } = useEditorDirty(editable && (snapshot !== baseline || save.isPending));
   const available = (query.data ?? []).filter((item) => item.id !== recipe.id);
   const ingredients = new Map(available.map((item) => [item.id, item]));
   const savedItems = new Map(recipe.items.map((item) => [item.ingredientId, item]));

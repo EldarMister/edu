@@ -278,7 +278,7 @@ function MenuCategoryForm({ category, position = 1, categoryCount = 1, onClose }
   const snapshot = JSON.stringify([name, selectedStation, newPosition, draft.input()]);
   const [baseline] = useState(snapshot);
   const saving = React.useRef(false);
-  const guarded = useGuardedEditorClose(editable && snapshot !== baseline, onClose, () => save(false));
+  const guarded = useGuardedEditorClose(editable && snapshot !== baseline, onClose);
   const close = () => { if (!pending && !saving.current) guarded.close(); };
   async function save(closeAfter = true): Promise<boolean> {
     if (!editable || pending || saving.current) return false;
@@ -554,7 +554,7 @@ export function NewIngredientCategory({ onClose, onSaved }: { onClose: () => voi
   const [name, setName] = useState('');
   const { save } = useIngredientCategoryMutations();
   const saving = React.useRef(false);
-  const guarded = useGuardedEditorClose(!!name.trim(), onClose, () => submit(false));
+  const guarded = useGuardedEditorClose(!!name.trim(), onClose);
   const close = () => { if (!saving.current) guarded.close(); };
   async function submit(closeAfter = true): Promise<boolean> {
     if (!name.trim() || saving.current) return false;
