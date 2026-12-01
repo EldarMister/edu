@@ -269,7 +269,7 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
     || JSON.stringify(permissions) !== JSON.stringify(initialPermissions(position)) || changesSalary;
 
   const saving = React.useRef(false);
-  const guarded = useGuardedEditorClose(dirty, onClose, () => submit(false));
+  const guarded = useGuardedEditorClose(dirty, onClose);
   const close = () => { if (!saving.current) guarded.close(); };
 
   function level(section: SectionKey): Level | 'custom' {

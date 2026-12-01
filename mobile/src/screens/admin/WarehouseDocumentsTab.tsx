@@ -6,7 +6,7 @@ import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
-import { Text, TextInput } from '@/components/typography';
+import { Alert, Text, TextInput } from '@/components/typography';
 import { Button, Card, Field } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -177,7 +177,7 @@ function CreateDocumentSheet({ kind, warehouse, locations, onClose, onCreated, i
   const busy = create.isPending || fileReading;
   const dirty = location !== initialLocation || mode !== 'full' || selected.length > 0 || reason !== initialReason || note !== initialNote
     || (inventory ? timing.mode === 'past' || !timingReady : effectiveAt !== initialOperationAt || !timingReady) || (!inventory && writeoff.dirty);
-  const { markSaved, confirmClose } = useEditorDirty(dirty, () => submit(false, true));
+  const { markSaved, confirmClose } = useEditorDirty(dirty);
   const scopeError = partial && !selected.length ? 'Выберите продукты, которые нужно посчитать.' : '';
   const shortages = inventory || historical ? [] : documentStockShortages(items.data ?? [],
     writeoff.ready ? writeoff.lines.flatMap((line) => line.parts) : []);
@@ -355,10 +355,15 @@ function PostedWriteoffEditor({ document, locations, onClose, onReview, onReload
   const recordedTotal = original.sourceTotal ?? (original.varianceValue == null ? null : Math.abs(original.varianceValue));
   const dateValid = !warehouseTimingError(timing) && !!effectiveAt;
   const dirty = stockContextChanged || reason !== originalReason || note.trim() !== (original.note ?? '') || !dateValid || lines.dirty;
-  const { markSaved, confirmClose } = useEditorDirty(dirty, () => save(true));
+  const { markSaved, confirmClose } = useEditorDirty(dirty);
 
+  // PWA StockDocumentModal showReview: window.confirm «Отменить несохранённые изменения списания?».
   function showReview() {
-    if (!pending && !saving.current) confirmClose(onReview);
+    if (pending || saving.current) return;
+    if (!dirty) { onReview(); return; }
+    Alert.alert('Отменить несохранённые изменения списания?', '', [
+      { text: 'Назад', style: 'cancel' }, { text: 'Отменить изменения', style: 'destructive', onPress: () => { markSaved(); onReview(); } },
+    ]);
   }
   async function reload() {
     setReloading(true);
@@ -496,7 +501,7 @@ function StockDocumentDraft({ document, warehouseName, locations, canApprove, on
   const [savedValues, setSavedValues] = useState(() => draftValues(draftItems(document), document.writeoffReasonId ?? document.reason ?? '', document.note ?? '', document.countedAt));
   const hasUnsavedValues = draftValues(items, reason, note, countedAt) !== savedValues;
   const { markSaved, confirmClose } = useEditorDirty(hasUnsavedValues || (supportsStockDate && effectiveAt !== savedEffectiveAt) || !timingReady
-    || (document.kind === 'writeoff' && writeoffLines.dirty), () => save(previewNeedsSave ? 'apply-time' : 'save', true));
+    || (document.kind === 'writeoff' && writeoffLines.dirty));
   const [error, setError] = useState('');
   const [reloadError, setReloadError] = useState('');
   const [reloading, setReloading] = useState(false);

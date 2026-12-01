@@ -36,7 +36,7 @@ export function WarehouseSupplierForm({ supplier, initialName = '', onSaved, onC
   const [advanced, setAdvanced] = useState(false);
   const initial = useRef(JSON.stringify(form));
   const dirty = editable && JSON.stringify(form) !== initial.current;
-  const { markSaved, confirmClose } = useEditorDirty(dirty, () => submit(true));
+  const { markSaved, confirmClose } = useEditorDirty(dirty);
   const [error, setError] = useState('');
   const email = form.email.trim();
   const emailError = email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? 'Укажите корректный адрес' : undefined;

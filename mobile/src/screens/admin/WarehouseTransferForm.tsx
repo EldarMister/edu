@@ -153,7 +153,7 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
   const effectiveAt = warehouseTimingValue(timing, document?.effectiveAt);
   const timingError = warehouseTimingError(timing);
   const dirty = formKey(sourceId, destinationId, rows, note, effectiveAt) !== savedKey;
-  const { markSaved, confirmClose } = useEditorDirty(editable && dirty, () => save(false, true));
+  const { markSaved, confirmClose } = useEditorDirty(editable && dirty);
   const stale = !!incoming && !!document && incoming.revision > document.revision;
   const sourceName = locations.find((location) => location.id === sourceId)?.name ?? 'Недоступный склад';
   const destinationName = locations.find((location) => location.id === destinationId)?.name ?? 'Недоступный склад';

@@ -138,7 +138,7 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
   const [rows, setRows] = useState(() => recipeDraftRows(recipe.items));
   const [metadata, setMetadata] = useState(() => recipe.metadata ?? {});
   const [initialValues] = useState(() => JSON.stringify([rows, metadata]));
-  const { markSaved, confirmClose } = useEditorDirty(editable && initialValues !== JSON.stringify([rows, metadata]), () => save(false));
+  const { markSaved, confirmClose } = useEditorDirty(editable && initialValues !== JSON.stringify([rows, metadata]));
   const [variantId, setVariantId] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
