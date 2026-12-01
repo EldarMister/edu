@@ -84,6 +84,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const [advanced, setAdvanced] = useState(false);
   const [balancesOpen, setBalancesOpen] = useState(false);
   const [creatingCategory, setCreatingCategory] = useState(false);
+  const [discard, setDiscard] = useState(false);
   const [usage, setUsage] = useState<UsageTarget>();
   const [error, setError] = useState('');
   const ingredientKind = kind === 'raw' || kind === 'consumable';
@@ -111,12 +112,15 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const signature = JSON.stringify([name, kind, unit, category, supplier, threshold, mode, losses, pieceWeight,
     roundable && roundPieceWriteoff, packages, warehouseId, openingQuantity, openingPrice]);
   const initial = useRef(signature);
-  const { markSaved, confirmClose } = useEditorDirty(editable && signature !== initial.current, () => submit(false));
+  const dirty = editable && signature !== initial.current;
+  const { markSaved } = useEditorDirty(dirty);
   const purchaseUnitsEdited = useRef(false);
   const locked = !editable || pending;
   const requestClose = () => {
     if (saving.current || pending) return;
-    confirmClose(onClose);
+    // PWA ItemCard requestClose: its own «Изменения в карточке ингредиента ещё не сохранены.» dialog.
+    if (dirty) setDiscard(true);
+    else onClose();
   };
 
   function changeUnit(next: UnitCode) {
@@ -333,6 +337,12 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>{content}</ScrollView>
       </WarehouseWorkspace>}
     {creatingCategory ? <NewIngredientCategory onClose={() => setCreatingCategory(false)} onSaved={setCategory} /> : null}
+    {discard ? <MenuDialog title="Есть несохранённые изменения" onClose={() => setDiscard(false)} footer={<View style={styles.actions}>
+      <Button title="Продолжить редактирование" size="md" variant="secondary" onPress={() => setDiscard(false)} />
+      <Button title="Выйти без сохранения" size="md" variant="danger" onPress={() => { markSaved(); onClose(); }} />
+    </View>}>
+      <Text style={styles.secondary} translate>Изменения в карточке ингредиента ещё не сохранены.</Text>
+    </MenuDialog> : null}
     {usage ? <CatalogueUsageEditor target={usage} warehouseId={warehouse?.id} onClose={() => setUsage(undefined)} /> : null}
   </>;
 }

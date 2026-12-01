@@ -39,7 +39,7 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
   const [error, setError] = useState('');
   const submitting = useRef(false);
   const push = useNotifications((state) => state.push);
-  const { markSaved, confirmClose } = useEditorDirty(changed, closeConfirm === 'guard' ? () => save(false) : undefined);
+  const { markSaved, confirmClose } = useEditorDirty(changed);
 
   async function save(closeAfter = true): Promise<boolean> {
     if (submitting.current || disabled) return false;
