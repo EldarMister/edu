@@ -53,6 +53,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const menuWidth = tablet ? tablet.columns.menu - 2 : windowWidth;
   const menuGrid = gridLayout(menuWidth, 12, 10, 210, 5, 2);
   const navigation = useNavigation<any>();
+  const t = useT();
   const connected = useConnectionStatus();
   const mounted = React.useRef(true);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -61,6 +62,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const tableNumber = useCart((s) => s.tableNumber);
   const tableName = useCart((s) => s.tableName);
   const hallName = useCart((s) => s.hallName);
+  const selectedTableLabel = tableLabel({ name: tableName, number: tableNumber ?? 0 }, t('Стол'));
   const activeOrderId = useCart((s) => s.activeOrderId);
   const clearTable = useCart((s) => s.clearTable);
   const editingOrderId = useCart((s) => s.editingOrderId);
@@ -394,10 +396,11 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       {/* Выбранный стол + поиск */}
       <View style={styles.searchRow}>
         {!tablet ? <FastPressable style={[styles.tableChip, tablePickerOpen && styles.tableChipActive]}
-          accessibilityRole="button" accessibilityLabel={deliveryOrder ? 'Доставка' : selectedOrder ? orderLocation(selectedOrder) : `${tableLabel({ name: tableName, number: tableNumber ?? 0 })}${hallName ? ` · ${hallName}` : ''}`}
+          accessibilityRole="button" accessibilityLabel={deliveryOrder ? t('Доставка') : selectedOrder ? orderLocation(selectedOrder) : `${selectedTableLabel}${hallName ? ` · ${hallName}` : ''}`}
           disabled={tableSubmitting || deliveryOrder || !!editingOrderId} onPress={() => setTablePickerOpen(true)}>
-          <Text style={styles.tableChipText} numberOfLines={1} translate>
-            {deliveryOrder ? selectedOrder ? orderLocation(selectedOrder) : 'Доставка' : tableLabel({ name: tableName, number: tableNumber ?? 0 })}
+          {/* PWA CartPanel: tableLabel(table, t('Стол')) is a name, the dictionary never sees it. */}
+          <Text style={styles.tableChipText} numberOfLines={1}>
+            {deliveryOrder ? selectedOrder ? orderLocation(selectedOrder) : t('Доставка') : selectedTableLabel}
           </Text>
           {!deliveryOrder ? <PwaIcon name="chevronDown" size={14} color={colors.textMuted} strokeWidth={2} /> : null}
         </FastPressable> : null}

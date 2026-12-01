@@ -317,7 +317,11 @@ function CloseTableSheet({
       <Text style={styles.sheetText} translate>
         {hasActiveOrder
           ? 'У этого стола есть активный заказ. Завершите или оплатите заказ перед закрытием стола.'
-          : `Вы действительно хотите закрыть стол ${table?.name ? `«${table.name}»` : `№${table?.number ?? ''}`}?`}
+          : <>
+            {/* PWA TableActions: only the fixed phrase is translated, the name or number is appended as is. */}
+            <Text translate>Вы действительно хотите закрыть стол</Text>
+            {` ${table?.name ? `«${table.name}»` : `№${table?.number ?? ''}`}?`}
+          </>}
       </Text>
     </BottomSheet>
   );
