@@ -219,7 +219,7 @@ export function OrdersScreen() {
     claimQr.mutate(order.id, {
       onSuccess: (updated) => {
         selectTable(
-          { id: updated.table.id, number: updated.table.number, hallName: updated.table.hall?.name },
+          { id: updated.table.id, number: updated.table.number, name: updated.table.name, hallName: updated.table.hall?.name },
           updated.id,
         );
         push({ message: `QR-заказ взят · ${orderLocation(updated)}`, type: 'success', at: new Date().toISOString() });

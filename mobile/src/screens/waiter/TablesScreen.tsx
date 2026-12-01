@@ -93,7 +93,7 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
     }
     const activeOrder = ordersByTable.get(tbl.id);
     selectTable(
-      { id: tbl.id, number: tbl.number, hallName: hall.name },
+      { id: tbl.id, number: tbl.number, name: tbl.name, hallName: hall.name },
       activeOrder?.id ?? null,
     );
     if (embedded) return;
@@ -169,7 +169,7 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
       {
         onSuccess: (updated) => {
           selectTable(
-            { id: updated.table.id, number: updated.table.number, hallName: updated.table.hall?.name },
+            { id: updated.table.id, number: updated.table.number, name: updated.table.name, hallName: updated.table.hall?.name },
             updated.id,
           );
           const target = (halls.data ?? []).flatMap((hall) => hall.tables).find((table) => table.id === updated.table.id);
@@ -317,7 +317,7 @@ function CloseTableSheet({
       <Text style={styles.sheetText} translate>
         {hasActiveOrder
           ? 'У этого стола есть активный заказ. Завершите или оплатите заказ перед закрытием стола.'
-          : `Вы действительно хотите закрыть стол №${table?.number ?? ''}?`}
+          : `Вы действительно хотите закрыть стол ${table?.name ? `«${table.name}»` : `№${table?.number ?? ''}`}?`}
       </Text>
     </BottomSheet>
   );

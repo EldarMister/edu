@@ -21,6 +21,7 @@ import { useNotifications } from '@/store/notifications';
 import { useReplacement } from '@/store/replacement';
 import { buildSetLine, calcSetPrice, defaultSetComponents } from '@/utils/set';
 import { dishUnitPrice, displayOrderNumber, makeIdempotencyKey, minDishUnitPrice, money, variantNamesLine } from '@/utils/format';
+import { tableLabel } from '@/utils/floorPlan';
 import { cartStations } from '@/utils/prepStation';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -58,6 +59,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
 
   const tableId = useCart((s) => s.tableId);
   const tableNumber = useCart((s) => s.tableNumber);
+  const tableName = useCart((s) => s.tableName);
   const hallName = useCart((s) => s.hallName);
   const activeOrderId = useCart((s) => s.activeOrderId);
   const clearTable = useCart((s) => s.clearTable);
@@ -392,10 +394,10 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       {/* Выбранный стол + поиск */}
       <View style={styles.searchRow}>
         {!tablet ? <FastPressable style={[styles.tableChip, tablePickerOpen && styles.tableChipActive]}
-          accessibilityRole="button" accessibilityLabel={deliveryOrder ? 'Доставка' : selectedOrder ? orderLocation(selectedOrder) : `Стол ${tableNumber}${hallName ? ` · ${hallName}` : ''}`}
+          accessibilityRole="button" accessibilityLabel={deliveryOrder ? 'Доставка' : selectedOrder ? orderLocation(selectedOrder) : `${tableLabel({ name: tableName, number: tableNumber ?? 0 })}${hallName ? ` · ${hallName}` : ''}`}
           disabled={tableSubmitting || deliveryOrder || !!editingOrderId} onPress={() => setTablePickerOpen(true)}>
           <Text style={styles.tableChipText} numberOfLines={1} translate>
-            {deliveryOrder ? selectedOrder ? orderLocation(selectedOrder) : 'Доставка' : `Стол ${tableNumber}`}
+            {deliveryOrder ? selectedOrder ? orderLocation(selectedOrder) : 'Доставка' : tableLabel({ name: tableName, number: tableNumber ?? 0 })}
           </Text>
           {!deliveryOrder ? <PwaIcon name="chevronDown" size={14} color={colors.textMuted} strokeWidth={2} /> : null}
         </FastPressable> : null}

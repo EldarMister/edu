@@ -44,7 +44,7 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
   };
 
   const apply = (tbl: TableItem, hallName: string, preserveDraft = false) => {
-    const table = { id: tbl.id, number: tbl.number, hallName };
+    const table = { id: tbl.id, number: tbl.number, name: tbl.name, hallName };
     const activeOrderId = ordersByTable.get(tbl.id) ?? null;
     if (preserveDraft) moveDraftTo(table, activeOrderId);
     else selectTable(table, activeOrderId);
