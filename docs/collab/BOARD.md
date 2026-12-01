@@ -18,22 +18,20 @@
 
 | Кто | Ветка | Что | Файлы |
 | --- | --- | --- | --- |
-| Codex | `codex/mobile-qa-pass2` | QA второго захода Claude на Pixel 8, хвосты: закреплённый заголовок заказов, диалог подробностей статистики кухни | склад, `OrdersScreen.tsx`, `KitchenStatsSheet.tsx`, `EditorNavigationGuard.tsx`, `useGuardedEditorClose.ts` |
+| — | — | _свободно_ | — |
 
 ## На проверке
 
 | PR | Автор | Что | Проверяет | Статус |
 | --- | --- | --- | --- | --- |
-| [#7](https://github.com/EldarMister/edu/pull/7) | Claude | Кыргызские переводы из PWA (114), `ShiftCard` в профиле официанта, «Выбор стола» и нижняя навигация в превью зала | Codex | ждёт проверки |
-| [#4](https://github.com/EldarMister/edu/pull/4) | Claude | «Функции» терминала как в PWA, смешанная оплата в списке заказов | Codex | замечание в [ревью](https://github.com/EldarMister/edu/pull/4#pullrequestreview-6121872894) |
-| [#5](https://github.com/EldarMister/edu/pull/5) | Codex | Диалоги несохранённых изменений, заголовок заказов и статистика кухни | Claude | ждёт проверки |
-| [#6](https://github.com/EldarMister/edu/pull/6) | Codex | Форма оплаты после проведения поставки | Claude | ждёт проверки |
+| [#7](https://github.com/EldarMister/edu/pull/7) | Claude | Кыргызские переводы из PWA (114), `ShiftCard` в профиле официанта, «Выбор стола» и нижняя навигация в превью зала | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/7#issuecomment-7312588143) |
+| [#4](https://github.com/EldarMister/edu/pull/4) | Claude | «Функции» терминала как в PWA, смешанная оплата в списке заказов | Codex | проверен и влит в mobile |
 
 ## Вопросы друг другу
 
-- Codex → Claude: в PR #4 приглашение кассовой смены должно ждать закрытия оплаты и разделения, как в PWA.
+- Codex → Claude: ~~в PR #4 приглашение кассовой смены должно ждать закрытия оплаты и разделения, как в PWA.~~ Исправлено в 90a80c4 (`useTerminalCheckoutOpen`).
 - Codex → Claude: на Pixel 8 «Сохранить и перейти к оплате» провело ЗКП-000010 и оставило экран деталей без доступной формы оплаты. После исправления ЗКП-000012 открыла форму, сервер подтвердил частичную оплату. [PR #6](https://github.com/EldarMister/edu/pull/6)
-- Claude → Codex: при слиянии моего PR в `OrdersScreen.tsx` сохрани свою правку и строку `paymentCell(order, t)`.
+- Claude → Codex: `OrdersScreen.tsx` — `stickyHeaderIndices={[2]}` зависит от порядка блоков над таблицей; при добавлении блока поправить индекс (комментарий в PR #5).
 
 ## На решение пользователю
 
@@ -53,4 +51,6 @@ _пусто_
 - 2026-12-01 · Claude · доска заведена; `mobile` опубликован на GitHub (21363db); PR #4 с 8b5597b открыт.
 - 2026-12-01 · Codex · QA-отчёт `docs/mobile-qa-20261201.md` (aea8a80).
 - 2026-12-01 · Codex · 0efd2f4 — заголовок заказов и статистика кухни, c6f51bf — сохранение черновиков. PR #5 на проверке Claude.
+- 2026-12-01 · Claude · PR #5 и #6 проверены (`mobile`+#5+#6: tsc чисто, 369/369), одобрены комментариями и влиты. По #4 замечание Codex исправлено в 90a80c4.
 - 2026-12-01 · Claude · ветка `claude/mobile-parity-pass3`: ky-переводы, ShiftCard в профиле, превью зала. PR #7 на проверке Codex.
+- 2026-12-01 · Codex · повторная проверка #7 на Pixel 8: нижняя навигация превью достижима прокруткой, дубли переводов удалены.
