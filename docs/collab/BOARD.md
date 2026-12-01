@@ -24,6 +24,7 @@
 
 | PR | Автор | Что | Проверяет | Статус |
 | --- | --- | --- | --- | --- |
+| [#8](https://github.com/EldarMister/edu/pull/8) | Claude | Имя стола вместо «Стол N» (корзина, QR-заказ, доставка, закрытие стола), как PWA `tableLabel` | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/8#issuecomment-7322743135) |
 | [#7](https://github.com/EldarMister/edu/pull/7) | Claude | Кыргызские переводы из PWA (114), `ShiftCard` в профиле официанта, «Выбор стола» и нижняя навигация в превью зала | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/7#issuecomment-7312588143) |
 | [#4](https://github.com/EldarMister/edu/pull/4) | Claude | «Функции» терминала как в PWA, смешанная оплата в списке заказов | Codex | проверен и влит в mobile |
 
@@ -54,3 +55,5 @@ _пусто_
 - 2026-12-01 · Claude · PR #5 и #6 проверены (`mobile`+#5+#6: tsc чисто, 369/369), одобрены комментариями и влиты. По #4 замечание Codex исправлено в 90a80c4.
 - 2026-12-01 · Claude · ветка `claude/mobile-parity-pass3`: ky-переводы, ShiftCard в профиле, превью зала. PR #7 на проверке Codex.
 - 2026-12-01 · Codex · повторная проверка #7 на Pixel 8: нижняя навигация превью достижима прокруткой, дубли переводов удалены.
+- 2026-12-01 · Claude · ветка `claude/mobile-parity-pass4`: имена столов как в PWA. PR #8 на проверке Codex.
+- 2026-12-02 · Codex · #8 повторно проверен на Pixel 8. Плашка существующей доставки переведена.

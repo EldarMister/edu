@@ -59,6 +59,8 @@ export function cartTotals(lines: CartLine[], round: boolean = false) {
   return { total, rounding };
 }
 
+export type CartTable = { id: string; number: number; name?: string | null; hallName?: string };
+
 const DELIVERY_CART_PREFIX = 'delivery-cart:';
 export const NEW_DELIVERY_CART = { id: `${DELIVERY_CART_PREFIX}new`, number: 0 };
 
@@ -66,6 +68,7 @@ export function orderCartDestination(order: Order) {
   return {
     id: (order.source === 'delivery' || order.source === 'pickup') ? `${DELIVERY_CART_PREFIX}${order.id}` : order.table.id,
     number: order.table.number,
+    name: order.table.name,
     hallName: order.table.hall?.name,
   };
 }
@@ -88,17 +91,19 @@ interface CartState {
   /** Выбранный стол (контекст меню/корзины), как в PWA. */
   tableId: string | null;
   tableNumber: number | null;
+  /** Собственное имя стола (PWA tableLabel: имя или «Стол N»). */
+  tableName: string | null;
   hallName: string | null;
   /** Активный заказ стола — режим «добавить к заказу» вместо «создать». */
   activeOrderId: string | null;
   /** Редактирование существующего заказа через PATCH /orders/:id. */
   editingOrderId: string | null;
   editingOrderNumber: string | null;
-  selectTable: (table: { id: string; number: number; hallName?: string }, activeOrderId?: string | null) => void;
-  moveDraftTo: (table: { id: string; number: number; hallName?: string }, activeOrderId?: string | null) => void;
+  selectTable: (table: CartTable, activeOrderId?: string | null) => void;
+  moveDraftTo: (table: CartTable, activeOrderId?: string | null) => void;
   clearTable: () => void;
   startEditing: (
-    table: { id: string; number: number; hallName?: string },
+    table: CartTable,
     order: { id: string; orderNumber: string; comment?: string | null },
     lines: CartLine[],
   ) => void;
@@ -169,7 +174,7 @@ export const useCart = create<CartState>((set, get) => ({
       delete carts[tableId];
       if (active && tableId === NEW_DELIVERY_CART.id) {
         return {
-          carts, tableId: null, tableNumber: null, hallName: null, activeOrderId: null,
+          carts, tableId: null, tableNumber: null, tableName: null, hallName: null, activeOrderId: null,
           lines: [], comment: '', commentOpen: false, editingOrderId: null, editingOrderNumber: null,
         };
       }
@@ -185,6 +190,7 @@ export const useCart = create<CartState>((set, get) => ({
   carts: {},
   tableId: null,
   tableNumber: null,
+  tableName: null,
   hallName: null,
   activeOrderId: null,
   editingOrderId: null,
@@ -197,6 +203,7 @@ export const useCart = create<CartState>((set, get) => ({
       return {
         tableId: table.id,
         tableNumber: table.number,
+        tableName: table.name ?? null,
         hallName: table.hallName ?? null,
         activeOrderId,
         editingOrderId: cart.editingOrderId ?? null,
@@ -217,6 +224,7 @@ export const useCart = create<CartState>((set, get) => ({
       return {
         tableId: table.id,
         tableNumber: table.number,
+        tableName: table.name ?? null,
         hallName: table.hallName ?? null,
         activeOrderId,
         editingOrderId: null,
@@ -231,6 +239,7 @@ export const useCart = create<CartState>((set, get) => ({
     set((s) => s.tableId && s.pendingTables[s.tableId] ? s : ({
       tableId: null,
       tableNumber: null,
+      tableName: null,
       hallName: null,
       activeOrderId: null,
       editingOrderId: null,
@@ -244,6 +253,7 @@ export const useCart = create<CartState>((set, get) => ({
     set((s) => s.pendingTables[table.id] ? s : ({
       tableId: table.id,
       tableNumber: table.number,
+      tableName: table.name ?? null,
       hallName: table.hallName ?? null,
       activeOrderId: order.id,
       editingOrderId: order.id,
