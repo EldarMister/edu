@@ -150,7 +150,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
     recipePortions, producedStockId]);
   const [baseline] = useState(snapshot);
   // PWA MenuEntryPage: useEditorDirty(snapshot !== baseline || pending || categorySaving).
-  const { markSaved } = useEditorDirty(snapshot !== baseline || pending || categorySaving);
+  const { markSaved, confirmClose } = useEditorDirty(snapshot !== baseline || pending || categorySaving, () => save(false, false));
   const busy = pending || photoBusy;
   const weightedLocked = !!dish && isGoods && (!!dish.stockIngredientId || !!dish.hasDirectStock);
   const smallUnit = form.weightedMeasure === 'weight' ? 'г' : 'мл';
@@ -194,7 +194,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   function close() {
     if (busy || categorySaving) return;
     // Closing the editor is a navigation in the PWA: the shared unsaved-changes dialog guards it.
-    confirmEditorNavigation(onClose);
+    confirmClose(onClose);
   }
   async function addCategory(fields: MenuCategoryInput) {
     if (!canEdit || categorySaving) return;
@@ -206,31 +206,31 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
       setCategoryFormOpen(false);
     } catch (failure) { setCategoryError(apiError(failure)); }
   }
-  async function save(createAnother = false) {
-    if (submission.current || photoBusy || categoryFormOpen || !canEdit) return;
+  async function save(createAnother = false, closeAfter = true): Promise<boolean> {
+    if (submission.current || photoBusy || categoryFormOpen || !canEdit) return false;
     setError('');
-    if (!form.name.trim() || !form.categoryId) { focusMain(); setError('Укажите название и категорию.'); return; }
-    if (isGoods && withVariants && !activeVariants.length) { setError('Добавьте хотя бы один вариант товара или выберите одну позицию.'); return; }
+    if (!form.name.trim() || !form.categoryId) { focusMain(); setError('Укажите название и категорию.'); return false; }
+    if (isGoods && withVariants && !activeVariants.length) { setError('Добавьте хотя бы один вариант товара или выберите одну позицию.'); return false; }
     const price = salePrice(form.price);
-    if (!activeVariants.length && price === null) { setError('Укажите цену продажи с точностью до двух знаков после запятой.'); return; }
+    if (!activeVariants.length && price === null) { setError('Укажите цену продажи с точностью до двух знаков после запятой.'); return false; }
     const pricedVariants = activeVariants.map(({ key, id, name, price: value, unit, ownRecipe: own }) => ({
       id, clientKey: key, name: name.trim(), price: salePrice(value) ?? 0, unit,
       ...(canRecipe && !isGoods && own !== undefined && { ownRecipe: own && { items: recipeDraftPayload(own.rows), metadata: own.metadata } }),
     }));
     if (pricedVariants.some((variant) => !variant.name || variant.name.length > 80 || variant.price <= 0)) {
       setError('Укажите название и цену больше нуля для каждого варианта. В цене допускаются два знака после запятой.');
-      return;
+      return false;
     }
     const invalidVariant = activeVariants.find(({ ownRecipe: own }) => own && (!own.rows.length || !validRecipeRows(own.rows)));
     if (canRecipe && invalidVariant) {
       setVariantEditor(invalidVariant);
       setError('Проверьте состав варианта «' + invalidVariant.name + '».');
-      return;
+      return false;
     }
     if (canRecipe && !isGoods && !validRows) {
       focusRecipe();
       setError('Проверьте количество и этапы обработки. Для расчёта от нетто нужен положительный выход.');
-      return;
+      return false;
     }
     submission.current = true;
     try {
@@ -255,12 +255,16 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
       });
       push({ message: isGoods ? 'Товар сохранён' : 'Блюдо сохранено', type: 'success', at: new Date().toISOString() });
       markSaved();
-      if (createAnother && !dish) onCreateAnother(form.categoryId);
-      else onClose();
+      if (closeAfter) {
+        if (createAnother && !dish) onCreateAnother(form.categoryId);
+        else onClose();
+      }
+      return true;
     } catch (failure) {
       const message = apiError(failure);
       setError(message);
       push({ message, type: 'error', at: new Date().toISOString() });
+      return false;
     } finally {
       submission.current = false;
     }

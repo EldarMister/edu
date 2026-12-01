@@ -6,7 +6,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Text } from '@/components/typography';
-import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -151,7 +151,7 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
   })));
   const snapshot = JSON.stringify([name, kind, category, instructions, mode, enteredOutput, outputUnit, lines]);
   const [baseline] = useState(snapshot);
-  const { markSaved } = useEditorDirty(editable && (snapshot !== baseline || save.isPending));
+  const { markSaved, confirmClose } = useEditorDirty(editable && (snapshot !== baseline || save.isPending), () => submit(false));
   const available = (query.data ?? []).filter((item) => item.id !== recipe.id);
   const ingredients = new Map(available.map((item) => [item.id, item]));
   const savedItems = new Map(recipe.items.map((item) => [item.ingredientId, item]));
@@ -205,15 +205,15 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
 
   function close() {
     if (submitting.current || save.isPending) return;
-    confirmEditorNavigation(onClose);
+    confirmClose(onClose);
   }
 
   function patch(key: string, values: Partial<RecipeLine>) {
     setLines((previous) => previous.map((line) => line.key === key ? { ...line, ...values } : line));
   }
 
-  async function submit() {
-    if (submitting.current || save.isPending || !valid) return;
+  async function submit(closeAfter = true): Promise<boolean> {
+    if (submitting.current || save.isPending || !valid) return false;
     submitting.current = true;
     setError('');
     try {
@@ -237,9 +237,11 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
       });
       notify({ message: kind === 'prepared_dish' ? 'Готовое блюдо сохранено' : 'Полуфабрикат сохранён', type: 'success', at: new Date().toISOString() });
       markSaved();
-      onClose();
+      if (closeAfter) onClose();
+      return true;
     } catch (failure) {
       setError(apiError(failure));
+      return false;
     } finally {
       submitting.current = false;
     }

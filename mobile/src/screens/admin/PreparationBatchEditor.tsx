@@ -7,7 +7,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
 import { Text } from '@/components/typography';
-import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -91,7 +91,7 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
     (items?.every((item) => positive(item.quantity)) ?? true) && futureExpiry;
   const dirty = warehouseId !== (initialWarehouse?.id ?? '') || quantity !== String(recipe.outputQuantity) ||
     !!planned || unit !== recipe.outputUnit || !!batchNumber || !!comment || hasExpiry || overridden;
-  const { markSaved } = useEditorDirty(dirty || produce.isPending);
+  const { markSaved, confirmClose } = useEditorDirty(dirty || produce.isPending);
 
   function changeUnit(next: UnitCode) {
     const ratio = factor(unit) / factor(next);
@@ -103,12 +103,12 @@ function BatchForm({ recipe, initialWarehouse, fixedWarehouse, locations, onClos
 
   function close() {
     if (submitting.current) return;
-    confirmEditorNavigation(onClose);
+    confirmClose(onClose);
   }
 
   function openBatch(id: string) {
     if (!onBatch || submitting.current) return;
-    confirmEditorNavigation(() => onBatch(id));
+    confirmClose(() => onBatch(id));
   }
 
   async function submit() {

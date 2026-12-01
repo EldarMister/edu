@@ -1,5 +1,5 @@
 import React from 'react';
-import { confirmEditorNavigation, useEditorDirty } from './EditorNavigationGuard';
+import { useEditorDirty } from './EditorNavigationGuard';
 
 /**
  * PWA editors live on a route, so closing a dirty one is caught by EditorNavigationGuard.
@@ -8,10 +8,7 @@ import { confirmEditorNavigation, useEditorDirty } from './EditorNavigationGuard
  * re-opens itself when `visible` is still true after a swipe or back press).
  */
 export function useGuardedEditorClose(dirty: boolean, onClose: () => void, save?: () => Promise<boolean>) {
-  const { markSaved } = useEditorDirty(dirty, save);
-  const close = React.useCallback(() => {
-    if (dirty) confirmEditorNavigation(onClose);
-    else onClose();
-  }, [dirty, onClose]);
+  const { markSaved, confirmClose } = useEditorDirty(dirty, save);
+  const close = React.useCallback(() => confirmClose(onClose), [confirmClose, onClose]);
   return { markSaved, close };
 }

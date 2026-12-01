@@ -5,7 +5,7 @@ import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { FastPressable } from '@/components/FastPressable';
 import { Select } from '@/components/Select';
 import { Alert, Text } from '@/components/typography';
-import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, Field } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -153,7 +153,7 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
   const effectiveAt = warehouseTimingValue(timing, document?.effectiveAt);
   const timingError = warehouseTimingError(timing);
   const dirty = formKey(sourceId, destinationId, rows, note, effectiveAt) !== savedKey;
-  const { markSaved } = useEditorDirty(dirty);
+  const { markSaved, confirmClose } = useEditorDirty(editable && dirty, () => save(false, true));
   const stale = !!incoming && !!document && incoming.revision > document.revision;
   const sourceName = locations.find((location) => location.id === sourceId)?.name ?? 'Недоступный склад';
   const destinationName = locations.find((location) => location.id === destinationId)?.name ?? 'Недоступный склад';
@@ -179,25 +179,29 @@ function TransferDocumentFields({ incoming, copy, source, initialIngredient, loc
   useEffect(() => { if (stale && !dirty && !pending && incoming) adopt(incoming); }, [incoming?.revision, stale, dirty, pending]);
   function close() {
     if (inFlight.current) return;
-    confirmEditorNavigation(onClose);
+    confirmClose(onClose);
   }
-  async function save(post: boolean) {
+  async function save(post: boolean, stayOpen = false): Promise<boolean> {
     setAttempted(true);
-    if (inFlight.current || !editable || stale || !formValid || (post && !values.canPost)) return;
+    if (inFlight.current || !editable || stale || !formValid || (post && !values.canPost)) return false;
     inFlight.current = true; setError('');
     try {
       const input = { items: values.items, note: note.trim(), effectiveAt, finalize: post ? 'post' as const : undefined };
       const saved = document ? await mutations.save.mutateAsync({ id: document.id, revision: document.revision, ...input })
         : await mutations.create.mutateAsync({ kind: 'transfer', warehouseId: sourceId, destinationWarehouseId: destinationId, requestKey, ...input });
       adopt(saved); onSaved?.(saved);
+      markSaved();
       if (!document) {
         // PWA CreateDocument: a new transfer closes with the result; the saved draft opens from the register.
-        markSaved();
         notify({ message: saved.status === 'posted' ? 'Документ проведён' : saved.status === 'submitted' ? 'Документ отправлен на утверждение' : 'Черновик сохранён',
           type: 'success', at: new Date().toISOString() });
-        onClose();
-      } else if (post && closeAfterPost) onClose();
-    } catch (cause) { setError(apiError(cause)); } finally { inFlight.current = false; }
+        if (!stayOpen) onClose();
+      } else if (!stayOpen && post && closeAfterPost) onClose();
+      return true;
+    } catch (cause) {
+      setError(apiError(cause));
+      return false;
+    } finally { inFlight.current = false; }
   }
   async function transition(action: 'approve' | 'reopen' | 'reverse') {
     if (!document || inFlight.current || stale || (action === 'approve' ? !canTransfer : !canApprove) || (action === 'reverse' && !reverseReason.trim())) return;

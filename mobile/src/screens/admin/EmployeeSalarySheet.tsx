@@ -3,6 +3,7 @@ import { useWindowDimensions } from 'react-native';
 import { useT } from '@/lib/i18n';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BottomSheet } from '@/components/BottomSheet';
+import { useGuardedEditorClose } from '@/components/useGuardedEditorClose';
 import { DateField } from '@/components/DateField';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
@@ -52,18 +53,36 @@ function Rates({ title, url, settings, onClose }: { title: string; url: string; 
     onSuccess: async () => {
       await Promise.all([qc.invalidateQueries({ queryKey: ['admin', 'staff', 'salary'] }),
         qc.invalidateQueries({ queryKey: ['admin', 'finance'] })]);
-      onClose();
     },
   });
   const salary = Object.fromEntries(fields.map((key) => [key, amounts[key].trim() ? parseMoney(amounts[key]) : 0])) as Record<keyof PositionSalary, number | null>;
   const valid = dayValid && effectiveDay >= tomorrow && (usePosition || fields.every((key) =>
     salary[key] !== null && salary[key]! >= 0 && salary[key]! <= (key.endsWith('Percent') ? 100 : 9_999_999_999.99)));
-  const close = () => { if (!save.isPending) onClose(); };
+  const snapshot = JSON.stringify([usePosition, effectiveDay, dayValid, amounts]);
+  const [baseline] = React.useState(snapshot);
+  const submitting = React.useRef(false);
+  const guarded = useGuardedEditorClose(snapshot !== baseline, onClose, () => submit(false));
+  const close = () => { if (!submitting.current) guarded.close(); };
+
+  async function submit(closeAfter = true): Promise<boolean> {
+    if (!valid || submitting.current) return false;
+    submitting.current = true;
+    try {
+      await save.mutateAsync({ effectiveDay, usePosition, salary: usePosition ? settings.positionSalary : salary as PositionSalary });
+      guarded.markSaved();
+      if (closeAfter) onClose();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      submitting.current = false;
+    }
+  }
   return <BottomSheet visible title={title} onClose={close} dismissible={!save.isPending} panelStyle={{ maxWidth: 672 }}
     footer={<View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm }}>
       <Button title="Отмена" variant="secondary" size="md" onPress={close} disabled={save.isPending} />
       <Button title="Сохранить" size="md" disabled={!valid} loading={save.isPending}
-        onPress={() => save.mutate({ effectiveDay, usePosition, salary: usePosition ? settings.positionSalary : salary as PositionSalary })} />
+        onPress={() => void submit()} />
     </View>}>
     <View style={{ gap: spacing.md }}>
       <Text style={{ color: colors.textSecondary }} translate>

@@ -10,6 +10,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { Button } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useGuardedEditorClose } from '@/components/useGuardedEditorClose';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -274,23 +275,35 @@ function MenuCategoryForm({ category, position = 1, categoryCount = 1, onClose }
   const [newPosition, setNewPosition] = useState(String(position));
   const [error, setError] = useState('');
   const pending = create.isPending || update.isPending || draft.uploading;
-  const close = () => { if (!pending) onClose(); };
-  async function save() {
-    if (!editable || pending) return;
-    if (!name.trim()) { setError('Укажите название категории.'); return; }
+  const snapshot = JSON.stringify([name, selectedStation, newPosition, draft.input()]);
+  const [baseline] = useState(snapshot);
+  const saving = React.useRef(false);
+  const guarded = useGuardedEditorClose(editable && snapshot !== baseline, onClose, () => save(false));
+  const close = () => { if (!pending && !saving.current) guarded.close(); };
+  async function save(closeAfter = true): Promise<boolean> {
+    if (!editable || pending || saving.current) return false;
+    if (!name.trim()) { setError('Укажите название категории.'); return false; }
     const nextPosition = Number(newPosition);
     if (category && (!Number.isInteger(nextPosition) || nextPosition < 1 || nextPosition > categoryCount)) {
       setError(`Укажите позицию от 1 до ${categoryCount}.`);
-      return;
+      return false;
     }
+    saving.current = true;
     setError('');
     try {
       const body = { name: name.trim(), prepStation, ...draft.input() };
       if (category) await update.mutateAsync({ id: category.id, ...body, ...(nextPosition !== initialPosition ? { position: nextPosition } : {}) });
       else await create.mutateAsync(body);
       push({ message: 'Категория сохранена', type: 'success', at: new Date().toISOString() });
-      onClose();
-    } catch (failure) { setError(apiError(failure)); }
+      guarded.markSaved();
+      if (closeAfter) onClose();
+      return true;
+    } catch (failure) {
+      setError(apiError(failure));
+      return false;
+    } finally {
+      saving.current = false;
+    }
   }
   const title = category ? (editable ? 'Редактирование категории' : 'Категория') : 'Добавление категории';
   return <MenuDialog title={title} tall dismissible={!pending} onClose={close} footer={<DialogButtons>
@@ -542,17 +555,31 @@ export function NewIngredientCategory({ onClose, onSaved }: { onClose: () => voi
   const t = useT();
   const [name, setName] = useState('');
   const { save } = useIngredientCategoryMutations();
-  const close = () => { if (!save.isPending) onClose(); };
-  const submit = () => {
-    if (name.trim() && !save.isPending) save.mutate({ name }, { onSuccess: (category) => { onSaved?.(category.name); onClose(); } });
-  };
+  const saving = React.useRef(false);
+  const guarded = useGuardedEditorClose(!!name.trim(), onClose, () => submit(false));
+  const close = () => { if (!saving.current) guarded.close(); };
+  async function submit(closeAfter = true): Promise<boolean> {
+    if (!name.trim() || saving.current) return false;
+    saving.current = true;
+    try {
+      const category = await save.mutateAsync({ name });
+      guarded.markSaved();
+      onSaved?.(category.name);
+      if (closeAfter) onClose();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      saving.current = false;
+    }
+  }
   return <MenuDialog title="Новая категория ингредиентов" dismissible={!save.isPending} onClose={close} footer={<DialogButtons>
     <Button title="Отмена" variant="secondary" size="md" disabled={save.isPending} onPress={close} style={styles.flex} />
-    <Button title={save.isPending ? 'Сохранение…' : 'Добавить'} size="md" disabled={save.isPending || !name.trim()} onPress={submit} style={styles.flex} />
+    <Button title={save.isPending ? 'Сохранение…' : 'Добавить'} size="md" disabled={save.isPending || !name.trim()} onPress={() => void submit()} style={styles.flex} />
   </DialogButtons>}>
     <ModalField label="Название">
       <TextInput style={styles.input} accessibilityLabel={t('Название категории')} autoFocus value={name} maxLength={120}
-        editable={!save.isPending} onChangeText={setName} onSubmitEditing={submit} />
+        editable={!save.isPending} onChangeText={setName} onSubmitEditing={() => void submit()} />
     </ModalField>
     {save.isError ? <Text accessibilityRole="alert" style={styles.error}>{apiError(save.error)}</Text> : null}
   </MenuDialog>;

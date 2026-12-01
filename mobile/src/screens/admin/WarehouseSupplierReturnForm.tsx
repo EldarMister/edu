@@ -5,7 +5,7 @@ import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope, Select } from '@/components/Select';
 import { Alert, Text } from '@/components/typography';
-import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, Field } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -166,7 +166,7 @@ function SupplierReturnFields({
   const selectedIds = new Set(rows.flatMap(({ ingredientId }) => ingredientId ? [ingredientId] : []));
   const openOptions = [...candidates.values()].filter(({ ingredient, remainingBase }) => remainingBase > 0 && !selectedIds.has(ingredient.id));
   const dirty = formSignature(warehouseId, purchaseId, note, rows) !== savedSignature;
-  const { markSaved } = useEditorDirty(dirty);
+  const { markSaved, confirmClose } = useEditorDirty(editable && dirty, () => save(false, true));
   const stale = !!incoming && !!document && incoming.revision > document.revision;
   const formReady = !!warehouseId && purchaseMatches && ingredients.isSuccess && !ingredients.isError && !purchase.isError && values.errors.size === 0;
   const total = values.items.length === values.amounts.size && !values.errors.size
@@ -192,7 +192,7 @@ function SupplierReturnFields({
 
   function close() {
     if (working.current) return;
-    confirmEditorNavigation(onClose);
+    confirmClose(onClose);
   }
 
   function changePurchase(id: string) {
@@ -213,9 +213,9 @@ function SupplierReturnFields({
     ]);
   }
 
-  async function save(post: boolean) {
+  async function save(post: boolean, stayOpen = false): Promise<boolean> {
     setAttempted(true);
-    if (working.current || !editable || !formReady || stale || (post && !values.items.length)) return;
+    if (working.current || !editable || !formReady || stale || (post && !values.items.length)) return false;
     working.current = true;
     setError('');
     try {
@@ -224,13 +224,15 @@ function SupplierReturnFields({
         : await mutations.create.mutateAsync({ kind: 'supplier_return', warehouseId, sourcePurchaseId: purchaseId, requestKey, ...input });
       markSaved();
       notify({ type: 'success', message: saved.status === 'posted' ? 'Документ проведён' : saved.status === 'submitted' ? 'Документ отправлен на утверждение' : 'Черновик сохранён', at: new Date().toISOString() });
-      if (post || !document) onClose();
+      if (!stayOpen && (post || !document)) onClose();
       else adopt(saved);
+      return true;
     } catch (cause) {
       setError(apiError(cause));
       if (document) refreshDocument();
       void purchase.refetch();
       void ingredients.refetch();
+      return false;
     } finally {
       working.current = false;
     }

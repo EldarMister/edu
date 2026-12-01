@@ -6,7 +6,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { Select, type SelectOption } from '@/components/Select';
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import { Alert, Text } from '@/components/typography';
-import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Button, Card, Field } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
@@ -186,7 +186,7 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
   const timingError = warehouseTimingError(timing);
   const values = workingValues(effectiveAt, note, inputs, outputs);
   const dirty = editable && values !== savedValues;
-  const { markSaved } = useEditorDirty(editable && (!!timingError || effectiveAt === undefined || dirty));
+  const { markSaved, confirmClose } = useEditorDirty(editable && (!!timingError || effectiveAt === undefined || dirty), () => saveDocument(false, true));
   const stale = !!document && !!initialDocument && document.revision < initialDocument.revision;
   const share = allocatedProcessingShare(outputs);
   const locationOptions = locations.map(({ id, name }) => ({ value: id, label: name, translate: false }));
@@ -207,14 +207,14 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
 
   function close() {
     if (busy.current) return;
-    confirmEditorNavigation(onClose);
+    confirmClose(onClose);
   }
 
-  async function saveDocument(complete: boolean) {
-    if (busy.current || !editable || stale || timingError) return;
-    if (effectiveAt === undefined) { setError('Укажите дату и время переработки.'); return; }
+  async function saveDocument(complete: boolean, stayOpen = false): Promise<boolean> {
+    if (busy.current || !editable || stale || timingError) return false;
+    if (effectiveAt === undefined) { setError('Укажите дату и время переработки.'); return false; }
     const checked = processingFormInput(inputs, outputs, complete);
-    if (checked.error) { setError(checked.error); return; }
+    if (checked.error) { setError(checked.error); return false; }
     const payload: ProcessingValues = { effectiveAt, note: note.trim(), inputs: checked.lines, outputs: checked.outputs };
     busy.current = true;
     setPending(true);
@@ -232,9 +232,11 @@ function ProcessingForm({ initialDocument, copy, warehouseId, locations, onClose
       adopt(saved);
       markSaved();
       notify({ message: complete ? 'Переработка проведена' : 'Черновик переработки сохранён', type: 'success', at: new Date().toISOString() });
-      onClose();
+      if (!stayOpen) onClose();
+      return true;
     } catch (failure) {
       setError(apiError(failure));
+      return false;
     } finally {
       busy.current = false;
       setPending(false);
