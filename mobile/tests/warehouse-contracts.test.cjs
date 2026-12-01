@@ -25,6 +25,7 @@ function load(file, modules = {}) {
 function services(file, response = { id: 'document', kind: 'inventory', status: 'posted' }) {
   const calls = [];
   const invalidations = [];
+  const cacheWrites = [];
   const record = method => async (url, data) => {
     const payload = data === undefined ? undefined : JSON.parse(JSON.stringify(data));
     calls.push({ method, url, payload });
@@ -36,13 +37,31 @@ function services(file, response = { id: 'document', kind: 'inventory', status: 
       useQuery: options => options,
       useMutation: options => options,
       useQueryClient: () => ({
-        setQueryData() {},
+        setQueryData: (key, data) => cacheWrites.push({ key: [...key], data }),
         invalidateQueries: ({ queryKey }) => invalidations.push([...queryKey]),
       }),
     },
   });
-  return { exported, calls, invalidations };
+  return { exported, calls, invalidations, cacheWrites };
 }
+
+test('purchase writes refresh settlement details without caching the write response as detail', async () => {
+  const saved = { id: 'purchase/123', status: 'completed' };
+  const { exported, calls, invalidations, cacheWrites } = services('warehouse', saved);
+  const { create, update } = exported.usePurchaseMutations();
+
+  await create.onSuccess(await create.mutationFn({ complete: true }));
+  await update.onSuccess(await update.mutationFn({ id: saved.id, complete: true }));
+  await exported.usePurchase(saved.id).queryFn();
+
+  assert.deepEqual(cacheWrites, []);
+  assert.deepEqual(invalidations, [['admin', 'warehouse'], ['admin', 'warehouse']]);
+  assert.deepEqual(calls.map(({ method, url }) => [method, url]), [
+    ['POST', '/admin/warehouse/purchases'],
+    ['PATCH', '/admin/warehouse/purchases/purchase%2F123'],
+    ['GET', '/admin/warehouse/purchases/purchase%2F123'],
+  ]);
+});
 
 test('purchase PATCH keeps revision, gross price and saved package identity in one final request', async () => {
   const { exported, calls } = services('warehouse');

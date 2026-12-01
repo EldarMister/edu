@@ -741,10 +741,8 @@ export function useLastPurchasePrices(ingredientIds: string[], warehouseId?: str
 
 export function usePurchaseMutations() {
   const qc = useQueryClient();
-  const invalidate = (purchase: Purchase) => {
-    qc.setQueryData([...KEY, 'purchase', purchase.id], purchase);
-    return qc.invalidateQueries({ queryKey: KEY });
-  };
+  // Only the detail read includes settlement data used by the payment form.
+  const invalidate = () => qc.invalidateQueries({ queryKey: KEY });
   const create = useMutation({
     mutationFn: (body: CreatePurchaseInput) =>
       api.post<Purchase>('/admin/warehouse/purchases', body).then((r) => r.data),

@@ -2,11 +2,11 @@ import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import { FlatList, ScrollView, View } from '@/components/themed';
 import { randomUUID } from 'expo-crypto';
-import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
-import { Alert, Text, TextInput } from '@/components/typography';
+import { Text, TextInput } from '@/components/typography';
 import { Button, Card, Field } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -177,7 +177,7 @@ function CreateDocumentSheet({ kind, warehouse, locations, onClose, onCreated, i
   const busy = create.isPending || fileReading;
   const dirty = location !== initialLocation || mode !== 'full' || selected.length > 0 || reason !== initialReason || note !== initialNote
     || (inventory ? timing.mode === 'past' || !timingReady : effectiveAt !== initialOperationAt || !timingReady) || (!inventory && writeoff.dirty);
-  const { markSaved } = useEditorDirty(dirty);
+  const { markSaved, confirmClose } = useEditorDirty(dirty, () => submit(false, true));
   const scopeError = partial && !selected.length ? 'Выберите продукты, которые нужно посчитать.' : '';
   const shortages = inventory || historical ? [] : documentStockShortages(items.data ?? [],
     writeoff.ready ? writeoff.lines.flatMap((line) => line.parts) : []);
@@ -188,15 +188,15 @@ function CreateDocumentSheet({ kind, warehouse, locations, onClose, onCreated, i
     return [...writeoff.issues.values()].some((issue) => issue.product || issue.quantity) || (post && !writeoff.enteredCount);
   }
 
-  async function submit(post: boolean) {
-    if (inFlight.current || busy || !catalogReady || !timingReady || (partial && !items.isSuccess)) return;
+  async function submit(post: boolean, stayOpen = false): Promise<boolean> {
+    if (inFlight.current || busy || !catalogReady || !timingReady || (partial && !items.isSuccess)) return false;
     setError('');
     setPostAttempt(post);
     setValidationAttempt((attempt) => attempt + 1);
-    if (invalid(post)) return;
+    if (invalid(post)) return false;
     if (!inventory && !writeoff.ready) {
       setError('Дождитесь расчёта состава или обновите предварительный расчёт.');
-      return;
+      return false;
     }
     inFlight.current = true;
     try {
@@ -205,14 +205,17 @@ function CreateDocumentSheet({ kind, warehouse, locations, onClose, onCreated, i
           : { effectiveAt, ...writeoffReasonInput(reason), sourceLines: writeoff.input(),
             finalize: post ? canPost ? 'post' : 'submit' : undefined }) });
       markSaved();
-      if (inventory) onCreated(document.id);
-      else {
+      if (inventory) {
+        if (!stayOpen) onCreated(document.id);
+      } else {
         notify({ message: document.status === 'posted' ? 'Документ проведён' : document.status === 'submitted'
           ? 'Документ отправлен на утверждение' : 'Черновик сохранён', type: 'success', at: new Date().toISOString() });
-        onClose();
+        if (!stayOpen) onClose();
       }
+      return true;
     } catch (cause) {
       setError(apiError(cause));
+      return false;
     } finally {
       inFlight.current = false;
     }
@@ -229,7 +232,7 @@ function CreateDocumentSheet({ kind, warehouse, locations, onClose, onCreated, i
       disabled={busy || !catalogReady || !timingReady || writeoff.calculating} onPress={() => void submit(false)} />}
   </View>;
 
-  return <WarehouseWorkspace onClose={() => { if (!inFlight.current) confirmEditorNavigation(onClose); }}
+  return <WarehouseWorkspace onClose={() => { if (!inFlight.current) confirmClose(onClose); }}
     title={inventory ? 'Новая инвентаризация' : 'Новое списание'} footer={footer}
     headerActions={!inventory && can('actions.exportReports') ? <WarehouseToolButton icon="export" label="Экспорт CSV"
       disabled={!writeoff.enteredCount || busy} onPress={() => exportWriteoffLines(writeoff.rows)} /> : undefined}>
@@ -352,14 +355,10 @@ function PostedWriteoffEditor({ document, locations, onClose, onReview, onReload
   const recordedTotal = original.sourceTotal ?? (original.varianceValue == null ? null : Math.abs(original.varianceValue));
   const dateValid = !warehouseTimingError(timing) && !!effectiveAt;
   const dirty = stockContextChanged || reason !== originalReason || note.trim() !== (original.note ?? '') || !dateValid || lines.dirty;
-  const { markSaved } = useEditorDirty(dirty);
+  const { markSaved, confirmClose } = useEditorDirty(dirty, () => save(true));
 
   function showReview() {
-    if (pending) return;
-    if (!dirty) { onReview(); return; }
-    Alert.alert('Отменить несохранённые изменения списания?', '', [
-      { text: 'Назад', style: 'cancel' }, { text: 'Отменить изменения', style: 'destructive', onPress: () => { markSaved(); onReview(); } },
-    ]);
+    if (!pending && !saving.current) confirmClose(onReview);
   }
   async function reload() {
     setReloading(true);
@@ -380,10 +379,10 @@ function PostedWriteoffEditor({ document, locations, onClose, onReview, onReload
       setReloading(false);
     }
   }
-  async function save() {
-    if (pending || saving.current || stale || !dirty || !dateValid || !effectiveAt) return;
+  async function save(stayOpen = false): Promise<boolean> {
+    if (pending || saving.current || stale || !dirty || !dateValid || !effectiveAt) return false;
     setShowErrors(true);
-    if (recalculateSources && (!lines.ready || !lines.enteredCount)) return;
+    if (recalculateSources && (!lines.ready || !lines.enteredCount)) return false;
     saving.current = true;
     setError('');
     try {
@@ -394,9 +393,11 @@ function PostedWriteoffEditor({ document, locations, onClose, onReview, onReload
       });
       markSaved();
       notify({ message: 'Изменения списания сохранены. Остатки обновлены.', type: 'success', at: new Date().toISOString() });
-      onClose();
+      if (!stayOpen) onClose();
+      return true;
     } catch (cause) {
       setError(apiError(cause));
+      return false;
     } finally {
       saving.current = false;
     }
@@ -409,7 +410,7 @@ function PostedWriteoffEditor({ document, locations, onClose, onReview, onReload
       disabled={pending || stale || !dirty || !dateValid || !effectiveAt || (recalculateSources && (lines.calculating || !lines.options.isSuccess))}
       onPress={() => void save()} />
   </View>;
-  return <WarehouseWorkspace title="Редактирование списания" onClose={() => { if (!pending) confirmEditorNavigation(onClose); }} footer={footer}
+  return <WarehouseWorkspace title="Редактирование списания" onClose={() => { if (!pending && !saving.current) confirmClose(onClose); }} footer={footer}
     headerActions={<>
       {can('actions.exportReports') ? <WarehouseToolButton icon="export" label="Экспорт CSV" disabled={pending || !lines.enteredCount}
         onPress={() => exportWriteoffLines(lines.rows, canSeeCosts ? displayAmounts : undefined)} /> : null}
@@ -494,8 +495,8 @@ function StockDocumentDraft({ document, warehouseName, locations, canApprove, on
     (!warehouseTimingError(timing, undefined, supportsStockDate) && (supportsStockDate ? effectiveAt !== undefined : countedAt !== undefined));
   const [savedValues, setSavedValues] = useState(() => draftValues(draftItems(document), document.writeoffReasonId ?? document.reason ?? '', document.note ?? '', document.countedAt));
   const hasUnsavedValues = draftValues(items, reason, note, countedAt) !== savedValues;
-  const { markSaved } = useEditorDirty(hasUnsavedValues || (supportsStockDate && effectiveAt !== savedEffectiveAt) || !timingReady
-    || (document.kind === 'writeoff' && writeoffLines.dirty));
+  const { markSaved, confirmClose } = useEditorDirty(hasUnsavedValues || (supportsStockDate && effectiveAt !== savedEffectiveAt) || !timingReady
+    || (document.kind === 'writeoff' && writeoffLines.dirty), () => save(previewNeedsSave ? 'apply-time' : 'save', true));
   const [error, setError] = useState('');
   const [reloadError, setReloadError] = useState('');
   const [reloading, setReloading] = useState(false);
@@ -550,15 +551,15 @@ function StockDocumentDraft({ document, warehouseName, locations, canApprove, on
     setItems((current) => current.map((row) => row.item.ingredientId !== previousId ? row : { item: ingredientItem(ingredient), input: '' }));
   }
 
-  async function save(action: 'save' | 'submit' | 'recount' | 'apply-time') {
-    if (inFlight.current || pending || fileReading || stale || !sourceReady || !timingReady || ((action === 'submit' || action === 'save') && previewNeedsSave)) return;
+  async function save(action: 'save' | 'submit' | 'recount' | 'apply-time', stayOpen = false): Promise<boolean> {
+    if (inFlight.current || pending || fileReading || stale || !sourceReady || !timingReady || ((action === 'submit' || action === 'save') && previewNeedsSave)) return false;
     setError('');
     setValidationAttempt((attempt) => attempt + 1);
     setSubmitAttempt(action === 'submit');
-    if (invalidCount || (action === 'submit' && !canSubmit)) return;
+    if (invalidCount || (action === 'submit' && !canSubmit)) return false;
     if (document.kind === 'writeoff' && !writeoffLines.ready) {
       setError('Дождитесь расчёта состава или обновите предварительный расчёт.');
-      return;
+      return false;
     }
     inFlight.current = true;
     try {
@@ -582,9 +583,11 @@ function StockDocumentDraft({ document, warehouseName, locations, canApprove, on
       if (action === 'submit') notify({ message: reopened ? 'Инвентаризация проведена повторно' : canApprove ? 'Документ проведён' : 'Документ отправлен на утверждение', at });
       else notify({ message: reopened ? 'Изменения сохранены' : timingChanged ? 'Время проверки применено. Фактические количества сохранены.'
         : historicalScopeChanged ? 'Учётные остатки пересчитаны. Фактические количества сохранены.' : 'Черновик сохранён', type: 'success', at });
-      if (action === 'submit' || writeoff) onClose();
+      if (!stayOpen && (action === 'submit' || writeoff)) onClose();
+      return true;
     } catch (cause) {
       setError(apiError(cause));
+      return false;
     } finally {
       inFlight.current = false;
     }
@@ -728,7 +731,7 @@ function StockDocumentDraft({ document, warehouseName, locations, canApprove, on
       onPress={() => void save('save')} />
   </View>;
   const title = documentLabel(document);
-  const close = () => { if (!inFlight.current) confirmEditorNavigation(onClose); };
+  const close = () => { if (!inFlight.current) confirmClose(onClose); };
 
   if (document.kind === 'writeoff') return <WarehouseWorkspace title={title} onClose={close} footer={footer} headerActions={headerActions}>
     <ScrollView contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled">

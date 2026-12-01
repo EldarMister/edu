@@ -2,7 +2,7 @@ import { ORDER_TYPES } from '@/screens/waiter/orderRules';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { ActivityIndicator, View } from '@/components/themed';
 import React, { useState } from 'react';
-import { NativeScrollEvent, NativeSyntheticEvent, StyleSheet, useWindowDimensions, type ViewStyle } from 'react-native';
+import { NativeScrollEvent, NativeSyntheticEvent, StyleSheet, useWindowDimensions, type ScrollView, type ViewStyle } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import { OrderStatusBadges } from '@/components/StatusBadge';
 import { AnchoredSelectScope, Select } from '@/components/Select';
@@ -267,6 +267,17 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
     }
   };
 
+  const headerScroll = React.useRef<ScrollView>(null);
+  const rowsScroll = React.useRef<ScrollView>(null);
+  const horizontalDriver = React.useRef<'header' | 'rows'>('rows');
+  const syncColumns = (source: 'header' | 'rows', event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (horizontalDriver.current !== source) return;
+    const target = source === 'header' ? rowsScroll : headerScroll;
+    target.current?.scrollTo({ x: event.nativeEvent.contentOffset.x, animated: false });
+  };
+  const showColumns = !ordersQ.isLoading && !ordersError && items.length > 0;
+  const gridWidth = tableWidth * scale;
+
   return (
     <>
       <WorkspaceHeaderActions>
@@ -276,6 +287,7 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
           disabled={!items.length || !!ordersError} onPress={() => setExportOpen(true)} /> : null}
       </WorkspaceHeaderActions>
       <SheetScrollView style={styles.page} contentContainerStyle={[styles.pageContent, width >= 1024 && { padding: spacing.xl }]}
+        stickyHeaderIndices={showColumns ? [2] : undefined}
         showsVerticalScrollIndicator={false} onScroll={onScroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled">
         <View style={[styles.summary, width <= 800 && styles.summaryNarrow]} accessibilityState={{ busy: summaryQ.isPending }}>
           <Sum label="Всего заказов" value={s ? String(s.total) : placeholder} />
@@ -322,7 +334,21 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
         </View>
         </AnchoredSelectScope>
 
-        <View style={styles.tableCard}>
+        {showColumns ? <View style={styles.stickyTableHeader}>
+          <SheetScrollView ref={headerScroll} horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false}
+            scrollEventThrottle={16} onScrollBeginDrag={() => { horizontalDriver.current = 'header'; }}
+            onScroll={(event) => syncColumns('header', event)}>
+            <View style={[styles.thead, { width: gridWidth }]}>
+              {visibleColumns.map((key) => <Text key={key} translate numberOfLines={1}
+                style={[styles.th, key === 'amount' && styles.right, key === 'actions' && styles.centerText,
+                  key === 'number' && styles.firstCell, { width: ORDER_COLUMNS[key].width * scale }]}>
+                {key === 'date' && byClose ? 'Дата закрытия' : ORDER_COLUMNS[key].label}
+              </Text>)}
+            </View>
+          </SheetScrollView>
+        </View> : null}
+
+        <View style={[styles.tableCard, showColumns && styles.tableCardWithHeader]}>
           {ordersQ.isLoading ? (
             <AdminLoadingSkeleton />
           ) : ordersError ? (
@@ -333,15 +359,10 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
           ) : items.length === 0 ? (
             <Text style={styles.empty} translate>Заказы не найдены</Text>
           ) : (
-            <SheetScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View style={{ width: tableWidth * scale }} accessibilityLabel={t('Заказы')}>
-                <View style={styles.thead}>
-                  {visibleColumns.map((key) => <Text key={key} translate numberOfLines={1}
-                    style={[styles.th, key === 'amount' && styles.right, key === 'actions' && styles.centerText,
-                      key === 'number' && styles.firstCell, { width: ORDER_COLUMNS[key].width * scale }]}>
-                    {key === 'date' && byClose ? 'Дата закрытия' : ORDER_COLUMNS[key].label}
-                  </Text>)}
-                </View>
+            <SheetScrollView ref={rowsScroll} horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false}
+              scrollEventThrottle={16} onScrollBeginDrag={() => { horizontalDriver.current = 'rows'; }}
+              onScroll={(event) => syncColumns('rows', event)}>
+              <View style={{ width: gridWidth }} accessibilityLabel={t('Заказы')}>
                 {items.map((order, index) => <OrderRow key={order.id} order={order} columns={visibleColumns} scale={scale} byClose={byClose}
                   last={index === items.length - 1}
                   onOpen={() => { setDetailsOrder(order); setDetailId(order.id); }}
@@ -556,6 +577,9 @@ const styles = StyleSheet.create({
 
   tableCard: { borderWidth: 1, borderColor: '#E4EBF5', borderRadius: 16, backgroundColor: colors.white, overflow: 'hidden',
     shadowColor: '#1B345D', shadowOpacity: 0.045, shadowRadius: 14, shadowOffset: { width: 0, height: 7 } },
+  tableCardWithHeader: { borderTopWidth: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+  stickyTableHeader: { borderWidth: 1, borderBottomWidth: 0, borderColor: '#E4EBF5', borderTopLeftRadius: 16, borderTopRightRadius: 16,
+    overflow: 'hidden', backgroundColor: '#F8FAFD' },
   thead: { flexDirection: 'row', alignItems: 'center', height: 46, borderBottomWidth: 1, borderBottomColor: '#E9EEF5', backgroundColor: '#F8FAFD' },
   th: { paddingHorizontal: 12, fontSize: 12, fontWeight: '600', color: '#657691' },
   right: { textAlign: 'right' },

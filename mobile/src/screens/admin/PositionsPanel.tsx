@@ -268,8 +268,9 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
   const dirty = name !== (position?.name ?? '') || role !== (position?.role ?? 'ADMIN')
     || JSON.stringify(permissions) !== JSON.stringify(initialPermissions(position)) || changesSalary;
 
-  const guarded = useGuardedEditorClose(dirty, onClose);
-  const close = () => { if (!save.isPending) guarded.close(); };
+  const saving = React.useRef(false);
+  const guarded = useGuardedEditorClose(dirty, onClose, () => submit(false));
+  const close = () => { if (!saving.current) guarded.close(); };
 
   function level(section: SectionKey): Level | 'custom' {
     if (!permissions.sections[section]) return 'none';
@@ -295,6 +296,24 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
       || (permissions.readOnlySections?.includes(section) && SECTION_WRITE_ACTIONS[section]?.includes(action)))));
   const canSave = !!name.trim() && hasAccess && validSalary && (!changesSalary || (dayValid && effectiveDay >= tomorrow));
 
+  async function submit(closeAfter = true): Promise<boolean> {
+    if (!canSave || saving.current) return false;
+    saving.current = true;
+    try {
+      await save.mutateAsync({ id: position?.id, name: name.trim(), role, permissions, ...(changesSalary ? {
+        salary: Object.fromEntries(parsedRates) as PositionSalary, salaryEffectiveDay: effectiveDay,
+        categoryRates: parsedCategories.map(({ categoryId, personalPercent, shiftPercent }) =>
+          ({ categoryId, personalPercent: personalPercent ?? undefined, shiftPercent: shiftPercent ?? undefined })),
+      } : {}) });
+      guarded.markSaved();
+      if (closeAfter) onClose();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      saving.current = false;
+    }
+  }
   return <BottomSheet visible onClose={close} title={position ? 'Редактирование должности' : 'Добавление должности'}
     panelStyle={{ maxWidth: 832 }} dismissible={!save.isPending}
     footer={<View style={styles.footer}>
@@ -304,14 +323,7 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
       {position ? <Text style={styles.hint} translate>Сотрудников с этой должностью: {position.employees}</Text> : null}
       <View style={styles.buttons}>
         <Button title="Отмена" variant="secondary" disabled={save.isPending} onPress={close} />
-        <Button title="Сохранить" disabled={!canSave} loading={save.isPending} onPress={() => {
-          if (!canSave || save.isPending) return;
-          save.mutate({ id: position?.id, name: name.trim(), role, permissions, ...(changesSalary ? {
-            salary: Object.fromEntries(parsedRates) as PositionSalary, salaryEffectiveDay: effectiveDay,
-            categoryRates: parsedCategories.map(({ categoryId, personalPercent, shiftPercent }) =>
-              ({ categoryId, personalPercent: personalPercent ?? undefined, shiftPercent: shiftPercent ?? undefined })),
-          } : {}) }, { onSuccess: () => { guarded.markSaved(); onClose(); } });
-        }} />
+        <Button title="Сохранить" disabled={!canSave} loading={save.isPending} onPress={() => void submit()} />
       </View>
     </View>}>
     <View style={styles.group}>

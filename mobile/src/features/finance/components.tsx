@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { DateField } from '@/components/DateField';
-import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
 import { financeDay } from './format';
 import { Select, type SelectOption } from '@/components/Select';
@@ -39,10 +39,10 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
   const [error, setError] = useState('');
   const submitting = useRef(false);
   const push = useNotifications((state) => state.push);
-  const { markSaved } = useEditorDirty(changed);
+  const { markSaved, confirmClose } = useEditorDirty(changed, closeConfirm === 'guard' ? () => save(false) : undefined);
 
-  async function save() {
-    if (submitting.current || disabled) return;
+  async function save(closeAfter = true): Promise<boolean> {
+    if (submitting.current || disabled) return false;
     submitting.current = true;
     setBusy(true);
     setError('');
@@ -50,9 +50,11 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
       await submit();
       markSaved();
       if (successMessage) push({ message: successMessage, type: 'success', at: new Date().toISOString() });
-      (onComplete ?? onClose)();
+      if (closeAfter) (onComplete ?? onClose)();
+      return true;
     } catch (error) {
       setError(apiError(error));
+      return false;
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -70,7 +72,7 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
       ]);
       return;
     }
-    setTimeout(() => confirmEditorNavigation(onClose), 0);
+    setTimeout(() => confirmClose(onClose), 0);
   }
 
   const submitButton = <Button title={submitLabel} loading={busy} disabled={disabled} variant={danger ? 'danger' : 'primary'}

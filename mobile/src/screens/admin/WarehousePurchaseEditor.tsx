@@ -4,7 +4,7 @@ import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import * as Crypto from 'expo-crypto';
 import { isAxiosError } from 'axios';
 import { Text } from '@/components/typography';
-import { useEditorDirty, confirmEditorNavigation } from '@/components/EditorNavigationGuard';
+import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { AnchoredSelectScope, Select } from '@/components/Select';
@@ -58,14 +58,15 @@ type Props = {
   onProcessPayment?: (id: string) => void;
 };
 
-function PurchasePanel({ title, inline, onClose, footer, children }: React.PropsWithChildren<{
+function PurchasePanel({ title, inline, onClose, onShow, footer, children }: React.PropsWithChildren<{
   title: string;
   inline?: boolean;
   onClose: () => void;
+  onShow?: () => void;
   footer?: React.ReactNode;
 }>) {
-  if (inline) return <View style={styles.panel}>{children}{footer}</View>;
-  return <WarehouseWorkspace title={title} onClose={onClose} footer={footer}>
+  if (inline) return <View style={styles.panel} onLayout={onShow}>{children}{footer}</View>;
+  return <WarehouseWorkspace title={title} onClose={onClose} onShow={onShow} footer={footer}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>{children}</ScrollView>
   </WarehouseWorkspace>;
 }
@@ -74,6 +75,7 @@ export function PurchaseEditor({ purchaseId, initialCorrecting = false, importIn
   const query = usePurchase(purchaseId);
   const [reloadCount, setReloadCount] = useState(0);
   const [correcting, setCorrecting] = useState(initialCorrecting);
+  const [paymentPromptPending, setPaymentPromptPending] = useState(openPayment);
   const [supplierReturn, setSupplierReturn] = useState<{ documentId: string } | { sourcePurchaseId: string; warehouseId?: string } | null>(null);
   const title = query.data ? `Поставка ${formatPurchaseNumber(query.data.number)}` : purchaseId ? 'Поставка' : 'Новая поставка';
   if (supplierReturn) return <WarehouseSupplierReturnForm {...supplierReturn} onClose={() => setSupplierReturn(null)} />;
@@ -86,7 +88,7 @@ export function PurchaseEditor({ purchaseId, initialCorrecting = false, importIn
   const openedVersion = query.data?.status === 'completed' && !correcting ? query.data.updatedAt : '';
   return <PurchaseForm key={`${purchaseId ?? 'new'}:${reloadCount}:${correcting}:${openedVersion}`}
     {...props} title={title} purchase={query.data} correcting={correcting} onCorrecting={setCorrecting}
-    importInvoice={importInvoice} openPayment={openPayment}
+    importInvoice={importInvoice} openPayment={paymentPromptPending} onPaymentShown={() => setPaymentPromptPending(false)}
     onStartReturn={(sourcePurchaseId, warehouseId) => setSupplierReturn({ sourcePurchaseId, warehouseId })}
     onOpenReturn={(documentId) => setSupplierReturn({ documentId })}
     onReload={async () => {
@@ -96,9 +98,10 @@ export function PurchaseEditor({ purchaseId, initialCorrecting = false, importIn
 }
 
 function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purchase, correcting, onCorrecting,
-  onStartReturn, onOpenReturn, onReload, importInvoice, openPayment, onProcessPayment }: Omit<Props, 'purchaseId' | 'initialCorrecting' | 'importInvoice' | 'openPayment'> & {
+  onStartReturn, onOpenReturn, onReload, importInvoice, openPayment, onPaymentShown, onProcessPayment }: Omit<Props, 'purchaseId' | 'initialCorrecting' | 'importInvoice' | 'openPayment'> & {
   importInvoice: boolean;
   openPayment: boolean;
+  onPaymentShown: () => void;
   title: string;
   purchase?: Purchase;
   correcting: boolean;
@@ -115,6 +118,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const [supplier, setSupplier] = useState(originalSupplier);
   const [newSupplierName, setNewSupplierName] = useState<string>();
   const [readingInvoice, setReadingInvoice] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
   const [imported, setImported] = useState<{ filename: string; preview: InvoicePreview; entireInvoice: boolean }>();
   const [note, setNote] = useState(original?.note ?? '');
   const [correctionsOpen, setCorrectionsOpen] = useState(false);
@@ -198,7 +202,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   const ready = !stockEditable || ingredients.isSuccess && (!compositionEditable || packages.isSuccess);
   const signature = JSON.stringify({ supplier, note, invoiceTime, separateInvoiceDate, timing, lines, discount, warehouseSelection });
   const initialSignature = React.useRef(signature).current;
-  const { markSaved } = useEditorDirty(editable && (signature !== initialSignature || !dateValid || !timingReady));
+  const { markSaved, confirmClose } = useEditorDirty(editable && (signature !== initialSignature || !dateValid || !timingReady), () => save(false, false, true));
 
   const updateLine = (key: string, update: (line: PurchaseFormLine) => PurchaseFormLine) =>
     setLines((current) => current.map((line) => line.key === key ? update(line) : line));
@@ -277,24 +281,24 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       .catch((error) => setErrorText(apiError(error)));
   }
 
-  async function save(complete: boolean, processPayment = false) {
-    if (busy || stale || !editable || working.current || (stockEditable && !ready) || !dateValid || !timingReady) return;
+  async function save(complete: boolean, processPayment = false, stayOpen = false): Promise<boolean> {
+    if (busy || stale || !editable || working.current || (stockEditable && !ready) || !dateValid || !timingReady) return false;
     if (original && completed && !original.updatedAt) {
       setErrorText('Обновите поставку перед исправлением.');
       setStale(true);
-      return;
+      return false;
     }
     setErrorText('');
     setValidationAttempt((attempt) => attempt + 1);
     if (discountError) setDiscountVisible(true);
-    if (stockEditable && (locationError || discountError || rowIssues.size)) return;
+    if (stockEditable && (locationError || discountError || rowIssues.size)) return false;
     if (stockEditable && !enteredLines.length) {
       setErrorText('Добавьте хотя бы один продукт.');
-      return;
+      return false;
     }
     if (stockEditable && (!Number.isFinite(total) || total < 0)) {
       setErrorText('Проверьте общую сумму поставки и скидку.');
-      return;
+      return false;
     }
     // Keep the original link and label when editing other fields, even if the supplier is archived.
     const metadata = {
@@ -304,7 +308,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
     const items = stockEditable ? enteredLines.map((line) => purchaseLineInput(line, ingredientById.get(line.ingredientId))) : undefined;
     if (stockEditable && (!items?.length || items.some((item) => item === null))) {
       setErrorText('Добавьте товары и проверьте количество, единицы и цену.');
-      return;
+      return false;
     }
     const stock = items?.every((item) => item !== null) ? { items, discount: discountAmount, warehouseId } : {};
     working.current = true;
@@ -315,15 +319,18 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       }) : items?.every((item) => item !== null) ? await mutations.create.mutateAsync({
         ...metadata, supplier: supplier.id ? supplier.name : '', requestKey, items, discount: discountAmount, warehouseId, effectiveAt, complete,
       }) : undefined;
+      if (!saved) return false;
       markSaved();
       notify({ message: correcting ? 'Исправления поставки сохранены' : complete
         ? 'Поставка проведена. Остатки обновлены.' : 'Черновик сохранён. Остатки не изменились.', type: 'success', at: new Date().toISOString() });
-      if (processPayment && onProcessPayment && saved) onProcessPayment(saved.id);
-      else onClose();
+      if (!stayOpen && processPayment && onProcessPayment) onProcessPayment(saved.id);
+      else if (!stayOpen) onClose();
+      return true;
     } catch (error) {
       const message = apiError(error);
       setErrorText(message);
       setStale(!!original && isAxiosError(error) && error.response?.status === 409 && message.includes('Поставка изменилась'));
+      return false;
     } finally {
       working.current = false;
     }
@@ -338,7 +345,7 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
 
   function close() {
     if (busy) return;
-    confirmEditorNavigation(onClose);
+    confirmClose(onClose);
   }
 
   const totalLabel = 'Итого: ' + (Number.isFinite(total) ? balanceMoney(total) : '—');
@@ -369,7 +376,11 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
   </View>;
   const issuesFor = (key: string) => validationAttempt ? rowIssues.get(key) : undefined;
 
-  return <PurchasePanel title={title} inline={inline} onClose={close} footer={footer}>
+  return <PurchasePanel title={title} inline={inline} onClose={close}
+    onShow={openPayment ? () => {
+      setShowPayment(true);
+      onPaymentShown();
+    } : undefined} footer={footer}>
     <AnchoredSelectScope>
     <View style={styles.stack}>
       {costs && permissions.can('actions.exportReports') ? <View style={styles.tools}>
@@ -592,7 +603,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           </> : <ReadValue label="Дата накладной" value={warehouseTimeDisplay(original?.date ?? initialOperationAt)} /> : null}
         </View> : null}
       </Card> : null}
-      {purchase?.status === 'completed' && !correcting ? <WarehousePurchaseSettlement purchase={purchase} openPayment={openPayment} /> : null}
+      {purchase?.status === 'completed' && !correcting && (!openPayment || showPayment)
+        ? <WarehousePurchaseSettlement purchase={purchase} openPayment={showPayment} /> : null}
       {completed && <Card style={styles.advanced}>
         <Text style={styles.label} accessibilityRole="header" translate>Возвраты по поставке</Text>
         {returns.isPending && <Text style={styles.muted} translate>Загрузка возвратов…</Text>}

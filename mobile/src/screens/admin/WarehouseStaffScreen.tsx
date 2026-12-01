@@ -59,7 +59,7 @@ export function WarehouseStaffScreen({ onBack }: { onBack: () => void }) {
   return <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
     <View style={styles.header}>
       <View style={styles.headerStart}>
-        <Button title="← Назад" size="md" variant="secondary" onPress={onBack} />
+        <Button title="← Назад" size="md" variant="secondary" onPress={() => confirmEditorNavigation(onBack)} />
         <Text accessibilityRole="header" style={styles.title} numberOfLines={1} translate>{title}</Text>
       </View>
       <ConnectionStatus />
@@ -67,14 +67,14 @@ export function WarehouseStaffScreen({ onBack }: { onBack: () => void }) {
     <WorkShiftBanner />
     <View style={styles.nav} accessibilityLabel="Разделы склада">
       {SECTIONS.map((item) => <Button key={item.key} title={item.label} size="md" variant={section === item.key ? 'primary' : 'secondary'}
-        onPress={() => setSection(item.key)} />)}
+        onPress={() => { if (item.key !== section) confirmEditorNavigation(() => setSection(item.key)); }} />)}
     </View>
     <View style={styles.body}>
       {section === 'recipes' ? <StaffRecipes /> : null}
       {section === 'preparations' ? <ScrollView contentContainerStyle={styles.content}><MenuStockCatalogue view="preparations" /></ScrollView> : null}
       {section === 'warehouse' ? <>
         {views.length ? <View style={styles.viewSelect}><AnchoredSelectScope>
-          <Select title="Раздел склада" value={current?.key ?? 'balances'} onChange={(next) => setView(next as WarehouseView)}
+          <Select title="Раздел склада" value={current?.key ?? 'balances'} onChange={(next) => { if (next !== current?.key) confirmEditorNavigation(() => setView(next as WarehouseView)); }}
             options={views.map((entry) => ({ value: entry.key, label: entry.label }))} />
         </AnchoredSelectScope></View> : null}
         {current ? <WarehouseScreen key={current.key} view={current.key} /> : <Text style={styles.empty} translate>Нет доступа к этому разделу.</Text>}
@@ -138,7 +138,7 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
   const [rows, setRows] = useState(() => recipeDraftRows(recipe.items));
   const [metadata, setMetadata] = useState(() => recipe.metadata ?? {});
   const [initialValues] = useState(() => JSON.stringify([rows, metadata]));
-  const { markSaved } = useEditorDirty(editable && initialValues !== JSON.stringify([rows, metadata]));
+  const { markSaved, confirmClose } = useEditorDirty(editable && initialValues !== JSON.stringify([rows, metadata]), () => save(false));
   const [variantId, setVariantId] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -158,15 +158,15 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
   } as Parameters<typeof useRecipePreview>[0] : null);
   function close() {
     if (submitting.current) return;
-    confirmEditorNavigation(onClose);
+    confirmClose(onClose);
   }
 
-  async function save() {
-    if (!editingBase || submitting.current) return;
-    if (!validRows) { setError('Проверьте количество и этапы обработки. Для расчёта от нетто нужен положительный выход.'); return; }
+  async function save(closeAfterSave = true) {
+    if (!editable || submitting.current) return false;
+    if (!validRows) { setError('Проверьте количество и этапы обработки. Для расчёта от нетто нужен положительный выход.'); return false; }
     if (metadata.outputQuantity !== undefined && metadata.outputQuantity < 0.001) {
       setError('Укажите выход блюда не меньше 0,001.');
-      return;
+      return false;
     }
     setError('');
     submitting.current = true;
@@ -178,11 +178,13 @@ function StaffRecipeForm({ initial, onClose, onOpenDish }: { initial: StaffRecip
       await queryClient.invalidateQueries({ queryKey: ['admin'] });
       notify({ message: 'Техкарта сохранена', type: 'success', at: new Date().toISOString() });
       markSaved();
-      onClose();
+      if (closeAfterSave) onClose();
+      return true;
     } catch (failure) {
       const message = apiError(failure);
       setError(message);
       notify({ message, type: 'error', at: new Date().toISOString() });
+      return false;
     } finally {
       submitting.current = false;
       setPending(false);
