@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import { Keyboard, StyleSheet, useWindowDimensions } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
@@ -84,7 +84,8 @@ function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; a
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [dirty, setDirty] = useState(false);
-  const { markSaved, confirmClose } = useEditorDirty(dirty);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const { markSaved } = useEditorDirty(dirty);
   const query = usePurchaseSettlementAccounts(action.kind === 'pay');
   const mutations = usePurchaseSettlementMutations(purchase.id);
   const notify = useNotifications((state) => state.push);
@@ -94,9 +95,16 @@ function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; a
   const paymentReady = !query.isPending && !query.isError && accounts.length > 0;
   const title = action.kind === 'pay' ? 'Оплата поставки' : action.kind === 'reconcile' ? 'Сверка оплаты' : 'Отмена платежа';
 
+  function canClose() {
+    if (pending || submitting.current) return false;
+    if (!dirty) return true;
+    Keyboard.dismiss();
+    setConfirmDiscard(!confirmDiscard);
+    return false;
+  }
+
   function close() {
-    if (pending || submitting.current) return;
-    confirmClose(onClose);
+    if (canClose()) onClose();
   }
   function update(id: string, patch: Partial<Line>) {
     setDirty(true);
@@ -149,7 +157,17 @@ function SettlementDialog({ purchase, action, onClose }: { purchase: Purchase; a
     }
   }
 
-  return <BottomSheet visible title={title} presentation={wide ? 'dialog' : 'bottom'} centerInViewport={wide} hideHandle={wide} onClose={close}
+  return <BottomSheet visible title={title} presentation={wide ? 'dialog' : 'bottom'} centerInViewport={wide} hideHandle={wide} onClose={onClose}
+    canClose={canClose} overlay={confirmDiscard ? <View style={styles.confirmOverlay} accessibilityViewIsModal
+      onAccessibilityEscape={() => setConfirmDiscard(false)}>
+      <View style={styles.confirmCard}>
+        <Text style={styles.title} accessibilityRole="header" translate>Закрыть форму и отменить изменения?</Text>
+        <View style={styles.footer}>
+          <Button title="Продолжить" size="md" variant="secondary" onPress={() => setConfirmDiscard(false)} />
+          <Button title="Закрыть" size="md" variant="danger" onPress={() => { markSaved(); onClose(); }} />
+        </View>
+      </View>
+    </View> : null}
     maxHeight="92%" dismissible={!pending}
     panelStyle={wide ? { maxWidth: action.kind === 'pay' ? 512 : 448, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 } : undefined}
     footer={<View style={styles.footer}>
@@ -231,6 +249,9 @@ const styles = StyleSheet.create({
   link: { fontSize: 14, color: colors.primary },
   textButton: { minHeight: 32, justifyContent: 'center' },
   footer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
+  confirmOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', padding: spacing.md,
+    backgroundColor: 'rgba(0, 0, 0, 0.28)' },
+  confirmCard: { width: '100%', maxWidth: 448, padding: spacing.md, gap: spacing.md, borderRadius: 16, backgroundColor: colors.card },
   body: { gap: spacing.sm },
   fieldset: { gap: 8, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: colors.border },
   lineFields: { gap: 8 },

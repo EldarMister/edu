@@ -46,6 +46,7 @@ import { TerminalOrderRefunds } from '@/features/refunds/OrderRefunds';
 import { usePendingItemCancellations, useRequestItemCancellation } from '@/features/requests/itemCancellations';
 import { useAuth } from '@/store/auth';
 import { displayOrderNumber, money } from '@/utils/format';
+import { tableLabel } from '@/utils/floorPlan';
 import { orderToCartLines } from '@/utils/orderCart';
 import { PaymentSheet } from './PaymentSheet';
 import { SplitOrderSheet } from './SplitOrderSheet';
@@ -405,10 +406,10 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
             claimQr.mutate(order.id, {
               onSuccess: (updated) => {
                 selectTable(
-                  { id: updated.table.id, number: updated.table.number, hallName: updated.table.hall?.name },
+                  { id: updated.table.id, number: updated.table.number, name: updated.table.name, hallName: updated.table.hall?.name },
                   updated.id,
                 );
-                push({ message: `QR-заказ взят · Стол ${updated.table.number}`, type: 'success', at: new Date().toISOString() });
+                push({ message: `${t('QR-заказ взят')} · ${tableLabel(updated.table, t('Стол'))}`, type: 'success', at: new Date().toISOString() });
               },
               onError,
             })

@@ -6,6 +6,7 @@ import { AnchoredSelectScope, Select } from '@/components/Select';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import type { WarehouseView } from '@/navigation/adminWorkspaceNavigation';
+import type { WarehouseEditorTarget } from '@/navigation/types';
 import { useWarehouseLocations } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
 import { WarehouseLocationsPage } from './WarehouseLocationsSheet';
@@ -14,15 +15,23 @@ import { WarehouseMovementReport } from './WarehouseMovementReport';
 import { WarehouseTransfersTab } from './WarehouseTransfersTab';
 import { WarehouseSuppliersTab, WarehousePackagesTab } from './WarehouseDirectories';
 import { WarehouseBalances } from './WarehouseBalances';
-import { WarehouseProductionTab } from './WarehouseProductionTab';
+import { ProductionBatchPage, WarehouseProductionTab } from './WarehouseProductionTab';
+import { PreparationBatchSheet } from './PreparationBatchEditor';
+import { PreparationCardEditor } from './WarehousePreparationTab';
+import { usePermissions } from '@/hooks/usePermissions';
+import type { WarehouseLocation } from '@/services/api/warehouse';
 import { WarehouseProcessingTab } from './WarehouseProcessingTab';
 import { WarehouseSuppliesTab } from './WarehouseSuppliesTab';
 
-export function WarehouseScreen({ view = 'balances', initialPurchaseId }: { view?: WarehouseView; initialPurchaseId?: string }) {
-  return <AnchoredSelectScope><WarehouseContent view={view} initialPurchaseId={initialPurchaseId} /></AnchoredSelectScope>;
+export function WarehouseScreen({ view = 'balances', initialPurchaseId, initialEditor }: {
+  view?: WarehouseView; initialPurchaseId?: string; initialEditor?: WarehouseEditorTarget;
+}) {
+  return <AnchoredSelectScope><WarehouseContent view={view} initialPurchaseId={initialPurchaseId} initialEditor={initialEditor} /></AnchoredSelectScope>;
 }
 
-function WarehouseContent({ view, initialPurchaseId }: { view: WarehouseView; initialPurchaseId?: string }) {
+function WarehouseContent({ view, initialPurchaseId, initialEditor }: { view: WarehouseView; initialPurchaseId?: string; initialEditor?: WarehouseEditorTarget }) {
+  const importInvoice = initialEditor?.editor === 'purchase';
+  const preparation = initialEditor?.editor === 'preparation' ? initialEditor : undefined;
   const [warehousesByView, setWarehousesByView] = useState<Partial<Record<WarehouseView, string>>>({});
   const locationsQuery = useWarehouseLocations();
   const locations = locationsQuery.data?.locations ?? [];
@@ -40,9 +49,12 @@ function WarehouseContent({ view, initialPurchaseId }: { view: WarehouseView; in
     ]} onChange={setWarehouse} style={styles.compactFilter} />
   ) : null;
 
+  const target = preparation ? <PreparationTargetEditor key={`${preparation.action}:${preparation.id}`} target={preparation}
+    warehouseId={commonWarehouse?.id} locations={locations} /> : null;
+
   switch (view) {
-    case 'suppliers': return <Surface key={view}><WarehouseSuppliersTab /></Surface>;
-    case 'packages': return <Surface key={view}><WarehousePackagesTab /></Surface>;
+    case 'suppliers': return <Surface key={view}><WarehouseSuppliersTab />{target}</Surface>;
+    case 'packages': return <Surface key={view}><WarehousePackagesTab />{target}</Surface>;
   }
   if (locationsQuery.isPending) return <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>;
   if (!locationsQuery.data) return <View style={styles.center}>
@@ -55,7 +67,8 @@ function WarehouseContent({ view, initialPurchaseId }: { view: WarehouseView; in
     case 'locations': content = <WarehouseLocationsPage data={locationsQuery.data} />; break;
     case 'balances': content = <WarehouseBalances warehouseId={warehouseId} warehouseFilter={warehouseFilter} locations={locations}
       onResetWarehouse={() => setWarehouse('')} />; break;
-    case 'supplies': content = <WarehouseSuppliesTab key={initialPurchaseId} initialPurchaseId={initialPurchaseId}
+    case 'supplies': content = <WarehouseSuppliesTab key={initialPurchaseId ?? (importInvoice ? 'import' : undefined)}
+      initialPurchaseId={initialPurchaseId} initialImport={importInvoice}
       warehouseId={warehouseId} warehouseFilter={warehouseFilter}
       defaultWarehouse={currentWarehouse ?? commonWarehouse} locationName={locationName} onResetWarehouse={() => setWarehouse('')} />; break;
     case 'transfers': content = <WarehouseTransfersTab warehouseId={warehouseId} locations={locations}
@@ -72,7 +85,26 @@ function WarehouseContent({ view, initialPurchaseId }: { view: WarehouseView; in
     case 'movement': content = <WarehouseMovementReport locations={locations} />; break;
   }
 
-  return <Surface key={view}>{content}</Surface>;
+  return <Surface key={view}>{content}{target}</Surface>;
+}
+
+/**
+ * PWA WarehouseSection renders PreparationModal for ?editor=preparation whatever the open view is, so a role with
+ * warehouse recipes but without the production journal still reaches the preparation card.
+ */
+function PreparationTargetEditor({ target, warehouseId, locations }: {
+  target: { action: 'recipe' | 'produce'; id: string }; warehouseId?: string; locations: WarehouseLocation[];
+}) {
+  const canProduce = usePermissions().canAction('warehouseProduce');
+  const [editor, setEditor] = useState<{ kind: 'recipe' | 'produce' | 'batch'; id: string } | null>(() =>
+    target.action === 'recipe' || canProduce ? { kind: target.action, id: target.id } : null);
+  const close = () => setEditor(null);
+  const openBatch = (id: string) => setEditor({ kind: 'batch', id });
+  if (editor?.kind === 'recipe') return <PreparationCardEditor id={editor.id} warehouseId={warehouseId} onClose={close} />;
+  if (editor?.kind === 'produce') return <PreparationBatchSheet item={{ id: editor.id, name: 'Заготовка' }} warehouseId={warehouseId} fixedWarehouse
+    locations={locations} onClose={close} onBatch={openBatch} onProduced={openBatch} />;
+  if (editor?.kind === 'batch') return <ProductionBatchPage key={editor.id} id={editor.id} locations={locations} onClose={close} />;
+  return null;
 }
 
 function Surface({ children }: React.PropsWithChildren) {

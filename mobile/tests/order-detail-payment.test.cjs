@@ -93,6 +93,7 @@ function screenHarness(options = {}) {
   const { OrderDetailScreen } = loadSource('src/screens/waiter/OrderDetailScreen.tsx', {
     react: hooks,
     '@/store/terminal': { useTerminalCheckoutOpen: () => {} },
+    '@/utils/floorPlan': { tableLabel: (table, prefix = 'Стол') => table.name || prefix + ' ' + table.number },
     'react-native': native,
     'react-native-safe-area-context': safeArea,
     '@react-navigation/native': {

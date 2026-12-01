@@ -75,7 +75,7 @@ export function RootNavigator() {
   const token = useAuth((s) => s.accessToken);
   const workspace = useAuth((s) => s.workspace);
   const warehouseTarget = useTerminalUi((state) => state.warehouseTarget);
-  const requestedWarehouse = warehouseTarget?.userId === user?.id ? warehouseTarget?.view : undefined;
+  const requestedWarehouse = warehouseTarget?.userId === user?.id ? warehouseTarget : undefined;
   React.useEffect(() => {
     if (warehouseTarget && (workspace === 'admin' || warehouseTarget.userId !== user?.id)) {
       useTerminalUi.setState({ warehouseTarget: null });
@@ -138,7 +138,8 @@ export function RootNavigator() {
         ) : workspace === 'production' && production === 'bar' ? (
           <Stack.Screen name="Bar" component={BarNavigator} />
         ) : workspace === 'admin' ? (
-          <Stack.Screen name="Admin" initialParams={requestedWarehouse ? { section: 'warehouse', view: requestedWarehouse } : undefined}>
+          <Stack.Screen name="Admin" initialParams={requestedWarehouse ? { section: 'warehouse', view: requestedWarehouse.view,
+            ...(requestedWarehouse.importInvoice ? { editor: 'purchase', action: 'import' } as const : {}) } : undefined}>
             {() => <StaffShiftGate><AdminNavigator /></StaffShiftGate>}
           </Stack.Screen>
         ) : (
