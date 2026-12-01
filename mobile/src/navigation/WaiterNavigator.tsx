@@ -67,6 +67,9 @@ export function WaiterNavigator() {
   const [archiveOpen, setArchiveOpen] = React.useState(false);
   const [printQueueOpen, setPrintQueueOpen] = React.useState(false);
   const [cashEditor, setCashEditor] = React.useState<CashShiftEditor | null>(null);
+  // PWA keeps one banner per terminal visit; here it moves between the phone header and the
+  // tablet top bar, so the dismissed entry prompt lives in the navigator.
+  const [cashPromptDismissed, setCashPromptDismissed] = React.useState(false);
   const canCreateDelivery = canAction('createDeliveryOrders');
   const canHandlePrintQueue = canAction('printReceipts') && canOwnerOperation('printRequests');
   const canViewAllOrders = canAction('viewAllOrders');
@@ -83,6 +86,7 @@ export function WaiterNavigator() {
   const openFunctions = waiterRole ? undefined : () => setFunctionsOpen(true);
   // PWA CashShiftBanner promptOnEntry: offer to open the cash shift when the cashier starts working.
   const cashBanner = <CashShiftBanner editor={cashEditor} setEditor={setCashEditor}
+    dismissed={cashPromptDismissed} onDismiss={() => setCashPromptDismissed(true)}
     promptOnEntry={canWork && !showGate && activeTab !== 'Profile' && !checkoutOpen
       && !functionsOpen && !archiveOpen && !printQueueOpen} />;
 
