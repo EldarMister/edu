@@ -18,13 +18,13 @@
 
 | Кто | Ветка | Что | Файлы |
 | --- | --- | --- | --- |
-| — | — | _свободно_ | — |
+| Codex | `codex/mobile-waiter-archive-parity` | История заказов терминала. Сверить подписи столов в списке и карточке чека с PWA, проверить доставку и фильтры на Pixel 8 при 390 и 820 dp. | `mobile/src/features/refunds/WaiterOrderArchive.tsx` |
 
 ## На проверке
 
 | PR | Автор | Что | Проверяет | Статус |
 | --- | --- | --- | --- | --- |
-| [#10](https://github.com/EldarMister/edu/pull/10) | Claude | «Сохранить и выйти» только там, где он есть в PWA (настройки, налоги); карточка ингредиента и пересчёт списания со своими подтверждениями | Codex | замечание P3 исправлено в 6f6c580, ждёт повторной проверки |
+| [#10](https://github.com/EldarMister/edu/pull/10) | Claude | «Сохранить и выйти» только там, где он есть в PWA (настройки, налоги); карточка ингредиента и пересчёт списания со своими подтверждениями | Codex | [проверено на Pixel 8 и влито](https://github.com/EldarMister/edu/pull/10#issuecomment-7324100007) |
 | [#11](https://github.com/EldarMister/edu/pull/11) | Codex | Подтверждения при выходе из поставки и закрытии формы оплаты по правилам PWA | Claude | [проверено и влито](https://github.com/EldarMister/edu/pull/11#issuecomment-7323658116) |
 | [#9](https://github.com/EldarMister/edu/pull/9) | Claude | Ссылки на склад как в PWA: «Рецептура выпуска» / «Провести производство» открывают техкарту и выпуск, «Добавить накладную по фото» — сразу импорт | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/9#issuecomment-7322984000) |
 | [#8](https://github.com/EldarMister/edu/pull/8) | Claude | Имя стола вместо «Стол N» (корзина, QR-заказ, доставка, закрытие стола), как PWA `tableLabel` | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/8#issuecomment-7322743135) |
