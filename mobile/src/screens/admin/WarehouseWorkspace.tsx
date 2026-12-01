@@ -10,11 +10,11 @@ import { colors, spacing } from '@/theme';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 
 /** Native document page: Android Back and the visible Back button share the dirty guard. */
-export function WarehouseWorkspace({ title, onClose, footer, headerActions, pending = false, children }: {
-  title: string; onClose: () => void; footer?: ReactNode; headerActions?: ReactNode; pending?: boolean; children?: ReactNode;
+export function WarehouseWorkspace({ title, onClose, onShow, footer, headerActions, pending = false, children }: {
+  title: string; onClose: () => void; onShow?: () => void; footer?: ReactNode; headerActions?: ReactNode; pending?: boolean; children?: ReactNode;
 }) {
   useRadioOverlayBlocker(true);
-  return <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+  return <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose} onShow={onShow}>
     <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <FastPressable accessibilityRole="button" accessibilityLabel="Назад" onPress={onClose} style={styles.back}>
