@@ -50,18 +50,25 @@ export function paymentDisplayLabel(order: {
   return paymentMethodLabel(order.paymentMethod);
 }
 
-/** Ячейка способа оплаты: для смешанной — «Смешанная (нал / QR)». */
+/** Наличная, карточная и QR-части смешанной оплаты (PWA lib/format mixedPaymentBreakdown). */
+export function mixedPaymentBreakdown(payments: readonly { method: string; amount: string }[] = []) {
+  return ['cash', 'card', 'qr'].flatMap((method) => {
+    const parts = payments.filter((payment) => payment.method === method);
+    return parts.length ? [{ method, amount: parts.reduce((sum, part) => sum + Number(part.amount), 0) }] : [];
+  });
+}
+
+/** Ячейка способа оплаты: для смешанной — «Смешанная (Наличные 100 с · Карта 50 с)». */
 export function paymentCell(order: {
   paymentMethod: string | null;
   payments?: { method: string; amount: string; source?: string | null }[];
-}): string {
+}, translate: (label: string) => string = (label) => label): string {
   if (!order.paymentMethod) return '—';
   if (isSplitPayment(order)) return splitPaymentSummary(order);
-  if (order.paymentMethod !== 'mixed') return paymentMethodShort(order.paymentMethod);
-  const sumBy = (m: string) =>
-    (order.payments ?? []).filter((p) => p.method === m).reduce((acc, p) => acc + Number(p.amount), 0);
-  if (!order.payments?.length) return 'Смешанная';
-  return `Смешанная (${money(sumBy('cash'))} / ${money(sumBy('qr'))})`;
+  const label = translate(paymentMethodShort(order.paymentMethod));
+  if (order.paymentMethod !== 'mixed') return label;
+  const parts = mixedPaymentBreakdown(order.payments).map(({ method, amount }) => `${translate(paymentMethodShort(method))} ${money(amount)}`);
+  return parts.length ? `${label} (${parts.join(' · ')})` : label;
 }
 
 /** Сумма: «1 250 с» или «1 250,50 с». */

@@ -13,6 +13,7 @@ import {
   displayOrderNumber,
   hallSuffix,
   isSplitPayment,
+  mixedPaymentBreakdown,
   money,
   orderItemDisplayName,
   paymentDisplayLabel,
@@ -37,13 +38,6 @@ const ITEM_STATUS: Record<OrderItemStatus, string> = {
   cancelled: 'Отменено',
 };
 
-/** PWA lib/format mixedPaymentBreakdown: cash, card and QR parts of a mixed payment. */
-function mixedPaymentBreakdown(payments: readonly { method: string; amount: string }[] = []) {
-  return ['cash', 'card', 'qr'].flatMap((method) => {
-    const parts = payments.filter((payment) => payment.method === method);
-    return parts.length ? [{ method, amount: parts.reduce((sum, part) => sum + Number(part.amount), 0) }] : [];
-  });
-}
 const taxRateLabel = (rate: string | number) => `${Number(rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`;
 
 /** Подробная карточка заказа (порт PWA OrderDetailsModal). */

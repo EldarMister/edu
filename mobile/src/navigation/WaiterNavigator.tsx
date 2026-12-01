@@ -15,7 +15,7 @@ import { Loading } from '@/components/ui';
 import { SheetPortalHost, SheetPortalProvider } from '@/components/SheetPortal';
 import { TablesScreen } from '@/screens/waiter/TablesScreen';
 import { MenuScreen } from '@/screens/waiter/MenuScreen';
-import { TerminalFunctions, type CashShiftEditor } from '@/screens/waiter/TerminalFunctions';
+import { TerminalFunctions, TerminalFunctionsButton, type CashShiftEditor } from '@/screens/waiter/TerminalFunctions';
 import { useOrderReceiptRequest } from '@/screens/waiter/useOrderReceiptRequest';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { OrdersNavigator } from './OrdersNavigator';
@@ -26,8 +26,7 @@ import { useAuth } from '@/store/auth';
 import { NEW_DELIVERY_CART, useCart } from '@/store/cart';
 import { useTerminalUi } from '@/store/terminal';
 import { usePermissions } from '@/hooks/usePermissions';
-import { CashShiftBanner, useCashShift } from '@/features/cash-shifts/CashShiftControls';
-import { CashOperationForm, CashShiftForm } from '@/features/finance/CashShifts';
+import { CashShiftBanner } from '@/features/cash-shifts/CashShiftControls';
 import { WaiterOrderArchive } from '@/features/refunds/WaiterOrderArchive';
 import { WaiterTabBar } from './WaiterTabBar';
 import type { WaiterTabParamList } from './types';
@@ -39,9 +38,12 @@ export function WaiterNavigator() {
   const wide = useWindowDimensions().width >= terminalTabletWidth;
   const orders = useActiveOrders();
   const trackShift = useAuth((state) => state.user?.permissions?.workShiftRequired !== false);
-  const workspace = useAuth((state) => state.workspace);
   const shiftQ = useCurrentShift(trackShift);
-  const { canAction, canOwnerOperation } = usePermissions();
+  const { canAction, canOwnerOperation, effectiveRole } = usePermissions();
+  const role = useAuth((state) => state.user?.role);
+  // PWA WaiterApp: waiters work from the bottom tabs only, without the «Функции» menu.
+  // The terminal workspace always resolves to the WAITER role there, so the menu stays closed.
+  const waiterRole = (effectiveRole ?? role) === 'WAITER';
   const ordersCount = (orders.data ?? []).filter(
     (order) => order.requiresWaiterDecision || order.status === 'ready' || order.status === 'rejected',
   ).length;
@@ -65,19 +67,28 @@ export function WaiterNavigator() {
   const [archiveOpen, setArchiveOpen] = React.useState(false);
   const [printQueueOpen, setPrintQueueOpen] = React.useState(false);
   const [cashEditor, setCashEditor] = React.useState<CashShiftEditor | null>(null);
+  // PWA keeps one banner per terminal visit; here it moves between the phone header and the
+  // tablet top bar, so the dismissed entry prompt lives in the navigator.
+  const [cashPromptDismissed, setCashPromptDismissed] = React.useState(false);
   const canCreateDelivery = canAction('createDeliveryOrders');
   const canHandlePrintQueue = canAction('printReceipts') && canOwnerOperation('printRequests');
   const canViewAllOrders = canAction('viewAllOrders');
-  const cashShift = useCashShift(!!cashEditor);
-  const currentCashShift = cashShift.data?.current ?? null;
   const receiptRequest = useOrderReceiptRequest();
   const selectTable = useCart((state) => state.selectTable);
   const setShowAllOrders = useTerminalUi((state) => state.setShowAllOrders);
+  const checkoutOpen = useTerminalUi((state) => state.checkoutOpen > 0);
 
   React.useEffect(() => {
     setShiftGateOpen(showGateOverlay);
     return () => setShiftGateOpen(false);
   }, [setShiftGateOpen, showGateOverlay]);
+
+  const openFunctions = waiterRole ? undefined : () => setFunctionsOpen(true);
+  // PWA CashShiftBanner promptOnEntry: offer to open the cash shift when the cashier starts working.
+  const cashBanner = <CashShiftBanner editor={cashEditor} setEditor={setCashEditor}
+    dismissed={cashPromptDismissed} onDismiss={() => setCashPromptDismissed(true)}
+    promptOnEntry={canWork && !showGate && activeTab !== 'Profile' && !checkoutOpen
+      && !functionsOpen && !archiveOpen && !printQueueOpen} />;
 
   const goTo = (route: keyof WaiterTabParamList) => tabNavigation.current?.navigate((wide && route === 'Menu' ? 'Tables' : route) as never);
 
@@ -97,17 +108,17 @@ export function WaiterNavigator() {
     <SafeAreaView style={styles.workSafe} edges={wide ? ['top', 'bottom', 'left', 'right'] : ['top']}>
       <PanelScreenBoundary mode="inline" style={{ flex: 1 }}>
       {!wide ? <>
-        <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={() => setFunctionsOpen(true)} />
-        <CashShiftBanner />
+        <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={openFunctions} />
+        {cashBanner}
       </> : null}
       <View style={styles.tabsHost}>
         <Tab.Navigator
           tabBar={(props) => {
             tabNavigation.current = props.navigation as unknown as BottomTabNavigationProp<WaiterTabParamList>;
             if (wide) return <View onLayout={(event) => setTopBarHeight(event.nativeEvent.layout.height)}>
-              <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={() => setFunctionsOpen(true)}
+              <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={openFunctions}
                 navigationTabs={<TerminalTopTabs {...props} onActiveRouteChange={setActiveTab} />} />
-              <CashShiftBanner />
+              {cashBanner}
             </View>;
             return (
               <WaiterTabBar
@@ -142,6 +153,7 @@ export function WaiterNavigator() {
 
     <WaiterOrderArchive
       visible={archiveOpen}
+      titleActions={<TerminalFunctionsButton open={functionsOpen} onOpen={() => setFunctionsOpen(true)} />}
       onClose={() => setArchiveOpen(false)}
       onNewOrder={() => {
         setArchiveOpen(false);
@@ -153,7 +165,7 @@ export function WaiterNavigator() {
     />
 
     <TerminalFunctions
-      visible={functionsOpen}
+      visible={functionsOpen && !waiterRole}
       onClose={() => setFunctionsOpen(false)}
       onArchive={archiveOpen ? undefined : () => setArchiveOpen(true)}
       onAllOrders={canViewAllOrders ? () => {
@@ -191,14 +203,6 @@ export function WaiterNavigator() {
       </BottomSheet>
     ) : null}
 
-    {cashEditor === 'open' && cashShift.data && !currentCashShift
-      ? <CashShiftForm current={null} endpoint="/cash-shifts" onClose={() => setCashEditor(null)} /> : null}
-    {cashEditor === 'close' && currentCashShift
-      ? <CashShiftForm key={currentCashShift.id} current={currentCashShift} endpoint="/cash-shifts" onClose={() => setCashEditor(null)} /> : null}
-    {cashEditor === 'operation' && currentCashShift ? (
-      <CashOperationForm endpoint={`/cash-shifts/${currentCashShift.id}`} cashier={workspace === 'terminal'}
-        collectionAccountName={currentCashShift.collectionAccountName} onClose={() => setCashEditor(null)} />
-    ) : null}
     </SheetPortalProvider>
   );
 }

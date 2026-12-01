@@ -21,6 +21,7 @@ import { apiError } from '@/lib/api';
 import { TerminalOrderRefunds } from '@/features/refunds/OrderRefunds';
 import { refundStatusLabel } from '@/features/refunds/refundRules';
 import { CabinetOrderRow, WaiterOrderArchive } from '@/features/refunds/WaiterOrderArchive';
+import { TerminalFunctionsButton } from '@/screens/waiter/TerminalFunctions';
 import { useAuth } from '@/store/auth';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { useLocale, type Locale } from '@/store/locale';
@@ -441,6 +442,9 @@ function WaiterCabinetScreen({
       />
       <WaiterOrderArchive
         visible={historyOpen}
+        // PWA WaiterApp passes the «Функции» button to the archive title; in the terminal the
+        // menu itself never opens for the WAITER workspace role, so the button changes nothing.
+        titleActions={<TerminalFunctionsButton open={false} onOpen={() => undefined} />}
         onClose={() => setHistoryOpen(false)}
         onNewOrder={() => {
           setHistoryOpen(false);

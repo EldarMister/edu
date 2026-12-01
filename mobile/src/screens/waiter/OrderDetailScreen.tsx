@@ -57,6 +57,7 @@ import type { OrdersStackParamList } from '@/navigation/types';
 import { EditOrderFulfillment } from './OrderFulfillmentFields';
 import { canRequestPreliminaryBill, isOffsite, orderLocation } from './orderRules';
 import type { Order, OrderItem, OrderItemStatus, OrderSetComponent } from '@/types';
+import { useTerminalCheckoutOpen } from '@/store/terminal';
 
 type R = RouteProp<OrdersStackParamList, 'OrderDetail'>;
 const ITEM_CANCEL_REASONS = ['Клиент передумал', 'Ошибка официанта', 'Другое'] as const;
@@ -106,6 +107,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const [paymentOrder, setPaymentOrder] = useState<Order | null>(null);
   const [paymentSplitMode, setPaymentSplitMode] = useState<AmountSplitMode>();
   const [splitOrder, setSplitOrder] = useState<Order | null>(null);
+  useTerminalCheckoutOpen((payOpen && canAcceptPayment) || !!splitOrder);
   const [billItem, setBillItem] = useState<OrderItem | null>(null);
   const [cancelReason, setCancelReason] = useState<string>(DEFAULT_ITEM_CANCEL_REASON);
   const [cancelOther, setCancelOther] = useState('');

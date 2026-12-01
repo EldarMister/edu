@@ -99,10 +99,14 @@ export function CashHandoverSetting({ disabled = false }: { disabled?: boolean }
 export type CashShiftEditor = 'open' | 'close' | 'operation';
 
 /** PWA CashShiftBanner: promptOnEntry opens the opening form once; the terminal can drive the editor from its menu. */
-export function CashShiftBanner({ promptOnEntry = false, editor: controlledEditor, setEditor: setControlledEditor }: {
+export function CashShiftBanner({ promptOnEntry = false, editor: controlledEditor, setEditor: setControlledEditor,
+  dismissed: controlledDismissed, onDismiss }: {
   promptOnEntry?: boolean;
   editor?: CashShiftEditor | null;
   setEditor?: (editor: CashShiftEditor | null) => void;
+  /** Owner-held «Отмена» of the entry prompt, so it survives the banner moving between layouts. */
+  dismissed?: boolean;
+  onDismiss?: () => void;
 } = {}) {
   const { canAction, canSection, canEditSection } = usePermissions();
   const workspace = useAuth((state) => state.workspace);
@@ -111,14 +115,16 @@ export function CashShiftBanner({ promptOnEntry = false, editor: controlledEdito
   const canManage = finance ? canEditSection('finance') : canAction('financeCashShifts');
   const query = useCashShift(allowed);
   const [ownEditor, setOwnEditor] = useState<CashShiftEditor | null>(null);
-  const [dismissed, setDismissed] = useState(false);
+  const [ownDismissed, setOwnDismissed] = useState(false);
+  const dismissed = controlledDismissed ?? ownDismissed;
+  const setDismissed = () => { setOwnDismissed(true); onDismiss?.(); };
   const editor = controlledEditor !== undefined ? controlledEditor : ownEditor;
   const setEditor = setControlledEditor ?? setOwnEditor;
   if (!allowed || !query.data?.enabled) return null;
   const current = query.data.current;
   const showOpening = canManage && !current && (editor === 'open' || (editor === null && promptOnEntry && !dismissed));
   const close = () => {
-    setDismissed(true);
+    setDismissed();
     setEditor(null);
   };
   return <>
