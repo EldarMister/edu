@@ -73,6 +73,7 @@ export function WaiterNavigator() {
   const receiptRequest = useOrderReceiptRequest();
   const selectTable = useCart((state) => state.selectTable);
   const setShowAllOrders = useTerminalUi((state) => state.setShowAllOrders);
+  const checkoutOpen = useTerminalUi((state) => state.checkoutOpen > 0);
 
   React.useEffect(() => {
     setShiftGateOpen(showGateOverlay);
@@ -82,7 +83,8 @@ export function WaiterNavigator() {
   const openFunctions = waiterRole ? undefined : () => setFunctionsOpen(true);
   // PWA CashShiftBanner promptOnEntry: offer to open the cash shift when the cashier starts working.
   const cashBanner = <CashShiftBanner editor={cashEditor} setEditor={setCashEditor}
-    promptOnEntry={canWork && !showGate && activeTab !== 'Profile' && !functionsOpen && !archiveOpen && !printQueueOpen} />;
+    promptOnEntry={canWork && !showGate && activeTab !== 'Profile' && !checkoutOpen
+      && !functionsOpen && !archiveOpen && !printQueueOpen} />;
 
   const goTo = (route: keyof WaiterTabParamList) => tabNavigation.current?.navigate((wide && route === 'Menu' ? 'Tables' : route) as never);
 

@@ -92,6 +92,7 @@ function screenHarness(options = {}) {
   const safeArea = { SafeAreaView: 'SafeAreaView' };
   const { OrderDetailScreen } = loadSource('src/screens/waiter/OrderDetailScreen.tsx', {
     react: hooks,
+    '@/store/terminal': { useTerminalCheckoutOpen: () => {} },
     'react-native': native,
     'react-native-safe-area-context': safeArea,
     '@react-navigation/native': {
