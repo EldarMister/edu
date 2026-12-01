@@ -96,10 +96,11 @@ export function ReorderableColumnMenu<Key extends string>({ columns, available, 
     setOrder(next);
     onChange(next.filter((column) => columns.includes(column)), false);
   };
+  // PWA WarehouseColumnSettings drops only on a checked, movable row; an unchecked or required row
+  // and a release outside the list keep the current order.
   const destination = (key: Key, dy: number) => {
-    const position = keys.indexOf(key) + Math.round(dy / COLUMN_ROW_HEIGHT);
-    return movable.reduce((closest, column) => Math.abs(keys.indexOf(column) - position) < Math.abs(keys.indexOf(closest) - position)
-      ? column : closest, key);
+    const target = keys[keys.indexOf(key) + Math.round(dy / COLUMN_ROW_HEIGHT)];
+    return target !== undefined && movable.includes(target) ? target : key;
   };
 
   return <ColumnMenu scrollEnabled={!drag} trigger={trigger} onReset={() => { setOrder([]); onChange(defaults, true); }}>

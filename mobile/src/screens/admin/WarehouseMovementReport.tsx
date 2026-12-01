@@ -401,14 +401,11 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
             {!report.data.rows.length && <Text style={[styles.muted, styles.empty]} translate>По выбранным условиям продуктов нет.</Text>}
           </View>
         </ScrollView>
-        {!wide && columns.includes('openingValue') && <View style={styles.total}>
-          <Text style={styles.figure} translate>Начальная стоимость</Text>
-          <Text style={styles.figure}>{price(report.data.openingValue)}</Text>
-        </View>}
-        {!wide && columns.includes('closingValue') && <View style={styles.total}>
-          <Text style={styles.figure} translate>Итоговая стоимость</Text>
-          <Text style={styles.figure}>{price(report.data.closingValue)}</Text>
-        </View>}
+        {/* PWA WarehouseMovementSummary: the compact totals follow the chosen column order. */}
+        {!wide && columns.flatMap((key) => key === 'openingValue' || key === 'closingValue' ? [key as 'openingValue' | 'closingValue'] : []).map((key) => <View key={key} style={styles.total}>
+          <Text style={styles.figure} translate>{key === 'openingValue' ? 'Начальная стоимость' : 'Итоговая стоимость'}</Text>
+          <Text style={styles.figure}>{price(report.data[key])}</Text>
+        </View>)}
         {report.data.totalValuationAdjustment !== 0 && <Text style={[styles.muted, styles.adjustment]}>Корректировка оценки: {price(report.data.totalValuationAdjustment)}</Text>}
         <Pages page={page} total={report.data.totalRows} pageSize={summaryPageSize} onChange={(value) => { setPage(value); setExpanded([]); }} />
       </>}
