@@ -396,11 +396,11 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       {/* Выбранный стол + поиск */}
       <View style={styles.searchRow}>
         {!tablet ? <FastPressable style={[styles.tableChip, tablePickerOpen && styles.tableChipActive]}
-          accessibilityRole="button" accessibilityLabel={deliveryOrder ? t('Доставка') : selectedOrder ? orderLocation(selectedOrder) : `${selectedTableLabel}${hallName ? ` · ${hallName}` : ''}`}
+          accessibilityRole="button" accessibilityLabel={deliveryOrder ? t('Доставка') : selectedOrder ? orderLocation(selectedOrder, t) : `${selectedTableLabel}${hallName ? ` · ${hallName}` : ''}`}
           disabled={tableSubmitting || deliveryOrder || !!editingOrderId} onPress={() => setTablePickerOpen(true)}>
           {/* PWA CartPanel: tableLabel(table, t('Стол')) is a name, the dictionary never sees it. */}
           <Text style={styles.tableChipText} numberOfLines={1}>
-            {deliveryOrder ? selectedOrder ? orderLocation(selectedOrder) : t('Доставка') : selectedTableLabel}
+            {deliveryOrder ? selectedOrder ? orderLocation(selectedOrder, t) : t('Доставка') : selectedTableLabel}
           </Text>
           {!deliveryOrder ? <PwaIcon name="chevronDown" size={14} color={colors.textMuted} strokeWidth={2} /> : null}
         </FastPressable> : null}
