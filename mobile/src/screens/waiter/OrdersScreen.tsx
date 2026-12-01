@@ -36,6 +36,8 @@ import { isAxiosError } from 'axios';
 import type { Order } from '@/types';
 import { InsufficientPermissionsSheet } from './InsufficientPermissionsSheet';
 import { canWaiterCancelOrder, orderLocation } from './orderRules';
+import { useT } from '@/lib/i18n';
+import { tableLabel } from '@/utils/floorPlan';
 
 /** Кастомная PNG-иконка отмены действия (красный круг) — как на PWA. */
 const UNDO_ACTION_ICON = require('../../../assets/undo-action-icon.png');
@@ -49,6 +51,7 @@ type PendingCancel = { order: Order; reason: string; deadline: number };
 export function OrdersScreen() {
   const actionSurface = useThemedStyle(styles.actionsMenuOverlay);
   const navigation = useNavigation<any>();
+  const t = useT();
   const rootRef = React.useRef<View>(null);
   const { width: screenWidth } = useWindowDimensions();
   const orderGrid = gridLayout(screenWidth, 14, 12, 360, 3);
@@ -219,15 +222,16 @@ export function OrdersScreen() {
     claimQr.mutate(order.id, {
       onSuccess: (updated) => {
         selectTable(
-          { id: updated.table.id, number: updated.table.number, hallName: updated.table.hall?.name },
+          { id: updated.table.id, number: updated.table.number, name: updated.table.name, hallName: updated.table.hall?.name },
           updated.id,
         );
-        push({ message: `QR-заказ взят · ${orderLocation(updated)}`, type: 'success', at: new Date().toISOString() });
+        // PWA WaiterApp claimQrOrder: the same notice as in order details.
+        push({ message: `${t('QR-заказ взят')} · ${tableLabel(updated.table, t('Стол'))}`, type: 'success', at: new Date().toISOString() });
         navigation.navigate('OrderDetail', { orderId: updated.id });
       },
       onError: (e: unknown) => push({ message: apiError(e), type: 'error', at: new Date().toISOString() }),
     });
-  }, [claimQr, navigation, push, selectTable]);
+  }, [claimQr, navigation, push, selectTable, t]);
 
   const renderOrder = React.useCallback(({ item }: { item: Order }) => (
     <View style={{ width: orderGrid.itemWidth }}><OrderCard

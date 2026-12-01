@@ -11,6 +11,7 @@ import type { Order } from '@/types';
 import { useHalls, useUpdateOrderFulfillment } from '@/services/api/waiter';
 import { colors, radius, spacing } from '@/theme';
 import { TERMINAL_ORDER_TYPES, orderTypeLabel, type TerminalOrderType } from './orderRules';
+import { tableLabel } from '@/utils/floorPlan';
 
 export function OrderTypeSelect({ value, disabled, onChange }: { value: TerminalOrderType; disabled?: boolean; onChange: (value: TerminalOrderType) => void }) {
   const [expanded, setExpanded] = useState(false);
@@ -47,7 +48,7 @@ export function EditOrderFulfillment({ order }: { order: Order }) {
   const save = useUpdateOrderFulfillment();
   const tables = (halls.data ?? []).flatMap((hall) => hall.tables
     .filter((table) => table.id === order.table.id || table.status === 'free')
-    .map((table) => ({ value: table.id, label: String(table.number) + ' · ' + hall.name })));
+    .map((table) => ({ value: table.id, label: tableLabel(table) + ' · ' + hall.name })));
 
   function submit() {
     if (!version) return;

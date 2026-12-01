@@ -49,6 +49,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
     '@/components/typography': { Text: 'Text', TextInput: 'TextInput' }, '@/components/FastPressable': { FastPressable: 'FastPressable' },
     '@/components/PwaIcon': {}, '@/components/ui': {}, '@/components/Select': {}, '@/lib/api': {},
     '@/services/api/waiter': {}, './orderRules': orderRules,
+    '@/utils/floorPlan': { tableLabel: (table, prefix = 'Стол') => table.name || prefix + ' ' + table.number },
   });
   const { MenuScreen } = load('src/screens/waiter/MenuScreen.tsx', {
     react: hooks,
@@ -73,7 +74,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
     '@/hooks/usePermissions': { usePermissions: () => ({ canAction: permission => permission === 'createDeliveryOrders' && deliveryAllowed }) },
     '@/store/cart': { ...cartModule, useCart }, '@/store/auth': { useAuth }, '@/store/replacement': { useReplacement },
     '@/store/notifications': { useNotifications: selector => selector({ push: x => notices.push(x) }) },
-    '@/utils/set': {}, '@/utils/format': { makeIdempotencyKey: () => 'key', displayOrderNumber: String },
+    '@/utils/set': {}, '@/utils/format': { makeIdempotencyKey: () => 'key', displayOrderNumber: String }, '@/utils/floorPlan': { tableLabel: (table, prefix = 'Стол') => table.name || prefix + ' ' + table.number },
     '@/utils/prepStation': { cartStations: () => ({ hasPrep: true, kitchen: true }) },
     '@/lib/api': { apiError: error => error.message }, '@/services/socket': { useConnectionStatus: () => true },
     './CartSheet': { CartSheet: 'CartSheet' },

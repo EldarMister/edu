@@ -45,6 +45,20 @@ import { useCurrentShift } from '@/services/api/waiter';
 
 type TableModal = 'close' | 'move' | 'transfer' | null;
 
+/** «Выбор стола» with the table actions button (PWA Panel title + TableActionsMenu); also shown in the floor editor preview. */
+export function TablesPanelTitle({ embedded = false, editable, onEdit }: { embedded?: boolean; editable: boolean; onEdit?: () => void }) {
+  return <View style={[styles.titleRow, embedded && styles.embeddedTitleRow]}>
+    <Text style={styles.panelTitle} translate>Выбор стола</Text>
+    <View style={styles.actionsAnchor}>
+      <FastPressable disabled={!editable || !onEdit} onPress={onEdit}
+        style={[styles.editBtn, !editable && styles.editBtnDisabled]}>
+        <PwaIcon name="pencil" size={16} color={editable ? colors.textSecondary : colors.textLight} />
+        <Text style={[styles.editBtnText, editable && styles.editBtnTextActive]} translate>Редактировать</Text>
+      </FastPressable>
+    </View>
+  </View>;
+}
+
 export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const actionSurface = useThemedStyle(styles.tableActionsMenu);
   const navigation = useNavigation<any>();
@@ -93,7 +107,7 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
     }
     const activeOrder = ordersByTable.get(tbl.id);
     selectTable(
-      { id: tbl.id, number: tbl.number, hallName: hall.name },
+      { id: tbl.id, number: tbl.number, name: tbl.name, hallName: hall.name },
       activeOrder?.id ?? null,
     );
     if (embedded) return;
@@ -169,7 +183,7 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
       {
         onSuccess: (updated) => {
           selectTable(
-            { id: updated.table.id, number: updated.table.number, hallName: updated.table.hall?.name },
+            { id: updated.table.id, number: updated.table.number, name: updated.table.name, hallName: updated.table.hall?.name },
             updated.id,
           );
           const target = (halls.data ?? []).flatMap((hall) => hall.tables).find((table) => table.id === updated.table.id);
@@ -198,19 +212,7 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
       <View style={styles.panel}>
-        <View style={[styles.titleRow, embedded && styles.embeddedTitleRow]}>
-          <Text style={styles.panelTitle} translate>Выбор стола</Text>
-          <View style={styles.actionsAnchor}>
-            <FastPressable
-              disabled={!selectedTable}
-              onPress={() => setActionsOpen((v) => !v)}
-              style={[styles.editBtn, !selectedTable && styles.editBtnDisabled]}
-            >
-              <PwaIcon name="pencil" size={16} color={selectedTable ? colors.textSecondary : colors.textLight} />
-              <Text style={[styles.editBtnText, selectedTable && styles.editBtnTextActive]} translate>Редактировать</Text>
-            </FastPressable>
-          </View>
-        </View>
+        <TablesPanelTitle embedded={embedded} editable={!!selectedTable} onEdit={() => setActionsOpen((v) => !v)} />
 
         <WaiterTablesGrid
           halls={halls.data ?? []}
@@ -317,7 +319,11 @@ function CloseTableSheet({
       <Text style={styles.sheetText} translate>
         {hasActiveOrder
           ? 'У этого стола есть активный заказ. Завершите или оплатите заказ перед закрытием стола.'
-          : `Вы действительно хотите закрыть стол №${table?.number ?? ''}?`}
+          : <>
+            {/* PWA TableActions: only the fixed phrase is translated, the name or number is appended as is. */}
+            <Text translate>Вы действительно хотите закрыть стол</Text>
+            {` ${table?.name ? `«${table.name}»` : `№${table?.number ?? ''}`}?`}
+          </>}
       </Text>
     </BottomSheet>
   );

@@ -18,9 +18,9 @@ export type PanelMotion = {
   dismiss: (interaction: number) => void;
 };
 
-export function useBottomPanel({ id, parent, visible, persistent, inline, draggable, dismissible = true, onClose, onDismiss, ownerKey, openingMotion }: {
+export function useBottomPanel({ id, parent, visible, persistent, inline, draggable, dismissible = true, onClose, canClose, onDismiss, ownerKey, openingMotion }: {
   id: string; parent?: string; visible: boolean; persistent: boolean; inline: boolean; draggable: boolean;
-  onClose: () => void; onDismiss?: () => void; dismissible?: boolean;
+  onClose: () => void; canClose?: () => boolean; onDismiss?: () => void; dismissible?: boolean;
   ownerKey?: string;
   openingMotion?: 'radio';
 }) {
@@ -37,7 +37,7 @@ export function useBottomPanel({ id, parent, visible, persistent, inline, dragga
   const reduceMotion = useReducedMotion();
   const completion = React.useRef(new PanelCompletion());
   const state = React.useRef({ visible, active, rendered, height: 0, phase: 'hidden', seq: 0, token: 0, requested: false, mounted: true, action: undefined as (() => void) | undefined });
-  const callbacks = React.useRef({ onClose, onDismiss, dismissible }); callbacks.current = { onClose, onDismiss, dismissible };
+  const callbacks = React.useRef({ onClose, canClose, onDismiss, dismissible }); callbacks.current = { onClose, canClose, onDismiss, dismissible };
   state.current.visible = visible; state.current.active = active; state.current.rendered = rendered;
 
   const finish = React.useCallback((seq: number, mode: Exit) => {
@@ -76,11 +76,15 @@ export function useBottomPanel({ id, parent, visible, persistent, inline, dragga
 
   const close = React.useCallback((velocity = 0, settled = false) => {
     if (!callbacks.current.dismissible || !state.current.visible || !state.current.active || state.current.phase === 'closing') return;
+    if (callbacks.current.canClose?.() === false) {
+      offset.value = reduceMotion ? 0 : withTiming(0, { duration: PANEL_OPEN_MS, easing: panelEasing });
+      return;
+    }
     state.current.requested = true;
     // Keep the initiating owner's callback; a later order/status must not replace it.
     state.current.action = callbacks.current.onClose;
     exit('close', velocity, settled);
-  }, [exit]);
+  }, [exit, offset, reduceMotion]);
 
   const dismiss = React.useCallback((version: number) => {
     if (version === interaction.value) close(0, offset.value >= state.current.height + 24);

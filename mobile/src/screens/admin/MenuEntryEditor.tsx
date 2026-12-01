@@ -639,8 +639,9 @@ function ProducedStockField({ items, value, onChange, savedStockId }: {
   const { canAction } = usePermissions();
   const navigation = useNavigation<{ navigate: (screen: 'Admin', params: object) => void }>();
   const options = items.filter((item) => item.isPrepared && item.preparationMode === 'stocked' && (item.recipeOutputQuantity != null || item.id === savedStockId));
-  // PWA links to ?section=warehouse&view=production (editor=preparation); the native warehouse opens its production view.
-  const openProduction = () => confirmEditorNavigation(() => navigation.navigate('Admin', { section: 'warehouse', view: 'production' }));
+  // PWA ProducedStockField: ?section=warehouse&view=production&editor=preparation&action=recipe|produce&id=…
+  const openProduction = (action: 'recipe' | 'produce') => confirmEditorNavigation(() => navigation.navigate('Admin',
+    { section: 'warehouse', view: 'production', editor: 'preparation', action, id: value }));
   return <View style={styles.stockBox}>
     <Labeled label="Складской учёт блюда">
       <AnchoredSelectScope><Select title="Складской учёт блюда" value={value} onChange={onChange} searchable
@@ -648,10 +649,10 @@ function ProducedStockField({ items, value, onChange, savedStockId }: {
     </Labeled>
     {value ? <Text style={styles.secondary} translate>При продаже списывается готовая продукция со склада.</Text> : null}
     {value && value === savedStockId ? <View style={styles.stockLinks}>
-      <FastPressable accessibilityRole="link" onPress={openProduction}>
+      <FastPressable accessibilityRole="link" onPress={() => openProduction('recipe')}>
         <Text style={styles.stockLink} translate>Рецептура выпуска</Text>
       </FastPressable>
-      {canAction('warehouseProduce') ? <FastPressable accessibilityRole="link" onPress={openProduction}>
+      {canAction('warehouseProduce') ? <FastPressable accessibilityRole="link" onPress={() => openProduction('produce')}>
         <Text style={styles.stockLink} translate>Провести производство</Text>
       </FastPressable> : null}
     </View> : null}
