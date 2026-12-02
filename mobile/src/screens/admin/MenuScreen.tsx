@@ -40,7 +40,7 @@ import { costPercent, menuCategoryOptions, recipeCost, recipeMetric, salePrice }
 import { DishComposition } from './MenuCatalogueDetails';
 import { MenuImportButton, RecipeExportButton } from './MenuListTools';
 import {
-  AddButton, ColumnSettingsSheet, DialogButtons, ListLoadError, MenuDialog, PartialCostText, printTableReport, RowActionMenu,
+  AddButton, ColumnSettingsButton, DialogButtons, ListLoadError, MenuDialog, PartialCostText, printTableReport, RowActionMenu,
   RowIconButton, ToolIconButton, ToolTextButton, visibleColumns,
 } from './MenuWorkspaceUi';
 import { resolveApiImage } from './menuImage';
@@ -84,7 +84,6 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const [editor, setEditor] = useState<Editor>(null);
   const [compositionId, setCompositionId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<AdminDish | null>(null);
-  const [recipeColumnsOpen, setRecipeColumnsOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
   const { stations } = usePrepStations();
   const categoriesQ = useAdminCategories();
@@ -217,7 +216,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
               <View style={styles.spacer} />
               {isGoods ? <MenuGoodsActions filters={filters} sort={sort} columns={columns} saveColumns={saveColumns}
                 ready={goodsQ.isSuccess} canExport={canAction('exportReports')} /> : null}
-              {!isGoods ? <ToolIconButton icon="columns" label="Столбцы" active={recipeColumnsOpen} onPress={() => setRecipeColumnsOpen(true)} /> : null}
+              {!isGoods ? <ColumnSettingsButton columns={recipeColumns} available={recipeDefaults} resetColumns={recipeDefaults}
+                label={(column) => recipeColumnLabels[column]} onChange={(selected) => saveRecipeColumns(selected)} /> : null}
               {canExportRecipes ? <RecipeExportButton kind="recipes" ids={rows.map(({ id }) => id)} pending={!dishesQ.isSuccess} /> : null}
               {editable ? <MenuImportButton kind={isGoods ? 'goods' : 'recipe'} /> : null}
               <ToolIconButton icon="adminPrinter" label="Печать" loading={printing} onPress={() => void printList()}
@@ -318,9 +318,6 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
           </>}
         </View>
       </SheetScrollView>
-      {!isGoods && recipeColumnsOpen ? <ColumnSettingsSheet columns={recipeColumns} available={recipeDefaults} resetColumns={recipeDefaults}
-        label={(column) => recipeColumnLabels[column]} onClose={() => setRecipeColumnsOpen(false)}
-        onChange={(selected) => saveRecipeColumns(selected)} /> : null}
       {editable && pendingDelete ? <MenuDialog title={isGoods ? 'Удалить товар' : 'Удалить позицию'} onClose={() => setPendingDelete(null)}
         footer={<DialogButtons>
           <Button title="Отмена" variant="secondary" onPress={() => setPendingDelete(null)} style={styles.flex} />

@@ -36,7 +36,7 @@ import { WarehouseMovementJournal, lastThirtyDays } from './WarehouseMovementJou
 import { PROCESSING_METHODS } from './menuRecipeDraft';
 import { shareCsv } from './print';
 import {
-  AddButton, ColumnSettingsSheet, DialogButtons, ListLoadError, MenuDialog, printTableReport, RowActionMenu, RowIconButton,
+  AddButton, ColumnSettingsButton, DialogButtons, ListLoadError, MenuDialog, printTableReport, RowActionMenu, RowIconButton,
   ToolIconButton, ToolTextButton, visibleColumns,
 } from './MenuWorkspaceUi';
 
@@ -92,7 +92,6 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   const [details, setDetails] = useState<Map<string, 'usage' | 'composition'>>(new Map());
   const [editor, setEditor] = useState<Editor>(null);
   const [history, setHistory] = useState<Ingredient | null>(null);
-  const [columnsOpen, setColumnsOpen] = useState(false);
   const [creatingCategory, setCreatingCategory] = useState(false);
   const [removing, setRemoving] = useState<Ingredient | null>(null);
   const [guideHidden, setGuideHidden] = useState(true);
@@ -203,7 +202,11 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
           <View style={listStyles.toolbar}>
             <Text style={listStyles.count}>{query.data ? catalogueRows.length : ''}</Text>
             <View style={listStyles.flex} />
-            <ToolIconButton icon="columns" label="Столбцы" active={columnsOpen} onPress={() => setColumnsOpen(true)} />
+            {preparedCatalogue ? <ColumnSettingsButton columns={prepColumns} available={prepAvailable} resetColumns={prepAvailable}
+              label={(key) => prepLabels[key]} onChange={(selected) => savePrepColumns(selected)} />
+              : <ColumnSettingsButton columns={selectedIngredientColumns} available={ingredientOptions} resetColumns={ingredientDefaults}
+                label={(key) => spec(key).label}
+                onChange={(selected) => saveIngredientColumns(selected.join(',') === ingredientDefaults.join(',') ? [] : selected)} />}
             {preparedCatalogue && canSection('menu') && canAction('exportReports')
               ? <RecipeExportButton kind="preparations" ids={rows.map(({ id }) => id)} pending={!query.isSuccess} /> : null}
             {!preparedCatalogue && canAction('exportReports')
@@ -296,11 +299,6 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
         </>}
       </View>
     </SheetScrollView>
-    {columnsOpen && preparedCatalogue ? <ColumnSettingsSheet columns={prepColumns} available={prepAvailable} resetColumns={prepAvailable}
-      label={(key) => prepLabels[key]} onClose={() => setColumnsOpen(false)} onChange={(selected) => savePrepColumns(selected)} /> : null}
-    {columnsOpen && !preparedCatalogue ? <ColumnSettingsSheet columns={selectedIngredientColumns} available={ingredientOptions} resetColumns={ingredientDefaults}
-      label={(key) => spec(key).label} onClose={() => setColumnsOpen(false)}
-      onChange={(selected) => saveIngredientColumns(selected.join(',') === ingredientDefaults.join(',') ? [] : selected)} /> : null}
     {creatingCategory ? <NewIngredientCategory onClose={() => setCreatingCategory(false)} /> : null}
     {removing ? <MenuDialog title="Удалить ингредиент?" dismissible={!remove.isPending} onClose={() => setRemoving(null)} footer={<DialogButtons>
       <Button title="Отмена" variant="secondary" disabled={remove.isPending} onPress={() => setRemoving(null)} style={listStyles.flex} />

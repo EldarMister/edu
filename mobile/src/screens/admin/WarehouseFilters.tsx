@@ -7,6 +7,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
+import { ReorderableColumnMenu } from './ColumnPopover';
 import { colors, radius } from '@/theme';
 import { useThemeColor } from '@/theme/runtime';
 
@@ -73,17 +74,16 @@ export function WarehouseFilters({ view, filters }: { view: string; filters: War
 }
 
 /** PWA ColumnButton + WarehouseColumnSettings: the first column is required. */
+/** PWA WarehouseColumnSettings behind the 36px columns square: checkboxes, a ⠿ grip for checked columns, «Сбросить». */
 export function WarehouseColumnButton<Key extends string>({ columns, available, resetColumns, label, onChange, onReset }: {
   columns: Key[]; available: Key[]; resetColumns: Key[]; label: (key: Key) => string; onChange: (columns: Key[]) => void; onReset?: () => void;
 }) {
-  const [required] = available;
-  return <AnchoredDropdown label="Отображать столбцы" buttonStyle={styles.trigger} width={270} height={Math.min(420, 96 + available.length * 36)}
-    trigger={() => <PwaIcon name="columns" size={18} color={colors.textPrimary} />}>
-    {() => <CheckPopover title="Отображать столбцы" onReset={() => { onChange(resetColumns); onReset?.(); }}>
-      {available.map((key) => <CheckRow key={key} label={label(key)} checked={columns.includes(key)} disabled={key === required}
-        onToggle={() => onChange(available.filter((column) => column === key ? !columns.includes(key) : columns.includes(column)))} />)}
-    </CheckPopover>}
-  </AnchoredDropdown>;
+  return <ReorderableColumnMenu columns={columns} available={available} defaults={resetColumns} label={label}
+    onChange={(next, reset) => { onChange(next); if (reset) onReset?.(); }}
+    trigger={(open, expanded) => <FastPressable accessibilityRole="button" accessibilityLabel="Отображать столбцы"
+      accessibilityState={{ expanded }} onPress={open} style={styles.trigger}>
+      <PwaIcon name="columns" size={18} color={colors.textPrimary} />
+    </FastPressable>} />;
 }
 
 /** Saved column order/visibility restricted to what the viewer may see. */
