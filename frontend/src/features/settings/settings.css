@@ -37,6 +37,26 @@
 .settings-table-wrap { max-width: 903px; margin-top: 8px; overflow-x: auto; }
 .settings-table-wrap table { width: 100%; }
 .settings-table-wrap td input[type='checkbox'] { width: 18px; height: 18px; accent-color: rgb(var(--edu-primary)); }
+/* «Способы оплаты»: the QR code panel sits to the right of the methods table when there is room, below it otherwise. */
+.settings-payment { container-type: inline-size; }
+.settings-payment__grid { display: grid; gap: 16px 24px; max-width: 1191px; }
+.settings-qr-panel {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 8px; padding: 16px;
+  border: 1px solid rgb(var(--edu-border)); border-radius: 12px; background: rgb(var(--edu-card)); text-align: center;
+}
+.settings-qr-panel__title { color: rgb(var(--edu-text)); font-size: 14px; font-weight: 600; line-height: 20px; }
+.settings-qr-panel__preview {
+  display: flex; width: 160px; height: 160px; align-items: center; justify-content: center; overflow: hidden; padding: 8px;
+  border: 1px solid rgb(var(--edu-border)); border-radius: 10px; background: #fff;
+}
+.settings-qr-panel__preview[data-empty='true'] { border-style: dashed; background: rgb(var(--edu-background)); color: rgb(var(--edu-text-muted)); }
+.settings-qr-panel .settings-hint { margin-top: 0; }
+@container (min-width: 720px) {
+  .settings-payment__grid { grid-template-columns: minmax(0, 903px) 264px; align-items: start; }
+}
+@container (max-width: 719px) {
+  .settings-qr-panel { max-width: 590px; }
+}
 .settings-footer {
   position: sticky; bottom: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
   margin: 0 calc(-1 * var(--settings-gutter)); padding: 14px var(--settings-gutter) max(14px, env(safe-area-inset-bottom));
