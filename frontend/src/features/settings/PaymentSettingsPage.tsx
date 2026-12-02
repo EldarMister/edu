@@ -85,29 +85,36 @@ export function PaymentSettingsPage() {
     return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
       canSave={draft.valid && validFees} onSave={draft.save}>
       <SettingsSection title="Способы оплаты">
-        <div className="settings-table-wrap">
-          <table>
-            <thead><tr><th>{t('Способ оплаты')}</th><th className="w-px whitespace-nowrap sm:w-48">{t('Отображать на кассе')}</th></tr></thead>
-            <tbody>{methods.map(({ key, icon, tone, title, desc }) => <tr key={key}>
-              <td>
-                <div className="flex items-center gap-3 py-1">
-                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${tone}`}>{icon}</span>
-                  <span className="min-w-0">
-                    <span className="block font-medium text-text-primary">{t(title)}</span>
-                    <span className="block text-xs text-text-muted">{t(desc)}</span>
-                  </span>
-                </div>
-              </td>
-              <td><Toggle ariaLabel={t(title)} checked={form[key]} onChange={(value) => set(key, value)} /></td>
-            </tr>)}</tbody>
-          </table>
+        <div className="settings-payment">
+          <div className="settings-payment__grid">
+            <div className="min-w-0">
+              <div className="settings-table-wrap">
+                <table>
+                  <thead><tr><th>{t('Способ оплаты')}</th><th className="w-px whitespace-nowrap sm:w-48">{t('Отображать на кассе')}</th></tr></thead>
+                  <tbody>{methods.map(({ key, icon, tone, title, desc }) => <tr key={key}>
+                    <td>
+                      <div className="flex items-center gap-3 py-1">
+                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${tone}`}>{icon}</span>
+                        <span className="min-w-0">
+                          <span className="block font-medium text-text-primary">{t(title)}</span>
+                          <span className="block text-xs text-text-muted">{t(desc)}</span>
+                        </span>
+                      </div>
+                    </td>
+                    <td><Toggle ariaLabel={t(title)} checked={form[key]} onChange={(value) => set(key, value)} /></td>
+                  </tr>)}</tbody>
+                </table>
+              </div>
+              <p className="settings-hint" data-tone={noMethod ? 'danger' : undefined}>
+                {noMethod ? t(NO_METHOD) : t('Отключённые способы оплаты будут недоступны на экране оплаты')}
+              </p>
+              {form.payQr && !data.qrImageUrl && <p className="settings-hint" data-tone="warning">
+                {t('QR-оплата включена, но QR-код не загружен — официанты не смогут принять оплату по QR.')}
+              </p>}
+            </div>
+            <QrPaymentCard qrImageUrl={data.qrImageUrl} />
+          </div>
         </div>
-        <p className="settings-hint" data-tone={noMethod ? 'danger' : undefined}>
-          {noMethod ? t(NO_METHOD) : t('Отключённые способы оплаты будут недоступны на экране оплаты')}
-        </p>
-        {form.payQr && !data.qrImageUrl && <p className="settings-hint" data-tone="warning">
-          {t('QR-оплата включена, но QR-код не загружен — официанты не смогут принять оплату по QR.')}
-        </p>}
       </SettingsSection>
 
       {isOwner && <SettingsSection title="Расчётные счета и комиссия">
@@ -138,10 +145,6 @@ export function PaymentSettingsPage() {
           </p>
         </SettingsRow>
       </SettingsSection>}
-
-      <SettingsSection title="QR-код для оплаты">
-        <QrPaymentCard qrImageUrl={data.qrImageUrl} />
-      </SettingsSection>
 
       {isOwner && <CashShiftSettings collectionAccountId={form.cashCollectionAccountId}
         onCollectionAccountChange={(value) => set('cashCollectionAccountId', value)} />}
