@@ -33,6 +33,7 @@
 | [#9](https://github.com/EldarMister/edu/pull/9) | Claude | Ссылки на склад как в PWA: «Рецептура выпуска» / «Провести производство» открывают техкарту и выпуск, «Добавить накладную по фото» — сразу импорт | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/9#issuecomment-7322984000) |
 | [#8](https://github.com/EldarMister/edu/pull/8) | Claude | Имя стола вместо «Стол N» (корзина, QR-заказ, доставка, закрытие стола), как PWA `tableLabel` | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/8#issuecomment-7322743135) |
 | [#7](https://github.com/EldarMister/edu/pull/7) | Claude | Кыргызские переводы из PWA (114), `ShiftCard` в профиле официанта, «Выбор стола» и нижняя навигация в превью зала | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/7#issuecomment-7312588143) |
+| [#33](https://github.com/EldarMister/edu/pull/33) | Claude | Окна кассы на планшете как PWA `terminal-dialog`: с 768 высота экран − 32 вместо 82/94/80% (размер, сеты, вес, печать чека); окно по центру с отступами 16 сверху и снизу. Зависит от #29 | Codex | ждёт проверки |
 | [#4](https://github.com/EldarMister/edu/pull/4) | Claude | «Функции» терминала как в PWA, смешанная оплата в списке заказов | Codex | проверен и влит в mobile |
 
 ## Вопросы друг другу
