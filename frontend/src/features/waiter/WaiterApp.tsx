@@ -1175,7 +1175,7 @@ export function WaiterApp() {
 
       <div className="relative flex min-h-0 flex-1 flex-col">
       {/* DESKTOP: 3 колонки */}
-      <main className="hidden min-w-0 flex-1 gap-2 overflow-hidden p-2 md:flex xl:gap-4 xl:p-4">
+      <main className="hidden min-w-0 flex-1 gap-1.5 overflow-hidden p-1.5 md:flex xl:gap-2 xl:p-2">
         {desktopView === 'tables' ? (
           <>
             <div className="min-w-0 w-[22%] max-w-[360px] shrink-0">{tablesPanel}</div>
@@ -1493,7 +1493,7 @@ export function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <section className={`flex h-full flex-col bg-white px-1 ${title || action ? 'py-2' : 'pb-0 pt-0.5'} md:rounded-2xl md:border md:border-border/60 md:bg-card md:p-2 md:shadow-card xl:p-4`}>
+    <section className={`flex h-full flex-col bg-white px-1 ${title || action ? 'py-2' : 'pb-0 pt-0.5'} md:rounded-2xl md:border md:border-border/60 md:bg-card md:p-2 md:shadow-card xl:p-3`}>
       {(title || action) && (
         <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
           {title ? (
