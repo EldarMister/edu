@@ -150,7 +150,9 @@ export function WeightPickerSheet({
       sheet
       maxHeight="94%"
       animationPreset="weight"
-      panelStyle={{ ...styles.panel, minHeight: height * 0.55 }}
+      modal={448}
+      dialogFrom={768}
+      panelStyle={width >= 768 ? undefined : { ...styles.panel, minHeight: height * 0.55 }}
       bodyStyle={styles.sheetBody}
       headerContent={<View style={styles.sheetHeader}>
 

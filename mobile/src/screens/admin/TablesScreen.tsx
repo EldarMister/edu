@@ -248,7 +248,7 @@ export function TablesScreen({ view = 'map', onViewChange }: { view?: TablesView
       {editable && hallModal !== null ? (
         <HallModal hall={hallModal === 'new' ? null : hallModal} onClose={() => setHallModal(null)} />
       ) : null}
-      {editable && hallToDelete ? <BottomSheet visible title="Удалить зал" onClose={() => { if (!removeHall.isPending) setHallToDelete(null); }}
+      {editable && hallToDelete ? <BottomSheet modal={448} visible title="Удалить зал" onClose={() => { if (!removeHall.isPending) setHallToDelete(null); }}
         footer={<View style={styles.grid2}>
           <Button title="Отмена" variant="secondary" size="lg" style={{ flex: 1 }} disabled={removeHall.isPending} onPress={() => setHallToDelete(null)} />
           <Button title="Удалить" variant="danger" size="lg" style={{ flex: 1 }} disabled={!hallDeleteConfirmed} loading={removeHall.isPending}
@@ -262,7 +262,7 @@ export function TablesScreen({ view = 'map', onViewChange }: { view?: TablesView
           </Field>
         </View>
       </BottomSheet> : null}
-      {editable && tableToDelete ? <BottomSheet visible title="Удалить стол" onClose={() => { if (!removeTable.isPending) setTableToDelete(null); }}
+      {editable && tableToDelete ? <BottomSheet modal={448} visible title="Удалить стол" onClose={() => { if (!removeTable.isPending) setTableToDelete(null); }}
         footer={<View style={styles.grid2}>
           <Button title="Отмена" variant="secondary" size="lg" style={{ flex: 1 }} disabled={removeTable.isPending} onPress={() => setTableToDelete(null)} />
           <Button title={removeTable.isPending ? 'Удаление…' : 'Удалить'} variant="danger" size="lg" style={{ flex: 1 }}
@@ -335,7 +335,7 @@ function HallModal({ hall, onClose }: { hall: AdminHall | null; onClose: () => v
   };
 
   return (
-    <BottomSheet
+    <BottomSheet modal={448}
       visible
       onClose={onClose}
       title={isEdit ? 'Изменить зал' : 'Новый зал'}

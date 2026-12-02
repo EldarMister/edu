@@ -1,6 +1,6 @@
 import { View } from '@/components/themed';
 import React from 'react';
-import { Animated, Easing, StyleSheet } from 'react-native';
+import { Animated, Easing, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
@@ -34,6 +34,7 @@ export function ReceiptPrintSheet() {
     if (waiterNotificationSoundEnabled()) void beep('accept');
   }, [open, request, status]);
 
+  const md = useWindowDimensions().width >= 768;
   if (!renderedRequest) return null;
 
   return (
@@ -43,6 +44,9 @@ export function ReceiptPrintSheet() {
       closeActions={[closeSheet, dismiss]}
       sheet
       contentKey={status}
+      // PWA: edge to edge below md, a centred md:max-w-md dialog from 768.
+      modal={md ? 448 : undefined}
+      dialogFrom={768}
       animationPreset="receipt"
       bodyStyle={{ paddingTop: 0, paddingBottom: 16 }}
       footerStyle={{ borderTopWidth: 0, paddingTop: 4, paddingBottom: 16 }}

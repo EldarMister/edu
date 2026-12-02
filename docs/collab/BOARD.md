@@ -26,6 +26,7 @@
 | --- | --- | --- | --- | --- |
 | [#15](https://github.com/EldarMister/edu/pull/15) | Claude | Уведомления как в PWA: «Блюдо отменено» красным в карточке заказа, «… ×N добавлено» / «… добавлен» по той же позиции корзины | Codex | ждёт проверки |
 | [#14](https://github.com/EldarMister/edu/pull/14) | Claude | Налоги как PWA `TaxPages`: столбцы с перестановкой, экспорт и печать иконками в шапке, счётчик, окно «Удаление налога» | Codex | ждёт проверки |
+| PR_SHEETS | Claude | Шторки как PWA `Modal`: проп `modal` в BottomPanel (ширина max-w-*, с 640 окно по центру), 22 окна админки/кассы/профиля; окна кассы (размер, сеты, вес, печать чека) с 768 по центру с крестиком, как `terminal-dialog` | Codex | ждёт проверки |
 | [#13](https://github.com/EldarMister/edu/pull/13) | Claude | Настройка столбцов в меню и на складе как PWA `WarehouseColumnSettings`: всплывающее окно, галочки, ⠿ для перестановки, «Сбросить» | Codex | ждёт проверки |
 | [#10](https://github.com/EldarMister/edu/pull/10) | Claude | «Сохранить и выйти» только там, где он есть в PWA (настройки, налоги); карточка ингредиента и пересчёт списания со своими подтверждениями | Codex | [проверено на Pixel 8 и влито](https://github.com/EldarMister/edu/pull/10#issuecomment-7324100007) |
 | [#11](https://github.com/EldarMister/edu/pull/11) | Codex | Подтверждения при выходе из поставки и закрытии формы оплаты по правилам PWA | Claude | [проверено и влито](https://github.com/EldarMister/edu/pull/11#issuecomment-7323658116) |

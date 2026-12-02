@@ -200,7 +200,7 @@ export function WaiterNavigator() {
     />
 
     {canHandlePrintQueue && canWork && printQueueOpen ? (
-      <BottomSheet visible title="Печать чека" expanded onClose={() => setPrintQueueOpen(false)}>
+      <BottomSheet modal={1024} visible title="Печать чека" expanded onClose={() => setPrintQueueOpen(false)}>
         <ReceiptPrintsScreen terminal />
       </BottomSheet>
     ) : null}

@@ -306,7 +306,7 @@ function CloseTableSheet({
   onClose: () => void;
 }) {
   return (
-    <BottomSheet
+    <BottomSheet modal={448}
       visible={visible}
       onClose={onClose}
       title="Закрыть стол?"
@@ -363,7 +363,7 @@ function MoveTableSheet({
     .filter((group) => group.tables.length > 0);
 
   return (
-    <BottomSheet
+    <BottomSheet modal={448}
       visible={visible}
       onClose={onClose}
       title="Перенести стол"
@@ -431,7 +431,7 @@ function TransferTableSheet({
   const selected = list.find((waiter) => waiter.id === selectedId) ?? null;
 
   return (
-    <BottomSheet
+    <BottomSheet modal={448}
       visible={visible}
       onClose={onClose}
       title="Передать стол"

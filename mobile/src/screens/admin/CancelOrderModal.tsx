@@ -34,7 +34,7 @@ export function CancelOrderModal({
   const valid = !isOther || comment.trim().length > 0;
 
   return (
-    <BottomSheet
+    <BottomSheet modal={448}
       visible={visible}
       onClose={onClose}
       title={title}

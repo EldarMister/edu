@@ -477,7 +477,7 @@ function OrdersExportSheet({ visible, filters, disabled, onClose }: {
     }
   }
   const close = () => { if (!inFlight.current) onClose(); };
-  return <BottomSheet visible={visible} onClose={close} title="Экспорт чеков" footer={<View style={styles.footer}>
+  return <BottomSheet modal={448} visible={visible} onClose={close} title="Экспорт чеков" footer={<View style={styles.footer}>
     <Button title="Отмена" variant="secondary" size="md" disabled={pending} onPress={close} />
     <Button title={pending ? 'Выгрузка…' : 'Выгрузить XLSX'} icon="export" size="md" disabled={pending || disabled} onPress={() => void download()} />
   </View>}>
@@ -505,7 +505,7 @@ function StatusEditorModal({
   const t = useT();
   if (!order) return null;
   return (
-    <BottomSheet
+    <BottomSheet modal={448} dialogFrom={0}
       visible={!!order}
       onClose={onClose}
       title="Изменить статус заказа"

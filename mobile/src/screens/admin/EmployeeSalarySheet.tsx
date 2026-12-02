@@ -28,7 +28,7 @@ export function EmployeeSalarySheet({ id, name, onClose }: { id: string; name: s
   const title = "Ставки зарплаты · " + name;
   const query = useQuery({ queryKey: ['admin', 'staff', 'salary', id], queryFn: async () => (await api.get<Settings>(url)).data });
   if (query.data) return <Rates title={title} url={url} settings={query.data} onClose={onClose} />;
-  return <BottomSheet visible title={title} onClose={onClose}>
+  return <BottomSheet modal={448} visible title={title} onClose={onClose}>
     {query.isPending ? <Loading /> : <View style={{ gap: spacing.sm }}>
       <Text accessibilityRole="alert">{apiError(query.error)}</Text>
       <Button title="Повторить" variant="secondary" onPress={() => void query.refetch()} />
@@ -78,7 +78,7 @@ function Rates({ title, url, settings, onClose }: { title: string; url: string; 
       submitting.current = false;
     }
   }
-  return <BottomSheet visible title={title} onClose={close} dismissible={!save.isPending} panelStyle={{ maxWidth: 672 }}
+  return <BottomSheet modal={672} visible title={title} onClose={close} dismissible={!save.isPending}
     footer={<View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm }}>
       <Button title="Отмена" variant="secondary" size="md" onPress={close} disabled={save.isPending} />
       <Button title="Сохранить" size="md" disabled={!valid} loading={save.isPending}
