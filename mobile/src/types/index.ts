@@ -242,6 +242,8 @@ export interface WaiterShift {
     ordersCount: number;
     totalAmount: string;
     activeOrdersCount: number;
+    /** Only in the reply to closing a shift: what it earned at the employee's rates, without the monthly salary; null without rates. */
+    earnings?: string | null;
   };
 }
 

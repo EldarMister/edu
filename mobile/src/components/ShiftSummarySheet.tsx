@@ -44,6 +44,8 @@ export function ShiftSummarySheet({
     { label: 'Отработано', value: shift.endedAt ? duration(shift.startedAt, shift.endedAt) : '—' },
     { label: 'Закрыто заказов', value: String(shift.stats?.ordersCount ?? 0) },
     { label: 'Сумма', value: money(shift.stats?.totalAmount ?? 0) },
+    // Only when the employee has rates set: hours, the shift rate and sales commissions.
+    ...(shift.stats?.earnings != null ? [{ label: 'Заработок за смену', value: money(shift.stats.earnings) }] : []),
   ];
 
   return (
