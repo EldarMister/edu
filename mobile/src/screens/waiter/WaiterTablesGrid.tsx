@@ -1,12 +1,12 @@
 import React, { type ReactNode } from 'react';
-import { StyleSheet, type ViewStyle } from 'react-native';
+import { StyleSheet, useWindowDimensions, type ViewStyle } from 'react-native';
 import { RefreshControl, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { FloorPlanCanvas } from '@/components/FloorPlanCanvas';
 import { Loading } from '@/components/ui';
-import { colors, fontSize, spacing, waiterLayout } from '@/theme';
+import { colors, fontSize, softShadow, spacing, waiterLayout } from '@/theme';
 import { TABLE_STATUS } from '@/theme/status';
 import { tableGridLayout } from '@/lib/layout';
 import { layoutFloorTables, tableLabel } from '@/utils/floorPlan';
@@ -63,7 +63,9 @@ export function WaiterTablesGrid({
   );
   const tableFontSize = Math.max(18, Math.min(54, Math.round(tableLayout.side / 5)));
 
-  const renderTable = (table: TableItem, placement?: ViewStyle, customLabel?: string, wideEnough = false) => {
+  const wide = useWindowDimensions().width >= 640;
+  const named = (table: TableItem) => !!table.name;
+  const renderTable = (table: TableItem, placement?: ViewStyle, customLabel?: string, wideEnough = false, unit = 0) => {
     const meta = TABLE_STATUS[table.status];
     const selected = table.id === selectedTableId;
     const name = customLabel || tableLabel(table);
@@ -77,7 +79,8 @@ export function WaiterTablesGrid({
         style={[
           styles.table,
           placement ?? { width: tableLayout.side, height: tableLayout.side },
-          selected ? styles.tableSelected : null,
+          placement && styles.mapTable,
+          selected ? placement ? styles.mapTableSelected : styles.tableSelected : null,
         ]}
       >
         {!selected ? (
@@ -93,7 +96,9 @@ export function WaiterTablesGrid({
         <Text
           style={[
             styles.tableNumber,
-            { fontSize: placement ? 16 : table.name ? Math.min(16, tableFontSize) : tableFontSize },
+            // PWA: map labels clamp(15px, 5cqw, 30px); named cards text-sm leading-tight sm:text-base px-2.
+            placement ? { fontSize: Math.min(30, Math.max(15, unit * 24 * 0.05)) }
+              : named(table) ? { fontSize: wide ? 16 : 14, lineHeight: (wide ? 16 : 14) * 1.25, paddingHorizontal: 8 } : { fontSize: tableFontSize },
             placement && styles.mapNumber,
             selected && { color: colors.white },
           ]}
@@ -142,9 +147,9 @@ export function WaiterTablesGrid({
             contentContainerStyle={styles.grid}
           >
             {showFloorPlan && hall ? (
-              tables.length ? <FloorPlanCanvas placements={placements} fit renderTable={(placement, style) => {
+              tables.length ? <FloorPlanCanvas placements={placements} fit renderTable={(placement, style, unit) => {
                 const table = tablesById.get(placement.tableId);
-                return table ? <React.Fragment key={table.id}>{renderTable(table, style, placement.label?.trim(), placement.width >= 6)}</React.Fragment> : null;
+                return table ? <React.Fragment key={table.id}>{renderTable(table, style, placement.label?.trim(), placement.width >= 6, unit)}</React.Fragment> : null;
               }} /> : <Text style={styles.empty} translate>В этом зале пока нет столов</Text>
             ) : <View style={[styles.tableGrid, { width: tableLayout.gridWidth, gap: tableLayout.gap }]}>
               {Array.from({ length: Math.ceil(tables.length / tableLayout.columns) }, (_, rowIndex) => {
@@ -186,10 +191,11 @@ export function HallRowButton({ title, disabled, onPress }: { title: string; dis
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0 },
-  hallTabs: { flexGrow: 0, flexShrink: 0, marginBottom: spacing.md },
+  hallTabs: { flexGrow: 0, flexShrink: 0, marginBottom: spacing.lg },
   hallRow: { gap: spacing.sm },
+  // PWA hall pills: py-2 + 20px line + 1px border = 38px.
   hallPill: {
-    height: waiterLayout.pillHeight,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 14,
@@ -213,9 +219,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
   },
-  tableSelected: { backgroundColor: 'rgba(0,91,255,0.90)', borderColor: 'rgba(0,91,255,0.90)' },
+  tableSelected: { backgroundColor: 'rgba(0,91,255,0.90)', borderColor: 'rgba(0,91,255,0.90)', ...softShadow },
+  mapTable: { gap: 2, paddingHorizontal: 4, overflow: 'hidden' },
+  mapTableSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
   dot: { position: 'absolute', right: 8, top: 8, width: 10, height: 10, borderRadius: 5 },
   dotRoomy: { right: 16, top: 16, width: 16, height: 16, borderRadius: 8 },
   mapDot: { right: '15%', top: '15%', width: 8, height: 8, borderRadius: 4 },
@@ -224,12 +231,12 @@ const styles = StyleSheet.create({
   occupiedBy: { maxWidth: '100%', paddingHorizontal: 4, fontSize: 10, opacity: 0.8, color: colors.textPrimary },
   empty: { padding: spacing.md, fontSize: fontSize.sm, color: colors.textMuted },
   legend: {
-    marginTop: spacing.sm,
+    marginTop: 12,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     flexGrow: 0,
   },
-  legendContent: { gap: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.xs },
+  legendContent: { gap: spacing.md, paddingTop: spacing.sm },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   legendDot: { width: 8, height: 8, borderRadius: 4 },
   legendText: { fontSize: 11, color: colors.textMuted },

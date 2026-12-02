@@ -240,7 +240,7 @@ function TerminalTopTabs({ state, navigation, onActiveRouteChange }: Pick<Parame
 }
 
 const styles = StyleSheet.create({
-  topPill: { backgroundColor: colors.primaryFaint, borderRadius: 8 },
+  topPill: { backgroundColor: '#EDF4FF', borderRadius: 8 },
   topTab: { paddingVertical: 8, paddingHorizontal: 12 },
   topText: { color: colors.textSecondary, fontSize: fontSize.sm },
   topTextActive: { color: colors.primary },
