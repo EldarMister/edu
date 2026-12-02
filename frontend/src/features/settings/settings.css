@@ -45,11 +45,10 @@
   border: 1px solid rgb(var(--edu-border)); border-radius: 12px; background: rgb(var(--edu-card)); text-align: center;
 }
 .settings-qr-panel__title { color: rgb(var(--edu-text)); font-size: 14px; font-weight: 600; line-height: 20px; }
-.settings-qr-panel__preview {
-  display: flex; width: 160px; height: 160px; align-items: center; justify-content: center; overflow: hidden; padding: 8px;
-  border: 1px solid rgb(var(--edu-border)); border-radius: 10px; background: #fff;
-}
-.settings-qr-panel__preview[data-empty='true'] { border-style: dashed; background: rgb(var(--edu-background)); color: rgb(var(--edu-text-muted)); }
+/* The code itself, as the waiter's payment screen shows it (white, 5px corners), with no frame around it. */
+.settings-qr-panel__preview { display: flex; width: 144px; height: 144px; align-items: center; justify-content: center; }
+.settings-qr-panel__preview img { border-radius: 5px; background: #fff; }
+.settings-qr-panel__preview[data-empty='true'] { width: auto; height: auto; color: rgb(var(--edu-text-muted)); }
 .settings-qr-panel .settings-hint { margin-top: 0; }
 @container (min-width: 720px) {
   .settings-payment__grid { grid-template-columns: minmax(0, 903px) 264px; align-items: start; }
