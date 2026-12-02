@@ -130,6 +130,9 @@ export function SlidingTabs<T extends string>({
 
   // Physics state lives on the UI thread, like the PWA requestAnimationFrame loop.
   const trackWidth = useSharedValue(0);
+  // The JS copy decides whether the pill can be placed: a shared value written in onLayout is read back
+  // asynchronously, so the first sync after layout could still see 0 and leave the pill hidden and undraggable.
+  const trackWidthJs = React.useRef(0);
   const centers = useSharedValue<number[]>([]);
   const targetCenter = useSharedValue(0);
   const targetWidth = useSharedValue(0);
@@ -188,7 +191,7 @@ export function SlidingTabs<T extends string>({
   }
 
   const moveTo = React.useCallback((slot: Slot | undefined) => {
-    if (!slot || trackWidth.value <= 0) {
+    if (!slot || trackWidthJs.current <= 0) {
       // Like PWA: a pill that disappears reappears in place instead of sliding in.
       visible.value = false;
       initialized.value = false;
@@ -330,6 +333,7 @@ export function SlidingTabs<T extends string>({
         accessibilityLabel={label}
         style={[styles.row, { gap }, style]}
         onLayout={(event) => {
+          trackWidthJs.current = event.nativeEvent.layout.width;
           trackWidth.value = event.nativeEvent.layout.width;
           sync();
         }}

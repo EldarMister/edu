@@ -35,7 +35,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useConnectionStatus } from '@/services/socket';
 import { useNotifications } from '@/store/notifications';
 import { apiError } from '@/lib/api';
-import { tableGridLayout } from '@/lib/layout';
+import { tableGridLayout, tabletContentWidth } from '@/lib/layout';
 import { FloorPlanCanvas } from '@/components/FloorPlanCanvas';
 import { usePublicSettings } from '@/services/api/settings';
 import { layoutFloorTables, tableLabel } from '@/utils/floorPlan';
@@ -215,7 +215,8 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
 
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
-      <View style={[styles.panel, { paddingTop: embedded ? 8 : 10 }]}>
+      {/* PWA Panel: p-2 on tablets, xl:p-3 (12) from 1280 px in the terminal's three-column layout. */}
+      <View style={[styles.panel, { paddingTop: embedded ? 8 : 10 }, embedded && width >= tabletContentWidth && styles.panelWide]}>
         <TablesPanelTitle embedded={embedded} editable={!!selectedTable} onEdit={() => setActionsOpen((v) => !v)} />
 
         <WaiterTablesGrid
@@ -477,6 +478,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.white },
   // PWA mobile: main px-1 pt-0.5 + Panel px-1 py-2, title row mb-3.
   panel: { flex: 1, paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
+  panelWide: { paddingTop: 12, paddingHorizontal: 12, paddingBottom: 12 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   embeddedTitleRow: { flexWrap: 'wrap', gap: spacing.sm },
   hallTabs: { marginBottom: spacing.md },
