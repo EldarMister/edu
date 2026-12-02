@@ -19,6 +19,7 @@
 | Кто | Ветка | Что | Файлы |
 | --- | --- | --- | --- |
 | Codex | `codex/mobile-waiter-archive-parity` | История заказов терминала. Сверить подписи столов в списке и карточке чека с PWA, проверить доставку и фильтры на Pixel 8 при 390 и 820 dp. | `mobile/src/features/refunds/WaiterOrderArchive.tsx` |
+| Codex | `codex/finance-dialog-modal-parity` | Перенести размеры и размещение диалогов финансов и возврата в архиве по #29. | `mobile/src/components/BottomPanel.tsx`, `mobile/src/features/finance/{components,Forms,CashHandover,CashShifts,Payroll,Registers}.tsx`, `mobile/src/features/refunds/WaiterOrderArchive.tsx` |
 
 ## На проверке
 

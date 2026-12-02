@@ -282,7 +282,7 @@ function PayrollEmployeeDetails({ employee, month, range, data, entries, onClose
       {historyId ? <AccrualDetails key={historyId} id={historyId} data={data} onClose={() => setHistoryId('')} /> : null}
       {editor === 'payout' && canPay ? <PayoutForm accrual={payable[0]} accruals={payable} accounts={data.accounts} dialog
         onClose={() => setEditor(null)} /> : null}
-      {editor && editor !== 'payout' && canAccrue ? <AccrualForm month={month} mode={editor} employee={employee}
+      {editor && editor !== 'payout' && canAccrue ? <AccrualForm month={month} mode={editor} employee={employee} dialog
         employees={[]} onClose={() => setEditor(null)} /> : null}
     </BottomSheet>
   );
@@ -367,8 +367,8 @@ function PayrollEvidence({ userId, period }: { userId: string; period: PayrollPe
   );
 }
 
-function AccrualForm({ month: initialMonth, mode, employee, employees, onClose }: {
-  month: string; mode: AccrualMode; employee?: PayrollStaffRow; employees: { id: string; name: string }[]; onClose: () => void;
+function AccrualForm({ month: initialMonth, mode, employee, employees, dialog = false, onClose }: {
+  month: string; mode: AccrualMode; employee?: PayrollStaffRow; employees: { id: string; name: string }[]; dialog?: boolean; onClose: () => void;
 }) {
   const { accrue } = useFinanceWrites();
   const queryClient = useQueryClient();
@@ -383,7 +383,7 @@ function AccrualForm({ month: initialMonth, mode, employee, employees, onClose }
   const value = calculated ? employee?.available ?? null : parseMoney(amount);
   const changed = !!amount || !!note || month !== initialMonth || userId !== (employee?.userId ?? '');
   return (
-    <FinanceForm title={calculated ? 'Подтвердить расчёт зарплаты' : supplemental ? 'Премия или доплата' : 'Начислить зарплату вручную'}
+    <FinanceForm transactionDialog={dialog} title={calculated ? 'Подтвердить расчёт зарплаты' : supplemental ? 'Премия или доплата' : 'Начислить зарплату вручную'}
       submitLabel="Начислить" onClose={onClose} changed={changed} cancelLabel={employee ? 'Отменить' : undefined}
       disabled={!userId || !validMonth || value == null || value <= 0}
       submit={async () => {
@@ -529,7 +529,7 @@ function PayoutForm({ accrual: initialAccrual, accruals = [], accounts, dialog =
   const [note, setNote] = useState('');
   const parsed = parseMoney(amount);
   return (
-    <FinanceForm title="Выплата зарплаты" submitLabel="Выплатить" onClose={onClose} cancelLabel={dialog ? 'Отменить' : undefined}
+    <FinanceForm transactionDialog={dialog} title="Выплата зарплаты" submitLabel="Выплатить" onClose={onClose} cancelLabel={dialog ? 'Отменить' : undefined}
       changed={!!accountId || !!note || amount !== initialAmount || accrualId !== initialAccrual.id}
       disabled={!accountId || parsed == null || parsed <= 0 || parsed > remainder}
       submit={() => payout.mutateAsync({ id: accrual.id, values: { requestKey, accountId, amount: parsed!, note: note.trim() || undefined } })}>
@@ -563,7 +563,7 @@ function SalaryActionForm({ action, accrual, onClose }: { action: SalaryAction; 
   const parsed = parseMoney(amount);
   const title = action.kind === 'edit' ? 'Исправить начисление' : action.kind === 'cancel' ? 'Отменить начисление' : 'Отменить ошибочную выплату';
   return (
-    <FinanceForm title={title} submitLabel={action.kind === 'edit' ? 'Сохранить исправление' : 'Подтвердить отмену'} cancelLabel="Назад"
+    <FinanceForm modal={448} title={title} submitLabel={action.kind === 'edit' ? 'Сохранить исправление' : 'Подтвердить отмену'} cancelLabel="Назад"
       onClose={onClose} danger={action.kind !== 'edit'} successMessage={null}
       disabled={!reason.trim() || (action.kind === 'edit' && (parsed == null || parsed <= 0 || parsed < accrual.paidAmount))}
       submit={() => {

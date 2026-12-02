@@ -19,7 +19,7 @@ import { WarehouseRowMenu } from '@/screens/admin/WarehouseUiKit';
 import { useTrashedFinanceAccounts, useFinanceWrites, type FinanceAccount, type FinanceCategory, type FinanceData, type FinanceEntry } from './api';
 import { AccountForm, ArchiveAccountForm, CategoryForm, RemoveCategoryForm, ReverseTransactionForm,
   TransactionCommentForm, TransactionForm } from './Forms';
-import { FinanceLine, FinanceQueryError, RegisterFilter, financeStyles } from './components';
+import { FinanceLine, FinanceQueryError, RegisterFilter, financeStyles, useFinanceTransactionPanelProps } from './components';
 import { TransactionCell } from './TransactionCell';
 import { entryCategoryLabel, entryLabel, entryLabels, financeDateTime, financeDay, financeLocalTime, financeMoney } from './format';
 import { categoryAccepts, categoryAncestors, categoryChoices, choice, isAutomaticFeeCategory } from './rules';
@@ -70,6 +70,7 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
   const push = useNotifications((state) => state.push);
   const { editTransaction } = useFinanceWrites();
   const { canAction, canSection } = usePermissions();
+  const transactionPanelProps = useFinanceTransactionPanelProps();
   const canOpenPurchase = canSection('warehouse') && canAction('warehouseCosts');
 
   function changeColumns(next: Column[]) {
@@ -250,7 +251,7 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
           {!showDeleted ? <View style={styles.totals}><FinanceLine label="Итого" value={financeMoney(total)} /></View> : null}
         </View>
       ) : <EmptyState text="За этот период нет транзакций по выбранным условиям" />}
-      <BottomSheet visible={!!entry && editing === null} title={entry?.editable ? 'Редактирование транзакции' : 'Транзакция'} maxHeight="90%"
+      <BottomSheet {...transactionPanelProps} visible={!!entry && editing === null} title={entry?.editable ? 'Редактирование транзакции' : 'Транзакция'} maxHeight="90%"
         onClose={() => setSelected('')}>
         {entry ? <TransactionDetail entry={entry} accounts={accounts} categoryName={entry.categoryId ? categoriesById.get(entry.categoryId)?.name : undefined}
           onEdit={() => setEditing('edit')} onReverse={() => setEditing('reverse')}
