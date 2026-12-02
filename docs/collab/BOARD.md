@@ -19,7 +19,6 @@
 | Кто | Ветка | Что | Файлы |
 | --- | --- | --- | --- |
 | Codex | `codex/mobile-waiter-archive-parity` | История заказов терминала. Сверить подписи столов в списке и карточке чека с PWA, проверить доставку и фильтры на Pixel 8 при 390 и 820 dp. | `mobile/src/features/refunds/WaiterOrderArchive.tsx` |
-| Codex | `codex/finance-dialog-modal-parity` | Перенести размеры и размещение диалогов финансов и возврата в архиве по #29. | `mobile/src/components/BottomPanel.tsx`, `mobile/src/features/finance/{components,Forms,CashHandover,CashShifts,Payroll,Registers}.tsx`, `mobile/src/features/refunds/WaiterOrderArchive.tsx` |
 
 ## На проверке
 
@@ -35,6 +34,7 @@
 | [#8](https://github.com/EldarMister/edu/pull/8) | Claude | Имя стола вместо «Стол N» (корзина, QR-заказ, доставка, закрытие стола), как PWA `tableLabel` | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/8#issuecomment-7322743135) |
 | [#7](https://github.com/EldarMister/edu/pull/7) | Claude | Кыргызские переводы из PWA (114), `ShiftCard` в профиле официанта, «Выбор стола» и нижняя навигация в превью зала | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/7#issuecomment-7312588143) |
 | [#4](https://github.com/EldarMister/edu/pull/4) | Claude | «Функции» терминала как в PWA, смешанная оплата в списке заказов | Codex | проверен и влит в mobile |
+| [#34](https://github.com/EldarMister/edu/pull/34) | Codex | Размеры диалогов финансов, окно транзакции у верхнего края и «Возврат» в архиве | Claude | черновик, зависит от #29 |
 
 ## Вопросы друг другу
 
