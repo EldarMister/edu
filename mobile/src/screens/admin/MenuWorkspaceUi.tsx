@@ -55,10 +55,13 @@ export function ToolTextButton({ icon, label, onPress, disabled, hint }: {
   icon?: PwaIconName; label: string; onPress: () => void; disabled?: boolean; hint?: string;
 }) {
   const t = useT();
+  // PWA workspace-tool.css: up to 820px a labelled tool shows only its icon in a 40px button.
+  const iconOnly = !!icon && useWindowDimensions().width <= 820;
   return <FastPressable accessibilityRole="button" accessibilityLabel={t(label)} accessibilityHint={hint && t(hint)} disabled={disabled} onPress={onPress}
-    onLongPress={hint ? () => Alert.alert(t(hint)) : undefined} style={[styles.toolText, disabled && styles.disabled]}>
+    onLongPress={hint ? () => Alert.alert(t(hint)) : iconOnly ? () => Alert.alert(t(label)) : undefined}
+    style={[styles.toolText, iconOnly && styles.toolTextIcon, disabled && styles.disabled]}>
     {icon ? <PwaIcon name={icon} size={17} color={colors.textSecondary} /> : null}
-    <Text style={styles.toolLabel} translate>{label}</Text>
+    {iconOnly ? null : <Text style={styles.toolLabel} translate>{label}</Text>}
   </FastPressable>;
 }
 
@@ -186,6 +189,7 @@ const styles = StyleSheet.create({
   toolActive: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
   toolText: { height: 40, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, borderRadius: radius.sm,
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  toolTextIcon: { width: 40, paddingHorizontal: 0, justifyContent: 'center' },
   toolLabel: { fontSize: 14, color: colors.textPrimary },
   add: { height: 40, paddingHorizontal: 16, borderRadius: radius.sm, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   addText: { fontSize: 14, fontWeight: '600', color: colors.white },

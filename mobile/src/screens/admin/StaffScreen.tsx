@@ -155,9 +155,9 @@ export function StaffScreen({ initialTab = 'current' }: {
           || (looksLikePhone && (member?.phone ?? '').replace(/[^\d]/g, '').includes(phoneQuery)));
     })
     .sort((a, b) => Number(b.role === 'WAITER') - Number(a.role === 'WAITER') || a.name.localeCompare(b.name, 'ru'));
-  const columns = [{ key: 'chevron', label: '', width: 36 }, { key: 'name', label: 'Сотрудник / Должность', width: 220 },
-    ...(showShift ? [{ key: 'shift', label: 'Смена', width: 190 }] : []),
-    ...(showTurnover ? [{ key: 'turnover', label: 'Оборот', width: 120, right: true }] : []),
+  const columns = [{ key: 'chevron', label: '', width: 36 }, { key: 'name', label: 'Сотрудник / Должность', width: 160 },
+    ...(showShift ? [{ key: 'shift', label: 'Смена', width: 160 }] : []),
+    ...(showTurnover ? [{ key: 'turnover', label: 'Оборот', width: 110, right: true }] : []),
     { key: 'actions', label: 'Действия', width: 96, right: true }];
   const tableWidth = Math.max(columns.reduce((total, column) => total + column.width, 0), width - 2 * spacing.lg - 2);
   const editorMember = editor?.id ? memberById.get(editor.id) : undefined;
@@ -227,7 +227,9 @@ export function StaffScreen({ initialTab = 'current' }: {
         {tab === 'current' ? <AnchoredSelectScope>
           <View style={styles.staffToolbar}>
             <View style={styles.staffFilters}>
-              <WarehouseDirectorySearch label="Поиск сотрудников" placeholder="Поиск сотрудников" value={search} onChange={setSearch} />
+              <View style={styles.searchField}>
+                <WarehouseDirectorySearch label="Поиск сотрудников" placeholder="Поиск сотрудников" value={search} onChange={setSearch} />
+              </View>
               <Select value={position} options={positions} onChange={setPosition} title="Должность" placeholder="Должность" searchable style={styles.filterField} />
               <Select value={status} options={STATUS_OPTIONS} onChange={setStatus} title="Статус сотрудника" placeholder="Статус" style={styles.filterField} />
             </View>
@@ -1003,11 +1005,12 @@ const styles = StyleSheet.create({
   tableError: { paddingHorizontal: spacing.lg, paddingVertical: 10, fontSize: fontSize.sm, color: colors.danger },
   deleteText: { fontSize: fontSize.sm, color: colors.textSecondary },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
-  staffToolbar: { gap: 12 },
+  staffToolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
+  searchField: { width: 200, maxWidth: '100%' },
   staffFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   filterField: { minWidth: 140 },
   deleteActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
-  staffToolbarActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
+  staffToolbarActions: { marginLeft: 'auto', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   toolbarLabel: { fontSize: 14, color: colors.textSecondary },
   toolbarButton: { height: 36, borderRadius: 8, paddingHorizontal: 12 },
   staffTableCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.white, overflow: 'hidden' },
