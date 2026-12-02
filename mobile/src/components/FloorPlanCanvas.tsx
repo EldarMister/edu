@@ -20,7 +20,8 @@ export function FloorPlanCanvas({ placements, fit = false, renderTable, style, e
   const unit = width / bounds.columns;
   const grid = !fit && unit > 0 ? gridPath(bounds.columns, bounds.rows, unit) : '';
 
-  return <View style={[styles.canvas, editor && styles.editor, style, { aspectRatio: bounds.columns / bounds.rows }]}
+  const canvas = <View style={[styles.canvas, fit && !editor && styles.fitCanvas, editor && styles.editor, style,
+    { aspectRatio: bounds.columns / bounds.rows }]}
     onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
     {grid ? <Svg pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Path d={grid} stroke={mapColor(colors.border)} strokeOpacity={editor ? 0.8 : 0.42} strokeWidth={1} />
@@ -31,9 +32,11 @@ export function FloorPlanCanvas({ placements, fit = false, renderTable, style, e
       top: (table.y - bounds.y) * unit,
       width: table.width * unit,
       height: table.height * unit,
-      borderRadius: table.shape === 'round' ? Math.min(table.width, table.height) * unit / 2 : editor ? 10 : 8,
+      borderRadius: table.shape === 'round' ? Math.min(table.width, table.height) * unit / 2 : 10,
     }, unit)) : null}
   </View>;
+  // PWA .floor-plan-scroll[data-fit]: the bordered grey box fills the viewport (min-height 100%) around the canvas.
+  return fit && !editor ? <View style={styles.fitFrame}>{canvas}</View> : canvas;
 }
 
 function gridPath(columns: number, rows: number, unit: number) {
@@ -46,6 +49,8 @@ function gridPath(columns: number, rows: number, unit: number) {
 }
 
 const styles = StyleSheet.create({
-  canvas: { width: '100%', alignSelf: 'center', backgroundColor: colors.background, borderRadius: 12, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  canvas: { width: '100%', alignSelf: 'center', backgroundColor: colors.background, borderRadius: 14, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  fitFrame: { flexGrow: 1, backgroundColor: colors.background, borderRadius: 14, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  fitCanvas: { borderWidth: 0, borderRadius: 0 },
   editor: { backgroundColor: colors.card, borderWidth: 0, borderRadius: 0, overflow: 'visible' },
 });

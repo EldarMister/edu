@@ -30,6 +30,8 @@ export function WaiterHeader({ functionsOpen = false, onOpenFunctions, navigatio
         style={!online && styles.hiddenHeader}
       >
         <AppHeader
+          // PWA WaiterApp header: gap-2 (xl:gap-4), pl-2 sm:pl-4.
+          style={{ gap: width >= 1280 ? 16 : 8, paddingLeft: width >= 640 ? 16 : 8 }}
           left={<BrandLogo />}
           center={navigationTabs}
           right={

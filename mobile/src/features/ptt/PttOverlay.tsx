@@ -25,6 +25,8 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { colors, fontSize, spacing, waiterLayout } from '@/theme';
 import { getSocket, useConnectionStatus } from '@/services/socket';
 import { useAuth } from '@/store/auth';
+import { useCart } from '@/store/cart';
+import { terminalTabletWidth } from '@/lib/layout';
 import { workspaceRole } from '@/lib/workspaces';
 import {
   setPttBackgroundWavMode,
@@ -309,6 +311,12 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
   const overlayOpen = useRadioVisibility((s) => s.blockingOverlays > 0);
   const { temporary } = useBottomPanelHistory();
   const waiterNav = React.useMemo(() => isWaiter ? readWaiterNav(navigationState) : null, [isWaiter, navigationState]);
+  // PWA WaiterApp: picking a table opens the menu and cart, where the radio is hidden; any tab change, including
+  // coming back to «Столы / Заказ», shows the tables again with the radio while the table stays selected.
+  // A table pick or a new delivery sets tabletMenuOpen; pressing a top tab, the active one included, clears it.
+  const cartTableId = useCart((s) => s.tableId);
+  const tabletMenuOpen = useRadioVisibility((s) => s.tabletMenuOpen);
+  const tabletOrdering = width >= terminalTabletWidth && !!cartTableId && tabletMenuOpen;
   const screenAllowsRadio = React.useMemo(() => {
     if (overlayOpen) return false;
     if (!isWaiter || !waiterNav) return true;
@@ -316,10 +324,11 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
     const { tab, ordersLeaf } = waiterNav;
     if (!tab) return true;
     if (tab === 'Menu') return false;
+    if (tab === 'Tables' && tabletOrdering) return false;
     if (tab === 'Orders') return ordersLeaf !== 'OrderDetail';
     if (tab === 'Profile') return !cabinetOpen;
     return true;
-  }, [overlayOpen, isWaiter, waiterNav, cabinetOpen, shiftGateOpen]);
+  }, [overlayOpen, isWaiter, waiterNav, cabinetOpen, shiftGateOpen, tabletOrdering]);
 
   React.useEffect(() => {
     if (!screenAllowsRadio) closeRadio();

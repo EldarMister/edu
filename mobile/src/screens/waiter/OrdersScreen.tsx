@@ -1,7 +1,6 @@
 import { OrdersScreen as OrdersRegister } from '@/screens/admin/OrdersScreen';
 import { TERMINAL_ORDER_TYPES, orderType, type TerminalOrderType } from './orderRules';
 import { FlatList, RefreshControl, View, SafeAreaView } from '@/components/themed';
-import { gridLayout } from '@/lib/layout';
 import React, { memo } from 'react';
 import { Image, InteractionManager, StyleSheet, useWindowDimensions, type View as RNView } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
@@ -20,7 +19,8 @@ import { Button, Card, EmptyState, Loading } from '@/components/ui';
 import { popTiming } from '@/components/motion';
 import { PwaIcon } from '@/components/PwaIcon';
 import { OrderBadge } from '@/components/StatusBadge';
-import { colors, fontSize, spacing, useThemedStyle } from '@/theme';
+import { colors, fontSize, softShadow, spacing, useThemeColor, useThemedStyle } from '@/theme';
+import Svg, { Circle } from 'react-native-svg';
 import { useActiveOrders, useCallAdministrator, useCancelOrder, useClaimQrOrder, useDishes } from '@/services/api/waiter';
 import { orderCartDestination, useCart } from '@/store/cart';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -54,7 +54,9 @@ export function OrdersScreen() {
   const t = useT();
   const rootRef = React.useRef<View>(null);
   const { width: screenWidth } = useWindowDimensions();
-  const orderGrid = gridLayout(screenWidth, 14, 12, 360, 3);
+  // PWA OrdersList is one column (space-y-3); from 768px it is centred in max-w-3xl.
+  const wideOrders = screenWidth >= 768;
+  const orderGrid = { columns: 1 };
   const orders = useActiveOrders();
   const settings = usePublicSettings();
   const policies = settings.data?.waiterOrderPermissions;
@@ -234,7 +236,7 @@ export function OrdersScreen() {
   }, [claimQr, navigation, push, selectTable, t]);
 
   const renderOrder = React.useCallback(({ item }: { item: Order }) => (
-    <View style={{ width: orderGrid.itemWidth }}><OrderCard
+    <View style={styles.orderItem}><OrderCard
       order={item}
       menuOpen={menuFor?.order.id === item.id}
       claimPending={claimQr.isPending}
@@ -256,7 +258,7 @@ export function OrdersScreen() {
       }}
     />
     </View>
-  ), [orderGrid.itemWidth, claimOrder, claimQr.isPending, closeMenu, menuFor?.order.id, openOrder, screenWidth, showMenu]);
+  ), [claimOrder, claimQr.isPending, closeMenu, menuFor?.order.id, openOrder, screenWidth, showMenu]);
 
   const keyOrder = React.useCallback((order: Order) => order.id, []);
 
@@ -295,7 +297,7 @@ export function OrdersScreen() {
                 data={sorted}
                 renderItem={renderOrder}
                 keyExtractor={keyOrder}
-                contentContainerStyle={styles.list}
+                contentContainerStyle={[styles.list, wideOrders && styles.listWide]}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
                   <RefreshControl refreshing={orders.isFetching} onRefresh={() => orders.refetch()} />
@@ -414,7 +416,7 @@ function CancelOrderSheet({
       footer={
         <View style={styles.cancelFooter}>
           <Button title="Назад" variant="secondary" onPress={onClose} style={{ flex: 1 }} />
-          <Button title="Отменить заказ" variant="danger" loading={submitting} onPress={onConfirm} style={{ flex: 1 }} />
+          <Button title="Отменить заказ" variant="danger" fontWeight="600" loading={submitting} onPress={onConfirm} style={{ flex: 1 }} />
         </View>
       }
     >
@@ -472,6 +474,7 @@ const OrderCard = memo(function OrderCard({
   onClaim: (order: Order) => void;
   onToggleMenu: (anchor: { pageX: number; pageY: number; width: number; height: number }) => void;
 }) {
+  const mapColor = useThemeColor();
   const attention = order.requiresWaiterDecision || ['ready', 'rejected'].includes(order.status);
   const unclaimedQr = order.source === 'qr' && !order.waiter;
   const dotsRef = React.useRef<RNView>(null);
@@ -528,9 +531,11 @@ const OrderCard = memo(function OrderCard({
               });
             }}
             hitSlop={12}
-            style={[styles.dots, menuOpen && styles.dotsActive]}
+            style={styles.dots}
           >
-            <PwaIcon name="dotsVertical" size={20} color={colors.textLight} />
+            {/* PWA OrdersList: a 4×16 three-dot glyph (r 1.6, 6px apart). */}
+            <Svg width={4} height={16} viewBox="0 0 4 16"><Circle cx={2} cy={2} r={1.6} fill={mapColor(colors.textLight)} />
+              <Circle cx={2} cy={8} r={1.6} fill={mapColor(colors.textLight)} /><Circle cx={2} cy={14} r={1.6} fill={mapColor(colors.textLight)} /></Svg>
           </FastPressable>
         ) : null}
       </View>
@@ -562,6 +567,8 @@ const styles = StyleSheet.create({
   panelHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.md },
   panelTitle: { flexShrink: 1, fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
   list: { gap: spacing.md, paddingHorizontal: 6, paddingBottom: spacing.lg },
+  listWide: { width: '100%', maxWidth: 768, alignSelf: 'center' },
+  orderItem: { width: '100%' },
   orderCard: { paddingHorizontal: spacing.lg, paddingVertical: 14 },
   row: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.md, minHeight: 48 },
   headLeft: { flex: 1, minWidth: 0, justifyContent: 'space-between', gap: 8 },
@@ -577,13 +584,12 @@ const styles = StyleSheet.create({
   dots: {
     width: 24,
     alignSelf: 'center',
-    height: 40,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: -6,
-    borderRadius: 12,
+    borderRadius: 8,
   },
-  dotsActive: { backgroundColor: colors.background },
   claimBtn: {
     borderRadius: 8,
     backgroundColor: colors.primary,
@@ -599,8 +605,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: colors.white,
     paddingVertical: 4,
-    overflow: 'hidden',
     zIndex: 100,
+    ...softShadow,
   },
   menuItem: {
     paddingHorizontal: spacing.md,
@@ -645,9 +651,10 @@ const styles = StyleSheet.create({
   },
   undoBtnText: { color: colors.primary, fontSize: fontSize.sm, fontWeight: '700' },
   cancelFooter: { flexDirection: 'row', gap: spacing.sm, paddingBottom: spacing.sm },
-  cancelText: { fontSize: fontSize.base, fontWeight: '700', color: colors.textPrimary },
-  cancelHint: { marginTop: 4, fontSize: fontSize.sm, color: colors.textMuted },
-  cancelReasonTitle: { marginTop: spacing.md, marginBottom: spacing.sm, fontSize: fontSize.sm, fontWeight: '600', color: colors.textSecondary },
+  // PWA CancelOrderModal: order line mb-1 text-sm muted, hint mb-4 text-sm secondary, «Причина» mb-2 font-medium.
+  cancelText: { marginBottom: 4, fontSize: fontSize.sm, color: colors.textMuted },
+  cancelHint: { fontSize: fontSize.sm, color: colors.textSecondary },
+  cancelReasonTitle: { marginTop: 16, marginBottom: spacing.sm, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
   cancelReasonList: { gap: spacing.sm },
   cancelReasonRow: {
     minHeight: 44,
@@ -676,7 +683,7 @@ const styles = StyleSheet.create({
   cancelReasonTextActive: { color: colors.textPrimary },
   cancelInput: {
     height: 44,
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 12,

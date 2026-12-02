@@ -11,6 +11,8 @@ type RadioVisibilityState = {
   shiftGateOpen: boolean;
   adminTablesOpen: boolean;
   blockingOverlays: number;
+  /** Terminal tablet: a table was just picked, so the menu and cart are open (PWA WaiterApp tab «menu»). */
+  tabletMenuOpen: boolean;
   setCabinetOpen: (open: boolean) => void;
   setShiftGateOpen: (open: boolean) => void;
 };
@@ -20,6 +22,7 @@ export const useRadioVisibility = create<RadioVisibilityState>((set) => ({
   shiftGateOpen: false,
   adminTablesOpen: false,
   blockingOverlays: 0,
+  tabletMenuOpen: false,
   setCabinetOpen: (cabinetOpen) => set({ cabinetOpen }),
   setShiftGateOpen: (shiftGateOpen) => set({ shiftGateOpen }),
 }));

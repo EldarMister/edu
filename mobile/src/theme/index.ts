@@ -108,7 +108,7 @@ export const waiterLayout = {
   tableCardRadius: 22,
   tablePickerCardHeight: 60,
   cartBarHeight: 65,
-  navBarHeight: 58,
+  navBarHeight: 61,
   roundButton: 28,
   sheetRadius: 16,
 } as const;

@@ -1,5 +1,5 @@
 import { FlatList, ScrollView, View, SafeAreaView } from '@/components/themed';
-import { gridLayout, type terminalColumns } from '@/lib/layout';
+import { type terminalColumns } from '@/lib/layout';
 import React, { memo, useCallback, useMemo, useState } from 'react';
 import { Image, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
@@ -16,6 +16,7 @@ import { colors, fontSize, radius, spacing, waiterLayout } from '@/theme';
 import { useActiveOrders, useAddItems, useCategories, useCreateOrder, useDishes, useEditOrder, useReplaceRejectedItem } from '@/services/api/waiter';
 import { usePublicSettings } from '@/services/api/settings';
 import { cartLineIdentity, cartLineName, cartTotals, isDeliveryCart, NEW_DELIVERY_CART, useCart, type CartModifiers } from '@/store/cart';
+import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { useReplacement } from '@/store/replacement';
@@ -51,7 +52,13 @@ type TabletMenu = { columns: ReturnType<typeof terminalColumns>; tables: React.R
 export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const { width: windowWidth } = useWindowDimensions();
   const menuWidth = tablet ? tablet.columns.menu - 2 : windowWidth;
-  const menuGrid = gridLayout(menuWidth, 12, 10, 210, 5, 2);
+  // PWA DishMenu: grid-cols-2 below 1280px, then auto-fit minmax(240px) (260px from 1536px).
+  const menuGrid = React.useMemo(() => {
+    const available = Math.max(0, menuWidth - 24);
+    const minimum = windowWidth >= 1536 ? 260 : 240;
+    const columns = windowWidth < 1280 ? 2 : Math.max(1, Math.floor((available + 10) / (minimum + 10)));
+    return { columns, itemWidth: Math.max(0, (available - 10 * (columns - 1)) / columns) };
+  }, [menuWidth, windowWidth]);
   const navigation = useNavigation<any>();
   const t = useT();
   const connected = useConnectionStatus();
@@ -362,6 +369,8 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
     if (!newDelivery) {
       if (cart.lines.length || cart.comment) cart.moveDraftTo(NEW_DELIVERY_CART);
       else cart.selectTable(NEW_DELIVERY_CART);
+      // PWA: a new delivery opens its menu and cart, where the tablet radio is hidden.
+      useRadioVisibility.setState({ tabletMenuOpen: true });
     }
   }
 
@@ -398,7 +407,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       ) : null}
       {/* Выбранный стол + поиск */}
       <View style={styles.searchRow}>
-        {!tablet ? <FastPressable style={[styles.tableChip, tablePickerOpen && styles.tableChipActive]}
+        {!tablet ? <FastPressable style={styles.tableChip}
           accessibilityRole="button" accessibilityLabel={deliveryOrder ? t('Доставка') : selectedOrder ? orderLocation(selectedOrder, t) : `${selectedTableLabel}${hallName ? ` · ${hallName}` : ''}`}
           disabled={tableSubmitting || deliveryOrder || !!editingOrderId} onPress={() => setTablePickerOpen(true)}>
           {/* PWA CartPanel: tableLabel(table, t('Стол')) is a name, the dictionary never sees it. */}
@@ -499,7 +508,8 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
           onPress={() => onSubmit()}
           loading={submitting}
           disabled={count === 0}
-          style={{ flex: 1, borderRadius: radius.sm }}
+          fontWeight="600"
+          style={{ flex: 1, borderRadius: radius.sm, paddingHorizontal: 0 }}
         />
       </View>
       </>
@@ -647,7 +657,7 @@ const DishCard = memo(function DishCard({
           <Text style={[styles.unavailableText, styles.stockUnavailableText]} translate>Нет в наличии</Text>
         </View>
       ) : null}
-      <Text style={[styles.dishName, isDisabled && { paddingRight: 80 }]} numberOfLines={2}>
+      <Text style={[styles.dishName, (!dish.isAvailable || isOutOfStock) && { paddingRight: 80 }]} numberOfLines={2}>
         {dish.name}
       </Text>
       {hasVariants ? (
@@ -730,7 +740,7 @@ function VariantSheet({
       bodyStyle={{ paddingVertical: 0 }}
       footerStyle={styles.variantFooter}
       footer={
-        <Button title="Добавить" onPress={() => selected && onAdd(selected)} disabled={!selected} style={{ borderRadius: radius.sm }} />
+        <Button title="Добавить" fontWeight="600" onPress={() => selected && onAdd(selected)} disabled={!selected} style={{ borderRadius: radius.sm }} />
       }
     >
       <SheetScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={false} contentContainerStyle={styles.variantList}
@@ -810,6 +820,7 @@ function SetPickerSheet({
         <View style={styles.setPickerFooter}>
           <Button
             title="Добавить"
+            fontWeight="600"
             onPress={() => selected && onPick(selected)}
             disabled={!selected}
             style={styles.setPickerAddButton}
@@ -977,6 +988,7 @@ function SetConfigSheet({
         footer={
             <Button
               title={hasChanges ? `Добавить · ${money(currentPrice)}` : 'Добавить в заказ'}
+              fontWeight="600"
               onPress={() => onAdd(renderedSet, components)}
               style={{ borderRadius: radius.sm }}
             />
@@ -1215,7 +1227,7 @@ function InlineVariantSheet({
       <Text style={styles.inlineTitle}>{activeDish?.name}</Text>
       <Text style={styles.inlineHint} translate>Выберите размер</Text>
     </View>}
-    footer={<Button title={actionLabel} onPress={() => selected && onAdd(selected)} disabled={!selected} style={{ borderRadius: radius.sm }} />}>
+    footer={<Button title={actionLabel} fontWeight="600" onPress={() => selected && onAdd(selected)} disabled={!selected} style={{ borderRadius: radius.sm }} />}>
           <SheetScrollView style={{ flexShrink: 1, minHeight: 0 }} showsVerticalScrollIndicator={false} contentContainerStyle={styles.inlineList}>
             {variants.map((v) => {
               const isSel = v.id === selectedId;
@@ -1262,7 +1274,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 6,
     paddingHorizontal: spacing.md,
     height: waiterLayout.inputHeight,
     borderRadius: radius.md,
@@ -1278,15 +1290,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
     height: waiterLayout.inputHeight,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: 8,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.white,
   },
-  tableChipActive: { borderColor: colors.primary },
   tableChipText: { flexShrink: 1, minWidth: 0, fontSize: fontSize.tab, fontWeight: '500', color: colors.textPrimary },
 
   menuList: { flex: 1 },
@@ -1319,7 +1330,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 6,
+    paddingHorizontal: 10,
   },
   qtyBadgeText: { color: colors.red500, fontWeight: '600', fontSize: fontSize.tab },
   qtyCounter: {
@@ -1329,7 +1340,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
   },
   qtyCounterText: { color: colors.primary, fontWeight: '600', fontSize: 13 },
   unavailable: {

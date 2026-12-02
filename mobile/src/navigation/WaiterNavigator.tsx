@@ -189,6 +189,7 @@ export function WaiterNavigator() {
         setArchiveOpen(false);
         if (!canWork) return;
         selectTable(NEW_DELIVERY_CART);
+        useRadioVisibility.setState({ tabletMenuOpen: true });
         goTo('Menu');
       } : undefined}
       onProfile={() => {
@@ -235,12 +236,16 @@ function TerminalTopTabs({ state, navigation, onActiveRouteChange }: Pick<Parame
   const route = state.routes[state.index].name as keyof WaiterTabParamList;
   React.useEffect(() => onActiveRouteChange(route), [onActiveRouteChange, route]);
   return <SlidingTabs label="Разделы" items={terminalTopItems} value={route === 'Menu' ? 'Tables' : route}
-    onChange={(name) => navigation.navigate(name)} draggable gap={4} pillStyle={styles.topPill}
+    onChange={(name) => {
+      // PWA WaiterApp changeTab: «Столы / Заказ» (even when active) shows the tables again with the radio.
+      useRadioVisibility.setState({ tabletMenuOpen: false });
+      navigation.navigate(name);
+    }} draggable gap={4} pillStyle={styles.topPill}
     itemStyle={() => styles.topTab} textStyle={(active) => [styles.topText, active && styles.topTextActive]} />;
 }
 
 const styles = StyleSheet.create({
-  topPill: { backgroundColor: colors.primaryFaint, borderRadius: 8 },
+  topPill: { backgroundColor: '#EDF4FF', borderRadius: 8 },
   topTab: { paddingVertical: 8, paddingHorizontal: 12 },
   topText: { color: colors.textSecondary, fontSize: fontSize.sm },
   topTextActive: { color: colors.primary },
