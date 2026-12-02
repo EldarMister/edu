@@ -485,7 +485,7 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
         opened={open}
         bottom={floatingBottom}
         state={state}
-        palette={{ circle: outerView.circle, bubble: outerView.bubble, shadow: colors.primary }}
+        palette={{ circle: outerView.circle, bubble: outerView.bubble, shadow: outerView.circle }}
         forceDocked={adminTablesOpen}
         hostSize={hostSize}
         onOpen={() => setOpen(true)}
