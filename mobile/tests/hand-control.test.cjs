@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const ts = require('typescript');
 function load(file, modules = {}) {
   const source = fs.readFileSync(path.join(__dirname, '../src/features/hand-control', file), 'utf8');
@@ -219,4 +221,19 @@ test('tracker errors use the PWA session wording for the native camera flow', ()
   assert.equal(trackerErrorMessage('detector failed', 'running'), 'Не удалось распознать руку. detector failed');
   assert.equal(trackerErrorMessage('', 'loading'), HAND_ERRORS.generic);
   assert.equal(trackerErrorMessage(undefined, 'running'), HAND_ERRORS.generic);
+});
+
+test('bundled tracker inflates back to the pinned MediaPipe WASM and hand model', () => {
+  const dir = path.join(__dirname, '../assets/hand-control');
+  const html = fs.readFileSync(path.join(dir, 'tracker.html'), 'utf8').replace(/\r\n/g, '\n');
+  const provenance = JSON.parse(fs.readFileSync(path.join(dir, 'provenance.json'), 'utf8'));
+  const sha = data => crypto.createHash('sha256').update(data).digest('hex');
+  assert.equal(sha(html), provenance.htmlSha256);
+  const start = html.indexOf('const assets = ') + 'const assets = '.length;
+  const assets = JSON.parse(html.slice(start, html.indexOf(';\n', start)));
+  const inflate = packed => zlib.gunzipSync(Buffer.from(packed, 'base64'));
+  assert.equal(sha(inflate(assets.wasm)), provenance.wasmSha256);
+  assert.equal(sha(inflate(assets.model)), provenance.modelSha256);
+  assert.match(inflate(assets.loader).toString('utf8'), /vision_wasm_internal\.wasm/);
+  assert.match(assets.worker, /DecompressionStream\('gzip'\)/);
 });

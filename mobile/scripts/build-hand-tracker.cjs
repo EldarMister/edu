@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const frontend = path.resolve(process.argv[2] || '../frontend');
 const runtime = path.join(frontend, 'node_modules/@mediapipe/tasks-vision');
 const pkg = JSON.parse(fs.readFileSync(path.join(runtime, 'package.json'), 'utf8'));
@@ -13,9 +14,15 @@ const wasm = fs.readFileSync(path.join(runtime, 'wasm/vision_wasm_internal.wasm'
 const model = fs.readFileSync(path.join(frontend, 'public/hand-control/hand_landmarker.task'));
 const worker = `${engine}\n${fs.readFileSync(path.join(__dirname, 'hand-tracker-worker.js'), 'utf8')}`;
 const template = fs.readFileSync(path.join(__dirname, 'hand-tracker.html'), 'utf8');
+// Base64 of the raw binaries cost a third on top of 22 MB; gzip first. The worker inflates
+// them with the WebView's DecompressionStream back to these exact bytes.
+const pack = bytes => {
+  const packed = zlib.gzipSync(bytes, { level: 9 });
+  if (!zlib.gunzipSync(packed).equals(bytes)) throw new Error('gzip round trip changed the bytes.');
+  return packed.toString('base64');
+};
 const html = template.replace('/* BUNDLED_ASSETS */', `const assets = ${JSON.stringify({
-  worker, loader: `data:application/javascript;base64,${loader.toString('base64')}`,
-  wasm: `data:application/wasm;base64,${wasm.toString('base64')}`, model: model.toString('base64'),
+  worker, loader: pack(loader), wasm: pack(wasm), model: pack(model),
 })};`.replace(/<\/script/gi, '<\\/script'));
 const destination = path.join(__dirname, '../assets/hand-control');
 fs.mkdirSync(destination, { recursive: true });
