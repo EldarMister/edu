@@ -18,12 +18,13 @@ export interface CashHandoverFilter {
   date: string;
   employeeId: string;
 }
-export type SettingsView = 'general' | 'receipt' | 'fiscal' | 'taxes';
+export type SettingsView =
+  | 'general' | 'payments' | 'orders' | 'delivery' | 'security' | 'receipt' | 'fiscal' | 'taxes' | 'shifts' | 'warehouse';
 
 export type WorkspaceEntry =
   | { section: 'finance'; key: FinanceView; label: string }
   | { section: 'requests'; key: RequestView; label: string }
-  | { section: 'settings'; key: SettingsView; label: string }
+  | { section: 'settings'; key: SettingsView; label: string; title?: string }
   | { section: 'warehouse'; key: WarehouseView; label: string }
   | { section: 'menu'; key: MenuView; label: string }
   | { section: 'stats'; key: StatisticsView; label: string }
@@ -89,12 +90,24 @@ export const financeNavigation: Array<Extract<WorkspaceEntry, { section: 'financ
   { section: 'finance', key: 'accounts', label: 'Счета' },
   { section: 'finance', key: 'categories', label: 'Категории' },
 ];
+/** PWA SETTINGS_NAV: the Poster settings sections; title names the page when it differs from the menu label. */
 export const settingsNavigation: Array<Extract<WorkspaceEntry, { section: 'settings' }>> = [
-  { section: 'settings', key: 'general', label: 'Общие' },
-  { section: 'settings', key: 'receipt', label: 'Чек' },
+  { section: 'settings', key: 'general', label: 'Общие', title: 'Настройки компании' },
+  { section: 'settings', key: 'payments', label: 'Оплата' },
+  { section: 'settings', key: 'orders', label: 'Заказы' },
+  { section: 'settings', key: 'delivery', label: 'Доставка' },
+  { section: 'settings', key: 'security', label: 'Безопасность', title: 'Настройки безопасности' },
+  { section: 'settings', key: 'receipt', label: 'Чек', title: 'Настройки чека' },
   { section: 'settings', key: 'fiscal', label: 'ККМ' },
   { section: 'settings', key: 'taxes', label: 'Налоги' },
+  { section: 'settings', key: 'shifts', label: 'Смены' },
+  { section: 'settings', key: 'warehouse', label: 'Склад', title: 'Складской учёт' },
 ];
+
+/** The warehouse page needs the warehouse section and its settings permission, as in the PWA. */
+export function settingsEntries(canWarehouseSettings: boolean) {
+  return settingsNavigation.filter(({ key }) => key !== 'warehouse' || canWarehouseSettings);
+}
 
 const staffEntries: Array<Extract<WorkspaceEntry, { section: 'staff' }>> = [
   { section: 'staff', key: 'employees', label: 'Сотрудники' },
