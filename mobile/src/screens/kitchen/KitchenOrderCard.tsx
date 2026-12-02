@@ -230,19 +230,24 @@ export function KitchenOrderCard({
   /** Заголовок позиции: количество, название, модификаторы, исключения, комментарий, «с собой». */
   const itemHeader = (it: Order['items'][number], lineStyle: StyleProp<TextStyle>) => {
     const itemComment = kitchenItemComment(it.comment, qrOrder);
+    // PWA KitchenOrderCard: block lines for modifiers and exclusions sit right under the name; the inline
+    // « · comment» and the «с собой» pill follow them, so with extras they move below the last extra line.
+    const hasExtras = !!it.modifierSelections?.length || !!it.excludedIngredientNames?.length;
+    const commentText = itemComment ? <Text style={styles.itemCommentInline}>{hasExtras ? '· ' : ' · '}{itemComment}</Text> : null;
+    const takeaway = it.takeaway && !allTakeaway ? (
+      <View style={styles.takeawayPill}>
+        <TakeawayIcon color={colors.primary} />
+        <Text style={styles.pillText} translate>с собой</Text>
+      </View>
+    ) : null;
     return (
       <View style={styles.headerBlock}>
         <View style={styles.headerLine}>
           <Text style={[styles.itemText, lineStyle]}>
             <Text style={styles.itemQty}>{it.quantity}×</Text> {orderItemDisplayName(it)}
-            {itemComment ? <Text style={styles.itemCommentInline}> · {itemComment}</Text> : null}
+            {hasExtras ? null : commentText}
           </Text>
-          {it.takeaway && !allTakeaway ? (
-            <View style={styles.takeawayPill}>
-              <TakeawayIcon color={colors.primary} />
-              <Text style={styles.pillText} translate>с собой</Text>
-            </View>
-          ) : null}
+          {hasExtras ? null : takeaway}
         </View>
         {it.modifierSelections?.map((option) => {
           const replaces = (option as { replacesIngredientName?: string | null }).replacesIngredientName;
@@ -255,6 +260,10 @@ export function KitchenOrderCard({
         {it.excludedIngredientNames?.map((name) => (
           <Text key={name} style={[styles.modifierLine, lineStyle, styles.exclusionTone]}>{t('Без')} {name}</Text>
         ))}
+        {hasExtras && (commentText || takeaway) ? <View style={styles.headerLine}>
+          {commentText ? <Text style={[styles.itemText, lineStyle]}>{commentText}</Text> : null}
+          {takeaway}
+        </View> : null}
       </View>
     );
   };

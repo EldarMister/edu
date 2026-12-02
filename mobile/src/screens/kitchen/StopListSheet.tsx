@@ -1,4 +1,4 @@
-import { ScrollView, View, SafeAreaView } from '@/components/themed';
+import { ActivityIndicator, ScrollView, View, SafeAreaView } from '@/components/themed';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal as RNModal, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
@@ -10,7 +10,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { Loading, Toggle } from '@/components/ui';
+import { Toggle } from '@/components/ui';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { sheetTiming } from '@/components/motion';
@@ -137,7 +137,6 @@ export function StopListSheet({
 
             <View style={styles.searchWrapOuter}>
               <View style={styles.searchWrap}>
-                <PwaIcon name="search" size={18} color={colors.textLight} strokeWidth={2} />
                 <TextInput
                   placeholder="Поиск блюда"
                   placeholderTextColor={colors.textLight}
@@ -151,7 +150,7 @@ export function StopListSheet({
             <ScrollView ref={scrollRef} style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
               <HandTargetClip viewRef={scrollRef}>
               {stopListQ.isLoading ? (
-                <Loading />
+                <View style={styles.loading}><ActivityIndicator color={colors.primary} style={styles.spinner} /></View>
               ) : categories.length === 0 ? (
                 <Text style={styles.empty} translate>Ничего не найдено</Text>
               ) : (
@@ -209,28 +208,29 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
   subtitle: { fontSize: fontSize.sm, color: colors.textMuted, marginTop: 2 },
-  closeBtn: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', marginRight: -4 },
+  closeBtn: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center', marginRight: -4 },
+  loading: { alignItems: 'center', paddingVertical: 40 },
+  spinner: { transform: [{ scale: 1.2 }] },
   searchWrapOuter: { paddingHorizontal: 20, paddingVertical: spacing.md },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
     height: 44,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
     backgroundColor: colors.white,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: 14,
   },
   searchInput: { flex: 1, fontSize: fontSize.base, color: colors.textPrimary, padding: 0 },
-  listContent: { paddingHorizontal: 20, paddingBottom: spacing.xl },
-  empty: { paddingVertical: spacing.xl, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
+  listContent: { paddingHorizontal: 20, paddingBottom: 20 },
+  empty: { paddingVertical: 40, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
   category: { marginBottom: spacing.lg },
   categoryName: {
     marginBottom: 6,
     fontSize: fontSize.xs,
-    fontWeight: '700',
-    letterSpacing: 0.6,
+    fontWeight: '600',
+    letterSpacing: 0.3,
     textTransform: 'uppercase',
     color: colors.textLight,
   },
