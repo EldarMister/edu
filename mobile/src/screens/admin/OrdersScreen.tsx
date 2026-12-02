@@ -207,17 +207,17 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
     { key: 'period', active: period !== 'all', control: <ReportPeriodFilter preset={period} today={today} range={range}
       label={byClose ? 'Дата закрытия' : 'Период'} allCaption="За всё время" onPreset={setPeriod}
       onRange={(from, to) => { setCustom({ from, to }); setPeriod('custom'); }} /> },
-    { key: 'status', active: tab !== 'all', control: <Select style={filterStyle(158)} title="Статус заказа"
+    { key: 'status', active: tab !== 'all', control: <Select textStyle={styles.controlText} style={filterStyle(158)} title="Статус заказа"
       value={tab} onChange={setTab} options={STATUS_OPTIONS} /> },
-    { key: 'type', active: !!orderType, control: <Select style={filterStyle(190)} title="Тип заказа"
+    { key: 'type', active: !!orderType, control: <Select textStyle={styles.controlText} style={filterStyle(190)} title="Тип заказа"
       value={orderType} onChange={setOrderType} options={[{ value: '', label: 'Все типы заказов' }, ...ORDER_TYPES]} /> },
-    { key: 'payment', active: !!paymentMethod, control: <Select style={filterStyle(220)} title="Способ оплаты"
+    { key: 'payment', active: !!paymentMethod, control: <Select textStyle={styles.controlText} style={filterStyle(220)} title="Способ оплаты"
       value={paymentMethod} onChange={setPaymentMethod} options={PAYMENT_OPTIONS} /> },
-    { key: 'waiter', active: !!waiterId, control: <Select style={filterStyle(188)} title="Официант"
+    { key: 'waiter', active: !!waiterId, control: <Select textStyle={styles.controlText} style={filterStyle(188)} title="Официант"
       value={waiterId} onChange={setWaiterId} options={waiterOptions} /> },
-    { key: 'comments', active: !!comments, control: <Select style={filterStyle(176)} title="Комментарии к чекам"
+    { key: 'comments', active: !!comments, control: <Select textStyle={styles.controlText} style={filterStyle(176)} title="Комментарии к чекам"
       value={comments} onChange={(value) => setComments(value as typeof comments)} options={COMMENT_OPTIONS} /> },
-    { key: 'sort', active: sort !== 'default', control: <Select style={filterStyle(177)} title="Сортировка"
+    { key: 'sort', active: sort !== 'default', control: <Select textStyle={styles.controlText} style={filterStyle(177)} title="Сортировка"
       value={sort} onChange={setSort} options={SORT_OPTIONS} /> },
   ];
   // A filter stays visible while it narrows the list, like PWA FilterVisibility.
@@ -561,6 +561,8 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center' },
   filterTriggerOpen: { borderColor: 'rgba(0, 91, 255, 0.55)', backgroundColor: 'rgba(0, 91, 255, 0.09)' },
   control: { height: 36, borderColor: '#DCE5F2', borderRadius: 8, maxWidth: '100%' },
+  // .orders-filter-control: 14 px, weight 560, #1F3156.
+  controlText: { fontSize: 14, fontWeight: '500', color: '#1F3156' },
   compactFilter: { flexBasis: 118, flexGrow: 1, minWidth: 118, maxWidth: '100%' },
   searchWrap: { flexGrow: 1, flexBasis: 205, minWidth: 195, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, paddingRight: 8,
     height: 36, borderWidth: 1, borderColor: '#DCE5F2', borderRadius: 8, backgroundColor: colors.white },

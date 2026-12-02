@@ -47,7 +47,7 @@ function harness() {
     '@/store/notifications': {}, '@/store/receiptPrint': {}, '@/store/auth': {},
     '@/features/finance/CashShifts': {},
     '@/features/cash-shifts/CashShiftControls': { useCashShift: () => ({}) },
-    './WidePayment': {}, './useReceiptPrinter': {}, '@/lib/receipt': {}, '@/lib/i18n': {}, '@/hooks/usePermissions': {},
+    './WidePayment': {}, './PaymentQrPreview': { PaymentQrPreview: 'PaymentQrPreview' }, './useReceiptPrinter': {}, '@/lib/receipt': {}, '@/lib/i18n': {}, '@/hooks/usePermissions': {},
     '@/utils/format': { money: String }, './orderRules': {},
     './paymentAmounts': loadModule('src/screens/waiter/paymentAmounts.ts'),
     './mobilePaymentMethods': loadModule('src/screens/waiter/mobilePaymentMethods.ts'),

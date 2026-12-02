@@ -32,6 +32,7 @@ import { useReceiptPrinter } from './useReceiptPrinter';
 import { receiptHeader, receiptPrintSettings } from '@/lib/receipt';
 import { translate } from '@/lib/i18n';
 import { WidePayment } from './WidePayment';
+import { PaymentQrPreview } from './PaymentQrPreview';
 import { normalizeAmount, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
 import { mobilePaymentMethods } from './mobilePaymentMethods';
 import {
@@ -110,7 +111,7 @@ export function PaymentSheet({
   initialSplitMode?: AmountSplitMode;
 }) {
   const settings = usePublicSettings();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const { canAction } = usePermissions();
   const canAcceptPayment = canAction('acceptOrderPayments');
   const canManageCashShift = canAction('financeCashShifts');
@@ -379,6 +380,10 @@ export function PaymentSheet({
   const showReceipt = !!currentReceipt && !showSuccess;
   const showReceiptError = isPaymentComplete && !showSuccess && !currentReceipt;
   const wide = width >= 768 && !isPaymentComplete;
+  // PWA .mobile-payment: 14 at the sides, the body and its footer pad 10 / 9 vertically inside the sheet.
+  const mobilePayment = !wide && !showSuccess && !isPaymentComplete;
+  // PWA .mobile-payment-qr-space img: min(100%, free height, 440px) in a 90dvh sheet no wider than 448.
+  const qrSize = Math.max(160, Math.min(Math.min(width, 448) - 28, 440, height * 0.9 - 380));
   // «По сумме» / «Поровну» из подробного заказа: до оплаты виден только лист разделения.
   const splitOnly = !!initialSplitMode && !isPaymentComplete;
   const requiresCashShift = visible && total > 0 && canManageCashShift && cashShift.data?.enabled && !cashShift.data.current && !pay.isPending;
@@ -414,25 +419,26 @@ export function PaymentSheet({
         dismissible={!pay.isPending && !splitOpen && !printingDirect}
         hideHandle={wide}
         draggable={!wide}
-        panelStyle={wide ? { width: '100%', maxWidth: undefined } : undefined}
+        panelStyle={wide ? { width: '100%', maxWidth: undefined } : { maxWidth: 448 }}
         paddingBottomInset={wide ? 0 : undefined}
         onDismiss={() => { if (mountedRef.current && !visibleRef.current) setRenderOrder(null); }}
         presentation={showSuccess ? 'center' : 'bottom'}
         contentKey={showSuccess ? 'success' : showReceipt ? 'receipt' : 'payment'}
         hideHeader={showSuccess}
-        bodyStyle={showSuccess || wide ? { paddingHorizontal: 0, paddingVertical: 0 } : undefined}
+        bodyStyle={showSuccess || wide ? { paddingHorizontal: 0, paddingVertical: 0 } : mobilePayment ? styles.mobilePaymentBody : undefined}
+        footerStyle={mobilePayment ? styles.mobilePaymentFooter : undefined}
         title={isPaymentComplete ? 'Оплата принята' : wide ? `Оплата заказа · ${displayOrderNumber(activeOrder.orderNumber)}` : 'Оплата заказа'}
         footer={
           showSuccess || wide ? undefined : showReceipt ? (
             <View style={styles.receiptActions}>
               <Button title="Готово" variant="secondary" onPress={close} style={{ flex: 1 }} />
-              {canPrint || activeOrder.waiter && canAction('requestReceiptPrints') ? <Button icon="adminPrinter" title="Печать чека" loading={printingDirect || print.isPending} onPress={() => void requestPrint()} style={{ flex: 1 }} /> : null}
+              {canPrint || activeOrder.waiter && canAction('requestReceiptPrints') ? <Button icon="adminPrinter" title="Печать чека" fontWeight="600" loading={printingDirect || print.isPending} onPress={() => void requestPrint()} style={{ flex: 1 }} /> : null}
             </View>
           ) : isPaymentComplete ? (
-            <View style={styles.receiptActions}>
-              <Button title="Готово" variant="secondary" onPress={close} style={{ flex: 1 }} />
-              <Button title="Загрузить чек повторно" loading={receiptLoading} disabled={receiptLoading}
-                onPress={() => void reloadReceipt()} style={{ flex: 1 }} />
+            <View style={styles.retryActions}>
+              <Button title="Готово" variant="secondary" size="md" onPress={close} />
+              <Button title="Загрузить чек повторно" size="md" loading={receiptLoading} disabled={receiptLoading}
+                onPress={() => void reloadReceipt()} />
             </View>
           ) : (
             // PWA mobile-payment-footer: одна кнопка на всю ширину; разделение счёта — из подробного заказа.
@@ -451,7 +457,7 @@ export function PaymentSheet({
       >
         {showSuccess ? <PaymentSuccessContent total={total} /> : wide ? (
           <SheetScrollView keyboardShouldPersistTaps="always" contentContainerStyle={{ flexGrow: 1 }}>
-            <WidePayment key={`${activeOrder.id}:${operationEpoch.current}`} order={activeOrder} enabled={enabled} qrConfigured={!!qrSrc}
+            <WidePayment key={`${activeOrder.id}:${operationEpoch.current}`} order={activeOrder} enabled={enabled} qrConfigured={!!qrSrc} qrUrl={qrSrc}
               served={allActiveItemsServed} busy={pay.isPending || !canAcceptPayment} error={error} splitOpen={splitOpen}
               onSplitAmount={(mode) => { setSplitMode(mode); setSplitOpen(true); }} onSplitItems={splitItems} onConfirm={confirmTender} />
           </SheetScrollView>
@@ -491,7 +497,7 @@ export function PaymentSheet({
                 );
               })}
             </View>
-          </View> : <Text style={styles.mixedHint} translate>Нет доступных способов оплаты</Text>}
+          </View> : <Text style={styles.noMethods} translate>Нет доступных способов оплаты</Text>}
         </View>
 
         <View style={styles.content}>
@@ -499,7 +505,9 @@ export function PaymentSheet({
             qrSrc ? (
               <View style={styles.qrBox}>
                 <Text style={styles.qrHint} translate>Покажите QR-код клиенту для оплаты</Text>
-                <Image source={{ uri: qrSrc }} style={styles.qrImage} resizeMode="contain" accessibilityLabel="QR-код для оплаты" />
+                <View style={[styles.qrTile, { width: qrSize, height: qrSize }]}>
+                  <Image source={{ uri: qrSrc }} style={styles.qrImage} resizeMode="contain" accessibilityLabel="QR-код для оплаты" />
+                </View>
                 <Text style={styles.qrWaiting} translate>Ожидание оплаты</Text>
               </View>
             ) : (
@@ -533,7 +541,7 @@ export function PaymentSheet({
                 {!over && change > 0 ? (
                   <View style={styles.mixedSummaryRow}>
                     <Text style={styles.mixedSummaryLabel} translate>Сдача</Text>
-                    <Text style={styles.mixedSummaryValue}>{money(change)}</Text>
+                    <Text style={styles.mixedChange}>{money(change)}</Text>
                   </View>
                 ) : null}
               </View>
@@ -545,8 +553,8 @@ export function PaymentSheet({
               )}
             </View>
           ) : null}
+          {error ? <Text style={styles.paymentError} accessibilityRole="alert">{error}</Text> : null}
         </View>
-        {error ? <Text style={styles.inlineError}>{error}</Text> : null}
         </>}</SheetScrollView>}
       {splitOnly ? null : splitSheet(splitOpen)}
       </BottomSheet>
@@ -554,6 +562,11 @@ export function PaymentSheet({
 
     </>
   );
+}
+
+/** PWA lib/format taxRateLabel: «12%», «12,5%». */
+function taxRateLabel(rate: string | number) {
+  return `${Number(rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`;
 }
 
 function ReceiptContent({
@@ -569,17 +582,18 @@ function ReceiptContent({
 }) {
   const header = receiptHeader(receipt);
   const language = receiptPrintSettings(receipt).receiptLanguage;
+  const label = (text: string) => translate(text, language);
+  // PWA PaymentModal receipt: rounded-xl border p-4 text-sm, labels in the receipt language, no logo.
   return (
     <>
       <View style={styles.receiptBox}>
-        {receipt.receiptLogoData ? <Image source={{ uri: receipt.receiptLogoData }} resizeMode="contain" style={{ height: 52, width: 100, alignSelf: 'center' }} /> : null}
         {header.cafeName ? <Text style={styles.receiptCafe} numberOfLines={2}>{header.cafeName}</Text> : null}
         {header.address ? <Text style={styles.receiptMeta}>{header.address}</Text> : null}
         {header.phones ? <Text style={styles.receiptMeta}>{header.phones}</Text> : null}
-        <Text style={styles.receiptMeta}>
+        <Text style={[styles.receiptMeta, styles.receiptOrderLine]}>
           {displayOrderNumber(receipt.orderNumber)} · {location}
         </Text>
-        {directPrint ? <Text style={styles.receiptMeta} translate>Чек доступен для печати в разделе администратора.</Text> : null}
+        {directPrint ? <Text style={[styles.receiptMeta, styles.receiptOrderLine]} translate>Чек доступен для печати в разделе администратора.</Text> : null}
         <View style={styles.receiptItems}>
           {receipt.items.map((item, index) => (
             <View key={`${item.dishNameSnapshot}-${index}`} style={styles.receiptItemRow}>
@@ -590,29 +604,39 @@ function ReceiptContent({
             </View>
           ))}
         </View>
-        {Number(receipt.deliveryFee) > 0 && <View style={styles.receiptLine}>
-          <Text style={styles.receiptLineValue} translate>Доставка</Text><Text style={styles.receiptLineValue}>{money(receipt.deliveryFee ?? 0)}</Text>
-        </View>}
         {Number(receipt.serviceChargeAmount) > 0 ? (
           <View style={styles.receiptLine}>
-            <Text style={styles.receiptLineLabel} translate>Обслуживание</Text>
-            <Text style={styles.receiptLineValue}>{money(receipt.serviceChargeAmount)}</Text>
+            <Text style={styles.receiptLineText}>{label('Обслуживание')}</Text>
+            <Text style={styles.receiptLineText}>{money(receipt.serviceChargeAmount)}</Text>
+          </View>
+        ) : null}
+        {Number(receipt.deliveryFee) > 0 && <View style={styles.receiptPlainRow}>
+          <Text style={styles.receiptPlainText}>{label('Доставка')}</Text><Text style={styles.receiptPlainText}>{money(receipt.deliveryFee ?? 0)}</Text>
+        </View>}
+        {Number(receipt.roundingAmount) > 0 ? (
+          <View style={[styles.receiptPlainRow, styles.receiptRounding]}>
+            <Text style={styles.receiptLineText}>{label('Округление')}</Text>
+            <Text style={styles.receiptLineText}>−{money(receipt.roundingAmount ?? 0)}</Text>
           </View>
         ) : null}
         <View style={styles.receiptTotal}>
-          <Text style={styles.receiptTotalLabel}>{translate('Итого', language)}</Text>
+          <Text style={styles.receiptTotalLabel}>{label('Итого')}</Text>
           <Text style={styles.receiptTotalValue}>{money(receipt.finalAmount)}</Text>
         </View>
+        {receipt.taxes?.map((tax) => <View key={tax.id} style={styles.receiptTax}>
+          <Text style={styles.receiptTaxText}>{label('В т. ч.')} {tax.name} ({taxRateLabel(tax.rate)})</Text>
+          <Text style={styles.receiptTaxText}>{money(tax.amount)}</Text>
+        </View>)}
         {isSplitPayment(receipt) && receipt.payments?.length ? (
           <View style={styles.receiptPayments}>
             <View style={styles.receiptPaymentRow}>
-              <Text style={styles.receiptPaymentTitle} translate>Раздельная оплата</Text>
+              <Text style={styles.receiptPaymentTitle}>{label('Раздельная оплата')}</Text>
               <Text style={styles.receiptPaymentTitle}>{money(receipt.finalAmount)}</Text>
             </View>
             {receipt.payments.map((payment, index) => (
               <View key={`${payment.method}-${index}`} style={styles.receiptPaymentRow}>
-                <Text style={styles.receiptPaymentLabel} translate>
-                  Платёж {index + 1} — {paymentMethodLabel(payment.method)}
+                <Text style={styles.receiptPaymentLabel}>
+                  {label('Платёж')} {index + 1} — {label(paymentMethodLabel(payment.method))}
                 </Text>
                 <Text style={styles.receiptPaymentAmount}>{money(payment.amount)}</Text>
               </View>
@@ -622,7 +646,7 @@ function ReceiptContent({
           <View style={styles.receiptPayments}>
             {receipt.payments.map((payment, index) => (
               <View key={`${payment.method}-${index}`} style={styles.receiptPaymentRow}>
-                <Text style={styles.receiptPaymentLabel}>{paymentMethodLabel(payment.method)}</Text>
+                <Text style={styles.receiptPaymentLabel}>{label(paymentMethodLabel(payment.method))}</Text>
                 <Text style={styles.receiptPaymentAmount}>{money(payment.amount)}</Text>
               </View>
             ))}
@@ -693,11 +717,9 @@ function PaymentSuccessContent({ total }: { total: number }) {
 
 function PaymentReceiptErrorContent({ error }: { error: string }) {
   return (
-    <View style={styles.paymentCompleteError}>
-      <PwaIcon name="check" size={30} color={colors.success} strokeWidth={2.5} />
-      <Text style={styles.paymentCompleteTitle} translate>Оплата принята</Text>
+    <View>
       <Text style={styles.paymentCompleteText} translate>Не удалось загрузить чек. Оплата уже сохранена.</Text>
-      {error ? <Text accessibilityRole="alert" style={[styles.paymentCompleteText, { color: colors.danger }]}>{error}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.paymentCompleteError}>{error}</Text> : null}
     </View>
   );
 }
@@ -878,10 +900,19 @@ function SplitBillSheet({
 
   return (
     <BottomSheet visible={visible} onClose={() => { if (!busy) onClose(); }} dismissible={!busy} title="Разделение счёта"
-      presentation={tablet ? 'dialog' : 'bottom'} hideHandle={tablet} animationPreset={instantDismiss ? 'default' : 'split'} maxHeight="88%">
-      {completionError ? <Text style={styles.splitError}>{completionError}</Text> : null}
-      {invalidPaidMethod ? <Text style={styles.splitError} translate>Способ оплаты отмеченного платежа отключён</Text> : null}
-      {!availableMethods.length ? <Text style={styles.splitError} translate>Нет доступных способов оплаты</Text> : null}
+      presentation={tablet ? 'dialog' : 'bottom'} hideHandle={tablet} animationPreset={instantDismiss ? 'default' : 'split'}
+      maxHeight={tablet ? '92%' : '88%'} panelStyle={{ maxWidth: tablet ? 576 : 448 }} footerStyle={styles.splitFooter}
+      footer={<>
+        <Text style={styles.splitHint} translate>Осталось к оплате</Text>
+        {busy ? <ActivityIndicator color={colors.primary} style={styles.splitSpinner} /> : (
+          <Text style={[styles.splitRemaining, remaining <= 0 && { color: colors.success }]}>
+            {money(Math.max(0, remaining))}
+          </Text>
+        )}
+      </>}>
+      {completionError ? <Text style={styles.splitError} accessibilityRole="alert">{completionError}</Text> : null}
+      {invalidPaidMethod ? <Text style={styles.splitError} accessibilityRole="alert" translate>Способ оплаты отмеченного платежа отключён</Text> : null}
+      {!availableMethods.length ? <Text style={styles.splitError} accessibilityRole="alert" translate>Нет доступных способов оплаты</Text> : null}
       <Text style={styles.splitIntro} translate>Заказ закроется после оплаты всех частей.</Text>
       <View style={styles.splitHeader}>
         <View>
@@ -954,6 +985,8 @@ function SplitBillSheet({
                       />
                       <Button
                         title={`Оплатить · ${money(amounts[index])}`}
+                        size="md"
+                        fontWeight="600"
                         onPress={() => void payOne(index)}
                         loading={busy && index === payments.findIndex((item) => !item.paid)}
                         disabled={!canPay(index) || busy}
@@ -986,20 +1019,11 @@ function SplitBillSheet({
                 )}
               </View>
             ))}
-            {!assignedValid ? (
-              <Text style={styles.splitError} translate>Укажите положительные суммы всех платежей. Вместе они должны составлять сумму заказа.</Text>
-            ) : null}
           </View>
+          {!assignedValid ? (
+            <Text style={styles.splitAssignError} accessibilityRole="alert" translate>Укажите положительные суммы всех платежей. Вместе они должны составлять сумму заказа.</Text>
+          ) : null}
       </SheetScrollView>
-
-      <View style={styles.splitFooter}>
-        <Text style={styles.splitHint} translate>Осталось к оплате</Text>
-        {busy ? <ActivityIndicator color={colors.primary} /> : (
-          <Text style={[styles.splitRemaining, remaining <= 0 && { color: colors.success }]}>
-            {money(Math.max(0, remaining))}
-          </Text>
-        )}
-      </View>
     </BottomSheet>
   );
 }
@@ -1009,18 +1033,6 @@ function SplitQrPreview() {
   const settings = usePublicSettings();
   const url = resolveQrSrc(settings.data?.qrImageUrl);
   return url ? <PaymentQrPreview url={url} /> : null;
-}
-
-function PaymentQrPreview({ url }: { url: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <View style={styles.qrPreview}>
-      <FastPressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}>
-        <Text style={styles.qrPreviewSummary} translate>Показать QR-код для оплаты</Text>
-      </FastPressable>
-      {open ? <Image source={{ uri: url }} style={styles.qrPreviewImage} resizeMode="contain" accessibilityLabel="QR-код для оплаты" /> : null}
-    </View>
-  );
 }
 
 function CounterButton({
@@ -1161,54 +1173,53 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
-  tabActive: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
+  // [aria-pressed='true']: link border and text on primary / 7%.
+  tabActive: { borderColor: colors.primary, backgroundColor: 'rgba(0, 91, 255, 0.07)' },
   tabText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, textAlign: 'center' },
   tabTextActive: { color: colors.primary },
-  content: { marginTop: 10, gap: 8 },
-  qrWaiting: { fontSize: 13, color: colors.textMuted, textAlign: 'center' },
-  qrPreview: { marginTop: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  qrPreviewSummary: { fontSize: fontSize.sm, fontWeight: '500', color: colors.primary },
-  qrPreviewImage: { alignSelf: 'center', width: 192, height: 192, marginTop: spacing.md, borderRadius: 6, backgroundColor: '#FFFFFF' },
+  content: { marginTop: 10, paddingBottom: 10, gap: 8 },
+  mobilePaymentBody: { paddingHorizontal: 14, paddingVertical: 0 },
+  mobilePaymentFooter: { paddingHorizontal: 14, paddingTop: 0, paddingBottom: 0 },
+  noMethods: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textMuted },
+  paymentError: { fontSize: fontSize.sm, lineHeight: 20, color: colors.danger },
+  qrWaiting: { fontSize: 13, lineHeight: 18, color: colors.textMuted, textAlign: 'center' },
   splitIntro: { marginBottom: spacing.md, fontSize: fontSize.sm, color: colors.textMuted },
   splitMixedCell: { flexBasis: '47%', flexGrow: 1 },
   unmarkButton: { marginLeft: 'auto', paddingVertical: 4 },
   unmarkText: { fontSize: fontSize.sm, color: colors.primary },
-  qrBox: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: 20,
-    alignItems: 'center',
-    gap: spacing.md,
-    minHeight: 160,
-    justifyContent: 'center',
-  },
-  qrHint: { fontSize: fontSize.sm, color: colors.textSecondary, textAlign: 'center' },
-  qrImage: { width: 288, maxWidth: '100%', height: 288, backgroundColor: '#FFFFFF' },
+  // PWA .mobile-payment-qr: a borderless centred column with 5 px gaps; the code on a white 5 px tile padded 6.
+  qrBox: { alignItems: 'center', gap: 5 },
+  qrHint: { fontSize: 13, lineHeight: 18, color: colors.textSecondary, textAlign: 'center' },
+  qrTile: { maxWidth: '100%', borderRadius: 5, padding: 6, backgroundColor: '#FFFFFF' },
+  qrImage: { width: '100%', height: '100%' },
   qrMissingBox: { minHeight: 0, padding: 16, borderColor: 'rgba(255,155,0,0.3)', backgroundColor: 'rgba(255,155,0,0.05)' },
   qrMissing: { fontSize: fontSize.sm, lineHeight: 20, color: colors.warning, textAlign: 'center' },
-  mixedFields: { backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 16, gap: 12 },
+  // space-y-2 rounded-xl border bg-background p-3; inputs .input h-10 w-32 text-right.
+  mixedFields: { backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, gap: 8 },
   mixedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   mixedLabel: { fontSize: fontSize.base, color: colors.textSecondary },
   mixedInput: {
-    width: 160,
-    height: 44,
+    width: 128,
+    height: 40,
     borderWidth: 1,
     borderColor: colors.border,
+    backgroundColor: colors.white,
     borderRadius: radius.md,
     paddingHorizontal: 14,
     fontSize: fontSize.base,
     color: colors.textPrimary,
     textAlign: 'right',
   },
-  mixedSummary: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md, gap: spacing.sm },
+  // mt-3 space-y-1.5 border-t pt-3 text-sm.
+  mixedSummary: { marginTop: 12, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12, gap: 6 },
   mixedSummaryRow: { flexDirection: 'row', justifyContent: 'space-between' },
   mixedSummaryLabel: { fontSize: fontSize.sm, color: colors.textMuted },
-  mixedSummaryValue: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
+  mixedSummaryValue: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
+  mixedChange: { fontSize: fontSize.sm, color: colors.textPrimary },
   mixedSuccess: { color: colors.success },
   mixedDanger: { color: colors.danger },
-  mixedHint: { fontSize: fontSize.xs, color: colors.textMuted },
-  mixedError: { fontSize: fontSize.sm, color: colors.danger },
+  mixedHint: { marginTop: 8, fontSize: fontSize.xs, lineHeight: 16, color: colors.textLight },
+  mixedError: { marginTop: 8, fontSize: fontSize.sm, lineHeight: 20, color: colors.danger },
   inlineError: { marginTop: spacing.md, fontSize: fontSize.sm, color: colors.danger },
   payActions: { flexDirection: 'row', gap: 10, paddingVertical: 9 },
   splitButton: {
@@ -1254,9 +1265,10 @@ const styles = StyleSheet.create({
   successAmount: { marginTop: spacing.md, fontSize: 24, fontWeight: '600', color: colors.textPrimary },
   successProgress: { marginTop: 20, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   successProgressText: { fontSize: fontSize.xs, color: colors.textLight },
-  paymentCompleteError: { minHeight: 220, alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl },
-  paymentCompleteTitle: { marginTop: spacing.md, fontSize: fontSize.lg, fontWeight: '700', color: colors.textPrimary },
-  paymentCompleteText: { marginTop: spacing.sm, fontSize: fontSize.sm, color: colors.textMuted, textAlign: 'center' },
+  // The title «Оплата принята» is in the sheet header; the body is one text-sm line and the error below it.
+  paymentCompleteText: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
+  paymentCompleteError: { marginTop: spacing.sm, fontSize: fontSize.sm, lineHeight: 20, color: colors.danger },
+  retryActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
   receiptActions: { flexDirection: 'row', gap: spacing.sm },
   receiptBox: {
     borderWidth: 1,
@@ -1264,13 +1276,15 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing.lg,
   },
-  receiptCafe: { textAlign: 'center', fontSize: fontSize.base, fontWeight: '700', color: colors.textPrimary },
-  receiptMeta: { marginTop: 4, marginBottom: spacing.md, textAlign: 'center', fontSize: fontSize.xs, color: colors.textMuted },
-  receiptItems: { gap: 6 },
+  receiptCafe: { textAlign: 'center', fontSize: fontSize.md, lineHeight: 24, fontWeight: '600', color: colors.textPrimary },
+  receiptMeta: { textAlign: 'center', fontSize: fontSize.xs, lineHeight: 16, color: colors.textMuted },
+  receiptOrderLine: { marginBottom: spacing.md },
+  // space-y-1; names text-secondary, prices in the body colour.
+  receiptItems: { gap: 4 },
   receiptItemRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
-  receiptItemName: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 18 },
+  receiptItemName: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 },
   receiptQty: { color: colors.textLight },
-  receiptItemPrice: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: '500' },
+  receiptItemPrice: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textPrimary },
   receiptLine: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1279,8 +1293,13 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     paddingTop: spacing.sm,
   },
-  receiptLineLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
-  receiptLineValue: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: '500' },
+  // Service and rounding rows: text-sm text-text-secondary; delivery in the body colour without a rule.
+  receiptLineText: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
+  receiptPlainRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  receiptPlainText: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textPrimary },
+  receiptRounding: { marginTop: spacing.sm },
+  receiptTax: { marginTop: 6, flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
+  receiptTaxText: { fontSize: fontSize.xs, lineHeight: 16, color: colors.textMuted },
   receiptTotal: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1289,13 +1308,13 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
     paddingTop: spacing.sm,
   },
-  receiptTotalLabel: { fontSize: fontSize.base, color: colors.textPrimary, fontWeight: '700' },
-  receiptTotalValue: { fontSize: fontSize.base, color: colors.textPrimary, fontWeight: '700' },
+  receiptTotalLabel: { fontSize: fontSize.md, lineHeight: 24, color: colors.textPrimary, fontWeight: '600' },
+  receiptTotalValue: { fontSize: fontSize.md, lineHeight: 24, color: colors.textPrimary, fontWeight: '600' },
   receiptPayments: { borderTopWidth: 1, borderTopColor: colors.border, marginTop: spacing.sm, paddingTop: spacing.sm, gap: 4 },
   receiptPaymentRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
-  receiptPaymentTitle: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: '700' },
-  receiptPaymentLabel: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary },
-  receiptPaymentAmount: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: '500' },
+  receiptPaymentTitle: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textPrimary, fontWeight: '500' },
+  receiptPaymentLabel: { flex: 1, fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
+  receiptPaymentAmount: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
   splitHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1303,9 +1322,9 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     marginBottom: spacing.md,
   },
-  splitHint: { fontSize: fontSize.sm, color: colors.textMuted },
-  splitTotal: { marginTop: 2, fontSize: fontSize.xl, fontWeight: '700', color: colors.textPrimary },
-  counter: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  splitHint: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textMuted },
+  splitTotal: { fontSize: fontSize.xl, lineHeight: 28, fontWeight: '600', color: colors.textPrimary },
+  counter: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   counterButton: {
     width: 36,
     height: 36,
@@ -1315,9 +1334,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  counterButtonText: { fontSize: fontSize.lg, fontWeight: '700', color: colors.textSecondary },
-  counterValue: { minWidth: 24, textAlign: 'center', fontSize: fontSize.lg, fontWeight: '700', color: colors.textPrimary },
-  splitList: { gap: spacing.sm, paddingBottom: spacing.md },
+  counterButtonText: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textSecondary },
+  counterValue: { width: 20, textAlign: 'center', fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
+  // space-y-2.5; cards rounded-xl border p-3 with the action row mt-2 and the paid row mt-1.5.
+  splitList: { gap: 10 },
   splitCard: {
     borderWidth: 1,
     borderColor: colors.border,
@@ -1325,23 +1345,26 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.sm,
   },
-  splitCardPaid: { borderColor: 'rgba(22,163,74,0.36)', backgroundColor: 'rgba(22,163,74,0.05)' },
+  splitCardPaid: { borderColor: 'rgba(22,163,74,0.4)', backgroundColor: 'rgba(22,163,74,0.05)' },
   splitCardMenuOpen: { zIndex: 20, elevation: 3 },
   splitTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  splitTitle: { fontSize: fontSize.base, fontWeight: '700', color: colors.textPrimary },
-  splitAmountText: { fontSize: fontSize.base, fontWeight: '700', color: colors.textPrimary },
+  splitTitle: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
+  splitAmountText: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
   splitAmountWrap: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  splitAmountCurrency: { fontSize: fontSize.base, fontWeight: '700', color: colors.textPrimary },
+  splitAmountCurrency: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
+  // h-9 w-28 rounded-lg border bg-white px-2 text-right text-[15px] font-semibold.
   splitAmountInput: {
     width: 112,
-    height: 38,
+    height: 36,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.sm,
+    backgroundColor: colors.white,
     paddingHorizontal: spacing.sm,
+    paddingVertical: 0,
     textAlign: 'right',
     fontSize: fontSize.base,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.textPrimary,
   },
   splitActionRow: {
@@ -1351,11 +1374,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  splitPayButton: { flex: 1, borderRadius: radius.sm },
+  splitPayButton: { flex: 1, minWidth: 0, height: 48 },
+  // PWA Select h-12 min-w-[118px] shrink-0 basis-[36%]: rounded-xl, px-3.5, text-[15px] font-medium.
   methodSelectWrap: {
     position: 'relative',
     zIndex: 20,
-    width: 126,
+    flexBasis: '36%',
+    minWidth: 118,
     flexShrink: 0,
   },
   methodSelectTrigger: {
@@ -1366,12 +1391,12 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     backgroundColor: colors.white,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: 14,
   },
   methodSelectTriggerOpen: { borderColor: colors.primary, backgroundColor: colors.white },
-  methodSelectText: { flex: 1, minWidth: 0, fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
+  methodSelectText: { flex: 1, minWidth: 0, fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   methodSelectMenu: {
     position: 'absolute',
     top: 54,
@@ -1392,34 +1417,40 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
     borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
   methodOptionActive: { backgroundColor: colors.primaryFaint },
-  methodOptionText: { flex: 1, minWidth: 0, fontSize: fontSize.sm, color: colors.textSecondary },
-  methodOptionTextActive: { color: colors.primary, fontWeight: '600' },
+  methodOptionText: { flex: 1, minWidth: 0, fontSize: fontSize.base, color: colors.textSecondary },
+  methodOptionTextActive: { color: colors.primary, fontWeight: '500' },
   splitMixedGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   splitInputLabel: { fontSize: fontSize.xs, color: colors.textMuted, marginBottom: 4 },
+  // .input mt-1 h-9 text-right text-sm.
   splitMixedInput: {
-    height: 40,
+    height: 36,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.white,
+    paddingHorizontal: 14,
+    paddingVertical: 0,
     textAlign: 'right',
     fontSize: fontSize.sm,
     color: colors.textPrimary,
   },
-  paidRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  paidText: { fontSize: fontSize.sm, color: colors.success, fontWeight: '700' },
-  splitError: { color: colors.danger, fontSize: fontSize.sm, textAlign: 'center', paddingTop: spacing.sm },
+  paidRow: { marginTop: -2, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  paidText: { fontSize: fontSize.sm, color: colors.success, fontWeight: '500' },
+  splitError: { marginBottom: spacing.sm, color: colors.danger, fontSize: fontSize.sm, lineHeight: 20 },
+  splitAssignError: { marginTop: spacing.sm, color: colors.danger, fontSize: fontSize.sm, lineHeight: 20 },
+  // flex items-center justify-between border-t px-5 py-3; the sheet adds its bottom inset (at least 10) below.
   splitFooter: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    marginTop: spacing.md,
-    paddingTop: spacing.md,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: spacing.md,
+    paddingBottom: 2,
   },
-  splitRemaining: { fontSize: fontSize.lg, fontWeight: '700', color: colors.textPrimary },
+  splitSpinner: { width: 20, height: 20 },
+  splitRemaining: { fontSize: fontSize.lg, lineHeight: 28, fontWeight: '600', color: colors.textPrimary },
 });

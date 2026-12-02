@@ -83,7 +83,7 @@ export function CartSheet({
   const totals = cartTotals(lines, roundTotal);
 
   const footer = (
-    <View style={styles.footerContent}>
+    <View style={[styles.footerContent, embedded && styles.panelFooter]}>
       {hasLines && commentOpen ? (
         <TextInput
           value={comment}
@@ -96,16 +96,16 @@ export function CartSheet({
         />
       ) : null}
       {/* PWA: one bordered block (space-y-1 border-t pt-3); the rounding row is text-sm muted. */}
-      <View style={styles.totals}>
+      <View style={[styles.totals, embedded && styles.panelTotals]}>
         {totals.rounding > 0 ? (
           <View style={styles.totalRow}>
             <Text style={styles.roundingText} translate>Округление</Text>
             <Text style={styles.roundingText}>−{money(totals.rounding)}</Text>
           </View>
         ) : null}
-        <View style={styles.totalRow}>
+        <View style={[styles.totalRow, embedded && styles.panelTotalRow]}>
           <Text style={styles.totalLabel} translate>Итого</Text>
-          <NumberTicker value={totals.total} style={styles.totalValue} digitHeight={22} />
+          <NumberTicker value={totals.total} style={embedded ? styles.panelTotalValue : styles.totalValue} digitHeight={22} />
         </View>
       </View>
       <Button
@@ -114,7 +114,7 @@ export function CartSheet({
         onPress={onSubmit}
         loading={submitting}
         disabled={!hasLines}
-        style={styles.submitButton}
+        style={embedded ? styles.panelSubmitButton : styles.submitButton}
       />
       {hasLines ? (
         <View style={styles.actionsRow}>
@@ -217,7 +217,7 @@ export function CartSheet({
                 <Text style={styles.qty}>{l.quantity}</Text>
                 <RoundBtn kind="inc" disabled={submitting || l.editAllowed === false} onPress={() => setQuantity(i, l.quantity + 1)} />
               </View>
-              <View style={styles.linePrice}>
+              <View style={[styles.linePrice, embedded && styles.panelLinePrice]}>
                 <NumberTicker value={linePrice(l)} style={styles.linePriceText} digitHeight={21} />
               </View>
               </View>
@@ -300,7 +300,8 @@ const styles = StyleSheet.create({
   // PWA CartItems: mt-1 text-xs text-primary.
   configure: { marginTop: 4, alignSelf: 'flex-start' },
   configureText: { fontSize: 12, fontWeight: '400', color: colors.primary },
-  header: { paddingHorizontal: spacing.lg, paddingTop: 10, paddingBottom: spacing.sm },
+  // PWA CartSheet: px-4 pb-2 right under the h-7 handle.
+  header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.slate300, marginBottom: 10 },
   headRow: {
     flexDirection: 'row',
@@ -351,10 +352,17 @@ const styles = StyleSheet.create({
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: 'auto' },
   qty: { width: 20, textAlign: 'center', fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   linePrice: { width: 68, alignItems: 'flex-end' },
+  panelLinePrice: { width: 88 },
   linePriceText: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
   setComponents: { width: '100%', gap: 2, paddingLeft: 4, marginTop: 6 },
   setComponentText: { fontSize: 13, color: colors.textSecondary },
   submitButton: { borderRadius: radius.sm, marginTop: spacing.md },
+  // CartPanel: border-t pt-3 above the comment; totals space-y-1 with the total row pt-1, text-xl; btn-lg mt-3.
+  panelFooter: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
+  panelTotals: { borderTopWidth: 0, paddingTop: 0 },
+  panelTotalRow: { paddingTop: 4 },
+  panelTotalValue: { fontSize: fontSize.xl, fontWeight: '600', color: colors.textPrimary },
+  panelSubmitButton: { marginTop: spacing.md },
   commentInput: {
     height: 40,
     borderRadius: radius.md,

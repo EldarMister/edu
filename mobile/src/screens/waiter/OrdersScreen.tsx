@@ -416,6 +416,7 @@ function CancelOrderSheet({
       visible={!!order}
       onClose={onClose}
       title="Отменить заказ?"
+      panelStyle={{ maxWidth: 448 }}
       footer={
         <View style={styles.cancelFooter}>
           <Button title="Назад" variant="secondary" onPress={onClose} style={{ flex: 1 }} />
@@ -654,7 +655,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   undoBtnText: { color: colors.primary, fontSize: fontSize.sm, fontWeight: '700' },
-  cancelFooter: { flexDirection: 'row', gap: spacing.sm, paddingBottom: spacing.sm },
+  cancelFooter: { flexDirection: 'row', gap: spacing.sm },
   // PWA CancelOrderModal: order line mb-1 text-sm muted, hint mb-4 text-sm secondary, «Причина» mb-2 font-medium.
   cancelText: { marginBottom: 4, fontSize: fontSize.sm, color: colors.textMuted },
   cancelHint: { fontSize: fontSize.sm, color: colors.textSecondary },
@@ -669,7 +670,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 12,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: 10,
   },
   cancelReasonRowActive: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
   cancelRadio: {
@@ -691,7 +692,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 12,
-    paddingHorizontal: spacing.md,
+    backgroundColor: colors.white,
+    paddingHorizontal: 14,
     fontSize: fontSize.base,
     color: colors.textPrimary,
   },
