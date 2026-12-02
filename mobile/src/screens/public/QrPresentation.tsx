@@ -104,8 +104,8 @@ export function QrClosed({ reopening, onReopen }: { reopening: boolean; onReopen
   </View>;
 }
 
-export function QrMenuPresentation({ menu, session, category, search, joined, hasSubmitted, refreshing, onRefresh, onCategory, onSearch, onDish, onOrder, onSubmitted }: {
-  menu: QrMenuData; session?: QrSession; category: string; search: string; joined: boolean; hasSubmitted: boolean; refreshing: boolean;
+export function QrMenuPresentation({ menu, session, category, search, hasSubmitted, refreshing, onRefresh, onCategory, onSearch, onDish, onOrder, onSubmitted }: {
+  menu: QrMenuData; session?: QrSession; category: string; search: string; hasSubmitted: boolean; refreshing: boolean;
   onRefresh: () => void; onCategory: (id: string) => void; onSearch: (text: string) => void; onDish: (dish: QrDish) => void; onOrder: () => void; onSubmitted: () => void;
 }) {
   const query = search.trim().toLocaleLowerCase();
@@ -116,12 +116,12 @@ export function QrMenuPresentation({ menu, session, category, search, joined, ha
   const dishes = menu.dishes.filter(item => !item.isSet && item.isAvailable && (!scope || scope.has(item.categoryId)) && (!query || item.name.toLocaleLowerCase().includes(query)));
   const count = session?.itemCount ?? 0;
   return <View style={styles.flex}>
-    <ScrollView style={styles.flex} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+    <ScrollView style={styles.flex} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={width >= 768} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
       <View style={styles.searchWrap}><QrIcon name="search" size={17} color={colors.textLight} /><TextInput value={search} onChangeText={onSearch} placeholder="Поиск по меню" accessibilityLabel="Поиск по меню" style={styles.search} /></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categories} keyboardShouldPersistTaps="handled">
         {[{ id: 'all', name: 'Все', pathLabel: undefined, imageUrl: null }, ...menu.categories].map(item => <FastPressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: category === item.id }} onPress={() => onCategory(item.id)} style={[styles.category, category === item.id && styles.categoryActive]}>{item.imageUrl ? <Image source={qrImageSource(item.imageUrl)} style={styles.categoryImage} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}<Text style={[styles.categoryLabel, category === item.id && styles.white]} translate={item.id === 'all'}>{item.pathLabel || item.name}</Text></FastPressable>)}
       </ScrollView>
-      {dishes.length ? <View style={styles.dishes}>{dishes.map(item => <FastPressable key={item.id} accessibilityRole="button" disabled={!joined} onPress={() => onDish(item)} style={[styles.dishCard, { width: cardWidth }]}>
+      {dishes.length ? <View style={styles.dishes}>{dishes.map(item => <FastPressable key={item.id} accessibilityRole="button" onPress={() => onDish(item)} style={[styles.dishCard, { width: cardWidth }]}>
         <QrPhoto url={item.imageUrl} name={item.name} style={{ width: '100%', aspectRatio: 4 / 3 }} />
         <View style={styles.dishBody}><Text style={styles.dishName} numberOfLines={2}>{item.name}</Text>{item.description ? <Text style={styles.description} numberOfLines={2}>{item.description}</Text> : null}<Text style={styles.dishPrice} translate>{item.variants.length ? 'от ' : ''}{money(item.variants.length ? Math.min(...item.variants.map(variant => Number(variant.price))) : item.price)}</Text></View>
       </FastPressable>)}</View> : <Text style={styles.nothing} translate>Ничего не найдено</Text>}
@@ -138,7 +138,7 @@ export function QrMenuPresentation({ menu, session, category, search, joined, ha
         <FastPressable onPress={onOrder} style={styles.cartLeft} accessibilityRole="button"><QrIcon name="cart" size={24} color={colors.white} /><View style={styles.cartText}><Text numberOfLines={1} style={styles.cartTitle} translate>{(session?.activeGuestCount ?? 0) > 1 ? 'Общий заказ' : 'Корзина'}</Text><View style={styles.inline}><Text style={styles.cartSubtitle} translate>{itemsLabel(count)} ·</Text><NumberTicker value={Number(session?.totalAmount ?? 0)} style={styles.cartSubtitle} /></View></View></FastPressable>
         {hasSubmitted ? <View style={{ width: 76 }} /> : null}<FastPressable onPress={onOrder} style={styles.cartOpen} accessibilityRole="button"><Text style={styles.cartTitle} translate>Открыть</Text></FastPressable>
       </View> : null}
-      {hasSubmitted ? <View style={[styles.historyWrap, !!count && styles.historyRaised]} pointerEvents="box-none"><FastPressable onPress={onSubmitted} style={styles.historyButton} accessibilityRole="button" accessibilityLabel="Мои заказы"><QrIcon name="orders" size={17} color="#1E40AF" /><Text style={styles.historyLabel} translate>Мои заказы</Text></FastPressable></View> : null}
+      {hasSubmitted ? <View style={[styles.historyWrap, !!count && styles.historyRaised]} pointerEvents="box-none"><FastPressable onPress={onSubmitted} style={({ pressed }) => [styles.historyButton, pressed && styles.pressedScale]} accessibilityRole="button" accessibilityLabel="Мои заказы"><QrIcon name="orders" size={17} color="#1E40AF" /><Text style={styles.historyLabel} translate>Мои заказы</Text></FastPressable></View> : null}
     </View> : null}
   </View>;
 }
@@ -158,6 +158,7 @@ export function QrOrderPresentation({ menu, session, guestId, refreshing, sendin
   menu: QrMenuData; session?: QrSession; guestId?: string; refreshing: boolean; sending: boolean; error?: string; onRefresh: () => void; onQuantity: (id: string, value: number) => void; onBack: () => void; onSend: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const groups = (session?.guests ?? []).map(guest => ({ guest, items: session?.items.filter(item => item.guestId === guest.id) ?? [] })).filter(group => group.items.length);
   const shared = (session?.activeGuestCount ?? 0) > 1;
   const count = session?.itemCount ?? 0;
@@ -172,7 +173,7 @@ export function QrOrderPresentation({ menu, session, guestId, refreshing, sendin
     </View>;
   };
   return <View style={styles.flex}>
-    <ScrollView style={styles.flex} contentContainerStyle={styles.pageContent} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+    <ScrollView style={styles.flex} contentContainerStyle={styles.pageContent} showsVerticalScrollIndicator={width >= 768} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
       <View style={styles.pageTitle}><FastPressable accessibilityRole="button" accessibilityLabel="Назад в меню" onPress={onBack} style={styles.back}><QrIcon name="back" size={20} color={colors.textSecondary} strokeWidth={2.2} /></FastPressable><Text style={styles.heading} translate>{shared ? 'Заказ' : 'Корзина'}</Text></View>
       {shared ? <View style={styles.guestsBadge}><QrIcon name="users" size={15} color={colors.textSecondary} /><Text style={styles.guestsText} translate>За столом: {guestsLabel(groups.length)}</Text></View> : null}
       <View style={styles.groups}>{shared ? groups.map((group, index) => <View style={styles.group} key={group.guest.id}><View style={styles.groupHeader}><View style={styles.guestTitle}><Text style={styles.guestName} translate>Гость {index + 1}</Text>{group.guest.id === guestId ? <View style={styles.youBadge}><Text style={styles.youLabel} translate>вы</Text></View> : null}</View><View style={[styles.online, !group.guest.isOnline && { backgroundColor: colors.textLight }]} /></View>{group.items.map(renderItem)}</View>)
@@ -193,9 +194,10 @@ export function QrSubmittedPresentation({ menu, orderNumber, status, items, tota
   menu: QrMenuData; orderNumber: string; status: string; items: SubmittedDisplayItem[]; total: string; count: number; loading: boolean; refreshing: boolean; error?: string; onRefresh: () => void; onBack: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const current = status === 'cooking' ? 1 : status === 'ready' ? 2 : ['served', 'picked_up', 'paid'].includes(status) ? 3 : 0;
   return <View style={styles.flex}>
-    <ScrollView style={styles.flex} contentContainerStyle={styles.pageContent} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+    <ScrollView style={styles.flex} contentContainerStyle={styles.pageContent} showsVerticalScrollIndicator={width >= 768} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
       <Text style={[styles.heading, styles.submittedTitle]} translate>Мои заказы</Text>
       <View style={styles.confirmation}>
         <ScreenTransition><View style={styles.checkCircle}><QrIcon name="check" size={32} color={colors.success} strokeWidth={2.4} /></View></ScreenTransition>
@@ -262,7 +264,7 @@ const styles = StyleSheet.create({
   menuFooter: { position: 'relative' }, historyOnly: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   cartPanel: { marginHorizontal: 12, borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: colors.primary, paddingHorizontal: 16, paddingTop: 12, flexDirection: 'row', alignItems: 'center' }, cartNotched: { backgroundColor: 'transparent' }, cartShadow: softShadow,
   cartLeft: { flex: 1, minWidth: 0, flexDirection: 'row', gap: 10, alignItems: 'center' }, cartText: { flexShrink: 1, minWidth: 0 }, cartTitle: { fontSize: 15, fontWeight: '700', color: colors.white, lineHeight: 19 }, cartSubtitle: { fontSize: 12, color: 'rgba(255,255,255,0.85)', lineHeight: 17 }, cartOpen: { flex: 1, alignItems: 'flex-end' },
-  historyWrap: { alignItems: 'center' }, historyRaised: { position: 'absolute', top: -20, left: 0, right: 0 }, historyButton: { height: 64, width: 64, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.8)', ...softShadow }, historyLabel: { fontSize: 10, lineHeight: 12, fontWeight: '600', color: colors.textPrimary },
+  historyWrap: { alignItems: 'center' }, historyRaised: { position: 'absolute', top: -20, left: 0, right: 0 }, historyButton: { height: 64, width: 64, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.8)', ...softShadow }, historyLabel: { fontSize: 10, lineHeight: 12, fontWeight: '600', color: colors.textPrimary }, pressedScale: { transform: [{ scale: 0.95 }] },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 4 }, heading: { fontSize: 19, fontWeight: '700', color: colors.textPrimary }, secondary: { fontSize: 14, color: colors.textSecondary, lineHeight: 20 }, muted: { fontSize: 13, color: colors.textMuted, lineHeight: 18 }, center: { textAlign: 'center' },
   pageContent: { paddingHorizontal: 16, paddingBottom: 16 }, pageTitle: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 16 }, back: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
   guestsBadge: { marginTop: 12, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.background, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 }, guestsText: { fontSize: 13, fontWeight: '500', color: colors.textSecondary },
@@ -274,7 +276,7 @@ const styles = StyleSheet.create({
   footer: { borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.white, paddingHorizontal: 16, paddingTop: 12 }, footerError: { marginBottom: 8, textAlign: 'center', color: colors.danger, fontSize: 13 },
   total: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 10 }, totalLine: { minHeight: 31, justifyContent: 'center' }, totalCount: { paddingBottom: 4, fontSize: 13, lineHeight: 18, color: colors.textMuted }, rounding: { marginBottom: 8, fontSize: 14, color: colors.textMuted }, totalLabel: { fontSize: 12, color: colors.textMuted }, totalAmount: { fontSize: 22, fontWeight: '700', color: colors.textPrimary },
   closed: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, paddingHorizontal: 32 }, closedTitle: { fontSize: 19, fontWeight: '600', color: colors.textPrimary }, checkCircle: { height: 64, width: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.successSoft },
-  submittedTitle: { paddingTop: 16 }, confirmation: { alignItems: 'center', marginTop: 12 }, sentHeading: { marginTop: 12, fontSize: 18, fontWeight: '700', color: colors.textPrimary }, orderNumber: { fontSize: 26, fontWeight: '700', color: colors.primary },
+  submittedTitle: { paddingTop: 16 }, confirmation: { alignItems: 'center', marginTop: 12 }, sentHeading: { marginTop: 12, fontSize: 18, lineHeight: 25, fontWeight: '700', color: colors.textPrimary }, orderNumber: { fontSize: 26, fontWeight: '700', color: colors.primary },
   statusCard: { marginTop: 20, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 16, backgroundColor: colors.white, gap: 12 }, sectionLabel: { fontSize: 13, fontWeight: '600', color: colors.textMuted }, statusRow: { flexDirection: 'row', gap: 12, alignItems: 'center' }, statusCircle: { height: 28, width: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }, done: { backgroundColor: colors.success }, active: { backgroundColor: colors.primary }, future: { backgroundColor: colors.background }, statusIndex: { fontSize: 12, fontWeight: '600', color: colors.textLight }, statusText: { fontSize: 15, color: colors.textMuted }, statusDone: { color: colors.textSecondary }, statusCurrent: { fontWeight: '600', color: colors.textPrimary }, activeDot: { height: 8, width: 8, borderRadius: 4, marginLeft: 'auto', backgroundColor: colors.primary },
   itemsCard: { marginTop: 16, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, overflow: 'hidden' }, itemsLabel: { paddingHorizontal: 16, paddingTop: 16, fontSize: 13, fontWeight: '600', color: colors.textMuted }, itemsList: { marginTop: 8 },
   nameRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }, itemBadge: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }, itemBadgeText: { fontSize: 10, fontWeight: '600' },

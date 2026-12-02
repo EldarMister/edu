@@ -77,12 +77,24 @@ export function QrMenuScreen() {
     if (!menuQ.data?.table.id || !join) return;
     const tableId = menuQ.data.table.id;
     const socket = io(API_URL, { transports: ['websocket', 'polling'], reconnection: true });
-    const enter = async () => socket.emit('qr:join', { tableId, guestKey: await getGuestKey() });
+    const enter = async () => socket.emit('qr:join', { tableId, tableToken, guestKey: await getGuestKey() });
     const refresh = () => { void qc.invalidateQueries({ queryKey: ['qr', 'session', tableToken] }); void qc.invalidateQueries({ queryKey: ['qr', 'submitted-order', tableToken] }); };
     socket.on('connect', () => void enter());
-    socket.on('qr:cart_updated', refresh); socket.on('qr:guest_joined', refresh); socket.on('qr:guest_left', refresh);
-    socket.on('qr:order_submitted', onSubmitted); socket.on('qr:order_status_changed', refresh);
-    socket.on('qr:session_closed', () => { setClosed(true); setDish(null); refresh(); });
+    socket.on('qr:cart_updated', (payload?: QrSession) => {
+      if (payload && Array.isArray(payload.items)) qc.setQueryData(qrSessionKey(tableToken), payload); else refresh();
+    });
+    socket.on('qr:guest_joined', refresh); socket.on('qr:guest_left', refresh);
+    socket.on('qr:order_submitted', onSubmitted);
+    socket.on('qr:order_status_changed', (payload?: { orderId: string; status: string }) => {
+      const previous = submittedRef.current;
+      if (payload && previous?.orderId === payload.orderId) {
+        const next = { ...previous, status: payload.status };
+        submittedRef.current = next; setSubmitted(next);
+        void AsyncStorage.setItem(storageKey(tableToken), JSON.stringify(next));
+      }
+      refresh();
+    });
+    socket.on('qr:session_closed', () => { setClosed(true); setDish(null); void AsyncStorage.removeItem(storageKey(tableToken)); refresh(); });
     const heartbeat = setInterval(() => void enter(), 30_000);
     return () => { clearInterval(heartbeat); socket.emit('qr:leave', { tableId }); socket.disconnect(); };
   }, [join?.guestId, menuQ.data?.table.id, onSubmitted, qc, tableToken]);
@@ -136,6 +148,8 @@ export function QrMenuScreen() {
   </View></QrFrame>;
   const menu = menuQ.data;
   const isClosed = closed || join?.status === 'closed' || session?.status === 'closed';
+  // PWA hasSubmittedOrder: a stored order without items shows no «Мои заказы».
+  const hasSubmitted = !!submitted?.orderId && (submitted.itemCount ?? 0) > 0;
 
   return <QrFrame tableNumber={menu.table.number} page={isClosed ? 'closed' : page}>
     {isClosed ? <QrClosed reopening={reopening} onReopen={() => void reopen()} />
@@ -145,14 +159,14 @@ export function QrMenuScreen() {
         count={orderQ.data?.itemCount ?? submitted.itemCount ?? 0} loading={orderQ.isLoading}
         refreshing={orderQ.isRefetching} error={orderQ.isError ? apiError(orderQ.error) : undefined}
         onRefresh={() => void orderQ.refetch()} onBack={backToMenu} />
-      : page === 'order' ? <QrOrderPresentation menu={menu} session={session} guestId={join?.guestId}
+      : page === 'order' && session ? <QrOrderPresentation menu={menu} session={session} guestId={join?.guestId}
         refreshing={sessionQ.isRefetching} sending={preparing || submit.isPending}
         onRefresh={() => void sessionQ.refetch()} onQuantity={(id, quantity) => void changeQuantity(id, quantity)}
         error={error} onBack={() => setPage('menu')} onSend={() => setConfirmToken(tableToken)} />
       : <QrMenuPresentation menu={menu} session={session} category={category} search={search}
-        joined={!!join?.guestId} hasSubmitted={!!submitted} refreshing={menuQ.isRefetching}
+        hasSubmitted={hasSubmitted} refreshing={menuQ.isRefetching}
         onRefresh={() => void menuQ.refetch()} onCategory={setCategory} onSearch={setSearch} onDish={setDish}
-        onOrder={() => setPage('order')} onSubmitted={() => setPage('submitted')} />}
+        onOrder={() => setPage('order')} onSubmitted={() => { if (hasSubmitted) setPage('submitted'); }} />}
     {joinError || (error && page !== 'order') ? <View><Text accessibilityRole="alert" style={styles.error}>{joinError || error}</Text>{joinError ? <Button title="Повторить вход в меню" variant="secondary" onPress={() => { setJoinError(''); void joinSession(tableToken).then(value => { if (activeToken.current === tableToken) setJoin(value); }).catch(e => { if (activeToken.current === tableToken) setJoinError(apiError(e)); }); }} /> : null}</View> : null}
     <QrConfirmModal visible={confirmToken === tableToken && page === 'order' && !isClosed}
       title={(session?.activeGuestCount ?? 0) > 1 ? 'Отправить заказ?' : 'Отправить корзину?'}
@@ -198,7 +212,7 @@ function ProductSheet({ token, dish, geoRequired, onClose }: { token: string; di
   const unitPrice = Number(variant?.price ?? dish?.price ?? 0);
   return <BottomSheet visible={!!dish} onClose={onClose} sheet maxHeight="88%" paddingBottomInset={Math.max(insets.bottom, 20)}
     panelStyle={{ width: '100%', maxWidth: 448, alignSelf: 'center', borderTopLeftRadius: 24, borderTopRightRadius: 24 }} bodyStyle={{ paddingHorizontal: 0, paddingVertical: 0 }}>
-    <SheetScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.productContent} keyboardShouldPersistTaps="handled">
+    <SheetScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.productContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <View style={styles.productHeader}><QrPhoto url={dish?.imageUrl} name={dish?.name ?? ''} style={styles.productImage} /><View style={styles.productInfo}><Text style={styles.productName}>{dish?.name}</Text>{dish?.description ? <Text style={styles.productDescription} numberOfLines={3}>{dish.description}</Text> : null}<Text style={styles.productPrice} translate>от {money(fromPrice)}</Text></View></View>
       {dish?.variants.length ? <View style={styles.variants}><Text style={[styles.productLabel, styles.variantsLabel]} translate>Размер</Text>{dish.variants.map(item => {
         const selected = variantId === item.id;
@@ -218,7 +232,7 @@ const styles = StyleSheet.create({
   productContent: { paddingHorizontal: 20, paddingTop: 12 }, productHeader: { flexDirection: 'row', gap: 16 }, productImage: { width: 112, height: 112, borderRadius: 16 }, productInfo: { flex: 1, minWidth: 0, paddingTop: 4 }, productName: { fontSize: 18, lineHeight: 23, fontWeight: '700', color: colors.textPrimary }, productDescription: { marginTop: 8, color: colors.textSecondary, fontSize: 13, lineHeight: 20 }, productPrice: { marginTop: 12, fontSize: 14, fontWeight: '700', color: colors.textPrimary },
   productLabel: { fontSize: 13, fontWeight: '700', color: colors.textPrimary }, variants: { marginTop: 16, gap: 6 }, variantsLabel: { marginBottom: 1 },
   variantRing: { marginHorizontal: -1, padding: 1, borderRadius: 9 }, variantRingActive: { backgroundColor: 'rgba(37,99,235,0.18)' },
-  variantRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: 12, paddingVertical: 10 }, variantSelected: { borderColor: colors.primary }, variantLeft: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }, radio: { height: 16, width: 16, borderRadius: 8, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }, radioDot: { height: 8, width: 8, borderRadius: 4, backgroundColor: colors.primary }, variantName: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.textPrimary }, variantPrice: { fontSize: 13, fontWeight: '500', color: colors.textPrimary },
+  variantRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: 12, paddingVertical: 10 }, variantSelected: { borderColor: colors.primary }, variantLeft: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }, radio: { height: 16, width: 16, borderRadius: 8, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }, radioDot: { height: 8, width: 8, borderRadius: 4, backgroundColor: colors.primary }, variantName: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.textPrimary }, variantPrice: { fontSize: 13, fontWeight: '500', color: colors.textPrimary },
   quantityRow: { marginTop: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, productError: { marginTop: 12, fontSize: 14, color: colors.danger },
   productFooter: { paddingHorizontal: 20, paddingTop: 20 },
 });
