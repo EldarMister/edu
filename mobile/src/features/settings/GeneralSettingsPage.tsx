@@ -18,10 +18,11 @@ function generalForm(data: Settings) {
     website: data.website ?? '',
     roundOrderTotal: data.roundOrderTotal ?? false,
     taxesEnabled: data.taxesEnabled ?? false,
+    workShiftApprovalRequired: data.workShiftApprovalRequired ?? false,
   };
 }
 
-/** PWA GeneralSettingsPage: «Общие» → «Настройки компании», реквизиты кафе и общие правила кассы. */
+/** PWA GeneralSettingsPage: «Общие» → «Настройки компании», реквизиты кафе, общие правила кассы и рабочие смены. */
 export function GeneralSettingsPage({ onOpenView }: { onOpenView?: (view: SettingsView) => void }) {
   const draft = useSettingsDraft({ read: generalForm });
   const { form, set } = draft;
@@ -56,6 +57,16 @@ export function GeneralSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
               {'и назначьте их позициям или категориям меню.'}
             </>}
             onChange={(value) => set('taxesEnabled', value)} />
+        </SettingsChecks>
+      </SettingsRow>
+    </SettingsSection>
+
+    <SettingsSection title="Рабочие смены">
+      <SettingsRow>
+        <SettingsChecks>
+          <SettingsCheck label="Требовать подтверждения начала рабочей смены" checked={form.workShiftApprovalRequired}
+            hint="Владелец или сотрудник с правом управления сменами подтверждает запрос в разделе «Персонал → Смены»."
+            onChange={(value) => set('workShiftApprovalRequired', value)} />
         </SettingsChecks>
       </SettingsRow>
     </SettingsSection>

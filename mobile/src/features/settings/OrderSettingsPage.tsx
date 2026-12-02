@@ -5,13 +5,16 @@ import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { Button, Toggle } from '@/components/ui';
 import { FastPressable } from '@/components/FastPressable';
-import { WEB_URL } from '@/config/env';
+import { API_BASE, WEB_URL } from '@/config/env';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
+import { DEFAULT_WAITER_PERMISSIONS } from '@/lib/order-permissions';
+import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
-import type { Settings } from '@/services/api/settings';
+import { useGenerateDeliveryApiKey, type Settings } from '@/services/api/settings';
 import { geoCoordinate } from '@/utils/settingsDraft';
 import { colors } from '@/theme';
+import { OrderPermissionsSettings } from './OrderPermissionsSettings';
 import {
   SettingsCode, SettingsForm, SettingsGate, SettingsRow, SettingsSection, SettingsValueUnit, settingsStyles, useSettingsDraft,
 } from './SettingsLayout';
@@ -25,6 +28,8 @@ function orderForm(data: Settings) {
     qrGeoLng: data.qrGeoLng,
     // Typed text; saved as before: at least 20 m, 150 m when empty.
     qrGeoRadius: String(data.qrGeoRadius),
+    deliveryEnabled: data.deliveryEnabled,
+    waiterOrderPermissions: data.waiterOrderPermissions ?? DEFAULT_WAITER_PERMISSIONS,
   };
 }
 
@@ -33,10 +38,13 @@ const queueModes = [
   { value: 'number', label: 'Номера заказов' },
 ] as const;
 
-/** PWA OrderSettingsPage: «Заказы» — экран очереди в зале и гео-проверка заказов из QR-меню. */
+/** PWA OrderSettingsPage: «Заказы» — экран очереди в зале, гео-проверка QR-меню, доставка через API и права официантов. */
 export function OrderSettingsPage() {
   const t = useT();
   const push = useNotifications((state) => state.push);
+  const isOwner = useAuth((state) => state.user?.role === 'OWNER');
+  const generateDeliveryKey = useGenerateDeliveryApiKey();
+  const [generatedDeliveryKey, setGeneratedDeliveryKey] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const draft = useSettingsDraft({
     read: orderForm,
@@ -45,7 +53,7 @@ export function OrderSettingsPage() {
       ...(qrGeoRadius !== undefined ? { qrGeoRadius: Math.max(20, Number(qrGeoRadius) || 150) } : {}),
     }),
   });
-  const { form, set, data } = draft;
+  const { form, set, data, dirty } = draft;
 
   // PWA captureLocation: fix the cafe coordinates from the owner's device position (6 decimals, 10 s timeout).
   async function captureLocation() {
@@ -73,10 +81,20 @@ export function OrderSettingsPage() {
     }
   }
 
-  function copy(value: string) {
+  async function createDeliveryKey() {
+    try {
+      const result = await generateDeliveryKey.mutateAsync();
+      setGeneratedDeliveryKey(result.apiKey);
+      push({ message: t('Новый API-ключ создан. Скопируйте его сейчас.'), type: 'success', at: new Date().toISOString() });
+    } catch (err) {
+      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
+    }
+  }
+
+  function copy(value: string, message: string) {
     try {
       Clipboard.setString(value);
-      push({ message: t('Ссылка скопирована'), type: 'success', at: new Date().toISOString() });
+      push({ message: t(message), type: 'success', at: new Date().toISOString() });
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }
@@ -86,7 +104,7 @@ export function OrderSettingsPage() {
     if (!form || !data) return null;
     const queueUrl = data.queueDisplayCode ? `${WEB_URL}/q/${data.queueDisplayCode}` : '';
     const located = form.qrGeoLat != null && form.qrGeoLng != null;
-    return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
+    return <SettingsForm editable={draft.editable} dirty={dirty} saving={draft.saving}
       canSave={draft.valid} onSave={draft.save}>
       <SettingsSection title="Экран очереди заказов">
         <SettingsRow label="Показывать экран очереди" toggle
@@ -111,7 +129,7 @@ export function OrderSettingsPage() {
             {queueUrl ? <View style={styles.link}>
               <View style={settingsStyles.inline}>
                 <SettingsCode numberOfLines={1} style={styles.queueUrl}>{queueUrl}</SettingsCode>
-                <Button size="md" variant="secondary" title="Копировать" style={settingsStyles.button} onPress={() => copy(queueUrl)} />
+                <Button size="md" variant="secondary" title="Копировать" style={settingsStyles.button} onPress={() => copy(queueUrl, 'Ссылка скопирована')} />
               </View>
               <Text accessibilityRole="link" style={styles.open}
                 onPress={() => void Linking.openURL(queueUrl).catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() }))}>
@@ -144,6 +162,39 @@ export function OrderSettingsPage() {
           </SettingsRow>
         </> : null}
       </SettingsSection>
+
+      <SettingsSection title="Доставка">
+        <SettingsRow label="Работать с доставкой" toggle hint="Приём заказов с внешнего сайта или приложения через API EDU POS.">
+          <Toggle accessibilityLabel="Работать с доставкой" checked={form.deliveryEnabled} onChange={(value) => {
+            setGeneratedDeliveryKey(null);
+            set('deliveryEnabled', value);
+          }} />
+        </SettingsRow>
+        {form.deliveryEnabled ? <>
+          <SettingsRow label="Адрес API">
+            <SettingsCode>{API_BASE}/integration/v1</SettingsCode>
+          </SettingsRow>
+          <SettingsRow label="API-ключ"
+            hint={generatedDeliveryKey ? 'Сохраните ключ сейчас: повторно полный ключ показан не будет.'
+              : !isOwner ? 'Создавать и перевыпускать API-ключ может только владелец.'
+                : dirty || !data.deliveryEnabled ? 'Сначала сохраните включение доставки, затем создайте ключ.' : undefined}
+            hintTone={generatedDeliveryKey ? 'warning' : undefined}>
+            <SettingsCode translate={!generatedDeliveryKey && !data.deliveryApiKeyPrefix}>
+              {generatedDeliveryKey ?? data.deliveryApiKeyPrefix ?? 'Ключ ещё не создан'}
+            </SettingsCode>
+            {generatedDeliveryKey || isOwner ? <View style={[settingsStyles.buttons, styles.keyActions]}>
+              {generatedDeliveryKey ? <Button size="md" variant="secondary" title="Копировать ключ" style={settingsStyles.button}
+                onPress={() => copy(generatedDeliveryKey, 'Ключ скопирован')} /> : null}
+              {isOwner ? <Button size="md" variant="secondary" style={settingsStyles.button}
+                title={generateDeliveryKey.isPending ? 'Создаём…' : data.deliveryApiKeyConfigured ? 'Перевыпустить ключ' : 'Создать API-ключ'}
+                disabled={dirty || !data.deliveryEnabled || generateDeliveryKey.isPending} onPress={() => void createDeliveryKey()} /> : null}
+            </View> : null}
+          </SettingsRow>
+        </> : null}
+      </SettingsSection>
+
+      <OrderPermissionsSettings permissions={form.waiterOrderPermissions} disabled={draft.saving}
+        onPermissions={(value) => set('waiterOrderPermissions', value)} />
     </SettingsForm>;
   }}</SettingsGate>;
 }
@@ -160,4 +211,5 @@ const styles = StyleSheet.create({
   coordinates: { flex: 1, minWidth: 0, paddingVertical: 8, fontSize: 14, lineHeight: 20, fontWeight: '500' },
   radius: { width: 128 },
   radiusInput: { textAlign: 'center' },
+  keyActions: { marginTop: 8 },
 });

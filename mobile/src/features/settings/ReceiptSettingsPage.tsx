@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Image, StyleSheet } from 'react-native';
+import { Image, Linking, StyleSheet } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import { PaperView, View } from '@/components/themed';
-import { TextInput } from '@/components/typography';
+import { Text, TextInput } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { Select } from '@/components/Select';
 import { confirmEditorNavigation, useEditorDirty } from '@/components/EditorNavigationGuard';
@@ -13,10 +13,11 @@ import { useT } from '@/lib/i18n';
 import { DEFAULT_RECEIPT_TEXT, formatReceiptPhones, receiptFooterText } from '@/lib/receipt';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
-import { useAdminSettings, useUpdateSettings, type Settings, type SettingsInput } from '@/services/api/settings';
+import { useAdminSettings, useTestFiscalConnection, useUpdateSettings, type Settings, type SettingsInput } from '@/services/api/settings';
 import type { SettingsView } from '@/navigation/adminWorkspaceNavigation';
 import type { ReceiptPrintSettings } from '@/types';
 import { receiptLogoAllowed, receiptLogoMime, RECEIPT_LOGO_TYPES } from '@/utils/settingsDraft';
+import { colors } from '@/theme';
 import {
   SettingsCheck, SettingsChecks, SettingsForm, SettingsGate, SettingsLink, SettingsRow, SettingsSection, settingsStyles,
   useSettingsBackGuard,
@@ -24,6 +25,9 @@ import {
 
 const RECEIPT_LIMIT = 120;
 const LOGO_ERROR = 'Загрузите PNG, JPG или WEBP размером до 500 КБ.';
+
+type FiscalProvider = '' | 'mock' | 'ekassa' | 'yakassa';
+const open = (url: string) => () => { void Linking.openURL(url); };
 
 function receiptForm(settings: Settings) {
   return {
@@ -34,13 +38,14 @@ function receiptForm(settings: Settings) {
     receiptText: settings.receiptText ?? DEFAULT_RECEIPT_TEXT,
     receiptLogoData: settings.receiptLogoData ?? '',
     receiptPrintRequestsOnly: settings.receiptPrintRequestsOnly ?? false,
+    fiscalProvider: (settings.fiscalProvider ?? '') as FiscalProvider,
   };
 }
 
 type ReceiptForm = ReturnType<typeof receiptForm>;
 type HeaderFlag = 'receiptPrintCafeName' | 'receiptPrintAddress' | 'receiptPrintPhone';
 
-/** PWA ReceiptSettingsPage: «Чек» → «Настройки чека». Only the changed fields are sent. */
+/** PWA ReceiptSettingsPage: «Чек и ККМ» — печать чека, режим ККМ и подключение фискальной кассы. Only the changed fields are sent. */
 export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: SettingsView) => void }) {
   const t = useT();
   const { canEditSection } = usePermissions();
@@ -48,12 +53,14 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
   const editable = canEditSection('settings');
   const settings = useAdminSettings();
   const update = useUpdateSettings();
+  const test = useTestFiscalConnection();
   const push = useNotifications((state) => state.push);
   const [changes, setChanges] = useState<Partial<ReceiptForm>>({});
   const [saveError, setSaveError] = useState('');
   const [readingLogo, setReadingLogo] = useState(false);
+  const [tested, setTested] = useState(false);
   const dirty = Object.keys(changes).length > 0;
-  const busy = update.isPending || readingLogo;
+  const busy = update.isPending || readingLogo || test.isPending;
   const { markSaved } = useEditorDirty(editable && dirty, save);
   useSettingsBackGuard(editable && dirty, () => {
     setChanges({});
@@ -66,6 +73,7 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
   function set<K extends keyof ReceiptForm>(key: K, value: ReceiptForm[K]) {
     if (!saved) return;
     setSaveError('');
+    if (key === 'fiscalProvider') setTested(false);
     setChanges((current) => {
       const next = { ...current };
       if (value === saved[key]) delete next[key];
@@ -101,6 +109,18 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
     }
   }
 
+  async function runTest() {
+    setSaveError('');
+    setTested(false);
+    try {
+      const result = await test.mutateAsync();
+      if (result.ok) setTested(true);
+      else setSaveError(t('Проверка эмуляции не прошла'));
+    } catch (failure) {
+      setSaveError(apiError(failure));
+    }
+  }
+
   async function save() {
     if (!editable || busy || !dirty) return false;
     setSaveError('');
@@ -127,7 +147,7 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
     ];
     return <SettingsForm editable={editable} dirty={dirty} saving={busy} onSave={save} error={saveError}>
       <View pointerEvents={busy ? 'none' : 'auto'}>
-        <SettingsSection>
+        <SettingsSection title="Чек">
           <SettingsRow label="Язык чека">
             <Select title="Язык чека" value={form.receiptLanguage} style={settingsStyles.select} disabled={!editable || busy}
               options={[
@@ -175,6 +195,47 @@ export function ReceiptSettingsPage({ onOpenView }: { onOpenView?: (view: Settin
               onChange={(value) => set('receiptPrintRequestsOnly', value === 'requests')} />
           </SettingsRow> : null}
         </SettingsSection>
+
+        <SettingsSection title="ККМ">
+          <SettingsRow label="Режим ККМ"
+            hint={form.fiscalProvider === 'mock' ? 'Эмуляция формирует тестовый чек для проверки печати.' : undefined}>
+            <Select<FiscalProvider> title="Режим ККМ" value={form.fiscalProvider} style={settingsStyles.select}
+              disabled={!editable || busy}
+              options={[
+                { value: '', label: 'Выключена' },
+                { value: 'mock', label: 'Эмуляция' },
+                ...(saved.fiscalProvider === 'ekassa'
+                  ? [{ value: 'ekassa' as const, label: 'eKassa · ' + t('Ожидает подключения'), translate: false, disabled: true }] : []),
+                ...(saved.fiscalProvider === 'yakassa'
+                  ? [{ value: 'yakassa' as const, label: 'YaKassa · ' + t('Ожидает подключения'), translate: false, disabled: true }] : []),
+              ]}
+              onChange={(value) => set('fiscalProvider', value === 'mock' ? 'mock' : '')} />
+          </SettingsRow>
+          {editable && isOwner && saved.fiscalProvider === 'mock' && changes.fiscalProvider === undefined ? <SettingsRow label="Проверка"
+            hint={tested ? 'Эмуляция работает' : undefined} hintTone="success">
+            <Button size="md" variant="secondary" title={test.isPending ? 'Проверка…' : 'Проверить эмуляцию'} disabled={test.isPending}
+              style={{ ...settingsStyles.button, alignSelf: 'flex-start' }} onPress={() => void runTest()} />
+          </SettingsRow> : null}
+        </SettingsSection>
+
+        <SettingsSection title="Подключение кассы">
+          <SettingsRow label="NewCas" hint={<Text accessibilityRole="link" style={styles.link}
+            onPress={open('https://support.goodoo.kg/knowledgebase.php?article=8')}>NewCas · {t('Установка FiscalCore для Windows')}</Text>}>
+            <Text style={[settingsStyles.muted, styles.note]} translate>
+              Для смарт-карты NewCas использует FiscalCore на кассовом компьютере. Для подключения к EDU POS нужны модель считывателя и версия фискального сервиса.
+            </Text>
+          </SettingsRow>
+          <SettingsRow label="eKassa и YaKassa" hint={<>
+            <Text accessibilityRole="link" style={styles.link} onPress={open('https://ekassa.kg/api/')}>eKassa API</Text>
+            {'   '}
+            <Text accessibilityRole="link" style={styles.link}
+              onPress={open('https://yakassa.kg/blog/integracziya-onlajn-kassy-s-vashej-sistemoj-uchyota-kak-eto-rabotaeta/')}>YaKassa API</Text>
+          </>}>
+            <Text style={[settingsStyles.muted, styles.note]} translate>
+              Для подключения eKassa или YaKassa нужны спецификация API и тестовый доступ к кассе.
+            </Text>
+          </SettingsRow>
+        </SettingsSection>
       </View>
     </SettingsForm>;
   }}</SettingsGate>;
@@ -184,4 +245,6 @@ const styles = StyleSheet.create({
   logo: { height: 80, maxWidth: 240, marginBottom: 8, padding: 8, borderRadius: 6, backgroundColor: '#FFFFFF' },
   logoImage: { width: '100%', height: '100%' },
   ghost: { borderColor: 'transparent', backgroundColor: 'transparent' },
+  note: { paddingTop: 8 },
+  link: { color: colors.primary },
 });

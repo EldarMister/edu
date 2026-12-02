@@ -8,11 +8,7 @@ import type { SettingsView } from '@/navigation/adminWorkspaceNavigation';
 import { GeneralSettingsPage } from '@/features/settings/GeneralSettingsPage';
 import { PaymentSettingsPage } from '@/features/settings/PaymentSettingsPage';
 import { OrderSettingsPage } from '@/features/settings/OrderSettingsPage';
-import { DeliverySettingsPage } from '@/features/settings/DeliverySettingsPage';
-import { SecuritySettingsPage } from '@/features/settings/SecuritySettingsPage';
 import { ReceiptSettingsPage } from '@/features/settings/ReceiptSettingsPage';
-import { FiscalSettingsPage } from '@/features/settings/FiscalSettingsPage';
-import { ShiftSettingsPage } from '@/features/settings/ShiftSettingsPage';
 import { WarehouseSettingsPage } from '@/features/settings/WarehouseSettingsPage';
 import { TaxesScreen } from './TaxesScreen';
 
@@ -21,6 +17,8 @@ type SettingsProps = {
   view: SettingsView;
   /** Switch the settings page (PWA «Заполнить реквизиты», «настройках чека», «Налоги» links). */
   onOpenView?: (view: SettingsView) => void;
+  /** PWA CashShiftsPage link: open «Оплата и касса» at the cash shift settings. */
+  focusCashShifts?: boolean;
 };
 
 /**
@@ -38,16 +36,12 @@ function AppearanceSettings() {
   </View>;
 }
 
-function CafeSettings({ view, onOpenView }: SettingsProps) {
+function CafeSettings({ view, onOpenView, focusCashShifts }: SettingsProps) {
   switch (view) {
-    case 'payments': return <PaymentSettingsPage />;
+    case 'payments': return <PaymentSettingsPage focusCashShifts={focusCashShifts} />;
     case 'orders': return <OrderSettingsPage />;
-    case 'delivery': return <DeliverySettingsPage />;
-    case 'security': return <SecuritySettingsPage />;
     case 'receipt': return <ReceiptSettingsPage onOpenView={onOpenView} />;
-    case 'fiscal': return <FiscalSettingsPage />;
     case 'taxes': return <TaxesScreen />;
-    case 'shifts': return <ShiftSettingsPage />;
     case 'warehouse': return <WarehouseSettingsPage />;
     default: return <GeneralSettingsPage onOpenView={onOpenView} />;
   }

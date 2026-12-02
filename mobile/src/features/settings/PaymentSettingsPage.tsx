@@ -9,6 +9,7 @@ import { useAuth } from '@/store/auth';
 import { usePaymentSettlementAccounts, type Settings, type SettingsInput } from '@/services/api/settings';
 import { parseProcessingFeeRate } from '@/utils/settingsDraft';
 import { colors } from '@/theme';
+import { CashHandoverSetting, CashShiftSettings } from '@/features/cash-shifts/CashShiftControls';
 import { QrPaymentCard } from './QrPaymentCard';
 import {
   SettingsForm, SettingsGate, SettingsHint, SettingsRow, SettingsSection, SettingsValueUnit, settingsStyles, useSettingsDraft,
@@ -23,6 +24,7 @@ function paymentForm(data: Settings) {
     qrProcessingFeeRate: String(data.qrProcessingFeeRate ?? 0),
     cardSettlementAccountId: data.cardSettlementAccountId ?? '',
     qrSettlementAccountId: data.qrSettlementAccountId ?? '',
+    cashCollectionAccountId: data.cashCollectionAccountId ?? '',
   };
 }
 type PaymentForm = ReturnType<typeof paymentForm>;
@@ -35,7 +37,9 @@ const settlementMethods = [
 const NO_METHOD = 'Должен быть включён хотя бы один способ оплаты';
 
 function paymentPatch(changes: Partial<PaymentForm>): SettingsInput | null {
-  const { cardProcessingFeeRate, qrProcessingFeeRate, cardSettlementAccountId, qrSettlementAccountId, ...methods } = changes;
+  const {
+    cardProcessingFeeRate, qrProcessingFeeRate, cardSettlementAccountId, qrSettlementAccountId, cashCollectionAccountId, ...methods
+  } = changes;
   const body: SettingsInput = { ...methods };
   for (const [key, text] of [['cardProcessingFeeRate', cardProcessingFeeRate], ['qrProcessingFeeRate', qrProcessingFeeRate]] as const) {
     if (text === undefined) continue;
@@ -45,6 +49,7 @@ function paymentPatch(changes: Partial<PaymentForm>): SettingsInput | null {
   }
   if (cardSettlementAccountId !== undefined) body.cardSettlementAccountId = cardSettlementAccountId || null;
   if (qrSettlementAccountId !== undefined) body.qrSettlementAccountId = qrSettlementAccountId || null;
+  if (cashCollectionAccountId !== undefined) body.cashCollectionAccountId = cashCollectionAccountId || null;
   return body;
 }
 
@@ -54,8 +59,12 @@ const methods = [
   { key: 'payCard', icon: 'card', background: colors.warningSoft, color: colors.warning, title: 'Карта', desc: 'Оплата банковской картой' },
 ] as const;
 
-/** PWA PaymentSettingsPage: «Оплата» — способы оплаты, расчётные счета с комиссией и QR-код для оплаты. */
-export function PaymentSettingsPage() {
+/**
+ * PWA PaymentSettingsPage: «Оплата и касса» — способы оплаты, расчётные счета с комиссией, QR-код,
+ * кассовые смены и наличные официантов. `focusCashShifts` scrolls to the cash shifts (PWA #cash-shift-settings).
+ */
+export function PaymentSettingsPage({ focusCashShifts = false }: { focusCashShifts?: boolean }) {
+  const cashShifts = React.useRef<View>(null);
   const { width } = useWindowDimensions();
   const isOwner = useAuth((state) => state.user?.role === 'OWNER');
   const settlementAccounts = usePaymentSettlementAccounts(isOwner);
@@ -79,7 +88,7 @@ export function PaymentSettingsPage() {
       ...(settlementAccounts.data ?? []).map(({ id, name }) => ({ value: id, label: name, translate: false })),
     ];
     return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
-      canSave={draft.valid && validFees} onSave={draft.save}>
+      canSave={draft.valid && validFees} onSave={draft.save} focusRef={focusCashShifts && isOwner ? cashShifts : undefined}>
       <SettingsSection title="Способы оплаты">
         <View style={styles.table}>
           <View style={settingsStyles.tableHead}>
@@ -138,6 +147,12 @@ export function PaymentSettingsPage() {
       <SettingsSection title="QR-код для оплаты">
         <QrPaymentCard qrImageUrl={data.qrImageUrl} />
       </SettingsSection>
+
+      {isOwner ? <View ref={cashShifts} collapsable={false}>
+        <CashShiftSettings collectionAccountId={form.cashCollectionAccountId}
+          onCollectionAccountChange={(value) => set('cashCollectionAccountId', value)} />
+        <CashHandoverSetting />
+      </View> : null}
     </SettingsForm>;
   }}</SettingsGate>;
 }

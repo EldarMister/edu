@@ -37,7 +37,7 @@ function labelColumn(width: number) {
 }
 
 /** Settings page frame: read-only note, the sections and a pinned «Сохранить» bar. */
-export function SettingsForm({ children, editable, dirty, saving = false, canSave = true, onSave, error }: {
+export function SettingsForm({ children, editable, dirty, saving = false, canSave = true, onSave, error, focusRef }: {
   children: React.ReactNode;
   editable: boolean;
   /** Pages whose settings all save instantly pass undefined and get no save bar. */
@@ -46,8 +46,21 @@ export function SettingsForm({ children, editable, dirty, saving = false, canSav
   canSave?: boolean;
   onSave?: () => unknown;
   error?: string;
+  /** A block to scroll to once laid out (PWA anchor links such as #cash-shift-settings). */
+  focusRef?: React.RefObject<View | null>;
 }) {
   const { width } = useWindowDimensions();
+  const scroll = useRef<ScrollView>(null);
+  const content = useRef<View>(null);
+  const focused = useRef(false);
+  const focus = React.useCallback(() => {
+    const target = focusRef?.current;
+    if (focused.current || !target || !content.current) return;
+    target.measureLayout(content.current, (_, y) => {
+      focused.current = true;
+      scroll.current?.scrollTo({ y, animated: false });
+    });
+  }, [focusRef]);
   const gutter = width < 640 ? 12 : 20;
   const [contentWidth, setContentWidth] = useState(0);
   const layout = React.useMemo<Layout>(() => ({
@@ -58,10 +71,13 @@ export function SettingsForm({ children, editable, dirty, saving = false, canSav
   const withFooter = editable && dirty !== undefined && !!onSave;
   return <AnchoredSelectScope>
     <View style={styles.page}>
-      <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}
+      <ScrollView ref={scroll} style={styles.scroll} contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}
         keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {!editable ? <Text style={styles.readonly} translate>Настройки доступны только для просмотра.</Text> : null}
-        <View style={styles.sections} onLayout={(event) => setContentWidth(event.nativeEvent.layout.width)}
+        <View ref={content} collapsable={false} style={styles.sections} onLayout={(event) => {
+          setContentWidth(event.nativeEvent.layout.width);
+          focus();
+        }}
           pointerEvents={editable ? 'auto' : 'none'} accessibilityState={{ disabled: !editable }}>
           <LayoutContext.Provider value={layout}>{children}</LayoutContext.Provider>
           {error ? <SettingsHint tone="danger" alert>{error}</SettingsHint> : null}

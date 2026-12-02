@@ -18,8 +18,7 @@ export interface CashHandoverFilter {
   date: string;
   employeeId: string;
 }
-export type SettingsView =
-  | 'general' | 'payments' | 'orders' | 'delivery' | 'security' | 'receipt' | 'fiscal' | 'taxes' | 'shifts' | 'warehouse';
+export type SettingsView = 'general' | 'payments' | 'orders' | 'receipt' | 'taxes' | 'warehouse';
 
 export type WorkspaceEntry =
   | { section: 'finance'; key: FinanceView; label: string }
@@ -93,14 +92,10 @@ export const financeNavigation: Array<Extract<WorkspaceEntry, { section: 'financ
 /** PWA SETTINGS_NAV: the Poster settings sections; title names the page when it differs from the menu label. */
 export const settingsNavigation: Array<Extract<WorkspaceEntry, { section: 'settings' }>> = [
   { section: 'settings', key: 'general', label: 'Общие', title: 'Настройки компании' },
-  { section: 'settings', key: 'payments', label: 'Оплата' },
+  { section: 'settings', key: 'payments', label: 'Оплата и касса' },
   { section: 'settings', key: 'orders', label: 'Заказы' },
-  { section: 'settings', key: 'delivery', label: 'Доставка' },
-  { section: 'settings', key: 'security', label: 'Безопасность', title: 'Настройки безопасности' },
-  { section: 'settings', key: 'receipt', label: 'Чек', title: 'Настройки чека' },
-  { section: 'settings', key: 'fiscal', label: 'ККМ' },
+  { section: 'settings', key: 'receipt', label: 'Чек и ККМ' },
   { section: 'settings', key: 'taxes', label: 'Налоги' },
-  { section: 'settings', key: 'shifts', label: 'Смены' },
   { section: 'settings', key: 'warehouse', label: 'Склад', title: 'Складской учёт' },
 ];
 
@@ -118,6 +113,11 @@ const staffEntries: Array<Extract<WorkspaceEntry, { section: 'staff' }>> = [
 
 export function staffNavigation(isOwner: boolean, mayManageShifts = false) {
   return staffEntries.filter(({ key }) => (key !== 'positions' || isOwner) && (key !== 'shifts' || mayManageShifts));
+}
+
+/** Legacy settings links: «ККМ» now lives on «Чек и ККМ», as in the PWA. */
+export function resolveSettingsView(view: string | undefined) {
+  return view === 'fiscal' ? 'receipt' : view;
 }
 
 export function resolveAdminSection(section: AdminSection | undefined, view: string | undefined): AdminSection | undefined {
