@@ -113,9 +113,12 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
 
   const overlap = Platform.OS === 'android' && keyboardY !== null ? remainingKeyboardOverlap(container.y, container.height, keyboardY) : 0;
   const actualHeight = containerHeight ?? (inline && portalHeight > 0 ? portalHeight : container.height);
-  const topGap = content.fullScreen ? Math.max(0, insets.top - container.y) : Math.max(24, insets.top + 24 - container.y);
+  // A centred dialog keeps 16 above and below (PWA Modal sm:p-4; terminal-dialog max-height: calc(100dvh - 2rem)).
+  const dialogGap = modalDialog ? 16 : 0;
+  const edgeGap = modalDialog ? 16 : 24;
+  const topGap = content.fullScreen ? Math.max(0, insets.top - container.y) : Math.max(edgeGap, insets.top + edgeGap - container.y);
   const outsideHandle = !hideHandle && handlePlacement === 'outside';
-  const available = Math.max(1, actualHeight - topGap - (content.bottomInset ?? 0) - overlap);
+  const available = Math.max(1, actualHeight - topGap - dialogGap - (content.bottomInset ?? 0) - overlap);
   const requestedHeight = typeof content.maxHeight === 'number' ? content.maxHeight
     : typeof content.maxHeight === 'string' && content.maxHeight.endsWith('%') ? actualHeight * parseFloat(content.maxHeight) / 100 : available;
   // The map's persistent compact card alone has a 52% cap.
@@ -185,7 +188,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
         </Animated.View> : null}
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={container.y}
           pointerEvents="box-none" style={[styles.viewport, centered && (content.centerInViewport || modalDialog) && styles.centered,
-            { bottom: (content.bottomInset ?? 0) + overlap, paddingTop: topGap }]}>
+            { bottom: (content.bottomInset ?? 0) + overlap, paddingTop: topGap, paddingBottom: dialogGap }]}>
           <Animated.View ref={handPanelRef} collapsable={false} accessibilityViewIsModal={!persistent && active}
             accessibilityElementsHidden={!active} importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
             pointerEvents={active ? 'auto' : 'none'} onLayout={event => measure(event.nativeEvent.layout.height)}

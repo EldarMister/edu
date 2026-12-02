@@ -51,7 +51,7 @@ export function ReceiptPrintSheet() {
       bodyStyle={{ paddingTop: 0, paddingBottom: 16 }}
       footerStyle={{ borderTopWidth: 0, paddingTop: 4, paddingBottom: 16 }}
       headerContent={<View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4 }}><View style={styles.printHeader}><Text style={styles.printTitle} translate>{title}</Text><FastPressable onPress={primaryClose} hitSlop={12} style={styles.printClose} accessibilityLabel="Закрыть"><PwaIcon name="close" size={22} color={colors.textLight} strokeWidth={2} /></FastPressable></View></View>}
-      maxHeight="80%"
+      maxHeight={md ? undefined : '80%'}
       footer={
         <View>
           {status === 'pending' ? (
