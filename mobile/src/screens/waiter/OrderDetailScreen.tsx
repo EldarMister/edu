@@ -398,7 +398,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const mainAction = (): React.ReactNode => {
     if (unclaimedQr) {
       return inRow(
-        <Button
+        <Button fontWeight="600"
           title="Взять заказ"
           loading={claimQr.isPending}
           disabled={busy}
@@ -422,7 +422,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
       !['paid', 'cancelled', 'rejected', 'waiting_payment', 'picked_up', 'served', 'ready'].includes(order.status)
     ) {
       return inRow(
-        <Button
+        <Button fontWeight="600"
           title={cooldownActive ? String(actionCooldown) : 'Забрал с кухни'}
           loading={busy && !cooldownActive}
           disabled={cooldownActive}
@@ -434,7 +434,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
       case 'ready': {
         const needsCourier = order.source === 'delivery' && Boolean(order.externalOrderId || order.deliveryAddress);
         return inRow(
-          <Button
+          <Button fontWeight="600"
             title={cooldownActive ? String(actionCooldown) : needsCourier ? 'Передать курьеру'
               : isOffsite(order.source) ? 'Выдать заказ' : 'Вынес гостям'}
             loading={busy && !cooldownActive}
@@ -445,7 +445,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
       }
       case 'picked_up':
         return inRow(
-          <Button
+          <Button fontWeight="600"
             title={cooldownActive ? String(actionCooldown) : order.source === 'delivery' ? 'Отметить доставленным' : 'Вынес гостям'}
             loading={busy && !cooldownActive}
             disabled={cooldownActive}
@@ -457,11 +457,11 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
         return (
           <View style={{ gap: spacing.sm }}>
             {!allActiveItemsServed ? (
-              <View style={styles.warningBox}>
-                <Text style={styles.warningText} translate>Нельзя перейти к оплате: есть неподанные блюда.</Text>
+              <View style={styles.servedWarning}>
+                <Text style={styles.servedWarningText} translate>Нельзя перейти к оплате: есть неподанные блюда.</Text>
               </View>
             ) : null}
-            {inRow(<Button
+            {inRow(<Button fontWeight="600"
               title={cooldownActive ? String(actionCooldown) : 'Перейти к оплате'}
               loading={busy && !cooldownActive}
               disabled={cooldownActive || !allActiveItemsServed}
@@ -470,7 +470,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           </View>
         );
       case 'waiting_payment':
-        if (canAcceptPayment) return inRow(<Button title="Перейти к оплате" disabled={busy} onPress={() => goToPayment(order)} />);
+        if (canAcceptPayment) return inRow(<Button title="Перейти к оплате" fontWeight="600" disabled={busy} onPress={() => goToPayment(order)} />);
         return inRow(
           <View style={styles.waitingPaymentBox}>
             <Text style={styles.waitingPaymentText} translate>Ожидает оплаты</Text>
@@ -963,7 +963,7 @@ function PartialRejectionScreen({
           <WarningTriangleIcon />
           <Text style={styles.warningText} translate>Кухня отказала часть заказа. Решите по каждой отказанной позиции.</Text>
         </View>
-        <Button title="Продолжить без отказанных блюд" onPress={onContinue} loading={busy} style={styles.partialContinueBtn} />
+        <Button title="Продолжить без отказанных блюд" fontWeight="600" onPress={onContinue} loading={busy} style={styles.partialContinueBtn} />
         <FastPressable disabled={busy} onPress={onCancel} style={styles.cancelWholeBtn}>
           <Text style={styles.cancelWholeText} translate>Отменить весь заказ</Text>
         </FastPressable>
@@ -1026,7 +1026,7 @@ const styles = StyleSheet.create({
   deliveryContact: { fontSize: fontSize.sm, color: colors.textSecondary },
   deliveryPhone: { fontSize: fontSize.sm, color: colors.primary },
   cancellationRequested: { marginTop: 4, fontSize: 12, fontWeight: '500', color: colors.warning },
-  footerActions: { marginTop: spacing.md, gap: spacing.sm },
+  footerActions: { marginTop: spacing.sm, gap: spacing.sm },
   feeLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
   preReceiptCompact: { flexShrink: 0, paddingHorizontal: 16 },
   preReceiptWide: { flex: 1, minWidth: 0, paddingHorizontal: spacing.sm },
@@ -1035,8 +1035,9 @@ const styles = StyleSheet.create({
   titleMuted: { fontSize: 13, fontWeight: '400', color: colors.textMuted },
   titleActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
   statusRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', minHeight: 20 },
-  qrBadge: { borderRadius: 6, backgroundColor: colors.primarySoft, paddingHorizontal: 7, paddingVertical: 3 },
-  qrBadgeText: { fontSize: fontSize.xs, fontWeight: '700', color: colors.primary },
+  // PWA OrderPanel QR badge: px-2 py-0.5 text-[11px] font-semibold rounded-md.
+  qrBadge: { borderRadius: 6, backgroundColor: colors.primarySoft, paddingHorizontal: 8, paddingVertical: 2 },
+  qrBadgeText: { fontSize: 11, fontWeight: '600', color: colors.primary },
   editOrderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1085,9 +1086,9 @@ const styles = StyleSheet.create({
   setPartName: { flex: 1, minWidth: 0, fontSize: 12, color: colors.textSecondary },
   setPartRejectedName: { color: colors.danger, textDecorationLine: 'line-through' },
   setPartOld: { color: colors.textMuted, textDecorationLine: 'line-through' },
-  setPartArrow: { color: colors.textMuted, fontWeight: '700' },
-  setPartNew: { color: colors.primary, fontWeight: '700' },
-  setPartQty: { fontSize: fontSize.xs, color: colors.textMuted },
+  setPartArrow: { color: colors.textMuted },
+  setPartNew: { color: colors.primary, fontWeight: '500' },
+  setPartQty: { fontSize: 11, color: colors.textMuted },
   setPartStatus: {
     flexShrink: 0,
     borderRadius: 6,
@@ -1095,10 +1096,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
-  setPartStatusDone: { backgroundColor: 'rgba(22,163,74,0.08)' },
-  setPartStatusDanger: { backgroundColor: colors.dangerSoft },
+  setPartStatusDone: { backgroundColor: '#F0FDF4' },
+  setPartStatusDanger: { backgroundColor: 'rgba(239,68,68,0.05)' },
   setPartStatusCooking: { backgroundColor: colors.background },
-  setPartStatusText: { fontSize: fontSize.xs, fontWeight: '600', color: colors.warning },
+  setPartStatusText: { fontSize: 11, fontWeight: '600', color: colors.warning },
   setPartStatusTextDone: { color: colors.green600 },
   setPartStatusTextDanger: { color: colors.danger },
   setPartStatusTextCooking: { color: colors.textSecondary },
@@ -1109,9 +1110,12 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     paddingHorizontal: spacing.sm,
     paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
+    paddingBottom: 0,
     gap: 4,
   },
+  // PWA OrderPanel «Нельзя перейти к оплате»: bg-warning/10 rounded-xl px-3 py-2, no border.
+  servedWarning: { borderRadius: 12, backgroundColor: colors.warningSoft, paddingHorizontal: 12, paddingVertical: 8 },
+  servedWarningText: { fontSize: fontSize.sm, color: colors.warning },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   totalLabel: { fontSize: 15, fontWeight: '500', color: colors.textSecondary },
   totalValue: { fontSize: 20, fontWeight: '600', color: colors.textPrimary },
@@ -1161,7 +1165,7 @@ const styles = StyleSheet.create({
   statusInfoText: { flexShrink: 1, fontSize: fontSize.sm, color: colors.textMuted, textAlign: 'center' },
   rejectedInfoBox: {
     borderRadius: radius.md,
-    backgroundColor: colors.dangerSoft,
+    backgroundColor: 'rgba(239,68,68,0.05)',
     paddingVertical: spacing.md,
     alignItems: 'center',
   },
@@ -1217,7 +1221,7 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   partialList: { paddingHorizontal: spacing.sm, paddingTop: spacing.md, paddingBottom: spacing.lg, gap: spacing.sm },
-  partialTitle: { flexShrink: 1, fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary },
+  partialTitle: { flexShrink: 1, fontSize: 18, fontWeight: '600', color: colors.textPrimary },
   partialTitleMuted: { fontSize: fontSize.sm, fontWeight: '400', color: colors.textMuted },
   sectionTitle: { fontSize: fontSize.base, fontWeight: '700', color: colors.textPrimary, marginTop: 2 },
   partialStack: { gap: spacing.sm },
@@ -1282,25 +1286,25 @@ const styles = StyleSheet.create({
   warningBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 10,
     borderWidth: 1,
-    borderColor: 'rgba(245,158,11,0.28)',
+    borderColor: 'rgba(245,158,11,0.35)',
     borderRadius: radius.sm,
     backgroundColor: colors.warningSoft,
     paddingHorizontal: spacing.md,
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
-  warningText: { flex: 1, fontSize: fontSize.sm, color: colors.warning, lineHeight: 18 },
+  warningText: { flex: 1, fontSize: 13, color: colors.warning, lineHeight: 20 },
   partialContinueBtn: { height: 44 },
-  cancelWholeBtn: { height: 40, alignItems: 'center', justifyContent: 'center' },
-  cancelWholeText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.danger },
+  cancelWholeBtn: { height: 36, alignItems: 'center', justifyContent: 'center' },
+  cancelWholeText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.danger },
   rejectBadge: {
     borderWidth: 1,
-    borderColor: 'rgba(239,68,68,0.22)',
-    borderRadius: radius.md,
-    backgroundColor: colors.dangerSoft,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 7,
+    borderColor: 'rgba(239,68,68,0.25)',
+    borderRadius: 8,
+    backgroundColor: 'rgba(239,68,68,0.05)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
-  rejectBadgeText: { fontSize: fontSize.sm, fontWeight: '700', color: colors.danger },
+  rejectBadgeText: { fontSize: 12, fontWeight: '500', color: colors.danger },
 });

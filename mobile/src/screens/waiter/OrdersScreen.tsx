@@ -20,7 +20,8 @@ import { Button, Card, EmptyState, Loading } from '@/components/ui';
 import { popTiming } from '@/components/motion';
 import { PwaIcon } from '@/components/PwaIcon';
 import { OrderBadge } from '@/components/StatusBadge';
-import { colors, fontSize, spacing, useThemedStyle } from '@/theme';
+import { colors, fontSize, softShadow, spacing, useThemeColor, useThemedStyle } from '@/theme';
+import Svg, { Circle } from 'react-native-svg';
 import { useActiveOrders, useCallAdministrator, useCancelOrder, useClaimQrOrder, useDishes } from '@/services/api/waiter';
 import { orderCartDestination, useCart } from '@/store/cart';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -414,7 +415,7 @@ function CancelOrderSheet({
       footer={
         <View style={styles.cancelFooter}>
           <Button title="Назад" variant="secondary" onPress={onClose} style={{ flex: 1 }} />
-          <Button title="Отменить заказ" variant="danger" loading={submitting} onPress={onConfirm} style={{ flex: 1 }} />
+          <Button title="Отменить заказ" variant="danger" fontWeight="600" loading={submitting} onPress={onConfirm} style={{ flex: 1 }} />
         </View>
       }
     >
@@ -472,6 +473,7 @@ const OrderCard = memo(function OrderCard({
   onClaim: (order: Order) => void;
   onToggleMenu: (anchor: { pageX: number; pageY: number; width: number; height: number }) => void;
 }) {
+  const mapColor = useThemeColor();
   const attention = order.requiresWaiterDecision || ['ready', 'rejected'].includes(order.status);
   const unclaimedQr = order.source === 'qr' && !order.waiter;
   const dotsRef = React.useRef<RNView>(null);
@@ -528,9 +530,11 @@ const OrderCard = memo(function OrderCard({
               });
             }}
             hitSlop={12}
-            style={[styles.dots, menuOpen && styles.dotsActive]}
+            style={styles.dots}
           >
-            <PwaIcon name="dotsVertical" size={20} color={colors.textLight} />
+            {/* PWA OrdersList: a 4×16 three-dot glyph (r 1.6, 6px apart). */}
+            <Svg width={4} height={16} viewBox="0 0 4 16"><Circle cx={2} cy={2} r={1.6} fill={mapColor(colors.textLight)} />
+              <Circle cx={2} cy={8} r={1.6} fill={mapColor(colors.textLight)} /><Circle cx={2} cy={14} r={1.6} fill={mapColor(colors.textLight)} /></Svg>
           </FastPressable>
         ) : null}
       </View>
@@ -577,13 +581,12 @@ const styles = StyleSheet.create({
   dots: {
     width: 24,
     alignSelf: 'center',
-    height: 40,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: -6,
-    borderRadius: 12,
+    borderRadius: 8,
   },
-  dotsActive: { backgroundColor: colors.background },
   claimBtn: {
     borderRadius: 8,
     backgroundColor: colors.primary,
@@ -599,8 +602,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: colors.white,
     paddingVertical: 4,
-    overflow: 'hidden',
     zIndex: 100,
+    ...softShadow,
   },
   menuItem: {
     paddingHorizontal: spacing.md,
@@ -645,9 +648,10 @@ const styles = StyleSheet.create({
   },
   undoBtnText: { color: colors.primary, fontSize: fontSize.sm, fontWeight: '700' },
   cancelFooter: { flexDirection: 'row', gap: spacing.sm, paddingBottom: spacing.sm },
-  cancelText: { fontSize: fontSize.base, fontWeight: '700', color: colors.textPrimary },
-  cancelHint: { marginTop: 4, fontSize: fontSize.sm, color: colors.textMuted },
-  cancelReasonTitle: { marginTop: spacing.md, marginBottom: spacing.sm, fontSize: fontSize.sm, fontWeight: '600', color: colors.textSecondary },
+  // PWA CancelOrderModal: order line mb-1 text-sm muted, hint mb-4 text-sm secondary, «Причина» mb-2 font-medium.
+  cancelText: { marginBottom: 4, fontSize: fontSize.sm, color: colors.textMuted },
+  cancelHint: { fontSize: fontSize.sm, color: colors.textSecondary },
+  cancelReasonTitle: { marginTop: 16, marginBottom: spacing.sm, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
   cancelReasonList: { gap: spacing.sm },
   cancelReasonRow: {
     minHeight: 44,
@@ -676,7 +680,7 @@ const styles = StyleSheet.create({
   cancelReasonTextActive: { color: colors.textPrimary },
   cancelInput: {
     height: 44,
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 12,

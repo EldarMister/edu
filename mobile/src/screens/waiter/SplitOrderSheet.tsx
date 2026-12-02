@@ -107,7 +107,8 @@ export function SplitOrderSheet({ order, onClose, onSplit }: {
 
 const styles = StyleSheet.create({
   panel: { maxWidth: 576 },
-  content: { paddingHorizontal: spacing.md, gap: spacing.md },
+  // The sheet body already has the PWA Modal px-4; no second inset.
+  content: { gap: spacing.md },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: spacing.sm },
   items: { borderColor: colors.border, borderWidth: 1, borderRadius: radius.md },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minHeight: 64,
