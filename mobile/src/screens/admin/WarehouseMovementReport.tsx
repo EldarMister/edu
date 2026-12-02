@@ -255,8 +255,10 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
     nameValue: nameCondition && nameCondition !== 'empty' && nameCondition !== 'notEmpty' ? nameValue.trim() || undefined : undefined,
   };
   const report = useWarehouseReport({ ...filters, page, pageSize: summaryPageSize }, rangeReady);
-  const visibleMetrics = metrics.filter(({ value }) => columns.includes(value));
-  const showKind = columns.includes('kind');
+  // PWA WarehouseMovementSummary renders the chosen columns in the saved order, «Тип» included.
+  const visibleMetrics = columns.flatMap((key) => key === 'kind'
+    ? [{ value: 'kind', label: 'Тип', kind: true, get: (row: WarehouseMovementSummaryRow) => kindLabels[row.kind] ?? row.kind }]
+    : metrics.filter(({ value }) => value === key).map((metric) => ({ ...metric, kind: false })));
   const storedWidths = new Map(savedWidths.map((entry) => { const [column, value] = entry.split(':'); return [column, Number(value)]; }));
   function widthFor(column: string) {
     if (resizing?.column === column) return resizing.width;
@@ -363,12 +365,8 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
                 </FastPressable>
                 {resizeHandle('name', 'Название')}
               </View>
-              {showKind ? <View style={[styles.headerCell, { width: widthFor('kind') }]}>
-                <Text style={styles.tableHeading} translate>Тип</Text>
-                {resizeHandle('kind', 'Тип')}
-              </View> : null}
-              {visibleMetrics.map(({ value, label }) => <View key={value} style={[styles.headerCell, { width: widthFor(value) }]}>
-                <Text numberOfLines={2} style={[styles.metric, styles.tableHeading]} translate>{label}</Text>
+              {visibleMetrics.map(({ value, label, kind }) => <View key={value} style={[styles.headerCell, { width: widthFor(value) }]}>
+                <Text numberOfLines={2} style={[!kind && styles.metric, styles.tableHeading]} translate>{label}</Text>
                 {resizeHandle(value, label)}
               </View>)}
             </View>}
@@ -381,15 +379,14 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
                     <PwaIcon name={expanded.includes(row.id) ? 'chevronDown' : 'chevronRight'} size={16} color={colors.textMuted} />
                     <Text numberOfLines={1} style={[styles.label, styles.documentName]}>{row.name}</Text>
                   </View>
-                  {wide && showKind && <Text style={[styles.body, { width: widthFor('kind') }]} translate>{kindLabels[row.kind] ?? row.kind}</Text>}
-                  {wide && visibleMetrics.map(({ value, get }) => <Text key={value} style={[styles.metric, styles.body, { width: widthFor(value) }]}>{get(row)}</Text>)}
+                  {wide && visibleMetrics.map(({ value, get, kind }) => <Text key={value} style={[!kind && styles.metric, styles.body, { width: widthFor(value) }]}
+                    translate={kind}>{get(row)}</Text>)}
                 </View>
               </FastPressable>
-              {!wide && (showKind || visibleMetrics.length > 0) ? <View style={styles.cardMetrics}>
-                {showKind && <View style={styles.pair}><Text style={styles.muted} translate>Тип</Text><Text style={styles.figure} translate>{kindLabels[row.kind] ?? row.kind}</Text></View>}
-                {visibleMetrics.map(({ label, get }) => <View key={label} style={styles.pair}>
+              {!wide && visibleMetrics.length > 0 ? <View style={styles.cardMetrics}>
+                {visibleMetrics.map(({ label, get, kind }) => <View key={label} style={styles.pair}>
                   <Text style={styles.muted} translate>{label}</Text>
-                  <Text style={styles.figure}>{get(row)}</Text>
+                  <Text style={styles.figure} translate={kind}>{get(row)}</Text>
                 </View>)}
               </View> : null}
               {expanded.includes(row.id) && <Detail key={`${row.id}:${range.from}:${range.to}`} row={row} {...scope} {...range}
@@ -397,7 +394,6 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
             </View>)}
             {wide ? <View style={[styles.headers, styles.tableFooter]}>
               <Text style={[styles.figure, styles.name, { width: widthFor('name') }]} translate>Всего</Text>
-              {showKind ? <View style={{ width: widthFor('kind') }} /> : null}
               {visibleMetrics.map(({ value }) => <Text key={value} style={[styles.figure, styles.metric, { width: widthFor(value) }]}>
                 {value === 'openingValue' || value === 'closingValue' ? price(report.data[value]) : ''}
               </Text>)}
@@ -405,14 +401,11 @@ export function WarehouseMovementReport({ warehouseId, locations = [] }: {
             {!report.data.rows.length && <Text style={[styles.muted, styles.empty]} translate>По выбранным условиям продуктов нет.</Text>}
           </View>
         </ScrollView>
-        {!wide && columns.includes('openingValue') && <View style={styles.total}>
-          <Text style={styles.figure} translate>Начальная стоимость</Text>
-          <Text style={styles.figure}>{price(report.data.openingValue)}</Text>
-        </View>}
-        {!wide && columns.includes('closingValue') && <View style={styles.total}>
-          <Text style={styles.figure} translate>Итоговая стоимость</Text>
-          <Text style={styles.figure}>{price(report.data.closingValue)}</Text>
-        </View>}
+        {/* PWA WarehouseMovementSummary: the compact totals follow the chosen column order. */}
+        {!wide && columns.flatMap((key) => key === 'openingValue' || key === 'closingValue' ? [key as 'openingValue' | 'closingValue'] : []).map((key) => <View key={key} style={styles.total}>
+          <Text style={styles.figure} translate>{key === 'openingValue' ? 'Начальная стоимость' : 'Итоговая стоимость'}</Text>
+          <Text style={styles.figure}>{price(report.data[key])}</Text>
+        </View>)}
         {report.data.totalValuationAdjustment !== 0 && <Text style={[styles.muted, styles.adjustment]}>Корректировка оценки: {price(report.data.totalValuationAdjustment)}</Text>}
         <Pages page={page} total={report.data.totalRows} pageSize={summaryPageSize} onChange={(value) => { setPage(value); setExpanded([]); }} />
       </>}

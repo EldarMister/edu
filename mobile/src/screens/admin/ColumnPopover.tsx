@@ -74,15 +74,20 @@ export function ColumnMenu({ label = 'Столбцы', title = 'Отобража
 
 const COLUMN_ROW_HEIGHT = 37;
 
-export function ReorderableColumnMenu<Key extends string>({ columns, available, defaults, label, onChange }: {
+/** PWA WarehouseColumnSettings: checkboxes, a ⠿ grip to reorder checked columns and «Сбросить» to `defaults`. */
+export function ReorderableColumnMenu<Key extends string>({ columns, available, defaults, label, onChange, trigger }: {
   columns: Key[];
   available: Key[];
   defaults: Key[];
   label: (key: Key) => string;
-  onChange: (columns: Key[]) => void;
+  /** `reset` is true for «Сбросить», like the PWA onChange(resetColumns, true). */
+  onChange: (columns: Key[], reset: boolean) => void;
+  trigger?: (open: () => void, expanded: boolean) => React.ReactNode;
 }) {
   const [order, setOrder] = React.useState<Key[]>([]);
   const [drag, setDrag] = React.useState<{ key: Key; target: Key } | null>(null);
+  const listRef = React.useRef<View>(null);
+  const listBounds = React.useRef<{ left: number; right: number } | null>(null);
   const keys = [...new Set([...order, ...columns, ...available])].filter((key) => available.includes(key));
   const required = available[0];
   const movable = keys.filter((key) => key !== required && columns.includes(key));
@@ -91,50 +96,59 @@ export function ReorderableColumnMenu<Key extends string>({ columns, available, 
     const next = keys.filter((column) => column !== key);
     next.splice(keys.indexOf(target), 0, key);
     setOrder(next);
-    onChange(next.filter((column) => columns.includes(column)));
+    onChange(next.filter((column) => columns.includes(column)), false);
   };
-  const destination = (key: Key, dy: number) => {
-    const position = keys.indexOf(key) + Math.round(dy / COLUMN_ROW_HEIGHT);
-    return movable.reduce((closest, column) => Math.abs(keys.indexOf(column) - position) < Math.abs(keys.indexOf(closest) - position)
-      ? column : closest, key);
+  // PWA WarehouseColumnSettings drops only on a checked, movable row; an unchecked or required row
+  // and a release outside the list keep the current order.
+  const destination = (key: Key, dy: number, x: number) => {
+    const bounds = listBounds.current;
+    if (bounds && (x < bounds.left || x > bounds.right)) return key;
+    const target = keys[keys.indexOf(key) + Math.round(dy / COLUMN_ROW_HEIGHT)];
+    return target !== undefined && movable.includes(target) ? target : key;
+  };
+  const measureList = () => {
+    listBounds.current = null;
+    listRef.current?.measureInWindow((left, _top, width) => { listBounds.current = { left, right: left + width }; });
   };
 
-  return <ColumnMenu scrollEnabled={!drag} onReset={() => { setOrder([]); onChange(defaults); }}>
-    {keys.map((key) => {
+  return <ColumnMenu scrollEnabled={!drag} trigger={trigger} onReset={() => { setOrder([]); onChange(defaults, true); }}>
+    <View ref={listRef} collapsable={false}>{keys.map((key) => {
       const checked = columns.includes(key);
       const index = movable.indexOf(key);
       return <View key={key} style={[styles.reorderRow, drag?.key !== key && drag?.target === key && styles.dropTarget]}>
         <View style={styles.reorderCheckbox}><ColumnCheckbox checked={checked} disabled={key === required}
           onChange={(show) => {
             setOrder(keys);
-            onChange(keys.filter((column) => column === key ? show : columns.includes(column)));
+            onChange(keys.filter((column) => column === key ? show : columns.includes(column)), false);
           }}>{label(key)}</ColumnCheckbox></View>
         {index >= 0 ? <ColumnGrip label={label(key)}
           previous={index > 0 ? () => move(key, movable[index - 1]) : undefined}
           next={index < movable.length - 1 ? () => move(key, movable[index + 1]) : undefined}
-          onMove={(dy) => {
-            const target = destination(key, dy);
+          onStart={measureList}
+          onMove={(dy, x) => {
+            const target = destination(key, dy, x);
             setDrag((previous) => previous?.key === key && previous.target === target ? previous : { key, target });
           }}
-          onDrop={(dy) => { setDrag(null); move(key, destination(key, dy)); }}
+          onDrop={(dy, x) => { setDrag(null); move(key, destination(key, dy, x)); }}
           onCancel={() => setDrag(null)} /> : null}
       </View>;
-    })}
+    })}</View>
   </ColumnMenu>;
 }
 
-function ColumnGrip({ label, previous, next, onMove, onDrop, onCancel }: {
-  label: string; previous?: () => void; next?: () => void;
-  onMove: (dy: number) => void; onDrop: (dy: number) => void; onCancel: () => void;
+/** `x` is the finger's window x: a release beside the list is outside every row. */
+function ColumnGrip({ label, previous, next, onStart, onMove, onDrop, onCancel }: {
+  label: string; previous?: () => void; next?: () => void; onStart: () => void;
+  onMove: (dy: number, x: number) => void; onDrop: (dy: number, x: number) => void; onCancel: () => void;
 }) {
   const t = useT();
-  const dragCallbacks = React.useRef({ onMove, onDrop, onCancel });
-  dragCallbacks.current = { onMove, onDrop, onCancel };
+  const dragCallbacks = React.useRef({ onStart, onMove, onDrop, onCancel });
+  dragCallbacks.current = { onStart, onMove, onDrop, onCancel };
   const responder = React.useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
-    onPanResponderGrant: () => dragCallbacks.current.onMove(0),
-    onPanResponderMove: (_, gesture) => dragCallbacks.current.onMove(gesture.dy),
-    onPanResponderRelease: (_, gesture) => dragCallbacks.current.onDrop(gesture.dy),
+    onPanResponderGrant: (_, gesture) => { dragCallbacks.current.onStart(); dragCallbacks.current.onMove(0, gesture.x0); },
+    onPanResponderMove: (_, gesture) => dragCallbacks.current.onMove(gesture.dy, gesture.moveX),
+    onPanResponderRelease: (_, gesture) => dragCallbacks.current.onDrop(gesture.dy, gesture.moveX),
     onPanResponderTerminate: () => dragCallbacks.current.onCancel(),
     onPanResponderTerminationRequest: () => false,
   }), []);

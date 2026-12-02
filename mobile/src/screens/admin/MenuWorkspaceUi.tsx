@@ -10,12 +10,13 @@ import { AnchoredDropdown } from '@/components/AnchoredDropdown';
 import { FastPressable } from '@/components/FastPressable';
 import { AnchoredSelectScope } from '@/components/Select';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
-import { Button, Toggle } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { colors, radius, spacing } from '@/theme';
 import { waitForNativePrintReturn } from './nativePrintLifecycle';
 import { partialCostHint } from './menuRecipeDraft';
+import { ReorderableColumnMenu } from './ColumnPopover';
 
 /** PWA Modal → centred dialog on tablets, bottom sheet on phones. */
 export function useDialogPresentation(): 'dialog' | 'bottom' {
@@ -108,42 +109,16 @@ export function visibleColumns<Key extends string>(saved: readonly string[] | nu
   return [required, ...saved.filter((key): key is Key => key !== required && available.includes(key as Key))];
 }
 
-/** WarehouseColumnSettings: the first column is required, checked columns can be reordered. */
-export function ColumnSettingsSheet<Key extends string>({ columns, available, resetColumns, label, onChange, onClose }: {
+/**
+ * PWA menu toolbars open WarehouseColumnSettings from the icon-only «Столбцы» button: the anchored
+ * «Отображать столбцы» popover with checkboxes, a ⠿ grip for checked columns and «Сбросить».
+ */
+export function ColumnSettingsButton<Key extends string>({ columns, available, resetColumns, label, onChange }: {
   columns: Key[]; available: Key[]; resetColumns: Key[]; label: (key: Key) => string;
-  onChange: (columns: Key[], reset: boolean) => void; onClose: () => void;
+  onChange: (columns: Key[], reset: boolean) => void;
 }) {
-  const [required] = available;
-  const keys = [...new Set([...columns, ...available])].filter((key) => available.includes(key));
-  function move(key: Key, offset: -1 | 1) {
-    const visible = columns.filter((column) => column !== required);
-    const index = visible.indexOf(key), target = index + offset;
-    if (index < 0 || target < 0 || target >= visible.length) return;
-    [visible[index], visible[target]] = [visible[target], visible[index]];
-    onChange([required, ...visible], false);
-  }
-  return <MenuDialog title="Столбцы" onClose={onClose} footer={<DialogButtons>
-    <Button title="Сбросить" variant="secondary" size="md" onPress={() => onChange(resetColumns, true)} style={styles.flex} />
-    <Button title="Готово" size="md" onPress={onClose} style={styles.flex} />
-  </DialogButtons>}>
-    {keys.map((key) => {
-      const checked = columns.includes(key);
-      const movable = checked && key !== required;
-      return <View key={key} style={styles.columnRow}>
-        <Text style={styles.columnLabel} translate>{label(key)}</Text>
-        {movable ? <>
-          <FastPressable accessibilityRole="button" accessibilityLabel={'Выше: ' + label(key)} hitSlop={4} onPress={() => move(key, -1)}>
-            <View style={styles.flipped}><PwaIcon name="chevronDown" size={15} color={colors.textMuted} /></View>
-          </FastPressable>
-          <FastPressable accessibilityRole="button" accessibilityLabel={'Ниже: ' + label(key)} hitSlop={4} onPress={() => move(key, 1)}>
-            <PwaIcon name="chevronDown" size={15} color={colors.textMuted} />
-          </FastPressable>
-        </> : null}
-        <Toggle accessibilityLabel={label(key)} checked={checked} disabled={key === required}
-          onChange={(show) => onChange(keys.filter((column) => column === key ? show : columns.includes(column)), false)} />
-      </View>;
-    })}
-  </MenuDialog>;
+  return <ReorderableColumnMenu columns={columns} available={available} defaults={resetColumns} label={label} onChange={onChange}
+    trigger={(open, expanded) => <ToolIconButton icon="columns" label="Столбцы" active={expanded} onPress={open} />} />;
 }
 
 export function ListLoadError({ error, onRetry, pending }: { error: unknown; onRetry: () => void; pending: boolean }) {
@@ -218,9 +193,6 @@ const styles = StyleSheet.create({
   rowIconActive: { backgroundColor: colors.primarySoft },
   menuItem: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm },
   menuText: { fontSize: 15, color: colors.textPrimary },
-  columnRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  columnLabel: { flex: 1, fontSize: 14, color: colors.textPrimary },
-  flipped: { transform: [{ rotate: '180deg' }] },
   loadError: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md },
   errorText: { fontSize: 14, color: colors.danger },
   link: { fontSize: 14, color: colors.primary },

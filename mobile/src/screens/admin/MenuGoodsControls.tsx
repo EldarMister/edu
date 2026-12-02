@@ -15,7 +15,7 @@ import { shareWorkbook } from '@/services/api/menuWorkspace';
 import type { AdminGood } from '@/services/api/admin';
 import { effectiveMenuTaxId } from './MenuTaxSelect';
 import { WarehouseMultiSelect } from './WarehouseMultiSelect';
-import { ColumnSettingsSheet, ToolIconButton, visibleColumns } from './MenuWorkspaceUi';
+import { ColumnSettingsButton, ToolIconButton, visibleColumns } from './MenuWorkspaceUi';
 
 export const menuGoodsColumns = {
   name: { label: 'Название', width: 250 },
@@ -75,7 +75,6 @@ export function MenuGoodsActions({ filters, sort, columns, saveColumns, ready, c
   ready: boolean; canExport: boolean;
 }) {
   const push = useNotifications((state) => state.push);
-  const [columnsOpen, setColumnsOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   async function exportGoods() {
     if (!canExport || exporting) return;
@@ -85,12 +84,10 @@ export function MenuGoodsActions({ filters, sort, columns, saveColumns, ready, c
     finally { setExporting(false); }
   }
   return <>
-    <ToolIconButton icon="columns" label="Столбцы" active={columnsOpen} onPress={() => setColumnsOpen(true)} />
+    <ColumnSettingsButton columns={columns} available={goodsColumnOptions} resetColumns={goodsDefaults}
+      label={(key) => menuGoodsColumns[key].label} onChange={(selected) => saveColumns(selected)} />
     {canExport ? <ToolIconButton icon="export" label={exporting ? 'Выгрузка…' : 'Экспорт'} loading={exporting}
       disabled={!ready} onPress={() => void exportGoods()} /> : null}
-    {columnsOpen ? <ColumnSettingsSheet columns={columns} available={goodsColumnOptions} resetColumns={goodsDefaults}
-      label={(key) => menuGoodsColumns[key].label} onClose={() => setColumnsOpen(false)}
-      onChange={(selected) => saveColumns(selected)} /> : null}
   </>;
 }
 
