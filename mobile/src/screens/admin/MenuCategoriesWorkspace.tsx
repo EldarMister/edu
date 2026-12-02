@@ -110,7 +110,7 @@ function MenuCategoriesPage({ search, toolbar, clearSearch }: { search: string; 
           <View style={styles.toolbar}>
             <Text style={styles.count}>{categoriesQ.isSuccess ? rows.length : ''}</Text>
             <View style={styles.flex} />
-            {editable ? <ToolTextButton icon="trash" label="Корзина" onPress={() => setEditor('trash')} /> : null}
+            {editable ? <ToolTextButton catalogue icon="trash" label="Корзина" onPress={() => setEditor('trash')} /> : null}
             {editable ? <AddButton accessibilityLabel="Добавить категорию" onPress={() => setEditor('new')} /> : null}
           </View>
         </View>

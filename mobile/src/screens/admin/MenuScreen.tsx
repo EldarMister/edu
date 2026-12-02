@@ -43,6 +43,7 @@ import {
   AddButton, ColumnSettingsButton, DialogButtons, ListLoadError, MenuDialog, PartialCostText, printTableReport, RowActionMenu,
   RowIconButton, ToolIconButton, ToolTextButton, visibleColumns,
 } from './MenuWorkspaceUi';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { resolveApiImage } from './menuImage';
 export type { MenuView } from './menuCatalogue';
 
@@ -210,10 +211,10 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     <View style={styles.particleFrame}>
       <SheetScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={styles.menuCard}>
-          <View style={styles.headerWrap}>
-            <View style={styles.toolbar}>
-              <Text style={styles.count}>{listQ.isSuccess ? rows.length : ''}</Text>
-              <View style={styles.spacer} />
+          {/* PWA MenuPage: the count and the catalogue actions live in the workspace header. */}
+          <WorkspaceHeaderCount count={listQ.isSuccess ? rows.length : undefined} />
+          {!editor ? <WorkspaceHeaderActions>
+            <View style={styles.headerActions}>
               {isGoods ? <MenuGoodsActions filters={filters} sort={sort} columns={columns} saveColumns={saveColumns}
                 ready={goodsQ.isSuccess} canExport={canAction('exportReports')} /> : null}
               {!isGoods ? <ColumnSettingsButton columns={recipeColumns} available={recipeDefaults} resetColumns={recipeDefaults}
@@ -222,14 +223,17 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
               {editable ? <MenuImportButton kind={isGoods ? 'goods' : 'recipe'} /> : null}
               <ToolIconButton icon="adminPrinter" label="Печать" loading={printing} onPress={() => void printList()}
                 disabled={!listQ.isSuccess || !visibleRows.length || (showRecipeCosts && costQuery.isPending)} />
-              {!isGoods && editable ? <ToolTextButton icon="trash" label="Корзина" onPress={() => setEditor({ type: 'recipeTrash' })} /> : null}
+              {!isGoods && editable ? <ToolTextButton catalogue icon="trash" label="Корзина" onPress={() => setEditor({ type: 'recipeTrash' })} /> : null}
               {!isGoods && editable ? <RowActionMenu label="Другие действия" actions={[{ value: 'set', label: 'Добавить сет' }]}
                 onAction={() => setEditor({ type: 'set' })} /> : null}
               {editable ? <AddButton accessibilityLabel={isGoods ? 'Добавить товар' : 'Добавить блюдо'} onPress={() => setEditor({ type: 'entry' })} /> : null}
             </View>
-            <TextInput style={styles.search} placeholder={isGoods ? t('Поиск товаров') : t('Поиск техкарт')} accessibilityLabel={isGoods ? t('Поиск товаров') : t('Поиск техкарт')}
-              placeholderTextColor={colors.textLight} value={filters.search} onChangeText={(search) => updateFilters({ search })} />
+          </WorkspaceHeaderActions> : null}
+          <View style={styles.headerWrap}>
+            {/* PWA poster-toolbar: the 200px search, then the filters, wrapping in one row. */}
             <View style={styles.filterRow}>
+              <TextInput style={[styles.search, styles.searchField]} placeholder={isGoods ? t('Поиск товаров') : t('Поиск техкарт')} accessibilityLabel={isGoods ? t('Поиск товаров') : t('Поиск техкарт')}
+                placeholderTextColor={colors.textLight} value={filters.search} onChangeText={(search) => updateFilters({ search })} />
               <WarehouseMultiSelect label="Категория" options={categoryOptions.map((option) => ({ ...option, translate: false }))}
                 value={filters.categories} onChange={(selected) => updateFilters({ categories: selected })} />
               <WarehouseMultiSelect label="Цех" options={stationOptions}
@@ -595,18 +599,17 @@ function LabeledField({ label, children, style }: { label: string; children: Rea
 
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  spacer: { flex: 1 },
   particleFrame: { flex: 1 },
   listContent: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: 12 },
   pageContent: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
   menuCard: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 16, overflow: 'hidden' },
   headerWrap: { gap: 12, padding: 16, borderBottomWidth: 1, borderColor: colors.border },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  count: { fontSize: 14, color: colors.textMuted },
   inset: { paddingHorizontal: 16 },
   search: { height: 40, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white,
     paddingHorizontal: spacing.md, fontSize: fontSize.sm, color: colors.textPrimary },
   filterRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
+  headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
+  searchField: { width: 200, maxWidth: '100%' },
   tableHead: { flexDirection: 'row', borderBottomWidth: 1, borderColor: colors.border },
   headCell: { paddingHorizontal: 16, paddingVertical: 12, justifyContent: 'center' },
   heading: { fontSize: 12, color: colors.textMuted },

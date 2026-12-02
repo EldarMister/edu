@@ -60,7 +60,9 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
 }) {
   const { canAction } = usePermissions();
   const palette = useThemeColors();
-  const wide = useWindowDimensions().width >= 768;
+  const screenWidth = useWindowDimensions().width;
+  const wide = screenWidth >= 768;
+  const phone = screenWidth < 640;
   const [search, setSearch] = useState('');
   // PWA balances: one or several warehouses; a single choice keeps the per-warehouse average cost.
   const [selectedWarehouses, setSelectedWarehouses] = useState<string[]>(warehouseId ? [warehouseId] : []);
@@ -152,7 +154,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
             {wide && visibleColumns.map(({ value: column, width }) => {
               const numeric = valueColumns.includes(column);
               return <Text key={column} numberOfLines={1} translate={column === 'kind' || values[column] === 'Не рассчитана' || column === 'stock' && virtual}
-                style={[numeric ? [styles.value, styles.valueCell] : [styles.muted, styles.cell], { width }, column === 'stock' && item.isLow && styles.low]}>
+                style={[numeric ? [styles.value, styles.valueCell] : [styles.muted, styles.cell], { width }]}>
                 {values[column]}
               </Text>;
             })}
@@ -160,7 +162,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
           {/* PWA IngredientsTab compact card: every visible column after the name, in the chosen order. */}
           {!wide && visibleColumns.length > 0 && <View style={styles.metrics}>
             {visibleColumns.map(({ value, label }) => (
-              <Metric key={value} label={label} value={values[value]} warning={value === 'stock' && item.isLow}
+              <Metric key={value} label={label} value={values[value]}
                 translateValue={value === 'kind' || values[value] === 'Не рассчитана' || value === 'stock' && virtual || value === 'warehouse' && !warehouse} />
             ))}
           </View>}
@@ -191,12 +193,8 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
       {canExport ? <WarehouseWorkbook iconOnly url={`/admin/warehouse/ingredients/export.xlsx?${params}`}
         filename="Остатки.xlsx" disabled={!query.isSuccess} /> : null}
     </WorkspaceHeaderActions>
-    <View style={styles.toolbar}>
-      <View style={styles.search}>
-        <PwaIcon name="search" size={15} color={colors.textMuted} />
-        <TextInput accessibilityLabel="Поиск позиции" placeholder="Поиск..." style={styles.searchInput}
-          value={search} maxLength={160} onChangeText={changeFilter(setSearch)} />
-      </View>
+    {/* PWA IngredientsTab poster-toolbar: filters, then the search, then «Сбросить всё» in one wrapping row. */}
+    <View style={[styles.toolbar, phone && styles.toolbarPhone]}>
       <View style={styles.filters}>
         <WarehouseFilters view="balances" filters={[
           { key: 'warehouse', label: 'Склад', defaultVisible: true,
@@ -217,6 +215,11 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
           { key: 'stock', label: 'Остаток', clear: stockFilter ? () => changeFilter(setStockFilter)('') : undefined,
             control: <Select title="Остатки" value={stockFilter} options={STOCK} onChange={changeFilter(setStockFilter)} style={styles.filter} /> },
         ]} />
+      </View>
+      <View style={[styles.search, phone && styles.searchPhone]}>
+        <PwaIcon name="search" size={15} color={colors.textMuted} />
+        <TextInput accessibilityLabel="Поиск позиции" placeholder="Поиск..." style={styles.searchInput}
+          value={search} maxLength={160} onChangeText={changeFilter(setSearch)} />
       </View>
       {filtered ? <FastPressable accessibilityRole="button" style={styles.reset} onPress={() => {
         setSearch(''); setKinds([]); setSelectedCategories([]); setStockFilter(''); setUnit(''); setSelectedWarehouses([]); onResetWarehouse(); setPage(1); setExpandedId(null);
@@ -327,8 +330,11 @@ function Supplies({ item, warehouseId, warehouseIds, wide, onOpen }: {
 
 const styles = StyleSheet.create({
   surface: { padding: 0, borderRadius: radius.lg, backgroundColor: colors.card, overflow: 'hidden' },
-  toolbar: { padding: spacing.md, gap: spacing.sm },
-  search: { minHeight: 36, borderWidth: 1, borderColor: colors.border, borderRadius: 20, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  toolbar: { padding: 16, gap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  // PWA poster-workspace.css: up to 639px the toolbar pads 12 and the search takes the whole row.
+  toolbarPhone: { padding: 12 },
+  searchPhone: { width: '100%' },
+  search: { width: 200, maxWidth: '100%', minHeight: 36, borderWidth: 1, borderColor: colors.border, borderRadius: 20, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
   searchInput: { flex: 1, fontSize: 14, color: colors.textPrimary, paddingVertical: 4 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   filter: { height: 36, borderRadius: radius.sm, paddingHorizontal: 9 },

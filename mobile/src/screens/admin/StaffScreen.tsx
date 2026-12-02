@@ -155,9 +155,9 @@ export function StaffScreen({ initialTab = 'current' }: {
           || (looksLikePhone && (member?.phone ?? '').replace(/[^\d]/g, '').includes(phoneQuery)));
     })
     .sort((a, b) => Number(b.role === 'WAITER') - Number(a.role === 'WAITER') || a.name.localeCompare(b.name, 'ru'));
-  const columns = [{ key: 'chevron', label: '', width: 36 }, { key: 'name', label: 'Сотрудник / Должность', width: 220 },
-    ...(showShift ? [{ key: 'shift', label: 'Смена', width: 190 }] : []),
-    ...(showTurnover ? [{ key: 'turnover', label: 'Оборот', width: 120, right: true }] : []),
+  const columns = [{ key: 'chevron', label: '', width: 36 }, { key: 'name', label: 'Сотрудник / Должность', width: STAFF_WIDTHS.name },
+    ...(showShift ? [{ key: 'shift', label: 'Смена', width: STAFF_WIDTHS.shift }] : []),
+    ...(showTurnover ? [{ key: 'turnover', label: 'Оборот', width: STAFF_WIDTHS.turnover, right: true }] : []),
     { key: 'actions', label: 'Действия', width: 96, right: true }];
   const tableWidth = Math.max(columns.reduce((total, column) => total + column.width, 0), width - 2 * spacing.lg - 2);
   const editorMember = editor?.id ? memberById.get(editor.id) : undefined;
@@ -227,7 +227,9 @@ export function StaffScreen({ initialTab = 'current' }: {
         {tab === 'current' ? <AnchoredSelectScope>
           <View style={styles.staffToolbar}>
             <View style={styles.staffFilters}>
-              <WarehouseDirectorySearch label="Поиск сотрудников" placeholder="Поиск сотрудников" value={search} onChange={setSearch} />
+              <View style={styles.searchField}>
+                <WarehouseDirectorySearch label="Поиск сотрудников" placeholder="Поиск сотрудников" value={search} onChange={setSearch} />
+              </View>
               <Select value={position} options={positions} onChange={setPosition} title="Должность" placeholder="Должность" searchable style={styles.filterField} />
               <Select value={status} options={STATUS_OPTIONS} onChange={setStatus} title="Статус сотрудника" placeholder="Статус" style={styles.filterField} />
             </View>
@@ -258,7 +260,7 @@ export function StaffScreen({ initialTab = 'current' }: {
                   const report = reportById.get(id);
                   const canEdit = !!member && canEditMember(member);
                   return <ShiftRow key={id} rowRef={(view) => particles.register(id, view)} name={name}
-                    nameWidth={220 + tableWidth - columns.reduce((total, item) => total + item.width, 0)}
+                    nameWidth={STAFF_WIDTHS.name + tableWidth - columns.reduce((total, item) => total + item.width, 0)}
                     report={report} positionName={positionName(member, role)} inactive={member?.isActive === false}
                     showShift={showShift} showTurnover={showTurnover} openLabel={openLabel}
                     open={expanded === id} onToggle={() => setExpanded((current) => (current === id ? null : id))}
@@ -698,8 +700,8 @@ function ShiftRow({
           <Text style={styles.staffName} numberOfLines={1}>{name}</Text>
           <Text style={styles.staffRole} numberOfLines={1}>{positionName}{inactive ? ` · ${t('Неактивен')}` : ''}</Text>
         </View>
-        {showShift ? <Text style={[styles.staffCellText, { width: 190 }]}>{report ? shiftLabel(report, openLabel) : '—'}</Text> : null}
-        {showTurnover ? <Text style={[styles.staffCellText, styles.staffCellStrong, { width: 120, textAlign: 'right' }]}>
+        {showShift ? <Text style={[styles.staffCellText, { width: STAFF_WIDTHS.shift }]}>{report ? shiftLabel(report, openLabel) : '—'}</Text> : null}
+        {showTurnover ? <Text style={[styles.staffCellText, styles.staffCellStrong, { width: STAFF_WIDTHS.turnover, textAlign: 'right' }]}>
           {waiterReport ? money(waiterReport.turnover) : '—'}
         </Text> : null}
         <View style={[styles.actions, { width: 96, justifyContent: 'flex-end', paddingHorizontal: 12 }]}>
@@ -998,16 +1000,20 @@ function EditorField({ label, children }: { label: string; children: React.React
   );
 }
 
+/** One set of widths for the staff table header, rows and total width (PWA sizes them to content, min 520). */
+const STAFF_WIDTHS = { name: 160, shift: 160, turnover: 110 };
+
 const styles = StyleSheet.create({
   particleFrame: { flex: 1 },
   tableError: { paddingHorizontal: spacing.lg, paddingVertical: 10, fontSize: fontSize.sm, color: colors.danger },
   deleteText: { fontSize: fontSize.sm, color: colors.textSecondary },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
-  staffToolbar: { gap: 12 },
+  staffToolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
+  searchField: { width: 200, maxWidth: '100%' },
   staffFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   filterField: { minWidth: 140 },
   deleteActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
-  staffToolbarActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
+  staffToolbarActions: { marginLeft: 'auto', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   toolbarLabel: { fontSize: 14, color: colors.textSecondary },
   toolbarButton: { height: 36, borderRadius: 8, paddingHorizontal: 12 },
   staffTableCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.white, overflow: 'hidden' },
