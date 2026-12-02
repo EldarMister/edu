@@ -39,9 +39,11 @@ export function TaxesScreen() {
   const [rate, setRate] = React.useState('');
   const [rateOpen, setRateOpen] = React.useState(false);
   const [sort, setSort] = React.useState<'asc' | 'desc'>('asc');
-  // Earlier builds saved only the optional keys; visibleWarehouseColumns puts «Название» back in front.
-  const [savedColumns, saveColumns] = useColumnPreference('settings-taxes', [] as string[]);
-  const columnKeys = visibleWarehouseColumns(savedColumns as TaxColumn[], defaultColumns);
+  // The whole set is stored, «Название» included. Earlier builds stored only the optional keys (`[]` meant
+  // «Название» alone), so a list without «Название» is read in that format.
+  const [savedColumns, saveColumns] = useColumnPreference<string>('settings-taxes', defaultColumns);
+  const columnKeys = visibleWarehouseColumns((savedColumns.includes('name') ? savedColumns : ['name', ...savedColumns]) as TaxColumn[],
+    defaultColumns);
   // PWA useEditorRoute: the editor is addressed by tax id ('new' adds a tax).
   const [editor, setEditor] = React.useState<string | null>(null);
   const [toDelete, setToDelete] = React.useState<MenuTax | null>(null);
@@ -94,7 +96,7 @@ export function TaxesScreen() {
       <WorkspaceHeaderCount count={list.isSuccess ? visible.length : undefined} />
       <WorkspaceHeaderActions>
         <ReorderableColumnMenu columns={columnKeys} available={defaultColumns} defaults={defaultColumns} label={(key) => labels[key]}
-          onChange={(selection) => saveColumns(selection.join(',') === defaultColumns.join(',') ? [] : selection)} />
+          onChange={(selection) => saveColumns(selection)} />
         {canAction('exportReports') ? <ToolButton icon={<PwaIcon name="export" size={20} color={colors.primary} />}
           label={exporting ? 'Выгрузка…' : 'Экспорт'} disabled={exporting || !visible.length} onPress={() => void exportTable()} /> : null}
         <ToolButton icon={<PwaIcon name="adminPrinter" size={20} color={colors.primary} />} label="Печать" disabled={!visible.length}
