@@ -36,6 +36,7 @@ import { isAxiosError } from 'axios';
 import type { Order } from '@/types';
 import { InsufficientPermissionsSheet } from './InsufficientPermissionsSheet';
 import { canWaiterCancelOrder, orderLocation } from './orderRules';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { useT } from '@/lib/i18n';
 import { tableLabel } from '@/utils/floorPlan';
 
@@ -274,17 +275,19 @@ export function OrdersScreen() {
           <OrdersRegister scope="terminal" />
         ) : (
           <>
-            {canCreateDelivery ? <View style={styles.typeFilters} accessibilityLabel="Тип заказа">
-              {[{ value: 'all', label: 'Все' } as const, ...TERMINAL_ORDER_TYPES].map(({ value, label }) => {
-                const active = typeFilter === value;
-                return (
-                  <FastPressable key={value} accessibilityRole="button" accessibilityState={{ selected: active }}
-                    onPress={() => setTypeFilter(value)} style={[styles.typeFilter, active && styles.typeFilterActive]}>
-                    <Text style={[styles.typeFilterText, active && styles.typeFilterTextActive]} translate>{label}</Text>
-                  </FastPressable>
-                );
-              })}
-            </View> : null}
+            {/* The order-type filter slides and can be dragged, like the order and radio channel tabs. */}
+            {canCreateDelivery ? <SlidingTabs
+              label="Тип заказа"
+              items={[{ value: 'all', label: 'Все' } as const, ...TERMINAL_ORDER_TYPES].map(({ value, label }) => ({ key: value, label }))}
+              value={typeFilter}
+              onChange={setTypeFilter}
+              pressed
+              draggable
+              style={styles.typeFilters}
+              pillStyle={styles.typeFilterPill}
+              itemStyle={(active) => [styles.typeFilter, active && styles.typeFilterActive]}
+              textStyle={(active) => [styles.typeFilterText, active && styles.typeFilterTextActive]}
+            /> : null}
             {orders.isLoading ? (
               <Loading />
             ) : sorted.length === 0 ? (
@@ -556,10 +559,11 @@ function canAttemptCancel(order: Order) {
 const styles = StyleSheet.create({
   typeFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: 6, marginBottom: spacing.md },
   typeFilter: {
-    borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white,
+    borderRadius: 8, borderWidth: 1, borderColor: colors.border,
     paddingHorizontal: 14, paddingVertical: 8,
   },
-  typeFilterActive: { borderColor: 'transparent', backgroundColor: colors.primary },
+  typeFilterActive: { borderColor: 'transparent', backgroundColor: 'transparent' },
+  typeFilterPill: { borderRadius: 8, backgroundColor: colors.primary },
   typeFilterText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
   typeFilterTextActive: { color: colors.white },
   safe: { flex: 1, backgroundColor: colors.white },

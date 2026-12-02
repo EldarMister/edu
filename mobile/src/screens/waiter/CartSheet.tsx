@@ -1,6 +1,7 @@
 import { View } from '@/components/themed';
 import React from 'react';
-import { Animated, Easing, StyleSheet } from 'react-native';
+import { Animated, Easing, StyleSheet, useWindowDimensions } from 'react-native';
+import { tabletContentWidth } from '@/lib/layout';
 import { Text, TextInput } from '@/components/typography';
 import { useIsFocused } from '@react-navigation/native';
 import { Button, RoundBtn } from '@/components/ui';
@@ -43,6 +44,7 @@ export function CartSheet({
   embedded?: boolean;
 }) {
   const t = useT();
+  const panelPadding = useWindowDimensions().width >= tabletContentWidth ? 12 : 8;
   const focused = useIsFocused();
   const {
     lines,
@@ -249,7 +251,8 @@ export function CartSheet({
       ) : null}
   </>);
 
-  if (embedded) return <View style={styles.embedded}>
+  // PWA Panel: p-2 on tablets, xl:p-3 (12) from 1280 px, the same for all three terminal panels.
+  if (embedded) return <View style={[styles.embedded, { padding: panelPadding }]}>
     {header}
     {body}
     {footer}
@@ -327,7 +330,7 @@ const styles = StyleSheet.create({
   setToggle: { color: colors.primary },
   removedComponent: { color: colors.textLight, textDecorationLine: 'line-through' },
   lines: { flexShrink: 1, minHeight: 0 },
-  embedded: { flex: 1, minHeight: 0, paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
+  embedded: { flex: 1, minHeight: 0 },
   embeddedLines: { flex: 1, minHeight: 0 },
   footer: { borderTopWidth: 0, paddingTop: spacing.md },
   footerContent: { gap: 0 },
