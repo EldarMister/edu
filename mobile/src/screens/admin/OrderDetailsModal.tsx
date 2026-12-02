@@ -84,7 +84,7 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
     && !['paid', 'cancelled', 'rejected'].includes(order.status);
   async function confirmItemCancellation(reason: string) {
     if (!cancelItem || !order) return;
-    try { const updated = await cancel.mutateAsync({ orderId: order.id, itemId: cancelItem.id, reason }); onOrderChange?.(updated); setCancelItem(null); push({ message: 'Блюдо отменено', type: 'success', at: new Date().toISOString() }); }
+    try { const updated = await cancel.mutateAsync({ orderId: order.id, itemId: cancelItem.id, reason }); onOrderChange?.(updated); setCancelItem(null); push({ message: 'Блюдо отменено', type: 'danger', at: new Date().toISOString() }); }
     catch (error) { push({ message: apiError(error), type: 'error', at: new Date().toISOString() }); }
   }
 
