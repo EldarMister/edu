@@ -119,9 +119,11 @@ export function WaiterApp() {
   const user = useAuth((s) => s.user);
   const push = useNotifications((s) => s.push);
   const t = useT();
-  const { canAction, canOwnerOperation, effectiveRole } = usePermissions();
-  // Waiters work from the bottom tabs only: no terminal functions (burger) menu.
-  const waiterRole = (effectiveRole ?? user?.role) === 'WAITER';
+  const { canAction, canOwnerOperation } = usePermissions();
+  // A plain waiter works from the bottom tabs only. The terminal always runs as WAITER (workspaceRole), so the
+  // account role and its cashier rights decide: cashiers, admins and owners keep the «Функции» menu.
+  const waiterRole = user?.role === 'WAITER' && !['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts']
+    .some((action) => canAction(action as Parameters<typeof canAction>[0]));
   const canCreateDelivery = canAction('createDeliveryOrders');
   const canTakePayment = canAction('acceptOrderPayments');
   const canPrintReceipts = canAction('printReceipts');
