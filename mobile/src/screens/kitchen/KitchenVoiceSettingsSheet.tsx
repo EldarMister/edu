@@ -87,7 +87,7 @@ export function KitchenSettingsPanel({ voice }: { voice: boolean }) {
     <View style={styles.column}>
       <StaffShiftCard />
       {voice ? <KitchenHandControlCard /> : null}
-      <Card style={styles.settingCard}><ThemeSwitch /></Card>
+      <Card style={StyleSheet.flatten([styles.settingCard, { paddingHorizontal: width >= 640 ? 24 : 16 }])}><ThemeSwitch /></Card>
       <KitchenTapFeedbackSetting />
     </View>
   );
@@ -96,7 +96,7 @@ export function KitchenSettingsPanel({ voice }: { voice: boolean }) {
       {voice ? (
         <View style={[styles.panelInner, wide && styles.panelWide]}>
           <View style={wide ? { flex: 1 } : undefined}>{left}</View>
-          <Card style={StyleSheet.flatten([styles.voiceCard, wide && { flex: 2 }])}>
+          <Card style={StyleSheet.flatten([styles.voiceCard, { paddingHorizontal: width >= 640 ? 24 : 16 }, wide && { flex: 2 }])}>
             <Text style={styles.voiceTitle} translate>Озвучка</Text>
             <VoiceControls settings={settings} patch={(next) => {
               settings.patch(next);
@@ -115,7 +115,9 @@ export function KitchenSettingsPanel({ voice }: { voice: boolean }) {
 }
 
 function KitchenHandControlCard() {
-  return <Card style={styles.settingCard}><KitchenHandControlSetting bare /></Card>;
+  // PWA KitchenVoiceSettings cards: px-4 sm:px-6.
+  const { width } = useWindowDimensions();
+  return <Card style={StyleSheet.flatten([styles.settingCard, { paddingHorizontal: width >= 640 ? 24 : 16 }])}><KitchenHandControlSetting bare /></Card>;
 }
 
 function useVoiceTest(getPreviewSettings: () => KitchenVoiceSettings, waiter: boolean) {
@@ -151,7 +153,7 @@ function VoicePreview({ getPreviewSettings, waiter = false, test: external }: {
   const { testing, testMessage, test } = external ?? own;
   return (
     <View>
-      <Button title={testing ? 'Тестируем...' : 'Тестировать'} fontWeight="600" disabled={testing} onPress={() => void test()} style={{ height: 44 }} />
+      <Button title={testing ? 'Тестируем...' : 'Тестировать'} fontWeight="600" disabled={testing} onPress={() => void test()} size="md" style={{ borderRadius: 8, paddingHorizontal: 12 }} />
       {testMessage ? (
         <Text style={[styles.testMessage, { color: testMessage.includes('Не удалось') ? colors.danger : colors.success }]} translate>
           {testMessage}
@@ -401,7 +403,7 @@ const styles = StyleSheet.create({
   column: { gap: spacing.lg },
   settingCard: { paddingVertical: spacing.md },
   voiceCard: { paddingVertical: spacing.lg },
-  voiceTitle: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
+  voiceTitle: { fontSize: 16, lineHeight: 24, fontWeight: '600', color: colors.textPrimary },
   section: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.lg, marginTop: spacing.lg },
   sectionTitle: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary, marginBottom: spacing.md },
   speakerGrid: { gap: 6 },
@@ -410,7 +412,6 @@ const styles = StyleSheet.create({
   speakerRow: {
     flex: 1,
     minWidth: 0,
-    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -424,7 +425,7 @@ const styles = StyleSheet.create({
   speakerName: { flexShrink: 1, fontSize: fontSize.base, fontWeight: '500', color: colors.textSecondary },
   toggleGrid: { flexDirection: 'row', columnGap: 32 },
   toggleCell: { flex: 1 },
-  settingRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.lg, paddingVertical: spacing.sm },
+  settingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.lg, paddingVertical: spacing.sm },
   settingLabel: { flex: 1, fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   sliderWrap: { paddingHorizontal: 10 },
   sliderTrack: { height: 28, justifyContent: 'center' },
@@ -450,8 +451,10 @@ const styles = StyleSheet.create({
   },
   bubble: { position: 'absolute', bottom: 30, minWidth: 40, alignItems: 'center', borderRadius: 999, backgroundColor: colors.primary, paddingHorizontal: 8, paddingVertical: 2, elevation: 4, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
   bubbleText: { fontSize: 11, fontWeight: '600', color: colors.white },
-  sliderLabels: { position: 'relative', marginTop: spacing.sm, height: 44 },
-  sliderLabelHit: { position: 'absolute', width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  // PWA: the stop labels sit in an mt-2 h-4 row. The row keeps that footprint (8 above, 16 tall) through negative
+  // margins but is 44 tall, so each label keeps a 44×44 touch target centred on its text.
+  sliderLabels: { position: 'relative', marginTop: spacing.sm - 14, marginBottom: -14, height: 44 },
+  sliderLabelHit: { position: 'absolute', width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   sliderLabel: { fontSize: fontSize.xs, fontWeight: '600', color: colors.textMuted },
   sliderLabelActive: { color: colors.primary, transform: [{ scale: 1.15 }] },
   testMessage: { marginTop: spacing.sm, fontSize: fontSize.xs, textAlign: 'center' },
