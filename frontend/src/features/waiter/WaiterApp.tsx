@@ -119,9 +119,11 @@ export function WaiterApp() {
   const user = useAuth((s) => s.user);
   const push = useNotifications((s) => s.push);
   const t = useT();
-  const { canAction, canOwnerOperation, effectiveRole } = usePermissions();
-  // Waiters work from the bottom tabs only: no terminal functions (burger) menu.
-  const waiterRole = (effectiveRole ?? user?.role) === 'WAITER';
+  const { canAction, canOwnerOperation } = usePermissions();
+  // A plain waiter works from the bottom tabs only. The terminal always runs as WAITER (workspaceRole), so the
+  // account role and its cashier rights decide: cashiers, admins and owners keep the «Функции» menu.
+  const waiterRole = user?.role === 'WAITER' && !['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts']
+    .some((action) => canAction(action as Parameters<typeof canAction>[0]));
   const canCreateDelivery = canAction('createDeliveryOrders');
   const canTakePayment = canAction('acceptOrderPayments');
   const canPrintReceipts = canAction('printReceipts');
@@ -255,6 +257,12 @@ export function WaiterApp() {
     : deliveryCart?.orderId ? orders.find((order) => order.id === deliveryCart.orderId) : undefined;
   const canUseMenu = !!(selectedTable || (newDelivery ? canCreateDelivery : deliveryCart && activeOrder));
   const editing = !!editingOrderId && !!activeOrder && activeOrder.id === editingOrderId;
+  // Sent order items (orderItemId) belong to an open edit only. A table draft that still holds them after the
+  // edit ended (another table or order was picked) drops them, so they are never sent again as additions.
+  const staleEditLines = !editing && (!editingOrderId || !!activeOrder) && cart.lines.some((line) => line.orderItemId);
+  useEffect(() => {
+    if (staleEditLines) cart.replaceLines(cart.lines.filter((line) => !line.orderItemId), cart.comment);
+  }, [staleEditLines, cart]);
   const roundCart = activeOrder ? editing && activeOrder.roundOrderTotal : settings.data?.roundOrderTotal;
   const viewingOrder = viewingOrderId ? orders.find((o) => o.id === viewingOrderId) : undefined;
   const displayedOrder = viewingOrder ?? activeOrder;
@@ -387,7 +395,8 @@ export function WaiterApp() {
       });
       return;
     }
-    if (cart.lines.length === 0) {
+    // An order edit stays with its table: it is not a draft to move, and returning restores «Отмена».
+    if (cart.lines.length === 0 || editing) {
       cart.selectTable(tableId);
     } else {
       // В корзине уже есть блюда — спрашиваем про перенос на другой стол.
@@ -863,7 +872,9 @@ export function WaiterApp() {
   }
 
   async function submitCart() {
-    if (!canUseMenu || !cart.lines.length || create.isPending || addItems.isPending) return;
+    // Items of an existing order are changed only through the edit; they are never sent as new lines.
+    const lines = cart.lines.filter((line) => !line.orderItemId);
+    if (!canUseMenu || !lines.length || create.isPending || addItems.isPending) return;
     if (!canWork) {
       push({ message: t('Сначала начните смену в профиле.'), type: 'error', at: new Date().toISOString() });
       return;
@@ -875,7 +886,7 @@ export function WaiterApp() {
         await addItems.mutateAsync({
           orderId: activeOrder.id,
           idempotencyKey: addItemsIdemKey,
-          lines: cart.lines,
+          lines,
         });
         cart.clear();
         setAddItemsIdemKey(clientId());
@@ -890,7 +901,7 @@ export function WaiterApp() {
           ...destination,
           comment: newDelivery || cart.commentOpen ? cart.comment : '',
           idempotencyKey: newDelivery ? deliveryIdemKey : idemKey,
-          lines: cart.lines,
+          lines,
         });
         cart.clear();
         if (newDelivery) {

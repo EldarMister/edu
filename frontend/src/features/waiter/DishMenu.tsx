@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Category, CartSetComponent, Dish, DishVariant } from '@/types';
 import { money, dishUnitPrice, minDishUnitPrice, variantNamesLine } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { resolveApiImage } from '@/lib/image';
 import { menuCategoryScope } from '@/lib/menu-category-scope';
 import { SetPickerSheet, SetConfigSheet, defaultSetComponents } from './SetSheets';
@@ -82,24 +83,30 @@ export function DishMenu({
       </div>
 
       {/* Категории */}
-      <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto">
-        <CatTab active={activeCat === 'all'} onClick={() => setActiveCat('all')}>
-          {t('Все')}
-        </CatTab>
-        {categories.map((c) => {
-          const isSetsCat = setsCategoryIds.has(c.id);
-          return (
-            <CatTab
-              key={c.id}
-              active={!isSetsCat && activeCat === c.id}
-              disabled={isSetsCat && disabled}
-              onClick={() => (isSetsCat ? setSetPickerOpen(true) : setActiveCat(c.id))}
-            >
-              {c.imageUrl && <img src={resolveApiImage(c.imageUrl) ?? undefined} loading="lazy" alt="" className="mr-1.5 inline-block h-6 w-6 rounded object-cover" />}
-              {c.pathLabel || c.name}
-            </CatTab>
-          );
-        })}
+      {/* The selected category slides like the radio channels (SlidingTabs). The row scrolls sideways, so the
+          pill is not draggable here: a drag would block that scroll on touch screens. */}
+      <div className="no-scrollbar mb-3 overflow-x-auto">
+        <SlidingTabs
+          label={t('Категории')}
+          items={[
+            { key: 'all', label: t('Все') },
+            ...categories.map((c) => ({
+              key: c.id,
+              label: c.pathLabel || c.name,
+              icon: c.imageUrl ? <img src={resolveApiImage(c.imageUrl) ?? undefined} loading="lazy" alt="" className="inline-block h-6 w-6 rounded object-cover" /> : undefined,
+            })),
+          ]}
+          value={setsCategoryIds.has(activeCat) ? null : activeCat}
+          onChange={(key) => {
+            if (!setsCategoryIds.has(key)) setActiveCat(key);
+            else if (!disabled) setSetPickerOpen(true);
+          }}
+          pressed
+          className="flex w-max gap-2"
+          pillClassName="rounded-lg bg-primary"
+          itemClassName={(active) => `inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium motion-safe:transition-colors ${
+            active ? 'border-transparent text-white' : 'border-border text-text-secondary hover:bg-background'}`}
+        />
       </div>
 
       {/* Блюда */}
@@ -240,29 +247,5 @@ export function DishMenu({
       />
 
     </div>
-  );
-}
-
-function CatTab({
-  active,
-  onClick,
-  disabled,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  disabled?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={`shrink-0 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
-        active ? 'bg-primary text-white' : 'bg-white text-text-secondary border border-border hover:bg-background'
-      }`}
-    >
-      {children}
-    </button>
   );
 }
