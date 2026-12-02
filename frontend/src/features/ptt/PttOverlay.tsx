@@ -227,6 +227,7 @@ function RadioChannelTabs({
         value={channel}
         onChange={onChange}
         pressed
+        draggable
         className="flex w-max gap-2"
         pillClassName="rounded-full bg-primary"
         itemClassName={(active) => `shrink-0 rounded-full border px-4 py-2 text-sm font-medium motion-safe:transition-colors ${active ? 'border-transparent text-white' : 'border-border text-text-secondary hover:text-text-primary'}`}
