@@ -115,7 +115,7 @@ export function CashShiftsPage() {
         </div>}
         {!current && !shifts.data.enabled && <div className="cash-shift-history-notice print:hidden">
           <p className="text-sm text-text-secondary">Кассовые смены выключены. Продажи доступны без открытия смены.</p>
-          {isOwner && <Link className="text-sm text-primary hover:underline" to="?section=settings#cash-shift-settings">Включить в настройках</Link>}
+          {isOwner && <Link className="text-sm text-primary hover:underline" to="?section=settings&view=payments#cash-shift-settings">Включить в настройках</Link>}
         </div>}
         {printBlocked && <p role="alert" className="text-danger">Разрешите всплывающие окна и повторите печать.</p>}
         <FinanceTable headers={columns} amounts={[0, 3, 4, 5, 6]}

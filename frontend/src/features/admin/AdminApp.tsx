@@ -55,9 +55,11 @@ import { useWarehouseLocations } from './pages/warehouse/api';
 import { useWorkspaceScroll } from './pages/warehouse/workspace-route';
 import { StationsPage } from './pages/StationsPage';
 import { WorkspaceHeaderProvider, WorkspaceTitleSlot, WorkspaceActionsSlot } from './pages/WorkspaceHeader';
-import { SettingsPage } from '../settings/SettingsPage';
+import { GeneralSettingsPage } from '../settings/GeneralSettingsPage';
+import { PaymentSettingsPage } from '../settings/PaymentSettingsPage';
+import { OrderSettingsPage } from '../settings/OrderSettingsPage';
 import { ReceiptSettingsPage } from '../settings/ReceiptSettingsPage';
-import { FiscalSettingsPage } from '../settings/FiscalSettingsPage';
+import { WarehouseSettingsPage } from './pages/warehouse/WarehouseSettingsPanels';
 import { TaxesPage, TaxReportPage } from '../settings/TaxPages';
 import { taxReportKey } from '../settings/taxes-api';
 import './pages/warehouse/poster-workspace.css';
@@ -132,11 +134,14 @@ function receiptRequestVoice(request: ReceiptPrintRequest): string {
     `${delivery ? '' : 'Официант '}${request.waiterName} отправил заявку на печать ${documentName}. ${place}.`
   );
 }
-const SETTINGS_NAV = [
-  { key: 'general', label: 'Общие' },
-  { key: 'receipt', label: 'Чек' },
-  { key: 'fiscal', label: 'ККМ' },
+// Settings follow the Poster sections; title is the page heading when it differs from the menu label.
+const SETTINGS_NAV: { key: string; label: string; title?: string }[] = [
+  { key: 'general', label: 'Общие', title: 'Настройки компании' },
+  { key: 'payments', label: 'Оплата и касса' },
+  { key: 'orders', label: 'Заказы' },
+  { key: 'receipt', label: 'Чек и ККМ' },
   { key: 'taxes', label: 'Налоги' },
+  { key: 'warehouse', label: 'Склад', title: 'Складской учёт' },
 ];
 
 type Section =
@@ -265,9 +270,13 @@ export function AdminApp() {
   const financeView = financeNav.find(({ key }) => key === route.get('view'))?.key ?? financeNav[0]?.key;
   const staffView = personnelNav.find(({ key }) => key === route.get('view'))?.key ?? 'employees';
   const staffTab = route.get('view') === 'waiter-report' ? 'waiter-orders' : 'employees';
-  const settingsTab = SETTINGS_NAV.find(({ key }) => key === route.get('view')) ?? SETTINGS_NAV[0];
+  const settingsNav = SETTINGS_NAV.filter(({ key }) => key !== 'warehouse'
+    || (can('sections.warehouse') && can('actions.warehouseSettings')));
+  // The former «ККМ» page is now part of «Чек и ККМ».
+  const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
+  const settingsTab = settingsNav.find(({ key }) => key === requestedSettings) ?? settingsNav[0];
   const settingsView = settingsTab.key;
-  const posterWorkspace = ['menu', 'warehouse', 'finance', 'staff'].includes(section) || (section === 'settings' && settingsView === 'taxes');
+  const posterWorkspace = ['menu', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
     if (section === 'stats') {
@@ -459,7 +468,7 @@ export function AdminApp() {
           : section === 'staff' ? personnelNav.find(({ key }) => key === staffView)?.label
             : section === 'requests' ? requestsView?.label
             : section === 'tables' && route.get('view') !== 'list' ? 'Редактор столов'
-              : section === 'settings' ? settingsView === 'general' ? 'Общие настройки' : settingsTab.label : undefined;
+              : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(currentViewLabel ?? current.label) : '';
   const scrollOrdersHeader = !profileOpen && section === 'orders' && canSection('orders');
   useEffect(() => {
@@ -513,7 +522,7 @@ export function AdminApp() {
                 ? MENU_NAV.filter((item) => !['preparations', 'ingredients'].includes(item.key) || canSection('warehouse'))
                 : s.key === 'stats' ? STATISTICS_NAV
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav
-                    : s.key === 'requests' ? requestsNav : s.key === 'settings' ? SETTINGS_NAV : [];
+                    : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : [];
           const currentView = s.key === 'warehouse' ? warehouseView
             : s.key === 'menu' ? menuView : s.key === 'stats' ? statsGroup.key
               : s.key === 'finance' ? financeView : s.key === 'settings' ? settingsView : s.key === 'requests' ? requestsView?.key : staffView;
@@ -745,10 +754,12 @@ export function AdminApp() {
               </>}
               {section === 'audit' && canSection('journal') && <AuditPage />}
               {section === 'settings' && canSection('settings') && <>
-                {settingsView === 'general' && <SettingsPage />}
+                {settingsView === 'general' && <GeneralSettingsPage />}
+                {settingsView === 'payments' && <PaymentSettingsPage />}
+                {settingsView === 'orders' && <OrderSettingsPage />}
                 {settingsView === 'receipt' && <ReceiptSettingsPage />}
-                {settingsView === 'fiscal' && <FiscalSettingsPage />}
                 {settingsView === 'taxes' && <TaxesPage />}
+                {settingsView === 'warehouse' && <WarehouseSettingsPage />}
               </>}
             </>
           )}

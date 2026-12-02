@@ -4,12 +4,14 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { readAsDataUrl } from '@/lib/image';
 import { useNotifications } from '@/store/notifications';
-import { IconQr, IconTrash } from '../admin/components/icons';
+import { IconTrash } from '../admin/components/icons';
 import { useUpdateSettings } from './api';
+import { SettingsRow } from './SettingsLayout';
 
 const ACCEPT = 'image/png,image/jpeg,image/webp';
 const MAX_BYTES = 2 * 1024 * 1024; // 2 МБ
 
+/** QR-код для оплаты: сохраняется сразу, без кнопки «Сохранить». */
 export function QrPaymentCard({ qrImageUrl }: { qrImageUrl: string | null }) {
   const t = useT();
   const update = useUpdateSettings();
@@ -62,55 +64,30 @@ export function QrPaymentCard({ qrImageUrl }: { qrImageUrl: string | null }) {
   const hasQr = !!qrImageUrl;
 
   return (
-    <div className="card p-5">
-      <div className="mb-3 flex items-center gap-2">
-        <IconQr className="h-5 w-5 text-text-secondary" />
-        <h3 className="text-[15px] font-semibold text-text-primary">{t('QR-оплата')}</h3>
-        <span
-          className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-medium ${
-            hasQr ? 'bg-success/10 text-success' : 'bg-background text-text-muted'
-          }`}
-        >
-          {hasQr ? t('QR-код загружен') : t('Не загружен')}
-        </span>
+    <SettingsRow label="QR-код" hint={hasQr
+      ? t('Этот QR-код увидят официанты на экране оплаты.')
+      : t('Загрузите QR-код для приёма оплаты. PNG, JPG или WEBP до 2 МБ.')}>
+      <input ref={fileRef} type="file" accept={ACCEPT} className="hidden" aria-label={t('Загрузить QR-код')} onChange={onFile} />
+      <div className="flex flex-wrap items-center gap-4">
+        {hasQr && <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-paper p-1.5">
+          <img src={qrImageUrl} alt="QR" className="h-full w-full object-contain" />
+        </div>}
+        <div className="flex min-w-0 flex-col items-start gap-2">
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+            hasQr ? 'bg-success/10 text-success' : 'bg-background text-text-muted'}`}>
+            {hasQr ? t('QR-код загружен') : t('Не загружен')}
+          </span>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={`${hasQr ? 'btn-secondary' : 'btn-primary'} btn-md`} onClick={pick} disabled={busy}>
+              {busy ? <Spinner /> : t(hasQr ? 'Изменить' : 'Загрузить QR-код')}
+            </button>
+            {hasQr && <button type="button" className="btn-danger btn-md" onClick={onDelete} disabled={busy}>
+              <IconTrash className="h-4 w-4" />
+              {t('Удалить')}
+            </button>}
+          </div>
+        </div>
       </div>
-
-      <input ref={fileRef} type="file" accept={ACCEPT} className="hidden" onChange={onFile} />
-
-      {hasQr ? (
-        <div className="flex items-center gap-4">
-          <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-paper p-1.5">
-            <img src={qrImageUrl} alt="QR" className="h-full w-full object-contain" />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <p className="text-xs text-text-muted">
-              {t('Этот QR-код увидят официанты на экране оплаты.')}
-            </p>
-            <div className="flex gap-2">
-              <button className="btn-secondary btn-md flex-1" onClick={pick} disabled={busy}>
-                {busy ? <Spinner /> : t('Изменить')}
-              </button>
-              <button
-                className="btn-danger btn-md flex-1"
-                onClick={onDelete}
-                disabled={busy}
-              >
-                <IconTrash className="h-4 w-4" />
-                {t('Удалить')}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-xl border border-dashed border-border p-4 text-center">
-          <p className="mb-3 text-xs text-text-muted">
-            {t('Загрузите QR-код для приёма оплаты. PNG, JPG или WEBP до 2 МБ.')}
-          </p>
-          <button className="btn-primary btn-md mx-auto px-5" onClick={pick} disabled={busy}>
-            {busy ? <Spinner /> : t('Загрузить QR-код')}
-          </button>
-        </div>
-      )}
-    </div>
+    </SettingsRow>
   );
 }
