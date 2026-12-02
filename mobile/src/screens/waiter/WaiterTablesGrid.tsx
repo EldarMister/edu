@@ -5,6 +5,7 @@ import { Text } from '@/components/typography';
 import { SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { FloorPlanCanvas } from '@/components/FloorPlanCanvas';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { Loading } from '@/components/ui';
 import { colors, fontSize, softShadow, spacing, waiterLayout } from '@/theme';
 import { TABLE_STATUS } from '@/theme/status';
@@ -118,15 +119,19 @@ export function WaiterTablesGrid({
       {/* Вкладки залов */}
       <SheetScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.hallTabs}
         contentContainerStyle={styles.hallRow} accessibilityLabel="Залы">
-        {halls.map((h) => {
-          const active = h.id === hall?.id;
-          return (
-            <FastPressable key={h.id} accessibilityRole="button" accessibilityState={{ selected: active }}
-              onPress={() => setHallId(h.id)} style={[styles.hallPill, active && styles.hallPillActive]}>
-              <Text style={[styles.hallText, active && styles.hallTextActive]}>{h.name}</Text>
-            </FastPressable>
-          );
-        })}
+        {/* The selected hall slides and can be dragged, like the order and radio channel tabs. */}
+        <SlidingTabs
+          label="Залы"
+          translate={false}
+          items={halls.map((h) => ({ key: h.id, label: h.name }))}
+          value={hall?.id ?? null}
+          onChange={setHallId}
+          pressed
+          draggable
+          pillStyle={styles.hallSlidePill}
+          itemStyle={(active) => [styles.hallPill, styles.hallSlideItem, active && styles.hallSlideItemActive]}
+          textStyle={(active) => [styles.hallText, active && styles.hallTextActive]}
+        />
         {trailingAction}
       </SheetScrollView>
 
@@ -205,6 +210,9 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   hallPillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  hallSlideItem: { backgroundColor: 'transparent' },
+  hallSlideItemActive: { borderColor: 'transparent' },
+  hallSlidePill: { borderRadius: waiterLayout.pillRadius, backgroundColor: colors.primary },
   hallText: { fontSize: fontSize.tab, color: colors.textSecondary, fontWeight: '500' },
   hallTextActive: { color: colors.white },
   disabled: { opacity: 0.5 },
