@@ -35,7 +35,8 @@ const stars = [
   { left: 51, top: 15.3 },
 ];
 
-export function ThemeSwitch() {
+/** PWA ThemeSwitch: only the sidebar profile uses the compact size; other screens show the full 68×37 switch. */
+export function ThemeSwitch({ compact = true }: { compact?: boolean } = {}) {
   const title = useT()('Тема');
   const dark = useTheme((state) => state.theme) === 'dark';
   const setTheme = useTheme((state) => state.setTheme);
@@ -63,8 +64,8 @@ export function ThemeSwitch() {
   return <View style={styles.row}>
     <Text style={styles.title}>{title}</Text>
     <Pressable accessibilityRole="switch" accessibilityLabel={title} accessibilityState={{ checked: dark }}
-      onPress={() => setTheme(dark ? 'light' : 'dark')} style={styles.control}>
-      <Animated.View pointerEvents="none" style={[styles.sky, { backgroundColor: skyColor }]}>
+      onPress={() => setTheme(dark ? 'light' : 'dark')} style={[styles.control, !compact && styles.controlFull]}>
+      <Animated.View pointerEvents="none" style={[styles.sky, !compact && styles.skyFull, { backgroundColor: skyColor }]}>
         {stars.map((star) => <Animated.View key={star.left} style={[styles.star, star, { opacity: night }]} />)}
         <Animated.View style={[styles.orb, { transform: [{ translateX }] }]}>
           <Animated.View style={{ opacity: night }}>
@@ -90,6 +91,8 @@ const styles = StyleSheet.create({
   title: { color: colors.textPrimary, fontSize: 14, fontWeight: '500' },
   control: { width: 52, height: 44, alignItems: 'center', justifyContent: 'center' },
   sky: { width: 68, height: 37.4, borderRadius: 30, overflow: 'hidden', transform: [{ scale: 0.75 }] },
+  controlFull: { width: 68 },
+  skyFull: { transform: [{ scale: 1 }] },
   star: { position: 'absolute', width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#fff' },
   orb: { position: 'absolute', left: 8.5, bottom: 8.5, width: 20.4, height: 20.4 },
   sun: { ...StyleSheet.absoluteFillObject, borderRadius: 10.2, backgroundColor: '#ffcf48' },

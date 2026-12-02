@@ -1,6 +1,6 @@
-import { RefreshControl, ScrollView, View, SafeAreaView } from '@/components/themed';
+import { ActivityIndicator, RefreshControl, ScrollView, View, SafeAreaView } from '@/components/themed';
 import React from 'react';
-import { StyleSheet, useWindowDimensions, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, type StyleProp, type TextInput as NativeTextInput, type TextInputProps, type ViewStyle } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Text, TextInput } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
@@ -12,7 +12,6 @@ import { DateField } from '@/components/DateField';
 import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
-import { parseIsoDate } from '@/utils/calendarDate';
 import { usePlatformAuth } from '@/store/platformAuth';
 import { useNotifications } from '@/store/notifications';
 import {
@@ -20,7 +19,7 @@ import {
   usePlatformLogin, useResumeCafe, useSetStaffActive, useSuspendCafe, useUpdateSubscription,
   type AppHealth, type CleanupScope, type PlatformCafe,
 } from '@/services/api/platform';
-import { colors, fontSize, radius, spacing } from '@/theme';
+import { cardShadow, colors, fontSize, radius, spacing } from '@/theme';
 
 type Tab = 'cafes' | 'monitoring' | 'settings';
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('ru-RU') : '—');
@@ -32,8 +31,13 @@ const notify = (message: string, type: 'success' | 'error' | 'danger') =>
 export function PlatformScreen() {
   const token = usePlatformAuth((state) => state.token);
   const hydrated = usePlatformAuth((state) => state.hydrated);
+  if (hydrated && token) {
+    return <SafeAreaView style={[styles.screen, styles.headerInset]} edges={['top']}>
+      <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}><PlatformDashboard /></SafeAreaView>
+    </SafeAreaView>;
+  }
   return <SafeAreaView style={styles.screen}>
-    {!hydrated ? <Loading /> : token ? <PlatformDashboard /> : <PlatformLogin />}
+    {!hydrated ? <Loading /> : <PlatformLogin />}
   </SafeAreaView>;
 }
 
@@ -42,7 +46,7 @@ function PlatformLogin() {
   const t = useT();
   const login = usePlatformLogin();
   const [form, setForm] = React.useState({ login: '', password: '' });
-  const [focused, setFocused] = React.useState<'login' | 'password' | null>(null);
+  const passwordRef = React.useRef<NativeTextInput>(null);
   const [error, setError] = React.useState<string | null>(null);
   const submit = async () => {
     setError(null);
@@ -61,13 +65,12 @@ function PlatformLogin() {
         <Text style={styles.loginTitle}>EDU POS · Платформа</Text>
         <Text style={styles.loginSubtitle} translate>Панель управления кафе</Text>
         <Text style={styles.label} translate>Логин</Text>
-        <TextInput style={[styles.input, focused === 'login' && styles.inputFocused, { marginBottom: spacing.md }]}
-          accessibilityLabel={t('Логин')} onFocus={() => setFocused('login')} onBlur={() => setFocused(null)}
-          autoFocus autoCapitalize="none" autoComplete="username"
+        <PlatformInput containerStyle={{ marginBottom: spacing.md }} accessibilityLabel={t('Логин')}
+          autoFocus autoCapitalize="none" autoComplete="username" returnKeyType="next" blurOnSubmit={false}
+          onSubmitEditing={() => passwordRef.current?.focus()}
           value={form.login} onChangeText={(value) => setForm((f) => ({ ...f, login: value }))} placeholder="superadmin" />
         <Text style={styles.label} translate>Пароль</Text>
-        <TextInput style={[styles.input, focused === 'password' && styles.inputFocused, { marginBottom: spacing.lg }]}
-          accessibilityLabel={t('Пароль')} onFocus={() => setFocused('password')} onBlur={() => setFocused(null)}
+        <PlatformInput inputRef={passwordRef} containerStyle={{ marginBottom: spacing.lg }} accessibilityLabel={t('Пароль')}
           secureTextEntry autoComplete="current-password"
           value={form.password} onChangeText={(value) => setForm((f) => ({ ...f, password: value }))} placeholder="••••••••"
           onSubmitEditing={() => void submit()} />
@@ -87,7 +90,7 @@ function PlatformDashboard() {
   ];
   return <View style={styles.screen}>
     <View style={styles.header}>
-      <View style={styles.headerLeft}>
+      <View style={[styles.headerLeft, width >= 640 && styles.headerLeftWide]}>
         <Text style={styles.headerTitle}>EDU POS · Платформа</Text>
         <View style={styles.tabs}>
           {tabs.map((item) => <FastPressable key={item.key} onPress={() => setTab(item.key)} accessibilityRole="tab"
@@ -106,7 +109,7 @@ function PlatformDashboard() {
     <ScreenTransition style={styles.screen} transitionKey={tab}>
       {tab === 'cafes' ? <CafesPage /> : tab === 'monitoring' ? <MonitoringPage /> : (
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={[styles.card, { padding: 20 }]} accessibilityLabel="Внешний вид"><ThemeSwitch /></View>
+          <View style={[styles.card, { padding: 20 }]} accessibilityLabel="Внешний вид"><ThemeSwitch compact={false} /></View>
         </ScrollView>
       )}
     </ScreenTransition>
@@ -118,28 +121,30 @@ function CafesPage() {
   const query = useCafes();
   const { width } = useWindowDimensions();
   const [showCreate, setShowCreate] = React.useState(false);
-  if (query.isLoading) return <Loading />;
+  const pull = usePullRefresh();
+  if (query.isLoading) return <PageSpinner />;
   if (query.isError || !query.data) {
     return <View style={styles.content}><View style={styles.errorBox}><Text style={styles.errorText}>{apiError(query.error)}</Text></View></View>;
   }
   const cafes = query.data;
   const twoColumns = width >= 1024;
+  const cellWidth = (Math.min(width, 1024) - 32 - 12) / 2;
   return <View style={styles.screen}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
-      refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
+      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={() => pull.run(() => query.refetch())} />}>
       <View style={styles.rowBetween}>
         <Text style={styles.heading}>{t('Кафе')} · {cafes.length}</Text>
         <Button size="md" title="+ Создать кафе" onPress={() => setShowCreate(true)} />
       </View>
       <View style={[styles.cafeGrid, twoColumns && styles.cafeGridWide]}>
-        {cafes.map((cafe) => <View key={cafe.id} style={twoColumns ? styles.cafeCell : undefined}><CafeCard cafe={cafe} /></View>)}
+        {cafes.map((cafe) => <View key={cafe.id} style={twoColumns ? { width: cellWidth } : undefined}><CafeCard cafe={cafe} fill={twoColumns} /></View>)}
       </View>
     </ScrollView>
     {showCreate ? <CreateCafeModal onClose={() => setShowCreate(false)} /> : null}
   </View>;
 }
 
-function CafeCard({ cafe }: { cafe: PlatformCafe }) {
+function CafeCard({ cafe, fill = false }: { cafe: PlatformCafe; fill?: boolean }) {
   const t = useT();
   const suspend = useSuspendCafe();
   const resume = useResumeCafe();
@@ -148,12 +153,14 @@ function CafeCard({ cafe }: { cafe: PlatformCafe }) {
   const [showSuspend, setShowSuspend] = React.useState(false);
   const [showManage, setShowManage] = React.useState(false);
   const suspended = cafe.status === 'suspended';
-  const dateValid = !date || !!parseIsoDate(date);
+  // PWA DatePicker onValidityChange: a half-typed date disables «Сохранить».
+  const [dateValid, setDateValid] = React.useState(true);
+  const { width } = useWindowDimensions();
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     try { await fn(); notify(ok, 'success'); }
     catch (e) { notify(apiError(e), 'error'); }
   };
-  return <View style={[styles.card, { padding: spacing.lg }]}>
+  return <View style={[styles.card, { padding: spacing.lg }, fill && styles.flex]}>
     <View style={styles.cafeHead}>
       <View style={styles.flexShrink}>
         <Text style={styles.cafeName} numberOfLines={1}>{cafe.name}</Text>
@@ -165,10 +172,12 @@ function CafeCard({ cafe }: { cafe: PlatformCafe }) {
     </View>
     {suspended && cafe.suspendedReason ? <Text style={styles.reason}>{cafe.suspendedReason}</Text> : null}
     <View style={styles.subscriptionRow}>
-      <View style={{ width: 170 }}>
-        <DateField label="Оплачено до" value={date} onChangeText={setDate} />
+      <View style={{ width: 160 }}>
+        <Text style={styles.dateLabel} translate>Оплачено до</Text>
+        <DateField accessibilityLabel={t('Оплачено до')} value={date} onChangeText={setDate} onValidityChange={setDateValid}
+          style={{ height: 36, borderRadius: 12, borderColor: colors.border, ...(width >= 1024 ? { fontSize: 15 } : null) }} />
       </View>
-      <Button size="md" variant="secondary" title="Сохранить" disabled={updateSub.isPending || !dateValid}
+      <Button size="md" variant="secondary" title="Сохранить" style={{ height: 36 }} disabled={updateSub.isPending || !dateValid}
         onPress={() => {
           if (!dateValid || updateSub.isPending) return;
           void act(() => updateSub.mutateAsync({ id: cafe.id, paidUntil: date ? new Date(date).toISOString() : null }), 'Подписка обновлена');
@@ -182,7 +191,7 @@ function CafeCard({ cafe }: { cafe: PlatformCafe }) {
         <Button size="md" title="Возобновить работу" disabled={resume.isPending} onPress={() => void act(() => resume.mutateAsync(cafe.id), 'Кафе возобновлено')} />
       ) : (
         <FastPressable disabled={suspend.isPending} onPress={() => setShowSuspend(true)}
-          style={({ pressed }) => [styles.outlineDanger, pressed && { backgroundColor: colors.dangerSoft }, suspend.isPending && styles.disabled]}>
+          style={({ pressed }) => [styles.outlineDanger, pressed && { backgroundColor: colors.dangerSoft }]}>
           <Text style={styles.outlineDangerText} translate>Приостановить</Text>
         </FastPressable>
       )}
@@ -197,7 +206,7 @@ function CafeCard({ cafe }: { cafe: PlatformCafe }) {
         <Text style={styles.dialogText} translate>Персонал не сможет войти, QR-меню отключится. Возобновить можно в любой момент.</Text>
         <View style={styles.dialogActions}>
           <Button size="md" variant="secondary" title="Отмена" style={styles.flex} onPress={() => setShowSuspend(false)} />
-          <Button size="md" variant="danger" fontWeight="600" title={suspend.isPending ? 'Приостанавливаем…' : 'Приостановить'} style={styles.flex}
+          <Button size="md" variant="danger" fontWeight="600" title={suspend.isPending ? 'Приостанавливаем…' : 'Приостановить'} style={styles.dangerAction}
             disabled={suspend.isPending} onPress={() => void act(() => suspend.mutateAsync({ id: cafe.id }), 'Кафе приостановлено').then(() => setShowSuspend(false))} />
         </View>
       </Dialog>
@@ -226,7 +235,7 @@ function CreateCafeModal({ onClose }: { onClose: () => void }) {
       <LabeledInput label="Название кафе" value={form.cafeName} onChange={(v) => set('cafeName', v)} placeholder="Кафе Бахор" />
       <LabeledInput label="Имя владельца" value={form.ownerName} onChange={(v) => set('ownerName', v)} placeholder="Алишер" />
       <LabeledInput label="Телефон владельца (логин)" value={form.ownerPhone} onChange={(v) => set('ownerPhone', v)} placeholder="+996700123456" phone />
-      <LabeledInput label="Пароль владельца" value={form.ownerPassword} onChange={(v) => set('ownerPassword', v)} placeholder="мин. 4 символа" />
+      <LabeledInput label="Пароль владельца" value={form.ownerPassword} onChange={(v) => set('ownerPassword', v)} placeholder="мин. 4 символа" raw />
     </View>
     {error ? <Text style={[styles.errorText, { marginTop: spacing.md }]}>{error}</Text> : null}
     <View style={styles.dialogActions}>
@@ -244,8 +253,8 @@ const SCOPE_LABEL: Record<CleanupScope, string> = {
 
 function ManageCafeModal({ cafe, onClose }: { cafe: PlatformCafe; onClose: () => void }) {
   const t = useT();
-  return <Dialog onClose={onClose} maxWidth={512} scroll>
-    <View style={styles.rowBetween}>
+  return <Dialog onClose={onClose} maxWidth={512}>
+    <View style={styles.dialogHeader}>
       <Text style={[styles.dialogTitle, styles.flexShrink]}>{t('Управление')} · {cafe.name}</Text>
       <FastPressable onPress={onClose} hitSlop={10} accessibilityLabel="Закрыть"><Text style={styles.closeGlyph}>✕</Text></FastPressable>
     </View>
@@ -297,7 +306,7 @@ function CleanupSection({ cafe }: { cafe: PlatformCafe }) {
         <Text style={styles.dangerSmall} translate>Очистить безвозвратно? Это нельзя отменить.</Text>
         <View style={styles.confirmActions}>
           <SmallButton title="Отмена" onPress={() => setConfirming(false)} />
-          <SmallButton danger title={cleanup.isPending ? 'Очищаем…' : 'Очистить'} disabled={cleanup.isPending} onPress={() => void run()} />
+          <SmallButton danger title={cleanup.isPending ? 'Очищаем…' : 'Очистить'} disabled={cleanup.isPending} disabledOpacity={0.5} onPress={() => void run()} />
         </View>
       </View>
     )}
@@ -315,7 +324,7 @@ function StaffSection({ cafe }: { cafe: PlatformCafe }) {
   };
   return <View style={styles.section}>
     <Text style={styles.sectionTitle} translate>Персонал</Text>
-    {isLoading ? <Loading /> : <View style={{ gap: 6 }}>
+    {isLoading ? <View style={styles.staffSpinner}><ActivityIndicator color={colors.primary} size="small" /></View> : <View style={{ gap: 6 }}>
       {staff?.map((person) => <View key={person.id} style={styles.staffRow}>
         <View style={styles.flex}>
           <Text style={styles.staffName} numberOfLines={1}>
@@ -354,14 +363,15 @@ function DangerZone({ cafe, onDeleted }: { cafe: PlatformCafe; onDeleted: () => 
   return <View style={styles.dangerZone}>
     <Text style={styles.dangerTitle} translate>Опасная зона</Text>
     <Text style={styles.dangerHint} translate>Удаление кафе стирает ВСЕ его данные безвозвратно.</Text>
-    {step === 0 ? <Button size="md" variant="danger" fontWeight="600" title="Удалить кафе" style={{ marginTop: spacing.md }} onPress={() => setStep(1)} /> : null}
+    {step === 0 ? <Button size="md" variant="danger" fontWeight="600" title="Удалить кафе" style={{ marginTop: spacing.md, borderRadius: radius.sm }} onPress={() => setStep(1)} /> : null}
     {step === 1 ? <ConfirmStep text={`${t('Удалить кафе')} «${cafe.name}»? ${t('Все заказы, меню, склад и персонал будут удалены.')}`}
       confirmLabel="Понимаю, далее" onCancel={() => setStep(0)} onConfirm={() => setStep(2)} /> : null}
     {step === 2 ? <ConfirmStep text={`${t('Это действие НЕОБРАТИМО.')} ${t('Данные кафе')} «${cafe.name}» ${t('восстановить будет нельзя.')}`}
       confirmLabel="Да, продолжить" onCancel={() => setStep(0)} onConfirm={() => setStep(3)} /> : null}
     {step === 3 ? <View style={{ marginTop: spacing.md }}>
       <Text style={styles.dangerSmall} translate>Введите название кафе для подтверждения:</Text>
-      <TextInput style={[styles.input, { marginTop: spacing.sm }]} value={typed} onChangeText={setTyped} placeholder={cafe.name} />
+      <PlatformInput containerStyle={{ marginTop: spacing.sm }} value={typed} onChangeText={setTyped} placeholder={cafe.name}
+        autoCapitalize="none" autoCorrect={false} />
       <View style={styles.confirmActions}>
         <SmallButton title="Отмена" onPress={() => { setStep(0); setTyped(''); }} />
         <SmallButton danger title={remove.isPending ? 'Удаляем…' : 'Удалить навсегда'} disabled={typed.trim() !== cafe.name || remove.isPending} onPress={() => void doDelete()} />
@@ -380,9 +390,11 @@ function ConfirmStep({ text, confirmLabel, onCancel, onConfirm }: { text: string
   </View>;
 }
 
-function SmallButton({ title, onPress, danger = false, disabled = false }: { title: string; onPress: () => void; danger?: boolean; disabled?: boolean }) {
+function SmallButton({ title, onPress, danger = false, disabled = false, disabledOpacity = 0.4 }: {
+  title: string; onPress: () => void; danger?: boolean; disabled?: boolean; disabledOpacity?: number;
+}) {
   return <FastPressable disabled={disabled} onPress={onPress} accessibilityRole="button"
-    style={({ pressed }) => [styles.smallButton, danger ? styles.smallDanger : styles.smallSecondary, pressed && { opacity: 0.85 }, disabled && { opacity: 0.4 }]}>
+    style={({ pressed }) => [styles.smallButton, danger ? styles.smallDanger : styles.smallSecondary, pressed && { opacity: 0.85 }, disabled && { opacity: disabledOpacity }]}>
     <Text style={[styles.smallButtonText, { color: danger ? colors.white : colors.textPrimary }]} translate>{title}</Text>
   </FastPressable>;
 }
@@ -404,13 +416,14 @@ function MonitoringPage() {
   const health = useHealth();
   const memory = useMemory();
   const { width } = useWindowDimensions();
-  if (health.isLoading) return <Loading />;
+  const pull = usePullRefresh();
+  if (health.isLoading) return <PageSpinner />;
   const h = health.data;
   const m = memory.data;
   const healthColumns = width >= 640 ? 3 : 2;
   const memoryColumns = width >= 640 ? 4 : 2;
   return <ScrollView contentContainerStyle={styles.content}
-    refreshControl={<RefreshControl refreshing={health.isRefetching || memory.isRefetching} onRefresh={() => { void health.refetch(); void memory.refetch(); }} />}>
+    refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={() => pull.run(() => Promise.all([health.refetch(), memory.refetch()]))} />}>
     <Text style={styles.heading} translate>Мониторинг сервера</Text>
     {h ? <View style={[styles.card, { padding: 20 }]}>
       <View style={styles.rowBetween}>
@@ -444,29 +457,65 @@ function MonitoringPage() {
 
 function StatGrid({ columns, items }: { columns: number; items: { label: string; value: string; bad?: boolean }[] }) {
   return <View style={styles.statGrid}>
-    {items.map((item) => <View key={item.label} style={{ width: `${100 / columns}%`, paddingRight: spacing.lg, paddingBottom: 10 }}>
+    {items.map((item) => <View key={item.label} style={{ width: `${100 / columns}%`, paddingRight: spacing.lg }}>
       <Text style={styles.statLabel} translate>{item.label}</Text>
       <Text style={[styles.statValue, item.bad && { color: colors.danger }]} translate>{item.value}</Text>
     </View>)}
   </View>;
 }
 
-function LabeledInput({ label, value, onChange, placeholder, phone = false }: {
+function LabeledInput({ label, value, onChange, placeholder, phone = false, raw = phone }: {
   label: string; value: string; onChange: (value: string) => void; placeholder: string; phone?: boolean;
+  /** Logins and passwords are typed as is: no auto-capitalisation or autocorrect. */
+  raw?: boolean;
 }) {
   return <View>
     <Text style={styles.label} translate>{label}</Text>
-    <TextInput style={styles.input} value={value} onChangeText={onChange} placeholder={placeholder}
-      keyboardType={phone ? 'phone-pad' : 'default'} autoCapitalize={phone ? 'none' : 'sentences'} />
+    <PlatformInput value={value} onChangeText={onChange} placeholder={placeholder}
+      keyboardType={phone ? 'phone-pad' : 'default'} autoCapitalize={raw ? 'none' : 'sentences'} autoCorrect={!raw} />
   </View>;
 }
 
-/** Центрированная карточка (PWA modal-backdrop + animate-card-pop). */
-function Dialog({ onClose, children, maxWidth, scroll = false }: { onClose: () => void; children: React.ReactNode; maxWidth: number; scroll?: boolean }) {
-  const panelStyle: ViewStyle = { maxWidth, width: '92%', borderRadius: 16 };
-  return <BottomSheet visible presentation="dialog" hideHandle hideHeader onClose={onClose} panelStyle={panelStyle} maxHeight="88%">
-    {scroll ? <SheetScrollView keyboardShouldPersistTaps="handled">{children}</SheetScrollView> : children}
+/** Центрированная карточка (PWA `fixed inset-0 flex items-center justify-center px-4` + `rounded-2xl p-5`). */
+function Dialog({ onClose, children, maxWidth }: { onClose: () => void; children: React.ReactNode; maxWidth: number }) {
+  const { width } = useWindowDimensions();
+  const panelStyle: ViewStyle = { width: Math.min(width - 32, maxWidth), borderRadius: 16 };
+  // The panel always adds a 10px spacer below the body, so the content keeps 20 − 10 at the bottom.
+  return <BottomSheet visible presentation="dialog" centerInViewport hideHandle hideHeader onClose={onClose} panelStyle={panelStyle}
+    maxHeight="88%" paddingBottomInset={0} bodyStyle={styles.dialogBody}>
+    <SheetScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.dialogContent}>{children}</SheetScrollView>
   </BottomSheet>;
+}
+
+/** PWA `.input`: focus:border-primary + focus:ring-2 ring-primary/15. */
+function PlatformInput({ containerStyle, inputRef, style, onFocus, onBlur, ...props }: TextInputProps & {
+  containerStyle?: StyleProp<ViewStyle>; inputRef?: React.Ref<NativeTextInput>;
+}) {
+  const [focused, setFocused] = React.useState(false);
+  return <View style={containerStyle}>
+    {focused ? <View pointerEvents="none" style={styles.inputRing} /> : null}
+    <TextInput {...props} ref={inputRef} style={[styles.input, focused && styles.inputFocused, style]}
+      onFocus={(event) => { setFocused(true); onFocus?.(event); }} onBlur={(event) => { setFocused(false); onBlur?.(event); }} />
+  </View>;
+}
+
+/** PWA Spinner h-7 w-7 in `flex justify-center py-16`: top-aligned, not centred on the screen. */
+function PageSpinner() {
+  return <View style={styles.pageSpinner}><ActivityIndicator color={colors.primary} size={Platform.OS === 'android' ? 28 : 'small'} /></View>;
+}
+
+/** The PWA has no pull-to-refresh; show the native indicator only for a real pull, not for polling or saves. */
+function usePullRefresh() {
+  const [refreshing, setRefreshing] = React.useState(false);
+  const mounted = React.useRef(true);
+  React.useEffect(() => () => { mounted.current = false; }, []);
+  return {
+    refreshing,
+    run: (work: () => Promise<unknown>) => {
+      setRefreshing(true);
+      void work().finally(() => { if (mounted.current) setRefreshing(false); });
+    },
+  };
 }
 
 const styles = StyleSheet.create({
@@ -474,31 +523,35 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   flexShrink: { flexShrink: 1, minWidth: 0 },
   loginBack: { position: 'absolute', top: 12, left: 16, zIndex: 1 },
-  loginContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
-  loginCard: { width: '100%', maxWidth: 384, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, padding: 24 },
+  headerInset: { backgroundColor: colors.card },
+  loginContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  loginCard: { width: '100%', maxWidth: 384, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, padding: 24, ...cardShadow },
   loginTitle: { marginBottom: 4, fontSize: 18, fontWeight: '700', color: colors.textPrimary },
   loginSubtitle: { marginBottom: 20, fontSize: 14, color: colors.textMuted },
   label: { marginBottom: 6, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
   input: { height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white, paddingHorizontal: 14, fontSize: 15, color: colors.textPrimary },
   inputFocused: { borderColor: colors.primary },
+  inputRing: { position: 'absolute', top: -2, left: -2, right: -2, bottom: -2, borderWidth: 2, borderRadius: radius.md + 2, borderColor: 'rgba(0,91,255,0.15)' },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingHorizontal: 16, paddingVertical: 12 },
   headerLeft: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  headerLeftWide: { gap: spacing.lg },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   headerTitle: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
   adminName: { fontSize: fontSize.sm, color: colors.textMuted },
   logout: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
   tabs: { flexDirection: 'row', borderRadius: radius.sm, backgroundColor: colors.background, padding: 4 },
   tab: { borderRadius: 6, paddingHorizontal: 16, paddingVertical: 6 },
-  tabActive: { backgroundColor: colors.white, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  tabActive: { backgroundColor: colors.white, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
   tabText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textMuted },
   content: { width: '100%', maxWidth: 1024, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 20, gap: spacing.lg },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   heading: { fontSize: 18, fontWeight: '700', color: colors.textPrimary },
-  card: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg },
+  card: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, ...cardShadow },
+  pageSpinner: { alignItems: 'center', paddingVertical: 64 },
+  staffSpinner: { alignItems: 'center', justifyContent: 'center', height: 52 },
   cardTitle: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
   cafeGrid: { gap: spacing.md },
   cafeGridWide: { flexDirection: 'row', flexWrap: 'wrap' },
-  cafeCell: { width: '49%' },
   cafeHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.md },
   cafeName: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
   cafeMeta: { marginTop: 2, fontSize: 12, color: colors.textMuted },
@@ -506,18 +559,22 @@ const styles = StyleSheet.create({
   statusPillText: { fontSize: 12, fontWeight: '600' },
   reason: { marginTop: spacing.sm, overflow: 'hidden', borderRadius: radius.sm, backgroundColor: 'rgba(239,68,68,0.05)', paddingHorizontal: 10, paddingVertical: 6, fontSize: 12, color: colors.danger },
   subscriptionRow: { marginTop: spacing.md, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
-  expiry: { paddingBottom: 10, fontSize: 12, color: colors.textMuted },
+  dateLabel: { marginBottom: 4, fontSize: 12, color: colors.textMuted },
+  expiry: { paddingBottom: 8, fontSize: 12, color: colors.textMuted },
   outlineDanger: { height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm, borderWidth: 1, borderColor: 'rgba(239,68,68,0.4)' },
   outlineDangerInline: { alignSelf: 'flex-start', marginTop: spacing.md, paddingHorizontal: spacing.lg },
   outlineDangerText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.danger },
-  disabled: { opacity: 0.5 },
   manageLink: { marginTop: spacing.sm, alignItems: 'center', borderRadius: radius.sm, paddingVertical: spacing.sm },
   manageLinkText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
   dialogTitle: { fontSize: 17, fontWeight: '600', color: colors.textPrimary },
   dialogText: { marginTop: 6, fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
   dialogHint: { marginTop: 4, fontSize: 12, color: colors.textMuted },
   dialogActions: { marginTop: 20, flexDirection: 'row', gap: spacing.md },
-  closeGlyph: { fontSize: 16, color: colors.textMuted },
+  dangerAction: { flex: 1, borderRadius: radius.sm },
+  dialogBody: { paddingHorizontal: 0, paddingVertical: 0 },
+  dialogContent: { padding: 20, paddingBottom: 10 },
+  dialogHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  closeGlyph: { fontSize: 15, color: colors.textMuted },
   section: { marginTop: 20, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.lg },
   sectionTitle: { marginBottom: spacing.sm, fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: radius.sm, paddingHorizontal: 4, paddingVertical: 6 },
@@ -544,7 +601,7 @@ const styles = StyleSheet.create({
   dangerZone: { marginTop: 20, borderRadius: radius.md, borderWidth: 1, borderColor: 'rgba(239,68,68,0.3)', backgroundColor: 'rgba(239,68,68,0.05)', padding: spacing.lg },
   dangerTitle: { fontSize: fontSize.sm, fontWeight: '600', color: colors.danger },
   dangerHint: { marginTop: 4, fontSize: 12, color: colors.textSecondary },
-  statGrid: { marginTop: spacing.lg, flexDirection: 'row', flexWrap: 'wrap' },
+  statGrid: { marginTop: spacing.lg, marginRight: -spacing.lg, flexDirection: 'row', flexWrap: 'wrap', rowGap: 10 },
   statLabel: { fontSize: 12, color: colors.textMuted },
   statValue: { marginTop: 2, fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
   healthError: { marginTop: spacing.md, overflow: 'hidden', borderRadius: radius.sm, backgroundColor: 'rgba(239,68,68,0.05)', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, fontSize: 12, color: colors.danger },
