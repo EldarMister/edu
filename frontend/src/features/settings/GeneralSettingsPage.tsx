@@ -15,10 +15,11 @@ function generalForm(data: Settings) {
     website: data.website ?? '',
     roundOrderTotal: data.roundOrderTotal ?? false,
     taxesEnabled: data.taxesEnabled ?? false,
+    workShiftApprovalRequired: data.workShiftApprovalRequired ?? false,
   };
 }
 
-/** «Общие» → «Настройки компании»: реквизиты кафе и общие правила кассы. */
+/** «Общие» → «Настройки компании»: реквизиты кафе, общие правила кассы и рабочие смены. */
 export function GeneralSettingsPage() {
   const t = useT();
   const draft = useSettingsDraft({ read: generalForm });
@@ -67,6 +68,16 @@ export function GeneralSettingsPage() {
               {t('и назначьте их позициям или категориям меню.')}
             </>}
             onChange={(value) => set('taxesEnabled', value)} />
+        </SettingsChecks>
+      </SettingsRow>
+    </SettingsSection>
+
+    <SettingsSection title="Рабочие смены">
+      <SettingsRow>
+        <SettingsChecks>
+          <SettingsCheck label="Требовать подтверждения начала рабочей смены" checked={form.workShiftApprovalRequired}
+            hint={t('Владелец или сотрудник с правом управления сменами подтверждает запрос в разделе «Персонал → Смены».')}
+            onChange={(value) => set('workShiftApprovalRequired', value)} />
         </SettingsChecks>
       </SettingsRow>
     </SettingsSection>

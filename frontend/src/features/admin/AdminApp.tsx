@@ -58,11 +58,7 @@ import { WorkspaceHeaderProvider, WorkspaceTitleSlot, WorkspaceActionsSlot } fro
 import { GeneralSettingsPage } from '../settings/GeneralSettingsPage';
 import { PaymentSettingsPage } from '../settings/PaymentSettingsPage';
 import { OrderSettingsPage } from '../settings/OrderSettingsPage';
-import { DeliverySettingsPage } from '../settings/DeliverySettingsPage';
-import { SecuritySettingsPage } from '../settings/SecuritySettingsPage';
-import { ShiftSettingsPage } from '../settings/ShiftSettingsPage';
 import { ReceiptSettingsPage } from '../settings/ReceiptSettingsPage';
-import { FiscalSettingsPage } from '../settings/FiscalSettingsPage';
 import { WarehouseSettingsPage } from './pages/warehouse/WarehouseSettingsPanels';
 import { TaxesPage, TaxReportPage } from '../settings/TaxPages';
 import { taxReportKey } from '../settings/taxes-api';
@@ -141,14 +137,10 @@ function receiptRequestVoice(request: ReceiptPrintRequest): string {
 // Settings follow the Poster sections; title is the page heading when it differs from the menu label.
 const SETTINGS_NAV: { key: string; label: string; title?: string }[] = [
   { key: 'general', label: 'Общие', title: 'Настройки компании' },
-  { key: 'payments', label: 'Оплата' },
+  { key: 'payments', label: 'Оплата и касса' },
   { key: 'orders', label: 'Заказы' },
-  { key: 'delivery', label: 'Доставка' },
-  { key: 'security', label: 'Безопасность', title: 'Настройки безопасности' },
-  { key: 'receipt', label: 'Чек', title: 'Настройки чека' },
-  { key: 'fiscal', label: 'ККМ' },
+  { key: 'receipt', label: 'Чек и ККМ' },
   { key: 'taxes', label: 'Налоги' },
-  { key: 'shifts', label: 'Смены' },
   { key: 'warehouse', label: 'Склад', title: 'Складской учёт' },
 ];
 
@@ -280,7 +272,9 @@ export function AdminApp() {
   const staffTab = route.get('view') === 'waiter-report' ? 'waiter-orders' : 'employees';
   const settingsNav = SETTINGS_NAV.filter(({ key }) => key !== 'warehouse'
     || (can('sections.warehouse') && can('actions.warehouseSettings')));
-  const settingsTab = settingsNav.find(({ key }) => key === route.get('view')) ?? settingsNav[0];
+  // The former «ККМ» page is now part of «Чек и ККМ».
+  const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
+  const settingsTab = settingsNav.find(({ key }) => key === requestedSettings) ?? settingsNav[0];
   const settingsView = settingsTab.key;
   const posterWorkspace = ['menu', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
@@ -763,12 +757,8 @@ export function AdminApp() {
                 {settingsView === 'general' && <GeneralSettingsPage />}
                 {settingsView === 'payments' && <PaymentSettingsPage />}
                 {settingsView === 'orders' && <OrderSettingsPage />}
-                {settingsView === 'delivery' && <DeliverySettingsPage />}
-                {settingsView === 'security' && <SecuritySettingsPage />}
                 {settingsView === 'receipt' && <ReceiptSettingsPage />}
-                {settingsView === 'fiscal' && <FiscalSettingsPage />}
                 {settingsView === 'taxes' && <TaxesPage />}
-                {settingsView === 'shifts' && <ShiftSettingsPage />}
                 {settingsView === 'warehouse' && <WarehouseSettingsPage />}
               </>}
             </>

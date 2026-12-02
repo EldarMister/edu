@@ -10,7 +10,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
 import type { ReceiptPrintSettings } from '@/types';
 import { WorkspacePending } from '../admin/components/WorkspacePending';
-import { useAdminSettings, useUpdateSettings, type Settings } from './api';
+import { useAdminSettings, useTestFiscalConnection, useUpdateSettings, type Settings } from './api';
 import { SettingsCheck, SettingsChecks, SettingsForm, SettingsRow, SettingsSection } from './SettingsLayout';
 
 const RECEIPT_LIMIT = 120;
@@ -23,26 +23,30 @@ function receiptForm(settings: Settings) {
     receiptText: settings.receiptText ?? DEFAULT_RECEIPT_TEXT,
     receiptLogoData: settings.receiptLogoData ?? '',
     receiptPrintRequestsOnly: settings.receiptPrintRequestsOnly ?? false,
+    fiscalProvider: settings.fiscalProvider ?? '',
   };
 }
 
 type ReceiptForm = ReturnType<typeof receiptForm>;
 type HeaderFlag = Exclude<keyof ReceiptPrintSettings, 'receiptLanguage'>;
 
+/** «Чек и ККМ»: настройки печати чека, режим ККМ и подключение фискальной кассы. Отправляются только изменённые поля. */
 export function ReceiptSettingsPage() {
   const t = useT();
   const { isOwner, canEditSection } = usePermissions();
   const editable = canEditSection('settings');
   const { data, isPending, error } = useAdminSettings();
   const update = useUpdateSettings();
+  const test = useTestFiscalConnection();
   const push = useNotifications((state) => state.push);
   const [changes, setChanges] = useState<Partial<ReceiptForm>>({});
   const [saveError, setSaveError] = useState('');
   const [readingLogo, setReadingLogo] = useState(false);
+  const [tested, setTested] = useState(false);
   const logoInput = useRef<HTMLInputElement>(null);
   const dirty = Object.keys(changes).length > 0;
   const { markSaved } = useEditorDirty(editable && dirty, save);
-  const busy = update.isPending || readingLogo;
+  const busy = update.isPending || readingLogo || test.isPending;
 
   if (isPending) return <WorkspacePending />;
   if (error || !data) return <p role="alert" className="text-sm text-danger">{apiError(error)}</p>;
@@ -58,6 +62,7 @@ export function ReceiptSettingsPage() {
 
   function set<K extends keyof ReceiptForm>(key: K, value: ReceiptForm[K]) {
     setSaveError('');
+    if (key === 'fiscalProvider') setTested(false);
     setChanges((current) => {
       const next = { ...current };
       if (value === saved[key]) delete next[key];
@@ -84,6 +89,18 @@ export function ReceiptSettingsPage() {
     }
   }
 
+  async function runTest() {
+    setSaveError('');
+    setTested(false);
+    try {
+      const result = await test.mutateAsync();
+      if (result.ok) setTested(true);
+      else setSaveError(t('Проверка эмуляции не прошла'));
+    } catch (failure) {
+      setSaveError(apiError(failure));
+    }
+  }
+
   async function save() {
     if (!editable || busy || !dirty) return false;
     setSaveError('');
@@ -102,7 +119,7 @@ export function ReceiptSettingsPage() {
   return (
     <SettingsForm editable={editable} dirty={dirty} saving={busy} onSave={save} error={saveError}>
       <fieldset disabled={busy} className="min-w-0">
-        <SettingsSection>
+        <SettingsSection title="Чек">
           <SettingsRow label="Язык чека">
             <Select className="w-full" value={form.receiptLanguage} ariaLabel={t('Язык чека')}
               disabled={!editable || busy}
@@ -150,6 +167,41 @@ export function ReceiptSettingsPage() {
               ]}
               onChange={(value) => set('receiptPrintRequestsOnly', value === 'requests')} />
           </SettingsRow>}
+        </SettingsSection>
+
+        <SettingsSection title="ККМ">
+          <SettingsRow label="Режим ККМ"
+            hint={form.fiscalProvider === 'mock' ? t('Эмуляция формирует тестовый чек для проверки печати.') : undefined}>
+            <select className="input" value={form.fiscalProvider} disabled={!editable || busy}
+              onChange={(event) => set('fiscalProvider', event.target.value === 'mock' ? 'mock' : '')}>
+              <option value="">{t('Выключена')}</option>
+              <option value="mock">{t('Эмуляция')}</option>
+              {saved.fiscalProvider === 'ekassa' && <option value="ekassa" disabled>eKassa · {t('Ожидает подключения')}</option>}
+              {saved.fiscalProvider === 'yakassa' && <option value="yakassa" disabled>YaKassa · {t('Ожидает подключения')}</option>}
+            </select>
+          </SettingsRow>
+          {editable && isOwner && saved.fiscalProvider === 'mock' && changes.fiscalProvider === undefined && <SettingsRow label="Проверка"
+            hint={tested ? <span role="status">{t('Эмуляция работает')}</span> : undefined} hintTone="success">
+            <button type="button" className="btn-secondary btn-md" disabled={test.isPending} onClick={() => void runTest()}>
+              {test.isPending ? t('Проверка…') : t('Проверить эмуляцию')}
+            </button>
+          </SettingsRow>}
+        </SettingsSection>
+
+        <SettingsSection title="Подключение кассы">
+          <SettingsRow label="NewCas" hint={<a href="https://support.goodoo.kg/knowledgebase.php?article=8" target="_blank" rel="noreferrer">
+            NewCas · {t('Установка FiscalCore для Windows')}
+          </a>}>
+            <p className="pt-2 text-text-secondary">
+              {t('Для смарт-карты NewCas использует FiscalCore на кассовом компьютере. Для подключения к EDU POS нужны модель считывателя и версия фискального сервиса.')}
+            </p>
+          </SettingsRow>
+          <SettingsRow label="eKassa и YaKassa" hint={<span className="flex flex-wrap gap-3">
+            <a href="https://ekassa.kg/api/" target="_blank" rel="noreferrer">eKassa API</a>
+            <a href="https://yakassa.kg/blog/integracziya-onlajn-kassy-s-vashej-sistemoj-uchyota-kak-eto-rabotaeta/" target="_blank" rel="noreferrer">YaKassa API</a>
+          </span>}>
+            <p className="pt-2 text-text-secondary">{t('Для подключения eKassa или YaKassa нужны спецификация API и тестовый доступ к кассе.')}</p>
+          </SettingsRow>
         </SettingsSection>
       </fieldset>
     </SettingsForm>

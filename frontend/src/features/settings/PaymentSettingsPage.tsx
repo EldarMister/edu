@@ -5,6 +5,7 @@ import { useT } from '@/lib/i18n';
 import { useAuth } from '@/store/auth';
 import { IconCard, IconCash, IconQr } from '../admin/components/icons';
 import { usePaymentSettlementAccounts, type Settings, type SettingsInput } from './api';
+import { CashHandoverSetting, CashShiftSettings } from './CashShiftControls';
 import { QrPaymentCard } from './QrPaymentCard';
 import { SettingsForm, SettingsGate, SettingsRow, SettingsSection, useSettingsDraft } from './SettingsLayout';
 
@@ -17,6 +18,7 @@ function paymentForm(data: Settings) {
     qrProcessingFeeRate: String(data.qrProcessingFeeRate ?? 0),
     cardSettlementAccountId: data.cardSettlementAccountId ?? '',
     qrSettlementAccountId: data.qrSettlementAccountId ?? '',
+    cashCollectionAccountId: data.cashCollectionAccountId ?? '',
   };
 }
 type PaymentForm = ReturnType<typeof paymentForm>;
@@ -37,7 +39,9 @@ const settlementMethods = [
 const NO_METHOD = 'Должен быть включён хотя бы один способ оплаты';
 
 function paymentPatch(changes: Partial<PaymentForm>): SettingsInput | null {
-  const { cardProcessingFeeRate, qrProcessingFeeRate, cardSettlementAccountId, qrSettlementAccountId, ...methods } = changes;
+  const {
+    cardProcessingFeeRate, qrProcessingFeeRate, cardSettlementAccountId, qrSettlementAccountId, cashCollectionAccountId, ...methods
+  } = changes;
   const body: SettingsInput = { ...methods };
   for (const [key, text] of [['cardProcessingFeeRate', cardProcessingFeeRate], ['qrProcessingFeeRate', qrProcessingFeeRate]] as const) {
     if (text === undefined) continue;
@@ -47,10 +51,11 @@ function paymentPatch(changes: Partial<PaymentForm>): SettingsInput | null {
   }
   if (cardSettlementAccountId !== undefined) body.cardSettlementAccountId = cardSettlementAccountId || null;
   if (qrSettlementAccountId !== undefined) body.qrSettlementAccountId = qrSettlementAccountId || null;
+  if (cashCollectionAccountId !== undefined) body.cashCollectionAccountId = cashCollectionAccountId || null;
   return body;
 }
 
-/** «Оплата»: способы оплаты, расчётные счета с комиссией и QR-код для оплаты. */
+/** «Оплата и касса»: способы оплаты, расчётные счета с комиссией, QR-код, кассовые смены и наличные официантов. */
 export function PaymentSettingsPage() {
   const t = useT();
   const isOwner = useAuth((state) => state.user?.role === 'OWNER');
@@ -137,6 +142,10 @@ export function PaymentSettingsPage() {
       <SettingsSection title="QR-код для оплаты">
         <QrPaymentCard qrImageUrl={data.qrImageUrl} />
       </SettingsSection>
+
+      {isOwner && <CashShiftSettings collectionAccountId={form.cashCollectionAccountId}
+        onCollectionAccountChange={(value) => set('cashCollectionAccountId', value)} />}
+      {isOwner && <CashHandoverSetting />}
     </SettingsForm>;
   }}</SettingsGate>;
 }
