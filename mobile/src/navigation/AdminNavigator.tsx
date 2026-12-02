@@ -722,10 +722,12 @@ function SidebarProfile({ name, compact, onOpenProfile, onLogout, onSwitchWorksp
   // the version.
   if (compact) return <View style={styles.compactProfile}>
     <AnchoredDropdown label={caption} width={FLYOUT_WIDTH} height={420} fit placement="right" align="end"
-      buttonStyle={styles.compactProfileButton} trigger={() => avatar}>{(close) => <View style={styles.profileFlyout}>
+      buttonStyle={styles.compactProfileButton} trigger={() => avatar}>{(close) => <ScrollView bounces={false}
+        style={styles.profileScroll} contentContainerStyle={styles.profileFlyout}>
+        {/* PWA SidebarFlyout scrolls its content when a short landscape screen cannot fit it. */}
         {items(close)}
         <Text style={styles.compactVersion}>v{Constants.expoConfig?.version ?? '0.2.1'}</Text>
-      </View>}</AnchoredDropdown>
+      </ScrollView>}</AnchoredDropdown>
   </View>;
   return <View style={styles.profile}>
     {open ? <View style={menuSurface} accessibilityLabel={t('Профиль')}>
@@ -798,6 +800,7 @@ const styles = StyleSheet.create({
   // The dropdown pads 4; p-1.5 needs 2 more. Items: rounded-lg px-3 py-2.5 text-sm leading-5.
   flyout: { flex: 1, padding: 2 },
   profileFlyout: { padding: 2 },
+  profileScroll: { flexGrow: 0, flexShrink: 1 },
   flyoutLinks: { paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   flyoutItem: { minHeight: FLYOUT_ITEM, justifyContent: 'center', borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
   flyoutItemActive: { backgroundColor: colors.primarySoft },
