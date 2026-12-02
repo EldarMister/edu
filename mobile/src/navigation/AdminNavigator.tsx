@@ -365,7 +365,7 @@ function AdminWorkspace() {
   const sectionContent = React.useMemo(() => (
     section === 'profile' ? <AdminProfileScreen /> : !hasSection ? <NoAccessScreen /> : section === 'stats' ? (
       <View style={styles.flex}>
-        {statsGroup.reports.length > 0 ? <View style={styles.reportTabs}>
+        {statsGroup.reports.length > 0 ? <View style={[styles.reportTabs, isOwner && styles.ownerSurface]}>
           <WorkspaceTabs label="Отчёты статистики" value={statisticsReport} onChange={selectStatistics}
             items={statsGroup.reports.map((report) => ({ key: report, label: STATISTICS_LABELS[report] }))} />
         </View> : null}
@@ -419,7 +419,7 @@ function AdminWorkspace() {
 
   return (
     <GestureDetector gesture={edgeSwipe}>
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.safe, isOwner && styles.ownerSurface]} edges={['top', 'bottom']}>
       <OfflineBanner />
       <View style={[styles.header, permanentMenu && { marginLeft: sidebarWidth, paddingHorizontal: spacing.xl }]}>
         <View style={styles.headerLeft}>
@@ -734,6 +734,7 @@ function SidebarProfile({ name, compact, onOpenProfile, onLogout }: {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   safe: { flex: 1, backgroundColor: colors.background },
+  ownerSurface: { backgroundColor: colors.card },
   staffPage: { padding: spacing.lg, paddingBottom: spacing.xxl },
   reportTabs: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, backgroundColor: colors.background },
   header: {

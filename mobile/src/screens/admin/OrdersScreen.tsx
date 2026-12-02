@@ -439,8 +439,8 @@ function OrderRow({ order, columns, scale, byClose, last, onOpen, onEdit, onCanc
           <OrderStatusBadges order={order} size="sm" align="start" />
         </View>;
         return <View key={key} style={[styles.tdCell, styles.tdActions, { width }]}>
-          {onEdit ? <FastPressable onPress={onEdit} hitSlop={4} style={styles.rowAction} accessibilityLabel="Изменить статус">
-            <AdminIcon name="edit" size={16} color="#62789C" />
+          {onEdit ? <FastPressable onPress={onEdit} hitSlop={4} style={styles.rowEdit} accessibilityLabel="Изменить статус">
+            <AdminIcon name="edit" size={16} color={colors.textMuted} />
           </FastPressable> : null}
           {onCancel ? <FastPressable onPress={onCancel} hitSlop={4} style={styles.rowAction} accessibilityLabel="Отменить">
             <AdminIcon name="x" size={16} color="#62789C" />
@@ -581,7 +581,7 @@ const styles = StyleSheet.create({
   stickyTableHeader: { borderWidth: 1, borderBottomWidth: 0, borderColor: '#E4EBF5', borderTopLeftRadius: 16, borderTopRightRadius: 16,
     overflow: 'hidden', backgroundColor: '#F8FAFD' },
   thead: { flexDirection: 'row', alignItems: 'center', height: 46, borderBottomWidth: 1, borderBottomColor: '#E9EEF5', backgroundColor: '#F8FAFD' },
-  th: { paddingHorizontal: 12, fontSize: 12, fontWeight: '600', color: '#657691' },
+  th: { paddingHorizontal: 12, fontSize: 12, fontWeight: '600', color: '#657691', textAlign: 'center' },
   right: { textAlign: 'right' },
   centerText: { textAlign: 'center' },
   firstCell: { paddingLeft: 19 },
@@ -593,6 +593,7 @@ const styles = StyleSheet.create({
   tdActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4 },
   offsiteChip: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: colors.primarySoft },
   offsiteText: { fontSize: 12, fontWeight: '600', color: colors.primary },
+  rowEdit: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   rowAction: { width: 29, height: 29, borderRadius: 8, borderWidth: 1, borderColor: '#E4EAF4', backgroundColor: colors.white,
     alignItems: 'center', justifyContent: 'center' },
 
