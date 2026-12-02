@@ -157,17 +157,11 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
               </Text>;
             })}
           </FastPressable>
-          {!wide && visibleColumns.some(({ value }) => value === 'kind' || value === 'category') ? (
-            <Text style={styles.mobileMeta}>
-              {visibleColumns.some(({ value }) => value === 'kind') ? <Text translate>{type}</Text> : null}
-              {visibleColumns.some(({ value }) => value === 'category') && item.category
-                ? (visibleColumns.some(({ value }) => value === 'kind') ? ' · ' : '') + item.category : null}
-            </Text>
-          ) : null}
-          {!wide && <View style={styles.metrics}>
-            {visibleColumns.filter(({ value }) => value !== 'kind' && value !== 'category').map(({ value, label }) => (
+          {/* PWA IngredientsTab compact card: every visible column after the name, in the chosen order. */}
+          {!wide && visibleColumns.length > 0 && <View style={styles.metrics}>
+            {visibleColumns.map(({ value, label }) => (
               <Metric key={value} label={label} value={values[value]} warning={value === 'stock' && item.isLow}
-                translateValue={values[value] === 'Не рассчитана' || value === 'stock' && virtual || value === 'warehouse' && !warehouse} />
+                translateValue={value === 'kind' || values[value] === 'Не рассчитана' || value === 'stock' && virtual || value === 'warehouse' && !warehouse} />
             ))}
           </View>}
         </View>
@@ -344,7 +338,6 @@ const styles = StyleSheet.create({
   mobileSummary: { paddingHorizontal: spacing.md, paddingVertical: 14 },
   rowTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   name: { flexShrink: 1, color: '#334155', fontSize: 15, lineHeight: 21 },
-  mobileMeta: { color: colors.textMuted, fontSize: 12, lineHeight: 16, marginLeft: 26, marginTop: spacing.xs, marginBottom: 10 },
   muted: { color: colors.textMuted, fontSize: 13 },
   value: { color: colors.textPrimary, fontSize: 14 },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.sm, marginLeft: 26 },
