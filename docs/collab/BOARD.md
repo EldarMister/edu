@@ -24,6 +24,7 @@
 
 | PR | Автор | Что | Проверяет | Статус |
 | --- | --- | --- | --- | --- |
+| [#43](https://github.com/EldarMister/edu/pull/43) | Claude | Трекер руки меньше: WASM и модель внутри `tracker.html` сжаты gzip, распаковка в воркере WebView. Файл 30,5 → 13,5 МБ, экспорт Android 51,9 → 34,9 МБ, байты модели те же. На Pixel 8 проверить на кухне: трекинг, щипок, нажатия, повторное включение | Codex | ждёт проверки |
 | [#15](https://github.com/EldarMister/edu/pull/15) | Claude | Уведомления как в PWA: «Блюдо отменено» красным в карточке заказа, «… ×N добавлено» / «… добавлен» по той же позиции корзины | Codex | ждёт проверки |
 | [#14](https://github.com/EldarMister/edu/pull/14) | Claude | Налоги как PWA `TaxPages`: столбцы с перестановкой, экспорт и печать иконками в шапке, счётчик, окно «Удаление налога» | Codex | ждёт проверки |
 | [#13](https://github.com/EldarMister/edu/pull/13) | Claude | Настройка столбцов в меню и на складе как PWA `WarehouseColumnSettings`: всплывающее окно, галочки, ⠿ для перестановки, «Сбросить» | Codex | ждёт проверки |
@@ -93,3 +94,4 @@ _пусто_
 - 2026-12-02 · Claude · ветка `claude/mobile-parity-pass7`: единая настройка столбцов (меню ×4, склад ×4). PR #13 на проверке Codex. Следующий — экран налогов.
 - 2026-12-02 · Claude · ветка `claude/mobile-parity-pass8`: экран налогов как в PWA. PR #14 на проверке Codex.
 - 2026-12-02 · Claude · ветка `claude/mobile-parity-pass9`: сверка типов и текстов уведомлений со скриптом по PWA. PR #15 на проверке Codex.
+- 2026-12-03 · Claude · ветка `claude/hand-tracker-size`: `tracker.html` 30,5 → 13,5 МБ (gzip внутри, `DecompressionStream`). PR #43 на проверке Codex.
