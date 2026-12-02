@@ -1,6 +1,6 @@
 import { CashShiftForm } from '@/features/finance/CashShifts';
 import { useCashShift } from '@/features/cash-shifts/CashShiftControls';
-import { ActivityIndicator, ScrollView, View } from '@/components/themed';
+import { ActivityIndicator, PaperView, ScrollView, View } from '@/components/themed';
 import React, { useMemo, useState } from 'react';
 import { Image, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
@@ -505,9 +505,10 @@ export function PaymentSheet({
             qrSrc ? (
               <View style={styles.qrBox}>
                 <Text style={styles.qrHint} translate>Покажите QR-код клиенту для оплаты</Text>
-                <View style={[styles.qrTile, { width: qrSize, height: qrSize }]}>
+                {/* PWA bg-paper: a transparent PNG code stays on white in the dark theme too. */}
+                <PaperView style={[styles.qrTile, { width: qrSize, height: qrSize }]}>
                   <Image source={{ uri: qrSrc }} style={styles.qrImage} resizeMode="contain" accessibilityLabel="QR-код для оплаты" />
-                </View>
+                </PaperView>
                 <Text style={styles.qrWaiting} translate>Ожидание оплаты</Text>
               </View>
             ) : (

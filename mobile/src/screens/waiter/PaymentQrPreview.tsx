@@ -1,4 +1,4 @@
-import { View } from '@/components/themed';
+import { PaperView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { colors, fontSize } from '@/theme';
@@ -13,9 +13,9 @@ export function PaymentQrPreview({ url }: { url: string }) {
       <FastPressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}>
         <Text style={styles.summary} translate>Показать QR-код для оплаты</Text>
       </FastPressable>
-      {open ? <View style={styles.tile}>
+      {open ? <PaperView style={styles.tile}>
         <Image source={{ uri: url }} style={styles.image} resizeMode="contain" accessibilityLabel="QR-код для оплаты" />
-      </View> : null}
+      </PaperView> : null}
     </View>
   );
 }
