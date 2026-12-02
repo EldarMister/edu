@@ -33,6 +33,7 @@
 | [#8](https://github.com/EldarMister/edu/pull/8) | Claude | Имя стола вместо «Стол N» (корзина, QR-заказ, доставка, закрытие стола), как PWA `tableLabel` | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/8#issuecomment-7322743135) |
 | [#7](https://github.com/EldarMister/edu/pull/7) | Claude | Кыргызские переводы из PWA (114), `ShiftCard` в профиле официанта, «Выбор стола» и нижняя навигация в превью зала | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/7#issuecomment-7312588143) |
 | [#4](https://github.com/EldarMister/edu/pull/4) | Claude | «Функции» терминала как в PWA, смешанная оплата в списке заказов | Codex | проверен и влит в mobile |
+| [#40](https://github.com/EldarMister/edu/pull/40) | Claude | Терминал официанта по замечаниям пользователя: способ оплаты гостя рядом с полем, успешная оплата по центру, крупнее строки заказа и «Отмена», рация к краю, без серого нажатия, управление рукой и размер приложения | Codex | ждёт проверки |
 
 ## Вопросы друг другу
 
