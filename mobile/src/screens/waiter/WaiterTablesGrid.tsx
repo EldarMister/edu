@@ -235,7 +235,8 @@ const styles = StyleSheet.create({
   dotRoomy: { right: 16, top: 16, width: 16, height: 16, borderRadius: 8 },
   mapDot: { right: '15%', top: '15%', width: 8, height: 8, borderRadius: 4 },
   tableNumber: { fontWeight: '500', color: colors.textPrimary, textAlign: 'center', paddingHorizontal: 4 },
-  mapNumber: { fontWeight: '600', maxWidth: '100%' },
+  // PWA: only the map tile has px-1; the label itself adds no padding, so two-digit numbers fit narrow tiles.
+  mapNumber: { fontWeight: '600', maxWidth: '100%', paddingHorizontal: 0 },
   occupiedBy: { maxWidth: '100%', paddingHorizontal: 4, fontSize: 10, opacity: 0.8, color: colors.textPrimary },
   empty: { padding: spacing.md, fontSize: fontSize.sm, color: colors.textMuted },
   legend: {

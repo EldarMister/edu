@@ -309,10 +309,16 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
   const shiftGateOpen = useRadioVisibility((s) => s.shiftGateOpen);
   const adminTablesOpen = useRadioVisibility((s) => s.adminTablesOpen);
   const overlayOpen = useRadioVisibility((s) => s.blockingOverlays > 0);
-  // PWA WaiterApp: on a terminal tablet a chosen table opens the menu and cart, where the radio is hidden.
-  const tabletOrdering = useCart((s) => !!s.tableId) && width >= terminalTabletWidth;
   const { temporary } = useBottomPanelHistory();
   const waiterNav = React.useMemo(() => isWaiter ? readWaiterNav(navigationState) : null, [isWaiter, navigationState]);
+  // PWA WaiterApp: picking a table opens the menu and cart, where the radio is hidden; any tab change, including
+  // coming back to «Столы / Заказ», shows the tables again with the radio while the table stays selected.
+  const cartTableId = useCart((s) => s.tableId);
+  const waiterTab = waiterNav?.tab;
+  const [menuTableId, setMenuTableId] = React.useState<string | null>(null);
+  React.useEffect(() => { setMenuTableId(cartTableId ?? null); }, [cartTableId]);
+  React.useEffect(() => { setMenuTableId(null); }, [waiterTab]);
+  const tabletOrdering = width >= terminalTabletWidth && !!cartTableId && menuTableId === cartTableId;
   const screenAllowsRadio = React.useMemo(() => {
     if (overlayOpen) return false;
     if (!isWaiter || !waiterNav) return true;
