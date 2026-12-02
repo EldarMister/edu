@@ -1,3 +1,4 @@
+import type { ViewStyle } from 'react-native';
 import { View } from '@/components/themed';
 import { Button } from '@/components/ui';
 import { accessForUser, type Workspace } from '@/lib/workspaces';
@@ -6,7 +7,7 @@ import { useTerminalUi } from '@/store/terminal';
 import { useAuth } from '@/store/auth';
 import { spacing } from '@/theme';
 
-export function WorkspaceSwitcher({ beforeSwitch }: { beforeSwitch?: (next: () => void) => void }) {
+export function WorkspaceSwitcher({ beforeSwitch, style }: { beforeSwitch?: (next: () => void) => void; style?: ViewStyle }) {
   const user = useAuth((state) => state.user);
   const current = useAuth((state) => state.workspace);
   const select = useAuth((state) => state.setWorkspace);
@@ -24,7 +25,7 @@ export function WorkspaceSwitcher({ beforeSwitch }: { beforeSwitch?: (next: () =
     && !rights.readOnlySections?.includes('warehouse') && rights.actions.warehouseReceive && rights.actions.warehouseCosts));
   if (!available.length && !receiveFromTerminal) return null;
   return (
-    <View style={{ gap: spacing.sm }}>
+    <View style={[{ gap: spacing.sm }, style]}>
       {available.map(({ key, label }) => (
         <Button key={key} title={label} variant="secondary" size="md" onPress={() => {
           if (beforeSwitch) beforeSwitch(() => select(key));

@@ -14,19 +14,22 @@ type Props = {
   buttonStyle: ViewStyle | (ViewStyle | false | undefined)[];
   width: number;
   height: number;
+  /** Size to the content (up to `height`); the popup stays hidden until its height is measured. */
+  fit?: boolean;
   placement?: 'below' | 'right';
   align?: 'start' | 'end';
   trigger: (open: boolean) => ReactNode;
   children: (close: () => void) => ReactNode;
 };
 
-export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, height, placement = 'below', align = 'start', trigger, children }: Props) {
+export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, height, fit = false, placement = 'below', align = 'start', trigger, children }: Props) {
   const button = useRef<View>(null);
   const popup = useRef<View>(null);
   const dimensions = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [viewport, setViewport] = useState({ width: dimensions.width, height: dimensions.height });
   const [anchor, setAnchor] = useState<SelectAnchor | null>(null);
+  const [contentHeight, setContentHeight] = useState<number | null>(null);
   const visible = !!anchor && !disabled;
   const request = useRef(0);
   useRadioOverlayBlocker(visible);
@@ -35,6 +38,7 @@ export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, 
     request.current += 1;
     Keyboard.dismiss();
     setAnchor(null);
+    setContentHeight(null);
   }
 
   function measure() {
@@ -60,9 +64,10 @@ export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, 
     left: insets.left,
     right: insets.right,
   };
+  const desired = { width, height: fit && contentHeight ? Math.min(contentHeight, height) : height };
   const position = anchor && (placement === 'right'
-    ? anchoredSidePosition(anchor, viewport, { width, height }, safe)
-    : anchoredSelectPosition(align === 'end' ? { ...anchor, x: anchor.x + anchor.width - Math.max(anchor.width, width) } : anchor, viewport, { width, height }, safe));
+    ? anchoredSidePosition(anchor, viewport, desired, safe, align)
+    : anchoredSelectPosition(align === 'end' ? { ...anchor, x: anchor.x + anchor.width - Math.max(anchor.width, width) } : anchor, viewport, desired, safe));
 
   return <>
     <FastPressable ref={button} collapsable={false} accessibilityRole="button"
@@ -84,7 +89,13 @@ export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, 
         }}>
           <FastPressable style={StyleSheet.absoluteFill} accessibilityLabel="Закрыть список" accessibilityRole="button"
             onPress={close} handExclude={popup} />
-          <View ref={popup} collapsable={false} style={[styles.popup, position]}>
+          <View ref={popup} collapsable={false}
+            style={[styles.popup, fit ? { left: position.left, top: position.top, width: position.width, maxHeight: position.height } : position,
+              fit && !contentHeight && styles.measuring]}
+            onLayout={fit ? ({ nativeEvent }) => {
+              const next = Math.ceil(nativeEvent.layout.height);
+              setContentHeight((current) => current === next ? current : next);
+            } : undefined}>
             {children(close)}
           </View>
         </View>
@@ -97,6 +108,7 @@ const styles = StyleSheet.create({
   viewport: { flex: 1 },
   focus: { borderColor: colors.primary },
   disabled: { opacity: 0.5 },
+  measuring: { opacity: 0 },
   popup: {
     position: 'absolute', borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card,
     borderRadius: radius.md, padding: 4, elevation: 12, shadowColor: '#000',
