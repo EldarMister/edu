@@ -1,6 +1,6 @@
 import { View } from '@/components/themed';
 import React from 'react';
-import { Image, Linking, StyleSheet } from 'react-native';
+import { Image, Linking, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
@@ -51,6 +51,8 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
 }) {
   const [cancelItem, setCancelItem] = React.useState<Order['items'][number] | null>(null);
   const t = useT();
+  // PWA Modal: from 640 px a centred max-w-2xl (672) dialog without the handle; below it, a bottom sheet.
+  const dialog = useWindowDimensions().width >= 640;
   const cancel = useCancelOrderItem();
   const push = useNotifications((s) => s.push);
   const { effectiveRole, canSection } = usePermissions();
@@ -89,7 +91,9 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
   }
 
   return (<>
-    <BottomSheet visible={!!order} onClose={onClose} title={`Заказ ${displayOrderNumber(order.orderNumber)}`} maxHeight="90%">
+    <BottomSheet visible={!!order} onClose={onClose} title={`Заказ ${displayOrderNumber(order.orderNumber)}`} maxHeight="90%"
+      presentation={dialog ? 'dialog' : 'bottom'} centerInViewport={dialog} hideHandle={dialog}
+      panelStyle={dialog ? { maxWidth: 672, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 } : undefined}>
       <SheetScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: spacing.lg, paddingBottom: spacing.md }}>
         {/* Информация */}
         <View>
@@ -249,7 +253,7 @@ function Total({ label, value, strong = false }: { label: string; value: string;
 }
 
 const styles = StyleSheet.create({
-  sectionTitle: { fontSize: fontSize.sm, fontWeight: '700', color: colors.textPrimary, marginBottom: spacing.sm },
+  sectionTitle: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary, marginBottom: spacing.sm },
   infoBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, overflow: 'hidden' },
   infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: 12 },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: colors.border },
@@ -258,7 +262,7 @@ const styles = StyleSheet.create({
   infoVal: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary, textAlign: 'right' },
   cancelItem: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
 
-  softBox: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
+  softBox: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 8 },
   softLabel: { fontSize: 11, fontWeight: '500', letterSpacing: 0.5, color: colors.textMuted },
   softRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginTop: 6 },
   softRowLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
@@ -267,7 +271,7 @@ const styles = StyleSheet.create({
 
   dishesHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm },
   dishesCount: { fontSize: fontSize.xs, color: colors.textMuted },
-  dishRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: 12 },
+  dishRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: 10 },
   dishName: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
   dishComment: { marginTop: 2, fontSize: fontSize.xs, color: colors.warning },
   dishReject: { marginTop: 2, fontSize: fontSize.xs, color: colors.danger },
@@ -279,10 +283,10 @@ const styles = StyleSheet.create({
   totalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   totalLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
   totalValue: { fontSize: fontSize.sm, color: colors.textSecondary },
-  totalStrong: { fontSize: fontSize.md, fontWeight: '700', color: colors.textPrimary },
+  totalStrong: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary },
 
-  fiscalOk: { borderWidth: 1, borderColor: 'rgba(22,163,74,0.3)', backgroundColor: colors.successSoft, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
-  fiscalErr: { borderWidth: 1, borderColor: 'rgba(239,68,68,0.3)', backgroundColor: colors.dangerSoft, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
+  fiscalOk: { borderWidth: 1, borderColor: 'rgba(22,163,74,0.3)', backgroundColor: 'rgba(22,163,74,0.05)', borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
+  fiscalErr: { borderWidth: 1, borderColor: 'rgba(239,68,68,0.3)', backgroundColor: 'rgba(239,68,68,0.05)', borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
   fiscalHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   fiscalOkBadge: { borderRadius: radius.pill, backgroundColor: 'rgba(22,163,74,0.15)', paddingHorizontal: 10, paddingVertical: 2 },
   fiscalOkBadgeText: { fontSize: fontSize.xs, fontWeight: '500', color: colors.success },

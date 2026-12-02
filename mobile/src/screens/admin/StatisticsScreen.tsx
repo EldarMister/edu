@@ -4,7 +4,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { LayoutChangeEvent, PanResponder, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/typography';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
-import { colors, fontSize, radius, spacing, useThemeColors } from '@/theme';
+import { cardShadow, colors, fontSize, radius, spacing, useThemeColor, useThemeColors } from '@/theme';
 import { money } from '@/utils/format';
 import { PwaIcon } from '@/components/PwaIcon';
 import { FastPressable } from '@/components/FastPressable';
@@ -74,7 +74,7 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
 
   return (
     <AnchoredSelectScope>
-    <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <SheetScrollView contentContainerStyle={[styles.content, width >= 1024 && styles.contentWide]} showsVerticalScrollIndicator={false}>
       {view === 'overview' || query.isError || !query.data
         ? <WorkspaceHeaderActions>{periodFilter}</WorkspaceHeaderActions> : null}
 
@@ -95,12 +95,12 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
         <View key={view} style={{ gap: 16 }}>
           {/* Метрики: десктоп — две карточки, мобильный — единый сплит-блок */}
           {desktop ? <DashboardGrid columns={2} gap={16}>
-            <DesktopMetric icon="list" label={ORDERS_LABEL[period]} value={String(d.cards.ordersPeriod)} delta={d.trends.orders} />
-            <DesktopMetric icon="check" label="Средний чек" value={money(d.cards.avgCheck)} delta={d.trends.avgCheck} />
+            <DesktopMetric icon="adminOrders" label={ORDERS_LABEL[period]} value={String(d.cards.ordersPeriod)} delta={d.trends.orders} />
+            <DesktopMetric icon="adminCheckCircle" label="Средний чек" value={money(d.cards.avgCheck)} delta={d.trends.avgCheck} />
           </DashboardGrid> : <View style={styles.splitCard}>
-            <SplitMetric icon="list" label={ORDERS_LABEL[period]} value={String(d.cards.ordersPeriod)} delta={d.trends.orders} />
+            <SplitMetric icon="adminOrders" label={ORDERS_LABEL[period]} value={String(d.cards.ordersPeriod)} delta={d.trends.orders} />
             <View style={styles.splitDivider} />
-            <SplitMetric icon="check" label="Средний чек" value={money(d.cards.avgCheck)} delta={d.trends.avgCheck} />
+            <SplitMetric icon="adminCheckCircle" label="Средний чек" value={money(d.cards.avgCheck)} delta={d.trends.avgCheck} />
           </View>}
 
           {/* График выручки */}
@@ -181,9 +181,9 @@ export function DashboardGrid({ columns, gap = 12, children }: { columns: number
   );
 }
 
-function DesktopMetric({ icon, label, value, delta }: { icon: 'list' | 'check'; label: string; value: string; delta: number }) {
+function DesktopMetric({ icon, label, value, delta }: { icon: 'adminOrders' | 'adminCheckCircle'; label: string; value: string; delta: number }) {
   return <View style={styles.desktopMetric}>
-    <View style={styles.desktopMetricIcon}><PwaIcon name={icon} size={24} color={colors.primary} strokeWidth={2} /></View>
+    <View style={styles.desktopMetricIcon}><PwaIcon name={icon} size={20} color={colors.primary} /></View>
     <View style={{ flex: 1, minWidth: 0 }}><Text style={styles.desktopMetricLabel} translate>{label}</Text><Text style={styles.desktopMetricValue}>{value}</Text></View>
     <TrendPill value={delta} inline />
   </View>;
@@ -195,7 +195,7 @@ function SplitMetric({
   value,
   delta,
 }: {
-  icon: 'list' | 'check';
+  icon: 'adminOrders' | 'adminCheckCircle';
   label: string;
   value: string;
   delta: number;
@@ -204,7 +204,7 @@ function SplitMetric({
     <View style={styles.splitHalf}>
       <View style={styles.splitTop}>
         <View style={styles.splitIcon}>
-          <PwaIcon name={icon} size={16} color={colors.primary} strokeWidth={2} />
+          <PwaIcon name={icon} size={20} color={colors.primary} />
         </View>
         <Text style={styles.splitLabel} translate>{label}</Text>
       </View>
@@ -215,13 +215,16 @@ function SplitMetric({
 }
 
 function TrendPill({ value, inline = false }: { value: number; inline?: boolean }) {
+  const mapColor = useThemeColor();
   const flat = value === 0;
   const positive = value > 0;
   const bg = flat ? colors.background : positive ? colors.successSoft : colors.dangerSoft;
   const fg = flat ? colors.textMuted : positive ? colors.success : colors.danger;
   return (
     <View style={[styles.trendPill, { backgroundColor: bg }, inline && { marginTop: 0, alignSelf: 'center' }]}>
-      {!flat ? <Text style={[styles.trendArrow, { color: fg }]}>{positive ? '↑' : '↓'}</Text> : null}
+      {!flat ? <Svg width={12} height={12} viewBox="0 0 24 24" fill="none" style={positive ? undefined : styles.trendDown}>
+        <Path d="M12 19V5M5 12l7-7 7 7" stroke={mapColor(fg)} strokeWidth={2.75} strokeLinecap="round" strokeLinejoin="round" />
+      </Svg> : null}
       <Text style={[styles.trendText, { color: fg }]}>
         {positive ? '+' : ''}
         {value}%
@@ -419,7 +422,7 @@ export function RevenueChart({ data, stock = false }: { data: StatsDashboard['re
           const yy = yAt(tk);
           return (
             <G key={`tick-${tk}`}>
-              <Line x1={padL} x2={W - padR} y1={yy} y2={yy} stroke={palette.border} strokeWidth={0.8} />
+              <Line x1={padL} x2={W - padR} y1={yy} y2={yy} stroke={palette.raised} strokeWidth={0.8} />
               <SvgText x={padL - 12} y={yy + 4} textAnchor="end" fontSize={11} fontFamily="Inter_500Medium" fill={palette.textLight}>
                 {shortMoney(tk)}
               </SvgText>
@@ -534,14 +537,16 @@ function localYmd(date: Date) {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: spacing.lg, gap: 16, paddingBottom: spacing.xxl },
+  // PWA AdminApp main: p-4 lg:p-6.
+  content: { padding: spacing.lg, gap: 16 },
+  contentWide: { padding: 24 },
   periodToolbar: { gap: 12 },
   periodToolbarWide: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
   reportPeriod: { minWidth: 150, height: 40, borderRadius: radius.sm },
-  desktopMetric: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, borderRadius: 16 },
+  desktopMetric: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, borderRadius: 16, ...cardShadow },
   desktopMetricIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
   desktopMetricLabel: { fontSize: 13, color: colors.textMuted },
-  desktopMetricValue: { marginTop: 4, fontSize: 26, fontWeight: '600', color: colors.textPrimary },
+  desktopMetricValue: { marginTop: 4, fontSize: 26, lineHeight: 26, fontWeight: '600', color: colors.textPrimary },
   loading: { paddingVertical: 60, alignItems: 'center' },
   errorCard: { gap: 12, padding: 20, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.card },
   errorText: { color: colors.danger, fontSize: fontSize.sm },
@@ -585,6 +590,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.white,
     borderRadius: radius.lg,
+    ...cardShadow,
   },
   splitDivider: { width: 1, backgroundColor: colors.border },
   splitHalf: { flex: 1, padding: 16 },
@@ -597,19 +603,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  splitLabel: { flex: 1, fontSize: 12, color: colors.textMuted },
-  splitValue: { marginTop: spacing.sm, fontSize: 22, fontWeight: '600', color: colors.textPrimary },
+  splitLabel: { flex: 1, fontSize: 12, lineHeight: 15, color: colors.textMuted },
+  splitValue: { marginTop: spacing.sm, fontSize: 22, lineHeight: 22, fontWeight: '600', color: colors.textPrimary },
   trendPill: {
     alignSelf: 'flex-start',
     marginTop: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 6,
     height: 28,
     borderRadius: radius.pill,
     paddingHorizontal: 10,
   },
-  trendArrow: { fontSize: 12, fontWeight: '700' },
+  trendDown: { transform: [{ rotate: '180deg' }] },
   trendText: { fontSize: 12, fontWeight: '600' },
 
   panel: {
@@ -620,15 +626,15 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing.lg,
   },
-  panelHeadRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 16 },
+  panelHeadRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 16 },
   revenueMeta: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },
   revenueTotal: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
   panelTitle: { fontSize: fontSize.md, fontWeight: '600', color: colors.textPrimary, marginBottom: spacing.md },
   panelMeta: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textMuted, marginBottom: spacing.md },
 
-  tableEmpty: { paddingVertical: spacing.xl, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
+  tableEmpty: { paddingVertical: 32, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.sm },
-  rowHead: { borderBottomWidth: 1, borderBottomColor: colors.border, paddingVertical: 6 },
+  rowHead: { borderBottomWidth: 1, borderBottomColor: colors.border, paddingTop: 0, paddingBottom: 8 },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: colors.border },
   rowFooter: { borderTopWidth: 1, borderTopColor: colors.border },
   colGrow: { flex: 1, minWidth: 0 },
@@ -641,22 +647,22 @@ const styles = StyleSheet.create({
   cellSecondary: { color: colors.textSecondary },
   cellFooter: { fontWeight: '700', color: colors.textPrimary },
   viewAllButton: { alignSelf: 'flex-start', marginTop: spacing.md, paddingVertical: 2 },
-  viewAllText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.primary },
+  viewAllText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.primary },
 
   tooltip: {
     position: 'absolute',
     borderWidth: 1,
-    borderColor: '#E6ECF5',
+    borderColor: colors.border,
     backgroundColor: colors.white,
     borderRadius: radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     shadowColor: '#0F172A',
     shadowOpacity: 0.12,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 6 },
     elevation: 4,
   },
-  tooltipLabel: { fontSize: 11, fontWeight: '500', color: colors.textMuted },
-  tooltipValue: { marginTop: 4, fontSize: 15, fontWeight: '600', color: colors.textPrimary },
+  tooltipLabel: { fontSize: 11, lineHeight: 11, fontWeight: '500', color: colors.textMuted },
+  tooltipValue: { marginTop: 6, fontSize: 15, lineHeight: 15, fontWeight: '600', color: colors.textPrimary },
 });

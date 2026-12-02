@@ -34,6 +34,7 @@ export type PwaIconName =
   | 'dotsVertical'
   | 'adminStats'
   | 'adminOrders'
+  | 'adminCheckCircle'
   | 'adminStaff'
   | 'adminReconcile'
   | 'adminJournal'
@@ -197,6 +198,7 @@ export function PwaIcon({
         </>
       )}
       {name === 'adminStats' && <><Path d="M3 3v18h18" {...common} /><Path d="M7 14l3-3 3 3 5-6" {...common} /></>}
+      {name === 'adminCheckCircle' && <><Circle cx="12" cy="12" r="9" {...common} /><Path d="M8 12l3 3 5-6" {...common} /></>}
       {name === 'adminOrders' && <><Rect x="4" y="3" width="16" height="18" rx="2" {...common} /><Path d="M8 8h8M8 12h8M8 16h5" {...common} /></>}
       {name === 'adminStaff' && <><Circle cx="9" cy="8" r="3.5" {...common} /><Path d="M2 21c0-3.5 3.5-5.5 7-5.5s7 2 7 5.5M17 8a3 3 0 0 1 0 6M22 21c0-2.5-1.5-4.2-3.5-5" {...common} /></>}
       {name === 'adminReconcile' && <><Path d="M9 11l3 3L22 4" {...common} /><Path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" {...common} /></>}

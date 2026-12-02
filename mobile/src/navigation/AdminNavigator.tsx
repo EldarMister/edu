@@ -365,7 +365,7 @@ function AdminWorkspace() {
   const sectionContent = React.useMemo(() => (
     section === 'profile' ? <AdminProfileScreen /> : !hasSection ? <NoAccessScreen /> : section === 'stats' ? (
       <View style={styles.flex}>
-        {statsGroup.reports.length > 0 ? <View style={styles.reportTabs}>
+        {statsGroup.reports.length > 0 ? <View style={[styles.reportTabs, isOwner && styles.ownerSurface]}>
           <WorkspaceTabs label="Отчёты статистики" value={statisticsReport} onChange={selectStatistics}
             items={statsGroup.reports.map((report) => ({ key: report, label: STATISTICS_LABELS[report] }))} />
         </View> : null}
@@ -419,7 +419,7 @@ function AdminWorkspace() {
 
   return (
     <GestureDetector gesture={edgeSwipe}>
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.safe, isOwner && styles.ownerSurface]} edges={['top', 'bottom']}>
       <OfflineBanner />
       <View style={[styles.header, permanentMenu && { marginLeft: sidebarWidth, paddingHorizontal: spacing.xl }]}>
         <View style={styles.headerLeft}>
@@ -734,6 +734,7 @@ function SidebarProfile({ name, compact, onOpenProfile, onLogout }: {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   safe: { flex: 1, backgroundColor: colors.background },
+  ownerSurface: { backgroundColor: colors.card },
   staffPage: { padding: spacing.lg, paddingBottom: spacing.xxl },
   reportTabs: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, backgroundColor: colors.background },
   header: {
@@ -801,7 +802,7 @@ const styles = StyleSheet.create({
   navChildLabel: { fontSize: fontSize.sm, lineHeight: 21, color: colors.textSecondary },
   navChildLabelActive: { color: colors.white, fontWeight: '500' },
   navLabelActive: { color: colors.white },
-  links: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
+  links: { paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   profile: { borderTopWidth: 1, borderTopColor: colors.border, padding: spacing.md },
   profileMenu: { position: 'absolute', left: spacing.md, right: spacing.md, bottom: '100%', marginBottom: spacing.sm, zIndex: 30,
     borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.card, padding: spacing.sm,
@@ -816,5 +817,5 @@ const styles = StyleSheet.create({
   avatarText: { fontSize: 15, fontWeight: '600', color: colors.white },
   profileName: { flex: 1, minWidth: 0, fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   chevronOpen: { transform: [{ rotate: '180deg' }] },
-  version: { fontSize: 11, lineHeight: 16, textAlign: 'center', color: colors.textLight, marginTop: 8 },
+  version: { fontSize: 12, lineHeight: 16, textAlign: 'center', color: colors.textLight, marginTop: 8 },
 });
