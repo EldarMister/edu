@@ -20,7 +20,6 @@ const STATUS: Record<Status, string> = {
 };
 const CameraWebView = React.memo(WebView);
 const TRACKER_ORIGINS = ['file://*'];
-const HOVER_MEASUREMENT_INTERVAL = 160;
 let assetPromise: Promise<string> | null = null;
 function loadTracker() {
   if (!assetPromise) assetPromise = (async () => {
@@ -31,6 +30,11 @@ function loadTracker() {
     return asset.localUri;
   })().finally(() => { assetPromise = null; });
   return assetPromise;
+}
+
+function sameHit(a: TargetHit, b: TargetHit) {
+  return a.target === b.target && a.revision === b.revision && a.layerVersion === b.layerVersion
+    && a.bounds.x === b.bounds.x && a.bounds.y === b.bounds.y && a.bounds.width === b.bounds.width && a.bounds.height === b.bounds.height;
 }
 
 /** Camera frames stay inside the local WebView worker; only landmarks reach native UI. */
@@ -53,7 +57,6 @@ export function KitchenHandControlProvider({ activeLayer, children }: { activeLa
   const lastSample = React.useRef(0);
   const sampleVersion = React.useRef(0);
   const processing = React.useRef(false);
-  const lastHoverMeasurement = React.useRef(-Infinity);
   const layerChangedAt = React.useRef(0);
   const geometry = React.useRef({ x: 0, y: 0, width: 0, height: 0 });
 
@@ -61,7 +64,6 @@ export function KitchenHandControlProvider({ activeLayer, children }: { activeLa
     sampleVersion.current++;
     gesture.current.reset(); position.current = null;
     lastSample.current = 0;
-    lastHoverMeasurement.current = -Infinity;
     const { cursor, highlight } = pointer.getState();
     if (cursor || highlight) pointer.setState({ cursor: null, highlight: null });
   }, [pointer]);
@@ -135,18 +137,14 @@ export function KitchenHandControlProvider({ activeLayer, children }: { activeLa
     const pinch = gesture.current;
     processing.current = true;
     try {
-      let hit = pointer.getState().highlight;
-      if (pinch.locked) {
-        hit = pinch.lockedTarget;
-      } else if (pinch.willLock(metrics.pinch, now) || now - lastHoverMeasurement.current >= HOVER_MEASUREMENT_INTERVAL) {
-        lastHoverMeasurement.current = now;
-        hit = await registry.hit(point);
-      } else if (hit) {
-        const bounds = hit.bounds;
-        if (point.x < bounds.x || point.x > bounds.x + bounds.width || point.y < bounds.y || point.y > bounds.y + bounds.height) hit = null;
-      }
+      // The pinch captures its target from fresh frames; the moving highlight reads cached ones.
+      let hit = pinch.locked ? pinch.lockedTarget
+        : pinch.willLock(metrics.pinch, now) ? await registry.hit(point) : await registry.hover(point, now);
       if (version !== sampleVersion.current || !requested.current || Date.now() - now > 450) return;
       const clicked = pinch.update(metrics.pinch, now, hit);
+      // Same control in the same place: keep the object, so the highlight frame does not re-render.
+      const shown = pointer.getState().highlight;
+      if (hit && shown && sameHit(hit, shown)) hit = shown;
       pointer.setState({ cursor: { ...point, locked: pinch.locked }, highlight: hit });
       if (clicked) {
         await registry.activate(clicked, () => requested.current && version === sampleVersion.current && Date.now() - now <= 450);

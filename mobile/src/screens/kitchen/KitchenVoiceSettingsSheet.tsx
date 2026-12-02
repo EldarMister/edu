@@ -163,16 +163,18 @@ function VoicePreview({ getPreviewSettings, waiter = false, test: external }: {
   );
 }
 
-function VoiceControls({ settings, patch, waiter = false }: {
+function VoiceControls({ settings, patch, waiter = false, flush = false }: {
   settings: VoiceSettingsValue;
   patch: (next: Partial<KitchenVoiceSettings>) => void;
   waiter?: boolean;
+  /** In a sheet the title bar already draws the line above «Голос». */
+  flush?: boolean;
 }) {
   const { width } = useWindowDimensions();
   const twoColumns = !waiter && width >= 640;
   return (
     <>
-      <View style={styles.section}>
+      <View style={flush ? styles.firstSection : styles.section}>
         <Text style={styles.sectionTitle} translate>Голос</Text>
         <View style={styles.speakerGrid}>
           {Array.from({ length: Math.ceil(KITCHEN_SPEAKERS.length / 3) }, (_, row) => KITCHEN_SPEAKERS.slice(row * 3, row * 3 + 3)).map((row) => (
@@ -238,7 +240,7 @@ function VoiceSettingsSheet({ visible, onClose, settings, patchSettings, getPrev
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Настройки озвучки" maxHeight="88%"
       footer={<View style={{ paddingBottom: spacing.md }}><VoicePreview getPreviewSettings={getPreviewSettings} waiter={waiter} test={test} /></View>}>
-      <VoiceControls settings={settings} patch={patch} waiter={waiter} />
+      <VoiceControls settings={settings} patch={patch} waiter={waiter} flush />
     </BottomSheet>
   );
 }
@@ -405,6 +407,7 @@ const styles = StyleSheet.create({
   voiceCard: { paddingVertical: spacing.lg },
   voiceTitle: { fontSize: 16, lineHeight: 24, fontWeight: '600', color: colors.textPrimary },
   section: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.lg, marginTop: spacing.lg },
+  firstSection: { paddingTop: spacing.xs },
   sectionTitle: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary, marginBottom: spacing.md },
   speakerGrid: { gap: 6 },
   speakerGridRow: { flexDirection: 'row', gap: 6 },

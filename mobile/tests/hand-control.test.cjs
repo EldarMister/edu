@@ -220,3 +220,30 @@ test('tracker errors use the PWA session wording for the native camera flow', ()
   assert.equal(trackerErrorMessage('', 'loading'), HAND_ERRORS.generic);
   assert.equal(trackerErrorMessage(undefined, 'running'), HAND_ERRORS.generic);
 });
+
+test('a pointer just beside a small control still picks it, never one outside its scroll area', async () => {
+  const registry = new HandTargetRegistry();
+  const button = add(registry, { x: 100, y: 100, width: 40, height: 40 });
+  assert.equal((await registry.hit({ x: 150, y: 120 }))?.target, button.target, '10 px to the right is within reach');
+  assert.equal(await registry.hit({ x: 170, y: 120 }), null, '30 px away is not');
+  const card = add(registry, { x: 0, y: 0, width: 300, height: 300 });
+  assert.equal((await registry.hit({ x: 150, y: 120 }))?.target, card.target, 'a control under the pointer beats one within reach');
+  const clipped = new HandTargetRegistry();
+  add(clipped, { x: 0, y: 0, width: 40, height: 40, clip: { current: { measureInWindow: callback => callback(0, 0, 40, 40) } } });
+  assert.equal(await clipped.hit({ x: 50, y: 20 }), null, 'reach does not extend past a scroll boundary');
+});
+
+test('the moving highlight reuses one scan while a pinch and a click measure afresh', async () => {
+  const registry = new HandTargetRegistry();
+  let measurements = 0;
+  const action = add(registry, { measure: callback => { measurements++; callback(0, 0, 100, 100); } });
+  assert.equal((await registry.hover({ x: 10, y: 10 }, 1000))?.target, action.target);
+  assert.equal((await registry.hover({ x: 20, y: 20 }, 1000))?.target, action.target);
+  assert.equal(measurements, 1, 'hover samples within the cache window do not remeasure');
+  const hit = await registry.hit({ x: 30, y: 30 });
+  assert.equal(measurements, 2);
+  assert.equal(await registry.activate(hit), true);
+  assert.equal(measurements, 3);
+  registry.activeLayer = 'voice';
+  assert.equal(await registry.hover({ x: 10, y: 10 }), null, 'a layer change drops the cached geometry');
+});

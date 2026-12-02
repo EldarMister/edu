@@ -27,15 +27,37 @@ function hex(value: string) {
   return /^#[a-f0-9]{3}$/.test(lowered) ? `#${[...lowered.slice(1)].map((v) => v + v).join('')}` : lowered;
 }
 
+type ColorRole = 'background' | 'border' | 'shadow' | 'foreground';
+function colorRole(property: string): ColorRole {
+  if (property === 'backgroundColor') return 'background';
+  if (property === 'shadowColor') return 'shadow';
+  return property.toLowerCase().includes('border') || property === 'outlineColor' ? 'border' : 'foreground';
+}
+
+// Every themed View/Text maps its colours on render; the answer only depends on the role and the value.
+const darkColors: Record<ColorRole, Map<string, unknown>> = {
+  background: new Map(), border: new Map(), shadow: new Map(), foreground: new Map(),
+};
+
 /** Interpret the existing light palette by usage, never mutate a StyleSheet.
  * White foregrounds stay white; white surfaces become cards. Public/paper
  * content bypasses this mapping through a light ThemeScope. */
 export function themeColor(value: unknown, property: string, mode: ThemeMode): any {
   if (mode === 'light' || typeof value !== 'string') return value;
+  const role = colorRole(property);
+  const cache = darkColors[role];
+  if (cache.has(value)) return cache.get(value);
+  const mapped = darkColor(value, role);
+  if (cache.size > 2000) cache.clear();
+  cache.set(value, mapped);
+  return mapped;
+}
+
+function darkColor(value: string, role: ColorRole): any {
   const key = hex(value);
-  const background = property === 'backgroundColor';
-  const border = property.toLowerCase().includes('border') || property === 'outlineColor';
-  if (property === 'shadowColor') return '#000000';
+  const background = role === 'background';
+  const border = role === 'border';
+  if (role === 'shadow') return '#000000';
   if (key === '#ffffff' || key === 'white') return background ? darkPalette.card : '#FFFFFF';
   if (key === '#005bff') return background ? darkPalette.primary : darkPalette.link;
   if (key === '#0049cc') return background ? darkPalette.primaryHover : '#AECEFF';
@@ -63,7 +85,7 @@ export function themeColor(value: unknown, property: string, mode: ThemeMode): a
     const rgb = rgba.slice(1, 4).map(Number);
     const base = `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
     const solidSurface = background && Number(rgba[4] ?? 1) >= 0.5;
-    const mapped = themeColor(base, border ? 'borderColor' : solidSurface ? 'backgroundColor' : 'color', mode);
+    const mapped = darkColor(base, border ? 'border' : solidSurface ? 'background' : 'foreground');
     if (typeof mapped === 'string' && /^#[a-f\d]{6}$/i.test(mapped) && mapped.toLowerCase() !== base) {
       return `rgba(${[1, 3, 5].map((i) => parseInt(mapped.slice(i, i + 2), 16)).join(', ')}, ${rgba[4] ?? 1})`;
     }
@@ -71,15 +93,26 @@ export function themeColor(value: unknown, property: string, mode: ThemeMode): a
   return value;
 }
 
+// StyleSheet objects live for the whole app: map each one once and hand back the same
+// object on every render, so React Native's prop diff can skip it without a deep compare.
+const darkStyles = new WeakMap<object, object>();
+
 export function themeStyle<T>(style: T, mode: ThemeMode): T {
   if (!style || mode === 'light') return style;
   if (Array.isArray(style)) return style.map((item) => themeStyle(item, mode)) as T;
   if (typeof style !== 'object') return style;
-  const next = { ...style };
-  for (const property of Object.keys(next)) {
-    if (property === 'color' || property.endsWith('Color')) {
-      (next as Record<string, unknown>)[property] = themeColor((next as Record<string, unknown>)[property], property, mode);
-    }
+  const cached = darkStyles.get(style as object);
+  if (cached) return cached as T;
+  let next: Record<string, unknown> | null = null;
+  for (const property of Object.keys(style)) {
+    if (property !== 'color' && !property.endsWith('Color')) continue;
+    const value = (style as Record<string, unknown>)[property];
+    const mapped = themeColor(value, property, mode);
+    if (mapped === value) continue;
+    next ??= { ...(style as Record<string, unknown>) };
+    next[property] = mapped;
   }
-  return next;
+  const result = (next ?? style) as T;
+  darkStyles.set(style as object, result as object);
+  return result;
 }

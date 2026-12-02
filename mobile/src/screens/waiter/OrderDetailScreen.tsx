@@ -544,7 +544,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
                 }}
                 style={styles.editOrderBtn}
               >
-                <PwaIcon name="pencil" size={14} color={colors.textSecondary} strokeWidth={2} />
+                <PwaIcon name="pencil" size={16} color={colors.textSecondary} strokeWidth={2} />
                 <Text style={styles.editOrderText} translate>Изменить</Text>
               </FastPressable>
             ) : null}
@@ -1042,40 +1042,44 @@ const styles = StyleSheet.create({
   // PWA OrderPanel QR badge: px-2 py-0.5 text-[11px] font-semibold rounded-md.
   qrBadge: { borderRadius: 6, backgroundColor: colors.primarySoft, paddingHorizontal: 8, paddingVertical: 2 },
   qrBadgeText: { fontSize: 11, fontWeight: '600', color: colors.primary },
+  // A phone target: 36 high with a 14 px label (was 28 with 12 px).
   editOrderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    height: 28,
+    gap: 6,
+    height: 36,
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.border,
     justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.md,
   },
-  editOrderText: { fontSize: 12, fontWeight: '500', color: colors.textSecondary },
-  list: { paddingHorizontal: spacing.sm, paddingTop: spacing.sm, gap: 6, paddingBottom: spacing.sm },
+  editOrderText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
+  list: { paddingHorizontal: spacing.sm, paddingTop: spacing.sm, gap: spacing.sm, paddingBottom: spacing.sm },
+  // Each dish is a finger-sized row: at least 56 high, 16 px name and price.
   itemCard: {
+    minHeight: 56,
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    gap: 3,
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: spacing.md,
+    gap: 4,
   },
   itemCardRejected: {
     borderColor: 'rgba(239,68,68,0.30)',
     backgroundColor: 'rgba(239,68,68,0.05)',
   },
   itemMainRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  itemName: { flex: 1, fontSize: fontSize.base, color: colors.textPrimary },
+  itemName: { flex: 1, fontSize: fontSize.md, color: colors.textPrimary },
   itemRejectedName: { color: colors.danger, textDecorationLine: 'line-through' },
-  itemQty: { fontSize: 14, color: colors.textSecondary },
-  itemRight: { alignItems: 'flex-end', gap: 2, minWidth: 80 },
-  itemPrice: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
-  itemDone: { fontSize: 12, color: colors.success, fontWeight: '600' },
-  itemCooking: { fontSize: 12, color: colors.textMuted, fontWeight: '500' },
-  itemRejected: { fontSize: 12, color: colors.danger, fontWeight: '500' },
+  itemQty: { fontSize: fontSize.base, color: colors.textSecondary },
+  itemRight: { alignItems: 'flex-end', gap: 2, minWidth: 84 },
+  itemPrice: { fontSize: fontSize.md, fontWeight: '500', color: colors.textPrimary },
+  itemDone: { fontSize: 13, color: colors.success, fontWeight: '600' },
+  itemCooking: { fontSize: 13, color: colors.textMuted, fontWeight: '500' },
+  itemRejected: { fontSize: 13, color: colors.danger, fontWeight: '500' },
   itemExtra: { gap: 6, marginTop: 6 },
   setParts: {
     gap: 4,

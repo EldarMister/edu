@@ -136,6 +136,7 @@ export function Field({
           placeholderTextColor={colors.textLight}
           style={[
             styles.input,
+            props.multiline ? styles.inputMultiline : null,
             focused && { borderColor: colors.primary },
             error ? { borderColor: colors.danger } : null,
             rightSlot ? { paddingRight: 44 } : null,
@@ -334,6 +335,9 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     backgroundColor: colors.white,
   },
+  // A textarea sizes from its text (one empty line is still 44): with the fixed input height
+  // Android drew the grown EditText past its box, over whatever followed it in the sheet.
+  inputMultiline: { height: undefined, minHeight: 44, maxHeight: 160, paddingVertical: 10, textAlignVertical: 'top' },
   inputRight: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 44, alignItems: 'center', justifyContent: 'center' },
   errorText: { fontSize: fontSize.sm, color: colors.danger },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.md },

@@ -79,6 +79,7 @@ function paymentHarness({ width = 390, paymentMethods = ['cash'] } = {}) {
     '@/components/FastPressable': { FastPressable: 'FastPressable' },
     '@/components/ui': { Button: 'Button' }, '@/components/BottomSheet': { BottomSheet: 'BottomSheet', SheetScrollView: 'SheetScrollView' },
     '@/components/motion': {}, '@/components/PwaIcon': { PwaIcon: 'PwaIcon' },
+    '@/components/AnchoredDropdown': { AnchoredDropdown: 'AnchoredDropdown' }, './PaymentSuccessModal': { PaymentSuccessModal: 'PaymentSuccessModal' },
     ...nativeThemeModules(native),
     '@/services/api/waiter': {
       usePay: () => ({ isPending: false, mutateAsync: payload => {
@@ -161,13 +162,15 @@ test('normal payment preserves success animation, receipt and print owner', asyn
   assert.equal(env.paymentCalls.length, 1);
   env.payments.get('a').resolve(order('a')); await settle(); env.render();
   assert.ok(env.find('PaymentSuccessContent'));
-  assert.equal(env.find('BottomSheet').props.presentation, 'center', 'Success appears centered while retaining the payment owner');
+  assert.equal(env.find('PaymentSuccessModal').props.visible, true, 'Success appears in a centred modal');
+  assert.equal(env.find('BottomSheet').props.visible, false, 'The payment sheet steps aside while the success card is up');
   assert.equal(env.find('BottomSheet').props.footer, undefined, 'Success animation has no payment or receipt buttons');
   env.receipts.get('a').resolve({ orderNumber: 'receipt-a' }); await settle(); env.render();
   assert.ok(env.find('PaymentSuccessContent'));
   env.finishAnimation(); await settle(); env.render();
   assert.equal(env.find('ReceiptContent').props.receipt.orderNumber, 'receipt-a');
-  assert.equal(env.find('BottomSheet').props.presentation, 'bottom');
+  assert.equal(env.find('BottomSheet').props.visible, true, 'The sheet returns with the receipt');
+  assert.equal(env.find('PaymentSuccessModal').props.visible, false);
   env.print(); env.printing.resolve({ id: 'request-a', orderId: 'a' }); await settle();
   assert.equal(env.begins.length, 1);
   assert.equal(env.printCalls[0].orderId, 'a');

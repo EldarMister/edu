@@ -6,7 +6,6 @@ import { Image, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import Animated, {
   interpolate,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -17,7 +16,7 @@ import Animated, {
 import { FastPressable } from '@/components/FastPressable';
 import { Button } from '@/components/ui';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
-import { cardPopTiming, popTiming } from '@/components/motion';
+import { cardPopTiming } from '@/components/motion';
 import { PwaIcon } from '@/components/PwaIcon';
 import { colors, fontSize, radius, softShadow, spacing, useThemedStyle } from '@/theme';
 import { fetchReceipt, useCreateReceiptPrintRequest, usePay } from '@/services/api/waiter';
@@ -47,6 +46,8 @@ import {
 } from '@/utils/format';
 import type { Order, PaymentMethod, Receipt } from '@/types';
 import { orderLocation } from './orderRules';
+import { PaymentSuccessModal } from './PaymentSuccessModal';
+import { AnchoredDropdown } from '@/components/AnchoredDropdown';
 
 type SplitMethod = PaymentMethod;
 type SplitPart = { method: Exclude<PaymentMethod, 'mixed'>; amount: number };
@@ -73,6 +74,9 @@ const METHOD_LABELS: Record<PaymentMethod, string> = {
 
 const SPLIT_METHOD_LABELS = METHOD_LABELS;
 const EMPTY_TENDERS: Record<TenderMethod, string> = { cash: '', card: '', qr: '' };
+// The split method list: «Смешанная» and its check mark fit; four fixed rows plus the popup frame.
+const METHOD_MENU_WIDTH = 160;
+const METHOD_OPTION_HEIGHT = 40;
 
 /** Способы, которыми реально можно принять деньги: QR — только с загруженным QR-кодом. */
 function tenderMethods(enabled: PaymentMethod[], qrAvailable: boolean) {
@@ -404,10 +408,12 @@ export function PaymentSheet({
   );
 
   return (
-    <>
+    <PaymentSuccessShown.Provider value={showSuccess}>
+      <PaymentSuccessModal visible={visible && showSuccess}>{showSuccess ? <PaymentSuccessContent total={total} /> : null}</PaymentSuccessModal>
       {splitOnly ? splitSheet(visible) : null}
       <BottomSheet
-        visible={visible && !splitOnly}
+        // The success card sits in the middle of the screen; the sheet returns with the receipt.
+        visible={visible && !splitOnly && !showSuccess}
         ownerKey={activeOrder.id}
         onClose={close}
         fullScreen={wide}
@@ -552,7 +558,7 @@ export function PaymentSheet({
       </BottomSheet>
 
 
-    </>
+    </PaymentSuccessShown.Provider>
   );
 }
 
@@ -634,6 +640,12 @@ function ReceiptContent({
   );
 }
 
+/**
+ * True while the success card is up. The payment sheet slides away with its last content frozen,
+ * so a split sheet nested in it reads this live value to close along with it.
+ */
+const PaymentSuccessShown = React.createContext(false);
+
 function PaymentSuccessContent({ total }: { total: number }) {
   const cardSurface = useThemedStyle(styles.successCard);
   const iconSurface = useThemedStyle(styles.successIcon);
@@ -703,7 +715,7 @@ function PaymentReceiptErrorContent({ error }: { error: string }) {
 }
 
 function SplitBillSheet({
-  visible,
+  visible: requested,
   mode = 'amount',
   instantDismiss,
   orderId,
@@ -727,6 +739,8 @@ function SplitBillSheet({
   onClose: () => void;
   onComplete: (totals: { payments: SplitPart[] }) => Promise<void>;
 }) {
+  // The payment sheet keeps its last content while it steps aside; the split must still close.
+  const visible = requested && !React.useContext(PaymentSuccessShown);
   // PWA: QR предлагается только с загруженным QR-кодом; «Смешанная» — при двух и более способах.
   const tenders = useMemo(() => tenderMethods(paymentMethods, qrAvailable), [paymentMethods, qrAvailable]);
   const availableMethods = useMemo(() => {
@@ -746,7 +760,6 @@ function SplitBillSheet({
   const [completing, setCompleting] = useState(false);
   const [payments, setPayments] = useState(() => Array.from({ length: 2 }, emptyPayment));
   const [amountInputs, setAmountInputs] = useState(() => splitAmounts(total, 2));
-  const [methodMenuIndex, setMethodMenuIndex] = useState<number | null>(null);
   const maxShares = maxSplitShares(total);
 
   React.useEffect(() => {
@@ -755,7 +768,6 @@ function SplitBillSheet({
     setCompleting(false);
     setPayments(Array.from({ length: 2 }, emptyPayment));
     setAmountInputs(splitAmounts(total, 2));
-    setMethodMenuIndex(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
   React.useEffect(() => {
@@ -779,7 +791,6 @@ function SplitBillSheet({
 
   React.useEffect(() => {
     if (busy) return;
-    setMethodMenuIndex(null);
     setPayments((current) => {
       let changed = false;
       const next = current.map((payment) => {
@@ -801,7 +812,6 @@ function SplitBillSheet({
   const changeCount = (next: number) => {
     if (anyPaid || busy) return;
     const normalized = Math.max(2, Math.min(maxShares, next));
-    setMethodMenuIndex(null);
     setCount(normalized);
     setPayments(Array.from({ length: normalized }, emptyPayment));
     setAmountInputs(splitAmounts(total, normalized));
@@ -841,7 +851,6 @@ function SplitBillSheet({
   const payOne = async (index: number) => {
     if (!canPay(index) || busy || completionOwner.current.pending) return;
     setCompletionError('');
-    setMethodMenuIndex(null);
     const next = payments.map((payment, i) => (i === index ? { ...payment, paid: true } : payment));
     setPayments(next);
     if (!next.every((payment) => payment.paid)) return;
@@ -898,7 +907,6 @@ function SplitBillSheet({
       <SheetScrollView
         showsVerticalScrollIndicator={false}
         style={{ flexShrink: 1, minHeight: 0 }}
-        onScrollBeginDrag={() => setMethodMenuIndex(null)}
         keyboardShouldPersistTaps="handled"
       >
           <View style={styles.splitList}>
@@ -908,7 +916,6 @@ function SplitBillSheet({
                 style={[
                   styles.splitCard,
                   payment.paid && styles.splitCardPaid,
-                  methodMenuIndex === index && styles.splitCardMenuOpen,
                 ]}
               >
                 <View style={styles.splitTopRow}>
@@ -944,13 +951,8 @@ function SplitBillSheet({
                       <SplitMethodSelect
                         value={payment.method}
                         methods={availableMethods}
-                        open={methodMenuIndex === index}
                         disabled={busy || availableMethods.length === 0}
-                        onToggle={() => setMethodMenuIndex((current) => (current === index ? null : index))}
-                        onChange={(method) => {
-                          patchPayment(index, { method, tenders: EMPTY_TENDERS });
-                          setMethodMenuIndex(null);
-                        }}
+                        onChange={(method) => patchPayment(index, { method, tenders: EMPTY_TENDERS })}
                       />
                       <Button
                         title={`Оплатить · ${money(amounts[index])}`}
@@ -1043,94 +1045,64 @@ function CounterButton({
   );
 }
 
+/** PWA Select in a split card. The list floats over the sheet and opens upwards near the bottom
+ * edge, so the sheet's scroll view and the panel no longer clip it under the last guest. */
 function SplitMethodSelect({
   value,
   methods,
-  open,
   disabled,
-  onToggle,
   onChange,
 }: {
   value: SplitMethod;
   methods: { key: SplitMethod; label: string }[];
-  open: boolean;
   disabled: boolean;
-  onToggle: () => void;
   onChange: (value: SplitMethod) => void;
 }) {
-  const progress = useSharedValue(open ? 1 : 0);
-  const menuSurface = useThemedStyle(styles.methodSelectMenu);
-  const [renderOpen, setRenderOpen] = React.useState(open);
-
-  React.useEffect(() => {
-    if (open) {
-      setRenderOpen(true);
-      progress.value = withTiming(1, {
-        duration: popTiming.enterMs,
-        easing: popTiming.easing,
-      });
-      return;
-    }
-    progress.value = withTiming(
-      0,
-      {
-        duration: popTiming.exitMs,
-        easing: popTiming.easing,
-      },
-      (finished) => {
-        if (finished) runOnJS(setRenderOpen)(false);
-      },
-    );
-  }, [open, progress]);
-
-  const menuStyle = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: [
-      { translateY: interpolate(progress.value, [0, 1], [-6, 0]) },
-      { scale: interpolate(progress.value, [0, 1], [0.98, 1]) },
-    ],
-  }));
-
   return (
     <View style={styles.methodSelectWrap}>
-      <FastPressable
+      <AnchoredDropdown
+        label="Способ оплаты"
         disabled={disabled}
-        onPress={onToggle}
-        style={[styles.methodSelectTrigger, open && styles.methodSelectTriggerOpen, disabled && { opacity: 0.5 }]}
+        buttonStyle={styles.methodSelectTrigger}
+        width={METHOD_MENU_WIDTH}
+        height={methods.length * METHOD_OPTION_HEIGHT + 10}
+        trigger={(open) => (
+          <>
+            <Text style={styles.methodSelectText} numberOfLines={1}>
+              {SPLIT_METHOD_LABELS[value]}
+            </Text>
+            <View style={open && menuStyles.chevronOpen}>
+              <PwaIcon name="chevronDown" size={16} color={colors.textLight} strokeWidth={2} />
+            </View>
+          </>
+        )}
       >
-        <Text style={styles.methodSelectText} numberOfLines={1}>
-          {SPLIT_METHOD_LABELS[value]}
-        </Text>
-        <PwaIcon name="chevronDown" size={16} color={colors.textLight} strokeWidth={2} />
-      </FastPressable>
-
-      {renderOpen ? (
-        <Animated.View
-          style={[
-            menuSurface,
-            menuStyle,
-          ]}
-        >
-          {methods.map((method) => {
-            const active = method.key === value;
-            return (
-              <FastPressable
-                key={method.key}
-                onPress={() => onChange(method.key)}
-                style={[styles.methodOption, active && styles.methodOptionActive]}
-              >
-                <Text style={[styles.methodOptionText, active && styles.methodOptionTextActive]} numberOfLines={1} translate>
-                  {method.label}
-                </Text>
-                {active ? <PwaIcon name="check" size={16} color={colors.primary} strokeWidth={2.2} /> : null}
-              </FastPressable>
-            );
-          })}
-        </Animated.View>
-      ) : null}
+        {(close) => methods.map((method) => {
+          const active = method.key === value;
+          return (
+            <FastPressable
+              key={method.key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => { onChange(method.key); close(); }}
+              style={[styles.methodOption, menuStyles.option, active && styles.methodOptionActive]}
+            >
+              <Text style={[styles.methodOptionText, active && styles.methodOptionTextActive]} numberOfLines={1} translate>
+                {method.label}
+              </Text>
+              {active ? <PwaIcon name="check" size={16} color={colors.primary} strokeWidth={2.2} /> : null}
+            </FastPressable>
+          );
+        })}
+      </AnchoredDropdown>
     </View>
   );
 }
+
+const menuStyles = StyleSheet.create({
+  chevronOpen: { transform: [{ rotate: '180deg' }] },
+  option: { height: METHOD_OPTION_HEIGHT, minHeight: METHOD_OPTION_HEIGHT },
+});
 
 const styles = StyleSheet.create({
   // PWA mobile-payment.css: блок управления, по центру сумма, кнопки способов 42px / радиус 10.

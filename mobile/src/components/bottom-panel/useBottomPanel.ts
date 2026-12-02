@@ -7,7 +7,9 @@ import { useBottomPanelHistory } from './context';
 import { panelDragOrigin, PANEL_DURATION, PANEL_OPEN_MS, PanelCompletion, resistPanelOffset, shouldDismissPanel } from './geometry';
 
 const radioOpeningEasing = Easing.bezier(0.2, 0.72, 0.32, 1);
-export const panelEasing = Easing.bezier(0.32, 0.72, 0, 1);
+// PWA .animate-panel-open: 550 ms cubic-bezier(0.16, 1, 0.3, 1). Most of the travel happens in the
+// first ~150 ms, so the sheet is on screen at once and only settles afterwards.
+export const panelEasing = Easing.bezier(0.16, 1, 0.3, 1);
 type Exit = 'close' | 'suspend';
 export type PanelMotion = {
   offset: SharedValue<number>; travel: SharedValue<number>; measured: SharedValue<boolean>;

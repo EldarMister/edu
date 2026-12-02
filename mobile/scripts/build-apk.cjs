@@ -40,6 +40,12 @@ function parseArgs(args) {
   return { signingFile, qa };
 }
 
+// Phones and kitchen tablets are ARM. The x86 pair only serves emulators and added ~30 MB of
+// uncompressed native libraries to every APK; a QA build keeps x86_64 for the Android emulator.
+function nativeArchitectures(qa) {
+  return ['armeabi-v7a', 'arm64-v8a', ...(qa ? ['x86_64'] : [])].join(',');
+}
+
 function releaseManifest(manifest, qa) {
   if (!/<application\b[^>]*>/.test(manifest)) throw new Error('Android application manifest is missing. Run Expo prebuild.');
   return manifest.replace(/<application\b[^>]*>/, (application) => {
@@ -90,7 +96,7 @@ gradle += `\n\n${marker}\nif (System.getenv('EDU_POS_KEYSTORE_PATH')) {\n    and
 fs.writeFileSync(manifestFile, manifest);
 fs.writeFileSync(gradleFile, gradle);
 function run(tasks) {
-  const result = spawnSync(process.platform === 'win32' ? 'gradlew.bat' : './gradlew', [...tasks, '--console=plain'], { cwd: android, env, stdio: 'inherit', shell: process.platform === 'win32' });
+  const result = spawnSync(process.platform === 'win32' ? 'gradlew.bat' : './gradlew', [...tasks, `-PreactNativeArchitectures=${nativeArchitectures(qa)}`, '--console=plain'], { cwd: android, env, stdio: 'inherit', shell: process.platform === 'win32' });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status || 1);
 }
@@ -103,5 +109,5 @@ fs.copyFileSync(path.join(android, 'app', 'build', 'outputs', 'apk', 'release', 
 console.log(`APK: ${destination} (${signingFile ? 'existing release certificate' : 'test certificate'}${qa ? ', QA' : ''})`);
 }
 
-module.exports = { isLocalHost, releaseUrl, parseArgs, releaseManifest };
+module.exports = { isLocalHost, releaseUrl, parseArgs, releaseManifest, nativeArchitectures };
 if (require.main === module) buildApk();

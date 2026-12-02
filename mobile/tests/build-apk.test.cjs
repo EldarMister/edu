@@ -71,6 +71,12 @@ test('QA build requires explicit override and cannot inherit release credentials
   assert.equal(fixture.requests[0].options.env.EDU_POS_KEYSTORE_PASSWORD, undefined);
   assert.equal(fixture.requests[0].options.env.EDU_POS_KEYSTORE_PATH, undefined);
   assert.match(fixture.logs.join('\n'), /-qa\.apk/);
+  assert.ok(fixture.requests.every(({ tasks }) => tasks.includes('-PreactNativeArchitectures=armeabi-v7a,arm64-v8a,x86_64')), 'QA keeps the emulator ABI');
+});
+
+test('a release APK carries only the ARM native libraries', () => {
+  const fixture = runFixture({ args: ['--signing-file', 'SIGNING'] });
+  assert.ok(fixture.requests.every(({ tasks }) => tasks.includes('-PreactNativeArchitectures=armeabi-v7a,arm64-v8a')));
 });
 
 test('malformed signing JSON never includes credential fragments in thrown errors', () => {
