@@ -25,7 +25,7 @@ const templates = {
 export function MenuImportButton({ kind }: { kind: MenuImportKind }) {
   const [open, setOpen] = useState(false);
   return <>
-    <ToolTextButton icon="import" label="Импорт" onPress={() => setOpen(true)} />
+    <ToolTextButton catalogue icon="import" label="Импорт" onPress={() => setOpen(true)} />
     {open ? <MenuImportDialog kind={kind} close={() => setOpen(false)} /> : null}
   </>;
 }
@@ -113,7 +113,7 @@ type IngredientField = keyof typeof ingredientFields;
 export function IngredientImportButton() {
   const [open, setOpen] = useState(false);
   return <>
-    <ToolTextButton icon="import" label="Импорт" onPress={() => setOpen(true)} />
+    <ToolTextButton catalogue icon="import" label="Импорт" onPress={() => setOpen(true)} />
     {open ? <IngredientImportDialog close={() => setOpen(false)} /> : null}
   </>;
 }

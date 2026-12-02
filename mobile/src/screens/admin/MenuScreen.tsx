@@ -223,7 +223,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
               {editable ? <MenuImportButton kind={isGoods ? 'goods' : 'recipe'} /> : null}
               <ToolIconButton icon="adminPrinter" label="Печать" loading={printing} onPress={() => void printList()}
                 disabled={!listQ.isSuccess || !visibleRows.length || (showRecipeCosts && costQuery.isPending)} />
-              {!isGoods && editable ? <ToolTextButton icon="trash" label="Корзина" onPress={() => setEditor({ type: 'recipeTrash' })} /> : null}
+              {!isGoods && editable ? <ToolTextButton catalogue icon="trash" label="Корзина" onPress={() => setEditor({ type: 'recipeTrash' })} /> : null}
               {!isGoods && editable ? <RowActionMenu label="Другие действия" actions={[{ value: 'set', label: 'Добавить сет' }]}
                 onAction={() => setEditor({ type: 'set' })} /> : null}
               {editable ? <AddButton accessibilityLabel={isGoods ? 'Добавить товар' : 'Добавить блюдо'} onPress={() => setEditor({ type: 'entry' })} /> : null}

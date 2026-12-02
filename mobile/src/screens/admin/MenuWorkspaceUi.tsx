@@ -51,12 +51,15 @@ export function ToolIconButton({ icon, label, onPress, disabled, loading, active
 }
 
 /** Labelled secondary toolbar action (Корзина, Импорт, Добавить категорию). */
-export function ToolTextButton({ icon, label, onPress, disabled, hint }: {
+export function ToolTextButton({ icon, label, onPress, disabled, hint, catalogue = false }: {
   icon?: PwaIconName; label: string; onPress: () => void; disabled?: boolean; hint?: string;
+  /** PWA .catalogue-action-label: catalogue toolbar actions («Импорт», «Корзина») drop the label up to 820px. */
+  catalogue?: boolean;
 }) {
   const t = useT();
   // PWA workspace-tool.css: up to 820px a labelled tool shows only its icon in a 40px button.
-  const iconOnly = !!icon && useWindowDimensions().width <= 820;
+  const narrow = useWindowDimensions().width <= 820;
+  const iconOnly = catalogue && !!icon && narrow;
   return <FastPressable accessibilityRole="button" accessibilityLabel={t(label)} accessibilityHint={hint && t(hint)} disabled={disabled} onPress={onPress}
     onLongPress={hint ? () => Alert.alert(t(hint)) : iconOnly ? () => Alert.alert(t(label)) : undefined}
     style={[styles.toolText, iconOnly && styles.toolTextIcon, disabled && styles.disabled]}>

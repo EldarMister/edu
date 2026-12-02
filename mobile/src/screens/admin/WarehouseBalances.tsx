@@ -60,7 +60,9 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
 }) {
   const { canAction } = usePermissions();
   const palette = useThemeColors();
-  const wide = useWindowDimensions().width >= 768;
+  const screenWidth = useWindowDimensions().width;
+  const wide = screenWidth >= 768;
+  const phone = screenWidth < 640;
   const [search, setSearch] = useState('');
   // PWA balances: one or several warehouses; a single choice keeps the per-warehouse average cost.
   const [selectedWarehouses, setSelectedWarehouses] = useState<string[]>(warehouseId ? [warehouseId] : []);
@@ -192,7 +194,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
         filename="Остатки.xlsx" disabled={!query.isSuccess} /> : null}
     </WorkspaceHeaderActions>
     {/* PWA IngredientsTab poster-toolbar: filters, then the search, then «Сбросить всё» in one wrapping row. */}
-    <View style={styles.toolbar}>
+    <View style={[styles.toolbar, phone && styles.toolbarPhone]}>
       <View style={styles.filters}>
         <WarehouseFilters view="balances" filters={[
           { key: 'warehouse', label: 'Склад', defaultVisible: true,
@@ -214,7 +216,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
             control: <Select title="Остатки" value={stockFilter} options={STOCK} onChange={changeFilter(setStockFilter)} style={styles.filter} /> },
         ]} />
       </View>
-      <View style={styles.search}>
+      <View style={[styles.search, phone && styles.searchPhone]}>
         <PwaIcon name="search" size={15} color={colors.textMuted} />
         <TextInput accessibilityLabel="Поиск позиции" placeholder="Поиск..." style={styles.searchInput}
           value={search} maxLength={160} onChangeText={changeFilter(setSearch)} />
@@ -329,6 +331,9 @@ function Supplies({ item, warehouseId, warehouseIds, wide, onOpen }: {
 const styles = StyleSheet.create({
   surface: { padding: 0, borderRadius: radius.lg, backgroundColor: colors.card, overflow: 'hidden' },
   toolbar: { padding: 16, gap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  // PWA poster-workspace.css: up to 639px the toolbar pads 12 and the search takes the whole row.
+  toolbarPhone: { padding: 12 },
+  searchPhone: { width: '100%' },
   search: { width: 200, maxWidth: '100%', minHeight: 36, borderWidth: 1, borderColor: colors.border, borderRadius: 20, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
   searchInput: { flex: 1, fontSize: 14, color: colors.textPrimary, paddingVertical: 4 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

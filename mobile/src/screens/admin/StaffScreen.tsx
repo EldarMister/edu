@@ -155,9 +155,9 @@ export function StaffScreen({ initialTab = 'current' }: {
           || (looksLikePhone && (member?.phone ?? '').replace(/[^\d]/g, '').includes(phoneQuery)));
     })
     .sort((a, b) => Number(b.role === 'WAITER') - Number(a.role === 'WAITER') || a.name.localeCompare(b.name, 'ru'));
-  const columns = [{ key: 'chevron', label: '', width: 36 }, { key: 'name', label: 'Сотрудник / Должность', width: 160 },
-    ...(showShift ? [{ key: 'shift', label: 'Смена', width: 160 }] : []),
-    ...(showTurnover ? [{ key: 'turnover', label: 'Оборот', width: 110, right: true }] : []),
+  const columns = [{ key: 'chevron', label: '', width: 36 }, { key: 'name', label: 'Сотрудник / Должность', width: STAFF_WIDTHS.name },
+    ...(showShift ? [{ key: 'shift', label: 'Смена', width: STAFF_WIDTHS.shift }] : []),
+    ...(showTurnover ? [{ key: 'turnover', label: 'Оборот', width: STAFF_WIDTHS.turnover, right: true }] : []),
     { key: 'actions', label: 'Действия', width: 96, right: true }];
   const tableWidth = Math.max(columns.reduce((total, column) => total + column.width, 0), width - 2 * spacing.lg - 2);
   const editorMember = editor?.id ? memberById.get(editor.id) : undefined;
@@ -260,7 +260,7 @@ export function StaffScreen({ initialTab = 'current' }: {
                   const report = reportById.get(id);
                   const canEdit = !!member && canEditMember(member);
                   return <ShiftRow key={id} rowRef={(view) => particles.register(id, view)} name={name}
-                    nameWidth={220 + tableWidth - columns.reduce((total, item) => total + item.width, 0)}
+                    nameWidth={STAFF_WIDTHS.name + tableWidth - columns.reduce((total, item) => total + item.width, 0)}
                     report={report} positionName={positionName(member, role)} inactive={member?.isActive === false}
                     showShift={showShift} showTurnover={showTurnover} openLabel={openLabel}
                     open={expanded === id} onToggle={() => setExpanded((current) => (current === id ? null : id))}
@@ -700,8 +700,8 @@ function ShiftRow({
           <Text style={styles.staffName} numberOfLines={1}>{name}</Text>
           <Text style={styles.staffRole} numberOfLines={1}>{positionName}{inactive ? ` · ${t('Неактивен')}` : ''}</Text>
         </View>
-        {showShift ? <Text style={[styles.staffCellText, { width: 190 }]}>{report ? shiftLabel(report, openLabel) : '—'}</Text> : null}
-        {showTurnover ? <Text style={[styles.staffCellText, styles.staffCellStrong, { width: 120, textAlign: 'right' }]}>
+        {showShift ? <Text style={[styles.staffCellText, { width: STAFF_WIDTHS.shift }]}>{report ? shiftLabel(report, openLabel) : '—'}</Text> : null}
+        {showTurnover ? <Text style={[styles.staffCellText, styles.staffCellStrong, { width: STAFF_WIDTHS.turnover, textAlign: 'right' }]}>
           {waiterReport ? money(waiterReport.turnover) : '—'}
         </Text> : null}
         <View style={[styles.actions, { width: 96, justifyContent: 'flex-end', paddingHorizontal: 12 }]}>
@@ -999,6 +999,9 @@ function EditorField({ label, children }: { label: string; children: React.React
     </View>
   );
 }
+
+/** One set of widths for the staff table header, rows and total width (PWA sizes them to content, min 520). */
+const STAFF_WIDTHS = { name: 160, shift: 160, turnover: 110 };
 
 const styles = StyleSheet.create({
   particleFrame: { flex: 1 },
