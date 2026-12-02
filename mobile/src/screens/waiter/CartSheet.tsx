@@ -1,6 +1,7 @@
 import { View } from '@/components/themed';
 import React from 'react';
-import { Animated, Easing, StyleSheet } from 'react-native';
+import { Animated, Easing, StyleSheet, useWindowDimensions } from 'react-native';
+import { tabletContentWidth } from '@/lib/layout';
 import { Text, TextInput } from '@/components/typography';
 import { useIsFocused } from '@react-navigation/native';
 import { Button, RoundBtn } from '@/components/ui';
@@ -11,6 +12,9 @@ import { NumberTicker } from '@/components/NumberTicker';
 import { ModifierSummary } from '@/components/ModifierSummary';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { cartLineKey, cartLineName, cartTotals, linePrice, useCart } from '@/store/cart';
+import { tableLabel } from '@/utils/floorPlan';
+import { useActiveOrders } from '@/services/api/waiter';
+import { displayOrderNumber } from '@/utils/format';
 import { money } from '@/utils/format';
 import { useT } from '@/lib/i18n';
 import { setChanged } from '@/utils/set';
@@ -40,12 +44,17 @@ export function CartSheet({
   embedded?: boolean;
 }) {
   const t = useT();
+  const panelPadding = useWindowDimensions().width >= tabletContentWidth ? 12 : 8;
   const focused = useIsFocused();
   const {
     lines,
     tableId,
+    tableNumber,
+    tableName,
+    hallName,
     activeOrderId,
     editingOrderId,
+    editingOrderNumber,
     comment,
     commentOpen,
     setQuantity,
@@ -57,6 +66,9 @@ export function CartSheet({
     clear,
   } =
     useCart();
+  // PWA CartPanel «Добавление в №N» names the order the lines are added to.
+  const activeOrders = useActiveOrders();
+  const activeOrderNumber = activeOrders.data?.find((order) => order.id === activeOrderId)?.orderNumber ?? '';
   const [expanded, setExpanded] = React.useState<Record<string, boolean>>({});
   const [modifierTarget, setModifierTarget] = React.useState<{
     line: CartLine;
@@ -83,18 +95,22 @@ export function CartSheet({
           autoFocus
         />
       ) : null}
-      {totals.rounding > 0 ? (
+      {/* PWA: one bordered block (space-y-1 border-t pt-3); the rounding row is text-sm muted. */}
+      <View style={styles.totals}>
+        {totals.rounding > 0 ? (
+          <View style={styles.totalRow}>
+            <Text style={styles.roundingText} translate>Округление</Text>
+            <Text style={styles.roundingText}>−{money(totals.rounding)}</Text>
+          </View>
+        ) : null}
         <View style={styles.totalRow}>
-          <Text style={styles.takeawayLabel} translate>Округление</Text>
-          <Text style={styles.takeawayLabel}>−{money(totals.rounding)}</Text>
+          <Text style={styles.totalLabel} translate>Итого</Text>
+          <NumberTicker value={totals.total} style={styles.totalValue} digitHeight={22} />
         </View>
-      ) : null}
-      <View style={styles.totalRow}>
-        <Text style={styles.totalLabel} translate>Итого</Text>
-        <NumberTicker value={totals.total} style={styles.totalValue} digitHeight={22} />
       </View>
       <Button
         title={submitLabel}
+        fontWeight="600"
         onPress={onSubmit}
         loading={submitting}
         disabled={!hasLines}
@@ -115,7 +131,27 @@ export function CartSheet({
     </View>
   );
 
-  const header = <View style={styles.header}>
+  // PWA CartPanel (tablet): title with the «Стол · Зал» line on the left, controls capped at 60% on the right.
+  const panelHeader = <View style={styles.panelHeader}>
+    <View style={styles.panelTitleBlock}>
+      <Text style={styles.panelTitle}>{editingOrderId ? `${t('Редактирование')} ${displayOrderNumber(editingOrderNumber ?? '')}`
+        : activeOrderId ? `${t('Добавление в')} ${displayOrderNumber(activeOrderNumber)}` : t('Новый заказ')}</Text>
+      {!delivery && tableId ? <Text style={styles.panelSubtitle} numberOfLines={1}>
+        {tableLabel({ name: tableName, number: tableNumber ?? 0 }, t('Стол'))}{hallName ? ` · ${hallName}` : ''}
+      </Text> : null}
+    </View>
+    <View style={styles.panelControls}>
+      {typeControl}
+      {hasLines && !delivery ? (
+        <View style={styles.takeawayRow}>
+          <Text style={styles.takeawayLabel} translate>С собой</Text>
+          <TakeawaySwitch on={allTakeaway} disabled={submitting} onChange={setAllTakeaway} />
+        </View>
+      ) : null}
+    </View>
+  </View>;
+
+  const header = embedded ? panelHeader : <View style={styles.header}>
     <View style={styles.headRow}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.title} numberOfLines={1} translate>{typeControl ? 'Новый заказ' : 'Корзина'}</Text>
@@ -136,7 +172,8 @@ export function CartSheet({
       <SheetScrollView style={embedded ? styles.embeddedLines : styles.lines} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {!hasLines ? (
           <View style={styles.emptyBox}>
-            <Text style={styles.empty} translate>Корзина пуста</Text>
+            <Text style={styles.empty} translate>{!embedded ? 'Корзина пуста'
+              : tableId || delivery ? 'Выберите блюда из меню, чтобы добавить в заказ' : 'Выберите стол, чтобы открыть заказ'}</Text>
           </View>
         ) : (
           lines.map((l, i) => {
@@ -214,7 +251,8 @@ export function CartSheet({
       ) : null}
   </>);
 
-  if (embedded) return <View style={styles.embedded}>
+  // PWA Panel: p-2 on tablets, xl:p-3 (12) from 1280 px, the same for all three terminal panels.
+  if (embedded) return <View style={[styles.embedded, { padding: panelPadding }]}>
     {header}
     {body}
     {footer}
@@ -259,8 +297,9 @@ function TakeawaySwitch({ on, onChange, disabled = false }: { on: boolean; onCha
 }
 
 const styles = StyleSheet.create({
-  configure: { paddingVertical: 8, alignSelf: 'flex-start' },
-  configureText: { fontSize: 13, fontWeight: '600', color: colors.primary },
+  // PWA CartItems: mt-1 text-xs text-primary.
+  configure: { marginTop: 4, alignSelf: 'flex-start' },
+  configureText: { fontSize: 12, fontWeight: '400', color: colors.primary },
   header: { paddingHorizontal: spacing.lg, paddingTop: 10, paddingBottom: spacing.sm },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.slate300, marginBottom: 10 },
   headRow: {
@@ -271,6 +310,12 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
   headActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  panelHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8,
+    borderBottomWidth: 1, borderBottomColor: colors.border, paddingBottom: 12 },
+  panelTitleBlock: { flexShrink: 1, minWidth: 0 },
+  panelTitle: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
+  panelSubtitle: { marginTop: 2, fontSize: 14, color: colors.textMuted },
+  panelControls: { maxWidth: '60%', flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
   takeawayRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   takeawayLabel: { fontSize: 14, color: colors.textSecondary },
   emptyBox: {
@@ -285,7 +330,7 @@ const styles = StyleSheet.create({
   setToggle: { color: colors.primary },
   removedComponent: { color: colors.textLight, textDecorationLine: 'line-through' },
   lines: { flexShrink: 1, minHeight: 0 },
-  embedded: { flex: 1, minHeight: 0, paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
+  embedded: { flex: 1, minHeight: 0 },
   embeddedLines: { flex: 1, minHeight: 0 },
   footer: { borderTopWidth: 0, paddingTop: spacing.md },
   footerContent: { gap: 0 },
@@ -303,7 +348,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   takeawayChipText: { fontSize: 11, color: colors.textSecondary, lineHeight: 14 },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: 'auto' },
   qty: { width: 20, textAlign: 'center', fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   linePrice: { width: 68, alignItems: 'flex-end' },
   linePriceText: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
@@ -320,14 +365,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textPrimary,
   },
-  totalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: spacing.md,
-  },
+  totals: { gap: 4, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  roundingText: { fontSize: 14, color: colors.textMuted },
   totalLabel: { fontSize: fontSize.base, color: colors.textSecondary, fontWeight: '500' },
   totalValue: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
   actionsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },

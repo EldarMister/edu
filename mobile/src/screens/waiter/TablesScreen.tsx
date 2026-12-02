@@ -35,10 +35,11 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useConnectionStatus } from '@/services/socket';
 import { useNotifications } from '@/store/notifications';
 import { apiError } from '@/lib/api';
-import { tableGridLayout } from '@/lib/layout';
+import { tableGridLayout, tabletContentWidth } from '@/lib/layout';
 import { FloorPlanCanvas } from '@/components/FloorPlanCanvas';
 import { usePublicSettings } from '@/services/api/settings';
 import { layoutFloorTables, tableLabel } from '@/utils/floorPlan';
+import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import type { Hall, TableItem, Order } from '@/types';
 import { HallRowButton, WaiterTablesGrid } from './WaiterTablesGrid';
 import { useCurrentShift } from '@/services/api/waiter';
@@ -52,8 +53,9 @@ export function TablesPanelTitle({ embedded = false, editable, onEdit }: { embed
     <View style={styles.actionsAnchor}>
       <FastPressable disabled={!editable || !onEdit} onPress={onEdit}
         style={[styles.editBtn, !editable && styles.editBtnDisabled]}>
-        <PwaIcon name="pencil" size={16} color={editable ? colors.textSecondary : colors.textLight} />
-        <Text style={[styles.editBtnText, editable && styles.editBtnTextActive]} translate>Редактировать</Text>
+        {/* PWA: text and icon stay text-secondary; disabled only adds opacity-40. */}
+        <PwaIcon name="pencil" size={16} color={colors.textSecondary} />
+        <Text style={styles.editBtnText} translate>Редактировать</Text>
       </FastPressable>
     </View>
   </View>;
@@ -106,6 +108,8 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
       return;
     }
     const activeOrder = ordersByTable.get(tbl.id);
+    // PWA WaiterApp: picking a table opens the menu, where the radio is hidden (also for the same table again).
+    useRadioVisibility.setState({ tabletMenuOpen: true });
     selectTable(
       { id: tbl.id, number: tbl.number, name: tbl.name, hallName: hall.name },
       activeOrder?.id ?? null,
@@ -211,7 +215,8 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
 
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
-      <View style={styles.panel}>
+      {/* PWA Panel: p-2 on tablets, xl:p-3 (12) from 1280 px in the terminal's three-column layout. */}
+      <View style={[styles.panel, { paddingTop: embedded ? 8 : 10 }, embedded && width >= tabletContentWidth && styles.panelWide]}>
         <TablesPanelTitle embedded={embedded} editable={!!selectedTable} onEdit={() => setActionsOpen((v) => !v)} />
 
         <WaiterTablesGrid
@@ -311,7 +316,7 @@ function CloseTableSheet({
         ) : (
           <View style={styles.sheetActions}>
             <Button title="Отмена" variant="secondary" onPress={onClose} style={{ flex: 1 }} />
-            <Button title="Закрыть стол" onPress={onConfirm} loading={pending} disabled={!table} style={{ flex: 1 }} />
+            <Button title="Закрыть стол" fontWeight="600" onPress={onConfirm} loading={pending} disabled={!table} style={{ flex: 1 }} />
           </View>
         )
       }
@@ -367,6 +372,7 @@ function MoveTableSheet({
           <Button title="Отмена" variant="secondary" onPress={onClose} style={{ flex: 1 }} />
           <Button
             title="Перенести"
+            fontWeight="600"
             onPress={() => target && onConfirm(target)}
             loading={pending}
             disabled={!target}
@@ -390,7 +396,7 @@ function MoveTableSheet({
                     onPress={() => setTarget(tbl.id)}
                     style={[styles.pickTable, { width: tableWidth }, target === tbl.id && styles.pickTableSelected]}
                   >
-                    <Text style={[styles.pickTableText, target === tbl.id && styles.pickTableTextSelected]}>{tbl.name || tbl.number}</Text>
+                    <Text numberOfLines={1} style={[styles.pickTableText, target === tbl.id && styles.pickTableTextSelected]}>{tbl.name || tbl.number}</Text>
                   </FastPressable>
                 ))}
               </View>
@@ -434,6 +440,7 @@ function TransferTableSheet({
           <Button title="Отмена" variant="secondary" onPress={onClose} style={{ flex: 1 }} />
           <Button
             title="Передать"
+            fontWeight="600"
             onPress={() => selected && onConfirm(selected)}
             loading={pending}
             disabled={!selected}
@@ -469,8 +476,10 @@ function TransferTableSheet({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.white },
-  panel: { flex: 1, paddingHorizontal: spacing.sm, paddingTop: spacing.sm },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm },
+  // PWA mobile: main px-1 pt-0.5 + Panel px-1 py-2, title row mb-3.
+  panel: { flex: 1, paddingHorizontal: spacing.sm, paddingBottom: spacing.sm },
+  panelWide: { paddingTop: 12, paddingHorizontal: 12, paddingBottom: 12 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   embeddedTitleRow: { flexWrap: 'wrap', gap: spacing.sm },
   hallTabs: { marginBottom: spacing.md },
   deliveryButton: { alignSelf: 'flex-start', marginBottom: spacing.sm },
@@ -488,12 +497,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
   },
   editBtnDisabled: { opacity: 0.4 },
-  editBtnText: { fontSize: 12, color: colors.textLight, fontWeight: '500' },
-  editBtnTextActive: { color: colors.textSecondary },
+  editBtnText: { fontSize: 12, color: colors.textSecondary, fontWeight: '500' },
   tableActionsMenu: {
     position: 'absolute',
     right: spacing.sm,
-    top: spacing.sm + 38,
+    top: 46,
     width: 192,
     borderWidth: 1,
     borderColor: colors.border,
@@ -550,10 +558,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pickTableSelected: { borderColor: colors.primary, backgroundColor: colors.primary },
-  pickTableText: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
+  pickTableSelected: { borderColor: 'rgba(0,91,255,0.90)', backgroundColor: 'rgba(0,91,255,0.90)' },
+  pickTableText: { maxWidth: '100%', paddingHorizontal: 4, fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   pickTableTextSelected: { color: colors.white },
-  emptySheetText: { paddingVertical: spacing.xl, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
+  emptySheetText: { paddingVertical: spacing.xxl, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
   waiterList: { gap: spacing.sm },
   waiterPick: {
     flexDirection: 'row',
@@ -574,6 +582,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  waiterAvatarText: { fontSize: fontSize.base, fontWeight: '700', color: colors.primary },
+  waiterAvatarText: { fontSize: 14, fontWeight: '600', color: colors.primary },
   waiterName: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
 });

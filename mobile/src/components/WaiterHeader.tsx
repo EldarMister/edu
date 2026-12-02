@@ -5,6 +5,7 @@ import { StyleSheet, useWindowDimensions } from 'react-native';
 import { AppHeader } from './AppHeader';
 import { BrandLogo } from './BrandLogo';
 import { ConnectionBadge, OfflineNotice } from './ConnectionStatus';
+import { WorkspaceLinks } from './WorkspaceLinks';
 import { Text } from './typography';
 import { colors, fontSize, spacing } from '@/theme';
 import { useConnectionStatus } from '@/services/socket';
@@ -30,17 +31,21 @@ export function WaiterHeader({ functionsOpen = false, onOpenFunctions, navigatio
         style={!online && styles.hiddenHeader}
       >
         <AppHeader
+          // PWA WaiterApp header: gap-2 (xl:gap-4), pl-2 sm:pl-4.
+          style={{ gap: width >= 1280 ? 16 : 8, paddingLeft: width >= 640 ? 16 : 8 }}
           left={<BrandLogo />}
           center={navigationTabs}
           right={
             <View style={styles.status}>
               {onOpenFunctions ? <TerminalFunctionsButton open={functionsOpen} onOpen={onOpenFunctions} /> : null}
-              <ConnectionBadge online />
+              {/* PWA ConnectionStatus: a dot only; «Онлайн» is its screen-reader label. */}
+              <ConnectionBadge online compact />
               {width >= 640 && user?.name ? <Text style={styles.name} numberOfLines={1}>{user.name}</Text> : null}
             </View>
           }
         />
       </View>
+      <WorkspaceLinks />
       {!online && <OfflineNotice style={styles.offlineNotice} />}
     </View>
   );

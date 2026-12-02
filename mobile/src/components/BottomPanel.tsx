@@ -130,7 +130,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
       transform: [{ translateY: bottomAlignedY }, { scaleX }, { scaleY }] };
   });
   const backdrop = useAnimatedStyle(() => ({
-    opacity: persistent ? 0 : 0.28 * (1 - Math.min(1, Math.max(0, motion.offset.value / motion.travel.value))),
+    opacity: persistent ? 0 : 0.4 * (1 - Math.min(1, Math.max(0, motion.offset.value / motion.travel.value))),
   }));
 
   const step = useSharedValue(0);
@@ -159,7 +159,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   const header = content.headerContent ?? (content.title ? <View style={styles.header}>
     <Text style={styles.title} translate>{content.title}</Text>
     <FastPressable onPress={close} disabled={!dismissible} accessibilityLabel="Закрыть" hitSlop={12} style={styles.close}>
-      <PwaIcon name="close" size={22} color={colors.textLight} />
+      <PwaIcon name="close" size={20} color={colors.textLight} />
     </FastPressable>
   </View> : null);
   const body = containsScroller(content.children) ? content.children : <PanelScrollView style={styles.scroll}
@@ -185,8 +185,9 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
             style={[styles.panel, { maxHeight: maximum, width: panelWidth ?? (content.fullScreen ? '100%' : dimensions.width >= 600 ? Math.min(dimensions.width - 48, 720) : '100%'), maxWidth, alignSelf: alignSelf ?? 'center' },
               full && { height: maximum }, content.presentation === 'center' && { maxWidth: 300 }, animation]}>
             {outsideHandle ? handle : null}
-            <View style={[styles.surface, surfaceStyle, { flexShrink: 1, minHeight: 0 }, full && styles.fill,
-              { borderTopLeftRadius: content.fullScreen ? 0 : 26, borderTopRightRadius: content.fullScreen ? 0 : 26 }]}>
+            {/* PWA Modal: .card rounded-2xl (16) with the bottom corners square; a panel style may still override it. */}
+            <View style={[styles.surface, { borderTopLeftRadius: content.fullScreen ? 0 : 16, borderTopRightRadius: content.fullScreen ? 0 : 16 },
+              surfaceStyle, { flexShrink: 1, minHeight: 0 }, full && styles.fill]}>
               {handlePlacement === 'inside' ? handle : null}
               {!content.hideHeader ? <GestureDetector gesture={headerPan}><View collapsable={false}>
                 {header}
@@ -220,8 +221,10 @@ const styles = StyleSheet.create({
   handleBand: { height: 28, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   handleTouch: { width: 88, height: '100%', alignItems: 'center', justifyContent: 'center' },
   handle: { width: 34, height: 4, borderRadius: 2, backgroundColor: colors.slate300 },
-  header: { paddingHorizontal: 20, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  title: { flex: 1, fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
+  // PWA Modal title bar: border-b px-5 py-3, text-base font-semibold, 20px close icon.
+  header: { paddingHorizontal: 20, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12,
+    borderBottomWidth: 1, borderBottomColor: colors.border },
+  title: { flex: 1, fontSize: 16, fontWeight: '600', color: colors.textPrimary },
   close: { minWidth: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
   body: { flexShrink: 1, minHeight: 0, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   scroll: { flexShrink: 1, minHeight: 0 },

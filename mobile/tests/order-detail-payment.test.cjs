@@ -87,7 +87,7 @@ function screenHarness(options = {}) {
   api.useCancelOrder = () => ({ isPending: false, mutate: (payload, callbacks) => cancellations.push({ payload, callbacks }) });
   const native = {
     ActivityIndicator: 'ActivityIndicator', InteractionManager: {}, Linking: { openURL() {} }, ScrollView: 'ScrollView',
-    StyleSheet: { create: styles => styles }, View: 'View',
+    StyleSheet: { create: styles => styles }, View: 'View', useWindowDimensions: () => ({ width: 390, height: 844 }),
   };
   const safeArea = { SafeAreaView: 'SafeAreaView' };
   const { OrderDetailScreen } = loadSource('src/screens/waiter/OrderDetailScreen.tsx', {
