@@ -182,7 +182,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
           <Animated.View ref={handPanelRef} collapsable={false} accessibilityViewIsModal={!persistent && active}
             accessibilityElementsHidden={!active} importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
             pointerEvents={active ? 'auto' : 'none'} onLayout={event => measure(event.nativeEvent.layout.height)}
-            style={[styles.panel, { maxHeight: maximum, width: panelWidth ?? (content.fullScreen ? '100%' : dimensions.width >= 600 ? Math.min(dimensions.width - 48, 720) : '100%'), maxWidth, alignSelf: alignSelf ?? 'center' },
+            style={[styles.panel, { maxHeight: maximum, width: panelWidth ?? (content.fullScreen ? '100%' : dimensions.width >= 600 ? Math.min(dimensions.width - 32, 720) : '100%'), maxWidth, alignSelf: alignSelf ?? 'center' },
               full && { height: maximum }, content.presentation === 'center' && { maxWidth: 300 }, animation]}>
             {outsideHandle ? handle : null}
             {/* PWA Modal: .card rounded-2xl (16) with the bottom corners square; a panel style may still override it. */}
