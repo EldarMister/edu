@@ -20,7 +20,8 @@ export const tabletContentWidth = 1280;
 export const terminalTabletWidth = 768;
 
 export function terminalColumns(width: number) {
-  const gap = width >= tabletContentWidth ? 16 : 8;
+  // Terminal panels sit close together, like PWA WaiterApp main gap-1.5 p-1.5 (xl: gap-2 p-2).
+  const gap = width >= tabletContentWidth ? 8 : 6;
   const available = width - gap * 2;
   const tables = Math.min(360, Math.floor(available * 0.22));
   const order = Math.min(380, Math.floor(available * 0.26));
