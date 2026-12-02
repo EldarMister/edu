@@ -462,7 +462,7 @@ function CafeSettingsScreen({ view, onOpenView, focusCashShiftSettings }: Settin
           <Text style={[styles.checkMuted, styles.checkNote]} translate>Настройте ставки в разделе «Налоги» и назначьте их позициям или категориям меню.</Text>
         </View>
       </Card>
-      {canSection('warehouse') && canAction('warehouseSettings') ? <WarehouseAccountingSettings /> : null}
+      {canSection('warehouse') && canAction('warehouseSettings') ? <WarehouseAccountingSettings readOnly={!editable} /> : null}
       <OrderPermissionsSettings permissions={form.waiterOrderPermissions} disabled={update.isPending}
         onPermissions={(value) => set('waiterOrderPermissions', value)} />
       <View style={[styles.settingsGrid, desktop && { flexDirection: 'row' }]} onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>

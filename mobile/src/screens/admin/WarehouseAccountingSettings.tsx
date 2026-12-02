@@ -10,12 +10,17 @@ import { colors, spacing } from '@/theme';
 import { FastPressable } from '@/components/FastPressable';
 import { builtinWriteoffReasons } from './WarehouseWriteoffReasonField';
 
-export function WarehouseAccountingSettings() {
+/**
+ * `readOnly`: the settings are view-only and their whole form ignores touches, so the PWA <details> summary could
+ * not be opened. The section is then shown expanded with its options disabled, keeping the values readable.
+ */
+export function WarehouseAccountingSettings({ readOnly = false }: { readOnly?: boolean } = {}) {
   const query = useWarehousePolicy();
   const mutation = useUpdateWarehousePolicy();
   const inFlight = useRef(false);
   const [error, setError] = useState('');
-  const [open, setOpen] = useState(false);
+  const [expanded, setOpen] = useState(false);
+  const open = expanded || readOnly;
   async function save(body: WarehousePolicyInput) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -45,7 +50,7 @@ export function WarehouseAccountingSettings() {
             { key: 'warehouseProductionEnabled' as const, label: 'Производство полуфабрикатов', inUse: policy.productionInUse },
             { key: 'warehouseProcessingEnabled' as const, label: 'Переработки и разделка', inUse: policy.processingInUse },
           ]).map((option) => <View key={option.key} style={styles.option}>
-            <FormCheckbox checked={policy[option.key] || option.inUse} disabled={mutation.isPending || option.inUse} accessibilityLabel={option.label}
+            <FormCheckbox checked={policy[option.key] || option.inUse} disabled={readOnly || mutation.isPending || option.inUse} accessibilityLabel={option.label}
               onChange={(value) => void save({ [option.key]: value })}>
               <Text style={styles.label} translate>{option.label}</Text>
             </FormCheckbox>
@@ -58,7 +63,7 @@ export function WarehouseAccountingSettings() {
           {builtinWriteoffReasons.map(({ value, label }) => {
             const expenses = policy.expenseWriteoffReasons ?? [];
             const checked = expenses.includes(value);
-            return <FormCheckbox key={value} checked={checked} disabled={mutation.isPending} accessibilityLabel={label} style={styles.reason}
+            return <FormCheckbox key={value} checked={checked} disabled={readOnly || mutation.isPending} accessibilityLabel={label} style={styles.reason}
               onChange={() => void save({ expenseWriteoffReasons: checked ? expenses.filter((reason) => reason !== value) : [...expenses, value] })}>
               <Text style={styles.label} translate>{label}</Text>
             </FormCheckbox>;
@@ -66,7 +71,7 @@ export function WarehouseAccountingSettings() {
         </View>
         <View>
           <Text style={[styles.title, styles.titleNegative]} translate>Отрицательные остатки</Text>
-          <FormCheckbox checked={policy.allowNegativeIngredientStock} disabled={mutation.isPending} alignTop
+          <FormCheckbox checked={policy.allowNegativeIngredientStock} disabled={readOnly || mutation.isPending} alignTop
             accessibilityLabel="Разрешить продажи при нехватке товара" onChange={(value) => void save({ allowNegativeIngredientStock: value })}>
             <Text style={styles.label} translate>Разрешить продажи при нехватке товара</Text>
           </FormCheckbox>
