@@ -451,9 +451,10 @@ const styles = StyleSheet.create({
   },
   bubble: { position: 'absolute', bottom: 30, minWidth: 40, alignItems: 'center', borderRadius: 999, backgroundColor: colors.primary, paddingHorizontal: 8, paddingVertical: 2, elevation: 4, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
   bubbleText: { fontSize: 11, fontWeight: '600', color: colors.white },
-  // PWA: the stop labels sit in an mt-2 h-4 row.
-  sliderLabels: { position: 'relative', marginTop: spacing.sm, height: 16 },
-  sliderLabelHit: { position: 'absolute', width: 44, height: 16, alignItems: 'center', justifyContent: 'center' },
+  // PWA: the stop labels sit in an mt-2 h-4 row. The row keeps that footprint (8 above, 16 tall) through negative
+  // margins but is 44 tall, so each label keeps a 44×44 touch target centred on its text.
+  sliderLabels: { position: 'relative', marginTop: spacing.sm - 14, marginBottom: -14, height: 44 },
+  sliderLabelHit: { position: 'absolute', width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   sliderLabel: { fontSize: fontSize.xs, fontWeight: '600', color: colors.textMuted },
   sliderLabelActive: { color: colors.primary, transform: [{ scale: 1.15 }] },
   testMessage: { marginTop: spacing.sm, fontSize: fontSize.xs, textAlign: 'center' },
