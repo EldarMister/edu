@@ -152,6 +152,9 @@ const STATE_STYLES: Record<
   RadioState,
   {
     circle: string;
+    /** Launcher glow at rest and while dragged, in the state's own colour. */
+    shadow: string;
+    shadowLifted: string;
     ring: string;
     label: string;
     bubble: string;
@@ -159,24 +162,32 @@ const STATE_STYLES: Record<
 > = {
   ready: {
     circle: 'bg-primary',
+    shadow: 'shadow-[0_8px_20px_rgb(var(--edu-primary)/0.26)]',
+    shadowLifted: 'shadow-[0_16px_32px_rgb(var(--edu-primary)/0.34)]',
     ring: 'border-primary/25',
     label: 'border-primary/35 text-primary',
     bubble: 'border-primary/40 bg-white/40',
   },
   speakingSelf: {
     circle: 'bg-success',
+    shadow: 'shadow-[0_8px_20px_rgb(var(--edu-success)/0.26)]',
+    shadowLifted: 'shadow-[0_16px_32px_rgb(var(--edu-success)/0.34)]',
     ring: 'border-success/25',
     label: 'border-success/40 text-success',
     bubble: 'border-success/45 bg-white/40',
   },
   speakingOther: {
     circle: 'bg-warning',
+    shadow: 'shadow-[0_8px_20px_rgb(var(--edu-warning)/0.26)]',
+    shadowLifted: 'shadow-[0_16px_32px_rgb(var(--edu-warning)/0.34)]',
     ring: 'border-warning/30',
     label: 'border-warning/40 text-warning',
     bubble: 'border-warning/45 bg-white/40',
   },
   error: {
     circle: 'bg-danger',
+    shadow: 'shadow-[0_8px_20px_rgb(var(--edu-danger)/0.26)]',
+    shadowLifted: 'shadow-[0_16px_32px_rgb(var(--edu-danger)/0.34)]',
     ring: 'border-danger/30',
     label: 'border-danger/40 text-danger',
     bubble: 'border-danger/40 bg-white/40',
@@ -542,8 +553,8 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
         }}
         className={`ptt-no-select relative flex h-14 w-14 cursor-grab touch-none items-center justify-center rounded-full text-white transition-[background-color,transform,box-shadow] duration-200 active:cursor-grabbing ${
           preview
-            ? 'shadow-[0_16px_32px_rgba(0,91,255,0.34)] motion-safe:scale-110'
-            : 'shadow-[0_8px_20px_rgba(0,91,255,0.26)] motion-safe:active:scale-90'
+            ? `${view.shadowLifted} motion-safe:scale-110`
+            : `${view.shadow} motion-safe:active:scale-90`
         } ${view.circle}`}
       >
         <span
