@@ -835,6 +835,8 @@ function CancelReadyItemSheet({
   return (
     <BottomSheet
       visible={!!item}
+      // PWA OrderPanel: Modal max-w-md — a sheet on the phone, a centred dialog without the handle from 640.
+      modal={448}
       onClose={onClose}
       dismissible={!submitting}
       title="Действие с блюдом"
