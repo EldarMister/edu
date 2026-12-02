@@ -72,7 +72,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
     },
     '@/services/api/settings': { usePublicSettings: () => ({ data: { roundOrderTotal } }) },
     '@/hooks/usePermissions': { usePermissions: () => ({ canAction: permission => permission === 'createDeliveryOrders' && deliveryAllowed }) },
-    '@/store/cart': { ...cartModule, useCart }, '@/store/auth': { useAuth }, '@/store/replacement': { useReplacement },
+    '@/store/cart': { ...cartModule, useCart }, '@/store/auth': { useAuth }, '@/features/ptt/radioVisibility': { useRadioVisibility: { setState() {} } }, '@/store/replacement': { useReplacement },
     '@/store/notifications': { useNotifications: selector => selector({ push: x => notices.push(x) }) },
     '@/utils/set': {}, '@/utils/format': { makeIdempotencyKey: () => 'key', displayOrderNumber: String }, '@/utils/floorPlan': { tableLabel: (table, prefix = 'Стол') => table.name || prefix + ' ' + table.number },
     '@/utils/prepStation': { cartStations: () => ({ hasPrep: true, kitchen: true }) },
