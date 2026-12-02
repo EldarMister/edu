@@ -14,7 +14,8 @@ export function cartLineKey(line: CartLine): string {
   return line.lineId ?? cartLineIdentity(line);
 }
 
-function cartLineIdentity(line: CartLine): string {
+/** PWA cartLineKeyFromParts: dish, variant, weight and modifiers, ignoring a replacement lineId. */
+export function cartLineIdentity(line: CartLine): string {
   const selected = (line.modifierSelections ?? []).map(({ optionId, quantity }) => `${optionId}:${quantity}`).sort().join(',');
   const excluded = (line.excludedIngredientIds ?? []).slice().sort().join(',');
   return `${line.dish.id}:${line.variant?.id ?? 'base'}:${line.weightGrams ?? 'fixed'}:${selected}:${excluded}`;
