@@ -1,5 +1,4 @@
-import { RefreshControl, ScrollView, View, SafeAreaView } from '@/components/themed';
-import { gridLayout } from '@/lib/layout';
+import { ActivityIndicator, RefreshControl, ScrollView, View, SafeAreaView } from '@/components/themed';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Image, Platform, StyleSheet, useWindowDimensions, Vibration } from 'react-native';
 import { Text } from '@/components/typography';
@@ -7,7 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
 
 import { FastPressable } from '@/components/FastPressable';
-import { Button, Loading } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { ConnectionStatus, OfflineBanner } from '@/components/ConnectionStatus';
 import { Select } from '@/components/Select';
 import { SlidingTabs } from '@/components/SlidingTabs';
@@ -295,8 +294,9 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
   const { width: winWidth } = useWindowDimensions();
   const sm = winWidth >= 640;
   const colGap = spacing.lg;
-  const contentPadding = winWidth >= 600 ? 20 : spacing.lg;
-  const { columns } = gridLayout(winWidth, contentPadding, colGap, 264, 4);
+  // PWA KitchenApp: main p-4 sm:p-5, columns-1 sm:columns-2 lg:columns-3 xl:columns-4.
+  const contentPadding = sm ? 20 : 16;
+  const columns = winWidth >= 1280 ? 4 : winWidth >= 1024 ? 3 : sm ? 2 : 1;
   const access = user ? accessForUser(user) : null;
   // PWA WorkspaceLinks current=production: «Админ-панель ↗». Opened from the admin workspace it leads back there.
   const showAdminLink = workspace === 'admin' || (workspace === 'production' && !!access?.admin);
@@ -430,7 +430,7 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
       ) : showStats ? (
         <KitchenStatsSheet inline visible station={station} onClose={() => setShowStats(false)} />
       ) : ordersQ.isLoading ? (
-        <Loading />
+        <View style={styles.boardLoading}><ActivityIndicator color={colors.primary} style={styles.boardSpinner} /></View>
       ) : ordersQ.isError && !ordersQ.data ? (
         <View style={styles.errorBox}>
           <Text accessibilityRole="alert" style={styles.errorText}>{apiError(ordersQ.error)}</Text>
@@ -612,7 +612,9 @@ const styles = StyleSheet.create({
   },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0, flexShrink: 1 },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
-  clock: { fontSize: 26, fontWeight: '500', letterSpacing: -0.5, color: colors.textPrimary },
+  clock: { fontSize: 26, fontWeight: '500', letterSpacing: -0.65, color: colors.textPrimary },
+  boardLoading: { alignItems: 'center', paddingVertical: 64 },
+  boardSpinner: { transform: [{ scale: 1.4 }] },
   separator: { color: colors.textMuted },
   stationName: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
   headerLink: { fontSize: fontSize.sm, color: colors.textMuted },
@@ -635,7 +637,7 @@ const styles = StyleSheet.create({
   sideScroll: { flexGrow: 0, maxWidth: '100%' },
   tabPill: { borderRadius: 8, backgroundColor: colors.primary },
   orderTab: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: 8, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
-  orderTabText: { fontSize: 15, lineHeight: 22, fontWeight: '500' },
+  orderTabText: { fontSize: 15, lineHeight: 21, fontWeight: '500' },
   sideTab: { borderRadius: 8, borderWidth: 1, borderColor: colors.primary, paddingHorizontal: 14, paddingVertical: spacing.sm },
   sideTabText: { fontSize: fontSize.sm, lineHeight: 20, fontWeight: '500' },
   count: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },

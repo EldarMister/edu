@@ -1,6 +1,6 @@
 import { View } from '@/components/themed';
 import React from 'react';
-import { StyleSheet, type GestureResponderEvent } from 'react-native';
+import { StyleSheet, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { create } from 'zustand';
@@ -33,8 +33,9 @@ function useHydratedPreference() {
 
 export function KitchenTapFeedbackSetting() {
   const { enabled, set } = useHydratedPreference();
+  const { width } = useWindowDimensions();
   return (
-    <Card style={styles.settingCard}>
+    <Card style={StyleSheet.flatten([styles.settingCard, { paddingHorizontal: width >= 640 ? 24 : 16 }])}>
       <View style={styles.settingRow}>
         <Text style={styles.settingLabel} translate>Показывать нажатия</Text>
         <Toggle accessibilityLabel="Показывать нажатия" checked={enabled} onChange={set} />

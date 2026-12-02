@@ -37,6 +37,7 @@ import { DEFAULT_RECEIPT_TEXT, formatReceiptPhones, receiptFooterText } from '@/
 import { DEFAULT_WAITER_PERMISSIONS, type WaiterOrderPermissions } from '@/lib/order-permissions';
 import { OrderPermissionsSettings } from './OrderPermissionsSettings';
 import { WarehouseAccountingSettings } from './WarehouseAccountingSettings';
+import { FormCheckbox } from '@/components/FormCheckbox';
 import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { CashHandoverSetting, CashShiftSettings } from '@/features/cash-shifts/CashShiftControls';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -447,12 +448,21 @@ function CafeSettingsScreen({ view, onOpenView, focusCashShiftSettings }: Settin
       {view === 'general' ? <>
       <Card style={styles.card}>
         <Text style={styles.sectionTitle} translate>Настройки кассы</Text>
-        <ToggleRow title="Округлять сумму заказа" desc="Итог новых заказов округляется вниз до целого сома, например 10,60 → 10." checked={form.roundOrderTotal}
-          onChange={(value) => set('roundOrderTotal', value)} />
-        <ToggleRow title="Учитывать налоги" desc="Настройте ставки в разделе «Налоги» и назначьте их позициям или категориям меню." checked={form.taxesEnabled}
-          onChange={(value) => set('taxesEnabled', value)} />
+        {/* PWA SettingsPage «Настройки кассы»: two native checkboxes, the tax note as a separate paragraph. */}
+        <FormCheckbox checked={form.roundOrderTotal} alignTop gap={12} accessibilityLabel="Округлять сумму заказа"
+          onChange={(value) => set('roundOrderTotal', value)}>
+          <Text style={styles.checkText} translate>Округлять сумму заказа</Text>
+          <Text style={[styles.checkMuted, styles.checkNote]} translate>Итог новых заказов округляется вниз до целого сома, например 10,60 → 10.</Text>
+        </FormCheckbox>
+        <View>
+          <FormCheckbox checked={form.taxesEnabled} gap={12} disabled={update.isPending} accessibilityLabel="Учитывать налоги"
+            onChange={(value) => set('taxesEnabled', value)}>
+            <Text style={styles.checkStrong} translate>Учитывать налоги</Text>
+          </FormCheckbox>
+          <Text style={[styles.checkMuted, styles.checkNote]} translate>Настройте ставки в разделе «Налоги» и назначьте их позициям или категориям меню.</Text>
+        </View>
       </Card>
-      {canSection('warehouse') && canAction('warehouseSettings') ? <WarehouseAccountingSettings /> : null}
+      {canSection('warehouse') && canAction('warehouseSettings') ? <WarehouseAccountingSettings readOnly={!editable} /> : null}
       <OrderPermissionsSettings permissions={form.waiterOrderPermissions} disabled={update.isPending}
         onPermissions={(value) => set('waiterOrderPermissions', value)} />
       <View style={[styles.settingsGrid, desktop && { flexDirection: 'row' }]} onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>
@@ -477,9 +487,13 @@ function CafeSettingsScreen({ view, onOpenView, focusCashShiftSettings }: Settin
             onCollectionAccountChange={(value) => set('cashCollectionAccountId', value)} />
         </View> : null}
         {isOwner && <CashHandoverSetting disabled={!editable} />}
-        <ToggleRow title="Требовать подтверждения начала рабочей смены"
-          desc="Владелец или сотрудник с правом управления сменами подтверждает запрос в разделе «Персонал → Смены»."
-          checked={form.workShiftApprovalRequired} onChange={(value) => set('workShiftApprovalRequired', value)} />
+        <View style={styles.shiftApproval}>
+          <FormCheckbox checked={form.workShiftApprovalRequired} accessibilityLabel="Требовать подтверждения начала рабочей смены"
+            onChange={(value) => set('workShiftApprovalRequired', value)}>
+            <Text style={styles.checkMedium} translate>Требовать подтверждения начала рабочей смены</Text>
+          </FormCheckbox>
+          <Text style={styles.helper} translate>Владелец или сотрудник с правом управления сменами подтверждает запрос в разделе «Персонал → Смены».</Text>
+        </View>
         <View style={[styles.settingBlock, !narrow && styles.col]}>
           <View style={styles.inlineTitle}><IconPin /><Text style={[styles.sectionTitle, { flex: 1 }]} numberOfLines={1} translate>Гео-проверка QR-заказа</Text><Toggle checked={form.qrGeoEnabled} onChange={(value) => set('qrGeoEnabled', value)} /></View>
           {form.qrGeoEnabled ? <View style={styles.geoBox}><View style={styles.geoRow}><View style={{ flex: 1 }}><Text style={styles.helper} translate>Координаты кафе</Text><Text style={styles.coordinates} numberOfLines={1} translate={!(form.qrGeoLat && form.qrGeoLng)}>{form.qrGeoLat && form.qrGeoLng ? `${form.qrGeoLat}, ${form.qrGeoLng}` : 'не заданы'}</Text></View><Button size="md" title={form.qrGeoLat && form.qrGeoLng ? 'Обновить' : 'Задать'} variant="secondary" loading={locating} style={styles.compactAction} onPress={() => void locate()} /></View><View style={styles.radiusRow}><Text style={styles.label} translate>Радиус</Text><TextInput style={[styles.input, styles.radiusInput]} value={form.qrGeoRadius} onChangeText={(value) => set('qrGeoRadius', value)} keyboardType="number-pad" /><Text style={styles.helper} translate>м</Text></View></View> : null}
@@ -487,21 +501,24 @@ function CafeSettingsScreen({ view, onOpenView, focusCashShiftSettings }: Settin
       </Card>
 
       <View style={[styles.settingsSide, desktop && { width: gridWidth > 0 ? (gridWidth - 32) / 3 : undefined, flex: gridWidth > 0 ? undefined : 1 }]}>
-      <Card style={styles.card}>
-        <Text style={styles.sectionTitle} translate>Способы оплаты</Text>
-        <ToggleRow icon="qr" tone="primary" title="QR-код" desc="Оплата через QR-код" checked={form.payQr} onChange={(v) => set('payQr', v)} />
-        <ToggleRow icon="cash" tone="success" title="Наличные" desc="Оплата наличными средствами" checked={form.payCash} onChange={(v) => set('payCash', v)} />
-        <ToggleRow icon="card" tone="warning" title="Карта" desc="Оплата банковской картой" checked={form.payCard} onChange={(v) => set('payCard', v)} />
-        <Text style={[styles.helper, noMethod && { color: colors.danger }]} translate>
+      {/* PWA «Способы оплаты»: title mb-3, rows space-y-1, notes mt-3 / mt-2, accounts fieldset mt-4 pt-4 space-y-3. */}
+      <Card style={{ ...styles.card, gap: 0 }}>
+        <Text style={[styles.sectionTitle, styles.payTitle]} translate>Способы оплаты</Text>
+        <View style={styles.payRows}>
+          <ToggleRow icon="qr" tone="primary" title="QR-код" desc="Оплата через QR-код" checked={form.payQr} onChange={(v) => set('payQr', v)} />
+          <ToggleRow icon="cash" tone="success" title="Наличные" desc="Оплата наличными средствами" checked={form.payCash} onChange={(v) => set('payCash', v)} />
+          <ToggleRow icon="card" tone="warning" title="Карта" desc="Оплата банковской картой" checked={form.payCard} onChange={(v) => set('payCard', v)} />
+        </View>
+        <Text style={[styles.helper, styles.payNote, noMethod && { color: colors.danger }]} translate>
           {noMethod
             ? 'Должен быть включён хотя бы один способ оплаты'
             : 'Отключённые способы оплаты будут недоступны на экране оплаты'}
         </Text>
         {form.payQr && !data.qrImageUrl ? (
-          <Text style={styles.warning} translate>QR-оплата включена, но QR-код не загружен — официанты не смогут принять оплату по QR.</Text>
+          <Text style={[styles.warning, styles.payWarning]} translate>QR-оплата включена, но QR-код не загружен — официанты не смогут принять оплату по QR.</Text>
         ) : null}
-        {isOwner ? <View style={styles.nested}>
-          <Text style={styles.toggleTitle} translate>Расчётные счета и комиссия</Text>
+        {isOwner ? <View style={[styles.nested, styles.payAccounts]}>
+          <Text style={styles.payAccountsTitle} translate>Расчётные счета и комиссия</Text>
           {([
             { label: 'Карта', account: 'cardSettlementAccountId', rate: 'cardProcessingFeeRate' },
             { label: 'QR', account: 'qrSettlementAccountId', rate: 'qrProcessingFeeRate' },
@@ -614,10 +631,17 @@ function CafeSettingsScreen({ view, onOpenView, focusCashShiftSettings }: Settin
               onChange={(value) => set('receiptLanguage', value)} />
           </View>
           <View style={styles.requisites}>
-            <Text style={styles.sectionTitle} translate>Реквизиты для товарного чека и счёта</Text>
-            <ToggleRow title="Печатать название заведения" desc={data.cafeName || 'Не указано'} checked={form.receiptPrintCafeName} onChange={(value) => set('receiptPrintCafeName', value)} />
-            <ToggleRow title="Печатать адрес" desc={data.address || 'Не указано'} checked={form.receiptPrintAddress} onChange={(value) => set('receiptPrintAddress', value)} />
-            <ToggleRow title="Печатать телефон для связи" desc={formatReceiptPhones(data.phone, data.phone2) || 'Не указано'} checked={form.receiptPrintPhone} onChange={(value) => set('receiptPrintPhone', value)} />
+            <Text style={styles.checkStrong} translate>Реквизиты для товарного чека и счёта</Text>
+            {/* PWA ReceiptSettingsPage: checkboxes with the printed value under the label. */}
+            {([
+              { key: 'receiptPrintCafeName', label: 'Печатать название заведения', value: data.cafeName },
+              { key: 'receiptPrintAddress', label: 'Печатать адрес', value: data.address },
+              { key: 'receiptPrintPhone', label: 'Печатать телефон для связи', value: formatReceiptPhones(data.phone, data.phone2) },
+            ] as const).map(({ key, label, value }) => <FormCheckbox key={key} checked={form[key]} alignTop gap={12} accessibilityLabel={label}
+              onChange={(checked) => set(key, checked)}>
+              <Text style={styles.checkText} translate>{label}</Text>
+              <Text style={styles.requisiteValue} translate={!value}>{value || 'Не указано'}</Text>
+            </FormCheckbox>)}
             {editable && onOpenView ? <FastPressable accessibilityRole="link" onPress={() => confirmEditorNavigation(() => onOpenView('general'))}>
               <Text style={styles.link} translate>Заполнить реквизиты</Text>
             </FastPressable> : null}
@@ -750,12 +774,12 @@ function ToggleRow({
   tone?: keyof typeof PAY_TONES;
 }) {
   return (
-    <View style={styles.toggleRow}>
+    <View style={[styles.toggleRow, icon && styles.payRow]}>
       {icon ? <View style={[styles.payIcon, { backgroundColor: PAY_TONES[tone].background }]}>
         <PwaIcon name={icon} size={20} color={PAY_TONES[tone].color} />
       </View> : null}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={styles.toggleTitle} translate>{title}</Text>
+        <Text style={[styles.toggleTitle, icon && styles.payRowTitle]} translate>{title}</Text>
         <Text style={styles.helper} translate>{desc}</Text>
       </View>
       <Toggle checked={checked} onChange={onChange} />
@@ -789,6 +813,21 @@ const styles = StyleSheet.create({
   errorBox: { margin: spacing.lg, borderRadius: radius.md, backgroundColor: colors.dangerSoft, padding: spacing.md },
   errorText: { fontSize: fontSize.sm, color: colors.danger },
   card: { gap: 16, padding: 20 },
+  checkText: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textPrimary },
+  checkMuted: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textMuted },
+  checkNote: { marginTop: 4 },
+  checkStrong: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
+  payTitle: { marginBottom: 12 },
+  payRows: { gap: 4 },
+  payRow: { paddingVertical: 10, paddingHorizontal: 4, gap: 12 },
+  payRowTitle: { fontSize: 15, fontWeight: '500' },
+  payNote: { marginTop: 12 },
+  payWarning: { marginTop: 8 },
+  payAccounts: { marginTop: 16, gap: 12 },
+  payAccountsTitle: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
+  requisiteValue: { marginTop: 2, fontSize: fontSize.xs, color: colors.textMuted },
+  checkMedium: { fontSize: 16, fontWeight: '500', color: colors.textPrimary },
+  shiftApproval: { gap: 4, paddingVertical: 8 },
   cardTitle: { fontSize: 17, fontWeight: '600', color: colors.textPrimary },
   sectionTitle: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
   inlineTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -846,7 +885,7 @@ const styles = StyleSheet.create({
   printerPanel: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md },
   statusDot: { width: 12, height: 12, borderRadius: 6 },
   toggleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: 4 },
-  toggleTitle: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
+  toggleTitle: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
   nested: { gap: spacing.md, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
   queueUrl: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
   fiscalActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },

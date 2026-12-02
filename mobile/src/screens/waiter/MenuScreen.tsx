@@ -15,7 +15,7 @@ import { NumberTicker } from '@/components/NumberTicker';
 import { colors, fontSize, radius, spacing, waiterLayout } from '@/theme';
 import { useActiveOrders, useAddItems, useCategories, useCreateOrder, useDishes, useEditOrder, useReplaceRejectedItem } from '@/services/api/waiter';
 import { usePublicSettings } from '@/services/api/settings';
-import { cartLineName, cartTotals, isDeliveryCart, NEW_DELIVERY_CART, useCart, type CartModifiers } from '@/store/cart';
+import { cartLineIdentity, cartLineName, cartTotals, isDeliveryCart, NEW_DELIVERY_CART, useCart, type CartModifiers } from '@/store/cart';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
@@ -200,10 +200,13 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       replaceWithLine({ ...line, ...modifiers });
       return;
     }
+    // PWA WaiterApp addToCart / addSetToCart: «Плов ×2 добавлено» counts the same cart line, a set is «… добавлен».
+    const key = cartLineIdentity({ ...line, ...modifiers });
+    const nextQuantity = (useCart.getState().lines.find((entry) => !entry.set && cartLineIdentity(entry) === key)?.quantity ?? 0) + 1;
     if (line.set) addLineToCart({ ...line, ...modifiers });
     else addToCart(dish, variant, weightGrams, modifiers);
-    const label = line.set || weightGrams ? cartLineName(line) : `${cartLineName(line)} ×${quantity + 1}`;
-    push({ message: `${label} добавлено`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
+    const message = line.set ? `${dish.name} добавлен` : `${cartLineName({ ...line, quantity: 1 })} ×${nextQuantity} добавлено`;
+    push({ message, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
   }, [addLineToCart, addToCart, push, replaceWithLine]);
 
   const onAddSet = useCallback((set: Dish, components: CartSetComponent[]) => {
