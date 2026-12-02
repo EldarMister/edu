@@ -16,6 +16,7 @@ import { colors, fontSize, radius, spacing, waiterLayout } from '@/theme';
 import { useActiveOrders, useAddItems, useCategories, useCreateOrder, useDishes, useEditOrder, useReplaceRejectedItem } from '@/services/api/waiter';
 import { usePublicSettings } from '@/services/api/settings';
 import { cartLineName, cartTotals, isDeliveryCart, NEW_DELIVERY_CART, useCart, type CartModifiers } from '@/store/cart';
+import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { useReplacement } from '@/store/replacement';
@@ -365,6 +366,8 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
     if (!newDelivery) {
       if (cart.lines.length || cart.comment) cart.moveDraftTo(NEW_DELIVERY_CART);
       else cart.selectTable(NEW_DELIVERY_CART);
+      // PWA: a new delivery opens its menu and cart, where the tablet radio is hidden.
+      useRadioVisibility.setState({ tabletMenuOpen: true });
     }
   }
 
