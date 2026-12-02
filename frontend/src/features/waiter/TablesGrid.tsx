@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import type { Hall, TableStatus } from '@/types';
 import { TABLE_STATUS } from '@/lib/status';
 import { useT } from '@/lib/i18n';
@@ -73,20 +74,20 @@ export function TablesGrid({
   return (
     <div className="flex h-full flex-col">
       {/* Вкладки залов */}
-      <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto" role="group" aria-label={t('Залы')}>
-        {halls.map((h) => (
-          <button
-            key={h.id}
-            onClick={() => setHallId(h.id)}
-            className={`shrink-0 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
-              h.id === hall?.id
-                ? 'bg-primary text-white'
-                : 'bg-white text-text-secondary border border-border hover:bg-background'
-            }`}
-          >
-            {h.name}
-          </button>
-        ))}
+      {/* The selected hall slides and can be dragged, like the order and radio channel tabs. */}
+      <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto">
+        <SlidingTabs
+          label={t('Залы')}
+          items={halls.map((h) => ({ key: h.id, label: h.name }))}
+          value={hall?.id ?? null}
+          onChange={setHallId}
+          pressed
+          draggable
+          className="flex w-max gap-2"
+          pillClassName="rounded-lg bg-primary"
+          itemClassName={(active) => `shrink-0 rounded-lg border px-3.5 py-2 text-sm font-medium motion-safe:transition-colors ${
+            active ? 'border-transparent text-white' : 'border-border text-text-secondary hover:bg-background'}`}
+        />
         {trailingAction}
       </div>
 
