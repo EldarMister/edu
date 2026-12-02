@@ -1,7 +1,6 @@
 import { OrdersScreen as OrdersRegister } from '@/screens/admin/OrdersScreen';
 import { TERMINAL_ORDER_TYPES, orderType, type TerminalOrderType } from './orderRules';
 import { FlatList, RefreshControl, View, SafeAreaView } from '@/components/themed';
-import { gridLayout } from '@/lib/layout';
 import React, { memo } from 'react';
 import { Image, InteractionManager, StyleSheet, useWindowDimensions, type View as RNView } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
@@ -55,7 +54,9 @@ export function OrdersScreen() {
   const t = useT();
   const rootRef = React.useRef<View>(null);
   const { width: screenWidth } = useWindowDimensions();
-  const orderGrid = gridLayout(screenWidth, 14, 12, 360, 3);
+  // PWA OrdersList is one column (space-y-3); from 768px it is centred in max-w-3xl.
+  const wideOrders = screenWidth >= 768;
+  const orderGrid = { columns: 1 };
   const orders = useActiveOrders();
   const settings = usePublicSettings();
   const policies = settings.data?.waiterOrderPermissions;
@@ -235,7 +236,7 @@ export function OrdersScreen() {
   }, [claimQr, navigation, push, selectTable, t]);
 
   const renderOrder = React.useCallback(({ item }: { item: Order }) => (
-    <View style={{ width: orderGrid.itemWidth }}><OrderCard
+    <View style={styles.orderItem}><OrderCard
       order={item}
       menuOpen={menuFor?.order.id === item.id}
       claimPending={claimQr.isPending}
@@ -257,7 +258,7 @@ export function OrdersScreen() {
       }}
     />
     </View>
-  ), [orderGrid.itemWidth, claimOrder, claimQr.isPending, closeMenu, menuFor?.order.id, openOrder, screenWidth, showMenu]);
+  ), [claimOrder, claimQr.isPending, closeMenu, menuFor?.order.id, openOrder, screenWidth, showMenu]);
 
   const keyOrder = React.useCallback((order: Order) => order.id, []);
 
@@ -296,7 +297,7 @@ export function OrdersScreen() {
                 data={sorted}
                 renderItem={renderOrder}
                 keyExtractor={keyOrder}
-                contentContainerStyle={styles.list}
+                contentContainerStyle={[styles.list, wideOrders && styles.listWide]}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
                   <RefreshControl refreshing={orders.isFetching} onRefresh={() => orders.refetch()} />
@@ -566,6 +567,8 @@ const styles = StyleSheet.create({
   panelHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.md },
   panelTitle: { flexShrink: 1, fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
   list: { gap: spacing.md, paddingHorizontal: 6, paddingBottom: spacing.lg },
+  listWide: { width: '100%', maxWidth: 768, alignSelf: 'center' },
+  orderItem: { width: '100%' },
   orderCard: { paddingHorizontal: spacing.lg, paddingVertical: 14 },
   row: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.md, minHeight: 48 },
   headLeft: { flex: 1, minWidth: 0, justifyContent: 'space-between', gap: 8 },

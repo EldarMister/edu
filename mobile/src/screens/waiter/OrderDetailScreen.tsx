@@ -3,7 +3,7 @@ import { ModifierSummary } from '@/components/ModifierSummary';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ActivityIndicator, ScrollView, View, SafeAreaView } from '@/components/themed';
 import React, { useState } from 'react';
-import { InteractionManager, Linking, StyleSheet } from 'react-native';
+import { InteractionManager, Linking, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -15,7 +15,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
 import { OrderStatusBadges } from '@/components/StatusBadge';
 import { NumberTicker } from '@/components/NumberTicker';
-import { colors, fontSize, radius, spacing } from '@/theme';
+import { cardShadow, colors, fontSize, radius, spacing } from '@/theme';
 import { ORDER_STATUS } from '@/theme/status';
 import { useNotifications } from '@/store/notifications';
 import {
@@ -72,6 +72,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const route = useRoute<R>();
   const t = useT();
   const navigation = useNavigation<any>();
+  // PWA WaiterApp: from 768px an opened order is a centred max-w-xl card (radius 16, border/60, shadow-card).
+  const wideDetail = useWindowDimensions().width >= 768 && !inlineOrder;
   const orderId = inlineOrder?.orderId ?? route.params.orderId;
   const orders = useActiveOrders();
   const dishes = useDishes();
@@ -503,7 +505,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     && waiterOrderPermission(order, 'edit', policies).allowed;
 
   return (
-    <SafeAreaView style={styles.safe} edges={[]}>
+    <SafeAreaView style={[styles.safe, wideDetail && styles.safeWide]} edges={[]}>
       {paymentSheet}
       <View style={styles.titleBlock}>
         <View style={styles.titleMainRow}>
@@ -991,6 +993,8 @@ function WarningTriangleIcon() {
 const styles = StyleSheet.create({
   familyChecks: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   safe: { flex: 1, backgroundColor: colors.white },
+  safeWide: { width: '100%', maxWidth: 576, alignSelf: 'center', marginVertical: 8, padding: 8, borderRadius: 16, borderWidth: 1,
+    borderColor: 'rgba(226,232,240,0.6)', ...cardShadow },
   titleBlock: {
     borderBottomWidth: 1,
     borderBottomColor: colors.border,

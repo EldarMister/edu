@@ -7,7 +7,7 @@ import { money } from '@/utils/format';
 import { useT } from '@/lib/i18n';
 import type { Order, PaymentMethod } from '@/types';
 import React from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import { StyleSheet, useWindowDimensions, type TextStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { orderLocation } from './orderRules';
 import { normalizeAmount, quickCashAmounts, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
@@ -35,8 +35,14 @@ export function WidePayment({ order, enabled, qrConfigured, served, busy, error,
   onConfirm: (amounts: TenderAmounts, active: TenderMethod) => void;
 }) {
   const t = useT();
-  const { height } = useWindowDimensions();
-  const keyHeight = Math.min(116, Math.max(48, (height - 160) / 6));
+  const { width, height } = useWindowDimensions();
+  // PWA PaymentKeypad: digits and presets h-[clamp(50px,12dvh,128px)], the last row h-[clamp(56px,10dvh,80px)];
+  // gaps 10 (lg 12); panel padding 16 / 28 from 900 / 40 from 1280; type steps up from 1024 (lg).
+  const keyHeight = Math.min(128, Math.max(50, height * 0.12));
+  const lastRowHeight = Math.min(80, Math.max(56, height * 0.1));
+  const large = width >= 1024;
+  const keypadLayout = { padding: width >= 1280 ? 40 : width >= 900 ? 28 : 16, gap: large ? 12 : 10 };
+  const rowGap = { gap: large ? 12 : 10 };
   const [draft, setDraft] = React.useState(empty);
   const [active, setActive] = React.useState<TenderMethod>();
   const replaceAmount = React.useRef(true);
@@ -98,23 +104,27 @@ export function WidePayment({ order, enabled, qrConfigured, served, busy, error,
   return (
     <View style={styles.layout}>
       {/* PWA PaymentKeypad: labelled groups for the amount keypad and the cash presets. */}
-      <View style={styles.keypad} accessibilityLabel={t('Клавиатура ввода суммы')}>
-        {presets.length > 0 && <View style={styles.buttonRow} accessibilityLabel={t('Быстрые суммы наличными')}>
+      <View style={[styles.keypad, keypadLayout]} accessibilityLabel={t('Клавиатура ввода суммы')}>
+        {presets.length > 0 && <View style={[styles.buttonRow, rowGap]} accessibilityLabel={t('Быстрые суммы наличными')}>
           {presets.map((preset) => <PaymentKey key={preset} height={keyHeight} label={money(preset)}
+            textStyle={{ fontSize: large ? 30 : 20, fontWeight: '600' }}
             disabled={busy || !!selected && selected !== 'cash'} onPress={() => {
               setActive('cash');
               changeAmount('cash', String(preset));
               replaceAmount.current = true;
             }} />)}
         </View>}
-        {rows.map((row) => <View key={row[0]} style={styles.buttonRow}>
+        {rows.map((row) => <View key={row[0]} style={[styles.buttonRow, rowGap]}>
           {row.map((key) => <PaymentKey key={key} height={keyHeight} label={key}
+            textStyle={{ fontSize: large ? 36 : 24, fontWeight: '500' }}
             accessibilityLabel={key === '⌫' ? t('Стереть цифру') : undefined}
             disabled={busy || !selected} onPress={() => pressKey(key)} />)}
         </View>)}
-        <View style={styles.buttonRow}>
-          <PaymentKey height={keyHeight} label="Точная сумма" disabled={busy || !selected} wide onPress={exactAmount} />
-          <PaymentKey height={keyHeight} label="C" accessibilityLabel={t('Очистить сумму')}
+        <View style={[styles.buttonRow, rowGap]}>
+          <PaymentKey height={lastRowHeight} label="Точная сумма" disabled={busy || !selected} wide onPress={exactAmount}
+            textStyle={{ fontSize: large ? 20 : 18, fontWeight: '600' }} />
+          <PaymentKey height={lastRowHeight} label="C" accessibilityLabel={t('Очистить сумму')}
+            textStyle={{ fontSize: large ? 30 : 24, fontWeight: '500' }}
             disabled={busy || !selected} onPress={() => pressKey('C')} />
         </View>
       </View>
@@ -159,8 +169,8 @@ export function WidePayment({ order, enabled, qrConfigured, served, busy, error,
   );
 }
 
-function PaymentKey({ label, height, wide, compact, primary, disabled, accessibilityLabel, onPress }: {
-  label: string; height: number; wide?: boolean; compact?: boolean; primary?: boolean;
+function PaymentKey({ label, height, wide, compact, primary, disabled, accessibilityLabel, onPress, textStyle }: {
+  label: string; height: number; wide?: boolean; compact?: boolean; primary?: boolean; textStyle?: TextStyle;
   disabled: boolean; accessibilityLabel?: string; onPress: () => void;
 }) {
   const reduceMotion = useReducedMotion();
@@ -175,7 +185,7 @@ function PaymentKey({ label, height, wide, compact, primary, disabled, accessibi
           if (!reduceMotion) scale.value = withSequence(withTiming(0.96, { duration: 48 }), withTiming(1, { duration: 112 }));
           onPress();
         }}>
-        <Text style={[styles.keyText, (compact || wide) && styles.smallKey, primary && styles.primaryText]} translate>{label}</Text>
+        <Text style={[styles.keyText, (compact || wide) && styles.smallKey, textStyle, primary && styles.primaryText]} translate>{label}</Text>
       </FastPressable>
     </Animated.View>
   );

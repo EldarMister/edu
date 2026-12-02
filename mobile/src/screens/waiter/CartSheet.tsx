@@ -11,6 +11,9 @@ import { NumberTicker } from '@/components/NumberTicker';
 import { ModifierSummary } from '@/components/ModifierSummary';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { cartLineKey, cartLineName, cartTotals, linePrice, useCart } from '@/store/cart';
+import { tableLabel } from '@/utils/floorPlan';
+import { useActiveOrders } from '@/services/api/waiter';
+import { displayOrderNumber } from '@/utils/format';
 import { money } from '@/utils/format';
 import { useT } from '@/lib/i18n';
 import { setChanged } from '@/utils/set';
@@ -44,8 +47,12 @@ export function CartSheet({
   const {
     lines,
     tableId,
+    tableNumber,
+    tableName,
+    hallName,
     activeOrderId,
     editingOrderId,
+    editingOrderNumber,
     comment,
     commentOpen,
     setQuantity,
@@ -57,6 +64,9 @@ export function CartSheet({
     clear,
   } =
     useCart();
+  // PWA CartPanel «Добавление в №N» names the order the lines are added to.
+  const activeOrders = useActiveOrders();
+  const activeOrderNumber = activeOrders.data?.find((order) => order.id === activeOrderId)?.orderNumber ?? '';
   const [expanded, setExpanded] = React.useState<Record<string, boolean>>({});
   const [modifierTarget, setModifierTarget] = React.useState<{
     line: CartLine;
@@ -119,7 +129,27 @@ export function CartSheet({
     </View>
   );
 
-  const header = <View style={styles.header}>
+  // PWA CartPanel (tablet): title with the «Стол · Зал» line on the left, controls capped at 60% on the right.
+  const panelHeader = <View style={styles.panelHeader}>
+    <View style={styles.panelTitleBlock}>
+      <Text style={styles.panelTitle}>{editingOrderId ? `${t('Редактирование')} ${displayOrderNumber(editingOrderNumber ?? '')}`
+        : activeOrderId ? `${t('Добавление в')} ${displayOrderNumber(activeOrderNumber)}` : t('Новый заказ')}</Text>
+      {!delivery && tableId ? <Text style={styles.panelSubtitle} numberOfLines={1}>
+        {tableLabel({ name: tableName, number: tableNumber ?? 0 }, t('Стол'))}{hallName ? ` · ${hallName}` : ''}
+      </Text> : null}
+    </View>
+    <View style={styles.panelControls}>
+      {typeControl}
+      {hasLines && !delivery ? (
+        <View style={styles.takeawayRow}>
+          <Text style={styles.takeawayLabel} translate>С собой</Text>
+          <TakeawaySwitch on={allTakeaway} disabled={submitting} onChange={setAllTakeaway} />
+        </View>
+      ) : null}
+    </View>
+  </View>;
+
+  const header = embedded ? panelHeader : <View style={styles.header}>
     <View style={styles.headRow}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.title} numberOfLines={1} translate>{typeControl ? 'Новый заказ' : 'Корзина'}</Text>
@@ -140,7 +170,8 @@ export function CartSheet({
       <SheetScrollView style={embedded ? styles.embeddedLines : styles.lines} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {!hasLines ? (
           <View style={styles.emptyBox}>
-            <Text style={styles.empty} translate>Корзина пуста</Text>
+            <Text style={styles.empty} translate>{!embedded ? 'Корзина пуста'
+              : tableId || delivery ? 'Выберите блюда из меню, чтобы добавить в заказ' : 'Выберите стол, чтобы открыть заказ'}</Text>
           </View>
         ) : (
           lines.map((l, i) => {
@@ -276,6 +307,12 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
   headActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  panelHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8,
+    borderBottomWidth: 1, borderBottomColor: colors.border, paddingBottom: 12 },
+  panelTitleBlock: { flexShrink: 1, minWidth: 0 },
+  panelTitle: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
+  panelSubtitle: { marginTop: 2, fontSize: 14, color: colors.textMuted },
+  panelControls: { maxWidth: '60%', flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
   takeawayRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   takeawayLabel: { fontSize: 14, color: colors.textSecondary },
   emptyBox: {

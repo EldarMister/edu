@@ -25,6 +25,8 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { colors, fontSize, spacing, waiterLayout } from '@/theme';
 import { getSocket, useConnectionStatus } from '@/services/socket';
 import { useAuth } from '@/store/auth';
+import { useCart } from '@/store/cart';
+import { terminalTabletWidth } from '@/lib/layout';
 import { workspaceRole } from '@/lib/workspaces';
 import {
   setPttBackgroundWavMode,
@@ -307,6 +309,8 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
   const shiftGateOpen = useRadioVisibility((s) => s.shiftGateOpen);
   const adminTablesOpen = useRadioVisibility((s) => s.adminTablesOpen);
   const overlayOpen = useRadioVisibility((s) => s.blockingOverlays > 0);
+  // PWA WaiterApp: on a terminal tablet a chosen table opens the menu and cart, where the radio is hidden.
+  const tabletOrdering = useCart((s) => !!s.tableId) && width >= terminalTabletWidth;
   const { temporary } = useBottomPanelHistory();
   const waiterNav = React.useMemo(() => isWaiter ? readWaiterNav(navigationState) : null, [isWaiter, navigationState]);
   const screenAllowsRadio = React.useMemo(() => {
@@ -316,10 +320,11 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
     const { tab, ordersLeaf } = waiterNav;
     if (!tab) return true;
     if (tab === 'Menu') return false;
+    if (tab === 'Tables' && tabletOrdering) return false;
     if (tab === 'Orders') return ordersLeaf !== 'OrderDetail';
     if (tab === 'Profile') return !cabinetOpen;
     return true;
-  }, [overlayOpen, isWaiter, waiterNav, cabinetOpen, shiftGateOpen]);
+  }, [overlayOpen, isWaiter, waiterNav, cabinetOpen, shiftGateOpen, tabletOrdering]);
 
   React.useEffect(() => {
     if (!screenAllowsRadio) closeRadio();
