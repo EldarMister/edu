@@ -83,18 +83,22 @@ export function CartSheet({
           autoFocus
         />
       ) : null}
-      {totals.rounding > 0 ? (
+      {/* PWA: one bordered block (space-y-1 border-t pt-3); the rounding row is text-sm muted. */}
+      <View style={styles.totals}>
+        {totals.rounding > 0 ? (
+          <View style={styles.totalRow}>
+            <Text style={styles.roundingText} translate>Округление</Text>
+            <Text style={styles.roundingText}>−{money(totals.rounding)}</Text>
+          </View>
+        ) : null}
         <View style={styles.totalRow}>
-          <Text style={styles.takeawayLabel} translate>Округление</Text>
-          <Text style={styles.takeawayLabel}>−{money(totals.rounding)}</Text>
+          <Text style={styles.totalLabel} translate>Итого</Text>
+          <NumberTicker value={totals.total} style={styles.totalValue} digitHeight={22} />
         </View>
-      ) : null}
-      <View style={styles.totalRow}>
-        <Text style={styles.totalLabel} translate>Итого</Text>
-        <NumberTicker value={totals.total} style={styles.totalValue} digitHeight={22} />
       </View>
       <Button
         title={submitLabel}
+        fontWeight="600"
         onPress={onSubmit}
         loading={submitting}
         disabled={!hasLines}
@@ -259,8 +263,9 @@ function TakeawaySwitch({ on, onChange, disabled = false }: { on: boolean; onCha
 }
 
 const styles = StyleSheet.create({
-  configure: { paddingVertical: 8, alignSelf: 'flex-start' },
-  configureText: { fontSize: 13, fontWeight: '600', color: colors.primary },
+  // PWA CartItems: mt-1 text-xs text-primary.
+  configure: { marginTop: 4, alignSelf: 'flex-start' },
+  configureText: { fontSize: 12, fontWeight: '400', color: colors.primary },
   header: { paddingHorizontal: spacing.lg, paddingTop: 10, paddingBottom: spacing.sm },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.slate300, marginBottom: 10 },
   headRow: {
@@ -303,7 +308,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   takeawayChipText: { fontSize: 11, color: colors.textSecondary, lineHeight: 14 },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: 'auto' },
   qty: { width: 20, textAlign: 'center', fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   linePrice: { width: 68, alignItems: 'flex-end' },
   linePriceText: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
@@ -320,14 +325,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textPrimary,
   },
-  totalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: spacing.md,
-  },
+  totals: { gap: 4, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  roundingText: { fontSize: 14, color: colors.textMuted },
   totalLabel: { fontSize: fontSize.base, color: colors.textSecondary, fontWeight: '500' },
   totalValue: { fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
   actionsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },

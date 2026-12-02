@@ -10,7 +10,7 @@ import { Button, Loading } from '@/components/ui';
 import { api, apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import type { CartModifiers } from '@/store/cart';
-import { colors, radius, spacing } from '@/theme';
+import { colors, radius } from '@/theme';
 import type { CartLine } from '@/types';
 
 type Option = { id: string; name: string; price: number; maxQuantity: number; replacesIngredientId?: string; replacesIngredientName?: string };
@@ -95,14 +95,14 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
               <View key={group.id} style={styles.group} accessibilityRole="radiogroup" accessibilityLabel={group.name}>
                 <Text accessibilityRole="header" style={styles.title}>{group.name}</Text>
                 <Text style={styles.hint} translate>Выберите один вариант</Text>
-                {group.options.map((option) => {
+                {group.options.map((option, index) => {
                   const checked = quantities[option.id] === 1;
                   const disabled = conflicts(option, groupIds);
                   const label = option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : option.name;
                   return (
                     <FastPressable key={option.id} accessibilityRole="radio" accessibilityLabel={label}
                       accessibilityState={{ checked, disabled }} disabled={disabled}
-                      style={[styles.option, disabled && styles.disabled]}
+                      style={[styles.option, index > 0 && styles.divider, disabled && styles.disabled]}
                       onPress={() => setQuantities((current) => ({
                         ...current,
                         ...Object.fromEntries(groupIds.map((id) => [id, Number(id === option.id)])),
@@ -111,7 +111,7 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
                         {checked ? <View style={styles.radioDot} /> : null}
                       </View>
                       <Text style={[styles.name, styles.description]}>{label}</Text>
-                      {option.price > 0 ? <Text style={styles.hint}>+{option.price.toLocaleString('ru-RU')}</Text> : null}
+                      {option.price > 0 ? <Text style={styles.price}>+{option.price.toLocaleString('ru-RU')}</Text> : null}
                     </FastPressable>
                   );
                 })}
@@ -125,14 +125,14 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
                 {group.minSelections > 0 ? `${t('Не менее')} ${group.minSelections}` : t('По желанию')}
                 {group.maxSelections != null ? `, ${t('не более')} ${group.maxSelections}` : ''}
               </Text>
-              {group.options.map((option) => {
+              {group.options.map((option, index) => {
                 const quantity = quantities[option.id] ?? 0;
                 const label = option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : option.name;
                 return (
-                  <View key={option.id} style={styles.option}>
+                  <View key={option.id} style={[styles.option, index > 0 && styles.divider]}>
                     <View style={styles.description}>
-                      <Text style={styles.name}>{label}</Text>
-                      {option.price > 0 ? <Text style={styles.hint}>+{option.price.toLocaleString('ru-RU')}</Text> : null}
+                      {/* PWA: the price follows the name inline (ml-2 text-muted). */}
+                      <Text style={styles.name}>{label}{option.price > 0 ? <Text style={styles.price}>{'  +'}{option.price.toLocaleString('ru-RU')}</Text> : null}</Text>
                     </View>
                     <QuantityButton icon="minus" label={`${t('Убрать')} ${option.name}`}
                       disabled={quantity === 0} onPress={() => changeQuantity(group, option, -1)} />
@@ -148,19 +148,19 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
         })}
         {ingredients.length ? (
           <View style={styles.group}>
-            <Text accessibilityRole="header" style={styles.title} translate>Убрать из блюда</Text>
-            {ingredients.map(({ id, name }) => {
+            <Text accessibilityRole="header" style={[styles.title, styles.titleGap]} translate>Убрать из блюда</Text>
+            <View style={styles.exclusions}>{ingredients.map(({ id, name }) => {
               const checked = excluded.includes(id);
               return (
                 <FastPressable key={id} accessibilityRole="checkbox" accessibilityState={{ checked }} style={styles.exclusion}
                   onPress={() => setExcluded((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id])}>
                   <View style={[styles.checkbox, checked && styles.checked]}>
-                    {checked ? <PwaIcon name="check" color={colors.white} size={15} /> : null}
+                    {checked ? <PwaIcon name="check" color={colors.white} size={12} strokeWidth={3} /> : null}
                   </View>
                   <Text style={styles.name}><Text translate>Без</Text> {name}</Text>
                 </FastPressable>
               );
-            })}
+            })}</View>
           </View>
         ) : null}
       </SheetScrollView>
@@ -174,24 +174,30 @@ function QuantityButton({ icon, label, disabled, onPress }: {
   return (
     <FastPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
       disabled={disabled} onPress={onPress} style={[styles.step, disabled && styles.disabled]}>
-      <PwaIcon name={icon} color={colors.primary} size={16} strokeWidth={2.4} />
+      <PwaIcon name={icon} color={colors.textPrimary} size={16} strokeWidth={2.4} />
     </FastPressable>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.lg },
-  group: { gap: 4 },
-  title: { color: colors.textPrimary, fontSize: 16, fontWeight: '700' },
+  // PWA ModifierPicker: space-y-5 groups, legend font-semibold, hint text-sm mb-2, divide-y rows (min-h-11 py-2 gap-3),
+  // btn-secondary h-9 w-9 steppers, «Убрать из блюда» checkboxes space-y-2 py-1.
+  content: { gap: 20 },
+  group: {},
+  title: { color: colors.textPrimary, fontSize: 15, fontWeight: '600' },
+  titleGap: { marginBottom: 8 },
   name: { color: colors.textPrimary, fontSize: 15 },
-  hint: { color: colors.textMuted, fontSize: 13 },
+  hint: { color: colors.textMuted, fontSize: 14, marginBottom: 8 },
+  price: { color: colors.textMuted, fontSize: 15 },
   description: { flex: 1 },
-  option: { minHeight: 54, gap: spacing.sm, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: colors.border },
-  step: { minHeight: 42, minWidth: 42, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, justifyContent: 'center', alignItems: 'center' },
+  option: { minHeight: 44, paddingVertical: 8, gap: 12, flexDirection: 'row', alignItems: 'center' },
+  divider: { borderTopWidth: 1, borderTopColor: colors.border },
+  step: { height: 36, width: 36, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.white },
   disabled: { opacity: 0.35 },
   quantity: { minWidth: 18, textAlign: 'center', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
-  exclusion: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 44 },
-  checkbox: { height: 22, width: 22, borderRadius: 6, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  exclusions: { gap: 8 },
+  exclusion: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
+  checkbox: { height: 16, width: 16, borderRadius: 3, borderWidth: 1, borderColor: colors.textMuted, alignItems: 'center', justifyContent: 'center' },
   checked: { borderColor: colors.primary, backgroundColor: colors.primary },
   radio: { height: 20, width: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   radioChecked: { borderColor: colors.primary },
