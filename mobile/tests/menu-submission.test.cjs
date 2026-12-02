@@ -62,6 +62,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
     '@/lib/i18n': { useT: () => (value) => value },
     '@/components/FastPressable': { FastPressable: 'FastPressable' },
     '@/components/ui': { Button: 'Button', EmptyState: 'EmptyState', Loading: 'Loading', PillTabs: 'PillTabs' },
+    '@/components/SlidingTabs': { SlidingTabs: 'SlidingTabs' },
     '@/components/BottomSheet': { BottomSheet: 'BottomSheet', SheetScrollView: 'SheetScrollView' },
     '@/components/FullscreenSheet': { FullscreenSheet: 'FullscreenSheet' },
     '@/components/motion': {}, '@/components/PwaIcon': { PwaIcon: 'PwaIcon' }, '@/components/NumberTicker': { NumberTicker: 'NumberTicker' },
