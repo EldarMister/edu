@@ -436,7 +436,7 @@ function OrderRow({ order, columns, scale, byClose, last, onOpen, onEdit, onCanc
         if (key === 'payment') return text(key, paymentCell(order, t));
         if (key === 'comment') return text(key, order.comment || '—');
         if (key === 'status') return <View key={key} style={[styles.tdCell, { width, paddingLeft: 16 }]}>
-          <OrderStatusBadges order={order} size="sm" align="start" />
+          <OrderStatusBadges order={order} size="table" align="start" />
         </View>;
         return <View key={key} style={[styles.tdCell, styles.tdActions, { width }]}>
           {onEdit ? <FastPressable onPress={onEdit} hitSlop={4} style={styles.rowEdit} accessibilityLabel="Изменить статус">

@@ -74,7 +74,7 @@ export function StatisticsScreen({ view = 'overview' }: { view?: Exclude<Statist
 
   return (
     <AnchoredSelectScope>
-    <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <SheetScrollView contentContainerStyle={[styles.content, width >= 1024 && styles.contentWide]} showsVerticalScrollIndicator={false}>
       {view === 'overview' || query.isError || !query.data
         ? <WorkspaceHeaderActions>{periodFilter}</WorkspaceHeaderActions> : null}
 
@@ -422,7 +422,7 @@ export function RevenueChart({ data, stock = false }: { data: StatsDashboard['re
           const yy = yAt(tk);
           return (
             <G key={`tick-${tk}`}>
-              <Line x1={padL} x2={W - padR} y1={yy} y2={yy} stroke={palette.border} strokeWidth={0.8} />
+              <Line x1={padL} x2={W - padR} y1={yy} y2={yy} stroke={palette.raised} strokeWidth={0.8} />
               <SvgText x={padL - 12} y={yy + 4} textAnchor="end" fontSize={11} fontFamily="Inter_500Medium" fill={palette.textLight}>
                 {shortMoney(tk)}
               </SvgText>
@@ -537,7 +537,9 @@ function localYmd(date: Date) {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: spacing.lg, gap: 16, paddingBottom: spacing.xxl },
+  // PWA AdminApp main: p-4 lg:p-6.
+  content: { padding: spacing.lg, gap: 16 },
+  contentWide: { padding: 24 },
   periodToolbar: { gap: 12 },
   periodToolbarWide: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
   reportPeriod: { minWidth: 150, height: 40, borderRadius: radius.sm },
@@ -650,17 +652,17 @@ const styles = StyleSheet.create({
   tooltip: {
     position: 'absolute',
     borderWidth: 1,
-    borderColor: '#E6ECF5',
+    borderColor: colors.border,
     backgroundColor: colors.white,
     borderRadius: radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     shadowColor: '#0F172A',
     shadowOpacity: 0.12,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 6 },
     elevation: 4,
   },
-  tooltipLabel: { fontSize: 11, fontWeight: '500', color: colors.textMuted },
-  tooltipValue: { marginTop: 4, fontSize: 15, fontWeight: '600', color: colors.textPrimary },
+  tooltipLabel: { fontSize: 11, lineHeight: 11, fontWeight: '500', color: colors.textMuted },
+  tooltipValue: { marginTop: 6, fontSize: 15, lineHeight: 15, fontWeight: '600', color: colors.textPrimary },
 });

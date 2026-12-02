@@ -87,7 +87,7 @@ export function ThemeSwitch() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
-  title: { color: colors.textPrimary, fontSize: 15, fontWeight: '500' },
+  title: { color: colors.textPrimary, fontSize: 14, fontWeight: '500' },
   control: { width: 52, height: 44, alignItems: 'center', justifyContent: 'center' },
   sky: { width: 68, height: 37.4, borderRadius: 30, overflow: 'hidden', transform: [{ scale: 0.75 }] },
   star: { position: 'absolute', width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#fff' },

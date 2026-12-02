@@ -9,7 +9,7 @@ import { usePrepStations } from '@/services/api/prepStations';
 import { refundStatusLabel } from '@/features/refunds/refundRules';
 
 /** Бейдж статуса заказа — зеркало OrderBadge из PWA. */
-export function OrderBadge({ status, source, size = 'md' }: { status: OrderStatus; source?: Order['source']; size?: 'sm' | 'md' }) {
+export function OrderBadge({ status, source, size = 'md' }: { status: OrderStatus; source?: Order['source']; size?: BadgeSize }) {
   const meta = ORDER_STATUS[status];
   const deliveryStatus = source === 'delivery' && (['sent_to_kitchen', 'accepted_by_kitchen', 'cooking'].includes(status) ? 'Готовится'
     : status === 'ready' ? 'Готов' : status === 'picked_up' ? 'В пути' : status === 'served' ? 'Доставлен' : null);
@@ -17,11 +17,11 @@ export function OrderBadge({ status, source, size = 'md' }: { status: OrderStatu
     <View
       style={[
         styles.badge,
-        size === 'sm' ? styles.sm : styles.md,
+        BOX[size],
         { backgroundColor: meta.bg },
       ]}
     >
-      <Text style={[styles.text, size === 'sm' ? styles.textSm : styles.textMd, { color: meta.fg }]} translate>
+      <Text style={[styles.text, TEXT[size], { color: meta.fg }]} translate>
         {deliveryStatus || meta.label}
       </Text>
     </View>
@@ -35,15 +35,15 @@ export function OrderStatusBadges({
   align = 'end',
 }: {
   order: Order;
-  size?: 'sm' | 'md';
+  size?: BadgeSize;
   align?: 'start' | 'end';
 }) {
   const { stations } = usePrepStations();
   const refundLabel = refundStatusLabel(order);
   if (refundLabel) {
     return (
-      <View style={[styles.badge, size === 'sm' ? styles.sm : styles.md, { backgroundColor: colors.warningSoft }]}>
-        <Text style={[styles.text, size === 'sm' ? styles.textSm : styles.textMd, { color: colors.warning }]} translate>{refundLabel}</Text>
+      <View style={[styles.badge, BOX[size], { backgroundColor: colors.warningSoft }]}>
+        <Text style={[styles.text, TEXT[size], { color: colors.warning }]} translate>{refundLabel}</Text>
       </View>
     );
   }
@@ -57,11 +57,11 @@ export function OrderStatusBadges({
           key={chip.station}
           style={[
             styles.badge,
-            size === 'sm' ? styles.sm : styles.md,
+            BOX[size],
             { backgroundColor: chip.bg },
           ]}
         >
-          <Text style={[styles.text, size === 'sm' ? styles.textSm : styles.textMd, { color: chip.fg }]} translate>
+          <Text style={[styles.text, TEXT[size], { color: chip.fg }]} translate>
             {chip.stationLabel}: {chip.label}
           </Text>
         </View>
@@ -89,4 +89,11 @@ const styles = StyleSheet.create({
   text: { fontWeight: '500' },
   textSm: { fontSize: 11 },
   textMd: { fontSize: fontSize.xs },
+  // PWA orders-redesign.css .order-status-cell span: radius 7, padding 5/9, 11/600, line height 1.35.
+  table: { borderRadius: 7, paddingHorizontal: 9, paddingVertical: 5 },
+  textTable: { fontSize: 11, fontWeight: '600', lineHeight: 15 },
 });
+
+type BadgeSize = 'sm' | 'md' | 'table';
+const BOX = { sm: styles.sm, md: styles.md, table: styles.table };
+const TEXT = { sm: styles.textSm, md: styles.textMd, table: styles.textTable };

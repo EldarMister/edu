@@ -1,6 +1,6 @@
 import { View } from '@/components/themed';
 import React from 'react';
-import { Image, Linking, StyleSheet } from 'react-native';
+import { Image, Linking, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
@@ -51,6 +51,8 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
 }) {
   const [cancelItem, setCancelItem] = React.useState<Order['items'][number] | null>(null);
   const t = useT();
+  // PWA Modal: from 640 px a centred max-w-2xl (672) dialog without the handle; below it, a bottom sheet.
+  const dialog = useWindowDimensions().width >= 640;
   const cancel = useCancelOrderItem();
   const push = useNotifications((s) => s.push);
   const { effectiveRole, canSection } = usePermissions();
@@ -89,7 +91,9 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
   }
 
   return (<>
-    <BottomSheet visible={!!order} onClose={onClose} title={`Заказ ${displayOrderNumber(order.orderNumber)}`} maxHeight="90%">
+    <BottomSheet visible={!!order} onClose={onClose} title={`Заказ ${displayOrderNumber(order.orderNumber)}`} maxHeight="90%"
+      presentation={dialog ? 'dialog' : 'bottom'} centerInViewport={dialog} hideHandle={dialog}
+      panelStyle={dialog ? { maxWidth: 672, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 } : undefined}>
       <SheetScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: spacing.lg, paddingBottom: spacing.md }}>
         {/* Информация */}
         <View>

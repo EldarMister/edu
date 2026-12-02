@@ -802,7 +802,7 @@ const styles = StyleSheet.create({
   navChildLabel: { fontSize: fontSize.sm, lineHeight: 21, color: colors.textSecondary },
   navChildLabelActive: { color: colors.white, fontWeight: '500' },
   navLabelActive: { color: colors.white },
-  links: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
+  links: { paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   profile: { borderTopWidth: 1, borderTopColor: colors.border, padding: spacing.md },
   profileMenu: { position: 'absolute', left: spacing.md, right: spacing.md, bottom: '100%', marginBottom: spacing.sm, zIndex: 30,
     borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.card, padding: spacing.sm,
@@ -817,5 +817,5 @@ const styles = StyleSheet.create({
   avatarText: { fontSize: 15, fontWeight: '600', color: colors.white },
   profileName: { flex: 1, minWidth: 0, fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   chevronOpen: { transform: [{ rotate: '180deg' }] },
-  version: { fontSize: 11, lineHeight: 16, textAlign: 'center', color: colors.textLight, marginTop: 8 },
+  version: { fontSize: 12, lineHeight: 16, textAlign: 'center', color: colors.textLight, marginTop: 8 },
 });
