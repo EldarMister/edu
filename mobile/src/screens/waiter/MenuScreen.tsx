@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { FastPressable } from '@/components/FastPressable';
 import { Button, EmptyState, Loading, PillTabs } from '@/components/ui';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FullscreenSheet } from '@/components/FullscreenSheet';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -409,7 +410,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       <View style={styles.searchRow}>
         {!tablet ? <FastPressable style={styles.tableChip}
           accessibilityRole="button" accessibilityLabel={deliveryOrder ? t('Доставка') : selectedOrder ? orderLocation(selectedOrder, t) : `${selectedTableLabel}${hallName ? ` · ${hallName}` : ''}`}
-          disabled={tableSubmitting || deliveryOrder || !!editingOrderId} onPress={() => setTablePickerOpen(true)}>
+          disabled={tableSubmitting || deliveryOrder} onPress={() => setTablePickerOpen(true)}>
           {/* PWA CartPanel: tableLabel(table, t('Стол')) is a name, the dictionary never sees it. */}
           <Text style={styles.tableChipText} numberOfLines={1}>
             {deliveryOrder ? selectedOrder ? orderLocation(selectedOrder, t) : t('Доставка') : selectedTableLabel}
@@ -429,26 +430,31 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       </View>
 
       {/* Категории */}
-      <PillTabs
-        items={[{ key: 'all', label: 'Все' }, ...sortedCategories.map((category) => {
+      {/* The selected category slides like the radio channels (SlidingTabs), as in the PWA DishMenu. */}
+      <SlidingTabs
+        label={t('Категории')}
+        translate={false}
+        items={[{ key: 'all', label: t('Все') }, ...sortedCategories.map((category) => {
           const uri = resolveApiImage(category.imageUrl);
           return {
             key: category.id,
             label: category.pathLabel || category.name,
-            translate: false,
-            disabled: setsCategoryIds.has(category.id) && (!tableId || tableSubmitting),
-            leading: uri ? <Image source={{ uri }} style={styles.categoryImage} resizeMode="cover" /> : null,
+            icon: uri ? <Image source={{ uri }} style={styles.categoryImage} resizeMode="cover" /> : undefined,
           };
         })]}
-        value={categoryId}
+        value={setsCategoryIds.has(categoryId) ? null : categoryId}
         onChange={(next) => {
           if (next !== 'all' && setsCategoryIds.has(next)) {
-            setSetPickerOpen(true);
+            if (tableId && !tableSubmitting) setSetPickerOpen(true);
             return;
           }
           setCategoryId(next);
         }}
-        style={{ paddingHorizontal: spacing.md, marginBottom: spacing.md }}
+        pressed
+        scroll={{ style: styles.categoryScroll, contentContainerStyle: styles.categoryRow }}
+        pillStyle={styles.categoryPill}
+        itemStyle={(active) => [styles.categoryChip, active && styles.categoryChipActive]}
+        textStyle={(active) => [styles.categoryText, active && styles.categoryTextActive]}
       />
 
       {/* Блюда */}
@@ -1259,6 +1265,14 @@ function InlineVariantSheet({
 
 const styles = StyleSheet.create({
   categoryImage: { width: 24, height: 24, borderRadius: 4 },
+  categoryScroll: { flexGrow: 0, flexShrink: 0, marginBottom: spacing.md },
+  categoryRow: { paddingHorizontal: spacing.md },
+  categoryChip: { flexDirection: 'row', gap: 6, height: waiterLayout.pillHeight, alignItems: 'center', justifyContent: 'center',
+    paddingHorizontal: 14, borderRadius: waiterLayout.pillRadius, borderWidth: 1, borderColor: colors.border },
+  categoryChipActive: { borderColor: 'transparent' },
+  categoryPill: { borderRadius: waiterLayout.pillRadius, backgroundColor: colors.primary },
+  categoryText: { fontSize: fontSize.tab, color: colors.textSecondary, fontWeight: '500' },
+  categoryTextActive: { color: colors.white },
   tabletWorkspace: { flex: 1, flexDirection: 'row', backgroundColor: colors.background },
   tabletPanel: { minWidth: 0, overflow: 'hidden', borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   tabletMenu: { flex: 1 },

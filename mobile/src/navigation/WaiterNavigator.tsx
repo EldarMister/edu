@@ -39,11 +39,12 @@ export function WaiterNavigator() {
   const orders = useActiveOrders();
   const trackShift = useAuth((state) => state.user?.permissions?.workShiftRequired !== false);
   const shiftQ = useCurrentShift(trackShift);
-  const { canAction, canOwnerOperation, effectiveRole } = usePermissions();
+  const { canAction, canOwnerOperation } = usePermissions();
   const role = useAuth((state) => state.user?.role);
-  // PWA WaiterApp: waiters work from the bottom tabs only, without the «Функции» menu.
-  // The terminal workspace always resolves to the WAITER role there, so the menu stays closed.
-  const waiterRole = (effectiveRole ?? role) === 'WAITER';
+  // A plain waiter works from the bottom tabs only. The terminal always runs as WAITER (workspaceRole), so the
+  // account role and its cashier rights decide: cashiers, admins and owners keep the «Функции» menu.
+  const waiterRole = role === 'WAITER' && !(['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts'] as const)
+    .some((action) => canAction(action));
   const ordersCount = (orders.data ?? []).filter(
     (order) => order.requiresWaiterDecision || order.status === 'ready' || order.status === 'rejected',
   ).length;

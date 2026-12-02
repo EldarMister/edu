@@ -133,6 +133,16 @@ test('switching tables restores edit mode and never submits edited lines as addi
   assert.equal(store.getState().editingOrderId, null);
 });
 
+test('a table draft never offers sent order items as additions outside an edit', () => {
+  const store = cartHarness();
+  const lines = orderToCartLines(order([item('one')]), [dish]);
+  store.setState({ carts: { 'table-a': { lines: [...lines, { dish, quantity: 1 }], comment: '' } } });
+  store.getState().selectTable({ id: 'table-a', number: 1 }, 'order-a');
+  assert.equal(store.getState().editingOrderId, null);
+  assert.equal(store.getState().lines.length, 1);
+  assert.equal(store.getState().lines[0].orderItemId, undefined);
+});
+
 test('draft transfer cannot move items already assigned to an order', () => {
   const store = cartHarness();
   store.getState().startEditing({ id: 'table-a', number: 1 }, { id: 'order-a', orderNumber: '1' }, orderToCartLines(order([item('one')]), [dish]));

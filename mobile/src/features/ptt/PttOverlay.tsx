@@ -108,18 +108,19 @@ function RadioChannelTabs({ channel, onChange }: {
   channel: PttChannel; onChange: (next: PttChannel) => void;
 }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.channelTabs} contentContainerStyle={styles.channels}>
-      <SlidingTabs
-        label="Каналы рации"
-        items={PTT_CHANNELS}
-        value={channel}
-        onChange={onChange}
-        pressed
-        pillStyle={styles.channelPill}
-        itemStyle={(active) => [styles.channelChip, active && styles.channelChipActive]}
-        textStyle={(active) => [styles.channelText, active && styles.channelTextActive]}
-      />
-    </ScrollView>
+    // Draggable like the order and kitchen tabs; a drag that starts off the pill still scrolls the row.
+    <SlidingTabs
+      label="Каналы рации"
+      items={PTT_CHANNELS}
+      value={channel}
+      onChange={onChange}
+      pressed
+      draggable
+      scroll={{ style: styles.channelTabs, contentContainerStyle: styles.channels }}
+      pillStyle={styles.channelPill}
+      itemStyle={(active) => [styles.channelChip, active && styles.channelChipActive]}
+      textStyle={(active) => [styles.channelText, active && styles.channelTextActive]}
+    />
   );
 }
 
@@ -494,7 +495,7 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
         opened={open}
         bottom={floatingBottom}
         state={state}
-        palette={{ circle: outerView.circle, bubble: outerView.bubble, shadow: colors.primary }}
+        palette={{ circle: outerView.circle, bubble: outerView.bubble, shadow: outerView.circle }}
         forceDocked={adminTablesOpen}
         hostSize={hostSize}
         onOpen={() => setOpen(true)}

@@ -200,7 +200,11 @@ export const useCart = create<CartState>((set, get) => ({
     set((s) => {
       const saved = s.carts[table.id] ?? EMPTY_CART;
       // An edit must never be reinterpreted as new items after switching tables.
-      const cart = !s.pendingTables[table.id] && saved.editingOrderId && saved.editingOrderId !== activeOrderId ? EMPTY_CART : saved;
+      const stale = !s.pendingTables[table.id] && saved.editingOrderId && saved.editingOrderId !== activeOrderId;
+      const restored = stale ? EMPTY_CART : saved;
+      // Sent order items (orderItemId) belong to an edit only; outside one they are never offered again.
+      const cart = restored.editingOrderId || !restored.lines.some((line) => line.orderItemId) ? restored
+        : { ...restored, lines: restored.lines.filter((line) => !line.orderItemId) };
       return {
         tableId: table.id,
         tableNumber: table.number,

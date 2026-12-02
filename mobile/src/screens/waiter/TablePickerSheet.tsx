@@ -72,7 +72,8 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
       apply(tbl, hallName, true);
       return;
     }
-    if (lines.length > 0) {
+    // An order edit is not a draft to move: switching tables keeps the edit with its table.
+    if (lines.length > 0 && !useCart.getState().editingOrderId) {
       setPending({ table: tbl, hallName });
     } else {
       apply(tbl, hallName);
