@@ -1,37 +1,59 @@
-import React, { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Keyboard, Modal, Platform, StyleSheet, useWindowDimensions, type ViewStyle } from 'react-native';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
+import { Keyboard, Modal, Platform, StyleSheet, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HandTargetModal } from '@/features/hand-control/targets';
 import { useRadioOverlayBlocker } from '@/features/ptt/radioVisibility';
 import { colors, radius } from '@/theme';
-import { anchoredSelectPosition, anchoredSidePosition, type SelectAnchor } from '@/utils/anchoredSelect';
+import { anchoredFitPosition, anchoredSelectPosition, anchoredSidePosition, type SelectAnchor } from '@/utils/anchoredSelect';
 import { FastPressable } from './FastPressable';
 import { View } from './themed';
+
+type Viewport = { width: number; height: number };
 
 type Props = {
   label?: string;
   disabled?: boolean;
-  buttonStyle: ViewStyle | (ViewStyle | false | undefined)[];
+  buttonStyle: StyleProp<ViewStyle>;
+  /** Trigger style while the popup is open; a primary border by default. */
+  openStyle?: StyleProp<ViewStyle>;
   width: number;
   height: number;
-  /** Size to the content (up to `height`); the popup stays hidden until its height is measured. */
+  /**
+   * Size to the content (up to `height`); the popup stays hidden until its height is measured and may grow
+   * into the room left on its side of the trigger when the content changes.
+   */
   fit?: boolean;
   placement?: 'below' | 'right';
   align?: 'start' | 'end';
+  /** Space between the trigger and a popup below or above it (PWA Select: 6, mt-2: 8). */
+  offset?: number;
+  /** A fixed frame instead of the anchored position, e.g. PWA max-sm:fixed max-sm:inset-x-4 max-sm:top-32. */
+  frame?: (viewport: Viewport) => { left: number; top: number; width: number } | undefined;
+  popupStyle?: StyleProp<ViewStyle>;
+  /** Opens once the trigger is laid out, like a PWA field with autoFocus. */
+  autoOpen?: boolean;
+  /** Called each time the popup is asked to open (from the trigger, autoOpen or the handle). */
+  onOpen?: () => void;
   trigger: (open: boolean) => ReactNode;
   children: (close: () => void) => ReactNode;
 };
 
-export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, height, fit = false, placement = 'below', align = 'start', trigger, children }: Props) {
+export type AnchoredDropdownHandle = { open: () => void; close: () => void };
+
+export const AnchoredDropdown = forwardRef<AnchoredDropdownHandle, Props>(function AnchoredDropdown({
+  label, disabled = false, buttonStyle, openStyle, width, height, fit = false, placement = 'below', align = 'start', offset = 6,
+  frame, popupStyle, autoOpen = false, onOpen, trigger, children,
+}, ref) {
   const button = useRef<View>(null);
   const popup = useRef<View>(null);
   const dimensions = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const [viewport, setViewport] = useState({ width: dimensions.width, height: dimensions.height });
+  const [viewport, setViewport] = useState<Viewport>({ width: dimensions.width, height: dimensions.height });
   const [anchor, setAnchor] = useState<SelectAnchor | null>(null);
   const [contentHeight, setContentHeight] = useState<number | null>(null);
   const visible = !!anchor && !disabled;
   const request = useRef(0);
+  const autoOpened = useRef(false);
   useRadioOverlayBlocker(visible);
 
   function close() {
@@ -50,6 +72,14 @@ export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, 
     });
   }
 
+  function open() {
+    if (disabled) return;
+    onOpen?.();
+    Keyboard.dismiss();
+    measure();
+  }
+
+  useImperativeHandle(ref, () => ({ open, close }));
   useEffect(() => () => { request.current += 1; }, []);
   useEffect(() => {
     if (disabled) {
@@ -65,19 +95,32 @@ export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, 
     right: insets.right,
   };
   const desired = { width, height: fit && contentHeight ? Math.min(contentHeight, height) : height };
-  const position = anchor && (placement === 'right'
-    ? anchoredSidePosition(anchor, viewport, desired, safe, align)
-    : anchoredSelectPosition(align === 'end' ? { ...anchor, x: anchor.x + anchor.width - Math.max(anchor.width, width) } : anchor, viewport, desired, safe));
+  const bottomEdge = viewport.height - safe.bottom - 8;
+  let position: ViewStyle | null = null;
+  const fixed = anchor ? frame?.(viewport) : undefined;
+  if (anchor && fixed) {
+    const room = Math.max(1, Math.min(height, bottomEdge - fixed.top));
+    position = { left: fixed.left, top: fixed.top, width: fixed.width, ...(fit ? { maxHeight: room } : { height: room }) };
+  } else if (anchor && placement === 'right') {
+    const side = anchoredSidePosition(anchor, viewport, desired, safe, align);
+    position = fit ? { left: side.left, top: side.top, width: side.width, maxHeight: side.height } : side;
+  } else if (anchor) {
+    const aligned = align === 'end' ? { ...anchor, x: anchor.x + anchor.width - Math.max(anchor.width, width) } : anchor;
+    // A measured popup may still grow (a filter field was chosen), as the PWA popups sized by their content do.
+    position = fit ? anchoredFitPosition(aligned, viewport, { width, maxHeight: height, contentHeight }, safe, offset)
+      : anchoredSelectPosition(aligned, viewport, desired, safe, offset);
+  }
 
   return <>
     <FastPressable ref={button} collapsable={false} accessibilityRole="button"
       accessibilityLabel={label} accessibilityState={{ disabled, expanded: visible }} disabled={disabled}
-      style={[buttonStyle, visible && styles.focus, disabled && styles.disabled]}
-      onPress={() => {
-        if (visible) return close();
-        Keyboard.dismiss();
-        measure();
-      }}>
+      style={[buttonStyle, visible && (openStyle ?? styles.focus), disabled && styles.disabled]}
+      onLayout={autoOpen ? () => {
+        if (autoOpened.current) return;
+        autoOpened.current = true;
+        open();
+      } : undefined}
+      onPress={() => visible ? close() : open()}>
       {trigger(visible)}
     </FastPressable>
     {visible && position && <Modal transparent hardwareAccelerated animationType="none" onRequestClose={close} onShow={measure}>
@@ -90,8 +133,7 @@ export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, 
           <FastPressable style={StyleSheet.absoluteFill} accessibilityLabel="Закрыть список" accessibilityRole="button"
             onPress={close} handExclude={popup} />
           <View ref={popup} collapsable={false}
-            style={[styles.popup, fit ? { left: position.left, top: position.top, width: position.width, maxHeight: position.height } : position,
-              fit && !contentHeight && styles.measuring]}
+            style={[styles.popup, popupStyle, position, fit && !contentHeight && styles.measuring]}
             onLayout={fit ? ({ nativeEvent }) => {
               const next = Math.ceil(nativeEvent.layout.height);
               setContentHeight((current) => current === next ? current : next);
@@ -102,7 +144,7 @@ export function AnchoredDropdown({ label, disabled = false, buttonStyle, width, 
       </HandTargetModal>
     </Modal>}
   </>;
-}
+});
 
 const styles = StyleSheet.create({
   viewport: { flex: 1 },

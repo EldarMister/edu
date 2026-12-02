@@ -9,7 +9,7 @@ const loaded = { exports: {} };
 new Function('module', 'exports', ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText)(loaded, loaded.exports);
-const { anchoredSelectPosition: position, anchoredSidePosition, selectSearchMatches } = loaded.exports;
+const { anchoredSelectPosition: position, anchoredFitPosition, anchoredSidePosition, selectSearchMatches } = loaded.exports;
 const insets = { top: 0, bottom: 0, left: 0, right: 0 };
 
 test('warehouse selector stays attached below its trigger and inside screen edges', () => {
@@ -42,4 +42,22 @@ test('the compact profile flyout ends level with its avatar button', () => {
   const location = anchoredSidePosition({ x: 8, y: 520, width: 40, height: 40 }, { width: 1100, height: 600 },
     { width: 224, height: 170 }, insets, 'end');
   assert.deepEqual(location, { left: 64, top: 390, width: 224, height: 170 });
+});
+
+test('a PWA mt-2 popover sits 8px below its trigger', () => {
+  const location = position({ x: 300, y: 100, width: 80, height: 32 }, { width: 411, height: 860 },
+    { width: 256, height: 200 }, insets, 8);
+  assert.deepEqual(location, { left: 147, top: 140, width: 256, height: 200 });
+});
+
+test('a content-sized popup below its trigger may grow into the room left below', () => {
+  const location = anchoredFitPosition({ x: 16, y: 200, width: 320, height: 40 }, { width: 390, height: 844 },
+    { width: 260, maxHeight: 304, contentHeight: 120 }, insets, 4);
+  assert.deepEqual(location, { left: 16, top: 244, width: 320, maxHeight: 304 });
+});
+
+test('a content-sized popup that only fits above is pinned by its bottom edge', () => {
+  const location = anchoredFitPosition({ x: 16, y: 700, width: 320, height: 40 }, { width: 390, height: 844 },
+    { width: 260, maxHeight: 304, contentHeight: 200 }, insets, 4);
+  assert.deepEqual(location, { left: 16, width: 320, bottom: 148, maxHeight: 304 });
 });

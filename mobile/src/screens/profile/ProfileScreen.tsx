@@ -13,6 +13,7 @@ import { useOrderReceiptRequest } from '@/screens/waiter/useOrderReceiptRequest'
 import Constants from 'expo-constants';
 import { FastPressable } from '@/components/FastPressable';
 import { Button, Card } from '@/components/ui';
+import { DropdownSelect } from '@/components/DropdownSelect';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { PwaIcon } from '@/components/PwaIcon';
 import { colors, fontSize, radius, spacing } from '@/theme';
@@ -324,7 +325,6 @@ function WaiterCabinetScreen({
   const locale = useLocale((s) => s.locale);
   const setLocale = useLocale((s) => s.setLocale);
   const [period, setPeriod] = React.useState<'day' | 'week' | 'month'>('week');
-  const [periodOpen, setPeriodOpen] = React.useState(false);
   const [historyOpen, setHistoryOpen] = React.useState(false);
   const [voiceOpen, setVoiceOpen] = React.useState(false);
   const [detailId, setDetailId] = React.useState<string | null>(null);
@@ -354,10 +354,9 @@ function WaiterCabinetScreen({
           <Card style={styles.cabinetSection}>
             <View style={styles.cabinetSectionHead}>
               <Text style={styles.cabinetSectionTitle} translate>{periodMeta.title}</Text>
-              <FastPressable style={styles.periodSelect} onPress={() => setPeriodOpen(true)}>
-                <Text style={styles.periodSelectText} translate>{periodMeta.label}</Text>
-                <PwaIcon name="chevronDown" size={16} color={colors.textLight} strokeWidth={2.2} />
-              </FastPressable>
+              {/* PWA WaiterCabinet: <Select className="h-10 w-36"> opens its list beside the field. */}
+              <DropdownSelect value={period} onChange={setPeriod} label={periodMeta.label} style={styles.periodSelect}
+                options={PERIODS.map((item) => ({ value: item.key, label: item.label }))} />
             </View>
 
             {cabinet.isLoading ? (
@@ -407,15 +406,6 @@ function WaiterCabinetScreen({
         </SheetScrollView>
       </SafeAreaView>
 
-      <PeriodPickerSheet
-        visible={periodOpen}
-        value={period}
-        onClose={() => setPeriodOpen(false)}
-        onChange={(next) => {
-          setPeriod(next);
-          setPeriodOpen(false);
-        }}
-      />
       <WaiterOrderArchive
         visible={historyOpen}
         // PWA WaiterApp passes the «Функции» button to the archive title; in the terminal the
@@ -732,38 +722,6 @@ function mixedSumBy(order: { payments?: { method: string; amount: string }[] }, 
     .reduce((sum, payment) => sum + Number(payment.amount), 0);
 }
 
-function PeriodPickerSheet({
-  visible,
-  value,
-  onClose,
-  onChange,
-}: {
-  visible: boolean;
-  value: 'day' | 'week' | 'month';
-  onClose: () => void;
-  onChange: (period: 'day' | 'week' | 'month') => void;
-}) {
-  return (
-    <BottomSheet visible={visible} onClose={onClose} title="Период" sheet bodyStyle={styles.periodSheetBody}>
-      {PERIODS.map((item) => {
-        const active = value === item.key;
-        return (
-          <FastPressable
-            key={item.key}
-            onPress={() => onChange(item.key)}
-            style={[styles.periodOption, active && styles.periodOptionActive]}
-          >
-            <Text style={[styles.periodOptionText, active && styles.periodOptionTextActive]} translate>
-              {item.label}
-            </Text>
-            {active ? <PwaIcon name="check" size={18} color={colors.primary} strokeWidth={2.5} /> : null}
-          </FastPressable>
-        );
-      })}
-    </BottomSheet>
-  );
-}
-
 function groupCabinetOrders(orders: CabinetRecentOrder[]) {
   const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const todayStart = startOfDay(new Date());
@@ -854,20 +812,8 @@ const styles = StyleSheet.create({
   cabinetSection: { gap: spacing.md, padding: 20 },
   cabinetSectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   cabinetSectionTitle: { flex: 1, fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
-  periodSelect: {
-    width: 144,
-    height: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    backgroundColor: colors.white,
-  },
-  periodSelectText: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: '500' },
+  // h-10 w-36.
+  periodSelect: { width: 144, height: 40 },
   statRows: { borderTopWidth: 1, borderTopColor: colors.border },
   statRow: {
     minHeight: 48,
@@ -1015,19 +961,6 @@ const styles = StyleSheet.create({
   fiscalRetryButtonDisabled: { opacity: 0.5 },
   fiscalRetryText: { fontSize: fontSize.xs, fontWeight: '600', color: colors.danger },
   fiscalErrorText: { marginTop: 6, fontSize: fontSize.xs, color: colors.danger },
-  periodSheetBody: { gap: 0, paddingTop: spacing.sm },
-  periodOption: {
-    minHeight: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    paddingVertical: spacing.sm,
-  },
-  periodOptionActive: { backgroundColor: colors.primaryFaint },
-  periodOptionText: { fontSize: fontSize.base, color: colors.textPrimary, fontWeight: '600' },
-  periodOptionTextActive: { color: colors.primary },
 
   recentHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
   viewAll: { fontSize: fontSize.sm, fontWeight: '700', color: colors.primary },
