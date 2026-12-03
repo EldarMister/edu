@@ -2,7 +2,7 @@ import { ORDER_TYPES } from '@/screens/waiter/orderRules';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { ActivityIndicator, View } from '@/components/themed';
 import React, { useState } from 'react';
-import { NativeScrollEvent, NativeSyntheticEvent, StyleSheet, useWindowDimensions, type ScrollView, type ViewStyle } from 'react-native';
+import { NativeScrollEvent, NativeSyntheticEvent, StyleSheet, useWindowDimensions, type ScrollView } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import { OrderStatusBadges } from '@/components/StatusBadge';
 import { AnchoredSelectScope, Select } from '@/components/Select';
@@ -82,12 +82,8 @@ const MANUAL_STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
   { value: 'cancelled', label: 'Отменён' },
 ];
 
-type OrderFilterKey = 'period' | 'status' | 'type' | 'payment' | 'waiter' | 'comments' | 'sort';
-const DEFAULT_FILTERS: OrderFilterKey[] = ['period', 'status'];
-const FILTER_LABELS: Record<OrderFilterKey, string> = {
-  period: 'Период', status: 'Статус заказа', type: 'Тип заказа', payment: 'Способ оплаты', waiter: 'Официант',
-  comments: 'Комментарии к чекам', sort: 'Сортировка',
-};
+type PanelFilterKey = 'status' | 'type' | 'payment' | 'waiter' | 'comments' | 'sort';
+type FilterOption = { value: string; label: string; translate?: boolean };
 
 // PWA OrdersTable columns: widths and default visibility (the comment column is opt-in).
 const ORDER_COLUMNS = {
@@ -161,7 +157,6 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
   const tableWidth = visibleColumns.reduce((total, key) => total + ORDER_COLUMNS[key].width, 0);
   const available = width - 2 * (width >= 1024 ? spacing.xl : spacing.lg) - 2;
   const scale = tableWidth < available ? available / tableWidth : 1;
-  const [shownFilters, saveShownFilters] = useColumnPreference<OrderFilterKey>(scope + '-orders-filters', DEFAULT_FILTERS);
 
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [detailsOrder, setDetailsOrder] = useState<Order | null>(null);
@@ -200,36 +195,22 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
   const placeholder = summaryQ.isPending ? '…' : '—';
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = ordersQ;
 
-  const filterStyle = (preferredWidth: number): ViewStyle => ({
-    ...styles.control, width: compactFilters ? '100%' : width <= 800 ? Math.min(preferredWidth, 190) : preferredWidth,
-  });
-  const filterControls: { key: OrderFilterKey; active: boolean; control: React.ReactNode }[] = [
-    { key: 'period', active: period !== 'all', control: <ReportPeriodFilter preset={period} today={today} range={range}
-      label={byClose ? 'Дата закрытия' : 'Период'} allCaption="За всё время" onPreset={setPeriod}
-      onRange={(from, to) => { setCustom({ from, to }); setPeriod('custom'); }} /> },
-    { key: 'status', active: tab !== 'all', control: <Select style={filterStyle(158)} title="Статус заказа"
-      value={tab} onChange={setTab} options={STATUS_OPTIONS} /> },
-    { key: 'type', active: !!orderType, control: <Select style={filterStyle(190)} title="Тип заказа"
-      value={orderType} onChange={setOrderType} options={[{ value: '', label: 'Все типы заказов' }, ...ORDER_TYPES]} /> },
-    { key: 'payment', active: !!paymentMethod, control: <Select style={filterStyle(220)} title="Способ оплаты"
-      value={paymentMethod} onChange={setPaymentMethod} options={PAYMENT_OPTIONS} /> },
-    { key: 'waiter', active: !!waiterId, control: <Select style={filterStyle(188)} title="Официант"
-      value={waiterId} onChange={setWaiterId} options={waiterOptions} /> },
-    { key: 'comments', active: !!comments, control: <Select style={filterStyle(176)} title="Комментарии к чекам"
-      value={comments} onChange={(value) => setComments(value as typeof comments)} options={COMMENT_OPTIONS} /> },
-    { key: 'sort', active: sort !== 'default', control: <Select style={filterStyle(177)} title="Сортировка"
-      value={sort} onChange={setSort} options={SORT_OPTIONS} /> },
+  const periodFilter = <ReportPeriodFilter preset={period} today={today} range={range}
+    label={byClose ? 'Дата закрытия' : 'Период'} allCaption="За всё время" onPreset={setPeriod}
+    onRange={(from, to) => { setCustom({ from, to }); setPeriod('custom'); }} />;
+  // Every filter but the period is chosen in the «Фильтры» panel itself: a tap applies the value at once.
+  const filterGroups: { key: PanelFilterKey; label: string; value: string; options: FilterOption[]; onChange: (value: string) => void }[] = [
+    { key: 'status', label: 'Статус заказа', value: tab, options: STATUS_OPTIONS, onChange: setTab },
+    { key: 'type', label: 'Тип заказа', value: orderType, options: [{ value: '', label: 'Все типы заказов' }, ...ORDER_TYPES], onChange: setOrderType },
+    { key: 'payment', label: 'Способ оплаты', value: paymentMethod, options: PAYMENT_OPTIONS, onChange: setPaymentMethod },
+    { key: 'waiter', label: 'Официант', value: waiterId, options: waiterOptions, onChange: setWaiterId },
+    { key: 'comments', label: 'Комментарии к чекам', value: comments, onChange: (value) => setComments(value as typeof comments),
+      options: [{ value: '', label: 'Все чеки' }, ...COMMENT_OPTIONS.slice(1)] },
+    { key: 'sort', label: 'Сортировка', value: sort, options: SORT_OPTIONS, onChange: (value) => setSort(value as OrderSort) },
   ];
-  // A filter stays visible while it narrows the list, like PWA FilterVisibility.
-  const visibleFilters = filterControls.filter(({ key, active }) => active || shownFilters.includes(key));
-  function clearFilter(key: OrderFilterKey) {
-    if (key === 'period') { setPeriod('all'); setCustom({ from: '', to: '' }); }
-    if (key === 'status') setTab('all');
-    if (key === 'type') setOrderType('');
-    if (key === 'payment') setPaymentMethod('');
-    if (key === 'waiter') setWaiterId('');
-    if (key === 'comments') setComments('');
-    if (key === 'sort') setSort('default');
+  const activeFilters = filterGroups.filter(({ value, options }) => value !== options[0].value).length;
+  function clearFilters() {
+    setTab('all'); setOrderType(''); setPaymentMethod(''); setWaiterId(''); setComments(''); setSort('default');
   }
 
   const confirmCancel = async (reason: string) => {
@@ -307,22 +288,28 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
 
         <AnchoredSelectScope>
         <View style={styles.filters}>
-          <ColumnMenu title="Отображать фильтры" align="start" onReset={() => {
-            saveShownFilters(DEFAULT_FILTERS);
-            filterControls.forEach(({ key, active }) => { if (active && !DEFAULT_FILTERS.includes(key)) clearFilter(key); });
-          }} trigger={(open, expanded) => <FastPressable onPress={open} accessibilityRole="button" accessibilityLabel="Отображать фильтры"
-            accessibilityState={{ expanded }} style={[styles.filterTrigger, expanded && styles.filterTriggerOpen]}>
-            <AdminIcon name="sliders" size={20} color={colors.textPrimary} />
-          </FastPressable>}>
-            {filterControls.map(({ key, active }) => <ColumnCheckbox key={key} checked={active || shownFilters.includes(key)}
-              onChange={(checked) => {
-                saveShownFilters(filterControls.filter((filter) => filter.key === key ? checked : shownFilters.includes(filter.key)).map((filter) => filter.key));
-                if (!checked && active) clearFilter(key);
-              }}>{FILTER_LABELS[key]}</ColumnCheckbox>)}
+          <ColumnMenu title="Фильтры" align="start" onReset={activeFilters ? clearFilters : undefined}
+            trigger={(open, expanded) => <FastPressable onPress={open} accessibilityRole="button"
+              accessibilityLabel={activeFilters ? `${t('Фильтры')}: ${activeFilters}` : t('Фильтры')}
+              accessibilityState={{ expanded }} style={[styles.filterTrigger, expanded && styles.filterTriggerOpen]}>
+              <AdminIcon name="sliders" size={20} color={colors.textPrimary} />
+              {activeFilters ? <View style={styles.filterCount}><Text style={styles.filterCountText}>{activeFilters}</Text></View> : null}
+            </FastPressable>}>
+            {filterGroups.map((group, index) => <View key={group.key} accessibilityRole="radiogroup" accessibilityLabel={t(group.label)}
+              style={index > 0 && styles.filterGroupNext}>
+              <Text style={styles.filterGroupTitle} translate>{group.label}</Text>
+              {group.options.map((option) => {
+                const selected = option.value === group.value;
+                return <FastPressable key={option.value} accessibilityRole="radio" accessibilityState={{ checked: selected }}
+                  style={styles.filterOption} onPress={() => { if (!selected) group.onChange(option.value); }}>
+                  <Text style={[styles.filterOptionText, selected && styles.filterOptionSelected]} numberOfLines={1}
+                    translate={option.translate !== false}>{option.label}</Text>
+                  {selected ? <PwaIcon name="check" size={16} color={colors.primary} /> : null}
+                </FastPressable>;
+              })}
+            </View>)}
           </ColumnMenu>
-          {visibleFilters.map(({ key, control }) => compactFilters
-            ? <View key={key} style={styles.compactFilter}>{control}</View>
-            : <React.Fragment key={key}>{control}</React.Fragment>)}
+          {compactFilters ? <View style={styles.compactFilter}>{periodFilter}</View> : periodFilter}
           <View style={[styles.searchWrap, compactFilters && styles.searchFull]}>
             <PwaIcon name="search" size={18} color="#64799E" />
             <TextInput style={styles.search} placeholder={t('Номер чека, блюдо или сотрудник')} placeholderTextColor="#93A3BE"
@@ -567,6 +554,15 @@ const styles = StyleSheet.create({
   searchFull: { flexBasis: '100%' },
   search: { flex: 1, height: 34, padding: 0, fontSize: 14, color: '#1F3156' },
   searchClear: { width: 26, height: 26, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  filterCount: { position: 'absolute', top: -6, right: -6, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
+  filterCountText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+  filterGroupNext: { marginTop: 4, paddingTop: 4, borderTopWidth: 1, borderTopColor: colors.border },
+  filterGroupTitle: { paddingTop: 8, paddingBottom: 4, paddingHorizontal: 1, fontSize: 12, fontWeight: '600', color: colors.textMuted },
+  filterOption: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+    paddingHorizontal: 8, borderRadius: 6 },
+  filterOptionText: { flexShrink: 1, fontSize: 14, color: colors.textPrimary },
+  filterOptionSelected: { color: colors.primary, fontWeight: '600' },
 
   center: { paddingVertical: 48, alignItems: 'center', gap: 4, paddingHorizontal: spacing.lg },
   errTitle: { fontSize: fontSize.base, fontWeight: '500', color: colors.danger },
