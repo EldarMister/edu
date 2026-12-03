@@ -30,9 +30,9 @@ const TEXT_SCALE_LIMIT = 1.3;
  * Vertical rhythm of the reference (dp below the status bar). On short screens the gaps and the
  * picture shrink first; below that the page scrolls.
  */
-function verticalLayout(available: number) {
+function verticalLayout(available: number, textHeight: number) {
   const layout = { headerTop: 28, artTop: 47, art: 282, titleTop: 31, hintGap: 51, bottom: 51 };
-  let deficit = 28 + 27 + 47 + 282 + 31 + 68 + 16 + 46 + 51 + 54 + 10 + 44 + 51 - available;
+  let deficit = 28 + 27 + 47 + 282 + 31 + textHeight + 51 + 54 + 10 + 44 + 51 - available;
   const take = (key: keyof typeof layout, min: number) => {
     if (deficit <= 0) return;
     const cut = Math.min(deficit, layout[key] - min);
@@ -66,16 +66,17 @@ export function PermissionOnboarding({ onFinish }: { onFinish: (outcomes: Partia
   const t = useT();
   const locale = useLocale((state) => state.locale);
   const insets = useSafeAreaInsets();
-  const window = useWindowDimensions();
+  const screen = useWindowDimensions();
   const reduceMotion = useReducedMotion();
-  const [available, setAvailable] = React.useState(window.height - insets.top - insets.bottom);
+  const [available, setAvailable] = React.useState(screen.height - insets.top - insets.bottom);
 
-  const contentWidth = Math.min(window.width - insets.left - insets.right, MAX_CONTENT_WIDTH);
+  const contentWidth = Math.min(screen.width - insets.left - insets.right, MAX_CONTENT_WIDTH);
   const k = Math.min(1, contentWidth / REF_WIDTH);
-  const v = verticalLayout(available);
-  const textScale = Math.min(window.fontScale, TEXT_SCALE_LIMIT);
+  const textScale = Math.min(screen.fontScale, TEXT_SCALE_LIMIT);
   // Russian keeps the reference line breaks; a translation wraps by itself and may need a third line.
   const lines = locale === 'ru' ? 2 : 3;
+  const textHeight = (34 * lines + 16 + 23 * lines) * textScale;
+  const v = verticalLayout(available, textHeight);
   const cardWidth = contentWidth - 56 * k;
   const panelWidth = cardWidth - 78 * k;
   const cardTop = 100 * (v.art / 282);
@@ -116,7 +117,7 @@ export function PermissionOnboarding({ onFinish }: { onFinish: (outcomes: Partia
             </View>
 
             {/* Fixed height, so the button never moves between steps. */}
-            <View style={{ marginTop: v.titleTop, height: (34 * lines + 16 + 23 * lines) * textScale, marginHorizontal: 24 * k }}>
+            <View style={{ marginTop: v.titleTop, height: textHeight, marginHorizontal: 24 * k }}>
               <Animated.View key={flow.step} style={StyleSheet.absoluteFill}
                 entering={textEntering(flow.direction, reduceMotion)} exiting={fadeExiting(reduceMotion)}>
                 <Text accessibilityRole="header" style={styles.title} numberOfLines={lines}
