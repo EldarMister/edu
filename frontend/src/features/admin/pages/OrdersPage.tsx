@@ -8,7 +8,7 @@ import { displayOrderNumber, money, orderPlaceLabel } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
-import { normalizeOrderPaymentMethod, OrdersFilters, type OrderFilter, type OrderSort } from '../components/OrdersFilters';
+import { orderComments, orderPaymentMethods, orderStatuses, orderTypes, OrdersFilters, type OrderFilter, type OrderSort } from '../components/OrdersFilters';
 import { availableOrderColumns, defaultOrderColumns, orderColumnLabel, orderTableWidth, OrdersTable } from '../components/OrdersTable';
 import { OrdersExportButton } from '../components/OrdersExportButton';
 import { ColumnButton } from '../components/ColumnControl';
@@ -17,7 +17,6 @@ import { OrderDetailsModal } from '../components/OrderDetailsModal';
 import { useCanManageOrderRefunds } from '@/features/refunds/api';
 import { useAdminOrderDetails, useAdminOrdersInfinite, useOrdersSummary, useCancelOrder, useOrderWaiters, useUpdateOrderStatus, type OrderListFilters } from '../api';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
-import { ORDER_TYPES } from '@/features/waiter/OrderFulfillmentFields';
 import { useListPeriod } from './warehouse/ListPeriodFilter';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './warehouse/WarehouseColumnSettings';
 import { usePageFilters } from './warehouse/workspace-route';
@@ -47,11 +46,15 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
     ordersTab: 'all', ordersPaymentMethod: '', ordersComments: '', ordersType: '',
     ordersPeriod: 'all', ordersFrom: '', ordersTo: '', ordersPage: '1', ordersExpanded: '',
   });
-  const byClose = tab === 'paid';
-  const paymentMethod = normalizeOrderPaymentMethod(ordersPaymentMethod);
-  const comments = ordersComments === 'with' || ordersComments === 'without' ? ordersComments : undefined;
-  const showTenderRevenue = paymentMethod !== '' && paymentMethod !== 'mixed';
-  const [waiterId, setWaiterId] = useState('');
+  // Status, type, payment and comments keep several values each, comma-separated in the address.
+  const statuses = orderStatuses(tab);
+  const types = orderTypes(ordersType);
+  const paymentMethods = orderPaymentMethods(ordersPaymentMethod);
+  const commentChoice = orderComments(ordersComments);
+  const byClose = statuses.length === 1 && statuses[0] === 'paid';
+  const comments = commentChoice.length === 1 ? commentChoice[0] as 'with' | 'without' : undefined;
+  const showTenderRevenue = paymentMethods.length > 0 && !paymentMethods.includes('mixed');
+  const [waiterIds, setWaiterIds] = useState<string[]>([]);
   const period = useListPeriod('orders', 'all', tr(byClose ? 'Дата закрытия' : 'Период'));
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<OrderSort>('default');
@@ -76,10 +79,7 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
   const updateStatus = useUpdateOrderStatus();
 
   const waiters = useOrderWaiters(scope);
-  const waiterOptions = [
-    { value: '', label: tr('Все официанты') },
-    ...(waiters.data ?? []).map((w) => ({ value: w.id, label: w.name })),
-  ];
+  const waiterOptions = (waiters.data ?? []).map((w) => ({ value: w.id, label: w.name }));
 
   function clearFilters(hidden: OrderFilter[]) {
     const patch = {
@@ -90,11 +90,12 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
       ...(hidden.includes('comments') && { ordersComments: '' }),
     };
     if (Object.keys(patch).length) updateView(patch);
-    if (hidden.includes('waiter')) setWaiterId('');
+    if (hidden.includes('waiter')) setWaiterIds([]);
     if (hidden.includes('sort')) setSort('default');
   }
 
-  const filters: OrderListFilters = { tab, search, paymentMethod, waiterId, comments, orderType: ORDER_TYPES.find(({ value }) => value === ordersType)?.value, ...period.range, ...(byClose && { dateField: 'closed' }) };
+  const filters: OrderListFilters = { tab: statuses.join(',') || 'all', search, paymentMethod: paymentMethods.join(','), waiterId: waiterIds.join(','),
+    comments, orderType: types.join(',') || undefined, ...period.range, ...(byClose && { dateField: 'closed' }) };
   const listFilters = { ...filters, ...sortRequest(sort) };
   const ordersQ = useAdminOrdersInfinite(listFilters, scope);
   const summaryQ = useOrdersSummary(filters, scope);
@@ -173,7 +174,7 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
           <Sum label={tr(showTenderRevenue ? 'Выручка по чекам' : 'Выручка')} value={s ? money(s.revenue) : summaryPlaceholder} />
           {showTenderRevenue && <>
             <Sep />
-            <Sum label={tr('По выбранному способу оплаты')} value={s?.tenderRevenue != null ? money(s.tenderRevenue) : summaryPlaceholder} />
+            <Sum label={tr(paymentMethods.length > 1 ? 'По выбранным способам оплаты' : 'По выбранному способу оплаты')} value={s?.tenderRevenue != null ? money(s.tenderRevenue) : summaryPlaceholder} />
           </>}
         </div>
 
@@ -182,19 +183,19 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
           periodFilter={period.filter}
           periodActive={period.active}
           onClearFilters={clearFilters}
-          orderType={ordersType}
-          onOrderTypeChange={(ordersType) => updateView({ ordersType })}
-          tab={tab}
-          paymentMethod={paymentMethod}
-          waiterId={waiterId}
-          comments={comments ?? ''}
+          statuses={statuses}
+          orderTypes={types}
+          paymentMethods={paymentMethods}
+          comments={commentChoice}
+          waiterIds={waiterIds}
           waiterOptions={waiterOptions}
           sort={sort}
           search={search}
-          onTabChange={(ordersTab) => updateView({ ordersTab })}
-          onPaymentMethodChange={(ordersPaymentMethod) => updateView({ ordersPaymentMethod })}
-          onWaiterChange={setWaiterId}
-          onCommentsChange={(ordersComments) => updateView({ ordersComments })}
+          onStatusesChange={(values) => updateView({ ordersTab: values.join(',') || 'all' })}
+          onOrderTypesChange={(values) => updateView({ ordersType: values.join(',') })}
+          onPaymentMethodsChange={(values) => updateView({ ordersPaymentMethod: values.join(',') })}
+          onCommentsChange={(values) => updateView({ ordersComments: values.join(',') })}
+          onWaiterIdsChange={setWaiterIds}
           onSortChange={setSort}
           onSearchChange={setSearch}
         />

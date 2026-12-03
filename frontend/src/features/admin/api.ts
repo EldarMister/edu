@@ -271,13 +271,14 @@ export function useOrdersOverview() {
       ),
   });
 }
+/** `tab`, `orderType`, `paymentMethod` and `waiterId` may hold several values, comma-separated. */
 export interface OrdersFilter {
   tab: string;
   search: string;
   page: number;
   sort?: 'default' | 'date' | 'amount';
   sortDirection?: 'asc' | 'desc';
-  orderType?: 'dine_in' | 'delivery' | 'pickup';
+  orderType?: string;
   dateFrom?: string;
   dateTo?: string;
   dateField?: 'closed';
