@@ -370,3 +370,21 @@ export async function payrollPeriodReport(db: Db, cafeId: string, from: string, 
 }
 
 export const currentPayrollMonth = () => warehouseDay(new Date()).slice(0, 7);
+
+/**
+ * What one closed work shift earned at the employee's rates, as the payroll counts it: hours, the per-shift rate and
+ * the personal and shift sales commissions (category rates included). The monthly salary is left out: payroll accrues
+ * it per worked day of the month, so a second shift on the same day would show it twice. Null when none of these
+ * rates is set.
+ */
+export async function shiftEarnings(db: Db, cafeId: string, userId: string, shift: { startedAt: Date; endedAt: Date }) {
+  const start = shift.startedAt.getTime();
+  const end = shift.endedAt.getTime();
+  if (!(start < end)) return null;
+  const month = warehouseDay(new Date(end - 1)).slice(0, 7);
+  const { staff: [row] } = await payrollReport(db, cafeId, month, userId, { ...payrollMonth(month), start, end });
+  const rated = row?.rateIntervals.some(({ rates, categoryRates }) =>
+    rates.hourly || rates.perShift || rates.personalPercent || rates.shiftPercent || categoryRates.length);
+  if (!row || !rated) return null;
+  return new Prisma.Decimal(row.hourlyPay).add(row.shiftPay).add(row.personalCommission).add(row.shiftCommission).toFixed(2);
+}

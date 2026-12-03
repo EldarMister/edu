@@ -2,7 +2,7 @@ require('ts-node/register/transpile-only');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Prisma } = require('@prisma/client');
-const { calculatePayroll, payrollMonth, payrollReport, payrollPeriodReport, payrollPeriods, payrollWorkTime } = require('../src/finance/payroll.ts');
+const { calculatePayroll, payrollMonth, payrollReport, payrollPeriodReport, payrollPeriods, payrollWorkTime, shiftEarnings } = require('../src/finance/payroll.ts');
 const { FinanceService } = require('../src/finance/finance.service.ts');
 
 const shift = (start, end) => ({ startedAt: new Date(start), endedAt: end ? new Date(end) : null });
@@ -227,4 +227,52 @@ test('payroll applies rates at local midnight and attributes overlapping sales a
   assert.equal(receiver.personalSales, 0);
   assert.equal(receiver.shiftSales, 181);
   assert.equal(receiver.shiftCommission, 18.1);
+});
+
+function shiftEarningsDb({ rate, orders }) {
+  const shifts = [{ id: 'shift', waiterId: 'waiter', ...shift('2026-12-03T10:00:00+06:00', '2026-12-03T14:00:00+06:00') }];
+  return {
+    user: { findMany: async ({ where }) => where.id === 'waiter'
+      ? [{ id: 'waiter', name: 'Сотрудник', role: 'WAITER', isActive: true, position: { id: 'position', name: 'Официант' } }] : [] },
+    employeeSalaryOverride: { findMany: async () => [] },
+    employeeSalaryRate: { findMany: async () => rate ? [{ userId: 'waiter', positionId: 'position', positionName: 'Официант',
+      effectiveDay: '2026-12-01', hourly: 0, perShift: 0, monthly: 0, personalPercent: 0, shiftPercent: 0, categoryRates: [], ...rate }] : [] },
+    salaryAccrual: { findMany: async () => [] },
+    waiterShift: { findMany: async ({ where }) => shifts.filter(({ startedAt, endedAt }) =>
+      startedAt < where.startedAt.lt && endedAt > where.endedAt.gt) },
+    order: { findMany: async ({ where }) => orders.filter(({ closedAt }) =>
+      closedAt >= where.closedAt.gte && closedAt < where.closedAt.lt) },
+  };
+}
+const closedShift = { startedAt: new Date('2026-12-03T10:00:00+06:00'), endedAt: new Date('2026-12-03T14:00:00+06:00') };
+const shiftOrders = [
+  ['2026-12-03T09:30:00+06:00', 'waiter', 300],
+  ['2026-12-03T11:00:00+06:00', 'waiter', 1000],
+  ['2026-12-03T12:00:00+06:00', 'other', 500],
+  ['2026-12-03T15:00:00+06:00', 'other', 700],
+].map(([at, waiterId, finalAmount]) => ({ closedAt: new Date(at), waiterId, finalAmount: new Prisma.Decimal(finalAmount) }));
+
+test('a closed shift earns its hours, the shift rate and commissions on sales within it, without the monthly salary', async () => {
+  const db = shiftEarningsDb({ orders: shiftOrders, rate: { hourly: 100, perShift: 50, monthly: 31000, personalPercent: 5, shiftPercent: 2 } });
+  // 4 h × 100 + 50 + 5% of own 1000 + 2% of the team's 1500 during the shift; the 300 before it and 700 after it are not this shift's.
+  assert.equal(await shiftEarnings(db, 'cafe', 'waiter', closedShift), '530.00');
+});
+
+test('shift earnings are null without rates and present for category commissions alone', async () => {
+  assert.equal(await shiftEarnings(shiftEarningsDb({ orders: shiftOrders }), 'cafe', 'waiter', closedShift), null);
+  assert.equal(await shiftEarnings(shiftEarningsDb({ orders: shiftOrders, rate: { monthly: 31000 } }), 'cafe', 'waiter', closedShift), null);
+  assert.equal(await shiftEarnings(shiftEarningsDb({ orders: shiftOrders }), 'cafe', 'owner', closedShift), null);
+  const categoryOnly = shiftEarningsDb({ orders: shiftOrders, rate: { categoryRates: [{ categoryId: 'bar', personalPercent: 10 }] } });
+  assert.equal(await shiftEarnings(categoryOnly, 'cafe', 'waiter', closedShift), '0.00');
+});
+
+test('closing a shift still succeeds when its earnings cannot be estimated', async () => {
+  const { WaiterShiftsService } = require('../src/waiter-shifts/waiter-shifts.service.ts');
+  const failing = { ...shiftEarningsDb({ orders: shiftOrders, rate: { hourly: 100 } }), user: { findMany: async () => { throw new Error('offline'); } } };
+  const service = new WaiterShiftsService(failing, {});
+  service.logger.warn = () => undefined;
+  const closed = { id: 'shift', cafeId: 'cafe', ...closedShift };
+  assert.equal(await service.earnings('waiter', closed), null);
+  assert.equal(await service.earnings('waiter', { ...closed, cafeId: null }), null);
+  assert.equal(await new WaiterShiftsService(shiftEarningsDb({ orders: shiftOrders, rate: { hourly: 100 } }), {}).earnings('waiter', closed), '400.00');
 });
