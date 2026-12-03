@@ -85,24 +85,21 @@ function TaxById({ id, onClose }: { id: string; onClose: () => void }) {
 function TaxDirectory({ onEdit }: { onEdit: (id?: string) => void }) {
   const { canAction, canEditSection } = usePermissions();
   const editable = canEditSection('settings');
-  const [filters, setFilters] = usePageFilters({ search: '', type: '', rate: '', sort: 'asc', taxColumns: '' });
+  const [filters, setFilters] = usePageFilters({ search: '', type: '', sort: 'asc', taxColumns: '' });
   const queryParams = { search: filters.search.trim() || undefined, type: filters.type || undefined,
-    rate: parseRate(filters.rate),
     sort: filters.sort === 'desc' ? 'desc' : 'asc' };
   const list = useTaxDirectory(queryParams);
   const taxes = list.data ?? [];
   const [savedColumns, saveColumns] = useColumnPreference('settings-taxes');
   const columns = visibleWarehouseColumns(filters.taxColumns || savedColumns, defaultColumns);
   const [columnsOpen, setColumnsOpen] = useState<HTMLButtonElement | null>(null);
-  const [rateOpen, setRateOpen] = useState(Boolean(filters.rate));
   const [toDelete, setToDelete] = useState<MenuTax | null>(null);
   const { remove } = useTaxMutations();
   const text = (tax: MenuTax) => ({ name: tax.name, rate: taxRateLabel(tax.rate), type: TAX_TYPE_LABELS[tax.type] });
-  const invalidRate = filters.rate !== '' && queryParams.rate === undefined;
-  const visible = invalidRate ? [] : taxes;
+  const visible = taxes;
   const table = { title: 'Налоги', headers: columns.map((key) => labels[key]),
     rows: visible.map((tax) => { const values = text(tax); return columns.map((key) => values[key]); }) };
-  const filtered = Boolean(filters.search || filters.type || filters.rate);
+  const filtered = Boolean(filters.search || filters.type);
   return <div className="space-y-3">
     <WorkspaceHeaderCount count={list.isSuccess ? visible.length : undefined} />
     <WorkspaceHeaderActions>
@@ -115,18 +112,8 @@ function TaxDirectory({ onEdit }: { onEdit: (id?: string) => void }) {
       <WorkspaceSearch label="Поиск налогов" value={filters.search} onChange={(search) => setFilters({ search: search.slice(0, 80) })} />
       <Select ariaLabel="Тип налога" className="poster-filter w-auto gap-2" value={filters.type}
         options={[{ value: '', label: 'Тип' }, ...taxTypes]} onChange={(type) => setFilters({ type })} />
-      <button type="button" className="text-sm text-primary" aria-expanded={rateOpen} onClick={() => {
-        if (rateOpen) setFilters({ rate: '' });
-        setRateOpen(!rateOpen);
-      }}>{rateOpen ? '− Фильтр' : '+ Фильтр'}</button>
-      {rateOpen && <label className="flex items-center gap-2 text-sm text-text-secondary">
-        Ставка, %
-        <input aria-label="Ставка налога" className="input h-9 w-20" type="text" inputMode="decimal" maxLength={6}
-          value={filters.rate} aria-invalid={invalidRate}
-          onChange={(event) => setFilters({ rate: event.target.value })} />
-      </label>}
       {filtered && <button type="button" className="text-sm text-primary"
-        onClick={() => { setFilters({ search: '', type: '', rate: '' }); setRateOpen(false); }}>Сбросить</button>}
+        onClick={() => setFilters({ search: '', type: '' })}>Сбросить</button>}
     </div>
     <QueryState pending={list.isPending} error={list.error}>
       <div className="overflow-x-auto">
@@ -154,7 +141,7 @@ function TaxDirectory({ onEdit }: { onEdit: (id?: string) => void }) {
           })}</tbody>
         </table>
         {!visible.length && <p role="status" className="py-10 text-center text-sm text-text-muted">
-          {invalidRate ? 'Укажите ставку от 0 до 100 с точностью до двух знаков.' : filtered ? 'Нет налогов по выбранным условиям' : 'Налоговых ставок пока нет'}
+          {filtered ? 'Нет налогов по выбранным условиям' : 'Налоговых ставок пока нет'}
         </p>}
       </div>
     </QueryState>
