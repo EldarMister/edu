@@ -37,9 +37,9 @@ export const ONBOARDING_EASING = Easing.bezier(0.22, 1, 0.36, 1);
 
 // ── Step indicator ────────────────────────────────────────────────────────────
 // A light track with three positions: the current step is a long blue capsule that slides along it.
-const TRACK_W = 108;
-const TRACK_H = 26;
-const PAD = 11;
+const TRACK_W = 114;
+const TRACK_H = 28;
+const PAD = 13;
 const DOT = 10;
 const CAPSULE_W = 32;
 const CAPSULE_H = 14;
@@ -58,7 +58,7 @@ export function StepIndicator({ step, count, scale, reduceMotion, label }: {
   return (
     <View accessible accessibilityRole="progressbar" accessibilityLabel={label}
       accessibilityValue={{ min: 1, max: count, now: step + 1 }}
-      style={[styles.track, { width: TRACK_W * scale, height: TRACK_H * scale, borderRadius: TRACK_H * scale / 2,
+      style={[styles.track, { width: TRACK_W * scale, height: TRACK_H * scale, borderRadius: TRACK_H * scale / 2, marginTop: 3 * scale,
         paddingHorizontal: PAD * scale, columnGap: GAP * scale }]}>
       {Array.from({ length: count }, (_, index) => <IndicatorSlot key={index} index={index} progress={progress} scale={scale} />)}
       <Animated.View style={[styles.capsule, { left: PAD * scale, top: (TRACK_H - CAPSULE_H) * scale / 2,
@@ -142,9 +142,9 @@ export function SettingCard({ content, width, scale, reduceMotion, label }: {
       </View>
       <View style={[styles.card, { borderRadius: s(22), paddingLeft: s(25), paddingRight: s(22) }]}>
         <View style={[styles.tile, { width: s(44), height: s(44), borderRadius: s(11) }]}>
-          <SettingIcon name={content.icon} size={s(26)} />
+          <SettingIcon name={content.icon} size={s(ICON_SIZE[content.icon])} />
         </View>
-        <Text style={[styles.cardLabel, { marginLeft: s(17), fontSize: s(17.4), lineHeight: s(22) }]}
+        <Text style={[styles.cardLabel, { marginLeft: s(17), marginRight: s(10), marginBottom: s(4), fontSize: s(17.4), lineHeight: s(22) }]}
           numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.15}>
           {label}
         </Text>
@@ -179,6 +179,9 @@ function DemoSwitch({ on, scale, reduceMotion }: { on: boolean; scale: number; r
 // ── Icons ─────────────────────────────────────────────────────────────────────
 // White glyphs drawn after the reference: a solid bell with its clapper, a microphone on a stand,
 // and a battery outline with an inner frame.
+/** Glyph boxes (24-unit artwork) sized to the reference: bell 23×30, microphone 20×29, battery 27×17. */
+const ICON_SIZE: Record<OnboardingStepContent['icon'], number> = { bell: 32.5, microphone: 33.5, battery: 29.5 };
+
 function SettingIcon({ name, size }: { name: OnboardingStepContent['icon']; size: number }) {
   const white = '#FFFFFF';
   if (name === 'bell') {

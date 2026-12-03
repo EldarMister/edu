@@ -1,5 +1,8 @@
 import React from 'react';
-import { Image, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions } from 'react-native';
+import {
+  Image, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions,
+  type NativeSyntheticEvent, type TextLayoutEventData,
+} from 'react-native';
 import Animated, { useReducedMotion, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@/components/typography';
@@ -25,14 +28,16 @@ const LOGO_RATIO = 966 / 160;
 const REF_WIDTH = 390;
 const MAX_CONTENT_WIDTH = 480;
 const TEXT_SCALE_LIMIT = 1.3;
+/** The smallest the title and text may get before a line is cut. */
+const MIN_FIT = 0.7;
 
 /**
  * Vertical rhythm of the reference (dp below the status bar). On short screens the gaps and the
  * picture shrink first; below that the page scrolls.
  */
 function verticalLayout(available: number, textHeight: number) {
-  const layout = { headerTop: 28, artTop: 47, art: 282, titleTop: 31, hintGap: 51, bottom: 51 };
-  let deficit = 28 + 27 + 47 + 282 + 31 + textHeight + 51 + 54 + 10 + 44 + 51 - available;
+  const layout = { headerTop: 28, artTop: 49, art: 282, titleTop: 31, hintGap: 51, bottom: 50 };
+  let deficit = 28 + 27 + 49 + 282 + 31 + textHeight + 51 + 54 + 11 + 44 + 50 - available;
   const take = (key: keyof typeof layout, min: number) => {
     if (deficit <= 0) return;
     const cut = Math.min(deficit, layout[key] - min);
@@ -69,13 +74,16 @@ export function PermissionOnboarding({ onFinish }: { onFinish: (outcomes: Partia
   const screen = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const [available, setAvailable] = React.useState(screen.height - insets.top - insets.bottom);
+  // Android ignores lineHeight on text that sizes itself (adjustsFontSizeToFit), so the title and text
+  // shrink here instead: with the width on narrow phones, then a step at a time while a line still wraps.
+  const [fit, setFit] = React.useState<{ step: OnboardingStepId | null; value: number }>({ step: null, value: 1 });
 
   const contentWidth = Math.min(screen.width - insets.left - insets.right, MAX_CONTENT_WIDTH);
   const k = Math.min(1, contentWidth / REF_WIDTH);
   const textScale = Math.min(screen.fontScale, TEXT_SCALE_LIMIT);
   // Russian keeps the reference line breaks; a translation wraps by itself and may need a third line.
   const lines = locale === 'ru' ? 2 : 3;
-  const textHeight = (34 * lines + 16 + 23 * lines) * textScale;
+  const textHeight = ((34 + 23) * lines * textScale + 16) * k;
   const v = verticalLayout(available, textHeight);
   const cardWidth = contentWidth - 56 * k;
   const panelWidth = cardWidth - 78 * k;
@@ -85,6 +93,15 @@ export function PermissionOnboarding({ onFinish }: { onFinish: (outcomes: Partia
     return <View style={[styles.root, { paddingTop: insets.top }]}><StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" /></View>;
   }
   const content = ONBOARDING_CONTENT[flow.step];
+  const step = flow.step;
+  const fitValue = fit.step === step ? fit.value : 1;
+  const size = k * fitValue;
+  const shrinkIfWrapped = (expected: number) => (event: NativeSyntheticEvent<TextLayoutEventData>) => {
+    if (event.nativeEvent.lines.length > expected && fitValue > MIN_FIT) {
+      setFit({ step, value: Math.max(MIN_FIT, fitValue - 0.06) });
+    }
+  };
+  const cut = (count: number) => fitValue <= MIN_FIT ? count : undefined;
   const display = (parts: readonly string[]) => locale === 'ru' ? parts.join('\n') : t(parts.join(' '));
   const actionLabel = flow.opensSettings ? 'Открыть настройки' : content.action;
 
@@ -120,14 +137,27 @@ export function PermissionOnboarding({ onFinish }: { onFinish: (outcomes: Partia
             <View style={{ marginTop: v.titleTop, height: textHeight, marginHorizontal: 24 * k }}>
               <Animated.View key={flow.step} style={StyleSheet.absoluteFill}
                 entering={textEntering(flow.direction, reduceMotion)} exiting={fadeExiting(reduceMotion)}>
-                <Text accessibilityRole="header" style={styles.title} numberOfLines={lines}
-                  adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={TEXT_SCALE_LIMIT}>
+                <Text accessibilityRole="header" style={[styles.title, { fontSize: 28 * size, lineHeight: 34 * size }]}
+                  numberOfLines={cut(lines)} onTextLayout={shrinkIfWrapped(lines)} maxFontSizeMultiplier={TEXT_SCALE_LIMIT}>
                   {display(content.title)}
                 </Text>
-                <Text style={styles.text} numberOfLines={lines}
-                  adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={TEXT_SCALE_LIMIT}>
-                  {display(content.text)}
-                </Text>
+                {locale === 'ru' ? (
+                  // Android keeps Inter's own spacing for any lineHeight under ~1.36 em, so the reference's
+                  // 23 px pitch is laid out one line per row.
+                  <View accessible accessibilityLabel={content.text.join(' ')} style={{ marginTop: 16 * k }}>
+                    {content.text.map((line) => (
+                      <View key={line} style={{ height: 23 * size * textScale, justifyContent: 'center' }}>
+                        <Text style={[styles.text, { fontSize: 17.4 * size }]} numberOfLines={cut(1)}
+                          onTextLayout={shrinkIfWrapped(1)} maxFontSizeMultiplier={TEXT_SCALE_LIMIT}>{line}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : (
+                  <Text style={[styles.text, { marginTop: 16 * k, fontSize: 17.4 * size, lineHeight: 23 * size }]}
+                    numberOfLines={cut(lines)} onTextLayout={shrinkIfWrapped(lines)} maxFontSizeMultiplier={TEXT_SCALE_LIMIT}>
+                    {display(content.text)}
+                  </Text>
+                )}
               </Animated.View>
             </View>
 
@@ -164,16 +194,16 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 1, alignItems: 'center' },
   column: { flexGrow: 1 },
   header: { height: 27, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title: { fontSize: 28, lineHeight: 34, fontWeight: '700', color: C.ink, textAlign: 'center' },
-  text: { marginTop: 16, fontSize: 17, lineHeight: 23, color: C.muted, textAlign: 'center' },
+  title: { fontWeight: '700', color: C.ink, textAlign: 'center' },
+  text: { color: C.muted, textAlign: 'center' },
   hintSlot: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 28 },
   hint: { fontSize: 14, lineHeight: 19, color: C.later, textAlign: 'center' },
   footer: { alignItems: 'stretch' },
   button: { height: 54, borderRadius: 20, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, backgroundColor: C.button },
   buttonPressed: { backgroundColor: C.buttonPressed, transform: [{ scale: 0.99 }] },
   busy: { opacity: 0.6 },
-  buttonText: { fontSize: 17.4, lineHeight: 22, fontWeight: '500', color: C.ink },
-  later: { marginTop: 10, height: 44, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 12 },
+  buttonText: { fontSize: 17.4, lineHeight: 22, fontWeight: '500', letterSpacing: 0.2, color: C.ink },
+  later: { marginTop: 11, height: 44, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 12 },
   laterPressed: { backgroundColor: '#F2F4F7' },
-  laterText: { fontSize: 15.6, lineHeight: 20, color: C.later },
+  laterText: { fontSize: 15, lineHeight: 20, color: C.later },
 });
