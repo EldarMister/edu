@@ -61,6 +61,8 @@ function darkColor(value: string, role: ColorRole): any {
   if (key === '#ffffff' || key === 'white') return background ? darkPalette.card : '#FFFFFF';
   if (key === '#005bff') return background ? darkPalette.primary : darkPalette.link;
   if (key === '#0049cc') return background ? darkPalette.primaryHover : '#AECEFF';
+  // Primary at 90% on a card, mixed opaque (selected table tile): the same mix over the dark card.
+  if (key === '#1a6bff') return background || border ? '#255DC5' : darkPalette.link;
   if (key === '#397eff' || key === '#a7c6ff') return darkPalette.focus;
   if (key === '#ef4444' || key === '#dc2626') return background ? darkPalette.dangerFill : darkPalette.danger;
   if (key === '#16a34a') return background ? darkPalette.successFill : darkPalette.success;

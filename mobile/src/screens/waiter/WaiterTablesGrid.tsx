@@ -228,7 +228,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tableSelected: { backgroundColor: 'rgba(0,91,255,0.90)', borderColor: 'rgba(0,91,255,0.90)', ...softShadow },
+  // PWA bg-primary/90 on white, mixed to an opaque colour: Android draws a raised view's shadow under its whole
+  // area, so a see-through fill shows that shadow as a darker square inside the selected table.
+  tableSelected: { backgroundColor: '#1A6BFF', borderColor: '#1A6BFF', ...softShadow },
   mapTable: { gap: 2, paddingHorizontal: 4, overflow: 'hidden' },
   mapTableSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
   dot: { position: 'absolute', right: 8, top: 8, width: 10, height: 10, borderRadius: 5 },

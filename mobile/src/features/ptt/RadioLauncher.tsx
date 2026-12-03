@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -23,10 +23,10 @@ const RADIO_ICON = require('../../../assets/radio-icon.png');
 const POSITION_STORAGE_KEY = 'edu-pos:ptt-button-position';
 const SIZE = 56;
 const EDGE = 8;
-// How far a docked button slides past the screen edge. The PWA hides 40 of 56. Android keeps a 32 px
-// grip: a tap opens the radio, and a drag that starts upwards or downwards pulls it out (a flat sideways
-// pull from the very edge belongs to the system back gesture).
-const DOCK_TRAVEL = Platform.OS === 'android' ? 32 : 40;
+// How far a docked button slides past the screen edge: 40 of 56, as in the PWA, leaving a 24 px grip.
+// A tap opens the radio, and a drag that starts upwards or downwards pulls it out (a flat sideways
+// pull from the very edge belongs to the Android back gesture).
+const DOCK_TRAVEL = 40;
 const DOCK_ICON_INSET = (DOCK_TRAVEL - EDGE) / 2;
 const IDLE_DOCK_MS = 5000;
 // Dropped against the edge, or thrown toward it, the button tucks in at once instead of waiting.
