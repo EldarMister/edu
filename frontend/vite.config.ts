@@ -78,7 +78,8 @@ export default defineConfig({
     } as Plugin,
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['edupos.png', 'sounds/*.mp3', 'sounds/*.wav', 'sounds/*.ogg'],
+      // The launch animation's images and the Apple icon are in the precache with the app (manifest icons are added by the plugin).
+      includeAssets: ['splash/*', 'icons/apple-touch-icon.png', 'sounds/*.mp3', 'sounds/*.wav', 'sounds/*.ogg'],
       workbox: {
         importScripts: ['push-sw.js'],
         // Hand recognition is opt-in. Never download its large model/WASM at PWA installation.
@@ -105,11 +106,13 @@ export default defineConfig({
         short_name: 'EDU POS',
         description: 'POS-система для кафе/ресторана',
         theme_color: '#005BFF',
-        background_color: '#F8FAFC',
+        background_color: '#ffffff',
         display: 'standalone',
         start_url: '/',
         icons: [
-          { src: 'edupos.png', sizes: '1254x1254', type: 'image/png', purpose: 'any maskable' },
+          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       devOptions: { enabled: false },

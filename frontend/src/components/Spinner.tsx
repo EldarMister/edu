@@ -1,3 +1,5 @@
+import { SplashHold } from '@/features/splash/SplashGate';
+
 export function Spinner({ className = '' }: { className?: string }) {
   return (
     <div
@@ -7,9 +9,11 @@ export function Spinner({ className = '' }: { className?: string }) {
   );
 }
 
+/** A whole screen still loading: the launch animation stays over it. */
 export function FullScreenLoader() {
   return (
     <div className="flex h-full min-h-[60vh] items-center justify-center text-primary">
+      <SplashHold />
       <Spinner className="h-8 w-8" />
     </div>
   );

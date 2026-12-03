@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Spinner } from '@/components/Spinner';
+import { SplashHold } from '@/features/splash/SplashGate';
 import { useQueueBoard, type QueueBoard, type QueueOrder, type QueueStatus } from './api';
 import { queueVoice } from './voice';
 
@@ -82,6 +83,7 @@ export function QueueApp() {
   if (isLoading) {
     return (
       <div className="flex h-full items-center justify-center bg-white text-primary">
+        <SplashHold />
         <Spinner className="h-9 w-9" />
       </div>
     );

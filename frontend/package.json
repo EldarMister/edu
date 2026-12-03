@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "lint": "tsc --noEmit",
     "test:audio": "node --test tests/audio-regression.test.cjs",
-    "test:hand": "node --test tests/hand-control.test.cjs"
+    "test:hand": "node --test tests/hand-control.test.cjs",
+    "test:splash": "node tests/splash-controller.test.cjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.2.2",
