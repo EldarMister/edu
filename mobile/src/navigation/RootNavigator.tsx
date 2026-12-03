@@ -25,6 +25,8 @@ import { WEB_URL } from '@/config/env';
 import type { AuthUser } from '@/types';
 import { useSocketLifecycle } from '@/services/socket';
 import { PttOverlay } from '@/features/ptt/PttOverlay';
+import { PermissionOnboarding } from '@/features/onboarding/PermissionOnboarding';
+import { usePermissionOnboarding } from '@/store/permissionOnboarding';
 import { LoginScreen } from '@/screens/auth/LoginScreen';
 import { WaiterNavigator } from './WaiterNavigator';
 import { KitchenNavigator, BarNavigator } from './KitchenNavigator';
@@ -96,6 +98,8 @@ export function RootNavigator() {
     void SystemUI.setBackgroundColorAsync(navigationTheme.colors.background).catch(() => undefined);
   }, [navigationTheme.colors.background]);
   usePushNotificationLifecycle();
+  const onboardingDone = usePermissionOnboarding((state) => !!state.completedAt);
+  const completeOnboarding = usePermissionOnboarding((state) => state.complete);
   const onNotification = React.useCallback((target: NotificationTarget) => {
     if (!navigationRef.isReady()) return;
     if (target.kind === 'waiter-order') navigationRef.navigate('Waiter', {
@@ -121,6 +125,8 @@ export function RootNavigator() {
   }
 
   const isAuthed = !!user && !!token;
+  // Once per device, right after the first sign-in: before the workspace, so no shift dialog or radio covers it.
+  if (isAuthed && !onboardingDone) return <PermissionOnboarding onFinish={completeOnboarding} />;
 
   return (
     <ThemeScope mode={dark ? 'dark' : 'light'}><NavigationContainer theme={navigationTheme} ref={navigationRef} linking={linking} onReady={() => { setNavigationReady(true); const state = navigationRef.getRootState(); if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }} onStateChange={state => { if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }}>

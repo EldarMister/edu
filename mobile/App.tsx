@@ -11,10 +11,12 @@ import { IntroSplash } from '@/components/IntroSplash';
 import { useAuth } from '@/store/auth';
 import { useThemeColors } from '@/theme';
 import { useTheme } from '@/store/theme';
+import { usePermissionOnboarding } from '@/store/permissionOnboarding';
 
 export default function App() {
   const hydrated = useAuth((state) => state.hydrated);
   const themeHydrated = useTheme((state) => state.hydrated);
+  const onboardingHydrated = usePermissionOnboarding((state) => state.hydrated);
   const theme = useTheme((state) => state.theme);
   const palette = useThemeColors();
   const [fontsLoaded, fontError] = useFonts({ Inter: require('./assets/fonts/Inter-Regular.ttf'), 'Inter-Medium': require('./assets/fonts/Inter-Medium.ttf'), 'Inter-SemiBold': require('./assets/fonts/Inter-SemiBold.ttf'), 'Inter-Bold': require('@expo-google-fonts/inter/Inter_700Bold.ttf') });
@@ -22,7 +24,7 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: palette.background }}>
       <SafeAreaProvider>
         <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={palette.background} translucent={false} />
-        {!hydrated || !themeHydrated || (!fontsLoaded && !fontError) ? (
+        {!hydrated || !themeHydrated || !onboardingHydrated || (!fontsLoaded && !fontError) ? (
           <IntroSplash />
         ) : (
           <QueryClientProvider client={queryClient}>
