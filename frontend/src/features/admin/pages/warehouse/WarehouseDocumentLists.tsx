@@ -110,7 +110,7 @@ export function DocumentList({
   const [exporting, setExporting] = useState(false);
   const notify = useNotifications((state) => state.push);
   const availableColumns = (transfer ? transferColumns : writeoffColumns).filter((key) => costs || key !== 'amount');
-  const defaultColumns = transfer ? availableColumns : availableColumns.filter((key) => key !== 'categories' && key !== 'note');
+  const defaultColumns = availableColumns.filter((key) => key !== 'categories' && key !== 'note');
   const selectedColumns = visibleWarehouseColumns(columnPreference, defaultColumns, availableColumns);
   function columnLabel(key: RegisterColumn) {
     if (transfer && key === 'products') return 'Наименование';
