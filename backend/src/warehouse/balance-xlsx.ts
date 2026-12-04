@@ -40,6 +40,12 @@ export class BalanceExportQuery {
   @IsOptional() @Transform(repeated) @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(120, { each: true })
   categories?: string[];
 
+  @IsOptional() @Transform(repeated) @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(160, { each: true })
+  categoryIds?: string[];
+
+  @IsOptional() @Transform(repeated) @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(120, { each: true })
+  uncataloguedCategories?: string[];
+
   @IsOptional() @IsString() @MaxLength(16)
   unit?: string;
 
@@ -80,10 +86,13 @@ export function balanceExportColumns(selection?: string): Column[] {
 
 export function filteredBalances(items: BalanceItem[], query: BalanceExportQuery) {
   const search = query.search?.trim().toLocaleLowerCase();
+  const byName = new Set(query.categories), byId = new Set(query.categoryIds), outsideCatalogue = new Set(query.uncataloguedCategories);
+  const filteringCategories = byName.size || byId.size || outsideCatalogue.size;
   return items.filter((item) =>
     (!search || [item.name, item.category].some((value) => value?.toLocaleLowerCase().includes(search))) &&
     (!query.kinds?.length || query.kinds.includes(balanceKind(item)) || query.kinds.includes(item.kind ?? '')) &&
-    (!query.categories?.length || query.categories.includes(item.category ?? '')) &&
+    (!filteringCategories || byName.has(item.category ?? '') ||
+      (item.categoryId ? byId.has(item.categoryId) : outsideCatalogue.has(item.category ?? ''))) &&
     (!query.unit || item.displayUnit === query.unit) &&
     (!query.stockFilter || (!isVirtual(item) && (query.stockFilter === 'empty' ? item.stockBase <= 0 : item.isLow && item.stockBase > 0))),
   ).sort((a, b) => a.name.localeCompare(b.name, 'ru') * (query.sort === 'desc' ? -1 : 1) || a.id.localeCompare(b.id));
