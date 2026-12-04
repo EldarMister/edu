@@ -64,7 +64,7 @@ export function OrderSourceSettings({ editable }: { editable: boolean }) {
     {editable && draft && createPortal(<Modal open manageFocus dismissible={!change.isPending}
       title={t(confirmDelete ? 'Удалить источник заказа?' : draft.id ? 'Источник заказа' : 'Новый источник заказа')}
       onClose={() => setDraft(null)}>
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} className="settings-source-editor space-y-4">
         {confirmDelete ? <p className="text-sm">{draft.name}</p> : <>
           <label className="block text-sm">{t('Название')}
             <input data-dialog-initial-focus className="input mt-1 w-full" required maxLength={120} disabled={change.isPending}

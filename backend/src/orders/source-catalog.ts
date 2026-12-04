@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { OrderStatus, Prisma } from '@prisma/client';
 import { getCafeId } from '../tenant/tenant-context';
 
 export function sourceCafeId() {
@@ -13,7 +13,7 @@ export async function requirePosOrderSource(client: Prisma.TransactionClient, id
   const source = await client.orderSource.findFirst({
     where: { id, cafeId, OR: [
       { visibleOnPos: true, archivedAt: null },
-      ...(orderId ? [{ orders: { some: { id: orderId, cafeId } } }] : []),
+      ...(orderId ? [{ orders: { some: { id: orderId, cafeId, status: { notIn: [OrderStatus.paid, OrderStatus.cancelled, OrderStatus.rejected] } } } }] : []),
     ] },
     select: { id: true, name: true },
   });
@@ -21,16 +21,12 @@ export async function requirePosOrderSource(client: Prisma.TransactionClient, id
   return source;
 }
 
-export async function sourceCatalog(client: Prisma.TransactionClient, sourceId: string) {
-  const where = { cafeId: sourceCafeId(), sourceId };
-  const [rules, variants, categories] = await Promise.all([
-    client.dishSourceRule.findMany({ where, select: { dishId: true, price: true, visible: true } }),
-    client.dishVariantSourcePrice.findMany({ where, select: { variantId: true, price: true } }),
-    client.categorySourceRule.findMany({ where: { ...where, visible: false }, select: { categoryId: true } }),
-  ]);
+export async function hiddenSourceCategories(client: Prisma.TransactionClient, sourceId: string) {
+  const cafeId = sourceCafeId();
+  const categories = await client.categorySourceRule.findMany({ where: { cafeId, sourceId, visible: false }, select: { categoryId: true } });
   const hiddenCategories = new Set(categories.map(row => row.categoryId));
   if (hiddenCategories.size) {
-    const tree = await client.category.findMany({ where: { cafeId: where.cafeId }, select: { id: true, parentId: true } });
+    const tree = await client.category.findMany({ where: { cafeId }, select: { id: true, parentId: true } });
     const children = new Map<string, string[]>();
     for (const category of tree) {
       if (!category.parentId) continue;
@@ -47,10 +43,19 @@ export async function sourceCatalog(client: Prisma.TransactionClient, sourceId: 
       }
     }
   }
+  return hiddenCategories;
+}
+
+export async function sourceCatalog(client: Prisma.TransactionClient, sourceId: string, dishIds?: string[]) {
+  const where = { cafeId: sourceCafeId(), sourceId };
+  const [rules, variants, hiddenCategories] = await Promise.all([
+    client.dishSourceRule.findMany({ where: { ...where, dishId: dishIds && { in: dishIds } }, select: { dishId: true, price: true, visible: true } }),
+    client.dishVariantSourcePrice.findMany({ where: { ...where, variant: dishIds && { dishId: { in: dishIds } } }, select: { variantId: true, price: true } }),
+    hiddenSourceCategories(client, sourceId),
+  ]);
   const dishes = new Map(rules.map(rule => [rule.dishId, rule]));
   const prices = new Map(variants.map(rule => [rule.variantId, rule.price]));
   return {
-    hiddenCategories,
     visible: (dish: { id: string; categoryId: string }) => dishes.get(dish.id)?.visible !== false && !hiddenCategories.has(dish.categoryId),
     dishPrice: (dish: { id: string; price: Prisma.Decimal }) => dishes.get(dish.id)?.price ?? dish.price,
     variantPrice: (variant: { id: string; price: Prisma.Decimal }) => prices.get(variant.id) ?? variant.price,

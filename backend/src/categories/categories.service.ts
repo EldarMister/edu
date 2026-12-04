@@ -4,7 +4,7 @@ import { categoryImageRef } from './category-image';
 import { decodeDishImage } from '../dishes/dish-image';
 import { mainMenuCategoryId } from '../admin/main-menu-category';
 import { visibleMenuCategory } from './menu-visibility';
-import { requirePosOrderSource, sourceCatalog } from '../orders/source-catalog';
+import { hiddenSourceCategories, requirePosOrderSource } from '../orders/source-catalog';
 
 @Injectable()
 export class CategoriesService {
@@ -12,7 +12,7 @@ export class CategoriesService {
 
   async findAll(orderSourceId?: string, orderId?: string) {
     const source = orderSourceId && await requirePosOrderSource(this.prisma, orderSourceId, orderId);
-    const catalog = source ? await sourceCatalog(this.prisma, source.id) : null;
+    const hidden = source ? await hiddenSourceCategories(this.prisma, source.id) : null;
     const rows = await this.prisma.category.findMany({
       where: visibleMenuCategory,
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -30,7 +30,7 @@ export class CategoriesService {
       },
     });
 
-    const categories = catalog ? rows.filter(row => !catalog.hiddenCategories.has(row.id)) : rows;
+    const categories = hidden ? rows.filter(row => !hidden.has(row.id)) : rows;
     const visible = new Map(categories.map((category) => [category.id, category]));
     const root = mainMenuCategoryId();
     return categories

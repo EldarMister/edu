@@ -2926,7 +2926,6 @@ export class OrdersService {
     itemsData: Prisma.OrderItemUncheckedCreateWithoutOrderInput[];
   }> {
     if (client !== this.prisma) await lockRecipeGraph(client, true);
-    const catalog = orderSourceId ? await sourceCatalog(client, orderSourceId) : null;
     const dishIds = [...new Set(items.map((i) => i.dishId))];
     const variantIds = [...new Set(items.map((i) => i.variantId).filter((id): id is string => !!id))];
     const dishes = await client.dish.findMany({
@@ -2954,6 +2953,7 @@ export class OrdersService {
         ),
       ),
     ];
+    const catalog = orderSourceId ? await sourceCatalog(client, orderSourceId, [...dishIds, ...componentDishIds]) : null;
     const componentDishes = componentDishIds.length
       ? await client.dish.findMany({
           where: { id: { in: componentDishIds } },

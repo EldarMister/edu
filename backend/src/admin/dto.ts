@@ -466,6 +466,9 @@ export class OrderQueryDto {
   @IsOptional() @IsIn(['dine_in', 'delivery', 'pickup'])
   orderType?: 'dine_in' | 'delivery' | 'pickup';
 
+  @IsOptional() @IsString() @MaxLength(120)
+  sourceName?: string;
+
   @IsOptional() @IsString()
   search?: string;
 
