@@ -144,13 +144,13 @@ export class IngredientsService {
         }
       }
       const ids = items.map(({ id }) => id);
-      const cafeId = getCafeId();
-      const [balances, receiptPrices, retailPrices, tax] = await Promise.all([
+      const [balances, receiptPrices, retailPrices] = await Promise.all([
         warehouseBalances(db, warehouses, [...costingItems.values()]),
         params.lastPurchasePrice ? this.lastPurchasePrices(db, ids, warehouses) : undefined,
         params.retailValue ? this.retailPrices(db, ids) : undefined,
-        params.inputVat && cafeId ? loadInputVatLedger(db, cafeId, ids) : undefined,
       ]);
+      const cafeId = getCafeId();
+      const tax = params.inputVat && cafeId ? await loadInputVatLedger(db, cafeId, ids) : undefined;
       const gross = tax && inputVatWarehouseTotals(tax.lanes, warehouses.map((wh) => wh.isDefault ? 'default' : wh.id));
       return items.map((item) => {
         const parts = expanded.get(item.id);
