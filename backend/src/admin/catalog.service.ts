@@ -13,6 +13,7 @@ import { normalizeDishImage, withDishImageRef } from '../dishes/dish-image';
 import { normalizeUnit, unitLabel } from '../warehouse/units';
 import { projectDishStock } from '../warehouse/dish-stock-projection';
 import { lockRecipeGraph } from '../warehouse/recipe-resolution';
+import { reserveRecipeName } from './recipe-name';
 import { archiveDishRecipe } from '../warehouse/recipe-revisions';
 import { assertAssignableStation, BUILTIN_STATIONS, defaultCategoryStation, lockStationRouting, stationCatalog } from '../kitchen/preparation-stations';
 import { goodsExportColumns, writeGoodsWorkbook, type GoodsExportQuery } from './goods-xlsx';
@@ -616,12 +617,14 @@ export class CatalogService {
     const price = this.resolveDishPrice(dto.price, variants);
     const imageUrl = await normalizeDishImage(dto.imageUrl);
     const dish = await this.prisma.$transaction(async (tx) => {
+      await lockRecipeGraph(tx);
       await lockStationRouting(tx);
+      await reserveRecipeName(tx, dto.name);
       await this.ensureCategory(dto.categoryId, tx);
       await assertAssignableStation(tx, dto.prepStation);
       return tx.dish.create({
         data: {
-          name: dto.name,
+          name: dto.name.trim(),
           categoryId: dto.categoryId,
           price: new Prisma.Decimal(price),
           description: dto.description,
@@ -699,7 +702,12 @@ export class CatalogService {
       await lockRecipeGraph(tx);
       await lockStationRouting(tx);
       if (dto.categoryId) await this.ensureCategory(dto.categoryId, tx);
-      if (!await tx.dish.findUnique({ where: { id, archivedAt: null }, select: { id: true } })) throw new NotFoundException('Блюдо не найдено');
+      const current = await tx.dish.findUnique({ where: { id, archivedAt: null }, select: { name: true, catalogKind: true, isSet: true } });
+      if (!current) throw new NotFoundException('Блюдо не найдено');
+      if (dto.name !== undefined && !current.isSet && current.catalogKind === 'recipe') {
+        await reserveRecipeName(tx, dto.name, current.name);
+        data.name = dto.name.trim();
+      }
       await assertAssignableStation(tx, dto.prepStation);
       Object.assign(data, await dishTaxFields(tx, dto));
       if (variants !== undefined) {
@@ -836,6 +844,7 @@ export class CatalogService {
       const dish = await tx.dish.findFirst({ where: { id, isSet: false, catalogKind: 'recipe', archivedAt: { gt: earliestRestorableDate() },
         archivedWithCategoryId: null, category: { archivedAt: null } } });
       if (!dish) throw new NotFoundException('Техкарта отсутствует в корзине или срок восстановления истёк');
+      await reserveRecipeName(tx, dish.name);
       return tx.dish.update({ where: { id }, data: { archivedAt: null, activeBeforeArchive: null, isActive: dish.activeBeforeArchive ?? true },
         select: { id: true, name: true } });
     });

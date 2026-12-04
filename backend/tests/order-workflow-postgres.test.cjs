@@ -164,7 +164,7 @@ test('PostgreSQL: waiter policies, cooking races and retained history', { skip: 
           await assert.rejects(staff.create({ name: 'Foreign cook', phone: '+996700000000', role: 'KITCHEN', password, prepStation: station.id }, foreign), /действующую станцию/);
         });
         const customCategory = await catalog.createCategory({ name: 'Закуски', prepStation: station.id }, owner);
-        const customDish = await catalog.createDish({ name: 'Салат', categoryId: customCategory.id, price: 90 }, owner);
+        const customDish = await catalog.createDish({ name: 'Салат холодного цеха', categoryId: customCategory.id, price: 90 }, owner);
         const barDish = await catalog.createDish({ name: 'Чай', categoryId: customCategory.id, price: 50, prepStation: 'bar' }, owner);
         await assert.rejects(stationApi.update(owner, station.id, { isActive: false }), /переназначьте/);
         await assert.rejects(stationApi.remove(owner, station.id, { confirmation: station.name }), /блюда и категории/);
