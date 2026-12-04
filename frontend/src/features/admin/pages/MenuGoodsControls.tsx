@@ -11,13 +11,14 @@ import { IconExport } from '../components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 
 export const menuGoodsColumns = {
-  name: 'Название', category: 'Категория', price: 'Цена', station: 'Цех',
+  name: 'Название', category: 'Категория', foodCost: 'Себестоимость', price: 'Цена', markupPercent: 'Наценка', station: 'Цех',
   unit: 'Ед. измерения', weighted: 'Весовой товар', availability: 'Доступность', tax: 'Налог',
 };
 export type MenuGoodsColumn = Exclude<keyof typeof menuGoodsColumns, 'name'>;
 type Column = keyof typeof menuGoodsColumns;
 const columnOptions = Object.keys(menuGoodsColumns) as Column[];
-const defaults: Column[] = ['name', 'category', 'price'];
+const defaultColumns: Column[] = ['name', 'category', 'foodCost', 'price', 'markupPercent'];
+export function isGoodsCostColumn(column: Column) { return column === 'foodCost' || column === 'markupPercent'; }
 
 export const menuListFilters = {
   search: '', category: '', station: '', availability: '', goodsName: '', goodsUnit: '', goodsWeighted: '', tax: '', nameSort: 'asc', taxSort: '',
@@ -43,7 +44,9 @@ export function filterMenuGoods(items: AdminGood[], filters: Filters) {
   });
 }
 
-export function useMenuGoodsColumns(enabled: boolean) {
+export function useMenuGoodsColumns(enabled: boolean, canReadCosts: boolean) {
+  const available = columnOptions.filter((key) => canReadCosts || !isGoodsCostColumn(key));
+  const defaults = defaultColumns.filter((key) => available.includes(key));
   const userId = useAuth((state) => state.user?.id);
   const key = `edu-pos-menu-goods-columns:${userId ?? ''}`;
   const [stored, setStored] = useState(() => {
@@ -52,7 +55,9 @@ export function useMenuGoodsColumns(enabled: boolean) {
     catch { return ''; }
   });
   return {
-    columns: stored ? visibleWarehouseColumns(stored, columnOptions) : defaults,
+    columns: visibleWarehouseColumns(stored, defaults, available),
+    available,
+    defaults,
     saveColumns(columns: Column[]) {
       const value = columns.join(',');
       setStored(value);
@@ -64,9 +69,11 @@ export function useMenuGoodsColumns(enabled: boolean) {
   };
 }
 
-export function MenuGoodsActions({ filters, columns, saveColumns, ready, canExport }: {
+export function MenuGoodsActions({ filters, columns, available, defaults, saveColumns, ready, canExport }: {
   filters: Filters;
   columns: Column[];
+  available: Column[];
+  defaults: Column[];
   saveColumns: (columns: Column[]) => void;
   ready: boolean;
   canExport: boolean;
@@ -102,7 +109,7 @@ export function MenuGoodsActions({ filters, columns, saveColumns, ready, canExpo
     {canExport && <ToolButton icon={<IconExport aria-hidden="true" />} label={exporting ? 'Выгрузка…' : 'Экспорт'} disabled={!ready || exporting}
       onClick={() => void exportGoods()} />}
     {error && <p className="basis-full text-sm text-danger" role="alert">{error}</p>}
-    {columnsOpen && <WarehouseColumnSettings anchor={columnsOpen} columns={columns} defaults={columnOptions} resetColumns={defaults}
+    {columnsOpen && <WarehouseColumnSettings anchor={columnsOpen} columns={columns} defaults={available} resetColumns={defaults}
       label={(key) => menuGoodsColumns[key]} onClose={() => setColumnsOpen(null)}
       onChange={(selected) => { saveColumns(selected); }} />}
   </>;

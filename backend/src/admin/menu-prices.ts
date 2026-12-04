@@ -9,6 +9,12 @@ import { lockRecipeGraph } from '../warehouse/recipe-resolution';
 import { archiveDishRecipe } from '../warehouse/recipe-revisions';
 import type { MenuPriceBatchDto, MenuPriceChangeDto } from './menu-prices.dto';
 
+export function goodsVariantSalePrice(price: Prisma.Decimal, discountType: string, discount: Prisma.Decimal) {
+  if (discountType === 'percent') return Prisma.Decimal.max(0, price.mul(new Prisma.Decimal(100).sub(discount)).div(100));
+  if (discountType === 'fixed') return Prisma.Decimal.max(0, price.sub(discount));
+  return price;
+}
+
 type Actor = Pick<AuthUser, 'id' | 'name' | 'role' | 'identityRole' | 'cafeId'>;
 
 const selectPriceState = {

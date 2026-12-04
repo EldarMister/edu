@@ -6,6 +6,8 @@ const { PrismaClient } = require('@prisma/client');
 const XLSX = require('xlsx');
 const { runWithTenant, tenantPrismaMiddleware } = require('../src/tenant/tenant-context.ts');
 const { RecipePreviewController } = require('../src/warehouse/recipes.controller.ts');
+const { CatalogService } = require('../src/admin/catalog.service.ts');
+const { CatalogController } = require('../src/admin/catalog.controller.ts');
 const { RecipesService } = require('../src/warehouse/recipes.service.ts');
 const { RecipeExportController } = require('../src/warehouse/recipe-export.controller.ts');
 const { PreparationProductionService } = require('../src/warehouse/preparation-production.ts');
@@ -36,6 +38,52 @@ test('PostgreSQL: recipe preview, saved card, and costing list use the same ware
       const milk = await db.ingredient.create({ data: { name: 'Молоко', unitType: 'volume', displayUnit: 'l', stock: 1000,
         avgCost: 0.1, valuationKnown: true } });
       await db.warehouseStock.create({ data: { warehouseId: bar.id, ingredientId: milk.id, stock: 1000, avgCost: 0.2, valuationKnown: true } });
+      const goods = await db.dish.create({ data: { name: 'Молоко на розлив', catalogKind: 'goods', price: 120,
+        categoryId: category.id, stockIngredientId: milk.id, stockAmount: 100 } });
+      await db.dish.create({ data: { name: 'Бутылки молока', catalogKind: 'goods', price: 120, categoryId: category.id,
+        discountType: 'percent', discountValue: 10, variants: { create: [
+          { name: '250 мл', price: 120, sortOrder: 0, stockIngredientId: milk.id, stockAmount: 250 },
+          { name: '500 мл', price: 240, sortOrder: 1, stockIngredientId: milk.id, stockAmount: 500 },
+          { name: 'Без привязки', price: 200, sortOrder: 2 },
+        ] } } });
+      const unpricedIngredient = await db.ingredient.create({ data: { name: 'Бутылка без поставки' } });
+      const unpriced = await db.dish.create({ data: { name: 'Бутылка без поставки', price: 110, catalogKind: 'goods',
+        categoryId: category.id, taxExempt: true, stockIngredientId: unpricedIngredient.id } });
+      const catalogue = new CatalogService(db);
+      const controller = new CatalogController(catalogue);
+      const owner = { role: 'OWNER' };
+      const register = await controller.goods('true', owner);
+      const plain = register.find((row) => row.id === goods.id);
+      assert.deepEqual(plain.goodsCosts, [{ variantName: null, foodCost: 20, costKnown: true, markupPercent: 400 }]);
+      assert.deepEqual(register.find((row) => row.id === unpriced.id).goodsCosts,
+        [{ variantName: null, foodCost: 0, costKnown: false, markupPercent: null }]);
+      await db.warehouseStock.create({ data: { warehouseId: bar.id, ingredientId: unpricedIngredient.id,
+        stock: 1, avgCost: 50, valuationKnown: true } });
+      const supplied = (await controller.goods('true', owner)).find(({ id }) => id === unpriced.id);
+      assert.deepEqual(supplied.goodsCosts, [{ variantName: null, foodCost: 50, costKnown: true, markupPercent: 120 }]);
+      const bottles = register.find((row) => row.name === 'Бутылки молока');
+      assert.equal(bottles.goodsPrice, 108);
+      assert.deepEqual(bottles.goodsCosts.map((row) => [row.variantName, row.foodCost, row.markupPercent]),
+        [['250 мл', 50, 80], ['500 мл', 100, 80], ['Без привязки', null, null]]);
+      const plainList = await controller.goods(undefined, owner);
+      assert.ok(plainList.every((row) => !('goodsCosts' in row)));
+      const denied = { role: 'ADMIN', permissions: { sections: { warehouse: false }, actions: { warehouseCosts: false } } };
+      assert.throws(() => controller.goods('true', denied), (err) => err.getStatus() === 403);
+      const columns = 'name,foodCost,price,markupPercent';
+      await assert.rejects(controller.exportGoods({ columns }, {}, denied), (err) => err.getStatus() === 403);
+      const book = XLSX.read(await catalogue.exportGoods({ columns }), { type: 'buffer' }).Sheets['Товары'];
+      const registerRows = XLSX.utils.sheet_to_json(book, { header: 1 });
+      assert.deepEqual(registerRows[0], ['Название', 'Себестоимость', 'Цена', 'Наценка']);
+      assert.deepEqual(registerRows.find(([name]) => name === plain.name), [plain.name, 20, 120, 4]);
+      assert.match(registerRows.find(([name]) => name === bottles.name)[1], /250 мл — 50 с\n500 мл — 100 с\nБез привязки — —/);
+      const barMilk = { warehouseId_ingredientId: { warehouseId: bar.id, ingredientId: milk.id } };
+      await db.warehouseStock.update({ where: barMilk, data: { stock: 0, valuationKnown: false } });
+      const depleted = (await controller.goods('true', owner)).find(({ id }) => id === goods.id);
+      assert.deepEqual(depleted.goodsCosts, plain.goodsCosts, 'depleted stock keeps the last known price');
+      await db.warehouseStock.update({ where: barMilk, data: { stock: 1000 } });
+      const partial = (await controller.goods('true', owner)).find(({ id }) => id === goods.id);
+      assert.deepEqual(partial.goodsCosts, [{ variantName: null, foodCost: null, costKnown: false, markupPercent: null }]);
+      await db.warehouseStock.update({ where: barMilk, data: { valuationKnown: true } });
       const cup = await db.ingredient.create({ data: { name: 'Стакан', kind: 'consumable', stock: 10, avgCost: 5, valuationKnown: true } });
       const dish = await db.dish.create({ data: { name: 'Латте', price: 120, categoryId: category.id, variants: { create: [
         { name: 'Большой', price: 180 }, { name: 'Пустой', price: 0 },

@@ -359,6 +359,7 @@ export function AdminApp() {
     void qc.invalidateQueries({ queryKey: cashShiftKey });
     qc.invalidateQueries({ queryKey: ['settings'] });
     qc.invalidateQueries({ queryKey: ['admin', 'warehouse', 'locations'] });
+    qc.invalidateQueries({ queryKey: ['admin', 'warehouse', 'goods-cost-columns'] });
     qc.invalidateQueries({ queryKey: ['admin', 'stats'] });
     qc.invalidateQueries({ queryKey: ['audit'] });
   });

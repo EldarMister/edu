@@ -72,6 +72,7 @@ export interface AdminDish {
   imageUrl?: string | null;
 }
 export interface AdminGood extends AdminDish {
+  goodsCosts?: { variantName: string | null; foodCost: number | null; costKnown: boolean; markupPercent: number | null }[];
   goodsStation: PrepStation;
   goodsPrice: number;
   goodsUnits: string[];
@@ -620,10 +621,10 @@ export function useAdminDishes(categoryId: string, search: string, enabled = tru
   });
 }
 
-export function useAdminGoods(enabled: boolean) {
+export function useAdminGoods(enabled: boolean, includeCosts: boolean) {
   return useQuery({
-    queryKey: ['admin', 'dishes', 'goods'],
-    queryFn: () => get<AdminGood[]>('/admin/menu/goods'),
+    queryKey: includeCosts ? ['admin', 'warehouse', 'goods-cost-columns'] : ['admin', 'dishes', 'goods'],
+    queryFn: () => get<AdminGood[]>(includeCosts ? '/admin/menu/goods?costs=true' : '/admin/menu/goods'),
     enabled,
   });
 }

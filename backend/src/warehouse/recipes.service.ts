@@ -3,6 +3,7 @@ import { SERVER_EVENTS } from '../realtime/events';
 import { BadRequestException, ConflictException, Injectable, Optional, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { getCafeId } from '../tenant/tenant-context';
+import { goodsVariantSalePrice } from '../admin/menu-prices';
 import { MAIN_SCREEN } from '../admin/main-menu-category';
 import { assertAssignableStation } from '../kitchen/preparation-stations';
 import { PrismaService } from '../prisma/prisma.service';
@@ -166,6 +167,29 @@ export class RecipesService {
         compositionCostForScaling: recipe.items.length && !recipe.value.missing.size ? Number(recipe.value.cost) : null,
         productionCost: direct ? metrics.foodCost : null, productionMissingCosts: direct ? [...direct.value.missing] : [] };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  async goodsCostColumns() {
+    const [dishes, calculator] = await Promise.all([
+      this.prisma.dish.findMany({ where: { cafeId: getCafeId() ?? null, catalogKind: 'goods', archivedAt: null }, include: recipeDishInclude }),
+      RecipeCalculator.create(this.prisma),
+    ]);
+    const costs = new Map<string, { variantName: string | null; foodCost: number | null; costKnown: boolean; markupPercent: number | null }[]>();
+    for (const dish of dishes) {
+      // The goods register displays the selling price after the configured variant discount.
+      const variants = dish.variants.map((variant) => ({ ...variant,
+        price: goodsVariantSalePrice(variant.price, dish.discountType, dish.discountValue) }));
+      const pricedDish = { ...dish, variants };
+      const values = [];
+      for (const variant of variants.length ? variants : [null]) {
+        const { response } = await this.calculateSaved(pricedDish, calculator, variant?.id);
+        // An unpriced stock-bound product starts at zero in the register; its markup stays unknown.
+        const foodCost = response.foodCost ?? (response.stockItem && response.partialFoodCost === 0 ? 0 : null);
+        values.push({ variantName: variant?.name ?? null, foodCost, costKnown: response.costKnown, markupPercent: response.markupPercent });
+      }
+      costs.set(dish.id, values);
+    }
+    return costs;
   }
 
   async costSummary(query: RecipeCostsQuery) {

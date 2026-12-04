@@ -110,8 +110,9 @@ export class RecipeCalculator {
     try {
       for (const part of await this.resolver.expand(ingredient.id, amount, warehouse, { exactStockQuantity })) {
         const balance = await this.balance(part.ingredient, part.warehouse);
-        // Poster keeps costing with the last known average once stock runs out; only a never-priced item is unknown.
-        if (!balance.valuationKnown && !balance.avgCost.gt(0)) result.missing.add(part.ingredient.name);
+        // A depleted stock keeps its last average. A positive, partially valued balance remains incomplete.
+        const hasLastAverage = balance.stock.lte(0) && balance.avgCost.gt(0);
+        if (!balance.valuationKnown && !hasLastAverage) result.missing.add(part.ingredient.name);
         if (!part.ingredient.isActive) result.inactive.add(part.ingredient.name);
         const cost = part.amount.mul(balance.avgCost);
         result.cost = result.cost.add(cost);
