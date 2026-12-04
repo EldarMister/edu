@@ -348,11 +348,13 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
         <ToolIconButton icon="adminPrinter" label="Распечатать" disabled={busy || preview.pending || !preview.data?.items.length} onPress={() => void printRecipe()} />
       </View> : null}
       <View pointerEvents={!canEdit || busy ? 'none' : 'auto'} style={styles.section} accessibilityLabel={t('Основные параметры')}>
-        <FormRow wide={wide} label="Название">
+        {/* Название и категория, цех и налог — две колонки одной ширины, как в PWA. */}
+        <View style={wide ? styles.pairWide : styles.pair}>
+        <Labeled label="Название" style={wide ? styles.flex : undefined}>
           <TextInput style={styles.input} value={form.name} maxLength={120} onChangeText={(name) => patch({ name })} accessibilityLabel={t('Название')}
             placeholder={t(isGoods ? 'Например, лимонад 0,5 л' : 'Например, капучино')} placeholderTextColor={colors.textLight} />
-        </FormRow>
-        <FormRow wide={wide} label="Категория">
+        </Labeled>
+        <Labeled label="Категория" style={wide ? styles.flex : undefined}>
           <AnchoredSelectScope><Select searchable title="Категория" placeholder="Выберите категорию" disabled={!canEdit || busy || categorySaving}
             value={categoryFormOpen ? addCategoryValue : form.categoryId.startsWith('menu-root:') ? mainScreen.value : form.categoryId}
             onChange={(value) => {
@@ -361,16 +363,19 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
             }} options={categoryOptions} /></AnchoredSelectScope>
           {categoryFormOpen ? <NewMenuCategoryFields disabled={busy || categorySaving} saving={categorySaving} error={categoryError}
             onSave={(fields) => void addCategory(fields)} onCancel={() => { setCategoryFormOpen(false); setCategoryError(''); }} /> : null}
-        </FormRow>
-        <FormRow wide={wide} label="Цех приготовления">
+        </Labeled>
+        </View>
+        <View style={wide ? styles.pairWide : styles.pair}>
+        <Labeled label="Цех приготовления" style={wide ? styles.flex : undefined}>
           <AnchoredSelectScope><Select title="Цех приготовления" value={form.prepStation} disabled={!canEdit || busy}
             onChange={(prepStation) => patch({ prepStation })}
             options={[{ value: '', label: 'По категории' }, ...prepStationOptions(stations, form.prepStation)]} /></AnchoredSelectScope>
-        </FormRow>
-        <FormRow wide={wide} label="Налог">
+        </Labeled>
+        <Labeled label="Налог" style={wide ? styles.flex : undefined}>
           <MenuTaxSelect value={tax} onChange={setTax} inherit disabled={!canEdit || busy}
             categoryTaxId={categories.find((category) => category.id === form.categoryId)?.taxId} />
-        </FormRow>
+        </Labeled>
+        </View>
         <FormRow wide={wide} label="Обложка">
           <MenuEntryPhoto name={form.name} imageUrl={form.imageUrl} loading={photoBusy} onBusy={setPhotoBusy} onImage={(imageUrl) => patch({ imageUrl })}>
             <View style={styles.toggles}>
@@ -745,6 +750,8 @@ const styles = StyleSheet.create({
   grid2: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   formRow: { gap: 6 },
   formRowWide: { flexDirection: 'row', gap: 20 },
+  pair: { gap: spacing.md },
+  pairWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 20 },
   label: { fontSize: 14, fontWeight: '500', color: colors.textSecondary },
   labelWide: { width: 160, paddingTop: 12 },
   field: { gap: 6, minWidth: 140 },
