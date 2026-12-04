@@ -7,6 +7,9 @@
   --edu-text-secondary: 71 85 105;
   --edu-text-muted: 100 116 139;
   --edu-text-light: 148 163 184;
+  --edu-form-label: 51 51 51;
+  --edu-form-hint: 136 136 136;
+  --edu-table-caption: 128 128 128;
   --edu-primary: 0 91 255;
   --edu-primary-hover: 0 73 204;
   --edu-focus: 0 91 255;
@@ -33,6 +36,9 @@
     --edu-text-secondary: 211 211 211;
     --edu-text-muted: 174 174 174;
     --edu-text-light: 153 153 153;
+    --edu-form-label: var(--edu-text-secondary);
+    --edu-form-hint: var(--edu-text-muted);
+    --edu-table-caption: var(--edu-text-muted);
     --edu-primary: 38 100 216;
     --edu-primary-hover: 36 91 193;
     --edu-focus: 138 182 255;
