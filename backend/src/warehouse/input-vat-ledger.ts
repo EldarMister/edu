@@ -8,6 +8,8 @@ const movementSelect = {
   recipeSnapshot: true, inputVatEvidence: true, saleLineId: true, orderItemId: true, saleCycle: true,
 } as const;
 type Movement = Prisma.StockMovementGetPayload<{ select: typeof movementSelect }>;
+const invoiceCorrectionSelect = { id: true, sourceId: true, createdAt: true, recordedAt: true, recipeSnapshot: true } as const;
+type InvoiceCorrection = Prisma.StockMovementGetPayload<{ select: typeof invoiceCorrectionSelect }>;
 type Balance = { ingredientId: string; warehouseKey: string; stock: Prisma.Decimal; avgCost: Prisma.Decimal; valuationKnown: boolean };
 type InvoiceLine = { ingredientId: string; quantityBase: Prisma.Decimal; total: Prisma.Decimal; taxRate: Prisma.Decimal | null; taxAmount: Prisma.Decimal; inputVatKnown: boolean };
 type Lane = { stock: Prisma.Decimal; bookAmount: Prisma.Decimal; value: InputVatValue; lastNetPrice: Prisma.Decimal | null };
@@ -17,7 +19,7 @@ const epsilon = new Prisma.Decimal('0.0000001');
 export const taxLane = (ingredientId: string, warehouseKey: string) => JSON.stringify([ingredientId, warehouseKey]);
 const rowLane = (row: Movement) => taxLane(row.ingredientId, row.warehouseKey);
 const groupKey = (row: Movement) => JSON.stringify([row.sourceType, row.sourceId]);
-const eventTime = (row: Movement) => (row.recordedAt ?? row.createdAt).getTime();
+const eventTime = (row: Pick<Movement, 'recordedAt' | 'createdAt'>) => (row.recordedAt ?? row.createdAt).getTime();
 const totalBookChange = (row: Movement) => row.change.mul(row.costAtMoment).add(row.valuationAdjustment);
 const positive = (n: Prisma.Decimal) => Prisma.Decimal.max(n, zero);
 const near = (a: Prisma.Decimal, b: Prisma.Decimal) => a.sub(b).abs().lte(epsilon);
@@ -59,10 +61,10 @@ function invoiceVersion(raw: Prisma.JsonValue | undefined) {
   return { warehouseId: raw.warehouseId, lines };
 }
 
-function invoiceHistory(rows: Movement[]) {
-  const versions = new Map<string, { row: Movement; before: NonNullable<ReturnType<typeof invoiceVersion>>; after: NonNullable<ReturnType<typeof invoiceVersion>> }[]>();
+function invoiceHistory(rows: InvoiceCorrection[]) {
+  const versions = new Map<string, { row: InvoiceCorrection; before: NonNullable<ReturnType<typeof invoiceVersion>>; after: NonNullable<ReturnType<typeof invoiceVersion>> }[]>();
   for (const row of rows) {
-    if (row.sourceType !== 'purchase' || row.type !== 'correction' || !row.sourceId) continue;
+    if (!row.sourceId) continue;
     const snapshot = object(row.recipeSnapshot);
     const before = invoiceVersion(snapshot.before), after = invoiceVersion(snapshot.after);
     if (!before || !after) continue;
@@ -90,11 +92,27 @@ function previousCorrection(row: Movement, history: ReturnType<typeof invoiceHis
   return addInputVat(after.tax, scaleInputVat(before.tax, -1));
 }
 
-export function replayInputVat(rows: Movement[], current: Balance[], proofs: StockInputVatConfirmation[], invoices: Map<string, InvoiceLine[]>, includeJournal = false) {
+export function replayInputVat(rows: Movement[], current: Balance[], proofs: StockInputVatConfirmation[], invoices: Map<string, InvoiceLine[]>,
+  includeJournal = false, relatedCorrections: InvoiceCorrection[] = []) {
   const byLane = groupBy(rows, rowLane);
   const byDocument = groupBy(rows, groupKey);
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const corrections = invoiceHistory(rows);
+  const correctionEvents = [...rows.filter(row => row.sourceType === 'purchase' && row.type === 'correction'), ...relatedCorrections];
+  const corrections = invoiceHistory(correctionEvents);
+  const firstCorrectionTime = new Map<string, number>();
+  for (const row of correctionEvents) if (row.sourceId) {
+    firstCorrectionTime.set(row.sourceId, Math.min(firstCorrectionTime.get(row.sourceId) ?? Infinity, eventTime(row)));
+  }
+  const originalInvoices = new Map(invoices);
+  for (const [purchaseId, firstTime] of firstCorrectionTime) {
+    // The live invoice and a later revision cannot establish what the earliest edit replaced.
+    originalInvoices.delete(purchaseId);
+    const versions = corrections.get(purchaseId) ?? [];
+    const [first, second] = versions;
+    if (first && eventTime(first.row) === firstTime && (!second || eventTime(second.row) !== firstTime)) {
+      originalInvoices.set(purchaseId, first.before.lines);
+    }
+  }
   const amendments = new Set<string>();
   const previousValues = new Map<string, InputVatValue>();
   const adjustments = new Map<string, InputVatValue>();
@@ -167,8 +185,7 @@ export function replayInputVat(rows: Movement[], current: Balance[], proofs: Sto
       if (amendments.has(row.id)) return emptyInputVat();
       let value = readInputVatSnapshot(row.inputVatEvidence) ?? previousValues.get(row.id) ?? null;
       if (!value && row.type === 'purchase' && row.sourceId) {
-        const latestOnly = !(byDocument.get(groupKey(row)) ?? []).some((other) => other.type === 'correction');
-        const originalLines = corrections.get(row.sourceId)?.[0]?.before.lines ?? (latestOnly ? invoices.get(row.sourceId) : undefined);
+        const originalLines = originalInvoices.get(row.sourceId);
         if (originalLines) value = historicalReceipt(row, originalLines);
       }
       const amendment = adjustments.get(row.id);
@@ -287,14 +304,21 @@ export async function loadInputVatLedger(db: Prisma.TransactionClient, cafeId: s
   const ids = [...loaded];
   const receiptIds = [...new Set(rows.filter((row) => row.sourceType === 'purchase' && row.type === 'purchase' && !row.inputVatEvidence)
     .flatMap((row) => row.sourceId ?? []))];
-  const [ingredients, others, confirmations, lines] = await Promise.all([
+  const legacyPurchases = [...new Set(rows.filter(row => row.sourceType === 'purchase' && !row.inputVatEvidence)
+    .flatMap(row => row.sourceId ?? []))];
+  const [ingredients, others, confirmations, lines, relatedCorrections] = await Promise.all([
     db.ingredient.findMany({ where: { cafeId, id: { in: ids } }, select: { id: true, stock: true, avgCost: true, valuationKnown: true } }),
     db.warehouseStock.findMany({ where: { cafeId, ingredientId: { in: ids }, warehouse: { isDefault: false } },
       select: { ingredientId: true, warehouseId: true, stock: true, avgCost: true, valuationKnown: true } }),
     db.stockInputVatConfirmation.findMany({ where: { cafeId, ingredientId: { in: ids } } }),
     receiptIds.length ? db.purchaseItem.findMany({ where: { cafeId, purchaseId: { in: receiptIds } },
       select: { ingredientId: true, purchaseId: true, quantityBase: true, total: true, inputVatKnown: true, taxRate: true, taxAmount: true } }) : [],
+    // A legacy edit stored the before/after version of the whole invoice on one of its ingredient rows.
+    // Read the other rows' evidence without adding their quantities to the requested stock journal.
+    legacyPurchases.length ? db.stockMovement.findMany({ where: { cafeId, sourceType: 'purchase', type: 'correction',
+      sourceId: { in: legacyPurchases }, ingredientId: { notIn: ids } }, select: invoiceCorrectionSelect }) : [],
   ]);
   return replayInputVat(rows, [...ingredients.map((row) => ({ ...row, ingredientId: row.id, warehouseKey: 'default' })),
-    ...others.map((row) => ({ ...row, warehouseKey: row.warehouseId }))], confirmations, groupBy(lines, (line) => line.purchaseId), includeJournal);
+    ...others.map((row) => ({ ...row, warehouseKey: row.warehouseId }))], confirmations, groupBy(lines, (line) => line.purchaseId),
+    includeJournal, relatedCorrections);
 }

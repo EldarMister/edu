@@ -156,6 +156,45 @@ test('stock input VAT is traced by invoice, location, conversion, reversal and d
       await db.stockMovement.updateMany({where:{sourceId:oldInvoice.id},data:{inputVatEvidence:require('@prisma/client').Prisma.DbNull}});
       assert.deepEqual(await summary(historic.id,'default'),[1,100,10,110,0]);
 
+      // The older API recorded one invoice snapshot for a correction involving several ingredients.
+      const multi = await Promise.all(['Строка А', 'Строка Б'].map(name => ingredients.create({name, unit:'kg'})));
+      const paired = await purchases.create({complete:true,warehouseId:common.id,items:multi.map(item => ({
+        ingredientId:item.id, quantity:2, unit:'kg', purchasePrice:100, taxId:vat.id,
+      }))}, owner);
+      await docs.create(owner, {warehouseId:common.id,destinationWarehouseId:other.id,kind:'transfer',finalize:'post',
+        items:multi.map(item => ({ingredientId:item.id,quantity:1}))});
+      await purchases.update(paired.id,{expectedUpdatedAt:paired.updatedAt.toISOString(),items:paired.items.map(line => ({
+        purchaseItemId:line.id, ingredientId:line.ingredientId, quantity:2, unit:'kg',
+        purchasePrice:line.ingredientId === multi[0].id ? 110 : 100, taxId:tax10.id,
+      }))},owner);
+      const changes = await db.stockMovement.findMany({where:{sourceId:paired.id,type:'correction'}});
+      const carrier = changes.find(row => row.recipeSnapshot?.before);
+      const sibling = changes.find(row => !row.recipeSnapshot?.before);
+      assert.ok(carrier && sibling && carrier.recordedAt.getTime() === sibling.recordedAt.getTime());
+      await db.stockMovement.updateMany({where:{sourceId:paired.id},data:{inputVatEvidence:require('@prisma/client').Prisma.DbNull}});
+      const net = sibling.ingredientId === multi[0].id ? 110 : 100;
+      const all = (await report.report({})).balances.filter(row => row.ingredientId === sibling.ingredientId);
+      const filtered = (await report.report({ingredientId:sibling.ingredientId})).balances;
+      assert.deepEqual(filtered, all);
+      assert.deepEqual(await summary(sibling.ingredientId,other.id),[1,net,net/10,net+net/10,0]);
+      const siblingPreview = await preview(sibling.ingredientId);
+      assert.equal(siblingPreview.foodCostExcludingVat, net / 4);
+      // The current invoice alone cannot prove what its lines contained before the correction.
+      const { before: oldVersion, after: newVersion, ...remaining } = carrier.recipeSnapshot;
+      await db.stockMovement.update({where:{id:carrier.id},data:{recipeSnapshot:remaining}});
+      assert.equal((await balance(sibling.ingredientId,other.id)).gross,null);
+
+      // A later edit's "before" document is not the original invoice if an earlier version is missing.
+      const earlierEdit = await db.stockMovement.findFirstOrThrow({where:{sourceId:oldInvoice.id,type:'correction'}});
+      const latest = await db.purchase.findUniqueOrThrow({where:{id:oldInvoice.id},include:{items:true}});
+      await purchases.update(oldInvoice.id,{expectedUpdatedAt:latest.updatedAt.toISOString(),items:[{
+        purchaseItemId:latest.items[0].id,ingredientId:historic.id,quantity:1,unit:'kg',purchasePrice:100,taxId:null,
+      }]},owner);
+      await db.stockMovement.updateMany({where:{sourceId:oldInvoice.id},data:{inputVatEvidence:require('@prisma/client').Prisma.DbNull}});
+      await db.stockMovement.update({where:{id:earlierEdit.id},data:{recipeSnapshot:require('@prisma/client').Prisma.DbNull}});
+      const original = (await report.report({ingredientId:historic.id})).movements.find(row => row.kind === 'purchase');
+      assert.deepEqual([original.knownNet, original.knownVat, original.gross], [0,0,null]);
+
       const source=(await report.report({ ingredientId:opening.id })).origins[0];
       const payload={ ingredientId:opening.id,warehouseKey:source.warehouseKey,sourceKey:source.sourceKey,
         expectedQuantity:source.baseQuantity,expectedBookAmount:source.bookAmount,expectedRevision:0,netAmount:200,vatAmount:40,documentRef:'Накладная QA-75 от 05.12.2026' };
