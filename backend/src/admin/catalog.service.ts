@@ -3,6 +3,7 @@ import { Prisma, TableStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { getCafeId } from '../tenant/tenant-context';
+import { assertCategoryName, categoriesMatchingNames, categoryNameConflict } from './category-name';
 import { mainMenuCategoryId } from './main-menu-category';
 import { archiveRecipes, earliestRestorableDate } from './recipe-trash';
 import { archiveCategory, listTrashedCategories, restoreCategoryGroup } from './category-trash';
@@ -50,7 +51,7 @@ type NormalizedDishVariant = {
 };
 
 const categoryOrder: Prisma.CategoryOrderByWithRelationInput[] = [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }];
-const categorySelect = { id: true, name: true, parentId: true, sortOrder: true, isActive: true, prepStation: true, taxId: true,
+const categorySelect = { coverColor: true, id: true, name: true, parentId: true, sortOrder: true, isActive: true, prepStation: true, taxId: true,
   inheritTax: true, imageKey: true, _count: { select: { dishes: { where: { archivedAt: null } } } } } as const;
 function adminCategory({ imageKey, inheritTax, ...category }: Prisma.CategoryGetPayload<{ select: typeof categorySelect }>) {
   return { ...category, taxMode: categoryTaxMode({ inheritTax, taxId: category.taxId }), imageUrl: categoryImageRef(category.id, imageKey) };
@@ -330,13 +331,15 @@ export class CatalogService {
     return categories.map(adminCategory);
   }
 
-  async createCategory(dto: CreateCategoryDto, actor: AuditActor) {
+  async createCategory(input: CreateCategoryDto, actor: AuditActor) {
+    const dto = { ...input, name: input.name.trim() };
     const photo = await categoryPhoto(dto.imageUrl);
     const category = await this.prisma.$transaction(async (tx) => {
       await lockStationRouting(tx);
+      await assertCategoryName(tx, dto.name);
       const prepStation = dto.prepStation ?? await defaultCategoryStation(tx);
       await assertAssignableStation(tx, prepStation);
-      const settings = await categorySettings(tx, dto);
+      const settings = { ...await categorySettings(tx, dto), coverColor: dto.coverColor };
       return tx.category.create({
         data: { name: dto.name, sortOrder: dto.sortOrder ?? 0, prepStation, ...settings, ...photo },
         select: categorySelect,
@@ -363,6 +366,10 @@ export class CatalogService {
       await lockStationRouting(tx);
       const before = await tx.category.findUnique({ where: { id, archivedAt: null }, select: categorySelect });
       if (!before) throw new NotFoundException('Категория не найдена');
+      if (fields.name !== undefined) {
+        fields.name = fields.name.trim();
+        await assertCategoryName(tx, fields.name, before.name);
+      }
       await assertAssignableStation(tx, fields.prepStation);
       const settings = await categorySettings(tx, { parentId, taxId, taxMode }, before);
       const data = { ...fields, prepStation: fields.prepStation ?? undefined, ...photo, ...settings };
@@ -984,7 +991,8 @@ export class CatalogService {
 
   /** Категория «Сеты» (создаётся при необходимости). */
   private async ensureSetsCategory(tx: Prisma.TransactionClient): Promise<string> {
-    const existing = await tx.category.findFirst({ where: { name: 'Сеты', archivedAt: null } });
+    const [existing, duplicate] = await categoriesMatchingNames(tx, ['Сеты']);
+    if (duplicate) throw new ConflictException(categoryNameConflict);
     if (existing) return existing.id;
     const agg = await tx.category.aggregate({ where: { archivedAt: null }, _max: { sortOrder: true } });
     const cat = await tx.category.create({

@@ -17,6 +17,7 @@ export class CategoriesService {
         id: true,
         parentId: true,
         imageKey: true,
+        coverColor: true,
         name: true,
         sortOrder: true,
         prepStation: true,

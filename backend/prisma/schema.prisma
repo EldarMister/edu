@@ -573,6 +573,7 @@ model Category {
   archivedAt  DateTime?   @map("archived_at")
   activeBeforeArchive Boolean? @map("active_before_archive")
   archiveRootId String?   @map("archive_root_id")
+  coverColor  String?     @map("cover_color")
   prepStation String @default("kitchen") @map("prep_station")
   createdAt   DateTime    @default(now()) @map("created_at")
   updatedAt   DateTime    @updatedAt @map("updated_at")
