@@ -20,6 +20,8 @@ export function useWarehouseLocationValuation(enabled: boolean) {
     queryKey: [...KEY, 'locations', 'valuation'],
     queryFn: async () => (await api.get<{
       warehouseId: string; stockValue: number; unknownCount: number;
+      stockValueWithVat?: number | null; stockValueWithoutVat?: number | null;
+      knownStockValueWithVat?: number; knownStockValueWithoutVat?: number; inputVatKnown?: boolean;
     }[]>('/admin/warehouse/locations/valuation')).data,
   });
 }

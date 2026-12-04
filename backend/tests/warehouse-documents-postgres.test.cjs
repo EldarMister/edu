@@ -26,6 +26,33 @@ function inventoryWorkbookRows(buffer) {
   return XLSX.utils.sheet_to_json(workbook.Sheets['Инвентаризация'], { header: 1, defval: null });
 }
 
+test('warehouse directory numbers survive renaming, concurrent creation and removal in one cafe', { skip: !url }, async () => {
+  const db = new PrismaClient({ datasourceUrl: url });
+  db.$use(tenantPrismaMiddleware);
+  const ids = [];
+  try {
+    for (const suffix of ['A', 'B']) {
+      const cafe = await db.cafe.create({ data: { name: 'Directory ' + suffix + randomUUID() } });
+      ids.push(cafe.id);
+      await runWithTenant({ cafeId: cafe.id }, async () => {
+        const service = new WarehouseLocationsService(db, { emitBroadcast() {} });
+        const first = (await service.list(cafe.id)).locations[0];
+        assert.equal(first.number, 1);
+        const [a, b] = await Promise.all([service.save(cafe.id, 'Z'), service.save(cafe.id, 'A')]);
+        assert.deepEqual([a.number, b.number].sort(), [2, 3]);
+        const renamed = await service.save(cafe.id, 'Other name', a.id);
+        assert.equal(renamed.number, a.number);
+        await db.warehouse.delete({ where: { id: a.number > b.number ? a.id : b.id } });
+        assert.equal((await service.save(cafe.id, 'New warehouse')).number, 4);
+        assert.equal((await service.list(cafe.id)).locations.find(row => row.id === first.id).number, 1);
+      });
+    }
+  } finally {
+    await db.cafe.deleteMany({ where: { id: { in: ids } } });
+    await db.$disconnect();
+  }
+});
+
 test('PostgreSQL: inventory confirms current physical stock and owner approval is atomic', { skip: !url }, async () => {
   const db = new PrismaClient({ datasourceUrl: url });
   db.$use(tenantPrismaMiddleware);
