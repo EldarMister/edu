@@ -1036,7 +1036,7 @@ export function WaiterApp() {
     <div className="shrink-0 px-3 py-2">
       <label className="flex items-center gap-3 text-sm">
         <span className="text-text-secondary">{t('Источник заказа')}</span>
-        <select className="input min-w-0 flex-1" value={cart.orderSourceId ?? ''} disabled={!!cart.lines.length || create.isPending}
+        <select className="input h-9 min-w-0 flex-1 rounded-lg text-sm" value={cart.orderSourceId ?? ''} disabled={!!cart.lines.length || create.isPending}
           onChange={(event) => cart.setOrderSource(event.target.value || null)}>
           <option value="">{t('Без источника')}</option>
           {cart.orderSourceId && !sourceChoices.some((option) => option.id === cart.orderSourceId) &&
