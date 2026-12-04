@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { Prisma } from '@prisma/client';
 import { getCafeId } from '../tenant/tenant-context';
 import { lockIngredients } from './stock-lock';
+import { inputVatWarehouseTotals, loadInputVatLedger } from './input-vat-ledger';
 import { warehouseBalances } from './warehouse-location';
 
 const ingredientScope = { isPrepared: false, kind: { in: ['raw', 'consumable'] } } satisfies Prisma.IngredientWhereInput;
@@ -49,11 +50,12 @@ export async function listIngredientCategoriesWithStock(db: Prisma.TransactionCl
       select: { id: true, category: true, unitType: true, stock: true, avgCost: true, valuationKnown: true },
     }),
   ]);
-  const balances = await warehouseBalances(db, null, ingredients);
+  const [balances, tax] = await Promise.all([warehouseBalances(db, null, ingredients),
+    loadInputVatLedger(db, scope.cafeId, ingredients.map(({ id }) => id))]);
   const totals = new Map(categories.map(({ name }) => [name, {
     stock: { mass: new Prisma.Decimal(0), volume: new Prisma.Decimal(0), count: new Prisma.Decimal(0) },
     value: new Prisma.Decimal(0),
-    complete: true,
+    complete: true, gross: new Prisma.Decimal(0), grossKnown: true,
   }]));
   for (const { id, category, unitType } of ingredients) {
     const total = category == null ? undefined : totals.get(category);
@@ -63,12 +65,22 @@ export async function listIngredientCategoriesWithStock(db: Prisma.TransactionCl
     total.value = total.value.add(balance.knownStockValue);
     total.complete &&= balance.stockValueKnown;
   }
+  const byIngredient = new Map(ingredients.map((item) => [item.id, item.category]));
+  for (const [id, valuation] of inputVatWarehouseTotals(tax.lanes, [])) {
+    const category = byIngredient.get(id);
+    const total = category ? totals.get(category) : undefined;
+    if (!total) continue;
+    total.grossKnown &&= valuation.known;
+    total.gross = total.gross.add(valuation.gross);
+  }
   return categories.map((category) => {
     const total = totals.get(category.name)!;
     return {
       ...category,
       stockByUnit: { kg: total.stock.mass.div(1000).toNumber(), l: total.stock.volume.div(1000).toNumber(), pcs: total.stock.count.toNumber() },
       stockValue: total.complete ? total.value.toNumber() : null,
+      stockValueWithVat: total.grossKnown ? total.gross.toDecimalPlaces(2).toNumber() : null,
+      knownStockValueWithVat: total.gross.toDecimalPlaces(2).toNumber(),
     };
   });
 }

@@ -36,10 +36,12 @@ const balanceColumns = {
   category: { label: 'Категория', width: 130 },
   stock: { label: 'Остатки', width: 125, numeric: true },
   unit: { label: 'Ед. измерения', width: 130, optional: true },
-  cost: { label: 'Себестоимость', width: 150, numeric: true, costs: true },
+  cost: { label: 'Учётная себестоимость', width: 150, numeric: true, costs: true, optional: true },
+  costWithVat: { label: 'Себестоимость с НДС', width: 160, numeric: true, costs: true },
+  totalWithVat: { label: 'Сумма с НДС', width: 120, numeric: true, costs: true },
   lastPurchasePrice: { label: 'Себестоимость последней поставки', width: 180, numeric: true, costs: true, optional: true },
   retailValue: { label: 'Сумма по ценам реализации', width: 175, numeric: true, costs: true, optional: true },
-  total: { label: 'Сумма', width: 120, numeric: true, costs: true },
+  total: { label: 'Учётная сумма', width: 120, numeric: true, costs: true, optional: true },
   limit: { label: 'Лимит', width: 125, numeric: true },
 } satisfies Record<string, { label: string; width: number; numeric?: boolean; costs?: boolean; optional?: boolean }>;
 type BalanceColumn = keyof typeof balanceColumns;
@@ -319,7 +321,7 @@ export function IngredientsTab({
     try { localStorage.setItem(guideKey, 'hidden'); } catch { /* Keep hidden in this session. */ }
   }
   const showTotal = !preparedCatalogue && costs && rows.length > 0 &&
-    (catalogue ? selectedIngredientColumns.includes('total') : columns.includes('total'));
+    (catalogue ? selectedIngredientColumns.includes('total') : columns.includes('total') || columns.includes('totalWithVat'));
   const totalLabel = unknown ? 'Известная стоимость' : catalogue ? 'Итого' : 'Всего';
   function ingredientCell(item: Ingredient, key: IngredientColumn): ReactNode {
     switch (key) {
@@ -357,6 +359,8 @@ export function IngredientsTab({
         const cost = balanceCost(item);
         return cost == null ? 'Не рассчитана' : amount(cost);
       }
+      case 'costWithVat': return virtual(item) ? '—' : item.avgCostWithVat == null ? 'Требует сверки' : amount(item.avgCostWithVat);
+      case 'totalWithVat': return virtual(item) ? '—' : item.stockValueWithVat == null ? 'Требует сверки' : amount(item.stockValueWithVat);
       case 'lastPurchasePrice': return item.lastPurchasePrice == null ? '—' : amount(item.lastPurchasePrice);
       case 'retailValue': return item.retailValue == null ? '—' : amount(item.retailValue);
       case 'total': return virtual(item) ? '—' : item.stockValue == null ? 'Не рассчитана' : amount(item.stockValue);
@@ -633,7 +637,7 @@ export function IngredientsTab({
                 </tr> : <tr>
                   <td>{totalLabel}</td>
                   {dataColumns.map((key) => <td key={key} className="whitespace-nowrap text-right tabular-nums">
-                    {key === 'total' ? amount(total) : null}
+                    {key === 'total' ? amount(total) : key === 'totalWithVat' ? balances.data?.stockValueWithVat == null ? 'Требует сверки' : amount(balances.data.stockValueWithVat) : null}
                   </td>)}
                 </tr>}
               </tfoot>
@@ -677,7 +681,7 @@ export function IngredientsTab({
           {showTotal && (
             <p className="flex justify-between py-3 text-sm font-medium">
               <span>{totalLabel}</span>
-              <span>{amount(total)}</span>
+              <span>{!catalogue && columns.includes('totalWithVat') ? balances.data?.stockValueWithVat == null ? 'Требует сверки' : amount(balances.data.stockValueWithVat) : amount(total)}</span>
             </p>
           )}
         </div>

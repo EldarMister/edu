@@ -36,11 +36,12 @@ export interface RecipePreview {
     amountUnit: UnitCode;
     avgCost: number | null;
     lineCost: number | null;
+    lineCostExcludingVat?: number | null;
     lineCostForScaling?: number | null;
     knownLineCost?: number | null;
   }[];
   batch?: {
-    items: { ingredientId: string; stockWriteoffAmount: number; lineCost: number | null; lineCostForScaling?: number | null }[];
+    items: { ingredientId: string; stockWriteoffAmount: number; lineCost: number | null; lineCostExcludingVat?: number | null; lineCostForScaling?: number | null }[];
     compositionCost: number | null;
     compositionPartialCost?: number | null;
   };
@@ -51,6 +52,7 @@ export interface RecipePreview {
   approximateOutput?: { amount: number; unit: UnitCode } | null;
   accountingConfigured: boolean;
   foodCost: number | null;
+  foodCostExcludingVat?: number | null;
   /** Sum of the priced items when some have no cost yet (foodCost stays null). */
   partialFoodCost?: number | null;
   compositionFoodCost: number | null;

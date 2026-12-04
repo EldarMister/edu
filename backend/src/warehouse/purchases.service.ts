@@ -11,6 +11,7 @@ import { CreatePurchaseDto, PurchaseItemInputDto, UpdatePurchaseDto } from './dt
 import { resolveWarehouseSupplier } from './suppliers';
 import { purchaseUnitsFor } from './purchase-units';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { addInputVat, emptyInputVat, inputVatSnapshot, invoiceInputVat, scaleInputVat, type InputVatValue } from './input-vat-evidence';
 import { postStockMovement } from './stock-posting';
 import { historicalPurchaseCorrectionReason, postPurchaseCorrection, purchaseCorrectionEligibility } from './purchase-correction';
 import { getCafeId } from '../tenant/tenant-context';
@@ -41,6 +42,7 @@ function matchesPurchaseSupplier(saved: { supplier: string; supplierId: string |
 
 // Нормализованная позиция закупки: введённые (display) + базовые значения.
 type NormalizedItem = {
+  inputVatKnown: boolean;
   taxId: string | null;
   taxName: string | null;
   taxRate: Prisma.Decimal | null;
@@ -82,6 +84,7 @@ export class PurchasesService {
     purchasePrice: Prisma.Decimal;
     total: Prisma.Decimal;
     grossTotal: Prisma.Decimal;
+    inputVatKnown?: boolean;
     taxId: string | null; taxName: string | null; taxRate: Prisma.Decimal | null; taxAmount: Prisma.Decimal;
     ingredient?: { name: string } | null;
     packageId?: string | null; packageName?: string | null; packageUnit?: string | null;
@@ -99,6 +102,7 @@ export class PurchasesService {
       quantityBase: Number(item.quantityBase),
       purchasePrice: Number(item.purchasePrice),
       total: Number(item.total), grossTotal: Number(item.grossTotal),
+      inputVatKnown: item.inputVatKnown || item.taxRate !== null,
       taxId: item.taxId, taxName: item.taxName, taxRate: item.taxRate === null ? null : Number(item.taxRate),
       taxAmount: Number(item.taxAmount), totalWithTax: Number(item.total.add(item.taxAmount)),
     };
@@ -433,11 +437,13 @@ export class PurchasesService {
         throw new ConflictException('Перед изменением поставщика отмените связанные платежи');
       }
     }
-    const plans = new Map<string, { ingredientId: string; warehouse: typeof previousWarehouse; quantity: Prisma.Decimal; value: Prisma.Decimal }>();
-    const add = (line: { ingredientId: string; quantityBase: Prisma.Decimal; total: Prisma.Decimal }, warehouse: typeof previousWarehouse, sign: number) => {
+    const plans = new Map<string, { ingredientId: string; warehouse: typeof previousWarehouse; quantity: Prisma.Decimal; value: Prisma.Decimal; inputTax: InputVatValue; documentedTax: boolean }>();
+    const add = (line: Parameters<typeof invoiceInputVat>[0] & { ingredientId: string }, warehouse: typeof previousWarehouse, sign: number) => {
       const key = `${warehouse?.id ?? 'default'}:${line.ingredientId}`;
       const previous = plans.get(key);
       plans.set(key, { ingredientId: line.ingredientId, warehouse,
+        documentedTax: (previous?.documentedTax ?? true) && (line.taxRate !== null || line.inputVatKnown === true),
+        inputTax: addInputVat(previous?.inputTax ?? emptyInputVat(), scaleInputVat(invoiceInputVat(line), sign)),
         quantity: (previous?.quantity ?? new Prisma.Decimal(0)).add(line.quantityBase.mul(sign)),
         value: (previous?.value ?? new Prisma.Decimal(0)).add(line.total.mul(sign)) });
     };
@@ -492,15 +498,17 @@ export class PurchasesService {
     const reason = dto.correctionReason?.trim() || 'Исправление поставки';
     const snapshot: Prisma.InputJsonValue = { kind: 'purchase_correction', version: 1, before, after };
     // A metadata-only correction is durable evidence with zero quantity/value change.
-    const movements = stockChanges.length ? stockChanges : [{ ingredientId: purchase.items[0].ingredientId,
-      warehouse: previousWarehouse, quantity: new Prisma.Decimal(0), value: new Prisma.Decimal(0) }];
+    const taxChanges = [...plans.values()].filter((plan) =>
+      !plan.quantity.isZero() || !plan.value.isZero() || Object.values(plan.inputTax).some((amount) => !amount.isZero()));
+    const movements = taxChanges.length ? taxChanges : [{ ingredientId: purchase.items[0].ingredientId,
+      warehouse: previousWarehouse, quantity: new Prisma.Decimal(0), value: new Prisma.Decimal(0), inputTax: emptyInputVat(), documentedTax: false }];
     if (historicalAt && purchase.cafeId) {
       const recordedAt = new Date();
       const insertedMovementIds: string[] = [];
       for (const [index, plan] of movements.entries()) {
         const { movement } = await postStockMovement(tx, { ingredientId: plan.ingredientId, warehouse: plan.warehouse,
           change: plan.quantity, allowNegative: true,
-          movement: { type: 'correction', sourceType: 'purchase', sourceId: purchase.id,
+          movement: { type: 'correction', sourceType: 'purchase', sourceId: purchase.id, inputVatEvidence: { ...inputVatSnapshot(plan.inputTax), ...(plan.documentedTax && { documentVat: plan.inputTax.vat.toString() }) },
             createdAt: historicalAt, recordedAt, actorId: actor?.id, actorName: actor?.name,
             reason: historicalPurchaseCorrectionReason, comment: reason,
             recipeSnapshot: { kind: 'purchase_correction', version: 2, accounting: 'historical_replay',
@@ -512,7 +520,7 @@ export class PurchasesService {
     } else {
       for (const [index, plan] of movements.entries()) await postPurchaseCorrection(tx, {
         purchaseId: purchase.id, ingredientId: plan.ingredientId, warehouse: plan.warehouse,
-        quantityDelta: plan.quantity, valueDelta: plan.value, actor, reason, snapshot: index === 0 ? snapshot : undefined,
+        quantityDelta: plan.quantity, valueDelta: plan.value, inputVatEvidence: { ...inputVatSnapshot(plan.inputTax), appliesToReceipt: !stockChanges.length, ...(plan.documentedTax && { documentVat: plan.inputTax.vat.toString() }) }, actor, reason, snapshot: index === 0 ? snapshot : undefined,
       });
     }
     await tx.auditLog.create({ data: { cafeId: purchase.cafeId, userId: actor?.id, userName: actor?.name, userRole: actor?.role,
@@ -573,7 +581,8 @@ export class PurchasesService {
       total = total.add(item.total).add(item.taxAmount);
       const result = await postStockMovement(tx, { ingredientId: item.ingredientId, warehouse,
         change: item.quantityBase, cost: item.total.div(item.quantityBase), costKnown: true, value: item.total, valuation: 'average',
-        movement: { type: 'purchase', sourceType: 'purchase', sourceId: purchase.id,
+        movement: { type: 'purchase', sourceType: 'purchase', sourceId: purchase.id, inputVatEvidence: { ...inputVatSnapshot(invoiceInputVat(item)),
+            ...((item.inputVatKnown || item.taxRate !== null) && { documentVat: item.taxAmount.toString() }) },
           ...(effectiveAt ? { createdAt: effectiveAt, recordedAt: postedAt } : {}),
           actorId: actor?.id, actorName: actor?.name, comment: `Приход от ${purchase.supplier}` } });
       if (effectiveAt) insertedMovementIds.push(result.movement.id);
@@ -602,7 +611,7 @@ export class PurchasesService {
       quantity: new Prisma.Decimal(i.quantity),
       purchasePrice: new Prisma.Decimal(i.purchasePrice),
       total: new Prisma.Decimal(i.total), grossTotal: i.grossTotal,
-      taxId: i.taxId, taxName: i.taxName, taxRate: i.taxRate, taxAmount: i.taxAmount,
+      inputVatKnown: i.inputVatKnown, taxId: i.taxId, taxName: i.taxName, taxRate: i.taxRate, taxAmount: i.taxAmount,
       quantityBase: new Prisma.Decimal(i.quantityBase),
       unitPriceBase: new Prisma.Decimal(i.unitPriceBase),
     };
@@ -688,6 +697,7 @@ export class PurchasesService {
       const quantityBase = quantity.mul(factor).toDecimalPlaces(3);
       if (quantityBase.lte(0) || quantityBase.gte('100000000000')) throw new BadRequestException('Количество вне допустимого диапазона');
       return { ingredientId: i.ingredientId, unit, quantity, total, grossTotal: total, quantityBase,
+        inputVatKnown: !!tax || (taxSource ? taxSource.inputVatKnown || (taxSource.taxId != null && i.taxId === null) : i.taxId === null),
         taxId: tax?.id ?? null, taxName: tax?.name ?? null, taxRate: tax?.rate ?? null, taxAmount: new Prisma.Decimal(0),
         ...(snapshot ? { packageId: snapshot.packageId!, packageName: snapshot.packageName ?? snapshot.unit,
           packageUnit: snapshot.packageUnit ?? undefined, packageQuantity: snapshot.packageQuantity ?? undefined, packageFactor: factor }

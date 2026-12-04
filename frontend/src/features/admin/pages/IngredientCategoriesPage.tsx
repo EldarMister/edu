@@ -18,9 +18,10 @@ import { NewIngredientCategory } from './warehouse/NewIngredientCategory';
 import { RemoveDirectoryEntry } from './warehouse/RemoveDirectoryEntry';
 import { QueryState } from './warehouse/WarehouseUi';
 import { useEditorRoute, usePageFilters } from './warehouse/workspace-route';
+import { InputVatReconciliation } from './warehouse/InputVatReconciliation';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 
-const labels = { name: 'Категория', count: 'Кол-во ингредиентов', stock: 'Остатки на всех складах', value: 'Стоимость остатков' };
+const labels = { name: 'Категория', count: 'Кол-во ингредиентов', stock: 'Остатки на всех складах', value: 'Учётная стоимость остатков', withVat: 'Стоимость остатков с НДС' };
 type Column = keyof typeof labels;
 const stockUnits = { kg: 'кг', l: 'л', pcs: 'шт.' };
 
@@ -56,9 +57,10 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
   useEffect(() => { setName(editing ?? ''); }, [editing]);
   const canManage = can('actions.warehouseSettings');
   const canSeeCosts = can('actions.warehouseCosts');
-  const defaults: Column[] = canSeeCosts ? ['name', 'count', 'stock', 'value'] : ['name', 'count', 'stock'];
-  const columns = visibleWarehouseColumns(savedColumns, defaults);
-  const sortColumn = (sortBy === 'count' || sortBy === 'value') && columns.includes(sortBy) ? sortBy : 'name';
+  const defaults: Column[] = canSeeCosts ? ['name', 'count', 'stock', 'withVat', 'value'] : ['name', 'count', 'stock'];
+  const resetColumns = defaults.filter((column) => column !== 'value');
+  const columns = visibleWarehouseColumns(savedColumns, resetColumns, defaults);
+  const sortColumn = (sortBy === 'count' || sortBy === 'value' || sortBy === 'withVat') && columns.includes(sortBy) ? sortBy : 'name';
   const direction = sort === 'desc' ? -1 : 1;
   const searchText = search.trim().toLocaleLowerCase('ru');
   const rows = (query.data ?? []).filter(({ name }) => name.toLocaleLowerCase('ru').includes(searchText))
@@ -66,6 +68,7 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
       const byName = a.name.localeCompare(b.name, 'ru');
       if (sortColumn === 'name') return byName * direction;
       if (sortColumn === 'count') return (a.count - b.count) * direction || byName;
+      if (sortColumn === 'withVat') return compareValues(a.stockValueWithVat, b.stockValueWithVat, direction) || byName;
       return compareValues(a.stockValue, b.stockValue, direction) || byName;
     });
   const totalCount = rows.reduce((sum, row) => sum + row.count, 0);
@@ -78,6 +81,7 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
       case 'count': return String(row.count);
       case 'stock': return stockText(row.stockByUnit);
       case 'value': return moneyText(row.stockValue);
+      case 'withVat': return row.stockValueWithVat == null ? 'Требует сверки' : moneyText(row.stockValueWithVat);
     }
   }
   function totalText(column: Column) {
@@ -86,6 +90,8 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
       case 'count': return String(totalCount);
       case 'stock': return '—';
       case 'value': return moneyText(totalValue);
+      case 'withVat': return rows.some((row) => row.stockValueWithVat == null) ? 'Требует сверки'
+        : moneyText(rows.reduce((sum, row) => sum + (row.stockValueWithVat ?? 0), 0));
     }
   }
   function report(print: boolean) {
@@ -96,6 +102,7 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
       setPrintError(printReport(title, '', headings, data) ? '' : 'Разрешите открытие окна печати в браузере.');
     } else exportCsv(title, headings, data);
   }
+  if (editor?.type === 'inputVat' && canSeeCosts && can('actions.warehouseReports')) return <InputVatReconciliation onClose={closeEditor} />;
   if (editor?.type === 'ingredientCategory') {
     if (!canManage) {
       return <EditorPage title="Нет доступа" onClose={closeEditor}>
@@ -118,6 +125,7 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
       <WorkspaceHeaderCount count={query.data?.length} />
       <WorkspaceHeaderActions>
         <div className="catalogue-header-actions">
+          {canSeeCosts && can('actions.warehouseReports') && <button type="button" className="workspace-tool" onClick={() => openEditor({ type: 'inputVat' })}>Сверка входного НДС</button>}
           <ColumnButton expanded={!!showColumns} onClick={(event) => setShowColumns(showColumns ? null : event.currentTarget)} />
           {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV"
             disabled={!rows.length} onClick={() => report(false)} />}
@@ -175,7 +183,7 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
         {rename.error && <p role="alert" className="text-sm text-danger">{apiError(rename.error)}</p>}
       </form>
     </EditorPage>}
-    {showColumns && <WarehouseColumnSettings anchor={showColumns} columns={columns} defaults={defaults} label={(column) => labels[column]}
+    {showColumns && <WarehouseColumnSettings anchor={showColumns} columns={columns} defaults={defaults} resetColumns={resetColumns} label={(column) => labels[column]}
       onClose={() => setShowColumns(null)} onChange={(selected, reset) => {
         setSavedColumns(reset && selected.join(',') === defaults.join(',') ? '' : selected.join(','));
         if (!selected.includes(sortColumn)) setListOptions({ sortBy: 'name', sort: 'asc' });

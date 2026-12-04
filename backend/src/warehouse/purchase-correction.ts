@@ -96,7 +96,7 @@ export function calculatePurchaseCorrection(before: CorrectionBalance, quantityD
 export async function postPurchaseCorrection(tx: Prisma.TransactionClient, input: {
   purchaseId: string; ingredientId: string; warehouse: WarehouseLocation | null;
   quantityDelta: Prisma.Decimal; valueDelta: Prisma.Decimal; actor?: AuthUser;
-  reason: string; snapshot?: Prisma.InputJsonValue;
+  reason: string; snapshot?: Prisma.InputJsonValue; inputVatEvidence?: Prisma.InputJsonValue;
 }) {
   const ingredient = await tx.ingredient.findUniqueOrThrow({ where: { id: input.ingredientId } });
   const before = await getWarehouseBalance(tx, input.warehouse, ingredient);
@@ -111,6 +111,6 @@ export async function postPurchaseCorrection(tx: Prisma.TransactionClient, input
     beforeStock: before.stock, change, afterStock: stock, costAtMoment: before.avgCost,
     valuationAdjustment, costKnown, beforeValuationKnown: before.valuationKnown, valuationKnown,
     actorId: input.actor?.id, actorName: input.actor?.name,
-    reason: 'purchase_correction', comment: input.reason, recipeSnapshot: input.snapshot,
+    reason: 'purchase_correction', comment: input.reason, recipeSnapshot: input.snapshot, inputVatEvidence: input.inputVatEvidence,
   } });
 }

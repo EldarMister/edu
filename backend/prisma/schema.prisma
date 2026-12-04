@@ -227,6 +227,7 @@ enum CafeStatus {
 // Заведение (арендатор). Все бизнес-данные привязаны к кафе через cafe_id.
 // Мультитенантность, фаза 1: cafe_id добавлен nullable во все таблицы и бэкфиллен «Кафе #1».
 model Cafe {
+  inputVatConfirmations StockInputVatConfirmation[]
   staffPositions StaffPosition[]
   financeAccounts FinanceAccount[]
   financeCategories FinanceCategory[]
@@ -1418,6 +1419,7 @@ model QrSessionItem {
 // Сырьё (ингредиент). Деньги — Decimal(12,2), количества — Decimal(12,3),
 // чтобы хранить дробные граммы/килограммы (например, 0.120 кг).
 model Ingredient {
+  inputVatConfirmations StockInputVatConfirmation[]
   cafeId            String?            @map("cafe_id")
   id                String             @id @default(uuid())
   name              String
@@ -1727,6 +1729,8 @@ model PurchaseItem {
   purchasePrice Decimal  @map("purchase_price") @db.Decimal(20, 8) // цена за display-единицу
   total         Decimal  @db.Decimal(12, 2)
   grossTotal Decimal @default(0) @map("gross_total") @db.Decimal(12, 2)
+  // A saved tax choice distinguishes an explicitly untaxed invoice from an old missing tax field.
+  inputVatKnown Boolean @default(false) @map("input_vat_known")
   // Immutable purchase-tax snapshot. Stock valuation uses the untaxed line total.
   taxId String? @map("tax_id")
   taxName String? @map("tax_name")
@@ -1764,6 +1768,7 @@ model StockMovement {
   createdAt    DateTime            @default(now()) @map("created_at")
   recordedAt   DateTime?           @map("recorded_at")
   receiptValue Decimal?            @map("receipt_value") @db.Decimal(12, 2)
+  inputVatEvidence Json?           @map("input_vat_evidence")
 
   ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
 
@@ -1782,6 +1787,7 @@ model StockMovement {
   @@unique([type, sourceType, sourceId, orderItemId, ingredientId, saleCycle, warehouseKey], map: "stock_movements_order_item_cycle_key")
   @@index([cafeId, warehouseId, createdAt])
   @@index([ingredientId])
+  @@index([cafeId, ingredientId, createdAt], map: "stock_input_vat_cafe_movement_idx")
   @@index([orderItemId])
   @@index([sourceId, saleLineId])
   @@index([createdAt])
@@ -1791,6 +1797,27 @@ model StockMovement {
   costKnown Boolean @default(false) @map("cost_known")
   beforeValuationKnown Boolean @default(false) @map("before_valuation_known")
   valuationKnown Boolean @default(false) @map("valuation_known")
+}
+
+model StockInputVatConfirmation {
+  id           String   @id @default(uuid())
+  cafeId       String   @map("cafe_id")
+  ingredientId String   @map("ingredient_id")
+  warehouseKey String   @map("warehouse_key")
+  sourceKey    String   @map("source_key")
+  quantity     Decimal  @db.Decimal(14, 3)
+  bookAmount   Decimal  @map("book_amount") @db.Decimal(20, 8)
+  netAmount    Decimal  @map("net_amount") @db.Decimal(20, 8)
+  vatAmount    Decimal  @map("vat_amount") @db.Decimal(20, 8)
+  documentRef  String   @map("document_ref")
+  actorId      String   @map("actor_id")
+  actorName    String   @map("actor_name")
+  revision     Int      @default(1)
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  cafe         Cafe       @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  @@unique([cafeId, ingredientId, warehouseKey, sourceKey])
+  @@map("stock_input_vat_confirmations")
 }
 
 model PreparationBatch {

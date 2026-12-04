@@ -10,7 +10,9 @@ export type StockDocumentStatus = 'draft' | 'submitted' | 'posted' | 'reversed';
 export interface WriteoffReasonOption { id: string; label: string; expense: boolean; custom: boolean; archived?: boolean }
 export type ExportableStockDocument = 'inventory' | 'transfer';
 
-export interface StockDocumentItem {
+interface TransferAmounts { amountWithVat?: number | null; amountWithoutVat?: number | null }
+
+export interface StockDocumentItem extends TransferAmounts {
   costKnown?:boolean;
   ingredientId: string;
   name: string;
@@ -22,7 +24,7 @@ export interface StockDocumentItem {
   unitCost: number | null;
 }
 
-export interface StockDocument {
+export interface StockDocument extends TransferAmounts {
   id: string;
   warehouseId: string;
   destinationWarehouseId?: string | null;

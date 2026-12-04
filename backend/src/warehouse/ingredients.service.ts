@@ -20,6 +20,7 @@ import {
   getWarehouseBalance, resolveWarehouse, resolveWarehouseSelection, selectedWarehouseDocumentFilter,
   selectedWarehousePurchaseSql, setWarehouseBalance, warehouseBalances, type WarehouseLocation,
 } from './warehouse-location';
+import { inputVatWarehouseTotals, loadInputVatLedger } from './input-vat-ledger';
 import { getCafeId } from '../tenant/tenant-context';
 import { balanceExportColumns, filteredBalances, writeBalanceWorkbook, type BalanceExportQuery, type BalanceListQuery } from './balance-xlsx';
 import {
@@ -111,7 +112,7 @@ export class IngredientsService {
   }
 
   async findAll(params: { search?: string; includeInactive?: boolean; warehouseId?: string; warehouseIds?: string;
-    lastPurchasePrice?: boolean; retailValue?: boolean }) {
+    lastPurchasePrice?: boolean; retailValue?: boolean; inputVat?: boolean }) {
     return this.prisma.$transaction(async (db) => {
       const where: Prisma.IngredientWhereInput = {
         ...(params.includeInactive ? {} : { isActive: true }),
@@ -143,11 +144,14 @@ export class IngredientsService {
         }
       }
       const ids = items.map(({ id }) => id);
-      const [balances, receiptPrices, retailPrices] = await Promise.all([
+      const cafeId = getCafeId();
+      const [balances, receiptPrices, retailPrices, tax] = await Promise.all([
         warehouseBalances(db, warehouses, [...costingItems.values()]),
         params.lastPurchasePrice ? this.lastPurchasePrices(db, ids, warehouses) : undefined,
         params.retailValue ? this.retailPrices(db, ids) : undefined,
+        params.inputVat && cafeId ? loadInputVatLedger(db, cafeId, ids) : undefined,
       ]);
+      const gross = tax && inputVatWarehouseTotals(tax.lanes, warehouses.map((wh) => wh.isDefault ? 'default' : wh.id));
       return items.map((item) => {
         const parts = expanded.get(item.id);
         const recipe = recipesById.get(item.id);
@@ -169,7 +173,12 @@ export class IngredientsService {
         const receiptPrice = receiptPrices?.get(item.id);
         const retailPrice = retailPrices?.get(item.id);
         const knownStockValue = balance.knownStockValue.toNumber();
-        return { ...this.serialize({ ...item, ...balance }), recipeUnitCost, recipeTotalCost, knownRecipeTotalCost,
+        const inputVat = gross?.get(item.id);
+        const grossValue = inputVat?.known ? inputVat.gross : balance.stock.isZero() && !inputVat ? new Prisma.Decimal(0) : null;
+        return { ...this.serialize({ ...item, ...balance }),
+          stockValueWithVat: params.inputVat && grossValue != null ? grossValue.toDecimalPlaces(2).toNumber() : null,
+          avgCostWithVat: params.inputVat && grossValue != null && balance.stock.gt(0) ? grossValue.div(balance.stock)
+            .mul(toBase(1, normalizeUnit(item.displayUnit))).toDecimalPlaces(2).toNumber() : null, recipeUnitCost, recipeTotalCost, knownRecipeTotalCost,
           stockValue: balance.stockValueKnown ? knownStockValue : null, knownStockValue,
           lastPurchasePrice: receiptPrice == null ? null : Number(receiptPrice.mul(toBase(1, normalizeUnit(item.displayUnit))).toDecimalPlaces(8)),
           retailValue: retailPrice == null || (item.isPrepared && item.preparationMode === 'virtual')
@@ -188,6 +197,7 @@ export class IngredientsService {
     return { rows: rows.slice((page - 1) * pageSize, page * pageSize), page, pageSize, totalRows: rows.length,
       categories: [...new Set(items.flatMap(({ category }) => category ? [category] : []))].sort((a, b) => a.localeCompare(b, 'ru')),
       stockValue: valued.reduce((sum, item) => sum.add(item.knownStockValue), new Prisma.Decimal(0)).toNumber(),
+      stockValueWithVat: valued.every((item) => item.stockValueWithVat != null) ? valued.reduce((sum,item) => sum.add(item.stockValueWithVat!), new Prisma.Decimal(0)).toNumber() : null,
       incompleteStockValue: valued.some((item) => item.stockValue == null) };
   }
 
@@ -202,6 +212,7 @@ export class IngredientsService {
   private balanceItems(query: BalanceExportQuery) {
     const columns = balanceExportColumns(query.columns);
     return this.findAll({ warehouseId: query.warehouseId, warehouseIds: query.warehouseIds,
+      inputVat: columns.includes('costWithVat') || columns.includes('totalWithVat'),
       lastPurchasePrice: columns.includes('lastPurchasePrice'), retailValue: columns.includes('retailValue') });
   }
 

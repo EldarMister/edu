@@ -149,7 +149,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
               <th scope="col" className="w-[17%]">Метод приготовления</th>
               <th scope="col" className="w-36">Брутто</th>
               <th scope="col" className="w-32">Нетто</th>
-              {showCosts && <th scope="col" className="w-28 !text-right">Себестоимость</th>}
+              {showCosts && <th scope="col" className="w-28 !text-right">Себестоимость без НДС</th>}
               <th scope="col" className="w-10"><span className="sr-only">Убрать</span></th>
             </tr>
           </thead>
@@ -187,7 +187,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
               <DraftCell label="Метод приготовления" className="max-md:hidden"><span className="text-text-muted">—</span></DraftCell>
               <DraftCell label="Брутто"><span className="text-text-muted">—</span></DraftCell>
               <DraftCell label="Нетто"><span className="text-text-muted">—</span></DraftCell>
-              {showCosts && <DraftCell label="Себестоимость" className="max-md:hidden md:text-right">
+              {showCosts && <DraftCell label="Себестоимость без НДС" className="max-md:hidden md:text-right">
                 <span className="text-text-muted">—</span>
               </DraftCell>}
               <td className="hidden md:table-cell">{cancelProduct}</td>
@@ -282,7 +282,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   // Variant norms are now entered as the variant's own tech card; older ones stay visible until cleared.
   const variantNorms = variants.flatMap(({ id, name }) => row.variantAmounts?.[id] == null ? []
     : [(name || 'Новый вариант') + ' — ' + recipeQuantity(row.variantAmounts[id], unit)]);
-  const previewCost = displayedCost?.lineCost;
+  const previewCost = displayedCost?.lineCostExcludingVat;
+  const bookCost = displayedCost?.lineCost;
   const selectedOption = ingredient ? ingredientOption(ingredient) : { id: row.ingredientId, name: row.name };
   const productUnit = ingredient ? unitLabel(ingredient.baseUnit ?? ingredient.displayUnit) : unit;
   const grossLabel = 'Брутто ' + row.name;
@@ -422,10 +423,11 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
         {netGrams == null ? inlineAmount(netAmount, row.unit) : recipeQuantity(netGrams, 'г')}
       </button>}
     </DraftCell>
-    {showCosts && <DraftCell label="Себестоимость" className="max-md:col-span-2 max-md:flex max-md:items-baseline max-md:justify-between md:text-right">
+    {showCosts && <DraftCell label="Себестоимость без НДС" className="max-md:col-span-2 max-md:flex max-md:items-baseline max-md:justify-between md:text-right">
       <span className="whitespace-nowrap text-[15px] tabular-nums"
-        data-tooltip={calculated?.avgCost != null ? 'Себестоимость за ' + unit + ': ' + money(calculated.avgCost) : undefined}>
-        {previewCost == null ? <span className="text-xs text-text-muted">{pending ? 'Расчёт…' : '—'}</span> : money(previewCost)}
+        data-tooltip={bookCost == null ? undefined : 'Учётная себестоимость: ' + money(bookCost)}>
+        {previewCost == null ? <span className="text-xs text-text-muted">{pending ? 'Расчёт…' : bookCost != null ? 'Требует сверки' : '—'}</span> : money(previewCost)}
+        {bookCost != null && bookCost !== previewCost && <small className="block text-text-muted">Учётная {money(bookCost)}</small>}
       </span>
     </DraftCell>}
     <td className="hidden md:table-cell">{removeButton}</td>

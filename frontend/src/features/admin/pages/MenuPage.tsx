@@ -70,13 +70,13 @@ export function MenuPage({ view }: { view: Exclude<MenuView, 'categories'> }) {
 const recipePageSize = 24;
 const recipeColumnLabels = {
   name: 'Название', category: 'Категория', tax: 'Налог', output: 'Выход',
-  foodCost: 'Себестоимость', price: 'Цена', markupPercent: 'Наценка', foodCostPercent: 'Фудкост',
+  foodCostExcludingVat: 'Себестоимость без НДС', foodCost: 'Учётная себестоимость', price: 'Цена', markupPercent: 'Наценка', foodCostPercent: 'Фудкост',
 };
 type RecipeColumn = keyof typeof recipeColumnLabels;
 const recipeColumnOrder = Object.keys(recipeColumnLabels) as RecipeColumn[];
-const recipeCostColumns = new Set<RecipeColumn>(['foodCost', 'markupPercent', 'foodCostPercent']);
+const recipeCostColumns = new Set<RecipeColumn>(['foodCostExcludingVat', 'foodCost', 'markupPercent', 'foodCostPercent']);
 /** Shown until the user picks columns: the same set as Poster (tax and food cost % stay available in «Столбцы»). */
-const recipePosterColumns = new Set<RecipeColumn>(['name', 'category', 'output', 'foodCost', 'price', 'markupPercent']);
+const recipePosterColumns = new Set<RecipeColumn>(['name', 'category', 'output', 'foodCostExcludingVat', 'price', 'markupPercent']);
 
 /** Poster-like tile for an entry without a photo: initials of the first words, or the first two letters. */
 export function nameInitials(name: string) {
@@ -196,6 +196,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
         return interactive ? priceCell(dish, label) : label;
       }
       case 'foodCost': return recipeCost(costs, interactive);
+      case 'foodCostExcludingVat': return recipeMetric(costs, column, balanceMoney);
       case 'markupPercent':
       case 'foodCostPercent': return recipeMetric(costs, column, costPercent);
     }
@@ -533,9 +534,10 @@ function RecipeTrashPage({ onClose }: { onClose: () => void }) {
   </EditorPage>;
 }
 
-function recipeMetric(rows: MenuCostRow[] | undefined, metric: 'foodCost' | 'markupPercent' | 'foodCostPercent',
+function recipeMetric(rows: MenuCostRow[] | undefined, metric: 'foodCost' | 'foodCostExcludingVat' | 'markupPercent' | 'foodCostPercent',
   format: (value: number) => string) {
   if (!rows?.length) return '—';
+  if (metric === 'foodCostExcludingVat' && rows.some((row) => row.accountingConfigured && row.foodCostExcludingVat === null)) return 'Требует сверки';
   const values = rows.flatMap((row) => row[metric] == null ? [] : [row[metric]]);
   if (!values.length) return '—';
   if (values.length !== rows.length) return 'По вариантам';

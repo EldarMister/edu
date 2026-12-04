@@ -17,13 +17,14 @@ export const warehouseDateColumn = { label: 'Дата', width: 20, format: 'dd.m
 export const warehouseMoneyFormat = '#,##0.00 "с"';
 
 export function warehouseRegisterColumns<Key extends string>(
-  requested: string[], columns: Record<Key, Column>, hidden?: Key, requireDate = true,
+  requested: string[], columns: Record<Key, Column>, hidden?: Key | Key[], requireDate = true,
 ): Key[] {
   const valid = requested.filter((key): key is Key => Object.prototype.hasOwnProperty.call(columns, key));
   if (valid.length !== requested.length || (requireDate && !requested.includes('date'))) {
     throw new BadRequestException(requireDate ? 'Укажите дату и допустимые столбцы' : 'Укажите допустимые столбцы');
   }
-  const visible = valid.filter((key) => key !== hidden);
+  const hiddenKeys = new Set(hidden === undefined ? [] : Array.isArray(hidden) ? hidden : [hidden]);
+  const visible = valid.filter((key) => !hiddenKeys.has(key));
   if (visible.length === 0) throw new BadRequestException('Выберите доступные столбцы для экспорта');
   return visible;
 }
