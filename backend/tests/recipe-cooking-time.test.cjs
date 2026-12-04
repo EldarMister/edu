@@ -45,7 +45,7 @@ test('PostgreSQL: duration round-trips across legacy and new catalogue writers',
   try {
     await runWithTenant({ cafeId: cafe.id }, async () => {
       const category = await db.category.create({ data: { name: 'Главный экран', prepStation: 'none' } });
-      const old = await catalog.createDish(entry(category.id, { cookingTime: 7 }).dish, actor);
+      const old = await catalog.createDish(entry(category.id, { name: 'EDU QA · Время старого API', cookingTime: 7 }).dish, actor);
       assert.deepEqual(duration((await menu.get(old.id)).dish), [7, 0]);
       const tested = entry(category.id, { cookingTime: 2, cookingTimeSeconds: 30 });
       const saved = await menu.save(null, tested, actor);
