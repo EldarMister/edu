@@ -3,6 +3,7 @@ import type { CartLine, CartSetComponent, Dish, DishVariant } from '@/types';
 import { dishUnitPrice, roundOrderAmount } from '@/lib/format';
 
 interface CartDraft {
+  orderSourceId: string | null;
   lines: CartLine[];
   comment: string;
   // Открыто ли поле комментария. Закрытое поле НЕ отправляется с заказом,
@@ -16,6 +17,8 @@ type CartTarget = { kind: 'table'; tableId: string } | { kind: 'delivery'; order
 
 interface CartState {
   target: CartTarget | null;
+  orderSourceId: string | null;
+  setOrderSource: (id: string | null) => void;
   // Зеркало активной корзины для меню и панели заказа.
   lines: CartLine[];
   comment: string;
@@ -29,7 +32,7 @@ interface CartState {
   add: (dish: Dish, variant?: DishVariant, weightGrams?: number, modifiers?: CartModifiers) => void;
   /** Добавляет сет отдельной линией (сеты не сливаются — у каждого свой состав). */
   addSet: (dish: Dish, components: CartSetComponent[], modifiers?: CartModifiers) => void;
-  replaceLines: (lines: CartLine[], comment: string) => void;
+  replaceLines: (lines: CartLine[], comment: string, orderSourceId?: string | null) => void;
   inc: (lineKey: string) => void;
   dec: (lineKey: string) => void;
   remove: (lineKey: string) => void;
@@ -44,7 +47,7 @@ interface CartState {
   clear: () => void;
 }
 
-const EMPTY: CartDraft = { lines: [], comment: '', commentOpen: false };
+const EMPTY: CartDraft = { lines: [], comment: '', commentOpen: false, orderSourceId: null };
 
 function draftKey(target: CartTarget) {
   return target.kind === 'table' ? `table:${target.tableId}` : `delivery:${target.orderId ?? ''}`;
@@ -90,25 +93,38 @@ export function cartLineUnitPrice(line: CartLine) {
   return dishUnitPrice(String(cartLineBasePrice(line)), line.dish.discountType, line.dish.discountValue);
 }
 
+export function cartLineAmounts(line: CartLine) {
+  const currentBase = cartLineBasePrice(line);
+  const currentFinal = cartLineUnitPrice(line);
+  const saved = line.recordedPrice;
+  if (!saved || saved.configuration !== cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line)) {
+    return { total: currentBase * line.quantity, final: currentFinal * line.quantity };
+  }
+  const kept = Math.min(line.quantity, saved.quantity);
+  const extra = line.quantity - kept;
+  return {
+    total: kept * saved.baseUnit + extra * currentBase,
+    final: Math.round(saved.finalAmount * kept / saved.quantity * 100) / 100 + extra * currentFinal,
+  };
+}
+
 function mutate(s: CartState, fn: (cart: CartDraft) => CartDraft): Partial<CartState> {
   if (!s.target) return s;
   const key = draftKey(s.target);
   const current = s.carts[key] ?? EMPTY;
   const next = fn(current);
   return {
-    lines: next.lines,
-    comment: next.comment,
-    commentOpen: next.commentOpen,
+    ...next,
     carts: { ...s.carts, [key]: next },
   };
 }
 
 export const useCart = create<CartState>((set, get) => ({
   target: null,
-  lines: [],
-  comment: '',
-  commentOpen: false,
+  ...EMPTY,
   carts: {},
+  setOrderSource: (orderSourceId) => set((state) => mutate(state, (draft) =>
+    draft.lines.length ? draft : { ...draft, orderSourceId })),
 
   select: (target) => set((s) => ({ target, ...(target ? s.carts[draftKey(target)] ?? EMPTY : EMPTY) })),
   selectTable: (tableId) => get().select({ kind: 'table', tableId }),
@@ -125,9 +141,7 @@ export const useCart = create<CartState>((set, get) => ({
       carts[draftKey(target)] = current;
       return {
         target,
-        lines: current.lines,
-        comment: current.comment,
-        commentOpen: current.commentOpen,
+        ...current,
         carts,
       };
     }),
@@ -139,8 +153,9 @@ export const useCart = create<CartState>((set, get) => ({
     if (from === to) return true;
     const draft = from ? carts[from] : undefined;
     const destination = carts[to];
-    if (destination?.lines.length && (draft?.lines.length || draft?.comment)) return false;
-    const next = draft?.lines.length || draft?.comment ? draft : destination ?? EMPTY;
+    const hasDraft = draft && (draft.lines.length || draft.comment || draft.orderSourceId);
+    if (destination?.lines.length && hasDraft) return false;
+    const next = hasDraft ? draft : destination ?? EMPTY;
     const nextCarts = { ...carts, [to]: next };
     if (from) delete nextCarts[from];
     set({ target, ...next, carts: nextCarts });
@@ -178,8 +193,9 @@ export const useCart = create<CartState>((set, get) => ({
 
   // Загружает позиции существующего заказа в корзину активного стола (режим редактирования).
   // Если у заказа уже есть комментарий — поле сразу открыто.
-  replaceLines: (lines, comment) =>
-    set((s) => mutate(s, () => ({ lines, comment, commentOpen: comment.trim().length > 0 }))),
+  replaceLines: (lines, comment, orderSourceId) =>
+    set((s) => mutate(s, (draft) => ({ lines, comment, commentOpen: comment.trim().length > 0,
+      orderSourceId: orderSourceId === undefined ? draft.orderSourceId : orderSourceId }))),
 
   inc: (lineKey) =>
     set((s) =>
@@ -233,7 +249,7 @@ export const useCart = create<CartState>((set, get) => ({
       if (!s.target) return EMPTY;
       const carts = { ...s.carts };
       delete carts[draftKey(s.target)];
-      return { lines: [], comment: '', commentOpen: false, carts };
+      return { ...EMPTY, carts };
     }),
 }));
 
@@ -243,11 +259,10 @@ export function cartTotals(lines: CartLine[], roundTotal = false) {
   let roundedLineSum = 0;
   let count = 0;
   for (const l of lines) {
-    const unit = Number(cartLineBasePrice(l));
-    const unitFinal = cartLineUnitPrice(l);
-    total += unit * l.quantity;
-    discount += (unit - unitFinal) * l.quantity;
-    roundedLineSum += Math.round(unitFinal * l.quantity * 100) / 100;
+    const amounts = cartLineAmounts(l);
+    total += amounts.total;
+    discount += amounts.total - amounts.final;
+    roundedLineSum += Math.round(amounts.final * 100) / 100;
     count += l.quantity;
   }
   const beforeRounding = roundTotal ? roundedLineSum : total - discount;

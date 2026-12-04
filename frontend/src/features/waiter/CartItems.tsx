@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { CartLine } from '@/types';
 import { useT } from '@/lib/i18n';
 import { NumberTicker } from '@/components/NumberTicker';
-import { cartLineKey, cartLineName, cartLineUnitPrice, cartSetChanged } from './cart';
+import { cartLineAmounts, cartLineKey, cartLineName, cartSetChanged } from './cart';
 
 /**
  * Компактный список блюд корзины: название · «−» кол-во «+» · цена,
@@ -35,7 +35,7 @@ export function CartLinesList({
       {modifierLine && <ModifierPicker editing line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers) => { setLineModifiers(cartLineKey(modifierLine), modifiers); setModifierLine(null); }} />}
       {lines.map((l) => {
         const key = cartLineKey(l);
-        const unit = cartLineUnitPrice(l);
+        const amount = cartLineAmounts(l).final;
         const isSet = !!l.set;
         const changed = isSet && cartSetChanged(l);
         const open = expanded[key];
@@ -82,7 +82,7 @@ export function CartLinesList({
                 <RoundBtn disabled={l.editAllowed === false} variant="inc" onClick={() => inc(key)} label={t('Увеличить количество')} />
               </div>
               <NumberTicker
-                value={unit * l.quantity}
+                value={amount}
                 className={`${priceWidth} shrink-0 justify-end text-[15px] font-semibold text-text-primary`}
               />
             </div>

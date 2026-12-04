@@ -169,6 +169,7 @@ export function useWaiterRealtime() {
     void qc.refetchQueries({ queryKey: ['halls'], type: 'active' });
     void qc.refetchQueries({ queryKey: ['waiter', 'shift'], type: 'active' });
     void qc.refetchQueries({ queryKey: ['categories'], type: 'active' });
+    void qc.refetchQueries({ queryKey: ['order-sources', 'pos'], type: 'active' });
     void qc.refetchQueries({ queryKey: ['dishes'], type: 'active' });
   };
 
@@ -222,12 +223,14 @@ export function useWaiterRealtime() {
   useSocketEvent('tables:updated', invalidateTables);
   // Админ изменил меню/категории/сеты — обновляем меню официанта без перезагрузки.
   useSocketEvent('menu:updated', () => {
+    qc.invalidateQueries({ queryKey: ['order-sources', 'pos'] });
     qc.invalidateQueries({ queryKey: ['dish-modifiers'] });
     qc.invalidateQueries({ queryKey: ['categories'] });
     qc.invalidateQueries({ queryKey: ['dishes'] });
   });
   // Владелец изменил QR, способы оплаты или другие публичные настройки.
   useSocketEvent('settings:updated', () => {
+    qc.invalidateQueries({ queryKey: ['order-sources', 'pos'] });
     void qc.invalidateQueries({ queryKey: ['prep-stations'] });
     qc.invalidateQueries({ queryKey: ['settings'] });
   });
