@@ -5,6 +5,11 @@
   "regular_price": 200,
   "source_price": 220,
   "desktop": {
+    "style": {
+      "height": "36px",
+      "radius": "8px",
+      "font": "14px"
+    },
     "viewport": {
       "width": 1440,
       "height": 900
@@ -13,17 +18,17 @@
       "x": 472.90625,
       "y": 223,
       "width": 555.859375,
-      "height": 44
+      "height": 36
     },
     "price": {
       "x": 355.265625,
-      "y": 451,
+      "y": 443,
       "width": 36.171875,
       "height": 21
     },
     "bounds": {
       "x": 342.265625,
-      "y": 381,
+      "y": 373,
       "width": 698.5,
       "height": 100
     },
@@ -31,6 +36,11 @@
     "total": "EDU QA · Кофе 220 с"
   },
   "phone": {
+    "style": {
+      "height": "36px",
+      "radius": "8px",
+      "font": "14px"
+    },
     "viewport": {
       "width": 390,
       "height": 844
@@ -39,17 +49,17 @@
       "x": 142.640625,
       "y": 220,
       "width": 223.359375,
-      "height": 44
+      "height": 36
     },
     "price": {
       "x": 25,
-      "y": 448,
+      "y": 440,
       "width": 36.171875,
       "height": 21
     },
     "bounds": {
       "x": 12,
-      "y": 378,
+      "y": 370,
       "width": 178,
       "height": 100
     },
