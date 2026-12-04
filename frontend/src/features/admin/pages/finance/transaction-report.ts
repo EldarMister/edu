@@ -1,0 +1,43 @@
+import type { FinanceAccount, FinanceCategory, FinanceEntry } from './api';
+import { categoryAncestors } from './category-options';
+import { entryCategoryLabel, entryLabel, financeDateTime, financeMoney, financeLocalTime } from './finance-format';
+
+export const transactionDay = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Asia/Bishkek' });
+type ReportData = { entries: FinanceEntry[]; accounts: FinanceAccount[]; categories: FinanceCategory[] };
+type Filters = { scope: string; kind: string; categoryId: string; search: string; transactionSortKey: 'amount' | 'date'; ascending: boolean };
+
+export function transactionReport(data: ReportData, { scope, kind, categoryId, search, transactionSortKey, ascending }: Filters) {
+  const accountNames = new Map(data.accounts.map(({ id, name }) => [id, name]));
+  const categoriesById = new Map(data.categories.map((category) => [category.id, category]));
+  const selectedCategories = new Set(categoryId ? data.categories.filter((category) => category.id === categoryId
+    || categoryAncestors(category, categoriesById).some(({ id }) => id === categoryId)).map(({ id }) => id) : []);
+  const categoryName = (entry: FinanceEntry) => entry.kind === 'transfer' && !entry.reversalOf ? 'Переводы'
+    : entryCategoryLabel(entry, entry.categoryId ? categoriesById.get(entry.categoryId)?.name : undefined);
+  const amount = (entry: FinanceEntry) => !scope && entry.kind === 'transfer' ? Math.abs(entry.amount) : entry.amount;
+  const showDeleted = kind === 'reversal';
+  const term = search.trim().toLocaleLowerCase('ru');
+  const entries = data.entries.filter((entry) => (!scope || entry.accountId === scope) &&
+    (scope || entry.kind !== 'transfer' || !entry.counterpartyAccountId || entry.counterpartyArchived || entry.amount < 0) &&
+    (showDeleted ? !!(entry.reversalOf || entry.reversedAt) : !entry.reversalOf && !entry.reversedAt && (!kind || entry.kind === kind)) &&
+    (!categoryId || (entry.categoryId && selectedCategories.has(entry.categoryId))) &&
+    [entry.note, entry.actorName, accountNames.get(entry.accountId),
+      entry.counterpartyAccountId && (accountNames.get(entry.counterpartyAccountId) ?? entry.counterpartyName),
+      categoryName(entry), entryLabel(entry), financeDateTime(entry.occurredAt), transactionDay.format(new Date(entry.occurredAt)),
+      financeMoney(amount(entry))].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(term))
+    .sort((a, b) => {
+      const byAmount = transactionSortKey === 'amount' ? amount(a) - amount(b) : 0;
+      const order = byAmount || a.occurredAt.localeCompare(b.occurredAt)
+        || (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.id.localeCompare(b.id);
+      return ascending ? order : -order;
+    });
+  function values(entry: FinanceEntry) {
+    const name = accountNames.get(entry.accountId) ?? '—';
+    const counterparty = entry.counterpartyAccountId
+      ? accountNames.get(entry.counterpartyAccountId) ?? entry.counterpartyName ?? '—' : null;
+    return { date: financeDateTime(entry.occurredAt), time: financeLocalTime(new Date(entry.occurredAt)).slice(11),
+      category: categoryName(entry), note: entry.note || '—', amount: amount(entry), balance: entry.balanceAfter ?? null,
+      account: counterparty ? (entry.amount < 0 ? [name, counterparty] : [counterparty, name]).join(' → ') : name,
+      type: entryLabel(entry), actor: entry.actorName || '—' };
+  }
+  return { entries, categoriesById, accountNames, showDeleted, values };
+}

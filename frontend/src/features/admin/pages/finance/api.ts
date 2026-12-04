@@ -115,6 +115,12 @@ interface CashShifts {
 }
 
 export const financeKey = ['admin', 'finance'] as const;
+export async function transactionsForExport(from: string, to: string) {
+  const { data } = await api.get<Pick<FinanceData, 'canViewAll' | 'accounts' | 'entries' | 'categories'>>(
+    entrypoint + '/transactions/export', { params: { from, to } },
+  );
+  return data;
+}
 const entrypoint = '/admin/finance';
 const shiftEndpoint = '/admin/cash-shifts';
 export const cashShiftKey = ['cash-shifts'] as const;

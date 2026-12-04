@@ -6,6 +6,7 @@ import { profitLossWorkbook } from './profit-loss';
 import { Role } from '@prisma/client';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import {
   FinanceAccountCreateDto, FinanceAccountUpdateDto, FinanceCategoryCreateDto, FinanceCategoryDeleteDto, FinanceCategoryUpdateDto,
   FinanceQueryDto, FinanceTransactionDto, SalaryAccrualDto, SalaryPaymentDto,
@@ -68,6 +69,13 @@ export class FinanceController {
   @Patch('accounts/:id')
   updateAccount(@CurrentUser() actor: AuthUser, @Param('id') id: string, @Body() input: FinanceAccountUpdateDto) {
     return this.finance.updateAccount(actor, id, input);
+  }
+
+  @Get('transactions/export')
+  @RequirePermission('actions.exportReports')
+  async exportTransactions(@CurrentUser() actor: AuthUser, @Query() query: FinanceQueryDto) {
+    const { canViewAll, accounts, categories, entries } = await this.finance.overview(actor, query);
+    return { canViewAll, accounts, categories, entries };
   }
 
   @Get('accounts/trash')
