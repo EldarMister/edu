@@ -232,7 +232,7 @@ export function SuppliersPage() {
                 <th>Адрес</th>
                 <th>Комментарий</th>
                 <th className="text-right">Количество поставок</th>
-                {canReadCosts && <><th className="text-right">Сумма поставок</th><th className="text-right">Задолженность</th></>}
+                {canReadCosts && <><th className="text-right">Сумма поставок</th><th className="text-right">Сумма задолженности</th></>}
                 <th><span className="sr-only">Действия</span></th>
               </tr>
             </thead>
