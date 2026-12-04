@@ -1,0 +1,209 @@
+{
+  "date": "2026-12-05",
+  "baseBranch": "dev",
+  "baseCommit": "c9dd8dfc601478a6835475043410ac808965ff45",
+  "combinedCommit": "57d68fef9d59e33160562cabe8efc43825a48889",
+  "pullRequests": [
+    {
+      "number": 56,
+      "head": "d837add7d23980739a7d28ec968dfcec3ffe7b70"
+    },
+    {
+      "number": 57,
+      "head": "ce79315b1e6db4c1dd622fbce2d5cabe4f8f893f"
+    },
+    {
+      "number": 58,
+      "head": "c28eb5af2d19336a27be1284295718fc37c1e8fc"
+    },
+    {
+      "number": 59,
+      "head": "520f62e541e6b5bbba54c0b79a5b643ffce83286"
+    },
+    {
+      "number": 61,
+      "head": "d904d561628544ac79b5247beefba5935f55c02e"
+    },
+    {
+      "number": 62,
+      "head": "e82fd330626d09fc4e1adad4348074932b4bed93"
+    },
+    {
+      "number": 63,
+      "head": "8b6a357b731ee10b8d9e9abfb74e77e2128a8e64"
+    },
+    {
+      "number": 64,
+      "head": "4119d6f757b62acef6c259686e7608e550c35161"
+    },
+    {
+      "number": 65,
+      "head": "ae14ee2c57cb4cd694ab8f0d460b57586eaa09b7"
+    },
+    {
+      "number": 66,
+      "head": "d74f55ae7265995c90741b1a9c60e7ff5bad4e26"
+    },
+    {
+      "number": 67,
+      "head": "0ea16fad5e3fc408682513d37e4bcd0cbffbacf1"
+    },
+    {
+      "number": 68,
+      "head": "d6e86a89bef934cec34c179e1cc0f2b1fb4cea49"
+    },
+    {
+      "number": 69,
+      "head": "fbb9972aad805dd67a24091e2d253c9c62663d51"
+    },
+    {
+      "number": 70,
+      "head": "00b27490610a0e956713c22a37e4189e43b4c9a1"
+    },
+    {
+      "number": 71,
+      "head": "eed8f4e9c2b6b79c84877e2c42ff08ab4d77552e"
+    },
+    {
+      "number": 72,
+      "head": "304ea0806113109ba16a921a4be6232260cefbaf"
+    },
+    {
+      "number": 73,
+      "head": "9827c89d1f2e6f9d7519b338f65773d7cf2de7f9"
+    },
+    {
+      "number": 74,
+      "head": "5e5a98583036c36cae86dcc016cf876a32d5eb08"
+    },
+    {
+      "number": 75,
+      "head": "5aaf0ca870915bd7d90c3c2ce3c5836a2f28e6c0"
+    },
+    {
+      "number": 76,
+      "head": "3d0bc44535a9a4c40329e7419f35886b02f51a8b"
+    },
+    {
+      "number": 77,
+      "head": "301b12d205d36daba74031ee6ecbbd3c012bef32"
+    },
+    {
+      "number": 78,
+      "head": "11576f98b491c68737daf575b9b817bd78cdcd1e"
+    },
+    {
+      "number": 79,
+      "head": "2f86083f58a9838ce8aba4c46a3dd5872803dd46"
+    },
+    {
+      "number": 80,
+      "head": "fa1fcbbc684b6adfb81a079786becfd46a4be122"
+    },
+    {
+      "number": 81,
+      "head": "4583f8e737299017294bd3d2f7f4f92d7d8049f2"
+    },
+    {
+      "number": 82,
+      "head": "917c629e15ca291328686043454a79b60856b91d"
+    },
+    {
+      "number": 83,
+      "head": "060aba1b45ba019068dc4c62ce37a59f03dabe03"
+    },
+    {
+      "number": 84,
+      "head": "5773141a4e94e007ea18067a549c12a45d583b88"
+    },
+    {
+      "number": 85,
+      "head": "819fadee92eb6e68b542454014ebbe449cbe0b0c"
+    },
+    {
+      "number": 86,
+      "head": "78805ebd0d0e529a8d7b88d0d48b9dfbe30fb95f"
+    },
+    {
+      "number": 87,
+      "head": "0296a2219b6eb7a405ee8d5f5c95f43f5e929de6"
+    },
+    {
+      "number": 88,
+      "head": "fdc123bbe574de7e668c249d3253c7f12e47d24c"
+    }
+  ],
+  "excludedPullRequest": {
+    "number": 60,
+    "reason": "Отчёт по сравнению, оформленный отдельным PR."
+  },
+  "mergeVerification": "Каждая из 32 голов на GitHub входит в локальный объединённый коммит. Все текущие ветки объединились автоматически. Объединённый коммит остался локальным.",
+  "fullTestCommit": "ab6aef80fc21f6c9381f8ee0edb9818d8dae4902",
+  "backend": {
+    "command": "node --test --test-concurrency=3 tests/*.test.cjs",
+    "tests": 423,
+    "passed": 423,
+    "failed": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "durationSeconds": 168.934,
+    "postgresqlVersion": "18.7",
+    "appliedMigrations": 140,
+    "fixtureFiles": [
+      "backend/tests/fixtures/warehouse-legacy.sql",
+      "backend/tests/fixtures/warehouse-active-legacy.sql"
+    ],
+    "api": "Локальный экземпляр Nest использовал ту же PostgreSQL, что и тесты.",
+    "conditionalCasesPassed": [
+      "migration: legacy open direct orders preserve allocation, station stock and safe cancellation",
+      "HTTP: warehouse action permissions and cost visibility are enforced by the running API",
+      "HTTP: directory exports honor stored numbers, visible columns, tenant and read-only cost rights",
+      "PostgreSQL: migration fixture preserves legacy quantities and recipe identity"
+    ]
+  },
+  "frontend": {
+    "command": "node --test tests/*.test.cjs",
+    "tests": 134,
+    "passed": 134,
+    "failed": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "durationSeconds": 7.521
+  },
+  "categoryControlFollowup": {
+    "before": {
+      "86": "bc25c1959c7ace294ff2636fc62582a738f4afd7",
+      "88": "0c99b071d84c85b5a26981025ac2320089c52855"
+    },
+    "after": {
+      "86": "78805ebd0d0e529a8d7b88d0d48b9dfbe30fb95f",
+      "88": "fdc123bbe574de7e668c249d3253c7f12e47d24c"
+    },
+    "changedFiles": [
+      "frontend/src/features/admin/pages/menu-category-directory.css"
+    ],
+    "chromium": {
+      "viewports": [
+        "1440×900",
+        "390×844"
+      ],
+      "saveButton": {
+        "widthPx": 129,
+        "heightPx": 36,
+        "borderRadiusPx": 8,
+        "fontSizePx": 14
+      },
+      "verification": [
+        "https://github.com/EldarMister/edu/pull/86#issuecomment-7425292747",
+        "https://github.com/EldarMister/edu/pull/88#issuecomment-7425292773"
+      ]
+    }
+  },
+  "shutdown": "После завершения тестов локальный сервер Nest остановлен. PostgreSQL штатно остановлен после проверки остальных клиентских соединений.",
+  "typeChecks": {
+    "commit": "57d68fef9d59e33160562cabe8efc43825a48889",
+    "command": "npx tsc --noEmit",
+    "backend": "passed",
+    "frontend": "passed"
+  }
+}
