@@ -86,9 +86,6 @@ export class UpdateTableDto {
 
 // ---------- Категории ----------
 class CategorySettingsDto {
-  @IsOptional() @IsIn(['#a1a1a1', '#e24747', '#f8a832', '#f4d81d', '#0bb73b', '#2981e4', '#2448bf', '#9d1d9b', '#333333', '#3bb990', '#47d41b', '#ff8b9d'])
-  coverColor?: string;
-
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
   parentId?: string | null;
 
@@ -97,6 +94,9 @@ class CategorySettingsDto {
 
   @IsOptional() @IsUUID()
   taxId?: string | null;
+
+  @IsOptional() @IsIn(['#a1a1a1', '#e24747', '#f8a832', '#f4d81d', '#0bb73b', '#2981e4', '#2448bf', '#9d1d9b', '#333333', '#3bb990', '#47d41b', '#ff8b9d'])
+  coverColor?: string;
 
   @IsOptional() @IsString() @MaxLength(1500000)
   imageUrl?: string;

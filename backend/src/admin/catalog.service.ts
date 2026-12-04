@@ -51,7 +51,7 @@ type NormalizedDishVariant = {
 };
 
 const categoryOrder: Prisma.CategoryOrderByWithRelationInput[] = [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }];
-const categorySelect = { coverColor: true, id: true, name: true, parentId: true, sortOrder: true, isActive: true, prepStation: true, taxId: true,
+const categorySelect = { id: true, name: true, parentId: true, sortOrder: true, isActive: true, prepStation: true, taxId: true,
   inheritTax: true, imageKey: true, _count: { select: { dishes: { where: { archivedAt: null } } } } } as const;
 function adminCategory({ imageKey, inheritTax, ...category }: Prisma.CategoryGetPayload<{ select: typeof categorySelect }>) {
   return { ...category, taxMode: categoryTaxMode({ inheritTax, taxId: category.taxId }), imageUrl: categoryImageRef(category.id, imageKey) };
@@ -326,20 +326,20 @@ export class CatalogService {
     const categories = await this.prisma.category.findMany({
       where: { archivedAt: null },
       orderBy: categoryOrder,
-      select: categorySelect,
+      select: { ...categorySelect, coverColor: true },
     });
-    return categories.map(adminCategory);
+    return categories.map(category => ({ ...adminCategory(category), coverColor: category.coverColor }));
   }
 
   async createCategory(input: CreateCategoryDto, actor: AuditActor) {
     const dto = { ...input, name: input.name.trim() };
-    const photo = await categoryPhoto(dto.imageUrl);
+    const photo = { ...await categoryPhoto(dto.imageUrl), coverColor: dto.coverColor };
     const category = await this.prisma.$transaction(async (tx) => {
       await lockStationRouting(tx);
       await assertCategoryName(tx, dto.name);
       const prepStation = dto.prepStation ?? await defaultCategoryStation(tx);
       await assertAssignableStation(tx, prepStation);
-      const settings = { ...await categorySettings(tx, dto), coverColor: dto.coverColor };
+      const settings = await categorySettings(tx, dto);
       return tx.category.create({
         data: { name: dto.name, sortOrder: dto.sortOrder ?? 0, prepStation, ...settings, ...photo },
         select: categorySelect,
@@ -354,7 +354,7 @@ export class CatalogService {
       newValue: { name: category.name, taxId: category.taxId },
     });
     this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { categoryId: category.id, action: 'create-category' });
-    return adminCategory(category);
+    return { ...adminCategory(category), coverColor: dto.coverColor ?? null };
   }
 
   async updateCategory(id: string, dto: UpdateCategoryDto, actor: AuditActor) {
@@ -364,7 +364,7 @@ export class CatalogService {
     const { before, updated } = await this.prisma.$transaction(async (tx) => {
       if (fields.isActive !== undefined) await lockRecipeGraph(tx);
       await lockStationRouting(tx);
-      const before = await tx.category.findUnique({ where: { id, archivedAt: null }, select: categorySelect });
+      const before = await tx.category.findUnique({ where: { id, archivedAt: null }, select: { ...categorySelect, coverColor: true } });
       if (!before) throw new NotFoundException('Категория не найдена');
       if (fields.name !== undefined) {
         fields.name = fields.name.trim();
@@ -405,7 +405,7 @@ export class CatalogService {
       newValue: { name: updated.name, isActive: updated.isActive, taxId: updated.taxId, sortOrder: updated.sortOrder },
     });
     this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { categoryId: id, action: 'update-category' });
-    return adminCategory(updated);
+    return { ...adminCategory(updated), coverColor: dto.coverColor === undefined ? before.coverColor : dto.coverColor };
   }
 
   async deleteCategory(id: string, dto: DeleteCategoryDto, actor: AuditActor) {
