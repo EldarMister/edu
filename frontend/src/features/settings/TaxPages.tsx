@@ -85,9 +85,9 @@ function TaxById({ id, onClose }: { id: string; onClose: () => void }) {
 function TaxDirectory({ onEdit }: { onEdit: (id?: string) => void }) {
   const { canAction, canEditSection } = usePermissions();
   const editable = canEditSection('settings');
-  const [filters, setFilters] = usePageFilters({ search: '', type: '', sort: 'asc', taxColumns: '' });
+  const [filters, setFilters] = usePageFilters({ search: '', type: '', sortBy: 'name', sort: 'asc', taxColumns: '' });
   const queryParams = { search: filters.search.trim() || undefined, type: filters.type || undefined,
-    sort: filters.sort === 'desc' ? 'desc' : 'asc' };
+    sortBy: filters.sortBy === 'rate' ? 'rate' : 'name', sort: filters.sort === 'desc' ? 'desc' : 'asc' };
   const list = useTaxDirectory(queryParams);
   const taxes = list.data ?? [];
   const [savedColumns, saveColumns] = useColumnPreference('settings-taxes');
@@ -119,13 +119,16 @@ function TaxDirectory({ onEdit }: { onEdit: (id?: string) => void }) {
       <div className="overflow-x-auto">
         <table className="poster-table poster-directory-table w-full min-w-[340px]">
           <thead><tr>
-            <th scope="col" aria-sort={queryParams.sort === 'desc' ? 'descending' : 'ascending'}>
-              <button type="button" className="flex items-center gap-2"
-                onClick={() => setFilters({ sort: queryParams.sort === 'desc' ? 'asc' : 'desc' })}>
-                Название <span aria-hidden>{queryParams.sort === 'desc' ? '↓' : '↑'}</span>
-              </button>
-            </th>
-            {columns.slice(1).map((key) => <th key={key} scope="col">{labels[key]}</th>)}
+            {columns.map((key) => {
+              const active = queryParams.sortBy === key;
+              const ascending = queryParams.sort === 'asc';
+              return <th key={key} scope="col" aria-sort={active ? (ascending ? 'ascending' : 'descending') : undefined}>
+                {key === 'type' ? labels[key] : <button type="button" className="flex items-center gap-2"
+                  onClick={() => setFilters({ sortBy: key, sort: active && ascending ? 'desc' : 'asc' })}>
+                  {labels[key]} <span aria-hidden>{active ? (ascending ? '↑' : '↓') : '↕'}</span>
+                </button>}
+              </th>;
+            })}
             {editable && <th scope="col"><span className="sr-only">Действия</span></th>}
           </tr></thead>
           <tbody>{visible.map((tax) => {
