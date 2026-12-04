@@ -15,11 +15,11 @@ import { useSuppliers, useSupplierMutations, useSupplierSettlements, useWarehous
 import { useWarehouseLocationMutations, type WarehouseLocations, type WarehouseLocation } from './api';
 import { usePackages, usePackageMutations, type PackageUnit } from './extended-api';
 import { UNIT_OPTIONS, unitLabel, type UnitCode } from './units';
+import './location-directory.css';
 import { DocumentField, DocumentFooter, QueryState } from './WarehouseUi';
 import { balanceMoney } from './balance-format';
 import { SupplierForm } from './SupplierForm';
 import { useDirectoryConditions, type DirectoryField } from './DirectoryConditions';
-import './location-directory.css';
 
 function DirectoryNameHeader({ ascending, onToggle, children = 'Название' }: {
   ascending: boolean;
@@ -360,7 +360,7 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
               </button>
             </th>
             <th>Адрес</th>
-            {canReadCosts && <th className="text-right">Сумма</th>}
+            {canReadCosts && <th className="text-right" title="Сумма остатков">Сумма</th>}
             <th><span className="sr-only">Действия</span></th>
           </tr>
         </thead>

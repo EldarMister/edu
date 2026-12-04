@@ -227,7 +227,6 @@ enum CafeStatus {
 // Заведение (арендатор). Все бизнес-данные привязаны к кафе через cafe_id.
 // Мультитенантность, фаза 1: cafe_id добавлен nullable во все таблицы и бэкфиллен «Кафе #1».
 model Cafe {
-  lastWarehouseNumber Int @default(0) @map("last_warehouse_number")
   staffPositions StaffPosition[]
   financeAccounts FinanceAccount[]
   financeCategories FinanceCategory[]
@@ -254,6 +253,8 @@ model Cafe {
 
   preparationStations PreparationStation[]
   warehouses Warehouse[]
+
+  lastWarehouseNumber Int @default(0) @map("last_warehouse_number")
 
   @@map("cafes")
 }
