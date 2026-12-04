@@ -25,7 +25,6 @@ export interface AdminHall {
   useFloorPlan?: boolean | null;
 }
 export interface AdminCategory {
-  coverColor?: string | null;
   taxId?: string | null;
   parentId?: string | null;
   taxMode?: 'inherit' | 'none' | 'explicit';
@@ -35,10 +34,11 @@ export interface AdminCategory {
   sortOrder: number;
   isActive: boolean;
   prepStation: PrepStation;
+  coverColor?: string | null;
   _count: { dishes: number };
 }
-export type MenuCategoryInput = { coverColor?: string; name: string; prepStation?: PrepStation; parentId?: string | null;
-  taxMode?: AdminCategory['taxMode']; taxId?: string | null; imageUrl?: string };
+export type MenuCategoryInput = { name: string; prepStation?: PrepStation; parentId?: string | null;
+  taxMode?: AdminCategory['taxMode']; taxId?: string | null; imageUrl?: string } & Pick<AdminCategory, 'coverColor'>;
 export interface AdminDish {
   taxId?: string | null;
   taxExempt?: boolean;

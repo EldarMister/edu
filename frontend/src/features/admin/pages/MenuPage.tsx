@@ -722,7 +722,7 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
         />
       ) : (
         <div className="min-w-0 overflow-x-auto">
-          <table className="poster-table poster-directory-table w-full">
+          <table className="poster-table poster-directory-table poster-catalogue-table poster-menu-categories w-full min-w-[480px]">
             <thead>
               <tr>
                 <th scope="col">Название</th>
@@ -871,6 +871,7 @@ function MenuCategoryForm({
   const editable = can('actions.editMenu');
   const [name, setName] = useState(category?.name ?? '');
   const draft = useMenuCategoryDraft(category);
+  const [color, setColor] = useState(category?.coverColor ?? '#a1a1a1');
   const [selectedStation, setSelectedStation] = useState(category?.prepStation);
   const prepStation = selectedStation ?? stations.find((station) => station.isActive)?.id ?? 'none';
   const [initialPosition] = useState(position);
@@ -893,7 +894,7 @@ function MenuCategoryForm({
     }
     setError('');
     try {
-      const body = { name: name.trim(), prepStation, ...draft.input() };
+      const body = { name: name.trim(), prepStation, ...draft.input(), ...(color !== (category?.coverColor ?? '#a1a1a1') ? { coverColor: color } : {}) };
       if (category) await update.mutateAsync({
         id: category.id, ...body, ...(nextPosition !== initialPosition ? { position: nextPosition } : {}),
       });
@@ -911,7 +912,7 @@ function MenuCategoryForm({
           <input aria-label="Название категории" className="input w-full" aria-invalid={!!error && (!name.trim() || /назван/i.test(error))} aria-describedby={error ? formId + "-error" : undefined} placeholder="Например, «Холодные напитки» или «Салаты»" value={name} maxLength={60}
             onChange={(event) => { setName(event.target.value); setError(''); }} required autoFocus={editable} />
         </DocumentField>
-        <MenuCategoryFields directory name={name} editingId={category?.id} draft={draft} disabled={!editable || pending}>
+        <MenuCategoryFields directory name={name} color={color} onColorChange={setColor} editingId={category?.id} draft={draft} disabled={!editable || pending}>
         <DocumentField label="Станция">
           <Select ariaLabel="Станция категории" className="h-11 w-full" value={prepStation}
             onChange={setSelectedStation} options={routingOptions(stations, prepStation)} disabled={!editable || pending} />
