@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { activeCostRoutes, historicalCostRoutes, historicalCosts, orderProductSales,
+import { activeCostRoutes, historicalCostRoutes, historicalCosts, knownSaleLineCost, orderProductSales,
   statisticsMovementSelect, statisticsOrderSelect } from '../admin/statistics-reports';
 import { getCafeId } from '../tenant/tenant-context';
 import { warehouseDateRange, warehouseDay } from './report-range';
@@ -8,7 +8,7 @@ import { normalizeUnit, unitDef, unitLabel } from './units';
 
 type ReportDates = { from: string; to: string };
 type PeriodName = 'current' | 'previous';
-type Totals = { quantity: number; gross: number; revenue: number; cost: number | null; tax: number | null };
+type Totals = { costIncomplete?: boolean; quantity: number; gross: number; revenue: number; cost: number | null; tax: number | null };
 type IngredientFlow = { quantity: number; cost: number | null };
 type PurchaseTotals = { quantity: Prisma.Decimal; total: Prisma.Decimal };
 type DailyPurchase = PurchaseTotals & { ingredientId: string; date: string };
@@ -42,16 +42,14 @@ const money = (value: number) => fixed(value, 2);
 const addKnown = (left: number | null, right: number | null) => left == null || right == null ? null : left + right;
 const nullableMoney = (value: number | null) => value == null ? null : money(value);
 
-/**
- * A position keeps an unknown cost as unknown. Report and day totals follow Poster instead:
- * a line without a known cost counts with zero cost, so one dish without a recipe does not blank the whole report.
- */
-function addTotals(total: Totals, line: Totals, unknownAsZero = false) {
+/** Detailed positions require a complete cost. Period totals include the documented part. */
+function addTotals(total: Totals, line: Totals, knownCost?: number) {
   total.quantity += line.quantity;
   total.gross += line.gross;
   total.revenue += line.revenue;
-  total.cost = unknownAsZero ? (total.cost ?? 0) + (line.cost ?? 0) : addKnown(total.cost, line.cost);
-  total.tax = unknownAsZero ? (total.tax ?? 0) + (line.tax ?? 0) : addKnown(total.tax, line.tax);
+  if (line.cost == null) total.costIncomplete = true;
+  total.cost = knownCost !== undefined ? (total.cost ?? 0) + knownCost : addKnown(total.cost, line.cost);
+  total.tax = knownCost !== undefined ? (total.tax ?? 0) + (line.tax ?? 0) : addKnown(total.tax, line.tax);
 }
 
 function asMetric(totals: Totals) {
@@ -60,6 +58,7 @@ function asMetric(totals: Totals) {
     gross: money(totals.gross),
     revenue: money(totals.revenue),
     cost: nullableMoney(totals.cost),
+    ...(totals.costIncomplete && { costIncomplete: true }),
     tax: nullableMoney(totals.tax),
     margin: totals.cost == null || totals.tax == null ? null : money(totals.revenue - totals.cost - totals.tax),
     foodCostPercent: totals.cost == null || totals.revenue <= 0 ? null : fixed(totals.cost / totals.revenue * 100, 4),
@@ -198,7 +197,8 @@ export async function readFoodCostReport(db: Prisma.TransactionClient, input: Re
     const day = days.get(date) ?? emptyTotals();
     const { lines } = orderProductSales(order, costs, true);
     for (const line of lines) {
-      if (!line.quantity && !line.revenue && !line.cost) continue;
+      const knownCost = knownSaleLineCost(line, routes);
+      if (!line.quantity && !line.revenue && !knownCost) continue;
       const key = positionId(line.item);
       const position = positions.get(key) ?? menuPosition(line.item, key, cafeId);
       const quantity = position.priceUnit !== 'pcs' && line.item.weightGrams != null
@@ -207,8 +207,8 @@ export async function readFoodCostReport(db: Prisma.TransactionClient, input: Re
       const positionDay = position.days.get(date) ?? emptyTotals();
       addTotals(position[period], amounts);
       addTotals(positionDay, amounts);
-      addTotals(totals[period], amounts, true);
-      addTotals(day, amounts, true);
+      addTotals(totals[period], amounts, knownCost);
+      addTotals(day, amounts, knownCost);
       position.days.set(date, positionDay);
       positions.set(key, position);
       const byLine = line.costOrigin ? routes.get(line.costOrigin) : null;

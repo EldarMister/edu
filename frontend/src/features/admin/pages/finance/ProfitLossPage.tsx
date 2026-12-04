@@ -12,7 +12,7 @@ import { FinancePeriod } from './FinancePeriod';
 import { financeKey } from './api';
 import { financeDay, financeMoney } from './finance-format';
 
-type ReportRow = { label: string; value: number | null; percent: number | null; detail: boolean };
+type ReportRow = { label: string; value: number | null; percent: number | null; detail: boolean; partial?: boolean };
 
 export function ProfitLossPage() {
   const { canAction } = usePermissions();
@@ -46,12 +46,13 @@ export function ProfitLossPage() {
       <table className="poster-table w-full"><thead><tr><th scope="col">Статья</th><th scope="col" className="text-right">Сумма</th>
         <th scope="col" className="text-right">Доля дохода</th></tr></thead><tbody>
         {query.data?.rows.map((row, index) => <tr key={index} className={row.detail ? 'text-text-secondary' : 'bg-background font-semibold'}>
-          <td className={row.detail ? 'pl-6' : ''}>{row.label}</td><td className="text-right tabular-nums">{financeMoney(row.value)}</td>
-          <td className="text-right tabular-nums">{row.percent == null ? '—' : row.percent.toLocaleString('ru-RU') + '%'}</td>
+          <td className={row.detail ? 'pl-6' : ''}>{row.label}</td><td className="text-right tabular-nums">{financeMoney(row.value)}{row.partial && <span className="text-warning" aria-label="Предварительный итог"> *</span>}</td>
+          <td className="text-right tabular-nums">{row.percent == null ? '—' : row.percent.toLocaleString('ru-RU') + (row.partial ? '% *' : '%')}</td>
         </tr>)}
       </tbody></table>
       <p className="mt-3 text-sm text-text-secondary">Продажи учтены по дате закрытия чека, доходы и расходы — по дате сделки.
         Оплаты поставщикам относятся к дате поставки. Их включение в расходы задаёт категория «Поставки».</p>
+      {query.data?.rows.some((row) => row.partial) && <p className="mt-1 text-sm text-text-secondary">* Предварительный итог. У части продаж или складских операций нет подтверждённой себестоимости. В расчёт вошли только известные затраты.</p>}
       {query.data?.rows.some((row) => row.value == null) && <p className="mt-1 text-sm text-text-secondary">Для части позиций неизвестна себестоимость. Зависящие от неё итоги отмечены прочерком.</p>}
     </QueryState>
   </section>;

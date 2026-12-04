@@ -158,6 +158,7 @@ test('PostgreSQL food cost report reconciles periods, weighted sales, refunds, t
           change: -weight * quantity, afterStock: 10000 - weight * quantity } });
         if (refundedQuantity) await db.stockMovement.create({ data: { ...base, type: 'return', saleLineId: orderItemId,
           beforeStock: 10000 - weight * quantity, change: weight * refundedQuantity, afterStock: 10000 - weight * (quantity - refundedQuantity) } });
+        return { orderId: order.id, orderItemId };
       }
       await sale({ at: '2026-11-15T17:59:59.999Z', weight: 500, price: 60, cost: 0.06 });
       await sale({ at: '2026-11-15T18:00:00Z', weight: 250, price: 30, cost: 0.02, tax: 3 });
@@ -220,6 +221,47 @@ test('PostgreSQL food cost report reconciles periods, weighted sales, refunds, t
       assert.notEqual(incomplete.current.totals.margin, null);
       assert.equal(incomplete.ingredients.find((row) => row.id === early.id).previous.purchasePrice, 80);
       assert.notEqual((await pnl())['Прибыль после налогообложения'], null);
+
+      // One sold portion includes an ingredient priced at 20 and another with no confirmed price.
+      const sold = await sale({ at: '2026-11-24T10:00:00Z', weight: 250, price: 200, cost: 0.08 });
+      const day = { from: '2026-11-24', to: '2026-11-24' };
+      const bounds = { from: new Date('2026-11-23T18:00:00Z'), to: new Date('2026-11-24T18:00:00Z') };
+      const readPnl = () => db.$transaction(tx => readProfitLoss(tx, cafes[0].id, bounds));
+      const extra = { ingredientId: early.id, sourceType: 'order', sourceId: sold.orderId, orderItemId: sold.orderItemId,
+        costKnown: false, costAtMoment: 123, createdAt: new Date('2026-11-24T10:00:00Z') };
+      await db.stockMovement.create({ data: { ...extra, type: 'sale', beforeStock: 1, change: -1, afterStock: 0 } });
+      const mixed = await service.foodCost(day);
+      assert.equal(mixed.current.totals.cost, 20);
+      assert.equal(mixed.current.totals.margin, 180);
+      assert.equal(mixed.current.totals.foodCostPercent, 10);
+      assert.equal(mixed.current.totals.costIncomplete, true);
+      assert.equal(mixed.current.days[0].costIncomplete, true);
+      assert.equal(mixed.positions.find(row => row.dishId === drink.id).current.cost, null);
+      const partialPnl = await readPnl();
+      const byLabel = Object.fromEntries(partialPnl.rows.map(row => [row.label, row]));
+      assert.equal(byLabel['Доходы'].value, 200);
+      assert.equal(byLabel['Доходы'].partial, undefined);
+      assert.equal(byLabel['Себестоимость продаж'].value, 20);
+      assert.equal(byLabel['Прибыль после налогообложения'].value, 180);
+      assert.equal(byLabel['Прибыль после налогообложения'].partial, true);
+      const { profitLossWorkbook } = require('../src/finance/profit-loss.ts');
+      const sheet = XLSX.read(profitLossWorkbook(partialPnl, day.from, day.to)).Sheets['P&L'];
+      assert.deepEqual(XLSX.utils.sheet_to_json(sheet, { header: 1 })
+        .find(([label]) => label === 'Прибыль после налогообложения *'), ['Прибыль после налогообложения *', 180, 90]);
+      const periods = XLSX.read(writeFoodCostWorkbook(mixed, { tab: 'positions' })).Sheets['Периоды'];
+      assert.ok(XLSX.utils.sheet_to_json(periods, { header: 1 }).some(([label]) => label === 'Неполная себестоимость'));
+
+      // Releasing just the unknown component makes the still consumed 20 fully known.
+      await db.stockMovement.create({ data: { ...extra, type: 'return', saleLineId: sold.orderItemId, beforeStock: 0, change: 1, afterStock: 1 } });
+      assert.equal((await service.foodCost(day)).current.totals.costIncomplete, undefined);
+      assert.equal((await readPnl()).rows.find(row => row.label === 'Прибыль после налогообложения').partial, undefined);
+
+      await db.stockMovement.create({ data: { ingredientId: early.id, sourceType: 'inventory', sourceId: 'qa-count',
+        type: 'inventory', costKnown: false, costAtMoment: 0, beforeStock: 1, change: -1, afterStock: 0, createdAt: extra.createdAt } });
+      const counted = (await readPnl()).rows;
+      assert.equal(counted.find(row => row.label === 'Результат инвентаризаций').partial, true);
+      assert.equal(counted.find(row => row.label === 'Прибыль после налогообложения').partial, true);
+      assert.equal(counted.find(row => row.label === 'Маржа от продаж').partial, undefined);
     });
   } finally {
     for (const { id: cafeId } of cafes) {
