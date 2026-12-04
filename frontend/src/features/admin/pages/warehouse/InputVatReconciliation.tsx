@@ -17,7 +17,7 @@ type Movement = { id: string; name: string; date: string; kind: string; sourceTy
   warehouse: string; unit: UnitCode; quantity: number; knownNet: number; knownVat: number; invoiceTax: number | null; gross: number | null };
 type Origin = {
   ingredientId: string; name: string; warehouseKey: string; warehouse: string; sourceKey: string;
-  kind: string; date: string | null; quantity: number; baseQuantity: number; unit: UnitCode; bookAmount: number | null;
+  kind: string; date: string | null; quantity: number; baseQuantity: number; unit: UnitCode; bookAmount: number | null; bookKnown: boolean;
   confirmed: boolean; revision: number; documentRef: string; netAmount: number | null; vatAmount: number | null;
   confirmedBy: string | null; confirmedAt: string | null;
 };
@@ -78,7 +78,7 @@ export function InputVatReconciliation({ onClose }: { onClose: () => void }) {
         <thead><tr>{['Позиция', 'Склад', 'Основание', 'Дата', 'Количество', 'Учётная стоимость', 'Документ', 'Статус'].map((h) => <th key={h}>{h}</th>)}<th /></tr></thead>
         <tbody>{origins.map((row) => <tr key={row.ingredientId + ':' + row.warehouseKey + ':' + row.sourceKey}>
           <td>{row.name}</td><td>{row.warehouse}</td><td>{kinds[row.kind] ?? 'Приход'}</td><td>{dateText(row.date)}</td>
-          <td>{displayQty(row.quantity, row.unit)}</td><td>{row.bookAmount == null ? '—' : balanceMoney(row.bookAmount)}</td>
+          <td>{displayQty(row.quantity, row.unit)}</td><td>{row.bookKnown && row.bookAmount != null ? balanceMoney(row.bookAmount) : 'Не подтверждена'}</td>
           <td>{row.documentRef || '—'}</td><td>{row.confirmed ? 'Подтверждено' : 'Требует сверки'}</td>
           <td>{permissions.can('actions.warehouseApprove') && row.bookAmount != null && <button type="button" className="text-primary"
             onClick={() => setEditing(row)}>{row.confirmed ? 'Исправить' : 'Сверить'}</button>}</td>
@@ -106,7 +106,7 @@ function Confirmation({ origin, onClose, onSaved }: { origin: Origin; onClose: (
   return <Modal open title="Подтверждение входного НДС" onClose={mutation.isPending ? () => {} : onClose}
     footer={<><button className="btn-secondary btn-md" type="button" disabled={mutation.isPending} onClick={onClose}>Отмена</button>
       <button className="btn-primary btn-md" type="submit" form="confirm-input-vat" disabled={mutation.isPending || !documentRef.trim() || !Number.isFinite(netAmount) || !Number.isFinite(vatAmount)}>Подтвердить</button></>}>
-    <p className="mb-3 text-sm">{origin.name} · {origin.warehouse} · {displayQty(origin.quantity, origin.unit)} · {balanceMoney(origin.bookAmount ?? 0)}</p>
+    <p className="mb-3 text-sm">{origin.name} · {origin.warehouse} · {displayQty(origin.quantity, origin.unit)} · {origin.bookKnown ? balanceMoney(origin.bookAmount ?? 0) : 'Учётная стоимость не подтверждена'}</p>
     <form id="confirm-input-vat" className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!mutation.isPending) mutation.mutate(); }}>
       <label>Номер и дата документа<input className="input" required maxLength={240} value={documentRef} onChange={(e) => setDocument(e.target.value)} /></label>
       <label>Сумма без НДС<input className="input" required inputMode="decimal" value={net} onChange={(e) => setNet(e.target.value)} /></label>

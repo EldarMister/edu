@@ -35,7 +35,7 @@ test('HTTP: warehouse action permissions and cost visibility are enforced by the
       actions: { warehouseProduce: false, warehouseRecipes: true, warehouseReports: false, warehouseCosts: false } });
     const outsider = await createUser('WAITER', { sections: { warehouse: true }, actions: { warehouseApprove: true } });
     const reportReader = await createUser('ADMIN', { sections: { warehouse: true }, actions: {
-      warehouseReports: true, warehouseCosts: true, warehouseReceive: false, exportReports: false,
+      warehouseReports: true, warehouseCosts: true, warehouseApprove: false, warehouseReceive: false, exportReports: false,
     } });
     const reportBlocked = await createUser('ADMIN', { actions: { warehouseReports: false } });
     const login = async (user) => {
@@ -52,6 +52,11 @@ test('HTTP: warehouse action permissions and cost visibility are enforced by the
       method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
+    assert.equal((await request(ownerToken, '/admin/warehouse/input-vat')).status, 200);
+    assert.equal((await request(reportReaderToken, '/admin/warehouse/input-vat')).status, 200);
+    assert.equal((await request(keeperToken, '/admin/warehouse/input-vat')).status, 403);
+    assert.equal((await request(reportBlockedToken, '/admin/warehouse/input-vat')).status, 403);
+    assert.equal((await request(reportReaderToken, '/admin/warehouse/input-vat/confirm', 'POST', {})).status, 403);
     const settings = await Promise.all(Array.from({ length: 5 }, () => request(ownerToken, '/settings')));
     assert.ok(settings.every(response => response.status === 200), 'first-use settings must be race safe');
     const created = await request(ownerToken, '/admin/warehouse/ingredients', 'POST', {

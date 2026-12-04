@@ -67,7 +67,7 @@ export class InputVatController {
           warehouse: names.get(row.warehouseKey) ?? 'Основной склад', sourceKey: row.sourceKey, sourceId: row.sourceId,
           kind: row.kind, date: row.date, baseQuantity: row.quantity.toNumber(), unit: normalizeUnit(item.displayUnit),
           quantity: row.quantity.div(toBase(1, normalizeUnit(item.displayUnit))).toNumber(),
-          bookAmount: row.bookAmount?.toDecimalPlaces(2).toNumber() ?? null, confirmed: row.valid,
+          bookKnown: row.bookKnown, bookAmount: row.bookAmount?.toDecimalPlaces(2).toNumber() ?? null, confirmed: row.valid,
           revision: row.proof?.revision ?? 0, documentRef: row.proof?.documentRef ?? '', netAmount: row.proof?.netAmount.toNumber() ?? null,
           vatAmount: row.proof?.vatAmount.toNumber() ?? null, confirmedBy: row.proof?.actorName ?? null, confirmedAt: row.proof?.updatedAt ?? null };
       });
@@ -97,7 +97,7 @@ export class InputVatController {
       const book = source.bookAmount.toDecimalPlaces(2);
       const net = new Prisma.Decimal(dto.netAmount), vat = new Prisma.Decimal(dto.vatAmount);
       if (!book.eq(dto.expectedBookAmount) || !source.quantity.eq(dto.expectedQuantity)) throw new ConflictException('Приход изменился. Повторите сверку.');
-      if (!book.eq(net) && !book.eq(net.add(vat))) throw new BadRequestException('Учётная стоимость должна совпадать с суммой документа до НДС или с суммой с НДС.');
+      if (source.bookKnown && !book.eq(net) && !book.eq(net.add(vat))) throw new BadRequestException('Учётная стоимость должна совпадать с суммой документа до НДС или с суммой с НДС.');
       if (source.valid && source.proof?.documentRef === dto.documentRef.trim() && source.proof.netAmount.eq(net) && source.proof.vatAmount.eq(vat)) return { revision: source.proof.revision };
       if ((source.proof?.revision ?? 0) !== dto.expectedRevision) throw new ConflictException('Сверка уже изменена. Обновите отчёт.');
       const identity = { cafeId, ingredientId: dto.ingredientId, warehouseKey: dto.warehouseKey, sourceKey: dto.sourceKey };

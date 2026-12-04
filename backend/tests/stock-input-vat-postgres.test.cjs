@@ -147,6 +147,14 @@ test('stock input VAT is traced by invoice, location, conversion, reversal and d
       const verified=await preview(opening.id); assert.deepEqual([verified.foodCost,verified.foodCostExcludingVat],[30,25]);
       await purchases.create({complete:true,warehouseId:common.id,items:[{ingredientId:opening.id,quantity:2,unit:'kg',purchasePrice:100}]},owner);
       assert.deepEqual(await summary(opening.id,'default'),[4,200,40,null,2]);
+      const unpriced=await ingredients.create({name:'Неоценённый остаток',unit:'kg',stock:2});
+      const pending=(await report.report({ingredientId:unpriced.id})).origins[0];
+      assert.equal(pending.bookKnown,false);
+      await report.confirm({ingredientId:unpriced.id,warehouseKey:pending.warehouseKey,sourceKey:pending.sourceKey,
+        expectedQuantity:pending.baseQuantity,expectedBookAmount:0,expectedRevision:0,netAmount:200,vatAmount:40,documentRef:'Старая накладная 56'},owner);
+      const restored=await preview(unpriced.id);
+      assert.deepEqual([restored.foodCost,restored.foodCostExcludingVat],[null,25]);
+      assert.deepEqual(await summary(unpriced.id,'default'),[2,200,40,240,0]);
       const partially=await preview(opening.id); assert.deepEqual([partially.foodCost,partially.foodCostExcludingVat],[27.5,null]);
       categories=await listIngredientCategoriesWithStock(db);
       assert.equal(categories.find((row)=>row.name==='Начальный').knownStockValueWithVat,240);

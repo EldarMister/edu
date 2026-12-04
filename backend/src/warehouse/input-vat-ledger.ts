@@ -4,14 +4,15 @@ import { addInputVat, emptyInputVat, invoiceInputVat, readInputVatSnapshot, scal
 const movementSelect = {
   id: true, ingredientId: true, warehouseId: true, warehouseKey: true, sourceType: true, sourceId: true, type: true, createdAt: true, recordedAt: true,
   beforeStock: true, afterStock: true, change: true, receiptValue: true, costAtMoment: true, valuationAdjustment: true,
+  costKnown: true, valuationKnown: true, beforeValuationKnown: true,
   recipeSnapshot: true, inputVatEvidence: true, saleLineId: true, orderItemId: true, saleCycle: true,
 } as const;
 type Movement = Prisma.StockMovementGetPayload<{ select: typeof movementSelect }>;
-type Balance = { ingredientId: string; warehouseKey: string; stock: Prisma.Decimal; avgCost: Prisma.Decimal };
+type Balance = { ingredientId: string; warehouseKey: string; stock: Prisma.Decimal; avgCost: Prisma.Decimal; valuationKnown: boolean };
 type InvoiceLine = { ingredientId: string; quantityBase: Prisma.Decimal; total: Prisma.Decimal; taxRate: Prisma.Decimal | null; taxAmount: Prisma.Decimal; inputVatKnown: boolean };
 type Lane = { stock: Prisma.Decimal; bookAmount: Prisma.Decimal; value: InputVatValue; lastNetPrice: Prisma.Decimal | null };
 export type InputVatOrigin = { ingredientId: string; warehouseKey: string; sourceKey: string; sourceId: string | null; kind: string; date: Date | null;
-  quantity: Prisma.Decimal; bookAmount: Prisma.Decimal | null; proof: StockInputVatConfirmation | null; valid: boolean };
+  quantity: Prisma.Decimal; bookAmount: Prisma.Decimal | null; bookKnown: boolean; proof: StockInputVatConfirmation | null; valid: boolean };
 const epsilon = new Prisma.Decimal('0.0000001');
 export const taxLane = (ingredientId: string, warehouseKey: string) => JSON.stringify([ingredientId, warehouseKey]);
 const rowLane = (row: Movement) => taxLane(row.ingredientId, row.warehouseKey);
@@ -120,10 +121,11 @@ export function replayInputVat(rows: Movement[], current: Balance[], proofs: Sto
   const deltas = new Map<string, InputVatValue>();
   const journal: { row: Movement; delta: InputVatValue; closing: InputVatValue; complete: boolean }[] = [];
   function origin(ingredientId: string, warehouseKey: string, sourceKey: string, sourceId: string | null, kind: string, date: Date | null,
-    quantity: Prisma.Decimal, bookAmount: Prisma.Decimal | null) {
+    quantity: Prisma.Decimal, bookAmount: Prisma.Decimal | null, bookKnown = true) {
     const proof = proofKeys.get(JSON.stringify([ingredientId, warehouseKey, sourceKey])) ?? null;
-    const valid = !!proof && proof.quantity.eq(quantity) && !!bookAmount && proof.bookAmount.toDecimalPlaces(2).eq(bookAmount.toDecimalPlaces(2));
-    origins.push({ ingredientId, warehouseKey, sourceKey, sourceId, kind, date, quantity, bookAmount, proof, valid });
+    const valid = !!proof && proof.quantity.eq(quantity) && !!bookAmount && proof.bookAmount.toDecimalPlaces(2).eq(bookAmount.toDecimalPlaces(2))
+      && (!bookKnown || proof.bookAmount.eq(proof.netAmount) || proof.bookAmount.eq(proof.netAmount.add(proof.vatAmount)));
+    origins.push({ ingredientId, warehouseKey, sourceKey, sourceId, kind, date, quantity, bookAmount, bookKnown, proof, valid });
     return valid ? { quantity, net: proof.netAmount, vat: proof.vatAmount } : emptyInputVat();
   }
   for (const key of new Set([...byLane.keys(), ...endBalances.keys()])) {
@@ -132,8 +134,10 @@ export function replayInputVat(rows: Movement[], current: Balance[], proofs: Sto
     if (!end) continue;
     const quantity = history.reduce((sum, row) => sum.sub(row.change), end.stock);
     const amount = history.reduce((sum, row) => sum.sub(totalBookChange(row)), end.stock.mul(end.avgCost));
+    const firstDay = history.reduce((time, row) => Math.min(time, row.createdAt.getTime()), Infinity);
+    const openingKnown = history.length ? history.filter((row) => row.createdAt.getTime() === firstDay).every((row) => row.beforeValuationKnown) : end.valuationKnown;
     const value = quantity.gt(0) ? origin(end.ingredientId, end.warehouseKey, 'opening', null, 'opening', null, quantity,
-      amount.gte(-0.01) ? positive(amount) : null) : emptyInputVat();
+      amount.gte(-0.01) ? positive(amount) : null, openingKnown) : emptyInputVat();
     lanes.set(key, { stock: quantity, bookAmount: amount, value, lastNetPrice: unitNet(quantity, value) });
   }
 
@@ -177,7 +181,7 @@ export function replayInputVat(rows: Movement[], current: Balance[], proofs: Sto
         // resulting balance. A reviewer can establish a new starting point at this specific movement.
         const book = lane.bookAmount.add(totalBookChange(row));
         const closing = row.afterStock.gt(0) ? origin(row.ingredientId, row.warehouseKey, row.id, row.sourceId,
-          'correction_balance', row.createdAt, row.afterStock, book.gte(-0.01) ? positive(book) : null) : emptyInputVat();
+          'correction_balance', row.createdAt, row.afterStock, book.gte(-0.01) ? positive(book) : null, row.valuationKnown) : emptyInputVat();
         return addInputVat(closing, scaleInputVat(lane.value, -1));
       }
       return emptyInputVat();
@@ -205,7 +209,7 @@ export function replayInputVat(rows: Movement[], current: Balance[], proofs: Sto
       return scaleInputVat(lane.value, Prisma.Decimal.max(row.change.div(lane.stock), -1));
     }
     if (row.change.gt(0)) return origin(row.ingredientId, row.warehouseKey, row.id, row.sourceId,
-      row.sourceType, row.createdAt, row.change, row.change.mul(row.costAtMoment));
+      row.sourceType, row.createdAt, row.change, row.change.mul(row.costAtMoment), row.costKnown);
     return emptyInputVat();
   }
   function apply(row: Movement, deps: Movement[], reliable: boolean) {
@@ -284,9 +288,9 @@ export async function loadInputVatLedger(db: Prisma.TransactionClient, cafeId: s
   const receiptIds = [...new Set(rows.filter((row) => row.sourceType === 'purchase' && row.type === 'purchase' && !row.inputVatEvidence)
     .flatMap((row) => row.sourceId ?? []))];
   const [ingredients, others, confirmations, lines] = await Promise.all([
-    db.ingredient.findMany({ where: { cafeId, id: { in: ids } }, select: { id: true, stock: true, avgCost: true } }),
+    db.ingredient.findMany({ where: { cafeId, id: { in: ids } }, select: { id: true, stock: true, avgCost: true, valuationKnown: true } }),
     db.warehouseStock.findMany({ where: { cafeId, ingredientId: { in: ids }, warehouse: { isDefault: false } },
-      select: { ingredientId: true, warehouseId: true, stock: true, avgCost: true } }),
+      select: { ingredientId: true, warehouseId: true, stock: true, avgCost: true, valuationKnown: true } }),
     db.stockInputVatConfirmation.findMany({ where: { cafeId, ingredientId: { in: ids } } }),
     receiptIds.length ? db.purchaseItem.findMany({ where: { cafeId, purchaseId: { in: receiptIds } },
       select: { ingredientId: true, purchaseId: true, quantityBase: true, total: true, inputVatKnown: true, taxRate: true, taxAmount: true } }) : [],

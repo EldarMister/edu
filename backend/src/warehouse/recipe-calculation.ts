@@ -47,7 +47,7 @@ export function recipeMetrics(price: Prisma.Decimal | null, value: Valuation, co
   return {
     price: displayedPrice?.toNumber() ?? null,
     foodCost: displayedCost?.toNumber() ?? null,
-    foodCostExcludingVat: configured && value.inputTaxKnown && costKnown ? money(value.netInputCost) : null,
+    foodCostExcludingVat: configured && value.inputTaxKnown ? money(value.netInputCost) : null,
     // Poster counts an unpriced item as 0; we show that sum too, but only next to the list of what it leaves out.
     partialFoodCost: configured && !costKnown ? money(value.cost) : null,
     ingredientCost: costKnown ? money(value.cost.sub(value.packaging)) : null,
@@ -140,6 +140,7 @@ export class RecipeCalculator {
     } catch (error) {
       if (!(error instanceof BadRequestException)) throw error;
       result.missing.add(ingredient.name);
+      result.inputTaxKnown = false;
     }
     return result;
   }
@@ -194,7 +195,7 @@ export class RecipeCalculator {
         if (countFallback != null) countFallback = baseUnit === 'pcs' && measured == null ? countFallback.add(yieldAmount) : null;
       }
       const rowValue = invalidVariant || (amount.gt(0) && (invalidUnit || row.warehouseId && !warehouse))
-        ? { ...emptyCalculation(), missing: new Set([ingredient.name]) }
+        ? { ...emptyCalculation(), inputTaxKnown: false, missing: new Set([ingredient.name]) }
         : await this.value(ingredient, amount, warehouse ?? null);
       addRecipeValue(value, rowValue);
       const balance = row.warehouseId && !warehouse ? null : await this.balance(ingredient, warehouse ?? null);
@@ -217,7 +218,7 @@ export class RecipeCalculator {
             return [[id, quantity(new Prisma.Decimal(amount), unit)]];
           })),
         costKnown, avgCost: unitCost == null ? null : Number(unitCost.mul(toBase(1, unit)).toDecimalPlaces(8)),
-        costUnitLabel: costUnitLabel(unit), lineCostExcludingVat: costKnown && rowValue.inputTaxKnown ? money(rowValue.netInputCost) : null,
+        costUnitLabel: costUnitLabel(unit), lineCostExcludingVat: rowValue.inputTaxKnown ? money(rowValue.netInputCost) : null,
         lineCost: costKnown ? money(rowValue.cost) : null, knownLineCost: money(rowValue.cost),
         lineCostForScaling: costKnown ? Number(rowValue.cost) : null,
         stock: balance ? quantity(balance.stock, unit) : null, isLow: !!balance && balance.stock.lte(ingredient.lowStockThreshold), isActive: ingredient.isActive });
@@ -241,7 +242,7 @@ export class RecipeCalculator {
       this.ingredients.set(ingredientId, record);
     }
     const ingredient = await record;
-    if (!ingredient) return { value: { ...emptyCalculation(), missing: new Set(['Складская позиция недоступна']) }, stockItem: null };
+    if (!ingredient) return { value: { ...emptyCalculation(), inputTaxKnown: false, missing: new Set(['Складская позиция недоступна']) }, stockItem: null };
     const unit = normalizeUnit(ingredient.displayUnit);
     return { value: await this.value(ingredient, amount, warehouse, true), stockItem: { id: ingredient.id, name: ingredient.name,
       unit, amount: quantity(amount, unit), warehouseName: warehouse?.name ?? this.defaultName, kind: ingredient.kind } };
