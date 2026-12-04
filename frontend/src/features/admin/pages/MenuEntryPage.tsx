@@ -138,12 +138,12 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const nameRef = useRef<HTMLInputElement>(null);
   const draggedVariant = useRef<number | null>(null);
   const [tax, setTax] = useState(() => dishTaxValue(source));
-  const [sourceRules, setSourceRules] = useState(() => ruleDrafts(source?.sourceRules));
   const [form, setForm] = useState(() => ({
     name: copy && source ? `${source.name.slice(0, 112).trimEnd()} (копия)` : source?.name ?? '',
     categoryId: (source?.categoryId ?? categoryId) || mainScreen.value,
     price: source ? String(Number(source.price)) : '0',
     description: source?.description ?? '',
+    sourceRules: ruleDrafts(source?.sourceRules),
     voiceName: source?.voiceName ?? '',
     prepStation: source ? source.prepStation ?? '' : 'none',
     imageUrl: source?.imageUrl ?? '',
@@ -153,6 +153,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     weightedPriceBase: source?.weightedPriceBase ?? 100,
     unit: normalizeUnitLabel(source?.unit),
   }));
+  const { sourceRules } = form;
   const [variants, setVariants] = useState<VariantDraft[]>(() => (source?.variants ?? []).map((variant) => {
     const ownRecipe = initial?.recipe.variantRecipes?.[variant.id];
     return {
@@ -197,7 +198,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const [variantEditor, setVariantEditor] = useState<VariantDraft>();
   const submission = useRef(false);
   const snapshot = JSON.stringify([
-    form, tax, sourceRules, activeVariants, withVariants, scaleRecipeDraftRows(rows, inputPortions, 1), metadata, modifiers, recipePortions, producedStockId,
+    form, tax, activeVariants, withVariants, scaleRecipeDraftRows(rows, inputPortions, 1), metadata, modifiers, recipePortions, producedStockId,
   ]);
   const [baseline] = useState(snapshot);
   const { markSaved } = useEditorDirty(snapshot !== baseline || pending || categorySaving);
@@ -604,9 +605,9 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
 
         <MenuOrderSourceFields rules={sourceRules} basePrice={form.price} priceBasis={form.isWeighted ? priceBasis : undefined}
           disabled={!canEdit || busy} variants={activeVariants}
-          changeRule={(sourceId, update) => setSourceRules((current) => ({
-            ...current, [sourceId]: { ...(current[sourceId] ?? { visible: true, price: null }), ...update },
-          }))}
+          changeRule={(sourceId, update) => setForm((current) => ({ ...current, sourceRules: {
+            ...current.sourceRules, [sourceId]: { ...(current.sourceRules[sourceId] ?? { visible: true, price: null }), ...update },
+          } }))}
           changeVariantPrice={(key, sourceId, price) => setVariants((current) => current.map((variant) =>
             variant.key === key ? { ...variant, sourcePrices: { ...variant.sourcePrices, [sourceId]: price } } : variant))} />
 
