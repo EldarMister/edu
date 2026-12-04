@@ -299,9 +299,29 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
 .poster-workspace .poster-catalogue-detail h3 { margin-bottom: 12px; font-size: 16px; font-weight: 500; }
 .poster-workspace .poster-catalogue-detail table { background: rgb(var(--edu-card)); }
 .poster-workspace .poster-catalogue-detail table td { padding-top: 10px; padding-bottom: 10px; }
-.poster-workspace .poster-catalogue-detail-table :is(th, td) { border: 1px solid rgb(var(--edu-border)); }
+/* Poster: a white card with a shadow, a line under the header only. */
+.poster-workspace .poster-catalogue-detail-card { overflow-x: auto; border-radius: 4px; background: rgb(var(--edu-card));
+  box-shadow: 0 1px 3px light-dark(rgb(16 24 40 / 0.12), rgb(0 0 0 / 0.4)); }
+.poster-workspace .poster-catalogue-detail-table :is(th, td) { border: 0; }
+.poster-workspace .poster-catalogue-detail-table th { color: rgb(var(--edu-text-muted)); font-weight: 400; }
+.poster-workspace .poster-catalogue-detail-table thead tr { border-bottom: 1px solid rgb(var(--edu-border)); }
+.poster-workspace .poster-catalogue-detail-table :is(th, td):first-child { padding-left: 36px; }
+.poster-workspace .poster-catalogue-detail-table :is(th, td):last-child { padding-right: 36px; }
 .poster-workspace .poster-catalogue-detail h3 { font-size: 14px; font-weight: 600; }
-.poster-workspace .poster-catalogue-detail-table tfoot { background: rgb(var(--edu-card)); }
+.poster-workspace .poster-catalogue-detail-table tfoot { background: rgb(var(--edu-card)); border-top: 1px solid rgb(var(--edu-border)); }
+/* Recalculation history under the composition: one card, a row per version that opens its composition. */
+.poster-workspace .poster-recipe-history { margin-top: 12px; overflow: hidden; border: 1px solid rgb(var(--edu-border)); border-radius: 4px; background: rgb(var(--edu-card)); }
+.poster-workspace .poster-recipe-history > div + div { border-top: 1px solid rgb(var(--edu-border)); }
+.poster-workspace .poster-recipe-history-toggle { display: flex; width: 100%; min-height: 44px; align-items: center; gap: 16px; padding: 10px 16px; text-align: left; font-size: 13px; }
+.poster-workspace .poster-recipe-history-toggle:hover { background: light-dark(#f7f9fb, rgb(var(--edu-background))); }
+.poster-workspace .poster-recipe-history-toggle[aria-expanded="true"] { background: light-dark(#dbe9f8, rgb(var(--edu-primary) / 0.18)); }
+.poster-workspace .poster-recipe-history-panel { border-top: 1px solid rgb(var(--edu-border)); }
+.poster-workspace .poster-recipe-history-panel .poster-catalogue-detail-table th,
+.poster-workspace .poster-recipe-history-panel .poster-catalogue-detail-table td { padding-top: 8px; padding-bottom: 8px; }
+/* Thumbnail in the menu lists: the photo, or the name's initials on grey, as in Poster. */
+.menu-entry-thumb { display: inline-flex; width: 60px; height: 44px; flex-shrink: 0; align-items: center; justify-content: center; overflow: hidden;
+  border-radius: 2px; background: light-dark(#a9adb2, #4a4f56); color: #fff; font-size: 15px; letter-spacing: 0.02em; }
+.menu-entry-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .poster-workspace .poster-movement-groups th:first-child { width: 50%; }
 .poster-workspace .poster-movement-groups thead th { color: rgb(var(--edu-text-muted)); }
 .poster-workspace .poster-movement-groups tr + tr,
@@ -389,3 +409,26 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
   .poster-workspace .preparation-composition tfoot td { grid-column: 1 / -1; }
   .poster-workspace .preparation-composition tfoot td > div { justify-content: flex-start; }
 }
+/* Tech card editor, measured on Poster's dish form: grey 12px panels under «Состав», «Варианты» and «Модификаторы». */
+.recipe-section-title { font-size: 18px; font-weight: 700; line-height: 26px; color: rgb(var(--edu-text)); }
+.recipe-section-subtitle { font-size: 12px; line-height: 17px; color: rgb(var(--edu-text-muted)); }
+.recipe-panel { margin-top: 12px; padding: 8px 16px; border-radius: 12px; background: light-dark(#f4f4f4, rgb(255 255 255 / .05)); }
+.recipe-panel-divided > * + * { border-top: 1px solid light-dark(#e5e5e5, rgb(var(--edu-border))); }
+.recipe-link { color: rgb(var(--edu-link)); font-size: 13px; }
+.recipe-link:hover:not(:disabled) { text-decoration: underline; }
+.recipe-link:disabled { opacity: .56; cursor: not-allowed; }
+.recipe-panel .recipe-composition thead,
+.recipe-panel .recipe-composition tfoot { background: transparent; }
+@media (min-width: 768px) {
+  .recipe-panel .recipe-composition tbody tr:is(:hover, :focus-within) { background: transparent; }
+  .recipe-panel .recipe-composition th { padding: 8px 8px 8px 0; border-bottom: 0; text-align: left; font-size: 12px; font-weight: 400; color: rgb(var(--edu-text-muted)); vertical-align: bottom; }
+  .recipe-panel .recipe-composition td { padding: 8px 8px 8px 0; font-size: 13px; vertical-align: middle; }
+  .recipe-panel .recipe-composition tbody tr { border-bottom: 0; }
+  .recipe-panel .recipe-composition :is(tbody, tfoot) tr { border-top: 1px solid light-dark(#e5e5e5, rgb(var(--edu-border))); }
+}
+.recipe-remove { display: inline-grid; place-items: center; width: 28px; height: 32px; font-size: 26px; line-height: 1; color: light-dark(#bbb, rgb(var(--edu-text-light))); }
+.recipe-remove:hover:not(:disabled) { color: rgb(var(--edu-danger)); }
+.recipe-more > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; color: rgb(var(--edu-link)); font-size: 14px; font-weight: 500; }
+.recipe-more > summary::-webkit-details-marker { display: none; }
+.recipe-more > summary::after { content: ''; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 4px solid currentColor; transition: transform 150ms; }
+.recipe-more[open] > summary::after { transform: rotate(180deg); }

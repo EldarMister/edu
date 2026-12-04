@@ -9,7 +9,7 @@ import { downloadMenuPhoto, searchMenuPhotos } from './menu-photo-search';
 
 export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, children }: {
   name: string; imageUrl: string; loading: boolean;
-  onImage: (value: string) => void; onBusy: (value: boolean) => void; children: ReactNode;
+  onImage: (value: string) => void; onBusy: (value: boolean) => void; children?: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
