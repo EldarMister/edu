@@ -1,3 +1,4 @@
+import type { IngredientCategoryIdentity } from './ingredient-category-options';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
@@ -42,6 +43,7 @@ export interface Ingredient {
   roundPieceWriteoff?: boolean;
   kind?: ItemKind;
   category?: string | null;
+  categoryId?: string | null;
   supplier?: string | null;
   purchaseUnits?: { name: string; factor: number }[];
   supplierId?: string | null;
@@ -396,6 +398,8 @@ export interface BalanceRows {
   page: number;
   pageSize: number;
   categories: string[];
+  categoryOptions?: IngredientCategoryIdentity[];
+  uncataloguedCategories?: string[];
   stockValue: number | null;
   incompleteStockValue: boolean;
 }
@@ -452,6 +456,7 @@ export interface IngredientInput {
   pieceWeightGrams?: number | null;
   kind?: ItemKind;
   category?: string | null;
+  categoryId?: string | null;
   supplier?: string | null;
   purchaseUnits?: { name: string; factor: number }[];
   supplierId?: string | null;
@@ -490,8 +495,7 @@ export function useIngredientMutations() {
   return { create, update, remove };
 }
 
-export interface IngredientCategory {
-  name: string;
+export interface IngredientCategory extends IngredientCategoryIdentity {
   count: number;
   stockByUnit?: { kg: number; l: number; pcs: number };
   stockValue?: number | null;
@@ -511,7 +515,8 @@ export function useIngredientCategoryMutations() {
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: KEY });
   const save = useMutation({
-    mutationFn: async ({ name, from }: { name: string; from?: string }) => {
+    mutationFn: async ({ name, from, id }: { name: string; from?: string; id?: string }) => {
+      if (id) return (await api.patch<IngredientCategory>(`${ingredientCategoriesUrl}/by-id/${encodeURIComponent(id)}`, { name })).data;
       const response = from === undefined
         ? await api.post<IngredientCategory>(ingredientCategoriesUrl, { name })
         : await api.post<IngredientCategory>(`${ingredientCategoriesUrl}/rename`, { from, to: name });
@@ -520,8 +525,8 @@ export function useIngredientCategoryMutations() {
     onSuccess: invalidate,
   });
   const remove = useMutation({
-    mutationFn: ({ name, removeIngredients }: { name: string; removeIngredients: boolean }) =>
-      api.delete(`${ingredientCategoriesUrl}/${encodeURIComponent(name)}`, { params: { removeIngredients } }),
+    mutationFn: ({ name, id, removeIngredients }: { name: string; id?: string; removeIngredients: boolean }) =>
+      api.delete(`${ingredientCategoriesUrl}/${id ? 'by-id/' + encodeURIComponent(id) : encodeURIComponent(name)}`, { params: { removeIngredients } }),
     onSuccess: invalidate,
   });
   return { save, remove };

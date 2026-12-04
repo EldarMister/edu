@@ -20,6 +20,7 @@ import {
   type IngredientDetails,
   type ItemKind,
 } from './api';
+import { ingredientCategoryOptions } from './ingredient-category-options';
 import { NewIngredientCategory } from './NewIngredientCategory';
 import { useSuppliers } from './settings-api';
 import { DocumentField } from './WarehouseUi';
@@ -127,9 +128,11 @@ function ItemForm({
   const kind: ItemKind = item?.kind ?? defaultKind ?? 'raw';
   const [unit, setUnit] = useState<UnitCode>(item?.displayUnit ?? (defaultKind === 'goods' ? 'pcs' : 'kg'));
   const [category, setCategory] = useState(item?.category ?? '');
+  const [categoryId, setCategoryId] = useState(item?.categoryId ?? '');
   const [creatingCategory, setCreatingCategory] = useState(false);
   const ingredientKind = kind === 'raw' || kind === 'consumable';
   const catalogue = useIngredientCategories();
+  const options = ingredientCategoryOptions(catalogue.data ?? []);
   const categories = [...new Set([
     ...(catalogue.data ?? []).map(({ name }) => name),
     ...(category ? [category] : []),
@@ -160,7 +163,7 @@ function ItemForm({
   const canRoundPieces = pieces && (kind === 'raw' || kind === 'consumable');
   const pieceWeightGrams = parsePieceWeightGrams(pieceWeight);
   const unitOptions = item ? unitsForType(item.unitType) : UNIT_OPTIONS;
-  const values = JSON.stringify([name, unit, category, supplier, threshold, mode, losses, pieceWeight,
+  const values = JSON.stringify([name, unit, category, categoryId, supplier, threshold, mode, losses, pieceWeight,
     canRoundPieces && roundPieceWriteoff, warehouseId, openingQuantity, openingPrice]);
   const initialValues = useRef(values);
   const dirty = editable && initialValues.current !== values;
@@ -218,6 +221,7 @@ function ItemForm({
         kind,
         unit,
         category: category.trim() || null,
+        ...(ingredientKind && (categoryId || (item?.categoryId && !category)) ? { categoryId: categoryId || null } : {}),
         supplier: supplier.trim() || null,
         supplierId:
           supplier.trim() === item?.supplier
@@ -279,8 +283,13 @@ function ItemForm({
         {ingredientKind && <DocumentField label="Категория">
           <div className="flex flex-wrap items-center gap-2">
             <Select ariaLabel="Категория ингредиента" className="h-10 min-w-[176px] flex-1" searchable
-              value={category} onChange={setCategory} disabled={!editable || pending}
-              options={[{ value: '', label: 'Без категории' }, ...categories.map((name) => ({ value: name, label: name }))]} />
+              value={categoryId || category} onChange={(value) => {
+                const chosen = options.find((option) => option.value === value);
+                setCategoryId(chosen?.id ?? '');
+                setCategory(chosen?.name ?? value);
+              }} disabled={!editable || pending || catalogue.isPending || catalogue.isError}
+              options={[{ value: '', label: 'Без категории' }, ...options,
+                ...(category && !options.some(({ value }) => value === (categoryId || category)) ? [{ value: categoryId || category, label: category }] : [])]} />
             {can('actions.warehouseSettings') && <button type="button" className="btn-ghost btn-md"
               onClick={() => setCreatingCategory(true)}>Добавить категорию</button>}
           </div>
@@ -481,7 +490,7 @@ function ItemForm({
       )}
     </form>
     </ItemFrame>
-    {creatingCategory && <NewIngredientCategory onClose={() => setCreatingCategory(false)} onSaved={setCategory} />}
+    {creatingCategory && <NewIngredientCategory onClose={() => setCreatingCategory(false)} onSaved={(created) => { setCategory(created.name); setCategoryId(created.id ?? ''); }} />}
     {confirmDiscard && createPortal(<Modal open manageFocus title="Есть несохранённые изменения" onClose={() => setConfirmDiscard(false)}
       footer={<div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="btn-secondary btn-md" data-dialog-initial-focus

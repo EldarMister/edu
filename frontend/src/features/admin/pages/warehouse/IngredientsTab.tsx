@@ -26,6 +26,7 @@ import { ToolButton } from '@/features/admin/components/ToolButton';
 import { ColumnButton } from '../../components/ColumnControl';
 import { RowIconButton } from '../../components/RowIconButton';
 import { RowActionMenu } from '../../components/RowActionMenu';
+import { balanceCategoryKey, ingredientCategoryOptions, unpackBalanceCategoryKeys } from './ingredient-category-options';
 import { NewIngredientCategory } from './NewIngredientCategory';
 import { RemoveDirectoryEntry } from './RemoveDirectoryEntry';
 
@@ -126,7 +127,7 @@ export function IngredientsTab({
     ? visibleWarehouseColumns(ingredientColumnPreference, ingredientOptions) : ingredientDefaults;
   const ingredientDataColumns = selectedIngredientColumns.slice(1);
   const catalogueColumnCount = (preparedCatalogue ? prepColumns.length : selectedIngredientColumns.length) + 1;
-  const [balanceFilters, updateBalanceFilters] = usePageFilters({ search: '', kind: '', category: '', unit: '', stockFilter: '',
+  const [balanceFilters, updateBalanceFilters] = usePageFilters({ search: '', kind: '', category: '', categoryId: '', uncataloguedCategory: '', unit: '', stockFilter: '',
     warehouse: '', balanceWarehouses: '', balancePage: '1', balanceExpanded: '', balanceSort: 'asc' });
   const { search, kind, category, unit, balanceExpanded: expanded, balanceSort: sort } = balanceFilters;
   function setBalanceFilter(patch: Partial<typeof balanceFilters>) {
@@ -143,6 +144,11 @@ export function IngredientsTab({
   const [catalogueSort, setCatalogueSort] = usePageFilter('nameSort', 'asc');
   const balanceKinds = warehouseMultiFilterValues(kind);
   const balanceCategories = warehouseMultiFilterValues(category);
+  const categoryIds = warehouseMultiFilterValues(balanceFilters.categoryId);
+  const categoryTexts = warehouseMultiFilterValues(balanceFilters.uncataloguedCategory);
+  const chosenCategories = [...categoryIds.map((id) => balanceCategoryKey('id', id)),
+    ...categoryTexts.map((name) => balanceCategoryKey('text', name)),
+    ...balanceCategories.map((name) => balanceCategoryKey('legacy', name))];
   const policy = useWarehousePolicy();
   const production = policy.data?.warehouseProductionEnabled || policy.data?.productionInUse;
   const searchText = search.trim().toLocaleLowerCase();
@@ -154,6 +160,8 @@ export function IngredientsTab({
   if (filter === 'low' || filter === 'empty') params.set('stockFilter', filter);
   balanceKinds.forEach((value) => params.append('kinds', value));
   balanceCategories.forEach((value) => params.append('categories', value));
+  categoryIds.forEach((id) => params.append('categoryIds', id));
+  categoryTexts.forEach((name) => params.append('uncataloguedCategories', name));
   const pageSize = 50;
   const requestedPage = Number(balanceFilters.balancePage);
   const balances = useBalances(new URLSearchParams([...params, ['page', String(
@@ -173,7 +181,7 @@ export function IngredientsTab({
         [item.name, item.category].some((value) =>
           value?.toLocaleLowerCase().includes(searchText),
         )) &&
-      (!category || item.category === category) &&
+      (!category || item.category === category) && (!balanceFilters.categoryId || item.categoryId === balanceFilters.categoryId) &&
       (!unit || item.displayUnit === unit) &&
       (preparedCatalogue || !filter || (filter === 'empty' ? item.stock <= 0 : item.isLow && item.stock > 0)),
   ).sort((a, b) => a.name.localeCompare(b.name, 'ru') * (catalogueSort === 'desc' ? -1 : 1)) : balances.data?.rows ?? [];
@@ -182,6 +190,22 @@ export function IngredientsTab({
     ...catalogueRows.flatMap((item) => item.category ? [item.category] : []),
   ])].sort((a, b) => a.localeCompare(b, 'ru'))
     : balances.data?.categories ?? [];
+  const categoryRecords = ingredientCategoryOptions(catalogue ? categoryQuery.data ?? [] : balances.data?.categoryOptions ?? []);
+  const labelById = new Map(categoryRecords.map((option) => [option.value, option.label]));
+  const ingredientOptionsForFilter = [
+    ...categoryRecords.map((option) => ({ value: option.id ? balanceCategoryKey('id', option.id) : balanceCategoryKey('legacy', option.name), label: option.label })),
+    ...categories.filter((name) => !categoryRecords.some((row) => row.name === name) || name === category)
+      .map((name) => ({ value: balanceCategoryKey('legacy', name), label: name })),
+  ].filter((option, index, all) => all.findIndex(({ value }) => value === option.value) === index);
+  const balanceOptionsForFilter = balances.data?.categoryOptions ? [
+    { value: balanceCategoryKey('text', ''), label: 'Без категории' },
+    ...categoryRecords.flatMap((option) => option.id ? [{ value: balanceCategoryKey('id', option.id), label: option.label }] : []),
+    ...(balances.data.uncataloguedCategories ?? []).map((name) => ({ value: balanceCategoryKey('text', name),
+      label: categoryRecords.some((option) => option.name === name) ? name + ' · складские позиции' : name })),
+    ...balanceCategories.map((name) => ({ value: balanceCategoryKey('legacy', name), label: name || 'Без категории' })),
+  ] : [{ value: balanceCategoryKey('legacy', ''), label: 'Без категории' },
+    ...categories.map((name) => ({ value: balanceCategoryKey('legacy', name), label: name }))];
+  const categoryLabel = (item: Ingredient) => item.categoryId ? labelById.get(item.categoryId) ?? item.category : item.category;
   const totalRows = balances.data?.totalRows ?? 0;
   const page = balances.data?.page ?? 1;
   const lastPage = Math.ceil(totalRows / pageSize);
@@ -302,7 +326,7 @@ export function IngredientsTab({
     ]} />;
   const filtered = !!(
     searchText ||
-    category ||
+    chosenCategories.length ||
     unit ||
     (!catalogue && kind) ||
     (!preparedCatalogue && filter)
@@ -324,7 +348,7 @@ export function IngredientsTab({
   function ingredientCell(item: Ingredient, key: IngredientColumn): ReactNode {
     switch (key) {
       case 'name': return item.name;
-      case 'category': return item.category || 'Без категории';
+      case 'category': return categoryLabel(item) || 'Без категории';
       case 'unit': return item.unit;
       case 'pieceWeight': return item.unitType === 'count' && item.pieceWeightGrams != null
         ? qty(item.pieceWeightGrams, 'г') : '—';
@@ -350,7 +374,7 @@ export function IngredientsTab({
     switch (key) {
       case 'warehouse': return warehouseName || 'Все склады';
       case 'kind': return kindLabel(item);
-      case 'category': return item.category || '—';
+      case 'category': return categoryLabel(item) || '—';
       case 'stock': return virtual(item) ? 'По рецепту' : balanceQuantity(item.stock, item.unit, item.unitType, includeUnit);
       case 'unit': return item.unit;
       case 'cost': {
@@ -390,7 +414,7 @@ export function IngredientsTab({
     const data = rows.map((item) => preparedCatalogue ? prepColumns.map((key) => key === 'name' ? item.name : key === 'output' ? output(item)
       : listCost(item) == null ? '—' : amount(listCost(item)!)) : selectedIngredientColumns.map((key) => key === 'losses'
         ? item.unitType === 'mass' ? PROCESSING_METHODS.map(({ value, label }) => `${label} ${item.processingLosses?.[value] ?? 0}%`).join(', ') : '—'
-        : key === 'category' && !print ? item.category ?? '' : String(ingredientCell(item, key))));
+        : key === 'category' && !print ? categoryLabel(item) ?? '' : String(ingredientCell(item, key))));
     if (print) {
       if (!printReport(title, '', headings, data)) setExportError('Разрешите открытие окна печати в браузере.');
     } else exportCsv(title, headings, data);
@@ -493,17 +517,22 @@ export function IngredientsTab({
                 { value: 'preparation', label: 'Полуфабрикат' },
                 { value: 'prepared_dish', label: 'Готовое блюдо' },
               ]} /> },
-          { key: 'category', label: 'Категория', defaultVisible: true, clear: balanceCategories.length ? { category: '' } : undefined,
-            control: <WarehouseMultiFilter label="Категория" value={category} onChange={(value) => setBalanceFilter({ category: value })}
-              options={[{ value: '', label: 'Без категории' }, ...categories.map((value) => ({ value, label: value }))]} /> },
+          { key: 'category', label: 'Категория', defaultVisible: true, clear: chosenCategories.length ? { category: '', categoryId: '', uncataloguedCategory: '' } : undefined,
+            control: <WarehouseMultiFilter label="Категория" value={JSON.stringify(chosenCategories)}
+              onChange={(value) => setBalanceFilter(unpackBalanceCategoryKeys(warehouseMultiFilterValues(value)))}
+              options={balanceOptionsForFilter} /> },
           { key: 'unit', label: 'Единица измерения', clear: unit ? { unit: '' } : undefined, control: unitFilter },
           { key: 'stock', label: 'Остаток', clear: filter ? { stockFilter: '' } : undefined, control: stockSelect },
         ]} />}
         <WorkspaceSearch label="Поиск позиции" placeholder={catalogue ? 'Быстрый поиск' : 'Поиск...'} value={search} onChange={(value) => setBalanceFilter({ search: value })} />
         {catalogue && !preparedCatalogue && <>
-          <Select ariaLabel="Категория" className="poster-filter max-w-52" value={category}
-            onChange={(value) => setBalanceFilter({ category: value })}
-            options={[{ value: '', label: 'Категория' }, ...categories.map((value) => ({ value, label: value }))]} />
+          <Select ariaLabel="Категория" className="poster-filter max-w-52" value={chosenCategories[0] ?? ''}
+            onChange={(value) => {
+              const chosen = ingredientOptionsForFilter.find((option) => option.value === value);
+              const [type, key] = chosen ? JSON.parse(chosen.value) as [string, string] : ['', ''];
+              setBalanceFilter({ categoryId: type === 'id' ? key : '', category: type === 'legacy' ? key : '' });
+            }}
+            options={[{ value: '', label: 'Категория' }, ...ingredientOptionsForFilter]} />
           {unitFilter}
         </>}
         {catalogue && <details className="relative">
@@ -518,7 +547,7 @@ export function IngredientsTab({
           </div>
         </details>}
         {!catalogue && (filtered || warehouseId || warehouseIds) && <button type="button" className="poster-balance-reset"
-          onClick={() => setBalanceFilter({ search: '', kind: '', category: '', unit: '', stockFilter: '', warehouse: '', balanceWarehouses: '' })}>
+          onClick={() => setBalanceFilter({ search: '', kind: '', category: '', categoryId: '', uncataloguedCategory: '', unit: '', stockFilter: '', warehouse: '', balanceWarehouses: '' })}>
           Сбросить всё
         </button>}
       </div>

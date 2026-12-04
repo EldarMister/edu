@@ -1,12 +1,12 @@
 import { useId, useState } from 'react';
 import { Modal } from '@/components/Modal';
 import { apiError } from '@/lib/api';
-import { useIngredientCategoryMutations } from './api';
+import { useIngredientCategoryMutations, type IngredientCategory } from './api';
 import { DocumentField } from './WarehouseUi';
 
 export function NewIngredientCategory({ onClose, onSaved }: {
   onClose: () => void;
-  onSaved?: (name: string) => void;
+  onSaved?: (category: IngredientCategory) => void;
 }) {
   const formId = useId();
   const [name, setName] = useState('');
@@ -21,7 +21,7 @@ export function NewIngredientCategory({ onClose, onSaved }: {
     <form id={formId} onSubmit={(event) => {
       event.preventDefault();
       if (name.trim() && !save.isPending) save.mutate({ name }, { onSuccess: (category) => {
-        onSaved?.(category.name);
+        onSaved?.(category);
         onClose();
       } });
     }}>
