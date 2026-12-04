@@ -2,6 +2,23 @@
 
 4–5 декабря 2026, время Бишкека. Эталон — тестовый кабинет asman. EDU — кабинет владельца на Railway, исходный код — `origin/dev` на `c9dd8dfc`, после PR №55. Размеры окна указаны в CSS-пикселях. Снимки относятся к разным кафе с разными справочниками. Сравнивать суммы двух существующих блюд как результат одного расчёта нельзя.
 
+## Результат проверки
+
+Парные сценарии выполнены в двух тестовых кафе. Продажа за 200 сом и полный возврат вернули исходный остаток 1 кг. Отдельная продажа за 120 сом со включённым налогом 20% дала налог 20 сом и итог 0 после возврата. При двух поставках по 2 кг проверили разные значения с входным НДС и без него. Проверочный оклад 3100 сом за декабрь выявил расхождение 100 сом за день без смен. [Продажа и возврат](#продажа-и-полный-возврат) · [Складская оценка](poster-parity/warehouse/warehouse.md#входной-ндс-при-смешанных-поставках) · [Зарплата](poster-parity/finance/finance.md#оклад-за-день-без-рабочей-смены) · [НДС в чеке](poster-parity/finance/finance.md#ндс-с-продажи-и-возврата).
+
+Парные снимки Railway относятся к исходной версии dev. Числа для исправлений помечены местом проверки: локальный Chromium, HTTP-сервер с PostgreSQL или совместная сборка. Для итоговой приёмки требуется развернуть объединённые изменения на Railway и повторить парные сценарии на этой версии.
+
+## Исправления в dev
+
+| Раздел | Тематические PR |
+| --- | --- |
+| Меню и техкарты | [Фудкост №57](https://github.com/EldarMister/edu/pull/57) · [Цехи №59](https://github.com/EldarMister/edu/pull/59) · [Редактор техкарты №61](https://github.com/EldarMister/edu/pull/61) · [Уникальность техкарт №66](https://github.com/EldarMister/edu/pull/66) · [Себестоимость товара №67](https://github.com/EldarMister/edu/pull/67) · [Время приготовления №68](https://github.com/EldarMister/edu/pull/68) · [Навигация категорий №70](https://github.com/EldarMister/edu/pull/70) · [Методы обработки №72](https://github.com/EldarMister/edu/pull/72) · [Шапки каталогов №74](https://github.com/EldarMister/edu/pull/74) · [Формы добавления №85](https://github.com/EldarMister/edu/pull/85) |
+| Склад | [Фасовки на телефоне №56](https://github.com/EldarMister/edu/pull/56) · [Поставки №64](https://github.com/EldarMister/edu/pull/64) · [Перемещения №65](https://github.com/EldarMister/edu/pull/65) · [Переработки №75](https://github.com/EldarMister/edu/pull/75) · [Инвентаризации №76](https://github.com/EldarMister/edu/pull/76) · [Поставщики №78](https://github.com/EldarMister/edu/pull/78) · [Склады №79](https://github.com/EldarMister/edu/pull/79) · [Входной НДС и сверка остатков №80](https://github.com/EldarMister/edu/pull/80) · [Производства №81](https://github.com/EldarMister/edu/pull/81) · [Столбцы и Excel справочников №83](https://github.com/EldarMister/edu/pull/83) |
+| Финансы | [Счета №58](https://github.com/EldarMister/edu/pull/58) · [Транзакции и Excel №62](https://github.com/EldarMister/edu/pull/62) · [Мобильная форма счёта №69](https://github.com/EldarMister/edu/pull/69) · [Календарный оклад №82](https://github.com/EldarMister/edu/pull/82) · [Движение денег в Excel №84](https://github.com/EldarMister/edu/pull/84) |
+| Настройки, касса и отчёты | [Налоги №63](https://github.com/EldarMister/edu/pull/63) · [Шаблон чека №71](https://github.com/EldarMister/edu/pull/71) · [Общие настройки №73](https://github.com/EldarMister/edu/pull/73) · [Источники заказов и цены №77](https://github.com/EldarMister/edu/pull/77) |
+
+[PR с отчётом №60](https://github.com/EldarMister/edu/pull/60). Изменения складской схемы и порядок проверки существующих данных описаны в соответствующих PR.
+
 ## Меню → Техкарты
 
 | Экран | Poster | EDU | Расхождение | Файл в EDU | Приоритет | Статус |

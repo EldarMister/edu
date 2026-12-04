@@ -1,0 +1,70 @@
+{
+  "initial": [
+    false,
+    false
+  ],
+  "measures": [
+    {
+      "label": "poster",
+      "viewport": 1440,
+      "viewportHeight": 900,
+      "width": 258.07501220703125,
+      "height": 37,
+      "font": "14px",
+      "color": "rgb(51, 51, 51)",
+      "weight": "400",
+      "page": 1440
+    },
+    {
+      "label": "poster",
+      "viewport": 390,
+      "viewportHeight": 844,
+      "width": 209.10000610351562,
+      "height": 37,
+      "font": "14px",
+      "color": "rgb(51, 51, 51)",
+      "weight": "400",
+      "page": 980
+    },
+    {
+      "label": "edu",
+      "viewport": 1440,
+      "viewportHeight": 900,
+      "width": 293,
+      "height": 28,
+      "font": "14px",
+      "color": "rgb(15, 23, 42)",
+      "weight": "400",
+      "page": 1440
+    },
+    {
+      "label": "edu",
+      "viewport": 390,
+      "viewportHeight": 844,
+      "width": 302.3999938964844,
+      "height": 20,
+      "font": "14px",
+      "color": "rgb(15, 23, 42)",
+      "weight": "400",
+      "page": 390
+    }
+  ],
+  "fields": [
+    [
+      "Доставка",
+      "Работать с доставкой"
+    ],
+    [
+      "Доставка",
+      "Работать с доставкой",
+      "Адрес API",
+      "API-ключ",
+      "Создать API-ключ"
+    ]
+  ],
+  "writes": [],
+  "reload": [
+    false,
+    false
+  ]
+}
