@@ -195,6 +195,20 @@ test('PostgreSQL: positions determine employee access, support safe reassignment
         await assert.rejects(staff.create({ ...input(undefined), role: 'BAR' }, ownerActor), { status: 400 });
       });
 
+      await t.test('an employee with earned monthly salary is archived even before their first shift', async () => {
+        const employee = await staff.create(input(waiter.id), ownerActor);
+        const day = warehouseDay(new Date());
+        await db.employeeSalaryRate.update({
+          where: { cafeId_userId_effectiveDay: { cafeId: cafe.id, userId: employee.id, effectiveDay: day } },
+          data: { monthly: 3100 },
+        });
+        await staff.remove(employee.id, ownerActor);
+        assert.ok((await db.user.findUniqueOrThrow({ where: { id: employee.id } })).deletedAt);
+        const { staff: [archived] } = await payrollPeriodReport(db, cafe.id, day, day, employee.id);
+        assert.ok(archived.monthlyPay > 0);
+        assert.deepEqual([archived.shifts, archived.accrued, archived.paid], [0, 0, 0]);
+      });
+
       await t.test('removing staff with no orders retains closed shifts and payroll history', async () => {
         const employee = await staff.create(input(waiter.id), ownerActor);
         const month = currentPayrollMonth();
