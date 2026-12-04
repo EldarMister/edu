@@ -384,6 +384,8 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
   .poster-workspace .document-field-label { padding-top: 0; }
   .poster-workspace .input,
   .poster-workspace button.rounded-xl.border { min-height: 40px; height: 40px; }
+  .poster-workspace :is(.poster-form--ingredient, .poster-form--preparation, [data-catalogue-goods-form])
+    :is(input.input, select.input, button.rounded-xl.border) { min-height: 36px; height: 36px; }
   .poster-workspace .poster-form { padding: 0; }
   .poster-workspace .poster-recipe-panel { margin-left: -12px; margin-right: -12px; padding: 16px 12px; }
   .poster-workspace .editor-footer,

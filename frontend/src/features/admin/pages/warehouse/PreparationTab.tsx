@@ -306,9 +306,19 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
   function update(key: string, patch: Partial<RecipeDraft>) {
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   }
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSave || save.isPending || submitting.current || !editable) return;
+    if (save.isPending || submitting.current || !editable) return;
+    if (!canSave) {
+      const issues: string[] = [];
+      if (!name.trim()) issues.push('Поле «Название» обязательно для заполнения.');
+      if (!isPositive(outputQuantity)) issues.push('Убедитесь, что выход полуфабриката больше нуля.');
+      if (!issues.length) issues.push('Проверьте состав и количество ингредиентов.');
+      setError(issues.join(' '));
+      if (!name.trim()) (event.currentTarget.elements.namedItem('name') as HTMLInputElement).focus();
+      return;
+    }
+    if (!event.currentTarget.reportValidity()) return;
     submitting.current = true;
     setError('');
     try {
@@ -350,7 +360,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
   }
   return (
     <>
-      <form id={formId} className="poster-form poster-form--preparation" onSubmit={submit}>
+      <form id={formId} className="poster-form poster-form--preparation" onSubmit={submit} noValidate>
         <fieldset disabled={!editable || save.isPending} className="space-y-4">
           {!recipe.id && production && <DocumentField label="Тип">
             <Select ariaLabel="Тип продукции" value={kind} onChange={(value) => {
@@ -360,6 +370,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
           </DocumentField>}
           <DocumentField label="Название">
             <input
+              name="name"
               aria-label="Название"
               className="input w-full"
               value={name}
@@ -696,7 +707,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
               type="submit"
               form={formId}
               className="btn-primary btn-md"
-              disabled={!canSave || save.isPending}
+              disabled={save.isPending}
             >
               {save.isPending ? 'Сохранение…' : 'Сохранить'}
             </button>
