@@ -36,7 +36,7 @@ import {
   type UnitCode,
 } from './units';
 
-type IngredientRow = Ingredient & { supplierRecord?: { name: string } | null };
+type IngredientRow = Ingredient & { supplierRecord?: { name: string } | null; categoryRecord?: { number: number } | null };
 
 /**
  * Сырьё (ингредиенты). Всё в БД — в базовых единицах (g|ml|pcs); конвертация в
@@ -89,6 +89,7 @@ export class IngredientsService {
       id: i.id,
       name: i.name,
       kind: i.kind, category: i.category, categoryId: i.categoryId, supplier: i.supplierRecord?.name ?? i.supplier, supplierId: i.supplierId,
+      categoryNumber: i.categoryRecord?.number ?? null,
       purchaseUnits: purchaseUnitsFor(i),
       purchaseUnit: i.purchaseUnit, purchaseFactor: i.purchaseFactor == null ? null : Number(i.purchaseFactor),
       preparationMode: i.preparationMode,
@@ -176,8 +177,7 @@ export class IngredientsService {
         const receiptPrice = receiptPrices?.get(item.id);
         const retailPrice = retailPrices?.get(item.id);
         const knownStockValue = balance.knownStockValue.toNumber();
-        return { ...this.serialize({ ...item, ...balance }), categoryNumber: item.categoryRecord?.number ?? null,
-          recipeUnitCost, recipeTotalCost, knownRecipeTotalCost,
+        return { ...this.serialize({ ...item, ...balance }), recipeUnitCost, recipeTotalCost, knownRecipeTotalCost,
           stockValue: balance.stockValueKnown ? knownStockValue : null, knownStockValue,
           lastPurchasePrice: receiptPrice == null ? null : Number(receiptPrice.mul(toBase(1, normalizeUnit(item.displayUnit))).toDecimalPlaces(8)),
           retailValue: retailPrice == null || (item.isPrepared && item.preparationMode === 'virtual')
