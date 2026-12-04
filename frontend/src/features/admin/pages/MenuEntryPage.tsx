@@ -5,7 +5,6 @@ import { Link } from 'react-router-dom';
 import { Select } from '@/components/Select';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
-import { Toggle } from '@/components/Toggle';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { api, apiError } from '@/lib/api';
 import { money } from '@/lib/format';
@@ -404,7 +403,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       details.items.map((item) => [item.name, recipeQuantity(item.amount, unitLabel(item.amountUnit)),
         item.netWeightGrams != null ? recipeQuantity(item.netWeightGrams, 'г')
           : item.netAmount == null ? 'Не рассчитано' : recipeQuantity(item.netAmount, unitLabel(item.amountUnit)),
-        item.warehouseName ?? 'По цеху']), { title: 'Технология приготовления', text: previewMetadata.instructions ?? '' });
+        item.warehouseName ?? 'По цеху']), { title: 'Процесс приготовления', text: previewMetadata.instructions ?? '' });
     setError(printed ? '' : 'Разрешите открытие окна печати в браузере.');
   }
 
@@ -423,7 +422,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     <button type="button" className="btn-ghost btn-md px-2 text-primary" onClick={addVariant}>+ Добавить вариант</button>
   </div>;
 
-  const priceLabel = priceBasis && form.isWeighted ? 'Цена за ' + priceBasis : 'Цена продажи';
+  const priceLabel = priceBasis && form.isWeighted ? 'Цена за ' + priceBasis : 'Цена';
   const priceInput = <PriceInput label={priceLabel} value={form.price} disabled={!canEdit || busy}
     onChange={(price) => patch({ price })} />;
   const priceMetrics = ((!isGoods && activeVariants.length > 0) || canWarehouse && (canCosts || preview.data?.stockItem)) && <div className="min-w-0 space-y-3">
@@ -463,68 +462,76 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       </div>
     }>
       {!isGoods && canRecipe && <WorkspaceHeaderActions>
+        {!hasStockBinding && !dish?.isSet && <button type="button" className="workspace-tool" onClick={() => setBatchOpen(true)}
+          disabled={busy || preview.pending || !preview.data?.items.length}>
+          Рассчитать партию
+        </button>}
         <button type="button" className="workspace-tool" onClick={printRecipe}
           disabled={busy || preview.pending || !preview.data?.items.length}>
           <IconPrinter />Распечатать
         </button>
       </WorkspaceHeaderActions>}
-      <form id={formId} className={'min-w-0 space-y-5 pt-1 sm:space-y-6 sm:pt-2' + (isGoods ? ' max-w-6xl' : '')} noValidate
+      <form id={formId} className={'min-w-0 space-y-6 pt-1 sm:space-y-8 sm:pt-2' + (isGoods ? ' max-w-6xl' : '')} noValidate
         onSubmit={(event) => {
           if (event.target !== event.currentTarget) return;
           event.preventDefault();
           void save();
         }}>
         <fieldset ref={startRef} disabled={!canEdit || busy} aria-label="Основные параметры"
-          className="grid min-w-0 max-w-3xl scroll-mt-4 gap-3">
-          {/* Название и категория, цех и налог — две колонки одной ширины. */}
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2 sm:gap-x-5">
-            <Field label="Название" htmlFor={formId + '-name'}>
-              <input id={formId + '-name'} ref={nameRef} className="input" value={form.name} maxLength={120}
-                onChange={(event) => patch({ name: event.target.value })}
-                placeholder={isGoods ? 'Например, лимонад 0,5 л' : 'Например, капучино'} required />
-            </Field>
-            <Field label="Категория">
-              <div ref={categoryPickerRef}>
-                <Select searchable ariaLabel="Категория" placeholder="Выберите категорию" className="h-11 w-full"
-                  value={categoryFormOpen ? addCategoryOption.value : form.categoryId.startsWith('menu-root:') ? mainScreen.value : form.categoryId} disabled={!canEdit || busy || categorySaving}
-                  onChange={(value) => {
-                    if (value === addCategoryOption.value) setCategoryFormOpen(true);
-                    else {
-                      patch({ categoryId: value });
-                      if (categoryFormOpen) closeCategoryForm();
-                    }
-                  }}
-                  options={[mainScreen, ...menuCategoryOptions(categories), ...(canEdit ? [addCategoryOption] : [])]} />
-              </div>
-              {categoryFormOpen && <NewMenuCategoryFields disabled={busy || categorySaving} saving={categorySaving}
-                error={categoryError} onSave={addCategory} onCancel={closeCategoryForm} />}
-            </Field>
-            <Field label="Цех приготовления">
-              <Select ariaLabel="Цех приготовления" className="h-11 w-full" value={form.prepStation} disabled={!canEdit || busy}
-                onChange={(value) => patch({ prepStation: value })}
-                options={[{ value: '', label: 'По категории' }, ...routingOptions(stations, form.prepStation)]} />
-            </Field>
-            <Field label="Налог">
-              <MenuTaxSelect value={tax} onChange={setTax} inherit disabled={!canEdit || busy}
-                categoryTaxId={categories.find((category) => category.id === form.categoryId)?.taxId} />
-            </Field>
-          </div>
+          className="grid min-w-0 max-w-[40rem] scroll-mt-4 gap-4">
+          {/* Как в Poster: одна колонка, подпись слева. */}
+          <FormRow label="Название" htmlFor={formId + '-name'}>
+            <input id={formId + '-name'} ref={nameRef} className="input" value={form.name} maxLength={120}
+              onChange={(event) => patch({ name: event.target.value })}
+              placeholder={isGoods ? 'Например, лимонад 0,5 л' : 'Например, капучино'} required />
+          </FormRow>
+          <FormRow label="Категория">
+            <div ref={categoryPickerRef}>
+              <Select searchable ariaLabel="Категория" placeholder="Выберите категорию" className="h-11 w-full"
+                value={categoryFormOpen ? addCategoryOption.value : form.categoryId.startsWith('menu-root:') ? mainScreen.value : form.categoryId} disabled={!canEdit || busy || categorySaving}
+                onChange={(value) => {
+                  if (value === addCategoryOption.value) setCategoryFormOpen(true);
+                  else {
+                    patch({ categoryId: value });
+                    if (categoryFormOpen) closeCategoryForm();
+                  }
+                }}
+                options={[mainScreen, ...menuCategoryOptions(categories), ...(canEdit ? [addCategoryOption] : [])]} />
+            </div>
+            {categoryFormOpen && <NewMenuCategoryFields disabled={busy || categorySaving} saving={categorySaving}
+              error={categoryError} onSave={addCategory} onCancel={closeCategoryForm} />}
+          </FormRow>
+          <FormRow label="Цех приготовления">
+            <Select ariaLabel="Цех приготовления" className="h-11 w-full" value={form.prepStation} disabled={!canEdit || busy}
+              onChange={(value) => patch({ prepStation: value })}
+              options={[{ value: '', label: 'По категории' }, ...routingOptions(stations, form.prepStation)]} />
+            <p className="mt-1.5 text-[13px] leading-snug text-text-muted">
+              Выберите цех, чтобы печатать на него бегунки и правильно списывать ингредиенты с разных складов.
+            </p>
+          </FormRow>
+          <FormRow label="Налог">
+            <MenuTaxSelect value={tax} onChange={setTax} inherit disabled={!canEdit || busy}
+              categoryTaxId={categories.find((category) => category.id === form.categoryId)?.taxId} />
+          </FormRow>
           <FormRow label="Обложка">
             <MenuEntryPhoto name={form.name} imageUrl={form.imageUrl} loading={photoBusy} onBusy={setPhotoBusy}
-              onImage={(imageUrl) => patch({ imageUrl })}>
-              <div className="grid min-w-0 gap-2">
-                {(isGoods || dish || copy) && <label className="flex items-center justify-between gap-3 text-sm">
-                  Доступно для заказа
-                  <Toggle ariaLabel="Доступно для заказа" checked={form.isAvailable} onChange={(isAvailable) => patch({ isAvailable })} />
-                </label>}
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  {isGoods ? 'Весовой товар' : 'Весовое блюдо'}
-                  <Toggle ariaLabel={isGoods ? 'Весовой товар' : 'Весовое блюдо'} checked={form.isWeighted} onChange={(isWeighted) => patch({ isWeighted })}
-                    disabled={activeVariants.length > 0 || (isGoods && withVariants) || weightedLocked} />
-                </label>
-              </div>
-            </MenuEntryPhoto>
-            {form.isWeighted && <div className="mt-2 grid gap-3 border-l-2 border-border pl-3 min-[430px]:grid-cols-2">
+              onImage={(imageUrl) => patch({ imageUrl })} />
+          </FormRow>
+          <FormRow label="Опции">
+            <div className="grid justify-items-start gap-2 text-sm sm:pt-2.5">
+              {(isGoods || dish || copy) && <label className="flex items-center gap-2">
+                <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.isAvailable}
+                  onChange={(event) => patch({ isAvailable: event.target.checked })} />
+                Доступно для заказа
+              </label>}
+              <label className="flex items-center gap-2 has-[:disabled]:text-text-muted">
+                <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.isWeighted}
+                  onChange={(event) => patch({ isWeighted: event.target.checked })}
+                  disabled={activeVariants.length > 0 || (isGoods && withVariants) || weightedLocked} />
+                {isGoods ? 'Весовой товар' : 'Весовая техкарта'}
+              </label>
+            </div>
+            {form.isWeighted && <div className="mt-3 grid gap-3 border-l-2 border-border pl-3 min-[430px]:grid-cols-2">
               <Field label="Мера весовой позиции">
                 <Select ariaLabel="Мера весовой позиции" className="h-11 w-full" value={form.weightedMeasure}
                   disabled={!canEdit || busy || (!!dish && isGoods)}
@@ -541,7 +548,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
         </fieldset>
 
         <fieldset disabled={busy || (isGoods && !canEdit)} aria-label={isGoods ? 'Цена и варианты' : 'Цена и себестоимость'}
-          className={'min-w-0 max-w-3xl' + (isGoods ? ' border-t border-border pt-4' : '')}>
+          className="min-w-0 max-w-3xl">
           {isGoods ? <FormRow label="Цена товара">
             <div role="group" aria-label="Формат товара" className="divide-y divide-border rounded-xl border border-border">
               <div className={!withVariants ? 'bg-background/50' : undefined}>
@@ -582,11 +589,40 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           </FormRow>}
         </fieldset>
 
+        <fieldset disabled={!canEdit || busy} className="min-w-0">
+          <details className="recipe-more max-w-[40rem]">
+            <summary>Дополнительно</summary>
+            <div className="mt-4 grid gap-4">
+              <FormRow label="Описание" htmlFor={formId + '-description'}>
+                <textarea id={formId + '-description'} className="input min-h-20 py-2" value={form.description} maxLength={300}
+                  onChange={(event) => patch({ description: event.target.value })} />
+              </FormRow>
+              <FormRow label="Название для озвучки" htmlFor={formId + '-voice-name'}>
+                <input id={formId + '-voice-name'} className="input" value={form.voiceName} maxLength={120}
+                  placeholder="Как произносить вслух" onChange={(event) => patch({ voiceName: event.target.value })} />
+              </FormRow>
+              {!isGoods && canRecipe && !dish?.isSet && <>
+                <FormRow label="Процесс приготовления" htmlFor={formId + '-instructions'}>
+                  <textarea id={formId + '-instructions'} className="input min-h-24 py-2" value={metadata.instructions ?? ''} maxLength={12_000}
+                    onChange={(event) => setMetadata((current) => ({ ...current, instructions: event.target.value }))} />
+                </FormRow>
+                {!hasStockBinding && !ownRecipe && rows.length === 0 && <div className="text-sm">{outputDetails}</div>}
+                {!hasStockBinding && <FormRow label="Нормы рецепта">
+                  <button type="button" className="btn-secondary btn-md" onClick={() => setBasisOpen(true)}>Ввести нормы на партию</button>
+                </FormRow>}
+              </>}
+              {canBindProducedStock && !hasStockBinding && !activeVariants.some((variant) => variant.ownRecipe) &&
+                <ProducedStockField items={stock ?? []} value={producedStockId}
+                onChange={setProducedStockId} savedStockId={savedStockId} canProduce={can('actions.warehouseProduce')} />}
+            </div>
+          </details>
+        </fieldset>
         {!isGoods && canRecipe && <fieldset ref={recipeRef} aria-label="Состав техкарты" disabled={busy}
-          className="min-w-0 scroll-mt-4 space-y-3">
-          {!!initial?.recipe.components?.length && <section className="space-y-2 rounded-xl border border-border p-4">
-            <h3 className="font-semibold">Состав сета</h3>
-            <ul className="divide-y divide-border text-sm">
+          className="min-w-0 scroll-mt-4 space-y-6">
+          {!!initial?.recipe.components?.length && <section>
+            <h3 className="recipe-section-title">Состав сета</h3>
+            <p className="recipe-section-subtitle">Позиции меню, которые входят в сет</p>
+            <ul className="recipe-panel recipe-panel-divided text-[13px]">
               {initial.recipe.components.map((component) => <li key={`${component.dishId}:${component.variantId ?? ''}`} className="py-2">
                 {component.dishName} × {component.quantity}
               </li>)}
@@ -599,11 +635,9 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
               .map((variant) => ({ id: variant.id ?? variant.key, name: variant.name }))}
             preview={preview} previewVariant={ownRecipe ? undefined : costVariant?.key} inputPortions={previewPortions}
             outputDetails={previewRows.length ? outputDetails : undefined} showBatchPreview={false} batchAction={<>
-              {ownRecipe && canEdit && costVariant && <button type="button" className="btn-ghost btn-md text-primary"
+              {ownRecipe && canEdit && costVariant && <button type="button" className="recipe-link min-h-9"
                 onClick={() => setVariantEditor(costVariant)}>Изменить состав варианта</button>}
-              {!!previewRows.length && <button type="button" className="btn-ghost btn-md text-primary"
-                disabled={busy || !preview.data?.items.length || preview.pending} onClick={() => setBatchOpen(true)}>Рассчитать партию</button>}
-              {!ownRecipe && inputPortions > 1 && <button type="button" className="btn-ghost btn-md text-primary"
+              {!ownRecipe && inputPortions > 1 && <button type="button" className="recipe-link min-h-9"
                 onClick={() => changeInputPortions(1)}>Показать на одну порцию</button>}
             </>} />}
           {canBindProducedStock && hasStockBinding && <fieldset disabled={!canEdit}>
@@ -611,66 +645,40 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
               onChange={setProducedStockId} savedStockId={savedStockId} canProduce={can('actions.warehouseProduce')} />
           </fieldset>}
         </fieldset>}
-        {!isGoods && !form.isWeighted && !dish?.isSet && <fieldset aria-label="Варианты порций" disabled={!canEdit || busy}
-          className="min-w-0 space-y-2 border-t border-border pt-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-base font-semibold">Варианты порций</h2>
-            <button type="button" className="btn-ghost btn-md text-primary" onClick={() => setVariantEditor(newVariant())}>+ Добавить вариант</button>
+        {!isGoods && !form.isWeighted && !dish?.isSet && <fieldset aria-label="Варианты порций" disabled={!canEdit || busy} className="min-w-0">
+          <h2 className="recipe-section-title">Варианты порций</h2>
+          <p className="recipe-section-subtitle">Размеры порции со своей ценой; свой состав задаётся в варианте</p>
+          <div className="recipe-panel">
+            {activeVariants.length > 0 && <ul className="recipe-panel-divided">
+              {activeVariants.map((variant, index) => <li key={variant.key} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1.5 text-[13px]"
+                draggable={canEdit && !busy} onDragStart={() => { draggedVariant.current = index; }}
+                onDragEnd={() => { draggedVariant.current = null; }} onDragOver={(event) => event.preventDefault()}
+                onDrop={() => {
+                  if (draggedVariant.current !== null) moveVariant(draggedVariant.current, index);
+                  draggedVariant.current = null;
+                }}>
+                <button type="button" className="min-h-8 grow basis-40 break-words text-left enabled:hover:text-primary"
+                  title="Изменить вариант" onClick={() => setVariantEditor({ ...variant })}>{variant.name || `Вариант ${index + 1}`}</button>
+                <span className="text-text-muted">{variant.ownRecipe ? 'Своя техкарта' : 'Общий состав'}</span>
+                <span className="w-24 text-right text-[15px] tabular-nums">{salePrice(variant.price) == null ? '—' : money(variant.price)}</span>
+                <div className="flex items-center">
+                  <button type="button" className="inline-grid h-8 w-7 place-items-center text-text-muted enabled:hover:text-primary disabled:opacity-30" aria-label={`Поднять ${variant.name}`} title="Выше"
+                    disabled={index === 0} onClick={() => moveVariant(index, index - 1)}>↑</button>
+                  <button type="button" className="inline-grid h-8 w-7 place-items-center text-text-muted enabled:hover:text-primary disabled:opacity-30" aria-label={`Опустить ${variant.name}`} title="Ниже"
+                    disabled={index === activeVariants.length - 1} onClick={() => moveVariant(index, index + 1)}>↓</button>
+                  <button type="button" className="recipe-remove" aria-label={`Удалить ${variant.name}`} title="Удалить вариант"
+                    onClick={() => setVariants((current) => current.filter(({ key }) => key !== variant.key))}>×</button>
+                </div>
+              </li>)}
+            </ul>}
+            <button type="button" className="recipe-link inline-flex min-h-9 items-center gap-1" onClick={() => setVariantEditor(newVariant())}>
+              <span aria-hidden="true">+</span> Добавить вариант
+            </button>
           </div>
-          {activeVariants.length > 0 && <ul className="divide-y divide-border">
-            {activeVariants.map((variant, index) => <li key={variant.key} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2"
-              draggable={canEdit && !busy} onDragStart={() => { draggedVariant.current = index; }}
-              onDragEnd={() => { draggedVariant.current = null; }} onDragOver={(event) => event.preventDefault()}
-              onDrop={() => {
-                if (draggedVariant.current !== null) moveVariant(draggedVariant.current, index);
-                draggedVariant.current = null;
-              }}>
-              <span className="grow break-words text-sm font-medium">{variant.name || `Вариант ${index + 1}`}</span>
-              <span className="text-xs text-text-muted">{variant.ownRecipe ? 'Своя техкарта' : 'Общий состав'}</span>
-              <span className="text-sm tabular-nums">{salePrice(variant.price) == null ? 'Цена не указана' : money(variant.price)}</span>
-              <div className="flex flex-wrap items-center gap-1">
-                <button type="button" className="btn-ghost h-8 px-2" aria-label={`Поднять ${variant.name}`}
-                  disabled={index === 0} onClick={() => moveVariant(index, index - 1)}>↑</button>
-                <button type="button" className="btn-ghost h-8 px-2" aria-label={`Опустить ${variant.name}`}
-                  disabled={index === activeVariants.length - 1} onClick={() => moveVariant(index, index + 1)}>↓</button>
-                <button type="button" className="btn-ghost h-8 px-2 text-primary" onClick={() => setVariantEditor({ ...variant })}>Изменить</button>
-                <button type="button" className="btn-ghost h-8 px-2 text-danger"
-                  onClick={() => setVariants((current) => current.filter(({ key }) => key !== variant.key))}>Удалить</button>
-              </div>
-            </li>)}
-          </ul>}
         </fieldset>}
-        {!isGoods && canRecipe && <fieldset disabled={!canEdit || busy} className="min-w-0 border-t border-border pt-4">
+        {!isGoods && canRecipe && <fieldset disabled={!canEdit || busy} className="min-w-0">
           <ModifierDraftFields value={modifiers} onChange={setModifiers} recipeIngredientIds={[...recipeIngredientIds]} />
         </fieldset>}
-        <fieldset disabled={!canEdit || busy} className="min-w-0 space-y-3 border-t border-border pt-4">
-          <details className="max-w-3xl">
-            <summary className="w-fit cursor-pointer text-sm font-semibold text-primary">Дополнительно</summary>
-            <div className="mt-3 grid gap-3">
-              <FormRow label="Описание" htmlFor={formId + '-description'}>
-                <textarea id={formId + '-description'} className="input min-h-20 py-2" value={form.description} maxLength={300}
-                  onChange={(event) => patch({ description: event.target.value })} />
-              </FormRow>
-              <FormRow label="Название для озвучки" htmlFor={formId + '-voice-name'}>
-                <input id={formId + '-voice-name'} className="input" value={form.voiceName} maxLength={120}
-                  placeholder="Как произносить вслух" onChange={(event) => patch({ voiceName: event.target.value })} />
-              </FormRow>
-              {!isGoods && canRecipe && !dish?.isSet && <>
-                <FormRow label="Технология приготовления" htmlFor={formId + '-instructions'}>
-                  <textarea id={formId + '-instructions'} className="input min-h-24 py-2" value={metadata.instructions ?? ''} maxLength={12_000}
-                    onChange={(event) => setMetadata((current) => ({ ...current, instructions: event.target.value }))} />
-                </FormRow>
-                {!hasStockBinding && !ownRecipe && rows.length === 0 && outputDetails}
-                {!hasStockBinding && <FormRow label="Нормы рецепта">
-                  <button type="button" className="btn-secondary btn-md" onClick={() => setBasisOpen(true)}>Ввести нормы на партию</button>
-                </FormRow>}
-              </>}
-              {canBindProducedStock && !hasStockBinding && !activeVariants.some((variant) => variant.ownRecipe) &&
-                <ProducedStockField items={stock ?? []} value={producedStockId}
-                onChange={setProducedStockId} savedStockId={savedStockId} canProduce={can('actions.warehouseProduce')} />}
-            </div>
-          </details>
-        </fieldset>
       </form>
       {batchOpen && createPortal(<Modal open manageFocus title="Расчёт партии" onClose={() => setBatchOpen(false)} panelClassName="max-w-xl">
         <RecipeBatchPanel preview={preview.data} pending={preview.pending} input={preview.input} showCosts={canCosts} />
@@ -790,7 +798,7 @@ function RecipeVariantDialog({ initial, editing, allowOwnRecipe, allowCreateIngr
               ...current, metadata: { ...current.metadata, outputQuantity, outputUnit },
             }))} /> : undefined} />
         <label className="grid gap-1.5 text-sm font-medium text-text-secondary">
-          Технология приготовления варианта
+          Процесс приготовления варианта
           <textarea className="input min-h-20 py-2" maxLength={12000} value={recipe.metadata.instructions ?? ''}
             onChange={(event) => {
               const instructions = event.target.value;
@@ -817,21 +825,21 @@ function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onC
   const amount = Number(input.trim().replace(',', '.'));
   const valid = Number.isFinite(amount) && amount >= 0.001;
   const close = () => setOpen(false);
+  const approximate = !output && preview?.approximateOutput;
+  const value = output ? recipeQuantity(output.amount, normalizeUnitLabel(output.unit))
+    : approximate ? '≈ ' + recipeQuantity(approximate.amount, normalizeUnitLabel(approximate.unit))
+    : pending ? 'Расчёт…' : '—';
 
   return <>
-    <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-      <span>Выход порции <strong className="tabular-nums">{output
-        ? recipeQuantity(output.amount, normalizeUnitLabel(output.unit))
-        : preview?.approximateOutput ? '≈ ' + recipeQuantity(preview.approximateOutput.amount, normalizeUnitLabel(preview.approximateOutput.unit))
-        : pending ? 'Расчёт…' : 'Не рассчитан'}</strong></span>
-      {!output && preview?.approximateOutput && <span className="text-xs text-text-muted">1 мл считается как 1 г — уточните выход для точности</span>}
-      {manual && <span className="text-xs text-text-muted">Указан вручную{calculated &&
-        ` · По составу ${recipeQuantity(calculated.amount, unitLabel(calculated.unit))}`}</span>}
-      {editable && <button type="button" className="text-sm text-primary hover:underline" onClick={() => {
-        setInput(output ? String(output.amount) : '');
-        setUnit(normalizeUnitLabel(output?.unit ?? calculated?.unit ?? 'г'));
-        setOpen(true);
-      }}>Уточнить выход</button>}
+    <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
+      Выход:
+      {editable ? <button type="button" className="tabular-nums underline decoration-dotted decoration-1 underline-offset-4 hover:text-primary"
+        title="Уточнить выход" aria-label={'Выход ' + value + '. Уточнить выход'} onClick={() => {
+          setInput(output ? String(output.amount) : '');
+          setUnit(normalizeUnitLabel(output?.unit ?? calculated?.unit ?? 'г'));
+          setOpen(true);
+        }}>{value}</button> : <span className="tabular-nums">{value}</span>}
+      {manual && <span className="text-xs font-normal text-text-muted">вручную</span>}
     </span>
     {open && createPortal(<Modal open manageFocus title="Выход порции" onClose={close} footer={
       <div className="flex flex-wrap justify-end gap-2">
@@ -845,6 +853,7 @@ function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onC
         <Select ariaLabel="Ед. измерения выхода" value={unit} onChange={setUnit} options={unitLabelOptions(unit)} />
       </div>
       {calculated && <p className="mt-2 text-sm text-text-muted">По составу {recipeQuantity(calculated.amount, unitLabel(calculated.unit))}</p>}
+      {approximate && <p className="mt-2 text-sm text-text-muted">Сейчас 1 мл считается как 1 г — укажите фактический выход для точности.</p>}
     </Modal>, document.body)}
   </>;
 }

@@ -1,13 +1,9 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Modal } from '@/components/Modal';
-import { Select } from '@/components/Select';
-import { api } from '@/lib/api';
-import { financeDateTime } from '../finance/finance-format';
+import { api, apiError } from '@/lib/api';
 import { PROCESSING_METHODS, type ProcessingBasis, type ProcessingMethod, type ProcessingStage } from './api';
 import { recipeQuantity } from './recipe-draft-values';
 import { normalizeUnitLabel, type UnitCode } from './units';
-import { QueryState } from './WarehouseUi';
 
 interface HistoricalIngredient {
   ingredientId: string;
@@ -55,39 +51,81 @@ function amountLabel(amount: number | null, unit: string | null) {
   return amount == null ? '—' : recipeQuantity(amount, unit ? normalizeUnitLabel(unit) : 'баз. ед.');
 }
 
-export function RecipeHistoryDrawer({ dishId, name, isSet, onClose }: { dishId: string; name: string; isSet: boolean; onClose: () => void }) {
-  const [selectedId, setSelectedId] = useState('');
+/** Poster-style date of a recalculation: «28 ноября, 23:24», with the year when it is not this year. */
+function recalculatedAt(value: string) {
+  const date = new Date(value);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', ...(!sameYear && { year: 'numeric' }) })
+    + ', ' + date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+}
+
+export type HistoryRow = { key: string; name: string; gross: string; net: string };
+
+/** Ingredient, gross and net: the composition of one version, as in Poster's history rows. */
+export function HistoryCompositionTable({ rows }: { rows: HistoryRow[] }) {
+  if (!rows.length) return <p className="px-9 py-3 text-sm text-text-muted">Состав в этой версии не задан.</p>;
+  return <table className="poster-table poster-catalogue-detail-table w-full min-w-[480px]">
+    <thead><tr><th scope="col">Ингредиент</th><th scope="col" className="w-32 text-right">Брутто</th><th scope="col" className="w-32 text-right">Нетто</th></tr></thead>
+    <tbody>{rows.map((row) => <tr key={row.key}>
+      <td>{row.name}</td>
+      <td className="whitespace-nowrap text-right tabular-nums">{row.gross}</td>
+      <td className="whitespace-nowrap text-right tabular-nums">{row.net}</td>
+    </tr>)}</tbody>
+  </table>;
+}
+
+function simpleRevision(revision: RecipeRevision) {
+  return !revision.stockItem && !revision.variants.some(({ stockItem, ownRecipe }) => stockItem || ownRecipe)
+    && !revision.items.some(({ variantId }) => variantId) && !revision.components?.length && !revision.modifierGroups.length;
+}
+
+function revisionRows(revision: RecipeRevision): HistoryRow[] {
+  return revision.items.map((item) => ({
+    key: item.ingredientId, name: itemName(item), gross: amountLabel(item.amount, item.unit),
+    net: item.measuredNetWeightGrams != null ? recipeQuantity(item.measuredNetWeightGrams, 'г') : amountLabel(item.netAmount, item.unit),
+  }));
+}
+
+/**
+ * Recalculation history under a tech card's composition, as in Poster: «Пересчитано с …» opens the current composition,
+ * every older version is «Пересчитано по …» (the moment it was replaced), with the employee who saved it.
+ */
+export function RecipeHistoryList({ dishId, isSet, current }: { dishId: string; isSet: boolean; current: ReactNode }) {
+  const [open, setOpen] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ['admin', 'warehouse', 'recipe-history', dishId],
     queryFn: async () => (await api.get<RecipeRevision[]>(`/admin/warehouse/dishes/${encodeURIComponent(dishId)}/recipe-revisions`, {
       params: { view: 'composition' },
     })).data,
   });
-  const selected = query.data?.find(({ id }) => id === selectedId) ?? query.data?.[0];
-  return <Modal open title="История состава" onClose={onClose} panelClassName="max-w-3xl" manageFocus>
-    <div className="space-y-4 py-1">
-      <p className="text-sm font-medium text-text-secondary">{name}</p>
-      <QueryState pending={query.isPending} error={query.error}>
-        {selected ? <>
-          <Select ariaLabel="Версия состава" value={selected.id} onChange={setSelectedId} className="w-full sm:max-w-sm"
-            options={(query.data ?? []).map((row) => ({ value: row.id, label: `Версия ${row.version} · ${financeDateTime(row.replacedAt)}` }))} />
-          <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-            {selected.savedAt && <HistoryField label="Сохранена">
-              <time dateTime={selected.savedAt}>{financeDateTime(selected.savedAt)}</time>
-              {selected.savedBy && <span className="block break-words">{selected.savedBy}</span>}
-            </HistoryField>}
-            <HistoryField label="Заменена">
-              <time dateTime={selected.replacedAt}>{financeDateTime(selected.replacedAt)}</time>
-              <span className="block break-words">{selected.replacedBy ?? 'Автор не записан'}</span>
-            </HistoryField>
-            {selected.output && <HistoryField label="Выход">{recipeQuantity(selected.output.amount, selected.output.unit ? normalizeUnitLabel(selected.output.unit) : '')}</HistoryField>}
-          </dl>
-          <RevisionComposition revision={selected} isSet={isSet} />
-        </> : <p className="py-4 text-sm text-text-muted">Сохранённых версий пока нет.</p>}
-      </QueryState>
-      {query.isError && <button type="button" className="btn-secondary btn-md" onClick={() => void query.refetch()}>Повторить загрузку</button>}
-    </div>
-  </Modal>;
+  if (query.isPending) return <p className="mt-3 text-sm text-text-muted">Загрузка истории…</p>;
+  if (query.isError) return <p role="alert" className="mt-3 text-sm text-danger">{apiError(query.error)}{' '}
+    <button type="button" className="underline" onClick={() => void query.refetch()}>Повторить</button></p>;
+  const [latest] = query.data;
+  if (!latest) return null;
+  const rows = [
+    { key: 'current', label: 'Пересчитано с', at: latest.replacedAt, by: latest.replacedBy, content: current },
+    ...query.data.map((revision) => ({ key: revision.id, label: 'Пересчитано по', at: revision.replacedAt, by: revision.savedBy,
+      content: simpleRevision(revision) ? <HistoryCompositionTable rows={revisionRows(revision)} />
+        : <div className="p-4"><RevisionComposition revision={revision} isSet={isSet} /></div> })),
+  ];
+  return <div className="poster-recipe-history">
+    {rows.map((row) => {
+      const expanded = open === row.key;
+      const panelId = `recipe-history-${dishId}-${row.key}`;
+      return <div key={row.key}>
+        <button type="button" className="poster-recipe-history-toggle" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+          onClick={() => setOpen(expanded ? null : row.key)}>
+          <span className="grow">{row.label} <strong><time dateTime={row.at}>{recalculatedAt(row.at)}</time></strong></span>
+          <span>Сотрудник: <strong>{row.by ?? 'не записан'}</strong></span>
+          <svg aria-hidden="true" viewBox="0 0 16 16" className={'h-4 w-4 shrink-0 transition-transform' + (expanded ? ' rotate-180' : '')}>
+            <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        {expanded && <div id={panelId} className="poster-recipe-history-panel overflow-x-auto">{row.content}</div>}
+      </div>;
+    })}
+  </div>;
 }
 
 function HistoryField({ label, children }: { label: string; children: React.ReactNode }) {
@@ -145,7 +183,7 @@ function RevisionComposition({ revision, isSet }: { revision: RecipeRevision; is
 
 function PreparationInstructions({ instructions }: { instructions: string }) {
   return <details className="rounded-lg border border-border p-3">
-    <summary className="cursor-pointer font-medium">Технология приготовления</summary>
+    <summary className="cursor-pointer font-medium">Процесс приготовления</summary>
     <p className="mt-2 whitespace-pre-wrap break-words">{instructions}</p>
   </details>;
 }

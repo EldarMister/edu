@@ -273,101 +273,99 @@ export function ModifierDraftFields({
     setEditedOption(null);
   }
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-lg font-semibold">Модификаторы</h3>
-          <p className="mt-1 text-sm text-text-muted">Добавки и исключения для заказа.</p>
-        </div>
-        <button type="button" className="btn-secondary btn-md" disabled={value.groups.length >= 30}
+    <section>
+      <h3 className="recipe-section-title">Модификаторы</h3>
+      <p className="recipe-section-subtitle">Добавки, замены и исключения, которые выбирают при заказе</p>
+      <div className="recipe-panel space-y-2 py-3">
+        {value.groups.map((item, index) => (
+          <div key={item.id ?? index} className="space-y-3 rounded-lg bg-white p-3 sm:p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h4 className="break-words font-semibold text-text-primary">{item.name}</h4>
+                <p className="text-xs text-text-muted">{selectionLabel(item)}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" className="btn-ghost btn-md"
+                  aria-label={`Настроить набор «${item.name}»`}
+                  onClick={(event) => {
+                    dialogTrigger.current = event.currentTarget;
+                    setEditedGroup({ index });
+                  }}>
+                  Настроить
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost btn-md text-danger"
+                  aria-label={`Удалить набор «${item.name}»`}
+                  onClick={() =>
+                    onChange({
+                      ...value,
+                      groups: value.groups.filter((_, i) => i !== index),
+                    })
+                  }
+                >
+                  Удалить набор
+                </button>
+              </div>
+            </div>
+            {item.options.length > 0 && <ul className="divide-y divide-border border-t border-border">
+              {item.options.map((entry, optionIndex) => {
+                const ingredient = entry.ingredientId ? ingredientsById.get(entry.ingredientId) : undefined;
+                const replaces = entry.replacesIngredientId ? ingredientsById.get(entry.replacesIngredientId)?.name : undefined;
+                const label = entry.name || 'Модификатор ' + (optionIndex + 1);
+                const amount = entry.ingredientId ? recipeQuantity(entry.amount ?? 1, normalizeUnitLabel(entry.unit ?? ingredient?.displayUnit)) : null;
+                return <li key={entry.id ?? optionIndex} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+                  <div className="min-w-0 grow">
+                    <span className="block break-words text-sm font-medium">{label}</span>
+                    {amount && <p className="break-words text-xs text-text-muted">
+                      {entry.replacesIngredientId && ('Замена: ' + (replaces ?? 'Недоступная позиция') + ' → ')}
+                      {ingredient?.name ?? 'Недоступная позиция'} · {amount}
+                    </p>}
+                  </div>
+                  <span className="text-sm text-text-secondary">{entry.price > 0 ? '+' + money(entry.price) : 'Без доплаты'}</span>
+                  <div className="flex gap-1">
+                    <button type="button" className="btn-ghost h-8 px-2 text-primary"
+                      aria-label={'Изменить модификатор «' + label + '»'}
+                      onClick={() => setEditedOption({ groupIndex: index, optionIndex })}>Изменить</button>
+                    <button type="button" className="btn-ghost h-8 px-2 text-danger"
+                      aria-label={'Удалить модификатор «' + label + '»'}
+                      onClick={() => group(index, { options: item.options.filter((_, i) => i !== optionIndex) })}>×</button>
+                  </div>
+                </li>;
+              })}
+            </ul>}
+            <button type="button" className="recipe-link inline-flex min-h-8 items-center gap-1" disabled={item.options.length >= 100}
+              onClick={() => setEditedOption({ groupIndex: index })}><span aria-hidden="true">+</span> Добавить модификатор</button>
+          </div>
+        ))}
+        <button type="button" className="recipe-link inline-flex min-h-9 items-center gap-1" disabled={value.groups.length >= 30}
           onClick={(event) => {
             dialogTrigger.current = event.currentTarget;
             setEditedGroup('new');
           }}>
-          + Добавить набор
+          <span aria-hidden="true">+</span> Добавить набор модификаторов…
         </button>
-      </div>
-      {value.groups.map((item, index) => (
-        <div key={item.id ?? index} className="space-y-3 rounded-xl border border-border bg-background/40 p-3 sm:p-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h4 className="break-words font-semibold text-text-primary">{item.name}</h4>
-              <p className="text-xs text-text-muted">{selectionLabel(item)}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn-ghost btn-md"
-                aria-label={`Настроить набор «${item.name}»`}
-                onClick={(event) => {
-                  dialogTrigger.current = event.currentTarget;
-                  setEditedGroup({ index });
-                }}>
-                Настроить
-              </button>
-              <button
-                type="button"
-                className="btn-ghost btn-md text-danger"
-                aria-label={`Удалить набор «${item.name}»`}
-                onClick={() =>
-                  onChange({
-                    ...value,
-                    groups: value.groups.filter((_, i) => i !== index),
-                  })
-                }
-              >
-                Удалить набор
-              </button>
-            </div>
-          </div>
-          {item.options.length > 0 && <ul className="divide-y divide-border border-t border-border">
-            {item.options.map((entry, optionIndex) => {
-              const ingredient = entry.ingredientId ? ingredientsById.get(entry.ingredientId) : undefined;
-              const replaces = entry.replacesIngredientId ? ingredientsById.get(entry.replacesIngredientId)?.name : undefined;
-              const label = entry.name || 'Модификатор ' + (optionIndex + 1);
-              const amount = entry.ingredientId ? recipeQuantity(entry.amount ?? 1, normalizeUnitLabel(entry.unit ?? ingredient?.displayUnit)) : null;
-              return <li key={entry.id ?? optionIndex} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
-                <div className="min-w-0 grow">
-                  <span className="block break-words text-sm font-medium">{label}</span>
-                  {amount && <p className="break-words text-xs text-text-muted">
-                    {entry.replacesIngredientId && ('Замена: ' + (replaces ?? 'Недоступная позиция') + ' → ')}
-                    {ingredient?.name ?? 'Недоступная позиция'} · {amount}
-                  </p>}
-                </div>
-                <span className="text-sm text-text-secondary">{entry.price > 0 ? '+' + money(entry.price) : 'Без доплаты'}</span>
-                <div className="flex gap-1">
-                  <button type="button" className="btn-ghost h-8 px-2 text-primary"
-                    aria-label={'Изменить модификатор «' + label + '»'}
-                    onClick={() => setEditedOption({ groupIndex: index, optionIndex })}>Изменить</button>
-                  <button type="button" className="btn-ghost h-8 px-2 text-danger"
-                    aria-label={'Удалить модификатор «' + label + '»'}
-                    onClick={() => group(index, { options: item.options.filter((_, i) => i !== optionIndex) })}>×</button>
-                </div>
-              </li>;
-            })}
-          </ul>}
-          <button type="button" className="btn-ghost btn-md text-primary" disabled={item.options.length >= 100}
-            onClick={() => setEditedOption({ groupIndex: index })}>+ Добавить модификатор</button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]">
+          <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={value.allowIngredientExclusions}
+            onChange={(event) =>
+              onChange({
+                ...value,
+                allowIngredientExclusions: event.target.checked,
+                excludableIngredientIds: event.target.checked ? value.excludableIngredientIds ?? [] : value.excludableIngredientIds,
+              })
+            }
+          />
+          Разрешить убрать ингредиент из порции
+          </label>
+          {value.allowIngredientExclusions && <button type="button" className="recipe-link min-h-8"
+            disabled={!recipeIds.length || ingredientsQuery.isPending}
+            onClick={(event) => { dialogTrigger.current = event.currentTarget; setEditingExclusions(true); }}>
+            Выбрать ингредиенты · {eligible.length}
+          </button>}
         </div>
-      ))}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-        <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={value.allowIngredientExclusions}
-          onChange={(event) =>
-            onChange({
-              ...value,
-              allowIngredientExclusions: event.target.checked,
-              excludableIngredientIds: event.target.checked ? value.excludableIngredientIds ?? [] : value.excludableIngredientIds,
-            })
-          }
-        />
-        Разрешить убрать ингредиент из порции
-        </label>
-        {value.allowIngredientExclusions && <button type="button" className="btn-ghost btn-md text-primary"
-          disabled={!recipeIds.length || ingredientsQuery.isPending}
-          onClick={(event) => { dialogTrigger.current = event.currentTarget; setEditingExclusions(true); }}>
-          Выбрать ингредиенты · {eligible.length}
-        </button>}
       </div>
       {editedGroup && createPortal(
         <ModifierGroupDialog group={editedGroup === 'new' ? undefined : value.groups[editedGroup.index]}

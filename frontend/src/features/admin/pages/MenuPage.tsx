@@ -75,6 +75,15 @@ const recipeColumnLabels = {
 type RecipeColumn = keyof typeof recipeColumnLabels;
 const recipeColumnOrder = Object.keys(recipeColumnLabels) as RecipeColumn[];
 const recipeCostColumns = new Set<RecipeColumn>(['foodCost', 'markupPercent', 'foodCostPercent']);
+/** Shown until the user picks columns: the same set as Poster (tax and food cost % stay available in «Столбцы»). */
+const recipePosterColumns = new Set<RecipeColumn>(['name', 'category', 'output', 'foodCost', 'price', 'markupPercent']);
+
+/** Poster-like tile for an entry without a photo: initials of the first words, or the first two letters. */
+export function nameInitials(name: string) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? words.slice(0, 3).map((word) => word[0]).join('') : (words[0] ?? '').slice(0, 2);
+  return letters.toLocaleUpperCase('ru-RU');
+}
 
 function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const t = useT();
@@ -113,7 +122,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const showRecipeCosts = !isGoods && can('sections.warehouse') && can('actions.warehouseCosts');
   const recipeDefaults = recipeColumnOrder.filter((column) =>
     (column !== 'tax' || displayTax) && (showRecipeCosts || !recipeCostColumns.has(column)));
-  const recipeColumns = visibleWarehouseColumns(recipeColumnPreference, recipeDefaults);
+  const recipeReset = recipeDefaults.filter((column) => recipePosterColumns.has(column));
+  const recipeColumns = visibleWarehouseColumns(recipeColumnPreference, recipeReset, recipeDefaults);
   const recipeDataColumns = recipeColumns.slice(1);
   const filtered = Object.entries(filters).some(([key, value]) => !['nameSort', 'taxSort', 'recipePage'].includes(key) && value);
   function clearFilters() {
@@ -283,9 +293,10 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
         </WorkspaceHeaderActions>
       )}
       {!isGoods && recipeColumnsOpen && <WarehouseColumnSettings anchor={recipeColumnsOpen} columns={recipeColumns} defaults={recipeDefaults}
+        resetColumns={recipeReset}
         label={(column) => recipeColumnLabels[column]} onClose={() => setRecipeColumnsOpen(null)}
         onChange={(selected, reset) => {
-          saveRecipeColumnPreference(reset && selected.join(',') === recipeDefaults.join(',') ? '' : selected.join(','));
+          saveRecipeColumnPreference(reset && selected.join(',') === recipeReset.join(',') ? '' : selected.join(','));
         }} />}
       {categoriesQ.isError && (
         <ListLoadError
@@ -339,14 +350,13 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                         openEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id })
                       }
                     >
-                      <span className="h-9 w-12 shrink-0">
-                        {dish.imageUrl && (
+                      <span className="menu-entry-thumb" aria-hidden="true">
+                        {dish.imageUrl ? (
                           <img
                             src={resolveApiImage(dish.imageUrl) ?? undefined}
                             alt=""
-                            className="h-9 w-12 rounded-sm object-cover"
                           />
-                        )}
+                        ) : nameInitials(dish.name)}
                       </span>
                       <span>
                         <span className="font-medium text-text-primary">{dish.name}</span>
@@ -382,14 +392,13 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                       )}
                       <button
                         type="button"
-                        className={editable ? 'row-action-icon' : 'text-xs text-primary hover:underline'}
-                        title={editable ? t('Редактировать') : undefined}
+                        className="text-xs text-primary hover:underline"
                         aria-label={editable ? `${t('Редактировать')}: ${dish.name}` : undefined}
                         onClick={() =>
                           openEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id })
                         }
                       >
-                        {editable ? <IconEdit className="h-4 w-4" /> : 'Открыть'}
+                        {editable ? 'Ред.' : 'Открыть'}
                       </button>
                       {editable && (
                         <MenuActions
