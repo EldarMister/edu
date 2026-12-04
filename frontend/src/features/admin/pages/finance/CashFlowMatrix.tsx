@@ -5,11 +5,14 @@ import { createPortal } from 'react-dom';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { printReport } from '@/lib/report-output';
+import { apiError } from '@/lib/api';
 import { IconPrinter, IconExport } from '../../components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { ColumnButton } from '../../components/ColumnControl';
 import type { CashFlow, FinanceAccount, FinanceCategory, FinanceEntry } from './api';
-import { buildCashFlowTable, flowCell, type FlowColumn, type FlowLine, type FlowMovement } from './cash-flow-table';
+import { cashFlowForExport } from './api';
+import { buildCashFlowTable, cashFlowRows, flowCell, flowRatio, type FlowColumn, type FlowLine, type FlowMovement } from './cash-flow-table';
+import { downloadWarehouseWorkbook } from '../warehouse/stock-documents-api';
 import { downloadRegister } from './FinanceRegister';
 import './cash-flow-table.css';
 
@@ -35,6 +38,8 @@ export function CashFlowMatrix({ flow, accounts, categories, entries, from, to, 
   const [detail, setDetail] = useState<Detail | null>(null);
   const [columnAnchor, setColumnAnchor] = useState<HTMLButtonElement | null>(null);
   const [printError, setPrintError] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [savedColumns, saveColumns] = useColumnPreference('finance-cash-flow');
   const [savedPeriods, savePeriods] = useColumnPreference('finance-cash-flow-periods');
   const extraColumns = savedColumns.split(',').filter(Boolean);
@@ -79,23 +84,14 @@ export function CashFlowMatrix({ flow, accounts, categories, entries, from, to, 
   }
 
   function toPercent(line: FlowLine, column: FlowColumn, cents: number) {
-    const total = flowCell(line, { ...column, type: undefined }, byAccount).cents;
-    if (!total) return '—';
-    return percent.format(cents ? cents / total : 0);
+    const ratio = flowRatio(line, column, cents, byAccount);
+    return ratio == null ? '—' : percent.format(ratio);
   }
 
   function outputReport(format: 'csv' | 'print') {
-    function exportLines(visible: FlowLine[], depth: number): (string | number)[][] {
-      return visible.flatMap((line) => [
-        ['  '.repeat(depth) + line.label, ...columns.map((column) => {
-          const { cents } = flowCell(line, column, byAccount);
-          return column.percent ? toPercent(line, column, cents) : cents / 100;
-        })],
-        ...exportLines(line.children ?? [], depth + 1),
-      ]);
-    }
     const headings = ['Статья', ...columns.map(({ label }) => label)];
-    const rows = exportLines(lines, 0);
+    const rows = cashFlowRows(lines, columns, byAccount).map((row) => row.map((value, index) =>
+      value == null ? '—' : typeof value === 'number' && columns[index - 1]?.percent ? percent.format(value) : value));
     if (format === 'csv') {
       downloadRegister('Движение денег ' + from + ' — ' + to, [
         ['Движение денег', scopeLabel, from, to], headings, ...rows,
@@ -104,6 +100,22 @@ export function CashFlowMatrix({ flow, accounts, categories, entries, from, to, 
     }
     setPrintError(!printReport('Движение денег', scopeLabel + ' · ' + from + ' — ' + to, headings,
       rows.map((row) => row.map((value) => typeof value === 'number' ? money.format(value) : value))));
+  }
+
+  async function exportXlsx() {
+    setExporting(true);
+    setExportError('');
+    try {
+      const [data, { cashFlowWorkbook }] = await Promise.all([cashFlowForExport(from, to, selectedAccounts), import('./cash-flow-workbook')]);
+      if (!data.flow) throw new Error('Отчёт недоступен.');
+      const accounts = data.accounts.filter(({ id }) => !scope.size || scope.has(id));
+      const fresh = buildCashFlowTable(data.flow, accounts, data.categories, data.entries, from, to);
+      const periods = new Map(fresh.periods.map((period) => [period.key, period]));
+      const selectedColumns = columns.map((column) => ({ ...column, period: periods.get(column.period.key)! }));
+      const blob = cashFlowWorkbook(fresh.lines, selectedColumns, fresh.byAccount);
+      downloadWarehouseWorkbook(blob, `Движение денег ${from} — ${to}.xlsx`);
+    } catch (error) { setExportError(apiError(error)); }
+    finally { setExporting(false); }
   }
 
   function renderRows(visible: FlowLine[], prefix = '', depth = 0): ReactNode[] {
@@ -172,7 +184,11 @@ export function CashFlowMatrix({ flow, accounts, categories, entries, from, to, 
           </div>}
         </ColumnPopover>}
       </>}
-      {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV" onClick={() => outputReport('csv')} />}
+      {canAction('exportReports') && <>
+        <ToolButton icon={<span aria-hidden="true" className="text-xs font-semibold">XLSX</span>}
+          label="Экспорт в Excel" disabled={exporting} onClick={() => void exportXlsx()} />
+        <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV" onClick={() => outputReport('csv')} />
+      </>}
       <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={() => outputReport('print')} />
     </WorkspaceHeaderActions>
     <div className="cash-flow-card min-w-0 rounded-xl border border-border bg-card">
@@ -188,6 +204,7 @@ export function CashFlowMatrix({ flow, accounts, categories, entries, from, to, 
       {printError && <p role="alert" className="border-b border-border px-4 py-2 text-sm text-danger">
         Разрешите всплывающие окна, чтобы распечатать отчёт
       </p>}
+      {exportError && <p role="alert" className="border-b border-border px-4 py-2 text-sm text-danger">{exportError}</p>}
       <div className="cash-flow-scroll" tabIndex={0} role="region" aria-label="Движение денег по месяцам">
         <table className="cash-flow-grid">
           <thead><tr>

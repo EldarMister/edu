@@ -4,6 +4,9 @@ const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 const { PrismaClient } = require('@prisma/client');
 const { FinanceService } = require('../src/finance/finance.service.ts');
+const { FinanceController } = require('../src/finance/finance.controller.ts');
+const { PermissionsGuard } = require('../src/common/guards/permissions.guard.ts');
+const { Reflector } = require('@nestjs/core');
 const { CashShiftsService, CashShiftsModule } = require('../src/cash-shifts/cash-shifts.module.ts');
 const { resolvePermissions } = require('../src/common/permissions.ts');
 const { currentPayrollMonth } = require('../src/finance/payroll.ts');
@@ -45,6 +48,28 @@ test('PostgreSQL: finance full/view/limited access follows positions without gra
     assert.equal(overview.canEditPermissions, false);
     assert.ok(overview.accounts.every(({ balance }) => typeof balance === 'number'));
     assert.ok(overview.flow);
+    const exportActor = { ...viewer, permissions: resolvePermissions('ADMIN', {
+      sections: { finance: true, warehouse: false }, readOnlySections: ['finance'], actions: { exportReports: true },
+    }) };
+    const guard = new PermissionsGuard(new Reflector());
+    const controller = new FinanceController(finance);
+    function canExport(user) {
+      return guard.canActivate({ getHandler: () => controller.exportCashFlow, getClass: () => FinanceController,
+        switchToHttp: () => ({ getRequest: () => ({ method: 'GET', user }) }) });
+    }
+    assert.equal(canExport(exportActor), true);
+    assert.throws(() => canExport({ ...exportActor, permissions: resolvePermissions('ADMIN', {
+      sections: { finance: true }, actions: { exportReports: false },
+    }) }), { status: 403 });
+    assert.throws(() => canExport({ ...exportActor, permissions: resolvePermissions('ADMIN', {
+      sections: { finance: false }, actions: { exportReports: true },
+    }) }), { status: 403 });
+    const exportData = await controller.exportCashFlow(exportActor, { accountIds: account.id });
+    assert.ok(exportData.flow);
+    assert.ok(exportData.entries.length > 0);
+    assert.ok(exportData.entries.every((entry) => entry.accountId === account.id));
+    const missing = await controller.exportCashFlow(exportActor, { accountIds: randomUUID() });
+    assert.deepEqual(missing.entries, []);
     assert.ok(overview.entries.every(({ editable, detailsEditable, reversible }) => !editable && !detailsEditable && !reversible));
     assert.equal((await finance.payroll(viewer, { month })).staff.find(({ userId }) => userId === worker.id).due, 150);
     assert.equal((await finance.salaryDetails(viewer, accrual.id)).paidAmount, 50);
