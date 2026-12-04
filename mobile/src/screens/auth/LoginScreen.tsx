@@ -60,7 +60,6 @@ export function LoginScreen() {
           <Card style={{ ...styles.cardForm, padding: width >= 640 ? 32 : 28 }}>
             <View style={styles.cardHead}>
               <Text style={styles.title} translate>Вход в систему</Text>
-              <Text style={styles.cardSub} translate>Введите номер телефона и пароль для входа в систему</Text>
             </View>
 
             <Field
@@ -113,7 +112,6 @@ const styles = StyleSheet.create({
   cardForm: { width: '100%', maxWidth: 400, padding: 28, gap: spacing.lg },
   cardHead: { alignItems: 'center', gap: 6, marginBottom: 8 },
   title: { fontSize: fontSize.xl, fontWeight: '600', color: colors.textPrimary },
-  cardSub: { fontSize: fontSize.sm, color: colors.textMuted, textAlign: 'center', maxWidth: 260 },
   error: { color: colors.danger, fontSize: fontSize.sm },
   version: { textAlign: 'center', fontSize: fontSize.xs, color: colors.textLight, marginTop: 24 },
 });
