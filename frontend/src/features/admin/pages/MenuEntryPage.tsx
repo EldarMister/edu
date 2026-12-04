@@ -505,7 +505,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
               onChange={(value) => patch({ prepStation: value })}
               options={[{ value: '', label: 'По категории' }, ...routingOptions(stations, form.prepStation)]} />
             <p className="menu-entry-hint mt-1.5 text-[13px] leading-snug text-text-muted">
-              Выберите цех, чтобы печатать на него бегунки и правильно списывать ингредиенты с разных складов.
+              Цех определяет, в какой очереди кухни появится заказ и с какого склада будут списаны ингредиенты.
             </p>
           </FormRow>
           <FormRow label="Налог">
