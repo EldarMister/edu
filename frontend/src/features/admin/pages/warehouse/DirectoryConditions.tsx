@@ -1,6 +1,7 @@
 import { Select } from '@/components/Select';
 import { WarehouseFilters } from './WarehouseFilters';
 import { usePageFilters } from './workspace-route';
+import './directory-conditions.css';
 
 export type DirectoryField<Row> = {
   key: string;
