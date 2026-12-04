@@ -8,7 +8,7 @@ const costFields = new Set(['recipeTotalCost', 'recipeUnitCost', 'avgCost', 'avg
   'compositionFoodCost', 'compositionCostForScaling', 'compositionCost', 'productionCost', 'partialFoodCost', 'compositionPartialCost', 'profit', 'markupPercent', 'taxAmount',
   'netRevenue', 'actualCost', 'grossMargin',
   'valuationAdjustment', 'totalValuationAdjustment',
-  'openingValueWithVat', 'closingValueWithVat', 'openingValueWithoutVat', 'closingValueWithoutVat', 'amountWithVat', 'amountWithoutVat',
+  'inputVatEvidence', 'invoiceTax', 'knownNet', 'knownVat', 'openingValueWithVat', 'closingValueWithVat', 'openingValueWithoutVat', 'closingValueWithoutVat', 'amountWithVat', 'amountWithoutVat',
   'openingAvgCost', 'openingValue', 'closingAvgCost', 'closingValue',
   'unitCost', 'varianceValue', 'value', 'total', 'sourceTotal', 'ingredientWriteOffTotal', 'purchasesTotal', 'lossesTotal', 'lastPurchasePrice', 'retailValue']);
 

@@ -18,7 +18,7 @@ import { getWarehouseBalance, resolveWarehouse, warehouseBalances, warehouseDocu
 import { lockRecipeGraph } from './recipe-resolution';
 import { assertWarehousePermission } from './warehouse-permissions';
 import { previewWriteoffSources, readWriteoffSnapshot, resolveWriteoffSources, serializeWriteoffSources, sourceInputs, writeoffDishAvailability, writeoffDishUnit, writeoffStockLines } from './writeoff-resolution';
-import { transferInputVat } from './transfer-input-vat';
+import { transferInputVat, type TransferAmounts } from './transfer-input-vat';
 import { writeTransferAct } from './transfer-act-xlsx';
 import { writeInventoryWorkbook } from './inventory-xlsx';
 import { warehouseDateColumn, warehouseMoneyFormat, warehouseRegisterColumns, warehouseRegisterRows,
@@ -219,8 +219,9 @@ export class WarehouseDocumentsService {
         return [`${kind}:${sourceId}`, { kind, sourceId, name: product?.name ?? name }];
       })).values()] : undefined;
       return { ...this.summary(document, sources?.lines.length ?? summary?.itemsCount ?? 0, summary?.varianceValue ?? null),
-        ...transfers.get(document.id)?.totals, writeoffProducts,
+        writeoffProducts,
         categories: [...new Set(categories.filter((category): category is string => !!category))].sort((a, b) => a.localeCompare(b, 'ru')),
+        ...transfers.get(document.id)?.totals,
         productNames: (ids ? (sources?.lines ?? document.items) : (sources?.lines ?? document.items).slice(0, 3)).map(({ name }) => name) };
     });
   }
@@ -1070,10 +1071,8 @@ export class WarehouseDocumentsService {
   /** Draft counts are preserved while the preview follows the current book stock.
    * Posted/reversed documents keep the immutable values captured at approval. */
   private async preview(tx: Prisma.TransactionClient, document: Document, includeInventoryContext = false,
-    inventoryIngredientId?: string): Promise<ReturnType<WarehouseDocumentsService['serialize']> & {
+    inventoryIngredientId?: string): Promise<ReturnType<WarehouseDocumentsService['serialize']> & Partial<TransferAmounts> & {
       reversalBlockedReason?: string;
-      amountWithVat?: number | null;
-      amountWithoutVat?: number | null;
       inventoryContext?: Awaited<ReturnType<typeof inventoryPeriodContext>>;
     }> {
     const reversalBlockedReason = await this.reversalBlockedReason(tx, document);

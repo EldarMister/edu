@@ -39,7 +39,7 @@ const registerColumnLabels = {
   warehouses: 'Склад', categories: 'Категории', reason: 'Причина',
 };
 type RegisterColumn = keyof typeof registerColumnLabels;
-const transferColumns: RegisterColumn[] = ['date', 'products', 'note', 'amountWithVat', 'amountWithoutVat', 'amount', 'employee', 'warehouses'];
+const transferCatalogColumns: RegisterColumn[] = ['date', 'products', 'note', 'amountWithVat', 'amountWithoutVat', 'amount', 'employee', 'warehouses'];
 const writeoffColumns: RegisterColumn[] = ['date', 'warehouses', 'products', 'amount', 'employee', 'reason', 'categories', 'note'];
 export const noWriteoffReason = '__none';
 const writeoffProductKey = ({ kind, sourceId }: { kind: 'ingredient' | 'dish'; sourceId: string }) => `${kind}:${sourceId}`;
@@ -105,12 +105,13 @@ export function DocumentList({
   }
   const { can } = usePermissions();
   const costs = can('actions.warehouseCosts');
+  const transferColumns = costs ? transferCatalogColumns : transferCatalogColumns.filter((key) => !key.startsWith('amount'));
   const [columnPreference, saveColumns] = useColumnPreference(transfer ? 'warehouse-transfers' : 'warehouse-writeoffs');
   const [editingColumns, setEditingColumns] = useState<HTMLButtonElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const notify = useNotifications((state) => state.push);
-  const availableColumns = (transfer ? transferColumns : writeoffColumns).filter((key) => costs || !key.startsWith('amount'));
-  const defaultColumns = transfer ? availableColumns.filter((key) => key !== 'amount') : availableColumns.filter((key) => key !== 'categories' && key !== 'note');
+  const availableColumns = (transfer ? transferColumns : writeoffColumns).filter((key) => costs || key !== 'amount');
+  const defaultColumns = transfer ? availableColumns : availableColumns.filter((key) => key !== 'categories' && key !== 'note');
   const selectedColumns = visibleWarehouseColumns(columnPreference, defaultColumns, availableColumns);
   function columnLabel(key: RegisterColumn) {
     if (transfer && key === 'amount') return 'Учётная сумма';
@@ -346,9 +347,11 @@ export function DocumentList({
           {!rows.length && empty}
           {visibleRows.map((document) => <div key={document.id} data-writeoff-deleted={!!document.deletedAt || undefined}>
             <button className="block w-full space-y-2 p-4 text-left" onClick={() => onOpen(document.id)}>
-            <span className="flex justify-between gap-2"><span className="font-medium text-primary">{inventory ? warehouses(document) : products(document)}</span>{costs && (inventory || selectedColumns.includes('amount') || selectedColumns.includes('amountWithVat') || selectedColumns.includes('amountWithoutVat')) && <span className="whitespace-nowrap">{transfer && !selectedColumns.includes('amount') ? (document.amountWithVat == null ? 'Требует сверки' : balanceMoney(document.amountWithVat)) : amount(document)}</span>}</span>
+            <span className="flex justify-between gap-2"><span className="font-medium text-primary">{inventory ? warehouses(document) : products(document)}</span>{costs && (inventory || selectedColumns.includes('amount')) && <span className="whitespace-nowrap">{amount(document)}</span>}</span>
             <span className="block text-xs text-text-muted">{inventory && !countTime(document) ? 'При проведении' : formatDocumentListDate(operationDate(document))} · {inventory ? document.mode === 'full' ? 'Полная' : 'Частичная' : warehouses(document)}</span>
             {!inventory && selectedColumns.includes('note') && document.note && <span className="block text-xs text-text-secondary">{document.note}</span>}
+            {costs && transfer && (['amountWithVat','amountWithoutVat'] as const).filter((key) => selectedColumns.includes(key)).map((key) =>
+              <span key={key} className="block text-xs">{columnLabel(key)} {document[key] == null ? document.postedAt ? 'Требует сверки' : '—' : balanceMoney(document[key]!)}</span>)}
             {writeoff && selectedColumns.includes('reason') && <span className="block text-xs text-text-secondary">
               <WriteoffReasonBadge id={document.writeoffReasonId ?? document.reason}>{writeoffReasonLabel(document)}</WriteoffReasonBadge>
             </span>}
