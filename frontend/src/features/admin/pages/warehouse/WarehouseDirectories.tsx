@@ -173,6 +173,7 @@ export function SuppliersPage() {
     } },
   );
   const conditions = useDirectoryConditions('suppliers', fields, true);
+  const [archiveTarget, setArchiveTarget] = useState<Supplier>();
   const needsAmounts = conditions.activeKeys.some(key => ['total', 'net', 'debt'].includes(key));
   const q = useSuppliers(true, !!conditions.archived || !!editor?.id);
   const mutations = useSupplierMutations();
@@ -184,11 +185,14 @@ export function SuppliersPage() {
     `${s.name} ${s.phone ?? ''} ${s.address ?? ''} ${s.note ?? ''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
   ).sort((a, b) => a.name.localeCompare(b.name, 'ru') * (sort === 'desc' ? -1 : 1));
   async function archive(supplier: Supplier) {
-    if (!confirm(`Архивировать поставщика «${supplier.name}»? История поставок сохранится.`)) return;
+    if (mutations.archive.isPending) return;
+    setError('');
     try {
       await mutations.archive.mutateAsync(supplier.id);
     } catch (failure) {
       setError(apiError(failure));
+    } finally {
+      setArchiveTarget(undefined);
     }
   }
   const supplier = editor?.type === 'supplier' && editor.id ? q.data?.find((item) => item.id === editor.id) : undefined;
@@ -267,7 +271,7 @@ export function SuppliersPage() {
                     <DirectoryActions
                       label={supplier.name}
                       onEdit={() => openEditor({ type: 'supplier', id: supplier.id })}
-                      onArchive={supplier.isActive ? () => void archive(supplier) : undefined}
+                      onArchive={supplier.isActive ? () => setArchiveTarget(supplier) : undefined}
                       pending={mutations.archive.isPending}
                     />
                   </td>
@@ -297,6 +301,16 @@ export function SuppliersPage() {
           </table>
         </div>
       </QueryState>
+      {archiveTarget && <Modal open title="Архивировать поставщика?" manageFocus
+        onClose={() => { if (!mutations.archive.isPending) setArchiveTarget(undefined); }}
+        footer={<div className="flex justify-end gap-2">
+          <button className="btn-secondary btn-md" type="button" disabled={mutations.archive.isPending}
+            onClick={() => setArchiveTarget(undefined)}>Отмена</button>
+          <button className="btn-primary btn-md" type="button" disabled={mutations.archive.isPending}
+            onClick={() => void archive(archiveTarget)}>В архив</button>
+        </div>}>
+        <p>Поставщик «{archiveTarget.name}» будет перемещён в архив. История поставок сохранится.</p>
+      </Modal>}
     </div>
   );
 }
