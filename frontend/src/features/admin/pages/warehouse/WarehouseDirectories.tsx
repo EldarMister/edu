@@ -197,7 +197,7 @@ export function SuppliersPage() {
       )}
       {canReadCosts && settlement.isError && <p role="alert" className="py-3 text-danger">Не удалось загрузить взаиморасчёты. <button type="button" className="text-primary" onClick={() => void settlement.refetch()}>Повторить</button></p>}
       <QueryState pending={q.isPending} error={q.error}>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className={`poster-table poster-directory-table poster-directory-table--suppliers w-full ${canReadCosts ? 'min-w-[1030px]' : 'min-w-[870px]'}`}>
         <DirectoryRegisterTable view="suppliers" ids={rows.map(row => row.id)} extra={(key, i) => {
           const row = rows[i];
@@ -330,7 +330,7 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
         <WorkspaceSearch label="Поиск склада" value={search} onChange={setSearch} placeholder="Поиск..." />
       </div>
       {canReadCosts && valuation.isError && <p role="alert" className="px-4 py-3 text-danger">Не удалось загрузить стоимость остатков. <button type="button" className="text-primary" onClick={() => void valuation.refetch()}>Повторить</button></p>}
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
       <table className={`poster-table poster-directory-table poster-directory-table--locations w-full ${canReadCosts ? 'min-w-[740px]' : 'min-w-[580px]'}`}>
       <DirectoryRegisterTable view="locations" ids={rows.map(row => row.id)} extra={(key, i) => {
         if (key !== 'net') return null;
@@ -555,7 +555,7 @@ export function PackagesPage() {
         </p>
       )}
       <QueryState pending={q.isPending} error={q.error}>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
         <table className="poster-table poster-directory-table poster-directory-table--packages w-full min-w-[540px]">
         <DirectoryRegisterTable view="packages" ids={rows.map(row => row.id)} extra={(key, i) => key === 'number' ? rows[i]?.number ?? '—' : null}>
           <colgroup><col style={{ width: '34%' }} /><col style={{ width: '28%' }} /><col /><col style={{ width: 110 }} /></colgroup>
