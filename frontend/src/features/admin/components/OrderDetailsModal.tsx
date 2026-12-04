@@ -95,6 +95,9 @@ export function OrderDetailsModal({
       { label: 'Оплата', value: order.paymentMethod ? paymentDisplayLabel(order) : '—' },
     ],
   ];
+  if (order.orderSourceNameSnapshot) {
+    infoRows.push([{ label: 'Название источника', value: order.orderSourceNameSnapshot }]);
+  }
   if (waiterLayout) {
     const [dateCell, amountCell] = infoRows[1];
     const [tableCell, paymentCell] = infoRows[2];

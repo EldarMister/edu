@@ -15,7 +15,7 @@ import { ColumnButton } from '../components/ColumnControl';
 import { CancelOrderModal } from '../components/CancelOrderModal';
 import { OrderDetailsModal } from '../components/OrderDetailsModal';
 import { useCanManageOrderRefunds } from '@/features/refunds/api';
-import { useAdminOrderDetails, useAdminOrdersInfinite, useOrdersSummary, useCancelOrder, useOrderWaiters, useUpdateOrderStatus, type OrderListFilters } from '../api';
+import { useAdminOrderDetails, useAdminOrdersInfinite, useOrdersSummary, useCancelOrder, useOrderWaiters, useReceiptSourceNames, useUpdateOrderStatus, type OrderListFilters } from '../api';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { ORDER_TYPES } from '@/features/waiter/OrderFulfillmentFields';
 import { useListPeriod } from './warehouse/ListPeriodFilter';
@@ -43,8 +43,8 @@ function sortRequest(sort: OrderSort): { sort: 'default' | 'date' | 'amount'; so
 export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' } = {}) {
   const readOnly = scope === 'terminal';
   const tr = useT();
-  const [{ ordersTab: tab, ordersPaymentMethod, ordersComments, ordersType }, updateView] = usePageFilters({
-    ordersTab: 'all', ordersPaymentMethod: '', ordersComments: '', ordersType: '',
+  const [{ ordersTab: tab, ordersPaymentMethod, ordersComments, ordersType, ordersSourceName }, updateView] = usePageFilters({
+    ordersTab: 'all', ordersPaymentMethod: '', ordersComments: '', ordersType: '', ordersSourceName: '',
     ordersPeriod: 'all', ordersFrom: '', ordersTo: '', ordersPage: '1', ordersExpanded: '',
   });
   const byClose = tab === 'paid';
@@ -76,6 +76,11 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
   const updateStatus = useUpdateOrderStatus();
 
   const waiters = useOrderWaiters(scope);
+  const sourceNames = useReceiptSourceNames(scope);
+  const sourceOptions = [
+    { value: '', label: tr('Все источники') },
+    ...(sourceNames.data ?? []).map((name) => ({ value: name, label: name })),
+  ];
   const waiterOptions = [
     { value: '', label: tr('Все официанты') },
     ...(waiters.data ?? []).map((w) => ({ value: w.id, label: w.name })),
@@ -86,6 +91,7 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
       ...(hidden.includes('period') && { ordersPeriod: 'all', ordersFrom: '', ordersTo: '', ordersPage: '1', ordersExpanded: '' }),
       ...(hidden.includes('status') && { ordersTab: 'all' }),
       ...(hidden.includes('type') && { ordersType: '' }),
+      ...(hidden.includes('source') && { ordersSourceName: '' }),
       ...(hidden.includes('payment') && { ordersPaymentMethod: '' }),
       ...(hidden.includes('comments') && { ordersComments: '' }),
     };
@@ -94,7 +100,8 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
     if (hidden.includes('sort')) setSort('default');
   }
 
-  const filters: OrderListFilters = { tab, search, paymentMethod, waiterId, comments, orderType: ORDER_TYPES.find(({ value }) => value === ordersType)?.value, ...period.range, ...(byClose && { dateField: 'closed' }) };
+  const filters: OrderListFilters = { tab, search, paymentMethod, waiterId, comments, sourceName: ordersSourceName,
+    orderType: ORDER_TYPES.find(({ value }) => value === ordersType)?.value, ...period.range, ...(byClose && { dateField: 'closed' }) };
   const listFilters = { ...filters, ...sortRequest(sort) };
   const ordersQ = useAdminOrdersInfinite(listFilters, scope);
   const summaryQ = useOrdersSummary(filters, scope);
@@ -189,6 +196,9 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
           waiterId={waiterId}
           comments={comments ?? ''}
           waiterOptions={waiterOptions}
+          sourceName={ordersSourceName}
+          sourceOptions={sourceOptions}
+          onSourceNameChange={(ordersSourceName) => updateView({ ordersSourceName })}
           sort={sort}
           search={search}
           onTabChange={(ordersTab) => updateView({ ordersTab })}

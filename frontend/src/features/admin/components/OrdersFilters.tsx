@@ -41,9 +41,9 @@ const SORT_OPTIONS: { value: OrderSort; label: string }[] = [
   { value: 'amount_asc', label: 'Сумма: меньше → больше' },
 ];
 
-export type OrderFilter = 'period' | 'status' | 'type' | 'payment' | 'waiter' | 'comments' | 'sort';
+export type OrderFilter = 'period' | 'status' | 'type' | 'payment' | 'waiter' | 'source' | 'comments' | 'sort';
 
-const PANEL_FILTERS: OrderFilter[] = ['status', 'type', 'payment', 'waiter', 'comments', 'sort'];
+const PANEL_FILTERS: OrderFilter[] = ['status', 'type', 'payment', 'waiter', 'source', 'comments', 'sort'];
 
 type Props = {
   scope: 'admin' | 'terminal';
@@ -57,6 +57,9 @@ type Props = {
   waiterId: string;
   comments: string;
   waiterOptions: SelectOption[];
+  sourceName: string;
+  sourceOptions: SelectOption[];
+  onSourceNameChange: (value: string) => void;
   sort: OrderSort;
   search: string;
   onTabChange: (value: string) => void;
@@ -83,6 +86,7 @@ export function OrdersFilters(props: Props) {
       options: [{ value: '', label: tr('Все типы заказов') }, ...translated([...ORDER_TYPES])] },
     { key: 'payment', label: 'Способ оплаты', value: props.paymentMethod, options: translated(PAYMENT_OPTIONS), onChange: props.onPaymentMethodChange },
     { key: 'waiter', label: 'Официант', value: props.waiterId, options: props.waiterOptions, onChange: props.onWaiterChange },
+    { key: 'source', label: 'Название источника', value: props.sourceName, options: props.sourceOptions, onChange: props.onSourceNameChange },
     { key: 'comments', label: 'Комментарии к чекам', value: props.comments, onChange: props.onCommentsChange,
       options: translated([{ value: '', label: 'Все чеки' }, ...COMMENT_OPTIONS.slice(1)]) },
     { key: 'sort', label: 'Сортировка', value: props.sort, options: translated(SORT_OPTIONS), onChange: (value) => props.onSortChange(value as OrderSort) },

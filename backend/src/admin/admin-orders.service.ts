@@ -10,7 +10,7 @@ import { preparedLossQuantity } from '../warehouse/movement-cost';
 import { warehouseDateRange } from '../warehouse/report-range';
 import { baseUnitForType, fromBase, unitLabel, unitType, type UnitCode } from '../warehouse/units';
 import { OrderExportQueryDto, OrderQueryDto } from './dto';
-import { receiptExportSelect, receiptExportItems, writeReceiptWorkbook } from './receipt-export-xlsx';
+import { receiptChannels, receiptExportSelect, receiptExportItems, writeReceiptWorkbook } from './receipt-export-xlsx';
 
 const ACTIVE_STATUSES: OrderStatus[] = [
   OrderStatus.sent_to_kitchen,
@@ -90,6 +90,13 @@ export class AdminOrdersService {
     const where: Prisma.OrderWhereInput = {};
     const filters: Prisma.OrderWhereInput[] = [];
     if (query.orderType) where.source = query.orderType === 'dine_in' ? { in: ['pos', 'qr'] } : query.orderType;
+    if (query.sourceName) {
+      const channels = Object.keys(receiptChannels).filter((key) => receiptChannels[key] === query.sourceName);
+      filters.push({ OR: [
+        { orderSourceNameSnapshot: query.sourceName },
+        { orderSourceNameSnapshot: null, source: { in: channels } },
+      ] });
+    }
 
     if (query.tab === 'active') where.status = { in: ACTIVE_STATUSES };
     else if (query.tab === 'paid') where.status = OrderStatus.paid;
@@ -114,6 +121,7 @@ export class AdminOrdersService {
       const contains = { contains: search, mode: Prisma.QueryMode.insensitive };
       where.OR = [
         { orderNumber: contains },
+        { orderSourceNameSnapshot: contains },
         { waiter: { name: contains } },
         { externalOrderId: contains },
         { deliveryCustomerName: contains },
@@ -171,6 +179,12 @@ export class AdminOrdersService {
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       select: { id: true, name: true },
     });
+  }
+
+  async sourceNames() {
+    const groups = await this.prisma.order.groupBy({ by: ['orderSourceNameSnapshot', 'source'] });
+    const names = groups.map((row) => row.orderSourceNameSnapshot ?? receiptChannels[row.source] ?? row.source);
+    return [...new Set(names)].sort((left, right) => left.localeCompare(right, 'ru'));
   }
 
   async exportOrders(query: OrderExportQueryDto) {
