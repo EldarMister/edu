@@ -46,7 +46,7 @@ export function ProfitLossPage() {
       <table className="poster-table w-full"><thead><tr><th scope="col">Статья</th><th scope="col" className="text-right">Сумма</th>
         <th scope="col" className="text-right">Доля дохода</th></tr></thead><tbody>
         {query.data?.rows.map((row, index) => <tr key={index} className={row.detail ? 'text-text-secondary' : 'bg-background font-semibold'}>
-          <td className={row.detail ? 'pl-6' : ''}>{row.label}</td><td className="text-right tabular-nums">{financeMoney(row.value)}{row.partial && <span className="text-warning" aria-label="Предварительный итог"> *</span>}</td>
+          <td className={row.detail ? 'pl-6' : ''}>{row.label}</td><td className="whitespace-nowrap text-right tabular-nums">{financeMoney(row.value)}{row.partial && <span className="text-warning" aria-label="Предварительный итог"> *</span>}</td>
           <td className="text-right tabular-nums">{row.percent == null ? '—' : row.percent.toLocaleString('ru-RU') + (row.partial ? '% *' : '%')}</td>
         </tr>)}
       </tbody></table>
