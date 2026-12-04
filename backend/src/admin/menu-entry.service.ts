@@ -17,12 +17,12 @@ import { SERVER_EVENTS } from '../realtime/events';
 import { AuditService, AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { MenuEntryDto } from './menu-entry.dto';
-import { dishCookingTimeFields } from './dto';
 import { MAIN_SCREEN, ensureMainMenuCategory } from './main-menu-category';
 import { dishTaxFields } from '../settings/order-taxes';
 import { createHash } from 'node:crypto';
 import { getCafeId } from '../tenant/tenant-context';
 import { prepareMenuImport, readMenuImport, type ImportKind, type MenuImportFile } from './menu-import';
+import { dishCookingTimeFields } from './dto';
 
 @Injectable()
 export class MenuEntryService {
