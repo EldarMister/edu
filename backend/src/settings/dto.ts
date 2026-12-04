@@ -50,6 +50,15 @@ export class UpdateSettingsDto {
   @ValidateIf((_object, value) => value !== undefined) @IsBoolean()
   receiptPrintPhone?: boolean;
 
+  @ValidateIf((_object, value) => value !== undefined) @IsBoolean()
+  receiptAutoPrint?: boolean;
+
+  @ValidateIf((_object, value) => value !== undefined) @IsBoolean()
+  receiptPrintComment?: boolean;
+
+  @ValidateIf((_object, value) => value !== undefined) @IsBoolean()
+  receiptPrintTaxTotals?: boolean;
+
   @ValidateIf((_object, value) => value !== undefined) @IsString() @MaxLength(700_000)
   receiptLogoData?: string;
 

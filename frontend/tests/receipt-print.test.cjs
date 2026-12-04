@@ -31,6 +31,37 @@ test('mixed receipt shows each used tender and combines repeated card payments',
     'Смешанная (Наличные 60 с · QR 40 с)');
 });
 
+test('nonfiscal template prints sales by tax and the escaped order comment only when selected', async () => {
+  const sale = {
+    orderNumber: '1', tableNumber: 1, source: 'pos', waiter: 'Кассир', cafeName: 'EDU QA',
+    date: '2026-12-01T12:00:00Z', thanks: '', items: [], paymentMethod: 'cash',
+    totalAmount: 162, finalAmount: 162, comment: 'Спасибо <гость>',
+    taxes: [
+      { name: 'Кухня', rate: 12, salesAmount: 112, amount: 12 },
+      { name: 'Бар', rate: 0, salesAmount: 50, amount: 0 },
+    ],
+  };
+  async function render(settings = {}, options = {}) {
+    let html;
+    await printReceipt({ ...sale, ...settings }, {
+      document: { write(text) { html = text; }, close() {} }, focus() {}, print() {},
+    }, options);
+    return html;
+  }
+  const legacy = await render();
+  assert.match(legacy, /В т. ч. Кухня/);
+  assert.doesNotMatch(legacy, /Продажи по налогу|Спасибо/);
+  const flags = { receiptPrintTaxTotals: true, receiptPrintComment: true };
+  const enabled = await render(flags);
+  assert.match(enabled, /Продажи по налогу · Кухня[^<]*<\/span><span>112/);
+  assert.match(enabled, /Продажи по налогу · Бар[^<]*<\/span><span>50/);
+  assert.match(enabled, /Спасибо &lt;гость&gt;/);
+  assert.doesNotMatch(enabled, /<гость>/);
+  assert.doesNotMatch(await render(flags, { fiscal: { simulated: true } }), /Продажи по налогу|Спасибо/);
+  assert.doesNotMatch(await render(flags, { preliminary: true }), /Продажи по налогу|Спасибо/);
+  assert.match(await render({ ...flags, receiptLanguage: 'ky' }), /Салык боюнча сатуу суммасы/);
+});
+
 test('receipt uses the Bishkek business date, selected language, settings, and one row per tender', async () => {
   let html = '';
   let resolvePrint;

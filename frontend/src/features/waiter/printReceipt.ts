@@ -90,12 +90,17 @@ export async function printReceipt(
     ${Number(r.deliveryFee) > 0 ? `<div class="pair"><span>${t('Доставка')}</span><span>${money(r.deliveryFee ?? 0)}</span></div>` : ''}
     ${Number(r.roundingAmount) > 0 ? `<div class="pair"><span>${t('Округление')}</span><span>−${money(r.roundingAmount ?? 0)}</span></div>` : ''}
     <div class="total"><span>${t('Итого')}</span><span>${money(r.finalAmount)}</span></div>
+    ${!preliminary && !fiscal && r.receiptPrintTaxTotals ? (r.taxes ?? []).map((tax) =>
+      `<div class="pair"><span>${t('Продажи по налогу')} · ${escapeHtml(tax.name)} (${taxRateLabel(tax.rate)})</span><span>${money(tax.salesAmount)}</span></div>`
+    ).join('') : ''}
     ${preliminary || fiscal ? '' : (r.taxes ?? []).map((tax) =>
       `<div class="pair"><span>${t('В т. ч.')} ${escapeHtml(tax.name)} (${taxRateLabel(tax.rate)})</span><span>${money(tax.amount)}</span></div>`
     ).join('')}
     <div class="solid"></div>
     ${preliminary ? '' : paymentBlock(r, t)}
     ${fiscalBlock}
+    ${!preliminary && !fiscal && r.receiptPrintComment && r.comment?.trim() ?
+      `<div style="white-space:pre-wrap;overflow-wrap:anywhere">${t('Комментарий')}: ${escapeHtml(r.comment.trim())}</div>` : ''}
     <div class="dash"></div>
     <div class="center footer">${preliminary ? t('Счёт. Не является фискальным документом.') : escapeHtml(receiptFooterText(r.thanks, receiptLanguage))}</div>
   </body></html>`;

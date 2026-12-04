@@ -88,6 +88,9 @@ export function PaymentModal({
   const [receiptLoading, setReceiptLoading] = useState(false);
   const paying = useRef(false);
   const [printing, setPrinting] = useState(false);
+  const [printChoice, setPrintChoice] = useState<boolean>();
+  const [retryNonFiscalPrint, setRetryNonFiscalPrint] = useState(false);
+  const printOnClose = canPrint && (printChoice ?? settings.data?.receiptAutoPrint ?? false);
   // Промежуточное окно успешной оплаты: показывается ~1.3с, затем открывается чек.
   const [showSuccess, setShowSuccess] = useState(false);
   // Анимация успеха отыграла минимальную длительность (чек уже мог не догрузиться).
@@ -151,6 +154,12 @@ export function PaymentModal({
   ) {
     if (paying.current || paymentAccepted) return;
     paying.current = true;
+    // Open while the confirmation click is still a trusted browser gesture.
+    let printWindow: Window | null = null;
+    if (printOnClose) {
+      try { printWindow = window.open('', '_blank', 'width=380,height=640'); }
+      catch { /* Browser policy may block printing while payment is still available. */ }
+    }
     try {
       await pay.mutateAsync({ ...payload, expectedAmount: total });
       setPaymentAccepted(true);
@@ -160,6 +169,25 @@ export function PaymentModal({
       setSuccessDone(false);
       setShowSuccess(true);
       await loadReceipt();
+      if (printOnClose && !printWindow) {
+        setRetryNonFiscalPrint(true);
+        setError(t('Разрешите всплывающие окна и повторите печать.'));
+      }
+      if (printWindow) {
+        setPrinting(true);
+        try {
+          await printOrderReceipt(order.id, printWindow, { nonFiscal: true });
+        } catch (failure) {
+          printWindow.close();
+          setRetryNonFiscalPrint(true);
+          setError(apiError(failure));
+        } finally {
+          setPrinting(false);
+        }
+      }
+    } catch (failure) {
+      printWindow?.close();
+      throw failure;
     } finally {
       paying.current = false;
     }
@@ -219,6 +247,8 @@ export function PaymentModal({
   function close() {
     setReceipt(null);
     setPaymentAccepted(false);
+    setPrintChoice(undefined);
+    setRetryNonFiscalPrint(false);
     setShowSuccess(false);
     setSuccessDone(false);
     setError('');
@@ -242,7 +272,7 @@ export function PaymentModal({
       setPrinting(true);
       setError('');
       try {
-        await printOrderReceipt(order.id, printWindow);
+        await printOrderReceipt(order.id, printWindow, { nonFiscal: retryNonFiscalPrint });
         close();
       } catch (err) {
         printWindow.close();
@@ -304,7 +334,7 @@ export function PaymentModal({
               disabled={createPrintRequest.isPending || printing}
               onClick={requestPrint}
             >
-              {createPrintRequest.isPending || printing ? <Spinner /> : <><IconPrinter />{t('Печать чека')}</>}
+              {createPrintRequest.isPending || printing ? <Spinner /> : <><IconPrinter />{t(retryNonFiscalPrint ? 'Напечатать товарный чек' : 'Печать чека')}</>}
             </button>}
           </div>
         }
@@ -346,6 +376,11 @@ export function PaymentModal({
           {receipt.taxes?.map((tax) => <div key={tax.id} className="mt-1.5 flex justify-between gap-2 text-xs text-text-muted">
             <span>{receiptLabel('В т. ч.')} {tax.name} ({taxRateLabel(tax.rate)})</span><span>{money(tax.amount)}</span>
           </div>)}
+          {receipt.receiptPrintTaxTotals && receipt.taxes?.map((tax) => <div key={tax.id} className="mt-1.5 flex justify-between gap-2 text-sm">
+            <span>{receiptLabel('Продажи по налогу')} · {tax.name} ({taxRateLabel(tax.rate)})</span><span>{money(tax.salesAmount)}</span>
+          </div>)}
+          {receipt.receiptPrintComment && receipt.comment && <p className="mt-2 whitespace-pre-wrap break-words text-sm">{receiptLabel('Комментарий')}: {receipt.comment}</p>}
+          {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
           {isSplitPayment(receipt) && receipt.payments?.length ? (
             <div className="mt-2 space-y-1 border-t border-border pt-2 text-sm">
               <div className="flex justify-between font-medium text-text-primary">
@@ -391,6 +426,10 @@ export function PaymentModal({
     return <CashShiftForm current={null} onClose={onClose} onComplete={() => setError('')} />;
   }
 
+  const printOption = canPrint && <label className="flex items-center gap-2 py-2 text-sm">
+    <input type="checkbox" checked={printOnClose} disabled={pay.isPending} onChange={event => setPrintChoice(event.target.checked)} />
+    {t('Напечатать товарный чек')}
+  </label>;
   const splitBill = <SplitBillSheet
     key={order.id + ':' + splitMode}
     open={splitOpen}
@@ -400,6 +439,7 @@ export function PaymentModal({
     paymentMethods={available.map(({ value }) => value)}
     qrImageUrl={qrImageUrl}
     submitting={pay.isPending}
+    printOption={printOption}
     onClose={initialSplitMode && !paymentAccepted ? close : () => setSplitOpen(false)}
     onComplete={handleSplitComplete}
   />;
@@ -408,7 +448,7 @@ export function PaymentModal({
 
   if (useDesktopPayment) return createPortal(
     <>
-      <FullScreenPayment order={order} enabled={enabled} qrImageUrl={qrImageUrl} allItemsServed={allActiveItemsServed}
+      <FullScreenPayment order={order} enabled={enabled} qrImageUrl={qrImageUrl} allItemsServed={allActiveItemsServed} printOption={printOption}
         open={open} busy={pay.isPending} error={error} splitOpen={splitOpen} onClose={close}
         onSplitAmount={(mode) => { setSplitMode(mode); setSplitOpen(true); }}
         onSplitItems={onSplitItems} onConfirm={confirmTender} />
@@ -508,6 +548,7 @@ export function PaymentModal({
         </div>
 
         <footer className="mobile-payment-footer">
+          {printOption}
           <button type="button" className="btn-primary btn-lg w-full font-semibold"
             disabled={!readyToConfirm} onClick={onConfirm}>
             {pay.isPending ? <Spinner /> : (qrSelected || mixedSelected ? t('Оплачено') : t('Принять оплату')) + ' · ' + money(order.finalAmount)}

@@ -572,9 +572,20 @@ test('PostgreSQL: waiter policies, cooking races and retained history', { skip: 
         assert.equal(paid.payments[0].amount.toString(), '112');
 
         await taxes.save({ name: 'VAT snapshot', type: 'vat', rate: 15 }, owner, tax.id);
-        const receipt = await new PaymentsService(db, orders, settings).receipt(owner, order.id);
+        const payments = new PaymentsService(db, orders, settings);
+        await db.order.update({ where: { id: order.id }, data: { comment: 'EDU QA · Спасибо' } });
+        const before = await payments.receipt(owner, order.id);
+        assert.equal(before.comment, null);
+        assert.equal(before.receiptPrintTaxTotals, false);
+        assert.equal((await settings.getPublic()).receiptAutoPrint, false);
+        await settings.update({ receiptAutoPrint: true, receiptPrintComment: true, receiptPrintTaxTotals: true }, owner);
+        assert.equal((await settings.getPublic()).receiptAutoPrint, true);
+        const receipt = await payments.receipt(owner, order.id);
+        assert.equal(receipt.comment, 'EDU QA · Спасибо');
+        assert.equal(receipt.receiptPrintTaxTotals, true);
         assert.deepEqual(receipt.taxes.map(({ rate, salesAmount, amount }) => [String(rate), String(salesAmount), String(amount)]),
           [['12', '112', '12']]);
+        await settings.update({ receiptAutoPrint: false, receiptPrintComment: false, receiptPrintTaxTotals: false }, owner);
         const refunds = new OrderRefundsService(db, audit, events, new IngredientStockService());
         const quote = await refunds.quote(owner, order.id, {});
         assert.equal(quote.amount, '112.00');
