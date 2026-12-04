@@ -26,6 +26,7 @@ test('recipe estimates retain a proven depleted price, including zero, apart fro
       const recipes = new RecipesService(db), purchases = new PurchasesService(db);
       const category = await db.category.create({ data: { name: 'Техкарты' } });
       const elsewhere = await db.warehouse.create({ data: { name: 'Без сырья' } });
+      const neverPriced = await ingredients.create({ name: 'Сырьё без цены', unit: 'g' });
       for (const price of [100, 0]) {
         const flour = await ingredients.create({ name: 'Мука ' + price, unit: 'kg' });
         const prep = await preparations.saveCard({ name: 'Основа ' + price, unit: 'kg', mode: 'virtual', outputUnit: 'g',
@@ -52,6 +53,10 @@ test('recipe estimates retain a proven depleted price, including zero, apart fro
         assert.deepEqual(await costs(), expected);
         const sale = await withdraw();
         assert.deepEqual(await costs(), expected);
+        const mixed = await recipes.preview({ dishId: dish.id, items: [
+          { ingredientId: prep.id, amount: 125, unit: 'g' }, { ingredientId: neverPriced.id, amount: 1, unit: 'g' },
+        ] });
+        assert.deepEqual([mixed.foodCost, mixed.partialFoodCost, mixed.missingCosts], [null, price / 4, [neverPriced.name]]);
         const largeCard = await recipes.getByDish(dish.id, large.id);
         const emptyCard = await recipes.getByDish(dish.id, empty.id);
         assert.deepEqual([largeCard.foodCost, largeCard.costKnown, emptyCard.foodCost, emptyCard.costKnown], [price / 2, true, 0, true]);
