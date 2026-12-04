@@ -8,6 +8,7 @@ import { IconExport } from '../../components/icons';
 import { ToolButton } from '../../components/ToolButton';
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { downloadWarehouseWorkbook } from './stock-documents-api';
+import './directory-register.css';
 
 type View = 'suppliers' | 'locations' | 'packages';
 type Field = { key: string; label: string; extra?: boolean; cost?: boolean };

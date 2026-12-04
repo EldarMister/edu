@@ -1,0 +1,3 @@
+.poster-directory-surface .overflow-x-auto:has(> .poster-directory-table) {
+  position: relative;
+}
