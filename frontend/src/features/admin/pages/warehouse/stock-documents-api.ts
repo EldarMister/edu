@@ -41,6 +41,7 @@ export interface StockDocument {
   deletedAt?: string | null;
   reopenedAt?: string | null;
   countedAt?: string | null;
+  periodStartAt?: string | null;
   effectiveAt?: string | null;
   createdByName: string | null;
   postedByName: string | null;

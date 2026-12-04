@@ -162,7 +162,7 @@ export function DocumentList({
   const page = Math.min(Math.max(1, Number.parseInt(conditions[kind + 'Page'], 10) || 1), Math.max(1, pageCount));
   const visibleRows = inventory ? rows : rows.slice((page - 1) * pageSize, page * pageSize);
   const columns = inventory
-    ? ['Склад', 'Проверка остатков на', 'Дата и время проведения', 'Тип', ...(costs ? ['Результат'] : []), 'Статус', '']
+    ? ['Склад', 'Начало периода', 'Дата и время проведения', 'Тип', ...(costs ? ['Результат'] : []), 'Статус', '']
     : [...selectedColumns.map(columnLabel), ''];
   const filtered = !!(search || status || employeeFilter || comment || minAmount != null || maxAmount != null || selectedProducts.size ||
     selectedReasons.length || categories.length || period.active || warehouseId || selectedWarehouses.length);
@@ -181,8 +181,7 @@ export function DocumentList({
   const dateCell = (value: string | null) => value
     ? <time dateTime={value} title={formatDocumentDate(value)}>{formatDocumentListDate(value)}</time>
     : <span className="text-text-muted">—</span>;
-  const dateColumn = inventory ? 1 : selectedColumns.indexOf('date');
-  const countTime = (document: StockDocument) => document.countedAt ?? document.postedAt;
+  const dateColumn = inventory ? 2 : selectedColumns.indexOf('date');
   async function exportRegister() {
     setExporting(true);
     try {
@@ -309,8 +308,8 @@ export function DocumentList({
               {visibleRows.map((document) => <Fragment key={document.id}><tr data-writeoff-deleted={!!document.deletedAt || undefined}>
                 {inventory ? <>
                   <td><button className="text-primary" onClick={() => onOpen(document.id)}>{warehouses(document)}</button></td>
-                  <td className="whitespace-nowrap">{countTime(document) ? dateCell(countTime(document)) : 'При проведении'}</td>
-                  <td className="whitespace-nowrap">{dateCell(document.postedAt)}</td>
+                  <td className="whitespace-nowrap">{dateCell(document.periodStartAt ?? null)}</td>
+                  <td className="whitespace-nowrap">{dateCell(operationDate(document))}</td>
                   <td>{document.mode === 'full' ? 'Полная' : 'Частичная'}</td>
                   {costs && <td className="whitespace-nowrap text-right tabular-nums">{amount(document)}</td>}
                   <td>{statusCell(document)}</td>
@@ -343,7 +342,8 @@ export function DocumentList({
           {visibleRows.map((document) => <div key={document.id} data-writeoff-deleted={!!document.deletedAt || undefined}>
             <button className="block w-full space-y-2 p-4 text-left" onClick={() => onOpen(document.id)}>
             <span className="flex justify-between gap-2"><span className="font-medium text-primary">{inventory ? warehouses(document) : products(document)}</span>{costs && (inventory || selectedColumns.includes('amount')) && <span className="whitespace-nowrap">{amount(document)}</span>}</span>
-            <span className="block text-xs text-text-muted">{inventory && !countTime(document) ? 'При проведении' : formatDocumentListDate(operationDate(document))} · {inventory ? document.mode === 'full' ? 'Полная' : 'Частичная' : warehouses(document)}</span>
+            {inventory && <span className="block text-xs text-text-muted">Начало периода {dateCell(document.periodStartAt ?? null)}</span>}
+            <span className="block text-xs text-text-muted">{formatDocumentListDate(operationDate(document))} · {inventory ? document.mode === 'full' ? 'Полная' : 'Частичная' : warehouses(document)}</span>
             {!inventory && selectedColumns.includes('note') && document.note && <span className="block text-xs text-text-secondary">{document.note}</span>}
             {writeoff && selectedColumns.includes('reason') && <span className="block text-xs text-text-secondary">
               <WriteoffReasonBadge id={document.writeoffReasonId ?? document.reason}>{writeoffReasonLabel(document)}</WriteoffReasonBadge>

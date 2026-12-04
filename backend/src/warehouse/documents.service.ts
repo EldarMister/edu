@@ -6,7 +6,7 @@ import { getCafeId } from '../tenant/tenant-context';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateWarehouseDocumentDto, EditPostedWriteoffDto, UpdateWarehouseDocumentDto, WriteoffPreviewDto, WriteoffReasonDto, warehouseWriteoffReasons } from './documents.dto';
 import { assertInventoryCutoff, inventoryHistoricalPlan, parseInventoryCountedAt } from './inventory-historical-plan';
-import { inventoryPeriodContext } from './inventory-period-context';
+import { inventoryPeriodContext, inventoryRegisterPeriodStart } from './inventory-period-context';
 import { postStockMovement } from './stock-posting';
 import { parseStockEffectiveAt } from './stock-effective-time';
 import { replayHistoricalStock } from './historical-stock-replay';
@@ -166,8 +166,9 @@ export class WarehouseDocumentsService {
         include: { items: { select: { name: true, ingredientId: true }, orderBy: [{ name: 'asc' }, { ingredientId: 'asc' }] },
           writeoffReason: writeoffReasonSelect },
       }),
-      this.prisma.$queryRaw<Array<{ id: string; itemsCount: number; varianceValue: Prisma.Decimal | null }>>`
+      this.prisma.$queryRaw<Array<{ id: string; itemsCount: number; varianceValue: Prisma.Decimal | null; periodStartAt: Date | null }>>`
         SELECT d.id, COUNT(i.ingredient_id)::int AS "itemsCount",
+          ${inventoryRegisterPeriodStart} AS "periodStartAt",
           CASE WHEN (d.kind = 'inventory' OR d.effective_at IS NOT NULL) AND d.status IN ('draft', 'submitted') THEN NULL
             WHEN BOOL_AND(i.cost_known OR i.difference = 0) THEN ROUND(SUM(i.difference * i.unit_cost), 2) ELSE NULL END AS "varianceValue"
         FROM warehouse_documents d
@@ -209,6 +210,7 @@ export class WarehouseDocumentsService {
         return [`${kind}:${sourceId}`, { kind, sourceId, name: product?.name ?? name }];
       })).values()] : undefined;
       return { ...this.summary(document, sources?.lines.length ?? summary?.itemsCount ?? 0, summary?.varianceValue ?? null),
+        ...(document.kind === 'inventory' && { periodStartAt: summary?.periodStartAt ?? null }),
         writeoffProducts,
         categories: [...new Set(categories.filter((category): category is string => !!category))].sort((a, b) => a.localeCompare(b, 'ru')),
         productNames: (ids ? (sources?.lines ?? document.items) : (sources?.lines ?? document.items).slice(0, 3)).map(({ name }) => name) };
@@ -1051,10 +1053,20 @@ export class WarehouseDocumentsService {
   private async preview(tx: Prisma.TransactionClient, document: Document, includeInventoryContext = false,
     inventoryIngredientId?: string): Promise<ReturnType<WarehouseDocumentsService['serialize']> & {
       reversalBlockedReason?: string;
+      periodStartAt?: Date | null;
       inventoryContext?: Awaited<ReturnType<typeof inventoryPeriodContext>>;
     }> {
     const reversalBlockedReason = await this.reversalBlockedReason(tx, document);
-    const serialize = (value: Document) => ({ ...this.serialize(value), ...(reversalBlockedReason ? { reversalBlockedReason } : {}) });
+    let periodStartAt: Date | null = null;
+    if (document.kind === 'inventory' && document.mode === 'full') {
+      const [period] = await tx.$queryRaw<{ periodStartAt: Date }[]>`
+        SELECT ${inventoryRegisterPeriodStart} AS "periodStartAt"
+        FROM warehouse_documents d WHERE d.cafe_id = ${document.cafeId} AND d.id = ${document.id}
+      `;
+      periodStartAt = period.periodStartAt;
+    }
+    const serialize = (value: Document) => ({ ...this.serialize(value),
+      ...(document.kind === 'inventory' && { periodStartAt }), ...(reversalBlockedReason ? { reversalBlockedReason } : {}) });
     const snapshot = readWriteoffSnapshot(document.sourceLines);
     if (snapshot && ['draft', 'submitted'].includes(document.status)) {
       const valuation = await previewWriteoffSources(tx, await this.warehouse(tx, document.warehouseId), snapshot);

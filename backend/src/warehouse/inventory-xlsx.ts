@@ -9,6 +9,7 @@ type InventorySnapshot = {
   mode: WarehouseInventoryMode | null;
   reopenedAt: Date | null;
   createdAt: Date;
+  periodStartAt?: Date | null;
   postedAt: Date | null;
   note: string | null;
   varianceValue: number | null;
@@ -54,7 +55,8 @@ export function writeInventoryWorkbook(
     ['Склад', warehouse],
     ['Тип', inventory.mode === 'full' ? 'Полная' : 'Частичная'],
     ['Статус', inventory.reopenedAt && inventory.status === 'draft' ? 'Открыта для редактирования' : statusLabels[inventory.status]],
-    ['Начало (Бишкек)', dateTime.format(inventory.createdAt)],
+    ['Создана (Бишкек)', dateTime.format(inventory.createdAt)],
+    ['Начало периода (Бишкек)', inventory.periodStartAt ? dateTime.format(inventory.periodStartAt) : '—'],
     ...(context ? [['Проверка остатков (Бишкек)', dateTime.format(context.cutoffAt)]] : []),
     ...(inventory.postedAt ? [['Проведена (Бишкек)', dateTime.format(inventory.postedAt)]] : []),
     ...(inventory.note ? [['Комментарий', inventory.note]] : []),
