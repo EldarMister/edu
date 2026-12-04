@@ -197,6 +197,8 @@ export function SuppliersPage() {
       )}
       {canReadCosts && settlement.isError && <p role="alert" className="py-3 text-danger">Не удалось загрузить взаиморасчёты. <button type="button" className="text-primary" onClick={() => void settlement.refetch()}>Повторить</button></p>}
       <QueryState pending={q.isPending} error={q.error}>
+        <div className="overflow-x-auto">
+          <table className={`poster-table poster-directory-table poster-directory-table--suppliers w-full ${canReadCosts ? 'min-w-[1030px]' : 'min-w-[870px]'}`}>
         <DirectoryRegisterTable view="suppliers" ids={rows.map(row => row.id)} extra={(key, i) => {
           const row = rows[i];
           if (key === 'net') {
@@ -211,8 +213,6 @@ export function SuppliersPage() {
           if (!row) return null;
           return (key === 'number' ? row.number : key === 'registration' ? row.registrationCode : row.taxId) ?? '—';
         }}>
-        <div className="overflow-x-auto">
-          <table className={`poster-table poster-directory-table poster-directory-table--suppliers w-full ${canReadCosts ? 'min-w-[1030px]' : 'min-w-[870px]'}`}>
             <thead>
               <tr>
                 <DirectoryNameHeader ascending={sort !== 'desc'} onToggle={() => setSort(sort === 'desc' ? 'asc' : 'desc')}>Имя</DirectoryNameHeader>
@@ -281,9 +281,9 @@ export function SuppliersPage() {
               </>}
               <td />
             </tr></tfoot>}
+        </DirectoryRegisterTable>
           </table>
         </div>
-        </DirectoryRegisterTable>
       </QueryState>
       {editor?.type === 'supplier' && (editor.id && !supplier ? <Modal open onClose={closeEditor} title="Поставщик недоступен">
         <QueryState pending={q.isPending} error={q.error}>
@@ -330,6 +330,8 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
         <WorkspaceSearch label="Поиск склада" value={search} onChange={setSearch} placeholder="Поиск..." />
       </div>
       {canReadCosts && valuation.isError && <p role="alert" className="px-4 py-3 text-danger">Не удалось загрузить стоимость остатков. <button type="button" className="text-primary" onClick={() => void valuation.refetch()}>Повторить</button></p>}
+      <div className="overflow-x-auto">
+      <table className={`poster-table poster-directory-table poster-directory-table--locations w-full ${canReadCosts ? 'min-w-[740px]' : 'min-w-[580px]'}`}>
       <DirectoryRegisterTable view="locations" ids={rows.map(row => row.id)} extra={(key, i) => {
         if (key !== 'net') return null;
         const net = (id: string) => {
@@ -344,8 +346,6 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
         const values = rows.map(row => net(row.id));
         return values.every((v): v is number => v != null) ? balanceMoney(values.reduce((a, b) => a + b, 0)) : '—';
       }}>
-      <div className="overflow-x-auto">
-      <table className={`poster-table poster-directory-table poster-directory-table--locations w-full ${canReadCosts ? 'min-w-[740px]' : 'min-w-[580px]'}`}>
         <colgroup><col style={{ width: 68 }} /><col style={{ width: '34%' }} /><col />
           {canReadCosts && <col style={{ width: 180 }} />}<col style={{ width: 96 }} /></colgroup>
         <thead>
@@ -404,9 +404,9 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
           </td>
           <td />
         </tr></tfoot>}
+      </DirectoryRegisterTable>
       </table>
       </div>
-      </DirectoryRegisterTable>
       <details className="poster-advanced mt-6">
         <summary>Склады для цехов</summary>
         <div className="poster-form poster-form--directory space-y-4 pt-5">
@@ -555,9 +555,9 @@ export function PackagesPage() {
         </p>
       )}
       <QueryState pending={q.isPending} error={q.error}>
-        <DirectoryRegisterTable view="packages" ids={rows.map(row => row.id)} extra={(key, i) => key === 'number' ? rows[i]?.number ?? '—' : null}>
         <div className="overflow-x-auto">
         <table className="poster-table poster-directory-table poster-directory-table--packages w-full min-w-[540px]">
+        <DirectoryRegisterTable view="packages" ids={rows.map(row => row.id)} extra={(key, i) => key === 'number' ? rows[i]?.number ?? '—' : null}>
           <colgroup><col style={{ width: '34%' }} /><col style={{ width: '28%' }} /><col /><col style={{ width: 110 }} /></colgroup>
           <thead>
             <tr>
@@ -607,9 +607,9 @@ export function PackagesPage() {
               </tr>
             )}
           </tbody>
+        </DirectoryRegisterTable>
         </table>
         </div>
-        </DirectoryRegisterTable>
       </QueryState>
     </div>
   );

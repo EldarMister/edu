@@ -34,7 +34,7 @@ function elements(children: ReactNode): Element[] {
 }
 
 /** Project existing cells, including sort buttons and row actions, onto the user's chosen columns. */
-function directoryTable(table: Element, fields: Field[], selected: Field[], extra: (key: string, index: number) => ReactNode) {
+function directorySections(sections: ReactNode, fields: Field[], selected: Field[], extra: (key: string, index: number) => ReactNode) {
   const existing = fields.filter((field) => !field.extra).map((field) => field.key);
   function project(row: Element, group: 'head' | 'body' | 'foot' | 'width', index: number) {
     const cells = elements(row.props.children);
@@ -58,15 +58,15 @@ function directoryTable(table: Element, fields: Field[], selected: Field[], extr
     });
     return cloneElement(row, {}, [...projected, trailing && cloneElement(trailing, {key: 'actions'})]);
   }
-  return cloneElement(table, {}, elements(table.props.children).map(section => {
+  return elements(sections).map(section => {
     if (section.type === 'colgroup') return project(section, 'width', -1);
     const group = section.type === 'thead' ? 'head' : section.type === 'tfoot' ? 'foot' : 'body';
     return cloneElement(section, {}, elements(section.props.children).map((row, index) => project(row, group, index)));
-  }));
+  });
 }
 
 export function DirectoryRegisterTable({view, ids, extra, children}: {
-  view: View; ids: string[]; extra: (key: string, index: number) => ReactNode; children: Element;
+  view: View; ids: string[]; extra: (key: string, index: number) => ReactNode; children: ReactNode;
 }) {
   const {can} = usePermissions();
   const available = fields[view].filter(field => !field.cost || can('actions.warehouseCosts'));
@@ -84,9 +84,8 @@ export function DirectoryRegisterTable({view, ids, extra, children}: {
     } catch (e) { setError(apiError(e)); }
     finally { setExporting(false); }
   }
-  const table = children.type === 'table' ? children : elements(children.props.children).find(child => child.type === 'table');
-  const displayed = table && directoryTable(table, available, selected, extra);
   return <>
+    <caption className="p-0 text-left empty:hidden">
     <WorkspaceHeaderActions>
       <ColumnButton expanded={!!draft} onClick={() => setDraft(selected.map(field => field.key))}/>
       {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true"/>} label="Экспорт"
@@ -103,6 +102,7 @@ export function DirectoryRegisterTable({view, ids, extra, children}: {
           ? [...draft, field.key] : draft.filter(key => key !== field.key))}/>{field.label}</label>)}
     </Modal>}
     {error && <p role="alert" className="py-2 text-sm text-danger">{error}</p>}
-    {children.type === 'table' ? displayed : cloneElement(children, {}, displayed)}
+    </caption>
+    {directorySections(children, available, selected, extra)}
   </>;
 }
