@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
 import { Navigate, useLocation } from 'react-router-dom';
@@ -62,7 +62,22 @@ import {
   type AdminCategory,
 } from '../api';
 
+const MenuFoodCostPage = lazy(() => import('./MenuFoodCostPage').then(({ MenuFoodCostPage }) => ({ default: MenuFoodCostPage })));
+
+function FoodCostWorkspace() {
+  const { can, canSection } = usePermissions();
+  const { editor, openEditor } = useEditorRoute();
+  if (!canSection('warehouse') || !can('actions.warehouseCosts'))
+    return <p className="card p-8 text-center text-text-muted">Нет доступа к себестоимости.</p>;
+  if (editor) return <MenuDishList view={editor.action === 'goods' ? 'goods' : 'recipes'} />;
+  return <Suspense fallback={<WorkspacePending />}>
+    <MenuFoodCostPage onOpen={(row) => openEditor({ type: row.isSet ? 'set' : 'entry',
+      id: row.dishId, itemId: row.variantId ?? undefined, action: row.catalogKind === 'goods' ? 'goods' : 'recipe' })} />
+  </Suspense>;
+}
+
 export function MenuPage({ view }: { view: Exclude<MenuView, 'categories'> }) {
+  if (view === 'foodCost') return <FoodCostWorkspace />;
   if (view === 'ingredients' || view === 'preparations')
     return <MenuStockCatalogue key={view} view={view} />;
   return <MenuDishList key={view} view={view} />;
