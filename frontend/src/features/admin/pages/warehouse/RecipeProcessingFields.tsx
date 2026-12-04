@@ -31,9 +31,10 @@ function StagePercent({ stage, label, disabled, onChange }: {
     }} />;
 }
 
-export function RecipeProcessingFields({ label, basis, stages, gross, unit, defaults, disabled, onBasis, onStages }: {
+export function RecipeProcessingFields({ label, basis, automatic, stages, gross, unit, defaults, disabled, onBasis, onStages }: {
   label: string;
   basis: ProcessingBasis;
+  automatic?: boolean;
   stages: readonly ProcessingStage[];
   gross: number;
   unit: string;
@@ -72,7 +73,7 @@ export function RecipeProcessingFields({ label, basis, stages, gross, unit, defa
       options={methodOptions}
       onChange={(value) => { if (value) onStages([...stages, selectStage(value as ProcessingMethod)]); }} />}
     {stages.length > 0 && <p className="text-xs text-text-muted">Потери, %. Отрицательное значение увеличивает вес.</p>}
-    <Select ariaLabel={`Основа расчёта: ${label}`} className="h-9 w-full" value={basis} disabled={disabled}
+    <Select ariaLabel={`Основа расчёта: ${label}`} className="h-9 w-full" value={automatic ? '' : basis} placeholder="По введённому весу" disabled={disabled}
       options={basisOptions} onChange={(value) => onBasis(value as ProcessingBasis)} />
   </div>;
 }

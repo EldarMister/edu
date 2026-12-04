@@ -11,11 +11,44 @@ const code = ts.transpileModule(readFileSync(filename, 'utf8'), {
 const draft = {};
 new Function('exports', code.outputText)(draft);
 const { displayedProcessingStages, grossFromLoss, lossFromAmounts, netFromLoss, parsePieceWeightGrams, pieceNetWeight,
-  preparationYieldBase, processingQuantities, processingRetention, recipeDraftPayload, recipeDraftRows,
+  preparationWeights, preparationYieldBase, processingQuantities, processingRetention, recipeDraftPayload, recipeDraftRows,
   recipePreviewItems, scaleRecipeDraftRows, supportsProcessing, validMeasuredNetWeight, validRecipeRows } = draft;
 
 const potato = { ingredientId: 'potato', name: 'Картофель', unit: 'g', unitType: 'mass', amount: 200, netAmount: 160,
   lossPercent: 20, warehouseId: 'kitchen' };
+
+test('a new preparation row keeps net yield when processing changes and follows the next typed weight', () => {
+  const entered = preparationWeights('500', '', 1, 'gross');
+  const cleaned = preparationWeights(entered.quantity, entered.netAmount, 0.8, 'stages');
+  assert.deepEqual(cleaned, { quantity: '625', netAmount: '500', processingBasis: 'net' });
+  assert.deepEqual(preparationWeights('500', cleaned.netAmount, 0.8, 'gross'),
+    { quantity: '500', netAmount: '400', processingBasis: 'gross' });
+  const twoStages = processingRetention([{ method: 'cleaning', lossPercent: 20 }, { method: 'frying', lossPercent: 10 }]);
+  assert.equal(preparationWeights('500', '400', twoStages, 'gross').netAmount, '360');
+  assert.equal(preparationWeights('500', '300', 0.8, 'net').quantity, '375');
+  assert.deepEqual(preparationWeights(cleaned.quantity, cleaned.netAmount, 1, 'stages'),
+    { quantity: '500', netAmount: '500', processingBasis: 'net' });
+});
+
+test('the recipe API only receives the basis used for the computed weights and loaded rows keep their saved mode', () => {
+  const row = { ...potato, amount: 625, netAmount: 500, processingBasis: 'net', followWeightInput: true,
+    processingStages: [{ method: 'cleaning', lossPercent: 20 }] };
+  const [payload] = recipeDraftPayload([row]);
+  assert.equal(Object.hasOwn(payload, 'followWeightInput'), false);
+  assert.deepEqual([payload.amount, payload.netAmount, payload.processingBasis], [625, 500, 'net']);
+  const [loaded] = recipeDraftRows([{ ...row, amountUnit: 'g' }]);
+  assert.equal(loaded.processingBasis, 'net');
+  assert.equal(loaded.followWeightInput, undefined);
+});
+
+test('explicit and saved preparation bases keep their direction when a processing stage changes', () => {
+  assert.deepEqual(preparationWeights('500', '450', 0.8, 'stages', 'gross'),
+    { quantity: '500', netAmount: '400', processingBasis: 'gross' });
+  assert.deepEqual(preparationWeights('500', '450', 0.8, 'stages', 'net'),
+    { quantity: '562.5', netAmount: '450', processingBasis: 'net' });
+  assert.deepEqual(preparationWeights('500', '450', 0.8, 'stages', 'manual'),
+    { quantity: '500', netAmount: '450', processingBasis: 'manual' });
+});
 
 test('piece writeoff rounds the batch gross up while the net yield keeps the recipe norm', () => {
   assert.equal(draft.stockWriteoffQuantity(0.5, 'pcs', true), 1);

@@ -7,7 +7,7 @@ import { ItemCard } from './ItemCard';
 import { DocumentProductPicker, type ProductChoice } from './DocumentProductPicker';
 import { PROCESSING_METHODS, useIngredients, useWarehouseLocations, type Ingredient, type ProcessingBasis, type ProcessingStage } from './api';
 import type { RecipePreview, useRecipePreview } from './recipe-preview-api';
-import { displayedProcessingStages, lossFromAmounts, netFromLoss, pieceNetWeight, processingQuantities, processingRetention,
+import { displayedProcessingStages, lossFromAmounts, netFromLoss, pieceNetWeight, processingQuantities, processingRetention, weightEditBasis,
   recipeQuantity, supportsProcessing, type RecipeDraftRow } from './recipe-draft-values';
 import { RecipeProcessingFields } from './RecipeProcessingFields';
 import { QuantityInput, VolumeNetFields } from './RecipeQuantityInput';
@@ -32,7 +32,7 @@ function ingredientOption(item: Ingredient): ProductChoice {
 
 function newRow(item: Ingredient): RecipeDraftRow {
   return { ingredientId: item.id, name: item.name, unitType: item.unitType,
-    amount: 0, unit: item.baseUnit ?? item.displayUnit };
+    amount: 0, unit: item.baseUnit ?? item.displayUnit, followWeightInput: supportsProcessing(item.unitType) };
 }
 
 function replacementRow(row: RecipeDraftRow, item: Ingredient): RecipeDraftRow {
@@ -259,6 +259,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   const fallbackLoss = row.lossPercent ?? 0;
   const stages = displayedProcessingStages(row);
   const basis = row.processingBasis ?? (row.netAmount == null ? 'gross' : 'manual');
+  const fixedBasis = row.followWeightInput ? undefined : basis;
   const retention = processingRetention(stages, fallbackLoss);
   const calculatedBaseNet = previewVariant ? null : scaleAmount(calculated?.netAmount, inputPortions);
   const calculatedBaseWeight = previewVariant ? null : scaleAmount(calculated?.netWeightGrams, inputPortions);
@@ -310,7 +311,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   function changeGross(value: number | null) {
     const amount = value ?? 0;
     if (processing) {
-      patch({ amount, processingBasis: basis, netAmount: basis === 'gross' ? undefined : netAmount });
+      const nextBasis = weightEditBasis('gross', fixedBasis);
+      patch({ amount, processingBasis: nextBasis, netAmount: nextBasis === 'gross' ? undefined : netAmount });
     } else {
       const nextNet = pieces || row.netAmount === row.amount ? undefined : row.netAmount;
       patch({ amount, netAmount: nextNet, ...(volume && nextNet != null && { lossPercent: lossFromAmounts(amount, nextNet) }) });
@@ -319,14 +321,15 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
 
   function updateProcessing(nextBasis: ProcessingBasis, nextStages?: ProcessingStage[]) {
     const nextRetention = nextStages === undefined ? retention : processingRetention(nextStages);
-    const quantities = processingQuantities(row.amount, netAmount ?? 0, nextBasis, nextRetention);
-    patch({ amount: quantities.amount, processingBasis: nextBasis,
-      netAmount: nextBasis === 'gross' ? undefined : netAmount,
-      ...(nextStages !== undefined && { processingStages: nextStages, processingMethod: null, lossPercent: 0 }) });
+    const selectedBasis = nextStages === undefined ? nextBasis : weightEditBasis('stages', fixedBasis);
+    const quantities = processingQuantities(row.amount, netAmount ?? 0, selectedBasis, nextRetention);
+    patch({ amount: quantities.amount, processingBasis: selectedBasis,
+      netAmount: selectedBasis === 'gross' ? undefined : netAmount,
+      ...(nextStages === undefined ? { followWeightInput: false } : { processingStages: nextStages, processingMethod: null, lossPercent: 0 }) });
   }
 
   const processingFields = processing && <>
-    <RecipeProcessingFields label={'Метод приготовления: ' + row.name} basis={basis} stages={stages}
+    <RecipeProcessingFields label={'Метод приготовления: ' + row.name} basis={basis} automatic={row.followWeightInput} stages={stages}
       gross={row.amount} unit={unit} defaults={ingredient?.processingLosses} disabled={disabled}
       onBasis={(nextBasis) => updateProcessing(nextBasis)} onStages={(nextStages) => updateProcessing(basis, nextStages)} />
     {basis === 'manual' && stages.length > 0 && effectiveLoss != null && Math.abs(effectiveLoss - configuredLoss) >= 0.01 &&
@@ -400,7 +403,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     <DraftCell label="Брутто">
       <div className="flex min-w-0 items-center gap-1.5 md:max-w-[8.5rem]">
         <QuantityInput label={grossLabel} value={row.amount || null} invalid={row.amount <= 0} disabled={disabled}
-          autoFocus={autoFocusGross} readOnly={processing && basis === 'net'} onChange={changeGross} />
+          autoFocus={autoFocusGross} readOnly={processing && fixedBasis === 'net'} onChange={changeGross} />
         {unitsForType(row.unitType).length > 1 ? <select aria-label={'Единица ' + row.name}
           className="w-11 shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[13px] text-text-secondary" value={row.unit} disabled={disabled}
           onChange={(event) => changeUnit(event.target.value as UnitCode)}>
@@ -413,8 +416,11 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     <DraftCell label="Нетто">
       {processing ? <div className="flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]">
         <QuantityInput label={netLabel} value={netAmount} invalid={invalidNet} disabled={disabled}
-          readOnly={basis === 'gross'} onChange={(value) => patch({ processingBasis: basis, netAmount: value,
-            amount: processingQuantities(row.amount, value ?? 0, basis, retention).amount })} />
+          readOnly={fixedBasis === 'gross'} onChange={(value) => {
+            const selectedBasis = weightEditBasis('net', fixedBasis);
+            patch({ processingBasis: selectedBasis, netAmount: value,
+              amount: processingQuantities(row.amount, value ?? 0, selectedBasis, retention).amount });
+          }} />
         <span className="w-6 shrink-0 text-[13px] text-text-secondary">{unit}</span>
       </div> : <button type="button"
         className={'min-h-9 text-left hover:underline ' + (invalidNet ? 'text-danger' : 'text-primary')}
