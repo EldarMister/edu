@@ -509,6 +509,7 @@ export function PackagesPage() {
     { key: 'packageNumber', label: '#', kind: 'number', read: row => row.number },
     { key: 'packageName', label: 'Название', kind: 'text', read: row => row.name },
   ]);
+  const filtered = Boolean(search || unit || conditions.active);
   const [sort, setSort] = usePageFilter('sort', 'asc');
   const { editor, openEditor, closeEditor } = useEditorRoute();
   const [error, setError] = useState('');
@@ -596,9 +597,9 @@ export function PackagesPage() {
               <tr>
                 <td colSpan={4} className="poster-directory-empty text-center">
                   <p className="font-semibold">
-                    {search || unit ? 'Фасовки не найдены' : 'Здесь будут ваши фасовки'}
+                    {filtered ? 'Фасовки не найдены' : 'Здесь будут ваши фасовки'}
                   </p>
-                  {!search && !unit && (
+                  {!filtered && (
                     <p className="mt-2 text-sm text-text-muted">
                       Фасовки позволяют оформлять поставки упаковками — например, коробками по 12 штук.
                     </p>

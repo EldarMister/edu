@@ -388,9 +388,18 @@ test('HTTP: directory exports honor stored numbers, visible columns, tenant and 
     const passwordHash = await bcrypt.hash(password, 4);
     async function login(role, permissions) {
       const user = await db.user.create({ data: { cafeId: cafe.id, name: role, role, phone: '+9960' + randomInt(10000000, 99999999), passwordHash, permissions } });
-      const login = await fetch(api + '/api/auth/login', {method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({phone:user.phone,password})});
-      assert.equal(login.status, 200);
-      return (await login.json()).accessToken;
+      const authenticate = () => fetch(api + '/api/auth/login', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: user.phone, password }),
+      });
+      let response = await authenticate();
+      if (response.status === 429) {
+        const retrySeconds = Number(response.headers.get('retry-after'));
+        assert.ok(retrySeconds > 0 && retrySeconds <= 60);
+        await new Promise(resolve => setTimeout(resolve, retrySeconds * 1000));
+        response = await authenticate();
+      }
+      assert.equal(response.status, 200);
+      return (await response.json()).accessToken;
     }
     const owner = await login('OWNER', {});
     const viewer = await login('ADMIN', {sections:{warehouse:true},readOnlySections:['warehouse'],actions:{exportReports:true,warehouseCosts:false,warehouseSettings:true}});
