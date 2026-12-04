@@ -12,6 +12,7 @@ import { useNotifications } from '@/store/notifications';
 import { apiError } from '@/lib/api';
 import {
   qty,
+  downloadProductionRegister,
   useProductionJournal,
   type ProductionBatch,
   type WarehouseLocation,
@@ -440,8 +441,9 @@ export function ProductionList({
   const status = ['posted', 'reversed'].includes(state.productionStatus) ? state.productionStatus : undefined;
   const parsedPage = Number(state.productionPage);
   const pageSize = 50;
-  const query = useProductionJournal({ warehouseId, search: state.productionSearch.trim().slice(0, 160) || undefined,
-    from: period.range.dateFrom, to: period.range.dateTo, status, sort,
+  const queryFilters = { warehouseId, search: state.productionSearch.trim().slice(0, 160) || undefined,
+    from: period.range.dateFrom, to: period.range.dateTo, status, sort } as const;
+  const query = useProductionJournal({ ...queryFilters,
     page: Number.isSafeInteger(parsedPage) && parsedPage > 0 ? Math.min(parsedPage, 1000000) : 1, pageSize });
   const rows = query.data?.rows ?? [];
   const totalRows = query.data?.totalRows ?? 0;
@@ -449,25 +451,48 @@ export function ProductionList({
   const lastPage = Math.ceil(totalRows / pageSize);
   const emptyLabel = state.productionSearch || status || period.active || warehouseId
     ? 'По выбранным условиям производств нет.' : 'Производств пока нет.';
-  const fields = [
-    { title: 'Дата', show: (batch: ProductionBatch) => <time dateTime={batch.producedAt} title={formatDocumentDate(batch.producedAt)}>
-      {formatDocumentListDate(batch.producedAt)}</time> },
-    { title: 'Склад', show: (batch: ProductionBatch) => batch.warehouseName ?? '—' },
-    { title: 'Техкарты и полуфабрикаты', show: (batch: ProductionBatch) => <button type="button" className="text-primary text-left" onClick={() => onOpen(batch.id)}>
+  const [preference, savePreference] = useColumnPreference('warehouse-production');
+  const [columnAnchor, setColumnAnchor] = useState<HTMLButtonElement | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const available = [
+    { key: 'date', title: 'Дата', show: (batch: ProductionBatch) => <button type="button" className="text-left hover:underline" onClick={() => onOpen(batch.id)}>
+      <time dateTime={batch.producedAt} title={formatDocumentDate(batch.producedAt)}>{formatDocumentListDate(batch.producedAt)}</time></button> },
+    { key: 'warehouse', title: 'Склад', show: (batch: ProductionBatch) => batch.warehouseName ?? '—' },
+    { key: 'products', title: 'Тех. карты и полуфабрикаты', show: (batch: ProductionBatch) => <button type="button" className="text-primary text-left" onClick={() => onOpen(batch.id)}>
       {batch.ingredientName}{batch.batchNumber && <span className="ml-2 text-xs text-text-muted">№ {batch.batchNumber}</span>}</button> },
-    { title: 'Комментарий', show: (batch: ProductionBatch) => batch.comment ?? '—' },
-    { title: 'Кол-во', show: (batch: ProductionBatch) => qty(batch.actualQuantity, unitLabel(batch.unit)), numeric: true },
-    ...(costs ? [{ title: 'Сумма', show: (batch: ProductionBatch) => batch.totalCost == null ? '—' : balanceMoney(batch.totalCost), numeric: true }] : []),
-    { title: 'Сотрудник', show: (batch: ProductionBatch) => batch.actorName ?? '—' },
-    { title: 'Статус', show: (batch: ProductionBatch) => batch.reversedAt ? 'Сторнирована' : 'Проведена' },
+    { key: 'quantity', title: 'Кол-во', show: (batch: ProductionBatch) => qty(batch.actualQuantity, unitLabel(batch.unit)), numeric: true },
+    ...(costs ? [{ key: 'amount', title: 'Сумма', show: (batch: ProductionBatch) => batch.totalCost == null ? '—' : balanceMoney(batch.totalCost), numeric: true }] : []),
+    { key: 'employee', title: 'Сотрудник', show: (batch: ProductionBatch) => batch.actorName ?? '—' },
+    { key: 'comment', title: 'Комментарий', show: (batch: ProductionBatch) => batch.comment ?? '—' },
+    { key: 'status', title: 'Статус', show: (batch: ProductionBatch) => batch.reversedAt ? 'Сторнирована' : 'Проведена' },
   ];
+  const keys = available.map((field) => field.key);
+  const defaults = keys.filter((key) => key !== 'comment' && key !== 'status');
+  const selected = visibleWarehouseColumns(preference, defaults, keys);
+  const byKey = new Map(available.map((field) => [field.key, field]));
+  const fields = selected.map((key) => byKey.get(key)!);
+  async function exportRegister() {
+    setExportError('');
+    setExporting(true);
+    try { await downloadProductionRegister(queryFilters, selected); }
+    catch (error) { setExportError(apiError(error)); }
+    finally { setExporting(false); }
+  }
   return (
     <div>
       <WorkspaceHeaderCount count={query.isSuccess ? totalRows : undefined} />
-      {can('actions.warehouseProduce') && <WorkspaceHeaderActions>
-        <button type="button" className="btn-primary btn-md" onClick={onCreate}>Произвести</button>
-      </WorkspaceHeaderActions>}
-      <div className="poster-toolbar">
+      <WorkspaceHeaderActions>
+        <ColumnButton expanded={!!columnAnchor} onClick={(event) => setColumnAnchor(columnAnchor ? null : event.currentTarget)} />
+        {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт"
+          disabled={!totalRows || exporting} onClick={() => void exportRegister()} />}
+        {can('actions.warehouseProduce') && <button type="button" className="btn-primary btn-md" onClick={onCreate}>Добавить</button>}
+      </WorkspaceHeaderActions>
+      {columnAnchor && <WarehouseColumnSettings anchor={columnAnchor} columns={selected} defaults={keys} resetColumns={defaults}
+        label={(key) => byKey.get(key)!.title} onClose={() => setColumnAnchor(null)} onChange={(selection) =>
+          savePreference(selection.join(',') === defaults.join(',') ? '' : selection.join(','))} />}
+      {exportError && <p role="alert" className="mb-3 text-sm text-danger">{exportError}</p>}
+      <div className="poster-toolbar print:hidden">
         <WarehouseFilters view="production" onClear={(patch) => update({ ...patch, productionPage: '1' })} filters={[
           { key: 'period', label: 'Период', defaultVisible: true, control: period.filter,
             clear: period.active ? { productionPeriod: 'all', productionFrom: '', productionTo: '' } : undefined },
@@ -480,8 +505,11 @@ export function ProductionList({
         <WorkspaceSearch label="Поиск производства" value={state.productionSearch} onChange={(value) => update({ productionSearch: value, productionPage: '1' })} />
       </div>
       <QueryState pending={query.isPending} error={query.error}>
-        <div className="hidden overflow-x-auto md:block">
-          <table className="poster-table w-full min-w-[980px] text-left text-sm">
+        <div className="warehouse-production-register-print hidden overflow-x-auto md:block print:block print:overflow-visible">
+          <table className="poster-table w-full min-w-[780px] text-left text-sm print:min-w-0">
+            <caption className="hidden text-left text-base font-semibold print:table-caption">
+              Производства{lastPage > 1 && ` · Страница ${page} из ${lastPage}`}
+            </caption>
             <thead>
               <tr>
                 {fields.map((field) => field.title === 'Дата'
@@ -504,20 +532,20 @@ export function ProductionList({
             </tbody>
           </table>
         </div>
-        <div className="divide-y divide-border md:hidden">
+        <div className="divide-y divide-border md:hidden print:hidden">
           {rows.length > 0 && <button type="button" className="py-2 text-sm text-primary"
             onClick={() => update({ productionSort: sort === 'asc' ? 'desc' : 'asc', productionPage: '1' })}>
             {sort === 'asc' ? 'Сначала старые' : 'Сначала новые'}
           </button>}
           {rows.map((row) => <article key={row.id} className="py-3">
-            <button type="button" className="font-medium text-primary" onClick={() => onOpen(row.id)}>{row.ingredientName}
-              {row.batchNumber && <span className="ml-2 text-xs text-text-muted">№ {row.batchNumber}</span>}</button>
-            <dl className="poster-balance-mobile-values mt-2">{fields.filter(({ title }) => title !== 'Техкарты и полуфабрикаты')
+            {selected.includes('products') && <button type="button" className="font-medium text-primary" onClick={() => onOpen(row.id)}>{row.ingredientName}
+              {row.batchNumber && <span className="ml-2 text-xs text-text-muted">№ {row.batchNumber}</span>}</button>}
+            <dl className="poster-balance-mobile-values mt-2">{fields.filter(({ key }) => key !== 'products')
               .map((field) => <div key={field.title}><dt>{field.title}</dt><dd className="break-words">{field.show(row)}</dd></div>)}</dl>
           </article>)}
           {!rows.length && <p className="py-10 text-center text-sm text-text-muted">{emptyLabel}</p>}
         </div>
-        {lastPage > 1 && <nav className="poster-balance-pagination" aria-label="Страницы производства">
+        {lastPage > 1 && <nav className="poster-balance-pagination print:hidden" aria-label="Страницы производства">
           <button type="button" disabled={page <= 1} onClick={() => update({ productionPage: String(page - 1) })}>Назад</button>
           <span>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, totalRows)} из {totalRows}</span>
           <button type="button" disabled={page >= lastPage} onClick={() => update({ productionPage: String(page + 1) })}>Вперёд</button>

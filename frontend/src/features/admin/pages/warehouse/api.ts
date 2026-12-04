@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { downloadWarehouseWorkbook } from './stock-documents-api';
 
 const get = async <T>(url: string) => (await api.get<T>(url)).data;
 
@@ -667,12 +668,16 @@ export interface ProductionBatch {
   batchNumber: string | null;
   items: { actual: { ingredientId: string; name: string; quantity: number; unit: UnitCode; cost: string | null; costKnown?: boolean }[] };
 }
-export function useProductionJournal(params: { warehouseId?: string; search?: string; from?: string; to?: string;
-  status?: string; sort: 'asc' | 'desc'; page: number; pageSize: number }) {
+type ProductionFilters = { warehouseId?: string; search?: string; from?: string; to?: string; status?: string; sort: 'asc' | 'desc' };
+export function useProductionJournal(params: ProductionFilters & { page: number; pageSize: number }) {
   return useQuery({
     queryKey: [...KEY, 'production', 'journal', params],
     queryFn: () => api.get<{ rows: ProductionBatch[]; totalRows: number; page: number }>(`${PREPARATION_URL}/journal`, { params }).then((r) => r.data),
   });
+}
+export async function downloadProductionRegister(filters: ProductionFilters, columns: string[]) {
+  const response = await api.get<Blob>(`${PREPARATION_URL}/journal/export.xlsx`, { params: { ...filters, columns: columns.join(',') }, responseType: 'blob' });
+  downloadWarehouseWorkbook(response.data, 'Производства.xlsx');
 }
 export function useProductionBatches(id: string) {
   return useQuery({
