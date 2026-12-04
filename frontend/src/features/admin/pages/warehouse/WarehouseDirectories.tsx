@@ -196,7 +196,7 @@ export function SuppliersPage() {
       )}
       {canReadCosts && settlement.isError && <p role="alert" className="py-3 text-danger">Не удалось загрузить взаиморасчёты. <button type="button" className="text-primary" onClick={() => void settlement.refetch()}>Повторить</button></p>}
       <QueryState pending={q.isPending} error={q.error}>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className={`poster-table poster-directory-table poster-directory-table--suppliers w-full ${canReadCosts ? 'min-w-[1030px]' : 'min-w-[870px]'}`}>
             <thead>
               <tr>
@@ -205,7 +205,7 @@ export function SuppliersPage() {
                 <th>Адрес</th>
                 <th>Комментарий</th>
                 <th className="text-right">Количество поставок</th>
-                {canReadCosts && <><th className="text-right">Сумма поставок</th><th className="text-right">Задолженность</th></>}
+                {canReadCosts && <><th className="text-right">Сумма поставок</th><th className="text-right">Сумма задолженности</th></>}
                 <th><span className="sr-only">Действия</span></th>
               </tr>
             </thead>
@@ -314,16 +314,16 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
         <WorkspaceSearch label="Поиск склада" value={search} onChange={setSearch} placeholder="Поиск..." />
       </div>
       {canReadCosts && valuation.isError && <p role="alert" className="px-4 py-3 text-danger">Не удалось загрузить стоимость остатков. <button type="button" className="text-primary" onClick={() => void valuation.refetch()}>Повторить</button></p>}
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
       <table className={`poster-table poster-directory-table poster-directory-table--locations w-full ${canReadCosts ? 'min-w-[740px]' : 'min-w-[580px]'}`}>
         <colgroup><col style={{ width: 68 }} /><col style={{ width: '34%' }} /><col />
           {canReadCosts && <col style={{ width: 180 }} />}<col style={{ width: 96 }} /></colgroup>
         <thead>
           <tr>
-            <th className="w-16">№</th>
+            <th className="w-16" aria-label="Номер склада">#</th>
             <DirectoryNameHeader ascending={sort !== 'desc'} onToggle={() => setSort(sort === 'desc' ? 'asc' : 'desc')} />
             <th>Адрес</th>
-            {canReadCosts && <th className="text-right">Сумма остатков</th>}
+            {canReadCosts && <th className="text-right" title="Сумма остатков">Сумма</th>}
             <th><span className="sr-only">Действия</span></th>
           </tr>
         </thead>
@@ -522,7 +522,7 @@ export function PackagesPage() {
         </p>
       )}
       <QueryState pending={q.isPending} error={q.error}>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
         <table className="poster-table poster-directory-table poster-directory-table--packages w-full min-w-[540px]">
           <colgroup><col style={{ width: '34%' }} /><col style={{ width: '28%' }} /><col /><col style={{ width: 110 }} /></colgroup>
           <thead>
