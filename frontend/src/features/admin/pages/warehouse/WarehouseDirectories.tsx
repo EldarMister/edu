@@ -223,7 +223,7 @@ export function SuppliersPage() {
       )}
       {canReadCosts && settlement.isError && <p role="alert" className="py-3 text-danger">Не удалось загрузить взаиморасчёты. <button type="button" className="text-primary" onClick={() => void settlement.refetch()}>Повторить</button></p>}
       <QueryState pending={q.isPending || (needsAmounts && settlement.isPending)} error={q.error || (needsAmounts && settlement.error)}>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className={`poster-table poster-directory-table poster-directory-table--suppliers w-full ${canReadCosts ? 'min-w-[1030px]' : 'min-w-[870px]'}`}>
             <thead>
               <tr>
