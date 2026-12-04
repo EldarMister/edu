@@ -126,6 +126,27 @@ test('stock input VAT is traced by invoice, location, conversion, reversal and d
       await docs.reverse(owner,moved.id,'Сверка',moved.revision);
       assert.deepEqual(await summary(flour.id,'default'),[4,400,0,400,0]);
 
+      const boxed=await ingredients.create({name:'Товар для возврата',unit:'pcs',kind:'goods'});
+      await purchases.create({complete:true,warehouseId:common.id,items:[
+        {ingredientId:boxed.id,quantity:2,unit:'pcs',purchasePrice:100,taxId:vat.id}]},owner);
+      const dish=await db.dish.create({data:{name:'Товар для возврата',categoryId:category.id,price:120,prepStation:'none',
+        stockIngredientId:boxed.id,stockAmount:1}});
+      const hall=await db.hall.create({data:{name:'Сверка'}});
+      const table=await db.table.create({data:{number:1,hallId:hall.id}});
+      const ticket=await db.order.create({data:{orderNumber:'1',tableId:table.id,waiterId:owner.id,status:'paid',paymentStatus:'paid',totalAmount:120}});
+      const line=await db.orderItem.create({data:{orderId:ticket.id,dishId:dish.id,dishNameSnapshot:dish.name,priceSnapshot:120,finalPrice:120,quantity:1,prepStation:'none'}});
+      const stock = new (require('../src/warehouse/ingredient-stock.service.ts').IngredientStockService)();
+      await db.$transaction((tx)=>stock.applyDishSale(tx,ticket.id,[line]));
+      assert.deepEqual(await summary(boxed.id,'default'),[1,100,20,120,0]);
+      await purchases.create({complete:true,warehouseId:common.id,items:[
+        {ingredientId:boxed.id,quantity:1,unit:'pcs',purchasePrice:200,taxId:null}]},owner);
+      assert.deepEqual(await summary(boxed.id,'default'),[2,300,20,320,0]);
+      assert.equal(await db.$transaction((tx)=>stock.restockPaidGoods(tx,ticket.id,randomUUID(),[{item:line,quantity:1}],'Возврат товара')),true);
+      assert.deepEqual(await summary(boxed.id,'default'),[3,400,40,440,0]);
+      const sale=await db.stockMovement.findFirstOrThrow({where:{sourceId:ticket.id,type:'sale'}});
+      const refund=await db.stockMovement.findFirstOrThrow({where:{sourceId:ticket.id,type:'return'}});
+      assert.deepEqual([Number(sale.costAtMoment),Number(refund.costAtMoment)],[100,100]);
+
       const historic = await ingredients.create({name:'Старая товарная строка',unit:'kg'});
       const tax10=await db.menuTax.create({data:{name:'НДС 10%',type:'vat',rate:10}});
       const oldInvoice=await purchases.create({complete:true,warehouseId:common.id,items:[
@@ -163,7 +184,8 @@ test('stock input VAT is traced by invoice, location, conversion, reversal and d
     try {
       const where={cafeId:cafe.id};
       await db.$transaction([db.auditLog.deleteMany({where}),db.stockMovement.deleteMany({where}),db.processingDocument.deleteMany({where}),
-        db.warehouseDocument.deleteMany({where}),db.purchase.deleteMany({where}),db.ingredient.deleteMany({where}),db.category.deleteMany({where}),
+        db.warehouseDocument.deleteMany({where}),db.orderItem.deleteMany({where}),db.order.deleteMany({where}),db.table.deleteMany({where}),
+        db.hall.deleteMany({where}),db.dish.deleteMany({where}),db.purchase.deleteMany({where}),db.ingredient.deleteMany({where}),db.category.deleteMany({where}),
         db.user.deleteMany({where}),db.menuTax.deleteMany({where}),db.settings.deleteMany({where}),db.ingredientCategory.deleteMany({where}),
         db.cafe.deleteMany({where:{id:{in:[cafe.id,foreign.id]}}})]);
     } finally { await db.$disconnect(); }
