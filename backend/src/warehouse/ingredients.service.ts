@@ -8,6 +8,7 @@ import {
   activeIngredientCategoryMembers, listIngredientCategories, listIngredientCategoriesWithStock, lockIngredientCategories,
   registerIngredientCategories, removeIngredientCategory, saveIngredientCategory,
 } from './ingredient-categories';
+import { balancesWithRecipePrices } from './recipe-price-at-zero-stock';
 import { archivePreparation, lockRecipeGraph, RecipeResolver, type ResolvedRecipePart } from './recipe-resolution';
 import { RecipeCalculator, type RecipeCostRow } from './recipe-calculation';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
@@ -142,9 +143,10 @@ export class IngredientsService {
           expanded.set(item.id, null);
         }
       }
+      const leafIds = new Set([...expanded.values()].flatMap((parts) => parts?.map((part) => part.ingredient.id) ?? []));
       const ids = items.map(({ id }) => id);
       const [balances, receiptPrices, retailPrices] = await Promise.all([
-        warehouseBalances(db, warehouses, [...costingItems.values()]),
+        balancesWithRecipePrices(db, warehouses, [...costingItems.values()], leafIds),
         params.lastPurchasePrice ? this.lastPurchasePrices(db, ids, warehouses) : undefined,
         params.retailValue ? this.retailPrices(db, ids) : undefined,
       ]);
@@ -155,12 +157,15 @@ export class IngredientsService {
         let recipeTotalCost: number | null = null;
         let knownRecipeTotalCost = 0;
         if (recipe && parts?.length) {
-          const cost = parts.reduce((sum, part) => {
-            const balance = balances.get(part.ingredient.id);
-            return balance?.valuationKnown ? sum.add(part.amount.mul(balance.avgCost)) : sum;
-          }, new Prisma.Decimal(0));
+          let cost = new Prisma.Decimal(0);
+          let complete = true;
+          for (const part of parts) {
+            const price = balances.get(part.ingredient.id)?.recipePrice;
+            if (price == null) complete = false;
+            else cost = cost.add(part.amount.mul(price));
+          }
           knownRecipeTotalCost = Number(cost.toDecimalPlaces(2));
-          if (parts.every((part) => balances.get(part.ingredient.id)?.valuationKnown)) {
+          if (complete) {
             recipeUnitCost = Number(cost.mul(toBase(1, normalizeUnit(item.displayUnit))).div(recipe.outputAmount).toDecimalPlaces(8));
             recipeTotalCost = knownRecipeTotalCost;
           }

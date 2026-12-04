@@ -12,6 +12,7 @@ import { lockIngredients, lockWarehouseCatalog } from './stock-lock';
 import { assertUnitMatchesType, costFromBase, fromBase, normalizeUnit, toBase, unitLabel, unitType as unitTypeOf, type UnitCode } from './units';
 import { getWarehouseBalance, resolveWarehouse, warehouseBalances } from './warehouse-location';
 import { IngredientsService } from './ingredients.service';
+import { warehouseBalanceForRecipe } from './recipe-price-at-zero-stock';
 import { archivePreparation, lockRecipeGraph, RecipeResolver, recipeStockAmount, warehouseKey } from './recipe-resolution';
 import { massProcessing, measuredNetWeight, nonMassProcessing, processingSnapshot, processingStageResults, readProcessingStages } from './recipe-processing';
 import { ProcessingOptionsDto } from './recipe-processing.dto';
@@ -104,7 +105,7 @@ export class PreparationProductionService {
     for (const item of recipe?.items ?? []) {
       let rowCost = new Prisma.Decimal(0), rowKnown = true;
       for (const part of await resolver.expand(item.ingredientId, item.amount, warehouse)) {
-        const balance = await getWarehouseBalance(this.prisma, warehouse, part.ingredient);
+        const balance = await warehouseBalanceForRecipe(this.prisma, warehouse, part.ingredient);
         if (!balance.valuationKnown) { missingCosts.add(part.ingredient.name); rowKnown = false; }
         else rowCost = rowCost.add(part.amount.mul(balance.avgCost));
       }
