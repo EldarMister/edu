@@ -1,0 +1,13 @@
+.poster-workspace .supplier-form .document-field input.input {
+  height: 36px;
+  min-height: 36px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+
+.poster-workspace .poster-toolbar .directory-condition .input,
+.poster-workspace .poster-toolbar .directory-condition button[aria-haspopup] {
+  height: 36px;
+  min-height: 36px;
+  border-radius: 8px;
+}
