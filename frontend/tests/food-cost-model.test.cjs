@@ -12,6 +12,47 @@ const model = {};
 new Function('exports', code.outputText)(model);
 const { aggregateFoodCostMetrics, foodCostInsights, percentChange, projectFoodCostBasket, projectFoodCostPrice } = model;
 
+test('cost cards label partial periods and omit comparisons while revenue remains comparable', () => {
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const pageSource = readFileSync(resolve(__dirname, '../src/features/admin/pages/MenuFoodCostPage.tsx'), 'utf8');
+  const page = {};
+  const imports = {
+    'react/jsx-runtime': require('react/jsx-runtime'), './food-cost-model': model,
+    './finance/finance-format': { financeMoney: String },
+    './FoodCostReportTables': { formatFoodCost: String, formatPercent: (value) => value + '%' },
+  };
+  const compiled = ts.transpileModule(pageSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } });
+  new Function('exports', 'require', compiled.outputText)(page, (id) => imports[id] ?? {});
+  const current = metrics(4, 200, 200, 50, 5);
+  const previous = metrics(2, 100, 100, 25, 2);
+  function summary(currentCost, previousCost) {
+    const days = [1, 2, 3].map((n) => ({ ...current, date: '2026-12-0' + n, costIncomplete: n === 2 }));
+    return renderToStaticMarkup(React.createElement(page.FoodCostSummary, {
+      report: { current: { totals: currentCost, days }, previous: { totals: previousCost } },
+    }));
+  }
+  assert.doesNotMatch(summary(current, previous), /Сравнение недоступно|без подтверждённой себестоимости/);
+  for (const [first, second, period] of [
+    [{ ...current, costIncomplete: true }, previous, 'В текущем периоде'],
+    [current, { ...previous, costIncomplete: true }, 'В предыдущем периоде'],
+    [{ ...current, cost: null }, { ...previous, costIncomplete: true }, 'В обоих периодах'],
+  ]) {
+    const html = summary(first, second);
+    const [revenue, cost, margin, percent] = html.match(/<article\b[\s\S]*?<\/article>/g);
+    assert.match(html, new RegExp(period));
+    assert.match(revenue, /100% к предыдущему периоду/);
+    assert.doesNotMatch(revenue, /Неполная оценка|Сравнение недоступно/);
+    for (const card of [cost, margin, percent]) {
+      assert.match(card, /Сравнение недоступно/);
+      assert.doesNotMatch(card, /к предыдущему периоду/);
+      assert.match(card, /2 дек\. · [\d.]+ · Неполная оценка/);
+    }
+    if (first.costIncomplete) assert.match(cost, /food-cost-metric-value">50<\/div><span[^>]*>Неполная оценка/);
+    if (!model.hasIncompleteCost(first)) assert.doesNotMatch(cost, /<span[^>]*>Неполная оценка/);
+  }
+});
+
 function metrics(quantity, gross, revenue, cost, tax) {
   return {
     quantity, gross, revenue, cost, tax, margin: cost == null || tax == null ? null : revenue - cost - tax,
@@ -99,6 +140,11 @@ test('keeps missing costs unknown and suppresses a ratio for zero revenue', () =
   assert.equal(result.position.monthlyMarginChange, null);
   assert.equal(result.category.foodCostPercent, null);
   assert.equal(result.business.foodCostPercent, null);
+  Object.assign(report.current.totals, { cost: 380, margin: 240, costIncomplete: true });
+  const partial = projectFoodCostPrice(report, espresso.id, 120);
+  assert.equal(partial.business.foodCostPercent, null);
+  assert.equal(partial.business.monthlyMarginChange, null);
+  assert.ok(partial.position.foodCostPercent > 0);
   assert.equal(projectFoodCostPrice(report, espresso.id, 0).position.foodCostPercent, null);
   assert.equal(projectFoodCostPrice(report, espresso.id, -5), null);
   assert.equal(foodCostInsights(report).drivers.some(({ kind }) => kind === 'composition'), false);

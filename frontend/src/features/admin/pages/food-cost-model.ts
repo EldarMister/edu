@@ -14,6 +14,10 @@ export function foodCostPercent(cost: number | null, revenue: number) {
   return cost == null || revenue <= 0 ? null : 100 * cost / revenue;
 }
 
+export function hasIncompleteCost(metric: FoodCostMetric) {
+  return metric.costIncomplete === true || metric.cost == null;
+}
+
 export function aggregateFoodCostMetrics(metrics: readonly FoodCostMetric[]): FoodCostMetric {
   const total: Omit<FoodCostMetric, 'foodCostPercent'> = { quantity: 0, gross: 0, revenue: 0, cost: 0, tax: 0, margin: 0 };
   for (const metric of metrics) {
@@ -83,12 +87,14 @@ function addScenarios(a: PriceScenario, b: PriceScenario): PriceScenario {
 
 function project(base: FoodCostMetric, { before, after }: PriceScenario, days: number): FoodCostProjection {
   const revenue = base.revenue + after.revenue;
-  const baselineMargin = addKnown(base.margin, before.tax == null ? null : before.revenue - before.tax);
-  const margin = addKnown(base.margin, after.tax == null ? null : after.revenue - after.tax);
-  return { revenue, cost: base.cost, tax: addKnown(base.tax, after.tax), margin,
-    baselineFoodCostPercent: foodCostPercent(base.cost, base.revenue + before.revenue),
+  const cost = hasIncompleteCost(base) ? null : base.cost;
+  const knownMargin = cost == null ? null : base.margin;
+  const baselineMargin = addKnown(knownMargin, before.tax == null ? null : before.revenue - before.tax);
+  const margin = addKnown(knownMargin, after.tax == null ? null : after.revenue - after.tax);
+  return { revenue, cost, tax: addKnown(base.tax, after.tax), margin,
+    baselineFoodCostPercent: foodCostPercent(cost, base.revenue + before.revenue),
     baselineMonthlyMargin: baselineMargin == null ? null : baselineMargin * projectionDays / days,
-    foodCostPercent: foodCostPercent(base.cost, revenue),
+    foodCostPercent: foodCostPercent(cost, revenue),
     monthlyMargin: margin == null ? null : margin * projectionDays / days,
     monthlyMarginChange: margin == null || baselineMargin == null ? null : (margin - baselineMargin) * projectionDays / days };
 }

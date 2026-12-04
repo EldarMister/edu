@@ -10,7 +10,7 @@ import { MenuFoodCostCalculation } from './MenuFoodCostCalculation';
 import { FoodCostPositions, FoodCostIngredients, foodCostExportRows, formatFoodCost, formatMarginChange, formatPercent, priceCaption } from './FoodCostReportTables';
 import { FoodCostPriceBasket, usePriceBasket } from './FoodCostPriceBasket';
 import { downloadFoodCostExcel, useFoodCostAnalysis, useFoodCostReport, type FoodCostMetric, type FoodCostPosition, type FoodCostRange, type FoodCostReport, type FoodCostTab } from './food-cost-api';
-import { foodCostInsights, MAX_MENU_PRICE, percentChange, projectFoodCostPrice } from './food-cost-model';
+import { foodCostInsights, hasIncompleteCost, MAX_MENU_PRICE, percentChange, projectFoodCostPrice } from './food-cost-model';
 import { financeDateTime, financeMoney, parseMoney } from './finance/finance-format';
 import type { MenuCostRow } from './menu-cost-api';
 import { WorkspaceSearch } from './WorkspaceSearch';
@@ -232,32 +232,37 @@ function FoodCostAnalysis({ range, drivers }: { range: FoodCostRange; drivers: R
   </section>;
 }
 
-function FoodCostSummary({ report }: { report: FoodCostReport }) {
+export function FoodCostSummary({ report }: { report: FoodCostReport }) {
+  const currentIncomplete = hasIncompleteCost(report.current.totals);
+  const previousIncomplete = hasIncompleteCost(report.previous.totals);
   return <section aria-label="Итоги фудкоста" className="food-cost-metrics">
     {measures.map(({ key, label, prefersLower }) => {
       const current = report.current.totals[key];
       const previous = report.previous.totals[key];
       const percentPoints = key === 'foodCostPercent';
-      const change = percentPoints && current != null && previous != null
+      const incompleteComparison = key !== 'revenue' && (currentIncomplete || previousIncomplete);
+      const change = incompleteComparison ? null : percentPoints && current != null && previous != null
         ? current - previous : percentPoints ? null : percentChange(current, previous);
       return <article className="food-cost-panel food-cost-metric" key={key}>
         <div className="food-cost-metric-title">{label}</div>
         <div className="food-cost-metric-value">{percentPoints ? formatFoodCost(current) : financeMoney(current)}</div>
+        {key !== 'revenue' && currentIncomplete && <span className="text-xs text-text-secondary">Неполная оценка</span>}
         <div className="food-cost-metric-comparison" data-tone={change == null || change === 0 ? 'neutral'
           : (change > 0) === prefersLower ? 'negative' : 'positive'}>
-          {change == null ? 'Нет базы для сравнения' : `${formatPercent(change, percentPoints)} к предыдущему периоду`}
+          {incompleteComparison ? 'Сравнение недоступно' : change == null ? 'Нет базы для сравнения' : `${formatPercent(change, percentPoints)} к предыдущему периоду`}
         </div>
         <DailyTrend days={report.current.days} measure={key} label={label} />
       </article>;
     })}
-    {report.current.totals.cost == null && <p className="food-cost-data-note" role="status">
-      В части продаж отсутствует подтверждённая себестоимость. Фудкост и маржа показаны там, где известна стоимость всего расхода.
+    {(currentIncomplete || previousIncomplete) && <p className="food-cost-data-note" role="status">
+      {currentIncomplete && previousIncomplete ? 'В обоих периодах' : currentIncomplete ? 'В текущем периоде' : 'В предыдущем периоде'} часть продаж без подтверждённой себестоимости.
+      {' '}Себестоимость, маржа и фудкост учитывают только известные затраты. Для сравнения нужны полные данные за оба периода.
     </p>}
   </section>;
 }
 
 function DailyTrend({ days, measure, label }: { days: FoodCostReport['current']['days']; measure: Measure; label: string }) {
-  const values = days.map((day: FoodCostMetric) => day[measure]);
+  const values = days.map((day: FoodCostMetric) => measure !== 'revenue' && hasIncompleteCost(day) ? null : day[measure]);
   const known = values.filter((value): value is number => value != null);
   if (known.length < 2) return null;
   const min = Math.min(...known), max = Math.max(...known);
@@ -268,9 +273,10 @@ function DailyTrend({ days, measure, label }: { days: FoodCostReport['current'][
   const last = points[values.lastIndexOf(known[known.length - 1])];
   const delta = known[known.length - 1] - known[0];
   const positive = measure === 'margin' || measure === 'revenue' ? delta > 0 : delta < 0;
-  return <svg className="food-cost-trend" viewBox="0 0 72 30" role="img" data-tone={delta === 0 ? 'neutral' : positive ? 'positive' : 'negative'}
+  return <svg className="food-cost-trend" viewBox="0 0 72 30" role="img" data-tone={delta === 0 || values.includes(null) ? 'neutral' : positive ? 'positive' : 'negative'}
     aria-label={'Динамика по дням. ' + label}>
-    <title>{days.map((day) => formatDay(day.date) + ' · ' + (measure === 'foodCostPercent' ? formatFoodCost(day[measure]) : financeMoney(day[measure]))).join('\n')}</title>
+    <title>{days.map((day) => formatDay(day.date) + ' · ' + (measure === 'foodCostPercent' ? formatFoodCost(day[measure]) : financeMoney(day[measure]))
+      + (measure !== 'revenue' && hasIncompleteCost(day) ? ' · Неполная оценка' : '')).join('\n')}</title>
     <path d={path} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" fill="none" />
     {last && <circle cx={last.x} cy={last.y} r="2.5" fill="currentColor" />}
   </svg>;

@@ -10,6 +10,7 @@ export interface FoodCostMetric {
   gross: number;
   revenue: number;
   cost: number | null;
+  costIncomplete?: boolean;
   tax: number | null;
   margin: number | null;
   foodCostPercent: number | null;
