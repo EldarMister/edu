@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 import { API_BASE } from '@/config/env';
 import { Loading } from '@/components/ui';
+import { SplashHold } from '@/features/splash/SplashHold';
 import { FastPressable } from '@/components/FastPressable';
 import type { RootStackParamList } from '@/navigation/types';
 import { QueueVoice } from '@/services/queueVoice';
@@ -75,7 +76,7 @@ export function QueueScreen() {
   const clock = new Date(now).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
   return <SafeAreaView style={styles.safe}>
-    {q.isLoading ? <Loading /> : q.isError || !q.data ? <View style={styles.emptyScreen}>
+    {q.isLoading ? <><SplashHold /><Loading /></> : q.isError || !q.data ? <View style={styles.emptyScreen}>
       <Text style={styles.errorText} translate>Не удалось загрузить табло очереди</Text>
     </View> : !q.data.enabled ? <View style={styles.emptyScreen}>
       <Text style={styles.disabledTitle} translate>Экран очереди отключён</Text>

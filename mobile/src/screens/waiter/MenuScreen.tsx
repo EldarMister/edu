@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { FastPressable } from '@/components/FastPressable';
 import { Button, EmptyState, Loading, PillTabs } from '@/components/ui';
+import { SplashHold } from '@/features/splash/SplashHold';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FullscreenSheet } from '@/components/FullscreenSheet';
@@ -459,7 +460,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
 
       {/* Блюда */}
       {dishes.isLoading ? (
-        <Loading />
+        <><SplashHold /><Loading /></>
       ) : (
         <FlatList
           data={filteredDishes}

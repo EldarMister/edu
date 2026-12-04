@@ -6,6 +6,7 @@ import { Text } from '@/components/typography';
 import { AppHeader } from '@/components/AppHeader';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button, Card, Loading } from '@/components/ui';
+import { SplashHold } from '@/features/splash/SplashHold';
 import { ShiftCard } from '@/components/ShiftCard';
 import { ShiftRequiredScreen } from '@/components/ShiftRequiredScreen';
 import { ShiftSummarySheet } from '@/components/ShiftSummarySheet';
@@ -138,7 +139,7 @@ export function StaffShiftGate({ children }: React.PropsWithChildren) {
             })}
             idleSubtitle="Начните смену, чтобы приступить к работе." />
         ) : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.lg }}>
-          {query.isPending ? <Loading /> : <>
+          {query.isPending ? <><SplashHold /><Loading /></> : <>
             <Text accessibilityRole="alert" style={{ textAlign: 'center' }}>{apiError(query.error)}</Text>
             <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />
           </>}

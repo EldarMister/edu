@@ -1,19 +1,19 @@
-import { View } from '@/components/themed';
 import React from 'react';
-import { Image, StyleSheet } from 'react-native';
-import { colors } from '@/theme';
+import { StyleSheet, View } from 'react-native';
+import { SplashHold } from '@/features/splash/SplashHold';
 
-/** The native launch screen continues while fonts and the saved session load. */
+/**
+ * While fonts and the saved session load. The launch animation (features/splash) is drawn over it and waits;
+ * plain white like the native launch screen, so nothing flashes if it shows for a moment.
+ */
 export function IntroSplash() {
   return (
     <View style={styles.root}>
-      <Image source={require('../../assets/app-icon.png')} resizeMode="contain"
-        accessibilityLabel="EDU POS" style={styles.logo} />
+      <SplashHold />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
-  logo: { width: 240, height: 240 },
+  root: { flex: 1, backgroundColor: '#FFFFFF' },
 });

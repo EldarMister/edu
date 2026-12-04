@@ -8,6 +8,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StaffShiftGate } from '@/components/StaffShiftGate';
 import { Loading } from '@/components/ui';
 import { Toaster } from '@/components/Toaster';
+import { SplashHold, useLaunchSplashVisible } from '@/features/splash/SplashHold';
 import { EditorNavigationGuard } from '@/components/EditorNavigationGuard';
 import { ReceiptPrintSheet } from '@/components/ReceiptPrintSheet';
 import { colors, ThemeScope } from '@/theme';
@@ -88,6 +89,7 @@ export function RootNavigator() {
   const [navigationState, setNavigationState] = React.useState<unknown>();
   const [activeRoot, setActiveRoot] = React.useState('');
   const selectedTheme = useTheme((state) => state.theme);
+  const launching = useLaunchSplashVisible();
   const dark = selectedTheme === 'dark' && !['PublicHome', 'QrMenu', 'Queue'].includes(activeRoot);
   const navigationTheme = React.useMemo(() => dark ? {
     ...DarkTheme, colors: { ...DarkTheme.colors, primary: darkPalette.primary, background: darkPalette.background, card: darkPalette.card, text: darkPalette.textPrimary, border: darkPalette.border, notification: darkPalette.danger },
@@ -123,9 +125,10 @@ export function RootNavigator() {
   const isAuthed = !!user && !!token;
 
   return (
-    <ThemeScope mode={dark ? 'dark' : 'light'}><NavigationContainer theme={navigationTheme} ref={navigationRef} linking={linking} onReady={() => { setNavigationReady(true); const state = navigationRef.getRootState(); if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }} onStateChange={state => { if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }}>
+    <ThemeScope mode={dark ? 'dark' : 'light'}><NavigationContainer theme={navigationTheme} ref={navigationRef} linking={linking} fallback={<SplashHold />} onReady={() => { setNavigationReady(true); const state = navigationRef.getRootState(); if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }} onStateChange={state => { if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }}>
       <View style={{ flex: 1 }}>
-      <StatusBar animated barStyle={dark || activeRoot === 'Waiter' ? 'light-content' : 'dark-content'} backgroundColor={dark ? darkPalette.background : activeRoot === 'Waiter' ? colors.primary : colors.white} />
+      {/* White with dark icons while the launch animation covers the app. */}
+      <StatusBar animated barStyle={!launching && (dark || activeRoot === 'Waiter') ? 'light-content' : 'dark-content'} backgroundColor={launching ? colors.white : dark ? darkPalette.background : activeRoot === 'Waiter' ? colors.primary : colors.white} />
       {isAuthed ? <AuthRuntime key={user.id} /> : null}
       <PanelScreenBoundary style={{ flex: 1 }}><Stack.Navigator screenOptions={{ headerShown: false, animation: 'none' }}>
         <Stack.Group navigationKey={isAuthed ? `${user.id}:${workspace ?? 'none'}` : 'guest'}>

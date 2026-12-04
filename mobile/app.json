@@ -9,8 +9,6 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": false,
     "splash": {
-      "image": "./assets/app-icon.png",
-      "resizeMode": "contain",
       "backgroundColor": "#FFFFFF"
     },
     "assetBundlePatterns": [
@@ -98,7 +96,8 @@
       ],
       "expo-asset",
       "./plugins/withNativeNotifications",
-      "./plugins/withPttBackgroundService"
+      "./plugins/withPttBackgroundService",
+      "./plugins/withWhiteLaunchScreen"
     ],
     "extra": {
       "eas": {
