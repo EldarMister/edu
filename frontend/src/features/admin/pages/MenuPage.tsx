@@ -701,7 +701,7 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
         />
       ) : (
         <div className="min-w-0 overflow-x-auto">
-          <table className="poster-table poster-directory-table w-full min-w-[480px]">
+          <table className="poster-table poster-directory-table poster-catalogue-table poster-menu-categories w-full min-w-[480px]">
             <thead>
               <tr>
                 <th scope="col">Название</th>

@@ -127,7 +127,7 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
       </WorkspaceHeaderActions>
       {printError && <p className="py-2 text-sm text-danger" role="alert">{printError}</p>}
       <QueryState pending={query.isPending} error={query.error}>
-        <div className="overflow-x-auto"><table className="poster-table poster-directory-table w-full min-w-[480px]">
+        <div className="overflow-x-auto"><table className="poster-table poster-directory-table poster-catalogue-table w-full min-w-[480px]">
           <thead><tr>
             {columns.map((column) => <th key={column} scope="col"
               className={column === 'name' ? undefined : 'text-right'}

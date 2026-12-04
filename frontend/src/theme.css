@@ -6,6 +6,7 @@
   --edu-text: 15 23 42;
   --edu-text-secondary: 71 85 105;
   --edu-text-muted: 100 116 139;
+  --edu-catalogue-heading: 153 153 153;
   --edu-text-light: 148 163 184;
   --edu-primary: 0 91 255;
   --edu-primary-hover: 0 73 204;
@@ -32,6 +33,7 @@
     --edu-text: 240 240 240;
     --edu-text-secondary: 211 211 211;
     --edu-text-muted: 174 174 174;
+    --edu-catalogue-heading: var(--edu-text-muted);
     --edu-text-light: 153 153 153;
     --edu-primary: 38 100 216;
     --edu-primary-hover: 36 91 193;
