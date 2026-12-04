@@ -34,6 +34,9 @@ test('PostgreSQL: ingredient categories survive empty lists and deletion only un
       assert.deepEqual(renamed, { ...first, name });
       const flour = await ingredients.create({ name: 'Мука', unit: 'kg', category: name });
       assert.equal(flour.categoryId, first.id);
+      const menuGroup = await db.category.create({ data: { name: 'Техкарты' } });
+      const dish = await db.dish.create({ data: { categoryId: menuGroup.id, name: 'Хлеб', price: 40 } });
+      const component = await db.recipeItem.create({ data: { dishId: dish.id, ingredientId: flour.id, amount: 250, amountUnit: 'g' } });
       const siblings = await Promise.all([ingredients.saveCategory(name), ingredients.saveCategory(name)]);
       assert.deepEqual(siblings.map(s => s.number).sort(), [2, 3]);
       const second = siblings[0];
@@ -61,9 +64,14 @@ test('PostgreSQL: ingredient categories survive empty lists and deletion only un
       await ingredients.saveCategory('Напитки', { id: second.id });
       assert.equal((await ingredients.findOne(water.id)).category, 'Напитки');
       assert.equal((await ingredients.findOne(flour.id)).category, name);
+      await assert.rejects(() => ingredients.removeCategory({ id: first.id }, true), /техкартах/);
       await ingredients.removeCategory({ id: first.id });
       assert.equal((await ingredients.findOne(flour.id)).category, null);
       assert.equal((await ingredients.findOne(flour.id)).categoryId, null);
+      const preserved = await db.recipeItem.findUniqueOrThrow({ where: { id: component.id } });
+      assert.deepEqual([preserved.ingredientId, preserved.dishId, Number(preserved.amount), preserved.amountUnit], [flour.id, dish.id, 250, 'g']);
+      await db.dish.delete({ where: { id: dish.id } });
+      await db.category.delete({ where: { id: menuGroup.id } });
       assert.equal((await ingredients.remove(flour.id, true)).deactivated, false);
       assert.equal((await ingredients.findOne(goods.id)).category, name);
       await assert.rejects(() => ingredients.remove(water.id, true), /остаток/);
