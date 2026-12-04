@@ -44,10 +44,14 @@ function pwaFrame(milliseconds) {
 
 const close = (actual, expected, label) => assert.ok(Math.abs(actual - expected) < 1e-9, `${label}: ${actual} != ${expected}`);
 
-test('every frame matches the PWA timeline: tile, letters and wordmark', () => {
-  for (let ms = -50; ms <= 2300; ms += 5) {
+// The app plays the PWA timeline faster: 1.5 s instead of 2.2 s.
+const SPEED = 2200 / 1500;
+
+test('every frame matches the PWA timeline played in 1.5 s: tile, letters and wordmark', () => {
+  assert.equal(timeline.SPLASH_ANIMATION_MS, 1500);
+  for (let ms = -50; ms <= 1600; ms += 5) {
     const f = timeline.splashFrame(ms);
-    const css = pwaFrame(ms);
+    const css = pwaFrame(ms * SPEED);
     close(f.size, css.width, `size @${ms}`);
     close(f.slotLeft + f.inset, css.left, `tile left @${ms}`);
     close(f.inset, css.top, `tile top @${ms}`);
@@ -64,17 +68,21 @@ test('every frame matches the PWA timeline: tile, letters and wordmark', () => {
 test('key frames: a 6 px dot, the 72 px tile, letters, then the lockup', () => {
   const start = timeline.splashFrame(0);
   assert.deepEqual([start.size, start.radius, start.slotLeft, start.e, start.p, start.wordShift], [6, 3, 103, 0, 0, -188]);
-  close(timeline.splashFrame(150).size, 6, 'grow starts at 150');
-  const tile = timeline.splashFrame(550);
-  assert.deepEqual([tile.size, tile.radius, tile.inset], [72, 22, 0]);
-  assert.equal(timeline.splashFrame(400).e, 0);
-  assert.equal(timeline.splashFrame(720).e, 1);
-  assert.equal(timeline.splashFrame(650).p, 0);
-  assert.equal(timeline.splashFrame(1000).p, 1);
-  assert.equal(timeline.splashFrame(950).slotLeft, 103);
-  const end = timeline.splashFrame(1600);
-  assert.deepEqual([end.slotLeft, end.wordLeft, end.wordShift + 0], [0, 90, 0]);
-  assert.deepEqual(timeline.splashFrame(2200), end);
+  // PWA times (ms) at app speed.
+  const at = (pwaMs) => timeline.splashFrame(pwaMs / SPEED);
+  close(at(150).size, 6, 'grow starts at 150');
+  const tile = at(550);
+  close(tile.size, 72, 'tile size');
+  close(tile.radius, 22, 'tile radius');
+  close(tile.inset, 0, 'tile inset');
+  close(at(400).e, 0, 'E starts');
+  close(at(720).e, 1, 'E done');
+  close(at(650).p, 0, 'P starts');
+  close(at(1000).p, 1, 'P done');
+  close(at(950).slotLeft, 103, 'slide starts');
+  const end = at(1600);
+  for (const [key, value] of Object.entries({ slotLeft: 0, wordLeft: 90, wordShift: 0 })) close(end[key], value, `end ${key}`);
+  assert.deepEqual(timeline.splashFrame(1500), end);
   assert.deepEqual(timeline.splashFrame(99999), end);
   // 72 + 18 + 188 = the 278 × 72 composition.
   assert.equal(timeline.LOCKUP.tile + timeline.LOCKUP.gap + timeline.WORDMARK.width, timeline.LOCKUP.width);
