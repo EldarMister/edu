@@ -37,7 +37,7 @@ import { STATISTICS_LABELS, STATISTICS_NAV, statisticsGroup, statisticsView, typ
 import { OrdersPage } from './pages/OrdersPage';
 import { TablesPage } from './pages/TablesPage';
 import { MenuPage } from './pages/MenuPage';
-import { MenuCategoryWorkspace } from './pages/MenuCategoryWorkspace';
+import { ingredientCategoriesNav, MenuCategoryWorkspace, productCategoriesNav, selectedCategoryNav } from './pages/MenuCategoryWorkspace';
 import { StaffPage } from './pages/StaffPage';
 import { WorkShiftsPage } from './pages/WorkShiftsPage';
 import { WorkspaceLinks } from '@/components/WorkspaceLinks';
@@ -469,7 +469,8 @@ export function AdminApp() {
             : section === 'requests' ? requestsView?.label
             : section === 'tables' && route.get('view') !== 'list' ? 'Редактор столов'
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
-  const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(currentViewLabel ?? current.label) : '';
+  const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
+  const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(categoryNav?.label ?? currentViewLabel ?? current.label) : '';
   const scrollOrdersHeader = !profileOpen && section === 'orders' && canSection('orders');
   useEffect(() => {
     const previous = document.title;
@@ -524,15 +525,21 @@ export function AdminApp() {
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav
                     : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : [];
           const currentView = s.key === 'warehouse' ? warehouseView
-            : s.key === 'menu' ? menuView : s.key === 'stats' ? statsGroup.key
+            : s.key === 'menu' ? categoryNav?.key ?? menuView : s.key === 'stats' ? statsGroup.key
               : s.key === 'finance' ? financeView : s.key === 'settings' ? settingsView : s.key === 'requests' ? requestsView?.key : staffView;
           const hasChildren = children.length > 0;
           const expanded = hasChildren && active && collapsedSection !== s.key;
           const selectedSection = active && !hasChildren;
           const childrenId = `workspace-${variant}-${s.key}-children`;
           const flyout = compact && sidebarFlyout?.section === s.key ? sidebarFlyout : null;
+          const navChildren = children.flatMap<{ key: string; label: string }>((item) => {
+            if (s.key !== 'menu' || item.key !== 'categories') return [item];
+            return canSection('warehouse') ? [productCategoriesNav, ingredientCategoriesNav] : [productCategoriesNav];
+          });
           function openView(view: string) {
-            if (!active || view !== (s.key === 'stats' ? statsView : currentView) || route.has('editor')) {
+            if (s.key === 'menu' && view === ingredientCategoriesNav.key) {
+              setRoute({ section: 'menu', view: 'categories', categoryType: 'ingredients' });
+            } else if (!active || view !== (s.key === 'stats' ? statsView : currentView) || route.has('editor')) {
               if (s.key === 'warehouse') setWarehouseView(view as WarehouseView);
               else if (s.key === 'menu') setMenuView(view as MenuView);
               else if (s.key === 'stats') setStatsView(view as StatisticsView);
@@ -569,7 +576,7 @@ export function AdminApp() {
                 focusOnOpen={flyout.pinned} onClose={() => setSidebarFlyout(null)}
                 onPointerEnter={() => clearTimeout(flyoutTimer.current)}
                 onPointerLeave={() => { if (!flyout.pinned) scheduleFlyoutClose(s.key); }}>
-                {children.map((item) => {
+                {navChildren.map((item) => {
                   const selected = active && currentView === item.key;
                   return <button key={item.key} type="button" aria-current={selected ? 'page' : undefined}
                     className={`workspace-nav-child block w-full rounded-lg px-3 py-2.5 text-left text-sm leading-5 ${selected ? 'bg-primary/10 font-medium text-primary' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
@@ -613,7 +620,7 @@ export function AdminApp() {
                 >
                   <div className="min-h-0 overflow-hidden">
                     <div className="workspace-nav-children mb-2 mt-1.5 space-y-0.5">
-                      {children.map((item) => {
+                      {navChildren.map((item) => {
                         const selected = active && currentView === item.key;
                         return (
                           <button
