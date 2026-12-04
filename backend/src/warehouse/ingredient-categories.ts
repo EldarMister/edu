@@ -50,8 +50,9 @@ export async function listIngredientCategoriesWithStock(db: Prisma.TransactionCl
       select: { id: true, category: true, unitType: true, stock: true, avgCost: true, valuationKnown: true },
     }),
   ]);
-  const [balances, tax] = await Promise.all([warehouseBalances(db, null, ingredients),
-    loadInputVatLedger(db, scope.cafeId, ingredients.map(({ id }) => id))]);
+  const tax = await loadInputVatLedger(db, scope.cafeId, ingredients.map(({ id }) => id));
+  const taxByIngredient = inputVatWarehouseTotals(tax.lanes, []);
+  const balances = await warehouseBalances(db, null, ingredients);
   const totals = new Map(categories.map(({ name }) => [name, {
     stock: { mass: new Prisma.Decimal(0), volume: new Prisma.Decimal(0), count: new Prisma.Decimal(0) },
     value: new Prisma.Decimal(0),
@@ -64,14 +65,11 @@ export async function listIngredientCategoriesWithStock(db: Prisma.TransactionCl
     total.stock[unitType] = total.stock[unitType].add(balance.stock);
     total.value = total.value.add(balance.knownStockValue);
     total.complete &&= balance.stockValueKnown;
-  }
-  const byIngredient = new Map(ingredients.map((item) => [item.id, item.category]));
-  for (const [id, valuation] of inputVatWarehouseTotals(tax.lanes, [])) {
-    const category = byIngredient.get(id);
-    const total = category ? totals.get(category) : undefined;
-    if (!total) continue;
-    total.grossKnown &&= valuation.known;
-    total.gross = total.gross.add(valuation.gross);
+    const valuation = taxByIngredient.get(id);
+    if (valuation) {
+      total.grossKnown &&= valuation.known;
+      total.gross = total.gross.add(valuation.gross);
+    }
   }
   return categories.map((category) => {
     const total = totals.get(category.name)!;
