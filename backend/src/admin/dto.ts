@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsBoolean,
   IsEnum,
@@ -17,6 +18,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Role, DiscountType, TableStatus, OrderStatus } from '@prisma/client';
+import { CategorySourceRuleDto } from './catalog-source-rules.dto';
 import { TablePlanEditDto } from './floor-plan.dto';
 
 // ---------- Залы ----------
@@ -86,6 +88,9 @@ export class UpdateTableDto {
 
 // ---------- Категории ----------
 class CategorySettingsDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => CategorySourceRuleDto)
+  sourceRules?: CategorySourceRuleDto[];
+
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
   parentId?: string | null;
 

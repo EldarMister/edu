@@ -17,6 +17,7 @@ import { archiveDishRecipe } from '../warehouse/recipe-revisions';
 import { assertAssignableStation, BUILTIN_STATIONS, defaultCategoryStation, lockStationRouting, stationCatalog } from '../kitchen/preparation-stations';
 import { goodsExportColumns, writeGoodsWorkbook, type GoodsExportQuery } from './goods-xlsx';
 import { dishTaxFields } from '../settings/order-taxes';
+import { activeCategoryRules, saveCategorySourceRules } from './catalog-source-rules';
 import { categorySettings, categoryTaxMode, updateInheritedTaxes } from './menu-category-tax';
 import { categoryImageRef, categoryPhoto } from '../categories/category-image';
 import { type SaveFloorPlanDto, type TablePlanEditDto, withinFloorPlan } from './floor-plan.dto';
@@ -51,7 +52,7 @@ type NormalizedDishVariant = {
 
 const categoryOrder: Prisma.CategoryOrderByWithRelationInput[] = [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }];
 const categorySelect = { id: true, name: true, parentId: true, sortOrder: true, isActive: true, prepStation: true, taxId: true,
-  inheritTax: true, imageKey: true, _count: { select: { dishes: { where: { archivedAt: null } } } } } as const;
+  sourceRules: activeCategoryRules, inheritTax: true, imageKey: true, _count: { select: { dishes: { where: { archivedAt: null } } } } } as const;
 function adminCategory({ imageKey, inheritTax, ...category }: Prisma.CategoryGetPayload<{ select: typeof categorySelect }>) {
   return { ...category, taxMode: categoryTaxMode({ inheritTax, taxId: category.taxId }), imageUrl: categoryImageRef(category.id, imageKey) };
 }
@@ -337,10 +338,13 @@ export class CatalogService {
       const prepStation = dto.prepStation ?? await defaultCategoryStation(tx);
       await assertAssignableStation(tx, prepStation);
       const settings = await categorySettings(tx, dto);
-      return tx.category.create({
+      const created = await tx.category.create({
         data: { name: dto.name, sortOrder: dto.sortOrder ?? 0, prepStation, ...settings, ...photo },
         select: categorySelect,
       });
+      if (!dto.sourceRules?.length) return created;
+      await saveCategorySourceRules(tx, getCafeId() ?? null, created.id, dto.sourceRules);
+      return tx.category.findUniqueOrThrow({ where: { id: created.id }, select: categorySelect });
     });
     await this.audit.log({
       actor,
@@ -356,7 +360,7 @@ export class CatalogService {
 
   async updateCategory(id: string, dto: UpdateCategoryDto, actor: AuditActor) {
     if (id === mainMenuCategoryId()) throw new BadRequestException('Главный экран — корневой раздел меню');
-    const { position, parentId, taxId, taxMode, imageUrl, ...fields } = dto;
+    const { position, parentId, taxId, taxMode, imageUrl, sourceRules, ...fields } = dto;
     const photo = await categoryPhoto(imageUrl);
     const { before, updated } = await this.prisma.$transaction(async (tx) => {
       if (fields.isActive !== undefined) await lockRecipeGraph(tx);
@@ -382,6 +386,7 @@ export class CatalogService {
         }
         data.sortOrder = position - 1;
       }
+      if (sourceRules?.length) await saveCategorySourceRules(tx, getCafeId() ?? null, id, sourceRules);
       const updated = await tx.category.update({ where: { id }, data, select: categorySelect });
       if (updated.taxId !== before.taxId) await updateInheritedTaxes(tx, id, updated.taxId);
       return { before, updated };

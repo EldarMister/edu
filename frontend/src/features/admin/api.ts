@@ -25,6 +25,7 @@ export interface AdminHall {
   useFloorPlan?: boolean | null;
 }
 export interface AdminCategory {
+  sourceRules?: { sourceId: string; visible: boolean }[];
   taxId?: string | null;
   parentId?: string | null;
   taxMode?: 'inherit' | 'none' | 'explicit';
@@ -36,7 +37,7 @@ export interface AdminCategory {
   prepStation: PrepStation;
   _count: { dishes: number };
 }
-export type MenuCategoryInput = { name: string; prepStation?: PrepStation; parentId?: string | null;
+export type MenuCategoryInput = { sourceRules?: AdminCategory['sourceRules']; name: string; prepStation?: PrepStation; parentId?: string | null;
   taxMode?: AdminCategory['taxMode']; taxId?: string | null; imageUrl?: string };
 export interface AdminDish {
   taxId?: string | null;
