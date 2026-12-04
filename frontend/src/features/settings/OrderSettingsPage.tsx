@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { Toggle } from '@/components/Toggle';
 import { API_URL, apiError } from '@/lib/api';
@@ -17,7 +18,6 @@ function orderForm(data: Settings) {
     qrGeoLat: data.qrGeoLat,
     qrGeoLng: data.qrGeoLng,
     qrGeoRadius: data.qrGeoRadius,
-    deliveryEnabled: data.deliveryEnabled,
     waiterOrderPermissions: data.waiterOrderPermissions ?? DEFAULT_WAITER_PERMISSIONS,
   };
 }
@@ -27,25 +27,12 @@ const queueModes = [
   { value: 'number', label: 'Номера заказов' },
 ] as const;
 
-/** «Заказы»: экран очереди в зале, гео-проверка QR-меню, доставка через API и права официантов. */
+/** «Заказы»: экран очереди в зале, гео-проверка QR-меню и права официантов. */
 export function OrderSettingsPage() {
   const t = useT();
   const push = useNotifications((state) => state.push);
-  const isOwner = useAuth((state) => state.user?.role === 'OWNER');
-  const generateDeliveryKey = useGenerateDeliveryApiKey();
-  const [generatedDeliveryKey, setGeneratedDeliveryKey] = useState<string | null>(null);
   const draft = useSettingsDraft({ read: orderForm });
-  const { form, set, data, dirty } = draft;
-
-  const createDeliveryKey = async () => {
-    try {
-      const result = await generateDeliveryKey.mutateAsync();
-      setGeneratedDeliveryKey(result.apiKey);
-      push({ message: t('Новый API-ключ создан. Скопируйте его сейчас.'), type: 'success', at: new Date().toISOString() });
-    } catch (err) {
-      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
-    }
-  };
+  const { form, set, data } = draft;
 
   // Зафиксировать координаты кафе из геолокации устройства владельца (нужен HTTPS).
   const captureLocation = () => {
@@ -135,6 +122,43 @@ export function OrderSettingsPage() {
       </SettingsSection>
 
       <SettingsSection title="Доставка">
+        <Link to="?section=settings&view=delivery" className="text-sm font-medium text-primary hover:underline">
+          {t('Настройки доставки')}
+        </Link>
+      </SettingsSection>
+
+      <OrderPermissionsSettings permissions={form.waiterOrderPermissions} disabled={draft.saving}
+        onPermissions={(value) => set('waiterOrderPermissions', value)} />
+    </SettingsForm>;
+  }}</SettingsGate>;
+}
+
+const deliveryForm = (data: Settings) => ({ deliveryEnabled: data.deliveryEnabled });
+
+export function DeliverySettingsPage() {
+  const t = useT();
+  const push = useNotifications((state) => state.push);
+  const isOwner = useAuth((state) => state.user?.role === 'OWNER');
+  const generateDeliveryKey = useGenerateDeliveryApiKey();
+  const [generatedKey, setGeneratedDeliveryKey] = useState<string | null>(null);
+  const generatedDeliveryKey = isOwner ? generatedKey : null;
+  const draft = useSettingsDraft({ read: deliveryForm });
+  const { form, set, data, dirty } = draft;
+
+  const createDeliveryKey = async () => {
+    try {
+      const result = await generateDeliveryKey.mutateAsync();
+      setGeneratedDeliveryKey(result.apiKey);
+      push({ message: t('Новый API-ключ создан. Скопируйте его сейчас.'), type: 'success', at: new Date().toISOString() });
+    } catch (err) {
+      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
+    }
+  };
+
+  return <SettingsGate query={draft.settings}>{() => {
+    if (!form || !data) return null;
+    return <SettingsForm editable={draft.editable} dirty={dirty} saving={draft.saving} canSave={draft.valid} onSave={draft.save}>
+      <SettingsSection>
         <SettingsRow label="Работать с доставкой" toggle
           hint={t('Приём заказов с внешнего сайта или приложения через API EDU POS.')}>
           <Toggle ariaLabel={t('Работать с доставкой')} checked={form.deliveryEnabled} onChange={(value) => {
@@ -153,9 +177,13 @@ export function OrderSettingsPage() {
             hintTone={generatedDeliveryKey ? 'warning' : undefined}>
             <code className="settings-code">{generatedDeliveryKey ?? data.deliveryApiKeyPrefix ?? t('Ключ ещё не создан')}</code>
             {(generatedDeliveryKey || isOwner) && <div className="mt-2 flex flex-wrap gap-2">
-              {generatedDeliveryKey && <button type="button" className="btn-secondary btn-md" onClick={() => {
-                void navigator.clipboard?.writeText(generatedDeliveryKey);
-                push({ message: t('Ключ скопирован'), type: 'success', at: new Date().toISOString() });
+              {generatedDeliveryKey && <button type="button" className="btn-secondary btn-md" onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(generatedDeliveryKey);
+                  push({ message: t('Ключ скопирован'), type: 'success', at: new Date().toISOString() });
+                } catch {
+                  push({ message: t('Выделите ключ и скопируйте его вручную.'), type: 'error', at: new Date().toISOString() });
+                }
               }}>{t('Копировать ключ')}</button>}
               {isOwner && <button type="button" className="btn-secondary btn-md" onClick={() => void createDeliveryKey()}
                 disabled={dirty || !data.deliveryEnabled || generateDeliveryKey.isPending}>
@@ -166,9 +194,6 @@ export function OrderSettingsPage() {
           </SettingsRow>
         </>}
       </SettingsSection>
-
-      <OrderPermissionsSettings permissions={form.waiterOrderPermissions} disabled={draft.saving}
-        onPermissions={(value) => set('waiterOrderPermissions', value)} />
     </SettingsForm>;
   }}</SettingsGate>;
 }
