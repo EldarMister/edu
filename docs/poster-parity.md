@@ -4,20 +4,29 @@
 
 ## Результат проверки
 
+В четырёх экранных таблицах каждая строка с приоритетом учитывается один раз. Часть строк охватывает несколько экранов. У входного НДС две строки P1 — оценка категории ингредиентов и суммы складских документов. Обе исправляет PR №80. В подсчёт включены также согласованные отличия от Poster. В колонке «Статус» указано решение по каждой строке.
+
+| Раздел | **P1** — логика и числа | **P2** — поля и структура | **P3** — вид |
+| --- | ---: | ---: | ---: |
+| Меню и техкарты | 6 | 11 | 4 |
+| Склад | 1 | 8 | 1 |
+| Финансы и настройки | 1 | 13 | 2 |
+| **Всего** | **8** | **32** | **7** |
+
 Парные сценарии выполнены в двух тестовых кафе. Продажа за 200 сом и полный возврат вернули исходный остаток 1 кг. Отдельная продажа за 120 сом со включённым налогом 20% дала налог 20 сом и итог 0 после возврата. При двух поставках по 2 кг проверили разные значения с входным НДС и без него. Проверочный оклад 3100 сом за декабрь выявил расхождение 100 сом за день без смен. [Продажа и возврат](#продажа-и-полный-возврат) · [Складская оценка](poster-parity/warehouse/warehouse.md#входной-ндс-при-смешанных-поставках) · [Зарплата](poster-parity/finance/finance.md#оклад-за-день-без-рабочей-смены) · [НДС в чеке](poster-parity/finance/finance.md#ндс-с-продажи-и-возврата).
 
-Парные снимки Railway относятся к исходной версии dev. Числа для исправлений помечены местом проверки: локальный Chromium, HTTP-сервер с PostgreSQL или совместная сборка. Для итоговой приёмки требуется развернуть объединённые изменения на Railway и повторить парные сценарии на этой версии.
+Повторная проверка на 5 декабря показала `c9dd8df` в [манифесте Railway](https://edu-production-8ab0.up.railway.app/version.json) и `c9dd8dfc601478a6835475043410ac808965ff45` в ветке dev. Парные снимки Railway относятся к этой версии. Числа для исправлений помечены местом проверки: локальный Chromium, HTTP-сервер с PostgreSQL или совместная сборка. Для итоговой приёмки требуется развернуть объединённые изменения на Railway и повторить парные сценарии на этой версии.
 
 ## Исправления в dev
 
 | Раздел | Тематические PR |
 | --- | --- |
-| Меню и техкарты | [Фудкост №57](https://github.com/EldarMister/edu/pull/57) · [Цехи №59](https://github.com/EldarMister/edu/pull/59) · [Редактор техкарты №61](https://github.com/EldarMister/edu/pull/61) · [Уникальность техкарт №66](https://github.com/EldarMister/edu/pull/66) · [Себестоимость товара №67](https://github.com/EldarMister/edu/pull/67) · [Время приготовления №68](https://github.com/EldarMister/edu/pull/68) · [Навигация категорий №70](https://github.com/EldarMister/edu/pull/70) · [Методы обработки №72](https://github.com/EldarMister/edu/pull/72) · [Шапки каталогов №74](https://github.com/EldarMister/edu/pull/74) · [Формы добавления №85](https://github.com/EldarMister/edu/pull/85) |
+| Меню и техкарты | [Фудкост №57](https://github.com/EldarMister/edu/pull/57) · [Цехи №59](https://github.com/EldarMister/edu/pull/59) · [Редактор техкарты №61](https://github.com/EldarMister/edu/pull/61) · [Уникальность техкарт №66](https://github.com/EldarMister/edu/pull/66) · [Себестоимость товара №67](https://github.com/EldarMister/edu/pull/67) · [Время приготовления №68](https://github.com/EldarMister/edu/pull/68) · [Навигация категорий №70](https://github.com/EldarMister/edu/pull/70) · [Методы обработки №72](https://github.com/EldarMister/edu/pull/72) · [Шапки каталогов №74](https://github.com/EldarMister/edu/pull/74) · [Формы добавления №85](https://github.com/EldarMister/edu/pull/85) · [Идентификаторы категорий ингредиентов и импорт №86](https://github.com/EldarMister/edu/pull/86) · [Карточки и уникальность товарных категорий №88](https://github.com/EldarMister/edu/pull/88) |
 | Склад | [Фасовки на телефоне №56](https://github.com/EldarMister/edu/pull/56) · [Поставки №64](https://github.com/EldarMister/edu/pull/64) · [Перемещения №65](https://github.com/EldarMister/edu/pull/65) · [Переработки №75](https://github.com/EldarMister/edu/pull/75) · [Инвентаризации №76](https://github.com/EldarMister/edu/pull/76) · [Поставщики №78](https://github.com/EldarMister/edu/pull/78) · [Склады №79](https://github.com/EldarMister/edu/pull/79) · [Входной НДС и сверка остатков №80](https://github.com/EldarMister/edu/pull/80) · [Производства №81](https://github.com/EldarMister/edu/pull/81) · [Столбцы и Excel справочников №83](https://github.com/EldarMister/edu/pull/83) |
 | Финансы | [Счета №58](https://github.com/EldarMister/edu/pull/58) · [Транзакции и Excel №62](https://github.com/EldarMister/edu/pull/62) · [Мобильная форма счёта №69](https://github.com/EldarMister/edu/pull/69) · [Календарный оклад №82](https://github.com/EldarMister/edu/pull/82) · [Движение денег в Excel №84](https://github.com/EldarMister/edu/pull/84) |
-| Настройки, касса и отчёты | [Налоги №63](https://github.com/EldarMister/edu/pull/63) · [Шаблон чека №71](https://github.com/EldarMister/edu/pull/71) · [Общие настройки №73](https://github.com/EldarMister/edu/pull/73) · [Источники заказов и цены №77](https://github.com/EldarMister/edu/pull/77) |
+| Настройки, касса и отчёты | [Налоги №63](https://github.com/EldarMister/edu/pull/63) · [Шаблон чека №71](https://github.com/EldarMister/edu/pull/71) · [Общие настройки №73](https://github.com/EldarMister/edu/pull/73) · [Источники заказов и цены №77](https://github.com/EldarMister/edu/pull/77) · [Доставка №87](https://github.com/EldarMister/edu/pull/87) |
 
-[PR с отчётом №60](https://github.com/EldarMister/edu/pull/60). Изменения складской схемы и порядок проверки существующих данных описаны в соответствующих PR.
+[PR с отчётом №60](https://github.com/EldarMister/edu/pull/60). У новых миграций разные временные префиксы. Перед переключением на постоянные идентификаторы категорий ингредиентов требуется остановить запись старой серверной версии, включая фоновые импорты. После миграции новый API принимает прежние запросы по имени для однозначных категорий. При совпадении имён нужен идентификатор, для импорта доступен номер категории. Старые налоговые оценки сверяются по первичным документам. [Порядок проверки НДС](https://github.com/EldarMister/edu/pull/80) · [Пример предварительной проверки импорта](poster-parity/menu/ingredient-import-category-number-edu.png).
 
 ## Меню → Техкарты
 
