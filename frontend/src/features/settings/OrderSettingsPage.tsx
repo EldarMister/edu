@@ -7,6 +7,7 @@ import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { useGenerateDeliveryApiKey, type Settings } from './api';
 import { OrderPermissionsSettings } from './OrderPermissionsSettings';
+import { OrderSourceSettings } from './OrderSourceSettings';
 import { SettingsForm, SettingsGate, SettingsRow, SettingsSection, useSettingsDraft } from './SettingsLayout';
 
 function orderForm(data: Settings) {
@@ -71,6 +72,7 @@ export function OrderSettingsPage() {
     const located = form.qrGeoLat != null && form.qrGeoLng != null;
     return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
       canSave={draft.valid} onSave={draft.save}>
+      <OrderSourceSettings editable={draft.editable} />
       <SettingsSection title="Экран очереди заказов">
         <SettingsRow label="Показывать экран очереди" toggle
           hint={t('Табло «Готовятся / Готовы» для монитора в зале. Откройте /queue на отдельном экране.')}>

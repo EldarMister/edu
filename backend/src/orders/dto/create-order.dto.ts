@@ -94,6 +94,9 @@ export class CreateOrderItemDto {
 }
 
 export class OrderCompositionDto {
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(100)
+  orderSourceId?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(500)
@@ -152,6 +155,9 @@ export class TerminalCustomerDto {
 }
 
 export class CreateTerminalDeliveryDto extends TerminalCustomerDto implements OrderCompositionDto {
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(100)
+  orderSourceId?: string;
+
   @IsOptional() @IsString() @MaxLength(500)
   comment?: string;
 

@@ -107,6 +107,7 @@ export class PaymentsService {
       instagram: settings.instagram,
       website: settings.website,
       orderNumber: order.orderNumber,
+      orderSourceNameSnapshot: order.orderSourceNameSnapshot,
       tableNumber: order.table.number,
       source: order.source,
       waiter: order.waiter?.name ?? (order.source === 'delivery' ? 'Онлайн-заказ' : 'QR-меню'),

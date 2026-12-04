@@ -4,13 +4,16 @@ import { categoryImageRef } from './category-image';
 import { decodeDishImage } from '../dishes/dish-image';
 import { mainMenuCategoryId } from '../admin/main-menu-category';
 import { visibleMenuCategory } from './menu-visibility';
+import { requirePosOrderSource, sourceCatalog } from '../orders/source-catalog';
 
 @Injectable()
 export class CategoriesService {
   constructor(private prisma: PrismaService) {}
 
-  async findAll() {
-    const categories = await this.prisma.category.findMany({
+  async findAll(orderSourceId?: string, orderId?: string) {
+    const source = orderSourceId && await requirePosOrderSource(this.prisma, orderSourceId, orderId);
+    const catalog = source ? await sourceCatalog(this.prisma, source.id) : null;
+    const rows = await this.prisma.category.findMany({
       where: visibleMenuCategory,
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       select: {
@@ -21,12 +24,13 @@ export class CategoriesService {
         sortOrder: true,
         prepStation: true,
         dishes: {
-          where: { isActive: true, archivedAt: null },
+          where: { isActive: true, archivedAt: null, ...(source ? { sourceRules: { none: { sourceId: source.id, visible: false } } } : {}) },
           select: { popularityScore: true },
         },
       },
     });
 
+    const categories = catalog ? rows.filter(row => !catalog.hiddenCategories.has(row.id)) : rows;
     const visible = new Map(categories.map((category) => [category.id, category]));
     const root = mainMenuCategoryId();
     return categories
