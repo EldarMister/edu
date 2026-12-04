@@ -476,13 +476,14 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
         }}>
         <fieldset ref={startRef} disabled={!canEdit || busy} aria-label="Основные параметры"
           className="grid min-w-0 max-w-3xl scroll-mt-4 gap-3">
-          <div className="grid min-w-0 gap-3">
-            <FormRow label="Название" htmlFor={formId + '-name'}>
+          {/* Название и категория, цех и налог — две колонки одной ширины. */}
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2 sm:gap-x-5">
+            <Field label="Название" htmlFor={formId + '-name'}>
               <input id={formId + '-name'} ref={nameRef} className="input" value={form.name} maxLength={120}
                 onChange={(event) => patch({ name: event.target.value })}
                 placeholder={isGoods ? 'Например, лимонад 0,5 л' : 'Например, капучино'} required />
-            </FormRow>
-            <FormRow label="Категория">
+            </Field>
+            <Field label="Категория">
               <div ref={categoryPickerRef}>
                 <Select searchable ariaLabel="Категория" placeholder="Выберите категорию" className="h-11 w-full"
                   value={categoryFormOpen ? addCategoryOption.value : form.categoryId.startsWith('menu-root:') ? mainScreen.value : form.categoryId} disabled={!canEdit || busy || categorySaving}
@@ -497,16 +498,16 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
               </div>
               {categoryFormOpen && <NewMenuCategoryFields disabled={busy || categorySaving} saving={categorySaving}
                 error={categoryError} onSave={addCategory} onCancel={closeCategoryForm} />}
-            </FormRow>
-            <FormRow label="Цех приготовления">
+            </Field>
+            <Field label="Цех приготовления">
               <Select ariaLabel="Цех приготовления" className="h-11 w-full" value={form.prepStation} disabled={!canEdit || busy}
                 onChange={(value) => patch({ prepStation: value })}
                 options={[{ value: '', label: 'По категории' }, ...routingOptions(stations, form.prepStation)]} />
-            </FormRow>
-            <FormRow label="Налог">
+            </Field>
+            <Field label="Налог">
               <MenuTaxSelect value={tax} onChange={setTax} inherit disabled={!canEdit || busy}
                 categoryTaxId={categories.find((category) => category.id === form.categoryId)?.taxId} />
-            </FormRow>
+            </Field>
           </div>
           <FormRow label="Обложка">
             <MenuEntryPhoto name={form.name} imageUrl={form.imageUrl} loading={photoBusy} onBusy={setPhotoBusy}
@@ -922,9 +923,10 @@ function FormRow({ label, htmlFor, children }: { label: string; htmlFor?: string
   </div>;
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+  const labelClass = 'mb-1.5 block text-sm font-medium text-text-secondary';
   return <div className="min-w-0">
-    <p className="mb-1.5 text-sm font-medium text-text-secondary">{label}</p>
+    {htmlFor ? <label htmlFor={htmlFor} className={labelClass}>{label}</label> : <p className={labelClass}>{label}</p>}
     {children}
   </div>;
 }
