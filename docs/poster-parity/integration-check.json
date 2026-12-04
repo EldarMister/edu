@@ -205,5 +205,54 @@
     "command": "npx tsc --noEmit",
     "backend": "passed",
     "frontend": "passed"
+  },
+  "accountingFollowup": {
+    "combinedCommit": "0da5a321766477e98b664f5efd297764efa4c9b7",
+    "openThematicPRs": 34,
+    "updatedPullRequests": [
+      {
+        "number": 57,
+        "head": "a2cd6322d88f85edd0eb22f060976c0ecb70dd9d"
+      },
+      {
+        "number": 80,
+        "head": "66c3f3382870042e5ef13a4a4abc90dffd7ace83"
+      },
+      {
+        "number": 89,
+        "head": "f7e7d3b625f8f06d4597d77c6367e01c7b060fcb"
+      },
+      {
+        "number": 90,
+        "head": "841081938e43402782e904b368b2b9bd1d7a2aad"
+      }
+    ],
+    "backend": {
+      "passed": 27,
+      "failed": 0,
+      "skipped": 0,
+      "testFiles": [
+        "backend/tests/warehouse-food-cost-postgres.test.cjs",
+        "backend/tests/warehouse-sales-cost.test.cjs",
+        "backend/tests/finance-transaction-edit-postgres.test.cjs",
+        "backend/tests/stock-input-vat-postgres.test.cjs",
+        "backend/tests/recipe-price-after-depletion-postgres.test.cjs",
+        "backend/tests/warehouse-recipe-calculation-postgres.test.cjs",
+        "backend/tests/order-refunds.test.cjs",
+        "backend/tests/menu-taxes.test.cjs"
+      ]
+    },
+    "frontend": {
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "testFiles": [
+        "frontend/tests/food-cost-model.test.cjs"
+      ]
+    },
+    "typeChecks": {
+      "backend": "passed",
+      "frontend": "passed"
+    }
   }
 }
