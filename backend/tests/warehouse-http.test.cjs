@@ -61,6 +61,18 @@ test('HTTP: warehouse action permissions and cost visibility are enforced by the
     const firstCategory = await newCategory.json();
     const duplicate = await (await request(ownerToken, categoryPath, 'POST', { name: categoryName })).json();
     assert.notEqual(firstCategory.id, duplicate.id);
+    const importItems = (rows, apply = false) => request(ownerToken, '/admin/warehouse/ingredients/import', 'POST', { rows, apply });
+    const importRow = { name: 'QA импорт по номеру', category: categoryName, categoryNumber: duplicate.number, unit: 'шт' };
+    assert.equal((await importItems([importRow], true)).status, 201);
+    const duplicateUpload = await importItems([importRow], true);
+    assert.equal((await duplicateUpload.json()).rows[0].status, 'skip');
+    assert.equal((await importItems([{ ...importRow, categoryNumber: firstCategory.number }], true)).status, 400);
+    for (const invalid of [0, -1, 1.5, 2147483648, true, 'abc']) {
+      assert.equal((await importItems([{ ...importRow, categoryNumber: invalid }])).status, 400);
+    }
+    assert.equal((await importItems([{ ...importRow, category: 'Иное название' }], true)).status, 400);
+    const noMatch = await importItems([{ ...importRow, categoryNumber: 2147483647 }]);
+    assert.equal((await noMatch.json()).rows[0].status, 'error');
     const route = categoryPath + '/by-id/' + firstCategory.id;
     assert.equal((await request(keeperToken, route, 'PATCH', { name: 'Ошибка' })).status, 403);
     assert.equal((await request(ownerToken, categoryPath + '/rename', 'POST', { from: categoryName, to: 'Ошибка' })).status, 409);

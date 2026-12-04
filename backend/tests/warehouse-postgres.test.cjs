@@ -25,6 +25,8 @@ test('PostgreSQL: ingredient categories survive empty lists and deletion only un
     const [cafe, other] = cafes;
     const name = 'Выпечка / тесто';
     const foreign = await runWithTenant({ cafeId: other.id }, () => ingredients.saveCategory(name));
+    await db.cafe.update({ where: { id: other.id }, data: { lastIngredientCategoryNumber: 10 } });
+    const foreignOnly = await runWithTenant({ cafeId: other.id }, () => ingredients.saveCategory('Чужая'));
     await runWithTenant({ cafeId: cafe.id }, async () => {
       const first = await ingredients.saveCategory('  Выпечка  ');
       assert.ok(first.id);
@@ -59,6 +61,23 @@ test('PostgreSQL: ingredient categories survive empty lists and deletion only un
       const rows = [{ name: 'Дрожжи', unit: 'г', category: name }];
       assert.equal((await ingredients.importCatalogue({ rows, apply: false })).rows[0].status, 'error');
       await assert.rejects(() => ingredients.importCatalogue({ rows, apply: true }), { status: 409 });
+      const numbered = [
+        { name: 'Импорт А', unit: 'г', category: name, categoryNumber: first.number },
+        { name: 'Импорт Б', unit: 'г', category: '', categoryNumber: second.number },
+      ];
+      const importRows = (rows, apply = false) => ingredients.importCatalogue({ rows, apply });
+      assert.deepEqual((await importRows(numbered, true)).rows.map(row => row.status), ['new', 'new']);
+      assert.deepEqual((await importRows(numbered, true)).rows.map(row => row.status), ['skip', 'skip']);
+      const uploaded = await ingredients.findAll({ search: 'Импорт' });
+      assert.deepEqual(uploaded.map(row => [row.categoryId, row.category]), [[first.id, name], [second.id, name]]);
+      const mismatched = { ...numbered[0], categoryNumber: second.number };
+      assert.equal((await importRows([mismatched])).rows[0].status, 'error');
+      await assert.rejects(() => importRows([{ ...numbered[0], name: 'Новая строка' }, mismatched], true), { status: 400 });
+      assert.equal((await ingredients.findAll({ search: 'Новая строка' })).length, 0);
+      const badName = { ...numbered[0], category: 'Другая' };
+      const foreignNumber = { ...numbered[1], categoryNumber: foreignOnly.number };
+      assert.deepEqual((await importRows([badName, foreignNumber])).rows.map(row => row.status), ['error', 'error']);
+      for (const item of uploaded) await ingredients.remove(item.id, true);
       await assert.rejects(() => ingredients.removeCategory({ id: second.id }, true), /остаток/);
       assert.equal((await ingredients.findOne(water.id)).categoryId, second.id);
       await ingredients.saveCategory('Напитки', { id: second.id });
@@ -83,7 +102,7 @@ test('PostgreSQL: ingredient categories survive empty lists and deletion only un
       assert.equal((await ingredients.saveCategory('Новая')).number, 4);
     });
     await runWithTenant({ cafeId: other.id }, async () => {
-      assert.deepEqual(await ingredients.categories(), [foreign]);
+      assert.deepEqual(await ingredients.categories(), [foreign, foreignOnly]);
     });
   } finally {
     for (const { id: cafeId } of cafes) {
