@@ -166,7 +166,7 @@ export class WarehouseDocumentsService {
         include: { items: { select: { name: true, ingredientId: true }, orderBy: [{ name: 'asc' }, { ingredientId: 'asc' }] },
           writeoffReason: writeoffReasonSelect },
       }),
-      this.prisma.$queryRaw<Array<{ id: string; itemsCount: number; varianceValue: Prisma.Decimal | null; periodStartAt: Date | null }>>`
+      this.prisma.$queryRaw<Array<{ id: string; itemsCount: number; varianceValue: Prisma.Decimal | null }>>`
         SELECT d.id, COUNT(i.ingredient_id)::int AS "itemsCount",
           ${inventoryRegisterPeriodStart} AS "periodStartAt",
           CASE WHEN (d.kind = 'inventory' OR d.effective_at IS NOT NULL) AND d.status IN ('draft', 'submitted') THEN NULL
@@ -210,7 +210,8 @@ export class WarehouseDocumentsService {
         return [`${kind}:${sourceId}`, { kind, sourceId, name: product?.name ?? name }];
       })).values()] : undefined;
       return { ...this.summary(document, sources?.lines.length ?? summary?.itemsCount ?? 0, summary?.varianceValue ?? null),
-        ...(document.kind === 'inventory' && { periodStartAt: summary?.periodStartAt ?? null }),
+        ...(document.kind === 'inventory' && { periodStartAt: summary && 'periodStartAt' in summary && summary.periodStartAt instanceof Date
+          ? summary.periodStartAt : null }),
         writeoffProducts,
         categories: [...new Set(categories.filter((category): category is string => !!category))].sort((a, b) => a.localeCompare(b, 'ru')),
         productNames: (ids ? (sources?.lines ?? document.items) : (sources?.lines ?? document.items).slice(0, 3)).map(({ name }) => name) };
