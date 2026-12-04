@@ -180,7 +180,21 @@ class MenuDishTaxDto {
   taxExempt?: boolean;
 }
 
-export class CreateDishDto extends MenuDishTaxDto {
+class MenuDishFieldsDto extends MenuDishTaxDto {
+  @IsOptional() @IsInt() @Min(0) @Max(2147483647)
+  cookingTime?: number | null;
+
+  @IsOptional() @IsInt() @Min(0) @Max(59)
+  cookingTimeSeconds?: number | null;
+}
+
+// A minute-only write from an older client replaces the duration with whole minutes.
+export function dishCookingTimeFields({ cookingTime, cookingTimeSeconds }: MenuDishFieldsDto) {
+  if (cookingTime === undefined && cookingTimeSeconds === undefined) return {};
+  return { cookingTime, cookingTimeSeconds: cookingTimeSeconds ?? 0 };
+}
+
+export class CreateDishDto extends MenuDishFieldsDto {
   @IsString() @IsNotEmpty() @MaxLength(120)
   name: string;
 
@@ -201,9 +215,6 @@ export class CreateDishDto extends MenuDishTaxDto {
 
   @IsOptional() @IsNumber() @Min(0)
   discountValue?: number;
-
-  @IsOptional() @IsInt() @Min(0)
-  cookingTime?: number;
 
   @IsOptional() @IsBoolean()
   isAvailable?: boolean;
@@ -240,7 +251,7 @@ export class CreateDishDto extends MenuDishTaxDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => DishVariantDto)
   variants?: DishVariantDto[];
 }
-export class UpdateDishDto extends MenuDishTaxDto {
+export class UpdateDishDto extends MenuDishFieldsDto {
   @IsOptional() @IsString() @MaxLength(120)
   name?: string;
 
@@ -261,9 +272,6 @@ export class UpdateDishDto extends MenuDishTaxDto {
 
   @IsOptional() @IsNumber() @Min(0)
   discountValue?: number;
-
-  @IsOptional() @IsInt() @Min(0)
-  cookingTime?: number;
 
   @IsOptional() @IsBoolean()
   isAvailable?: boolean;

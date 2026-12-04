@@ -623,6 +623,7 @@ model Dish {
   discountType      DiscountType @default(none) @map("discount_type")
   discountValue     Decimal      @default(0) @map("discount_value") @db.Decimal(10, 2)
   cookingTime       Int?         @map("cooking_time") // минуты, опционально
+  cookingTimeSeconds Int         @default(0) @map("cooking_time_seconds") @db.SmallInt // остаток секунд, 0–59
   isAvailable       Boolean      @default(true) @map("is_available") // временно отключить
   isActive          Boolean      @default(true) @map("is_active")
   archivedAt        DateTime?    @map("archived_at")

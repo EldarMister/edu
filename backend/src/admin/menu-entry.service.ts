@@ -17,6 +17,7 @@ import { SERVER_EVENTS } from '../realtime/events';
 import { AuditService, AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { MenuEntryDto } from './menu-entry.dto';
+import { dishCookingTimeFields } from './dto';
 import { MAIN_SCREEN, ensureMainMenuCategory } from './main-menu-category';
 import { dishTaxFields } from '../settings/order-taxes';
 import { createHash } from 'node:crypto';
@@ -242,7 +243,7 @@ export class MenuEntryService {
           unit: dto.dish.unit === undefined ? undefined : unitLabel(normalizeUnit(dto.dish.unit)),
           discountType: dto.dish.discountType,
           discountValue: dto.dish.discountValue,
-          cookingTime: dto.dish.cookingTime,
+          ...dishCookingTimeFields(dto.dish),
           ...producedStockBinding,
         };
         if (previous) await this.recipes.archiveRevision(tx, previous.id, actor);
