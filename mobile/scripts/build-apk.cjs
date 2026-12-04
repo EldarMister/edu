@@ -81,7 +81,8 @@ const app = JSON.parse(fs.readFileSync(path.join(mobile, 'app.json'), 'utf8')).e
 const version = JSON.parse(fs.readFileSync(path.join(mobile, 'package.json'), 'utf8')).version;
 if (app.android.package !== 'com.edupos.mobile' || app.version !== version || !Number.isSafeInteger(app.android.versionCode) || app.android.versionCode < 1) throw new Error('App package/version configuration is inconsistent.');
 if (!gradle.includes(`applicationId '${app.android.package}'`) || !new RegExp(`versionCode\\s+${app.android.versionCode}\\b`).test(gradle) || !gradle.includes(`versionName "${version}"`)) throw new Error('Native app version is stale. Run Expo prebuild.');
-const assets = [app.icon, app.splash.image, app.android.adaptiveIcon.foregroundImage];
+// The launch screen may be a plain colour (the launch animation draws the logo).
+const assets = [app.icon, ...(app.splash?.image ? [app.splash.image] : []), app.android.adaptiveIcon.foregroundImage];
 for (const plugin of app.plugins || []) if (Array.isArray(plugin) && plugin[0] === 'expo-notifications') assets.push(plugin[1].icon, ...(plugin[1].sounds || []));
 for (const asset of assets) if (!asset || !fs.existsSync(path.resolve(mobile, asset))) throw new Error('Required app/notification asset is missing.');
 const manifestFile = path.join(android, 'app', 'src', 'main', 'AndroidManifest.xml');

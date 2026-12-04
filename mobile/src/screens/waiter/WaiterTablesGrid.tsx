@@ -7,6 +7,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { FloorPlanCanvas } from '@/components/FloorPlanCanvas';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { Loading } from '@/components/ui';
+import { SplashHold } from '@/features/splash/SplashHold';
 import { colors, fontSize, softShadow, spacing, waiterLayout } from '@/theme';
 import { TABLE_STATUS } from '@/theme/status';
 import { tableGridLayout } from '@/lib/layout';
@@ -144,7 +145,7 @@ export function WaiterTablesGrid({
         }}
       >
         {loading ? (
-          <Loading />
+          <><SplashHold /><Loading /></>
         ) : (
           <SheetScrollView
             showsVerticalScrollIndicator={false}

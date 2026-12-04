@@ -12,6 +12,7 @@ import { WaiterHeader } from '@/components/WaiterHeader';
 import { ShiftRequiredScreen } from '@/components/ShiftRequiredScreen';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Loading } from '@/components/ui';
+import { SplashHold } from '@/features/splash/SplashHold';
 import { SheetPortalHost, SheetPortalProvider } from '@/components/SheetPortal';
 import { TablesScreen } from '@/screens/waiter/TablesScreen';
 import { MenuScreen } from '@/screens/waiter/MenuScreen';
@@ -97,6 +98,7 @@ export function WaiterNavigator() {
   if (showShiftLoading) {
     return (
       <SafeAreaView style={styles.plainSafe} edges={['top', 'bottom']}>
+        <SplashHold />
         <Loading />
       </SafeAreaView>
     );

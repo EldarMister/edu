@@ -5,6 +5,7 @@ import { GestureDetector, GestureHandlerRootView } from 'react-native-gesture-ha
 import Animated, { cancelAnimation, Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, spacing, useThemedStyle } from '@/theme';
+import { AfterLaunch } from '@/features/splash/SplashHold';
 import { Text } from './typography';
 import { FastPressable } from './FastPressable';
 import { PwaIcon } from './PwaIcon';
@@ -205,9 +206,10 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   </PanelMotionContext.Provider></PanelCloseContext.Provider></HandTargetModal>;
   if (persistent) return <View style={StyleSheet.absoluteFill} pointerEvents="box-none">{panel}</View>;
   if (inline) return <SheetPortal>{panel}</SheetPortal>;
-  return <Modal visible transparent animationType="none" statusBarTranslucent hardwareAccelerated
+  // A native window would open above the launch animation: such a panel shows up once it is gone.
+  return <AfterLaunch><Modal visible transparent animationType="none" statusBarTranslucent hardwareAccelerated
     supportedOrientations={['portrait', 'portrait-upside-down', 'landscape', 'landscape-left', 'landscape-right']}
-    onRequestClose={close}>{panel}</Modal>;
+    onRequestClose={close}>{panel}</Modal></AfterLaunch>;
 }
 
 const styles = StyleSheet.create({

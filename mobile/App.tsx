@@ -8,6 +8,8 @@ import { useFonts } from 'expo-font';
 import { queryClient } from '@/lib/queryClient';
 import { RootNavigator } from '@/navigation/RootNavigator';
 import { IntroSplash } from '@/components/IntroSplash';
+import { LaunchSplash } from '@/features/splash/LaunchSplash';
+import { useLaunchSplashVisible } from '@/features/splash/SplashHold';
 import { useAuth } from '@/store/auth';
 import { useThemeColors } from '@/theme';
 import { useTheme } from '@/store/theme';
@@ -17,10 +19,12 @@ export default function App() {
   const themeHydrated = useTheme((state) => state.hydrated);
   const theme = useTheme((state) => state.theme);
   const palette = useThemeColors();
+  const launching = useLaunchSplashVisible();
   const [fontsLoaded, fontError] = useFonts({ Inter: require('./assets/fonts/Inter-Regular.ttf'), 'Inter-Medium': require('./assets/fonts/Inter-Medium.ttf'), 'Inter-SemiBold': require('./assets/fonts/Inter-SemiBold.ttf'), 'Inter-Bold': require('@expo-google-fonts/inter/Inter_700Bold.ttf') });
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: palette.background }}>
-      <SafeAreaProvider>
+      {/* Under the launch animation the app keeps loading, hidden from accessibility. */}
+      <SafeAreaProvider importantForAccessibility={launching ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={launching}>
         <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={palette.background} translucent={false} />
         {!hydrated || !themeHydrated || (!fontsLoaded && !fontError) ? (
           <IntroSplash />
@@ -30,6 +34,12 @@ export default function App() {
           </QueryClientProvider>
         )}
       </SafeAreaProvider>
+      <LaunchSplash onRetry={retryLaunch} />
     </GestureHandlerRootView>
   );
+}
+
+/** Retry on the launch timeout screen: what still holds the first screen is a request, so ask again. */
+function retryLaunch() {
+  void queryClient.refetchQueries({ type: 'active' });
 }
