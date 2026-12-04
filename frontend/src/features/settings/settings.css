@@ -17,6 +17,8 @@
 .settings-row-control { min-width: 0; font-size: 14px; line-height: 20px; }
 .settings-row-control > .input,
 .settings-row-control > button.rounded-xl.border { width: 100%; }
+.settings-page--general .settings-section-title { color: rgb(var(--edu-heading)); font-weight: 700; }
+.settings-page--general .settings-row-control > input.input { max-width: 470px; min-height: 36px; height: 36px; }
 .settings-row--toggle .settings-row-control { padding-top: 6px; }
 .settings-hint { margin-top: 8px; color: rgb(var(--edu-text-muted)); font-size: 13px; line-height: 19px; }
 .settings-hint a, .settings-hint button, .settings-link { color: rgb(var(--edu-link)); }

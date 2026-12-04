@@ -12,8 +12,9 @@ import { useAdminSettings, useUpdateSettings, type Settings, type SettingsInput 
 import './settings.css';
 
 /** Settings page frame: read-only note, the sections and a pinned «Сохранить» bar (Poster layout). */
-export function SettingsForm({ children, editable, dirty, saving = false, canSave = true, onSave, error }: {
+export function SettingsForm({ children, className, editable, dirty, saving = false, canSave = true, onSave, error }: {
   children: ReactNode;
+  className?: string;
   editable: boolean;
   /** Pages whose settings all save instantly pass undefined and get no save bar. */
   dirty?: boolean;
@@ -24,7 +25,7 @@ export function SettingsForm({ children, editable, dirty, saving = false, canSav
 }) {
   const t = useT();
   const withFooter = editable && dirty !== undefined && !!onSave;
-  return <form className="settings-page" noValidate onSubmit={(event: FormEvent) => {
+  return <form className={className ? `settings-page ${className}` : 'settings-page'} noValidate onSubmit={(event: FormEvent) => {
     event.preventDefault();
     if (withFooter && dirty && canSave && !saving) void onSave();
   }}>
