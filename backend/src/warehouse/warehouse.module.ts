@@ -26,6 +26,7 @@ import { ProcessingModule } from './processing';
 import { MenuModifiersController, MenuModifiersService } from './menu-modifiers';
 import { PreparationProductionModule } from './preparation-production';
 import { RecipeExportController } from './recipe-export.controller';
+import { DirectoryExportController } from './directory-export.controller';
 
 /** Склад: сырьё, техкарты, закупки, движения. */
 @Module({
@@ -35,6 +36,7 @@ import { RecipeExportController } from './recipe-export.controller';
     RecipesController,
     RecipePreviewController,
     RecipeExportController,
+    DirectoryExportController,
     PurchasesController,
     InvoiceImportController,
     MovementsController,

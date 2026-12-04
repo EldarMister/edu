@@ -83,5 +83,5 @@ class WarehousePackagesController {
   @Patch(':id') @RequirePermission('actions.warehouseSettings') update(@Param('id') id: string, @Body() dto: PackageDto) { return this.packages.save(dto, id); }
   @Delete(':id') @RequirePermission('actions.warehouseSettings') archive(@Param('id') id: string) { return this.packages.archive(id); }
 }
-@Module({ controllers: [WarehousePackagesController], providers: [WarehousePackagesService] })
+@Module({ controllers: [WarehousePackagesController], providers: [WarehousePackagesService], exports: [WarehousePackagesService] })
 export class WarehousePackagesModule {}

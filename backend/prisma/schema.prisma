@@ -237,6 +237,8 @@ model Cafe {
   workShiftRequests WorkShiftRequest[]
   warehouseSuppliers WarehouseSupplier[]
   warehousePackages WarehousePackage[]
+  lastSupplierNumber Int @default(0) @map("last_supplier_number")
+  lastPackageNumber Int @default(0) @map("last_package_number")
   ingredientCategories IngredientCategory[]
   writeoffReasons WriteoffReason[]
   processingDocuments ProcessingDocument[]
@@ -1833,6 +1835,8 @@ model RecipeRevision {
 model WarehouseSupplier {
   cafe Cafe @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   id String @id @default(uuid())
+  number Int @default(0)
+  registrationCode String? @map("registration_code")
   cafeId String @map("cafe_id")
   name String
   address String?
@@ -1847,11 +1851,13 @@ model WarehouseSupplier {
   purchases Purchase[]
   @@unique([cafeId, name])
   @@index([cafeId, isActive])
+  @@unique([cafeId, number])
   @@map("warehouse_suppliers")
 }
 
 model WarehousePackage {
   id String @id @default(uuid())
+  number Int @default(0)
   cafeId String @map("cafe_id")
   name String
   unit String
@@ -1864,6 +1870,7 @@ model WarehousePackage {
   cafe Cafe @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   purchases PurchaseItem[]
   @@unique([cafeId,name,unitType,quantityBase])
+  @@unique([cafeId,number])
   @@index([cafeId,unitType,isActive])
   @@map("warehouse_packages")
 }

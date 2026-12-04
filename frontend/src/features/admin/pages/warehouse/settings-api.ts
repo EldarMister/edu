@@ -4,6 +4,8 @@ import type { WriteoffReason } from './stock-documents-api';
 import { financeKey } from '../finance/api';
 export interface Supplier {
   id: string;
+  number?: number;
+  registrationCode?: string | null;
   name: string;
   phone: string | null;
   email: string | null;
@@ -37,7 +39,7 @@ export function useSupplierSettlements(enabled: boolean) {
     enabled,
     queryKey: [...KEY, 'suppliers', 'settlements'],
     queryFn: async () => (await api.get<{
-      supplierId: string; purchaseTotal: number; knownDebt: number; missingSettlementCount: number;
+      supplierId: string; purchaseTotal: number; purchaseTotalWithoutTax: number; knownDebt: number; missingSettlementCount: number;
     }[]>('/admin/warehouse/suppliers/settlements')).data,
   });
 }
@@ -56,6 +58,7 @@ export function useSupplierMutations() {
       note?: string;
       address?: string;
       taxId?: string;
+      registrationCode?: string;
     }) =>
       (id
         ? await api.patch<Supplier>(`/admin/warehouse/suppliers/${id}`, body)

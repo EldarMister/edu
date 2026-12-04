@@ -1,7 +1,7 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Role } from '@prisma/client';
-import { PERMISSION_KEY } from '../decorators/require-permission.decorator';
+import { PERMISSION_KEY, READ_ONLY_EXPORT_KEY } from '../decorators/require-permission.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { EmployeePermissions, hasPermission, resolvePermissions } from '../permissions';
 
@@ -38,7 +38,9 @@ export class PermissionsGuard implements CanActivate {
     if (!required.every((permission) => hasPermission(perms, permission))) {
       throw new ForbiddenException('У вас нет доступа к этому разделу');
     }
-    if (method && !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase()) && required.some((permission) =>
+    const readOnlyExport = method === 'POST' && required.includes('actions.exportReports') &&
+      this.reflector.get<boolean>(READ_ONLY_EXPORT_KEY, context.getHandler());
+    if (method && !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase()) && !readOnlyExport && required.some((permission) =>
       permission.startsWith('sections.') && perms.readOnlySections?.includes(permission.slice(9) as keyof typeof perms.sections))) {
       throw new ForbiddenException('Для этого раздела разрешён только просмотр');
     }

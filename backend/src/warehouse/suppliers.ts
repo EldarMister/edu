@@ -39,6 +39,7 @@ export async function resolveWarehouseSupplier(tx: Prisma.TransactionClient, inp
 }
 
 class SupplierDto {
+  @IsOptional() @IsString() @MaxLength(80) registrationCode?: string | null;
   @IsOptional() @IsString() @MaxLength(500) address?: string | null;
   @IsOptional() @IsString() @MaxLength(80) taxId?: string | null;
   @IsString() @IsNotEmpty() @MaxLength(160)
@@ -78,26 +79,32 @@ export class WarehouseSuppliersService {
   async settlements() {
     const tenant = cafeId();
     return this.prisma.$transaction(async (db) => {
-      const [suppliers, completed] = await Promise.all([
+      const [suppliers, completed, purchaseTaxes] = await Promise.all([
         db.warehouseSupplier.findMany({ where: { cafeId: tenant }, select: { id: true, name: true } }),
         db.purchase.findMany({ where: { cafeId: tenant, status: 'completed' }, select: {
           id: true, supplier: true, supplierId: true, status: true, totalAmount: true, settlementKnownAt: true, settlementOpeningPaid: true,
         } }),
+        db.purchaseItem.groupBy({ by: ['purchaseId'], where: {
+          purchase: { cafeId: tenant, status: 'completed' }, taxAmount: { not: 0 },
+        }, _sum: { taxAmount: true } }),
       ]);
+      const taxByPurchase = new Map(purchaseTaxes.map(item => [item.purchaseId, item._sum.taxAmount]));
       const idsByName = new Map(suppliers.map(({ id, name }) => [name.trim().toLocaleLowerCase('ru'), id]));
       const totals = await purchaseSettlementTotals(db, completed);
       const rows = new Map(suppliers.map(({ id }) => [id, { supplierId: id, purchaseTotal: new Prisma.Decimal(0),
-        knownDebt: new Prisma.Decimal(0), missingSettlementCount: 0 }]));
+        purchaseTotalWithoutTax: new Prisma.Decimal(0), knownDebt: new Prisma.Decimal(0), missingSettlementCount: 0 }]));
       for (const purchase of completed) {
         const supplierId = purchase.supplierId ?? idsByName.get(purchase.supplier.trim().toLocaleLowerCase('ru'));
         const row = supplierId ? rows.get(supplierId) : undefined;
         if (!row) continue;
         const settlement = purchaseSettlement(purchase, totals.get(purchase.id));
         row.purchaseTotal = row.purchaseTotal.add(purchase.totalAmount);
+        row.purchaseTotalWithoutTax = row.purchaseTotalWithoutTax.add(purchase.totalAmount).sub(taxByPurchase.get(purchase.id) ?? 0);
         if (settlement.debtAmount == null) row.missingSettlementCount += 1;
         else row.knownDebt = row.knownDebt.add(settlement.debtAmount);
       }
-      return [...rows.values()].map((row) => ({ ...row, purchaseTotal: Number(row.purchaseTotal), knownDebt: Number(row.knownDebt) }));
+      return [...rows.values()].map((row) => ({ ...row, purchaseTotal: Number(row.purchaseTotal),
+        purchaseTotalWithoutTax: Number(row.purchaseTotalWithoutTax), knownDebt: Number(row.knownDebt) }));
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
@@ -111,7 +118,8 @@ export class WarehouseSuppliersService {
       const candidates = await tx.warehouseSupplier.findMany({ where: { cafeId: tenant, id: id ? { not: id } : undefined, ...(id ? { isActive: true } : {}) }, select: { id: true, name: true } });
       const duplicate = candidates.find((entry) => entry.name.trim().toLowerCase() === name.toLowerCase());
       if (duplicate) throw new ConflictException('Поставщик с таким названием уже существует');
-      const data = { name, address: dto.address === undefined ? undefined : dto.address?.trim() || null,
+      const data = { name, registrationCode: dto.registrationCode === undefined ? undefined : dto.registrationCode?.trim() || null,
+        address: dto.address === undefined ? undefined : dto.address?.trim() || null,
         taxId: dto.taxId === undefined ? undefined : dto.taxId?.trim() || null, phone: dto.phone === undefined ? undefined : dto.phone?.trim() || null,
         email: dto.email === undefined ? undefined : dto.email?.trim() || null,
         note: dto.note === undefined ? undefined : dto.note?.trim() || null, isActive: dto.isActive };
@@ -144,5 +152,5 @@ class WarehouseSuppliersController {
   archive(@Param('id') id: string) { return this.suppliers.archive(id); }
 }
 
-@Module({ controllers: [WarehouseSuppliersController], providers: [WarehouseSuppliersService] })
+@Module({ controllers: [WarehouseSuppliersController], providers: [WarehouseSuppliersService], exports: [WarehouseSuppliersService] })
 export class WarehouseSuppliersModule {}
