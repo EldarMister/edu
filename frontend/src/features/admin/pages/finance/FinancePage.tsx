@@ -81,6 +81,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
   useSocketEvent('waiter:shift_ended', refreshPayroll, [view, queryClient]);
   useSocketEvent('waiter:shift_updated', refreshPayroll, [view, queryClient]);
   const [reversingEntryId, setReversingEntryId] = useState<string | null>(null);
+  const [transactionSortKey, setTransactionSortKey] = useState<'date' | 'amount'>('date');
   const [archivingAccount, setArchivingAccount] = useState<FinanceAccount | null>(null);
   const data = finance.data;
   const addButton = (label: string, type: string) => <button type="button" className="btn-primary btn-md"
@@ -257,6 +258,14 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
   const categoryName = (entry: FinanceEntry) => entry.kind === 'transfer' && !entry.reversalOf ? 'Переводы'
     : entryCategoryLabel(entry, entry.categoryId ? categoriesById.get(entry.categoryId)?.name : undefined);
   const showDeleted = kind === 'reversal';
+  const displayedAmount = (entry: FinanceEntry) => !scope && entry.kind === 'transfer' ? Math.abs(entry.amount) : entry.amount;
+  const transactionHeaderSort = (key: 'date' | 'amount') => ({
+    ascending: key === transactionSortKey ? ascending : undefined,
+    toggle: () => {
+      setTransactionSortKey(key);
+      setAscending((previous) => key !== transactionSortKey || !previous);
+    },
+  });
   const transactions = data.entries.filter((entry) => (!scope || entry.accountId === scope) &&
     (scope || entry.kind !== 'transfer' || !entry.counterpartyAccountId || entry.counterpartyArchived || entry.amount < 0) &&
     (showDeleted ? !!(entry.reversalOf || entry.reversedAt) : !entry.reversalOf && !entry.reversedAt && (!kind || entry.kind === kind)) &&
@@ -264,9 +273,13 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
     filterByName([entry.note, entry.actorName, accountNames.get(entry.accountId),
       entry.counterpartyAccountId && (accountNames.get(entry.counterpartyAccountId) ?? entry.counterpartyName),
       categoryName(entry), entryLabel(entry), financeDateTime(entry.occurredAt), transactionDay.format(new Date(entry.occurredAt)),
-      financeMoney(!scope && entry.kind === 'transfer' ? Math.abs(entry.amount) : entry.amount)].filter(Boolean).join(' '), search))
-    .sort((a, b) => (ascending ? 1 : -1) * (a.occurredAt.localeCompare(b.occurredAt)
-      || (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.id.localeCompare(b.id)));
+      financeMoney(displayedAmount(entry))].filter(Boolean).join(' '), search))
+    .sort((a, b) => {
+      const byAmount = transactionSortKey === 'amount' ? displayedAmount(a) - displayedAmount(b) : 0;
+      const order = byAmount || a.occurredAt.localeCompare(b.occurredAt)
+        || (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.id.localeCompare(b.id);
+      return ascending ? order : -order;
+    });
   const selectedEntry = data.entries.find(({ id }) => id === transactionEditor?.id);
   const reversingEntry = data.entries.find(({ id }) => id === reversingEntryId);
   const total = transactions.reduce((sum, entry) => sum + (!scope && entry.kind === 'transfer' ? 0 : Math.round(entry.amount * 100)), 0) / 100;
@@ -274,11 +287,11 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
     {transactionToolbar}
     <WorkspaceHeaderCount count={transactions.length} />
     <FinanceRegister title="Транзакции" columnPreference="finance-transactions" columns={[
-      { key: 'date', label: 'Дата', width: 132, sort: { ascending, toggle: toggleSort } },
+      { key: 'date', label: 'Дата', width: 132, sort: transactionHeaderSort('date') },
       { key: 'time', label: 'Время', width: 86 },
       { key: 'category', label: 'Категория', width: 152 },
       { key: 'note', label: 'Комментарий', width: 220 },
-      { key: 'amount', label: 'Сумма', width: 128, numeric: true },
+      { key: 'amount', label: 'Сумма', width: 128, numeric: true, sort: transactionHeaderSort('amount') },
       ...(data.canViewAll ? [{ key: 'balance', label: 'Баланс', width: 128, numeric: true }] : []),
       { key: 'account', label: 'Счёт', width: 156 },
       { key: 'type', label: 'Тип', width: 112 }, { key: 'actor', label: 'Сотрудник', width: 156 },
@@ -291,7 +304,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
         const categoryLabel = categoryName(entry);
         const comment = <span>{entry.note || '—'}{entry.reversedAt && <span className="ml-2 text-xs text-text-muted">Удалена</span>}</span>;
         const showDate = !index || financeDay(new Date(entry.occurredAt)) !== financeDay(new Date(transactions[index - 1].occurredAt));
-        const amount = !scope && entry.kind === 'transfer' ? Math.abs(entry.amount) : entry.amount;
+        const amount = displayedAmount(entry);
         const accountName = accountNames.get(entry.accountId) ?? '—';
         const counterpartyName = entry.counterpartyAccountId
           ? accountNames.get(entry.counterpartyAccountId) ?? entry.counterpartyName ?? '—' : null;
