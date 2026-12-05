@@ -170,7 +170,7 @@ function ReceiveCashForm({ row, onClose }: { row: CashHandoverRow; onClose: () =
   const [value, setValue] = useState(row.received?.toString() ?? '');
   const { receive } = useCashHandoverWrites();
   const amount = parseMoney(value);
-  return <FinanceForm title={row.received === null ? 'Принять наличные' : 'Уточнить сдачу наличных'} onClose={onClose}
+  return <FinanceForm modal={448} title={row.received === null ? 'Принять наличные' : 'Уточнить сдачу наличных'} onClose={onClose}
     submitLabel="Подтвердить сдачу" disabled={amount === null || amount < 0 || amount > 99_999_999.99}
     submit={async () => {
       if (amount !== null) await receive.mutateAsync({

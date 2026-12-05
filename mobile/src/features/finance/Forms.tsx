@@ -63,7 +63,7 @@ export function AccountForm({ account, onClose }: { account?: FinanceAccount; on
 export function ArchiveAccountForm({ account, onClose }: { account: FinanceAccount; onClose: () => void }) {
   const { archiveAccount } = useFinanceWrites();
   return (
-    <FinanceForm title="Удаление счёта" submitLabel="Удалить" danger onClose={onClose}
+    <FinanceForm modal={448} title="Удаление счёта" submitLabel="Удалить" danger onClose={onClose}
       submit={() => archiveAccount.mutateAsync(account.id)}>
       <Text style={financeStyles.label}>{'Удалить счёт «' + account.name + '»?'}</Text>
       <Text style={financeStyles.muted} translate>Счёт и его транзакции будут перемещены в корзину. Их можно восстановить в течение 30 дней.</Text>
@@ -126,7 +126,7 @@ export function RemoveCategoryForm({ category, categories, onClose }: { category
   const replacements = categoryChoices(categories, (candidate) => context?.replacementIds.includes(candidate.id) ?? false);
   const needsReplacement = (context?.entryCount ?? 0) > 0;
   return (
-    <FinanceForm title="Удаление категории" submitLabel="Удалить" danger onClose={onClose} cancelLabel="Отмена" successMessage={null}
+    <FinanceForm modal={448} title="Удаление категории" submitLabel="Удалить" danger onClose={onClose} cancelLabel="Отмена" successMessage={null}
       disabled={!context || removal.isError || (needsReplacement && !replacements.some(({ value }) => value === replacementId))}
       submit={() => deleteCategory.mutateAsync({ id: category.id, replacementId: replacementId || undefined })}>
       <Text style={financeStyles.label}>{'Удалить категорию «' + category.name + '»?'}</Text>
@@ -197,7 +197,7 @@ export function TransactionForm({ data, entry, initialAccountId, initialCategory
     : categoryId ? eligible.some(({ value }) => value === categoryId) : owner;
   const validDealDate = !hasDealDate || /^\d{4}-\d{2}-\d{2}$/.test(dealDate);
   return (
-    <FinanceForm title={entry ? 'Редактирование транзакции' : 'Добавить транзакцию'} onClose={onClose} onComplete={onComplete}
+    <FinanceForm transactionDialog title={entry ? 'Редактирование транзакции' : 'Добавить транзакцию'} onClose={onClose} onComplete={onComplete}
       changed={snapshot !== initialSnapshot} cancelLabel="Отменить"
       disabled={!validAmount || validAmount <= 0 || !timestamp || futureTimestamp || !validAccount || !validRoute
         || !validDealDate || !kinds.some(({ value }) => value === kind)}
@@ -264,7 +264,7 @@ export function TransactionCommentForm({ entry, categories, owner = true, onClos
   const options = categoryChoices(categories, (category) => category.id === entry.categoryId || acceptsTransaction(category, kind));
   const changed = categoryId !== (entry.categoryId ?? '') || note.trim() !== (entry.note ?? '');
   return (
-    <FinanceForm title="Редактирование транзакции" onClose={onClose} onComplete={onComplete} changed={changed} cancelLabel="Отменить"
+    <FinanceForm transactionDialog title="Редактирование транзакции" onClose={onClose} onComplete={onComplete} changed={changed} cancelLabel="Отменить"
       disabled={(!owner && !categoryId) || !changed}
       submit={() => editTransaction.mutateAsync({ id: entry.id, categoryId: categoryId || null, note: note.trim() })}>
       <SelectField label="Категория" value={categoryId} onChange={setCategoryId}
@@ -277,7 +277,7 @@ export function TransactionCommentForm({ entry, categories, owner = true, onClos
 export function ReverseTransactionForm({ entry, onClose, onComplete }: { entry: FinanceEntry; onClose: () => void; onComplete?: () => void }) {
   const { reverseTransaction } = useFinanceWrites();
   return (
-    <FinanceForm title="Удалить транзакцию?" submitLabel="Удалить" danger onClose={onClose} onComplete={onComplete}
+    <FinanceForm modal={448} title="Удалить транзакцию?" submitLabel="Удалить" danger onClose={onClose} onComplete={onComplete}
       submit={() => reverseTransaction.mutateAsync({ id: entry.id, reason: 'Удалено из журнала транзакций' })}>
       <FinanceLine label="Сумма" value={financeMoney(entry.amount)} />
       <Text style={financeStyles.muted} translate>Транзакция исчезнет из текущего списка, а баланс счёта пересчитается.</Text>

@@ -36,6 +36,8 @@ export type BottomPanelProps = {
    * rounded and no handle from it. Terminal dialogs pass `dialogFrom={768}` (md).
    */
   modal?: number; dialogFrom?: number;
+  /** Space below the safe top edge for a top-aligned modal dialog. */
+  modalTopInset?: number;
   ownerKey?: string;
   bodyStyle?: ViewStyle; panelStyle?: ViewStyle; footerStyle?: ViewStyle;
   maxHeight?: ViewStyle['maxHeight']; bottomInset?: number; paddingBottomInset?: number;
@@ -82,6 +84,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   const full = content.fullScreen || (expanded ?? fillBody);
   const dismissible = content.dismissible !== false;
   const modalDialog = content.modal != null && dimensions.width >= (content.dialogFrom ?? 640);
+  const modalTopInset = modalDialog ? content.modalTopInset : undefined;
   const centered = modalDialog || content.presentation === 'center' || content.presentation === 'dialog';
   const hideHandle = content.hideHandle || modalDialog;
   const local = inline || persistent;
@@ -115,9 +118,13 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   const overlap = Platform.OS === 'android' && keyboardY !== null ? remainingKeyboardOverlap(container.y, container.height, keyboardY) : 0;
   const actualHeight = containerHeight ?? (inline && portalHeight > 0 ? portalHeight : container.height);
   // A centred dialog keeps 16 above and below (PWA Modal sm:p-4; terminal-dialog max-height: calc(100dvh - 2rem)).
-  const dialogGap = modalDialog ? 16 : 0;
+  // modalTopInset pins the dialog to the top with that inset instead (finance dialogs).
+  const safeTop = Math.max(0, insets.top - container.y);
+  const dialogGap = modalDialog && modalTopInset === undefined ? 16 : 0;
   const edgeGap = modalDialog ? 16 : 24;
-  const topGap = content.fullScreen ? Math.max(0, insets.top - container.y) : Math.max(edgeGap, insets.top + edgeGap - container.y);
+  const topGap = content.fullScreen ? safeTop
+    : modalTopInset !== undefined ? safeTop + modalTopInset
+    : Math.max(edgeGap, insets.top + edgeGap - container.y);
   const outsideHandle = !hideHandle && handlePlacement === 'outside';
   const available = Math.max(1, actualHeight - topGap - dialogGap - (content.bottomInset ?? 0) - overlap);
   const requestedHeight = typeof content.maxHeight === 'number' ? content.maxHeight
@@ -189,6 +196,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
         </Animated.View> : null}
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={container.y}
           pointerEvents="box-none" style={[styles.viewport, centered && (content.centerInViewport || modalDialog) && styles.centered,
+            modalTopInset !== undefined && styles.topAligned,
             { bottom: (content.bottomInset ?? 0) + overlap, paddingTop: topGap, paddingBottom: dialogGap }]}>
           <Animated.View ref={handPanelRef} collapsable={false} accessibilityViewIsModal={!persistent && active}
             accessibilityElementsHidden={!active} importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
@@ -229,6 +237,7 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   viewport: { ...StyleSheet.absoluteFillObject, justifyContent: 'flex-end', alignItems: 'center', overflow: 'hidden' },
   centered: { justifyContent: 'center' },
+  topAligned: { justifyContent: 'flex-start' },
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: '#000' },
   panel: { alignSelf: 'center', flexShrink: 1 },
   surface: { backgroundColor: colors.card, overflow: 'hidden' },

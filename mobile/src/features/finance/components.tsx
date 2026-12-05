@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { DateField } from '@/components/DateField';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
@@ -13,8 +13,24 @@ import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, radius, spacing } from '@/theme';
 
+const transactionCorners = {
+  borderTopLeftRadius: 6,
+  borderTopRightRadius: 6,
+  borderBottomLeftRadius: 6,
+  borderBottomRightRadius: 6,
+};
+
+export function useFinanceTransactionPanelProps() {
+  const { width, height } = useWindowDimensions();
+  return {
+    modal: 520,
+    modalTopInset: Math.min(height * 0.05, 44),
+    panelStyle: width >= 640 ? transactionCorners : undefined,
+  };
+}
+
 export function FinanceForm({ title, children, onClose, onComplete, submit, submitLabel = 'Сохранить', disabled, danger,
-  successMessage = 'Изменения сохранены', changed = false, closeConfirm = 'guard', cancelLabel }: {
+  successMessage = 'Изменения сохранены', changed = false, closeConfirm = 'guard', cancelLabel, modal, transactionDialog }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
@@ -34,7 +50,10 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
   closeConfirm?: 'guard' | 'confirm';
   /** Secondary footer button (PWA dialog footers: «Отменить» / «Отмена» / «Назад»). */
   cancelLabel?: string;
+  modal?: number;
+  transactionDialog?: boolean;
 }) {
+  const transactionPanel = useFinanceTransactionPanelProps();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submitting = useRef(false);
@@ -79,6 +98,7 @@ export function FinanceForm({ title, children, onClose, onComplete, submit, subm
     onPress={() => void save()} style={cancelLabel ? financeStyles.grow : undefined} />;
   return (
     <BottomSheet visible title={title} onClose={requestClose} draggable={!busy} maxHeight="92%"
+      {...(transactionDialog ? transactionPanel : { modal })}
       footer={cancelLabel ? <View style={financeStyles.row}>
         {submitButton}
         <Button title={cancelLabel} variant="secondary" disabled={busy} onPress={requestClose} style={financeStyles.grow} />

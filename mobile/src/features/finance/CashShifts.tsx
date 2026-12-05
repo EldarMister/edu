@@ -193,7 +193,7 @@ export function CashShiftForm({ current, onClose, endpoint = shiftEndpoint, onCo
   const refresh = useCashShiftRefresh();
   const valid = /^\d+(?:[,.]\d{1,2})?$/.test(amount.trim()) && Number(amount.replace(',', '.')) <= 9999999999.99;
   return (
-    <FinanceForm title={current ? 'Закрытие кассовой смены' : 'Открытие кассовой смены'} onClose={onClose} onComplete={onComplete}
+    <FinanceForm modal={448} title={current ? 'Закрытие кассовой смены' : 'Открытие кассовой смены'} onClose={onClose} onComplete={onComplete}
       changed={!!(amount || comment || closeStaff)} closeConfirm="confirm" cancelLabel="Отмена"
       disabled={!valid || stale} submitLabel={current ? 'Закончить' : 'Открыть'}
       successMessage={current ? 'Кассовая смена закрыта' : 'Кассовая смена открыта'}
@@ -330,7 +330,7 @@ function CashShiftDetails({ shift, canManage, onClose }: { shift: CashShift; can
         {operation ? <CashOperationForm endpoint={endpoint} collectionAccountName={shift.collectionAccountName}
           operation={operation === 'new' ? undefined : operation} onClose={() => setOperation(null)} /> : null}
         {count && summary ? <CashCountForm key={count} endpoint={endpoint} field={count} amount={summary[count] ?? 0} onClose={() => setCount(undefined)} /> : null}
-        {removal ? <FinanceForm title="Удалить транзакцию?" submitLabel="Удалить" danger successMessage={null} cancelLabel="Отмена"
+        {removal ? <FinanceForm modal={448} title="Удалить транзакцию?" submitLabel="Удалить" danger successMessage={null} cancelLabel="Отмена"
           onClose={() => setRemoval(undefined)}
           submit={async () => { await api.delete(endpoint + '/operations/' + removal.id); await refresh(); }}>
           <Text style={financeStyles.muted}>{'Операция на ' + financeMoney(Math.abs(removal.amount))
@@ -346,7 +346,7 @@ function CashCountForm({ endpoint, field, amount, onClose }: { endpoint: string;
   const parsed = parseMoney(value);
   const refresh = useCashShiftRefresh();
   return (
-    <FinanceForm title={field === 'openingAmount' ? 'Открытие смены' : 'Фактический баланс'} disabled={parsed === null || parsed < 0}
+    <FinanceForm modal={448} title={field === 'openingAmount' ? 'Открытие смены' : 'Фактический баланс'} disabled={parsed === null || parsed < 0}
       changed={value !== String(amount)} closeConfirm="confirm" cancelLabel="Отмена" onClose={onClose} submit={async () => { await api.patch(endpoint + '/counts', { [field]: parsed }); await refresh(); }}>
       <MoneyField label="Наличные в кассе" value={value} onChange={setValue} />
     </FinanceForm>
@@ -407,7 +407,7 @@ export function CashOperationForm({ endpoint, onClose, operation, cashier = fals
     ...(authors.data ?? []).map(({ id, name }) => ({ value: id, label: name, translate: false })),
   ];
   return (
-    <FinanceForm title={operation ? 'Редактирование транзакции' : 'Создать транзакцию'}
+    <FinanceForm modal={448} title={operation ? 'Редактирование транзакции' : 'Создать транзакцию'}
       submitLabel={operation ? 'Сохранить' : cashier ? 'Создать' : 'Добавить'} successMessage={null}
       changed={changed} closeConfirm="confirm" cancelLabel="Отмена"
       disabled={parsed == null || parsed <= 0 || (!!date && !timestamp) || (hasDealDate && !/^\d{4}-\d{2}-\d{2}$/.test(dealDate))}

@@ -319,7 +319,7 @@ function ArchiveReceipt({ id, wide, onShowList, onPrint, printing }: {
             ))}
           </View>
         ) : null}
-        <BottomSheet visible={showRefunds} onClose={() => setShowRefunds(false)} title="Возврат">
+        <BottomSheet visible={showRefunds} onClose={() => setShowRefunds(false)} title="Возврат" modal={448}>
           <OrderRefunds order={order} mode="request" />
         </BottomSheet>
       </> : null}
