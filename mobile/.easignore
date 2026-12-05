@@ -1,8 +1,14 @@
 node_modules/
 .expo/
-android/.gradle/
-android/app/build/
-android/build/
+/android
+google-services.json
+credentials.json
+*.jks
+*.keystore
+*.pem
+.env
+.env.*
+!/.env.example
 build-apk.log
 expo-dev.log
 expo-dev.err.log

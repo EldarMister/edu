@@ -29,7 +29,6 @@ class PowerModule : Module() {
       val context = appContext.reactContext ?: return@Function null
       val packageUri = Uri.parse("package:${context.packageName}")
       val screens = listOf(
-        "request" to Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri),
         "list" to Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
         "app" to Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri),
       )

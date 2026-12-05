@@ -7,7 +7,7 @@ import { fromBatteryReading, fromExpoPermission, type OnboardingStepId, type Per
 
 type PowerModule = {
   isIgnoringBatteryOptimizations(): boolean | null;
-  openBatteryOptimizationSettings(): 'request' | 'list' | 'app' | null;
+  openBatteryOptimizationSettings(): 'list' | 'app' | null;
 };
 
 // The app's own module (modules/edu-power). Missing in builds made before it was added.

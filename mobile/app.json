@@ -62,8 +62,15 @@
         "WAKE_LOCK",
         "MODIFY_AUDIO_SETTINGS",
         "VIBRATE",
-        "POST_NOTIFICATIONS",
-        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        "POST_NOTIFICATIONS"
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
+        "com.google.android.gms.permission.ACTIVITY_RECOGNITION"
       ]
     },
     "androidStatusBar": {
@@ -107,7 +114,8 @@
       "./plugins/withNativeNotifications",
       "./plugins/withPttBackgroundService",
       "./plugins/withWindowBackground",
-      "./plugins/withPackagedAbis"
+      "./plugins/withPackagedAbis",
+      "./plugins/withAndroidTargetSdk"
     ],
     "extra": {
       "eas": {
