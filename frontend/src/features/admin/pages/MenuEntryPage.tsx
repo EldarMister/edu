@@ -435,7 +435,6 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     </div>}
     {goodsBindingPending ? <p className="text-sm text-text-secondary">Складская привязка появится после сохранения.</p>
       : <RecipeCostSummary preview={preview} showCosts={canWarehouse && canCosts} showPriceMetrics={previewPrice != null && (!activeVariants.length || !!costVariant)}
-        showMissing={isGoods || hasStockBinding || !!dish?.isSet || !canRecipe}
         showError={isGoods || hasStockBinding || !!dish?.isSet || !canRecipe} />}
   </div>;
   const outputDetails = <RecipeOutput preview={preview.data} pending={preview.pending} metadata={previewMetadata}
@@ -787,7 +786,7 @@ function RecipeVariantDialog({ initial, editing, allowOwnRecipe, allowCreateIngr
           onSelect={() => setUseOwnRecipe(true)} />
       </fieldset>}
       {separate && <>
-        {showCosts && validRecipe && <RecipeCostSummary preview={preview} showCosts showMissing={false} showError={false} />}
+        {showCosts && validRecipe && <RecipeCostSummary preview={preview} showCosts showError={false} />}
         {!recipe.rows.length && copyBaseRecipe && <button type="button" className="btn-secondary btn-md"
           onClick={() => setRecipe(copyBaseRecipe())}>Скопировать общий состав</button>}
         <RecipeDraftFields rows={recipe.rows} onChange={(rows) => setRecipe((current) => ({ ...current, rows }))}
