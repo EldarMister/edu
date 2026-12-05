@@ -10,7 +10,7 @@ import { preparedLossQuantity } from '../warehouse/movement-cost';
 import { warehouseDateRange } from '../warehouse/report-range';
 import { baseUnitForType, fromBase, unitLabel, unitType, type UnitCode } from '../warehouse/units';
 import { OrderExportQueryDto, OrderQueryDto } from './dto';
-import { receiptExportSelect, receiptExportItems, writeReceiptWorkbook } from './receipt-export-xlsx';
+import { receiptChannels, receiptExportSelect, receiptExportItems, writeReceiptWorkbook } from './receipt-export-xlsx';
 
 const ACTIVE_STATUSES: OrderStatus[] = [
   OrderStatus.sent_to_kitchen,
@@ -106,6 +106,15 @@ export class AdminOrdersService {
     const filters: Prisma.OrderWhereInput[] = [];
     const types = listParam(query.orderType, ['dine_in', 'delivery', 'pickup'] as const);
     if (types.length) where.source = oneOrIn(types.flatMap((type) => TYPE_SOURCES[type]));
+    // Source names: several, comma-separated. A check from before named sources matches by its channel's name.
+    const sourceNames = (query.sourceName ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+    if (sourceNames.length) {
+      const channels = Object.keys(receiptChannels).filter((key) => sourceNames.includes(receiptChannels[key]));
+      filters.push({ OR: [
+        { orderSourceNameSnapshot: { in: sourceNames } },
+        { orderSourceNameSnapshot: null, source: { in: channels } },
+      ] });
+    }
 
     const tabs = listParam(query.tab, ['active', 'paid', 'cancelled'] as const);
     if (tabs.length) where.status = oneOrIn(tabs.flatMap((tab) => TAB_STATUSES[tab]));
@@ -128,6 +137,7 @@ export class AdminOrdersService {
       const contains = { contains: search, mode: Prisma.QueryMode.insensitive };
       where.OR = [
         { orderNumber: contains },
+        { orderSourceNameSnapshot: contains },
         { waiter: { name: contains } },
         { externalOrderId: contains },
         { deliveryCustomerName: contains },
@@ -185,6 +195,12 @@ export class AdminOrdersService {
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       select: { id: true, name: true },
     });
+  }
+
+  async sourceNames() {
+    const groups = await this.prisma.order.groupBy({ by: ['orderSourceNameSnapshot', 'source'] });
+    const names = groups.map((row) => row.orderSourceNameSnapshot ?? receiptChannels[row.source] ?? row.source);
+    return [...new Set(names)].sort((left, right) => left.localeCompare(right, 'ru'));
   }
 
   async exportOrders(query: OrderExportQueryDto) {

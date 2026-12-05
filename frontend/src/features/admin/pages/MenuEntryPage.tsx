@@ -28,6 +28,8 @@ import { useRecipePreview, type RecipePreview, type RecipePreviewInput } from '.
 import { ModifierDraftFields, type ModifierDraft } from './warehouse/ModifierDraftFields';
 import { normalizeUnitLabel, unitLabel, unitLabelOptions } from './warehouse/units';
 import { useWarehousePolicy } from './warehouse/settings-api';
+import { MenuOrderSourceFields } from './MenuOrderSourceFields';
+import { changedSourcePrices, changedSourceRules, priceDrafts, ruleDrafts, validSourcePrice, type PriceDrafts, type StoredSourcePrice, type StoredSourceRule } from './menu-order-source-prices';
 import { salePrice } from './menu-sale-price';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { MenuEntryPhoto } from './MenuEntryPhoto';
@@ -36,7 +38,8 @@ import { menuCategoryOptions } from '@/lib/menu-category-scope';
 
 type MenuEntry = {
   dish: Omit<AdminDish, 'variants'> & {
-    variants: (AdminDish['variants'][number] & { stockIngredientId?: string | null })[];
+    sourceRules?: StoredSourceRule[];
+    variants: (AdminDish['variants'][number] & { stockIngredientId?: string | null; sourcePrices?: StoredSourcePrice[] })[];
   };
   recipe: Recipe;
   modifiers: ModifierDraft;
@@ -49,6 +52,7 @@ type VariantDraft = {
   price: string;
   unit: string;
   ownRecipe?: VariantRecipeDraft | null;
+  sourcePrices?: PriceDrafts;
 };
 
 type VariantRecipeDraft = { rows: RecipeDraftRow[]; metadata: RecipeMetadata };
@@ -142,6 +146,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     categoryId: (source?.categoryId ?? categoryId) || mainScreen.value,
     price: source ? String(Number(source.price)) : '0',
     description: source?.description ?? '',
+    sourceRules: ruleDrafts(source?.sourceRules),
     voiceName: source?.voiceName ?? '',
     prepStation: source ? source.prepStation ?? '' : 'none',
     imageUrl: source?.imageUrl ?? '',
@@ -151,10 +156,12 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     weightedPriceBase: source?.weightedPriceBase ?? 100,
     unit: normalizeUnitLabel(source?.unit),
   }));
+  const { sourceRules } = form;
   const [variants, setVariants] = useState<VariantDraft[]>(() => (source?.variants ?? []).map((variant) => {
     const ownRecipe = initial?.recipe.variantRecipes?.[variant.id];
     return {
       key: variant.id, id: copy ? undefined : variant.id, name: variant.name,
+      sourcePrices: priceDrafts(variant.sourcePrices),
       price: String(Number(variant.price)), unit: normalizeUnitLabel(variant.unit),
       ownRecipe: ownRecipe && { rows: recipeDraftRows(ownRecipe.items, copy), metadata: ownRecipe.metadata },
     };
@@ -301,7 +308,13 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       setError('Укажите цену продажи с точностью до двух знаков после запятой.');
       return;
     }
-    const pricedVariants = activeVariants.map(({ key, id, name, price, unit, ownRecipe }) => ({
+    if (Object.values(sourceRules).some((rule) => !validSourcePrice(rule.price))
+      || activeVariants.some((variant) => Object.values(variant.sourcePrices ?? {}).some((price) => !validSourcePrice(price)))) {
+      setError('Укажите цену источника с точностью до двух знаков после запятой.');
+      return;
+    }
+    const pricedVariants = activeVariants.map(({ key, id, name, price, unit, ownRecipe, sourcePrices }) => ({
+      sourcePrices: changedSourcePrices(sourcePrices ?? {}, priceDrafts(dish?.variants.find((variant) => variant.id === id)?.sourcePrices)),
       id, clientKey: key, name: name.trim(), price: salePrice(price) ?? 0, unit,
       ...(canRecipe && !isGoods && ownRecipe !== undefined && { ownRecipe: ownRecipe && {
         items: recipeDraftPayload(ownRecipe.rows), metadata: ownRecipe.metadata,
@@ -334,6 +347,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           ...form,
           ...(!isGoods && { cookingTime: minutes || seconds ? durationMinutes : null, cookingTimeSeconds: durationSeconds }),
           ...(tax !== dishTaxValue(dish) ? dishTaxInput(tax) : {}),
+          sourceRules: changedSourceRules(sourceRules, ruleDrafts(dish?.sourceRules)),
           name: form.name.trim(),
           price: price ?? 0,
           prepStation: form.prepStation || null,
@@ -596,6 +610,14 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
             </div>
           </FormRow>}
         </fieldset>
+
+        <MenuOrderSourceFields rules={sourceRules} basePrice={form.price} priceBasis={form.isWeighted ? priceBasis : undefined}
+          disabled={!canEdit || busy} variants={activeVariants}
+          changeRule={(sourceId, update) => setForm((current) => ({ ...current, sourceRules: {
+            ...current.sourceRules, [sourceId]: { ...(current.sourceRules[sourceId] ?? { visible: true, price: null }), ...update },
+          } }))}
+          changeVariantPrice={(key, sourceId, price) => setVariants((current) => current.map((variant) =>
+            variant.key === key ? { ...variant, sourcePrices: { ...variant.sourcePrices, [sourceId]: price } } : variant))} />
 
         <fieldset disabled={!canEdit || busy} className="min-w-0">
           <details className="recipe-more max-w-[40rem]">

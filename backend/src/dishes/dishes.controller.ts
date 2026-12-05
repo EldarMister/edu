@@ -8,8 +8,9 @@ export class DishesController {
   constructor(private readonly dishes: DishesService) {}
 
   @Get()
-  findAll(@Query('categoryId') categoryId?: string, @Query('search') search?: string) {
-    return this.dishes.findAll({ categoryId, search });
+  findAll(@Query('categoryId') categoryId?: string, @Query('search') search?: string,
+    @Query('orderSourceId') orderSourceId?: string, @Query('orderId') orderId?: string) {
+    return this.dishes.findAll({ categoryId, search, orderSourceId, orderId });
   }
 
   @Get(':id/modifiers')

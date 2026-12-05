@@ -1,9 +1,11 @@
+import { currentModifiersForRepeat, dishModifiersQuery } from './modifier-configuration';
 import { ModifierPicker } from './ModifierPicker';
 import type { CartModifiers } from './cart';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { Order, CartLine, DishVariant, ReceiptPrintType, WaiterShift } from '@/types';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Order, CartLine, Dish, DishVariant, ReceiptPrintType, WaiterShift } from '@/types';
 import { useAuth } from '@/store/auth';
 import { apiError } from '@/lib/api';
 import { isAxiosError } from 'axios';
@@ -26,7 +28,8 @@ import { useWaiterRealtime } from './useWaiterRealtime';
 import {
   useHalls,
   useCategories,
-  useDishes,
+  posDishesQuery,
+  usePosOrderSources,
   useActiveOrders,
   useCurrentShift,
   useCreateOrder,
@@ -132,8 +135,8 @@ export function WaiterApp() {
   const pushNotifications = useWaiterPushNotifications(!!user);
 
   const hallsQ = useHalls();
-  const categoriesQ = useCategories();
-  const dishesQ = useDishes();
+  const queryClient = useQueryClient();
+  const sourcesQ = usePosOrderSources();
   const ordersQ = useActiveOrders();
   const trackShift = user?.permissions?.workShiftRequired !== false;
   const currentShiftQ = useCurrentShift(trackShift);
@@ -172,7 +175,7 @@ export function WaiterApp() {
   const [paymentOrder, setPaymentOrder] = useState<Order | null>(null);
   const [paymentSplitMode, setPaymentSplitMode] = useState<AmountSplitMode>();
   const [splitOrder, setSplitOrder] = useState<Order | null>(null);
-  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const editingOrderId = cart.editingOrderId;
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [administratorCallTarget, setAdministratorCallTarget] = useState<{ order: Order; item?: Order['items'][number] } | null>(null);
   const itemCancellation = useRequestItemCancellation();
@@ -255,13 +258,24 @@ export function WaiterApp() {
   const selectedCheck = selectedCheckId ? orders.find((order) => order.id === selectedCheckId && order.table.id === selectedTableId) : undefined;
   const activeOrder = selectedTableId ? selectedCheck ?? ordersByTable.get(selectedTableId)
     : deliveryCart?.orderId ? orders.find((order) => order.id === deliveryCart.orderId) : undefined;
+  const menuOrder = replacementTarget?.order ?? activeOrder;
+  const menuSource = menuOrder ? menuOrder.orderSourceId ?? null : cart.orderSourceId;
+  const categoriesQ = useCategories(menuSource, menuOrder?.id);
+  const dishesQ = useQuery(posDishesQuery(menuSource, menuOrder?.id));
+  const sourceConflict = !!activeOrder && !!cart.lines.length && cart.orderSourceId !== (activeOrder.orderSourceId ?? null);
+  useEffect(() => setModifierLine(null), [menuSource, menuOrder?.id]);
+  useEffect(() => {
+    if (activeOrder && !cart.lines.length && cart.orderSourceId !== (activeOrder.orderSourceId ?? null)) {
+      cart.setOrderSource(activeOrder.orderSourceId ?? null);
+    }
+  }, [activeOrder, cart]);
   const canUseMenu = !!(selectedTable || (newDelivery ? canCreateDelivery : deliveryCart && activeOrder));
   const editing = !!editingOrderId && !!activeOrder && activeOrder.id === editingOrderId;
   // Sent order items (orderItemId) belong to an open edit only. A table draft that still holds them after the
   // edit ended (another table or order was picked) drops them, so they are never sent again as additions.
   const staleEditLines = !editing && (!editingOrderId || !!activeOrder) && cart.lines.some((line) => line.orderItemId);
   useEffect(() => {
-    if (staleEditLines) cart.replaceLines(cart.lines.filter((line) => !line.orderItemId), cart.comment);
+    if (staleEditLines && useCart.getState().lines === cart.lines) cart.replaceLines(cart.lines.filter((line) => !line.orderItemId), cart.comment);
   }, [staleEditLines, cart]);
   const roundCart = activeOrder ? editing && activeOrder.roundOrderTotal : settings.data?.roundOrderTotal;
   const viewingOrder = viewingOrderId ? orders.find((o) => o.id === viewingOrderId) : undefined;
@@ -370,7 +384,7 @@ export function WaiterApp() {
       return;
     }
     setViewingOrderId(null);
-    setEditingOrderId(null);
+    cart.endEditing();
     cart.selectTable(tableId);
     setTab(ordersByTable.has(tableId) ? 'cart' : 'menu');
   }
@@ -412,7 +426,7 @@ export function WaiterApp() {
   function startDelivery() {
     if (!canCreateDelivery || !canWork) return;
     setViewingOrderId(null);
-    setEditingOrderId(null);
+    cart.endEditing();
     setReplacementTarget(null);
     cart.select({ kind: 'delivery' });
     setTab('menu');
@@ -455,21 +469,42 @@ export function WaiterApp() {
   }
 
   // --- Редактирование заказа (Фаза 1: только пока кухня не приняла заказ) ---
-  function startEditOrder(order: Order) {
+  async function startEditOrder(order: Order) {
     const permission = waiterOrderPermission(order, 'edit', settings.data?.waiterOrderPermissions);
     if (!permission.allowed) { push({ message: permission.reason, type: 'error', at: new Date().toISOString() }); return; }
-    if (order.items.some((it) => !['cancelled', 'rejected'].includes(it.status) && !dishesQ.data?.some((dish) => dish.id === it.dishId))) {
+    const originalTarget = useCart.getState().target;
+    const activeItems = order.items.filter((it) => it.status !== 'rejected' && it.status !== 'cancelled');
+    let dishes: Dish[];
+    const repeatModifiers = new Map<string, ReturnType<typeof currentModifiersForRepeat>>();
+    try {
+      dishes = await queryClient.fetchQuery({ ...posDishesQuery(order.orderSourceId, order.id), staleTime: 0 });
+      const configurable = new Set(dishes.filter((dish) => dish.hasModifiers || dish.allowIngredientExclusions).map((dish) => dish.id));
+      await Promise.all(activeItems.map(async (item) => {
+        if (!item.dishId || (!configurable.has(item.dishId) && !item.modifierSelections?.length && !item.excludedIngredientIds?.length)) return;
+        const configuration = await queryClient.fetchQuery(dishModifiersQuery(item.dishId, item.dishVariantId ?? undefined));
+        repeatModifiers.set(item.id, currentModifiersForRepeat(configuration, item.modifierSelections ?? [], item.excludedIngredientIds ?? []));
+      }));
+    } catch (error) {
+      push({ message: apiError(error), type: 'error', at: new Date().toISOString() });
+      return;
+    }
+    if (useCart.getState().target !== originalTarget) return;
+    if (order.items.some((it) => !['cancelled', 'rejected'].includes(it.status) && !dishes.some((dish) => dish.id === it.dishId))) {
       push({ message: 'В заказе есть удалённое из меню блюдо. Используйте отмену отдельной позиции или обратитесь к администратору.', type: 'error', at: new Date().toISOString() }); return;
     }
     setViewingOrderId(null);
     selectOrderCart(order);
-    const dishById = new Map((dishesQ.data ?? []).map((d) => [d.id, d]));
-    const lines = order.items
-      .filter((it) => it.status !== 'rejected' && it.status !== 'cancelled')
+    const dishById = new Map(dishes.map((d) => [d.id, d]));
+    const lines = activeItems
       .map((it) => {
         const editPermission = waiterItemPermission(order, it, 'edit', settings.data?.waiterOrderPermissions);
         const cancelPermission = waiterItemPermission(order, it, 'cancel', settings.data?.waiterOrderPermissions);
-        const origin = { orderItemId: it.id, lineId: `edit-${it.id}`, editAllowed: editPermission.allowed, cancelAllowed: cancelPermission.allowed,
+        const recordedPrice = it.dishId && it.quantity > 0 ? {
+          quantity: it.quantity, baseUnit: Number(it.priceSnapshot), finalAmount: Number(it.finalPrice), discountAmount: Number(it.discountAmount),
+          configuration: cartLineKeyFromParts(it.dishId, it.dishVariantId, it.weightGrams, it),
+        } : undefined;
+        const origin = { ...repeatModifiers.get(it.id), excludedIngredientIds: it.excludedIngredientIds, excludedIngredientNames: it.excludedIngredientNames,
+          orderItemId: it.id, lineId: `edit-${it.id}`, recordedPrice, editAllowed: editPermission.allowed, cancelAllowed: cancelPermission.allowed,
           restrictionReason: !editPermission.allowed ? editPermission.reason : !cancelPermission.allowed ? cancelPermission.reason : undefined };
         const dish = it.dishId ? dishById.get(it.dishId) : undefined;
         if (!dish) return null;
@@ -510,7 +545,6 @@ export function WaiterApp() {
             ...origin,
             dish,
             comment: it.comment ?? undefined,
-            modifierSelections: it.modifierSelections, excludedIngredientIds: it.excludedIngredientIds, excludedIngredientNames: it.excludedIngredientNames,
             quantity: it.quantity,
             takeaway: it.takeaway ?? undefined,
             lineId: `set-edit-${it.id}`,
@@ -527,13 +561,11 @@ export function WaiterApp() {
           weightGrams: it.weightGrams ?? undefined,
           quantity: it.quantity,
           comment: it.comment ?? undefined,
-            modifierSelections: it.modifierSelections, excludedIngredientIds: it.excludedIngredientIds, excludedIngredientNames: it.excludedIngredientNames,
           takeaway: it.takeaway ?? undefined,
         } as CartLine;
       })
       .filter((l): l is CartLine => l !== null);
-    cart.replaceLines(lines, order.comment ?? '');
-    setEditingOrderId(order.id);
+    cart.replaceLines(lines, order.comment ?? '', order.orderSourceId ?? null, order.id);
     setTab('menu');
     push({
       message: `${t('Редактирование')} ${displayOrderNumber(order.orderNumber)}`,
@@ -552,7 +584,7 @@ export function WaiterApp() {
         lines: cart.lines,
       });
       cart.clear();
-      setEditingOrderId(null);
+      cart.endEditing();
       push({ message: t('Изменения сохранены'), type: 'success', at: new Date().toISOString() });
       setTab('orders');
     } catch (err) {
@@ -562,7 +594,7 @@ export function WaiterApp() {
 
   function cancelEditing() {
     cart.clear();
-    setEditingOrderId(null);
+    cart.endEditing();
     setTab('orders');
   }
 
@@ -874,7 +906,7 @@ export function WaiterApp() {
   async function submitCart() {
     // Items of an existing order are changed only through the edit; they are never sent as new lines.
     const lines = cart.lines.filter((line) => !line.orderItemId);
-    if (!canUseMenu || !lines.length || create.isPending || addItems.isPending) return;
+    if (!canUseMenu || sourceConflict || !lines.length || create.isPending || addItems.isPending) return;
     if (!canWork) {
       push({ message: t('Сначала начните смену в профиле.'), type: 'error', at: new Date().toISOString() });
       return;
@@ -899,6 +931,7 @@ export function WaiterApp() {
       } else if (destination) {
         await create.mutateAsync({
           ...destination,
+          orderSourceId: cart.orderSourceId ?? undefined,
           comment: newDelivery || cart.commentOpen ? cart.comment : '',
           idempotencyKey: newDelivery ? deliveryIdemKey : idemKey,
           lines,
@@ -997,9 +1030,35 @@ export function WaiterApp() {
     <span className="shrink-0 rounded-lg bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{t(orderTypeLabel(currentOrderType))}</span>
   );
 
+  const sourceChoices = sourcesQ.data ?? [];
+  const sourceControl = sourceConflict ? (
+    <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+      <span>{t('У черновика и открытого заказа разные источники.')}</span>
+      <button type="button" className="text-primary" onClick={cart.clear}>{t('Очистить черновик')}</button>
+    </div>
+  ) : menuOrder?.orderSourceNameSnapshot ? (
+    <div className="px-3 py-2 text-sm text-text-secondary">{t('Источник заказа')} · {menuOrder.orderSourceNameSnapshot}</div>
+  ) : !menuOrder && canUseMenu && (sourceChoices.length > 0 || cart.orderSourceId) ? (
+    <div className="shrink-0 px-3 py-2">
+      <label className="flex items-center gap-3 text-sm">
+        <span className="text-text-secondary">{t('Источник заказа')}</span>
+        <select className="input h-9 min-w-0 flex-1 rounded-lg text-sm" value={cart.orderSourceId ?? ''} disabled={!!cart.lines.length || create.isPending}
+          onChange={(event) => cart.setOrderSource(event.target.value || null)}>
+          <option value="">{t('Без источника')}</option>
+          {cart.orderSourceId && !sourceChoices.some((option) => option.id === cart.orderSourceId) &&
+            <option value={cart.orderSourceId}>{t('Выбранный источник')}</option>}
+          {sourceChoices.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+        </select>
+      </label>
+      {!!cart.lines.length && <p className="mt-1 text-xs text-text-muted">{t('Источник можно выбрать, пока заказ пуст.')}</p>}
+    </div>
+  ) : null;
+
   const menuPanel = (
     <Panel title={t('Меню')} action={deliveryChip}>
+      {sourceControl}
       <DishMenu
+        key={`${menuOrder?.id ?? ''}:${menuSource ?? ''}`}
         categories={categoriesQ.data ?? []}
         dishes={dishesQ.data ?? []}
         quantities={cartQuantities}
@@ -1007,7 +1066,7 @@ export function WaiterApp() {
         onAdd={addDishToCart}
         onAddSet={addSetToCart}
         onDec={(d) => decDishFromMenu(d.id)}
-        disabled={!canUseMenu}
+        disabled={!canUseMenu || sourceConflict}
       />
     </Panel>
   );
@@ -1015,7 +1074,9 @@ export function WaiterApp() {
   // Мобильный экран меню: без заголовка, выбор стола в строке поиска.
   const mobileMenuNode = (
     <section className="flex h-full flex-col bg-white px-2 py-2">
+      {sourceControl}
       <DishMenu
+        key={`${menuOrder?.id ?? ''}:${menuSource ?? ''}`}
         categories={categoriesQ.data ?? []}
         dishes={dishesQ.data ?? []}
         quantities={cartQuantities}
@@ -1023,7 +1084,7 @@ export function WaiterApp() {
         onAdd={addDishToCart}
         onAddSet={addSetToCart}
         onDec={(d) => decDishFromMenu(d.id)}
-        disabled={!canUseMenu}
+        disabled={!canUseMenu || sourceConflict}
         tableSlot={
           selectedTable ? (
             <TableSelectButton table={selectedTable} hallName={selectedHallName} onClick={() => setTablePickerOpen(true)} />
@@ -1085,12 +1146,12 @@ export function WaiterApp() {
           mode={editing ? 'edit' : activeOrder ? 'add' : 'create'}
           orderNumber={activeOrder?.orderNumber}
           submitting={create.isPending || addItems.isPending || editOrder.isPending}
-          canSubmit={canWork}
+          canSubmit={canWork && !sourceConflict}
           sendLabel={cartSendLabel}
           onSubmit={() => void (editing ? saveEditOrder() : submitCart())}
           onCancelEdit={cancelEditing}
           onBlockedSubmit={() =>
-            push({ message: t('Сначала начните смену в профиле.'), type: 'error', at: new Date().toISOString() })
+            push({ message: t(sourceConflict ? 'Очистите черновик, чтобы добавить позиции в открытый заказ.' : 'Сначала начните смену в профиле.'), type: 'error', at: new Date().toISOString() })
           }
         />
       )}
@@ -1282,7 +1343,7 @@ export function WaiterApp() {
         open={!wideLayout && cartSheetOpen && tab === 'menu' && canUseMenu && !replacementTarget}
         onClose={() => setCartSheetOpen(false)}
         submitting={create.isPending || addItems.isPending || editOrder.isPending}
-        canSubmit={canWork}
+        canSubmit={canWork && !sourceConflict}
         delivery={!!deliveryCart}
         typeControl={typeControl}
         roundTotal={roundCart}
@@ -1326,7 +1387,7 @@ export function WaiterApp() {
         onClose={() => setOrderArchiveOpen(false)}
         onNewOrder={() => {
           setOrderArchiveOpen(false);
-          setEditingOrderId(null);
+          cart.endEditing();
           setSelectedCheckId(null);
           cart.select(null);
           changeTab('tables');

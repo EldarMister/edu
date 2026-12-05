@@ -188,6 +188,9 @@ export function OrderPanel({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 border-b border-border pb-1.5">
+        {order.orderSourceNameSnapshot && <p className="pb-1 text-xs text-text-secondary">
+          {t('Источник заказа')} · {order.orderSourceNameSnapshot}
+        </p>}
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex min-w-0 flex-1 items-baseline gap-2 text-[15px] font-semibold leading-tight text-text-primary">
             <span className="shrink-0 whitespace-nowrap">{t('Заказ')} {displayOrderNumber(order.orderNumber)}</span>

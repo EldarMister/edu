@@ -49,9 +49,9 @@ const SORT_OPTIONS: { value: OrderSort; label: string }[] = [
   { value: 'amount_asc', label: 'Сумма: меньше → больше' },
 ];
 
-export type OrderFilter = 'period' | 'status' | 'type' | 'payment' | 'waiter' | 'comments' | 'sort';
+export type OrderFilter = 'period' | 'status' | 'type' | 'payment' | 'waiter' | 'source' | 'comments' | 'sort';
 
-const PANEL_FILTERS: OrderFilter[] = ['status', 'type', 'payment', 'comments'];
+const PANEL_FILTERS: OrderFilter[] = ['status', 'type', 'payment', 'source', 'comments'];
 
 type Props = {
   scope: 'admin' | 'terminal';
@@ -65,6 +65,10 @@ type Props = {
   waiterIds: string[];
   /** Waiters who took orders, without an «all» entry. */
   waiterOptions: SelectOption[];
+  sourceNames: string[];
+  /** Order source names (named order sources), without an «all» entry. */
+  sourceOptions: SelectOption[];
+  onSourceNamesChange: (values: string[]) => void;
   sort: OrderSort;
   search: string;
   onStatusesChange: (values: string[]) => void;
@@ -79,7 +83,7 @@ type Props = {
 type FilterGroup = { key: OrderFilter; label: string; allLabel: string; values: string[]; options: SelectOption[]; onChange: (values: string[]) => void };
 
 /**
- * The period, the waiters and the sort order sit in the toolbar. Status, order type, payment and comments are
+ * The period, the waiters and the sort order sit in the toolbar. Status, order type, payment, source name and comments are
  * chosen in the «Фильтры» panel, several values per group: a tap applies at once, «Все …» clears the group.
  */
 export function OrdersFilters(props: Props) {
@@ -90,6 +94,7 @@ export function OrdersFilters(props: Props) {
     { key: 'status', label: 'Статус заказа', allLabel: 'Все статусы', values: props.statuses, options: translated(STATUS_OPTIONS), onChange: props.onStatusesChange },
     { key: 'type', label: 'Тип заказа', allLabel: 'Все типы заказов', values: props.orderTypes, options: translated(ORDER_TYPES), onChange: props.onOrderTypesChange },
     { key: 'payment', label: 'Способ оплаты', allLabel: 'Все способы оплаты', values: props.paymentMethods, options: translated(PAYMENT_OPTIONS), onChange: props.onPaymentMethodsChange },
+    { key: 'source', label: 'Название источника', allLabel: 'Все источники', values: props.sourceNames, options: props.sourceOptions, onChange: props.onSourceNamesChange },
     { key: 'comments', label: 'Комментарии к чекам', allLabel: 'Все чеки', values: props.comments, options: translated(COMMENT_OPTIONS), onChange: props.onCommentsChange },
   ];
   const active = groups.filter(({ values }) => values.length > 0).length;

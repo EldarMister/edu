@@ -8,8 +8,8 @@ export class CategoriesController {
   constructor(private readonly categories: CategoriesService) {}
 
   @Get()
-  findAll() {
-    return this.categories.findAll();
+  findAll(@Query('orderSourceId') orderSourceId?: string, @Query('orderId') orderId?: string) {
+    return this.categories.findAll(orderSourceId, orderId);
   }
 
   @Public()

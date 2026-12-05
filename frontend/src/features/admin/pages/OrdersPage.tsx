@@ -15,7 +15,7 @@ import { ColumnButton } from '../components/ColumnControl';
 import { CancelOrderModal } from '../components/CancelOrderModal';
 import { OrderDetailsModal } from '../components/OrderDetailsModal';
 import { useCanManageOrderRefunds } from '@/features/refunds/api';
-import { useAdminOrderDetails, useAdminOrdersInfinite, useOrdersSummary, useCancelOrder, useOrderWaiters, useUpdateOrderStatus, type OrderListFilters } from '../api';
+import { useAdminOrderDetails, useAdminOrdersInfinite, useOrdersSummary, useCancelOrder, useOrderWaiters, useReceiptSourceNames, useUpdateOrderStatus, type OrderListFilters } from '../api';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { useListPeriod } from './warehouse/ListPeriodFilter';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './warehouse/WarehouseColumnSettings';
@@ -42,11 +42,11 @@ function sortRequest(sort: OrderSort): { sort: 'default' | 'date' | 'amount'; so
 export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' } = {}) {
   const readOnly = scope === 'terminal';
   const tr = useT();
-  const [{ ordersTab: tab, ordersPaymentMethod, ordersComments, ordersType }, updateView] = usePageFilters({
-    ordersTab: 'all', ordersPaymentMethod: '', ordersComments: '', ordersType: '',
+  const [{ ordersTab: tab, ordersPaymentMethod, ordersComments, ordersType, ordersSourceName }, updateView] = usePageFilters({
+    ordersTab: 'all', ordersPaymentMethod: '', ordersComments: '', ordersType: '', ordersSourceName: '',
     ordersPeriod: 'all', ordersFrom: '', ordersTo: '', ordersPage: '1', ordersExpanded: '',
   });
-  // Status, type, payment and comments keep several values each, comma-separated in the address.
+  // Status, type, payment, source name and comments keep several values each, comma-separated in the address.
   const statuses = orderStatuses(tab);
   const types = orderTypes(ordersType);
   const paymentMethods = orderPaymentMethods(ordersPaymentMethod);
@@ -80,12 +80,16 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
 
   const waiters = useOrderWaiters(scope);
   const waiterOptions = (waiters.data ?? []).map((w) => ({ value: w.id, label: w.name }));
+  const sourceNamesQ = useReceiptSourceNames(scope);
+  const sourceOptions = (sourceNamesQ.data ?? []).map((name) => ({ value: name, label: name }));
+  const sourceNames = ordersSourceName.split(',').filter(Boolean);
 
   function clearFilters(hidden: OrderFilter[]) {
     const patch = {
       ...(hidden.includes('period') && { ordersPeriod: 'all', ordersFrom: '', ordersTo: '', ordersPage: '1', ordersExpanded: '' }),
       ...(hidden.includes('status') && { ordersTab: 'all' }),
       ...(hidden.includes('type') && { ordersType: '' }),
+      ...(hidden.includes('source') && { ordersSourceName: '' }),
       ...(hidden.includes('payment') && { ordersPaymentMethod: '' }),
       ...(hidden.includes('comments') && { ordersComments: '' }),
     };
@@ -95,7 +99,7 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
   }
 
   const filters: OrderListFilters = { tab: statuses.join(',') || 'all', search, paymentMethod: paymentMethods.join(','), waiterId: waiterIds.join(','),
-    comments, orderType: types.join(',') || undefined, ...period.range, ...(byClose && { dateField: 'closed' }) };
+    comments, sourceName: sourceNames.join(',') || undefined, orderType: types.join(',') || undefined, ...period.range, ...(byClose && { dateField: 'closed' }) };
   const listFilters = { ...filters, ...sortRequest(sort) };
   const ordersQ = useAdminOrdersInfinite(listFilters, scope);
   const summaryQ = useOrdersSummary(filters, scope);
@@ -189,6 +193,9 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
           comments={commentChoice}
           waiterIds={waiterIds}
           waiterOptions={waiterOptions}
+          sourceNames={sourceNames}
+          sourceOptions={sourceOptions}
+          onSourceNamesChange={(values) => updateView({ ordersSourceName: values.join(',') })}
           sort={sort}
           search={search}
           onStatusesChange={(values) => updateView({ ordersTab: values.join(',') || 'all' })}

@@ -293,6 +293,8 @@ export interface Order {
   table: TableItem & { hall?: { name: string } };
   waiter: { id: string; name: string } | null;
   source?: 'pos' | 'qr' | 'delivery' | 'pickup';
+  orderSourceId?: string | null;
+  orderSourceNameSnapshot?: string | null;
   externalOrderId?: string | null;
   deliveryCustomerName?: string | null;
   deliveryCustomerPhone?: string | null;
@@ -424,6 +426,8 @@ export interface CartSetComponent {
 }
 
 export interface CartLine {
+  repeatUnavailable?: boolean;
+  recordedPrice?: { quantity: number; baseUnit: number; finalAmount: number; discountAmount?: number; configuration: string };
   modifierSelections?: MenuModifierSelection[];
   excludedIngredientIds?: string[];
   excludedIngredientNames?: string[];

@@ -13,9 +13,116 @@ function load(relative, imports = {}) {
   return exports;
 }
 const format = load('../src/lib/format.ts');
-const { useCart, cartLineKey, cartTotals } = load('../src/features/waiter/cart.ts', { '@/lib/format': format });
+const { useCart, cartLineKey, cartLineKeyFromParts, cartTotals } = load('../src/features/waiter/cart.ts', { '@/lib/format': format });
 const dish = { id: 'pizza', name: 'Pizza', price: '500', discountType: 'none', discountValue: '0' };
 const cheese = { modifierSelections: [{ optionId: 'cheese', name: 'Cheese', quantity: 2, price: 50 }], excludedIngredientIds: ['onion'], excludedIngredientNames: ['Onion'] };
+
+test('source and catalogue price belong to a single draft, including a move between order types', () => {
+  const cart = useCart.getState();
+  cart.selectTable('source-a');
+  cart.clear();
+  cart.setOrderSource('partner');
+  assert.equal(cart.moveNewOrderDraft({ kind: 'delivery' }), true);
+  assert.equal(useCart.getState().orderSourceId, 'partner');
+  cart.add({ ...dish, price: '220' });
+  cart.setOrderSource(null);
+  assert.equal(useCart.getState().orderSourceId, 'partner');
+  assert.equal(cartTotals(useCart.getState().lines).final, 220);
+  cart.selectTable('source-b');
+  assert.equal(useCart.getState().orderSourceId, null);
+  cart.add({ ...dish, price: '200' });
+  assert.equal(cartTotals(useCart.getState().lines).final, 200);
+  cart.select({ kind: 'delivery' });
+  assert.equal(cartTotals(useCart.getState().lines).final, 220);
+  cart.clear();
+  assert.equal(useCart.getState().orderSourceId, null);
+});
+
+test('saved source price covers the recorded quantity, with new units and modified items at the current price', () => {
+  const line = { dish: { ...dish, price: '240' }, quantity: 2, orderItemId: 'posted',
+    recordedPrice: { quantity: 2, baseUnit: 220, finalAmount: 396, configuration: cartLineKeyFromParts(dish.id) } };
+  assert.equal(cartTotals([line]).final, 396);
+  assert.equal(cartTotals([{ ...line, quantity: 1 }]).final, 198);
+  assert.equal(cartTotals([{ ...line, quantity: 3 }]).final, 636);
+  assert.equal(cartTotals([{ ...line, quantity: 1, ...cheese }]).final, 340);
+});
+
+test('reopened order uses the recorded amount for kept servings, then current variant and modifier prices', () => {
+  const { currentModifiersForRepeat } = load('../src/features/waiter/modifier-configuration.ts', { '@/lib/api': {} });
+  const config = { groups: [{ minSelections: 0, maxSelections: 1, options: [{ id: 'sauce', price: 40, maxQuantity: 1 }] }], excludableIngredients: [] };
+  const savedModifiers = [{ optionId: 'sauce', name: 'Соус', quantity: 1, price: '20' }];
+  const variant = { id: 'large', name: 'Большая', price: '200' };
+  const line = { dish: { ...dish, discountType: 'percent', discountValue: '10' }, variant, quantity: 1,
+    recordedPrice: { quantity: 1, baseUnit: 200, finalAmount: 180, configuration: cartLineKeyFromParts(dish.id, variant.id, undefined, { modifierSelections: savedModifiers }) },
+    ...currentModifiersForRepeat(config, savedModifiers, []) };
+  assert.equal(cartTotals([line]).final, 180);
+  const expanded = cartTotals([{ ...line, quantity: 2 }]);
+  assert.deepEqual([expanded.total, expanded.discount, expanded.final], [440, 44, 396]);
+  const unavailable = currentModifiersForRepeat({ groups: [], excludableIngredients: [] }, savedModifiers, []);
+  const cart = useCart.getState();
+  cart.selectTable('unavailable-repeat');
+  cart.replaceLines([{ ...line, ...unavailable, lineId: 'saved-only' }], '');
+  cart.inc('saved-only');
+  assert.equal(useCart.getState().lines[0].quantity, 1);
+  assert.equal(cartTotals(useCart.getState().lines).final, 180);
+  cart.setLineModifiers('saved-only', { modifierSelections: [] });
+  cart.inc('saved-only');
+  assert.equal(cartTotals(useCart.getState().lines).final, 360);
+});
+
+test('weighted portions retain their extended price when reopened from a rounded unit snapshot', () => {
+  const weighted = { ...dish, price: '129.09', isWeighted: true, weightedPriceBase: 1000, discountType: 'percent', discountValue: '10' };
+  const line = { dish: weighted, weightGrams: 333, quantity: 3 };
+  const saved = { ...line, recordedPrice: { configuration: cartLineKeyFromParts(dish.id, undefined, 333),
+    quantity: 3, baseUnit: 42.99, discountAmount: 12.90, finalAmount: 116.06 } };
+  for (const entry of [line, saved]) {
+    const amounts = cartTotals([entry], true);
+    assert.deepEqual([amounts.total, amounts.discount, amounts.final, amounts.roundingAmount], [128.96, 12.90, 116, 0.06]);
+  }
+});
+
+test('set composition changes are applied after the EDU discount on the source and modifier prices', () => {
+  const set = { ...dish, price: '250', isSet: true, discountType: 'percent', discountValue: '10' };
+  const component = { quantity: 2, action: 'replaced', originalPrice: '30', finalPrice: '60' };
+  const line = { dish: set, quantity: 1, set: { components: [component] },
+    modifierSelections: [{ optionId: 'sauce', quantity: 1, price: 20 }] };
+  const totals = cartTotals([line]);
+  assert.deepEqual([totals.total, totals.discount, totals.final], [330, 27, 303]);
+  assert.equal(cartTotals([{ ...line, set: { components: [{ ...component, action: 'removed' }] } }]).final, 183);
+  assert.equal(cartTotals([{ ...line, set: { components: [{ ...component, originalPrice: '200', action: 'removed' }] } }]).final, 0);
+});
+
+test('separate variants round each payable line and keep historical recorded discounts', () => {
+  const base = { ...dish, discountType: 'percent', discountValue: '10' };
+  const lines = ['v1', 'v2'].map(id => ({ dish: base, variant: { id, price: '175.55' }, quantity: 1,
+    modifierSelections: [{ optionId: 'sauce', quantity: 1, price: 20 }] }));
+  for (const whole of [false, true]) {
+    const totals = cartTotals(lines, whole);
+    assert.deepEqual([totals.total, totals.discount, totals.final], [391.1, 39.1, 352]);
+  }
+  const one = cartTotals([{ ...lines[0], quantity: 2 }]);
+  assert.deepEqual([one.total, one.discount, one.final], [391.1, 39.11, 351.99]);
+  const old = lines[0];
+  const historical = { ...old, recordedPrice: { quantity: 1, baseUnit: 195.55, finalAmount: 176, discountAmount: 19.56,
+    configuration: cartLineKeyFromParts(base.id, old.variant.id, undefined, old) } };
+  assert.equal(cartTotals([historical]).discount, 19.56);
+});
+
+test('reopening publishes the edit identity together with the posted lines', () => {
+  const cart = useCart.getState();
+  cart.selectTable('atomic-reopen');
+  cart.clear();
+  const states = [];
+  const unsubscribe = useCart.subscribe(({ lines, editingOrderId }) => {
+    if (lines.some((line) => line.orderItemId)) states.push(editingOrderId);
+  });
+  cart.replaceLines([{ dish, quantity: 1, orderItemId: 'saved' }], '', 'source', 'open-order');
+  unsubscribe();
+  assert.deepEqual(states, ['open-order']);
+  cart.clear();
+  cart.endEditing();
+  assert.equal(useCart.getState().editingOrderId, null);
+});
 
 test('different selections remain distinct while identical choices merge and totals include add-ons', () => {
   useCart.getState().selectTable('modifiers'); useCart.getState().clear();

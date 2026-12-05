@@ -16,6 +16,7 @@ import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
 import { AuditService, AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
+import { activeDishRules, activeVariantPrices, assertCatalogSources, saveDishSourceRules, saveVariantSourcePrices } from './catalog-source-rules';
 import { MenuEntryDto } from './menu-entry.dto';
 import { activeRecipeNames, reserveRecipeName } from './recipe-name';
 import { MAIN_SCREEN, ensureMainMenuCategory } from './main-menu-category';
@@ -43,7 +44,8 @@ export class MenuEntryService {
           include: {
             category: { select: { id: true, cafeId: true, name: true, prepStation: true, taxId: true, sortOrder: true,
               isActive: true, createdAt: true, updatedAt: true, parentId: true } },
-            variants: { orderBy: { sortOrder: 'asc' } },
+            sourceRules: activeDishRules,
+            variants: { orderBy: { sortOrder: 'asc' }, include: { sourcePrices: activeVariantPrices } },
             setComponents: true,
           },
         });
@@ -178,6 +180,8 @@ export class MenuEntryService {
         if (!category) throw new BadRequestException('Категория не найдена');
         await assertAssignableStation(tx, dto.dish.prepStation);
         const variants = dto.dish.variants;
+        const sourceCafeId = getCafeId();
+        await assertCatalogSources(tx, sourceCafeId ?? null, [dto.dish.sourceRules, ...(variants ?? []).map((variant) => variant.sourcePrices)]);
         if (variants?.some((variant) => !variant.name.trim()))
           throw new BadRequestException('Укажите названия вариантов');
         const ids = (variants ?? []).flatMap((variant) => (variant.id ? [variant.id] : []));
@@ -255,6 +259,7 @@ export class MenuEntryService {
           : await tx.dish.create({
               data: { ...data, menuCreateKey: createKey },
             });
+        if (dto.dish.sourceRules?.length) await saveDishSourceRules(tx, sourceCafeId!, dish.id, dto.dish.sourceRules);
         if (variants !== undefined) {
           // Existing variant identifiers and stock bindings survive edits.
           if (previous?.catalogKind === 'goods') {
@@ -331,6 +336,7 @@ export class MenuEntryService {
               : await tx.dishVariant.create({
                   data: { dishId: dish.id, ...variantData },
                 });
+            if (variant.sourcePrices?.length) await saveVariantSourcePrices(tx, sourceCafeId!, saved.id, variant.sourcePrices);
             if (variant.clientKey) variantIdsByClientKey.set(variant.clientKey, saved.id);
             if (variant.ownRecipe !== undefined) {
               if (variant.ownRecipe && (dish.stockIngredientId || saved.stockIngredientId))

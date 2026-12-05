@@ -7,6 +7,8 @@ import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { useGenerateDeliveryApiKey, type Settings } from './api';
 import { OrderPermissionsSettings } from './OrderPermissionsSettings';
+import { OrderSourceEditor, OrderSourceSettings } from './OrderSourceSettings';
+import { useEditorRoute } from '../admin/pages/warehouse/workspace-route';
 import { SettingsForm, SettingsGate, SettingsRow, SettingsSection, useSettingsDraft } from './SettingsLayout';
 
 function orderForm(data: Settings) {
@@ -29,6 +31,7 @@ const queueModes = [
 
 /** «Заказы»: экран очереди в зале, гео-проверка QR-меню, доставка через API и права официантов. */
 export function OrderSettingsPage() {
+  const { editor, openEditor, closeEditor } = useEditorRoute();
   const t = useT();
   const push = useNotifications((state) => state.push);
   const isOwner = useAuth((state) => state.user?.role === 'OWNER');
@@ -65,12 +68,14 @@ export function OrderSettingsPage() {
     );
   };
 
+  if (editor?.type === 'order-source') return <OrderSourceEditor id={editor.id} editable={draft.editable} close={closeEditor}/>;
   return <SettingsGate query={draft.settings}>{() => {
     if (!form || !data) return null;
     const queueUrl = data.queueDisplayCode ? `${window.location.origin}/q/${data.queueDisplayCode}` : '';
     const located = form.qrGeoLat != null && form.qrGeoLng != null;
     return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
       canSave={draft.valid} onSave={draft.save}>
+      <OrderSourceSettings editable={draft.editable} open={id => openEditor({ type: 'order-source', id })}/>
       <SettingsSection title="Экран очереди заказов">
         <SettingsRow label="Показывать экран очереди" toggle
           hint={t('Табло «Готовятся / Готовы» для монитора в зале. Откройте /queue на отдельном экране.')}>

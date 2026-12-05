@@ -25,6 +25,7 @@ export interface AdminHall {
   useFloorPlan?: boolean | null;
 }
 export interface AdminCategory {
+  sourceRules?: { sourceId: string; visible: boolean }[];
   taxId?: string | null;
   parentId?: string | null;
   taxMode?: 'inherit' | 'none' | 'explicit';
@@ -36,7 +37,7 @@ export interface AdminCategory {
   prepStation: PrepStation;
   _count: { dishes: number };
 }
-export type MenuCategoryInput = { name: string; prepStation?: PrepStation; parentId?: string | null;
+export type MenuCategoryInput = { sourceRules?: AdminCategory['sourceRules']; name: string; prepStation?: PrepStation; parentId?: string | null;
   taxMode?: AdminCategory['taxMode']; taxId?: string | null; imageUrl?: string };
 export interface AdminDish {
   taxId?: string | null;
@@ -281,6 +282,7 @@ export interface OrdersFilter {
   sort?: 'default' | 'date' | 'amount';
   sortDirection?: 'asc' | 'desc';
   orderType?: string;
+  sourceName?: string;
   dateFrom?: string;
   dateTo?: string;
   dateField?: 'closed';
@@ -304,6 +306,7 @@ function ordersQueryString(params: Partial<OrdersFilter>) {
   if (params.sort && params.sort !== 'default') q.set('sort', params.sort);
   if (params.sortDirection) q.set('sortDirection', params.sortDirection);
   if (params.orderType) q.set('orderType', params.orderType);
+  if (params.sourceName) q.set('sourceName', params.sourceName);
   if (params.dateFrom) q.set('dateFrom', params.dateFrom);
   if (params.dateTo) q.set('dateTo', params.dateTo);
   if (params.dateField) q.set('dateField', params.dateField);
@@ -330,6 +333,14 @@ export function useOrderWaiters(scope: OrderRegisterScope = 'admin') {
   return useQuery({
     queryKey: [...register.key, 'waiters'],
     queryFn: () => get<{ id: string; name: string }[]>(register.path + '/waiters'),
+  });
+}
+
+export function useReceiptSourceNames(scope: OrderRegisterScope) {
+  const register = orderRegisters[scope];
+  return useQuery({
+    queryKey: [...register.key, 'source-names'],
+    queryFn: () => get<string[]>(register.path + '/source-names'),
   });
 }
 

@@ -227,6 +227,7 @@ enum CafeStatus {
 // Заведение (арендатор). Все бизнес-данные привязаны к кафе через cafe_id.
 // Мультитенантность, фаза 1: cafe_id добавлен nullable во все таблицы и бэкфиллен «Кафе #1».
 model Cafe {
+  orderSources OrderSource[]
   staffPositions StaffPosition[]
   financeAccounts FinanceAccount[]
   financeCategories FinanceCategory[]
@@ -565,6 +566,7 @@ model PreparationStation {
 }
 
 model Category {
+  sourceRules CategorySourceRule[]
   cafeId      String?     @map("cafe_id")
   id          String      @id @default(uuid())
   name        String
@@ -613,6 +615,7 @@ model MenuTax {
 }
 
 model Dish {
+  sourceRules DishSourceRule[]
   cafeId            String?      @map("cafe_id")
   id                String       @id @default(uuid())
   categoryId        String       @map("category_id")
@@ -680,6 +683,7 @@ model Dish {
 
   @@index([taxId])
   @@index([cafeId, archivedWithCategoryId])
+  @@unique([cafeId, id])
   @@map("dishes")
 }
 
@@ -707,6 +711,7 @@ model SetComponent {
 }
 
 model DishVariant {
+  sourcePrices DishVariantSourcePrice[]
   cafeId       String?  @map("cafe_id")
   id           String   @id @default(uuid())
   dishId       String   @map("dish_id")
@@ -731,7 +736,68 @@ model DishVariant {
 
   @@index([dishId])
   @@unique([dishId, id])
+  @@unique([cafeId, id])
   @@map("dish_variants")
+}
+
+model OrderSource {
+  id           String    @id @default(uuid())
+  cafeId       String    @map("cafe_id")
+  name         String
+  visibleOnPos Boolean   @default(true) @map("visible_on_pos")
+  archivedAt   DateTime? @map("archived_at")
+  cafe         Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  orders       Order[]
+  dishes       DishSourceRule[]
+  variants     DishVariantSourcePrice[]
+  categories   CategorySourceRule[]
+
+  @@unique([cafeId, id])
+  @@index([cafeId, archivedAt])
+  @@map("order_sources")
+}
+
+model DishSourceRule {
+  id       String      @id @default(uuid())
+  cafeId   String      @map("cafe_id")
+  sourceId String      @map("source_id")
+  dishId   String      @map("dish_id")
+  price    Decimal?    @db.Decimal(10, 2)
+  visible  Boolean     @default(true)
+  dish     Dish        @relation(fields: [cafeId, dishId], references: [cafeId, id], onDelete: Cascade)
+  source   OrderSource @relation(fields: [cafeId, sourceId], references: [cafeId, id], onDelete: Cascade)
+
+  @@unique([dishId, sourceId])
+  @@index([cafeId, sourceId])
+  @@map("dish_source_rules")
+}
+
+model DishVariantSourcePrice {
+  id        String      @id @default(uuid())
+  cafeId    String      @map("cafe_id")
+  sourceId  String      @map("source_id")
+  variantId String      @map("variant_id")
+  price     Decimal     @db.Decimal(10, 2)
+  variant   DishVariant @relation(fields: [cafeId, variantId], references: [cafeId, id], onDelete: Cascade)
+  source    OrderSource @relation(fields: [cafeId, sourceId], references: [cafeId, id], onDelete: Cascade)
+
+  @@unique([variantId, sourceId])
+  @@index([cafeId, sourceId])
+  @@map("dish_variant_source_prices")
+}
+
+model CategorySourceRule {
+  id         String      @id @default(uuid())
+  cafeId     String      @map("cafe_id")
+  sourceId   String      @map("source_id")
+  categoryId String      @map("category_id")
+  visible    Boolean     @default(true)
+  category   Category    @relation(fields: [cafeId, categoryId], references: [cafeId, id], onDelete: Cascade)
+  source     OrderSource @relation(fields: [cafeId, sourceId], references: [cafeId, id], onDelete: Cascade)
+
+  @@unique([categoryId, sourceId])
+  @@index([cafeId, sourceId])
+  @@map("category_source_rules")
 }
 
 model Order {
@@ -748,6 +814,9 @@ model Order {
   payrollOpenedById      String?        @map("payroll_opened_by_id")
   // Источник заказа: pos — в зале, qr — QR-меню, delivery — доставка, pickup — самовывоз.
   source                 String         @default("pos")
+  orderSourceId           String?        @map("order_source_id")
+  orderSourceNameSnapshot String?        @map("order_source_name_snapshot")
+  orderSource             OrderSource?   @relation(fields: [cafeId, orderSourceId], references: [cafeId, id], onDelete: NoAction)
   // Внешний идентификатор есть только у заказов из интеграции.
   externalOrderId        String?        @map("external_order_id")
   deliveryCustomerName   String?        @map("delivery_customer_name")

@@ -31,6 +31,7 @@
 .settings-check > input { flex: none; width: 16px; height: 16px; margin-top: 2px; accent-color: rgb(var(--edu-primary)); }
 .settings-check-hint { display: block; margin-top: 3px; color: rgb(var(--edu-text-muted)); font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
 .settings-check:has(> input:disabled) { cursor: default; }
+.settings-source-editor input.input { min-height: 36px; height: 36px; }
 .settings-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .settings-code {
   display: block; min-width: 0; padding: 8px 10px; border-radius: 8px; background: rgb(var(--edu-background));

@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { CategoryOrderSourceFields } from './MenuOrderSourceFields';
 import { Select } from '@/components/Select';
 import { downscaleToDataUrl, resolveApiImage } from '@/lib/image';
 import { menuCategoryOptions } from '@/lib/menu-category-scope';
@@ -9,6 +10,8 @@ export function useMenuCategoryDraft(category?: AdminCategory) {
   const initialTax = !category || category.taxMode === 'inherit' ? '' : category.taxId ?? 'exempt';
   const [parentId, setParentId] = useState(category?.parentId ?? '');
   const [tax, setTax] = useState(initialTax);
+  const [sourceVisibility, setSourceVisibility] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries((category?.sourceRules ?? []).map(({ sourceId, visible }) => [sourceId, !visible])));
   const [newImage, setImage] = useState<string>();
   const [uploading, setUploading] = useState(false);
   function input(): Omit<MenuCategoryInput, 'name'> {
@@ -18,11 +21,16 @@ export function useMenuCategoryDraft(category?: AdminCategory) {
       fields.taxMode = tax === '' ? 'inherit' : tax === 'exempt' ? 'none' : 'explicit';
       if (fields.taxMode === 'explicit') fields.taxId = tax;
     }
+    const sourceRules = Object.entries(sourceVisibility).flatMap(([sourceId, hidden]) => {
+      const visible = category?.sourceRules?.find((rule) => rule.sourceId === sourceId)?.visible ?? true;
+      return visible === !hidden ? [] : [{ sourceId, visible: !hidden }];
+    });
+    if (sourceRules.length) fields.sourceRules = sourceRules;
     if (newImage !== undefined) fields.imageUrl = newImage;
     return fields;
   }
   return { parentId, setParentId, tax, setTax, image: newImage ?? category?.imageUrl, setImage,
-    uploading, setUploading, input };
+    uploading, setUploading, sourceVisibility, setSourceVisibility, input };
 }
 
 export function MenuCategoryFields({ draft, editingId, disabled }: {
@@ -53,6 +61,8 @@ export function MenuCategoryFields({ draft, editingId, disabled }: {
     {categories.isError && <button type="button" className="text-sm text-primary" onClick={() => void categories.refetch()}>Загрузить категории повторно</button>}
     <MenuTaxSelect ariaLabel="Налог категории" value={draft.tax} onChange={draft.setTax} inherit parentCategory
       categoryTaxId={parent?.taxId} disabled={disabled} />
+    <CategoryOrderSourceFields disabled={disabled} hidden={draft.sourceVisibility}
+      onChange={(sourceId, visible) => draft.setSourceVisibility((current) => ({ ...current, [sourceId]: !visible }))} />
     <div className="flex flex-wrap items-center gap-3">
       <label htmlFor={fileId} className="text-sm font-semibold">Фотография категории</label>
       {draft.image && <img alt="Фотография категории" src={resolveApiImage(draft.image) ?? undefined} className="h-12 w-16 rounded object-cover" />}
