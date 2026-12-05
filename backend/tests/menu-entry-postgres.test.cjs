@@ -407,6 +407,7 @@ test(
                 requestKey: randomUUID(),
                 dish: {
                   ...recipeDto.dish,
+                  name: 'Капучино с разными нормами',
                   variants: [
                     { clientKey: 'small', name: '250 мл', price: 150 },
                     { clientKey: 'large', name: '400 мл', price: 200 },

@@ -17,6 +17,7 @@ import { SERVER_EVENTS } from '../realtime/events';
 import { AuditService, AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { MenuEntryDto } from './menu-entry.dto';
+import { activeRecipeNames, reserveRecipeName } from './recipe-name';
 import { MAIN_SCREEN, ensureMainMenuCategory } from './main-menu-category';
 import { dishTaxFields } from '../settings/order-taxes';
 import { createHash } from 'node:crypto';
@@ -84,15 +85,16 @@ export class MenuEntryService {
       await lockRecipeGraph(tx);
       await lockStationRouting(tx);
       const entries = await prepare(tx);
+      const names = entries.some((entry) => entry.catalogKind === 'recipe') ? await activeRecipeNames(tx) : undefined;
       const results: { dto: MenuEntryDto; result: { id: string; replay: boolean } }[] = [];
-      for (const dto of entries) results.push({ dto, result: await this.writeEntry(null, dto, actor, tx) });
+      for (const dto of entries) results.push({ dto, result: await this.writeEntry(null, dto, actor, tx, names) });
       return results;
     }, { timeout: 60000 });
     for (const { dto, result } of saved) await this.notifySaved(null, dto, actor, result);
     return saved.length;
   }
 
-  private async writeEntry(id: string | null, dto: MenuEntryDto, actor: AuditActor, transaction?: Prisma.TransactionClient) {
+  private async writeEntry(id: string | null, dto: MenuEntryDto, actor: AuditActor, transaction?: Prisma.TransactionClient, names?: Set<string>) {
     if (!id && !dto.requestKey?.trim())
       throw new BadRequestException('Не указан ключ создания позиции');
     const fingerprint = createHash('sha256')
@@ -168,6 +170,7 @@ export class MenuEntryService {
             throw new BadRequestException('Единица существующего товара не меняется');
         }
         if (!dto.dish.name.trim()) throw new BadRequestException('Укажите название');
+        if (dto.catalogKind === 'recipe') await reserveRecipeName(tx, dto.dish.name, previous?.name, names);
         const category = dto.dish.categoryId === MAIN_SCREEN ? await ensureMainMenuCategory(tx) : await tx.category.findUnique({
           where: { id: dto.dish.categoryId, archivedAt: null },
         });

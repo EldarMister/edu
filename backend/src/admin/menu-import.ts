@@ -6,6 +6,7 @@ import { readImportSpreadsheet } from '../warehouse/read-import-spreadsheet';
 import { normalizeUnit, toBase, unitType } from '../warehouse/units';
 import { MAIN_SCREEN } from './main-menu-category';
 import type { MenuEntryDto, MenuRecipeDto } from './menu-entry.dto';
+import { duplicateRecipeName, recipeNameKey } from './recipe-name';
 
 export type ImportKind = MenuEntryDto['catalogKind'];
 export type MenuImportFile = { originalname: string; buffer: Buffer };
@@ -74,12 +75,14 @@ export async function prepareMenuImport(tx: Prisma.TransactionClient, cafeId: st
   const ingredientNames = rows.some(row => row.ingredient) && kind === 'recipe' && canEditRecipe;
   const [categories, existing, ingredients] = await Promise.all([
     tx.category.findMany({ where: { cafeId, archivedAt: null }, select: { id: true, name: true, parentId: true } }),
-    tx.dish.findMany({ where: { cafeId, catalogKind: kind }, select: { name: true, categoryId: true } }),
+    tx.dish.findMany({ where: { cafeId, catalogKind: kind, ...(kind === 'recipe' && { archivedAt: null, isSet: false }) },
+      select: { name: true, categoryId: true } }),
     ingredientNames ? tx.ingredient.findMany({ where: { cafeId, isActive: true }, select: { id: true, name: true, displayUnit: true, unitType: true } })
       : Promise.resolve<IngredientOption[]>([]),
   ]);
   const rootId = categories.find(item => item.id.startsWith('menu-root:'))?.id ?? MAIN_SCREEN;
   const existingKeys = new Set(existing.map(row => identity(row.categoryId, row.name)));
+  const recipeNames = new Set(kind === 'recipe' ? existing.map(row => recipeNameKey(row.name)) : []);
   const byId = new Map(categories.map(item => [item.id, item]));
   function categoryPath(id: string) {
     const seen = new Set<string>();
@@ -113,6 +116,10 @@ export async function prepareMenuImport(tx: Prisma.TransactionClient, cafeId: st
       }
       const id = identity(categoryId, row.name);
       const existingCard = cards.get(id);
+      const recipeName = recipeNameKey(row.name);
+      if (kind === 'recipe' && recipeNames.has(recipeName) && !existingKeys.has(id) && !existingCard) {
+        throw new Error(duplicateRecipeName(row.name));
+      }
       const price = row.price !== undefined && row.price !== '' ? numberFromCell(row.price, 'Цена', 99999999.99, 2) : existingCard?.dto.dish.price;
       if (price === undefined) throw new Error('Укажите цену.');
       if (existingCard && (kind === 'goods' || existingCard.dto.dish.price !== price)) {
@@ -140,6 +147,7 @@ export async function prepareMenuImport(tx: Prisma.TransactionClient, cafeId: st
         dto.recipe = recipe;
       }
       cards.set(id, { dto, category, row: existingCard?.row ?? line });
+      if (kind === 'recipe') recipeNames.add(recipeName);
     } catch (error) {
       errors.push({ row: line, message: error instanceof Error ? error.message : 'Проверьте строку.' });
     }
