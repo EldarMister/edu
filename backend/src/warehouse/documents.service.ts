@@ -888,10 +888,13 @@ export class WarehouseDocumentsService {
       const snapshot = movement.recipeSnapshot;
       const resetCost = movement.sourceType === 'inventory' && snapshot && typeof snapshot === 'object'
         && !Array.isArray(snapshot) && snapshot.kind === inventoryCostReset;
-      const restoreCost = resetCost && !await tx.stockMovement.findFirst({
+      const checkReceipt = !historicalAt && movement.type === 'transfer' && movement.change.gt(0)
+        && !movement.costKnown && movement.beforeValuationKnown;
+      const latest = (checkReceipt || resetCost) && !await tx.stockMovement.findFirst({
         where: { cafeId: document.cafeId, ingredientId: movement.ingredientId, ...warehouseDocumentFilter(warehouse),
           id: { not: movement.id }, createdAt: { gte: movement.createdAt } }, select: { id: true },
-      }) && !await tx.warehouseDocumentItem.findFirst({
+      });
+      const restoreCost = resetCost && latest && !await tx.warehouseDocumentItem.findFirst({
         where: { cafeId: document.cafeId, ingredientId: movement.ingredientId, documentId: { not: id }, quantity: { not: null },
           document: { kind: 'inventory', status: 'posted', warehouseId: warehouse.id, postedAt: { gte: document.postedAt! } } },
         select: { ingredientId: true },
@@ -901,6 +904,7 @@ export class WarehouseDocumentsService {
       if (resetCost && movement.change.isZero() && !restoreCost) continue;
       const documentVat = documentedInputVat(movement.inputVatEvidence);
       const { movement: reversal } = await postStockMovement(tx, { ingredientId: movement.ingredientId, warehouse, change: movement.change.negated(),
+        directTransferReceipt: checkReceipt && latest ? movement : undefined,
         carriedAverage: restoreCost ? movement.costAtMoment : undefined,
         cost: movement.costAtMoment, costKnown: movement.costKnown,
         allowNegative: historicalAt ? true : undefined,
