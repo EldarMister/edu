@@ -1,44 +1,107 @@
-import { ScrollView, View, SafeAreaView } from '@/components/themed';
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, useWindowDimensions } from 'react-native';
-import { Text } from '@/components/typography';
-
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator, Animated, BackHandler, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, StatusBar,
+  StyleSheet, type TextInput as NativeTextInput, type View as NativeView,
+} from 'react-native';
 import Constants from 'expo-constants';
 // The package root registers all 19 icon fonts (~3.9 MB in the bundle); this file needs one.
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { ScrollView, View } from '@/components/themed';
+import { Text, TextInput } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
-import { Button, Card, Field } from '@/components/ui';
+import { BottomSheet } from '@/components/BottomSheet';
+import { useBottomPanelController } from '@/components/BottomPanel';
 import { BrandLogo } from '@/components/BrandLogo';
-import { PrivacyPolicyLink } from '@/components/PrivacyPolicyLink';
-import { colors, fontSize, spacing } from '@/theme';
+import { CountryFlag } from '@/components/CountryFlag';
+import { PwaIcon } from '@/components/PwaIcon';
+import { openPrivacyPolicy } from '@/components/PrivacyPolicyLink';
+import { SUPPORT_URL } from '@/config/env';
+import { colors } from '@/theme';
+import { useThemeMode } from '@/theme/runtime';
 import { useLogin } from '@/services/api/auth';
 import { useAuth } from '@/store/auth';
+import { useLocale, type Locale } from '@/store/locale';
 import { apiError } from '@/lib/api';
+import {
+  LOGIN_COUNTRIES, formatLoginPhone, loginCountry, loginPhoneValue, parseLoginPhone, type LoginCountry,
+} from '@/lib/loginPhone';
 import { reconnectSocket } from '@/services/socket';
 
+// Each language in its own name, as the picker shows it.
+const LANGUAGES: { key: Locale; label: string }[] = [
+  { key: 'ru', label: 'Русский' },
+  { key: 'ky', label: 'Кыргызча' },
+];
+
+// The consent line around the link; the words go in a different order in Kyrgyz.
+const CONSENT: Record<Locale, { before: string; link: string; after: string }> = {
+  ru: { before: 'Нажимая «Войти», вы соглашаетесь с ', link: 'Политикой конфиденциальности', after: '' },
+  ky: { before: '«Кирүү» баскычын басуу менен сиз ', link: 'Купуялык саясатына', after: ' макул болосуз' },
+};
+
+// Explicit per theme: the card has to match the status bar, the fields have to stand out on the card.
+const SURFACES = {
+  light: { page: '#EDF0F4', card: '#FFFFFF', field: '#F2F4F7', divider: '#DCE1E8', popover: '#FFFFFF', popoverBorder: '#E2E8F0' },
+  dark: { page: '#0B0B0C', card: '#18181A', field: '#26262A', divider: '#3A3A3F', popover: '#232326', popoverBorder: '#3A3A3F' },
+} as const;
+type Surface = (typeof SURFACES)[keyof typeof SURFACES];
+type Anchor = { x: number; y: number; width: number };
+
+const POPOVER_WIDTH = 220;
+
+/**
+ * Sign-in: the phone with its country (Kyrgyzstan or Russia) and the password on a card at the top, the
+ * consent line and the language at the bottom, the button above the keyboard.
+ */
 export function LoginScreen() {
-  const [phone, setPhone] = useState('');
+  const [country, setCountry] = useState<LoginCountry>(LOGIN_COUNTRIES[0]);
+  const [digits, setDigits] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [focused, setFocused] = useState<'phone' | 'password' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [keyboard, setKeyboard] = useState(false);
+  const [root, setRoot] = useState({ width: 0, height: 0 });
+  const [languageAnchor, setLanguageAnchor] = useState<Anchor | null>(null);
+  const rootRef = useRef<NativeView>(null);
+  const languageRef = useRef<NativeView>(null);
+  const passwordRef = useRef<NativeTextInput>(null);
+  const countries = useBottomPanelController();
+  const forgot = useBottomPanelController();
   const login = useLogin();
   const setSession = useAuth((s) => s.setSession);
-  const { width } = useWindowDimensions();
+  const locale = useLocale((s) => s.locale);
+  const setLocale = useLocale((s) => s.setLocale);
+  const mode = useThemeMode();
+  const surface = SURFACES[mode];
+
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => setKeyboard(true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboard(false);
+      // Android's back key hides the keyboard but keeps the focus (and the blue frame) on the field.
+      TextInput.State.currentlyFocusedInput()?.blur();
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
 
   const onSubmit = () => {
     if (login.isPending) return;
     setError(null);
-    // PWA LoginPage: пустой телефон — своё сообщение; пароль обязателен как поле формы.
-    if (!phone.trim()) {
+    if (!digits) {
       setError('Укажите номер телефона');
       return;
     }
     if (password.length < 1) {
       setError('Введите пароль');
+      passwordRef.current?.focus();
       return;
     }
     login.mutate(
-      { phone: phone.trim(), password },
+      { phone: loginPhoneValue(digits, country), password },
       {
         onSuccess: (data) => {
           setSession(data);
@@ -49,70 +112,373 @@ export function LoginScreen() {
     );
   };
 
+  const onPhone = (text: string) => {
+    const next = parseLoginPhone(text, country);
+    if (next.country.id !== country.id) setCountry(next.country);
+    setDigits(next.digits);
+  };
+
+  const pickCountry = (next: LoginCountry) => {
+    setCountry(next);
+    setDigits((current) => current.slice(0, next.digits));
+    countries.close();
+  };
+
+  const openLanguages = () => {
+    const measure = () => {
+      const button = languageRef.current;
+      const frame = rootRef.current;
+      if (!button || !frame) return;
+      button.measureLayout(frame, (x, y, width) => setLanguageAnchor({ x, y, width }), () => undefined);
+    };
+    if (keyboard) {
+      // The screen grows back when the keyboard goes: measure the button where it ends up.
+      Keyboard.dismiss();
+      setTimeout(measure, 280);
+    } else {
+      measure();
+    }
+  };
+  const closeLanguages = useCallback(() => setLanguageAnchor(null), []);
+  const pickLanguage = useCallback((next: Locale) => {
+    setLocale(next);
+    setLanguageAnchor(null);
+  }, [setLocale]);
+
+  const consent = CONSENT[locale] ?? CONSENT.ru;
+  const language = LANGUAGES.find((item) => item.key === locale) ?? LANGUAGES[0];
+
   return (
-    <SafeAreaView style={styles.safe}>
+    <View
+      ref={rootRef}
+      collapsable={false}
+      style={[styles.root, { backgroundColor: surface.page }]}
+      onLayout={(event) => setRoot({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
+    >
+      <StatusBar backgroundColor={surface.card} barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <View style={styles.brand}>
-            <BrandLogo size="login" />
-            <Text style={styles.subtitle} translate>Система управления рестораном</Text>
+        <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" bounces={false}>
+          <View style={[styles.card, { backgroundColor: surface.card }]}>
+            <View style={styles.column}>
+              <View style={styles.logo}><BrandLogo size="login" height={36} /></View>
+              <Text style={styles.title} translate>Введите номер телефона и пароль</Text>
+
+              <View style={[styles.field, { backgroundColor: surface.field, borderColor: focused === 'phone' ? colors.primary : surface.field }]}>
+                <FastPressable
+                  style={styles.country}
+                  onPress={() => { Keyboard.dismiss(); countries.open(); }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Код страны"
+                >
+                  <CountryFlag country={country.id} />
+                  <Text style={styles.code}>{country.code}</Text>
+                  <PwaIcon name="chevronDown" size={18} color={colors.textLight} strokeWidth={2} />
+                </FastPressable>
+                <View style={[styles.divider, { backgroundColor: surface.divider }]} />
+                <TextInput
+                  accessibilityLabel="Номер телефона"
+                  style={styles.input}
+                  value={formatLoginPhone(digits, country)}
+                  onChangeText={onPhone}
+                  placeholder={country.mask}
+                  keyboardType="phone-pad"
+                  textContentType="username"
+                  autoComplete="username"
+                  returnKeyType="next"
+                  onSubmitEditing={() => passwordRef.current?.focus()}
+                  onFocus={() => setFocused('phone')}
+                  onBlur={() => setFocused((current) => (current === 'phone' ? null : current))}
+                />
+              </View>
+
+              <View style={[styles.field, { backgroundColor: surface.field, borderColor: focused === 'password' ? colors.primary : surface.field }]}>
+                <TextInput
+                  ref={passwordRef}
+                  accessibilityLabel="Пароль"
+                  style={[styles.input, styles.password]}
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Пароль"
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  textContentType="password"
+                  autoComplete="current-password"
+                  returnKeyType="go"
+                  onSubmitEditing={onSubmit}
+                  onFocus={() => setFocused('password')}
+                  onBlur={() => setFocused((current) => (current === 'password' ? null : current))}
+                />
+                <FastPressable
+                  style={styles.eye}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+                  onPress={() => setShowPassword((value) => !value)}
+                >
+                  <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={22} color={colors.textLight} />
+                </FastPressable>
+              </View>
+
+              {error ? <Text accessibilityRole="alert" style={styles.error} translate>{error}</Text> : null}
+
+              <FastPressable
+                style={[styles.pill, { backgroundColor: surface.field }]}
+                accessibilityRole="button"
+                onPress={() => { Keyboard.dismiss(); forgot.open(); }}
+              >
+                <Text style={styles.pillText} translate>Забыли пароль?</Text>
+              </FastPressable>
+            </View>
           </View>
 
-          <Card style={{ ...styles.cardForm, padding: width >= 640 ? 32 : 28 }}>
-            <View style={styles.cardHead}>
-              <Text style={styles.title} translate>Вход в систему</Text>
-            </View>
-
-            <Field
-              label="Номер телефона"
-              keyboardType="phone-pad"
-              autoCapitalize="none"
-              autoComplete="username"
-              value={phone}
-              onChangeText={setPhone}
-            />
-            <Field
-              label="Пароль"
-              placeholder="Введите пароль"
-              secureTextEntry={!showPassword}
-              autoComplete="current-password"
-              value={password}
-              onChangeText={setPassword}
-              onSubmitEditing={onSubmit}
-              returnKeyType="go"
-              rightSlot={
-                <FastPressable accessibilityRole="button" accessibilityLabel={showPassword ? 'Скрыть пароль' : 'Показать пароль'} onPress={() => setShowPassword((v) => !v)} hitSlop={8}>
-                  <Ionicons
-                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                    size={20}
-                    color={colors.textLight}
-                  />
-                </FastPressable>
-              }
-            />
-
-            {error ? <Text accessibilityRole="alert" style={styles.error} translate>{error}</Text> : null}
-
-            <Button title="Войти" onPress={onSubmit} loading={login.isPending} fontWeight="600" />
-          </Card>
-
-          <PrivacyPolicyLink />
-          <Text style={styles.version}>v{Constants.expoConfig?.version ?? '0.1.1'}</Text>
+          <View style={styles.footer}>
+            <Text style={styles.consent}>
+              {consent.before}
+              <Text style={styles.consentLink} accessibilityRole="link" onPress={openPrivacyPolicy}>{consent.link}</Text>
+              {consent.after}
+            </Text>
+            <FastPressable
+              ref={languageRef}
+              collapsable={false}
+              style={styles.language}
+              accessibilityRole="button"
+              accessibilityLabel="Язык"
+              onPress={openLanguages}
+            >
+              <PwaIcon name="globe" size={22} color={colors.textPrimary} strokeWidth={1.7} />
+              <Text style={styles.languageText}>{language.label}</Text>
+              <View style={languageAnchor ? styles.chevronOpen : undefined}>
+                <PwaIcon name="chevronDown" size={18} color={colors.textPrimary} strokeWidth={2} />
+              </View>
+            </FastPressable>
+            <Text style={styles.version}>v{Constants.expoConfig?.version ?? '0.1.1'}</Text>
+          </View>
         </ScrollView>
+
+        <View style={[styles.bar, { backgroundColor: surface.card }, keyboard && styles.barKeyboard]}>
+          <FastPressable
+            style={[styles.submit, login.isPending && styles.submitBusy]}
+            accessibilityRole="button"
+            accessibilityLabel="Войти"
+            accessibilityState={{ busy: login.isPending }}
+            onPress={onSubmit}
+          >
+            {login.isPending
+              ? <ActivityIndicator color="#FFFFFF" />
+              : <Text style={styles.submitText} translate>Войти</Text>}
+          </FastPressable>
+        </View>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+
+      {languageAnchor ? (
+        <LanguagePopover anchor={languageAnchor} root={root} surface={surface} current={locale}
+          onPick={pickLanguage} onClose={closeLanguages} />
+      ) : null}
+
+      <BottomSheet {...countries.bind} sheet title="Выберите страну">
+        <View style={styles.sheetList}>
+          {LOGIN_COUNTRIES.map((item) => {
+            const active = item.id === country.id;
+            return (
+              <FastPressable
+                key={item.id}
+                style={[styles.option, { backgroundColor: surface.field }]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => pickCountry(loginCountry(item.id))}
+              >
+                <CountryFlag country={item.id} width={27} />
+                <Text style={styles.optionText} translate>{item.name}</Text>
+                <Text style={styles.optionCode}>{item.code}</Text>
+                <View style={styles.optionCheck}>
+                  {active ? <PwaIcon name="check" size={20} color={colors.primary} strokeWidth={2.4} /> : null}
+                </View>
+              </FastPressable>
+            );
+          })}
+        </View>
+      </BottomSheet>
+
+      <BottomSheet
+        {...forgot.bind}
+        sheet
+        title="Забыли пароль?"
+        footerStyle={styles.sheetFooter}
+        footer={(
+          <FastPressable style={styles.submit} accessibilityRole="button" onPress={forgot.close}>
+            <Text style={styles.submitText} translate>Понятно</Text>
+          </FastPressable>
+        )}
+      >
+        <View style={styles.forgot}>
+          <Text style={styles.forgotText} translate>
+            Пароль сотрудника задаёт владелец или администратор заведения в разделе «Сотрудники». Попросите его установить новый пароль и войдите с ним.
+          </Text>
+          <Text style={styles.forgotText} translate>
+            Если вы владелец заведения, обратитесь в поддержку edupos.
+          </Text>
+          <FastPressable
+            style={styles.supportLink}
+            accessibilityRole="link"
+            onPress={() => void Linking.openURL(SUPPORT_URL).catch(() => undefined)}
+          >
+            <Text style={styles.supportText} translate>Открыть страницу поддержки</Text>
+          </FastPressable>
+        </View>
+      </BottomSheet>
+    </View>
+  );
+}
+
+/** The language list over the bottom of the screen, opening up from its button. */
+function LanguagePopover({ anchor, root, surface, current, onPick, onClose }: {
+  anchor: Anchor;
+  root: { width: number; height: number };
+  surface: Surface;
+  current: Locale;
+  onPick: (locale: Locale) => void;
+  onClose: () => void;
+}) {
+  const shown = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(shown, { toValue: 1, duration: 160, useNativeDriver: true }).start();
+  }, [shown]);
+  useEffect(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => back.remove();
+  }, [onClose]);
+  const left = Math.min(
+    Math.max(12, anchor.x + anchor.width / 2 - POPOVER_WIDTH / 2),
+    Math.max(12, root.width - POPOVER_WIDTH - 12),
+  );
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Закрыть" />
+      <Animated.View
+        style={[
+          styles.popover,
+          {
+            left,
+            bottom: root.height - anchor.y + 6,
+            backgroundColor: surface.popover,
+            borderColor: surface.popoverBorder,
+            opacity: shown,
+            transform: [
+              { translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+              { scale: shown.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) },
+            ],
+          },
+        ]}
+      >
+        {LANGUAGES.map((item) => {
+          const active = item.key === current;
+          return (
+            <FastPressable
+              key={item.key}
+              style={styles.popoverItem}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => onPick(item.key)}
+            >
+              <Text style={[styles.popoverText, active && styles.popoverTextActive]}>{item.label}</Text>
+              {active ? <PwaIcon name="check" size={20} color={colors.textPrimary} strokeWidth={2.2} /> : null}
+            </FastPressable>
+          );
+        })}
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.background },
+  root: { flex: 1 },
   flex: { flex: 1 },
-  container: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg, paddingVertical: spacing.xl },
-  brand: { alignItems: 'center', gap: 4, marginBottom: 32 },
-  subtitle: { fontSize: fontSize.sm, color: colors.textMuted },
-  cardForm: { width: '100%', maxWidth: 400, padding: 28, gap: spacing.lg },
-  cardHead: { alignItems: 'center', gap: 6, marginBottom: 8 },
-  title: { fontSize: fontSize.xl, fontWeight: '600', color: colors.textPrimary },
-  error: { color: colors.danger, fontSize: fontSize.sm },
-  version: { textAlign: 'center', fontSize: fontSize.xs, color: colors.textLight, marginTop: 24 },
+  scroll: { flexGrow: 1 },
+  card: {
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
+    paddingTop: 44,
+    paddingBottom: 20,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+  },
+  column: { width: '100%', maxWidth: 440, gap: 14 },
+  logo: { alignItems: 'center', marginBottom: 10 },
+  title: {
+    fontSize: 27,
+    lineHeight: 34,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: colors.textPrimary,
+    textAlign: 'center',
+    marginBottom: 14,
+    paddingHorizontal: 8,
+  },
+  field: { height: 62, borderRadius: 16, borderWidth: 2, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
+  country: { height: '100%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 12 },
+  code: { fontSize: 17, fontWeight: '500', color: colors.textPrimary },
+  divider: { width: 2, alignSelf: 'stretch' },
+  input: { flex: 1, height: '100%', paddingHorizontal: 14, fontSize: 17, color: colors.textPrimary },
+  password: { paddingLeft: 18 },
+  eye: { height: '100%', justifyContent: 'center', paddingHorizontal: 16 },
+  error: { color: colors.danger, fontSize: 14, lineHeight: 19, paddingHorizontal: 4 },
+  pill: { alignSelf: 'center', minHeight: 50, borderRadius: 25, justifyContent: 'center', paddingHorizontal: 26, marginTop: 8 },
+  pillText: { fontSize: 16, fontWeight: '600', color: colors.textSecondary },
+  footer: {
+    flexGrow: 1,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    paddingHorizontal: 28,
+    paddingTop: 28,
+    paddingBottom: 14,
+    gap: 14,
+  },
+  consent: { fontSize: 13, lineHeight: 19, color: colors.textMuted, textAlign: 'center', maxWidth: 360 },
+  consentLink: { color: colors.textPrimary, textDecorationLine: 'underline' },
+  language: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12 },
+  languageText: { fontSize: 16, fontWeight: '500', color: colors.textPrimary },
+  chevronOpen: { transform: [{ rotate: '180deg' }] },
+  version: { fontSize: 11, color: colors.textLight },
+  bar: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 20, alignItems: 'center' },
+  barKeyboard: { paddingTop: 10, paddingBottom: 10, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+  submit: {
+    width: '100%',
+    maxWidth: 440,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+  },
+  submitBusy: { opacity: 0.85 },
+  submitText: { color: '#FFFFFF', fontSize: 17, fontWeight: '600' },
+  popover: {
+    position: 'absolute',
+    width: POPOVER_WIDTH,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingVertical: 6,
+    shadowColor: '#000000',
+    shadowOpacity: 0.18,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 10,
+  },
+  popoverItem: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
+  popoverText: { fontSize: 16, color: colors.textSecondary },
+  popoverTextActive: { color: colors.textPrimary, fontWeight: '600' },
+  sheetList: { gap: 10, paddingBottom: 8 },
+  option: { height: 60, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
+  optionText: { flex: 1, fontSize: 16, fontWeight: '500', color: colors.textPrimary },
+  optionCode: { fontSize: 16, color: colors.textMuted },
+  optionCheck: { width: 22, alignItems: 'flex-end' },
+  sheetFooter: { borderTopWidth: 0, paddingBottom: 12 },
+  forgot: { gap: 12, paddingBottom: 8 },
+  forgotText: { fontSize: 15, lineHeight: 22, color: colors.textSecondary },
+  supportLink: { alignSelf: 'flex-start', minHeight: 40, justifyContent: 'center' },
+  supportText: { fontSize: 15, fontWeight: '600', color: colors.primary },
 });
