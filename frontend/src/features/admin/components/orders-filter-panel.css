@@ -58,3 +58,28 @@
 }
 
 .orders-filter-option > svg { flex-shrink: 0; }
+
+/* Waiters in the toolbar: a trigger like the other controls, several names chosen in its panel. */
+.orders-waiter-trigger {
+  display: inline-flex;
+  width: 188px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 12px 10px;
+  text-align: left;
+}
+
+.orders-waiter-trigger > span:first-child {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orders-trigger-caret {
+  flex-shrink: 0;
+  border: 4px solid transparent;
+  border-top-color: currentColor;
+  transform: translateY(2px);
+}

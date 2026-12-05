@@ -455,11 +455,13 @@ export class UpdateShiftHistoryDto {
 
 // ---------- Заказы (фильтр/пагинация) ----------
 export class OrderQueryDto {
-  @IsOptional() @IsString()
-  tab?: 'all' | 'active' | 'paid' | 'cancelled';
+  // all | active | paid | cancelled; several comma-separated ("active,cancelled").
+  @IsOptional() @IsString() @MaxLength(60)
+  tab?: string;
 
-  @IsOptional() @IsIn(['dine_in', 'delivery', 'pickup'])
-  orderType?: 'dine_in' | 'delivery' | 'pickup';
+  // dine_in | delivery | pickup; several comma-separated.
+  @IsOptional() @IsString() @MaxLength(60)
+  orderType?: string;
 
   @IsOptional() @IsString()
   search?: string;
@@ -479,15 +481,15 @@ export class OrderQueryDto {
   @IsOptional() @IsIn(['closed'])
   dateField?: 'closed';
 
-  // Фильтр по способу оплаты (qr|cash|card|mixed).
-  @IsOptional() @IsString()
+  // Фильтр по способу оплаты (qr|cash|card|mixed), можно несколько через запятую.
+  @IsOptional() @IsString() @MaxLength(60)
   paymentMethod?: string;
 
   @IsOptional() @IsIn(['with', 'without'])
   comments?: 'with' | 'without';
 
-  // Фильтр по официанту.
-  @IsOptional() @IsString()
+  // Фильтр по официанту, можно несколько id через запятую.
+  @IsOptional() @IsString() @MaxLength(4000)
   waiterId?: string;
 
   @IsOptional() @Type(() => Number) @IsInt() @Min(1)
