@@ -45,3 +45,12 @@ test('editing composition preserves existing order line identity and respects st
   assert.equal(lines[0].orderItemId, 'server-line'); assert.equal(lines[0].quantity, 3);
   assert.equal(lines[0].modifierSelections.length, 0); assert.equal(lines[1].modifierSelections.length, 1);
 });
+
+test('som amounts retain fractional losses and avoid a negative zero after rounding', () => {
+  assert.equal(format.money(-12.34), '-12,34 с');
+  assert.equal(format.money('-0.25'), '-0,25 с');
+  assert.equal(format.money(-0.004), '0 с');
+  assert.equal(format.money('-1.005'), '-1,01 с');
+  assert.equal(format.money(12.3), '12,30 с');
+  assert.equal(format.money(1200), (1200).toLocaleString('ru-RU') + ' с');
+});
