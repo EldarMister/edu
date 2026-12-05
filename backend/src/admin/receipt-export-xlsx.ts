@@ -12,6 +12,7 @@ export const receiptExportItems = {
 export const receiptExportSelect = {
   id: true, orderNumber: true, createdAt: true, closedAt: true, status: true, source: true, orderSourceNameSnapshot: true, comment: true,
   paymentMethod: true, finalAmount: true, refundedAmount: true, discountAmount: true, serviceChargeAmount: true,
+  totalAmount: true, deliveryFee: true, roundingAmount: true,
   waiter: { select: { name: true } },
   table: { select: { name: true, number: true, hall: { select: { name: true } } } },
   payments: { select: { method: true, amount: true, status: true, refundedAmount: true } },
@@ -41,6 +42,7 @@ const receiptColumns = [
   text('Источник'), text('Статус'), text('Способ оплаты'), amount('Сумма чека'), amount('Скидка'), amount('Обслуживание'),
   amount('Возвраты'), amount('Выручка после возвратов'), amount('Наличные после возвратов'), amount('Карта после возвратов'),
   amount('QR после возвратов'), text('ID чека', 40), text('Комментарий', 45), text('Название источника', 32),
+  amount('Сумма до скидки'), amount('Доставка'), amount('Округление'),
 ];
 const itemColumns = [
   text('№ чека', 14), date('Открыт (Бишкек)'), text('Позиция', 35), text('Вариант', 27), text('Количество'),
@@ -89,6 +91,7 @@ export function writeReceiptWorkbook(orders: ExportReceipt[], includeDetails: bo
     Number(order.finalAmount), Number(order.discountAmount), Number(order.serviceChargeAmount), Number(order.refundedAmount),
     order.status === OrderStatus.paid ? netOrderAmount(order).toNumber() : null, ...tenderAmounts(order), order.id, order.comment,
     order.orderSourceNameSnapshot ?? receiptChannels[order.source] ?? order.source,
+    Number(order.totalAmount), Number(order.deliveryFee), -Number(order.roundingAmount),
   ]));
   if (includeDetails) {
     appendSheet(book, 'Позиции', itemColumns, orders.flatMap((order) => (order.items ?? []).map((item) => [

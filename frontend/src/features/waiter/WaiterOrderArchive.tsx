@@ -267,6 +267,7 @@ function ArchiveReceipt({
           <ReceiptLine label={t('Итого')}>{amount(order.totalAmount)}</ReceiptLine>
           {Number(order.discountAmount) > 0 && <ReceiptLine label={t('Скидка')}>{amount(-Number(order.discountAmount))}</ReceiptLine>}
           {Number(order.serviceChargeAmount) > 0 && <ReceiptLine label={t('Обслуживание')}>{amount(order.serviceChargeAmount)}</ReceiptLine>}
+          {Number(order.deliveryFee) > 0 && <ReceiptLine label={t('Доставка')}>{amount(order.deliveryFee ?? 0)}</ReceiptLine>}
           {Number(order.roundingAmount ?? 0) !== 0 && <ReceiptLine label={t('Округление')}>{amount(-Number(order.roundingAmount))}</ReceiptLine>}
           {order.taxes?.map((tax) => <ReceiptLine key={tax.id} label={`${t('В т. ч.')} ${tax.name} (${taxRateLabel(tax.rate)})`}>{amount(tax.amount)}</ReceiptLine>)}
           <ReceiptLine label={t(isReceipt ? 'Оплачено' : 'К оплате')} strong>{amount(order.finalAmount)}</ReceiptLine>
