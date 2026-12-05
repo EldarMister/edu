@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 import { activeCostRoutes, historicalCostRoutes, historicalCosts, orderProductSales,
   statisticsMovementSelect, statisticsOrderSelect } from '../admin/statistics-reports';
 import { getCafeId } from '../tenant/tenant-context';
+import { netItemAmount } from '../orders/order-net';
+import { hiddenSourceCategories } from '../orders/source-catalog';
 import { warehouseDateRange, warehouseDay } from './report-range';
 import { normalizeUnit, unitDef, unitLabel } from './units';
 
@@ -13,7 +15,14 @@ type IngredientFlow = { quantity: number; cost: number | null };
 type PurchaseTotals = { quantity: Prisma.Decimal; total: Prisma.Decimal };
 type DailyPurchase = PurchaseTotals & { ingredientId: string; date: string };
 type IngredientPeriods = Record<PeriodName, IngredientFlow>;
+type PriceTerm = {
+  sourcePrice: number | null; unitFactor: number; extras: number; quantity: number; refunded: number;
+  revenueWeight: number; taxWeight: number | null;
+};
 type Position = {
+  pricing: Map<string, PriceTerm> | null;
+  discountType: 'none' | 'percent' | 'fixed';
+  discountValue: number;
   id: string;
   dishId: string | null;
   variantId: string | null;
@@ -93,19 +102,64 @@ function reportScope(dates: ReportDates) {
 
 const foodCostOrderSelect = {
   ...statisticsOrderSelect,
+  orderSourceId: true, orderSourceNameSnapshot: true,
+  orderSource: { select: { cafeId: true, archivedAt: true, visibleOnPos: true } },
   items: {
     ...statisticsOrderSelect.items,
     select: {
       ...statisticsOrderSelect.items.select,
-      weightGrams: true,
+      weightGrams: true, modifierSelections: true,
+      setComponents: { where: { action: { not: 'default' } }, select: { action: true }, take: 1 },
       dish: { select: { category: { select: { id: true, name: true, cafeId: true } }, name: true, price: true,
+        discountType: true, discountValue: true, taxExempt: true,
+        sourceRules: { select: { sourceId: true, cafeId: true, visible: true, price: true } },
         cafeId: true, catalogKind: true, isWeighted: true, weightedMeasure: true, weightedPriceBase: true, isActive: true, isSet: true } },
-      dishVariant: { select: { dishId: true, cafeId: true, name: true, price: true } },
+      dishVariant: { select: { dishId: true, cafeId: true, name: true, price: true,
+        sourcePrices: { select: { sourceId: true, cafeId: true, price: true } } } },
     },
   },
 } satisfies Prisma.OrderSelect;
 
 type FoodCostItem = Prisma.OrderGetPayload<{ select: typeof foodCostOrderSelect }>['items'][number];
+type FoodCostOrder = Prisma.OrderGetPayload<{ select: typeof foodCostOrderSelect }>;
+
+function recordPriceTerm(position: Position, order: FoodCostOrder, item: FoodCostItem, revenue: number, tax: number | null,
+  hidden: Set<string> | undefined, cafeId: string) {
+  if (!position.pricing || item.refundedQuantity === item.quantity) return;
+  const source = order.orderSource;
+  const dishRule = item.dish?.sourceRules.find((rule) => rule.cafeId === cafeId && rule.sourceId === order.orderSourceId);
+  // An orphaned source or option snapshot cannot identify the price a new check would use.
+  if (!position.active || !Array.isArray(item.modifierSelections) || item.setComponents.length
+    || ((!source || source.cafeId !== cafeId || !source.visibleOnPos || source.archivedAt) && (order.orderSourceId || order.orderSourceNameSnapshot))
+    || dishRule?.visible === false || hidden?.has(position.categoryId)) {
+    position.pricing = null;
+    return;
+  }
+  let extras = 0;
+  for (const option of item.modifierSelections) {
+    if (!option || typeof option !== 'object' || Array.isArray(option) || (typeof option.price !== 'string' && typeof option.price !== 'number')
+      || !Number.isFinite(Number(option.price)) || typeof option.quantity !== 'number' || !Number.isInteger(option.quantity) || option.quantity < 1) {
+      position.pricing = null;
+      return;
+    }
+    extras += Number(option.price) * option.quantity;
+  }
+  // A variant without an override inherits its own menu price, even when the parent dish has a fixed source price.
+  const override = item.dishVariantId
+    ? item.dishVariant?.sourcePrices.find((price) => price.cafeId === cafeId && price.sourceId === order.orderSourceId)?.price : dishRule?.price;
+  const sourcePrice = override == null ? null : Number(override);
+  const unitFactor = item.weightGrams == null ? 1 : item.weightGrams / position.priceBasis;
+  const key = JSON.stringify([sourcePrice, unitFactor, extras, item.quantity, item.refundedQuantity]);
+  const group = position.pricing.get(key) ?? { sourcePrice, unitFactor, extras, quantity: item.quantity, refunded: item.refundedQuantity,
+    revenueWeight: 0, taxWeight: 0 };
+  // Group identical portions, retaining the share of each sale left after receipt rounding and its recorded tax.
+  const retained = Number(netItemAmount(item, item.finalPrice));
+  const weight = retained > 0 ? revenue / retained : 1;
+  group.revenueWeight += weight;
+  group.taxWeight = tax == null || group.taxWeight == null || (revenue === 0 && item.dish?.taxExempt !== true)
+    ? null : group.taxWeight + (revenue > 0 ? weight * tax / revenue : 0);
+  position.pricing.set(key, group);
+}
 
 function positionId(item: FoodCostItem) {
   // For a weighted dish, the variant snapshot is the selected weight/volume, not a menu variant.
@@ -136,6 +190,7 @@ function menuPosition(item: FoodCostItem, id: string, cafeId: string): Position 
     active: !!dish?.isActive && menuPrice != null,
     catalogKind: dish?.catalogKind === 'goods' && !dish.isSet ? 'goods' : 'recipe',
     isSet: !!dish?.isSet,
+    pricing: new Map(), discountType: dish?.discountType ?? 'none', discountValue: Number(dish?.discountValue ?? 0),
     current: emptyTotals(),
     previous: emptyTotals(),
     days: new Map(),
@@ -166,6 +221,9 @@ export async function readFoodCostReport(db: Prisma.TransactionClient, input: Re
     db.order.findMany({ where: { cafeId, status: 'paid', closedAt: range }, select: foodCostOrderSelect }),
     purchasesByDay(db, cafeId, range),
   ]);
+  const sourceIds = new Set(orders.flatMap((order) => order.orderSourceId && order.closedAt && getPeriod(warehouseDay(order.closedAt)) === 'current'
+    ? [order.orderSourceId] : []));
+  const hiddenBySource = new Map(await Promise.all([...sourceIds].map(async (id) => [id, await hiddenSourceCategories(db, id)] as const)));
 
   const movements: Prisma.StockMovementGetPayload<{ select: typeof statisticsMovementSelect }>[] = [];
   for (let offset = 0; offset < orders.length; offset += 5000) {
@@ -201,6 +259,8 @@ export async function readFoodCostReport(db: Prisma.TransactionClient, input: Re
       if (!line.quantity && !line.revenue && !line.cost) continue;
       const key = positionId(line.item);
       const position = positions.get(key) ?? menuPosition(line.item, key, cafeId);
+      if (period === 'current') recordPriceTerm(position, order, line.item, line.revenue, line.tax,
+        order.orderSourceId ? hiddenBySource.get(order.orderSourceId) : undefined, cafeId);
       const quantity = position.priceUnit !== 'pcs' && line.item.weightGrams != null
         ? line.quantity * line.item.weightGrams / position.priceBasis : line.quantity;
       const amounts = { ...line, quantity };
@@ -242,7 +302,8 @@ export async function readFoodCostReport(db: Prisma.TransactionClient, input: Re
     current: periodResult('current'),
     previous: periodResult('previous'),
     positions: [...positions.values()].sort((a, b) => b.current.revenue - a.current.revenue || a.name.localeCompare(b.name, 'ru'))
-      .map(({ current, previous, days, ingredients, ...position }) => ({
+      .map(({ current, previous, days, ingredients, pricing, discountType, discountValue, ...position }) => ({
+        priceProjection: pricing ? { discountType, discountValue, terms: [...pricing.values()] } : null,
         ...position, current: asMetric(current), previous: asMetric(previous), days: series(days),
         ingredients: [...ingredients].flatMap(([id, flows]) => {
           const ingredient = details.get(id);
