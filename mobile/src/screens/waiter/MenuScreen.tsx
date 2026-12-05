@@ -1,7 +1,7 @@
 import { FlatList, ScrollView, View, SafeAreaView } from '@/components/themed';
 import { type terminalColumns } from '@/lib/layout';
 import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
-import { Image, StyleSheet, useWindowDimensions } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import { useT } from '@/lib/i18n';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,7 +39,6 @@ import { ModifierPickerSheet } from './ModifierPickerSheet';
 import { TablePickerSheet } from './TablePickerSheet';
 import { WeightPickerSheet } from './WeightPickerSheet';
 import { orderLocation } from './orderRules';
-import { resolveApiImage } from '@/screens/admin/menuImage';
 import type { CartLine, CartSetComponent, Category, Dish, DishVariant } from '@/types';
 
 
@@ -450,14 +449,10 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       <SlidingTabs
         label={t('Категории')}
         translate={false}
-        items={[{ key: 'all', label: t('Все') }, ...sortedCategories.map((category) => {
-          const uri = resolveApiImage(category.imageUrl);
-          return {
-            key: category.id,
-            label: category.pathLabel || category.name,
-            icon: uri ? <Image source={{ uri }} style={styles.categoryImage} resizeMode="cover" /> : undefined,
-          };
-        })]}
+        items={[{ key: 'all', label: t('Все') }, ...sortedCategories.map((category) => ({
+          key: category.id,
+          label: category.pathLabel || category.name,
+        }))]}
         value={setsCategoryIds.has(categoryId) ? null : categoryId}
         onChange={(next) => {
           if (next !== 'all' && setsCategoryIds.has(next)) {
@@ -1330,7 +1325,6 @@ function InlineVariantSheet({
 const QTY_HIT_SLOP = 12;
 
 const styles = StyleSheet.create({
-  categoryImage: { width: 24, height: 24, borderRadius: 4 },
   categoryScroll: { flexGrow: 0, flexShrink: 0, marginBottom: spacing.md },
   categoryRow: { paddingHorizontal: spacing.md },
   categoryChip: { flexDirection: 'row', gap: 6, height: waiterLayout.pillHeight, alignItems: 'center', justifyContent: 'center',

@@ -670,14 +670,14 @@ function NewMenuCategoryFields({ disabled, saving, error, onSave, onCancel }: {
   const [name, setName] = useState('');
   const draft = useMenuCategoryDraft();
   const trimmed = name.trim();
-  const submit = () => { if (!disabled && !draft.uploading && trimmed) onSave({ name: trimmed, ...draft.input() }); };
+  const submit = () => { if (!disabled && trimmed) onSave({ name: trimmed, ...draft.input() }); };
   return <View style={styles.newCategory} accessibilityLabel="Новая категория">
     <Labeled label="Название новой категории">
       <TextInput style={styles.input} autoFocus value={name} maxLength={60} editable={!disabled} onChangeText={setName} onSubmitEditing={submit} />
     </Labeled>
     <MenuCategoryFields draft={draft} disabled={disabled} />
     <View style={[styles.wrap, styles.newCategoryActions]}>
-      <Button title={saving ? 'Добавление…' : 'Добавить'} size="md" disabled={!trimmed || disabled || draft.uploading} onPress={submit} />
+      <Button title={saving ? 'Добавление…' : 'Добавить'} size="md" disabled={!trimmed || disabled} onPress={submit} />
       <FastPressable accessibilityRole="button" onPress={onCancel} style={styles.ghost}><Text style={styles.text} translate>Отмена</Text></FastPressable>
     </View>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}

@@ -1,7 +1,7 @@
 // Port of PWA MenuCategoryWorkspace.tsx, MenuCategoriesPage/CategoryTrashPage/MenuCategoryForm/DeleteCategorySheet
 // (MenuPage.tsx), MenuCategoryFields.tsx and IngredientCategoriesPage.tsx.
 import React, { useState } from 'react';
-import { Image, StyleSheet, type View as NativeView } from 'react-native';
+import { StyleSheet, type View as NativeView } from 'react-native';
 import { ScrollView, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { SheetScrollView } from '@/components/BottomSheet';
@@ -22,7 +22,6 @@ import { useCategoryTrash, useIngredientCategories, useIngredientCategoryMutatio
 import { balanceMoney, balanceQuantity } from '@/utils/warehouseBalance';
 import { menuCategoryOptions } from './menuRecipeDraft';
 import { MenuTaxSelect } from './MenuTaxSelect';
-import { downscaleToDataUrl, isSupportedImageType, pickImageFile, resolveApiImage } from './menuImage';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { RadioRow } from './MenuListTools';
@@ -124,7 +123,6 @@ function MenuCategoriesPage({ search, toolbar, clearSearch }: { search: string; 
           </View>
           {rows.map((category) => <View key={category.id} ref={(row: NativeView | null) => particles.register(category.id, row)} collapsable={false} style={styles.row}>
             <FastPressable accessibilityRole="button" style={[styles.flex, styles.nameCell]} onPress={() => setEditor({ id: category.id })}>
-              {category.imageUrl ? <Image source={{ uri: resolveApiImage(category.imageUrl) ?? undefined }} style={styles.thumb} /> : null}
               <Text style={styles.link} numberOfLines={2}>{categoryPaths.get(category.id) ?? category.name}
                 {!category.isActive ? <Text style={styles.muted} translate>{'  '}Скрыта</Text> : null}</Text>
             </FastPressable>
@@ -195,13 +193,11 @@ function CategoryTrashPage({ onClose }: { onClose: () => void }) {
   </WarehouseWorkspace>;
 }
 
-/** PWA MenuCategoryFields draft: parent, tax mode and photo. */
+/** PWA MenuCategoryFields draft: parent and tax mode. */
 export function useMenuCategoryDraft(category?: AdminCategory) {
   const initialTax = !category || category.taxMode === 'inherit' ? '' : category.taxId ?? 'exempt';
   const [parentId, setParentId] = useState(category?.parentId ?? '');
   const [tax, setTax] = useState(initialTax);
-  const [newImage, setImage] = useState<string>();
-  const [uploading, setUploading] = useState(false);
   function input(): Omit<MenuCategoryInput, 'name'> {
     const fields: Omit<MenuCategoryInput, 'name'> = {};
     if (!category || parentId !== (category.parentId ?? '')) fields.parentId = parentId || null;
@@ -209,30 +205,18 @@ export function useMenuCategoryDraft(category?: AdminCategory) {
       fields.taxMode = tax === '' ? 'inherit' : tax === 'exempt' ? 'none' : 'explicit';
       if (fields.taxMode === 'explicit') fields.taxId = tax;
     }
-    if (newImage !== undefined) fields.imageUrl = newImage;
     return fields;
   }
-  return { parentId, setParentId, tax, setTax, image: newImage ?? category?.imageUrl ?? '', setImage, uploading, setUploading, input };
+  return { parentId, setParentId, tax, setTax, input };
 }
 
 export function MenuCategoryFields({ draft, editingId, disabled }: {
   draft: ReturnType<typeof useMenuCategoryDraft>; editingId?: string; disabled: boolean;
 }) {
   const categories = useAdminCategories();
-  const [error, setError] = useState('');
   const items = categories.data ?? [];
   const parent = draft.parentId ? items.find((category) => category.id === draft.parentId)
     : items.find((category) => category.id.startsWith('menu-root:'));
-  async function readPhoto() {
-    setError('');
-    const file = await pickImageFile().catch(() => null);
-    if (!file) return;
-    if (!isSupportedImageType(file.mimeType)) { setError('Выберите фотографию в формате JPG, PNG или WebP.'); return; }
-    draft.setUploading(true);
-    try { draft.setImage(await downscaleToDataUrl(file.uri, 600)); }
-    catch { setError('Не удалось прочитать фотографию. Выберите другой файл.'); }
-    finally { draft.setUploading(false); }
-  }
   return <>
     <ModalField label="Родительская категория">
       <AnchoredSelectScope>
@@ -246,15 +230,6 @@ export function MenuCategoryFields({ draft, editingId, disabled }: {
     <ModalField label="Налог">
       <MenuTaxSelect title="Налог категории" value={draft.tax} onChange={draft.setTax} inherit parentCategory categoryTaxId={parent?.taxId} disabled={disabled} />
     </ModalField>
-    <View style={styles.photoRow}>
-      <Text style={styles.photoLabel} translate>Фотография категории</Text>
-      {draft.image ? <Image accessibilityLabel="Фотография категории" source={{ uri: resolveApiImage(draft.image) ?? undefined }} style={styles.photo} /> : null}
-      <Button title={draft.uploading ? 'Загрузка…' : draft.image ? 'Заменить…' : 'Загрузить…'} variant="secondary" size="md"
-        disabled={disabled || draft.uploading} onPress={() => void readPhoto()} />
-      {draft.image && !disabled ? <FastPressable accessibilityRole="button" disabled={draft.uploading} onPress={() => { draft.setImage(''); setError(''); }}>
-        <Text style={styles.danger} translate>Удалить фото</Text></FastPressable> : null}
-    </View>
-    {error ? <Text accessibilityRole="alert" style={styles.error} translate>{error}</Text> : null}
   </>;
 }
 
@@ -274,7 +249,7 @@ function MenuCategoryForm({ category, position = 1, categoryCount = 1, onClose }
   const [initialPosition] = useState(position);
   const [newPosition, setNewPosition] = useState(String(position));
   const [error, setError] = useState('');
-  const pending = create.isPending || update.isPending || draft.uploading;
+  const pending = create.isPending || update.isPending;
   const snapshot = JSON.stringify([name, selectedStation, newPosition, draft.input()]);
   const [baseline] = useState(snapshot);
   const saving = React.useRef(false);
@@ -608,7 +583,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   footRow: { borderBottomWidth: 0 },
   nameCell: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  thumb: { width: 40, height: 32, borderRadius: 4 },
   stationCol: { width: 96 },
   countCol: { width: 64, textAlign: 'right' },
   actionCol: { width: 72 },
@@ -621,7 +595,6 @@ const styles = StyleSheet.create({
   muted: { fontSize: 12, color: colors.textMuted },
   mutedText: { fontSize: 14, color: colors.textMuted },
   secondaryText: { fontSize: 14, color: colors.textSecondary },
-  danger: { fontSize: 14, color: colors.danger },
   error: { fontSize: 14, color: colors.danger },
   empty: { paddingVertical: 48, alignItems: 'center', gap: spacing.md },
   emptyText: { textAlign: 'center', fontSize: 14, color: colors.textMuted },
@@ -636,9 +609,6 @@ const styles = StyleSheet.create({
     fontSize: fontSize.base, color: colors.textPrimary, backgroundColor: colors.white },
   positionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   positionInput: { width: 96 },
-  photoRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
-  photoLabel: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
-  photo: { width: 64, height: 48, borderRadius: 4 },
   radios: { gap: 2 },
   legend: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
 });
