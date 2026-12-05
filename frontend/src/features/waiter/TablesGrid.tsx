@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { SlidingTabs } from '@/components/SlidingTabs';
+import { SwipeSwitch } from '@/components/SwipeSwitch';
+import { swipeTarget } from '@/lib/swipe';
 import type { Hall, TableStatus } from '@/types';
 import { TABLE_STATUS } from '@/lib/status';
 import { useT } from '@/lib/i18n';
@@ -48,6 +50,11 @@ export function TablesGrid({
     if (controlledHallId === undefined) setOwnHallId(id);
   };
   const hall = halls.find((h) => h.id === hallId) ?? halls[0];
+  // A long swipe across the tables switches the hall: left to right goes to the next one (as in the app).
+  const swipeHall = (direction: 1 | -1) => {
+    const next = swipeTarget(halls.map((h) => h.id), hall?.id, direction);
+    if (next) setHallId(next);
+  };
   const showMap = hall?.useFloorPlan ?? useMap;
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
@@ -91,6 +98,7 @@ export function TablesGrid({
         {trailingAction}
       </div>
 
+      <SwipeSwitch onSwipe={swipeHall} enabled={halls.length > 1} className="flex min-h-0 flex-1 flex-col">
       <div ref={viewportRef} className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
         {showMap && hall ? <WaiterFloorPlan hall={hall} selectedTableId={selectedTableId} onSelect={onSelect} /> : <div
           className="grid items-start justify-center"
@@ -120,6 +128,7 @@ export function TablesGrid({
           })}
         </div>}
       </div>
+      </SwipeSwitch>
 
       {/* Легенда */}
       <div className="no-scrollbar mt-3 flex shrink-0 gap-3 overflow-x-auto border-t border-border pt-2">

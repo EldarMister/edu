@@ -25,6 +25,8 @@ import { KitchenTapFeedback, KitchenTapFeedbackSetting } from './KitchenTapFeedb
 import { useListPeriod } from '@/features/admin/pages/warehouse/ListPeriodFilter';
 import { calendarDate, warehouseDay } from '@/features/admin/pages/warehouse/warehouse-period';
 import { usePreparationStations, usePreparationStationUpdates } from './stations';
+import { SwipeSwitch } from '@/components/SwipeSwitch';
+import { swipeTarget } from '@/lib/swipe';
 
 const TABS: { key: KitchenTab; label: string }[] = [
   { key: 'new', label: 'Новые' },
@@ -339,8 +341,12 @@ export function KitchenApp({
           <KitchenStats station={station} />
         </main>
       ) : (
-      /* Лента заказов */
-      <main className="flex-1 overflow-y-auto p-4 sm:p-5">
+      /* Лента заказов. A long swipe across it switches the tab, as in the app: left to right goes to the next one. */
+      <SwipeSwitch className="flex min-h-0 flex-1 flex-col" onSwipe={(direction) => {
+        const next = swipeTarget(TABS.map((item) => item.key), tab, direction);
+        if (next) setTab(next);
+      }}>
+      <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
         {ordersQ.isLoading ? (
           <div className="flex justify-center py-16 text-primary">
             <Spinner className="h-7 w-7" />
@@ -390,6 +396,7 @@ export function KitchenApp({
           </div>
         )}
       </main>
+      </SwipeSwitch>
       ))}
 
       {pending.length > 0 && (

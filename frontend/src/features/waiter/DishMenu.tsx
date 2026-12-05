@@ -3,6 +3,8 @@ import type { Category, CartSetComponent, Dish, DishVariant } from '@/types';
 import { money, dishUnitPrice, minDishUnitPrice, variantNamesLine } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { SlidingTabs } from '@/components/SlidingTabs';
+import { SwipeSwitch } from '@/components/SwipeSwitch';
+import { swipeTarget } from '@/lib/swipe';
 import { resolveApiImage } from '@/lib/image';
 import { menuCategoryScope } from '@/lib/menu-category-scope';
 import { SetPickerSheet, SetConfigSheet, defaultSetComponents } from './SetSheets';
@@ -47,6 +49,16 @@ export function DishMenu({
   const sets = useMemo(() => dishes.filter((d) => d.isSet), [dishes]);
   const setsCategoryIds = useMemo(() => new Set(sets.map((s) => s.categoryId)), [sets]);
   const menuDishes = useMemo(() => dishes.filter((d) => !d.isSet), [dishes]);
+  // A long swipe across the dishes switches the category, as in the app: left to right goes to the next one.
+  // Set categories open the set picker on a tap, so a swipe skips them.
+  const swipeCategories = useMemo(
+    () => ['all', ...categories.filter(({ id }) => !setsCategoryIds.has(id)).map(({ id }) => id)],
+    [categories, setsCategoryIds],
+  );
+  const swipeCategory = (direction: 1 | -1) => {
+    const next = swipeTarget(swipeCategories, activeCat, direction);
+    if (next) setActiveCat(next);
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -114,7 +126,8 @@ export function DishMenu({
       </div>
 
       {/* Блюда */}
-      <div className="no-scrollbar grid flex-1 grid-cols-2 content-start gap-2.5 overflow-y-auto xl:grid-cols-[repeat(auto-fit,minmax(240px,1fr))] 2xl:grid-cols-[repeat(auto-fit,minmax(260px,1fr))]">
+      <SwipeSwitch onSwipe={swipeCategory} enabled={swipeCategories.length > 1} className="flex min-h-0 flex-1 flex-col">
+      <div className="no-scrollbar grid min-h-0 flex-1 grid-cols-2 content-start gap-2.5 overflow-y-auto xl:grid-cols-[repeat(auto-fit,minmax(240px,1fr))] 2xl:grid-cols-[repeat(auto-fit,minmax(260px,1fr))]">
         {filtered.map((d) => {
           const hasVariants = d.variants.length > 0;
           const hasDiscount = !hasVariants && d.discountType !== 'none' && Number(d.discountValue) > 0;
@@ -202,6 +215,7 @@ export function DishMenu({
           <p className="col-span-full py-8 text-center text-sm text-text-muted">{t('Ничего не найдено')}</p>
         )}
       </div>
+      </SwipeSwitch>
 
       <VariantPickerSheet
         dish={variantDish}
