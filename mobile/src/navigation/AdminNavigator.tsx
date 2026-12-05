@@ -51,7 +51,6 @@ import { TaxReportScreen } from '@/screens/admin/TaxReportScreen';
 import { AdminProfileScreen } from '@/screens/admin/AdminProfileScreen';
 import { useFinanceAccess } from '@/features/finance/api';
 import { FinanceScreen } from '@/screens/admin/FinanceScreen';
-import { TaxesScreen } from '@/screens/admin/TaxesScreen';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { AdminIcon } from '@/screens/admin/adminIcons';
 import { WorkspaceTabs } from '@/screens/admin/WorkspaceTabs';
@@ -60,8 +59,8 @@ import { useWarehouseLocations, useWarehousePolicy } from '@/services/api/wareho
 import type { ReceiptPrintRequest, SectionKey } from '@/types';
 import type { RootStackParamList, WarehouseEditorTarget } from './types';
 import {
-  financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, settingsNavigation, staffNavigation, statisticsGroup,
-  statisticsNavigation, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
+  financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, resolveSettingsView, settingsEntries, staffNavigation,
+  statisticsGroup, statisticsNavigation, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
   type MenuView, type RequestView, type StaffView, type StatisticsView, type WarehouseView, type WorkspaceEntry,
 } from './adminWorkspaceNavigation';
 
@@ -156,16 +155,16 @@ function AdminWorkspace() {
   const [financeView, setFinanceView] = React.useState<FinanceView>('transactions');
   const [cashHandover, setCashHandover] = React.useState<{ date: string; employeeId: string }>();
   const [settingsView, setSettingsView] = React.useState<SettingsView>('general');
+  const [focusCashShiftSettings, setFocusCashShiftSettings] = React.useState(false);
   const [warehouseView, setWarehouseView] = React.useState<WarehouseView>('balances');
   const [initialPurchaseId, setInitialPurchaseId] = React.useState<string>();
   const [warehouseEditor, setWarehouseEditor] = React.useState<WarehouseEditorTarget>();
   const [initialAccountId, setInitialAccountId] = React.useState<string>();
-  const [focusCashShiftSettings, setFocusCashShiftSettings] = React.useState(false);
   const clearWorkspaceTarget = React.useCallback(() => {
+    setFocusCashShiftSettings(false);
     setInitialPurchaseId(undefined);
     setWarehouseEditor(undefined);
     setInitialAccountId(undefined);
-    setFocusCashShiftSettings(false);
   }, []);
   const warehouseAccess = canSection('warehouse');
   const locations = useWarehouseLocations(warehouseAccess);
@@ -186,15 +185,18 @@ function AdminWorkspace() {
     stats: statisticsNavigation,
     finance: financeEntries,
     requests: requestEntries,
-    settings: canSection('settings') ? settingsNavigation : [],
+    settings: canSection('settings') ? settingsEntries(canSection('warehouse') && canAction('warehouseSettings')) : [],
     menu: menuEntries,
     warehouse: warehouseEntries,
     staff: staffEntries,
-  }), [canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries]);
+  }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries]);
   const statsGroup = statisticsGroup(statisticsView);
   const currentRequest = requestEntries.find((entry) => entry.key === requestView) ?? requestEntries[0];
+  // PWA settingsTab: a page that is not available (the warehouse without its permission) falls back to «Общие».
+  const currentSettings = workspaces.settings.find((entry) => entry.key === settingsView) ?? workspaces.settings[0];
+  const currentSettingsView = currentSettings?.key ?? 'general';
   const view = section === 'stats' ? statsGroup.key : section === 'finance' ? financeView
-    : section === 'requests' ? currentRequest?.key : section === 'settings' ? settingsView
+    : section === 'requests' ? currentRequest?.key : section === 'settings' ? currentSettingsView
     : section === 'warehouse' ? currentWarehouse?.key : section === 'staff' ? currentStaff?.key : currentMenu?.key;
   const activeWorkspace = workspaces[section as Group]?.find((entry) => entry.key === view);
   const currentFinanceView = financeEntries.find(({ key }) => key === financeView)?.key ?? financeEntries[0]?.key;
@@ -202,8 +204,8 @@ function AdminWorkspace() {
   const current = sections.find((s) => s.key === section) ?? sections[0];
   React.useEffect(() => {
     const legacyReceipts = route.params?.section === 'receipts';
-    const requestedView = legacyReceipts ? 'receipts' : route.params?.view;
-    const requested = resolveAdminSection(route.params?.section, requestedView);
+    const requested = resolveAdminSection(route.params?.section, route.params?.view);
+    const requestedView = legacyReceipts ? 'receipts' : requested === 'settings' ? resolveSettingsView(route.params?.view) : route.params?.view;
     if (!requested || (requested !== 'profile' && !sections.some((s) => s.key === requested))) return;
     setSection(requested);
     clearWorkspaceTarget();
@@ -356,7 +358,8 @@ function AdminWorkspace() {
     navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
     clearWorkspaceTarget();
     setSection('settings');
-    setSettingsView('general');
+    // PWA CashShiftsPage link: «Оплата и касса» scrolled to the cash shift settings (#cash-shift-settings).
+    setSettingsView('payments');
     setFocusCashShiftSettings(true);
     setCollapsedGroup(null);
   }, [clearWorkspaceTarget, navigation]);
@@ -402,20 +405,20 @@ function AdminWorkspace() {
         onOpenAccountCashFlow={canOpenAccountCashFlow ? openAccountCashFlow : undefined}
         onOpenCashShiftSettings={isOwner && canSection('settings') ? openCashShiftSettings : undefined} /> : null
     ) : section === 'settings' ? (
-      settingsView === 'taxes' && canSection('settings') ? <TaxesScreen /> :
-        <SettingsScreen key={settingsView} view={settingsView} onOpenView={setSettingsView} focusCashShiftSettings={focusCashShiftSettings} />
+      <SettingsScreen key={currentSettingsView} view={currentSettingsView} onOpenView={setSettingsView}
+        focusCashShifts={focusCashShiftSettings} />
     ) : null
   // selectStatistics only reads state that is already a dependency.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [menuScreenView, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
-    statsGroup, currentFinanceView, currentRequest?.key, settingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
+    statsGroup, currentFinanceView, currentRequest?.key, currentSettingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
     initialPurchaseId, warehouseEditor, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
     openCashShiftSettings, focusCashShiftSettings]);
 
   // PWA currentViewLabel: the open workspace names the page.
   const viewLabel = section === 'stats' ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
     : section === 'tables' ? tablesView !== 'list' ? 'Редактор столов' : undefined
-    : section === 'settings' ? settingsView === 'general' ? 'Общие настройки' : activeWorkspace?.label
+    : section === 'settings' ? currentSettings?.title ?? currentSettings?.label
     : activeWorkspace?.label;
   const pageTitle = section === 'profile' ? 'Личный кабинет' : current ? viewLabel ?? current.label : '';
   const actions = <WorkspaceActionsSlot style={inlineActions ? styles.headerActions : styles.headerActionsRow} />;

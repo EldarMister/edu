@@ -2,17 +2,17 @@ import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { FastPressable } from '@/components/FastPressable';
 import { Select } from '@/components/Select';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
-import { Button, Card, Toggle } from '@/components/ui';
+import { Button, Toggle } from '@/components/ui';
 import { CashOperationForm, CashShiftForm } from '@/features/finance/CashShifts';
 import { cashShiftKey, useCashHandover, useCashHandoverWrites } from '@/features/finance/api';
 import { financeDay } from '@/features/finance/format';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api, apiError } from '@/lib/api';
 import { useCashCollectionAccounts } from '@/services/api/settings';
+import { SettingsHint, SettingsRow, SettingsSection, settingsStyles } from '@/features/settings/SettingsLayout';
 import { useAuth } from '@/store/auth';
 import { colors, fontSize, spacing } from '@/theme';
 import { money } from '@/utils/format';
@@ -30,7 +30,7 @@ export function useCashShift(enabled = true) {
   });
 }
 
-/** PWA CashShiftSettings: кассовые смены, закрытие заказов и счёт для инкассации (владелец). */
+/** PWA CashShiftSettings: «Кассовые смены» — кассовые смены, закрытие заказов и счёт для инкассации (владелец). */
 export function CashShiftSettings({ collectionAccountId, onCollectionAccountChange, disabled = false }: {
   collectionAccountId?: string;
   onCollectionAccountChange?: (accountId: string) => void;
@@ -50,32 +50,26 @@ export function CashShiftSettings({ collectionAccountId, onCollectionAccountChan
     { value: '', label: safe ? `По умолчанию: ${safe.name}` : 'Сейф по умолчанию', translate: !safe },
     ...(accounts.data ?? []).map(({ id, name }) => ({ value: id, label: name, translate: false })),
   ];
-  return <Card style={styles.card}>
-    <View style={styles.settingRow}>
-      <Text style={styles.settingTitle} translate>Использовать кассовые смены</Text>
+  return <SettingsSection title="Кассовые смены">
+    <SettingsRow label="Использовать кассовые смены" toggle
+      hint="При включении для оплаты нужна открытая кассовая смена. Кассир считает наличные в начале и в конце смены. Сохраняется сразу.">
       <Toggle accessibilityLabel="Использовать кассовые смены" checked={query.data?.enabled ?? false}
         disabled={!query.data || change.isPending || disabled} onChange={(enabled) => change.mutate({ enabled })} />
-    </View>
-    <Text style={styles.hint} translate>При включении для оплаты нужна открытая кассовая смена. Кассир считает наличные в начале и в конце смены.</Text>
-    {query.data?.enabled ? <View style={[styles.settingRow, styles.divided]}>
-      <Text style={[styles.text, { flex: 1 }]} translate>Требовать закрытия всех заказов перед закрытием кассовой смены</Text>
+    </SettingsRow>
+    {query.data?.enabled ? <SettingsRow label="Требовать закрытия всех заказов перед закрытием кассовой смены" toggle>
       <Toggle accessibilityLabel="Требовать закрытия всех заказов" checked={query.data.requireClosedOrders ?? false}
         disabled={change.isPending || disabled} onChange={(requireClosedOrders) => change.mutate({ requireClosedOrders })} />
-    </View> : null}
-    {onCollectionAccountChange ? <View style={[styles.group, styles.divided]}>
-      <Text style={styles.text} translate>Счёт для инкассации</Text>
-      <Select title="Счёт для инкассации" value={collectionAccountId ?? ''} options={collectionOptions}
+    </SettingsRow> : null}
+    {onCollectionAccountChange ? <SettingsRow label="Счёт для инкассации"
+      hint="На этот счёт поступают наличные при инкассации. Счёт фиксируется при открытии смены.">
+      <Select title="Счёт для инкассации" value={collectionAccountId ?? ''} options={collectionOptions} style={settingsStyles.select}
         disabled={!accounts.isSuccess || change.isPending || disabled} onChange={onCollectionAccountChange} />
-      <Text style={styles.small} translate>На этот счёт поступают наличные при инкассации. Счёт фиксируется при открытии смены.</Text>
-      {accounts.isError ? <View style={styles.retry}>
-        <Text accessibilityRole="alert" style={styles.errorSmall} translate>Не удалось загрузить счета.</Text>
-        <FastPressable accessibilityRole="button" onPress={() => void accounts.refetch()}>
-          <Text style={[styles.errorSmall, styles.underline]} translate>Повторить</Text>
-        </FastPressable>
-      </View> : null}
-    </View> : null}
-    {(change.error || query.error) && <Text accessibilityRole="alert" style={styles.error}>{apiError(change.error ?? query.error)}</Text>}
-  </Card>;
+      {accounts.isError ? <SettingsHint tone="danger" alert>
+        {'Не удалось загрузить счета.'} <Text accessibilityRole="button" style={styles.retryLink} onPress={() => void accounts.refetch()} translate>Повторить</Text>
+      </SettingsHint> : null}
+    </SettingsRow> : null}
+    {change.error || query.error ? <SettingsHint tone="danger" alert>{apiError(change.error ?? query.error)}</SettingsHint> : null}
+  </SettingsSection>;
 }
 
 /** Owner setting: waiters' cash reaches the register only after the handover is confirmed (Финансы → Сдача наличных). */
@@ -85,15 +79,14 @@ export function CashHandoverSetting({ disabled = false }: { disabled?: boolean }
   const { setEnabled } = useCashHandoverWrites();
   const enabled = report.data?.enabled ?? false;
   if (isAxiosError(report.error) && report.error.response?.status === 404) return null;
-  return <Card style={styles.card}>
-    <View style={styles.settingRow}>
-      <Text style={styles.settingTitle} translate>Принимать наличные от официантов вручную</Text>
+  return <SettingsSection title="Наличные официантов">
+    <SettingsRow label="Принимать наличные от официантов вручную" toggle
+      hint="При включённом режиме наличные по новым чекам официантов поступают в кассу после подтверждения сдачи в «Финансы → Сдача наличных». Сохраняется сразу.">
       <Toggle accessibilityLabel="Принимать наличные от официантов вручную" checked={enabled}
         disabled={!report.data?.canConfigure || setEnabled.isPending || disabled} onChange={(value) => setEnabled.mutate(value)} />
-    </View>
-    <Text style={styles.hint} translate>При включённом режиме наличные по новым чекам официантов поступают в кассу после подтверждения сдачи в «Финансы → Сдача наличных».</Text>
-    {(setEnabled.error || report.error) && <Text accessibilityRole="alert" style={styles.error}>{apiError(setEnabled.error ?? report.error)}</Text>}
-  </Card>;
+    </SettingsRow>
+    {setEnabled.error || report.error ? <SettingsHint tone="danger" alert>{apiError(setEnabled.error ?? report.error)}</SettingsHint> : null}
+  </SettingsSection>;
 }
 
 export type CashShiftEditor = 'open' | 'close' | 'operation';
@@ -147,23 +140,13 @@ export function CashShiftBanner({ promptOnEntry = false, editor: controlledEdito
 }
 
 const styles = StyleSheet.create({
-  card: { gap: spacing.sm, padding: 20 },
-  settingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  settingTitle: { flex: 1, fontWeight: '600', color: colors.textPrimary, fontSize: fontSize.base },
   hint: { color: colors.textSecondary, fontSize: fontSize.sm, lineHeight: 19 },
-  text: { color: colors.textPrimary, fontSize: fontSize.sm },
-  small: { color: colors.textMuted, fontSize: fontSize.xs, lineHeight: 17 },
   strong: { fontWeight: '700', color: colors.textPrimary },
-  divided: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
-  group: { gap: 6 },
-  retry: { flexDirection: 'row', gap: 4, flexWrap: 'wrap' },
-  errorSmall: { color: colors.danger, fontSize: fontSize.xs },
-  underline: { textDecorationLine: 'underline' },
+  retryLink: { color: colors.primary },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   banner: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap',
     gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, backgroundColor: colors.card,
   },
-  error: { color: colors.danger, fontSize: 13 },
 });
