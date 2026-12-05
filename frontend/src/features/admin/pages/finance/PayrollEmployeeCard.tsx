@@ -4,6 +4,7 @@ import { EditorPage } from '../warehouse/EditorPage';
 import type { EditorRoute } from '../warehouse/workspace-route';
 import { usePayroll, type FinanceAccount, type PayrollPeriod, type PayrollReport, type PayrollStaffRow } from './api';
 import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { Spinner } from '@/components/Spinner';
 import { FinanceTable } from './CashShiftsPage';
 import { AccrualForm, PayoutForm } from './FinanceForms';
@@ -21,6 +22,7 @@ export function PayrollEmployeeCard({ employee, month, range, entries, accounts,
   range?: { from: string; to: string };
   canAccrue: boolean; canPay: boolean; onClose: () => void; openEditor: (editor: EditorRoute) => void;
 }) {
+  const t = useT();
   const [action, setAction] = useState('');
   const [showEvidence, setShowEvidence] = useState(false);
   const payable = entries.filter((entry) => !entry.voidedAt && entry.amount > entry.paidAmount);
@@ -46,7 +48,7 @@ export function PayrollEmployeeCard({ employee, month, range, entries, accounts,
           ? 'Доступен только просмотр расчёта и истории выплат.' : employee.available > 0
           ? `К начислению по расчёту: ${financeMoney(employee.available)}. Проверьте расшифровку и подтвердите сумму перед выплатой.`
           : employee.due > 0 ? 'Зарплата начислена. Выберите счёт и укажите сумму полной или частичной выплаты.'
-            : employee.accrued > 0 ? 'Зарплата за этот месяц выплачена.' : 'Начислений пока нет. Расчёт появится после закрытия рабочих смен; сумму также можно начислить вручную.'}</p>
+            : employee.accrued > 0 ? 'Зарплата за этот месяц выплачена.' : t('Начислений пока нет. Проверьте ставки сотрудника за выбранный месяц или начислите сумму вручную.')}</p>
         {primaryAccrual ? <button type="button" className="btn-primary btn-md" onClick={() => setAction('calculated')}>Начислить {financeMoney(employee.available)}</button>
           : canPay && payable.length > 0 ? <button type="button" className="btn-primary btn-md" onClick={() => setAction('pay')}>Выплатить зарплату</button> : null}
         {primaryAccrual && canPay && payable.length > 0 && <button type="button" className="text-primary text-sm" onClick={() => setAction('pay')}>Выплатить уже начисленное</button>}
@@ -56,7 +58,9 @@ export function PayrollEmployeeCard({ employee, month, range, entries, accounts,
         <PayrollTable headers={['Основание', 'За период', 'Сумма']} amounts={[1, 2]} rows={[
           { key: 'hours', cells: ['За часы', employee.hours == null ? '—' : number.format(employee.hours) + ' ч', financeMoney(employee.hourlyPay)] },
           { key: 'shifts', cells: ['За смены', employee.shifts == null ? '—' : number.format(employee.shifts) + ' смен', financeMoney(employee.shiftPay)] },
-          { key: 'month', cells: ['Месячная ставка', employee.days == null ? '—' : number.format(employee.days) + ' раб. дней', financeMoney(employee.monthlyPay)] },
+          { key: 'month', cells: ['Месячная ставка', employee.rateIntervals.some((interval) => interval.monthlyDays != null)
+            ? number.format(employee.rateIntervals.reduce((sum, interval) => sum + (interval.monthlyDays ?? 0), 0)) + ' ' + t('календ. дн.') : '—',
+          financeMoney(employee.monthlyPay)] },
           { key: 'personal', cells: ['Личные продажи', financeMoney(employee.personalSales), financeMoney(employee.personalCommission)] },
           { key: 'shared', cells: ['Продажи за рабочую смену', financeMoney(employee.shiftSales), financeMoney(employee.shiftCommission)] },
         ]} />
@@ -82,6 +86,7 @@ export function PayrollEmployeeCard({ employee, month, range, entries, accounts,
 }
 
 function PayrollEvidence({ userId, period }: { userId: string; period: PayrollPeriod }) {
+  const t = useT();
   const query = usePayroll(period, true, userId);
   const employee = query.data?.staff[0];
   if (query.isPending) return <div className="p-4"><Spinner /></div>;
@@ -121,7 +126,7 @@ function PayrollEvidence({ userId, period }: { userId: string; period: PayrollPe
     <ul className="space-y-1 text-xs text-text-muted">
       <li>Личный процент получает сотрудник, открывший чек. Для старого чека без автора используется назначенный сотрудник.</li>
       <li>Сменный процент получает каждый сотрудник со своей ставкой, если чек оплачен в пределах его закрытой рабочей смены.</li>
-      <li>База процента — итог оплаченного чека со скидками и налогами, указанными в чеке, за вычетом возвратов. Месячная ставка рассчитывается за отработанные дни.</li>
+      <li>Комиссия начисляется с оплаченных товаров и блюд с учётом скидок и возвратов. Доставка и обслуживание в базу комиссии не входят. {t('Месячная ставка делится на число дней месяца и умножается на календарные дни её действия у сотрудника в выбранном периоде.')}</li>
     </ul>
   </div>;
 }

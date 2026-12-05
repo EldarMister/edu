@@ -28,6 +28,16 @@ const bishkekTime = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Bishkek',
 export const financeMoney = (value: number | null | undefined) => value == null ? '—' : formatter.format(value) + ' с';
 export const financeDateTime = (value: string | null | undefined) => value ? dateFormatter.format(new Date(value)) : '—';
 export const financeDay = (date: Date = new Date()) => bishkekDate.format(date);
+export function payrollCalendarPeriod(selected: string, range: { from: string; to: string } | undefined, today: string) {
+  const current = today.slice(0, 7);
+  const rangeMonth = range?.from.slice(0, 7);
+  const target = rangeMonth && rangeMonth === range?.to.slice(0, 7) ? rangeMonth : selected;
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(target) && target <= current ? target : current;
+  if (range) return { month, ...range };
+  const end = new Date(month + '-01T00:00:00Z');
+  end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  return { month, from: month + '-01', to: end.toISOString().slice(0, 10) };
+}
 export function financeLocalTime(date = new Date()) {
   return bishkekDate.format(date) + 'T' + bishkekTime.format(date);
 }

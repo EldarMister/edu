@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 const { PrismaClient } = require('@prisma/client');
 const { syncEmployeeSalary } = require('../src/finance/employee-salary.ts');
-const { currentPayrollMonth, payrollReport } = require('../src/finance/payroll.ts');
+const { currentPayrollMonth, payrollPeriodReport, payrollReport } = require('../src/finance/payroll.ts');
 const { FinanceService } = require('../src/finance/finance.service.ts');
 
 const databaseUrl = process.env.ORDER_FEATURE_TEST_DATABASE_URL;
@@ -86,6 +86,53 @@ test('PostgreSQL: salary history survives reassignment and deletion, final settl
     assert.ok(personal.rateIntervals.some((rate) => rate.from === currentMonth + '-04' && !rate.personal && rate.rates.hourly === 250));
   } finally {
     await db.financeEntry.deleteMany({ where: { cafeId } });
+    await db.waiterShift.deleteMany({ where: { cafeId } });
+    await db.user.deleteMany({ where: { cafeId } });
+    await db.cafe.delete({ where: { id: cafeId } });
+    await db.$disconnect();
+  }
+});
+
+test('PostgreSQL: monthly salary covers eligible calendar dates without a shift or a payment', {
+  skip: !databaseUrl,
+}, async () => {
+  const db = new PrismaClient({ datasourceUrl: databaseUrl });
+  const cafe = await db.cafe.create({ data: { name: 'Calendar salary ' + randomUUID() } });
+  const cafeId = cafe.id;
+  try {
+    const worker = await db.user.create({ data: {
+      cafeId, name: 'EDU QA · Расчёт', role: 'WAITER', phone: randomUUID(), passwordHash: 'fixture',
+      createdAt: new Date('2026-12-05T22:00:00+06:00'),
+    } });
+    const userId = worker.id;
+    await db.employeeSalaryRate.create({ data: {
+      cafeId, userId, effectiveDay: '2026-12-01', positionName: 'EDU QA', monthly: 3100,
+    } });
+    const row = async (from, to) => (await payrollPeriodReport(db, cafeId, from, to, userId)).staff[0];
+    assert.equal((await row('2026-12-04', '2026-12-04')).monthlyPay, 0);
+    const today = await row('2026-12-05', '2026-12-05');
+    assert.deepEqual([today.shifts, today.hours, today.monthlyPay, today.accrued, today.paid], [0, 0, 100, 0, 0]);
+    assert.equal((await row('2026-12-01', '2026-12-31')).monthlyPay, 2700);
+    await db.employeeSalaryOverride.createMany({ data: [
+      { cafeId, userId, effectiveDay: '2026-12-08', usePosition: false, monthly: 6200 },
+      { cafeId, userId, effectiveDay: '2026-12-10', usePosition: true },
+    ] });
+    for (const hour of ['09', '12']) await db.waiterShift.create({ data: {
+      cafeId, waiterId: userId, status: 'closed',
+      startedAt: new Date('2026-12-08T' + hour + ':00:00+06:00'),
+      endedAt: new Date('2026-12-08T' + hour + ':30:00+06:00'),
+    } });
+    const dayWithTwoShifts = await row('2026-12-08', '2026-12-08');
+    assert.deepEqual([dayWithTwoShifts.shifts, dayWithTwoShifts.days, dayWithTwoShifts.monthlyPay], [2, 1, 200]);
+    await db.user.update({ where: { id: userId }, data: { isActive: false, deletedAt: new Date('2026-12-11T01:00:00+06:00') } });
+    const archived = await row('2026-12-01', '2026-12-31');
+    assert.equal(archived.monthlyPay, 900);
+    assert.equal(archived.rateIntervals.reduce((days, interval) => days + interval.monthlyDays, 0), 7);
+    assert.equal(archived.paid, 0);
+    assert.equal(await row('2026-12-12', '2026-12-31'), undefined);
+    assert.equal(await db.salaryAccrual.count({ where: { cafeId } }), 0);
+    assert.equal(await db.financeEntry.count({ where: { cafeId } }), 0);
+  } finally {
     await db.waiterShift.deleteMany({ where: { cafeId } });
     await db.user.deleteMany({ where: { cafeId } });
     await db.cafe.delete({ where: { id: cafeId } });

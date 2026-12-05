@@ -28,13 +28,14 @@ function asDate(day: string) {
   return new Date(`${day}T00:00:00Z`);
 }
 
-function rangeCaption(from?: string, to?: string) {
-  if (!from || !to) return 'Выбрать период';
+function rangeCaption(from: string, to: string, today: Date) {
   const start = asDate(from);
   const end = asDate(to);
   if (!Number.isFinite(+start) || !Number.isFinite(+end)) return 'Выбрать период';
-  const formatter = start.getUTCFullYear() === end.getUTCFullYear() ? shortDay : fullDay;
-  return from === to ? formatter.format(start) : formatter.format(start) + ' — ' + formatter.format(end);
+  const sameYear = start.getUTCFullYear() === end.getUTCFullYear();
+  const endFormat = sameYear && end.getUTCFullYear() === today.getUTCFullYear() ? shortDay : fullDay;
+  if (from === to) return endFormat.format(end);
+  return (sameYear ? shortDay : fullDay).format(start) + ' — ' + endFormat.format(end);
 }
 
 interface Props {
@@ -62,7 +63,7 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
   const todayKey = today.toISOString().slice(0, 10);
   const { dateFrom, dateTo } = range;
   const label = preset === 'all' ? allCaption
-    : dateFrom && dateTo ? rangeCaption(dateFrom, dateTo) : presets.find(({ value }) => value === preset)?.label ?? 'Выбрать период';
+    : dateFrom && dateTo ? rangeCaption(dateFrom, dateTo, today) : presets.find(({ value }) => value === preset)?.label ?? 'Выбрать период';
   const yearNumber = month.getUTCFullYear();
   const monthIndex = month.getUTCMonth();
   const atCurrentMonth = yearNumber === today.getUTCFullYear() && monthIndex === today.getUTCMonth();

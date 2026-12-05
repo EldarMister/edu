@@ -26,8 +26,8 @@ import { ProfitLossPage } from './ProfitLossPage';
 import { RowActionMenu } from '../../components/RowActionMenu';
 import { CategoryDirectory } from './CategoryDirectory';
 import { TransactionCell } from './TransactionCell';
-import { categoryAccepts, categoryOptions } from './category-options';
-import { entryLabels, financeDateTime, financeDay, financeMoney } from './finance-format';
+import { categoryAccepts, categoryAncestors, categoryOptions } from './category-options';
+import { entryCategoryLabel, entryLabel, entryLabels, financeDateTime, financeDay, financeLocalTime, financeMoney, payrollCalendarPeriod } from './finance-format';
 import type { FinanceView } from './navigation';
 import { PayrollRegister } from './PayrollRegister';
 import { SalaryAccrualCard } from './SalaryAccrualCard';
@@ -60,7 +60,9 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
     ...transactionFilterDefaults, payrollPosition: '',
     payrollMonth: today.slice(0, 7), payrollFrom: '', payrollTo: '', payrollEmployee: '',
   });
-  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(payrollMonth) && payrollMonth <= today.slice(0, 7) ? payrollMonth : today.slice(0, 7);
+  const payrollRange = payrollFrom && payrollTo && payrollFrom <= payrollTo ? { from: payrollFrom, to: payrollTo } : undefined;
+  const payrollPeriod = payrollCalendarPeriod(payrollMonth, payrollRange, today);
+  const { month } = payrollPeriod;
   const transactionPeriod = useListPeriod('financeTransaction', 'all');
   const { editTransaction } = useFinanceWrites();
   const [ascending, setAscending] = useState(view !== 'transactions');
@@ -75,7 +77,6 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
     month: view === 'payroll' ? month : undefined,
     accountIds: view === 'cashFlow' ? scope || undefined : undefined,
   }, rangeValid);
-  const payrollRange = payrollFrom && payrollTo && payrollFrom <= payrollTo ? { from: payrollFrom, to: payrollTo } : undefined;
   const salary = usePayroll(payrollRange ?? month, view === 'payroll');
   const queryClient = useQueryClient();
   const refreshPayroll = () => {
@@ -245,7 +246,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
   }
 
   if (view === 'payroll') return <PayrollRegister report={salary} month={month} range={payrollRange}
-    periodPicker={<FinancePeriod from={payrollFrom || month + '-01'} to={payrollTo || today}
+    periodPicker={<FinancePeriod from={payrollPeriod.from} to={payrollPeriod.to}
       onApply={({ from, to }) => setFilters({ payrollFrom: from, payrollTo: to, payrollEmployee: '' })} />}
     changeMonth={(value) => setFilters({ payrollMonth: value, payrollFrom: '', payrollTo: '', payrollEmployee: '' })}
     search={search} changeSearch={setSearch} position={payrollPosition}

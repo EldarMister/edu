@@ -24,18 +24,13 @@ test('payroll clips work at Bishkek month boundaries, consolidates occupied time
     { hourly: 100, perShift: 50, monthly: 3000, personalPercent: 5, shiftPercent: 2 },
     work, month.days, new Prisma.Decimal(1500), new Prisma.Decimal(3000),
   );
-  assert.equal(salary.toFixed(2), '1085.00');
+  assert.equal(salary.toFixed(2), '3885.00');
 });
 
-test('monthly rate follows Poster: rate / days in each month × days worked in it', () => {
-  // Poster knowledge base example: 1000 a month, worked 15 Feb – 4 Mar → 1000/28×14 + 1000/31×4 = 629.03.
-  const shifts = [];
-  for (let day = Date.parse('2026-02-15T00:00:00+06:00'); day <= Date.parse('2026-03-04T00:00:00+06:00'); day += 86_400_000) {
-    shifts.push({ startedAt: new Date(day + 10 * 3_600_000), endedAt: new Date(day + 18 * 3_600_000) });
-  }
+test('monthly salary follows the calendar even with no recorded shifts', () => {
   const rates = { hourly: 0, perShift: 0, monthly: 1000, personalPercent: 0, shiftPercent: 0 };
-  const parts = payrollPeriods('2026-02-01', '2026-03-31').map(({ window }) =>
-    calculatePayroll(rates, payrollWorkTime(shifts, window), window.days, new Prisma.Decimal(0), new Prisma.Decimal(0)));
+  const parts = payrollPeriods('2026-02-15', '2026-03-04').map(({ window }) =>
+    calculatePayroll(rates, payrollWorkTime([], window), window.days, new Prisma.Decimal(0), new Prisma.Decimal(0)));
   assert.deepEqual(parts.map((part) => part.toFixed(2)), ['500.00', '129.03']);
   assert.equal(parts.reduce((sum, part) => sum.add(part)).toFixed(2), '629.03');
 });
@@ -219,10 +214,10 @@ test('payroll applies rates at local midnight and attributes overlapping sales a
   const { staff: [opener, receiver] } = await payrollReport(db, 'cafe', '2026-11', undefined, undefined, true);
   assert.equal(opener.hourlyPay, 600);
   assert.equal(opener.shiftPay, 10);
-  assert.equal(opener.monthlyPay, 300);
+  assert.equal(opener.monthlyPay, 4600);
   assert.equal(opener.personalCommission, 11.8);
   assert.equal(opener.shiftCommission, 23.1);
-  assert.equal(opener.estimate, 944.9);
+  assert.equal(opener.estimate, 5244.9);
   assert.equal(opener.rateIntervals[0].sales.find((sale) => sale.kind === 'personalPercent' && sale.categoryId === 'food').base, 45);
   assert.equal(receiver.personalSales, 0);
   assert.equal(receiver.shiftSales, 181);
@@ -275,4 +270,22 @@ test('closing a shift still succeeds when its earnings cannot be estimated', asy
   assert.equal(await service.earnings('waiter', closed), null);
   assert.equal(await service.earnings('waiter', { ...closed, cafeId: null }), null);
   assert.equal(await new WaiterShiftsService(shiftEarningsDb({ orders: shiftOrders, rate: { hourly: 100 } }), {}).earnings('waiter', closed), '400.00');
+});
+
+test('a partial item return reduces legacy service and merchandise separately in payroll', () => {
+  const { payrollSale, salesCommission } = require('../src/finance/payroll-sales.ts');
+  const order = { id: 'order', orderNumber: '1', closedAt: new Date(), finalAmount: 295,
+    serviceChargeAmount: 25, deliveryFee: 20, refundedAmount: 110,
+    items: [
+      { id: 'food', finalPrice: 200, quantity: 2, refundedQuantity: 1, payrollCategoryId: 'kitchen' },
+      { id: 'drink', finalPrice: 50, quantity: 1, refundedQuantity: 0, payrollCategoryId: 'bar' },
+    ], refunds: [{ items: [{ itemId: 'food', amount: '110.00' }] }] };
+  const sale = payrollSale(order);
+  assert.equal(sale.amount.toNumber(), 150);
+  assert.deepEqual([...sale.categories].map(([key, value]) => [key, value.toNumber()]), [['kitchen', 100], ['bar', 50]]);
+  const rates = new Map([['bar', { personalPercent: 20 }]]);
+  assert.deepEqual(salesCommission(sale, 'personalPercent', 10, rates).map(row => row.amount.toNumber()), [10, 10]);
+  const returned = { ...order, refundedAmount: 275, items: order.items.map(item => ({ ...item, refundedQuantity: item.quantity })) };
+  assert.equal(payrollSale(returned).amount.toNumber(), 0);
+  assert.equal(payrollSale({ ...returned, refundedAmount: 295 }).amount.toNumber(), 0);
 });

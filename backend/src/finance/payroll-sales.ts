@@ -1,5 +1,5 @@
 import { OrderItemStatus, OrderRefundStatus, Prisma } from '@prisma/client';
-import { allocateCents, allocateOrderItemCents, amountWithoutDelivery, netOrderAmount } from '../orders/order-net';
+import { allocateCents, allocateOrderItemCents, amountWithoutDelivery, netItemAmount, netOrderAmount, netProductLineCents } from '../orders/order-net';
 
 export type CategoryCommission = { categoryId: string; personalPercent?: number; shiftPercent?: number };
 export type CommissionKind = 'personalPercent' | 'shiftPercent';
@@ -10,7 +10,7 @@ export const payrollOrderSelect = {
   items: {
     where: { status: { notIn: [OrderItemStatus.cancelled, OrderItemStatus.rejected] } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { id: true, finalPrice: true, quantity: true, payrollCategoryId: true },
+    select: { id: true, finalPrice: true, quantity: true, refundedQuantity: true, payrollCategoryId: true },
   },
   refunds: {
     where: { status: OrderRefundStatus.approved },
@@ -34,35 +34,51 @@ export function categoryCommissions(value?: Prisma.JsonValue | Prisma.InputJsonA
   });
 }
 
-export function payrollSale(order: Prisma.OrderGetPayload<{ select: typeof payrollOrderSelect }>) {
-  // Like Poster's «% от личных продаж»: commission is on what was sold, not on the delivery fee or service charge.
-  const fees = new Prisma.Decimal(order.deliveryFee ?? 0).add(order.serviceChargeAmount ?? 0);
-  const amount = Prisma.Decimal.max(zero, netOrderAmount(order).sub(fees));
-  const categories = new Map<string | null, Prisma.Decimal>();
-  const items = order.items ?? [];
-  if (amount.gt(0) && items.length && items.some((item) => item.payrollCategoryId)) {
-    const netCents = amount.mul(100).toNumber();
-    const originalCents = allocateOrderItemCents(amountWithoutDelivery(order), items);
-    const itemRefunds = new Map<string, number>();
-    for (const refund of order.refunds ?? []) {
-      if (!Array.isArray(refund.items)) continue;
-      for (const line of refund.items) {
-        if (!line || typeof line !== 'object' || Array.isArray(line)) continue;
-        if (typeof line.itemId !== 'string' || (typeof line.amount !== 'string' && typeof line.amount !== 'number')) continue;
-        itemRefunds.set(line.itemId, (itemRefunds.get(line.itemId) ?? 0) + new Prisma.Decimal(line.amount).mul(100).round().toNumber());
-      }
+// Historical returns can contain cash amounts without matching per-item quantities.
+function remainingByRefundRecord(
+  order: Prisma.OrderGetPayload<{ select: typeof payrollOrderSelect }>, originalCents: number[], netCents: number,
+) {
+  const items = order.items;
+  const itemRefunds = new Map<string, number>();
+  for (const refund of order.refunds ?? []) {
+    if (!Array.isArray(refund.items)) continue;
+    for (const line of refund.items) {
+      if (!line || typeof line !== 'object' || Array.isArray(line)) continue;
+      if (typeof line.itemId !== 'string' || (typeof line.amount !== 'string' && typeof line.amount !== 'number')) continue;
+      itemRefunds.set(line.itemId, (itemRefunds.get(line.itemId) ?? 0) + new Prisma.Decimal(line.amount).mul(100).round().toNumber());
     }
-    const remaining = items.map((item, index) => Math.max(0, originalCents[index] - (itemRefunds.get(item.id) ?? 0)));
-    const remainingTotal = remaining.reduce((sum, item) => sum + item, 0);
-    const values = remainingTotal === netCents ? remaining : allocateCents(netCents, remainingTotal ? remaining : originalCents);
+  }
+  const remaining = items.map((item, index) => Math.max(0, originalCents[index] - (itemRefunds.get(item.id) ?? 0)));
+  const remainingTotal = remaining.reduce((sum, item) => sum + item, 0);
+  return remainingTotal === netCents ? remaining : allocateCents(netCents, remainingTotal ? remaining : originalCents);
+}
+
+export function payrollSale(order: Prisma.OrderGetPayload<{ select: typeof payrollOrderSelect }>) {
+  const items = order.items ?? [];
+  const paid = Prisma.Decimal.max(0, netOrderAmount(order).sub(order.deliveryFee ?? 0));
+  const service = new Prisma.Decimal(order.serviceChargeAmount ?? 0);
+  let amount = Prisma.Decimal.max(0, paid.sub(service));
+  const categories = new Map<string | null, Prisma.Decimal>();
+  if (items.length) {
+    const original = allocateOrderItemCents(amountWithoutDelivery(order), items);
+    const retained = items.map((item, index) =>
+      netItemAmount(item, new Prisma.Decimal(original[index]).div(100)).mul(100).toNumber());
+    const retainedCents = retained.reduce((sum, cents) => sum + cents, 0);
+    let values: number[];
+    if (paid.mul(100).eq(retainedCents)) {
+      values = service.isZero() ? retained : netProductLineCents(order, items);
+      amount = new Prisma.Decimal(values.reduce((sum, value) => sum + value, 0)).div(100);
+    } else {
+      values = remainingByRefundRecord(order, original, amount.mul(100).toNumber());
+    }
     for (const [index, item] of items.entries()) {
-      const category = item.payrollCategoryId;
+      const category = item.payrollCategoryId ?? null;
       categories.set(category, (categories.get(category) ?? zero).add(new Prisma.Decimal(values[index]).div(100)));
     }
-    const distributed = [...categories.values()].reduce((sum, value) => sum.add(value), zero);
-    if (!distributed.eq(amount)) categories.set(null, (categories.get(null) ?? zero).add(amount.sub(distributed)));
-  } else {
-    categories.set(null, amount);
+  }
+  const distributed = [...categories.values()].reduce((sum, value) => sum.add(value), zero);
+  if (!categories.size || !distributed.eq(amount)) {
+    categories.set(null, (categories.get(null) ?? zero).add(amount.sub(distributed)));
   }
   return {
     id: order.id, number: order.orderNumber, at: order.closedAt!.getTime(),
