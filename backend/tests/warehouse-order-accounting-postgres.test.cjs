@@ -48,6 +48,44 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
       const dish = (name, extra = {}) => db.dish.create({ data: { name, categoryId: category.id, price: 300, ...extra } });
       const balance = async (id, warehouseId) => Number(warehouseId && warehouseId !== main.id ? (await db.warehouseStock.findUniqueOrThrow({ where: { warehouseId_ingredientId: { warehouseId, ingredientId: id } } })).stock : (await db.ingredient.findUniqueOrThrow({ where: { id } })).stock);
 
+      await t.test('shared raw stock in nested preparations posts exactly the demand for the sold line', async () => {
+        const concentrate = await ingredients.create({ name: 'Концентрат по упаковкам', unit: 'pcs', stock: 1, avgCost: 10000 });
+        const preparationRecipe = (packs) => ({ outputQuantity: 2, outputUnit: 'kg', mode: 'virtual',
+          items: [{ ingredientId: concentrate.id, quantity: packs, unit: 'pcs' }] });
+        const left = await preparation.saveCard({ ...preparationRecipe(1), name: 'Основа А', unit: 'kg' });
+        const right = await preparation.saveCard({ ...preparationRecipe(1), name: 'Основа Б', unit: 'kg' });
+        const menu = await dish('Две основы');
+        const items = [left, right].map((basis) => ({ ingredientId: basis.id, amount: 9, unit: 'g' }));
+        await recipes.saveDraft(menu.id, { expectedVersion: 1, items });
+        const inspectSale = async () => {
+          const preview = await recipes.preview({ dishId: menu.id, items, batchPortions: 3 });
+          const document = await new WarehouseDocumentsService(db).writeoffPreview({ warehouseId: main.id,
+            sourceLines: [{ kind: 'dish', sourceId: menu.id, sourceLineId: 'three-portions', quantity: 3 }] });
+          const ticket = await order([{ dishId: menu.id, quantity: 3 }]);
+          const movement = await db.stockMovement.findFirstOrThrow({ where: { sourceId: ticket.id, ingredientId: concentrate.id, type: 'sale' } });
+          return { ticket, values: [preview.foodCost, preview.batch.compositionCost, document.total,
+            Number(movement.change), Number(movement.change.abs().mul(movement.costAtMoment)),
+            movement.recipeSnapshot.parts.reduce((total, part) => total.add(part.amount), new Prisma.Decimal(0)).toNumber()] };
+        };
+        const first = await inspectSale();
+        await preparation.saveRecipe(left.id, preparationRecipe(3));
+        const second = await inspectSale();
+        await orders.cancelOrder(first.ticket.id, owner, 'Отмена после изменения состава');
+        const reversal = await db.stockMovement.findFirstOrThrow({ where: { sourceId: first.ticket.id, type: 'return', ingredientId: concentrate.id } });
+        const actual = [first.values, second.values, Number(reversal.change), await balance(concentrate.id)];
+        assert.deepEqual(actual, [[90, 270, 270, -0.027, 270, 0.027], [180, 540, 540, -0.054, 540, 0.054], 0.027, 0.946]);
+
+        // Each path is below half a stock increment. Only a shared warehouse owes their combined quantity.
+        const tiny = items.map((item) => ({ ...item, amount: 0.3 }));
+        const recipe = await recipes.getByDish(menu.id);
+        const updated = await recipes.saveDraft(menu.id, { expectedVersion: recipe.version, items: tiny });
+        await order([{ dishId: menu.id, quantity: 1 }]);
+        assert.equal(await balance(concentrate.id), 0.945);
+        await recipes.saveDraft(menu.id, { expectedVersion: updated.recipe.version, items: [tiny[0], { ...tiny[1], warehouseId: bar.id }] });
+        const separate = await order([{ dishId: menu.id, quantity: 1 }]);
+        assert.equal(await db.stockMovement.count({ where: { type: 'sale', sourceId: separate.id } }), 0);
+      });
+
       await t.test('three bottled products consume exactly three; duplicate events do not consume again', async () => {
         const cola = await ingredients.create({ name: 'Кола', unit: 'pcs', kind: 'beverage', stock: 10, avgCost: 40 });
         const menu = await dish('Кола бутылка', { prepStation: 'none' });

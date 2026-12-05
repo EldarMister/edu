@@ -172,6 +172,7 @@ export class IngredientStockService {
       recordedSnapshots.set(line.id!, { version: 1, recordedAt: new Date().toISOString(), dishId: parentDish.id,
         recipeVersion: parentDish.recipeVersion, variantId: line.dishVariantId ?? null, excludedIngredientIds: [...exclusions],
         modifierSelections: modifiers as unknown as Prisma.InputJsonValue });
+      const requiredByStock = new Map<string, Prisma.Decimal>();
       const servings: { dish: typeof parentDish; variantId?: string | null; quantity: number; componentId?: string; modifiersOnly?: boolean }[] = [];
       if (parentDish.isSet && !parentDish.stockIngredientId && !parentDish.recipeItems.length) {
         const components = await tx.orderItemSetComponent.findMany({ where: { orderItemId: line.id! } });
@@ -212,15 +213,21 @@ export class IngredientStockService {
         if (row.warehouseId && !warehouse) throw new BadRequestException('Склад рецептуры недоступен');
         const parts = await resolver.expand(row.ingredientId, row.consumed, warehouse ?? null, { exactStockQuantity: !!directId && !row.modifier });
         for (const part of parts) {
-          const change = part.amount.toDecimalPlaces(3).negated();
-          if (change.isZero()) continue;
-          plan.push({ ingredient: part.ingredient, warehouse: part.warehouse, lineId: line.id!, quantity: line.quantity!, cycle: 0, change,
+          // Different preparations can draw from the same stock. Allocate the rounded
+          // total across paths so their snapshots add up to the actual debit.
+          const key = warehouseKey(part.warehouse) + ':' + part.ingredient.id;
+          const before = requiredByStock.get(key) ?? new Prisma.Decimal(0);
+          const after = before.add(part.amount);
+          requiredByStock.set(key, after);
+          const posted = after.toDecimalPlaces(3).sub(before.toDecimalPlaces(3));
+          if (posted.isZero()) continue;
+          plan.push({ ingredient: part.ingredient, warehouse: part.warehouse, lineId: line.id!, quantity: line.quantity!, cycle: 0, change: posted.negated(),
             comment: (directId ? 'Прямая продажа: ' : 'Списание по техкарте: ') + dish.name + ' × ' + line.quantity,
             snapshot: { dishId: dish.id, dishName: dish.name, recipeVersion: dish.recipeVersion, variantId: serving.variantId ?? null,
               kind: row.modifier ? 'modifier' : directId ? 'direct' : 'recipe', modifier: row.modifier as unknown as Prisma.InputJsonValue ?? null,
               excludedIngredientIds: [...exclusions], componentId: serving.componentId ?? null, path: part.path, preparationRecipes: part.preparations,
               ...('processingStages' in row ? processingSnapshot(row) : {}),
-              amount: part.amount.toString(), warehouseId: part.warehouse?.id ?? null,
+              amount: posted.toString(), warehouseId: part.warehouse?.id ?? null,
               ...(part.roundedFromAmount && { pieceRounding: { rawAmount: part.roundedFromAmount.toString(), portions: line.quantity!, offset: 0 } }) } });
         }
       }
