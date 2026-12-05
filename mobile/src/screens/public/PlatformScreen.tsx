@@ -1,7 +1,7 @@
 import { ActivityIndicator, RefreshControl, ScrollView, View, SafeAreaView } from '@/components/themed';
 import { BrandLogo } from '@/components/BrandLogo';
 import React from 'react';
-import { Platform, StyleSheet, useWindowDimensions, type StyleProp, type TextInput as NativeTextInput, type TextInputProps, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, type StyleProp, type TextInputInstance as NativeTextInput, type TextInputProps, type ViewStyle } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Text, TextInput } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';

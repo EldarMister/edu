@@ -1,7 +1,7 @@
 // Native counterpart of PWA lib/image.ts downscaleToDataUrl and menu-photo-search.ts (Wikimedia Commons covers).
 import { Image } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { API_BASE } from '@/config/env';
 

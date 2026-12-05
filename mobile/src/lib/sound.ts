@@ -1,5 +1,7 @@
-import { Audio } from 'expo-av';
+import { setAudioModeAsync } from 'expo-audio';
 import { Asset } from 'expo-asset';
+import { Platform } from 'react-native';
+import { createSound, type Sound } from './audioPlayer';
 
 export type SoundKind = 'notify' | 'newOrder' | 'payment' | 'accept';
 
@@ -10,19 +12,19 @@ const SOURCES: Record<SoundKind, number> = {
   accept: require('../../assets/sounds/accept.mp3'),
 };
 
-const activeSounds = new Set<Audio.Sound>();
+const activeSounds = new Set<Sound>();
 const loadedAssets: Partial<Record<SoundKind, Asset>> = {};
 let recording = false;
 let modeChange: Promise<void> = Promise.resolve();
 
 export function configureAudioPlayback() {
   // Notification/TTS playback must not disable an in-flight iOS microphone session.
-  modeChange = modeChange.catch(() => undefined).then(() => Audio.setAudioModeAsync({
-    allowsRecordingIOS: recording,
-    playsInSilentModeIOS: true,
-    staysActiveInBackground: true,
-    shouldDuckAndroid: !recording,
-    playThroughEarpieceAndroid: false,
+  modeChange = modeChange.catch(() => undefined).then(() => setAudioModeAsync({
+    allowsRecording: recording,
+    playsInSilentMode: true,
+    shouldPlayInBackground: true,
+    interruptionMode: Platform.OS === 'android' ? (recording ? 'doNotMix' : 'duckOthers') : 'mixWithOthers',
+    shouldRouteThroughEarpiece: false,
   }));
   return modeChange;
 }
@@ -32,12 +34,11 @@ export function configureAudioRecording(active: boolean) {
   return configureAudioPlayback();
 }
 
-function trackPlayback(sound: Audio.Sound, signal?: AbortSignal) {
+function startPlayback(sound: Sound, signal?: AbortSignal) {
   const release = () => {
     activeSounds.delete(sound);
     signal?.removeEventListener('abort', release);
-    sound.setOnPlaybackStatusUpdate(null);
-    void sound.unloadAsync().catch(() => undefined);
+    sound.release();
   };
   if (signal?.aborted) {
     release();
@@ -45,36 +46,25 @@ function trackPlayback(sound: Audio.Sound, signal?: AbortSignal) {
   }
   activeSounds.add(sound);
   signal?.addEventListener('abort', release, { once: true });
-  sound.setOnPlaybackStatusUpdate((status) => {
-    if (!status.isLoaded || status.didJustFinish) release();
-  });
+  try {
+    sound.setStatusListener((status) => {
+      if (status.error || status.didJustFinish) release();
+    });
+    sound.play();
+  } catch (error) {
+    release();
+    throw error;
+  }
   return true;
 }
 
 export async function beep(kind: SoundKind = 'notify', signal?: AbortSignal): Promise<boolean> {
-  let sound: Audio.Sound | null = null;
   try {
     await configureAudioPlayback();
     if (signal?.aborted) return false;
 
-    const created = await Audio.Sound.createAsync(
-      SOURCES[kind],
-      {
-        shouldPlay: true,
-        volume: 1,
-        rate: 1,
-        progressUpdateIntervalMillis: 100,
-      },
-      undefined,
-      true,
-    );
-    sound = created.sound;
-    return trackPlayback(sound, signal);
-  } catch (err) {
-    if (sound) {
-      activeSounds.delete(sound);
-      await sound.unloadAsync().catch(() => undefined);
-    }
+    return startPlayback(await createSound(SOURCES[kind]), signal);
+  } catch {
     if (signal?.aborted) return false;
     try {
       const asset = loadedAssets[kind] ?? Asset.fromModule(SOURCES[kind]);
@@ -82,16 +72,7 @@ export async function beep(kind: SoundKind = 'notify', signal?: AbortSignal): Pr
       loadedAssets[kind] = asset;
       if (signal?.aborted) return false;
 
-      const created = await Audio.Sound.createAsync(
-        { uri: asset.localUri ?? asset.uri },
-        {
-          shouldPlay: true,
-          volume: 1,
-          rate: 1,
-          progressUpdateIntervalMillis: 100,
-        },
-      );
-      return trackPlayback(created.sound, signal);
+      return startPlayback(await createSound({ uri: asset.localUri ?? asset.uri }), signal);
     } catch (fallbackErr) {
       // Звук не должен ломать основной сценарий.
       console.warn('[sound] Не удалось воспроизвести звук:', fallbackErr);

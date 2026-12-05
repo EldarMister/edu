@@ -1,5 +1,5 @@
 import React, { type ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions, type ScrollView, type ViewStyle } from 'react-native';
+import { StyleSheet, useWindowDimensions, type ScrollViewInstance, type ViewStyle } from 'react-native';
 import { RefreshControl, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { SheetScrollView } from '@/components/BottomSheet';
@@ -64,7 +64,7 @@ export function WaiterTablesGrid({
     if (next) setHallId(next);
   };
   // The hall row scrolls when there are many halls; a hall chosen by a swipe is brought into view.
-  const hallScroll = React.useRef<ScrollView>(null);
+  const hallScroll = React.useRef<ScrollViewInstance>(null);
   const hallView = React.useRef({ x: 0, width: 0 });
   const revealHall = React.useCallback(({ left, width }: { left: number; width: number }) => {
     const view = hallView.current;

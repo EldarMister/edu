@@ -2,7 +2,7 @@ import { OrdersScreen as OrdersRegister } from '@/screens/admin/OrdersScreen';
 import { TERMINAL_ORDER_TYPES, orderType, type TerminalOrderType } from './orderRules';
 import { FlatList, RefreshControl, View, SafeAreaView } from '@/components/themed';
 import React, { memo } from 'react';
-import { Image, InteractionManager, StyleSheet, useWindowDimensions, type View as RNView } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions, type ViewInstance as RNView } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import Animated, {
   interpolate,
@@ -137,7 +137,7 @@ export function OrdersScreen() {
   }, [navigation]);
 
   const navigateToMenu = React.useCallback(() => {
-    InteractionManager.runAfterInteractions(() => {
+    requestIdleCallback(() => {
       navigation.getParent()?.navigate('Menu');
     });
   }, [navigation]);
@@ -303,7 +303,7 @@ export function OrdersScreen() {
                 contentContainerStyle={[styles.list, wideOrders && styles.listWide]}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
-                  <RefreshControl refreshing={orders.isFetching} onRefresh={() => orders.refetch()} />
+                  <RefreshControl refreshing={orders.isFetching} onRefresh={() => { void orders.refetch(); }} />
                 }
                 removeClippedSubviews
                 initialNumToRender={8}

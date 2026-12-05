@@ -1,6 +1,6 @@
 import { ActivityIndicator, View, SafeAreaView } from '@/components/themed';
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, useWindowDimensions, type ScrollView } from 'react-native';
+import { StyleSheet, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { Text, TextInput } from '@/components/typography';
 
@@ -95,7 +95,7 @@ export function KitchenStatsSheet({
   const [to, setTo] = useState(() => kitchenDate());
   const [preparedOpen, setPreparedOpen] = useState(false);
   const [hourlyOpen, setHourlyOpen] = useState(false);
-  const handScrollRef = React.useRef<ScrollView>(null);
+  const handScrollRef = React.useRef<ScrollViewInstance>(null);
 
   const rangeValid = period !== 'custom' || validDateRange(from, to);
   const statsQ = useKitchenStats({ period, ...(period === 'custom' ? { from, to } : {}) }, station, visible && rangeValid);
@@ -533,7 +533,7 @@ function HourlyModal({
   const [period, setPeriod] = useState<KitchenStatsPeriod>(initialPeriod);
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
-  const handScrollRef = React.useRef<ScrollView>(null);
+  const handScrollRef = React.useRef<ScrollViewInstance>(null);
   const rangeValid = period !== 'custom' || validDateRange(from, to);
   const statsQ = useKitchenStats({ period, ...(period === 'custom' ? { from, to } : {}) }, station, rangeValid);
   const hourly = statsQ.data?.hourly ?? [];

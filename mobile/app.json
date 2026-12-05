@@ -7,7 +7,6 @@
     "icon": "./assets/brand/app-icon-1024.png",
     "scheme": "edupos",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": false,
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -73,14 +72,16 @@
         "com.google.android.gms.permission.ACTIVITY_RECOGNITION"
       ]
     },
-    "androidStatusBar": {
-      "backgroundColor": "#090A0C",
-      "barStyle": "light-content",
-      "translucent": false
-    },
     "plugins": [
       "@livekit/react-native-expo-plugin",
       "@config-plugins/react-native-webrtc",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "EDU POS использует микрофон для внутренней рации Push-to-Talk.",
+          "enableBackgroundPlayback": false
+        }
+      ],
       "expo-secure-store",
       [
         "expo-location",
@@ -111,11 +112,13 @@
         }
       ],
       "expo-asset",
+      "expo-font",
+      "expo-sharing",
+      "@react-native-community/datetimepicker",
       "./plugins/withNativeNotifications",
       "./plugins/withPttBackgroundService",
       "./plugins/withWindowBackground",
-      "./plugins/withPackagedAbis",
-      "./plugins/withAndroidTargetSdk"
+      "./plugins/withPackagedAbis"
     ],
     "extra": {
       "eas": {

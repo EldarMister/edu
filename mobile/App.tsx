@@ -30,7 +30,7 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: palette.background }}>
       {/* Under the launch animation the app keeps loading, hidden from accessibility. */}
       <SafeAreaProvider importantForAccessibility={launching ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={launching}>
-        <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={palette.background} translucent={false} />
+        <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
         {!hydrated || !themeHydrated || !onboardingHydrated || (!fontsLoaded && !fontError) ? (
           <IntroSplash />
         ) : (

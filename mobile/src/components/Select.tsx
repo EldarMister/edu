@@ -126,7 +126,7 @@ function SelectOptions<T extends string>({ value, options, search, onChoose, cre
         <Text style={styles.optionTextActive} translate={!createOption.label}>
           {createLabel}
         </Text>
-      </FastPressable> : null}
+      </FastPressable> : undefined}
       renderItem={({ item }) => {
         const selected = item.value === value;
         return <FastPressable accessibilityRole="button" accessibilityState={{ selected, disabled: !!item.disabled }}

@@ -25,7 +25,7 @@ export function SplitOrderSheet({ order, onClose, onSplit }: {
   const t = useT();
   const mutation = useSplitOrder();
   const [selected, setSelected] = useState<Record<string, string>>({});
-  const request = useRef<{ payload: string; key: string }>();
+  const request = useRef<{ payload: string; key: string } | undefined>(undefined);
   const submitting = useRef(false);
   const mounted = useRef(true);
   const items = splitOrderItems(order);

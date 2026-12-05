@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Image, Linking, StyleSheet } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { PaperView, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { Button } from '@/components/ui';

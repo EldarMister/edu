@@ -153,7 +153,7 @@ export function DateField({
       {label ? <Text style={styles.label} translate>{label}</Text> : null}
       <View ref={anchorRef} collapsable={false} onLayout={() => { if (open) measureAnchor(); }}
         style={[styles.field, { height: fieldHeight }, (focused || open) && styles.fieldFocused, shownError ? styles.fieldError : null,
-          resolvedStyle.borderColor && { borderColor: focused || open ? '#397EFF' : resolvedStyle.borderColor },
+          resolvedStyle.borderColor != null && { borderColor: focused || open ? '#397EFF' : resolvedStyle.borderColor },
           resolvedStyle.borderRadius != null && { borderRadius: resolvedStyle.borderRadius }]}>
         {(focused || open) && !shownError ? <View pointerEvents="none" style={styles.focusRing} /> : null}
         <TextInput {...inputProps} ref={inputRef} editable={canEdit} readOnly={readOnly}
@@ -236,7 +236,7 @@ const styles = StyleSheet.create({
   field: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#DCE5F2', borderRadius: 11, backgroundColor: colors.white, paddingLeft: 13 },
   fieldFocused: { borderColor: '#397EFF' },
   fieldError: { borderColor: colors.danger },
-  focusRing: { ...StyleSheet.absoluteFillObject, top: -4, bottom: -4, left: -4, right: -4, borderWidth: 3, borderRadius: 14, borderColor: 'rgba(0,91,255,0.11)' },
+  focusRing: { ...StyleSheet.absoluteFill, top: -4, bottom: -4, left: -4, right: -4, borderWidth: 3, borderRadius: 14, borderColor: 'rgba(0,91,255,0.11)' },
   input: { minWidth: 0, fontSize: 16, lineHeight: 22, color: '#1F3156' },
   icon: { width: 37, height: '100%', alignItems: 'center', justifyContent: 'center' },
   error: { fontSize: 14, color: colors.danger },

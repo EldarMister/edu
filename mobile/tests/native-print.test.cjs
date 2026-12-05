@@ -169,7 +169,7 @@ test('actual receipt printing subscribes before the Expo module and waits for re
       assert.match(options.html, /420/);
       env.emit('background');
     } },
-    'expo-file-system': {}, 'expo-sharing': {}, qrcode: {},
+    'expo-file-system/legacy': {}, 'expo-sharing': {}, qrcode: {},
     '@/lib/i18n': { translate: String },
     '@/lib/receipt': load('src/lib/receipt.ts', { '@/lib/i18n': { translate: String } }),
     '@/utils/format': { displayOrderNumber: String, money: String, orderItemDisplayName: String, paymentMethodLabel: String, timeHM: String },

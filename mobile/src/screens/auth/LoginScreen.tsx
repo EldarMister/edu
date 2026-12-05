@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Animated, BackHandler, Keyboard, Pressable, StatusBar, StyleSheet,
-  type TextInput as NativeTextInput, type View as NativeView,
+  type TextInputInstance as NativeTextInput, type ViewInstance as NativeView,
 } from 'react-native';
 import Reanimated, {
   Extrapolation, interpolate, useAnimatedKeyboard, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming,
@@ -197,7 +197,7 @@ export function LoginScreen() {
       style={[styles.root, { backgroundColor: surface.page }]}
       onLayout={(event) => setRoot({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
     >
-      <StatusBar backgroundColor={surface.card} barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
+      <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
       <View style={styles.flex}>
         <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" bounces={false}>
           <View style={[styles.card, { backgroundColor: surface.card }]}>

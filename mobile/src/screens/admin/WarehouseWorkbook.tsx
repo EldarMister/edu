@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { Button } from '@/components/ui';
 import { api, apiError } from '@/lib/api';

@@ -53,7 +53,7 @@ export function WaiterHeader({ functionsOpen = false, onOpenFunctions, navigatio
 
 const styles = StyleSheet.create({
   hiddenHeader: { opacity: 0 },
-  offlineNotice: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', paddingVertical: 0 },
+  offlineNotice: { ...StyleSheet.absoluteFill, justifyContent: 'center', paddingVertical: 0 },
   status: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   name: { maxWidth: 180, fontSize: fontSize.sm, color: colors.textSecondary },
 });

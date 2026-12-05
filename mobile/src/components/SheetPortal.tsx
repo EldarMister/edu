@@ -76,5 +76,5 @@ export function SheetPortalHost({ style }: { style?: ViewStyle }) {
 }
 
 const styles = StyleSheet.create({
-  host: { ...StyleSheet.absoluteFillObject, zIndex: 40 },
+  host: { ...StyleSheet.absoluteFill, zIndex: 40 },
 });

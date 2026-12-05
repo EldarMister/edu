@@ -1,4 +1,4 @@
-import { Audio } from 'expo-av';
+import { createSound, type Sound } from '@/lib/audioPlayer';
 import { api } from '@/lib/api';
 import { configureAudioPlayback } from '@/lib/sound';
 import { deleteTempFile, wavBufferToTempFile } from '@/lib/ttsFile';
@@ -18,9 +18,9 @@ class WaiterVoice {
   private epoch = 0;
   private pumpingEpoch: number | null = null;
   private requests = new Set<AbortController>();
-  private current: Audio.Sound | null = null;
+  private current: Sound | null = null;
   private finishCurrent: (() => void) | null = null;
-  private disposals = new WeakMap<Audio.Sound, Promise<void>>();
+  private disposals = new WeakMap<Sound, Promise<void>>();
 
   enqueue(text: string | null | undefined) {
     const value = (text ?? '').trim();
@@ -46,14 +46,13 @@ class WaiterVoice {
     return sound ? this.releaseSound(sound) : Promise.resolve();
   }
 
-  private releaseSound(sound: Audio.Sound): Promise<void> {
+  private releaseSound(sound: Sound): Promise<void> {
     const existing = this.disposals.get(sound);
     if (existing) return existing;
-    sound.setOnPlaybackStatusUpdate(null);
-    const disposal = (async () => {
-      await sound.stopAsync().catch(() => undefined);
-      await sound.unloadAsync().catch(() => undefined);
-    })();
+    sound.setStatusListener(null);
+    const disposal = Promise.resolve().then(() => {
+      try { sound.pause(); } finally { sound.release(); }
+    }).catch(() => undefined);
     this.disposals.set(sound, disposal);
     return disposal;
   }
@@ -110,7 +109,7 @@ class WaiterVoice {
   private async playFile(uri: string, rate: number, epoch: number) {
     await configureAudioPlayback();
     if (epoch !== this.epoch) return;
-    const { sound } = await Audio.Sound.createAsync({ uri }, { shouldPlay: false, volume: 1, rate, shouldCorrectPitch: true });
+    const sound = await createSound({ uri }, rate);
     if (epoch !== this.epoch) {
       await this.releaseSound(sound);
       return;
@@ -118,14 +117,11 @@ class WaiterVoice {
     this.current = sound;
     await new Promise<void>((resolve, reject) => {
       this.finishCurrent = resolve;
-      sound.setOnPlaybackStatusUpdate((status) => {
-        if (!status.isLoaded) {
-          if ('error' in status && status.error) reject(new Error(status.error));
-          return;
-        }
-        if (status.didJustFinish) resolve();
+      sound.setStatusListener((status) => {
+        if (status.error) reject(new Error(status.error));
+        else if (status.didJustFinish) resolve();
       });
-      sound.playAsync().catch(reject);
+      sound.play();
     }).finally(async () => {
       if (this.current === sound) {
         this.current = null;

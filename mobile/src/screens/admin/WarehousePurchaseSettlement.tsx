@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
   link: { fontSize: 14, color: colors.primary },
   textButton: { minHeight: 32, justifyContent: 'center' },
   footer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
-  confirmOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', padding: spacing.md,
+  confirmOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', padding: spacing.md,
     backgroundColor: 'rgba(0, 0, 0, 0.28)' },
   confirmCard: { width: '100%', maxWidth: 448, padding: spacing.md, gap: spacing.md, borderRadius: 16, backgroundColor: colors.card },
   body: { gap: spacing.sm },

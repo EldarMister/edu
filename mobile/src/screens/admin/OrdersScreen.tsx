@@ -2,7 +2,7 @@ import { ORDER_TYPES } from '@/screens/waiter/orderRules';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
 import { ActivityIndicator, View } from '@/components/themed';
 import React, { useState } from 'react';
-import { NativeScrollEvent, NativeSyntheticEvent, StyleSheet, useWindowDimensions, type ScrollView, type ViewStyle } from 'react-native';
+import { NativeScrollEvent, NativeSyntheticEvent, StyleSheet, useWindowDimensions, type ScrollViewInstance, type ViewStyle } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import { OrderStatusBadges } from '@/components/StatusBadge';
 import { AnchoredSelectScope, Select } from '@/components/Select';
@@ -259,8 +259,8 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
     }
   };
 
-  const headerScroll = React.useRef<ScrollView>(null);
-  const rowsScroll = React.useRef<ScrollView>(null);
+  const headerScroll = React.useRef<ScrollViewInstance>(null);
+  const rowsScroll = React.useRef<ScrollViewInstance>(null);
   const horizontalDriver = React.useRef<'header' | 'rows'>('rows');
   const syncColumns = (source: 'header' | 'rows', event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (horizontalDriver.current !== source) return;

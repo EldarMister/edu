@@ -5,7 +5,7 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
-import { requireNativeModule } from 'expo-modules-core';
+import { requireNativeModule } from 'expo';
 import { API_BASE } from '@/config/env';
 import { api } from '@/lib/api';
 import { useAuth } from '@/store/auth';
@@ -62,7 +62,7 @@ function session() {
 const tokenAcquisition = new PushTokenAcquisition({
   nativeToken: async (): Promise<NativePushToken> => {
     if (Platform.OS === 'android') {
-      // The installed SDK 52 uses this bridge internally. Its public wrapper retains
+      // Expo Notifications uses this bridge internally. Its public wrapper can retain
       // a rejected promise forever, preventing offline/first-start recovery.
       const bridge = requireNativeModule<{ getDevicePushTokenAsync(): Promise<string> }>('ExpoPushTokenManager');
       return { type: 'android', data: await bridge.getDevicePushTokenAsync() };
@@ -134,7 +134,7 @@ Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
     const { content } = notification.request;
     const data = notificationData(content);
-    if (data.kind === 'sound-test') return { shouldShowAlert: true, shouldPlaySound: true, shouldSetBadge: false };
+    if (data.kind === 'sound-test') return { shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false };
     const accepted = belongsToCurrentUser(data) && notificationDeduper.claim(data, content.body ?? '');
     if (accepted && typeof data.orderId === 'string') {
       useOrderUpdates.getState().changed(data.orderId, typeof data.notificationId === 'string' ? data.notificationId : undefined);
@@ -156,7 +156,12 @@ Notifications.setNotificationHandler({
     // In the foreground one toast/sound is shared with realtime. With JS suspended
     // or terminated, the OS presents the server's remote notification itself.
     const backgroundAlert = accepted && AppState.currentState !== 'active';
-    return { shouldShowAlert: backgroundAlert, shouldPlaySound: backgroundAlert && waiterNotificationSoundEnabled(), shouldSetBadge: false };
+    return {
+      shouldShowBanner: backgroundAlert,
+      shouldShowList: backgroundAlert,
+      shouldPlaySound: backgroundAlert && waiterNotificationSoundEnabled(),
+      shouldSetBadge: false,
+    };
   },
 });
 

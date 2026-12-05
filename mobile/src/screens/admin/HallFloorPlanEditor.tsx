@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { PanResponder, StyleSheet, useWindowDimensions, type View as NativeView, type ViewStyle } from 'react-native';
+import { PanResponder, StyleSheet, useWindowDimensions, type ViewInstance as NativeView, type ViewStyle } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';

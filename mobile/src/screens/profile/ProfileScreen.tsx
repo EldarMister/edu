@@ -790,7 +790,7 @@ function OrderHistorySheet({ visible, onClose, onSelect }: { visible: boolean; o
               onPress={() => void history.fetchNextPage({ cancelRefetch: false })}
             />
           </View>
-        ) : null}
+        ) : undefined}
       />
     </BottomSheet>
   );

@@ -60,9 +60,9 @@ export function QrCodeImage({ uri, label = 'QR-код для оплаты' }: { 
 
 const styles = StyleSheet.create({
   box: { flex: 1, width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
-  image: { ...StyleSheet.absoluteFillObject },
+  image: { ...StyleSheet.absoluteFill },
   // The tile is white in both themes, so the text keeps dark colours.
-  error: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', padding: 12, backgroundColor: '#FFFFFF' },
+  error: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 12, backgroundColor: '#FFFFFF' },
   errorTitle: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: '#111827', textAlign: 'center' },
   errorHint: { marginTop: 4, fontSize: 13, lineHeight: 18, color: '#6B7280', textAlign: 'center' },
 });

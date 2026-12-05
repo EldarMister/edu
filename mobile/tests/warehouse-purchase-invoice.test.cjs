@@ -48,7 +48,7 @@ function view(pick, upload, appliedFiles = new Set()) {
     },
     'react-native': { StyleSheet: { create: (styles) => styles } },
     'expo-crypto': { CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, digestStringAsync: (_algorithm, contents) => 'hash:' + contents },
-    'expo-file-system': { EncodingType: { Base64: 'base64' }, readAsStringAsync: async (uri) => uri },
+    'expo-file-system/legacy': { EncodingType: { Base64: 'base64' }, readAsStringAsync: async (uri) => uri },
     '@/components/FastPressable': { FastPressable: 'Pressable' },
     '@/components/PwaIcon': { PwaIcon: 'Icon' },
     '@/components/themed': { View: 'View' },

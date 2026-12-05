@@ -1,6 +1,6 @@
 import { Linking, Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
-import { Audio } from 'expo-av';
+import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from 'expo-audio';
 import * as Notifications from 'expo-notifications';
 import { ensureAndroidNotificationChannels, registerForPushNotifications } from '@/services/push';
 import { fromBatteryReading, fromExpoPermission, type OnboardingStepId, type PermissionState } from './model';
@@ -26,7 +26,7 @@ export function readPermission(step: OnboardingStepId): Promise<PermissionState>
   return safely(async () => {
     if (Platform.OS === 'web') return 'unsupported';
     if (step === 'notifications') return fromExpoPermission(await Notifications.getPermissionsAsync());
-    if (step === 'microphone') return fromExpoPermission(await Audio.getPermissionsAsync());
+    if (step === 'microphone') return fromExpoPermission(await getRecordingPermissionsAsync());
     if (Platform.OS !== 'android') return 'unsupported';
     return fromBatteryReading(power?.isIgnoringBatteryOptimizations(), !!power);
   });
@@ -35,7 +35,7 @@ export function readPermission(step: OnboardingStepId): Promise<PermissionState>
 /** Shows the system dialog for notifications or the microphone and returns the state after it. */
 export function requestPermission(step: Exclude<OnboardingStepId, 'battery'>): Promise<PermissionState> {
   return safely(async () => {
-    if (step === 'microphone') return fromExpoPermission(await Audio.requestPermissionsAsync());
+    if (step === 'microphone') return fromExpoPermission(await requestRecordingPermissionsAsync());
     // Android 13+ only shows the dialog once the app has a notification channel.
     await ensureAndroidNotificationChannels();
     const state = fromExpoPermission(await Notifications.requestPermissionsAsync());

@@ -112,7 +112,7 @@ test('movement CSV downloads the server export with the journal filters and pres
   const shared = [];
   const { shareCsvText } = loadSource('screens/admin/print.ts', {
     'expo-print': {},
-    'expo-file-system': {
+    'expo-file-system/legacy': {
       cacheDirectory: 'file:///cache/', EncodingType: { UTF8: 'utf8' },
       writeAsStringAsync: async (uri, content) => written.push({ uri, content }),
     },

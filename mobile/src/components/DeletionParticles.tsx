@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, type View as NativeView } from 'react-native';
+import { Animated, Easing, StyleSheet, type ViewInstance as NativeView } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { View } from '@/components/themed';
 import { colors } from '@/theme';
@@ -89,5 +89,5 @@ function ParticleBurst({ burst, onComplete }: { burst: Burst; onComplete: (id: n
 }
 
 const styles = StyleSheet.create({
-  layer: { ...StyleSheet.absoluteFillObject, overflow: 'hidden', zIndex: 20 },
+  layer: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 20 },
 });

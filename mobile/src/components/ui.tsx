@@ -1,6 +1,6 @@
 import { ActivityIndicator, ScrollView, View } from '@/components/themed';
 import React from 'react';
-import { Animated, Easing, StyleSheet, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
+import { Animated, Easing, StyleSheet, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import { colors, radius, spacing, fontSize, cardShadow, waiterLayout } from '@/theme';
 import { PwaIcon, type PwaIconName } from './PwaIcon';
@@ -86,7 +86,7 @@ export function Card({
   highlighted,
 }: {
   children: React.ReactNode;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   onPress?: () => void;
   /** Подсветка как у заказов «требующих внимания» (border-primary/40 bg-primary/5). */
   highlighted?: boolean;

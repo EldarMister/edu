@@ -1,5 +1,5 @@
 type CameraAppState = {
-  currentState: string | null;
+  currentState: string | null | undefined;
   addEventListener: (type: 'change', listener: (state: string) => void) => { remove: () => void };
 };
 

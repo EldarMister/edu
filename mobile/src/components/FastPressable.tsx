@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, type View, type PressableStateCallbackType } from 'react-native';
+import { Pressable, type ViewInstance, type PressableStateCallbackType } from 'react-native';
 import { useT } from '@/lib/i18n';
 import { useHandTarget, type HandPressableProps } from '@/features/hand-control/targets';
 import { PanelCloseContext } from './bottom-panel/context';
@@ -14,7 +14,7 @@ import { themeStyle } from '@/theme/palette';
  * native press handling (hotspot and pressed state on every touch), which leaves a grey
  * press highlight on some Android skins and costs three native calls per tap.
  */
-export const FastPressable = React.forwardRef<View, HandPressableProps>(function FastPressable(
+export const FastPressable = React.forwardRef<ViewInstance, HandPressableProps>(function FastPressable(
   { unstable_pressDelay, accessibilityLabel, accessibilityHint, handTargetKey, handExclude, ...props },
   ref,
 ) {

@@ -781,7 +781,7 @@ const styles = StyleSheet.create({
   noAccessTitle: { fontSize: 16, fontWeight: '500', color: colors.textPrimary, textAlign: 'center' },
   noAccessText: { maxWidth: 320, fontSize: 14, color: colors.textMuted, textAlign: 'center' },
 
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.4)' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)' },
   drawer: {
     position: 'absolute',
     top: 0,

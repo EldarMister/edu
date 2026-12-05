@@ -68,7 +68,7 @@ function HandPointerOverlay({ store }: { store: StoreApi<HandPointerState> }) {
   </View>;
 }
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, zIndex: 10000 },
+  overlay: { ...StyleSheet.absoluteFill, zIndex: 10000 },
   cursor: { position: 'absolute', left: 0, top: 0, width: CURSOR, height: CURSOR, borderRadius: CURSOR / 2, borderWidth: 2, borderColor: colors.primary },
   highlight: { position: 'absolute', borderRadius: 8, borderWidth: 2, borderColor: colors.primary },
 });

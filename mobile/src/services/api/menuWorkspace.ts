@@ -2,7 +2,7 @@
 // warehouse/recipe-preview-api.ts and the ingredient-category part of warehouse/api.ts.
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { api } from '@/lib/api';
 import type { Ingredient } from './warehouse';

@@ -2,7 +2,7 @@ import React from 'react';
 import { BrandLogo } from '@/components/BrandLogo';
 import {
   Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions,
-  type NativeSyntheticEvent, type TextLayoutEventData,
+  type TextLayoutEvent,
 } from 'react-native';
 import Animated, { useReducedMotion, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -89,13 +89,13 @@ export function PermissionOnboarding({ onFinish }: { onFinish: (outcomes: Partia
   const cardTop = 100 * (v.art / 282);
 
   if (flow.index === null || flow.step === null) {
-    return <View style={[styles.root, { paddingTop: insets.top }]}><StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" /></View>;
+    return <View style={[styles.root, { paddingTop: insets.top }]}><StatusBar barStyle="dark-content" /></View>;
   }
   const content = ONBOARDING_CONTENT[flow.step];
   const step = flow.step;
   const fitValue = fit.step === step ? fit.value : 1;
   const size = k * fitValue;
-  const shrinkIfWrapped = (expected: number) => (event: NativeSyntheticEvent<TextLayoutEventData>) => {
+  const shrinkIfWrapped = (expected: number) => (event: TextLayoutEvent) => {
     if (event.nativeEvent.lines.length > expected && fitValue > MIN_FIT) {
       setFit({ step, value: Math.max(MIN_FIT, fitValue - 0.06) });
     }
@@ -108,7 +108,7 @@ export function PermissionOnboarding({ onFinish }: { onFinish: (outcomes: Partia
     <ThemeScope mode="light">
       <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
         onLayout={(event) => setAvailable(Math.round(event.nativeEvent.layout.height - insets.top - insets.bottom))}>
-        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+        <StatusBar barStyle="dark-content" />
         <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
           <View style={[styles.column, { width: contentWidth }]}>
             <View style={[styles.header, { marginTop: v.headerTop, paddingLeft: 25 * k, paddingRight: 20 * k }]}>

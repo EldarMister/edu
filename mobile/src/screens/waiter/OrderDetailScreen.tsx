@@ -3,7 +3,7 @@ import { ModifierSummary } from '@/components/ModifierSummary';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ActivityIndicator, ScrollView, View, SafeAreaView } from '@/components/themed';
 import React, { useState } from 'react';
-import { InteractionManager, Linking, StyleSheet, useWindowDimensions } from 'react-native';
+import { Linking, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -121,7 +121,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const onError = (e: unknown) => push({ message: apiError(e), type: 'error', at: new Date().toISOString() });
   const navigateToMenu = React.useCallback(() => {
     if (inlineOrder) return;
-    InteractionManager.runAfterInteractions(() => {
+    requestIdleCallback(() => {
       navigation.getParent()?.navigate('Menu');
     });
   }, [inlineOrder, navigation]);

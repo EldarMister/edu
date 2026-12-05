@@ -103,7 +103,7 @@ export function RadioLauncher({ visible, opened, bottom, state, palette, forceDo
     setDockedState(next);
   }, []);
   const drag = React.useRef<{ left: number; top: number } | null>(null);
-  const tiltReset = React.useRef<ReturnType<typeof setTimeout>>();
+  const tiltReset = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   React.useEffect(() => {
     let cancelled = false;

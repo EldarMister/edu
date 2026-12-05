@@ -14,7 +14,7 @@ test('all panels keep the closing session until dismissal and reopen with fresh 
  const module={exports:{}};
  const source=fs.readFileSync(path.join(__dirname,'../src/components/BottomPanel.tsx'),'utf8');
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText,{
-  module,exports:module.exports,require:id=>id==='react'?React:id==='react-native'?{StyleSheet:{create:x=>x,absoluteFillObject:{}}}:id==='@/theme'?{colors:{},fontSize:{},spacing:{}}:{},
+  module,exports:module.exports,require:id=>id==='react'?React:id==='react-native'?{StyleSheet:{create:x=>x,absoluteFill:{}}}:id==='@/theme'?{colors:{},fontSize:{},spacing:{}}:{},
  });
  const props={visible:false,onClose(){},children:null};
  function render(){let result;do{dirty=false;cursor=0;effects=[];result=module.exports.BottomPanel(props);effects.forEach(fn=>fn());}while(dirty);return result;}

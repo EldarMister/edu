@@ -6,6 +6,7 @@ import {
   TextInput as NativeTextInput,
   type TextProps,
   type TextInputProps,
+  type TextInputInstance,
   type TextStyle,
   type StyleProp,
 } from 'react-native';
@@ -43,7 +44,7 @@ function readTypography(style: unknown, into: TypographyFields) {
     return;
   }
   if (typeof style === 'number') {
-    readTypography(StyleSheet.flatten(style), into);
+    readTypography(StyleSheet.flatten(style as unknown as TextStyle), into);
     return;
   }
   if (typeof style !== 'object') return;
@@ -113,7 +114,7 @@ export const Text = React.forwardRef<Text, TextProps & { translate?: boolean }>(
   );
 });
 
-export type TextInput = NativeTextInput;
+export type TextInput = TextInputInstance;
 export const TextInput = Object.assign(React.forwardRef<TextInput, TextInputProps>(function TextInput(
   { style, placeholder, placeholderTextColor, selectionColor, keyboardAppearance, accessibilityLabel, accessibilityHint, ...props }, ref,
 ) {
@@ -126,11 +127,10 @@ export const TextInput = Object.assign(React.forwardRef<TextInput, TextInputProp
 }), { State: NativeTextInput.State });
 
 /** Native confirmation dialogs read the current locale at the moment they open. */
-export const Alert: typeof NativeAlert = {
-  ...NativeAlert,
+export const Alert: Pick<typeof NativeAlert, 'alert' | 'prompt'> = {
   prompt: NativeAlert.prompt,
   alert(title, message, buttons, options) {
     const locale = useLocale.getState().locale;
-    NativeAlert.alert(translate(title, locale), message ? translate(message, locale) : message, buttons?.map(button => ({ ...button, text: button.text ? translate(button.text, locale) : button.text })), options);
+    NativeAlert.alert(title ? translate(title, locale) : title, message ? translate(message, locale) : message, buttons?.map(button => ({ ...button, text: button.text ? translate(button.text, locale) : button.text })), options);
   },
 };

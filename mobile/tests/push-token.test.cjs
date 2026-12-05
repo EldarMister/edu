@@ -188,7 +188,7 @@ test('root lifecycle uses fresh Android bridge requests and repeated native emis
     AndroidImportance: { HIGH: 4 }, AndroidNotificationVisibility: { PRIVATE: 0 },
     setNotificationHandler: noop, setNotificationChannelAsync: async () => {},
     getPermissionsAsync: async () => ({ granted: true, status: 'granted' }),
-    getDevicePushTokenAsync: () => { throw new Error('SDK 52 cached wrapper must not be called on Android'); },
+    getDevicePushTokenAsync: () => { throw new Error('Cached wrapper must not be called on Android'); },
     getExpoPushTokenAsync: async options => {
       assert.equal(options.projectId, 'test-project');
       assert.equal(options.devicePushToken.type, 'android');
@@ -205,7 +205,7 @@ test('root lifecycle uses fresh Android bridge requests and repeated native emis
     'expo-device': { isDevice: false }, 'expo-notifications': notifications,
     'expo-secure-store': { getItemAsync: async () => { storageReads++; return JSON.stringify({ deviceId: 'persisted-installation', binding: { userId: 'test-user', accessToken: 'saved-credential', pushToken: 'test-expo' }, pending: [] }); }, setItemAsync: async () => {} },
     'expo-constants': { expoConfig: { extra: { eas: { projectId: 'test-project' } }, version: '0.2.1' }, appOwnership: 'standalone' },
-    'expo-modules-core': { requireNativeModule: name => {
+    expo: { requireNativeModule: name => {
       assert.equal(name, 'ExpoPushTokenManager');
       return { getDevicePushTokenAsync: async () => {
         nativeCalls += 1;

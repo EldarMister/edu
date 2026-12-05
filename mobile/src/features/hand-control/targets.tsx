@@ -1,9 +1,9 @@
 import React from 'react';
-import type { GestureResponderEvent, PressableProps, ScrollView, View } from 'react-native';
+import type { GestureResponderEvent, PressableProps, ScrollViewInstance, ViewInstance } from 'react-native';
 import type { Point } from './gesture';
 
 type Bounds = { x: number; y: number; width: number; height: number };
-type NativeRef = React.RefObject<View | ScrollView | null>;
+type NativeRef = React.RefObject<ViewInstance | ScrollViewInstance | null>;
 export type HandPressableProps = PressableProps & {
   /** A semantic action version, independent of render-created callback identity. */
   handTargetKey?: string;
@@ -11,7 +11,7 @@ export type HandPressableProps = PressableProps & {
   handExclude?: NativeRef;
 };
 export type HandTarget = {
-  id: symbol; revision: number; layer: string; view: View | null; disabled: boolean;
+  id: symbol; revision: number; layer: string; view: ViewInstance | null; disabled: boolean;
   press?: PressableProps['onPress']; clip?: NativeRef; exclude?: NativeRef; identity?: string;
 };
 export type TargetHit = { target: HandTarget; revision: number; layerVersion: number; bounds: Bounds; point: Point };
@@ -24,9 +24,9 @@ export const HAND_SNAP_DISTANCE = 18;
 export const HAND_GEOMETRY_TTL = 500;
 type Measured = { target: HandTarget; revision: number; bounds: Bounds | null; clip: Bounds | null; exclude: Bounds | null };
 type Scan = { at: number; layer: string; layerVersion: number; entries: Measured[] };
-function measure(input: View | ScrollView | null): Promise<Bounds | null> {
+function measure(input: ViewInstance | ScrollViewInstance | null): Promise<Bounds | null> {
   // RN 0.76 exposes getNativeScrollRef at runtime, but omits it from ScrollView.d.ts.
-  const measurable = input as (Partial<Pick<View, 'measureInWindow'>> & { getNativeScrollRef?: () => View | null }) | null;
+  const measurable = input as (Partial<Pick<ViewInstance, 'measureInWindow'>> & { getNativeScrollRef?: () => ViewInstance | null }) | null;
   const view = measurable?.getNativeScrollRef ? measurable.getNativeScrollRef() : measurable;
   if (!view?.measureInWindow) return Promise.resolve(null);
   const measureInWindow = view.measureInWindow.bind(view);
@@ -58,8 +58,8 @@ export class HandTargetRegistry {
   private async scan(): Promise<Scan> {
     const layer = this.currentLayer;
     const layerVersion = this.layerVersion;
-    const measurements = new Map<View | ScrollView, Promise<Bounds | null>>();
-    const measureOnce = (view: View | ScrollView | null) => {
+    const measurements = new Map<ViewInstance | ScrollViewInstance, Promise<Bounds | null>>();
+    const measureOnce = (view: ViewInstance | ScrollViewInstance | null) => {
       if (!view) return null;
       const existing = measurements.get(view);
       if (existing) return existing;
@@ -150,7 +150,7 @@ export function HandTargetEnabled({ enabled, children }: { enabled: boolean; chi
   const value = React.useMemo(() => parent ? { ...parent, enabled: parent.enabled !== false && enabled } : null, [parent, enabled]);
   return <HandTargetContext.Provider value={value}>{children}</HandTargetContext.Provider>;
 }
-export function HandTargetClip({ viewRef, children }: { viewRef: React.RefObject<View | ScrollView | null>; children: React.ReactNode }) {
+export function HandTargetClip({ viewRef, children }: { viewRef: React.RefObject<ViewInstance | ScrollViewInstance | null>; children: React.ReactNode }) {
   const parent = React.useContext(HandTargetContext);
   const value = React.useMemo(() => parent ? { ...parent, clip: viewRef } : null, [parent, viewRef]);
   return <HandTargetContext.Provider value={value}>{children}</HandTargetContext.Provider>;
@@ -169,10 +169,10 @@ export function updateHandTarget(target: HandTarget, props: HandPressableProps, 
   target.clip = context?.clip;
   target.exclude = props.handExclude;
 }
-export function useHandTarget(props: HandPressableProps, forwarded: React.ForwardedRef<View>) {
+export function useHandTarget(props: HandPressableProps, forwarded: React.ForwardedRef<ViewInstance>) {
   const context = React.useContext(HandTargetContext);
   const target = React.useRef<HandTarget>({ id: Symbol(), revision: 0, layer: '', view: null, disabled: true });
-  const ref = React.useCallback((view: View | null) => {
+  const ref = React.useCallback((view: ViewInstance | null) => {
     target.current.view = view;
     if (typeof forwarded === 'function') forwarded(view);
     else if (forwarded) forwarded.current = view;

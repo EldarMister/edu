@@ -69,20 +69,19 @@ function voiceHarness(kind, { writing, creating, configuring, sample, byUser = {
       },
       deleteTempFile: async file => { deleted.push(file); },
     },
-    'expo-av': { Audio: { Sound: { createAsync: async (source, initial) => {
-      assert.equal(initial.shouldPlay, false);
+    '@/lib/audioPlayer': { createSound: async (source, rate) => {
       if (creating) await creating.promise;
       const sound = {
-        uri: source.uri, rate: initial.rate, plays: 0, stops: 0, unloads: 0, status: null,
-        setOnPlaybackStatusUpdate(callback) { this.status = callback; },
-        async playAsync() { this.plays += 1; },
-        async stopAsync() { this.stops += 1; },
-        async unloadAsync() { this.unloads += 1; },
+        uri: source.uri, rate, plays: 0, stops: 0, unloads: 0, status: null,
+        setStatusListener(callback) { this.status = callback; },
+        play() { this.plays += 1; },
+        pause() { this.stops += 1; },
+        release() { this.unloads += 1; },
         finish() { this.status?.({ isLoaded: true, didJustFinish: true }); },
       };
       sounds.push(sound);
-      return { sound };
-    } } } },
+      return sound;
+    } },
     './kitchenVoiceSettings': { getKitchenVoiceSettings: () => settings },
     './waiterVoiceSettings': { useWaiterVoiceSettings: { getState: () => ({ byUser }) } },
     './kitchenVoiceSamples': { kitchenVoiceSample: () => sample },

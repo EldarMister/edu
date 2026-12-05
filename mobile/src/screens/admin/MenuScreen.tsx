@@ -1,6 +1,6 @@
 import { ScrollView, View } from '@/components/themed';
 import React, { useState } from 'react';
-import { Image, StyleSheet, type View as NativeView } from 'react-native';
+import { Image, StyleSheet, type ViewInstance as NativeView } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { Text, TextInput } from '@/components/typography';
 import { SheetScrollView } from '@/components/BottomSheet';

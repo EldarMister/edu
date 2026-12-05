@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type ViewStyle } from 'react-native';
 import { useTheme } from '@/store/theme';
 import { darkPalette, themeColor, themeStyle, type ThemeMode } from './palette';
 
@@ -26,7 +26,7 @@ export function useThemedStyle<T>(style: T): T {
 }
 
 function resolveStyle(style: unknown): unknown {
-  if (typeof style === 'number') return StyleSheet.flatten(style);
+  if (typeof style === 'number') return StyleSheet.flatten(style as unknown as ViewStyle);
   return Array.isArray(style) ? style.map(resolveStyle) : style;
 }
 

@@ -24,6 +24,11 @@ module.exports = function withWindowBackground(config) {
     if (!theme) throw new Error('withWindowBackground: style AppTheme is missing');
     theme.item = (theme.item ?? []).filter((item) => item.$.name !== 'android:windowBackground');
     theme.item.push({ $: { name: 'android:windowBackground' }, _: `@color/${COLOR}` });
+    const splash = mod.modResults.resources.style.find((entry) => entry.$.name === 'Theme.App.SplashScreen');
+    if (splash) {
+      splash.item = (splash.item ?? []).filter((item) => item.$.name !== 'android:windowLightStatusBar');
+      splash.item.push({ $: { name: 'android:windowLightStatusBar' }, _: 'false' });
+    }
     return mod;
   });
 };

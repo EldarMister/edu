@@ -526,7 +526,7 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
 }
 
 const styles = StyleSheet.create({
-  overlayHost: { ...StyleSheet.absoluteFillObject, zIndex: 200, elevation: 20 },
+  overlayHost: { ...StyleSheet.absoluteFill, zIndex: 200, elevation: 20 },
   sheetBody: {
     paddingTop: spacing.sm,
     paddingBottom: spacing.lg,

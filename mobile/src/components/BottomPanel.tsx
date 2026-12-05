@@ -248,10 +248,10 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  viewport: { ...StyleSheet.absoluteFillObject, justifyContent: 'flex-end', alignItems: 'center', overflow: 'hidden' },
+  viewport: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end', alignItems: 'center', overflow: 'hidden' },
   centered: { justifyContent: 'center' },
   topAligned: { justifyContent: 'flex-start' },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: '#000' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#000' },
   panel: { alignSelf: 'center', flexShrink: 1 },
   surface: { backgroundColor: colors.card, overflow: 'hidden' },
   // .card rounded-2xl border border-border.

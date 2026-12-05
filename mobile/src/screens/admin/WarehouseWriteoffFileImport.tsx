@@ -55,7 +55,7 @@ const writeoffTypes = ['image/jpeg', 'image/png', 'application/pdf', 'text/csv',
 export function WarehouseWriteoffFileImport({ disabled, onBusy, onRead }: {
   disabled: boolean; onBusy: (busy: boolean) => void; onRead: (lines: WriteoffFileLine[]) => boolean;
 }) {
-  const active = useRef<AbortController>();
+  const active = useRef<AbortController | undefined>(undefined);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<{ count: number; warnings: string[] }>();

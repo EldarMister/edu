@@ -10,7 +10,7 @@ import { colors, fontSize, radius, spacing } from '@/theme';
 import { WEB_URL } from '@/config/env';
 import type { AdminTableItem } from '@/services/api/admin';
 import type Svg from 'react-native-svg';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as Print from 'expo-print';
 import { apiError } from '@/lib/api';

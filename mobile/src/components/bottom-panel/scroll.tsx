@@ -39,12 +39,12 @@ const DraggableScroll = React.forwardRef<ScrollView, ScrollViewProps & { motion:
 });
 
 const AnimatedList = Animated.createAnimatedComponent(FlatList<unknown>);
-const DraggableList = React.forwardRef<FlatList<unknown>, FlatListProps<unknown> & { motion: PanelMotion }>(function DraggableList({ motion, onScroll, ...props }, ref) {
+const DraggableList = React.forwardRef<FlatList, FlatListProps<unknown> & { motion: PanelMotion }>(function DraggableList({ motion, onScroll, ...props }, ref) {
   const { gesture, handler } = useScrollGesture(motion, onScroll);
   return <GestureDetector gesture={gesture}><AnimatedList {...props} ref={ref}
     bounces={false} overScrollMode="never" scrollEventThrottle={props.scrollEventThrottle ?? 16} onScroll={handler} /></GestureDetector>;
 });
-export const PanelFlatList = React.forwardRef<FlatList<unknown>, FlatListProps<unknown>>(function PanelFlatList(props, ref) {
+export const PanelFlatList = React.forwardRef<FlatList, FlatListProps<unknown>>(function PanelFlatList(props, ref) {
   const motion = React.useContext(PanelMotionContext);
   return motion && !props.horizontal ? <DraggableList {...props} ref={ref} motion={motion} /> : <FlatList {...props} ref={ref} />;
-}) as <ItemT>(props: FlatListProps<ItemT> & React.RefAttributes<FlatList<ItemT>>) => React.ReactElement;
+}) as <ItemT>(props: FlatListProps<ItemT> & React.RefAttributes<FlatList>) => React.ReactElement;

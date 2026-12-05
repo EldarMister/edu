@@ -95,6 +95,6 @@ const styles = StyleSheet.create({
   skyFull: { transform: [{ scale: 1 }] },
   star: { position: 'absolute', width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#fff' },
   orb: { position: 'absolute', left: 8.5, bottom: 8.5, width: 20.4, height: 20.4 },
-  sun: { ...StyleSheet.absoluteFillObject, borderRadius: 10.2, backgroundColor: '#ffcf48' },
+  sun: { ...StyleSheet.absoluteFill, borderRadius: 10.2, backgroundColor: '#ffcf48' },
   cloud: { position: 'absolute', left: -18.7, bottom: -23.8 },
 });

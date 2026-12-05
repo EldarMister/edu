@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
 import { View } from '@/components/themed';
@@ -40,7 +40,7 @@ export function WarehousePurchaseInvoiceImport({ initialOpen, disabled, appliedF
   const [open, setOpen] = useState(initialOpen);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
-  const request = useRef<AbortController>();
+  const request = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => {
     const active = request.current;
     request.current = undefined;

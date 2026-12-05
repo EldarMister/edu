@@ -12,9 +12,8 @@ function loadRadioStartCue() {
   startCueBuffer ??= (async () => {
     const asset = await Asset.fromModule(PTT_START_SOUND).downloadAsync();
     if (!asset.localUri) return undefined;
-    const { OfflineAudioContext, AudioManager } = require('react-native-audio-api') as typeof import('react-native-audio-api');
-    const context = new OfflineAudioContext(1, 1, AudioManager.getDevicePreferredSampleRate());
-    return context.decodeAudioDataSource(asset.localUri);
+    const { AudioManager, decodeAudioData } = require('react-native-audio-api') as typeof import('react-native-audio-api');
+    return decodeAudioData(asset.localUri, AudioManager.getDevicePreferredSampleRate());
   })().catch(() => {
     startCueBuffer = undefined;
     return undefined;
@@ -84,7 +83,7 @@ export async function radioCue(_side: 'sender' | 'receiver', signal?: AbortSigna
     return;
   }
 
-  // Use local PCM playback without Expo AV taking the WebRTC audio focus.
+  // Use local PCM playback without taking the WebRTC audio focus.
   let expired = false;
   let context: import('react-native-audio-api').AudioContext | undefined;
   let finish = () => {};
@@ -101,7 +100,7 @@ export async function radioCue(_side: 'sender' | 'receiver', signal?: AbortSigna
     source.buffer = buffer;
     source.connect(volume);
     volume.connect(context.destination);
-    source.onEnded = finish;
+    source.onended = finish;
     source.start();
   }).catch(finish);
   try {

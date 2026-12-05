@@ -1,7 +1,7 @@
 // Port of PWA MenuCategoryWorkspace.tsx, MenuCategoriesPage/CategoryTrashPage/MenuCategoryForm/DeleteCategorySheet
 // (MenuPage.tsx), MenuCategoryFields.tsx and IngredientCategoriesPage.tsx.
 import React, { useState } from 'react';
-import { StyleSheet, type View as NativeView } from 'react-native';
+import { StyleSheet, type ViewInstance as NativeView } from 'react-native';
 import { ScrollView, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { SheetScrollView } from '@/components/BottomSheet';

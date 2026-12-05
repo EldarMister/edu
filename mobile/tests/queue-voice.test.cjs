@@ -16,17 +16,16 @@ function harness({ writing, creating } = {}) {
       wavBufferToTempFile: async data => { if (writing) await writing.promise; return data; },
       deleteTempFile: async file => deleted.push(file),
     },
-    'expo-av': { Audio: { Sound: { createAsync: async (source, options) => {
-      assert.equal(options.shouldPlay, false);
+    '@/lib/audioPlayer': { createSound: async (source) => {
       if (creating) await creating.promise;
       const sound = {
         uri: source.uri, plays: 0, unloads: 0, status: null,
-        setOnPlaybackStatusUpdate(callback) { this.status = callback; },
-        async playAsync() { this.plays++; }, async unloadAsync() { this.unloads++; },
+        setStatusListener(callback) { this.status = callback; },
+        play() { this.plays++; }, release() { this.unloads++; },
         finish() { this.status?.({ isLoaded: true, didJustFinish: true }); },
       };
-      sounds.push(sound); return { sound };
-    } } } },
+      sounds.push(sound); return sound;
+    } },
   };
   const source = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/services/queueVoice.ts'), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },

@@ -1,4 +1,4 @@
-import { Audio } from 'expo-av';
+import { createSound, type Sound } from '@/lib/audioPlayer';
 import axios from 'axios';
 import { API_BASE } from '@/config/env';
 import { configureAudioPlayback } from '@/lib/sound';
@@ -10,7 +10,7 @@ export class QueueVoice {
   private epoch = 0;
   private enabled = false;
   private requests = new Set<AbortController>();
-  private current: { sound: Audio.Sound; finish: () => void } | null = null;
+  private current: { sound: Sound; finish: () => void } | null = null;
   constructor(private reference: { code?: string; cafe?: string }) {}
   enable() { this.enabled = true; }
   disable() {
@@ -19,9 +19,8 @@ export class QueueVoice {
     this.requests.clear();
     const current = this.current; this.current = null;
     if (current) {
-      current.sound.setOnPlaybackStatusUpdate(null);
       current.finish();
-      void current.sound.unloadAsync().catch(() => undefined);
+      current.sound.release();
     }
   }
   enqueue(orderId: string) {
@@ -51,24 +50,25 @@ export class QueueVoice {
           if (!active()) continue;
           await configureAudioPlayback();
           if (!active()) continue;
-          const { sound } = await Audio.Sound.createAsync({ uri: file }, { shouldPlay: false, volume: 1 });
-          if (!active() || Date.now() - item.at > 30_000) { await sound.unloadAsync().catch(() => undefined); continue; }
+          const sound = await createSound({ uri: file });
+          if (!active() || Date.now() - item.at > 30_000) { sound.release(); continue; }
           const current = { sound, finish: () => {} };
           this.current = current;
+          let timeout: ReturnType<typeof setTimeout> | undefined;
           try {
-            await new Promise<void>((resolve, reject) => {
-              const timeout = setTimeout(resolve, 30_000);
-              current.finish = () => { clearTimeout(timeout); resolve(); };
-              sound.setOnPlaybackStatusUpdate(status => {
-                if ((!status.isLoaded && 'error' in status) || (status.isLoaded && status.didJustFinish)) current.finish();
+            await new Promise<void>((resolve) => {
+              timeout = setTimeout(resolve, 30_000);
+              current.finish = resolve;
+              sound.setStatusListener(status => {
+                if (status.error || status.didJustFinish) resolve();
               });
-              void sound.playAsync().catch(error => { clearTimeout(timeout); reject(error); });
+              sound.play();
             });
           } finally {
+            clearTimeout(timeout);
             if (this.current === current) {
               this.current = null;
-              sound.setOnPlaybackStatusUpdate(null);
-              await sound.unloadAsync().catch(() => undefined);
+              sound.release();
             }
           }
         } catch { /* Next announcement can still be played after a network/audio failure. */ }

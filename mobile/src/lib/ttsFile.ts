@@ -1,8 +1,8 @@
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 
 /**
  * Воспроизведение TTS на Android надёжнее из файла, чем из `data:`-URI
- * (expo-av часто не проигрывает большие data-URI). Пишем WAV во временный
+ * (нативный проигрыватель может не поддерживать большие data-URI). Пишем WAV во временный
  * файл кэша и отдаём его URI плееру, после проигрывания файл удаляем.
  */
 export async function wavBufferToTempFile(buffer: ArrayBuffer): Promise<string> {

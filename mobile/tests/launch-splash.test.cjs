@@ -74,7 +74,6 @@ test('hand-over: the e starts where the system splash draws it, fully visible, t
   const app = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8')).expo;
   const plugin = app.plugins.find((entry) => Array.isArray(entry) && entry[0] === 'expo-splash-screen')[1];
   assert.equal(plugin.backgroundColor, brand.BRAND.background);
-  assert.equal(app.androidStatusBar.backgroundColor, brand.BRAND.background, 'no seam between the status bar and the splash');
   const png = fs.readFileSync(path.join(root, plugin.image));
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1000, 1000]);
   near(plugin.imageWidth * 0.92, timeline.SYSTEM_MARK_WIDTH, 1e-9, 'system mark width');

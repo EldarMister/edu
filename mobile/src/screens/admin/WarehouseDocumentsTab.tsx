@@ -1079,7 +1079,7 @@ function DocumentItems({ rows, total, writeoff, editable, addProducts, inventory
   return <FlatList data={visibleRows} keyExtractor={(row) => row.ingredientId} keyboardShouldPersistTaps="handled"
     contentContainerStyle={styles.pageContent}
     ListHeaderComponent={<View style={styles.stack}>{header}{progress}</View>}
-    ListEmptyComponent={empty}
+    ListEmptyComponent={empty ?? undefined}
     ListFooterComponent={<View style={styles.stack}>{totalRow}{adder}{footer}</View>}
     renderItem={({ item: row }) => <View style={styles.itemRow}>
       <View style={styles.row}>

@@ -19,7 +19,7 @@ export type PermissionState = 'granted' | 'undetermined' | 'denied' | 'blocked' 
 /** What the user did on a step. Stored apart from the permission itself, which only the system knows. */
 export type StepOutcome = 'granted' | 'skipped' | 'already' | 'unsupported';
 
-/** The shape `expo-notifications` and `expo-av` both return. */
+/** The shape `expo-notifications` and `expo-audio` both return. */
 export type ExpoPermissionResponse = { status: string; granted: boolean; canAskAgain: boolean };
 
 export function fromExpoPermission(response: ExpoPermissionResponse): PermissionState {

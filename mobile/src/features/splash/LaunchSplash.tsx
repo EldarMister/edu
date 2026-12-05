@@ -11,7 +11,7 @@
  * app underneath being drawn for the first time, and none of its phases may be skipped.
  */
 import React from 'react';
-import { AccessibilityInfo, Dimensions, Platform, StatusBar, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { AccessibilityInfo, Dimensions, StatusBar, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   runOnJS, useAnimatedStyle, useFrameCallback, useSharedValue, type FrameInfo, type SharedValue,
 } from 'react-native-reanimated';
@@ -58,13 +58,9 @@ function hideSystemSplash() {
   }
 }
 
-/**
- * Centre of the system splash's e in overlay coordinates: the middle of the screen. On Android the overlay starts
- * below the status bar (not translucent, app.json androidStatusBar).
- */
+/** The overlay and the system splash both cover the full screen. */
 function systemMark(width: number): Point {
-  const top = Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0;
-  return { x: width / 2, y: Dimensions.get('screen').height / 2 - top };
+  return { x: width / 2, y: Dimensions.get('screen').height / 2 };
 }
 
 export function LaunchSplash() {
@@ -152,7 +148,7 @@ function SplashOverlay({ phase }: { phase: SplashPhase }) {
   return (
     <View style={styles.root} onLayout={onLayout} accessible accessibilityRole="image" accessibilityLabel={LABEL}
       accessibilityViewIsModal importantForAccessibility="yes">
-      <StatusBar barStyle="light-content" backgroundColor={BRAND.background} />
+      <StatusBar barStyle="light-content" />
       {layout ? <Composition layout={layout} time={time} /> : null}
     </View>
   );
@@ -207,7 +203,7 @@ function Composition({ layout, time }: { layout: SplashLayout; time: SharedValue
 }
 
 const styles = StyleSheet.create({
-  root: { ...StyleSheet.absoluteFillObject, zIndex: 1000, backgroundColor: BRAND.background, overflow: 'hidden' },
+  root: { ...StyleSheet.absoluteFill, zIndex: 1000, backgroundColor: BRAND.background, overflow: 'hidden' },
   mark: { position: 'absolute', left: 0, top: 0 },
   reveal: { position: 'absolute', overflow: 'hidden' },
   caption: {
