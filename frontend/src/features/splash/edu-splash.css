@@ -126,6 +126,14 @@
 .edu-splash .edu-splash__retry:focus-visible { outline: 3px solid #004899; outline-offset: 3px; }
 .edu-splash .edu-splash__retry:active { background: #004faf; }
 
+/* Dark mode: the app's dark background (#101010), white wordmark and text. */
+[data-theme="dark"] > .edu-splash { background: #101010; color: #f1f5f9; color-scheme: dark; }
+[data-theme="dark"] > .edu-splash .edu-splash__wordmark-mask { background: #101010; }
+/* The wordmark is opaque (ink on white): the dark version is ink on #101010. */
+[data-theme="dark"] > .edu-splash .edu-splash__wordmark { content: url("/splash/edu-pos-wordmark-dark.webp"); }
+[data-theme="dark"] > .edu-splash .edu-splash__status,
+[data-theme="dark"] > .edu-splash .edu-splash__error-text { color: #94a3b8; }
+
 @media (prefers-reduced-motion: reduce) {
   .edu-splash { transition: none; }
 }
