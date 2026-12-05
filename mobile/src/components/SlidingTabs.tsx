@@ -7,6 +7,7 @@ import Animated, {
   interpolate,
   runOnJS,
   useAnimatedStyle,
+  useDerivedValue,
   useFrameCallback,
   useReducedMotion,
   useSharedValue,
@@ -341,8 +342,9 @@ export function SlidingTabs<T extends string>({
   const capValue = useSharedValue(0);
   React.useEffect(() => { capValue.value = cap; pillHeightValue.value = pillHeight; }, [cap, capValue, pillHeight, pillHeightValue]);
 
-  const geometry = () => {
-    'worklet';
+  // Every shared value is read right here: Reanimated subscribes a derived value or style only to the shared
+  // values in its own closure, not to those a helper function reads (a helper left the pill frozen mid-move).
+  const geometry = useDerivedValue(() => {
     const moving = dragging.value && !dragMoved.value;
     const stretch = moving ? 0 : Math.min(width.value * 0.58,
       Math.abs(targetCenter.value - center.value) * 0.22 + Math.abs(velocity.value) * 0.026);
@@ -355,9 +357,9 @@ export function SlidingTabs<T extends string>({
     const scaleY = Math.max(0, heightScale * targetHeight.value / base);
     const translateY = targetTop.value + (targetHeight.value - base) / 2;
     return { painted, left, scaleY, translateY };
-  };
+  });
   const middleStyle = useAnimatedStyle(() => {
-    const g = geometry();
+    const g = geometry.value;
     const c = capValue.value;
     return {
       opacity: visible.value ? 1 : 0,
@@ -370,11 +372,11 @@ export function SlidingTabs<T extends string>({
     };
   });
   const leftCapStyle = useAnimatedStyle(() => {
-    const g = geometry();
+    const g = geometry.value;
     return { opacity: visible.value ? 1 : 0, transform: [{ translateX: g.left }, { translateY: g.translateY }, { scaleY: g.scaleY }] };
   });
   const rightCapStyle = useAnimatedStyle(() => {
-    const g = geometry();
+    const g = geometry.value;
     return {
       opacity: visible.value ? 1 : 0,
       transform: [{ translateX: g.left + Math.max(g.painted, 2 * capValue.value) - 2 * capValue.value }, { translateY: g.translateY }, { scaleY: g.scaleY }],
