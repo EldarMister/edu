@@ -1,14 +1,13 @@
 import { Audio } from 'expo-av';
 import { Asset } from 'expo-asset';
 
-export type SoundKind = 'notify' | 'newOrder' | 'payment' | 'accept' | 'administratorPrompt';
+export type SoundKind = 'notify' | 'newOrder' | 'payment' | 'accept';
 
 const SOURCES: Record<SoundKind, number> = {
   notify: require('../../assets/sounds/notify.mp3'),
   newOrder: require('../../assets/sounds/new_order.mp3'),
   payment: require('../../assets/sounds/payment_sound.mp3'),
   accept: require('../../assets/sounds/accept.mp3'),
-  administratorPrompt: require('../../assets/sounds/call-administrator.mp3'),
 };
 
 const activeSounds = new Set<Audio.Sound>();

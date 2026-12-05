@@ -6,7 +6,6 @@ import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { useT } from '@/lib/i18n';
-import { beep } from '@/lib/sound';
 
 /**
  * Порт PWA InsufficientPermissionsModal: «Недостаточно прав». Для блюда (itemName)
@@ -32,9 +31,6 @@ export function InsufficientPermissionsSheet({
   React.useEffect(() => {
     if (!visible) return;
     setReason('');
-    const playback = new AbortController();
-    void beep('administratorPrompt', playback.signal);
-    return () => playback.abort();
   }, [visible, itemName]);
 
   return (
@@ -60,7 +56,7 @@ export function InsufficientPermissionsSheet({
           </FastPressable>
         </View>}>
       <SheetScrollView style={{ flexShrink: 1, minHeight: 0 }} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Image source={require('../../../assets/insufficient-permissions.png')} style={[styles.illustration, { width: illustrationWidth, height: illustrationWidth * 517 / 738 }]} resizeMode="contain" />
+        <Image source={require('../../../assets/call-administrator.png')} style={[styles.illustration, { width: illustrationWidth, height: illustrationWidth * 523 / 720 }]} resizeMode="contain" />
         <Text style={styles.title} translate>Недостаточно прав</Text>
         <Text style={styles.text}>
           {itemName ? `${t('Отмену блюда подтверждает администратор')} · ${itemName}`
