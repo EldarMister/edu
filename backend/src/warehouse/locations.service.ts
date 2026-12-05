@@ -24,7 +24,7 @@ export class WarehouseLocationsService {
     const [locations, records, routes] = await Promise.all([
       this.prisma.warehouse.findMany({
         where: { cafeId },
-        select: { id: true, name: true, address: true, isDefault: true },
+        select: { id: true, number: true, name: true, address: true, isDefault: true },
         orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
       }),
       this.prisma.preparationStation.findMany({ where: { cafeId }, orderBy: { name: 'asc' } }),
@@ -81,7 +81,7 @@ export class WarehouseLocationsService {
       if (otherLocations.some((location) => location.name.toLowerCase() === normalized)) {
         throw new ConflictException('Склад с таким названием уже существует');
       }
-      const select = { id: true, name: true, address: true, isDefault: true } as const;
+      const select = { id: true, number: true, name: true, address: true, isDefault: true } as const;
       return id === undefined
         ? tx.warehouse.create({ data: { cafeId, name, address: address?.trim() || null }, select })
         : tx.warehouse.update({ where: { id, cafeId }, data: { name, address: address === undefined ? undefined : address?.trim() || null }, select });

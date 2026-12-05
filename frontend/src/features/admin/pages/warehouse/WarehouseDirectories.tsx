@@ -15,6 +15,7 @@ import { useSuppliers, useSupplierMutations, useSupplierSettlements, useWarehous
 import { useWarehouseLocationMutations, type WarehouseLocations, type WarehouseLocation } from './api';
 import { usePackages, usePackageMutations, type PackageUnit } from './extended-api';
 import { UNIT_OPTIONS, unitLabel, type UnitCode } from './units';
+import './location-directory.css';
 import { DocumentField, DocumentFooter, QueryState } from './WarehouseUi';
 import { balanceMoney } from './balance-format';
 import { SupplierForm } from './SupplierForm';
@@ -321,18 +322,40 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
   const valuation = useWarehouseLocationValuation(canReadCosts);
   const { editor, openEditor, closeEditor } = useEditorRoute();
   const [search, setSearch] = usePageFilter('search');
-  const [sort, setSort] = usePageFilter('sort', 'asc');
+  const [sort, setSort] = usePageFilter('sort', 'numberAsc');
   const [error, setError] = useState('');
   const { setRoute } = useWarehouseLocationMutations();
-  const rows = data.locations.filter((item) =>
-    `${item.name} ${item.address ?? ''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
-  ).sort((a, b) => a.name.localeCompare(b.name, 'ru') * (sort === 'desc' ? -1 : 1));
   const valuationByWarehouse = new Map(valuation.data?.map((row) => [row.warehouseId, row]));
+  const hasInputVat = valuation.data?.some(row => row.inputVatKnown !== undefined) ?? false;
+  const fields: DirectoryField<WarehouseLocation>[] = [
+    { key: 'locationNumber', label: '#', kind: 'number', read: row => row.number },
+    { key: 'locationName', label: 'Название', kind: 'text', read: row => row.name },
+    { key: 'address', label: 'Адрес', kind: 'text', read: row => row.address },
+  ];
+  if (canReadCosts) fields.push({ key: 'locationTotal', label: 'Сумма', kind: 'number', read: row => {
+    const value = valuationByWarehouse.get(row.id);
+    return hasInputVat ? value?.stockValueWithVat : value?.unknownCount ? null : value?.stockValue;
+  } });
+  if (canReadCosts && hasInputVat) fields.push({
+    key: 'locationNet', label: 'Сумма без НДС', kind: 'number', read: row => valuationByWarehouse.get(row.id)?.stockValueWithoutVat,
+  });
+  const conditions = useDirectoryConditions('locations', fields);
+  const sortByName = sort === 'asc' || sort === 'desc';
+  const descending = sort === 'desc' || sort === 'numberDesc';
+  const term = search.trim().toLocaleLowerCase('ru');
+  const rows = data.locations.filter(item => conditions.accepts(item) &&
+    `${item.name} ${item.address ?? ''}`.toLocaleLowerCase('ru').includes(term),
+  ).sort((a, b) => {
+    const order = sortByName ? a.name.localeCompare(b.name, 'ru') : (a.number ?? Infinity) - (b.number ?? Infinity);
+    return descending ? -order : order;
+  });
   const visibleValuations = rows.flatMap(({ id }) => {
     const row = valuationByWarehouse.get(id);
     return row ? [row] : [];
   });
-  const stockValue = visibleValuations.reduce((value, row) => value + row.stockValue, 0);
+  const stockValue = visibleValuations.reduce((value, row) =>
+    value + (hasInputVat ? row.knownStockValueWithVat ?? 0 : row.stockValue), 0);
+  const incompleteVat = visibleValuations.filter(row => row.inputVatKnown === false).length;
   const unknownCount = visibleValuations.reduce((count, row) => count + row.unknownCount, 0);
   async function assign(stationId: string, warehouseId: string) {
     try {
@@ -342,25 +365,38 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
     }
   }
   const location = editor?.type === 'location' && editor.id ? data.locations.find((item) => item.id === editor.id) : undefined;
+  if (editor?.type === 'location') {
+    if (editor.id && !location) return <MissingDirectoryItem title="Склад" onClose={closeEditor}>Склад не найден.</MissingDirectoryItem>;
+    return <LocationForm key={editor.id ?? 'new'} location={location} onClose={closeEditor} />;
+  }
   return (
     <div className="poster-directory-surface">
       {editable && <WorkspaceHeaderActions>
         <button type="button" className="btn-primary btn-md" onClick={() => openEditor({ type: 'location' })}>Добавить</button>
       </WorkspaceHeaderActions>}
       <div className="poster-toolbar">
+        {conditions.controls}
         <WorkspaceSearch label="Поиск склада" value={search} onChange={setSearch} placeholder="Поиск..." />
       </div>
       {canReadCosts && valuation.isError && <p role="alert" className="px-4 py-3 text-danger">Не удалось загрузить стоимость остатков. <button type="button" className="text-primary" onClick={() => void valuation.refetch()}>Повторить</button></p>}
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
       <table className={`poster-table poster-directory-table poster-directory-table--locations w-full ${canReadCosts ? 'min-w-[740px]' : 'min-w-[580px]'}`}>
         <colgroup><col style={{ width: 68 }} /><col style={{ width: '34%' }} /><col />
           {canReadCosts && <col style={{ width: 180 }} />}<col style={{ width: 96 }} /></colgroup>
         <thead>
           <tr>
-            <th className="w-16">№</th>
-            <DirectoryNameHeader ascending={sort !== 'desc'} onToggle={() => setSort(sort === 'desc' ? 'asc' : 'desc')} />
+            <th className="w-16" aria-sort={sortByName ? 'none' : descending ? 'descending' : 'ascending'}>
+              <button type="button" aria-label="Сортировать по номеру склада" onClick={() => setSort(!sortByName && !descending ? 'numberDesc' : 'numberAsc')}>
+                # {!sortByName && <span aria-hidden="true">{descending ? '↓' : '↑'}</span>}
+              </button>
+            </th>
+            <th aria-sort={sortByName ? descending ? 'descending' : 'ascending' : 'none'}>
+              <button type="button" onClick={() => setSort(sort === 'asc' ? 'desc' : 'asc')}>
+                Название {sortByName && <span aria-hidden="true">{descending ? '↓' : '↑'}</span>}
+              </button>
+            </th>
             <th>Адрес</th>
-            {canReadCosts && <th className="text-right">Сумма остатков</th>}
+            {canReadCosts && <th className="text-right" title="Сумма остатков">Сумма</th>}
             <th><span className="sr-only">Действия</span></th>
           </tr>
         </thead>
@@ -369,7 +405,7 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
             const value = valuationByWarehouse.get(location.id);
             return (
             <tr key={location.id}>
-              <td>{data.locations.findIndex((item) => item.id === location.id) + 1}</td>
+              <td>{location.number ?? '—'}</td>
               <td>
                 <button
                   type="button"
@@ -383,7 +419,8 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
               </td>
               <td><span className="block truncate" title={location.address || undefined}>{location.address || '—'}</span></td>
               {canReadCosts && <td className="text-right tabular-nums">
-                {value ? balanceMoney(value.stockValue) : '—'}
+                {value ? balanceMoney(hasInputVat ? value.knownStockValueWithVat ?? 0 : value.stockValue) : '—'}
+                {value?.inputVatKnown === false && <span className="block text-xs text-text-muted">По сверенным остаткам</span>}
                 {!!value?.unknownCount && <span className="block text-xs text-text-muted">Без оценки: {value.unknownCount}</span>}
               </td>}
               <td>
@@ -404,7 +441,7 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
           )}
         </tbody>
         {canReadCosts && !!rows.length && <tfoot><tr>
-          <td colSpan={3} className="font-medium">{unknownCount ? 'Известная стоимость' : 'Итого'}</td>
+          <td colSpan={3} className="font-medium">{unknownCount || incompleteVat ? 'Известная стоимость' : 'Итого'}</td>
           <td className="text-right tabular-nums">
             {visibleValuations.length === rows.length ? balanceMoney(stockValue) : '—'}
             {!!unknownCount && <span className="block text-xs text-text-muted">Без оценки: {unknownCount}</span>}
@@ -438,9 +475,6 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
           )}
         </div>
       </details>
-      {editor?.type === 'location' && (editor.id && !location ? <Modal open onClose={closeEditor} title="Склад недоступен">
-        <p className="text-sm text-text-secondary">Склад не найден.</p>
-      </Modal> : <LocationForm key={editor.id ?? 'new'} location={location} onClose={closeEditor} />)}
     </div>
   );
 }
@@ -471,16 +505,15 @@ function LocationForm({ location, onClose }: { location?: WarehouseLocation; onC
     }
   }
   return (
-    <Modal
-      open
+    <EditorPage
       onClose={close}
       title={location ? editable ? 'Редактирование склада' : 'Склад' : 'Новый склад'}
-      footer={editable && <div className="flex justify-end gap-2">
-        <button type="button" className="btn-secondary btn-sm" onClick={close} disabled={save.isPending}>Отмена</button>
-        <button type="submit" form={formId} className="btn-primary btn-sm" disabled={save.isPending || !name.trim()}>Сохранить</button>
+      footer={editable && <div className="flex flex-wrap gap-2">
+        <button type="submit" form={formId} className="btn-primary btn-md" disabled={save.isPending || !name.trim()}>Сохранить</button>
+        <button type="button" className="btn-secondary btn-md" onClick={close} disabled={save.isPending}>Отмена</button>
       </div>}
     >
-      <form id={formId} className="poster-form poster-form--directory poster-document--modern" onSubmit={submit}>
+      <form id={formId} className="location-form poster-form poster-form--directory poster-document--modern" onSubmit={submit}>
         <fieldset disabled={!editable || save.isPending} className="min-w-0">
         <div className="poster-document-panel">
         <DocumentField label="Название">
@@ -501,7 +534,7 @@ function LocationForm({ location, onClose }: { location?: WarehouseLocation; onC
         </div>
         </fieldset>
       </form>
-    </Modal>
+    </EditorPage>
   );
 }
 

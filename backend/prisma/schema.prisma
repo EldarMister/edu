@@ -255,6 +255,8 @@ model Cafe {
   preparationStations PreparationStation[]
   warehouses Warehouse[]
 
+  lastWarehouseNumber Int @default(0) @map("last_warehouse_number")
+
   @@map("cafes")
 }
 
@@ -1573,6 +1575,7 @@ model RecipeItem {
 model Warehouse {
   id String @id @default(uuid())
   cafeId String @map("cafe_id")
+  number Int @default(0)
   name String
   address String?
   modifierOptions MenuModifierOption[]
@@ -1586,6 +1589,7 @@ model Warehouse {
   documents WarehouseDocument[]
   recipeItems RecipeItem[]
 
+  @@unique([cafeId, number])
   @@unique([cafeId, name])
   @@unique([cafeId, id])
   @@map("warehouses")

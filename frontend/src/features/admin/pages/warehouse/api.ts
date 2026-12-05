@@ -314,6 +314,7 @@ const warehouseLocationsKey = [...KEY, 'locations'] as const;
 
 export interface WarehouseLocation {
   id: string;
+  number?: number;
   name: string;
   address?: string | null;
   isDefault: boolean;
