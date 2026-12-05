@@ -5,6 +5,7 @@ import { downloadWarehouseWorkbook } from './stock-documents-api';
 const KEY = ['admin', 'warehouse'] as const;
 export interface PackageUnit {
   id: string;
+  number?: number;
   name: string;
   unit: UnitCode;
   quantity: number;

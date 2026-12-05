@@ -39,6 +39,7 @@ export async function resolveWarehouseSupplier(tx: Prisma.TransactionClient, inp
 }
 
 class SupplierDto {
+  @IsOptional() @IsString() @MaxLength(80) registrationCode?: string | null;
   @IsOptional() @IsString() @MaxLength(500) address?: string | null;
   @IsOptional() @IsString() @MaxLength(80) taxId?: string | null;
   @IsString() @IsNotEmpty() @MaxLength(160)
@@ -117,7 +118,8 @@ export class WarehouseSuppliersService {
       const candidates = await tx.warehouseSupplier.findMany({ where: { cafeId: tenant, id: id ? { not: id } : undefined, ...(id ? { isActive: true } : {}) }, select: { id: true, name: true } });
       const duplicate = candidates.find((entry) => entry.name.trim().toLowerCase() === name.toLowerCase());
       if (duplicate) throw new ConflictException('Поставщик с таким названием уже существует');
-      const data = { name, address: dto.address === undefined ? undefined : dto.address?.trim() || null,
+      const data = { name, registrationCode: dto.registrationCode === undefined ? undefined : dto.registrationCode?.trim() || null,
+        address: dto.address === undefined ? undefined : dto.address?.trim() || null,
         taxId: dto.taxId === undefined ? undefined : dto.taxId?.trim() || null, phone: dto.phone === undefined ? undefined : dto.phone?.trim() || null,
         email: dto.email === undefined ? undefined : dto.email?.trim() || null,
         note: dto.note === undefined ? undefined : dto.note?.trim() || null, isActive: dto.isActive };
@@ -150,5 +152,5 @@ class WarehouseSuppliersController {
   archive(@Param('id') id: string) { return this.suppliers.archive(id); }
 }
 
-@Module({ controllers: [WarehouseSuppliersController], providers: [WarehouseSuppliersService] })
+@Module({ controllers: [WarehouseSuppliersController], providers: [WarehouseSuppliersService], exports: [WarehouseSuppliersService] })
 export class WarehouseSuppliersModule {}

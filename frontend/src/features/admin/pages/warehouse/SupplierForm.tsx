@@ -21,6 +21,7 @@ export function SupplierForm({ supplier, initialName = '', onSaved, onClose, pag
   const [form, setForm] = useState({
     name: supplier?.name ?? initialName,
     taxId: supplier?.taxId ?? '',
+    registrationCode: supplier?.registrationCode ?? '',
     phone: supplier?.phone ?? '',
     address: supplier?.address ?? '',
     note: supplier?.note ?? '',
@@ -94,6 +95,10 @@ export function SupplierForm({ supplier, initialName = '', onSaved, onClose, pag
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
               />
+            </DocumentField>
+            <DocumentField label="ЕГРПОУ">
+              <input aria-label="ЕГРПОУ" className="input w-full" value={form.registrationCode} maxLength={80}
+                onChange={(event) => setForm({ ...form, registrationCode: event.target.value })} />
             </DocumentField>
           </div>
         </details>

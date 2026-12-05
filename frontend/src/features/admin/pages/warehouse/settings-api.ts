@@ -4,6 +4,8 @@ import type { WriteoffReason } from './stock-documents-api';
 import { financeKey } from '../finance/api';
 export interface Supplier {
   id: string;
+  number?: number;
+  registrationCode?: string | null;
   name: string;
   phone: string | null;
   email: string | null;
@@ -60,6 +62,7 @@ export function useSupplierMutations() {
       note?: string;
       address?: string;
       taxId?: string;
+      registrationCode?: string;
     }) =>
       (id
         ? await api.patch<Supplier>(`/admin/warehouse/suppliers/${id}`, body)

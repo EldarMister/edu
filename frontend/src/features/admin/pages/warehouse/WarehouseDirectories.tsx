@@ -2,9 +2,10 @@ import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { IconEllipsis } from '../../components/icons';
 import { RowIconButton } from '../../components/RowIconButton';
+import { DirectoryRegisterTable } from './DirectoryRegisterTable';
+import { useDirectoryConditions as usePackageConditions } from './DirectoryConditions';
 import { createPortal } from 'react-dom';
 import { usePageFilter, useEditorRoute } from './workspace-route';
-import { WarehouseFilters } from './WarehouseFilters';
 import { EditorPage, useEditorDirty } from './EditorPage';
 import { Modal } from '@/components/Modal';
 import { WorkspaceSearch } from '../WorkspaceSearch';
@@ -230,6 +231,20 @@ export function SuppliersPage() {
       <QueryState pending={q.isPending || (needsAmounts && settlement.isPending)} error={q.error || (needsAmounts && settlement.error)}>
         <div className="relative overflow-x-auto">
           <table className={`poster-table poster-directory-table poster-directory-table--suppliers w-full ${canReadCosts ? 'min-w-[1030px]' : 'min-w-[870px]'}`}>
+        <DirectoryRegisterTable view="suppliers" ids={rows.map(row => row.id)} extra={(key, i) => {
+          const row = rows[i];
+          if (key === 'net') {
+            const net = (id: string) => totals.get(id)?.purchaseTotalWithoutTax ?? null;
+            if (row) {
+              const amount = net(row.id);
+              return amount == null ? '—' : balanceMoney(amount);
+            }
+            const values = rows.map(item => net(item.id));
+            return values.every((v): v is number => v != null) ? balanceMoney(values.reduce((a, b) => a + b, 0)) : '—';
+          }
+          if (!row) return null;
+          return (key === 'number' ? row.number : key === 'registration' ? row.registrationCode : row.taxId) ?? '—';
+        }}>
             <thead>
               <tr>
                 <DirectoryNameHeader ascending={sort !== 'desc'} onToggle={() => setSort(sort === 'desc' ? 'asc' : 'desc')}>Имя</DirectoryNameHeader>
@@ -299,6 +314,7 @@ export function SuppliersPage() {
               </>}
               <td />
             </tr></tfoot>}
+        </DirectoryRegisterTable>
           </table>
         </div>
       </QueryState>
@@ -381,6 +397,20 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
       {canReadCosts && valuation.isError && <p role="alert" className="px-4 py-3 text-danger">Не удалось загрузить стоимость остатков. <button type="button" className="text-primary" onClick={() => void valuation.refetch()}>Повторить</button></p>}
       <div className="relative overflow-x-auto">
       <table className={`poster-table poster-directory-table poster-directory-table--locations w-full ${canReadCosts ? 'min-w-[740px]' : 'min-w-[580px]'}`}>
+      <DirectoryRegisterTable view="locations" ids={rows.map(row => row.id)} extra={(key, i) => {
+        if (key !== 'net') return null;
+        const net = (id: string) => {
+          const v = valuationByWarehouse.get(id);
+          if (v && 'stockValueWithoutVat' in v) return typeof v.stockValueWithoutVat === 'number' ? v.stockValueWithoutVat : null;
+          return v && !v.unknownCount ? v.stockValue : null;
+        };
+        if (i >= 0) {
+          const amount = net(rows[i].id);
+          return amount == null ? '—' : balanceMoney(amount);
+        }
+        const values = rows.map(row => net(row.id));
+        return values.every((v): v is number => v != null) ? balanceMoney(values.reduce((a, b) => a + b, 0)) : '—';
+      }}>
         <colgroup><col style={{ width: 68 }} /><col style={{ width: '34%' }} /><col />
           {canReadCosts && <col style={{ width: 180 }} />}<col style={{ width: 96 }} /></colgroup>
         <thead>
@@ -448,6 +478,7 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
           </td>
           <td />
         </tr></tfoot>}
+      </DirectoryRegisterTable>
       </table>
       </div>
       <details className="poster-advanced mt-6">
@@ -544,12 +575,17 @@ export function PackagesPage() {
   const mutations = usePackageMutations();
   const [search, setSearch] = usePageFilter('search');
   const [unit, setUnit] = usePageFilter('unit');
+  const conditions = usePackageConditions<PackageUnit>('packages', [
+    { key: 'packageNumber', label: '#', kind: 'number', read: row => row.number },
+    { key: 'packageName', label: 'Название', kind: 'text', read: row => row.name },
+  ]);
+  const filtered = Boolean(search || unit || conditions.active);
   const [sort, setSort] = usePageFilter('sort', 'asc');
   const { editor, openEditor, closeEditor } = useEditorRoute();
   const [error, setError] = useState('');
   const rows = (q.data ?? []).filter(
     (item) =>
-      (!unit || item.unit === unit) && item.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+      conditions.accepts(item) && (!unit || item.unit === unit) && item.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
   ).sort((a, b) => a.name.localeCompare(b.name, 'ru') * (sort === 'desc' ? -1 : 1));
   async function archive(item: PackageUnit) {
     if (!confirm(`Архивировать фасовку «${item.name}»? Сохранённые поставки не изменятся.`)) return;
@@ -579,11 +615,9 @@ export function PackagesPage() {
         <button type="button" className="btn-primary btn-md" onClick={() => openEditor({ type: 'package' })}>Добавить</button>
       </WorkspaceHeaderActions>}
       <div className="poster-toolbar">
-        <WarehouseFilters view="packages" onClear={() => setUnit('')} filters={[
-          { key: 'unit', label: 'Единица измерения', defaultVisible: true, clear: unit ? { unit: '' } : undefined,
-            control: <Select ariaLabel="Единица фасовки" className="poster-filter w-44" value={unit}
-              onChange={setUnit} options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]} /> },
-        ]} />
+        <Select ariaLabel="Единица фасовки" className="poster-filter w-44" value={unit}
+          onChange={setUnit} options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]} />
+        {conditions.controls}
         <WorkspaceSearch label="Поиск фасовок" value={search} onChange={setSearch} placeholder="Поиск..." />
       </div>
       {error && (
@@ -594,6 +628,7 @@ export function PackagesPage() {
       <QueryState pending={q.isPending} error={q.error}>
         <div className="relative overflow-x-auto">
         <table className="poster-table poster-directory-table poster-directory-table--packages w-full min-w-[540px]">
+        <DirectoryRegisterTable view="packages" ids={rows.map(row => row.id)} extra={(key, i) => key === 'number' ? rows[i]?.number ?? '—' : null}>
           <colgroup><col style={{ width: '34%' }} /><col style={{ width: '28%' }} /><col /><col style={{ width: 110 }} /></colgroup>
           <thead>
             <tr>
@@ -632,9 +667,9 @@ export function PackagesPage() {
               <tr>
                 <td colSpan={4} className="poster-directory-empty text-center">
                   <p className="font-semibold">
-                    {search || unit ? 'Фасовки не найдены' : 'Здесь будут ваши фасовки'}
+                    {filtered ? 'Фасовки не найдены' : 'Здесь будут ваши фасовки'}
                   </p>
-                  {!search && !unit && (
+                  {!filtered && (
                     <p className="mt-2 text-sm text-text-muted">
                       Фасовки позволяют оформлять поставки упаковками — например, коробками по 12 штук.
                     </p>
@@ -643,6 +678,7 @@ export function PackagesPage() {
               </tr>
             )}
           </tbody>
+        </DirectoryRegisterTable>
         </table>
         </div>
       </QueryState>
