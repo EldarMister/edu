@@ -30,7 +30,8 @@ import type { FinanceView } from './navigation';
 import { PayrollRegister } from './PayrollRegister';
 import { SalaryAccrualCard } from './SalaryAccrualCard';
 
-const nameSort = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'ru');
+type AccountSortKey = 'name' | 'type' | 'balance';
+const accountTypeLabels = { cash: 'Наличные', noncash: 'Безналичный счёт' } as const;
 const filterByName = (value: string, term: string) => value.toLocaleLowerCase('ru').includes(term.trim().toLocaleLowerCase('ru'));
 const transactionDay = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Asia/Bishkek' });
 const transactionPeriodDefaults = { financeTransactionPeriod: 'all', financeTransactionFrom: '', financeTransactionTo: '' };
@@ -62,6 +63,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
   const transactionPeriod = useListPeriod('financeTransaction', 'all');
   const { editTransaction } = useFinanceWrites();
   const [ascending, setAscending] = useState(view !== 'transactions');
+  const [accountSortKey, setAccountSortKey] = useState<AccountSortKey>('name');
   const toggleSort = () => setAscending((current) => !current);
   const setSearch = (value: string) => setFilters({ financeSearch: value });
   const setScope = (value: string) => setFilters({ financeScope: value });
@@ -172,15 +174,31 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
   </>;
 
   if (view === 'accounts') {
+    const headerSort = (key: AccountSortKey) => ({
+      ascending: key === accountSortKey ? ascending : undefined,
+      toggle: () => {
+        setAccountSortKey(key);
+        setAscending((wasAscending) => key !== accountSortKey || !wasAscending);
+      },
+    });
     const accounts = data.accounts.filter(({ name, type }) => (!scope || type === scope) && filterByName(name, search))
-      .sort((a, b) => ascending ? nameSort(a, b) : nameSort(b, a));
+      .sort((a, b) => {
+        const byName = a.name.localeCompare(b.name, 'ru');
+        let order = byName;
+        if (accountSortKey === 'type') order = accountTypeLabels[a.type].localeCompare(accountTypeLabels[b.type], 'ru');
+        if (accountSortKey === 'balance') {
+          if ((a.balance == null) !== (b.balance == null)) return a.balance == null ? 1 : -1;
+          order = (a.balance ?? 0) - (b.balance ?? 0);
+        }
+        return (ascending ? order : -order) || byName;
+      });
     const total = accounts.reduce((sum, account) => sum + (account.balance ?? 0), 0);
     return <>
       <WorkspaceHeaderCount count={accounts.length} />
       <FinanceRegister title="Счета" columnPreference="finance-accounts" columns={[
-        { key: 'name', label: 'Название', width: '45%', sort: { ascending, toggle: toggleSort } },
-        { key: 'type', label: 'Тип', width: '29%' },
-        { key: 'balance', label: 'Баланс', numeric: true },
+        { key: 'name', label: 'Название', width: '45%', sort: headerSort('name') },
+        { key: 'type', label: 'Тип', width: '29%', sort: headerSort('type') },
+        { key: 'balance', label: 'Баланс', numeric: true, sort: headerSort('balance') },
       ]} defaultColumns={['name', 'type', 'balance']}
         filters={<>{quickSearch}<RegisterFilter active={!!scope}><Select ariaLabel="Тип счёта" value={scope} onChange={setScope} options={[
           { value: '', label: 'Все счета' }, { value: 'cash', label: 'Наличные' }, { value: 'noncash', label: 'Безналичные' },
@@ -198,7 +216,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
             {account.isDefault && <span className="text-xs text-text-muted">Для оплат</span>}
             {account.isCollection && <span className="text-xs text-text-muted">Для инкассации</span>}
           </div> },
-          type: { value: account.type === 'cash' ? 'Наличные' : 'Безналичный счёт' },
+          type: { value: accountTypeLabels[account.type] },
           balance: { value: account.balance, display: <span className={account.balance == null || account.balance === 0 ? 'text-text-muted'
             : account.balance < 0 ? 'text-danger' : undefined}>{financeMoney(account.balance)}</span> },
         }, action: data.canViewAll && <div className="flex justify-end gap-3">
