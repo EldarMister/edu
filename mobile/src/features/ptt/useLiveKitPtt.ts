@@ -35,6 +35,11 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
   const [starting, setStarting] = useState(false);
   const [talking, setTalking] = useState(false);
   const [deniedReason, setDeniedReason] = useState<string | null>(null);
+  // A press that came before the voice connection: it waits for the room instead of failing straight away.
+  const [connecting, setConnecting] = useState(false);
+  const press = useRef<{ released: boolean } | null>(null);
+  const reconnectNow = useRef<(() => void) | null>(null);
+  const unavailable = useRef(false);
   const session = useRef<Session | null>(null);
   const microphone = useRef<LocalAudioTrack | null>(null);
   const micRequest = useRef<Promise<LocalAudioTrack | null> | null>(null);
@@ -194,6 +199,7 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
     let disposed = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let connecting = false;
+    let failures = 0;
     let lastCueId: string | undefined;
     const unobserve = observeRadioInterruption(interrupt);
 
@@ -216,20 +222,44 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
       forget();
     }
 
-    async function connect(attemptsLeft = 6) {
+    // Keeps trying for as long as the socket is up: the pause doubles up to 5 s and resets once connected.
+    function schedule(ms: number) {
+      if (disposed || !socket.connected) return;
+      clearTimeout(retry);
+      retry = setTimeout(() => void connect(), Math.min(5000, ms * 2 ** Math.min(failures++, 4)));
+    }
+
+    /** Warm mode is asked for apart from readiness, so a slow grant never holds the radio up. */
+    function askWarm(candidate: Session, triesLeft: number) {
+      // Servers without warm mode answer warm: false and stay per-talk.
+      socket.timeout(5000).emitWithAck(PTT_EVENTS.LIVEKIT_READY, { channel, ready: true, warm: true }).then(
+        (reply: { ok?: boolean; warm?: boolean } | undefined) => {
+          if (session.current !== candidate || !reply?.ok || reply.warm !== true) return;
+          warmAllowed.current = true;
+          if (panelOpen.current) void warmUp();
+        },
+        () => {
+          // A timed-out request may still have been granted: ask again so this client knows about it.
+          if (session.current === candidate && triesLeft > 1) setTimeout(() => askWarm(candidate, triesLeft - 1), 1500);
+        },
+      );
+    }
+
+    async function connect() {
       if (disposed || connecting || !socket.connected || session.current) return;
       connecting = true;
       const ticket = generation;
       const current = () => !disposed && ticket === generation && socket.connected;
       const again = (ms: number) => {
-        if (current() && attemptsLeft > 0) retry = setTimeout(() => void connect(attemptsLeft - 1), ms);
+        if (current()) schedule(ms);
       };
       let setup: Session | undefined;
       try {
         const response: ConnectionAck = await socket.timeout(2500).emitWithAck(PTT_EVENTS.LIVEKIT_CONNECT, { channel });
         if (!current()) return;
+        unavailable.current = response.reason === 'unavailable';
         if (!response.ok || !response.url || !response.channels) {
-          if (response.reason === 'not_in_channel') again(350);
+          if (!unavailable.current) again(350);
           return;
         }
         const releaseAudio = await activateRadioAudio();
@@ -262,10 +292,13 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
           return room.connect(response.url!, token, { autoSubscribe: true });
         }));
         if (!current() || !rooms.has(channel)) return;
-        // warm: ask to keep a publish right (servers without it answer warm: false and stay per-talk).
-        const ack = await socket.timeout(2500).emitWithAck(PTT_EVENTS.LIVEKIT_READY, { channel, ready: true, warm: true });
-        if (!ack?.ok || !current()) return;
-        warmAllowed.current = ack.warm === true;
+        const ack = await socket.timeout(2500).emitWithAck(PTT_EVENTS.LIVEKIT_READY, { channel, ready: true });
+        if (!current()) return;
+        if (!ack?.ok) {
+          again(350);
+          return;
+        }
+        failures = 0;
         session.current = candidate;
         setup = undefined;
         const changed = () => {
@@ -281,10 +314,11 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
           room.on(RoomEvent.Disconnected, () => {
             if (session.current !== candidate) return;
             invalidate();
-            retry = setTimeout(() => void connect(), 1500);
+            schedule(1000);
           });
         }
         setReady(true);
+        askWarm(candidate, 3);
       } catch (error) {
         console.warn('[ptt] LiveKit connection failed:', error);
         again(1500);
@@ -306,7 +340,16 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
       setDeniedReason('Передача прервалась. Повторите фразу');
       finish(attempt.current, socket);
     }
-    function reconnect() { void connect(); }
+    function reconnect() {
+      failures = 0;
+      void connect();
+    }
+    // A press while there is no voice connection: try now instead of waiting out the pause.
+    reconnectNow.current = () => {
+      if (session.current || connecting) return;
+      clearTimeout(retry);
+      reconnect();
+    };
     socket.on('connect', reconnect);
     socket.on('disconnect', invalidate);
     socket.on(PTT_EVENTS.TALK_DENIED, denied);
@@ -314,6 +357,7 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
     void connect();
     return () => {
       disposed = true;
+      reconnectNow.current = null;
       interrupt();
       if (socket.connected) socket.emit(PTT_EVENTS.LIVEKIT_READY, { channel, ready: false });
       forget();
@@ -323,16 +367,39 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
       socket.off(PTT_EVENTS.TALK_DENIED, denied);
       socket.off(PTT_EVENTS.CHANNEL_BUSY, busy);
     };
-  }, [channel, enabled, finish, interrupt, userId]);
+  }, [channel, enabled, finish, interrupt, userId, warmUp]);
+
+  const connectedRoom = useCallback(() => {
+    const room = session.current?.rooms.get(channel);
+    return room?.state === 'connected' ? room : null;
+  }, [channel]);
+
+  /** Waits up to 8 s for the voice connection while the button is held. Null when released or still offline. */
+  const waitForRoom = async () => {
+    const held = { released: false };
+    press.current = held;
+    setConnecting(true);
+    reconnectNow.current?.();
+    const cutoff = Date.now() + 8000;
+    let room = connectedRoom();
+    while (!room && !held.released && panelOpen.current && Date.now() < cutoff) {
+      await delay(100);
+      room = connectedRoom();
+    }
+    if (press.current === held) press.current = null;
+    setConnecting(false);
+    if (held.released || !panelOpen.current) return null;
+    if (!room) {
+      setDeniedReason(unavailable.current ? DENIED.unavailable : 'Нет связи с рацией. Проверьте интернет');
+    }
+    return room;
+  };
 
   const start = async () => {
-    if (!enabled || attempt.current) return false;
+    if (!enabled || attempt.current || press.current) return false;
     setDeniedReason(null);
-    const room = session.current?.rooms.get(channel);
-    if (!room || room.state !== 'connected') {
-      setDeniedReason('Рация подключается. Попробуйте ещё раз');
-      return false;
-    }
+    const room = connectedRoom() ?? await waitForRoom();
+    if (!room || attempt.current) return false;
 
     const socket = getSocket();
     const talk: Attempt = { id: randomUUID(), room, released: false, active: false, cue: new AbortController() };
@@ -413,6 +480,11 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
   };
 
   const stop = useCallback(() => {
+    if (press.current) {
+      press.current.released = true;
+      press.current = null;
+      setConnecting(false);
+    }
     const talk = attempt.current;
     if (!talk || talk.released) return;
     talk.released = true;
@@ -433,5 +505,5 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
     })();
   }, [finish]);
 
-  return { start, stop, ready, talking, preparing: starting, deniedReason };
+  return { start, stop, ready, talking, preparing: starting, connecting, deniedReason };
 }

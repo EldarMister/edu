@@ -105,7 +105,7 @@ export const waiterLayout = {
   pillRadius: 8,
   dishCardHeight: 100,
   dishCardRadius: 12,
-  tableCardRadius: 22,
+  tableCardRadius: 18,
   tablePickerCardHeight: 60,
   cartBarHeight: 65,
   navBarHeight: 61,

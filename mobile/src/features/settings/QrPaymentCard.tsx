@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Image, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { QrCodeImage } from '@/components/QrCodeImage';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import { PaperView, View } from '@/components/themed';
@@ -64,7 +65,7 @@ export function QrPaymentCard({ qrImageUrl }: { qrImageUrl: string | null }) {
     : 'Загрузите QR-код для приёма оплаты. PNG, JPG или WEBP до 2 МБ.'}>
     <View style={styles.body}>
       {hasQr ? <PaperView style={styles.preview}>
-        <Image accessibilityLabel="QR" source={{ uri: resolveQrSrc(qrImageUrl) ?? undefined }} resizeMode="contain" style={styles.image} />
+        <QrCodeImage uri={resolveQrSrc(qrImageUrl) ?? ''} label="QR" />
       </PaperView> : null}
       <View style={styles.side}>
         <View style={[styles.badge, { backgroundColor: hasQr ? colors.successSoft : colors.background }]}>
@@ -86,7 +87,6 @@ export function QrPaymentCard({ qrImageUrl }: { qrImageUrl: string | null }) {
 const styles = StyleSheet.create({
   body: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 },
   preview: { width: 96, height: 96, padding: 6, borderWidth: 1, borderColor: colors.border, borderRadius: 8, overflow: 'hidden' },
-  image: { width: '100%', height: '100%' },
   side: { minWidth: 0, alignItems: 'flex-start', gap: 8 },
   badge: { paddingHorizontal: 10, paddingVertical: 2, borderRadius: 999 },
   badgeText: { fontSize: 12, fontWeight: '500' },

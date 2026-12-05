@@ -3,7 +3,8 @@ import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { colors, fontSize } from '@/theme';
 import React from 'react';
-import { Image, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { QrCodeImage } from '@/components/QrCodeImage';
 
 /** PWA PaymentQrPreview: a collapsed «Показать QR-код для оплаты» with a 192 px code on a white tile. */
 export function PaymentQrPreview({ url }: { url: string }) {
@@ -14,7 +15,7 @@ export function PaymentQrPreview({ url }: { url: string }) {
         <Text style={styles.summary} translate>Показать QR-код для оплаты</Text>
       </FastPressable>
       {open ? <PaperView style={styles.tile}>
-        <Image source={{ uri: url }} style={styles.image} resizeMode="contain" accessibilityLabel="QR-код для оплаты" />
+        <QrCodeImage uri={url} />
       </PaperView> : null}
     </View>
   );
@@ -25,5 +26,4 @@ const styles = StyleSheet.create({
   box: { marginTop: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
   summary: { fontSize: fontSize.sm, lineHeight: 20, fontWeight: '500', color: colors.primary },
   tile: { alignSelf: 'center', width: 192, maxWidth: '100%', height: 192, marginTop: 12, borderRadius: 6, padding: 8, backgroundColor: '#FFFFFF' },
-  image: { width: '100%', height: '100%' },
 });

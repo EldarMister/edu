@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, BackHandler, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, StatusBar,
-  StyleSheet, type TextInput as NativeTextInput, type View as NativeView,
+  ActivityIndicator, Animated, BackHandler, Keyboard, Pressable, StatusBar, StyleSheet,
+  type TextInput as NativeTextInput, type View as NativeView,
 } from 'react-native';
+import Reanimated, { Extrapolation, interpolate, useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
 import Constants from 'expo-constants';
 // The package root registers all 19 icon fonts (~3.9 MB in the bundle); this file needs one.
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -15,7 +16,6 @@ import { BrandLogo } from '@/components/BrandLogo';
 import { CountryFlag } from '@/components/CountryFlag';
 import { PwaIcon } from '@/components/PwaIcon';
 import { openPrivacyPolicy } from '@/components/PrivacyPolicyLink';
-import { SUPPORT_URL } from '@/config/env';
 import { colors } from '@/theme';
 import { useThemeMode } from '@/theme/runtime';
 import { useLogin } from '@/services/api/auth';
@@ -51,7 +51,8 @@ const POPOVER_WIDTH = 220;
 
 /**
  * Sign-in: the phone with its country (Kyrgyzstan or Russia) and the password on a card at the top, the
- * consent line and the language at the bottom, the button above the keyboard.
+ * consent line and the language at the bottom, the button above the keyboard. The button rises and falls with
+ * the keyboard frame by frame instead of jumping when the window resizes.
  */
 export function LoginScreen() {
   const [country, setCountry] = useState<LoginCountry>(LOGIN_COUNTRIES[0]);
@@ -67,13 +68,26 @@ export function LoginScreen() {
   const languageRef = useRef<NativeView>(null);
   const passwordRef = useRef<NativeTextInput>(null);
   const countries = useBottomPanelController();
-  const forgot = useBottomPanelController();
   const login = useLogin();
   const setSession = useAuth((s) => s.setSession);
   const locale = useLocale((s) => s.locale);
   const setLocale = useLocale((s) => s.setLocale);
   const mode = useThemeMode();
   const surface = SURFACES[mode];
+  // Follows the keyboard's own animation (the window does not resize while this screen is open).
+  const keyboardMotion = useAnimatedKeyboard();
+  const barMotion = useAnimatedStyle(() => {
+    const height = keyboardMotion.height.value;
+    const lifted = interpolate(height, [0, 80], [0, 1], Extrapolation.CLAMP);
+    // Over the keyboard the bar loses its rounded top and sinks 8 px into it: a slimmer strip, as before.
+    return {
+      transform: [{ translateY: -Math.max(0, height - 8 * lifted) }],
+      borderTopLeftRadius: 28 * (1 - lifted),
+      borderTopRightRadius: 28 * (1 - lifted),
+    };
+  });
+  // Keeps the fields reachable by scrolling on short screens and the footer just above the button.
+  const keyboardSpace = useAnimatedStyle(() => ({ height: keyboardMotion.height.value }));
 
   useEffect(() => {
     const shown = Keyboard.addListener('keyboardDidShow', () => setKeyboard(true));
@@ -132,7 +146,7 @@ export function LoginScreen() {
       button.measureLayout(frame, (x, y, width) => setLanguageAnchor({ x, y, width }), () => undefined);
     };
     if (keyboard) {
-      // The screen grows back when the keyboard goes: measure the button where it ends up.
+      // The footer slides back down with the keyboard: measure the button where it ends up.
       Keyboard.dismiss();
       setTimeout(measure, 280);
     } else {
@@ -156,7 +170,7 @@ export function LoginScreen() {
       onLayout={(event) => setRoot({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
     >
       <StatusBar backgroundColor={surface.card} barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={styles.flex}>
         <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" bounces={false}>
           <View style={[styles.card, { backgroundColor: surface.card }]}>
             <View style={styles.column}>
@@ -220,14 +234,6 @@ export function LoginScreen() {
               </View>
 
               {error ? <Text accessibilityRole="alert" style={styles.error} translate>{error}</Text> : null}
-
-              <FastPressable
-                style={[styles.pill, { backgroundColor: surface.field }]}
-                accessibilityRole="button"
-                onPress={() => { Keyboard.dismiss(); forgot.open(); }}
-              >
-                <Text style={styles.pillText} translate>Забыли пароль?</Text>
-              </FastPressable>
             </View>
           </View>
 
@@ -253,9 +259,10 @@ export function LoginScreen() {
             </FastPressable>
             <Text style={styles.version}>v{Constants.expoConfig?.version ?? '0.1.1'}</Text>
           </View>
+          <Reanimated.View style={keyboardSpace} />
         </ScrollView>
 
-        <View style={[styles.bar, { backgroundColor: surface.card }, keyboard && styles.barKeyboard]}>
+        <Reanimated.View style={[styles.bar, { backgroundColor: surface.card }, barMotion]}>
           <FastPressable
             style={[styles.submit, login.isPending && styles.submitBusy]}
             accessibilityRole="button"
@@ -267,8 +274,8 @@ export function LoginScreen() {
               ? <ActivityIndicator color="#FFFFFF" />
               : <Text style={styles.submitText} translate>Войти</Text>}
           </FastPressable>
-        </View>
-      </KeyboardAvoidingView>
+        </Reanimated.View>
+      </View>
 
       {languageAnchor ? (
         <LanguagePopover anchor={languageAnchor} root={root} surface={surface} current={locale}
@@ -296,34 +303,6 @@ export function LoginScreen() {
               </FastPressable>
             );
           })}
-        </View>
-      </BottomSheet>
-
-      <BottomSheet
-        {...forgot.bind}
-        sheet
-        title="Забыли пароль?"
-        footerStyle={styles.sheetFooter}
-        footer={(
-          <FastPressable style={styles.submit} accessibilityRole="button" onPress={forgot.close}>
-            <Text style={styles.submitText} translate>Понятно</Text>
-          </FastPressable>
-        )}
-      >
-        <View style={styles.forgot}>
-          <Text style={styles.forgotText} translate>
-            Пароль сотрудника задаёт владелец или администратор заведения в разделе «Сотрудники». Попросите его установить новый пароль и войдите с ним.
-          </Text>
-          <Text style={styles.forgotText} translate>
-            Если вы владелец заведения, обратитесь в поддержку edupos.
-          </Text>
-          <FastPressable
-            style={styles.supportLink}
-            accessibilityRole="link"
-            onPress={() => void Linking.openURL(SUPPORT_URL).catch(() => undefined)}
-          >
-            <Text style={styles.supportText} translate>Открыть страницу поддержки</Text>
-          </FastPressable>
         </View>
       </BottomSheet>
     </View>
@@ -425,8 +404,6 @@ const styles = StyleSheet.create({
   password: { paddingLeft: 18 },
   eye: { height: '100%', justifyContent: 'center', paddingHorizontal: 16 },
   error: { color: colors.danger, fontSize: 14, lineHeight: 19, paddingHorizontal: 4 },
-  pill: { alignSelf: 'center', minHeight: 50, borderRadius: 25, justifyContent: 'center', paddingHorizontal: 26, marginTop: 8 },
-  pillText: { fontSize: 16, fontWeight: '600', color: colors.textSecondary },
   footer: {
     flexGrow: 1,
     justifyContent: 'flex-end',
@@ -443,7 +420,6 @@ const styles = StyleSheet.create({
   chevronOpen: { transform: [{ rotate: '180deg' }] },
   version: { fontSize: 11, color: colors.textLight },
   bar: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 20, alignItems: 'center' },
-  barKeyboard: { paddingTop: 10, paddingBottom: 10, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
   submit: {
     width: '100%',
     maxWidth: 440,
@@ -476,9 +452,4 @@ const styles = StyleSheet.create({
   optionText: { flex: 1, fontSize: 16, fontWeight: '500', color: colors.textPrimary },
   optionCode: { fontSize: 16, color: colors.textMuted },
   optionCheck: { width: 22, alignItems: 'flex-end' },
-  sheetFooter: { borderTopWidth: 0, paddingBottom: 12 },
-  forgot: { gap: 12, paddingBottom: 8 },
-  forgotText: { fontSize: 15, lineHeight: 22, color: colors.textSecondary },
-  supportLink: { alignSelf: 'flex-start', minHeight: 40, justifyContent: 'center' },
-  supportText: { fontSize: 15, fontWeight: '600', color: colors.primary },
 });

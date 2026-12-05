@@ -13,5 +13,4 @@ export const API_BASE = `${API_URL}/api`;
 // (origin/menu/:token). Переопределяется через EXPO_PUBLIC_WEB_URL.
 const DEFAULT_WEB_URL = 'https://edu-pos.up.railway.app';
 export const PRIVACY_POLICY_URL = `${DEFAULT_WEB_URL}/privacy.html`;
-export const SUPPORT_URL = `${DEFAULT_WEB_URL}/support.html`;
 export const WEB_URL = (process.env.EXPO_PUBLIC_WEB_URL ?? DEFAULT_WEB_URL).replace(/\/$/, '');

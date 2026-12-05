@@ -14,7 +14,7 @@ import { HandPointer } from '@/features/hand-control/HandPointer';
 import { HandTargetModal } from '@/features/hand-control/targets';
 import { PanelCloseContext, type PanelController } from './bottom-panel/context';
 import { PanelMotionContext, PanelScrollView, PanelFlatList } from './bottom-panel/scroll';
-import { panelEasing, useBottomPanel, useBottomPanelPan } from './bottom-panel/useBottomPanel';
+import { keyboardEasing, panelEasing, useBottomPanel, useBottomPanelPan } from './bottom-panel/useBottomPanel';
 import { remainingKeyboardOverlap, STEP_DURATION } from './bottom-panel/geometry';
 
 export { PanelScrollView, PanelFlatList } from './bottom-panel/scroll';
@@ -133,6 +133,17 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   const maximum = Math.min(available, persistent ? actualHeight * 0.52 : requestedHeight);
   const bottomPadding = Math.max(content.paddingBottomInset ?? insets.bottom, 10);
   const radioMotion = content.openingMotion === 'radio';
+  // The keyboard lifts the panel in a glide instead of one jump: the panel's height changes at once, its position
+  // follows in the keyboard's rhythm. A centred dialog rises by half (it stays centred above the keyboard), a
+  // top-aligned one only gets shorter.
+  const liftShare = modalTopInset !== undefined ? 0 : centered && (content.centerInViewport || modalDialog) ? 0.5 : 1;
+  const liftTarget = overlap * liftShare;
+  const lift = useSharedValue(liftTarget);
+  React.useEffect(() => {
+    lift.value = motion.reduceMotion ? liftTarget
+      : withTiming(liftTarget, { duration: liftTarget > lift.value ? 260 : 220, easing: keyboardEasing });
+  }, [lift, liftTarget, motion.reduceMotion]);
+  const liftStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -lift.value }] }));
   const animation = useAnimatedStyle(() => {
     const translateY = motion.offset.value;
     if (!radioMotion || motion.closing.value || motion.reduceMotion) {
@@ -194,10 +205,11 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
         {!persistent ? <Animated.View pointerEvents={active ? 'auto' : 'none'} style={[styles.backdrop, backdrop]}>
           <FastPressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Закрыть панель" handExclude={handPanelRef} />
         </Animated.View> : null}
+        <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, liftStyle]}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={container.y}
           pointerEvents="box-none" style={[styles.viewport, centered && (content.centerInViewport || modalDialog) && styles.centered,
             modalTopInset !== undefined && styles.topAligned,
-            { bottom: (content.bottomInset ?? 0) + overlap, paddingTop: topGap, paddingBottom: dialogGap }]}>
+            { bottom: (content.bottomInset ?? 0) + (liftShare === 0 ? overlap : 0), paddingTop: topGap, paddingBottom: dialogGap }]}>
           <Animated.View ref={handPanelRef} collapsable={false} accessibilityViewIsModal={!persistent && active}
             accessibilityElementsHidden={!active} importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
             pointerEvents={active ? 'auto' : 'none'} onLayout={event => measure(event.nativeEvent.layout.height)}
@@ -220,6 +232,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
             </View>
           </Animated.View>
         </KeyboardAvoidingView>
+        </Animated.View>
       </View>
       {content.overlay}
       <HandPointer />

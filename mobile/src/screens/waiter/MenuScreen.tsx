@@ -10,6 +10,8 @@ import { FastPressable } from '@/components/FastPressable';
 import { Button, EmptyState, Loading, PillTabs } from '@/components/ui';
 import { SplashHold } from '@/features/splash/SplashHold';
 import { SlidingTabs } from '@/components/SlidingTabs';
+import { SwipeSwitch } from '@/components/SwipeSwitch';
+import { swipeTarget } from '@/lib/swipe';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FullscreenSheet } from '@/components/FullscreenSheet';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -133,6 +135,16 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const sets = useMemo(() => (dishes.data ?? []).filter((dish) => dish.isSet), [dishes.data]);
   const setsCategoryIds = useMemo(() => new Set(sets.map((set) => set.categoryId)), [sets]);
   const menuDishes = useMemo(() => (dishes.data ?? []).filter((dish) => !dish.isSet), [dishes.data]);
+  // A long swipe across the dishes switches the category, as with the halls and the kitchen: left to right goes to
+  // the next one, right to left to the previous one. Set categories open a picker on a tap, so a swipe skips them.
+  const swipeCategories = useMemo(
+    () => ['all', ...sortedCategories.filter(({ id }) => !setsCategoryIds.has(id)).map(({ id }) => id)],
+    [setsCategoryIds, sortedCategories],
+  );
+  const swipeCategory = (direction: 1 | -1) => {
+    const next = swipeTarget(swipeCategories, categoryId, direction);
+    if (next) setCategoryId(next);
+  };
 
   const cartQuantities = useMemo(() => {
     const map: Record<string, number> = {};
@@ -465,6 +477,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       {dishes.isLoading ? (
         <><SplashHold /><Loading /></>
       ) : (
+        <SwipeSwitch onSwipe={swipeCategory} enabled={swipeCategories.length > 1}>
         <FlatList
           data={filteredDishes}
           renderItem={renderDish}
@@ -482,6 +495,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
           updateCellsBatchingPeriod={32}
           ListEmptyComponent={<Text style={styles.notFound} translate>Ничего не найдено</Text>}
         />
+        </SwipeSwitch>
       )}
 
       {/* Бар корзины над нижней навигацией */}
@@ -713,6 +727,9 @@ const DishCard = memo(function DishCard({
         {active && canDecrement ? (
           <FastPressable
             style={styles.qtyBadge}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`Убрать одну порцию: ${dish.name}`}
             onPress={(event) => {
               event.stopPropagation();
               onDec(dish);
@@ -1308,6 +1325,8 @@ function InlineVariantSheet({
   </BottomSheet>;
 }
 
+const QTY_BUTTON = 36;
+
 const styles = StyleSheet.create({
   categoryImage: { width: 24, height: 24, borderRadius: 4 },
   categoryScroll: { flexGrow: 0, flexShrink: 0, marginBottom: spacing.md },
@@ -1383,28 +1402,34 @@ const styles = StyleSheet.create({
   dishBottom: { marginTop: 'auto', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   dishPrice: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
   oldPrice: { fontSize: 12, fontWeight: '400', color: colors.textLight, textDecorationLine: 'line-through' },
+  // The count that takes one portion off: larger than the other round buttons, it is pressed many times in a row.
+  // It tucks into the card's bottom-right padding so the text above keeps its room.
   qtyBadge: {
-    minWidth: waiterLayout.roundButton,
-    height: waiterLayout.roundButton,
-    borderRadius: waiterLayout.roundButton / 2,
-    borderWidth: 1,
+    minWidth: QTY_BUTTON,
+    height: QTY_BUTTON,
+    borderRadius: QTY_BUTTON / 2,
+    marginRight: -4,
+    marginBottom: -2,
+    borderWidth: 1.5,
     borderColor: colors.red400,
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
-  qtyBadgeText: { color: colors.red500, fontWeight: '600', fontSize: fontSize.tab },
+  qtyBadgeText: { color: colors.red500, fontWeight: '700', fontSize: 16 },
   qtyCounter: {
-    minWidth: waiterLayout.roundButton,
-    height: waiterLayout.roundButton,
-    borderRadius: waiterLayout.roundButton / 2,
+    minWidth: QTY_BUTTON,
+    height: QTY_BUTTON,
+    borderRadius: QTY_BUTTON / 2,
+    marginRight: -4,
+    marginBottom: -2,
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
   },
-  qtyCounterText: { color: colors.primary, fontWeight: '600', fontSize: 13 },
+  qtyCounterText: { color: colors.primary, fontWeight: '700', fontSize: 16 },
   unavailable: {
     position: 'absolute',
     right: 8,

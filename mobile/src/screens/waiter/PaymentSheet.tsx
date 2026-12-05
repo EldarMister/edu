@@ -2,7 +2,7 @@ import { CashShiftForm } from '@/features/finance/CashShifts';
 import { useCashShift } from '@/features/cash-shifts/CashShiftControls';
 import { ActivityIndicator, PaperView, ScrollView, View } from '@/components/themed';
 import React, { useMemo, useState } from 'react';
-import { Image, StyleSheet, useWindowDimensions } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import Animated, {
   interpolate,
@@ -32,6 +32,7 @@ import { receiptHeader, receiptPrintSettings } from '@/lib/receipt';
 import { translate } from '@/lib/i18n';
 import { WidePayment } from './WidePayment';
 import { PaymentQrPreview } from './PaymentQrPreview';
+import { QrCodeImage, prefetchQrCode } from '@/components/QrCodeImage';
 import { normalizeAmount, tenderTotals, type TenderAmounts, type TenderMethod } from './paymentAmounts';
 import { mobilePaymentMethods } from './mobilePaymentMethods';
 import {
@@ -174,6 +175,7 @@ export function PaymentSheet({
 
   const enabled = settings.data?.paymentMethods ?? DEFAULT_PAYMENT_METHODS;
   const qrSrc = resolveQrSrc(settings.data?.qrImageUrl);
+  React.useEffect(() => prefetchQrCode(qrSrc), [qrSrc]);
   const available = useMemo(() => tenderMethods(enabled, !!qrSrc), [enabled, qrSrc]);
   const mixedAvailable = available.length >= 2;
   const tabs = useMemo(() => mobilePaymentMethods(enabled, !!qrSrc, mixedAvailable)
@@ -513,7 +515,7 @@ export function PaymentSheet({
                 <Text style={styles.qrHint} translate>Покажите QR-код клиенту для оплаты</Text>
                 {/* PWA bg-paper: a transparent PNG code stays on white in the dark theme too. */}
                 <PaperView style={[styles.qrTile, { width: qrSize, height: qrSize }]}>
-                  <Image source={{ uri: qrSrc }} style={styles.qrImage} resizeMode="contain" accessibilityLabel="QR-код для оплаты" />
+                  <QrCodeImage uri={qrSrc} />
                 </PaperView>
                 <Text style={styles.qrWaiting} translate>Ожидание оплаты</Text>
               </View>
@@ -1164,7 +1166,6 @@ const styles = StyleSheet.create({
   qrBox: { alignItems: 'center', gap: 5 },
   qrHint: { fontSize: 13, lineHeight: 18, color: colors.textSecondary, textAlign: 'center' },
   qrTile: { maxWidth: '100%', borderRadius: 5, padding: 6, backgroundColor: '#FFFFFF' },
-  qrImage: { width: '100%', height: '100%' },
   qrMissingBox: { minHeight: 0, padding: 16, borderColor: 'rgba(255,155,0,0.3)', backgroundColor: 'rgba(255,155,0,0.05)' },
   qrMissing: { fontSize: fontSize.sm, lineHeight: 20, color: colors.warning, textAlign: 'center' },
   // space-y-2 rounded-xl border bg-background p-3; inputs .input h-10 w-32 text-right.

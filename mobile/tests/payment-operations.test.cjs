@@ -68,7 +68,7 @@ function paymentHarness({ width = 390, paymentMethods = ['cash'] } = {}) {
     react: hooks,
     '@/features/finance/CashShifts': {},
     '@/features/cash-shifts/CashShiftControls': { useCashShift: () => ({}) },
-    './WidePayment': { WidePayment: 'WidePayment' }, './PaymentQrPreview': { PaymentQrPreview: 'PaymentQrPreview' },
+    './WidePayment': { WidePayment: 'WidePayment' }, './PaymentQrPreview': { PaymentQrPreview: 'PaymentQrPreview' }, '@/components/QrCodeImage': { QrCodeImage: 'QrCodeImage', prefetchQrCode() {} }, 
     './useReceiptPrinter': { useReceiptPrinter: () => async () => {} },
     '@/lib/receipt': { receiptHeader: () => ({}), receiptPrintSettings: () => ({ receiptLanguage: 'ru' }) },
     '@/lib/i18n': { translate: String },

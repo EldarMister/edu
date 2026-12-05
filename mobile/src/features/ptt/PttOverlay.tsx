@@ -458,7 +458,7 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
         ? 'Вы говорите'
         : state === 'speakingOther'
           ? `Говорит: ${speakerName}`
-          : ready ? 'Готово к разговору' : 'Подключаем канал…';
+          : ready && sender.ready ? 'Готово к разговору' : 'Подключаем канал…';
 
   const statusHint =
     state === 'error'
@@ -468,7 +468,8 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
         : state === 'speakingOther'
           ? 'Дождитесь освобождения канала'
           : !ready ? 'Ожидаем соединения с рацией'
-            : (sender.deniedReason ?? (sender.preparing ? 'Подключаем микрофон…' : 'Нажмите и удерживайте'));
+            : (sender.deniedReason ?? (sender.connecting ? 'Подключаем рацию…'
+              : sender.preparing ? 'Подключаем микрофон…' : 'Нажмите и удерживайте'));
   const outerView = STATE_STYLES[state];
 
   return (

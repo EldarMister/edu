@@ -64,6 +64,7 @@ function harness({ deliveryAllowed = false, roundOrderTotal = false } = {}) {
     '@/components/ui': { Button: 'Button', EmptyState: 'EmptyState', Loading: 'Loading', PillTabs: 'PillTabs' },
     '@/features/splash/SplashHold': { SplashHold: 'SplashHold' },
     '@/components/SlidingTabs': { SlidingTabs: 'SlidingTabs' },
+    '@/components/SwipeSwitch': { SwipeSwitch: 'SwipeSwitch' }, '@/lib/swipe': load('src/lib/swipe.ts'),
     '@/components/BottomSheet': { BottomSheet: 'BottomSheet', SheetScrollView: 'SheetScrollView' },
     '@/components/FullscreenSheet': { FullscreenSheet: 'FullscreenSheet' },
     '@/components/motion': {}, '@/components/PwaIcon': { PwaIcon: 'PwaIcon' }, '@/components/NumberTicker': { NumberTicker: 'NumberTicker' },
