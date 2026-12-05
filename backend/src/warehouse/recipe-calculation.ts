@@ -222,7 +222,8 @@ export class RecipeCalculator {
     const ingredient = await record;
     if (!ingredient) return { value: { ...emptyCalculation(), missing: new Set(['Складская позиция недоступна']) }, stockItem: null };
     const unit = normalizeUnit(ingredient.displayUnit);
-    return { value: await this.value(ingredient, amount, warehouse, true), stockItem: { id: ingredient.id, name: ingredient.name,
+    const balance = await this.balance(ingredient, warehouse);
+    return { value: await this.value(ingredient, amount, warehouse, true), emptyStock: balance.stock.isZero(), stockItem: { id: ingredient.id, name: ingredient.name,
       unit, amount: quantity(amount, unit), warehouseName: warehouse?.name ?? this.defaultName, kind: ingredient.kind } };
   }
 }

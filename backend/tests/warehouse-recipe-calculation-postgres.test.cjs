@@ -61,6 +61,10 @@ test('PostgreSQL: recipe preview, saved card, and costing list use the same ware
         stock: 1, avgCost: 50, valuationKnown: true } });
       const supplied = (await controller.goods('true', owner)).find(({ id }) => id === unpriced.id);
       assert.deepEqual(supplied.goodsCosts, [{ variantName: null, foodCost: 50, costKnown: true, markupPercent: 120 }]);
+      await db.warehouseStock.update({ where: { warehouseId_ingredientId: { warehouseId: bar.id, ingredientId: unpricedIngredient.id } },
+        data: { avgCost: 0, valuationKnown: false } });
+      const legacyStock = (await controller.goods('true', owner)).find(({ id }) => id === unpriced.id);
+      assert.deepEqual(legacyStock.goodsCosts, [{ variantName: null, foodCost: null, costKnown: false, markupPercent: null }]);
       const bottles = register.find((row) => row.name === 'Бутылки молока');
       assert.equal(bottles.goodsPrice, 108);
       assert.deepEqual(bottles.goodsCosts.map((row) => [row.variantName, row.foodCost, row.markupPercent]),

@@ -182,9 +182,9 @@ export class RecipesService {
       const pricedDish = { ...dish, variants };
       const values = [];
       for (const variant of variants.length ? variants : [null]) {
-        const { response } = await this.calculateSaved(pricedDish, calculator, variant?.id);
+        const { response, emptyStock } = await this.calculateSaved(pricedDish, calculator, variant?.id);
         // An unpriced stock-bound product starts at zero in the register; its markup stays unknown.
-        const foodCost = response.foodCost ?? (response.stockItem && response.partialFoodCost === 0 ? 0 : null);
+        const foodCost = response.foodCost ?? (emptyStock && response.partialFoodCost === 0 ? 0 : null);
         values.push({ variantName: variant?.name ?? null, foodCost, costKnown: response.costKnown, markupPercent: response.markupPercent });
       }
       costs.set(dish.id, values);
@@ -307,7 +307,7 @@ export class RecipesService {
     const tax = calculator.taxesEnabled && !dish.taxExempt ? dish.tax ?? dish.category.tax : null;
     const price = variant?.price ?? dish.price;
     const metrics = recipeMetrics(price, value, configured, tax);
-    return { value, response: {
+    return { value, emptyStock: direct?.emptyStock === true, response: {
       ...metrics, price: Number(price), dishId: dish.id, dishName: dish.name, items: composition.items, version: dish.recipeVersion,
       metadata: metadata ?? {}, output: recipeOutput(metadata, composition.output, recipeRows, compositionVariantId),
       compositionOutput: composition.output, approximateOutput: composition.approximateOutput,
