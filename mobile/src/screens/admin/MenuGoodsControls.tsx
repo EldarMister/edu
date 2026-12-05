@@ -1,20 +1,20 @@
 // Port of PWA features/admin/pages/MenuGoodsControls.tsx: goods columns, list filters, export and «+ Фильтр».
-import React, { useState } from 'react';
-import { StyleSheet } from 'react-native';
-import { BottomSheet } from '@/components/BottomSheet';
+import React, { useRef, useState } from 'react';
+import { StyleSheet, useWindowDimensions } from 'react-native';
+import { AnchoredDropdown, type AnchoredDropdownHandle } from '@/components/AnchoredDropdown';
 import { FastPressable } from '@/components/FastPressable';
+import { FormCheckbox } from '@/components/FormCheckbox';
 import { AnchoredSelectScope, Select } from '@/components/Select';
-import { View } from '@/components/themed';
+import { ScrollView, View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
-import { Button } from '@/components/ui';
-import { colors, spacing } from '@/theme';
+import { colors } from '@/theme';
+import { useT } from '@/lib/i18n';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { shareWorkbook } from '@/services/api/menuWorkspace';
 import type { AdminGood } from '@/services/api/admin';
 import { effectiveMenuTaxId } from './MenuTaxSelect';
-import { WarehouseMultiSelect } from './WarehouseMultiSelect';
 import { ColumnSettingsButton, ToolIconButton, visibleColumns } from './MenuWorkspaceUi';
 
 export const menuGoodsColumns = {
@@ -101,7 +101,10 @@ type Option = { value: string; label: string; translate?: boolean };
 export function MenuAdditionalFilters({ filters, update, goods, units, taxes }: {
   filters: MenuFilters; update: (patch: Partial<MenuFilters>) => void; goods: boolean; units: Option[]; taxes: Option[];
 }) {
-  const [editing, setEditing] = useState(false);
+  const dropdown = useRef<AnchoredDropdownHandle>(null);
+  // poster-workspace.css: fields are 36 high, 40 below 640.
+  const narrow = useWindowDimensions().width < 640;
+  const control = { height: narrow ? 40 : 36 };
   const [field, setField] = useState<AdditionalField | ''>('');
   const allowed: AdditionalField[] = goods ? goodsFields : taxes.length ? ['availability', 'tax'] : ['availability'];
   const options: Partial<Record<AdditionalField, Option[]>> = {
@@ -111,10 +114,11 @@ export function MenuAdditionalFilters({ filters, update, goods, units, taxes }: 
   };
   const caption = (key: AdditionalField) => key === 'goodsUnits' ? filters.goodsUnits.join(', ')
     : options[key]?.find((entry) => entry.value === filters[key])?.label ?? filters[key];
-  return <>
+  // PWA: relative flex flex-wrap items-center gap-2 around the chips and «+ Фильтр».
+  return <View style={styles.root}>
     {allowed.filter((key) => key === 'goodsUnits' ? filters.goodsUnits.length > 0 : !!filters[key]).map((key) =>
       <View key={key} style={styles.chip}>
-        <FastPressable onPress={() => { setField(key); setEditing(true); }} style={styles.chipLabel}>
+        <FastPressable onPress={() => { setField(key); dropdown.current?.open(); }} style={styles.chipLabel}>
           <Text style={styles.chipText} numberOfLines={1}>{fieldLabels[key]}: {caption(key)}</Text>
         </FastPressable>
         <FastPressable accessibilityRole="button" accessibilityLabel={`Очистить фильтр «${fieldLabels[key]}»`}
@@ -122,31 +126,72 @@ export function MenuAdditionalFilters({ filters, update, goods, units, taxes }: 
           <Text style={styles.chipText}>×</Text>
         </FastPressable>
       </View>)}
-    <FastPressable accessibilityRole="button" accessibilityState={{ expanded: editing }} style={styles.add}
-      onPress={() => { setField(''); setEditing(true); }}>
-      <Text style={styles.addText} translate>+ Фильтр</Text>
-    </FastPressable>
-    {editing ? <BottomSheet visible title="Дополнительный фильтр" onClose={() => setEditing(false)}
-      footer={<Button title="Готово" size="md" onPress={() => setEditing(false)} />}>
-      <View style={styles.fields}>
+    {/* absolute right-0 top-full mt-2 w-64 rounded-xl p-3 grid gap-2; below 640 fixed inset-x-4 top-32. */}
+    <AnchoredDropdown ref={dropdown} label="+ Фильтр" buttonStyle={styles.add} fit width={256} height={640}
+      align="end" offset={8} popupStyle={styles.popup}
+      frame={(viewport) => viewport.width < 640 ? { left: 16, top: 128, width: viewport.width - 32 } : undefined}
+      trigger={() => <Text style={styles.addText} translate>+ Фильтр</Text>}>
+      {() => <ScrollView style={styles.popupScroll} contentContainerStyle={styles.fields} keyboardShouldPersistTaps="handled"
+        accessibilityLabel="Дополнительный фильтр">
         <AnchoredSelectScope>
-          <Select value={field} onChange={setField} title="Поле фильтра" placeholder="Выберите поле"
+          <Select value={field} onChange={setField} title="Поле фильтра" placeholder="Выберите поле" style={control}
             options={allowed.map((value) => ({ value, label: fieldLabels[value] }))} />
-          {field === 'goodsName' ? <TextInput style={styles.input} value={filters.goodsName} accessibilityLabel="Название"
-            placeholder="Название" onChangeText={(goodsName) => update({ goodsName })} maxLength={160} /> : null}
-          {field === 'goodsUnits' ? <WarehouseMultiSelect label="Ед. измерения" options={units} value={filters.goodsUnits}
-            onChange={(selected) => update({ goodsUnits: selected })} /> : null}
-          {field === 'availability' || field === 'tax' || field === 'goodsWeighted' ? <Select
+          {field === 'goodsName' ? <TextInput style={[styles.input, control]} value={filters.goodsName} accessibilityLabel="Название"
+            placeholder="Название" placeholderTextColor={colors.textLight} onChangeText={(goodsName) => update({ goodsName })} maxLength={160} /> : null}
+          {field === 'goodsUnits' ? <MenuGoodsUnitOptions units={units} value={filters.goodsUnits} inputStyle={control}
+            onChange={(goodsUnits) => update({ goodsUnits })} /> : null}
+          {field === 'availability' || field === 'tax' || field === 'goodsWeighted' ? <Select style={control}
             value={filters[field]} title={fieldLabels[field]} onChange={(value) => update({ [field]: value })}
             options={[{ value: '', label: 'Все' }, ...(options[field] ?? [])]} /> : null}
         </AnchoredSelectScope>
-      </View>
-    </BottomSheet> : null}
-  </>;
+      </ScrollView>}
+    </AnchoredDropdown>
+  </View>;
+}
+
+/** PWA MenuGoodsUnitOptions: «Выбрать все / Очистить», search and a max-h-40 checkbox list. */
+function MenuGoodsUnitOptions({ units, value, onChange, inputStyle }: {
+  units: Option[]; value: string[]; onChange: (value: string[]) => void; inputStyle: { height: number };
+}) {
+  const t = useT();
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLocaleLowerCase();
+  const visible = units.filter((unit) => unit.label.toLocaleLowerCase().includes(query));
+  return <View style={styles.unitGroup}>
+    <View style={styles.unitActions}>
+      <FastPressable accessibilityRole="button" onPress={() => onChange(units.map((unit) => unit.value))}>
+        <Text style={styles.addText} translate>Выбрать все</Text>
+      </FastPressable>
+      <FastPressable accessibilityRole="button" onPress={() => onChange([])}>
+        <Text style={styles.addText} translate>Очистить</Text>
+      </FastPressable>
+    </View>
+    <TextInput style={[styles.input, inputStyle]} value={search} onChangeText={setSearch} placeholder={t('Поиск')}
+      placeholderTextColor={colors.textLight} accessibilityLabel="Поиск единицы измерения" autoCorrect={false} />
+    <ScrollView style={styles.unitList} nestedScrollEnabled keyboardShouldPersistTaps="handled" accessibilityLabel="Ед. измерения">
+      {visible.map((unit) => {
+        const checked = value.includes(unit.value);
+        return <FormCheckbox key={unit.value} checked={checked} accessibilityLabel={unit.label} style={styles.unitRow}
+          onChange={(next) => onChange(next ? [...value, unit.value] : value.filter((item) => item !== unit.value))}>
+          <Text style={styles.unitText} translate={unit.translate}>{unit.label}</Text>
+        </FormCheckbox>;
+      })}
+      {!visible.length ? <Text style={styles.empty} translate>Ничего не найдено</Text> : null}
+    </ScrollView>
+  </View>;
 }
 
 const styles = StyleSheet.create({
-  fields: { gap: spacing.md },
+  root: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0 },
+  popup: { borderRadius: 12, padding: 0, shadowColor: '#0F172A', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 4 } },
+  popupScroll: { flexGrow: 0, flexShrink: 1 },
+  fields: { gap: 8, padding: 12 },
+  unitGroup: { gap: 8 },
+  unitActions: { flexDirection: 'row', gap: 12 },
+  unitList: { maxHeight: 160, flexGrow: 0 },
+  unitRow: { minHeight: 32, alignItems: 'center', paddingHorizontal: 8, borderRadius: 4 },
+  unitText: { fontSize: 14, color: colors.textPrimary },
+  empty: { paddingHorizontal: 8, paddingVertical: 4, fontSize: 14, color: colors.textMuted },
   chip: { minHeight: 32, flexDirection: 'row', alignItems: 'center', flexShrink: 1, borderRadius: 8, borderWidth: 1,
     borderColor: 'rgba(0, 91, 255, 0.2)', backgroundColor: colors.primarySoft },
   chipLabel: { paddingHorizontal: 8, paddingVertical: 4, flexShrink: 1 },
@@ -154,5 +199,7 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 14, color: colors.primary, maxWidth: 192 },
   add: { minHeight: 32, paddingHorizontal: 8, justifyContent: 'center' },
   addText: { fontSize: 14, color: colors.primary },
-  input: { minHeight: 42, paddingHorizontal: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 8, color: colors.textPrimary },
+  // .input in poster-workspace: px 10, radius 8, 14px.
+  input: { paddingHorizontal: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 8, backgroundColor: colors.white,
+    fontSize: 14, color: colors.textPrimary },
 });

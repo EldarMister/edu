@@ -5,8 +5,8 @@ export function anchoredSelectPosition(
   viewport: { width: number; height: number },
   desired: { width: number; height: number },
   insets: { left: number; right: number; top: number; bottom: number },
+  gap = 6,
 ) {
-  const gap = 6;
   const leftEdge = insets.left + 8;
   const rightEdge = viewport.width - insets.right - 8;
   const topEdge = insets.top + 8;
@@ -20,6 +20,30 @@ export function anchoredSelectPosition(
   const preferredTop = opensUp ? anchor.y - gap - height : anchor.y + anchor.height + gap;
   const top = Math.max(topEdge, Math.min(preferredTop, bottomEdge - height));
   return { left, top, width, height };
+}
+
+/**
+ * A content-sized popup (measured `contentHeight`, null before the first layout) below or above its trigger. It stays
+ * attached to that side and may grow into all the room there up to `maxHeight` when its content changes; above the
+ * trigger it is pinned by its bottom edge.
+ */
+export function anchoredFitPosition(
+  anchor: SelectAnchor,
+  viewport: { width: number; height: number },
+  desired: { width: number; maxHeight: number; contentHeight: number | null },
+  insets: { left: number; right: number; top: number; bottom: number },
+  gap = 6,
+) {
+  const topEdge = insets.top + 8;
+  const bottomEdge = viewport.height - insets.bottom - 8;
+  const placed = anchoredSelectPosition(anchor, viewport,
+    { width: desired.width, height: Math.min(desired.contentHeight ?? desired.maxHeight, desired.maxHeight) }, insets, gap);
+  const up = placed.top < anchor.y;
+  const room = up ? anchor.y - gap - topEdge : bottomEdge - anchor.y - anchor.height - gap;
+  const maxHeight = Math.max(1, Math.min(desired.maxHeight, room, bottomEdge - topEdge));
+  return up
+    ? { left: placed.left, width: placed.width, bottom: viewport.height - placed.top - placed.height, maxHeight }
+    : { left: placed.left, top: placed.top, width: placed.width, maxHeight };
 }
 
 export function anchoredSidePosition(
