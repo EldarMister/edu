@@ -102,6 +102,8 @@ test('receipt uses the Bishkek business date, selected language, settings, and o
   });
   await printed;
   assert.match(html, /<html lang="ky">/);
+  assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+  assert.match(html, /body\s*\{[^}]*\bwidth:\s*80mm;/);
   assert.match(html, /Товардык чек/);
   assert.match(html, /04\.10\.2026(?:,)?\s00:04/);
   assert.doesNotMatch(html, /Скрытый адрес/);

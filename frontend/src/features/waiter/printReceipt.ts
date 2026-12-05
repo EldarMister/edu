@@ -45,7 +45,9 @@ export async function printReceipt(
   // Блок фискального чека: номер, фискальный признак и QR ГНС (рисуем локально из ссылки/строки).
   const fiscalBlock = fiscal ? await buildFiscalBlock(fiscal, t) : '';
 
-  const html = `<!doctype html><html lang="${receiptLanguage}"><head><meta charset="utf-8"><title>${receiptKind} ${escapeHtml(orderNumber)}</title>
+  const html = `<!doctype html><html lang="${receiptLanguage}"><head><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${receiptKind} ${escapeHtml(orderNumber)}</title>
   <style>
     @page { size: auto; margin: 0; }
     * { box-sizing: border-box; }
