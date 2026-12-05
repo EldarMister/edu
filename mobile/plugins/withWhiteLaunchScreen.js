@@ -1,6 +1,8 @@
-const { AndroidConfig, withAndroidColors, withAndroidStyles } = require('@expo/config-plugins');
+const { AndroidConfig, withAndroidColors, withAndroidColorsNight, withAndroidStyles } = require('@expo/config-plugins');
 
 const COLOR = 'launch_background';
+/** The app's dark background (src/theme/palette darkPalette.background). */
+const DARK = '#101010';
 const TOOLS = 'http://schemas.android.com/tools';
 
 /**
@@ -9,10 +11,17 @@ const TOOLS = 'http://schemas.android.com/tools';
  * - Android 12+ draws its system splash on white with a transparent icon instead of the launcher icon;
  * - the app window stays white until React Native draws the animation.
  * Expo's own splash config (app.json "splash", no image) makes the pre-12 launch window white.
+ * In dark system mode (values-night) all of it is the app's dark background instead.
  */
 module.exports = function withWhiteLaunchScreen(config) {
   config = withAndroidColors(config, (mod) => {
     mod.modResults = AndroidConfig.Colors.assignColorValue(mod.modResults, { name: COLOR, value: '#FFFFFF' });
+    return mod;
+  });
+  config = withAndroidColorsNight(config, (mod) => {
+    for (const name of [COLOR, 'splashscreen_background']) {
+      mod.modResults = AndroidConfig.Colors.assignColorValue(mod.modResults, { name, value: DARK });
+    }
     return mod;
   });
   return withAndroidStyles(config, (mod) => {

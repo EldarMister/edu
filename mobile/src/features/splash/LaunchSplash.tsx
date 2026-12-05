@@ -8,9 +8,10 @@ import { AccessibilityInfo, Image, Pressable, StatusBar, StyleSheet, Text, View 
 import Animated, {
   Easing, ReduceMotion, cancelAnimation, runOnJS, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming,
 } from 'react-native-reanimated';
+import { useTheme } from '@/store/theme';
 import { launchSplash, type SplashPhase } from './controller';
 import {
-  E_SHARE, LOCKUP, MARK, SPLASH_ANIMATION_MS, SPLASH_BACKGROUND, SPLASH_BLUE, SPLASH_EXIT_MS, WORDMARK, splashFrame,
+  E_SHARE, LOCKUP, MARK, SPLASH_ANIMATION_MS, SPLASH_BACKGROUND, SPLASH_BACKGROUND_DARK, SPLASH_BLUE, SPLASH_EXIT_MS, WORDMARK, splashFrame,
 } from './timeline';
 
 const MARK_SOURCE = require('../../../assets/splash/ep-mark.png');
@@ -44,6 +45,9 @@ function SplashOverlay({ phase, slow }: { phase: SplashPhase; slow: boolean }) {
   const loaded = React.useRef(new Set<string>());
   const started = React.useRef(false);
   const errorTitle = React.useRef<Text>(null);
+  // Same theme as the app underneath: the system one until a saved choice loads.
+  const dark = useTheme((state) => state.theme) === 'dark';
+  const background = { backgroundColor: dark ? SPLASH_BACKGROUND_DARK : SPLASH_BACKGROUND };
 
   React.useEffect(() => {
     let alive = true;
@@ -124,14 +128,14 @@ function SplashOverlay({ phase, slow }: { phase: SplashPhase; slow: boolean }) {
   const timeout = phase === 'timeout';
   const textLogo = assets === 'failed' && !timeout;
   return (
-    <Animated.View style={[styles.root, rootStyle]}
+    <Animated.View style={[styles.root, background, rootStyle]}
       accessibilityViewIsModal importantForAccessibility="yes">
-      <StatusBar barStyle="dark-content" backgroundColor={SPLASH_BACKGROUND} />
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} backgroundColor={background.backgroundColor} />
       <View style={styles.stage}>
         <View style={[styles.lockup, reduced === null && styles.hidden, (textLogo || timeout) && styles.gone]}
           accessible={!textLogo && !timeout} accessibilityRole="image" accessibilityLabel="EDU POS">
-          <Animated.View style={[styles.wordWindow, wordWindowStyle]}>
-            <Animated.Image source={WORDMARK_SOURCE} style={[styles.wordmark, wordStyle]} fadeDuration={0}
+          <Animated.View style={[styles.wordWindow, background, wordWindowStyle]}>
+            <Animated.Image source={WORDMARK_SOURCE} style={[styles.wordmark, dark && styles.lightInk, wordStyle]} fadeDuration={0}
               onLoad={() => onImageLoad('wordmark')} onError={onImageError} />
           </Animated.View>
           <Animated.View style={[styles.badge, badgeStyle]}>
@@ -147,11 +151,11 @@ function SplashOverlay({ phase, slow }: { phase: SplashPhase; slow: boolean }) {
             </View>
           </Animated.View>
         </View>
-        {textLogo ? <Text style={styles.textLogo} accessibilityRole="image" accessibilityLabel="EDU POS">EDU POS</Text> : null}
+        {textLogo ? <Text style={[styles.textLogo, dark && styles.darkTitle]} accessibilityRole="image" accessibilityLabel="EDU POS">EDU POS</Text> : null}
         {timeout ? (
           <View style={styles.error}>
-            <Text ref={errorTitle} accessibilityRole="header" style={styles.errorTitle}>Не удалось загрузить EDU POS</Text>
-            <Text style={styles.errorText}>Приложение не ответило. Попробуйте загрузить его ещё раз.</Text>
+            <Text ref={errorTitle} accessibilityRole="header" style={[styles.errorTitle, dark && styles.darkTitle]}>Не удалось загрузить EDU POS</Text>
+            <Text style={[styles.errorText, dark && styles.darkText]}>Приложение не ответило. Попробуйте загрузить его ещё раз.</Text>
             <Pressable accessibilityRole="button" onPress={() => launchSplash.retry()}
               style={({ pressed }) => [styles.retry, pressed && styles.retryPressed]}>
               <Text style={styles.retryText}>Повторить загрузку</Text>
@@ -159,7 +163,7 @@ function SplashOverlay({ phase, slow }: { phase: SplashPhase; slow: boolean }) {
           </View>
         ) : null}
       </View>
-      <Text style={styles.status} accessibilityLiveRegion="polite">
+      <Text style={[styles.status, dark && styles.darkText]} accessibilityLiveRegion="polite">
         {slow && !timeout ? 'Загрузка занимает больше времени…' : ''}
       </Text>
     </Animated.View>
@@ -199,4 +203,8 @@ const styles = StyleSheet.create({
   retry: { minHeight: 48, paddingVertical: 12, paddingHorizontal: 20, borderRadius: 14, backgroundColor: '#0061d9', justifyContent: 'center' },
   retryPressed: { backgroundColor: '#004faf' },
   retryText: { color: '#ffffff', fontSize: 16, fontWeight: '600' },
+  // The wordmark is dark ink on transparency: white in dark mode, as BrandLogo does.
+  lightInk: { tintColor: '#ffffff' },
+  darkTitle: { color: '#F1F5F9' },
+  darkText: { color: '#94A3B8' },
 });

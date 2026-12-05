@@ -13,6 +13,8 @@ export const SPLASH_EXIT_MS = 180;
 
 export const SPLASH_BLUE = '#0073fe';
 export const SPLASH_BACKGROUND = '#ffffff';
+/** Dark mode: the app's dark background (theme/palette darkPalette.background). */
+export const SPLASH_BACKGROUND_DARK = '#101010';
 
 /** Composition 278 × 72: tile 72, gap 18, wordmark 188. */
 export const LOCKUP = { width: 278, height: 72, tile: 72, gap: 18, radius: 22 } as const;
