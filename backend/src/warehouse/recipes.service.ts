@@ -158,7 +158,7 @@ export class RecipesService {
       return { ...metrics, items: recipe.items, stockItem: direct?.stockItem ?? null,
         ...(batch && { batch: { compositionCost: recipeMetrics(null, batch.value, batch.items.length > 0).foodCost,
           compositionPartialCost: recipeMetrics(null, batch.value, batch.items.length > 0).partialFoodCost,
-          items: batch.items.map(({ ingredientId, stockWriteoffAmount, lineCost, lineCostForScaling }) => ({ ingredientId, stockWriteoffAmount, lineCost, lineCostForScaling })) } }),
+          items: batch.items.map(({ ingredientId, stockWriteoffAmount, lineCost, lineCostExcludingVat, lineCostForScaling }) => ({ ingredientId, stockWriteoffAmount, lineCost, lineCostExcludingVat, lineCostForScaling })) } }),
         output: recipeOutput(dto.metadata ?? (ownRecipe ? variant?.recipeMetadata : dish?.recipeMetadata),
           recipe.output, composition, compositionVariantId),
         compositionOutput: recipe.output, approximateOutput: recipe.approximateOutput,
@@ -244,19 +244,19 @@ export class RecipesService {
           const { response } = await service.calculateSaved(dish, calculator, variant?.id);
           const items: RecipeExportLine[] = includeComposition ? response.items.map((item) => ({
             name: item.name, gross: item.amount, unit: item.unit, net: item.netAmount, netGrams: item.netWeightGrams,
-            processing: recipeExportProcessing(item.processingStages, item.processingMethod), warehouse: item.warehouseName, cost: item.lineCost,
+            processing: recipeExportProcessing(item.processingStages, item.processingMethod), warehouse: item.warehouseName, cost: item.lineCost, costExcludingVat: item.lineCostExcludingVat,
           })) : [];
           if (includeComposition && !items.length && response.stockItem) {
             const stock = response.stockItem;
             items.push({ name: stock.name, gross: stock.amount, unit: unitLabel(stock.unit), net: null,
-              warehouse: stock.warehouseName, cost: response.foodCost });
+              warehouse: stock.warehouseName, cost: response.foodCost, costExcludingVat: response.foodCostExcludingVat });
           }
           if (includeComposition && !items.length) for (const component of response.components) {
             items.push({ name: [component.dishName, component.variantName].filter(Boolean).join(' · '), gross: component.quantity,
-              unit: 'шт', net: null, cost: component.foodCost });
+              unit: 'шт', net: null, cost: component.foodCost, costExcludingVat: component.foodCostExcludingVat });
           }
           cards.push({ name: dish.name, category: dish.category.name, type: dish.isSet ? 'Сет' : 'Техкарта',
-            variant: variant?.name ?? null, price: response.price, cost: response.foodCost, items,
+            variant: variant?.name ?? null, price: response.price, cost: response.foodCost, costExcludingVat: response.foodCostExcludingVat, items,
             output: response.output ? { amount: response.output.amount, unit: unitLabel(response.output.unit) } : null });
         }
       }
@@ -283,16 +283,18 @@ export class RecipesService {
     const directAmount = variant?.stockIngredientId ? variant.stockAmount : dish.stockAmount;
     const direct = directId ? await calculator.direct(directId, directAmount.mul(portions), station) : null;
     const value = direct?.value ?? composition.value;
-    const components: { dishId: string; dishName: string; variantId: string | null; variantName: string | null; quantity: number; foodCost: number | null; accountingConfigured: boolean }[] = [];
+    const components: { dishId: string; dishName: string; variantId: string | null; variantName: string | null; quantity: number; foodCost: number | null; foodCostExcludingVat: number | null; accountingConfigured: boolean }[] = [];
     if (!direct && !recipeRows.length && dish.isSet) {
       for (const component of dish.setComponents) {
         const child = await this.readRecipeDish(component.dishId);
         let accountingConfigured = false;
         let foodCost: number | null = null;
+        let foodCostExcludingVat: number | null = null;
         try {
           const result = await this.calculateSaved(child, calculator, component.dishVariantId ?? undefined, [...path, dish.id], portions * component.quantity);
           accountingConfigured = result.response.accountingConfigured;
           addRecipeValue(value, result.value);
+          foodCostExcludingVat = result.response.foodCostExcludingVat;
           foodCost = result.response.costKnown ? Number(result.value.cost.toDecimalPlaces(2)) : null;
         } catch (error) {
           if (!(error instanceof BadRequestException)) throw error;
@@ -300,7 +302,7 @@ export class RecipesService {
         if (!accountingConfigured) value.missing.add('Не настроено: ' + child.name);
         components.push({ dishId: component.dishId, dishName: child.name, variantId: component.dishVariantId,
           variantName: child.variants.find(({ id }) => id === component.dishVariantId)?.name ?? null,
-          quantity: component.quantity, foodCost, accountingConfigured });
+          quantity: component.quantity, foodCost, foodCostExcludingVat, accountingConfigured });
       }
     }
     const configured = !!directId || recipeRows.length > 0 || (components.length > 0 && components.every((item) => item.accountingConfigured));

@@ -345,8 +345,8 @@ test('PostgreSQL: transfer act exports posted quantities and historical valuatio
       assert.deepEqual([find('Документ')[1], find('Со склада')[1], find('На склад')[1], find('Комментарий')[1]],
         [posted.id, source.name, destination.name, note]);
       assert.match(find('Дата и время (Бишкек)')[1], /\d{2}\.\d{2}\.\d{4}/);
-      assert.deepEqual(find('Мука'), ['Мука', 'кг', 1.25, 100]);
-      assert.deepEqual(find('Сироп без цены'), ['Сироп без цены', 'л', 0.75, 'Не рассчитано']);
+      assert.deepEqual(find('Мука'), ['Мука', 'кг', 1.25, 100, 'Требует сверки', 'Требует сверки']);
+      assert.deepEqual(find('Сироп без цены'), ['Сироп без цены', 'л', 0.75, 'Не рассчитано', 'Требует сверки', 'Требует сверки']);
       assert.equal(find('Итого')[3], 'Не рассчитано');
       const noCosts = await readAct(posted.id, false);
       assert.deepEqual(noCosts.find(([label]) => label === 'Мука'), ['Мука', 'кг', 1.25]);
@@ -356,7 +356,7 @@ test('PostgreSQL: transfer act exports posted quantities and historical valuatio
       await docs.reverse(owner, posted.id, 'Проверка сторно', posted.revision);
       const reversed = await readAct(posted.id);
       assert.deepEqual(reversed.find(([label]) => label === 'Статус'), ['Статус', 'Сторнировано']);
-      assert.deepEqual(reversed.find(([label]) => label === 'Мука'), ['Мука', 'кг', 1.25, 100]);
+      assert.deepEqual(reversed.find(([label]) => label === 'Мука'), ['Мука', 'кг', 1.25, 100, 'Требует сверки', 'Требует сверки']);
     });
   } finally {
     for (const { id: cafeId } of [cafe, foreign]) {

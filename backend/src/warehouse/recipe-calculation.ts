@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { loadInputVatLedger, taxLane } from './input-vat-ledger';
 import { calculateSaleTaxes } from '../settings/order-taxes';
 import { getCafeId } from '../tenant/tenant-context';
 import { recipeAmount, RecipeResolver, recipeStockAmount } from './recipe-resolution';
@@ -27,7 +28,7 @@ export type RecipeCostRow = {
 
 const zero = new Prisma.Decimal(0);
 const hundred = new Prisma.Decimal(100);
-export const emptyCalculation = () => ({ cost: zero, packaging: zero, missing: new Set<string>(), inactive: new Set<string>() });
+export const emptyCalculation = () => ({ cost: zero, netInputCost: zero, inputTaxKnown: true, packaging: zero, missing: new Set<string>(), inactive: new Set<string>() });
 type Valuation = ReturnType<typeof emptyCalculation>;
 type TaxRate = Parameters<typeof calculateSaleTaxes>[0][number]['rate'];
 const roundMoney = (value: Prisma.Decimal) => value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
@@ -46,6 +47,7 @@ export function recipeMetrics(price: Prisma.Decimal | null, value: Valuation, co
   return {
     price: displayedPrice?.toNumber() ?? null,
     foodCost: displayedCost?.toNumber() ?? null,
+    foodCostExcludingVat: configured && value.inputTaxKnown ? money(value.netInputCost) : null,
     // Poster counts an unpriced item as 0; we show that sum too, but only next to the list of what it leaves out.
     partialFoodCost: configured && !costKnown ? money(value.cost) : null,
     ingredientCost: costKnown ? money(value.cost.sub(value.packaging)) : null,
@@ -62,6 +64,8 @@ export function recipeMetrics(price: Prisma.Decimal | null, value: Valuation, co
 
 export function addRecipeValue(target: Valuation, value: Valuation, count = 1) {
   target.cost = target.cost.add(value.cost.mul(count));
+  target.netInputCost = target.netInputCost.add(value.netInputCost.mul(count));
+  target.inputTaxKnown &&= value.inputTaxKnown;
   target.packaging = target.packaging.add(value.packaging.mul(count));
   for (const name of value.missing) target.missing.add(name);
   for (const name of value.inactive) target.inactive.add(name);
@@ -71,6 +75,7 @@ export function addRecipeValue(target: Valuation, value: Valuation, count = 1) {
 export class RecipeCalculator {
   private readonly resolver: RecipeResolver;
   private readonly balances = new Map<string, ReturnType<typeof getWarehouseBalance>>();
+  private readonly inputTax = new Map<string, ReturnType<typeof loadInputVatLedger>>();
   private readonly ingredients = new Map<string, Promise<RecipeIngredient | null>>();
 
   private constructor(private readonly db: Prisma.TransactionClient, private readonly locations: Map<string, WarehouseLocation>,
@@ -104,16 +109,31 @@ export class RecipeCalculator {
     return value;
   }
 
+  private primeInputVat(ids: string[]) {
+    const cafeId = getCafeId();
+    const missing = [...new Set(ids)].filter((id) => !this.inputTax.has(id));
+    if (!cafeId || !missing.length) return;
+    const pending = loadInputVatLedger(this.db, cafeId, missing);
+    for (const id of missing) this.inputTax.set(id, pending);
+    return pending;
+  }
+
   private async value(ingredient: RecipeIngredient, amount: Prisma.Decimal, warehouse: WarehouseLocation | null, exactStockQuantity = false) {
     const result = emptyCalculation();
     if (!amount.gt(0)) return result;
     try {
-      for (const part of await this.resolver.expand(ingredient.id, amount, warehouse, { exactStockQuantity })) {
+      const parts = await this.resolver.expand(ingredient.id, amount, warehouse, { exactStockQuantity });
+      await this.primeInputVat(parts.map((part) => part.ingredient.id));
+      for (const part of parts) {
         const balance = await this.balance(part.ingredient, part.warehouse);
         // A depleted stock keeps its last average. A positive, partially valued balance remains incomplete.
         const hasLastAverage = balance.stock.lte(0) && balance.avgCost.gt(0);
         if (!balance.valuationKnown && !hasLastAverage) result.missing.add(part.ingredient.name);
         if (!part.ingredient.isActive) result.inactive.add(part.ingredient.name);
+        const tax = await this.inputTax.get(part.ingredient.id);
+        const lane = tax?.lanes.get(taxLane(part.ingredient.id, part.warehouse?.isDefault ? 'default' : part.warehouse?.id ?? 'default'));
+        if (lane?.lastNetPrice != null) result.netInputCost = result.netInputCost.add(part.amount.mul(lane.lastNetPrice));
+        else result.inputTaxKnown = false;
         const cost = part.amount.mul(balance.avgCost);
         result.cost = result.cost.add(cost);
         if (part.ingredient.kind === 'consumable') result.packaging = result.packaging.add(cost);
@@ -121,11 +141,13 @@ export class RecipeCalculator {
     } catch (error) {
       if (!(error instanceof BadRequestException)) throw error;
       result.missing.add(ingredient.name);
+      result.inputTaxKnown = false;
     }
     return result;
   }
 
   async composition(rows: readonly RecipeCostRow[], station: string, variantId?: string, portions = 1) {
+    await this.primeInputVat(rows.filter((row) => !row.ingredient.isPrepared).map((row) => row.ingredientId));
     const value = emptyCalculation();
     const totalsByUnit = new Map<UnitCode, Prisma.Decimal>();
     let hasMeasuredWeight = false;
@@ -174,7 +196,7 @@ export class RecipeCalculator {
         if (countFallback != null) countFallback = baseUnit === 'pcs' && measured == null ? countFallback.add(yieldAmount) : null;
       }
       const rowValue = invalidVariant || (amount.gt(0) && (invalidUnit || row.warehouseId && !warehouse))
-        ? { ...emptyCalculation(), missing: new Set([ingredient.name]) }
+        ? { ...emptyCalculation(), inputTaxKnown: false, missing: new Set([ingredient.name]) }
         : await this.value(ingredient, amount, warehouse ?? null);
       addRecipeValue(value, rowValue);
       const balance = row.warehouseId && !warehouse ? null : await this.balance(ingredient, warehouse ?? null);
@@ -197,7 +219,8 @@ export class RecipeCalculator {
             return [[id, quantity(new Prisma.Decimal(amount), unit)]];
           })),
         costKnown, avgCost: unitCost == null ? null : Number(unitCost.mul(toBase(1, unit)).toDecimalPlaces(8)),
-        costUnitLabel: costUnitLabel(unit), lineCost: costKnown ? money(rowValue.cost) : null, knownLineCost: money(rowValue.cost),
+        costUnitLabel: costUnitLabel(unit), lineCostExcludingVat: rowValue.inputTaxKnown ? money(rowValue.netInputCost) : null,
+        lineCost: costKnown ? money(rowValue.cost) : null, knownLineCost: money(rowValue.cost),
         lineCostForScaling: costKnown ? Number(rowValue.cost) : null,
         stock: balance ? quantity(balance.stock, unit) : null, isLow: !!balance && balance.stock.lte(ingredient.lowStockThreshold), isActive: ingredient.isActive });
     }
@@ -220,7 +243,7 @@ export class RecipeCalculator {
       this.ingredients.set(ingredientId, record);
     }
     const ingredient = await record;
-    if (!ingredient) return { value: { ...emptyCalculation(), missing: new Set(['Складская позиция недоступна']) }, stockItem: null };
+    if (!ingredient) return { value: { ...emptyCalculation(), inputTaxKnown: false, missing: new Set(['Складская позиция недоступна']) }, stockItem: null };
     const unit = normalizeUnit(ingredient.displayUnit);
     const balance = await this.balance(ingredient, warehouse);
     return { value: await this.value(ingredient, amount, warehouse, true), emptyStock: balance.stock.isZero(), stockItem: { id: ingredient.id, name: ingredient.name,

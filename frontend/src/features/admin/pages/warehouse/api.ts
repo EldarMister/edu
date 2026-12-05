@@ -62,6 +62,8 @@ export interface Ingredient {
   stockBase: number;
   avgCostBase: number | null;
   stockValue?: number | null;
+  stockValueWithVat?: number | null;
+  avgCostWithVat?: number | null;
   lastPurchasePrice?: number | null;
   retailValue?: number | null;
   isActive: boolean;
@@ -398,6 +400,7 @@ export interface BalanceRows {
   pageSize: number;
   categories: string[];
   stockValue: number | null;
+  stockValueWithVat: number | null;
   incompleteStockValue: boolean;
 }
 
@@ -496,6 +499,7 @@ export interface IngredientCategory {
   count: number;
   stockByUnit?: { kg: number; l: number; pcs: number };
   stockValue?: number | null;
+  stockValueWithVat?: number | null;
 }
 
 const ingredientCategoriesUrl = '/admin/warehouse/ingredients/categories';

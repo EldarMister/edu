@@ -38,6 +38,8 @@ export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true,
           ? preview.pending ? 'Расчёт…' : partial != null ? <PartialCost value={partial} missing={missing ?? []} format={money} />
           : match && !match.accountingConfigured ? 'Не настроена' : 'Не рассчитана'
           : money(match.foodCost)}</dd></div>
+      {match?.accountingConfigured && <div><dt className="text-text-muted">Себестоимость без НДС</dt>
+        <dd className="font-medium tabular-nums">{match.foodCostExcludingVat == null ? 'Требует сверки' : money(match.foodCostExcludingVat)}</dd></div>}
       {metrics.map(({ key, label, value, format }) => <div key={key}>
         <dt className="text-text-muted">{label}</dt><dd className="font-medium tabular-nums">{incomplete || value == null ? '—' : format(value)}</dd>
       </div>)}

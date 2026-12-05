@@ -768,7 +768,14 @@ function StockDocumentReview({
       {pendingHistorical && can('actions.warehouseCosts') && <p className="inventory-timing-notice">
         Себестоимость будет рассчитана на складскую дату при проведении.
       </p>}
-      {document.kind === 'writeoff' && !!document.sourceLines?.length ? <WriteoffLines sourceLines={document.sourceLines} total={document.sourceTotal} showCost={!pendingHistorical} /> : <DocumentItems
+      {document.kind === 'writeoff' && !!document.sourceLines?.length ? <WriteoffLines sourceLines={document.sourceLines} total={document.sourceTotal} showCost={!pendingHistorical} /> : document.kind === 'transfer' && document.postedAt && can('actions.warehouseCosts') ? <div className="overflow-x-auto"><table className="poster-table w-full text-sm">
+        <thead><tr>{['Наименование', 'Количество', 'Учётная сумма', 'Сумма с НДС', 'Сумма без НДС'].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{document.items.map((item) => <tr key={item.ingredientId}><td>{item.name}</td><td>{item.quantity == null ? '—' : balanceQuantity(item.quantity,item.unit)}</td>
+          <td>{item.value == null ? '—' : balanceMoney(Math.abs(item.value))}</td>{(['amountWithVat','amountWithoutVat'] as const).map((key) =>
+          <td key={key}>{item[key] == null ? 'Требует сверки' : balanceMoney(item[key]!)}</td>)}</tr>)}</tbody>
+        <tfoot><tr><th scope="row" colSpan={2}>Итого</th><td>{document.varianceValue == null ? '—' : balanceMoney(Math.abs(document.varianceValue))}</td>
+          {(['amountWithVat','amountWithoutVat'] as const).map((key) => <td key={key}>{document[key] == null ? 'Требует сверки' : balanceMoney(document[key]!)}</td>)}</tr></tfoot>
+      </table></div> : <DocumentItems
         writeoff={document.kind !== 'inventory'}
         rows={document.items}
         total={document.varianceValue}

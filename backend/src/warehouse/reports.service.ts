@@ -153,10 +153,12 @@ export class WarehouseReportsService {
     if (query.view === 'movement_summary') {
       const summary = await movementSummary(db, query);
       const lines = [['Товар', 'Тип', 'Категория', 'Склад', 'Ед.', 'Начальный остаток', 'Себестоимость на начало', 'Начальная сумма',
-        'Поступления', 'Расход', 'Конечный остаток', 'Себестоимость на конец', 'Конечная сумма', 'Корректировка оценки']];
+        'Поступления', 'Расход', 'Конечный остаток', 'Себестоимость на конец', 'Конечная сумма', 'Корректировка оценки',
+        'Начальная сумма с НДС', 'Начальная сумма без НДС', 'Итоговая сумма с НДС', 'Итоговая сумма без НДС']];
       for (const row of summary.rows) lines.push([row.name, row.kind, row.category ?? '', row.warehouseName, row.unit,
         row.openingQuantity, row.openingAvgCost, row.openingValue, row.incomingQuantity, row.outgoingQuantity,
-        row.closingQuantity, row.closingAvgCost, row.closingValue, row.valuationAdjustment].map((value) => value === null ? '' : String(value)));
+        row.closingQuantity, row.closingAvgCost, row.closingValue, row.valuationAdjustment,
+        row.openingValueWithVat, row.openingValueWithoutVat, row.closingValueWithVat, row.closingValueWithoutVat].map((value) => value === null ? '' : String(value)));
       return '\uFEFF' + lines.map((line) => line.map(csvCell).join(';')).join('\r\n');
     }
     const rows = await this.rows(db, query);

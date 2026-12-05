@@ -36,7 +36,7 @@ const TENANT_MODELS = new Set<string>([
   'OrderItemSetComponent', 'Payment', 'KitchenEvent', 'PenaltyReward', 'Incident',
   'AuditLog', 'Settings', 'MenuTax', 'OrderTax', 'PushSubscription', 'ReceiptPrintRequest',
   'QrTableSession', 'QrGuest', 'QrSessionItem', 'Ingredient', 'IngredientCategory', 'RecipeItem',
-  'Purchase', 'PurchaseItem', 'StockMovement', 'PreparationStation',
+  'Purchase', 'PurchaseItem', 'StockMovement', 'StockInputVatConfirmation', 'PreparationStation',
   'FinanceAccount', 'FinanceCategory', 'FinanceEntry', 'SalaryAccrual',
   'Warehouse', 'WarehouseStock', 'StationWarehouse', 'PreparationRecipe', 'PreparationRecipeItem', 'PreparationRecipeRevision',
   'WarehouseDocument', 'WarehouseDocumentItem', 'WriteoffReason', 'PreparationBatch', 'RecipeRevision', 'WarehouseSupplier', 'WarehousePackage', 'ProcessingDocument', 'ProcessingLine', 'MenuModifierGroup', 'MenuModifierOption',

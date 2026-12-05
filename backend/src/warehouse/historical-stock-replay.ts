@@ -332,7 +332,7 @@ function inventoryPlaceholder(cafeId: string, item: AppliedCount, locations: Map
   return {
     id: randomUUID(), cafeId, ingredientId, orderItemId: null, type: 'inventory', sourceType: 'inventory', sourceId: document.id,
     beforeStock: zero, change: zero, afterStock: zero, costAtMoment: zero, comment: document.note, createdAt: document.postedAt!,
-    recordedAt: null, receiptValue: null, warehouseId: document.warehouseId,
+    recordedAt: null, receiptValue: null, inputVatEvidence: null, warehouseId: document.warehouseId,
     valuationAdjustment: zero, actorId: document.postedById, actorName: document.postedByName, reason: null,
     recipeSnapshot: null, saleQuantity: null, warehouseKey: locations.get(document.warehouseId)?.isDefault ? 'default' : document.warehouseId,
     saleCycle: 0, saleLineId: null, costKnown: false, beforeValuationKnown: false, valuationKnown: false,
@@ -644,7 +644,7 @@ export async function replayHistoricalStock(tx: Prisma.TransactionClient, input:
       if (placeholders.has(id)) {
         // Zero-variance counts still anchor the replay. Persist their movement only if it changes the ledger.
         if (!count.change.isZero() || count.reset) {
-          const { recipeSnapshot: _snapshot, ...base } = row;
+          const { recipeSnapshot: _snapshot, inputVatEvidence: _inputVat, ...base } = row;
           await tx.stockMovement.create({ data: { ...base, ...data, recordedAt: inventoryRepost?.recordedAt ?? new Date() } });
         }
       } else {

@@ -36,11 +36,11 @@ import { RemoveDirectoryEntry } from './RemoveDirectoryEntry';
 import { WriteoffReasonBadge } from './WriteoffReasonBadge';
 
 const registerColumnLabels = {
-  date: 'Дата', products: 'Товары', note: 'Комментарий', amount: 'Сумма', employee: 'Сотрудник',
+  amountWithVat: 'Сумма с НДС', amountWithoutVat: 'Сумма без НДС', date: 'Дата', products: 'Товары', note: 'Комментарий', amount: 'Сумма', employee: 'Сотрудник',
   warehouses: 'Склад', categories: 'Категории', reason: 'Причина',
 };
 type RegisterColumn = keyof typeof registerColumnLabels;
-const transferColumns: RegisterColumn[] = ['date', 'products', 'note', 'amount', 'employee', 'warehouses'];
+const transferCatalogColumns: RegisterColumn[] = ['date', 'products', 'note', 'amountWithVat', 'amountWithoutVat', 'amount', 'employee', 'warehouses'];
 const writeoffColumns: RegisterColumn[] = ['date', 'warehouses', 'products', 'amount', 'employee', 'reason', 'categories', 'note'];
 export const noWriteoffReason = '__none';
 const writeoffProductKey = ({ kind, sourceId }: { kind: 'ingredient' | 'dish'; sourceId: string }) => `${kind}:${sourceId}`;
@@ -106,6 +106,7 @@ export function DocumentList({
   }
   const { can } = usePermissions();
   const costs = can('actions.warehouseCosts');
+  const transferColumns = costs ? transferCatalogColumns : transferCatalogColumns.filter((key) => !key.startsWith('amount'));
   const [columnPreference, saveColumns] = useColumnPreference(transfer ? 'warehouse-transfers' : 'warehouse-writeoffs');
   const [editingColumns, setEditingColumns] = useState<HTMLButtonElement | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -114,6 +115,7 @@ export function DocumentList({
   const defaultColumns = availableColumns.filter((key) => key !== 'categories' && key !== 'note');
   const selectedColumns = visibleWarehouseColumns(columnPreference, defaultColumns, availableColumns);
   function columnLabel(key: RegisterColumn) {
+    if (transfer && key === 'amount') return 'Учётная сумма';
     if (transfer && key === 'products') return 'Наименование';
     if (transfer && key === 'warehouses') return 'Склады';
     return registerColumnLabels[key];
@@ -145,14 +147,15 @@ export function DocumentList({
   const employees = !inventory ? [...new Set((query.data ?? []).map(documentEmployee).filter((name): name is string => !!name))]
     .sort((a, b) => a.localeCompare(b, 'ru')) : [];
   const names = new Map(locations.map((location) => [location.id, location.name]));
+  const filterAmount = (doc: StockDocument) => transfer ? doc.amountWithVat : doc.varianceValue == null ? null : Math.abs(doc.varianceValue);
   const rows = (query.data ?? []).filter((document) =>
     (!status || documentDisplayStatus(document) === status) &&
     (!selectedReasons.length || selectedReasons.includes(document.writeoffReasonId ?? document.reason ?? noWriteoffReason)) &&
     (!selectedProducts.size || document.writeoffProducts?.some((product) => selectedProducts.has(writeoffProductKey(product)))) &&
     (inventory || !employeeFilter || documentEmployee(document) === employeeFilter) &&
     (!comment || document.note?.toLocaleLowerCase('ru').includes(comment)) &&
-    (minAmount == null || (document.varianceValue != null && Math.abs(document.varianceValue) >= minAmount)) &&
-    (maxAmount == null || (document.varianceValue != null && Math.abs(document.varianceValue) <= maxAmount)) &&
+    (minAmount == null || (filterAmount(document) != null && filterAmount(document)! >= minAmount)) &&
+    (maxAmount == null || (filterAmount(document) != null && filterAmount(document)! <= maxAmount)) &&
     (!selectedWarehouses.length || selectedWarehouses.includes(document.warehouseId) ||
       selectedWarehouses.includes(document.destinationWarehouseId ?? '')) &&
     (!categories.length || document.categories?.some((category) => categories.includes(category))) &&
@@ -211,6 +214,8 @@ export function DocumentList({
     if (key === 'products') return <td key={key} title={products(document)}>
       <button className="line-clamp-2 w-full break-words text-left" onClick={() => onOpen(document.id)}>{products(document)}</button>
     </td>;
+    if (key === 'amountWithVat' || key === 'amountWithoutVat') return <td key={key} className="whitespace-nowrap text-right tabular-nums">
+      {document[key] == null ? document.postedAt ? 'Требует сверки' : '—' : balanceMoney(document[key]!)}</td>;
     if (key === 'amount') return <td key={key} className="whitespace-nowrap text-right tabular-nums" title={amount(document)}>{amount(document)}</td>;
     if (key === 'reason') return <td key={key}>
       <WriteoffReasonBadge id={document.writeoffReasonId ?? document.reason}>{writeoffReasonLabel(document)}</WriteoffReasonBadge>
@@ -276,7 +281,7 @@ export function DocumentList({
                 value={conditions[kind + 'Comment']} onChange={(event) => changeFilter('Comment', event.target.value)} /> },
           ] : []),
           ...(!inventory && costs ? [
-            { key: 'amount', label: 'Сумма', clear: minAmount != null || maxAmount != null ? { [kind + 'MinAmount']: '', [kind + 'MaxAmount']: '' } : undefined,
+            { key: 'amount', label: transfer ? 'Сумма с НДС' : 'Сумма', clear: minAmount != null || maxAmount != null ? { [kind + 'MinAmount']: '', [kind + 'MaxAmount']: '' } : undefined,
               control: <fieldset className="flex max-w-full items-center gap-2">
                 <legend className="sr-only">Сумма, с</legend>
                 <input aria-label="Сумма от" placeholder="Сумма от" className="input w-28" type="number" min="0" step="any"
@@ -346,6 +351,8 @@ export function DocumentList({
             {inventory && <span className="block text-xs text-text-muted">Начало периода {dateCell(document.periodStartAt ?? null)}</span>}
             <span className="block text-xs text-text-muted">{formatDocumentListDate(operationDate(document))} · {inventory ? document.mode === 'full' ? 'Полная' : 'Частичная' : warehouses(document)}</span>
             {!inventory && selectedColumns.includes('note') && document.note && <span className="block text-xs text-text-secondary">{document.note}</span>}
+            {costs && transfer && (['amountWithVat','amountWithoutVat'] as const).filter((key) => selectedColumns.includes(key)).map((key) =>
+              <span key={key} className="block text-xs">{columnLabel(key)} {document[key] == null ? document.postedAt ? 'Требует сверки' : '—' : balanceMoney(document[key]!)}</span>)}
             {writeoff && selectedColumns.includes('reason') && <span className="block text-xs text-text-secondary">
               <WriteoffReasonBadge id={document.writeoffReasonId ?? document.reason}>{writeoffReasonLabel(document)}</WriteoffReasonBadge>
             </span>}
@@ -368,7 +375,8 @@ export function DocumentList({
             <button type="button" className="min-h-8 px-1 disabled:opacity-35" aria-label="Последняя страница" disabled={!pageCount || page >= pageCount} onClick={() => updateConditions({ [kind + 'Page']: String(pageCount) })}>»</button>
             <span>{rows.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, rows.length)} из {rows.length}</span>
           </nav> : <>Всего: {rows.length}</>}
-          {!writeoff && costs && rows.length > 0 && <span>{inventory ? 'Результат проведённых' : 'Сумма'}: {inventory ? formatVariance(inventoryPostedVariance(rows)) : rows.some((document) => document.varianceValue == null) ? '—' : balanceMoney(rows.reduce((sum, document) => sum + Math.abs(document.varianceValue!), 0))}</span>}
+          {transfer && costs && rows.length > 0 && <span>Сумма с НДС {rows.some((doc) => doc.amountWithVat == null) ? 'Требует сверки' : balanceMoney(rows.reduce((sum, doc) => sum + doc.amountWithVat!, 0))}</span>}
+          {!transfer && !writeoff && costs && rows.length > 0 && <span>{inventory ? 'Результат проведённых' : 'Сумма'}: {inventory ? formatVariance(inventoryPostedVariance(rows)) : rows.some((document) => document.varianceValue == null) ? '—' : balanceMoney(rows.reduce((sum, document) => sum + Math.abs(document.varianceValue!), 0))}</span>}
           {writeoff && costs && rows.length > 0 && <span className="md:hidden">Итого по проведённым {balanceMoney(postedTotals.amount)}{postedTotals.partial && ' · неполная оценка'}</span>}
         </div>}
       </QueryState>

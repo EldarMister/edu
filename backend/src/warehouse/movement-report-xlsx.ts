@@ -4,6 +4,10 @@ import * as XLSX from 'xlsx';
 import type { movementSummary } from './movement-summary';
 
 const exportColumns = {
+  closingValueWithoutVat: { label: 'Итоговая сумма без НДС', width: 23 },
+  closingValueWithVat: { label: 'Итоговая сумма с НДС', width: 23 },
+  openingValueWithoutVat: { label: 'Начальная сумма без НДС', width: 23 },
+  openingValueWithVat: { label: 'Начальная сумма с НДС', width: 23 },
   name: { label: 'Название', width: 35 },
   kind: { label: 'Тип', width: 19 },
   openingQuantity: { label: 'Нач. остаток', width: 17 },
@@ -33,7 +37,7 @@ function isExportColumn(value: string): value is ExportColumn {
 }
 
 export function movementExportColumns(selection: string | undefined): ExportColumn[] {
-  const columns = (selection ?? Object.keys(exportColumns).join(',')).split(',').map((column) => column.trim());
+  const columns = (selection ?? 'name,kind,openingQuantity,openingAvgCost,openingValue,incomingQuantity,outgoingQuantity,closingQuantity,closingAvgCost,closingValue,openingValueWithVat,openingValueWithoutVat,closingValueWithVat,closingValueWithoutVat').split(',').map((column) => column.trim());
   if (!columns.every(isExportColumn) || !columns.includes('name') || new Set(columns).size !== columns.length) {
     throw new BadRequestException('Укажите название и допустимые столбцы отчёта без повторов');
   }

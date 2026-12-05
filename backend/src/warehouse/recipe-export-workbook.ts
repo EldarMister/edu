@@ -11,6 +11,7 @@ export type RecipeExportLine = {
   netGrams?: number | null;
   processing?: string;
   warehouse?: string | null;
+  costExcludingVat?: number | null;
   cost: number | null;
 };
 
@@ -19,6 +20,7 @@ export type RecipeExportCard = {
   category: string | null;
   type: string;
   variant?: string | null;
+  costExcludingVat?: number | null;
   price?: number;
   output: { amount: number; unit: string } | null;
   cost: number | null;
@@ -49,18 +51,18 @@ export function writeRecipeWorkbook(cards: RecipeExportCard[], kind: RecipeExpor
   const recipes = kind === 'recipes';
   const title = recipes ? 'Техкарты' : 'Полуфабрикаты';
   const headings = ['Название', 'Категория', 'Тип', ...(recipes ? ['Вариант', 'Цена, сом'] : []), 'Выход', 'Ед. выхода'];
-  if (showCosts) headings.push('Себестоимость, сом');
+  if (showCosts) headings.push('Себестоимость, сом', ...(recipes ? ['Себестоимость без НДС, сом'] : []));
   appendSheet(book, title, headings, cards.map((card) => [card.name, card.category, card.type,
-    ...(recipes ? [card.variant, card.price] : []), card.output?.amount, card.output?.unit, ...(showCosts ? [card.cost] : [])]));
+    ...(recipes ? [card.variant, card.price] : []), card.output?.amount, card.output?.unit, ...(showCosts ? [card.cost, ...(recipes ? [card.costExcludingVat] : [])] : [])]));
 
   if (includeComposition) {
     const columns = [recipes ? 'Техкарта' : 'Полуфабрикат', ...(recipes ? ['Вариант'] : []), 'Компонент',
       'Брутто', 'Ед. брутто', 'Нетто', 'Ед. нетто', 'Нетто в ед. брутто', 'Обработка', ...(recipes ? ['Склад списания'] : [])];
-    if (showCosts) columns.push('Себестоимость строки, сом');
+    if (showCosts) columns.push('Себестоимость строки, сом', ...(recipes ? ['Себестоимость строки без НДС, сом'] : []));
     const values = cards.flatMap((card) => card.items.map((item) => [card.name, ...(recipes ? [card.variant] : []), item.name,
       item.gross, item.unit, item.netGrams ?? item.net, item.netGrams != null ? 'г' : item.net != null ? item.unit : null,
       item.netGrams != null && item.unit !== 'г' ? item.net : null, item.processing, ...(recipes ? [item.warehouse] : []),
-      ...(showCosts ? [item.cost] : [])]));
+      ...(showCosts ? [item.cost, ...(recipes ? [item.costExcludingVat] : [])] : [])]));
     appendSheet(book, 'Состав', columns, values);
   }
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' });
