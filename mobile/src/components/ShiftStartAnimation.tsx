@@ -1,15 +1,14 @@
 import { View } from '@/components/themed';
 import React from 'react';
-import { Animated, Easing, Image, StyleSheet } from 'react-native';
+import { Animated, Easing, StyleSheet } from 'react-native';
 import Svg, { Circle, Defs, Path, RadialGradient, Stop } from 'react-native-svg';
 import { useReducedMotion } from 'react-native-reanimated';
-import { colors, useThemeMode, useThemedStyle } from '@/theme';
+import { colors, useThemedStyle } from '@/theme';
 
 export type ShiftAnimState = 'idle' | 'loading' | 'success';
 
 const GLOW = 280; // размер зоны анимации, как в PWA ShiftRequiredScreen.
 const LOGO_CIRCLE = 172;
-const LOGO_W = 86;
 const LOGO_H = 54;
 const RING = 188; // диаметр кругового индикатора загрузки
 const STROKE = 4;
@@ -23,8 +22,7 @@ const EASE_OUT = Easing.bezier(0, 0, 0.58, 1);
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
-// Фирменный знак EP (E тёмно-синий, P ярко-синий) — assets/ep-mark.png.
-const EP_MARK = require('../../assets/ep-mark.png');
+import { BrandMark } from '@/components/BrandLogo';
 
 /**
  * Центральная анимация старта смены (строго по референсу designe/Смена не начата):
@@ -33,7 +31,6 @@ const EP_MARK = require('../../assets/ep-mark.png');
  * success — белая галочка в синем круге.
  */
 export function ShiftStartAnimation({ state }: { state: ShiftAnimState }) {
-  const mode = useThemeMode();
   const logoSurface = useThemedStyle(styles.logo);
   const successSurface = useThemedStyle(styles.success);
   const reduceMotion = useReducedMotion();
@@ -213,9 +210,9 @@ export function ShiftStartAnimation({ state }: { state: ShiftAnimState }) {
         </Svg>
       </Animated.View>
 
-      {/* Полупрозрачный круг с логотипом EP — как в PWA. */}
+      {/* Полупрозрачный круг со знаком edupos (синяя e) — как в PWA. */}
       {state !== 'success' ? <Animated.View style={[logoSurface, { opacity: enter, transform: [{ scale: enterScale }, { translateY: enterTranslate }] }]}>
-        <Image source={EP_MARK} style={[styles.mark, mode === 'dark' && { tintColor: '#FFFFFF' }]} resizeMode="contain" />
+        <BrandMark size={LOGO_H} />
       </Animated.View> : null}
 
       {/* Успех: белая галочка в синем круге */}
@@ -256,7 +253,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  mark: { width: LOGO_W, height: LOGO_H },
   success: {
     position: 'absolute',
     width: SUCCESS,

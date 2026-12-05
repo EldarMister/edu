@@ -1,4 +1,5 @@
 import { ActivityIndicator, RefreshControl, ScrollView, View, SafeAreaView } from '@/components/themed';
+import { BrandLogo } from '@/components/BrandLogo';
 import React from 'react';
 import { Platform, StyleSheet, useWindowDimensions, type StyleProp, type TextInput as NativeTextInput, type TextInputProps, type ViewStyle } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -62,7 +63,7 @@ function PlatformLogin() {
     </FastPressable>
     <SheetScrollView contentContainerStyle={styles.loginContent} keyboardShouldPersistTaps="handled">
       <View style={styles.loginCard}>
-        <Text style={styles.loginTitle}>EDU POS · Платформа</Text>
+        <View style={[styles.brandRow, { marginBottom: 4 }]}><BrandLogo /><Text style={styles.loginTitle}>Платформа</Text></View>
         <Text style={styles.loginSubtitle} translate>Панель управления кафе</Text>
         <Text style={styles.label} translate>Логин</Text>
         <PlatformInput containerStyle={{ marginBottom: spacing.md }} accessibilityLabel={t('Логин')}
@@ -91,7 +92,7 @@ function PlatformDashboard() {
   return <View style={styles.screen}>
     <View style={styles.header}>
       <View style={[styles.headerLeft, width >= 640 && styles.headerLeftWide]}>
-        <Text style={styles.headerTitle}>EDU POS · Платформа</Text>
+        <View style={styles.brandRow}><BrandLogo /><Text style={styles.headerTitle}>Платформа</Text></View>
         <View style={styles.tabs}>
           {tabs.map((item) => <FastPressable key={item.key} onPress={() => setTab(item.key)} accessibilityRole="tab"
             accessibilityState={{ selected: tab === item.key }} style={[styles.tab, tab === item.key && styles.tabActive]}>
@@ -526,7 +527,7 @@ const styles = StyleSheet.create({
   headerInset: { backgroundColor: colors.card },
   loginContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   loginCard: { width: '100%', maxWidth: 384, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, padding: 24, ...cardShadow },
-  loginTitle: { marginBottom: 4, fontSize: 18, fontWeight: '700', color: colors.textPrimary },
+  loginTitle: { fontSize: 18, fontWeight: '700', color: colors.textPrimary },
   loginSubtitle: { marginBottom: 20, fontSize: 14, color: colors.textMuted },
   label: { marginBottom: 6, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
   input: { height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white, paddingHorizontal: 14, fontSize: 15, color: colors.textPrimary },
@@ -536,6 +537,7 @@ const styles = StyleSheet.create({
   headerLeft: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   headerLeftWide: { gap: spacing.lg },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerTitle: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
   adminName: { fontSize: fontSize.sm, color: colors.textMuted },
   logout: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },

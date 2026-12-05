@@ -1,6 +1,7 @@
 import React from 'react';
+import { BrandLogo } from '@/components/BrandLogo';
 import {
-  Image, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions,
+  Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions,
   type NativeSyntheticEvent, type TextLayoutEventData,
 } from 'react-native';
 import Animated, { useReducedMotion, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
@@ -22,8 +23,6 @@ import {
 } from './OnboardingArt';
 import { useOnboardingFlow } from './useOnboardingFlow';
 
-const LOGO = require('../../../assets/onboarding/logo.png');
-const LOGO_RATIO = 966 / 160;
 /** The reference screens are 390 wide; narrower phones scale the picture down, wider ones keep it. */
 const REF_WIDTH = 390;
 const MAX_CONTENT_WIDTH = 480;
@@ -113,8 +112,7 @@ export function PermissionOnboarding({ onFinish }: { onFinish: (outcomes: Partia
         <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
           <View style={[styles.column, { width: contentWidth }]}>
             <View style={[styles.header, { marginTop: v.headerTop, paddingLeft: 25 * k, paddingRight: 20 * k }]}>
-              <Image source={LOGO} accessibilityRole="image" accessibilityLabel="EDU POS"
-                style={{ height: 23 * k, width: 23 * k * LOGO_RATIO }} resizeMode="contain" />
+              <BrandLogo height={26 * k} />
               <StepIndicator step={flow.index} count={ONBOARDING_STEPS.length} scale={k} reduceMotion={reduceMotion}
                 label={t('Шаг {current} из {total}').replace('{current}', String(flow.index + 1)).replace('{total}', String(ONBOARDING_STEPS.length))} />
             </View>

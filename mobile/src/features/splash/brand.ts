@@ -19,6 +19,8 @@ export const BRAND = {
   blue: '#198CFE',
   /** The letters after the e on a dark background. */
   light: '#F6F7FB',
+  /** The letters after the e on a light background (edupos-wordmark-light.svg). */
+  ink: '#101114',
   /** Launch background, top to bottom. */
   top: '#101114',
   middle: '#090A0C',

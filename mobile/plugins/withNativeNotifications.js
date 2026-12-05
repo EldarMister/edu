@@ -32,7 +32,7 @@ function withNativeNotifications(config) {
     validateFirebaseConfig(fs.readFileSync(path.resolve(root, firebase), 'utf8'), mod.android.package);
     const target = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res/drawable-nodpi');
     fs.mkdirSync(target, { recursive: true });
-    fs.copyFileSync(path.join(root, 'assets/ep-mark.png'), path.join(target, 'notification_brand.png'));
+    fs.copyFileSync(path.join(root, 'assets/brand/notification-large.png'), path.join(target, 'notification_brand.png'));
     return mod;
   }]);
 }
