@@ -8,7 +8,8 @@ import { DocumentProductPicker } from './DocumentProductPicker';
 import { focusDocumentInput } from './document-focus';
 import './document-workspace.css';
 import './inventory-workspace.css';
-import { inventoryCountMatches, inventoryCountSummary, inventoryQuantity, type InventoryCountFilter } from './inventory-workflow';
+import { inventoryCountMatches, inventoryCountSummary, inventoryDifference, inventoryLineMoney, inventoryLineValue,
+  inventoryQuantity, inventoryVarianceTotal, type InventoryCountFilter } from './inventory-workflow';
 import { InventoryCountSheet } from './InventoryCountSheet';
 import { InventoryTimingFields } from './InventoryTimingFields';
 import { StockOperationDateField } from './StockOperationDateField';
@@ -473,9 +474,10 @@ function StockDocumentDraft({
           ? -validQuantity
           : expected === null
             ? null
-            : validQuantity - expected;
+            : inventoryDifference(validQuantity, expected);
     const value =
-      difference === null || unitCost === null ? null : Math.round(difference * unitCost * 100) / 100;
+      writeoff ? difference === null || unitCost === null ? null : Math.round(difference * unitCost * 100) / 100
+        : inventoryLineValue(difference, unitCost);
     return {
       ...item,
       expected,
@@ -491,7 +493,8 @@ function StockDocumentDraft({
   });
   const totals = rows.filter((row) => row.quantity !== null);
   const unknownValue = totals.some((row) => row.value === null && row.difference !== 0);
-  const total = totals.length && !unknownValue ? totals.reduce((sum, row) => sum + (row.value ?? 0), 0) : null;
+  const total = !writeoff ? inventoryVarianceTotal(rows)
+    : totals.length && !unknownValue ? totals.reduce((sum, row) => sum + (row.value ?? 0), 0) : null;
   const submitHint = quantityError
     ? quantityError
     : document.kind === 'writeoff' && !writeoffLines.enteredCount
@@ -956,6 +959,7 @@ function DocumentItems({
   }
   const amount = (value: number | null) =>
     writeoff ? (value === null ? '—' : balanceMoney(Math.abs(value))) : formatVariance(value);
+  const lineAmount = writeoff ? amount : inventoryLineMoney;
   return (
     <section className={`poster-document-panel poster-document-products ${!writeoff ? 'poster-inventory-count' : ''}`}>
     {!writeoff && rows.length > 0 && (
@@ -1088,7 +1092,7 @@ function DocumentItems({
                   {row.difference === null ? '—' : inventoryQuantity(row.difference, row.unit, true)}
                 </td>
               )}
-              <td className={`px-3 py-3 text-right ${writeoff ? 'whitespace-nowrap tabular-nums' : ''}`} data-inventory-variance={!writeoff && inventoryCountMatches(row, 'shortage') ? 'shortage' : !writeoff && inventoryCountMatches(row, 'surplus') ? 'surplus' : undefined}>{costs ? amount(row.value) : ''}</td>
+              <td className={`px-3 py-3 text-right ${writeoff ? 'whitespace-nowrap tabular-nums' : ''}`} data-inventory-variance={!writeoff && inventoryCountMatches(row, 'shortage') ? 'shortage' : !writeoff && inventoryCountMatches(row, 'surplus') ? 'surplus' : undefined}>{costs ? lineAmount(row.value) : ''}</td>
               <td>
                 {editable?.onRemove && (
                   <button

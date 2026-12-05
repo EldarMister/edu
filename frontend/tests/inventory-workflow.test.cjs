@@ -8,7 +8,7 @@ const { outputText } = ts.transpileModule(readFileSync(resolve(__dirname, '../sr
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 });
 new Function('require', 'module', 'exports', outputText)(require, moduleValue, moduleValue.exports);
-const { inventoryScopeGroups, toggleInventoryScope, inventoryCountMatches, inventoryCountSummary, inventoryQuantity } = moduleValue.exports;
+const { inventoryScopeGroups, toggleInventoryScope, inventoryCountMatches, inventoryCountSummary, inventoryQuantity, inventoryDifference, inventoryLineValue, inventoryLineMoney, inventoryVarianceTotal, inventoryPostedVariance } = moduleValue.exports;
 
 test('partial inventory groups distinguish physical preparations from goods and preserve categories', () => {
   const products = [
@@ -55,4 +55,30 @@ test('small inventory discrepancies stay visible instead of rendering as zero', 
   assert.equal(inventoryQuantity(-0.0001, 'кг', true), '−0,0001 кг');
   assert.equal(inventoryQuantity(-5e-17, 'кг', true), '0 кг');
   assert.equal(inventoryQuantity(1.0001, 'кг'), '1,0001 кг');
+});
+
+test('inventory variances retain sub-cent amounts and round only each displayed total', () => {
+  const difference = inventoryDifference(1196.1, 1200.1);
+  const value = inventoryLineValue(difference, 0.00125);
+  const count = { quantity: 1196.1, difference, value };
+  assert.equal(difference, -4);
+  assert.equal(value, -0.005);
+  assert.equal(inventoryLineMoney(value), '−0,005 с');
+  const rows = [count, count, count, { quantity: 1, difference: 0, value: inventoryLineValue(0, null) }];
+  assert.equal(rows[3].value, 0);
+  assert.equal(inventoryVarianceTotal(rows), -0.02);
+  assert.equal(inventoryCountSummary(rows).shortageValue, 0.02);
+  assert.equal(inventoryVarianceTotal([{ quantity: 1, difference: 1, value: null }]), null);
+  assert.equal(inventoryVarianceTotal([{ quantity: null, difference: null, value: null }]), null);
+  assert.equal(inventoryLineValue(null, 0), null);
+});
+
+test('inventory register totals include only the current applied postings', () => {
+  const posted = { status: 'posted', varianceValue: -0.02 };
+  const reopened = { status: 'draft', reopenedAt: '2026-12-05', varianceValue: 1.25 };
+  const draft = { status: 'draft', varianceValue: null };
+  const reversed = { status: 'reversed', varianceValue: -10 };
+  assert.equal(inventoryPostedVariance([posted, reopened, draft, reversed]), 1.23);
+  assert.equal(inventoryPostedVariance([reversed, draft]), 0);
+  assert.equal(inventoryPostedVariance([posted, { ...reopened, varianceValue: null }]), null);
 });

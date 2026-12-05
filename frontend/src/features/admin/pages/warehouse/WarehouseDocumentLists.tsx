@@ -17,6 +17,7 @@ import {
   type WarehouseLocation,
 } from './api';
 import { downloadTransferRegister, downloadWriteoffRegister, useRemoveWriteoff, useRestoreWriteoff, useStockDocument, useStockDocuments, useWriteoffReasons, type StockDocument, type StockDocumentKind } from './stock-documents-api';
+import { inventoryPostedVariance } from './inventory-workflow';
 import { documentDisplayStatus, documentStatus, formatDocumentDate, formatVariance, WRITEOFF_REASONS, writeoffPostedTotals, writeoffReasonLabel, type StockDocumentDisplayStatus } from './stock-document-format';
 import { useListPeriod } from './ListPeriodFilter';
 import { balanceMoney } from './balance-format';
@@ -367,7 +368,7 @@ export function DocumentList({
             <button type="button" className="min-h-8 px-1 disabled:opacity-35" aria-label="Последняя страница" disabled={!pageCount || page >= pageCount} onClick={() => updateConditions({ [kind + 'Page']: String(pageCount) })}>»</button>
             <span>{rows.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, rows.length)} из {rows.length}</span>
           </nav> : <>Всего: {rows.length}</>}
-          {!writeoff && costs && rows.length > 0 && <span>{inventory ? 'Результат' : 'Сумма'}: {rows.some((document) => document.varianceValue == null) ? '—' : inventory ? formatVariance(rows.reduce((sum, document) => sum + document.varianceValue!, 0)) : balanceMoney(rows.reduce((sum, document) => sum + Math.abs(document.varianceValue!), 0))}</span>}
+          {!writeoff && costs && rows.length > 0 && <span>{inventory ? 'Результат проведённых' : 'Сумма'}: {inventory ? formatVariance(inventoryPostedVariance(rows)) : rows.some((document) => document.varianceValue == null) ? '—' : balanceMoney(rows.reduce((sum, document) => sum + Math.abs(document.varianceValue!), 0))}</span>}
           {writeoff && costs && rows.length > 0 && <span className="md:hidden">Итого по проведённым {balanceMoney(postedTotals.amount)}{postedTotals.partial && ' · неполная оценка'}</span>}
         </div>}
       </QueryState>

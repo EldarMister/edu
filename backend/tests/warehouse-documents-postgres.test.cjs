@@ -215,6 +215,21 @@ test('PostgreSQL: inventory confirms current physical stock and owner approval i
       assert.deepEqual(searchResult[0].productNames, ['A preview', 'B preview', 'C preview']);
       assert.equal(searchResult[0].itemsCount, 4);
       assert.deepEqual(await docs.list(common.id, 'writeoff', 'fourth product'), [], 'search respects the warehouse');
+      const syrups = [];
+      for (const name of ['A', 'B', 'C']) {
+        syrups.push(await ingredients.create({ name: 'Syrup ' + name, unit: 'ml', stock: 1200, avgCost: 0.00125 }));
+      }
+      const fractional = await docs.create(owner, { warehouseId: common.id, kind: 'inventory', mode: 'partial',
+        items: syrups.map(({ id }) => ({ ingredientId: id, quantity: 1196 })), finalize: 'post' });
+      assert.deepEqual(fractional.items.map(({ value }) => value), [-0.005, -0.005, -0.005]);
+      assert.equal(fractional.varianceValue, -0.02);
+      const sheet = XLSX.read(await docs.inventoryWorkbook(fractional.id, true)).Sheets['Инвентаризация'];
+      const output = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false });
+      const syrupRow = output.find(([name]) => name === 'Syrup A');
+      assert.equal(syrupRow[11], '0.00125 с');
+      assert.equal(syrupRow[12], '-0.005 с');
+      assert.equal(output.at(-1).at(-1), '-0.02 с');
+
       return { warehouseId: bar.id, documentId: full.id };
     });
 

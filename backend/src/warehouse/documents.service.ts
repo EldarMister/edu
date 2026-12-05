@@ -169,7 +169,7 @@ export class WarehouseDocumentsService {
       this.prisma.$queryRaw<Array<{ id: string; itemsCount: number; varianceValue: Prisma.Decimal | null }>>`
         SELECT d.id, COUNT(i.ingredient_id)::int AS "itemsCount",
           ${inventoryRegisterPeriodStart} AS "periodStartAt",
-          CASE WHEN (d.kind = 'inventory' OR d.effective_at IS NOT NULL) AND d.status IN ('draft', 'submitted') THEN NULL
+          CASE WHEN ((d.kind = 'inventory' AND d.reopened_at IS NULL) OR d.effective_at IS NOT NULL) AND d.status IN ('draft', 'submitted') THEN NULL
             WHEN BOOL_AND(i.cost_known OR i.difference = 0) THEN ROUND(SUM(i.difference * i.unit_cost), 2) ELSE NULL END AS "varianceValue"
         FROM warehouse_documents d
         LEFT JOIN warehouse_document_items i ON i.cafe_id = d.cafe_id AND i.document_id = d.id
@@ -1260,12 +1260,19 @@ export class WarehouseDocumentsService {
       items: items.map((item) => {
         const unit = normalizeUnit(item.unit);
         const display = (value: Prisma.Decimal | null) => value == null ? null : fromBase(Number(value), unit);
+        let value: Prisma.Decimal | null = null;
+        if (item.difference !== null && item.unitCost !== null && item.costKnown) {
+          value = item.difference.mul(item.unitCost);
+          if (document.kind !== 'inventory') value = value.toDecimalPlaces(2);
+        } else if (document.kind === 'inventory' && item.difference?.isZero()) {
+          value = zero;
+        }
         return {
           ingredientId: item.ingredientId, name: item.name, unit: unitLabel(unit), expected: display(item.expected),
           quantity: display(item.quantity), difference: display(item.difference),
           costKnown: item.costKnown,
           unitCost: item.unitCost == null || !item.costKnown ? null : costFromBase(Number(item.unitCost), unit),
-          value: item.difference == null || item.unitCost == null || !item.costKnown ? null : Number(item.difference.mul(item.unitCost).toDecimalPlaces(2)),
+          value: value?.toNumber() ?? null,
         };
       }),
     };
