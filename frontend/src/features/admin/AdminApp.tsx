@@ -49,7 +49,7 @@ import { AuditPage } from './pages/AuditPage';
 import { ReceiptPrintsPage } from './pages/ReceiptPrintsPage';
 import { WarehouseSection } from './pages/warehouse/WarehouseSection';
 import { SlidingTabs } from '@/components/SlidingTabs';
-import { WAREHOUSE_NAV, MENU_NAV, warehouseViewAllowed, warehouseViewInUse, type WarehouseView, type MenuView } from './pages/warehouse/navigation';
+import { WAREHOUSE_NAV, MENU_NAV, WORKSHOP_NAV_ITEM, warehouseViewAllowed, warehouseViewInUse, type WarehouseView, type MenuWorkspaceView } from './pages/warehouse/navigation';
 import { useWarehousePolicy } from './pages/warehouse/settings-api';
 import { useWarehouseLocations } from './pages/warehouse/api';
 import { useWorkspaceScroll } from './pages/warehouse/workspace-route';
@@ -226,7 +226,8 @@ export function AdminApp() {
   const [route, setRoute] = useSearchParams();
   const profileOpen = route.get('section') === 'profile';
   useWorkspaceScroll();
-  const legacyStations = route.get('section') === 'menu' && route.get('view') === 'stations';
+  const legacyStations = route.get('section') === 'menu' && route.get('view') === 'stations'
+    && !canSection('menu') && canSection('staff');
   const legacyReceipts = route.get('section') === 'receipts';
   const section = (legacyReceipts ? 'requests' : legacyStations ? 'staff' : route.get('section') || (isOwner ? 'stats' : 'orders')) as Section;
   const requestedView = legacyReceipts ? 'receipts' : route.get('view');
@@ -266,7 +267,9 @@ export function AdminApp() {
   const statsGroup = statisticsGroup(statsView);
   const warehouseView = (WAREHOUSE_NAV.some((item) => item.key === route.get('view')) ? route.get('view') : 'balances') as WarehouseView;
   const requestedMenuView = route.get('view') === 'ingredientCategories' ? 'categories' : route.get('view');
-  const menuView = MENU_NAV.find((item) => item.key === requestedMenuView)?.key ?? 'goods';
+  const workshopNav = canSection('staff') ? [WORKSHOP_NAV_ITEM] : [];
+  const menuNav = [...MENU_NAV, ...workshopNav];
+  const menuView = menuNav.find((item) => item.key === requestedMenuView)?.key ?? 'goods';
   const financeView = financeNav.find(({ key }) => key === route.get('view'))?.key ?? financeNav[0]?.key;
   const staffView = personnelNav.find(({ key }) => key === route.get('view'))?.key ?? 'employees';
   const staffTab = route.get('view') === 'waiter-report' ? 'waiter-orders' : 'employees';
@@ -288,7 +291,7 @@ export function AdminApp() {
     setRoute(next);
   }
   function setWarehouseView(view: WarehouseView) { setRoute({ section: 'warehouse', view }); }
-  function setMenuView(view: MenuView) { setRoute({ section: 'menu', view }); }
+  function setMenuView(view: MenuWorkspaceView) { setRoute({ section: 'menu', view }); }
   const edgeSwipe = useRef<{ x: number; y: number } | null>(null);
   const drawerPull = useRef<{ x: number; y: number } | null>(null);
 
@@ -463,7 +466,7 @@ export function AdminApp() {
     ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
     : section === 'warehouse'
       ? WAREHOUSE_NAV.find((item) => item.key === warehouseView)?.label
-      : section === 'menu' ? MENU_NAV.find((item) => item.key === menuView)?.label
+      : section === 'menu' ? menuNav.find((item) => item.key === menuView)?.label
         : section === 'finance' ? financeNav.find(({ key }) => key === financeView)?.label
           : section === 'staff' ? personnelNav.find(({ key }) => key === staffView)?.label
             : section === 'requests' ? requestsView?.label
@@ -511,7 +514,7 @@ export function AdminApp() {
         {sections.map((s) => {
           const Icon = s.icon;
           const active = s.key === section;
-          const children =
+          const sectionChildren =
             s.key === 'warehouse'
               ? WAREHOUSE_NAV.filter(
                   (item) =>
@@ -525,6 +528,7 @@ export function AdminApp() {
                 : s.key === 'stats' ? STATISTICS_NAV
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav
                     : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : [];
+          const children = s.key === 'menu' ? [...sectionChildren, ...workshopNav] : sectionChildren;
           const currentView = s.key === 'warehouse' ? warehouseView
             : s.key === 'menu' ? menuView : s.key === 'stats' ? statsGroup.key
               : s.key === 'finance' ? financeView : s.key === 'settings' ? settingsView : s.key === 'requests' ? requestsView?.key : staffView;
@@ -536,7 +540,7 @@ export function AdminApp() {
           function openView(view: string) {
             if (!active || view !== (s.key === 'stats' ? statsView : currentView) || route.has('editor')) {
               if (s.key === 'warehouse') setWarehouseView(view as WarehouseView);
-              else if (s.key === 'menu') setMenuView(view as MenuView);
+              else if (s.key === 'menu') setMenuView(view as MenuWorkspaceView);
               else if (s.key === 'stats') setStatsView(view as StatisticsView);
               else setRoute({ section: s.key, view });
             }

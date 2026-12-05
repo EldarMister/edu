@@ -43,6 +43,9 @@ export const MENU_NAV: { key: MenuView; label: string }[] = [
   { key: 'categories', label: 'Категории' },
 ];
 
+export const WORKSHOP_NAV_ITEM = { key: 'stations', label: 'Цехи' } as const;
+export type MenuWorkspaceView = MenuView | typeof WORKSHOP_NAV_ITEM.key;
+
 export function warehouseViewInUse(view: WarehouseView, warehouseCount: number, policy?: {
   warehouseProductionEnabled: boolean; warehouseProcessingEnabled: boolean;
   productionInUse: boolean; processingInUse: boolean;

@@ -26,7 +26,8 @@ import {
 } from '@/features/kitchen/stations';
 import { IconEdit, IconEllipsis, IconPrinter, IconTrash, IconPlus } from '../components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
-import type { MenuView } from './warehouse/navigation';
+import type { MenuWorkspaceView as MenuView } from './warehouse/navigation';
+import { StationsPage } from './StationsPage';
 import { MenuStockCatalogue } from './warehouse/MenuStockCatalogue';
 import { DishComposition } from './warehouse/CatalogueDetails';
 import { balanceMoney, balanceQuantity } from './warehouse/balance-format';
@@ -80,6 +81,7 @@ export function MenuPage({ view }: { view: Exclude<MenuView, 'categories'> }) {
   if (view === 'foodCost') return <FoodCostWorkspace />;
   if (view === 'ingredients' || view === 'preparations')
     return <MenuStockCatalogue key={view} view={view} />;
+  if (view === 'stations') return <StationsPage />;
   return <MenuDishList key={view} view={view} />;
 }
 const recipePageSize = 24;
