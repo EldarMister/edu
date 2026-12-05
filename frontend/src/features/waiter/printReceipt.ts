@@ -2,7 +2,7 @@ import QRCode from 'qrcode';
 import type { Receipt } from '@/types';
 import { displayOrderNumber, money, orderItemDisplayName, paymentMethodLabel, taxRateLabel } from '@/lib/format';
 import { translate, type TFunc } from '@/lib/i18n';
-import { receiptDateTime, receiptFooterText, receiptHeader, receiptPrintSettings } from '@/lib/receipt';
+import { receiptDateTime, receiptFooterText, receiptHeader, receiptPaymentParts, receiptPrintSettings } from '@/lib/receipt';
 
 /** Данные фискального чека от ККМ — если переданы, печатается фискальный чек, а не товарный. */
 export interface FiscalPrintData {
@@ -153,12 +153,7 @@ async function fiscalQrSrc(qrCode?: string): Promise<string | null> {
 
 /** Для каждой части оплаты выделена строка, чтобы суммы поместились на термоленте. */
 function paymentBlock(r: Receipt, t: TFunc): string {
-  const parts = r.payments?.length
-    ? r.payments
-    : r.paymentMethod
-      ? [{ method: r.paymentMethod, amount: r.finalAmount }]
-      : [];
-  const rows = parts.map(({ method, amount }) =>
+  const rows = receiptPaymentParts(r).map(({ method, amount }) =>
     `<div class="pair payment"><span>${escapeHtml(t(paymentMethodLabel(method)))}</span><span>${money(amount)}</span></div>`).join('');
   return rows ? `<div class="muted">${t('Оплата')}</div>${rows}`
     : `<div class="pair payment"><span>${t('Оплата')}</span><span>—</span></div>`;

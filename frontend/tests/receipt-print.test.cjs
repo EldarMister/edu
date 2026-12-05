@@ -31,6 +31,29 @@ test('mixed receipt shows each used tender and combines repeated card payments',
     'Смешанная (Наличные 60 с · QR 40 с)');
 });
 
+test('paid receipts preserve posted gross, discount, tenders, and custom footer', async () => {
+  const sale = {
+    orderNumber: '1', tableNumber: 1, waiter: 'QA', cafeName: 'EDU QA', items: [],
+    date: '2026-12-05T08:00:00Z', thanks: 'QA <рахмат>', receiptLanguage: 'ky',
+    totalAmount: '190.00', discountAmount: '28.00', finalAmount: '162.00', paymentMethod: 'cash',
+  };
+  const parts = receipt.receiptPaymentParts(sale);
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].method, 'cash');
+  assert.equal(parts[0].amount, '162.00');
+  const payments = [{ method: 'cash', amount: '100.00' }, { method: 'card', amount: '62.00' }];
+  assert.deepEqual(receipt.receiptPaymentParts({ ...sale, payments }), payments);
+  assert.equal(receipt.receiptPaymentParts({ ...sale, paymentMethod: null }).length, 0);
+  let html;
+  await printReceipt(sale, {
+    document: { write(text) { html = text; }, close() {} }, focus() {}, print() {},
+  });
+  assert.match(html, /<span>190 с<\/span>/);
+  assert.match(html, /<span>−28 с<\/span>/);
+  assert.match(html, /<span>Нак акча<\/span><span>162 с<\/span>/);
+  assert.match(html, /QA &lt;рахмат&gt;/);
+});
+
 test('nonfiscal template prints sales by tax and the escaped order comment only when selected', async () => {
   const sale = {
     orderNumber: '1', tableNumber: 1, source: 'pos', waiter: 'Кассир', cafeName: 'EDU QA',

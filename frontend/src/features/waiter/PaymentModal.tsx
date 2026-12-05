@@ -5,7 +5,7 @@ import type { Order, PaymentMethod, Receipt } from '@/types';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
 import { displayOrderNumber, isSplitPayment, money, orderItemDisplayName, orderPlaceLabel, paymentMethodLabel, taxRateLabel } from '@/lib/format';
-import { receiptHeader, receiptPrintSettings } from '@/lib/receipt';
+import { receiptFooterText, receiptHeader, receiptPaymentParts, receiptPrintSettings } from '@/lib/receipt';
 import { apiError } from '@/lib/api';
 import { translate, useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
@@ -30,13 +30,6 @@ const ALL_METHODS: { value: TenderMethod; label: string }[] = [
   { value: 'card', label: 'Карта' },
 ];
 const EMPTY_AMOUNTS = { cash: '', card: '', qr: '' };
-
-const METHOD_LABELS: Record<PaymentMethod, string> = {
-  qr: 'QR-код',
-  cash: 'Наличные',
-  card: 'Карта',
-  mixed: 'Смешанная',
-};
 
 const TOUCH_PHONE = '(pointer: coarse) and (max-height: 599px)';
 
@@ -319,6 +312,8 @@ export function PaymentModal({
     const { receiptLanguage } = receiptPrintSettings(receipt);
     const receiptLabel = (label: string) => translate(receiptLanguage, label);
     const header = receiptHeader(receipt);
+    const footerText = receiptFooterText(receipt.thanks, receiptLanguage);
+    const paymentParts = receiptPaymentParts(receipt);
     return (
       <Modal
         open={open}
@@ -356,6 +351,10 @@ export function PaymentModal({
               </div>
             ))}
           </div>
+          {Number(receipt.discountAmount) > 0 && <div className="mt-2 space-y-1 border-t border-border pt-2 text-text-secondary">
+            <div className="flex justify-between"><span>{receiptLabel('Сумма')}</span><span>{money(receipt.totalAmount)}</span></div>
+            <div className="flex justify-between"><span>{receiptLabel('Скидка')}</span><span>−{money(receipt.discountAmount)}</span></div>
+          </div>}
           {Number(receipt.serviceChargeAmount) > 0 && (
             <div className="mt-2 flex justify-between border-t border-border pt-2 text-sm text-text-secondary">
               <span>{receiptLabel('Обслуживание')}</span>
@@ -396,16 +395,18 @@ export function PaymentModal({
                 </div>
               ))}
             </div>
-          ) : receipt.payments && receipt.payments.length > 1 ? (
+          ) : paymentParts.length > 0 ? (
             <div className="mt-2 space-y-1 border-t border-border pt-2 text-sm">
-              {receipt.payments.map((p, i) => (
+              <div className="font-medium">{receiptLabel('Оплата')}</div>
+              {paymentParts.map((p, i) => (
                 <div key={i} className="flex justify-between text-text-secondary">
-                  <span>{receiptLabel(METHOD_LABELS[p.method])}</span>
+                  <span>{receiptLabel(paymentMethodLabel(p.method))}</span>
                   <span>{money(p.amount)}</span>
                 </div>
               ))}
             </div>
           ) : null}
+          {footerText && <p className="mt-3 whitespace-pre-wrap break-words border-t border-border pt-2 text-center">{footerText}</p>}
         </div>
       </Modal>
     );
