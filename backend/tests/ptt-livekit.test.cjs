@@ -79,3 +79,25 @@ function radioSources() {
   const { TrackSource } = require('livekit-server-sdk');
   return [TrackSource.MICROPHONE];
 }
+
+test('a room prefix keeps environments apart on a shared LiveKit server', () => {
+  const saved = { ...process.env };
+  Object.assign(process.env, { PTT_LIVEKIT_ENABLED: 'true', PTT_LIVEKIT_URL: 'wss://radio.example.test', PTT_LIVEKIT_API_KEY: 'k', PTT_LIVEKIT_API_SECRET: 's' });
+  try {
+    delete process.env.PTT_LIVEKIT_ROOM_PREFIX;
+    assert.equal(media.radioRoom('cafe-a', 'general'), 'edu-pos:ptt:cafe-a:general', 'unset keeps the original names');
+    assert.ok(media.liveKitRadio());
+    process.env.PTT_LIVEKIT_ROOM_PREFIX = 'prod';
+    assert.equal(media.radioRoom('cafe-a', 'general'), 'edu-pos:prod:ptt:cafe-a:general');
+    process.env.PTT_LIVEKIT_ROOM_PREFIX = 'dev';
+    assert.equal(media.radioRoom('cafe-a', 'general'), 'edu-pos:dev:ptt:cafe-a:general');
+    assert.ok(media.liveKitRadio());
+    for (const bad of ['Prod', 'pr:od', 'a'.repeat(40), '-dev']) {
+      process.env.PTT_LIVEKIT_ROOM_PREFIX = bad;
+      assert.equal(media.liveKitRadio(), null, `${bad} turns LiveKit off instead of sharing rooms`);
+    }
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  }
+});
