@@ -36,8 +36,6 @@ export function TaxesScreen() {
   const wide = useWindowDimensions().width >= 640;
   const [search, setSearch] = React.useState('');
   const [type, setType] = React.useState<'' | MenuTaxType>('');
-  const [rate, setRate] = React.useState('');
-  const [rateOpen, setRateOpen] = React.useState(false);
   const [sort, setSort] = React.useState<'asc' | 'desc'>('asc');
   // The whole set is stored, «Название» included. Earlier builds stored only the optional keys (`[]` meant
   // «Название» alone), so a list without «Название» is read in that format.
@@ -49,12 +47,11 @@ export function TaxesScreen() {
   const [toDelete, setToDelete] = React.useState<MenuTax | null>(null);
   const [actionError, setActionError] = React.useState('');
   const [exporting, setExporting] = React.useState(false);
-  const invalidRate = rate !== '' && parseTaxRate(rate) === undefined;
-  const params = { search: search.trim() || undefined, type: type || undefined, rate: parseTaxRate(rate), sort };
+  const params = { search: search.trim() || undefined, type: type || undefined, sort };
   const list = useTaxDirectory(params);
   const { remove } = useTaxMutations();
-  const visible = invalidRate ? [] : list.data ?? [];
-  const filtered = Boolean(search || type || rate);
+  const visible = list.data ?? [];
+  const filtered = Boolean(search || type);
   const cells = (tax: MenuTax): Record<TaxColumn, string> => ({ name: tax.name, rate: rateLabel(tax.rate), type: TAX_TYPE_LABELS[tax.type] });
   const query = Object.entries({ ...params, columns: columnKeys.join(',') })
     .filter(([, value]) => value !== undefined && value !== '')
@@ -108,18 +105,7 @@ export function TaxesScreen() {
         <View style={styles.toolbar}>
           <WarehouseDirectorySearch label="Поиск налогов" value={search} onChange={(value) => setSearch(value.slice(0, 80))} />
           <Select value={type} title="Тип налога" options={[{ value: '', label: 'Тип' }, ...taxTypes]} onChange={setType} />
-          <FastPressable accessibilityRole="button" accessibilityState={{ expanded: rateOpen }} onPress={() => {
-            if (rateOpen) setRate('');
-            setRateOpen(!rateOpen);
-          }}>
-            <Text style={styles.link} translate>{rateOpen ? '− Фильтр' : '+ Фильтр'}</Text>
-          </FastPressable>
-          {rateOpen ? <View style={styles.rateFilter}>
-            <Text style={styles.muted} translate>Ставка, %</Text>
-            <TextInput accessibilityLabel="Ставка налога" value={rate} onChangeText={setRate} keyboardType="decimal-pad" maxLength={6}
-              style={[styles.input, styles.rateInput, invalidRate && { borderColor: colors.danger }]} />
-          </View> : null}
-          {filtered ? <FastPressable accessibilityRole="button" onPress={() => { setSearch(''); setType(''); setRate(''); setRateOpen(false); }}>
+          {filtered ? <FastPressable accessibilityRole="button" onPress={() => { setSearch(''); setType(''); }}>
             <Text style={styles.link} translate>Сбросить</Text>
           </FastPressable> : null}
         </View>
@@ -127,8 +113,7 @@ export function TaxesScreen() {
       {list.isPending ? <Loading /> : list.error ? (
         <><Text style={styles.error}>{apiError(list.error)}</Text><Button title="Повторить" variant="secondary" onPress={() => void list.refetch()} /></>
       ) : visible.length ? <WarehouseDirectoryTable rows={visible} columns={columns} />
-        : <EmptyState text={invalidRate ? 'Укажите ставку от 0 до 100 с точностью до двух знаков.'
-          : filtered ? 'Нет налогов по выбранным условиям' : 'Налоговых ставок пока нет'} />}
+        : <EmptyState text={filtered ? 'Нет налогов по выбранным условиям' : 'Налоговых ставок пока нет'} />}
       {/* PWA: a Modal «Удаление налога» keeps the server error inside the dialog. */}
       {toDelete ? <BottomSheet visible title="Удаление налога" onClose={() => { if (!remove.isPending) setToDelete(null); }}
         dismissible={!remove.isPending} presentation={wide ? 'dialog' : 'bottom'} centerInViewport={wide} hideHandle={wide}
@@ -238,8 +223,6 @@ const styles = StyleSheet.create({
   link: { color: colors.primary, fontSize: fontSize.sm },
   muted: { color: colors.textMuted, fontSize: fontSize.sm },
   label: { color: colors.textSecondary, fontSize: fontSize.sm },
-  rateFilter: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  rateInput: { width: 80, minHeight: 36, height: 36, paddingVertical: 0 },
   unitRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   unitInput: { width: 120 },
   error: { color: colors.danger },
