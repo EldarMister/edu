@@ -13,7 +13,7 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.edupos.mobile",
+      "bundleIdentifier": "edu.pos",
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
           {
