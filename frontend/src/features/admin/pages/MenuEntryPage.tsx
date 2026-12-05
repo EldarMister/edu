@@ -290,7 +290,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     setError('');
     if (!form.name.trim() || !form.categoryId) {
       focusMain();
-      setError('Укажите название и категорию.');
+      setError(!form.name.trim() ? 'Поле «Название» обязательно для заполнения.' : 'Выберите категорию.');
       return;
     }
     if (isGoods && withVariants && !activeVariants.length) {
@@ -498,7 +498,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           if (event.target !== event.currentTarget) return;
           event.preventDefault();
           void save();
-        }}>
+        }} data-catalogue-goods-form={isGoods || undefined}>
         <fieldset ref={startRef} disabled={!canEdit || busy} aria-label="Основные параметры"
           className="menu-entry-fields grid min-w-0 max-w-[40rem] scroll-mt-4 gap-4">
           {/* Как в Poster: одна колонка, подпись слева. */}

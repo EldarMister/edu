@@ -192,12 +192,18 @@ function ItemForm({
     if (openingQuantity) setOpeningQuantity(String(preciseQuantity));
     if (openingPrice) setOpeningPrice(format(Number(openingPrice) / factor));
   }
-  async function save(event: React.FormEvent) {
+  async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     event.stopPropagation();
     if (pending || saving.current || !editable) return;
-    if (!name.trim() || !Number.isFinite(Number(threshold)) || Number(threshold) < 0) {
-      setError('Проверьте название и минимальный остаток.');
+    if (!name.trim()) {
+      setError('Поле «Название» обязательно для заполнения.');
+      (event.currentTarget.elements.namedItem('name') as HTMLInputElement).focus();
+      return;
+    }
+    if (!event.currentTarget.reportValidity()) return;
+    if (!Number.isFinite(Number(threshold)) || Number(threshold) < 0) {
+      setError('Укажите минимальный остаток больше или равный нулю.');
       return;
     }
     if (pieces && pieceWeightGrams === undefined) return;
@@ -259,14 +265,15 @@ function ItemForm({
           {editable ? 'Отмена' : 'Закрыть'}
         </button>
         {editable && <button type="submit" form={formId} className="btn-primary btn-md"
-          disabled={pending || !name.trim() || (pieces && pieceWeightGrams === undefined)}>
+          disabled={pending || (pieces && pieceWeightGrams === undefined)}>
           {pending ? 'Сохранение…' : 'Сохранить'}
         </button>}
       </div>}>
-    <form id={formId} onSubmit={save} className="poster-form poster-form--ingredient">
+    <form id={formId} onSubmit={save} noValidate className="poster-form poster-form--ingredient">
       <fieldset disabled={!editable || pending} className="space-y-4">
         <DocumentField label="Название">
           <input
+            name="name"
             aria-label="Название ингредиента"
             data-dialog-initial-focus
             className="input w-full"
