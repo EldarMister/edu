@@ -116,6 +116,20 @@ verifyInventory('links a menu recipe to a stocked batch, sells its output once, 
   assert.deepEqual(journal.rows.map(({ ingredientName, warehouseName, comment, actorName, actualQuantity, totalCost }) =>
     [ingredientName, warehouseName, comment, actorName, actualQuantity, totalCost]), [[output.name, main.name, 'Day batch', owner.name, 10, 300]]);
   assert.equal((await production.journalPage({ warehouseId: bar.id })).totalRows, 0);
+  const exportFilter = { warehouseId: main.id, from: journalDay, to: journalDay, search: 'day batch',
+    status: 'posted', columns: ['date', 'products', 'amount', 'comment', 'status'] };
+  async function workbookRows(filter, costs) {
+    const book = XLSX.read(await production.journalWorkbook(filter, costs), { type: 'buffer' });
+    return XLSX.utils.sheet_to_json(book.Sheets['Производства'], { header: 1 });
+  }
+  const full = await workbookRows(exportFilter, true);
+  assert.deepEqual(full[0], ['Дата', 'Тех. карты и полуфабрикаты', 'Сумма', 'Комментарий', 'Статус']);
+  assert.deepEqual(full[1].slice(1), [output.name, 300, 'Day batch', 'Проведена']);
+  const masked = await workbookRows(exportFilter, false);
+  assert.deepEqual(masked[0], ['Дата', 'Тех. карты и полуфабрикаты', 'Комментарий', 'Статус']);
+  assert.deepEqual(masked[1].slice(1), [output.name, 'Day batch', 'Проведена']);
+  assert.equal((await workbookRows({ ...exportFilter, warehouseId: bar.id }, true)).length, 1);
+  await assert.rejects(production.journalWorkbook({ ...exportFilter, columns: ['date', 'invalid'] }, true), /столбцы/);
   assert.ok((await movements(batch.id)).every((movement) => +movement.createdAt === +batch.producedAt));
 
   const category = await db.category.create({ data: { name: 'Bakery output', prepStation: 'none' } });

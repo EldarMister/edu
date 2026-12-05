@@ -24,7 +24,7 @@ export const WAREHOUSE_NAV: { key: WarehouseView; label: string; permission?: st
   { key: 'suppliers', label: 'Поставщики', permission: 'warehouseSettings' },
   { key: 'locations', label: 'Склады', permission: 'warehouseSettings' },
   { key: 'packages', label: 'Фасовки', permission: 'warehouseSettings' },
-  { key: 'production', label: 'Производство', permission: 'warehouseProduce' },
+  { key: 'production', label: 'Производства', permission: 'warehouseProduce' },
 ];
 export function warehouseViewAllowed(
   view: { permission?: string; costs?: boolean },

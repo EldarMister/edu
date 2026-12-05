@@ -522,11 +522,11 @@
     overflow: visible !important;
     background: white !important;
   }
-  .waiter-orders-report,
-  .waiter-orders-report * {
+  :is(.waiter-orders-report, .warehouse-production-register-print),
+  :is(.waiter-orders-report, .warehouse-production-register-print) * {
     visibility: visible !important;
   }
-  .waiter-orders-report {
+  :is(.waiter-orders-report, .warehouse-production-register-print) {
     position: absolute;
     left: 0;
     top: 0;
@@ -538,12 +538,12 @@
   .waiter-orders-report .no-print {
     display: none !important;
   }
-  .waiter-orders-report table {
+  :is(.waiter-orders-report, .warehouse-production-register-print) table {
     min-width: 0 !important;
     font-size: 10px !important;
   }
-  .waiter-orders-report th,
-  .waiter-orders-report td {
+  :is(.waiter-orders-report, .warehouse-production-register-print) th,
+  :is(.waiter-orders-report, .warehouse-production-register-print) td {
     padding: 5px 7px !important;
   }
 }

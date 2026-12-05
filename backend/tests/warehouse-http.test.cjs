@@ -234,6 +234,16 @@ test('HTTP: warehouse action permissions and cost visibility are enforced by the
     assert.equal(produceResponse.status, 201); const produced = await produceResponse.json();
     assert.equal(produced.totalCost, null); assert.equal(produced.unitCost, null);
     const journalResponse = await request(chefToken, '/admin/warehouse/preparation/batches');
+    const registerPath = '/admin/warehouse/preparation/journal/export.xlsx?columns=date,products,amount';
+    assert.equal((await request(chefToken, registerPath)).status, 403);
+    assert.equal((await request(outsiderToken, registerPath)).status, 403);
+    const restrictedRegister = await request(counterToken, registerPath);
+    assert.equal(restrictedRegister.status, 200);
+    const limitedBook = XLSX.read(Buffer.from(await restrictedRegister.arrayBuffer()), { type: 'buffer' });
+    const limitedRows = XLSX.utils.sheet_to_json(limitedBook.Sheets['Производства'], { header: 1 });
+    assert.deepEqual(limitedRows[0], ['Дата', 'Тех. карты и полуфабрикаты']);
+    assert.equal(limitedRows.length, 2);
+    assert.equal(limitedRows[1][1], `${output.name} № CHEF-HTTP`);
     assert.equal(journalResponse.status, 200); const journal = await journalResponse.json();
     assert.equal(journal.length, 1); assert.equal(journal[0].id, produced.id);
     assert.equal(journal[0].ingredientName, 'Chef production'); assert.equal(journal[0].actualQuantity, 1); assert.equal(journal[0].unit, 'pcs');
