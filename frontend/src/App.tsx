@@ -51,8 +51,10 @@ export function App() {
   useLayoutEffect(() => {
     const dark = theme === 'dark' && !publicPage;
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    setThemeColor(dark ? '#101010' : '#005BFF');
-  }, [theme, publicPage]);
+    // The sign-in card reaches the top edge: the browser bar takes its colour (login.css).
+    const login = !user && location.pathname === '/login';
+    setThemeColor(login ? (dark ? '#18181A' : '#FFFFFF') : dark ? '#101010' : '#005BFF');
+  }, [theme, publicPage, user, location.pathname]);
 
   // Обновляем должность и права также в открытой сессии, когда владелец меняет доступ.
   useEffect(() => {
