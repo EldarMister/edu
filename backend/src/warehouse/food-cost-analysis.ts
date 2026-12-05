@@ -23,6 +23,7 @@ const instructions = [
   'Ты помогаешь владельцу кафе понять отчёт о фудкосте. Ответь по-русски в трёх коротких абзацах без таблиц и Markdown.',
   'Сравни показатели двух периодов, объясни наблюдаемые причины изменений и предложи, что проверить в первую очередь.',
   'Денежные значения указаны в сомах. foodCostPercent — себестоимость в процентах от выручки. Маржа уже учитывает налог.',
+  'При costIncomplete=true часть себестоимости неизвестна. Обозначь маржу и фудкост как предварительные.',
   'Используй только предоставленные числа. null означает отсутствие данных. Не рассчитывай изменение в процентах от нуля.',
   'Учитывай, что список позиций и ингредиентов сокращён. Изменение затрат ингредиента само по себе не доказывает изменение рецепта.',
   'Ссылайся на позиции, категории и ингредиенты только по их кодам, например D01, C01, I01. Не придумывай названия.',
@@ -118,8 +119,8 @@ type ResponseBody = {
   output?: Array<{ type: string; role?: string; content: Array<{ type: string; text?: string }> }>;
 };
 
-function metrics({ revenue, cost, tax, margin, foodCostPercent }: Metric) {
-  return { revenue, cost, tax, margin, foodCostPercent };
+function metrics({ revenue, cost, tax, margin, foodCostPercent, costIncomplete }: Metric) {
+  return { revenue, cost, tax, margin, foodCostPercent, ...(costIncomplete && { costIncomplete: true }) };
 }
 
 function buildEvidence(report: FoodCostReport) {

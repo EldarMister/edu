@@ -87,6 +87,17 @@ export function historicalCosts(routesByLine: ReturnType<typeof historicalCostRo
   return costs;
 }
 
+/** Known part of the original, still consumed ingredients after returns and split receipts. */
+export function knownSaleLineCost(
+  line: { cost: number | null; costOrigin?: string; costShare: number },
+  routesByLine: ReturnType<typeof historicalCostRoutes>,
+) {
+  if (line.cost != null) return line.cost;
+  const routes = line.costOrigin && routesByLine.get(line.costOrigin);
+  if (!routes || !line.costShare) return 0;
+  return activeCostRoutes(routes.values()).reduce((total, route) => total + (route.unknown ? 0 : route.cost), 0) * line.costShare;
+}
+
 function itemSnapshot(item: Item) {
   const snapshot = item.stockAccountingSnapshot;
   return snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) ? snapshot : null;

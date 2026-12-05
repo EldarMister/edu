@@ -34,6 +34,8 @@ export function writeFoodCostWorkbook(report: FoodCostReport, { tab, search }: P
   return writeWarehouseWorkbook([details, {
     name: 'Периоды',
     columns: [label('Период', 22), label('Начало', 16), label('Конец', 16)],
-    rows: [['Выбранный', report.current.from, report.current.to], ['Предыдущий', report.previous.from, report.previous.to]],
+    rows: [['Выбранный', report.current.from, report.current.to], ['Предыдущий', report.previous.from, report.previous.to],
+      ...[report.current, report.previous].filter(period => period.totals.costIncomplete)
+        .map(period => ['Неполная себестоимость', period.from, period.to])],
   }]);
 }
