@@ -77,6 +77,14 @@
   .food-cost-recommendation-impact { flex-basis: 90%; }
 }
 @media (max-width: 700px) {
+  .food-cost-ingredient-table { min-width: 0; display: block; }
+  .food-cost-ingredient-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .food-cost-ingredient-table tbody, .food-cost-ingredient-table tr { display: block; }
+  .food-cost-ingredient-table tbody tr { border-top: 1px solid rgb(var(--edu-border)); padding: 10px 12px; }
+  .food-cost-ingredient-table tbody tr:first-child { border-top: 0; }
+  .food-cost-ingredient-table tbody :is(th, td) { display: block; min-width: 0; padding: 3px 0; border: 0; overflow-wrap: anywhere; }
+  .food-cost-ingredient-table td[data-label] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .food-cost-ingredient-table td[data-label]::before { content: attr(data-label); text-align: left; color: rgb(var(--edu-text-muted)); }
   .food-cost-position-table { display: none; }
   .food-cost-position-cards { display: block; }
   .food-cost-position-cards > li { padding: 12px; border-top: 1px solid rgb(var(--edu-border)); }

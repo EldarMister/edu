@@ -5,6 +5,7 @@ import { warehouseMoneyFormat, writeWarehouseWorkbook } from './warehouse-regist
 
 const label = (label: string, width: number) => ({ label, width });
 const money = (label: string) => ({ label, width: Math.max(label.length + 2, 19), format: warehouseMoneyFormat });
+const purchasePrice = (label: string) => ({ ...money(label), format: '0.00#### "с"' });
 const percent = (label: string) => ({ label, width: Math.max(label.length + 2, 19), format: '0.00"%"' });
 const delta = (current: number | null, previous: number | null) =>
   current == null || previous == null || previous === 0 ? null : (current - previous) / Math.abs(previous) * 100;
@@ -24,7 +25,7 @@ export function writeFoodCostWorkbook(report: FoodCostReport, { tab, search }: P
   } : {
     name: 'Ингредиенты',
     columns: [label('Ингредиент', 42), label('Ед. изм.', 12), label('Израсходовано в продажах', 27), money('Стоимость расхода'),
-      percent('Динамика стоимости расхода'), money('Закупочная цена прошл. периода'), money('Закупочная цена тек. периода'),
+      percent('Динамика стоимости расхода'), purchasePrice('Закупочная цена прошл. периода'), purchasePrice('Закупочная цена тек. периода'),
       percent('Изменение закупочной цены')],
     rows: report.ingredients.filter(({ name }) => name.toLocaleLowerCase('ru').includes(term))
       .map(({ name, unit, current, previous }) => [name, unit, current.quantity, current.cost, delta(current.cost, previous.cost),

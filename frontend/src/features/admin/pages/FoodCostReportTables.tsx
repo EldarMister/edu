@@ -5,6 +5,9 @@ import type { FoodCostIngredient, FoodCostPosition, FoodCostReport, FoodCostTab 
 import { aggregateFoodCostMetrics, MAX_MENU_PRICE, percentChange, projectFoodCostPrice } from './food-cost-model';
 
 const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const quantity = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 6 });
+const unitPrice = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+const purchasePrice = (value: number | null) => value == null ? '—' : unitPrice.format(value) + ' с';
 const compactDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 export const formatFoodCost = (value: number | null) => value == null ? '—' : decimal.format(value) + ' %';
 export const formatPercent = (value: number, points = false) => (value > 0 ? '+' : '') + decimal.format(value) + (points ? ' п.п.' : ' %');
@@ -19,7 +22,7 @@ export function priceCaption(row: Pick<FoodCostPosition, 'priceBasis' | 'priceUn
 }
 
 function sold(row: FoodCostPosition) {
-  return decimal.format(row.current.quantity * row.priceBasis) + ' ' + unitLabel(row.priceUnit);
+  return quantity.format(row.current.quantity * row.priceBasis) + ' ' + unitLabel(row.priceUnit);
 }
 
 function unitCost(row: FoodCostPosition) {
@@ -197,27 +200,27 @@ function Projection({ label, value, before }: { label: string; value: string; be
 export function FoodCostIngredients({ rows, search }: { rows: FoodCostIngredient[]; search: boolean }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   if (!rows.length) return <ReportEmpty searched={search} noun="За выбранный период нет данных о закупках и расходе ингредиентов" />;
-  return <div className="food-cost-panel food-cost-table-scroll" role="region" tabIndex={0} aria-label="Динамика цен ингредиентов">
-    <table className="food-cost-table">
+  return <div className="food-cost-panel food-cost-table-scroll" role="region" aria-label="Динамика цен ингредиентов">
+    <table className="food-cost-table food-cost-ingredient-table">
       <thead><tr>{['Ингредиент', 'Оборот', 'Изменение оборота', 'Цена пред. периода', 'Цена текущего периода', 'Изменение цены']
         .map((heading) => <th key={heading} scope="col">{heading}</th>)}</tr></thead>
       <tbody>{rows.map((item) => <Fragment key={item.id}>
         <tr>
           <th scope="row">{item.prices.length > 0 ? <button type="button" className="food-cost-expand" aria-expanded={expanded === item.id}
             onClick={() => setExpanded(expanded === item.id ? null : item.id)}>{expanded === item.id ? '▾' : '▸'} {item.name}</button> : item.name}</th>
-          <td>{financeMoney(item.current.cost)}<small className="block text-text-muted">
-            {decimal.format(item.current.quantity)} {normalizeUnitLabel(item.unit)}</small></td>
-          <td>{compare(item.current.cost, item.previous.cost, false) ?? '—'}</td>
-          <td>{financeMoney(item.previous.purchasePrice)}</td>
-          <td>{financeMoney(item.current.purchasePrice)}{item.current.purchasePrice != null && ` / ${normalizeUnitLabel(item.unit)}`}</td>
-          <td>{compare(item.current.purchasePrice, item.previous.purchasePrice, true) ?? '—'}</td>
+          <td data-label="Оборот"><div>{financeMoney(item.current.cost)}<small className="block text-text-muted">
+            {quantity.format(item.current.quantity)} {normalizeUnitLabel(item.unit)}</small></div></td>
+          <td data-label="Изменение оборота"><span>{compare(item.current.cost, item.previous.cost, false) ?? '—'}</span></td>
+          <td data-label="Цена пред. периода"><span>{purchasePrice(item.previous.purchasePrice)}</span></td>
+          <td data-label="Цена текущего периода"><span>{purchasePrice(item.current.purchasePrice)}{item.current.purchasePrice != null && ` / ${normalizeUnitLabel(item.unit)}`}</span></td>
+          <td data-label="Изменение цены"><span>{compare(item.current.purchasePrice, item.previous.purchasePrice, true) ?? '—'}</span></td>
         </tr>
         {expanded === item.id && <tr className="food-cost-detail-row"><td colSpan={6}>
           <div className="food-cost-price-history">
             <strong>Закупочные цены по дням за оба периода</strong>
             <ol>{item.prices.map(({ date, price }) => <li key={date}>
               <time dateTime={date}>{compactDate.format(new Date(date + 'T00:00:00Z'))}</time>
-              <span>{financeMoney(price)} / {normalizeUnitLabel(item.unit)}</span>
+              <span>{purchasePrice(price)} / {normalizeUnitLabel(item.unit)}</span>
             </li>)}</ol>
           </div>
         </td></tr>}
@@ -232,7 +235,7 @@ export function foodCostExportRows(tab: FoodCostTab, positions: FoodCostPosition
     headings: ['Позиция', 'Категория', 'Ед. цены', 'Цена меню', 'Продано, ед. цены', 'Выручка', 'Себестоимость',
       'Себестоимость ед.', 'Маржа', 'Фудкост', 'Фудкост прошл. периода'],
     rows: positions.map((row) => [row.name, row.category, row.priceBasis + ' ' + unitLabel(row.priceUnit), financeMoney(row.price),
-      decimal.format(row.current.quantity), financeMoney(row.current.revenue), financeMoney(row.current.cost),
+      quantity.format(row.current.quantity), financeMoney(row.current.revenue), financeMoney(row.current.cost),
       financeMoney(unitCost(row)), financeMoney(row.current.margin), formatFoodCost(row.current.foodCostPercent), formatFoodCost(row.previous.foodCostPercent)]),
   } : {
     title: 'Фудкост — ингредиенты',
@@ -241,9 +244,9 @@ export function foodCostExportRows(tab: FoodCostTab, positions: FoodCostPosition
     rows: ingredients.map((item) => {
       const change = percentChange(item.current.purchasePrice, item.previous.purchasePrice);
       const costChange = percentChange(item.current.cost, item.previous.cost);
-      return [item.name, normalizeUnitLabel(item.unit), decimal.format(item.current.quantity), financeMoney(item.current.cost),
-        costChange == null ? '—' : formatPercent(costChange), financeMoney(item.previous.purchasePrice),
-        financeMoney(item.current.purchasePrice), change == null ? '—' : formatPercent(change)];
+      return [item.name, normalizeUnitLabel(item.unit), quantity.format(item.current.quantity), financeMoney(item.current.cost),
+        costChange == null ? '—' : formatPercent(costChange), purchasePrice(item.previous.purchasePrice),
+        purchasePrice(item.current.purchasePrice), change == null ? '—' : formatPercent(change)];
     }),
   };
 }
