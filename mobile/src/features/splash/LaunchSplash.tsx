@@ -16,6 +16,8 @@ import {
 
 const MARK_SOURCE = require('../../../assets/splash/ep-mark.png');
 const WORDMARK_SOURCE = require('../../../assets/splash/edu-pos-wordmark.webp');
+/** The wordmark is ink on white, so dark mode has its own asset: the same ink on the dark background. */
+const WORDMARK_DARK_SOURCE = require('../../../assets/splash/edu-pos-wordmark-dark.webp');
 /** Images not drawable by then: the text logo stands in, as in the PWA. */
 const ASSET_WAIT_MS = 2000;
 const IMAGE_KEYS = ['wordmark', 'e', 'p'] as const;
@@ -135,7 +137,7 @@ function SplashOverlay({ phase, slow }: { phase: SplashPhase; slow: boolean }) {
         <View style={[styles.lockup, reduced === null && styles.hidden, (textLogo || timeout) && styles.gone]}
           accessible={!textLogo && !timeout} accessibilityRole="image" accessibilityLabel="EDU POS">
           <Animated.View style={[styles.wordWindow, background, wordWindowStyle]}>
-            <Animated.Image source={WORDMARK_SOURCE} style={[styles.wordmark, dark && styles.lightInk, wordStyle]} fadeDuration={0}
+            <Animated.Image source={dark ? WORDMARK_DARK_SOURCE : WORDMARK_SOURCE} style={[styles.wordmark, wordStyle]} fadeDuration={0}
               onLoad={() => onImageLoad('wordmark')} onError={onImageError} />
           </Animated.View>
           <Animated.View style={[styles.badge, badgeStyle]}>
@@ -203,8 +205,6 @@ const styles = StyleSheet.create({
   retry: { minHeight: 48, paddingVertical: 12, paddingHorizontal: 20, borderRadius: 14, backgroundColor: '#0061d9', justifyContent: 'center' },
   retryPressed: { backgroundColor: '#004faf' },
   retryText: { color: '#ffffff', fontSize: 16, fontWeight: '600' },
-  // The wordmark is dark ink on transparency: white in dark mode, as BrandLogo does.
-  lightInk: { tintColor: '#ffffff' },
   darkTitle: { color: '#F1F5F9' },
   darkText: { color: '#94A3B8' },
 });
