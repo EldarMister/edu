@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { historicalCostRoutes, historicalCosts, knownSaleLineCost, orderProductSales, statisticsMovementSelect, statisticsOrderSelect } from '../admin/statistics-reports';
-import { netOrderAmount } from '../orders/order-net';
+import { amountWithoutDelivery, netOrderAmount } from '../orders/order-net';
 import { warehouseMoneyFormat, writeWarehouseWorkbook } from '../warehouse/warehouse-register-xlsx';
 
 type Amount = number | null;
@@ -38,7 +38,7 @@ export async function readProfitLoss(db: Prisma.TransactionClient, cafeId: strin
         AND COALESCE(p.effective_at, p.date, e.deal_date::timestamp - INTERVAL '6 hours', e.occurred_at) < (${bounds.to} AT TIME ZONE 'UTC')
       GROUP BY e.kind, category ORDER BY category, e.kind`,
   ]);
-  let itemSales = 0, receipts = 0, tax = 0;
+  let itemSales = 0, deliverySales = 0, receipts = 0, tax = 0;
   const taxes = new Map<string, number>();
   let itemCost = 0;
   let salesCostIncomplete = false;
@@ -55,8 +55,11 @@ export async function readProfitLoss(db: Prisma.TransactionClient, cafeId: strin
     const costs = historicalCosts(routes);
     for (const order of checks) {
       const { lines, totalTax, taxByRate } = orderProductSales(order, costs, true);
-      const payable = netOrderAmount(order).toNumber();
-      receipts += payable;
+      const paid = netOrderAmount(order);
+      // Per-item refunds leave the delivery fee paid until the rest of the check is returned.
+      const delivery = Prisma.Decimal.min(order.deliveryFee ?? 0, Prisma.Decimal.max(paid, 0));
+      deliverySales += delivery.toNumber();
+      receipts += paid.toNumber();
       tax += totalTax;
       for (const rate of order.taxes) {
         const amount = taxByRate.get(rate.taxId);
@@ -65,9 +68,13 @@ export async function readProfitLoss(db: Prisma.TransactionClient, cafeId: strin
         taxes.set(label, (taxes.get(label) ?? 0) + amount);
         taxByRate.delete(rate.taxId);
       }
-      if (!lines.length && payable > 0) {
-        itemSales += payable;
-        salesCostIncomplete = true;
+      if (!lines.length && paid.gt(delivery)) {
+        const beforeDelivery = amountWithoutDelivery(order);
+        const goods = Prisma.Decimal.max(0, beforeDelivery.sub(order.serviceChargeAmount ?? 0));
+        const retainedGoods = beforeDelivery.gt(0)
+          ? paid.sub(delivery).mul(goods).div(beforeDelivery).toDecimalPlaces(2) : new Prisma.Decimal(0);
+        itemSales += retainedGoods.toNumber();
+        salesCostIncomplete ||= retainedGoods.gt(0);
       }
       for (const line of lines) {
         itemSales += line.revenue;
@@ -102,7 +109,8 @@ export async function readProfitLoss(db: Prisma.TransactionClient, cafeId: strin
   }
   row('Доходы', income);
   row('Продажи товаров и техкарт', itemSales, true);
-  row('Обслуживание', receipts - itemSales, true);
+  row('Доставка', deliverySales, true);
+  row('Обслуживание', receipts - itemSales - deliverySales, true);
   for (const entry of incomeRows) row(entry.category, entry.amount.toNumber(), true);
   const stockCostIncomplete = salesCostIncomplete || incompleteStock.has('inventory') || incompleteStock.has('writeoff');
   const expenseIncomplete = incompleteStock.has('expense');

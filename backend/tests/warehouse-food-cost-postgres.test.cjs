@@ -263,6 +263,21 @@ test('PostgreSQL food cost report reconciles periods, weighted sales, refunds, t
       assert.equal(counted.find(row => row.label === 'Прибыль после налогообложения').partial, true);
       assert.equal(counted.find(row => row.label === 'Маржа от продаж').partial, undefined);
 
+      const lineLessDelivery = await db.order.create({ data: { tableId: table.id, orderNumber: randomUUID(),
+        source: 'delivery', status: 'paid', paymentStatus: 'paid', closedAt: new Date('2026-11-29T06:00:00Z'),
+        finalAmount: 133.45, serviceChargeAmount: 10, deliveryFee: 23.45 } });
+      const deliveryDay = { from: new Date('2026-11-28T18:00:00Z'), to: new Date('2026-11-29T18:00:00Z') };
+      for (const [refundedAmount, goods, serviceFee, delivery] of [[0, 100, 10, 23.45], [55, 50, 5, 23.45],
+        [110, 0, 0, 23.45], [133.45, 0, 0, 0]]) {
+        await db.order.update({ where: { id: lineLessDelivery.id }, data: { refundedAmount } });
+        const pnl = await db.$transaction(tx => readProfitLoss(tx, cafes[0].id, deliveryDay));
+        const values = Object.fromEntries(pnl.rows.map(row => [row.label, row.value]));
+        assert.deepEqual([values['Продажи товаров и техкарт'] ?? 0, values['Обслуживание'] ?? 0, values['Доставка'] ?? 0],
+          [goods, serviceFee, delivery]);
+        assert.equal(values['Доходы'], Number((goods + serviceFee + delivery).toFixed(2)));
+        assert.equal(pnl.rows.find(row => row.label === 'Себестоимость').partial === true, goods > 0);
+      }
+
       // Old receipts can have confirmed taxes for the check without an allocation to portions.
       const legacyAt = '2026-11-26T10:00:00Z';
       const legacy = await sale({ at: legacyAt, weight: 250, price: 200, cost: 0.08 });
