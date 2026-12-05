@@ -262,6 +262,25 @@ test('PostgreSQL food cost report reconciles periods, weighted sales, refunds, t
       assert.equal(counted.find(row => row.label === 'Результат инвентаризаций').partial, true);
       assert.equal(counted.find(row => row.label === 'Прибыль после налогообложения').partial, true);
       assert.equal(counted.find(row => row.label === 'Маржа от продаж').partial, undefined);
+
+      // Old receipts can have confirmed taxes for the check without an allocation to portions.
+      const legacyAt = '2026-11-26T10:00:00Z';
+      const legacy = await sale({ at: legacyAt, weight: 250, price: 200, cost: 0.08 });
+      await db.orderTax.createMany({ data: [
+        { taxId: 'legacy-vat', type: 'vat', name: 'НДС', rate: 12, salesAmount: 112, amount: 12 },
+        { taxId: 'legacy-turnover', type: 'turnover', name: 'Оборот', rate: 5, salesAmount: 88, amount: 4.4 },
+      ].map(tax => ({ ...tax, cafeId: cafes[0].id, orderId: legacy.orderId, soldAt: new Date(legacyAt) })) });
+      const legacyDay = { from: '2026-11-26', to: '2026-11-26' };
+      const legacyReport = await service.foodCost(legacyDay);
+      for (const metric of [legacyReport.current.totals, legacyReport.current.days[0]]) {
+        assert.equal(metric.tax, 16.4);
+        assert.equal(metric.margin, 163.6);
+      }
+      assert.equal(legacyReport.positions.find(row => row.dishId === drink.id).current.margin, null);
+      const legacyPnl = await db.$transaction(tx => readProfitLoss(tx, cafes[0].id, {
+        from: new Date('2026-11-25T18:00:00Z'), to: new Date('2026-11-26T17:59:59.999Z'),
+      }));
+      assert.equal(legacyPnl.rows.find(row => row.label === 'Прибыль после налогообложения').value, 163.6);
     });
   } finally {
     for (const { id: cafeId } of cafes) {

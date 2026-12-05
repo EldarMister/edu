@@ -48,8 +48,12 @@ function addTotals(total: Totals, line: Totals, knownCost?: number) {
   total.gross += line.gross;
   total.revenue += line.revenue;
   if (line.cost == null) total.costIncomplete = true;
-  total.cost = knownCost !== undefined ? (total.cost ?? 0) + knownCost : addKnown(total.cost, line.cost);
-  total.tax = knownCost !== undefined ? (total.tax ?? 0) + (line.tax ?? 0) : addKnown(total.tax, line.tax);
+  if (knownCost === undefined) {
+    total.cost = addKnown(total.cost, line.cost);
+    total.tax = addKnown(total.tax, line.tax);
+  } else {
+    total.cost = (total.cost ?? 0) + knownCost;
+  }
 }
 
 function asMetric(totals: Totals) {
@@ -195,7 +199,10 @@ export async function readFoodCostReport(db: Prisma.TransactionClient, input: Re
     const date = warehouseDay(order.closedAt);
     const period = getPeriod(date);
     const day = days.get(date) ?? emptyTotals();
-    const { lines } = orderProductSales(order, costs, true);
+    const { lines, totalTax } = orderProductSales(order, costs, true);
+    // A receipt tax remains known for the day even when a legacy check lacks per-item bases.
+    totals[period].tax = (totals[period].tax ?? 0) + totalTax;
+    day.tax = (day.tax ?? 0) + totalTax;
     for (const line of lines) {
       const knownCost = knownSaleLineCost(line, routes);
       if (!line.quantity && !line.revenue && !knownCost) continue;
