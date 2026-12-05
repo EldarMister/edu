@@ -10,8 +10,9 @@ export const receiptExportItems = {
 } satisfies Prisma.Order$itemsArgs;
 
 export const receiptExportSelect = {
-  id: true, orderNumber: true, createdAt: true, closedAt: true, status: true, source: true, comment: true,
+  id: true, orderNumber: true, createdAt: true, closedAt: true, status: true, source: true, orderSourceNameSnapshot: true, comment: true,
   paymentMethod: true, finalAmount: true, refundedAmount: true, discountAmount: true, serviceChargeAmount: true,
+  totalAmount: true, deliveryFee: true, roundingAmount: true,
   waiter: { select: { name: true } },
   table: { select: { name: true, number: true, hall: { select: { name: true } } } },
   payments: { select: { method: true, amount: true, status: true, refundedAmount: true } },
@@ -29,7 +30,7 @@ const statusLabels: Record<OrderStatus, string> = {
   paid: 'Оплачен', rejected: 'Отклонён', partially_rejected: 'Частично отклонён', cancelled: 'Отменён',
 };
 const paymentLabels: Record<PaymentMethod, string> = { cash: 'Наличные', card: 'Карта', qr: 'QR', mixed: 'Смешанная' };
-const sourceLabels: Record<string, string> = { pos: 'В заведении', qr: 'QR-меню', delivery: 'Доставка', pickup: 'Самовывоз' };
+export const receiptChannels: Record<string, string> = { pos: 'В заведении', qr: 'QR-меню', delivery: 'Доставка', pickup: 'Самовывоз' };
 
 const text = (label: string, width = 19): Column => ({ label, width });
 const amount = (label: string): Column => ({ label, width: Math.max(15, label.length + 3), format: '#,##0.00 "с"' });
@@ -40,7 +41,8 @@ const receiptColumns = [
   text('№ чека', 14), date('Открыт (Бишкек)'), date('Закрыт (Бишкек)'), text('Официант', 27), text('Зал'), text('Стол'),
   text('Источник'), text('Статус'), text('Способ оплаты'), amount('Сумма чека'), amount('Скидка'), amount('Обслуживание'),
   amount('Возвраты'), amount('Выручка после возвратов'), amount('Наличные после возвратов'), amount('Карта после возвратов'),
-  amount('QR после возвратов'), text('ID чека', 40), text('Комментарий', 45),
+  amount('QR после возвратов'), text('ID чека', 40), text('Комментарий', 45), text('Название источника', 32),
+  amount('Сумма до скидки'), amount('Доставка'), amount('Округление'),
 ];
 const itemColumns = [
   text('№ чека', 14), date('Открыт (Бишкек)'), text('Позиция', 35), text('Вариант', 27), text('Количество'),
@@ -85,9 +87,11 @@ export function writeReceiptWorkbook(orders: ExportReceipt[], includeDetails: bo
     order.orderNumber, excelBishkekDate(order.createdAt), excelBishkekDate(order.closedAt), order.waiter?.name,
     (order.source === 'delivery' || order.source === 'pickup') ? null : order.table.hall.name,
     (order.source === 'delivery' || order.source === 'pickup') ? null : order.table.name || `Стол ${order.table.number}`,
-    sourceLabels[order.source] ?? order.source, statusLabels[order.status], order.paymentMethod ? paymentLabels[order.paymentMethod] : null,
+    receiptChannels[order.source] ?? order.source, statusLabels[order.status], order.paymentMethod ? paymentLabels[order.paymentMethod] : null,
     Number(order.finalAmount), Number(order.discountAmount), Number(order.serviceChargeAmount), Number(order.refundedAmount),
     order.status === OrderStatus.paid ? netOrderAmount(order).toNumber() : null, ...tenderAmounts(order), order.id, order.comment,
+    order.orderSourceNameSnapshot ?? receiptChannels[order.source] ?? order.source,
+    Number(order.totalAmount), Number(order.deliveryFee), -Number(order.roundingAmount),
   ]));
   if (includeDetails) {
     appendSheet(book, 'Позиции', itemColumns, orders.flatMap((order) => (order.items ?? []).map((item) => [

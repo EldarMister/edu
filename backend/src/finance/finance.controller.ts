@@ -1,11 +1,13 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { assertWarehousePermission } from '../warehouse/warehouse-permissions';
+import { financeTenant } from './finance-access';
 import { sendWarehouseWorkbook } from '../warehouse/warehouse-register-xlsx';
 import { profitLossWorkbook } from './profit-loss';
 import { Role } from '@prisma/client';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import {
   FinanceAccountCreateDto, FinanceAccountUpdateDto, FinanceCategoryCreateDto, FinanceCategoryDeleteDto, FinanceCategoryUpdateDto,
   FinanceQueryDto, FinanceTransactionDto, SalaryAccrualDto, SalaryPaymentDto,
@@ -52,6 +54,14 @@ export class FinanceController {
     return this.finance.profitLoss(actor, query);
   }
 
+  @Get('cash-flow/export')
+  @RequirePermission('sections.finance', 'actions.exportReports')
+  async exportCashFlow(@CurrentUser() actor: AuthUser, @Query() query: FinanceQueryDto) {
+    financeTenant(actor, false);
+    const { flow, accounts, categories, entries } = await this.finance.overview(actor, query);
+    return { flow, accounts, categories, entries };
+  }
+
   @Get('profit-loss.xlsx')
   async exportProfitLoss(@CurrentUser() actor: AuthUser, @Query() query: FinanceQueryDto, @Res() response: Response) {
     assertWarehousePermission(actor, 'warehouseCosts');
@@ -68,6 +78,13 @@ export class FinanceController {
   @Patch('accounts/:id')
   updateAccount(@CurrentUser() actor: AuthUser, @Param('id') id: string, @Body() input: FinanceAccountUpdateDto) {
     return this.finance.updateAccount(actor, id, input);
+  }
+
+  @Get('transactions/export')
+  @RequirePermission('actions.exportReports')
+  async exportTransactions(@CurrentUser() actor: AuthUser, @Query() query: FinanceQueryDto) {
+    const { canViewAll, accounts, categories, entries } = await this.finance.overview(actor, query);
+    return { canViewAll, accounts, categories, entries };
   }
 
   @Get('accounts/trash')

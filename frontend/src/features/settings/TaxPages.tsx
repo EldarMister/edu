@@ -11,6 +11,7 @@ import { taxRateLabel } from '@/lib/format';
 import { printReport } from '@/lib/report-output';
 import type { MenuTax, MenuTaxType } from '@/types';
 import { IconTrash, IconExport, IconPrinter } from '../admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../admin/pages/WorkspaceHeader';
 import { WorkspaceSearch } from '../admin/pages/WorkspaceSearch';
 import { balanceMoney } from '../admin/pages/warehouse/balance-format';
@@ -49,14 +50,14 @@ function TaxTableActions({ endpoint, params, table, canExport }: {
     finally { setExporting(false); }
   }
   return <>
-    {canExport && <button type="button" className="workspace-tool" disabled={exporting || !table.rows.length}
-      onClick={() => void exportTable()}><IconExport />{exporting ? 'Выгрузка…' : 'Экспорт'}</button>}
-    <button type="button" className="workspace-tool" disabled={!table.rows.length} onClick={() => {
+    {canExport && <ToolButton icon={<IconExport aria-hidden="true" />} label={exporting ? 'Выгрузка…' : 'Экспорт'} disabled={exporting || !table.rows.length}
+      onClick={() => void exportTable()} />}
+    <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!table.rows.length} onClick={() => {
       setError('');
       if (!printReport(table.title, '', table.headers, table.rows)) {
         setError('Разрешите всплывающие окна для печати.');
       }
-    }}><IconPrinter />Печать</button>
+    }} />
     {error && <span role="alert" className="text-xs text-danger">{error}</span>}
   </>;
 }
@@ -84,24 +85,21 @@ function TaxById({ id, onClose }: { id: string; onClose: () => void }) {
 function TaxDirectory({ onEdit }: { onEdit: (id?: string) => void }) {
   const { canAction, canEditSection } = usePermissions();
   const editable = canEditSection('settings');
-  const [filters, setFilters] = usePageFilters({ search: '', type: '', rate: '', sort: 'asc', taxColumns: '' });
+  const [filters, setFilters] = usePageFilters({ search: '', type: '', sortBy: 'name', sort: 'asc', taxColumns: '' });
   const queryParams = { search: filters.search.trim() || undefined, type: filters.type || undefined,
-    rate: parseRate(filters.rate),
-    sort: filters.sort === 'desc' ? 'desc' : 'asc' };
+    sortBy: filters.sortBy === 'rate' ? 'rate' : 'name', sort: filters.sort === 'desc' ? 'desc' : 'asc' };
   const list = useTaxDirectory(queryParams);
   const taxes = list.data ?? [];
   const [savedColumns, saveColumns] = useColumnPreference('settings-taxes');
   const columns = visibleWarehouseColumns(filters.taxColumns || savedColumns, defaultColumns);
   const [columnsOpen, setColumnsOpen] = useState<HTMLButtonElement | null>(null);
-  const [rateOpen, setRateOpen] = useState(Boolean(filters.rate));
   const [toDelete, setToDelete] = useState<MenuTax | null>(null);
   const { remove } = useTaxMutations();
   const text = (tax: MenuTax) => ({ name: tax.name, rate: taxRateLabel(tax.rate), type: TAX_TYPE_LABELS[tax.type] });
-  const invalidRate = filters.rate !== '' && queryParams.rate === undefined;
-  const visible = invalidRate ? [] : taxes;
+  const visible = taxes;
   const table = { title: 'Налоги', headers: columns.map((key) => labels[key]),
     rows: visible.map((tax) => { const values = text(tax); return columns.map((key) => values[key]); }) };
-  const filtered = Boolean(filters.search || filters.type || filters.rate);
+  const filtered = Boolean(filters.search || filters.type);
   return <div className="space-y-3">
     <WorkspaceHeaderCount count={list.isSuccess ? visible.length : undefined} />
     <WorkspaceHeaderActions>
@@ -114,30 +112,23 @@ function TaxDirectory({ onEdit }: { onEdit: (id?: string) => void }) {
       <WorkspaceSearch label="Поиск налогов" value={filters.search} onChange={(search) => setFilters({ search: search.slice(0, 80) })} />
       <Select ariaLabel="Тип налога" className="poster-filter w-auto gap-2" value={filters.type}
         options={[{ value: '', label: 'Тип' }, ...taxTypes]} onChange={(type) => setFilters({ type })} />
-      <button type="button" className="text-sm text-primary" aria-expanded={rateOpen} onClick={() => {
-        if (rateOpen) setFilters({ rate: '' });
-        setRateOpen(!rateOpen);
-      }}>{rateOpen ? '− Фильтр' : '+ Фильтр'}</button>
-      {rateOpen && <label className="flex items-center gap-2 text-sm text-text-secondary">
-        Ставка, %
-        <input aria-label="Ставка налога" className="input h-9 w-20" type="text" inputMode="decimal" maxLength={6}
-          value={filters.rate} aria-invalid={invalidRate}
-          onChange={(event) => setFilters({ rate: event.target.value })} />
-      </label>}
       {filtered && <button type="button" className="text-sm text-primary"
-        onClick={() => { setFilters({ search: '', type: '', rate: '' }); setRateOpen(false); }}>Сбросить</button>}
+        onClick={() => setFilters({ search: '', type: '' })}>Сбросить</button>}
     </div>
     <QueryState pending={list.isPending} error={list.error}>
       <div className="overflow-x-auto">
         <table className="poster-table poster-directory-table w-full min-w-[340px]">
           <thead><tr>
-            <th scope="col" aria-sort={queryParams.sort === 'desc' ? 'descending' : 'ascending'}>
-              <button type="button" className="flex items-center gap-2"
-                onClick={() => setFilters({ sort: queryParams.sort === 'desc' ? 'asc' : 'desc' })}>
-                Название <span aria-hidden>{queryParams.sort === 'desc' ? '↓' : '↑'}</span>
-              </button>
-            </th>
-            {columns.slice(1).map((key) => <th key={key} scope="col">{labels[key]}</th>)}
+            {columns.map((key) => {
+              const active = queryParams.sortBy === key;
+              const ascending = queryParams.sort === 'asc';
+              return <th key={key} scope="col" aria-sort={active ? (ascending ? 'ascending' : 'descending') : undefined}>
+                {key === 'type' ? labels[key] : <button type="button" className="flex items-center gap-2"
+                  onClick={() => setFilters({ sortBy: key, sort: active && ascending ? 'desc' : 'asc' })}>
+                  {labels[key]} <span aria-hidden>{active ? (ascending ? '↑' : '↓') : '↕'}</span>
+                </button>}
+              </th>;
+            })}
             {editable && <th scope="col"><span className="sr-only">Действия</span></th>}
           </tr></thead>
           <tbody>{visible.map((tax) => {
@@ -153,7 +144,7 @@ function TaxDirectory({ onEdit }: { onEdit: (id?: string) => void }) {
           })}</tbody>
         </table>
         {!visible.length && <p role="status" className="py-10 text-center text-sm text-text-muted">
-          {invalidRate ? 'Укажите ставку от 0 до 100 с точностью до двух знаков.' : filtered ? 'Нет налогов по выбранным условиям' : 'Налоговых ставок пока нет'}
+          {filtered ? 'Нет налогов по выбранным условиям' : 'Налоговых ставок пока нет'}
         </p>}
       </div>
     </QueryState>

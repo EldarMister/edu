@@ -6,7 +6,7 @@
   min-height: 36px;
   padding: 0 10px;
   border: 1px solid rgb(var(--edu-border));
-  border-radius: 4px;
+  border-radius: 8px;
   background: rgb(var(--edu-card));
   color: rgb(var(--edu-text));
   font-size: 14px;

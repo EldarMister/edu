@@ -1,9 +1,6 @@
 import { IconColumns } from './icons';
+import { ToolButton } from './ToolButton';
 import type { MouseEventHandler } from 'react';
-
-function ColumnCaption({ label }: { label: string }) {
-  return <><IconColumns aria-hidden="true" /><span className="catalogue-action-label">{label}</span></>;
-}
 
 export function ColumnButton({ onClick, label = 'Столбцы', className = '', expanded }: {
   onClick: MouseEventHandler<HTMLButtonElement>;
@@ -11,11 +8,12 @@ export function ColumnButton({ onClick, label = 'Столбцы', className = ''
   label?: string;
   className?: string;
 }) {
-  return <button type="button" className={`workspace-tool ${className}`} title={label} aria-haspopup="dialog" aria-expanded={expanded} data-disclosure onClick={onClick}>
-    <ColumnCaption label={label} />
-  </button>;
+  return <ToolButton icon={<IconColumns aria-hidden="true" />} label={label} disclosure className={className}
+    aria-haspopup="dialog" aria-expanded={expanded} onClick={onClick} />;
 }
 
 export function ColumnSummary({ label = 'Столбцы' }: { label?: string }) {
-  return <summary className="workspace-tool" title={label} data-disclosure><ColumnCaption label={label} /></summary>;
+  return <summary className="workspace-tool workspace-tool--icon" aria-label={label} data-tooltip={label} data-disclosure>
+    <IconColumns aria-hidden="true" />
+  </summary>;
 }

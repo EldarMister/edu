@@ -9,9 +9,11 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { api, apiError } from '@/lib/api';
 import { money } from '@/lib/format';
 import { useNotifications } from '@/store/notifications';
-import { cashShiftKey, financeKey, type CashShift } from '@/features/admin/pages/finance/api';
+import { cashShiftKey, financeKey, useCashHandover, useCashHandoverWrites, type CashShift } from '@/features/admin/pages/finance/api';
+import { financeDay } from '@/features/admin/pages/finance/finance-format';
 import { CashOperationDialog } from '@/features/admin/pages/finance/CashOperationDialog';
 import { useCashCollectionAccounts } from './api';
+import { SettingsRow, SettingsSection } from './SettingsLayout';
 
 type CurrentShift = Pick<CashShift, 'id' | 'expectedAmount' | 'collectionAccountName'>;
 type CashShiftState = { enabled: boolean; requireClosedOrders: boolean; current: CurrentShift | null };
@@ -51,28 +53,26 @@ export function CashShiftSettings({ collectionAccountId, onCollectionAccountChan
     { value: '', label: safe ? `По умолчанию: ${safe.name}` : 'Сейф по умолчанию' },
     ...(accounts.data ?? []).map(({ id, name }) => ({ value: id, label: name })),
   ];
-  return <section ref={section} id="cash-shift-settings" className="card space-y-2 p-5">
-    <div className="flex items-center justify-between gap-4">
-      <h3 className="font-semibold text-text-primary">Использовать кассовые смены</h3>
+  return <section ref={section} id="cash-shift-settings" aria-labelledby="cash-shift-settings-title" className="settings-section">
+    <h2 id="cash-shift-settings-title" className="settings-section-title">Кассовые смены</h2>
+    <SettingsRow label="Использовать кассовые смены" toggle
+      hint="При включении для оплаты нужна открытая кассовая смена. Кассир считает наличные в начале и в конце смены. Сохраняется сразу.">
       <Toggle ariaLabel="Использовать кассовые смены" checked={query.data?.enabled ?? false}
         disabled={!query.data || change.isPending} onChange={(enabled) => change.mutate({ enabled })} />
-    </div>
-    <p className="text-sm text-text-secondary">При включении для оплаты нужна открытая кассовая смена. Кассир считает наличные в начале и в конце смены.</p>
-    {query.data?.enabled && <div className="flex items-center justify-between gap-4 border-t border-border pt-3">
-      <span className="text-sm">Требовать закрытия всех заказов перед закрытием кассовой смены</span>
+    </SettingsRow>
+    {query.data?.enabled && <SettingsRow label="Требовать закрытия всех заказов перед закрытием кассовой смены" toggle>
       <Toggle ariaLabel="Требовать закрытия всех заказов" checked={query.data.requireClosedOrders}
         disabled={change.isPending} onChange={(requireClosedOrders) => change.mutate({ requireClosedOrders })} />
-    </div>}
-    <div className="grid gap-1.5 border-t border-border pt-3 text-sm">
-      <span>Счёт для инкассации</span>
+    </SettingsRow>}
+    <SettingsRow label="Счёт для инкассации"
+      hint="На этот счёт поступают наличные при инкассации. Счёт фиксируется при открытии смены.">
       <Select ariaLabel="Счёт для инкассации" className="h-9 w-full" disabled={!accounts.isSuccess || change.isPending}
         options={collectionOptions} value={collectionAccountId} onChange={onCollectionAccountChange} />
-      <p className="text-xs text-text-muted">На этот счёт поступают наличные при инкассации. Счёт фиксируется при открытии смены.</p>
-      {accounts.isError && <p role="alert" className="text-xs text-danger">
-        Не удалось загрузить счета. <button type="button" className="underline" onClick={() => void accounts.refetch()}>Повторить</button>
+      {accounts.isError && <p role="alert" className="settings-hint" data-tone="danger">
+        Не удалось загрузить счета. <button type="button" onClick={() => void accounts.refetch()}>Повторить</button>
       </p>}
-    </div>
-    {(change.error || query.error) && <p role="alert" className="text-sm text-danger">{apiError(change.error ?? query.error)}</p>}
+    </SettingsRow>
+    {(change.error || query.error) && <p role="alert" className="settings-hint" data-tone="danger">{apiError(change.error ?? query.error)}</p>}
   </section>;
 }
 
@@ -198,4 +198,20 @@ export function CashShiftForm({ current, onClose, endpoint = '/cash-shifts', onC
       {mutate.error && <p role="alert" className="text-sm text-danger">{apiError(mutate.error)}</p>}
     </form>
   </Modal>;
+}
+
+/** Owner setting: waiters' cash reaches the register only after the handover is confirmed (Финансы → Сдача наличных). */
+export function CashHandoverSetting() {
+  const today = financeDay();
+  const report = useCashHandover(today, today);
+  const { setEnabled } = useCashHandoverWrites();
+  const enabled = report.data?.enabled ?? false;
+  return <SettingsSection title="Наличные официантов">
+    <SettingsRow label="Принимать наличные от официантов вручную" toggle
+      hint="При включённом режиме наличные по новым чекам официантов поступают в кассу после подтверждения сдачи в «Финансы → Сдача наличных». Сохраняется сразу.">
+      <Toggle ariaLabel="Принимать наличные от официантов вручную" checked={enabled}
+        disabled={!report.data?.canConfigure || setEnabled.isPending} onChange={(value) => setEnabled.mutate(value)} />
+    </SettingsRow>
+    {(setEnabled.error || report.error) && <p role="alert" className="settings-hint" data-tone="danger">{apiError(setEnabled.error ?? report.error)}</p>}
+  </SettingsSection>;
 }

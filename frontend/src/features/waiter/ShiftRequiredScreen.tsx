@@ -137,10 +137,10 @@ export function ShiftRequiredScreen({ onBusyChange, startShift, request, idleSub
             </svg>
           </div>
 
-          {/* Полупрозрачный круг с логотипом EP — свечение просвечивает сквозь него */}
+          {/* Полупрозрачный круг со знаком edupos (синяя e) — свечение просвечивает сквозь него */}
           {phase !== 'success' && (
             <div className="animate-card-pop relative flex h-[172px] w-[172px] items-center justify-center rounded-full bg-white/55">
-              <img src="/ep-mark.png" alt="EDU POS" className="h-[54px] w-[86px] object-contain" />
+              <img src="/brand/edupos-mark.svg" alt="edupos" className="h-[54px] w-[54px] object-contain" />
             </div>
           )}
 

@@ -44,6 +44,7 @@ import { assertAssignableStation, lockStationRouting, PrepStation } from '../kit
 import { CreateOrderDto, CreateOrderItemDto, CreateTerminalDeliveryDto, OrderCompositionDto, UpdateOrderFulfillmentDto } from './dto/create-order.dto';
 import type { SplitOrderDto } from './dto/split-order.dto';
 import { moveSplitCheckItems } from './split-check-items';
+import { requirePosOrderSource, sourceCatalog, sourceUnitPrice } from './source-catalog';
 import { orderInclude, unitPricing, round2 } from './order.helpers';
 import { resolveMenuSelections, selectionIdentity } from '../warehouse/menu-modifiers';
 import { lockOrder } from './order-lock';
@@ -75,6 +76,8 @@ const cabinetOrderSelect = {
   id: true,
   orderNumber: true,
   source: true,
+  orderSourceId: true,
+  orderSourceNameSnapshot: true,
   finalAmount: true,
   refundedAmount: true,
   paymentStatus: true,
@@ -88,6 +91,8 @@ function formatCabinetOrder(order: Prisma.OrderGetPayload<{ select: typeof cabin
     id: order.id,
     orderNumber: order.orderNumber,
     source: order.source,
+    orderSourceId: order.orderSourceId,
+    orderSourceNameSnapshot: order.orderSourceNameSnapshot,
     tableNumber: order.table.number,
     finalAmount: String(order.finalAmount),
     refundedAmount: String(order.refundedAmount),
@@ -442,10 +447,10 @@ export class OrdersService {
     return result.updated;
   }
 
-  private async findTerminalOrderByKey(idempotencyKey: string | undefined, waiterId: string, target: TerminalOrderTarget) {
+  private async findTerminalOrderByKey(idempotencyKey: string | undefined, waiterId: string, target: TerminalOrderTarget, orderSourceId?: string) {
     if (!idempotencyKey) return null;
     const order = await this.prisma.order.findUnique({ where: { idempotencyKey }, include: orderInclude });
-    if (order && (order.waiterId !== waiterId || order.source !== (target.delivery?.type ?? 'pos')
+    if (order && (order.waiterId !== waiterId || (order.orderSourceId ?? null) !== (orderSourceId ?? null) || order.source !== (target.delivery?.type ?? 'pos')
       || (target.tableId && order.tableId !== target.tableId))) {
       throw new ConflictException('Ключ повтора уже использован для другого заказа');
     }
@@ -462,7 +467,7 @@ export class OrdersService {
   private async createTerminalOrder(actor: AuditActor, dto: OrderCompositionDto, target: TerminalOrderTarget) {
     const waiterId = actor.id;
     const delivery = target.delivery;
-    const duplicate = await this.findTerminalOrderByKey(dto.idempotencyKey, waiterId, target);
+    const duplicate = await this.findTerminalOrderByKey(dto.idempotencyKey, waiterId, target, dto.orderSourceId);
     if (duplicate) return duplicate;
 
     await this.shifts.shiftForTerminalOrder(waiterId);
@@ -475,7 +480,7 @@ export class OrdersService {
     }
 
     if (!delivery && await this.activeOrderForTable(table.id)) {
-      const existing = await this.findTerminalOrderByKey(dto.idempotencyKey, waiterId, target);
+      const existing = await this.findTerminalOrderByKey(dto.idempotencyKey, waiterId, target, dto.orderSourceId);
       if (existing) return existing;
       throw new BadRequestException('У этого стола уже есть активный заказ');
     }
@@ -485,7 +490,8 @@ export class OrdersService {
     let order: Awaited<ReturnType<typeof this.findById>>;
     try {
       order = await this.prisma.$transaction(async (tx) => {
-        const { itemsData } = await this.buildItemsData(items, tx);
+        const source = dto.orderSourceId ? await requirePosOrderSource(tx, dto.orderSourceId) : null;
+        const { itemsData } = await this.buildItemsData(items, tx, source?.id);
         const hasPrep = itemsData.some((item) => item.prepStation !== PrepStation.none);
         const initialStatus = hasPrep ? OrderStatus.sent_to_kitchen : OrderStatus.ready;
         await this.ensureOrderStations(tx, itemsData);
@@ -509,6 +515,8 @@ export class OrdersService {
             payrollOpenedById: waiterId,
             waiterShiftId: activeShift?.id ?? null,
             source: delivery?.type ?? 'pos',
+            orderSourceId: source?.id,
+            orderSourceNameSnapshot: source?.name,
             deliveryFee: delivery?.deliveryFee,
             deliveryCustomerName: delivery?.customerName || undefined,
             deliveryCustomerPhone: delivery?.customerPhone,
@@ -531,7 +539,7 @@ export class OrdersService {
       });
     } catch (err) {
       if (this.isUniqueConstraintError(err) || this.isTableFamilyConstraintError(err)) {
-        const existing = await this.findTerminalOrderByKey(dto.idempotencyKey, waiterId, target);
+        const existing = await this.findTerminalOrderByKey(dto.idempotencyKey, waiterId, target, dto.orderSourceId);
         if (existing) return existing;
         if (!delivery && await this.activeOrderForTable(table.id)) {
           throw new BadRequestException('У этого стола уже есть активный заказ');
@@ -1122,7 +1130,7 @@ export class OrdersService {
         : requestedItems;
       const policy = await this.orderPolicy(tx);
       const active = order.items.filter(i => ![OrderItemStatus.cancelled, OrderItemStatus.rejected].includes(i.status as any));
-      const prepared = await this.buildItemsData(items, tx, true, active.map(i => i.dishId).filter((id): id is string => !!id));
+      const prepared = await this.buildItemsData(items, tx, order.orderSourceId, true, active.map(i => i.dishId).filter((id): id is string => !!id));
       const used = new Set<string>();
       const additions: CreateOrderItemDto[] = [];
       const changed: string[] = [];
@@ -1179,7 +1187,7 @@ export class OrdersService {
       }
       if (additions.length) {
         if (actor.role === Role.WAITER) assertWaiterItemOperation(policy, OrderStatus.sent_to_kitchen, { status: OrderItemStatus.new }, 'edit');
-        const built = await this.buildItemsData(additions, tx);
+        const built = await this.buildItemsData(additions, tx, order.orderSourceId);
         const created = await this.createOrderItems(tx, orderId, built.itemsData);
         await this.ingredientStock.applyDishSale(tx, orderId, created);
         changed.push(...created.map(i => i.id));
@@ -1342,7 +1350,7 @@ export class OrdersService {
       assertWaiterItemOperation(await this.orderPolicy(tx), OrderStatus.sent_to_kitchen, { status: OrderItemStatus.new }, 'edit');
       const items = isOffsiteOrder(latest.source)
         ? requestedItems.map((item) => ({ ...item, takeaway: true })) : requestedItems;
-      const fresh = await this.buildItemsData(items, tx);
+      const fresh = await this.buildItemsData(items, tx, latest.orderSourceId);
       const hasPrepAdded = fresh.itemsData.some((item) => item.prepStation !== PrepStation.none);
       const createdItems = await this.createOrderItems(tx, orderId, fresh.itemsData);
       const ingredientStockWarnings = await this.ingredientStock.applyDishSale(tx, orderId, createdItems);
@@ -2228,7 +2236,7 @@ export class OrdersService {
     const activeShift = await this.shifts.shiftForTerminalOrder(waiterId);
     const oldName = this.orderItemName(item);
     const replacement = isOffsiteOrder(order.source) ? { ...requestedItem, takeaway: true } : requestedItem;
-    const { itemsData } = await this.buildItemsData([replacement]);
+    const { itemsData } = await this.buildItemsData([replacement], this.prisma, order.orderSourceId);
     const replacementData = itemsData[0];
     replacementData.comment = [replacementData.comment, `Замена вместо ${oldName}`].filter(Boolean).join(' · ');
     replacementData.replacementForItemId = itemId;
@@ -2251,7 +2259,7 @@ export class OrdersService {
         where: { id: itemId },
         data: { rejectionDecision: RejectionDecision.replaced },
       });
-      const fresh = await this.buildItemsData([replacement], tx);
+      const fresh = await this.buildItemsData([replacement], tx, latest.orderSourceId);
       fresh.itemsData[0].comment = [fresh.itemsData[0].comment, `Замена вместо ${oldName}`].filter(Boolean).join(' · ');
       fresh.itemsData[0].replacementForItemId = itemId;
       const createdItems = await this.createOrderItems(tx, orderId, fresh.itemsData);
@@ -2524,6 +2532,7 @@ export class OrdersService {
         cafeId: source.cafeId, tableId: source.tableId, waiterId: source.waiterId, waiterShiftId: source.waiterShiftId,
         payrollOpenedById: source.payrollOpenedById,
         splitFromOrderId: source.splitFromOrderId ?? source.id,
+        orderSourceId: source.orderSourceId, orderSourceNameSnapshot: source.orderSourceNameSnapshot,
         businessDate: source.businessDate, orderNumber: await this.nextOrderNumber(tx, source.businessDate),
         status: source.status, source: 'pos', comment: source.comment,
         roundOrderTotal: source.roundOrderTotal,
@@ -2913,7 +2922,7 @@ export class OrdersService {
 
   // ---------- Внутренние помощники ----------
 
-  private async buildItemsData(items: CreateOrderItemDto[], client: Prisma.TransactionClient = this.prisma, skipInventory = false, existingDishIds: string[] = []): Promise<{
+  private async buildItemsData(items: CreateOrderItemDto[], client: Prisma.TransactionClient = this.prisma, orderSourceId?: string | null, skipInventory = false, existingDishIds: string[] = []): Promise<{
     itemsData: Prisma.OrderItemUncheckedCreateWithoutOrderInput[];
   }> {
     if (client !== this.prisma) await lockRecipeGraph(client, true);
@@ -2944,10 +2953,11 @@ export class OrdersService {
         ),
       ),
     ];
+    const catalog = orderSourceId ? await sourceCatalog(client, orderSourceId, [...dishIds, ...componentDishIds]) : null;
     const componentDishes = componentDishIds.length
       ? await client.dish.findMany({
           where: { id: { in: componentDishIds } },
-          select: { id: true, name: true, price: true, isSet: true, isActive: true, _count: { select: { variants: true } } },
+          select: { id: true, categoryId: true, name: true, price: true, isSet: true, isActive: true, _count: { select: { variants: true } } },
         })
       : [];
     const compById = new Map(componentDishes.map((d) => [d.id, d]));
@@ -2979,7 +2989,7 @@ export class OrdersService {
     }));
     const itemsData = items.map((i, index): Prisma.OrderItemUncheckedCreateWithoutOrderInput => {
       const dish = byId.get(i.dishId);
-      if (!dish) {
+      if (!dish || (catalog && !catalog.visible(dish) && !existingDishIds.includes(dish.id))) {
         throw new BadRequestException(`Блюдо недоступно`);
       }
       if (!dish.isAvailable && !existingDishIds.includes(dish.id)) {
@@ -3028,7 +3038,7 @@ export class OrdersService {
           }
           const qty = qtyByOrig.get(compKey(c.originalDishId, c.originalVariantId)) ?? 1;
           // Цена оригинала — вариант, если он задан, иначе базовая цена блюда.
-          const origPrice = origVariant ? Number(origVariant.price) : Number(orig.price);
+          const origPrice = Number(sourceUnitPrice(catalog, orig, origVariant));
           let finalDishId: string | null = null;
           let finalVariantId: string | null = null;
           let finalNameSnapshot: string | null = null;
@@ -3039,7 +3049,7 @@ export class OrdersService {
           } else if (c.action === 'replaced') {
             if (!c.finalDishId) throw new BadRequestException('Не указано блюдо замены');
             const fin = compById.get(c.finalDishId);
-            if (!fin || !fin.isActive) throw new BadRequestException('Блюдо замены недоступно');
+            if (!fin || !fin.isActive || (catalog && !catalog.visible(fin) && !skipInventory)) throw new BadRequestException('Блюдо замены недоступно');
             if (fin.isSet) throw new BadRequestException('Нельзя заменить на сет');
             const finalVariant = c.finalVariantId ? compVariantById.get(c.finalVariantId) : null;
             if (c.finalVariantId && (!finalVariant || finalVariant.dishId !== c.finalDishId)) {
@@ -3055,7 +3065,7 @@ export class OrdersService {
             finalVariantId = finalVariant?.id ?? null;
             finalNameSnapshot = fin.name;
             finalVariantNameSnapshot = finalVariant?.name ?? null;
-            const finalPrice = finalVariant ? Number(finalVariant.price) : Number(fin.price);
+            const finalPrice = Number(sourceUnitPrice(catalog, fin, finalVariant));
             priceDelta = (finalPrice - origPrice) * qty;
           }
           setDelta += priceDelta;
@@ -3079,15 +3089,15 @@ export class OrdersService {
         if (rows.length > 0) setComponents = { create: rows };
       }
 
-      const basePrice = dish.isWeighted
-        ? Number(dish.price) * i.weightGrams! / dish.weightedPriceBase
-        : (variant?.price ?? dish.price);
+      const menuPrice = sourceUnitPrice(catalog, dish, variant);
+      const basePrice = dish.isWeighted ? Number(menuPrice) * i.weightGrams! / dish.weightedPriceBase : menuPrice;
       const selected = selections[index];
       const pricing = unitPricing(new Prisma.Decimal(basePrice).add(selected.price), dish.discountType, dish.discountValue);
       // Для сета корректируем цену на дельту состава (не уходим в минус).
       const unit = dish.isSet ? Math.max(0, round2(pricing.unit + setDelta)) : pricing.unit;
-      const unitDiscount = dish.isSet ? 0 : pricing.unitDiscount;
       const unitFinal = dish.isSet ? Math.max(0, round2(pricing.unitFinal + setDelta)) : pricing.unitFinal;
+      const finalPrice = round2(unitFinal * i.quantity);
+      const lineDiscount = Math.max(0, round2(round2(unit * i.quantity) - finalPrice));
       return {
         dishId: dish.id,
         dishVariantId: variant?.id,
@@ -3100,8 +3110,8 @@ export class OrdersService {
         dishVoiceSnapshot: dish.voiceName ?? null,
         priceSnapshot: new Prisma.Decimal(unit),
         quantity: i.quantity,
-        discountAmount: new Prisma.Decimal(round2(unitDiscount * i.quantity)),
-        finalPrice: new Prisma.Decimal(round2(unitFinal * i.quantity)),
+        discountAmount: new Prisma.Decimal(lineDiscount),
+        finalPrice: new Prisma.Decimal(finalPrice),
         status: initialStatus,
         prepStation,
         comment: i.comment,
@@ -3137,26 +3147,22 @@ export class OrdersService {
 
   private calcTotals(
     items: {
-      priceSnapshot: string | number | Prisma.Decimal | Prisma.DecimalJsLike;
-      quantity?: number | null;
       discountAmount?: string | number | Prisma.Decimal | Prisma.DecimalJsLike | null;
       finalPrice: string | number | Prisma.Decimal | Prisma.DecimalJsLike;
     }[],
     roundOrderTotal = false,
   ) {
-    let total = 0;
     let discount = 0;
     let final = 0;
     for (const i of items) {
-      const qty = i.quantity ?? 1;
-      total += Number(i.priceSnapshot) * qty;
       discount += Number(i.discountAmount ?? 0);
       final += Number(i.finalPrice);
     }
     const beforeRounding = round2(final);
     const payable = roundOrderTotal ? Math.floor(beforeRounding) : beforeRounding;
     return {
-      total: new Prisma.Decimal(round2(total)),
+      // Weighted lines retain their extended amounts after the unit snapshot is rounded to cents.
+      total: new Prisma.Decimal(round2(final + discount)),
       discount: new Prisma.Decimal(round2(discount)),
       final: new Prisma.Decimal(payable),
       roundingAmount: new Prisma.Decimal(round2(beforeRounding - payable)),
@@ -3167,7 +3173,7 @@ export class OrdersService {
   private async recalcOrder(tx: Prisma.TransactionClient, orderId: string) {
     const { roundOrderTotal, deliveryFee, items } = await tx.order.findUniqueOrThrow({
       where: { id: orderId },
-      select: { roundOrderTotal: true, deliveryFee: true, items: { select: { status: true, priceSnapshot: true, quantity: true, discountAmount: true, finalPrice: true } } },
+      select: { roundOrderTotal: true, deliveryFee: true, items: { select: { status: true, discountAmount: true, finalPrice: true } } },
     });
     const active = items.filter((item) => item.status !== OrderItemStatus.rejected && item.status !== OrderItemStatus.cancelled);
     const totals = this.calcTotals(active, roundOrderTotal);

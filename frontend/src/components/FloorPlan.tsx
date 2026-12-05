@@ -52,14 +52,13 @@ function floorTableScale(table: FloorPlanTable, tables: FloorPlanTable[], bounds
 }
 
 function floorTableStyle(table: FloorPlanTable, { x, y, columns, rows }: FloorBounds, fit: boolean): FloorTableStyle {
-  // Spread table centres over the visible rectangle while keeping each table's proportions.
-  const top = table.y - y + (fit ? table.height / 2 : 0);
+  // Fit: square cells sized from the width, so the plan is the editor's grid scaled down, never stretched.
+  const cells = (count: number) => fit ? `${100 * count / columns}cqw` : `${100 * count / rows}%`;
   return {
     left: `${100 * (table.x - x) / columns}%`,
-    top: `${100 * top / rows}%`,
+    top: cells(table.y - y),
     width: `${100 * table.width / columns}%`,
-    height: fit ? `${100 * table.height / columns}cqw` : `${100 * table.height / rows}%`,
-    translate: fit ? '0 -50%' : undefined,
+    height: cells(table.height),
   };
 }
 
@@ -70,17 +69,14 @@ export function FloorPlan({ placements, renderTable, canvasRef, editing, fit = f
   editing?: boolean;
   fit?: boolean;
 }) {
-  let x = 0;
-  let y = 0;
-  let columns = FLOOR_COLUMNS;
-  let rows = placements.reduce((max, table) => Math.max(max, table.y + table.height + 2), 32);
-  if (fit && placements.length) {
-    x = Math.max(0, Math.min(...placements.map((table) => table.x)) - 1);
-    y = Math.max(0, Math.min(...placements.map((table) => table.y)) - 1);
-    columns = Math.max(10, Math.max(...placements.map((table) => table.x + table.width)) - x + 1);
-    rows = Math.max(6, Math.max(...placements.map((table) => table.y + table.height)) - y + 1);
-  }
-  const bounds = { x, y, columns, rows };
+  // Fit uses the editor's own frame too (full width, from the top), only without the editor's spare rows,
+  // so every move in the editor shows up exactly. Cropping to the tables' bounding box made an edge table look
+  // frozen: moving it outward only grew the box and shifted the other tables instead.
+  const rows = fit
+    ? placements.reduce((max, table) => Math.max(max, table.y + table.height + 1), 6)
+    : placements.reduce((max, table) => Math.max(max, table.y + table.height + 2), 32);
+  const bounds = { x: 0, y: 0, columns: FLOOR_COLUMNS, rows };
+  const { columns } = bounds;
   return <div className="floor-plan-scroll" data-fit={fit || undefined}>
     <div ref={canvasRef} className="floor-plan-canvas" data-editing={editing || undefined}
       style={{ aspectRatio: `${columns} / ${rows}`, backgroundSize: `${100 / columns}% ${100 / rows}%` }}>

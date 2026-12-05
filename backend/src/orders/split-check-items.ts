@@ -64,7 +64,7 @@ async function splitSaleMovement(
   const position = firstChild ? Number(firstChild.id.slice(prefix.length, prefix.length + 8)) - 1 : 99_999_999;
   if (!Number.isSafeInteger(position) || position < 0) throw blockedHistory();
   await tx.stockMovement.create({ data: {
-    ...snapshot, id: prefix + String(position).padStart(8, '0'),
+    ...snapshot, inputVatEvidence: undefined, id: prefix + String(position).padStart(8, '0'),
     sourceId: childOrderId, orderItemId: childItemId,
     saleLineId: sale.saleLineId === null ? null : childItemId,
     beforeStock: middleStock, beforeValuationKnown: middleValuationKnown, change: childChange, saleQuantity: moved,

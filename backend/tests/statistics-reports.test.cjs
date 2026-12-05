@@ -44,6 +44,15 @@ test('daily sales, payment splits and report dimensions aggregate the same close
   assert.deepEqual(result.staff, [{ id: 'alice', name: 'Алиса', orders: 1, revenue: 60, avgCheck: 60, avgSeconds: 60, profit: 52 }]);
 });
 
+test('weighted product gross and discounts use the recorded line amounts before and after a partial refund', () => {
+  const weighted = { ...item, quantity: 3, priceSnapshot: 42.99, finalPrice: 116.06, discountAmount: 12.90 };
+  const delivery = { ...order, discountAmount: 12.90, serviceChargeAmount: 0, deliveryFee: 23.45, finalAmount: 139.45 };
+  for (const [refundedQuantity, expected] of [[0, [128.96, 12.90, 116]], [1, [85.97, 8.60, 77.33]]]) {
+    const [product] = buildStatisticsReports([{ ...delivery, items: [{ ...weighted, refundedQuantity }] }], [], false).products;
+    assert.deepEqual([product.gross, product.discount, product.revenue], expected);
+  }
+});
+
 test('sold product rows identify the same dish and variant across waiters without losing sale evidence', () => {
   const other = { ...order, id: 'order-b', waiterId: 'bob', waiter: { name: 'Борис' }, items: [{ ...item, id: 'other-espresso' }] };
   const single = { ...item, id: 'single', dishVariantId: 'single', dishVariantNameSnapshot: 'Одинарный' };

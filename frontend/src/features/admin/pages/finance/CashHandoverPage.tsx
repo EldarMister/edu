@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Modal } from '@/components/Modal';
 import { Select } from '@/components/Select';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { apiError } from '@/lib/api';
 import { QueryState } from '../warehouse/WarehouseUi';
 import { usePageFilters } from '../warehouse/workspace-route';
@@ -39,7 +40,8 @@ export function CashHandoverPage() {
       ...(employee && !employees.some(([id]) => id === employee) ? [{ value: employee, label: 'Выбранный сотрудник' }] : [])]} />}</>;
 
   return <div className="grid gap-4">
-    <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
+    {/* Once switched on, the setting lives in Settings; the card only offers to switch it on. */}
+    {!data.enabled && <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
       <div>
         <p className="font-semibold">Принимать наличные от официантов вручную</p>
         <p className="mt-1 text-sm text-text-muted">При включённом режиме наличные по новым чекам официантов поступают в кассу после подтверждения сдачи.</p>
@@ -50,13 +52,13 @@ export function CashHandoverPage() {
         {data.enabled ? 'Включено' : 'Выключено'}
       </label> : <span className="text-sm text-text-muted">{data.enabled ? 'Включено владельцем' : 'Выключено'}</span>}
       {setEnabled.isError && <p role="alert" className="w-full text-sm text-danger">{apiError(setEnabled.error)}</p>}
-    </div>
-    <div className="flex flex-wrap gap-2" aria-label="Вид отчёта">
-      <button type="button" aria-pressed={!byReceiptDate} onClick={() => setByReceiptDate(false)}
-        className={byReceiptDate ? 'btn-secondary btn-md' : 'btn-primary btn-md'}>По сотрудникам</button>
-      <button type="button" aria-pressed={byReceiptDate} onClick={() => setByReceiptDate(true)}
-        className={byReceiptDate ? 'btn-primary btn-md' : 'btn-secondary btn-md'}>По дням приёма</button>
-    </div>
+    </div>}
+    <SlidingTabs label="Вид отчёта" pressed
+      items={[{ key: 'employees', label: 'По сотрудникам' }, { key: 'days', label: 'По дням приёма' }] as const}
+      value={byReceiptDate ? 'days' : 'employees'} onChange={(key) => setByReceiptDate(key === 'days')}
+      className="flex w-max flex-wrap gap-2" pillClassName="rounded-lg bg-primary"
+      itemClassName={(active) => `inline-flex h-9 items-center rounded-lg border px-4 text-[14px] font-medium motion-safe:transition-colors ${
+        active ? 'border-transparent text-white' : 'border-border text-text-primary hover:bg-background'}`} />
     {byReceiptDate ? <FinanceRegister key="cash-handover-daily" title="Поступления наличных по дням" filters={filters}
       empty="За этот период сдачу наличных не проводили"
       columns={[{ key: 'date', label: 'Дата поступления' }, { key: 'amount', label: 'Поступило с учётом уточнений', numeric: true }]}

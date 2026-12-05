@@ -4,6 +4,9 @@ const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 const { PrismaClient } = require('@prisma/client');
 const { FinanceService } = require('../src/finance/finance.service.ts');
+const { FinanceController } = require('../src/finance/finance.controller.ts');
+const { PermissionsGuard } = require('../src/common/guards/permissions.guard.ts');
+const { Reflector } = require('@nestjs/core');
 const { CashShiftsService, CashShiftsModule } = require('../src/cash-shifts/cash-shifts.module.ts');
 const { resolvePermissions } = require('../src/common/permissions.ts');
 const { currentPayrollMonth } = require('../src/finance/payroll.ts');
@@ -45,6 +48,28 @@ test('PostgreSQL: finance full/view/limited access follows positions without gra
     assert.equal(overview.canEditPermissions, false);
     assert.ok(overview.accounts.every(({ balance }) => typeof balance === 'number'));
     assert.ok(overview.flow);
+    const exportActor = { ...viewer, permissions: resolvePermissions('ADMIN', {
+      sections: { finance: true, warehouse: false }, readOnlySections: ['finance'], actions: { exportReports: true },
+    }) };
+    const guard = new PermissionsGuard(new Reflector());
+    const controller = new FinanceController(finance);
+    function canExport(user) {
+      return guard.canActivate({ getHandler: () => controller.exportCashFlow, getClass: () => FinanceController,
+        switchToHttp: () => ({ getRequest: () => ({ method: 'GET', user }) }) });
+    }
+    assert.equal(canExport(exportActor), true);
+    assert.throws(() => canExport({ ...exportActor, permissions: resolvePermissions('ADMIN', {
+      sections: { finance: true }, actions: { exportReports: false },
+    }) }), { status: 403 });
+    assert.throws(() => canExport({ ...exportActor, permissions: resolvePermissions('ADMIN', {
+      sections: { finance: false }, actions: { exportReports: true },
+    }) }), { status: 403 });
+    const exportData = await controller.exportCashFlow(exportActor, { accountIds: account.id });
+    assert.ok(exportData.flow);
+    assert.ok(exportData.entries.length > 0);
+    assert.ok(exportData.entries.every((entry) => entry.accountId === account.id));
+    const missing = await controller.exportCashFlow(exportActor, { accountIds: randomUUID() });
+    assert.deepEqual(missing.entries, []);
     assert.ok(overview.entries.every(({ editable, detailsEditable, reversible }) => !editable && !detailsEditable && !reversible));
     assert.equal((await finance.payroll(viewer, { month })).staff.find(({ userId }) => userId === worker.id).due, 150);
     assert.equal((await finance.salaryDetails(viewer, accrual.id)).paidAmount, 50);
@@ -80,6 +105,21 @@ test('PostgreSQL: finance full/view/limited access follows positions without gra
     assert.equal(limited.canViewAll, false);
     assert.ok(limited.accounts.every(({ balance }) => balance === null));
     assert.deepEqual(limited.entries.map(({ id }) => id), [own.id]);
+    const txController = new FinanceController(finance);
+    const exportGuard = new PermissionsGuard(new Reflector());
+    const permission = (user) => exportGuard.canActivate({ getHandler: () => txController.exportTransactions,
+      getClass: () => FinanceController, switchToHttp: () => ({ getRequest: () => ({ method: 'GET', user }) }) });
+    const limitedExporter = { ...admin, permissions: resolvePermissions('ADMIN', {
+      sections: { finance: false, warehouse: false }, actions: { exportReports: true },
+    }) };
+    assert.equal(permission(limitedExporter), true);
+    assert.throws(() => permission({ ...limitedExporter, permissions: resolvePermissions('ADMIN', {
+      actions: { exportReports: false },
+    }) }), { status: 403 });
+    const limitedExport = await txController.exportTransactions(limitedExporter, {});
+    assert.deepEqual(limitedExport.entries.map(({ id }) => id), [own.id]);
+    assert.equal(limitedExport.canViewAll, false);
+    assert.ok(limitedExport.accounts.every(({ balance }) => balance === null));
     await assert.rejects(finance.payroll(admin, { month }), { status: 403 });
     await assert.rejects(finance.post(admin, { requestKey: randomUUID(), kind: 'expense', accountId: account.id, amount: 1 }), { status: 403 });
 

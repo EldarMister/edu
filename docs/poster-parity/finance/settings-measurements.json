@@ -1,0 +1,278 @@
+[
+  {
+    "system": "poster",
+    "screen": "general",
+    "viewport": [
+      1440,
+      900
+    ],
+    "title": "Общие настройки",
+    "heading": {
+      "tag": "H3",
+      "font": "18px",
+      "weight": "700",
+      "color": "rgb(51, 51, 51)"
+    },
+    "control": {
+      "tag": "INPUT",
+      "width": 470,
+      "height": 37,
+      "radius": "4px",
+      "color": "rgb(51, 51, 51)",
+      "font": "14px"
+    }
+  },
+  {
+    "system": "poster",
+    "screen": "general",
+    "viewport": [
+      390,
+      844
+    ],
+    "title": "Общие настройки",
+    "heading": {
+      "tag": "H3",
+      "font": "18px",
+      "weight": "700",
+      "color": "rgb(51, 51, 51)"
+    },
+    "control": {
+      "tag": "INPUT",
+      "width": 333.5,
+      "height": 37,
+      "radius": "4px",
+      "color": "rgb(51, 51, 51)",
+      "font": "14px"
+    }
+  },
+  {
+    "system": "edu",
+    "screen": "general",
+    "viewport": [
+      1440,
+      900
+    ],
+    "title": "Общие настройки",
+    "heading": {
+      "tag": "H2",
+      "font": "18px",
+      "weight": "600",
+      "color": "rgb(15, 23, 42)"
+    },
+    "control": {
+      "tag": "INPUT",
+      "width": 590,
+      "height": 36,
+      "radius": "8px",
+      "color": "rgb(15, 23, 42)",
+      "font": "14px"
+    }
+  },
+  {
+    "system": "edu",
+    "screen": "general",
+    "viewport": [
+      390,
+      844
+    ],
+    "title": "Общие настройки",
+    "heading": {
+      "tag": "H2",
+      "font": "18px",
+      "weight": "600",
+      "color": "rgb(15, 23, 42)"
+    },
+    "control": {
+      "tag": "INPUT",
+      "width": 366.4,
+      "height": 40,
+      "radius": "8px",
+      "color": "rgb(15, 23, 42)",
+      "font": "14px"
+    }
+  },
+  {
+    "system": "poster",
+    "screen": "delivery",
+    "viewport": [
+      1440,
+      900
+    ],
+    "title": "Работать с доставкой",
+    "heading": {
+      "tag": "LABEL",
+      "font": "14px",
+      "weight": "400",
+      "color": "rgb(51, 51, 51)"
+    },
+    "control": {
+      "tag": "DIV",
+      "width": 602.2,
+      "height": 20,
+      "radius": "0px",
+      "color": "rgb(51, 51, 51)",
+      "font": "14px"
+    }
+  },
+  {
+    "system": "poster",
+    "screen": "delivery",
+    "viewport": [
+      390,
+      844
+    ],
+    "title": "Работать с доставкой",
+    "heading": {
+      "tag": "LABEL",
+      "font": "14px",
+      "weight": "400",
+      "color": "rgb(51, 51, 51)"
+    },
+    "control": {
+      "tag": "DIV",
+      "width": 487.9,
+      "height": 20,
+      "radius": "0px",
+      "color": "rgb(51, 51, 51)",
+      "font": "14px"
+    }
+  },
+  {
+    "system": "edu",
+    "screen": "delivery",
+    "viewport": [
+      1440,
+      900
+    ],
+    "title": "Работать с доставкой",
+    "heading": {
+      "tag": "DIV",
+      "font": "14px",
+      "weight": "400",
+      "color": "rgb(15, 23, 42)"
+    },
+    "control": {
+      "tag": "BUTTON",
+      "width": 44,
+      "height": 24,
+      "radius": "9999px",
+      "color": "rgb(15, 23, 42)",
+      "font": "14px"
+    }
+  },
+  {
+    "system": "edu",
+    "screen": "delivery",
+    "viewport": [
+      390,
+      844
+    ],
+    "title": "Работать с доставкой",
+    "heading": {
+      "tag": "DIV",
+      "font": "14px",
+      "weight": "400",
+      "color": "rgb(15, 23, 42)"
+    },
+    "control": {
+      "tag": "BUTTON",
+      "width": 44,
+      "height": 24,
+      "radius": "9999px",
+      "color": "rgb(15, 23, 42)",
+      "font": "14px"
+    }
+  },
+  {
+    "system": "poster",
+    "screen": "payment-methods",
+    "viewport": [
+      1440,
+      900
+    ],
+    "title": "Название метода",
+    "heading": {
+      "tag": "P",
+      "font": "12px",
+      "weight": "400",
+      "color": "rgb(153, 153, 153)"
+    },
+    "control": {
+      "tag": "INPUT",
+      "width": 164,
+      "height": 32,
+      "radius": "4px",
+      "color": "rgb(51, 51, 51)",
+      "font": "14px"
+    }
+  },
+  {
+    "system": "poster",
+    "screen": "payment-methods",
+    "viewport": [
+      390,
+      844
+    ],
+    "title": "Название метода",
+    "heading": {
+      "tag": "P",
+      "font": "12px",
+      "weight": "400",
+      "color": "rgb(153, 153, 153)"
+    },
+    "control": {
+      "tag": "INPUT",
+      "width": 164,
+      "height": 32,
+      "radius": "4px",
+      "color": "rgb(51, 51, 51)",
+      "font": "14px"
+    }
+  },
+  {
+    "system": "edu",
+    "screen": "payment-methods",
+    "viewport": [
+      1440,
+      900
+    ],
+    "title": "Способы оплаты",
+    "heading": {
+      "tag": "H2",
+      "font": "18px",
+      "weight": "600",
+      "color": "rgb(15, 23, 42)"
+    },
+    "control": {
+      "tag": "BUTTON",
+      "width": 44,
+      "height": 24,
+      "radius": "9999px",
+      "color": "rgb(15, 23, 42)",
+      "font": "14px"
+    }
+  },
+  {
+    "system": "edu",
+    "screen": "payment-methods",
+    "viewport": [
+      390,
+      844
+    ],
+    "title": "Способы оплаты",
+    "heading": {
+      "tag": "H2",
+      "font": "18px",
+      "weight": "600",
+      "color": "rgb(15, 23, 42)"
+    },
+    "control": {
+      "tag": "BUTTON",
+      "width": 44,
+      "height": 24,
+      "radius": "9999px",
+      "color": "rgb(15, 23, 42)",
+      "font": "14px"
+    }
+  }
+]

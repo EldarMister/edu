@@ -1,4 +1,5 @@
 import { IconPrinter } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { EditorPage, useEditorDirty } from './EditorPage';
 import { ItemCard } from './ItemCard';
@@ -31,7 +32,7 @@ import {
 import { DocumentField, DocumentFooter, QueryState } from './WarehouseUi';
 import { UNIT_OPTIONS, unitLabel, unitTypeOf, unitsForType, type UnitCode } from './units';
 import { inventoryTimeDisplay, inventoryTimeIso } from './inventory-time';
-import { displayedProcessingStages, lossFromAmounts, pieceNetWeight, preparationYieldBase, processingQuantities,
+import { displayedProcessingStages, lossFromAmounts, pieceNetWeight, preparationYieldBase, preparationWeights, recipeWeight,
   processingRetention, recipeQuantity, stockWriteoffQuantity, supportsProcessing, validRecipeRows } from './recipe-draft-values';
 import { useRecipePreview } from './recipe-preview-api';
 import { RecipeProcessingFields, recipeProcessingLabel } from './RecipeProcessingFields';
@@ -169,11 +170,13 @@ interface RecipeDraft extends RecipeProcessing {
   measuredNetWeightGrams?: number | null;
   volumeNetEdited?: boolean;
   linkVolumeGrams?: boolean;
+  followWeightInput?: boolean;
   lossPercent: string;
   processingMethod: ProcessingMethod | '';
 }
 const blankRow = (): RecipeDraft => ({
   key: crypto.randomUUID(),
+  followWeightInput: true,
   ingredientId: '',
   quantity: '',
   unit: '',
@@ -182,7 +185,6 @@ const blankRow = (): RecipeDraft => ({
   processingMethod: '',
 });
 const unitFactor = (unit: UnitCode) => (unit === 'kg' || unit === 'l' ? 1000 : 1);
-const recipeWeight = (amount: number) => String(Number(amount.toFixed(6)));
 
 function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: PreparationCard; copy?: boolean; warehouseId?: string; onClose: () => void }) {
   const formId = useId();
@@ -304,9 +306,19 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
   function update(key: string, patch: Partial<RecipeDraft>) {
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   }
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSave || save.isPending || submitting.current || !editable) return;
+    if (save.isPending || submitting.current || !editable) return;
+    if (!canSave) {
+      const issues: string[] = [];
+      if (!name.trim()) issues.push('Поле «Название» обязательно для заполнения.');
+      if (!isPositive(outputQuantity)) issues.push('Убедитесь, что выход полуфабриката больше нуля.');
+      if (!issues.length) issues.push('Проверьте состав и количество ингредиентов.');
+      setError(issues.join(' '));
+      if (!name.trim()) (event.currentTarget.elements.namedItem('name') as HTMLInputElement).focus();
+      return;
+    }
+    if (!event.currentTarget.reportValidity()) return;
     submitting.current = true;
     setError('');
     try {
@@ -348,7 +360,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
   }
   return (
     <>
-      <form id={formId} className="poster-form poster-form--preparation" onSubmit={submit}>
+      <form id={formId} className="poster-form poster-form--preparation" onSubmit={submit} noValidate>
         <fieldset disabled={!editable || save.isPending} className="space-y-4">
           {!recipe.id && production && <DocumentField label="Тип">
             <Select ariaLabel="Тип продукции" value={kind} onChange={(value) => {
@@ -358,6 +370,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
           </DocumentField>}
           <DocumentField label="Название">
             <input
+              name="name"
               aria-label="Название"
               className="input w-full"
               value={name}
@@ -406,13 +419,13 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                   const stages = displayedProcessingStages(processingConfig);
                   const basis = row.processingBasis ?? (saved?.netAmount != null ? 'manual' : 'gross');
                   const retention = processingRetention(stages, Number(row.lossPercent));
+                  const fixedBasis = row.followWeightInput ? undefined : basis;
                   function updateProcessing(nextBasis: ProcessingBasis, nextStages?: ProcessingStage[]) {
                     const nextRetention = nextStages === undefined ? retention : processingRetention(nextStages);
-                    const quantities = processingQuantities(Number(row.quantity), Number(row.netAmount), nextBasis, nextRetention);
-                    update(row.key, { processingBasis: nextBasis,
-                      quantity: nextBasis === 'net' && row.netAmount !== '' ? recipeWeight(quantities.amount) : row.quantity,
-                      netAmount: nextBasis === 'gross' && row.quantity !== '' ? recipeWeight(quantities.netAmount) : row.netAmount,
-                      ...(nextStages !== undefined && { processingStages: nextStages, processingMethod: '', lossPercent: '0' }) });
+                    const weights = preparationWeights(row.quantity, row.netAmount, nextRetention, 'stages',
+                      nextStages === undefined ? nextBasis : fixedBasis);
+                    update(row.key, { ...weights, ...(nextStages === undefined ? { followWeightInput: false }
+                      : { processingStages: nextStages, processingMethod: '', lossPercent: '0' }) });
                   }
                   const choices = options.filter(({ id }) => id === row.ingredientId || !selected.has(id));
                   return (
@@ -451,6 +464,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                               processingMethod: '',
                               processingStages: undefined,
                               processingBasis: undefined,
+                              followWeightInput: true,
                               measuredNetWeightGrams: selectedItem?.unitType === 'volume' && row.quantity ? Number(row.quantity) : undefined,
                               linkVolumeGrams: selectedItem?.unitType === 'volume',
                               volumeNetEdited: undefined,
@@ -465,7 +479,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                           onClick={() => setProcessingRow(row.key)}>{recipeProcessingLabel(processingConfig) || '—'}</button>
                         {processingRow === row.key && <Modal open manageFocus title={`Обработка · ${ingredient?.name ?? saved?.name ?? ''}`}
                           onClose={() => setProcessingRow(null)} footer={<button type="button" className="btn-primary btn-md" onClick={() => setProcessingRow(null)}>Готово</button>}>
-                          <RecipeProcessingFields label={`Обработка ${index + 1}`} basis={basis} stages={stages}
+                          <RecipeProcessingFields label={`Обработка ${index + 1}`} basis={basis} automatic={row.followWeightInput} stages={stages}
                           gross={Number(row.quantity)} unit={row.unit ? unitLabel(row.unit) : ''} defaults={ingredient?.processingLosses}
                           disabled={!row.ingredientId || !editable || save.isPending} onBasis={(nextBasis) => updateProcessing(nextBasis)}
                           onStages={(nextStages) => updateProcessing(basis, nextStages)} /></Modal>}</>
@@ -481,20 +495,20 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                             step="any"
                             value={row.quantity}
                             disabled={!row.ingredientId}
-                            readOnly={processing && basis === 'net'}
+                            readOnly={processing && fixedBasis === 'net'}
                             required
                             onChange={(e) => {
                               const quantity = e.target.value;
-                              let netAmount = quantity;
                               if (processing) {
-                                if (basis === 'manual') netAmount = row.netAmount;
-                                else if (quantity !== '') netAmount = recipeWeight(processingQuantities(Number(quantity), 0, 'gross', retention).netAmount);
+                                update(row.key, preparationWeights(quantity, row.netAmount, retention, 'gross', fixedBasis));
+                                return;
                               }
+                              let netAmount = quantity;
                               if (quantity && pieces && saved?.netAmount != null && saved.quantity > 0) {
                                 netAmount = recipeWeight(Number(quantity) * saved.netAmount / saved.quantity);
                               }
                               if (unitType === 'volume' && row.netAmount !== row.quantity && row.netAmount !== '') netAmount = row.netAmount;
-                              update(row.key, { quantity, netAmount, ...(processing && { processingBasis: basis }),
+                              update(row.key, { quantity, netAmount,
                                 ...(volume && row.linkVolumeGrams && { measuredNetWeightGrams: quantity && row.unit ? Number(quantity) * unitFactor(row.unit) : null }) });
                             }}
                           />
@@ -550,15 +564,13 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                             step="any"
                             value={row.netAmount}
                             disabled={!row.ingredientId}
-                            readOnly={processing && basis === 'gross'}
+                            readOnly={processing && fixedBasis === 'gross'}
                             aria-invalid={processing && basis === 'net' && retention <= 0 || undefined}
                             required
                             onChange={(e) => {
                               const netAmount = e.target.value;
                               if (processing) {
-                                const quantity = basis === 'net' ? (netAmount ? recipeWeight(processingQuantities(
-                                  Number(row.quantity), Number(netAmount), basis, retention).amount) : '') : row.quantity;
-                                update(row.key, { netAmount, quantity, processingBasis: basis });
+                                update(row.key, preparationWeights(row.quantity, netAmount, retention, 'net', fixedBasis));
                               } else {
                                 update(row.key, { netAmount, lossPercent: String(lossFromAmounts(Number(row.quantity), Number(netAmount))) });
                               }
@@ -694,7 +706,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
               type="submit"
               form={formId}
               className="btn-primary btn-md"
-              disabled={!canSave || save.isPending}
+              disabled={save.isPending}
             >
               {save.isPending ? 'Сохранение…' : 'Сохранить'}
             </button>
@@ -976,9 +988,7 @@ export function ProductionBatchModal({ id, onClose }: { id: string; onClose: () 
       {batch && (
         <div className="space-y-3">
           <WorkspaceHeaderActions>
-          <button type="button" className="workspace-tool" onClick={() => window.print()}>
-            <IconPrinter />Печать
-          </button>
+          <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={() => window.print()} />
           </WorkspaceHeaderActions>
           {batch.reversedAt && (
             <p className="rounded-lg bg-warning/10 p-3 text-sm">Проведение отменено: {batch.reverseReason}</p>

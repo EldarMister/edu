@@ -1,10 +1,11 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { OrderStatus, Prisma, Role, WaiterShift, WaiterShiftStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
 import { lockFinance } from '../finance/finance-ledger';
+import { shiftEarnings } from '../finance/payroll';
 import { resolveUserPermissions } from '../common/permissions';
 import { recordWorkShiftChange } from './work-shift-history';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
@@ -26,6 +27,8 @@ export function workShiftView(shift: WaiterShift) {
 
 @Injectable()
 export class WaiterShiftsService {
+  private readonly logger = new Logger(WaiterShiftsService.name);
+
   constructor(
     private prisma: PrismaService,
     private events: EventsGateway,
@@ -248,8 +251,8 @@ export class WaiterShiftsService {
       return closed;
     });
 
-    // Итоги смены: сколько заказов официант закрыл (оплачено) и на какую сумму.
-    const [ordersCount, totals] = await Promise.all([
+    // Итоги смены: сколько заказов официант закрыл (оплачено), на какую сумму и сколько заработал по ставкам.
+    const [ordersCount, totals, earnings] = await Promise.all([
       this.prisma.order.count({
         where: { waiterShiftId: shift.id, status: OrderStatus.paid },
       }),
@@ -257,6 +260,7 @@ export class WaiterShiftsService {
         where: { waiterShiftId: shift.id, status: OrderStatus.paid },
         _sum: { finalAmount: true, refundedAmount: true },
       }),
+      this.earnings(waiterId, shift),
     ]);
     const result = {
       ...workShiftView(shift),
@@ -264,11 +268,23 @@ export class WaiterShiftsService {
         ordersCount,
         totalAmount: (totals._sum.finalAmount ?? new Prisma.Decimal(0)).sub(totals._sum.refundedAmount ?? 0).toString(),
         activeOrdersCount: 0,
+        earnings,
       },
     };
 
     this.events.emitToWaiter(waiterId, SERVER_EVENTS.WAITER_SHIFT_ENDED, shift);
     this.events.emitToAdmin(SERVER_EVENTS.WAITER_SHIFT_ENDED, shift);
     return result;
+  }
+
+  /** The shift is already closed here: a failed estimate leaves the summary without earnings instead of failing the close. */
+  private async earnings(employeeId: string, shift: WaiterShift) {
+    if (!shift.cafeId || !shift.endedAt) return null;
+    try {
+      return await shiftEarnings(this.prisma, shift.cafeId, employeeId, { startedAt: shift.startedAt, endedAt: shift.endedAt });
+    } catch (error) {
+      this.logger.warn(`Shift ${shift.id} earnings: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
   }
 }

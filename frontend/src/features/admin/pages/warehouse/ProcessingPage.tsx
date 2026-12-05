@@ -1,5 +1,6 @@
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { IconExport } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
 import { RowIconButton } from '../../components/RowIconButton';
@@ -34,7 +35,8 @@ import { balanceMoney, balanceQuantity } from './balance-format';
 import { inventoryTimeDisplay, inventoryTimingFor, inventoryTimingValue } from './inventory-time';
 
 const processingColumns = { date: 'Дата', inputs: 'Исходные продукты', outputs: 'Полученные продукты', note: 'Комментарий' };
-const defaultColumns = Object.keys(processingColumns) as Array<keyof typeof processingColumns>;
+const availableColumns = Object.keys(processingColumns) as Array<keyof typeof processingColumns>;
+const defaultColumns = availableColumns.filter((column) => column !== 'note');
 
 function productSummary(rows: ProcessingRow[]) {
   return rows.map((row) => `${row.ingredientName ?? row.name ?? 'Продукт'} · ${qty(row.quantity, unitLabel(row.unit))}`).join(', ');
@@ -65,7 +67,7 @@ export function ProcessingPage({
   const [editingColumns, setEditingColumns] = useState<HTMLButtonElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const notify = useNotifications((state) => state.push);
-  const columns = visibleWarehouseColumns(columnPreference, defaultColumns);
+  const columns = visibleWarehouseColumns(columnPreference, defaultColumns, availableColumns);
   async function exportRegister() {
     setExporting(true);
     try {
@@ -80,8 +82,8 @@ export function ProcessingPage({
     <div className="poster-register-surface min-w-0">
       <WorkspaceHeaderActions>
         <ColumnButton expanded={!!editingColumns} onClick={(event) => setEditingColumns(editingColumns ? null : event.currentTarget)} />
-        {can('actions.exportReports') && <button type="button" className="workspace-tool" disabled={!documents.length || exporting}
-          onClick={exportRegister}><IconExport />Экспорт Excel</button>}
+        {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт Excel" disabled={!documents.length || exporting}
+          onClick={exportRegister} />}
         {canProduce && <button type="button" className="btn-primary btn-md" onClick={onCreate}>Добавить</button>}
       </WorkspaceHeaderActions>
       <div className="poster-toolbar">
@@ -92,7 +94,7 @@ export function ProcessingPage({
         ]} />
         <WorkspaceSearch label="Поиск переработок" value={search} onChange={(value) => update({ processingSearch: value })} />
       </div>
-      {editingColumns && <WarehouseColumnSettings anchor={editingColumns} columns={columns} defaults={defaultColumns}
+      {editingColumns && <WarehouseColumnSettings anchor={editingColumns} columns={columns} defaults={availableColumns} resetColumns={defaultColumns}
         label={(key) => processingColumns[key]} onClose={() => setEditingColumns(null)}
         onChange={(selection) => {
           const joined = selection.join(',');

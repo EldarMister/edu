@@ -9,7 +9,7 @@ import type { Order, PaymentMethod } from '@/types';
 
 export type RefundStatus = 'pending' | 'approved' | 'rejected';
 export type RefundSelection = { itemId?: string; quantity?: number };
-export type RefundApproval = { fundsReturned?: boolean; restockGoods?: boolean; fiscalRefundReference?: string };
+export type RefundApproval = { fundsReturned?: boolean; restockGoods?: boolean; restockIngredients?: boolean; fiscalRefundReference?: string };
 type RefundLine = { itemId: string; name: string; quantity: number; amount: string };
 type PaymentPart = { method: Exclude<PaymentMethod, 'mixed'>; amount: string };
 

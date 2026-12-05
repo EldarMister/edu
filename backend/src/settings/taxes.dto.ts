@@ -9,6 +9,7 @@ export class SaveTaxDto {
 }
 
 export class TaxListQuery {
+  @IsOptional() @IsIn(['name', 'rate']) sortBy?: 'name' | 'rate';
   @IsOptional() @IsString() @MaxLength(80) search?: string;
   @IsOptional() @IsEnum(MenuTaxType) type?: MenuTaxType;
   @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) rate?: number;

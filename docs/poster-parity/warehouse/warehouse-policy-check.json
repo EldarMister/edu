@@ -1,0 +1,296 @@
+{
+  "before": [
+    {
+      "label": "Производство полуфабрикатов",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "label": "Переработки и разделка",
+      "checked": false,
+      "disabled": false
+    }
+  ],
+  "changed": [
+    0,
+    1
+  ],
+  "result": {
+    "production": {
+      "edu": {
+        "390": {
+          "title": "Производство",
+          "headers": [],
+          "empty": [
+            "Производств пока нет."
+          ],
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "headerStyle": {
+            "w": 144,
+            "h": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)"
+          },
+          "columnStyle": null,
+          "actions": [
+            "Произвести"
+          ],
+          "screenshot": "edu-production-390.png"
+        },
+        "1440": {
+          "title": "Производство",
+          "headers": [
+            "Дата ↓",
+            "Склад",
+            "Техкарты и полуфабрикаты",
+            "Комментарий",
+            "Кол-во",
+            "Сумма",
+            "Сотрудник",
+            "Статус"
+          ],
+          "empty": [
+            "Производств пока нет."
+          ],
+          "viewport": [
+            1440,
+            900
+          ],
+          "scrollWidth": 1440,
+          "headerStyle": {
+            "w": 172,
+            "h": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)"
+          },
+          "columnStyle": {
+            "w": 104,
+            "h": 44,
+            "font": "12px",
+            "weight": "400",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)"
+          },
+          "actions": [
+            "Произвести"
+          ],
+          "screenshot": "edu-production-1440.png"
+        },
+        "form": {
+          "path": "/admin",
+          "headings": [],
+          "modal": false
+        }
+      },
+      "poster": {
+        "390": {
+          "title": "Производства",
+          "headers": [],
+          "empty": [],
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "headerStyle": {
+            "w": 139,
+            "h": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)"
+          },
+          "columnStyle": null,
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "screenshot": "poster-production-390.png"
+        },
+        "1440": {
+          "title": "Производства",
+          "headers": [],
+          "empty": [],
+          "viewport": [
+            1440,
+            900
+          ],
+          "scrollWidth": 1440,
+          "headerStyle": {
+            "w": 139,
+            "h": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)"
+          },
+          "columnStyle": null,
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "screenshot": "poster-production-1440.png"
+        },
+        "form": {
+          "path": "/manage/calculations/manufacture/form",
+          "headings": [
+            "Производства"
+          ],
+          "modal": false
+        }
+      }
+    },
+    "processing": {
+      "edu": {
+        "390": {
+          "title": "Переработки",
+          "headers": [
+            "Дата",
+            "Исходные продукты",
+            "Полученные продукты",
+            "Комментарий"
+          ],
+          "empty": [
+            "Ничего не найдено"
+          ],
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "headerStyle": {
+            "w": 133,
+            "h": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)"
+          },
+          "columnStyle": {
+            "w": 88,
+            "h": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)"
+          },
+          "actions": [
+            "Добавить"
+          ],
+          "screenshot": "edu-processing-390.png"
+        },
+        "1440": {
+          "title": "Переработки",
+          "headers": [],
+          "empty": [],
+          "viewport": [
+            1440,
+            900
+          ],
+          "scrollWidth": 1440,
+          "headerStyle": {
+            "w": 160,
+            "h": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)"
+          },
+          "columnStyle": null,
+          "actions": [
+            "Добавить"
+          ],
+          "screenshot": "edu-processing-1440.png"
+        },
+        "form": {
+          "path": "/admin",
+          "headings": [
+            "Новая переработка",
+            "Дата и время переработки",
+            "Комментарий",
+            "Продукты",
+            "Склад",
+            "Количество",
+            "Себестоимость"
+          ],
+          "modal": false
+        }
+      },
+      "poster": {
+        "390": {
+          "title": "Переработки",
+          "headers": [],
+          "empty": [
+            "Ничего не найдено"
+          ],
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "headerStyle": {
+            "w": 130,
+            "h": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)"
+          },
+          "columnStyle": null,
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "screenshot": "poster-processing-390.png"
+        },
+        "1440": {
+          "title": "Переработки",
+          "headers": [],
+          "empty": [
+            "Ничего не найдено"
+          ],
+          "viewport": [
+            1440,
+            900
+          ],
+          "scrollWidth": 1440,
+          "headerStyle": {
+            "w": 130,
+            "h": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)"
+          },
+          "columnStyle": null,
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "screenshot": "poster-processing-1440.png"
+        },
+        "form": {
+          "path": "/manage/calculations/butcheries/form",
+          "headings": [
+            "Переработки"
+          ],
+          "modal": false
+        }
+      }
+    },
+    "restored": [
+      false,
+      false
+    ]
+  },
+  "issue": null,
+  "restoreErrors": []
+}

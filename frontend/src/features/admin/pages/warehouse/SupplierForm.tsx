@@ -2,15 +2,17 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { Modal } from '@/components/Modal';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
-import { useEditorDirty } from './EditorPage';
+import { EditorPage, useEditorDirty } from './EditorPage';
 import { useSupplierMutations, type Supplier } from './settings-api';
 import { DocumentField } from './WarehouseUi';
+import './supplier-form.css';
 
-export function SupplierForm({ supplier, initialName = '', onSaved, onClose }: {
+export function SupplierForm({ supplier, initialName = '', onSaved, onClose, page = false }: {
   supplier?: Supplier;
   initialName?: string;
   onSaved?: (supplier: Supplier) => void;
   onClose: () => void;
+  page?: boolean;
 }) {
   const permissions = usePermissions();
   const editable = permissions.canEditSection('warehouse') && permissions.canAction('warehouseSettings');
@@ -19,6 +21,7 @@ export function SupplierForm({ supplier, initialName = '', onSaved, onClose }: {
   const [form, setForm] = useState({
     name: supplier?.name ?? initialName,
     taxId: supplier?.taxId ?? '',
+    registrationCode: supplier?.registrationCode ?? '',
     phone: supplier?.phone ?? '',
     address: supplier?.address ?? '',
     note: supplier?.note ?? '',
@@ -45,19 +48,13 @@ export function SupplierForm({ supplier, initialName = '', onSaved, onClose }: {
       setError(apiError(err));
     }
   }
-  return (
-    <Modal
-      open
-      onClose={close}
-      title={supplier ? editable ? 'Редактирование поставщика' : 'Поставщик' : 'Новый поставщик'}
-      panelClassName="max-w-lg"
-      manageFocus
-      footer={editable && <div className="flex justify-end gap-2">
-        <button type="button" className="btn-secondary btn-lg min-h-12 min-w-28 flex-1 sm:flex-none" onClick={close} disabled={save.isPending}>Отмена</button>
-        <button type="submit" form={formId} className="btn-primary btn-lg min-h-12 min-w-28 flex-1 sm:flex-none" disabled={save.isPending || !form.name.trim()}>Сохранить</button>
-      </div>}
-    >
-      <form id={formId} className="poster-form poster-form--directory poster-document--modern" onSubmit={submit}>
+  const title = supplier ? editable ? 'Редактирование поставщика' : 'Поставщик' : 'Новый поставщик';
+  const footer = editable && <div className="flex flex-wrap gap-2">
+    <button type="submit" form={formId} className="btn-primary btn-md" disabled={save.isPending || !form.name.trim()}>Сохранить</button>
+    <button type="button" className="btn-secondary btn-md" onClick={close} disabled={save.isPending}>Отмена</button>
+  </div>;
+  const fields = (
+      <form id={formId} className="supplier-form poster-form poster-form--directory poster-document--modern" onSubmit={submit}>
         <fieldset disabled={!editable || save.isPending} className="min-w-0">
         <div className="poster-document-panel">
         {(
@@ -99,6 +96,10 @@ export function SupplierForm({ supplier, initialName = '', onSaved, onClose }: {
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
               />
             </DocumentField>
+            <DocumentField label="ЕГРПОУ">
+              <input aria-label="ЕГРПОУ" className="input w-full" value={form.registrationCode} maxLength={80}
+                onChange={(event) => setForm({ ...form, registrationCode: event.target.value })} />
+            </DocumentField>
           </div>
         </details>
         {error && (
@@ -109,6 +110,8 @@ export function SupplierForm({ supplier, initialName = '', onSaved, onClose }: {
         </div>
         </fieldset>
       </form>
-    </Modal>
   );
+  return page
+    ? <EditorPage title={title} onClose={close} footer={footer}>{fields}</EditorPage>
+    : <Modal open onClose={close} title={title} panelClassName="max-w-lg" manageFocus footer={footer}>{fields}</Modal>;
 }

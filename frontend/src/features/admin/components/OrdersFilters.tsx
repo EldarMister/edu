@@ -1,21 +1,20 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Select, type SelectOption } from '@/components/Select';
 import { useT } from '@/lib/i18n';
-import { FilterVisibility } from './FilterVisibility';
-import { IconX } from './icons';
+import { ColumnPopover } from './ColumnPopover';
+import { IconCheck, IconSliders, IconX } from './icons';
+import './orders-filter-panel.css';
 import { ORDER_TYPES } from '@/features/waiter/OrderFulfillmentFields';
 
 export type OrderSort = 'default' | 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc';
 
 const STATUS_OPTIONS = [
-  { value: 'all', label: 'Все статусы' },
   { value: 'paid', label: 'Оплачен' },
   { value: 'active', label: 'Не оплачен' },
   { value: 'cancelled', label: 'Отменён' },
 ];
 
 const PAYMENT_OPTIONS = [
-  { value: '', label: 'Все способы оплаты' },
   { value: 'cash', label: 'Наличные' },
   { value: 'qr', label: 'QR' },
   { value: 'mixed', label: 'Смешанная' },
@@ -23,14 +22,24 @@ const PAYMENT_OPTIONS = [
 ];
 
 const COMMENT_OPTIONS = [
-  { value: '', label: 'Комментарии' },
   { value: 'with', label: 'С комментарием' },
   { value: 'without', label: 'Без комментария' },
 ];
 
-export function normalizeOrderPaymentMethod(value: string) {
-  return PAYMENT_OPTIONS.some((option) => option.value === value) ? value : '';
+/**
+ * A filter kept in the address as a comma-separated list, in the order of its options.
+ * Unknown values are dropped; choosing every option is the same as choosing none.
+ */
+function listOf(value: string, options: readonly { value: string }[]) {
+  const picked = new Set(value.split(','));
+  const values = options.map((option) => option.value).filter((option) => picked.has(option));
+  return values.length === options.length ? [] : values;
 }
+
+export const orderStatuses = (value: string) => listOf(value, STATUS_OPTIONS);
+export const orderTypes = (value: string) => listOf(value, ORDER_TYPES);
+export const orderPaymentMethods = (value: string) => listOf(value, PAYMENT_OPTIONS);
+export const orderComments = (value: string) => listOf(value, COMMENT_OPTIONS);
 
 const SORT_OPTIONS: { value: OrderSort; label: string }[] = [
   { value: 'default', label: 'По умолчанию' },
@@ -40,79 +49,127 @@ const SORT_OPTIONS: { value: OrderSort; label: string }[] = [
   { value: 'amount_asc', label: 'Сумма: меньше → больше' },
 ];
 
-export type OrderFilter = 'period' | 'status' | 'type' | 'payment' | 'waiter' | 'comments' | 'sort';
+export type OrderFilter = 'period' | 'status' | 'type' | 'payment' | 'waiter' | 'source' | 'comments' | 'sort';
 
-const DEFAULT_FILTERS: OrderFilter[] = ['period', 'status'];
+const PANEL_FILTERS: OrderFilter[] = ['status', 'type', 'payment', 'source', 'comments'];
 
 type Props = {
   scope: 'admin' | 'terminal';
   periodFilter: ReactNode;
   periodActive: boolean;
   onClearFilters: (filters: OrderFilter[]) => void;
-  orderType: string;
-  onOrderTypeChange: (value: string) => void;
-  tab: string;
-  paymentMethod: string;
-  waiterId: string;
-  comments: string;
+  statuses: string[];
+  orderTypes: string[];
+  paymentMethods: string[];
+  comments: string[];
+  waiterIds: string[];
+  /** Waiters who took orders, without an «all» entry. */
   waiterOptions: SelectOption[];
+  sourceNames: string[];
+  /** Order source names (named order sources), without an «all» entry. */
+  sourceOptions: SelectOption[];
+  onSourceNamesChange: (values: string[]) => void;
   sort: OrderSort;
   search: string;
-  onTabChange: (value: string) => void;
-  onPaymentMethodChange: (value: string) => void;
-  onWaiterChange: (value: string) => void;
-  onCommentsChange: (value: string) => void;
+  onStatusesChange: (values: string[]) => void;
+  onOrderTypesChange: (values: string[]) => void;
+  onPaymentMethodsChange: (values: string[]) => void;
+  onCommentsChange: (values: string[]) => void;
+  onWaiterIdsChange: (values: string[]) => void;
   onSortChange: (value: OrderSort) => void;
   onSearchChange: (value: string) => void;
 };
 
+type FilterGroup = { key: OrderFilter; label: string; allLabel: string; values: string[]; options: SelectOption[]; onChange: (values: string[]) => void };
+
+/**
+ * The period, the waiters and the sort order sit in the toolbar. Status, order type, payment, source name and comments are
+ * chosen in the «Фильтры» panel, several values per group: a tap applies at once, «Все …» clears the group.
+ */
 export function OrdersFilters(props: Props) {
   const tr = useT();
-  const ctrl = 'orders-filter-control';
-  const filters: { key: OrderFilter; label: string; active: boolean; control: ReactNode }[] = [
-    {
-      key: 'period', label: 'Период', active: props.periodActive,
-      control: <div className="orders-period-filter">{props.periodFilter}</div>,
-    },
-    {
-      key: 'status', label: 'Статус заказа', active: props.tab !== 'all',
-      control: <Select className={`${ctrl} orders-status-select`} ariaLabel={tr('Статус заказа')}
-        value={props.tab} onChange={props.onTabChange} options={STATUS_OPTIONS.map((o) => ({ ...o, label: tr(o.label) }))} />,
-    },
-    {
-      key: 'type', label: 'Тип заказа', active: !!props.orderType,
-      control: <Select className={ctrl} ariaLabel={tr('Тип заказа')} value={props.orderType} onChange={props.onOrderTypeChange}
-        options={[{ value: '', label: tr('Все типы заказов') }, ...ORDER_TYPES.map(({ value, label }) => ({ value, label: tr(label) }))]} />,
-    },
-    {
-      key: 'payment', label: 'Способ оплаты', active: !!props.paymentMethod,
-      control: <Select className={`${ctrl} orders-payment-select`} ariaLabel={tr('Способ оплаты')}
-        value={props.paymentMethod} onChange={props.onPaymentMethodChange} options={PAYMENT_OPTIONS.map((o) => ({ ...o, label: tr(o.label) }))} />,
-    },
-    {
-      key: 'waiter', label: 'Официант', active: !!props.waiterId,
-      control: <Select className={`${ctrl} orders-waiter-select`} ariaLabel={tr('Официант')}
-        value={props.waiterId} onChange={props.onWaiterChange} options={props.waiterOptions} />,
-    },
-    {
-      key: 'comments', label: 'Комментарии к чекам', active: !!props.comments,
-      control: <Select className={`${ctrl} orders-comment-select`} ariaLabel={tr('Комментарии к чекам')}
-        value={props.comments} onChange={props.onCommentsChange} options={COMMENT_OPTIONS.map((o) => ({ ...o, label: tr(o.label) }))} />,
-    },
-    {
-      key: 'sort', label: 'Сортировка', active: props.sort !== 'default',
-      control: <Select className={`${ctrl} orders-sort-select`} ariaLabel={tr('Сортировка')}
-        value={props.sort} onChange={(value) => props.onSortChange(value as OrderSort)} options={SORT_OPTIONS.map((o) => ({ ...o, label: tr(o.label) }))} />,
-    },
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const translated = (options: readonly SelectOption[]) => options.map((option) => ({ ...option, label: tr(String(option.label)) }));
+  const groups: FilterGroup[] = [
+    { key: 'status', label: 'Статус заказа', allLabel: 'Все статусы', values: props.statuses, options: translated(STATUS_OPTIONS), onChange: props.onStatusesChange },
+    { key: 'type', label: 'Тип заказа', allLabel: 'Все типы заказов', values: props.orderTypes, options: translated(ORDER_TYPES), onChange: props.onOrderTypesChange },
+    { key: 'payment', label: 'Способ оплаты', allLabel: 'Все способы оплаты', values: props.paymentMethods, options: translated(PAYMENT_OPTIONS), onChange: props.onPaymentMethodsChange },
+    { key: 'source', label: 'Название источника', allLabel: 'Все источники', values: props.sourceNames, options: props.sourceOptions, onChange: props.onSourceNamesChange },
+    { key: 'comments', label: 'Комментарии к чекам', allLabel: 'Все чеки', values: props.comments, options: translated(COMMENT_OPTIONS), onChange: props.onCommentsChange },
   ];
+  const active = groups.filter(({ values }) => values.length > 0).length;
+  const title = tr('Фильтры');
   return (
     <div className="orders-filters">
-      <FilterVisibility view={props.scope + '-orders'} onClear={props.onClearFilters}
-        filters={filters.map(({ key, active, ...filter }) => ({
-          ...filter, key, defaultVisible: DEFAULT_FILTERS.includes(key), clear: active ? key : undefined,
-        }))} />
+      <button type="button" className="filter-visibility-trigger orders-filter-trigger" title={title}
+        aria-label={active ? `${title}: ${active}` : title} aria-haspopup="dialog" aria-expanded={anchor !== null}
+        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}>
+        <IconSliders aria-hidden="true" />
+        {active > 0 && <span className="orders-filter-count" aria-hidden="true">{active}</span>}
+      </button>
+      <div className="orders-period-filter">{props.periodFilter}</div>
+      <WaiterFilter values={props.waiterIds} options={props.waiterOptions} onChange={props.onWaiterIdsChange} />
+      <Select className="orders-filter-control orders-sort-select" ariaLabel={tr('Сортировка')} value={props.sort}
+        options={translated(SORT_OPTIONS)} onChange={(value) => props.onSortChange(value as OrderSort)} />
       <OrdersSearchField value={props.search} onChange={props.onSearchChange} />
+      {anchor && <ColumnPopover anchor={anchor} title={title} align="start" onClose={() => setAnchor(null)}
+        onReset={active ? () => props.onClearFilters(PANEL_FILTERS) : undefined}>
+        {groups.map((group) => <ChoiceGroup key={group.key} label={tr(group.label)} allLabel={tr(group.allLabel)}
+          values={group.values} options={group.options} onChange={group.onChange} />)}
+      </ColumnPopover>}
     </div>
+  );
+}
+
+/** «Все …» first, then the values; any number of them may be ticked. */
+function ChoiceGroup({ label, allLabel, values, options, onChange, showTitle = true }: {
+  label: string; allLabel: string; values: string[]; options: SelectOption[]; onChange: (values: string[]) => void; showTitle?: boolean;
+}) {
+  const toggle = (value: string) => {
+    const next = values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
+    const ordered = options.map((option) => option.value).filter((option) => next.includes(option));
+    onChange(ordered.length === options.length ? [] : ordered);
+  };
+  return (
+    <div role="group" aria-label={label} className="orders-filter-group">
+      {showTitle && <p className="orders-filter-group-title">{label}</p>}
+      <ChoiceOption label={allLabel} checked={values.length === 0} onClick={() => { if (values.length) onChange([]); }} />
+      {options.map((option) => <ChoiceOption key={option.value} label={option.label}
+        checked={values.includes(option.value)} onClick={() => toggle(option.value)} />)}
+    </div>
+  );
+}
+
+function ChoiceOption({ label, checked, onClick }: { label: string; checked: boolean; onClick: () => void }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={checked} className="orders-filter-option" onClick={onClick}>
+      <span>{label}</span>
+      {checked && <IconCheck className="h-4 w-4" aria-hidden="true" />}
+    </button>
+  );
+}
+
+/** Waiters in the toolbar: several may be chosen at once. */
+function WaiterFilter({ values, options, onChange }: { values: string[]; options: SelectOption[]; onChange: (values: string[]) => void }) {
+  const tr = useT();
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const chosen = options.filter((option) => values.includes(option.value));
+  const label = chosen.length === 0 ? tr('Все официанты')
+    : chosen.length === 1 ? chosen[0].label : `${tr('Официанты')}: ${chosen.length}`;
+  return (
+    <>
+      <button type="button" className={`orders-filter-control orders-waiter-trigger${anchor ? ' is-open' : ''}`}
+        aria-label={`${tr('Официант')}: ${label}`} aria-haspopup="dialog" aria-expanded={anchor !== null}
+        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}>
+        <span>{label}</span>
+        <span className="orders-trigger-caret" aria-hidden="true" />
+      </button>
+      {anchor && <ColumnPopover anchor={anchor} title={tr('Официанты')} align="start" onClose={() => setAnchor(null)}
+        onReset={values.length ? () => onChange([]) : undefined}>
+        <ChoiceGroup label={tr('Официанты')} allLabel={tr('Все официанты')} values={chosen.map((option) => option.value)}
+          options={options} onChange={onChange} showTitle={false} />
+      </ColumnPopover>}
+    </>
   );
 }
 

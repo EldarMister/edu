@@ -60,7 +60,7 @@ export function StationsPage() {
           value={filterStatus} onChange={setStatus} options={STATUS_OPTIONS} />
       </div>
       <div className="overflow-x-auto">
-      <table className="poster-table poster-directory-table poster-directory-table--stations w-full min-w-[460px]">
+      <table className="poster-table poster-directory-table poster-directory-table--stations poster-catalogue-table w-full min-w-[460px]">
         <colgroup><col style={{ width: '38%' }} /><col /><col style={{ width: 96 }} /></colgroup>
         <thead><tr>
           <th scope="col" aria-sort={ascending ? 'ascending' : 'descending'}>

@@ -1,13 +1,14 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
-import { GoodsExportQuery } from './goods-xlsx';
+import { GoodsExportQuery, goodsExportColumns, includesGoodsCosts } from './goods-xlsx';
 import { hasPermission, resolvePermissions } from '../common/permissions';
 import { MenuEntryService } from './menu-entry.service';
 import { MenuEntryDto } from './menu-entry.dto';
 import type { MenuImportFile } from './menu-import';
 import { MenuPriceBatchDto } from './menu-prices.dto';
 import { Role } from '@prisma/client';
+import { assertWarehousePermission } from '../warehouse/warehouse-permissions';
 import { CatalogService } from './catalog.service';
 import { SaveFloorPlanDto, SetFloorPlanModeDto } from './floor-plan.dto';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -193,7 +194,10 @@ export class CatalogController {
 
   @Get('menu/goods')
   @RequirePermission('sections.menu')
-  goods() { return this.catalog.goodsAll(); }
+  goods(@Query('costs') costs: string | undefined, @CurrentUser() user: AuthUser) {
+    if (costs === 'true') assertWarehousePermission(user, 'warehouseCosts');
+    return this.catalog.goodsAll(costs === 'true');
+  }
 
   @Get('menu/recipes/trash')
   @RequirePermission('sections.menu', 'actions.editMenu')
@@ -205,7 +209,8 @@ export class CatalogController {
 
   @Get('menu/goods/export.xlsx')
   @RequirePermission('sections.menu', 'actions.exportReports')
-  async exportGoods(@Query() query: GoodsExportQuery, @Res() response: Response) {
+  async exportGoods(@Query() query: GoodsExportQuery, @Res() response: Response, @CurrentUser() user: AuthUser) {
+    if (includesGoodsCosts(goodsExportColumns(query.columns))) assertWarehousePermission(user, 'warehouseCosts');
     const workbook = await this.catalog.exportGoods(query);
     response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     response.setHeader('Content-Disposition', 'attachment; filename="menu-goods.xlsx"');

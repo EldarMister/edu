@@ -3,11 +3,12 @@ import { Role } from '@prisma/client';
 import { map } from 'rxjs/operators';
 import { hasPermission, resolvePermissions } from '../common/permissions';
 
-const costFields = new Set(['recipeTotalCost', 'recipeUnitCost', 'avgCost', 'avgCostBase', 'costAtMoment', 'stockValue', 'knownStockValue', 'foodCost', 'totalCost',
-  'lineCost', 'knownLineCost', 'knownTotalCost', 'knownRecipeTotalCost', 'lineCostForScaling', 'cost', 'margin', 'marginAmount', 'marginPercent', 'foodCostPercent', 'directCost', 'ingredientCost', 'packagingCost',
-  'compositionFoodCost', 'compositionCostForScaling', 'compositionCost', 'productionCost', 'profit', 'markupPercent', 'taxAmount',
+const costFields = new Set(['recipeTotalCost', 'recipeUnitCost', 'avgCost', 'avgCostBase', 'costAtMoment', 'stockValue', 'knownStockValue', 'stockValueWithVat', 'avgCostWithVat', 'knownStockValueWithVat', 'stockValueWithoutVat', 'knownStockValueWithoutVat', 'foodCostExcludingVat', 'foodCost', 'totalCost',
+  'lineCostExcludingVat', 'lineCost', 'knownLineCost', 'knownTotalCost', 'knownRecipeTotalCost', 'lineCostForScaling', 'cost', 'margin', 'marginAmount', 'marginPercent', 'foodCostPercent', 'directCost', 'ingredientCost', 'packagingCost',
+  'compositionFoodCost', 'compositionCostForScaling', 'compositionCost', 'productionCost', 'partialFoodCost', 'compositionPartialCost', 'profit', 'markupPercent', 'taxAmount',
   'netRevenue', 'actualCost', 'grossMargin',
   'valuationAdjustment', 'totalValuationAdjustment',
+  'inputVatEvidence', 'invoiceTax', 'knownNet', 'knownVat', 'openingValueWithVat', 'closingValueWithVat', 'openingValueWithoutVat', 'closingValueWithoutVat', 'amountWithVat', 'amountWithoutVat',
   'openingAvgCost', 'openingValue', 'closingAvgCost', 'closingValue',
   'unitCost', 'varianceValue', 'value', 'total', 'sourceTotal', 'ingredientWriteOffTotal', 'purchasesTotal', 'lossesTotal', 'lastPurchasePrice', 'retailValue']);
 

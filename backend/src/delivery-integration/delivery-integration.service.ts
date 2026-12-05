@@ -1,9 +1,12 @@
 import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { OrderItemStatus, OrderStatus, Prisma } from '@prisma/client';
+import { assertCategoryName, categoriesMatchingNames, categoryNameConflict } from '../admin/category-name';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { defaultCategoryStation, lockStationRouting } from '../kitchen/preparation-stations';
 import { OrdersService } from '../orders/orders.service';
+import { lockRecipeGraph } from '../warehouse/recipe-resolution';
+import { reserveRecipeName } from '../admin/recipe-name';
 import { visibleMenuCategory, visibleMenuDish } from '../categories/menu-visibility';
 import { orderInclude } from '../orders/order.helpers';
 import { setCafeId } from '../tenant/tenant-context';
@@ -149,18 +152,19 @@ export class DeliveryIntegrationService {
     let modifierGroupsReceived = 0;
 
     await this.prisma.$transaction(async (tx) => {
+      await lockRecipeGraph(tx);
       await lockStationRouting(tx);
       const prepStation = await defaultCategoryStation(tx);
       for (const incomingCategory of dto.categories) {
         const categoryName = incomingCategory.name.trim();
         const categoryById = await tx.category.findUnique({ where: { id: incomingCategory.id } });
-        const existingCategory = categoryById ?? await tx.category.findFirst({
-          where: { name: { equals: categoryName, mode: 'insensitive' } },
-          orderBy: [{ archivedAt: { sort: 'desc', nulls: 'first' } }, { id: 'asc' }],
-        });
+        const matches = categoryById ? [] : await categoriesMatchingNames(tx, [categoryName], true);
+        if (matches.filter(({ archivedAt }) => !archivedAt).length > 1) throw new ConflictException(categoryNameConflict);
+        const existingCategory = categoryById ?? matches[0];
         if (existingCategory?.archivedAt) {
           throw new ConflictException(`Сначала восстановите категорию «${existingCategory.name}» из корзины`);
         }
+        await assertCategoryName(tx, categoryName, existingCategory?.name);
         const category = existingCategory
           ? await tx.category.update({
               where: { id: existingCategory.id },
@@ -187,6 +191,9 @@ export class DeliveryIntegrationService {
           });
           if (existingProduct?.archivedAt) {
             throw new ConflictException(`Сначала восстановите позицию «${existingProduct.name}» из корзины`);
+          }
+          if (!existingProduct || (!existingProduct.isSet && existingProduct.catalogKind === 'recipe')) {
+            await reserveRecipeName(tx, productName, existingProduct?.name);
           }
           const description = [
             incomingProduct.description.trim(),

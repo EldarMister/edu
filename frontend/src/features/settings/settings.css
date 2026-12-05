@@ -1,0 +1,80 @@
+/* Settings pages follow the Poster settings layout: a label column of about 300px,
+   a field column of about 590px, bold section headings over a hairline and a pinned save bar.
+   The pages render inside .poster-workspace, so inputs, selects and buttons keep the 36px standard. */
+.settings-page { --settings-gutter: 20px; display: flex; flex-direction: column; min-height: 100%; color: rgb(var(--edu-text)); }
+.settings-page > fieldset { flex: 1; min-width: 0; padding-bottom: 24px; }
+.settings-readonly { margin-bottom: 12px; color: rgb(var(--edu-text-muted)); font-size: 14px; }
+.settings-section + .settings-section { margin-top: 28px; }
+.settings-section-title {
+  margin: 0 calc(-1 * var(--settings-gutter)) 8px; padding: 0 var(--settings-gutter) 12px;
+  border-bottom: 1px solid rgb(var(--edu-border));
+  color: rgb(var(--edu-text)); font-size: 18px; font-weight: 600; line-height: 26px;
+}
+.settings-section-intro { max-width: 903px; margin: 12px 0 4px; color: rgb(var(--edu-text-muted)); font-size: 14px; line-height: 20px; }
+.settings-row { display: grid; grid-template-columns: minmax(150px, 293px) minmax(0, 590px); column-gap: 20px; padding: 10px 0; align-items: start; }
+.settings-row-label { padding-top: 8px; color: rgb(var(--edu-text)); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.settings-row-label:empty { padding-top: 0; }
+.settings-row-control { min-width: 0; font-size: 14px; line-height: 20px; }
+.settings-row-control > .input,
+.settings-row-control > button.rounded-xl.border { width: 100%; }
+.settings-page--general .settings-section-title { color: rgb(var(--edu-heading)); font-weight: 700; }
+.settings-page--general .settings-row-control > input.input { max-width: 470px; min-height: 36px; height: 36px; }
+.settings-row--toggle .settings-row-control { padding-top: 6px; }
+.settings-hint { margin-top: 8px; color: rgb(var(--edu-text-muted)); font-size: 13px; line-height: 19px; }
+.settings-hint a, .settings-hint button, .settings-link { color: rgb(var(--edu-link)); }
+.settings-hint a:hover, .settings-hint button:hover, .settings-link:hover { text-decoration: underline; }
+.settings-hint[data-tone='warning'] { color: rgb(var(--edu-warning)); }
+.settings-hint[data-tone='danger'] { color: rgb(var(--edu-danger)); }
+.settings-hint[data-tone='success'] { color: rgb(var(--edu-success)); }
+.settings-checks { display: grid; gap: 14px; padding-top: 8px; }
+.settings-check { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 14px; line-height: 20px; }
+.settings-check > input { flex: none; width: 16px; height: 16px; margin-top: 2px; accent-color: rgb(var(--edu-primary)); }
+.settings-check-hint { display: block; margin-top: 3px; color: rgb(var(--edu-text-muted)); font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
+.settings-check:has(> input:disabled) { cursor: default; }
+.settings-source-editor input.input { min-height: 36px; height: 36px; }
+.settings-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.settings-code {
+  display: block; min-width: 0; padding: 8px 10px; border-radius: 8px; background: rgb(var(--edu-background));
+  color: rgb(var(--edu-text)); font-size: 13px; line-height: 20px; overflow-wrap: anywhere;
+}
+.settings-table-wrap { max-width: 903px; margin-top: 8px; overflow-x: auto; }
+.settings-table-wrap table { width: 100%; }
+.settings-table-wrap td input[type='checkbox'] { width: 18px; height: 18px; accent-color: rgb(var(--edu-primary)); }
+/* «Способы оплаты»: the QR code panel sits to the right of the methods table when there is room, below it otherwise. */
+.settings-payment { container-type: inline-size; }
+.settings-payment__grid { display: grid; gap: 16px 24px; max-width: 1191px; }
+.settings-qr-panel {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 8px; padding: 16px;
+  border: 1px solid rgb(var(--edu-border)); border-radius: 12px; background: rgb(var(--edu-card)); text-align: center;
+}
+.settings-qr-panel__title { color: rgb(var(--edu-text)); font-size: 14px; font-weight: 600; line-height: 20px; }
+/* The code itself, as the waiter's payment screen shows it (white, 5px corners), with no frame around it. */
+.settings-qr-panel__preview { display: flex; width: 144px; height: 144px; align-items: center; justify-content: center; }
+.settings-qr-panel__preview img { border-radius: 5px; background: #fff; }
+.settings-qr-panel__preview[data-empty='true'] { width: auto; height: auto; color: rgb(var(--edu-text-muted)); }
+.settings-qr-panel .settings-hint { margin-top: 0; }
+@container (min-width: 720px) {
+  .settings-payment__grid { grid-template-columns: minmax(0, 903px) 264px; align-items: start; }
+}
+@container (max-width: 719px) {
+  .settings-qr-panel { max-width: 590px; }
+}
+.settings-footer {
+  position: sticky; bottom: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  margin: 0 calc(-1 * var(--settings-gutter)); padding: 14px var(--settings-gutter) max(14px, env(safe-area-inset-bottom));
+  border-top: 1px solid rgb(var(--edu-border)); background: rgb(var(--edu-card));
+}
+.settings-footer .btn-primary { min-width: 120px; }
+.settings-footer-status { color: rgb(var(--edu-text-muted)); font-size: 13px; }
+.settings-footer-status[data-dirty='true'] { color: rgb(var(--edu-warning)); }
+@media (max-width: 767px) {
+  .settings-row { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+  .settings-row-label { padding-top: 0; color: rgb(var(--edu-text-secondary)); font-weight: 500; }
+  .settings-row--toggle { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .settings-row--toggle .settings-row-label { color: rgb(var(--edu-text)); font-weight: 400; }
+  .settings-row--toggle .settings-row-control { display: contents; }
+  .settings-row--toggle .settings-row-control > .settings-hint { grid-column: 1 / -1; margin-top: 0; }
+}
+@media (max-width: 639px) {
+  .settings-page { --settings-gutter: 12px; }
+}

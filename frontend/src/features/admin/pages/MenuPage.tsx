@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
 import { Navigate, useLocation } from 'react-router-dom';
@@ -7,6 +7,8 @@ import { captureDeletionEffect } from '../components/deletion-effect';
 import { Select } from '@/components/Select';
 import { Spinner } from '@/components/Spinner';
 import { WorkspacePending } from '../components/WorkspacePending';
+import './menu-category-directory.css';
+import { DocumentField } from './warehouse/WarehouseUi';
 import { ColumnButton } from '../components/ColumnControl';
 import { minDishUnitPrice, taxRateLabel, variantNamesLine } from '@/lib/format';
 import { resolveApiImage } from '@/lib/image';
@@ -25,7 +27,9 @@ import {
   type PreparationStation,
 } from '@/features/kitchen/stations';
 import { IconEdit, IconEllipsis, IconPrinter, IconTrash, IconPlus } from '../components/icons';
-import type { MenuView } from './warehouse/navigation';
+import { ToolButton } from '@/features/admin/components/ToolButton';
+import type { MenuWorkspaceView as MenuView } from './warehouse/navigation';
+import { StationsPage } from './StationsPage';
 import { MenuStockCatalogue } from './warehouse/MenuStockCatalogue';
 import { DishComposition } from './warehouse/CatalogueDetails';
 import { balanceMoney, balanceQuantity } from './warehouse/balance-format';
@@ -34,7 +38,7 @@ import { EditorPage } from './warehouse/EditorPage';
 import { useEditorRoute, usePageFilters } from './warehouse/workspace-route';
 import { WarehouseMultiFilter, warehouseMultiFilterValues } from './warehouse/WarehouseMultiFilter';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './warehouse/WarehouseColumnSettings';
-import { filterMenuGoods, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, menuListFilters,
+import { filterMenuGoods, isGoodsCostColumn, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, menuListFilters,
   useMenuGoodsColumns, type MenuGoodsColumn } from './MenuGoodsControls';
 import { MenuEntryPage } from './MenuEntryPage';
 import { MenuImportButton } from './MenuImportButton';
@@ -43,6 +47,7 @@ import { menuCategoryOptions } from '@/lib/menu-category-scope';
 import { InlineMenuPrice } from './InlineMenuPrice';
 import { RecipeExportButton } from './warehouse/RecipeExportButton';
 import { costPercent, menuOutputLabel, useMenuCosts, type MenuCostRow } from './menu-cost-api';
+import { PartialCostMark, partialCostHint } from './warehouse/PartialCost';
 import { dishTaxInput, dishTaxValue, effectiveMenuTaxId, MenuTaxSelect } from '../../settings/MenuTaxSelect';
 import { useMenuTaxOptions } from '../../settings/taxes-api';
 import {
@@ -60,19 +65,44 @@ import {
   type AdminCategory,
 } from '../api';
 
+const MenuFoodCostPage = lazy(() => import('./MenuFoodCostPage').then(({ MenuFoodCostPage }) => ({ default: MenuFoodCostPage })));
+
+function FoodCostWorkspace() {
+  const { can, canSection } = usePermissions();
+  const { editor, openEditor } = useEditorRoute();
+  if (!canSection('warehouse') || !can('actions.warehouseCosts'))
+    return <p className="card p-8 text-center text-text-muted">Нет доступа к себестоимости.</p>;
+  if (editor) return <MenuDishList view={editor.action === 'goods' ? 'goods' : 'recipes'} />;
+  return <Suspense fallback={<WorkspacePending />}>
+    <MenuFoodCostPage onOpen={(row) => openEditor({ type: row.isSet ? 'set' : 'entry',
+      id: row.dishId, itemId: row.variantId ?? undefined, action: row.catalogKind === 'goods' ? 'goods' : 'recipe' })} />
+  </Suspense>;
+}
+
 export function MenuPage({ view }: { view: Exclude<MenuView, 'categories'> }) {
+  if (view === 'foodCost') return <FoodCostWorkspace />;
   if (view === 'ingredients' || view === 'preparations')
     return <MenuStockCatalogue key={view} view={view} />;
+  if (view === 'stations') return <StationsPage />;
   return <MenuDishList key={view} view={view} />;
 }
 const recipePageSize = 24;
 const recipeColumnLabels = {
   name: 'Название', category: 'Категория', tax: 'Налог', output: 'Выход',
-  foodCost: 'Себестоимость', price: 'Цена', markupPercent: 'Наценка', foodCostPercent: 'Фудкост',
+  foodCostExcludingVat: 'Себестоимость без НДС', foodCost: 'Учётная себестоимость', price: 'Цена', markupPercent: 'Наценка', foodCostPercent: 'Фудкост',
 };
 type RecipeColumn = keyof typeof recipeColumnLabels;
 const recipeColumnOrder = Object.keys(recipeColumnLabels) as RecipeColumn[];
-const recipeCostColumns = new Set<RecipeColumn>(['foodCost', 'markupPercent', 'foodCostPercent']);
+const recipeCostColumns = new Set<RecipeColumn>(['foodCostExcludingVat', 'foodCost', 'markupPercent', 'foodCostPercent']);
+/** Shown until the user picks columns: the same set as Poster (tax and food cost % stay available in «Столбцы»). */
+const recipePosterColumns = new Set<RecipeColumn>(['name', 'category', 'output', 'foodCostExcludingVat', 'price', 'markupPercent']);
+
+/** Poster-like tile for an entry without a photo: initials of the first words, or the first two letters. */
+export function nameInitials(name: string) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? words.slice(0, 3).map((word) => word[0]).join('') : (words[0] ?? '').slice(0, 2);
+  return letters.toLocaleUpperCase('ru-RU');
+}
 
 function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const t = useT();
@@ -82,6 +112,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const { category: categoryId, search, availability, station: stationId, nameSort } = filters;
   const taxSort = filters.taxSort === 'asc' || filters.taxSort === 'desc' ? filters.taxSort : '';
   const [compositionId, setCompositionId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<AdminDish | null>(null);
   const [recipeColumnsOpen, setRecipeColumnsOpen] = useState<HTMLButtonElement | null>(null);
   const [recipeColumnPreference, saveRecipeColumnPreference] = useColumnPreference('menu-recipes');
   const location = useLocation();
@@ -97,20 +128,23 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const menuTaxName = (item: AdminDish) => taxNames.get(effectiveMenuTaxId(item) ?? '') ?? '';
   const taxCell = (item: AdminDish) => menuTaxName(item) || '—';
   const dishesQ = useAdminDishes('', search, !isGoods);
-  const goodsQ = useAdminGoods(isGoods);
+  const { can } = usePermissions();
+  const canReadCosts = can('sections.warehouse') && can('actions.warehouseCosts');
+  const goodsColumns = useMenuGoodsColumns(isGoods, canReadCosts);
+  const { columns } = goodsColumns;
+  const goodsQ = useAdminGoods(isGoods, canReadCosts && columns.some(isGoodsCostColumn));
   const listQ = isGoods ? goodsQ : dishesQ;
-  const { columns, saveColumns } = useMenuGoodsColumns(isGoods);
   const dataColumns = columns.filter((column): column is MenuGoodsColumn => column !== 'name');
   const { remove, update } = useDishMutations();
   const queryClient = useQueryClient();
   const push = useNotifications((state) => state.push);
-  const { can } = usePermissions();
   const editable = can('actions.editMenu');
   const canExportRecipes = !isGoods && can('sections.warehouse') && can('actions.exportReports');
-  const showRecipeCosts = !isGoods && can('sections.warehouse') && can('actions.warehouseCosts');
+  const showRecipeCosts = !isGoods && canReadCosts;
   const recipeDefaults = recipeColumnOrder.filter((column) =>
     (column !== 'tax' || displayTax) && (showRecipeCosts || !recipeCostColumns.has(column)));
-  const recipeColumns = visibleWarehouseColumns(recipeColumnPreference, recipeDefaults);
+  const recipeReset = recipeDefaults.filter((column) => recipePosterColumns.has(column));
+  const recipeColumns = visibleWarehouseColumns(recipeColumnPreference, recipeReset, recipeDefaults);
   const recipeDataColumns = recipeColumns.slice(1);
   const filtered = Object.entries(filters).some(([key, value]) => !['nameSort', 'taxSort', 'recipePage'].includes(key) && value);
   function clearFilters() {
@@ -161,6 +195,16 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const goodsCell = (dish: AdminGood, column: MenuGoodsColumn, interactive = true) => {
     switch (column) {
       case 'category': return categoryLabels.get(dish.categoryId) ?? dish.category.name;
+      case 'foodCost':
+      case 'markupPercent': {
+        const values = dish.goodsCosts ?? [];
+        const format = column === 'foodCost' ? balanceMoney : costPercent;
+        const first = values[0]?.[column];
+        const label = values.every((row) => row[column] === first) ? first == null ? '—' : format(first)
+          : values.map((row) => `${row.variantName} — ${row[column] == null ? '—' : format(row[column])}`).join('\n');
+        return interactive && column === 'foodCost' && values.some((row) => row.foodCost === 0 && !row.costKnown)
+          ? <span className="cursor-help" data-tooltip="Нет данных о закупочной себестоимости">{label}</span> : label;
+      }
       case 'price': {
         const label = `${dish.variants.length ? 'от ' : ''}${balanceMoney(dish.goodsPrice)}`;
         return interactive ? priceCell(dish, label) : label;
@@ -182,7 +226,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
         const label = dish.variants.length ? `от ${balanceMoney(minDishUnitPrice(dish))}` : balanceMoney(Number(dish.price));
         return interactive ? priceCell(dish, label) : label;
       }
-      case 'foodCost': return recipeMetric(costs, column, balanceMoney);
+      case 'foodCost': return recipeCost(costs, interactive);
+      case 'foodCostExcludingVat': return recipeMetric(costs, column, balanceMoney);
       case 'markupPercent':
       case 'foodCostPercent': return recipeMetric(costs, column, costPercent);
     }
@@ -199,7 +244,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     if (!printed) push({ message: 'Разрешите всплывающие окна для печати.', at: new Date().toISOString() });
   }
   async function onDelete(dish: AdminDish) {
-    if (remove.isPending || !confirm(`Удалить «${dish.name}» из меню?`)) return;
+    if (remove.isPending) return;
+    setPendingDelete(null);
     const playEffect = captureDeletionEffect(`menu-entry-${dish.id}`);
     try {
       await remove.mutateAsync(dish.id);
@@ -255,15 +301,13 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
       {!editor && (
         <WorkspaceHeaderActions>
           <div className="catalogue-header-actions">
-            {isGoods && <MenuGoodsActions filters={filters} columns={columns} saveColumns={saveColumns}
+            {isGoods && <MenuGoodsActions filters={filters} {...goodsColumns}
               ready={goodsQ.isSuccess} canExport={can('actions.exportReports')} />}
             {!isGoods && <ColumnButton expanded={!!recipeColumnsOpen} onClick={(event) => setRecipeColumnsOpen(recipeColumnsOpen ? null : event.currentTarget)} />}
             {canExportRecipes && <RecipeExportButton kind="recipes" ids={rows.map(({ id }) => id)} pending={!dishesQ.isSuccess} />}
             {editable && <MenuImportButton kind={isGoods ? 'goods' : 'recipe'} />}
-            <button type="button" className="workspace-tool" title="Печать" onClick={printList}
-              disabled={!listQ.isSuccess || !visibleRows.length || showRecipeCosts && costQuery.isPending}>
-              <IconPrinter aria-hidden="true" /><span className="catalogue-action-label">Печать</span>
-            </button>
+            <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={printList}
+              disabled={!listQ.isSuccess || !visibleRows.length || showRecipeCosts && costQuery.isPending} />
             {!isGoods && editable && <button type="button" className="workspace-tool" title="Корзина"
               onClick={() => openEditor({ type: 'recipeTrash' })}><IconTrash aria-hidden="true" /><span className="catalogue-action-label">Корзина</span></button>}
             {!isGoods && editable && (
@@ -281,9 +325,10 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
         </WorkspaceHeaderActions>
       )}
       {!isGoods && recipeColumnsOpen && <WarehouseColumnSettings anchor={recipeColumnsOpen} columns={recipeColumns} defaults={recipeDefaults}
+        resetColumns={recipeReset}
         label={(column) => recipeColumnLabels[column]} onClose={() => setRecipeColumnsOpen(null)}
         onChange={(selected, reset) => {
-          saveRecipeColumnPreference(reset && selected.join(',') === recipeDefaults.join(',') ? '' : selected.join(','));
+          saveRecipeColumnPreference(reset && selected.join(',') === recipeReset.join(',') ? '' : selected.join(','));
         }} />}
       {categoriesQ.isError && (
         <ListLoadError
@@ -315,7 +360,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                   </button>
                 </th>
                 {isGoods ? dataColumns.map((column) => <th key={column} scope="col" aria-sort={column === 'tax' ? taxAriaSort : undefined}
-                  className={`px-4 py-3 font-normal ${column === 'price' ? 'text-right' : ''}`}>{column === 'tax' ? taxHeader : menuGoodsColumns[column]}</th>)
+                  className={`px-4 py-3 font-normal ${column === 'price' || isGoodsCostColumn(column) ? 'text-right' : ''}`}>{column === 'tax' ? taxHeader : menuGoodsColumns[column]}</th>)
                   : recipeDataColumns.map((column) => <th key={column} scope="col" aria-sort={column === 'tax' ? taxAriaSort : undefined}
                     className={`px-4 py-3 font-normal ${column === 'category' || column === 'tax' ? '' : 'text-right'}`}>
                     {column === 'tax' ? taxHeader : recipeColumnLabels[column]}
@@ -337,14 +382,13 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                         openEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id })
                       }
                     >
-                      <span className="h-9 w-12 shrink-0">
-                        {dish.imageUrl && (
+                      <span className="menu-entry-thumb" aria-hidden="true">
+                        {dish.imageUrl ? (
                           <img
                             src={resolveApiImage(dish.imageUrl) ?? undefined}
                             alt=""
-                            className="h-9 w-12 rounded-sm object-cover"
                           />
-                        )}
+                        ) : nameInitials(dish.name)}
                       </span>
                       <span>
                         <span className="font-medium text-text-primary">{dish.name}</span>
@@ -359,7 +403,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                     </button>
                   </td>
                   {isGoods ? dataColumns.map((column) => <td key={column}
-                    className={`px-4 py-3 ${column === 'price' ? 'whitespace-nowrap text-right tabular-nums text-text-primary' : 'text-text-secondary'}`}>
+                    className={`px-4 py-3 ${isGoodsCostColumn(column) ? 'whitespace-pre-line text-right tabular-nums' : column === 'price' ? 'whitespace-nowrap text-right tabular-nums text-text-primary' : 'text-text-secondary'}`}>
                     {goodsCell(dish as AdminGood, column)}
                   </td>) : recipeDataColumns.map((column) => <td key={column}
                     className={`px-4 py-3 ${column === 'category' || column === 'tax' ? 'text-text-secondary' : 'whitespace-nowrap text-right tabular-nums text-text-primary'}`}>
@@ -380,21 +424,20 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                       )}
                       <button
                         type="button"
-                        className={editable ? 'row-action-icon' : 'text-xs text-primary hover:underline'}
-                        title={editable ? t('Редактировать') : undefined}
+                        className="text-xs text-primary hover:underline"
                         aria-label={editable ? `${t('Редактировать')}: ${dish.name}` : undefined}
                         onClick={() =>
                           openEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id })
                         }
                       >
-                        {editable ? <IconEdit className="h-4 w-4" /> : 'Открыть'}
+                        {editable ? 'Ред.' : 'Открыть'}
                       </button>
                       {editable && (
                         <MenuActions
                           ariaLabel={`Действия: ${dish.name}`}
                           disabled={remove.isPending}
                           onChange={(action) => {
-                            if (action === 'delete') void onDelete(dish);
+                            if (action === 'delete') setPendingDelete(dish);
                             if (action === 'copy') openEditor({ type: 'entry', id: dish.id, action: 'copy' });
                           }}
                           options={[
@@ -447,6 +490,24 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
             </div>
           )}
         </div>
+      )}
+      {editable && pendingDelete && (
+        <Modal open title={isGoods ? 'Удалить товар' : 'Удалить позицию'} onClose={() => setPendingDelete(null)} footer={
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" autoFocus className="btn-secondary btn-lg" onClick={() => setPendingDelete(null)}>Отмена</button>
+            <button type="button" className="btn-danger btn-lg font-semibold" disabled={remove.isPending}
+              onClick={() => void onDelete(pendingDelete)}>Удалить</button>
+          </div>
+        }>
+          <div className="space-y-2 text-sm">
+            <p className="text-text-primary">Удалить «{pendingDelete.name}» из меню?</p>
+            <p className="text-text-muted">
+              {!isGoods && !pendingDelete.isSet
+                ? 'Техкарта переместится в корзину, её можно будет восстановить.'
+                : 'Позиция исчезнет из меню. История заказов сохранится.'}
+            </p>
+          </div>
+        </Modal>
       )}
     </div>
   );
@@ -504,25 +565,40 @@ function RecipeTrashPage({ onClose }: { onClose: () => void }) {
   </EditorPage>;
 }
 
-function recipeMetric(rows: MenuCostRow[] | undefined, metric: 'foodCost' | 'markupPercent' | 'foodCostPercent',
+function recipeMetric(rows: MenuCostRow[] | undefined, metric: 'foodCost' | 'foodCostExcludingVat' | 'markupPercent' | 'foodCostPercent',
   format: (value: number) => string) {
   if (!rows?.length) return '—';
+  if (metric === 'foodCostExcludingVat' && rows.some((row) => row.accountingConfigured && row.foodCostExcludingVat === null)) return 'Требует сверки';
   const values = rows.flatMap((row) => row[metric] == null ? [] : [row[metric]]);
   if (!values.length) return '—';
   if (values.length !== rows.length) return 'По вариантам';
   const min = Math.min(...values), max = Math.max(...values);
   return min === max ? format(min) : `${format(min)} – ${format(max)}`;
 }
+/** Like Poster, a card with unpriced items still shows the priced part — marked * with what it leaves out. */
+function recipeCost(rows: MenuCostRow[] | undefined, interactive: boolean) {
+  if (!rows?.length) return '—';
+  const values = rows.flatMap((row) => { const value = row.foodCost ?? row.partialFoodCost; return value == null ? [] : [value]; });
+  if (!values.length) return '—';
+  if (values.length !== rows.length) return 'По вариантам';
+  const min = Math.min(...values), max = Math.max(...values);
+  const label = min === max ? balanceMoney(min) : `${balanceMoney(min)} – ${balanceMoney(max)}`;
+  const partial = rows.filter((row) => row.foodCost == null);
+  if (!partial.length) return label;
+  if (!interactive) return label + '*';
+  return <PartialCostMark hint={partialCostHint([...new Set(partial.flatMap((row) => row.missingCosts))])}>{label}</PartialCostMark>;
+}
 function dishOutput(dish: AdminDish, costs?: MenuCostRow[]) {
   if (costs?.length) {
-    const outputs = costs.flatMap(({ output }) => output ? [output] : []);
+    const approximate = costs.some(({ output, approximateOutput }) => !output && approximateOutput);
+    const outputs = costs.flatMap(({ output, approximateOutput }) => { const value = output ?? approximateOutput; return value ? [value] : []; });
     if (!outputs.length) return '—';
     const units = new Set(outputs.map(({ unit }) => normalizeUnitLabel(unit)));
     if (units.size > 1 || outputs.length !== costs.length) return 'По вариантам';
     const amounts = outputs.map(({ amount }) => amount);
     const min = Math.min(...amounts);
     const max = Math.max(...amounts);
-    return min === max ? menuOutputLabel(outputs[0])
+    return min === max ? menuOutputLabel(outputs[0], approximate)
       : `${balanceQuantity(min, normalizeUnitLabel(outputs[0].unit), undefined, false)} – ${menuOutputLabel({ amount: max, unit: outputs[0].unit })}`;
   }
   if (dish.variants.length) return 'По вариантам';
@@ -591,6 +667,11 @@ function ExistingSetPage({
     );
   return <SetModal key={id} set={set} stations={stations} onClose={onClose} />;
 }
+const categoryColumnLabels = { name: 'Название', station: 'Станция', count: 'Позиций меню' };
+type CategoryColumn = keyof typeof categoryColumnLabels;
+const categoryColumns: CategoryColumn[] = ['name', 'station', 'count'];
+const initialCategoryColumns: CategoryColumn[] = ['name'];
+
 export function MenuCategoriesPage({ search, clearSearch }: { search: string; clearSearch: () => void }) {
   const categoriesQ = useAdminCategories();
   const stations = usePreparationStations().data ?? [];
@@ -601,6 +682,9 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
   const { reorder, update } = useCategoryMutations();
   const push = useNotifications((state) => state.push);
   const [deleteTarget, setDeleteTarget] = useState<AdminCategory | null>(null);
+  const [preference, setPreference] = useColumnPreference('menu-product-categories');
+  const [columnAnchor, setColumnAnchor] = useState<HTMLButtonElement | null>(null);
+  const visible = visibleWarehouseColumns(preference, initialCategoryColumns, categoryColumns);
   const sorted = (categoriesQ.data ?? []).filter((category) => !category.id.startsWith('menu-root:')).sort((a, b) => a.sortOrder - b.sortOrder);
   const categoryPaths = new Map(menuCategoryOptions(sorted).map(({ value, label }) => [value, label]));
   const rows = sorted.filter((category) =>
@@ -630,12 +714,21 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
       <p role="alert" className="text-text-secondary">У вас нет доступа к восстановлению категорий.</p>
     </EditorPage>;
   }
+  if (creatingCategory) return <MenuCategoryForm key="new" stations={stations} onClose={closeEditor} />;
+  if (editingCategory) {
+    if (categoryIndex >= 0) return <MenuCategoryForm key={editor.id} category={sorted[categoryIndex]} position={categoryIndex + 1}
+      categoryCount={sorted.length} stations={stations} onClose={closeEditor} />;
+    return <EditorPage title="Категория" onClose={closeEditor}>{categoriesQ.isPending ? <Spinner /> : categoriesQ.isError
+      ? <ListLoadError error={categoriesQ.error} onRetry={() => void categoriesQ.refetch()} pending={categoriesQ.isFetching} />
+      : <p className="text-sm text-text-secondary">Категория недоступна.</p>}</EditorPage>;
+  }
   return (
     <div className="min-w-0">
       <WorkspaceHeaderCount count={categoriesQ.isSuccess ? rows.length : undefined} />
-      {editable && !editor && <WorkspaceHeaderActions>
+      {!editor && <WorkspaceHeaderActions>
         <div className="catalogue-header-actions">
-          <button type="button" className="workspace-tool" title="Корзина категорий"
+          <ColumnButton expanded={!!columnAnchor} onClick={(event) => setColumnAnchor(columnAnchor ? null : event.currentTarget)} />
+          {editable && <><button type="button" className="workspace-tool" title="Корзина категорий"
             onClick={() => openEditor({ type: 'categoryTrash' })}>
             <IconTrash aria-hidden="true" /><span className="catalogue-action-label">Корзина</span>
           </button>
@@ -645,9 +738,11 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
             onClick={() => openEditor({ type: 'category' })}
           >
             Добавить
-          </button>
+          </button></>}
         </div>
       </WorkspaceHeaderActions>}
+      {columnAnchor && <WarehouseColumnSettings anchor={columnAnchor} columns={visible} defaults={categoryColumns} resetColumns={initialCategoryColumns}
+        label={(key) => categoryColumnLabels[key]} onClose={() => setColumnAnchor(null)} onChange={(values, reset) => setPreference(reset ? '' : values.join(','))} />}
       {categoriesQ.isPending ? (
         <WorkspacePending />
       ) : categoriesQ.isError ? (
@@ -658,12 +753,11 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
         />
       ) : (
         <div className="min-w-0 overflow-x-auto">
-          <table className="poster-table poster-directory-table w-full min-w-[480px]">
+          <table className="poster-table poster-directory-table poster-catalogue-table poster-menu-categories w-full min-w-[480px]">
             <thead>
               <tr>
                 <th scope="col">Название</th>
-                <th scope="col">Станция</th>
-                <th scope="col" className="text-right">Позиций меню</th>
+                {visible.slice(1).map((key) => <th key={key} scope="col" className={key === 'count' ? 'text-right' : undefined}>{categoryColumnLabels[key]}</th>)}
                 <th>
                   <span className="sr-only">Действия</span>
                 </th>
@@ -678,15 +772,15 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
                       className="inline-flex items-center gap-2 text-left text-primary"
                       onClick={() => openEditor({ type: 'category', id: category.id })}
                     >
-                      {category.imageUrl && <img src={resolveApiImage(category.imageUrl) ?? undefined} loading="lazy" alt="" className="h-8 w-10 rounded object-cover" />}
+                      {category.imageUrl ? <img src={resolveApiImage(category.imageUrl) ?? undefined} loading="lazy" alt="" className="h-8 w-10 rounded object-cover" />
+                        : category.coverColor && <span className="h-8 w-10 rounded" aria-hidden="true" style={{ backgroundColor: category.coverColor }} />}
                       {categoryPaths.get(category.id) ?? category.name}
                       {!category.isActive && <span className="text-xs text-text-muted">Скрыта</span>}
                     </button>
                   </td>
-                  <td className="text-text-secondary">
+                  {visible.slice(1).map((key) => key === 'station' ? <td key={key} className="text-text-secondary">
                     {stationNames.get(category.prepStation) ?? category.prepStation}
-                  </td>
-                  <td className="text-right tabular-nums">{category._count.dishes}</td>
+                  </td> : <td key={key} className="text-right tabular-nums">{category._count.dishes}</td>)}
                   <td className="w-px text-right">
                     <div className="poster-row-actions">
                       {editable && <button type="button" title="Изменить" aria-label={`Изменить категорию ${category.name}`}
@@ -746,17 +840,6 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
           )}
         </div>
       )}
-      {creatingCategory && <MenuCategoryForm key="new" stations={stations} onClose={closeEditor} />}
-      {editingCategory && (categoryIndex >= 0 ? (
-        <MenuCategoryForm key={editor.id} category={sorted[categoryIndex]} position={categoryIndex + 1}
-          categoryCount={sorted.length} stations={stations} onClose={closeEditor} />
-      ) : (
-        <Modal open title="Категория" onClose={closeEditor}>
-          {categoriesQ.isPending ? <Spinner /> : categoriesQ.isError ? (
-            <ListLoadError error={categoriesQ.error} onRetry={() => void categoriesQ.refetch()} pending={categoriesQ.isFetching} />
-          ) : <p className="text-sm text-text-secondary">Категория недоступна.</p>}
-        </Modal>
-      ))}
       {deleteTarget && (
         <DeleteCategorySheet
           category={deleteTarget}
@@ -819,6 +902,7 @@ function MenuCategoryForm({
   const editable = can('actions.editMenu');
   const [name, setName] = useState(category?.name ?? '');
   const draft = useMenuCategoryDraft(category);
+  const [color, setColor] = useState(category?.coverColor ?? '#a1a1a1');
   const [selectedStation, setSelectedStation] = useState(category?.prepStation);
   const prepStation = selectedStation ?? stations.find((station) => station.isActive)?.id ?? 'none';
   const [initialPosition] = useState(position);
@@ -831,7 +915,7 @@ function MenuCategoryForm({
     event.preventDefault();
     if (!editable || pending) return;
     if (!name.trim()) {
-      setError('Укажите название категории.');
+      setError('Поле «Название» обязательно для заполнения.');
       return;
     }
     const nextPosition = Number(newPosition);
@@ -841,7 +925,7 @@ function MenuCategoryForm({
     }
     setError('');
     try {
-      const body = { name: name.trim(), prepStation, ...draft.input() };
+      const body = { name: name.trim(), prepStation, ...draft.input(), ...(color !== (category?.coverColor ?? '#a1a1a1') ? { coverColor: color } : {}) };
       if (category) await update.mutateAsync({
         id: category.id, ...body, ...(nextPosition !== initialPosition ? { position: nextPosition } : {}),
       });
@@ -853,31 +937,32 @@ function MenuCategoryForm({
     }
   }
   const fields = (
-    <form id={formId} onSubmit={save}>
+    <form id={formId} noValidate onSubmit={save} className="poster-form poster-form--directory menu-category-form">
       <fieldset disabled={!editable || pending} className="min-w-0 space-y-4">
-        <CategoryModalField label="Название">
-          <input aria-label="Название категории" className="input" value={name} maxLength={60}
-            onChange={(event) => setName(event.target.value)} required autoFocus={editable} />
-        </CategoryModalField>
-        <CategoryModalField label="Станция">
+        <DocumentField label="Название">
+          <input aria-label="Название категории" className="input w-full" aria-invalid={!!error && (!name.trim() || /назван/i.test(error))} aria-describedby={error ? formId + "-error" : undefined} placeholder="Например, «Холодные напитки» или «Салаты»" value={name} maxLength={60}
+            onChange={(event) => { setName(event.target.value); setError(''); }} required autoFocus={editable} />
+        </DocumentField>
+        <MenuCategoryFields directory name={name} color={color} onColorChange={setColor} editingId={category?.id} draft={draft} disabled={!editable || pending}>
+        <DocumentField label="Станция">
           <Select ariaLabel="Станция категории" className="h-11 w-full" value={prepStation}
             onChange={setSelectedStation} options={routingOptions(stations, prepStation)} disabled={!editable || pending} />
-        </CategoryModalField>
-        <MenuCategoryFields editingId={category?.id} draft={draft} disabled={!editable || pending} />
-        {category && <CategoryModalField label="Позиция в списке">
+        </DocumentField>
+        {category && <DocumentField label="Позиция в списке">
           <div className="flex items-center gap-3">
             <input aria-label="Позиция в списке" className="input max-w-24" type="number" inputMode="numeric"
               min={1} max={categoryCount} step={1} required value={newPosition}
               onChange={(event) => setNewPosition(event.target.value)} />
             <span className="text-text-muted">из {categoryCount}</span>
           </div>
-        </CategoryModalField>}
+        </DocumentField>}
+        </MenuCategoryFields>
       </fieldset>
-      {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
+      {error && <p id={formId + "-error"} role="alert" className="mt-3 text-sm text-danger">{error}</p>}
     </form>
   );
   const footer = (
-    <div className="flex justify-end gap-2">
+    <div className="menu-category-actions">
       <button type="button" className="btn-secondary btn-md" onClick={close} disabled={pending}>
         {editable ? 'Отмена' : 'Закрыть'}
       </button>
@@ -887,14 +972,7 @@ function MenuCategoryForm({
     </div>
   );
   const title = category ? (editable ? 'Редактирование категории' : 'Категория') : 'Добавление категории';
-  return <Modal open title={title} onClose={close} footer={footer}>{fields}</Modal>;
-}
-
-function CategoryModalField({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="grid gap-1.5 text-sm text-text-secondary">
-    <span>{label}</span>
-    {children}
-  </div>;
+  return <EditorPage title={title} onClose={close} footer={footer}>{fields}</EditorPage>;
 }
 
 function DeleteCategorySheet({

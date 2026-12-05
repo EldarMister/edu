@@ -175,6 +175,7 @@ export function SlidingTabs<T extends string>({
     selection.current = activeIndex;
     drag.current = undefined;
     measure();
+    if (changed) revealActive(root.current, activeIndex, reduce.current);
     if (!changed || !iconMotion || reduce.current) return;
     const icon = root.current?.querySelector('[aria-current="page"] [data-slide-icon] svg');
     const animation = icon?.animate?.(moves[iconMotion], { duration: 570, easing: 'cubic-bezier(.26,.75,.32,1)' });
@@ -259,4 +260,23 @@ export function SlidingTabs<T extends string>({
       })}
     </nav>
   );
+}
+
+/**
+ * A tab chosen elsewhere (a swipe across the content) may sit outside a long, sideways scrolling row: scroll the
+ * row just enough to show it, once per change, so a row scrolled by hand is not pulled back on every layout.
+ */
+function revealActive(row: HTMLElement | null, index: number, instant: boolean) {
+  const tab = row?.querySelectorAll<HTMLElement>(':scope > [data-slide-tab]')[index];
+  let scroller = row?.parentElement ?? null;
+  while (scroller && !(scroller.scrollWidth > scroller.clientWidth && /auto|scroll/.test(getComputedStyle(scroller).overflowX))) {
+    scroller = scroller.parentElement;
+  }
+  if (!tab || !scroller) return;
+  const view = scroller.getBoundingClientRect();
+  const box = tab.getBoundingClientRect();
+  const margin = 16;
+  const shift = box.left - margin < view.left ? box.left - margin - view.left
+    : box.right + margin > view.right ? box.right + margin - view.right : 0;
+  if (shift) scroller.scrollBy({ left: shift, behavior: instant ? 'auto' : 'smooth' });
 }

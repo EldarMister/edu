@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import type { TouchEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/store/auth';
@@ -37,7 +37,7 @@ import { STATISTICS_LABELS, STATISTICS_NAV, statisticsGroup, statisticsView, typ
 import { OrdersPage } from './pages/OrdersPage';
 import { TablesPage } from './pages/TablesPage';
 import { MenuPage } from './pages/MenuPage';
-import { MenuCategoryWorkspace } from './pages/MenuCategoryWorkspace';
+import { ingredientCategoriesNav, MenuCategoryWorkspace, productCategoriesNav, selectedCategoryNav } from './pages/MenuCategoryWorkspace';
 import { StaffPage } from './pages/StaffPage';
 import { WorkShiftsPage } from './pages/WorkShiftsPage';
 import { WorkspaceLinks } from '@/components/WorkspaceLinks';
@@ -48,15 +48,18 @@ import { FINANCE_NAV, PERSONNEL_NAV } from './pages/finance/navigation';
 import { AuditPage } from './pages/AuditPage';
 import { ReceiptPrintsPage } from './pages/ReceiptPrintsPage';
 import { WarehouseSection } from './pages/warehouse/WarehouseSection';
-import { WAREHOUSE_NAV, MENU_NAV, warehouseViewAllowed, warehouseViewInUse, type WarehouseView, type MenuView } from './pages/warehouse/navigation';
+import { SlidingTabs } from '@/components/SlidingTabs';
+import { WAREHOUSE_NAV, MENU_NAV, WORKSHOP_NAV_ITEM, warehouseViewAllowed, warehouseViewInUse, type WarehouseView, type MenuWorkspaceView } from './pages/warehouse/navigation';
 import { useWarehousePolicy } from './pages/warehouse/settings-api';
 import { useWarehouseLocations } from './pages/warehouse/api';
 import { useWorkspaceScroll } from './pages/warehouse/workspace-route';
 import { StationsPage } from './pages/StationsPage';
 import { WorkspaceHeaderProvider, WorkspaceTitleSlot, WorkspaceActionsSlot } from './pages/WorkspaceHeader';
-import { SettingsPage } from '../settings/SettingsPage';
+import { GeneralSettingsPage } from '../settings/GeneralSettingsPage';
+import { PaymentSettingsPage } from '../settings/PaymentSettingsPage';
+import { DeliverySettingsPage, OrderSettingsPage } from '../settings/OrderSettingsPage';
 import { ReceiptSettingsPage } from '../settings/ReceiptSettingsPage';
-import { FiscalSettingsPage } from '../settings/FiscalSettingsPage';
+import { WarehouseSettingsPage } from './pages/warehouse/WarehouseSettingsPanels';
 import { TaxesPage, TaxReportPage } from '../settings/TaxPages';
 import { taxReportKey } from '../settings/taxes-api';
 import './pages/warehouse/poster-workspace.css';
@@ -131,11 +134,15 @@ function receiptRequestVoice(request: ReceiptPrintRequest): string {
     `${delivery ? '' : 'Официант '}${request.waiterName} отправил заявку на печать ${documentName}. ${place}.`
   );
 }
-const SETTINGS_NAV = [
-  { key: 'general', label: 'Общие' },
-  { key: 'receipt', label: 'Чек' },
-  { key: 'fiscal', label: 'ККМ' },
+// Settings follow the Poster sections; title is the page heading when it differs from the menu label.
+const SETTINGS_NAV: { key: string; label: string; title?: string }[] = [
+  { key: 'general', label: 'Общие', title: 'Настройки компании' },
+  { key: 'payments', label: 'Оплата и касса' },
+  { key: 'orders', label: 'Заказы' },
+  { key: 'receipt', label: 'Чек и ККМ' },
+  { key: 'delivery', label: 'Доставка' },
   { key: 'taxes', label: 'Налоги' },
+  { key: 'warehouse', label: 'Склад', title: 'Складской учёт' },
 ];
 
 type Section =
@@ -220,7 +227,8 @@ export function AdminApp() {
   const [route, setRoute] = useSearchParams();
   const profileOpen = route.get('section') === 'profile';
   useWorkspaceScroll();
-  const legacyStations = route.get('section') === 'menu' && route.get('view') === 'stations';
+  const legacyStations = route.get('section') === 'menu' && route.get('view') === 'stations'
+    && !canSection('menu') && canSection('staff');
   const legacyReceipts = route.get('section') === 'receipts';
   const section = (legacyReceipts ? 'requests' : legacyStations ? 'staff' : route.get('section') || (isOwner ? 'stats' : 'orders')) as Section;
   const requestedView = legacyReceipts ? 'receipts' : route.get('view');
@@ -260,13 +268,19 @@ export function AdminApp() {
   const statsGroup = statisticsGroup(statsView);
   const warehouseView = (WAREHOUSE_NAV.some((item) => item.key === route.get('view')) ? route.get('view') : 'balances') as WarehouseView;
   const requestedMenuView = route.get('view') === 'ingredientCategories' ? 'categories' : route.get('view');
-  const menuView = MENU_NAV.find((item) => item.key === requestedMenuView)?.key ?? 'goods';
+  const workshopNav = canSection('staff') ? [WORKSHOP_NAV_ITEM] : [];
+  const menuNav = [...MENU_NAV, ...workshopNav];
+  const menuView = menuNav.find((item) => item.key === requestedMenuView)?.key ?? 'goods';
   const financeView = financeNav.find(({ key }) => key === route.get('view'))?.key ?? financeNav[0]?.key;
   const staffView = personnelNav.find(({ key }) => key === route.get('view'))?.key ?? 'employees';
   const staffTab = route.get('view') === 'waiter-report' ? 'waiter-orders' : 'employees';
-  const settingsTab = SETTINGS_NAV.find(({ key }) => key === route.get('view')) ?? SETTINGS_NAV[0];
+  const settingsNav = SETTINGS_NAV.filter(({ key }) => key !== 'warehouse'
+    || (can('sections.warehouse') && can('actions.warehouseSettings')));
+  // The former «ККМ» page is now part of «Чек и ККМ».
+  const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
+  const settingsTab = settingsNav.find(({ key }) => key === requestedSettings) ?? settingsNav[0];
   const settingsView = settingsTab.key;
-  const posterWorkspace = ['menu', 'warehouse', 'finance', 'staff'].includes(section) || (section === 'settings' && settingsView === 'taxes');
+  const posterWorkspace = ['menu', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
     if (section === 'stats') {
@@ -278,7 +292,7 @@ export function AdminApp() {
     setRoute(next);
   }
   function setWarehouseView(view: WarehouseView) { setRoute({ section: 'warehouse', view }); }
-  function setMenuView(view: MenuView) { setRoute({ section: 'menu', view }); }
+  function setMenuView(view: MenuWorkspaceView) { setRoute({ section: 'menu', view }); }
   const edgeSwipe = useRef<{ x: number; y: number } | null>(null);
   const drawerPull = useRef<{ x: number; y: number } | null>(null);
 
@@ -349,6 +363,7 @@ export function AdminApp() {
     void qc.invalidateQueries({ queryKey: cashShiftKey });
     qc.invalidateQueries({ queryKey: ['settings'] });
     qc.invalidateQueries({ queryKey: ['admin', 'warehouse', 'locations'] });
+    qc.invalidateQueries({ queryKey: ['admin', 'warehouse', 'goods-cost-columns'] });
     qc.invalidateQueries({ queryKey: ['admin', 'stats'] });
     qc.invalidateQueries({ queryKey: ['audit'] });
   });
@@ -453,13 +468,14 @@ export function AdminApp() {
     ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
     : section === 'warehouse'
       ? WAREHOUSE_NAV.find((item) => item.key === warehouseView)?.label
-      : section === 'menu' ? MENU_NAV.find((item) => item.key === menuView)?.label
+      : section === 'menu' ? menuNav.find((item) => item.key === menuView)?.label
         : section === 'finance' ? financeNav.find(({ key }) => key === financeView)?.label
           : section === 'staff' ? personnelNav.find(({ key }) => key === staffView)?.label
             : section === 'requests' ? requestsView?.label
             : section === 'tables' && route.get('view') !== 'list' ? 'Редактор столов'
-              : section === 'settings' ? settingsView === 'general' ? 'Общие настройки' : settingsTab.label : undefined;
-  const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(currentViewLabel ?? current.label) : '';
+              : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
+  const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
+  const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(categoryNav?.label ?? currentViewLabel ?? current.label) : '';
   const scrollOrdersHeader = !profileOpen && section === 'orders' && canSection('orders');
   useEffect(() => {
     const previous = document.title;
@@ -501,7 +517,7 @@ export function AdminApp() {
         {sections.map((s) => {
           const Icon = s.icon;
           const active = s.key === section;
-          const children =
+          const sectionChildren =
             s.key === 'warehouse'
               ? WAREHOUSE_NAV.filter(
                   (item) =>
@@ -509,22 +525,31 @@ export function AdminApp() {
                     warehouseViewInUse(item.key, warehouseLocations.data?.locations.length ?? 0, warehousePolicy.data),
                 )
               : s.key === 'menu'
-                ? MENU_NAV.filter((item) => !['preparations', 'ingredients'].includes(item.key) || canSection('warehouse'))
+                ? MENU_NAV.filter((item) => item.key === 'foodCost'
+                  ? canSection('warehouse') && can('actions.warehouseCosts')
+                  : !['preparations', 'ingredients'].includes(item.key) || canSection('warehouse'))
                 : s.key === 'stats' ? STATISTICS_NAV
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav
-                    : s.key === 'requests' ? requestsNav : s.key === 'settings' ? SETTINGS_NAV : [];
+                    : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : [];
+          const children = s.key === 'menu' ? [...sectionChildren, ...workshopNav] : sectionChildren;
           const currentView = s.key === 'warehouse' ? warehouseView
-            : s.key === 'menu' ? menuView : s.key === 'stats' ? statsGroup.key
+            : s.key === 'menu' ? categoryNav?.key ?? menuView : s.key === 'stats' ? statsGroup.key
               : s.key === 'finance' ? financeView : s.key === 'settings' ? settingsView : s.key === 'requests' ? requestsView?.key : staffView;
           const hasChildren = children.length > 0;
           const expanded = hasChildren && active && collapsedSection !== s.key;
           const selectedSection = active && !hasChildren;
           const childrenId = `workspace-${variant}-${s.key}-children`;
           const flyout = compact && sidebarFlyout?.section === s.key ? sidebarFlyout : null;
+          const navChildren = children.flatMap<{ key: string; label: string }>((item) => {
+            if (s.key !== 'menu' || item.key !== 'categories') return [item];
+            return canSection('warehouse') ? [productCategoriesNav, ingredientCategoriesNav] : [productCategoriesNav];
+          });
           function openView(view: string) {
-            if (!active || view !== (s.key === 'stats' ? statsView : currentView) || route.has('editor')) {
+            if (s.key === 'menu' && view === ingredientCategoriesNav.key) {
+              setRoute({ section: 'menu', view: 'categories', categoryType: 'ingredients' });
+            } else if (!active || view !== (s.key === 'stats' ? statsView : currentView) || route.has('editor')) {
               if (s.key === 'warehouse') setWarehouseView(view as WarehouseView);
-              else if (s.key === 'menu') setMenuView(view as MenuView);
+              else if (s.key === 'menu') setMenuView(view as MenuWorkspaceView);
               else if (s.key === 'stats') setStatsView(view as StatisticsView);
               else setRoute({ section: s.key, view });
             }
@@ -559,7 +584,7 @@ export function AdminApp() {
                 focusOnOpen={flyout.pinned} onClose={() => setSidebarFlyout(null)}
                 onPointerEnter={() => clearTimeout(flyoutTimer.current)}
                 onPointerLeave={() => { if (!flyout.pinned) scheduleFlyoutClose(s.key); }}>
-                {children.map((item) => {
+                {navChildren.map((item) => {
                   const selected = active && currentView === item.key;
                   return <button key={item.key} type="button" aria-current={selected ? 'page' : undefined}
                     className={`workspace-nav-child block w-full rounded-lg px-3 py-2.5 text-left text-sm leading-5 ${selected ? 'bg-primary/10 font-medium text-primary' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
@@ -603,7 +628,7 @@ export function AdminApp() {
                 >
                   <div className="min-h-0 overflow-hidden">
                     <div className="workspace-nav-children mb-2 mt-1.5 space-y-0.5">
-                      {children.map((item) => {
+                      {navChildren.map((item) => {
                         const selected = active && currentView === item.key;
                         return (
                           <button
@@ -708,15 +733,13 @@ export function AdminApp() {
           ) : (
             <>
               {section === 'stats' && canSection('statistics') && <div className="space-y-4">
-                {statsGroup.reports.length > 0 && <nav aria-label={t('Отчёты статистики')}
-                  className="flex flex-wrap items-center gap-x-5 border-b border-border print:hidden">
-                  {statsGroup.reports.map((report) => <button type="button" key={report} onClick={() => setStatsView(report)}
-                    aria-current={statsView === report ? 'page' : undefined}
-                    className={`border-b-2 px-1 py-2 text-sm font-medium ${statsView === report
-                      ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}>
-                    {t(STATISTICS_LABELS[report])}
-                  </button>)}
-                </nav>}
+                {statsGroup.reports.length > 0 && <SlidingTabs label={t('Отчёты статистики')}
+                  items={statsGroup.reports.map((report) => ({ key: report, label: t(STATISTICS_LABELS[report]) }))}
+                  value={statsView} onChange={setStatsView}
+                  className="flex flex-wrap items-center gap-x-5 border-b border-border print:hidden"
+                  pillClassName="border-b-2 border-primary"
+                  itemClassName={(active) => `border-b-2 border-transparent px-1 py-2 text-sm font-medium motion-safe:transition-colors ${active
+                    ? 'text-primary' : 'text-text-secondary hover:text-text-primary'}`} />}
                 {statsView === 'taxes' ? <TaxReportPage /> : <StatisticsPage view={statsView} />}
               </div>}
               {section === 'orders' && canSection('orders') && <OrdersPage />}
@@ -725,8 +748,7 @@ export function AdminApp() {
                   : showPrintRequests ? <ReceiptPrintsPage /> : <NoAccessScreen />)}
               {section === 'tables' && canSection('tables') && <TablesPage />}
               {section === 'menu' && canSection('menu') && <>
-                {requestedMenuView === 'foodCost' ? <Navigate replace to="?section=menu&view=goods" />
-                  : menuView === 'categories' ? <MenuCategoryWorkspace /> : <MenuPage view={menuView} />}
+                {menuView === 'categories' ? <MenuCategoryWorkspace /> : <MenuPage view={menuView} />}
               </>}
               {section === 'warehouse' && canSection('warehouse') && (
                 <WarehouseSection
@@ -746,10 +768,13 @@ export function AdminApp() {
               </>}
               {section === 'audit' && canSection('journal') && <AuditPage />}
               {section === 'settings' && canSection('settings') && <>
-                {settingsView === 'general' && <SettingsPage />}
+                {settingsView === 'general' && <GeneralSettingsPage />}
+                {settingsView === 'payments' && <PaymentSettingsPage />}
+                {settingsView === 'orders' && <OrderSettingsPage />}
                 {settingsView === 'receipt' && <ReceiptSettingsPage />}
-                {settingsView === 'fiscal' && <FiscalSettingsPage />}
+                {settingsView === 'delivery' && <DeliverySettingsPage />}
                 {settingsView === 'taxes' && <TaxesPage />}
+                {settingsView === 'warehouse' && <WarehouseSettingsPage />}
               </>}
             </>
           )}

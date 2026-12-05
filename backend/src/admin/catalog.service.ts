@@ -3,6 +3,7 @@ import { Prisma, TableStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { getCafeId } from '../tenant/tenant-context';
+import { assertCategoryName, categoriesMatchingNames, categoryNameConflict } from './category-name';
 import { mainMenuCategoryId } from './main-menu-category';
 import { archiveRecipes, earliestRestorableDate } from './recipe-trash';
 import { archiveCategory, listTrashedCategories, restoreCategoryGroup } from './category-trash';
@@ -13,17 +14,21 @@ import { normalizeDishImage, withDishImageRef } from '../dishes/dish-image';
 import { normalizeUnit, unitLabel } from '../warehouse/units';
 import { projectDishStock } from '../warehouse/dish-stock-projection';
 import { lockRecipeGraph } from '../warehouse/recipe-resolution';
+import { reserveRecipeName } from './recipe-name';
 import { archiveDishRecipe } from '../warehouse/recipe-revisions';
 import { assertAssignableStation, BUILTIN_STATIONS, defaultCategoryStation, lockStationRouting, stationCatalog } from '../kitchen/preparation-stations';
-import { goodsExportColumns, writeGoodsWorkbook, type GoodsExportQuery } from './goods-xlsx';
+import { goodsExportColumns, includesGoodsCosts, writeGoodsWorkbook, type GoodsExportQuery } from './goods-xlsx';
 import { dishTaxFields } from '../settings/order-taxes';
+import { activeCategoryRules, saveCategorySourceRules } from './catalog-source-rules';
 import { categorySettings, categoryTaxMode, updateInheritedTaxes } from './menu-category-tax';
 import { categoryImageRef, categoryPhoto } from '../categories/category-image';
 import { type SaveFloorPlanDto, type TablePlanEditDto, withinFloorPlan } from './floor-plan.dto';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import type { MenuPriceBatchDto } from './menu-prices.dto';
-import { saveMenuPrices } from './menu-prices';
+import { RecipesService } from '../warehouse/recipes.service';
+import { goodsVariantSalePrice, saveMenuPrices } from './menu-prices';
 import {
+  dishCookingTimeFields,
   CreateCategoryDto,
   CreateDishDto,
   CreateSetDto,
@@ -51,7 +56,7 @@ type NormalizedDishVariant = {
 
 const categoryOrder: Prisma.CategoryOrderByWithRelationInput[] = [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }];
 const categorySelect = { id: true, name: true, parentId: true, sortOrder: true, isActive: true, prepStation: true, taxId: true,
-  inheritTax: true, imageKey: true, _count: { select: { dishes: { where: { archivedAt: null } } } } } as const;
+  sourceRules: activeCategoryRules, inheritTax: true, imageKey: true, _count: { select: { dishes: { where: { archivedAt: null } } } } } as const;
 function adminCategory({ imageKey, inheritTax, ...category }: Prisma.CategoryGetPayload<{ select: typeof categorySelect }>) {
   return { ...category, taxMode: categoryTaxMode({ inheritTax, taxId: category.taxId }), imageUrl: categoryImageRef(category.id, imageKey) };
 }
@@ -325,22 +330,27 @@ export class CatalogService {
     const categories = await this.prisma.category.findMany({
       where: { archivedAt: null },
       orderBy: categoryOrder,
-      select: categorySelect,
+      select: { ...categorySelect, coverColor: true },
     });
-    return categories.map(adminCategory);
+    return categories.map(category => ({ ...adminCategory(category), coverColor: category.coverColor }));
   }
 
-  async createCategory(dto: CreateCategoryDto, actor: AuditActor) {
-    const photo = await categoryPhoto(dto.imageUrl);
+  async createCategory(input: CreateCategoryDto, actor: AuditActor) {
+    const dto = { ...input, name: input.name.trim() };
+    const photo = { ...await categoryPhoto(dto.imageUrl), coverColor: dto.coverColor };
     const category = await this.prisma.$transaction(async (tx) => {
       await lockStationRouting(tx);
+      await assertCategoryName(tx, dto.name);
       const prepStation = dto.prepStation ?? await defaultCategoryStation(tx);
       await assertAssignableStation(tx, prepStation);
       const settings = await categorySettings(tx, dto);
-      return tx.category.create({
+      const created = await tx.category.create({
         data: { name: dto.name, sortOrder: dto.sortOrder ?? 0, prepStation, ...settings, ...photo },
         select: categorySelect,
       });
+      if (!dto.sourceRules?.length) return created;
+      await saveCategorySourceRules(tx, getCafeId() ?? null, created.id, dto.sourceRules);
+      return tx.category.findUniqueOrThrow({ where: { id: created.id }, select: categorySelect });
     });
     await this.audit.log({
       actor,
@@ -351,18 +361,22 @@ export class CatalogService {
       newValue: { name: category.name, taxId: category.taxId },
     });
     this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { categoryId: category.id, action: 'create-category' });
-    return adminCategory(category);
+    return { ...adminCategory(category), coverColor: dto.coverColor ?? null };
   }
 
   async updateCategory(id: string, dto: UpdateCategoryDto, actor: AuditActor) {
     if (id === mainMenuCategoryId()) throw new BadRequestException('Главный экран — корневой раздел меню');
-    const { position, parentId, taxId, taxMode, imageUrl, ...fields } = dto;
+    const { position, parentId, taxId, taxMode, imageUrl, sourceRules, ...fields } = dto;
     const photo = await categoryPhoto(imageUrl);
     const { before, updated } = await this.prisma.$transaction(async (tx) => {
       if (fields.isActive !== undefined) await lockRecipeGraph(tx);
       await lockStationRouting(tx);
-      const before = await tx.category.findUnique({ where: { id, archivedAt: null }, select: categorySelect });
+      const before = await tx.category.findUnique({ where: { id, archivedAt: null }, select: { ...categorySelect, coverColor: true } });
       if (!before) throw new NotFoundException('Категория не найдена');
+      if (fields.name !== undefined) {
+        fields.name = fields.name.trim();
+        await assertCategoryName(tx, fields.name, before.name);
+      }
       await assertAssignableStation(tx, fields.prepStation);
       const settings = await categorySettings(tx, { parentId, taxId, taxMode }, before);
       const data = { ...fields, prepStation: fields.prepStation ?? undefined, ...photo, ...settings };
@@ -382,6 +396,7 @@ export class CatalogService {
         }
         data.sortOrder = position - 1;
       }
+      if (sourceRules?.length) await saveCategorySourceRules(tx, getCafeId() ?? null, id, sourceRules);
       const updated = await tx.category.update({ where: { id }, data, select: categorySelect });
       if (updated.taxId !== before.taxId) await updateInheritedTaxes(tx, id, updated.taxId);
       return { before, updated };
@@ -398,7 +413,7 @@ export class CatalogService {
       newValue: { name: updated.name, isActive: updated.isActive, taxId: updated.taxId, sortOrder: updated.sortOrder },
     });
     this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { categoryId: id, action: 'update-category' });
-    return adminCategory(updated);
+    return { ...adminCategory(updated), coverColor: dto.coverColor === undefined ? before.coverColor : dto.coverColor };
   }
 
   async deleteCategory(id: string, dto: DeleteCategoryDto, actor: AuditActor) {
@@ -494,41 +509,45 @@ export class CatalogService {
   }
 
   /** Все блюда (включая неактивные) с категорией — для управления меню. */
-  async dishesAll(params: { categoryId?: string; search?: string; goodsOnly?: boolean }) {
+  async dishesAll(params: { categoryId?: string; search?: string; goodsOnly?: boolean }, db: Prisma.TransactionClient = this.prisma) {
     const where: Prisma.DishWhereInput = {
       archivedAt: null,
       ...(params.goodsOnly ? { catalogKind: 'goods' } : {}),
       ...(params.categoryId ? { categoryId: params.categoryId } : {}),
       ...(params.search ? { name: { contains: params.search, mode: 'insensitive' } } : {}),
     };
-    const dishes = await this.prisma.dish.findMany({
+    const dishes = await db.dish.findMany({
       where,
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       include: this.dishInclude(),
     });
-    const recipeDishIds = new Set((await this.prisma.recipeItem.findMany({ where: { dishId: { in: dishes.map((dish) => dish.id) } }, select: { dishId: true }, distinct: ['dishId'] })).map((row) => row.dishId));
-    const stock = await projectDishStock(this.prisma, dishes);
+    const recipeDishIds = new Set((await db.recipeItem.findMany({ where: { dishId: { in: dishes.map((dish) => dish.id) } }, select: { dishId: true }, distinct: ['dishId'] })).map((row) => row.dishId));
+    const stock = await projectDishStock(db, dishes);
     return dishes.map((dish) => withDishImageRef({ ...dish, trackInventory: stock.get(dish.id)!.trackInventory, stock: stock.get(dish.id)!.stock,
       variants: dish.variants.map((variant) => ({ ...variant, stock: stock.get(dish.id)!.variantStocks.get(variant.id) ?? null })),
       hasRecipe: recipeDishIds.has(dish.id),
       hasDirectStock: !!dish.stockIngredientId || dish.variants.some((variant) => !!variant.stockIngredientId) }));
   }
 
-  async goodsAll() {
-    const goods = await this.dishesAll({ goodsOnly: true });
+  goodsAll(includeCosts = false) {
+    if (!includeCosts) return this.readGoods(this.prisma, false);
+    return this.prisma.$transaction((tx) => this.readGoods(tx, true),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 });
+  }
+
+  private async readGoods(db: Prisma.TransactionClient, includeCosts: boolean) {
+    const goods = await this.dishesAll({ goodsOnly: true }, db);
+    const costs = includeCosts && goods.length
+      ? await new RecipesService(db as PrismaService).goodsCostColumns() : undefined;
     return goods.map((dish) => {
       const variants = dish.variants;
       const units = dish.isWeighted
         ? [`${dish.weightedPriceBase} ${dish.weightedMeasure === 'volume' ? 'мл' : 'г'}`]
         : variants.length ? [...new Set(variants.map((variant) => variant.unit || dish.unit))] : [dish.unit];
-      const price = variants.length ? Math.min(...variants.map((variant) => {
-        const value = Number(variant.price);
-        const discount = Number(dish.discountValue);
-        if (dish.discountType === 'percent') return Math.max(0, value - value * discount / 100);
-        if (dish.discountType === 'fixed') return Math.max(0, value - discount);
-        return value;
-      })) : Number(dish.price);
-      return { ...dish, goodsStation: dish.prepStation ?? dish.category.prepStation ?? 'none', goodsUnits: units, goodsPrice: price };
+      const price = variants.length ? Math.min(...variants.map((variant) =>
+        goodsVariantSalePrice(variant.price, dish.discountType, dish.discountValue).toNumber())) : Number(dish.price);
+      return { ...dish, goodsStation: dish.prepStation ?? dish.category.prepStation ?? 'none', goodsUnits: units, goodsPrice: price,
+        ...(costs && { goodsCosts: costs.get(dish.id) }) };
     });
   }
 
@@ -536,7 +555,7 @@ export class CatalogService {
     const columns = goodsExportColumns(query.columns);
     const cafeId = getCafeId();
     const [goods, stations, taxes] = await Promise.all([
-      this.goodsAll(),
+      this.goodsAll(includesGoodsCosts(columns)),
       cafeId ? this.prisma.preparationStation.findMany({ where: { cafeId }, select: { id: true, name: true, isActive: true } }) : [],
       columns.includes('tax') || query.taxSort
         ? this.prisma.menuTax.findMany({ where: { cafeId: cafeId ?? null }, select: { id: true, name: true, rate: true } }) : [],
@@ -616,19 +635,21 @@ export class CatalogService {
     const price = this.resolveDishPrice(dto.price, variants);
     const imageUrl = await normalizeDishImage(dto.imageUrl);
     const dish = await this.prisma.$transaction(async (tx) => {
+      await lockRecipeGraph(tx);
       await lockStationRouting(tx);
+      await reserveRecipeName(tx, dto.name);
       await this.ensureCategory(dto.categoryId, tx);
       await assertAssignableStation(tx, dto.prepStation);
       return tx.dish.create({
         data: {
-          name: dto.name,
+          name: dto.name.trim(),
           categoryId: dto.categoryId,
           price: new Prisma.Decimal(price),
           description: dto.description,
           imageUrl,
           discountType: dto.discountType ?? 'none',
           discountValue: new Prisma.Decimal(dto.discountValue ?? 0),
-          cookingTime: dto.cookingTime,
+          ...dishCookingTimeFields(dto),
           isAvailable: dto.isAvailable ?? true,
           isWeighted: dto.isWeighted ?? false,
           weightedMeasure: dto.weightedMeasure ?? 'weight',
@@ -688,6 +709,7 @@ export class CatalogService {
       taxId: _taxId, taxExempt: _taxExempt, ...dishDto } = dto;
     const variants = variantsDto !== undefined ? this.normalizeVariants(variantsDto) : undefined;
     const data: Prisma.DishUpdateInput = { ...dishDto } as Prisma.DishUpdateInput;
+    Object.assign(data, dishCookingTimeFields(dto));
     if (variants !== undefined || dto.price !== undefined) {
       data.price = new Prisma.Decimal(this.resolveDishPrice(dto.price, variants ?? [], dish.price));
     }
@@ -699,7 +721,12 @@ export class CatalogService {
       await lockRecipeGraph(tx);
       await lockStationRouting(tx);
       if (dto.categoryId) await this.ensureCategory(dto.categoryId, tx);
-      if (!await tx.dish.findUnique({ where: { id, archivedAt: null }, select: { id: true } })) throw new NotFoundException('Блюдо не найдено');
+      const current = await tx.dish.findUnique({ where: { id, archivedAt: null }, select: { name: true, catalogKind: true, isSet: true } });
+      if (!current) throw new NotFoundException('Блюдо не найдено');
+      if (dto.name !== undefined && !current.isSet && current.catalogKind === 'recipe') {
+        await reserveRecipeName(tx, dto.name, current.name);
+        data.name = dto.name.trim();
+      }
       await assertAssignableStation(tx, dto.prepStation);
       Object.assign(data, await dishTaxFields(tx, dto));
       if (variants !== undefined) {
@@ -836,6 +863,7 @@ export class CatalogService {
       const dish = await tx.dish.findFirst({ where: { id, isSet: false, catalogKind: 'recipe', archivedAt: { gt: earliestRestorableDate() },
         archivedWithCategoryId: null, category: { archivedAt: null } } });
       if (!dish) throw new NotFoundException('Техкарта отсутствует в корзине или срок восстановления истёк');
+      await reserveRecipeName(tx, dish.name);
       return tx.dish.update({ where: { id }, data: { archivedAt: null, activeBeforeArchive: null, isActive: dish.activeBeforeArchive ?? true },
         select: { id: true, name: true } });
     });
@@ -984,7 +1012,8 @@ export class CatalogService {
 
   /** Категория «Сеты» (создаётся при необходимости). */
   private async ensureSetsCategory(tx: Prisma.TransactionClient): Promise<string> {
-    const existing = await tx.category.findFirst({ where: { name: 'Сеты', archivedAt: null } });
+    const [existing, duplicate] = await categoriesMatchingNames(tx, ['Сеты']);
+    if (duplicate) throw new ConflictException(categoryNameConflict);
     if (existing) return existing.id;
     const agg = await tx.category.aggregate({ where: { archivedAt: null }, _max: { sortOrder: true } });
     const cat = await tx.category.create({

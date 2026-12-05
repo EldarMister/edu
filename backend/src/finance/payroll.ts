@@ -61,25 +61,31 @@ export function payrollWorkTime(shifts: ClosedShift[], month: PayrollWindow) {
     const endDay = Math.floor((end - 1 - month.start) / DAY);
     for (let day = startDay; day <= endDay; day += 1) days.add(day);
   }
-  return { milliseconds, shifts: count, days: days.size, periods: merged };
+  return { milliseconds, shifts: count, days: days.size, periods: merged, calendarDays: calendarDays(month.start, month.end) };
+}
+
+// Payroll days start at midnight in Bishkek. Both the first and last eligible dates count.
+function calendarDays(start: number, end: number) {
+  if (start >= end) return 0;
+  return Math.floor((end - 1 + 6 * HOUR) / DAY) - Math.floor((start + 6 * HOUR) / DAY) + 1;
 }
 
 export function calculatePayroll(
   rates: SalaryRates, work: ReturnType<typeof payrollWorkTime>, monthDays: number,
   personalSales: Prisma.Decimal, shiftSales: Prisma.Decimal,
 ) {
-  return Object.values(roundPayrollAmounts(payrollAmounts(rates, work, monthDays, personalSales, shiftSales)))
+  return Object.values(roundPayrollAmounts(payrollAmounts(rates, work, monthDays, personalSales, shiftSales, work.calendarDays)))
     .reduce((sum, amount) => sum.add(amount), zero);
 }
 
 function payrollAmounts(
   rates: SalaryRates, work: ReturnType<typeof payrollWorkTime>, monthDays: number,
-  personalSales: Prisma.Decimal, shiftSales: Prisma.Decimal,
+  personalSales: Prisma.Decimal, shiftSales: Prisma.Decimal, monthlyDays: number,
 ) {
   return {
     hourlyPay: new Prisma.Decimal(rates.hourly).mul(work.milliseconds).div(HOUR),
     shiftPay: new Prisma.Decimal(rates.perShift).mul(work.shifts),
-    monthlyPay: new Prisma.Decimal(rates.monthly).mul(work.days).div(monthDays),
+    monthlyPay: new Prisma.Decimal(rates.monthly).mul(monthlyDays).div(monthDays),
     personalCommission: personalSales.mul(rates.personalPercent).div(100),
     shiftCommission: shiftSales.mul(rates.shiftPercent).div(100),
   };
@@ -124,7 +130,7 @@ function roundPayrollAmounts(raw: PayrollAmounts) {
 
 function calculatePayrollIntervals(
   window: PayrollWindow, employeeRates: SalarySnapshot[], shifts: ClosedShift[], personal: PayrollSale[],
-  allSales: PayrollSale[], details: boolean,
+  allSales: PayrollSale[], details: boolean, employment: { createdAt: Date; deletedAt: Date | null },
 ) {
   const startDay = warehouseDay(new Date(window.start));
   const atStart = employeeRates.filter((rate) => rate.effectiveDay <= startDay).at(-1);
@@ -146,7 +152,11 @@ function calculatePayrollIntervals(
       orderId: string; number: string; closedAt: string; kind: CommissionKind; openerRecorded: boolean;
       categoryId: string | null; categoryName?: string; base: number; percent: number; amount: number;
     }[] = [];
-    const components = payrollAmounts(rates, work, window.days, zero, zero);
+    const monthlyDays = rates.monthly ? calendarDays(
+      Math.max(start, employment.createdAt?.getTime() ?? start),
+      Math.min(end, employment.deletedAt?.getTime() ?? end),
+    ) : 0;
+    const components = payrollAmounts(rates, work, window.days, zero, zero, monthlyDays);
     const apply = (entries: PayrollSale[], kind: CommissionKind) => {
       for (const sale of entries) {
         if (kind === 'personalPercent') personalSales = personalSales.add(sale.amount);
@@ -167,7 +177,7 @@ function calculatePayrollIntervals(
     return {
       from: warehouseDay(new Date(start)), to: warehouseDay(new Date(end - 1)), effectiveDay: rate?.effectiveDay ?? null,
       position: rate?.positionName ?? null, personal: rate?.personal ?? false, rates, categoryRates: categories,
-      hours: Math.round(work.milliseconds / HOUR * 100) / 100, shifts: work.shifts, days: work.days,
+      hours: Math.round(work.milliseconds / HOUR * 100) / 100, shifts: work.shifts, days: work.days, monthlyDays,
       sales,
     };
   });
@@ -183,11 +193,11 @@ export async function payrollReport(
   const [employees, accruals, shifts, employeeRates, overrides] = await Promise.all([
     db.user.findMany({
       where: { cafeId, role: { not: Role.OWNER }, ...(onlyUserId ? { id: onlyUserId } : {}), OR: [
-        { isActive: true }, { waiterShifts: { some: {
+        { deletedAt: null }, { deletedAt: { gte: new Date(window.start) } }, { waiterShifts: { some: {
           cafeId, status: WaiterShiftStatus.closed, startedAt: { lt: new Date(window.end) }, endedAt: { gt: new Date(window.start) },
         } } }, { orders: { some: paidInPeriod } }, { openedPayrollOrders: { some: paidInPeriod } },
       ] },
-      select: { id: true, name: true, role: true, isActive: true, position: { select: { id: true, name: true } } },
+      select: { id: true, name: true, role: true, isActive: true, createdAt: true, deletedAt: true, position: { select: { id: true, name: true } } },
       orderBy: { name: 'asc' },
     }),
     db.salaryAccrual.findMany({
@@ -262,17 +272,19 @@ export async function payrollReport(
     });
     return { ...record, amount: Number(record.amount), paidAmount: Number(paid) };
   });
-  const staff = employees.map((employee) => {
+  const staff = employees.flatMap((employee) => {
     const employeeRates = effectiveSalaryRates(ratesByEmployee.get(employee.id) ?? [], overridesByEmployee.get(employee.id) ?? []);
     const rate = employeeRates.at(-1);
     const rates = salaryRates(rate);
     const shifts = byEmployee.get(employee.id) ?? [];
     const work = payrollWorkTime(shifts, window);
     const { amounts, personalSales, shiftSales, rateIntervals } = calculatePayrollIntervals(
-      window, employeeRates, shifts, paidByEmployee.get(employee.id) ?? [], paidOrders, details,
+      window, employeeRates, shifts, paidByEmployee.get(employee.id) ?? [], paidOrders, details, employee,
     );
     const estimate = Object.values(amounts).reduce((total, amount) => total.add(amount), zero);
     const booked = totals.get(employee.id) ?? emptyTotals();
+    if (employee.isActive === false && amounts.monthlyPay.isZero() && !shifts.length
+      && !paidByEmployee.has(employee.id) && !totals.has(employee.id)) return [];
     const tracked = true;
     return {
       userId: employee.id, name: employee.name, positionId: rate?.positionId ?? employee.position?.id ?? null,
@@ -370,3 +382,21 @@ export async function payrollPeriodReport(db: Db, cafeId: string, from: string, 
 }
 
 export const currentPayrollMonth = () => warehouseDay(new Date()).slice(0, 7);
+
+/**
+ * What one closed work shift earned at the employee's rates, as the payroll counts it: hours, the per-shift rate and
+ * the personal and shift sales commissions (category rates included). The monthly salary is left out: payroll accrues
+ * it by calendar date, independently of shifts. Null when none of these
+ * rates is set.
+ */
+export async function shiftEarnings(db: Db, cafeId: string, userId: string, shift: { startedAt: Date; endedAt: Date }) {
+  const start = shift.startedAt.getTime();
+  const end = shift.endedAt.getTime();
+  if (!(start < end)) return null;
+  const month = warehouseDay(new Date(end - 1)).slice(0, 7);
+  const { staff: [row] } = await payrollReport(db, cafeId, month, userId, { ...payrollMonth(month), start, end });
+  const rated = row?.rateIntervals.some(({ rates, categoryRates }) =>
+    rates.hourly || rates.perShift || rates.personalPercent || rates.shiftPercent || categoryRates.length);
+  if (!row || !rated) return null;
+  return new Prisma.Decimal(row.hourlyPay).add(row.shiftPay).add(row.personalCommission).add(row.shiftCommission).toFixed(2);
+}

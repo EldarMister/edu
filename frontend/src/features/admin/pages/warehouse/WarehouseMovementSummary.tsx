@@ -1,4 +1,5 @@
 import { IconExport } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
@@ -18,7 +19,13 @@ import { WarehouseMultiFilter, warehouseMultiFilterValues } from './WarehouseMul
 import { canOpenMovementSource } from './movement-source';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './WarehouseColumnSettings';
 
-interface SummaryRow {
+interface TaxAmounts {
+  openingValueWithVat: number | null;
+  openingValueWithoutVat: number | null;
+  closingValueWithVat: number | null;
+  closingValueWithoutVat: number | null;
+}
+interface SummaryRow extends TaxAmounts {
   id: string;
   ingredientId: string;
   name: string;
@@ -34,7 +41,7 @@ interface SummaryRow {
   closingAvgCost: number | null;
   closingValue: number | null;
 }
-interface Summary {
+interface Summary extends TaxAmounts {
   rows: SummaryRow[];
   totalRows: number;
   openingValue: number | null;
@@ -72,6 +79,10 @@ function kindLabel(kind: string) {
 }
 
 const reportColumns = {
+  closingValueWithoutVat: { label: 'Итоговая сумма без НДС', width: 12, format: (row: SummaryRow) => row.closingValueWithoutVat == null ? 'Требует сверки' : cost(row.closingValueWithoutVat) },
+  closingValueWithVat: { label: 'Итоговая сумма с НДС', width: 12, format: (row: SummaryRow) => row.closingValueWithVat == null ? 'Требует сверки' : cost(row.closingValueWithVat) },
+  openingValueWithoutVat: { label: 'Начальная сумма без НДС', width: 12, format: (row: SummaryRow) => row.openingValueWithoutVat == null ? 'Требует сверки' : cost(row.openingValueWithoutVat) },
+  openingValueWithVat: { label: 'Начальная сумма с НДС', width: 12, format: (row: SummaryRow) => row.openingValueWithVat == null ? 'Требует сверки' : cost(row.openingValueWithVat) },
   name: { label: 'Название', width: 19, format: (row: SummaryRow) => row.name },
   kind: { label: 'Тип', width: 11, format: (row: SummaryRow) => kindLabel(row.kind) },
   openingQuantity: { label: 'Нач. остаток', width: 9, format: (row: SummaryRow) => quantity(row.openingQuantity, row.unit) },
@@ -84,7 +95,10 @@ const reportColumns = {
   closingValue: { label: 'Итог. сумма', width: 10.5, format: (row: SummaryRow) => cost(row.closingValue) },
 };
 type ReportColumn = keyof typeof reportColumns;
-const defaultColumns = Object.keys(reportColumns) as ReportColumn[];
+const availableColumns: ReportColumn[] = ['name','kind','openingQuantity','openingAvgCost','openingValue','openingValueWithVat','openingValueWithoutVat','incomingQuantity','outgoingQuantity','closingQuantity','closingAvgCost','closingValue','closingValueWithVat','closingValueWithoutVat'];
+const defaultColumns: ReportColumn[] = ['name','kind','openingQuantity','openingValueWithVat','incomingQuantity','outgoingQuantity','closingQuantity','closingValueWithVat','closingValueWithoutVat'];
+const totalColumn = (key: ReportColumn): key is keyof TaxAmounts | 'openingValue' | 'closingValue' =>
+  key.startsWith('openingValue') || key.startsWith('closingValue');
 const nameConditions = [
   { value: 'equals', label: 'Равно' },
   { value: 'notEquals', label: 'Не равно' },
@@ -101,7 +115,7 @@ function readColumnWidths(value: string): ReportWidths {
   if (!value) return {};
   try {
     const widths = JSON.parse(value) as ReportWidths | null;
-    return Object.fromEntries(defaultColumns.flatMap((key) => {
+    return Object.fromEntries(availableColumns.flatMap((key) => {
       const width = widths?.[key];
       return typeof width === 'number' && Number.isFinite(width) && width >= minColumnWidth(key) && width <= maxColumnWidth
         ? [[key, width]] : [];
@@ -143,7 +157,7 @@ export function WarehouseMovementSummary({ warehouseId, range, onOpen, onHistory
   const [storedWidths, storeWidths] = useColumnPreference('warehouse-movement-widths');
   const columnSelection = conditions.movementColumns || savedColumns;
   const columnWidths = conditions.movementColumnWidths || storedWidths;
-  const columns = visibleWarehouseColumns(columnSelection, defaultColumns);
+  const columns = visibleWarehouseColumns(columnSelection, defaultColumns, availableColumns);
   const [resizing, setResizing] = useState<{ key: ReportColumn; width: number } | null>(null);
   const savedWidths = readColumnWidths(columnWidths);
   const widths = resizing ? { ...savedWidths, [resizing.key]: resizing.width } : savedWidths;
@@ -248,12 +262,10 @@ export function WarehouseMovementSummary({ warehouseId, range, onOpen, onHistory
         }}>Сбросить всё</button>}
         <WorkspaceHeaderActions>
           <ColumnButton expanded={!!editingColumns} onClick={(event) => setEditingColumns(editingColumns ? null : event.currentTarget)} />
-          {canExport && <button type="button" className="workspace-tool" disabled={exporting} onClick={() => void download()}>
-            <IconExport />{exporting ? 'Выгрузка…' : 'Экспорт в Excel'}
-          </button>}
+          {canExport && <ToolButton icon={<IconExport aria-hidden="true" />} label={exporting ? 'Выгрузка…' : 'Экспорт в Excel'} disabled={exporting} onClick={() => void download()} />}
         </WorkspaceHeaderActions>
       </div>
-      {editingColumns && <WarehouseColumnSettings anchor={editingColumns} columns={columns} defaults={defaultColumns}
+      {editingColumns && <WarehouseColumnSettings anchor={editingColumns} columns={columns} defaults={availableColumns} resetColumns={defaultColumns}
         label={(key) => reportColumns[key].label} onClose={() => setEditingColumns(null)}
         onChange={(selected, resetWidths) => {
           const value = selected.join(',') === defaultColumns.join(',') ? '' : selected.join(',');
@@ -319,7 +331,7 @@ export function WarehouseMovementSummary({ warehouseId, range, onOpen, onHistory
             <tfoot className="border-t border-border bg-background/50 font-medium"><tr>
               <th scope="row" className="px-3 py-3 font-medium">Всего</th>
               {columns.slice(1).map((key) => <td key={key} className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
-                {key === 'openingValue' || key === 'closingValue' ? cost(summary[key]) : ''}
+                {totalColumn(key) ? cost(summary[key]) : ''}
               </td>)}
             </tr></tfoot>
           </table>
@@ -336,9 +348,9 @@ export function WarehouseMovementSummary({ warehouseId, range, onOpen, onHistory
             </dl>}
             {expanded.has(row.id) && <MovementDetails row={row} scope={scope} range={range} onOpen={onOpen} onHistory={onHistory} />}
           </article>)}
-          {numericColumns.filter((key) => key === 'openingValue' || key === 'closingValue').map((key) =>
+          {numericColumns.filter(totalColumn).map((key) =>
             <div key={key} className="flex justify-between gap-3 p-4 text-sm font-medium">
-              <span>{key === 'openingValue' ? 'Начальная стоимость' : 'Итоговая стоимость'}</span>
+              <span>{reportColumns[key].label}</span>
               <span>{cost(summary[key])}</span>
             </div>)}
         </div>

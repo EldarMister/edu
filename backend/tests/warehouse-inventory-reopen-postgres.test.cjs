@@ -60,6 +60,8 @@ test('PostgreSQL: reopening a physical count allows corrections while newer actu
       await assert.rejects(documents.submit(owner, first.id, reopened.revision), /повторно/);
       const stored = await documents.update(manager, first.id, { revision: reopened.revision, items: items(20) });
       assert.equal(stored.items[0].quantity, 20);
+      const register = await documents.list(main.id, 'inventory', undefined, [first.id]);
+      assert.equal(register[0].varianceValue, first.varianceValue, 'a draft recount keeps the last applied result in the register');
       assert.equal(await quantity(), 15);
       await purchases.update(receipt.id, { complete: true, expectedUpdatedAt: receipt.updatedAt.toISOString(), items: receiptItems(12) });
       const preview = await documents.get(first.id, true);

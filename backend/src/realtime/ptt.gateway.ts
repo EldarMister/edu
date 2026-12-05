@@ -9,11 +9,9 @@ import {
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
-import { randomUUID } from 'node:crypto';
 import { getJwtAccessSecret } from '../auth/jwt.config';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCafeActive } from '../platform/cafe-status';
-import { MAX_BATCH_FRAMES, PttStreamBuffer, REPLAY_TTL_MS } from './ptt-stream';
 import { liveKitRadio, radioPublishPermission, radioRoom, radioToken } from './ptt-livekit';
 
 const PTT_CHANNELS = ['general', 'waiters', 'kitchen', 'admin'] as const;
@@ -25,15 +23,6 @@ const PTT_EVENTS = {
   STOP_TALK: 'ptt_stop_talk',
   CHANNEL_BUSY: 'ptt_channel_busy',
   CHANNEL_FREE: 'ptt_channel_free',
-  AUDIO_MESSAGE: 'ptt_audio_message',
-  NATIVE_CHUNK: 'ptt_chunk',
-  NATIVE_STREAM: 'ptt_audio_stream',
-  NATIVE_LISTENER: 'ptt_native_listener',
-  NATIVE_PCM: 'ptt_native_pcm',
-  AUDIO_FRAME: 'ptt_audio_frame',
-  AUDIO_PACKET: 'ptt_audio_packet',
-  AUDIO_BATCH: 'ptt_audio_batch',
-  AUDIO_SYNC: 'ptt_audio_sync',
   TALK_DENIED: 'ptt_talk_denied',
   PRESENCE: 'ptt_presence',
   LIVEKIT_CONNECT: 'ptt_livekit_connect',
@@ -43,24 +32,8 @@ const PTT_EVENTS = {
   LIVEKIT_KEEPALIVE: 'ptt_livekit_keepalive',
 } as const;
 
-// Целый аудиофайл (Telegram-модель) заметно больше отдельного чанка —
-// допускаем ~8 МБ base64, чего хватает на длинное голосовое сообщение.
-const MAX_AUDIO_CHARS = 8_000_000;
-const BASE64_RE = /^[A-Za-z0-9+/=]+$/;
-// Live frames contain 40 ms of mono, 16 kHz, signed 16-bit PCM.
-const LIVE_FRAME_BYTES = 1280;
-// Legacy Opus uses 40 ms frames at 12 kbit/s. The HQ profile uses 20 ms at 32 kbit/s.
-const OPUS_HEADER_BYTES = 16;
-const LIVE_IDLE_MS = 4000;
 const LIVEKIT_IDLE_MS = 9000;
 const CAPABILITY_CHECK_TIMEOUT_MS = 200;
-// TCP and the initial channel grant can deliver several seconds of queued frames together.
-const LEGACY_LIMIT = { burst: 110, perSecond: 30 };
-const OPUS_PROFILES = {
-  opus: { frameBytes: 60, packetFrames: 2, limit: LEGACY_LIMIT },
-  'opus-hq': { frameBytes: 80, packetFrames: 1, limit: { burst: 220, perSecond: 60 } },
-} as const;
-type OpusProfile = keyof typeof OPUS_PROFILES;
 const TALK_ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
 interface SocketUser {
@@ -78,53 +51,28 @@ interface TalkLock {
   startedAt: string;
   role: string;
   name?: string;
-  fileTalkId?: string;
-  live?: {
+  live: {
     id: string;
-    opus?: { profile: OpusProfile; header: Buffer };
-    liveKit?: {
+    liveKit: {
       grant: Promise<unknown>;
+      /** The speaker keeps its publish right and a paused track between talks (see readyLiveKit). */
+      warm: boolean;
       closing: boolean;
       listeners: Set<string>;
       subscribed: Map<string, string>;
     };
-    stream?: PttStreamBuffer;
-    nativePcm?: { enabled: boolean; nextSample: number };
-    frames: number;
-    lastFrameAt: number;
     timeout: NodeJS.Timeout;
   };
 }
 
 interface JoinBody {
   channel?: PttChannel | null;
-  codecs?: OpusProfile[];
-  sequenced?: boolean;
-  nativeWav?: boolean;
 }
 
 interface TalkBody {
   channel?: PttChannel;
   talkId?: string;
-  codec?: 'opus' | 'livekit';
-  preferHq?: boolean;
-  sequenced?: boolean;
-  nativePcm?: boolean;
-  frames?: number;
-}
-
-interface AudioBatchBody extends TalkBody {
-  firstFrame?: number;
-  audio?: Buffer;
-}
-
-interface AudioFrameBody extends TalkBody {
-  audio?: Buffer;
-}
-
-interface AudioMessageBody extends TalkBody {
-  chunk?: string;
-  mimeType?: string;
+  codec?: string;
 }
 
 @WebSocketGateway({
@@ -140,7 +88,12 @@ export class PttGateway implements OnGatewayDisconnect {
   private readonly logger = new Logger('PttGateway');
   private readonly locks = new Map<string, TalkLock>();
   private readonly joining = new WeakMap<Socket, Promise<unknown>>();
-  private readonly recentStreams = new Map<string, { channel: PttChannel; lock: TalkLock; expires: number }>();
+  /**
+   * listener socket → publisher socket → the publisher's track the listener is subscribed to. A warm speaker's
+   * track is published long before a talk, so its listeners report it outside any talk; the talk then starts
+   * with them already counted instead of waiting for a fresh subscription.
+   */
+  private readonly subscriptions = new Map<string, Map<string, string>>();
 
   constructor(
     private readonly jwt: JwtService,
@@ -149,6 +102,7 @@ export class PttGateway implements OnGatewayDisconnect {
 
   handleDisconnect(client: Socket) {
     const channel = client.data.pttChannel as PttChannel | undefined;
+    this.subscriptions.delete(client.id);
     this.releaseTalker(client);
     this.leaveLiveKit(client);
     if (channel) {
@@ -176,9 +130,6 @@ export class PttGateway implements OnGatewayDisconnect {
     const nextChannel = body?.channel ?? null;
     if (nextChannel === null) {
       this.releaseTalker(client);
-      client.data.pttHq = false;
-      client.data.pttSequenced = false;
-      client.data.pttFiles = false;
       await client.leave(this.accountRoom(user));
       this.leaveLiveKit(client);
       await this.leaveCurrentChannel(client);
@@ -186,13 +137,8 @@ export class PttGateway implements OnGatewayDisconnect {
     }
     if (!this.isChannel(nextChannel)) return this.deny(client, undefined, 'invalid_channel');
 
-    const nativeWav = body.nativeWav === true;
-    client.data.pttSequenced = !nativeWav && body.sequenced === true;
-    client.data.pttHq = !nativeWav && Array.isArray(body.codecs) && body.codecs.includes('opus-hq');
-    // Older native clients already select the file stream by joining without codecs.
-    client.data.pttFiles = nativeWav || (!body.codecs && !client.data.pttSequenced);
     const onlineCount = await this.joinChannel(client, user, nextChannel);
-    return { ok: true, channel: nextChannel, onlineCount, ...(nativeWav ? { nativeWav: true } : {}) };
+    return { ok: true, channel: nextChannel, onlineCount, media: 'livekit' };
   }
 
   @SubscribeMessage(PTT_EVENTS.LIVEKIT_CONNECT)
@@ -210,18 +156,43 @@ export class PttGateway implements OnGatewayDisconnect {
     if (!client.connected || client.data.pttChannel !== channel) return { ok: false, reason: 'not_in_channel' };
     client.data.pttLiveKitChannel = channel;
     client.data.pttLiveKitReady = false;
+    // New room connections start listen-only (the token): a warm client asks again once connected.
+    client.data.pttLiveKitWarm = false;
     return { ok: true, url: config.url, channels: credentials };
   }
 
+  /**
+   * `warm: true` (apps from 0.3.17): the client keeps a paused microphone track published in its channel's room,
+   * so pressing the button only takes the channel and resumes the track (about 0.5 s instead of 2). The publish
+   * right is granted here once and kept between talks; who may talk is still decided by the channel lock, and
+   * an honest client sends audio only while it holds it. Older clients never ask and keep the per-talk grant.
+   */
   @SubscribeMessage(PTT_EVENTS.LIVEKIT_READY)
-  readyLiveKit(@ConnectedSocket() client: Socket, @MessageBody() body: JoinBody & { ready?: boolean }) {
+  readyLiveKit(@ConnectedSocket() client: Socket, @MessageBody() body: JoinBody & { ready?: boolean; warm?: boolean }) {
     if (!this.isChannel(body?.channel) || body.channel !== client.data.pttLiveKitChannel
       || body.channel !== client.data.pttChannel) return { ok: false };
     client.data.pttLiveKitReady = body.ready === true;
+    if (!client.data.pttLiveKitReady) client.data.pttLiveKitWarm = false;
     const user = this.getCachedUser(client);
     const lock = user && this.locks.get(this.lockKey(user.cafeId, body.channel));
-    if (!client.data.pttLiveKitReady && lock?.live?.liveKit) this.releaseTalker(client, body.channel);
-    return { ok: true };
+    if (!client.data.pttLiveKitReady && lock) this.releaseTalker(client, body.channel);
+    if (client.data.pttLiveKitReady && body.warm === true && user) return this.warmLiveKit(client, user, body.channel);
+    return { ok: true, warm: client.data.pttLiveKitWarm === true };
+  }
+
+  private async warmLiveKit(client: Socket, user: AuthenticatedSocketUser, channel: PttChannel) {
+    const config = liveKitRadio();
+    if (!config) return { ok: true, warm: false };
+    try {
+      await config.rooms.updateParticipant(radioRoom(user.cafeId, channel), client.id, { permission: radioPublishPermission(true) });
+    } catch {
+      return { ok: true, warm: false };
+    }
+    if (!client.connected || client.data.pttLiveKitChannel !== channel || client.data.pttLiveKitReady !== true) {
+      return { ok: false };
+    }
+    client.data.pttLiveKitWarm = true;
+    return { ok: true, warm: true };
   }
 
   @SubscribeMessage(PTT_EVENTS.LIVEKIT_KEEPALIVE)
@@ -230,7 +201,7 @@ export class PttGateway implements OnGatewayDisconnect {
     const channel = body?.channel;
     if (!user || !this.isChannel(channel) || channel !== client.data.pttChannel) return { ok: false };
     const lock = this.locks.get(this.lockKey(user.cafeId, channel));
-    if (lock?.socketId !== client.id || !lock.live?.liveKit || lock.live.liveKit.closing
+    if (lock?.socketId !== client.id || lock.live.liveKit.closing
       || lock.live.id !== body.talkId) return { ok: false };
     lock.live.timeout.refresh();
     return { ok: true };
@@ -240,8 +211,13 @@ export class PttGateway implements OnGatewayDisconnect {
   subscribedLiveKit(@ConnectedSocket() client: Socket, @MessageBody() body: TalkBody & { publisher?: string; trackSid?: string }) {
     const user = this.getCachedUser(client);
     if (!user || !this.isChannel(body?.channel) || !this.isTrackSid(body.trackSid)) return { ok: false };
+    if (client.data.pttLiveKitReady === true && typeof body.publisher === 'string' && body.publisher.length <= 64) {
+      const seen = this.subscriptions.get(client.id) ?? new Map<string, string>();
+      seen.set(body.publisher, body.trackSid);
+      this.subscriptions.set(client.id, seen);
+    }
     const lock = this.locks.get(this.lockKey(user.cafeId, body.channel));
-    const live = lock?.live?.liveKit;
+    const live = lock?.live.liveKit;
     if (!live || live.closing || lock.socketId !== body.publisher || !live.listeners.has(client.id)) return { ok: false };
     live.subscribed.set(client.id, body.trackSid);
     return { ok: true };
@@ -252,8 +228,8 @@ export class PttGateway implements OnGatewayDisconnect {
     const user = this.getCachedUser(client);
     if (!user || !this.isChannel(body?.channel) || !this.isTrackSid(body.trackSid)) return { ok: false };
     const lock = this.locks.get(this.lockKey(user.cafeId, body.channel));
-    const live = lock?.live?.liveKit;
-    if (!live || lock.socketId !== client.id || lock.live?.id !== body.talkId) return { ok: false };
+    const live = lock?.live.liveKit;
+    if (!live || lock.socketId !== client.id || lock.live.id !== body.talkId) return { ok: false };
     const deadline = Date.now() + 950;
     while (!live.closing && client.connected) {
       if (Array.from(live.listeners).every((listener) => live.subscribed.get(listener) === body.trackSid)) return { ok: true };
@@ -276,97 +252,64 @@ export class PttGateway implements OnGatewayDisconnect {
     const user = await this.getUser(client);
     if (!user) return this.deny(client, body?.channel, 'unauthorized');
 
-    const channel = await this.resolveChannel(client, user, body, body?.codec !== 'livekit');
+    const channel = await this.resolveChannel(client, user, body, false);
     if (!channel) return this.deny(client, undefined, 'not_in_channel');
 
     if (!client.connected) return { ok: false, reason: 'disconnected' };
     const id = body?.talkId;
-    if (id !== undefined && (typeof id !== 'string' || !TALK_ID.test(id))) {
-      return { ok: false, reason: 'invalid_talk_id' };
-    }
-
-    const requestedCodec = body?.codec;
-    if (requestedCodec === 'livekit' && id) return this.startLiveKitTalk(client, user, channel, id);
-    if (requestedCodec !== undefined && (requestedCodec !== 'opus' || !id)) return { ok: false, reason: 'invalid_codec' };
-
-    const rooms = this.broadcastRooms(user.cafeId, channel);
-    let codec: OpusProfile | undefined = requestedCodec;
-    const supportsNative = requestedCodec === 'opus' && body.sequenced === true && body.nativePcm === true;
-    const listeners = requestedCodec === 'opus' ? await this.radioListeners(rooms) : undefined;
-    if (requestedCodec === 'opus' && body.preferHq === true
-      && listeners?.every((peer) => peer.id === client.id || peer.data.pttHq || (supportsNative && peer.data.pttFiles))) codec = 'opus-hq';
-    const fileListener = supportsNative && (!listeners || listeners.some((peer) => peer.data.pttFiles && peer.data.user?.id !== user.id));
-    if (!client.connected || client.data.pttChannel !== channel) return { ok: false, reason: 'disconnected' };
-
-    const key = this.lockKey(user.cafeId, channel);
-    const current = this.findBlockingLock(user.cafeId, channel);
-    if (current) {
-      if (this.locks.get(key) === current && current.socketId === client.id
-        && current.live?.id === id && (current.live?.opus ? 'opus' : undefined) === requestedCodec) {
-        return { ok: true, channel, talkId: id, codec: current.live?.opus?.profile, sequenced: !!current.live?.stream,
-          ...(current.live?.nativePcm?.enabled && { nativePcm: true }) };
-      }
-      return this.deny(client, channel, 'busy', current.userId);
-    }
-
-    const lock: TalkLock = {
-      socketId: client.id, userId: user.id, role: user.role, name: user.name, startedAt: new Date().toISOString(),
-    };
-    if (id) {
-      const timeout = setTimeout(() => {
-        client.emit(PTT_EVENTS.TALK_DENIED, { channel, talkId: id, reason: 'audio_timeout' });
-        this.releaseTalker(client, channel, id);
-      }, LIVE_IDLE_MS);
-      timeout.unref();
-      const opus = codec ? { profile: codec, header: Buffer.from(id.replaceAll('-', ''), 'hex') } : undefined;
-      const frames = (codec ? OPUS_PROFILES[codec].limit : LEGACY_LIMIT).burst;
-      const stream = opus && body.sequenced === true && client.data.pttSequenced === true
-        ? new PttStreamBuffer(OPUS_PROFILES[opus.profile].frameBytes) : undefined;
-      lock.live = { id, opus, stream, frames, lastFrameAt: Date.now(), timeout };
-      if (stream && supportsNative) lock.live.nativePcm = { enabled: fileListener, nextSample: 0 };
-    } else lock.fileTalkId = randomUUID();
-    this.locks.set(key, lock);
-    this.server.to(rooms).emit(PTT_EVENTS.CHANNEL_BUSY, this.talker(channel, lock));
-    return { ok: true, channel, talkId: id, codec, sequenced: !!lock.live?.stream,
-      ...(lock.live?.nativePcm?.enabled && { nativePcm: true }) };
+    // Radio audio travels only through LiveKit; older clients that stream over the socket are refused.
+    if (body?.codec !== 'livekit') return this.deny(client, channel, 'update_required');
+    if (typeof id !== 'string' || !TALK_ID.test(id)) return { ok: false, reason: 'invalid_talk_id' };
+    return this.startLiveKitTalk(client, user, channel, id);
   }
 
   private async startLiveKitTalk(client: Socket, user: AuthenticatedSocketUser, channel: PttChannel, talkId: string) {
     const config = liveKitRadio();
-    if (!config || client.data.pttLiveKitChannel !== channel || client.data.pttLiveKitReady !== true) {
-      return { ok: false, reason: 'legacy_required' };
+    if (!config) return { ok: false, reason: 'unavailable' };
+    if (client.data.pttLiveKitChannel !== channel || client.data.pttLiveKitReady !== true) {
+      return { ok: false, reason: 'not_ready' };
     }
     const rooms = this.broadcastRooms(user.cafeId, channel);
-    const audience = await this.radioListeners(rooms);
-    const listeners = audience?.filter((socket) => socket.id !== client.id);
-    if (!listeners || !listeners.every((socket) => socket.data.pttLiveKitReady === true)) {
-      return { ok: false, reason: 'legacy_required' };
-    }
+    // The speaker waits only for listeners whose LiveKit rooms are connected.
+    const audience = await this.radioListeners(rooms) ?? [];
+    const listeners = audience.filter((socket) => socket.id !== client.id && socket.data.pttLiveKitReady === true);
     if (!client.connected || client.data.pttChannel !== channel || client.data.pttLiveKitReady !== true) {
       return { ok: false, reason: 'disconnected' };
     }
     const current = this.findBlockingLock(user.cafeId, channel);
-    if (current) return this.deny(client, channel, 'busy', current.userId);
+    if (current) {
+      if (current.socketId === client.id && current.live.id === talkId) return { ok: true, channel, talkId, codec: 'livekit' };
+      return this.deny(client, channel, 'busy', current.userId);
+    }
     const key = this.lockKey(user.cafeId, channel);
     const timeout = setTimeout(() => {
       client.emit(PTT_EVENTS.TALK_DENIED, { channel, talkId, reason: 'audio_timeout' });
       this.releaseTalker(client, channel, talkId);
     }, LIVEKIT_IDLE_MS);
     timeout.unref();
+    const warm = client.data.pttLiveKitWarm === true;
     const grant = config.rooms.updateParticipant(radioRoom(user.cafeId, channel), client.id, {
       permission: radioPublishPermission(true),
     });
+    // A warm speaker already holds the right: the call only restores it if the media server lost it, and the
+    // talk does not wait for it.
+    if (warm) grant.catch(() => undefined);
+    const subscribed = new Map<string, string>();
+    for (const socket of listeners) {
+      const track = this.subscriptions.get(socket.id)?.get(client.id);
+      if (track) subscribed.set(socket.id, track);
+    }
     const lock: TalkLock = {
       socketId: client.id, userId: user.id, role: user.role, name: user.name, startedAt: new Date().toISOString(),
       live: {
-        id: talkId, frames: 0, lastFrameAt: 0, timeout,
-        liveKit: { grant, closing: false, listeners: new Set(listeners.map((socket) => socket.id)), subscribed: new Map() },
+        id: talkId, timeout,
+        liveKit: { grant, warm, closing: false, listeners: new Set(listeners.map((socket) => socket.id)), subscribed },
       },
     };
     this.locks.set(key, lock);
     try {
-      await grant;
-      if (lock.live?.liveKit?.closing || !client.connected || client.data.pttChannel !== channel) {
+      if (!warm) await grant;
+      if (lock.live.liveKit.closing || !client.connected || client.data.pttChannel !== channel) {
         this.releaseTalker(client, channel, talkId);
         return { ok: false, reason: 'disconnected' };
       }
@@ -379,125 +322,9 @@ export class PttGateway implements OnGatewayDisconnect {
     }
   }
 
-  @SubscribeMessage(PTT_EVENTS.AUDIO_FRAME)
-  handleAudioFrame(@ConnectedSocket() client: Socket, @MessageBody() body: AudioFrameBody) {
-    const user = this.getCachedUser(client);
-    const channel = body?.channel;
-    if (!user || !this.isChannel(channel) || client.data.pttChannel !== channel) return;
-    const lock = this.locks.get(this.lockKey(user.cafeId, channel));
-    const live = lock?.live;
-    const audio = body?.audio;
-    if (!lock || !live || live.opus || live.liveKit || lock.socketId !== client.id || live.id !== body?.talkId
-      || !Buffer.isBuffer(audio) || audio.length !== LIVE_FRAME_BYTES) return;
-    if (!this.acceptFrames(client, channel, live, 1)) return;
-    client.to(this.broadcastRooms(user.cafeId, channel)).except(this.accountRoom(user)).emit(PTT_EVENTS.AUDIO_FRAME, {
-      channel, talkId: live.id, audio, senderId: user.id, senderName: user.name, senderRole: user.role,
-    });
-  }
-
-  @SubscribeMessage(PTT_EVENTS.AUDIO_PACKET)
-  handleAudioPacket(@ConnectedSocket() client: Socket, @MessageBody() packet: unknown) {
-    const user = this.getCachedUser(client);
-    const channel = client.data.pttChannel;
-    if (!user || !this.isChannel(channel) || !Buffer.isBuffer(packet)) return;
-    const lock = this.locks.get(this.lockKey(user.cafeId, channel));
-    const live = lock?.live;
-    if (!lock || !live?.opus || live.stream || lock.socketId !== client.id) return;
-    const { profile, header } = live.opus;
-    const { frameBytes, packetFrames } = OPUS_PROFILES[profile];
-    const count = (packet.length - OPUS_HEADER_BYTES) / frameBytes;
-    if (!Number.isInteger(count) || count < 1 || count > packetFrames
-      || !header.equals(packet.subarray(0, OPUS_HEADER_BYTES))) return;
-    if (!this.acceptFrames(client, channel, live, count)) return;
-    client.to(this.broadcastRooms(user.cafeId, channel, profile === 'opus-hq')).except(this.accountRoom(user)).emit(PTT_EVENTS.AUDIO_PACKET, packet);
-  }
-
-  @SubscribeMessage(PTT_EVENTS.AUDIO_BATCH)
-  handleAudioBatch(@ConnectedSocket() client: Socket, @MessageBody() body: AudioBatchBody) {
-    const user = this.getCachedUser(client);
-    const channel = body?.channel;
-    if (!user || !this.isChannel(channel) || channel !== client.data.pttChannel) return;
-    const lock = this.locks.get(this.lockKey(user.cafeId, channel));
-    const live = lock?.live;
-    if (!lock || !live?.stream || !live.opus || lock.socketId !== client.id || live.id !== body.talkId) return;
-    const { firstFrame, audio } = body;
-    if (!Buffer.isBuffer(audio) || firstFrame !== live.stream.nextFrame) return;
-    const { profile } = live.opus;
-    const { frameBytes, packetFrames } = OPUS_PROFILES[profile];
-    const count = audio.length / frameBytes;
-    if (!Number.isInteger(count) || count < 1 || count > MAX_BATCH_FRAMES) return;
-    if (!this.acceptFrames(client, channel, live, count)) return;
-
-    live.stream.append(audio);
-    const sequencedRooms = this.sequencedRooms(user.cafeId, channel);
-    const account = this.accountRoom(user);
-    client.to(sequencedRooms).except(account).emit(PTT_EVENTS.AUDIO_BATCH, {
-      ...this.streamMetadata(channel, lock), firstFrame, audio,
-    });
-    // Older releases still speak Opus. Translate the batch back to their original packet format.
-    const nativeRooms = live.nativePcm?.enabled ? this.fileRooms(user.cafeId, channel) : [];
-    const legacy = client.to(this.broadcastRooms(user.cafeId, channel, profile === 'opus-hq'))
-      .except([...sequencedRooms, ...nativeRooms, account]);
-    for (let start = 0; start < count; start += packetFrames) {
-      const frames = audio.subarray(start * frameBytes, (start + packetFrames) * frameBytes);
-      legacy.emit(PTT_EVENTS.AUDIO_PACKET, Buffer.concat([live.opus.header, frames]));
-    }
-  }
-
-  @SubscribeMessage(PTT_EVENTS.AUDIO_SYNC)
-  syncAudio(@ConnectedSocket() client: Socket, @MessageBody() body: TalkBody & { fromFrame?: number; maxFrames?: number }) {
-    const user = this.getCachedUser(client);
-    const joined = client.data.pttChannel;
-    if (!user || !this.isChannel(joined) || client.data.pttSequenced !== true
-      || typeof body?.talkId !== 'string' || !TALK_ID.test(body.talkId)
-      || typeof body.fromFrame !== 'number' || !Number.isSafeInteger(body.fromFrame) || body.fromFrame < 0
-      || (body.maxFrames !== undefined && (!Number.isSafeInteger(body.maxFrames) || body.maxFrames < 1 || body.maxFrames > 400))) return { ok: false };
-
-    for (const channel of new Set<PttChannel>(['general', joined])) {
-      const active = this.locks.get(this.lockKey(user.cafeId, channel));
-      if (active?.live?.id === body.talkId) return this.replayFor(user, channel, active, body.fromFrame, false, body.maxFrames);
-    }
-    const recent = this.recentStreams.get(this.streamKey(user.cafeId, body.talkId));
-    if (!recent || recent.expires <= Date.now()
-      || (recent.channel !== 'general' && recent.channel !== joined)) return { ok: false };
-    return this.replayFor(user, recent.channel, recent.lock, body.fromFrame, true, body.maxFrames);
-  }
-
-  private replayFor(user: AuthenticatedSocketUser, channel: PttChannel, lock: TalkLock, fromFrame: number, finished: boolean, maxFrames?: number) {
-    const stream = lock.live?.stream;
-    if (!stream || lock.userId === user.id) return { ok: false };
-    const replay = stream.read(maxFrames ? Math.max(fromFrame, stream.nextFrame - maxFrames) : fromFrame);
-    return {
-      ok: true, finished, nextFrame: stream.nextFrame,
-      batch: replay ? { ...this.streamMetadata(channel, lock), ...replay } : undefined,
-    };
-  }
-
-  private streamMetadata(channel: PttChannel, lock: TalkLock) {
-    return {
-      channel, talkId: lock.live?.id, sequenced: !!lock.live?.stream, codec: lock.live?.opus?.profile,
-      senderId: lock.userId, senderName: lock.name, senderRole: lock.role,
-    };
-  }
-
-  private acceptFrames(client: Socket, channel: PttChannel, live: NonNullable<TalkLock['live']>, count: number) {
-    const { burst, perSecond } = live.opus ? OPUS_PROFILES[live.opus.profile].limit : LEGACY_LIMIT;
-    const now = Date.now();
-    live.frames = Math.min(burst, live.frames + Math.max(0, now - live.lastFrameAt) * perSecond / 1000);
-    live.lastFrameAt = now;
-    if (live.frames < count) {
-      client.emit(PTT_EVENTS.TALK_DENIED, { channel, talkId: live.id, reason: 'audio_backlog' });
-      this.releaseTalker(client, channel, live.id);
-      return false;
-    }
-    live.frames -= count;
-    live.timeout.refresh();
-    return true;
-  }
-
   private talker(channel: PttChannel, lock: TalkLock) {
     return {
-      channel, talkId: lock.live?.id ?? lock.fileTalkId, codec: lock.live?.liveKit ? 'livekit' : lock.live?.opus?.profile,
+      channel, talkId: lock.live.id, codec: 'livekit',
       speaker: { id: lock.userId, role: lock.role, name: lock.name }, startedAt: lock.startedAt,
     };
   }
@@ -516,95 +343,10 @@ export class PttGateway implements OnGatewayDisconnect {
     }
   }
 
-  @SubscribeMessage(PTT_EVENTS.AUDIO_MESSAGE)
-  async handleAudioMessage(@ConnectedSocket() client: Socket, @MessageBody() body: AudioMessageBody) {
-    return this.relayFile(client, body, false);
-  }
-
-  @SubscribeMessage(PTT_EVENTS.NATIVE_CHUNK)
-  async handleNativeChunk(@ConnectedSocket() client: Socket, @MessageBody() body: AudioMessageBody) {
-    if (typeof body?.chunk !== 'string' || body.chunk.length > 64000) return { ok: false, reason: 'invalid_audio' };
-    return this.relayFile(client, body, true);
-  }
-
-  private async relayFile(client: Socket, body: AudioMessageBody, segment: boolean) {
-    const user = await this.getUser(client);
-    if (!user) return this.deny(client, body?.channel, 'unauthorized');
-
-    const channel = await this.resolveChannel(client, user, body, false);
-    if (!channel) return this.deny(client, undefined, 'not_in_channel');
-
-    const lock = this.locks.get(this.lockKey(user.cafeId, channel));
-    if (!lock || lock.socketId !== client.id) {
-      return this.deny(client, channel, lock ? 'busy' : 'not_talker', lock?.userId);
-    }
-
-    if (lock.live) return { ok: false, reason: 'invalid_audio' };
-    const chunk = body?.chunk;
-    if (!this.isValidAudio(chunk)) return { ok: false, reason: 'invalid_audio' };
-
-    // Telegram-модель: получили цельный base64-файл. Обычные каналы слышит
-    // только своя комната, а канал «Все» транслируется во все PTT-комнаты кафе.
-    const payload = {
-      channel,
-      senderId: user.id,
-      senderRole: user.role,
-      senderName: user.name,
-      mimeType: typeof body.mimeType === 'string' ? body.mimeType.slice(0, 80) : 'application/octet-stream',
-      chunk,
-      sentAt: new Date().toISOString(),
-      ...(segment && { segment, talkId: lock.fileTalkId }),
-    };
-    client.to(this.broadcastRooms(user.cafeId, channel)).except(this.accountRoom(user)).emit(PTT_EVENTS.AUDIO_MESSAGE, payload);
-    this.emitNativeFile(client, user, channel, payload);
-    return { ok: true };
-  }
-
-  @SubscribeMessage(PTT_EVENTS.NATIVE_PCM)
-  handleNativePcm(@ConnectedSocket() client: Socket, @MessageBody() body: AudioFrameBody & { firstSample?: number }) {
-    const user = this.getCachedUser(client);
-    const channel = body?.channel;
-    if (!user || !this.isChannel(channel) || channel !== client.data.pttChannel) return;
-    const lock = this.locks.get(this.lockKey(user.cafeId, channel));
-    const live = lock?.live;
-    const audio = body.audio;
-    const first = body.firstSample;
-    if (lock?.socketId !== client.id || !live?.nativePcm?.enabled || !live.stream || !live.opus
-      || live.id !== body.talkId || !Buffer.isBuffer(audio) || !audio.length
-      || audio.length > 19200 || audio.length % 960 !== 0
-      || typeof first !== 'number' || !Number.isSafeInteger(first) || first < live.nativePcm.nextSample) return;
-    const endSample = first + audio.length / 2;
-    const sentSamples = live.stream.nextFrame * (live.opus.profile === 'opus-hq' ? 480 : 960);
-    // The primary Opus batch may still hold four frames at the end of this PCM segment.
-    if (endSample > sentSamples + 3840 || sentSamples - endSample > 19200) return;
-    live.nativePcm.nextSample = endSample;
-    const wav = Buffer.alloc(44 + audio.length);
-    wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
-    wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
-    wav.writeUInt32LE(24000, 24); wav.writeUInt32LE(48000, 28); wav.writeUInt16LE(2, 32);
-    wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(audio.length, 40);
-    audio.copy(wav, 44);
-    this.emitNativeFile(client, user, channel, { senderId: user.id, senderName: user.name,
-      senderRole: user.role, mimeType: 'audio/wav', chunk: wav.toString('base64') });
-  }
-
-  private emitNativeFile(client: Socket, user: AuthenticatedSocketUser, channel: PttChannel, payload: object) {
-    // The original Android build filters by its selected channel even for an all-staff broadcast.
-    for (const target of channel === 'general' ? PTT_CHANNELS : [channel]) {
-      client.to(this.fileRoom(user.cafeId, target)).except(this.accountRoom(user))
-        .emit(PTT_EVENTS.NATIVE_STREAM, { ...payload, channel: target });
-    }
-  }
-
   @SubscribeMessage(PTT_EVENTS.STOP_TALK)
   async handleStopTalk(@ConnectedSocket() client: Socket, @MessageBody() body: TalkBody) {
     const user = await this.getUser(client);
     const channel = user ? await this.resolveChannel(client, user, body, false) : null;
-    if (body?.frames !== undefined) {
-      const lock = user && channel && this.locks.get(this.lockKey(user.cafeId, channel));
-      if (!lock || lock.socketId !== client.id || lock.live?.id !== body.talkId || !lock.live?.stream
-        || body.frames !== lock.live.stream.nextFrame) return { ok: false, reason: 'incomplete_audio' };
-    }
     this.releaseTalker(client, channel, body?.talkId ?? null);
     return { ok: true };
   }
@@ -646,27 +388,11 @@ export class PttGateway implements OnGatewayDisconnect {
       await this.emitPresenceFor(user.cafeId, previous);
     }
 
-    const room = this.room(user.cafeId, nextChannel);
-    const hqRoom = this.room(user.cafeId, nextChannel, true);
-    const sequencedRoom = this.sequencedRoom(user.cafeId, nextChannel);
-    const rooms = [room, this.accountRoom(user)];
-    if (client.data.pttFiles) rooms.push(this.fileRoom(user.cafeId, nextChannel));
-    else await client.leave(this.fileRoom(user.cafeId, nextChannel));
-    if (client.data.pttHq === true) rooms.push(hqRoom);
-    else await client.leave(hqRoom);
-    if (client.data.pttSequenced === true) rooms.push(sequencedRoom);
-    else await client.leave(sequencedRoom);
-    await client.join(rooms);
+    await client.join([this.room(user.cafeId, nextChannel), this.accountRoom(user)]);
     client.data.pttChannel = nextChannel;
     const general = this.locks.get(this.lockKey(user.cafeId, 'general'));
     const active = general ?? this.locks.get(this.lockKey(user.cafeId, nextChannel));
-    if (active) {
-      client.emit(PTT_EVENTS.CHANNEL_BUSY, this.talker(general ? 'general' : nextChannel, active));
-      if (client.data.pttFiles && active.live?.nativePcm && !active.live.nativePcm.enabled && active.userId !== user.id) {
-        active.live.nativePcm.enabled = true;
-        this.server.to(active.socketId).emit(PTT_EVENTS.NATIVE_LISTENER, { talkId: active.live.id });
-      }
-    }
+    if (active) client.emit(PTT_EVENTS.CHANNEL_BUSY, this.talker(general ? 'general' : nextChannel, active));
     return this.emitPresenceFor(user.cafeId, nextChannel);
   }
 
@@ -680,18 +406,14 @@ export class PttGateway implements OnGatewayDisconnect {
   }
 
   private async leaveRooms(client: Socket, cafeId: string, channel: PttChannel) {
-    await Promise.all([
-      client.leave(this.room(cafeId, channel)),
-      client.leave(this.room(cafeId, channel, true)),
-      client.leave(this.sequencedRoom(cafeId, channel)),
-      client.leave(this.fileRoom(cafeId, channel)),
-    ]);
+    await client.leave(this.room(cafeId, channel));
   }
 
   private leaveLiveKit(client: Socket, nextChannel?: PttChannel) {
     const previous = client.data.pttLiveKitChannel;
     client.data.pttLiveKitChannel = undefined;
     client.data.pttLiveKitReady = false;
+    client.data.pttLiveKitWarm = false;
     const user = this.getCachedUser(client);
     const config = liveKitRadio();
     if (!user || !config || !this.isChannel(previous)) return;
@@ -710,21 +432,18 @@ export class PttGateway implements OnGatewayDisconnect {
       const key = this.lockKey(user.cafeId, channel);
       const lock = this.locks.get(key);
       if (!lock || lock.socketId !== client.id) continue;
-      if (expectedTalkId !== undefined && (lock.live?.id ?? null) !== expectedTalkId) continue;
-      const liveKit = lock.live?.liveKit;
-      if (liveKit?.closing) continue;
-      if (lock.live) clearTimeout(lock.live.timeout);
-      if (liveKit) {
-        liveKit.closing = true;
-        void this.revokeLiveKitTalk(user, channel, lock).finally(() => this.freeTalk(user, channel, lock));
-      } else {
-        this.freeTalk(user, channel, lock);
-      }
+      if (expectedTalkId !== undefined && lock.live.id !== expectedTalkId) continue;
+      if (lock.live.liveKit.closing) continue;
+      clearTimeout(lock.live.timeout);
+      lock.live.liveKit.closing = true;
+      void this.revokeLiveKitTalk(user, channel, lock).finally(() => this.freeTalk(user, channel, lock));
     }
   }
 
   private async revokeLiveKitTalk(user: AuthenticatedSocketUser, channel: PttChannel, lock: TalkLock) {
-    await lock.live?.liveKit?.grant.catch(() => undefined);
+    // A warm speaker keeps its paused track published for the next talk; freeing the channel waits for nothing.
+    if (lock.live.liveKit.warm) return;
+    await lock.live.liveKit.grant.catch(() => undefined);
     const config = liveKitRadio();
     if (!config) return;
     const room = radioRoom(user.cafeId, channel);
@@ -739,20 +458,8 @@ export class PttGateway implements OnGatewayDisconnect {
     const key = this.lockKey(user.cafeId, channel);
     if (this.locks.get(key) !== lock) return;
     this.locks.delete(key);
-    if (lock.live?.stream && lock.live.stream.nextFrame > 0) {
-      const now = Date.now();
-      for (const [id, recent] of this.recentStreams) {
-        if (recent.expires <= now || this.recentStreams.size >= 128) this.recentStreams.delete(id);
-      }
-      const talkId = this.streamKey(user.cafeId, lock.live.id);
-      this.recentStreams.set(talkId, { channel, lock, expires: now + REPLAY_TTL_MS });
-      const archived = this.recentStreams.get(talkId);
-      setTimeout(() => {
-        if (this.recentStreams.get(talkId) === archived) this.recentStreams.delete(talkId);
-      }, REPLAY_TTL_MS).unref();
-    }
     this.server.to(this.broadcastRooms(user.cafeId, channel)).emit(PTT_EVENTS.CHANNEL_FREE, {
-      channel, talkId: lock.live?.id ?? lock.fileTalkId, frames: lock.live?.stream?.nextFrame, speakerId: user.id, freedAt: new Date().toISOString(),
+      channel, talkId: lock.live.id, speakerId: user.id, freedAt: new Date().toISOString(),
     });
   }
 
@@ -827,15 +534,6 @@ export class PttGateway implements OnGatewayDisconnect {
     return typeof value === 'string' && PTT_CHANNELS.includes(value as PttChannel);
   }
 
-  private isValidAudio(chunk: unknown): chunk is string {
-    return (
-      typeof chunk === 'string' &&
-      chunk.length > 0 &&
-      chunk.length <= MAX_AUDIO_CHARS &&
-      BASE64_RE.test(chunk)
-    );
-  }
-
   private findBlockingLock(cafeId: string, channel: PttChannel): TalkLock | undefined {
     if (channel === 'general') {
       for (const candidate of PTT_CHANNELS) {
@@ -847,33 +545,16 @@ export class PttGateway implements OnGatewayDisconnect {
     return this.locks.get(this.lockKey(cafeId, 'general')) ?? this.locks.get(this.lockKey(cafeId, channel));
   }
 
-  private broadcastRooms(cafeId: string, channel: PttChannel, hq = false) {
-    return channel === 'general'
-      ? PTT_CHANNELS.map((candidate) => this.room(cafeId, candidate, hq))
-      : this.room(cafeId, channel, hq);
+  private broadcastRooms(cafeId: string, channel: PttChannel) {
+    return channel === 'general' ? PTT_CHANNELS.map((candidate) => this.room(cafeId, candidate)) : this.room(cafeId, channel);
   }
 
-  private room(cafeId: string, channel: PttChannel, hq = false) {
-    return `restaurant_${cafeId}_${channel}${hq ? ':opus-hq' : ''}`;
-  }
-
-  private streamKey(cafeId: string, talkId: string) { return cafeId + ':' + talkId; }
-  private fileRoom(cafeId: string, channel: PttChannel) { return `ptt:files:${cafeId}:${channel}`; }
-  private fileRooms(cafeId: string, channel: PttChannel) {
-    return (channel === 'general' ? PTT_CHANNELS : [channel]).map((name) => this.fileRoom(cafeId, name));
+  private room(cafeId: string, channel: PttChannel) {
+    return `restaurant_${cafeId}_${channel}`;
   }
 
   private accountRoom(user: AuthenticatedSocketUser) {
     return `ptt:account:${user.cafeId}:${user.id}`;
-  }
-
-  private sequencedRooms(cafeId: string, channel: PttChannel) {
-    const channels = channel === 'general' ? PTT_CHANNELS : [channel];
-    return channels.map((name) => this.sequencedRoom(cafeId, name));
-  }
-
-  private sequencedRoom(cafeId: string, channel: PttChannel) {
-    return `ptt:sequenced:${cafeId}:${channel}`;
   }
 
   private lockKey(cafeId: string, channel: PttChannel) {

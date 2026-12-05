@@ -2,7 +2,7 @@ import QRCode from 'qrcode';
 import type { Receipt } from '@/types';
 import { displayOrderNumber, money, orderItemDisplayName, paymentMethodLabel, taxRateLabel } from '@/lib/format';
 import { translate, type TFunc } from '@/lib/i18n';
-import { receiptDateTime, receiptFooterText, receiptHeader, receiptPrintSettings } from '@/lib/receipt';
+import { receiptDateTime, receiptFooterText, receiptHeader, receiptPaymentParts, receiptPrintSettings } from '@/lib/receipt';
 
 /** Данные фискального чека от ККМ — если переданы, печатается фискальный чек, а не товарный. */
 export interface FiscalPrintData {
@@ -45,7 +45,9 @@ export async function printReceipt(
   // Блок фискального чека: номер, фискальный признак и QR ГНС (рисуем локально из ссылки/строки).
   const fiscalBlock = fiscal ? await buildFiscalBlock(fiscal, t) : '';
 
-  const html = `<!doctype html><html lang="${receiptLanguage}"><head><meta charset="utf-8"><title>${receiptKind} ${escapeHtml(orderNumber)}</title>
+  const html = `<!doctype html><html lang="${receiptLanguage}"><head><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${receiptKind} ${escapeHtml(orderNumber)}</title>
   <style>
     @page { size: auto; margin: 0; }
     * { box-sizing: border-box; }
@@ -90,12 +92,17 @@ export async function printReceipt(
     ${Number(r.deliveryFee) > 0 ? `<div class="pair"><span>${t('Доставка')}</span><span>${money(r.deliveryFee ?? 0)}</span></div>` : ''}
     ${Number(r.roundingAmount) > 0 ? `<div class="pair"><span>${t('Округление')}</span><span>−${money(r.roundingAmount ?? 0)}</span></div>` : ''}
     <div class="total"><span>${t('Итого')}</span><span>${money(r.finalAmount)}</span></div>
+    ${!preliminary && !fiscal && r.receiptPrintTaxTotals ? (r.taxes ?? []).map((tax) =>
+      `<div class="pair"><span>${t('Продажи по налогу')} · ${escapeHtml(tax.name)} (${taxRateLabel(tax.rate)})</span><span>${money(tax.salesAmount)}</span></div>`
+    ).join('') : ''}
     ${preliminary || fiscal ? '' : (r.taxes ?? []).map((tax) =>
       `<div class="pair"><span>${t('В т. ч.')} ${escapeHtml(tax.name)} (${taxRateLabel(tax.rate)})</span><span>${money(tax.amount)}</span></div>`
     ).join('')}
     <div class="solid"></div>
     ${preliminary ? '' : paymentBlock(r, t)}
     ${fiscalBlock}
+    ${!preliminary && !fiscal && r.receiptPrintComment && r.comment?.trim() ?
+      `<div style="white-space:pre-wrap;overflow-wrap:anywhere">${t('Комментарий')}: ${escapeHtml(r.comment.trim())}</div>` : ''}
     <div class="dash"></div>
     <div class="center footer">${preliminary ? t('Счёт. Не является фискальным документом.') : escapeHtml(receiptFooterText(r.thanks, receiptLanguage))}</div>
   </body></html>`;
@@ -148,12 +155,7 @@ async function fiscalQrSrc(qrCode?: string): Promise<string | null> {
 
 /** Для каждой части оплаты выделена строка, чтобы суммы поместились на термоленте. */
 function paymentBlock(r: Receipt, t: TFunc): string {
-  const parts = r.payments?.length
-    ? r.payments
-    : r.paymentMethod
-      ? [{ method: r.paymentMethod, amount: r.finalAmount }]
-      : [];
-  const rows = parts.map(({ method, amount }) =>
+  const rows = receiptPaymentParts(r).map(({ method, amount }) =>
     `<div class="pair payment"><span>${escapeHtml(t(paymentMethodLabel(method)))}</span><span>${money(amount)}</span></div>`).join('');
   return rows ? `<div class="muted">${t('Оплата')}</div>${rows}`
     : `<div class="pair payment"><span>${t('Оплата')}</span><span>—</span></div>`;

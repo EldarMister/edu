@@ -1,17 +1,21 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { Prisma, Role } from '@prisma/client';
-import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { createHash, randomUUID } from 'node:crypto';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
+import { hasPermission, resolvePermissions } from '../common/permissions';
+import { sendWarehouseWorkbook, warehouseDateColumn, warehouseMoneyFormat, warehouseRegisterColumns, writeWarehouseRegister } from './warehouse-register-xlsx';
 import { PrismaService } from '../prisma/prisma.service';
 import { getCafeId } from '../tenant/tenant-context';
 import { lockIngredients, lockWarehouseCatalog } from './stock-lock';
 import { assertUnitMatchesType, costFromBase, fromBase, normalizeUnit, toBase, unitLabel, unitType as unitTypeOf, type UnitCode } from './units';
 import { getWarehouseBalance, resolveWarehouse, warehouseBalances } from './warehouse-location';
 import { IngredientsService } from './ingredients.service';
+import { warehouseBalanceForRecipe } from './recipe-price-at-zero-stock';
 import { archivePreparation, lockRecipeGraph, RecipeResolver, recipeStockAmount, warehouseKey } from './recipe-resolution';
 import { massProcessing, measuredNetWeight, nonMassProcessing, processingSnapshot, processingStageResults, readProcessingStages } from './recipe-processing';
 import { ProcessingOptionsDto } from './recipe-processing.dto';
@@ -65,6 +69,19 @@ class ProductionJournalQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000000) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
 }
+const productionColumns = {
+  date: warehouseDateColumn, warehouse: { label: 'Склад', width: 28 },
+  products: { label: 'Тех. карты и полуфабрикаты', width: 40 },
+  quantity: { label: 'Кол-во', width: 18 },
+  amount: { label: 'Сумма', width: 18, format: warehouseMoneyFormat },
+  employee: { label: 'Сотрудник', width: 26 },
+  comment: { label: 'Комментарий', width: 36 }, status: { label: 'Статус', width: 18 },
+};
+class ProductionExportDto extends ProductionJournalQuery {
+  @Transform(({ value }) => typeof value === 'string' ? value.split(',') : value)
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(8) @ArrayUnique()
+  @IsString({ each: true }) @MaxLength(24, { each: true }) columns: string[];
+}
 class ReversePreparationDto {
   @IsString() @IsNotEmpty() @MaxLength(1000) reason: string;
 }
@@ -104,7 +121,7 @@ export class PreparationProductionService {
     for (const item of recipe?.items ?? []) {
       let rowCost = new Prisma.Decimal(0), rowKnown = true;
       for (const part of await resolver.expand(item.ingredientId, item.amount, warehouse)) {
-        const balance = await getWarehouseBalance(this.prisma, warehouse, part.ingredient);
+        const balance = await warehouseBalanceForRecipe(this.prisma, warehouse, part.ingredient);
         if (!balance.valuationKnown) { missingCosts.add(part.ingredient.name); rowKnown = false; }
         else rowCost = rowCost.add(part.amount.mul(balance.avgCost));
       }
@@ -361,7 +378,22 @@ export class PreparationProductionService {
     return this.readJournal(query, query.pageSize ?? 50);
   }
 
-  private async readJournal(query: ProductionJournalQuery, pageSize: number) {
+  async journalWorkbook(dto: ProductionExportDto, showCosts: boolean) {
+    const columns = warehouseRegisterColumns<keyof typeof productionColumns>(dto.columns, productionColumns, showCosts ? undefined : 'amount');
+    const { rows } = await this.readJournal(dto, null);
+    return writeWarehouseRegister('Производства', columns.map((key) => productionColumns[key]), rows.map((row) => {
+      const cells = {
+        date: row.producedAt, warehouse: row.warehouseName,
+        products: row.batchNumber ? `${row.ingredientName} № ${row.batchNumber}` : row.ingredientName,
+        quantity: `${row.actualQuantity.toLocaleString('ru-RU', { maximumFractionDigits: 6 })} ${unitLabel(row.unit)}`,
+        amount: row.totalCost, employee: row.actorName, comment: row.comment,
+        status: row.reversedAt ? 'Сторнирована' : 'Проведена',
+      };
+      return columns.map((key) => cells[key]);
+    }));
+  }
+
+  private async readJournal(query: ProductionJournalQuery, pageSize: number | null) {
     const cafeId = this.cafeId();
     return this.prisma.$transaction(async (tx) => {
       const warehouse = query.warehouseId === undefined ? null : await resolveWarehouse(tx, query.warehouseId);
@@ -375,10 +407,11 @@ export class PreparationProductionService {
         ...(contains ? { OR: [{ ingredientId: { in: names.map(({ id }) => id) } }, { batchNumber: contains }, { comment: contains }] } : {}),
       };
       const totalRows = await tx.preparationBatch.count({ where });
-      const page = Math.min(query.page ?? 1, Math.max(1, Math.ceil(totalRows / pageSize)));
+      const page = pageSize === null ? 1 : Math.min(query.page ?? 1, Math.max(1, Math.ceil(totalRows / pageSize)));
       const sort = query.sort ?? 'desc';
       const batches = await tx.preparationBatch.findMany({
-        where, orderBy: [{ producedAt: sort }, { id: sort }], skip: (page - 1) * pageSize, take: pageSize,
+        where, orderBy: [{ producedAt: sort }, { id: sort }],
+        ...(pageSize === null ? {} : { skip: (page - 1) * pageSize, take: pageSize }),
       });
       const [ingredients, warehouses] = await Promise.all([
         tx.ingredient.findMany({ where: { cafeId, id: { in: [...new Set(batches.map((batch) => batch.ingredientId))] } } }),
@@ -505,6 +538,11 @@ class PreparationProductionController {
   journal(@Query('warehouseId') warehouseId?: string) { return this.preparation.journal(warehouseId); }
   @Get('journal')
   journalPage(@Query() query: ProductionJournalQuery) { return this.preparation.journalPage(query); }
+  @Get('journal/export.xlsx') @RequirePermission('actions.exportReports')
+  async exportJournal(@Query() dto: ProductionExportDto, @CurrentUser() user: AuthUser, @Res() response: Response) {
+    const showCosts = hasPermission(resolvePermissions(user.role as Role, user.permissions), 'actions.warehouseCosts');
+    sendWarehouseWorkbook(response, await this.preparation.journalWorkbook(dto, showCosts), 'manufactures.xlsx');
+  }
   @Get('batches/:batchId') batch(@Param('batchId') id: string) { return this.preparation.batch(id); }
   @Post('batches/:batchId/reverse') @Roles(Role.OWNER, Role.ADMIN) @RequirePermission('actions.warehouseApprove')
   reverse(@Param('batchId') id: string, @Body() dto: ReversePreparationDto, @CurrentUser() actor: AuthUser) { return this.preparation.reverse(id, dto.reason, actor); }

@@ -52,9 +52,6 @@ export function LoginPage() {
       <div className="card w-full max-w-[400px] p-7 sm:p-8">
         <div className="mb-6 text-center">
           <h2 className="text-xl font-semibold text-text-primary">Вход в систему</h2>
-          <p className="mx-auto mt-1.5 max-w-[260px] text-sm text-text-muted">
-            Введите номер телефона и пароль для входа в систему
-          </p>
         </div>
 
         <form onSubmit={onSubmit} className="space-y-4">
@@ -104,6 +101,18 @@ export function LoginPage() {
           <button type="submit" className="btn-primary btn-lg w-full font-semibold" disabled={loading}>
             {loading ? <Spinner /> : 'Войти'}
           </button>
+
+          <p className="text-center text-xs leading-5 text-text-muted">
+            Нажимая «Войти», вы соглашаетесь с{' '}
+            <a
+              className="font-medium text-primary hover:underline"
+              href="/privacy.html"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              политикой конфиденциальности
+            </a>
+          </p>
         </form>
       </div>
 

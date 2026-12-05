@@ -29,9 +29,28 @@ export function validProcessingStages(stages: readonly ProcessingStage[]) {
 }
 
 export function processingQuantities(gross: number, net: number, basis: ProcessingBasis, retention: number) {
-  if (basis === 'net' && retention > 0) return { amount: Number((net / retention).toFixed(6)), netAmount: net };
+  if (basis === 'net' && retention > 0) {
+    const gross = net / retention;
+    // Same precision as Poster shows: 14.117647 g → 14.118 g; small kg/l values keep their grams.
+    return { amount: Number(gross.toFixed(Math.abs(gross) >= 1 ? 3 : 6)), netAmount: net };
+  }
   if (basis === 'gross') return { amount: gross, netAmount: Number((gross * retention).toFixed(6)) };
   return { amount: gross, netAmount: net };
+}
+
+export const recipeWeight = (amount: number) => String(Number(amount.toFixed(Math.abs(amount) >= 1 ? 3 : 6)));
+
+export function weightEditBasis(edited: 'gross' | 'net' | 'stages', fixedBasis?: ProcessingBasis) {
+  return fixedBasis ?? (edited === 'gross' ? 'gross' : 'net');
+}
+
+export function preparationWeights(quantity: string, netAmount: string, retention: number,
+  edited: 'gross' | 'net' | 'stages', fixedBasis?: ProcessingBasis) {
+  const processingBasis = weightEditBasis(edited, fixedBasis);
+  const amounts = processingQuantities(Number(quantity), Number(netAmount), processingBasis, retention);
+  if (processingBasis === 'net') quantity = netAmount === '' ? '' : recipeWeight(amounts.amount);
+  if (processingBasis === 'gross') netAmount = quantity === '' ? '' : recipeWeight(amounts.netAmount);
+  return { quantity, netAmount, processingBasis };
 }
 
 export function parsePieceWeightGrams(input: string) {
@@ -92,6 +111,7 @@ export type RecipeDraftRow = Omit<RecipeRowInput, 'netAmount'> & {
   unit: UnitCode;
   unitType: Ingredient['unitType'];
   netAmount?: number | null;
+  followWeightInput?: boolean;
 };
 
 export function recipeDraftRows(items: RecipeItem[], copying = false): RecipeDraftRow[] {
@@ -150,7 +170,7 @@ export function scaleRecipeDraftRows(rows: RecipeDraftRow[], fromPortions: numbe
 }
 
 export function recipeDraftPayload(rows: readonly RecipeDraftRow[]) {
-  return rows.map(({ name: _name, unitType: _type, ...row }) => ({
+  return rows.map(({ name: _name, unitType: _type, followWeightInput: _follow, ...row }) => ({
     ...row,
     netAmount: row.processingBasis === 'gross' ? undefined : row.netAmount,
     ...(row.processingStages?.length && { lossPercent: undefined, processingMethod: undefined }),

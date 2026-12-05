@@ -6,28 +6,6 @@ export const PTT_CHANNELS = [
 ] as const;
 
 export type PttChannel = (typeof PTT_CHANNELS)[number]['key'];
-export type PttOpusCodec = 'opus' | 'opus-hq';
-
-export type PttAudioPayload = {
-  channel: PttChannel;
-  senderId: string;
-  senderRole?: string;
-  senderName?: string;
-  mimeType: string;
-  chunk: string;
-  sentAt?: string;
-  segment?: boolean;
-  talkId?: string;
-};
-
-export type PttFramePayload = {
-  channel: PttChannel;
-  talkId: string;
-  senderId: string;
-  senderName?: string;
-  senderRole?: string;
-  audio: ArrayBuffer;
-};
 
 export type PttDeniedPayload = {
   talkId?: string;
@@ -42,29 +20,16 @@ export type PttPresencePayload = {
 };
 
 export type PttBusyPayload = {
-  sequenced?: boolean;
   talkId?: string;
-  codec?: PttOpusCodec;
+  codec?: 'livekit';
   channel: PttChannel;
   speaker?: { id: string; role: string; name?: string };
   startedAt?: string;
 };
 
-export type PttBatchPayload = {
-  channel: PttChannel;
-  talkId: string;
-  codec: PttOpusCodec;
-  senderId: string;
-  senderName?: string;
-  senderRole?: string;
-  firstFrame: number;
-  audio: unknown;
-};
-
 export type RadioState = 'ready' | 'speakingSelf' | 'speakingOther' | 'error';
 
 export type PttFreePayload = {
-  frames?: number;
   talkId?: string;
   channel: PttChannel;
   speakerId?: string;
@@ -77,13 +42,11 @@ export const PTT_EVENTS = {
   STOP_TALK: 'ptt_stop_talk',
   CHANNEL_BUSY: 'ptt_channel_busy',
   CHANNEL_FREE: 'ptt_channel_free',
-  AUDIO_MESSAGE: 'ptt_audio_message',
-  NATIVE_PCM: 'ptt_native_pcm',
-  NATIVE_LISTENER: 'ptt_native_listener',
-  AUDIO_FRAME: 'ptt_audio_frame',
-  AUDIO_PACKET: 'ptt_audio_packet',
-  AUDIO_BATCH: 'ptt_audio_batch',
-  AUDIO_SYNC: 'ptt_audio_sync',
   TALK_DENIED: 'ptt_talk_denied',
   PRESENCE: 'ptt_presence',
+  LIVEKIT_CONNECT: 'ptt_livekit_connect',
+  LIVEKIT_READY: 'ptt_livekit_ready',
+  LIVEKIT_TRACK_READY: 'ptt_livekit_track_ready',
+  LIVEKIT_WAIT_TRACK: 'ptt_livekit_wait_track',
+  LIVEKIT_KEEPALIVE: 'ptt_livekit_keepalive',
 } as const;

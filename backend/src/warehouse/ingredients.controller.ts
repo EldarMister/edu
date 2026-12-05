@@ -97,6 +97,20 @@ export class IngredientsController {
     return this.ingredients.removeCategory(name, removeIngredients === 'true');
   }
 
+  @Patch('categories/by-id/:id')
+  @Roles(Role.ADMIN, Role.OWNER)
+  @RequirePermission('actions.warehouseSettings')
+  renameCategoryById(@Param('id') id: string, @Body() dto: IngredientCategoryDto) {
+    return this.ingredients.saveCategory(dto.name, { id });
+  }
+
+  @Delete('categories/by-id/:id')
+  @Roles(Role.ADMIN, Role.OWNER)
+  @RequirePermission('actions.warehouseSettings')
+  removeCategoryById(@Param('id') id: string, @Query('removeIngredients') removeIngredients?: string) {
+    return this.ingredients.removeCategory({ id }, removeIngredients === 'true');
+  }
+
   @Get('overview')
   overview(@Query('warehouseId') warehouseId?: string) {
     return this.ingredients.overview(warehouseId);

@@ -6,8 +6,9 @@ import { getCafeId } from '../tenant/tenant-context';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateWarehouseDocumentDto, EditPostedWriteoffDto, UpdateWarehouseDocumentDto, WriteoffPreviewDto, WriteoffReasonDto, warehouseWriteoffReasons } from './documents.dto';
 import { assertInventoryCutoff, inventoryHistoricalPlan, parseInventoryCountedAt } from './inventory-historical-plan';
-import { inventoryPeriodContext } from './inventory-period-context';
+import { inventoryPeriodContext, inventoryRegisterPeriodStart } from './inventory-period-context';
 import { postStockMovement } from './stock-posting';
+import { documentedInputVat, supplierReturnVat } from './input-vat-evidence';
 import { parseStockEffectiveAt } from './stock-effective-time';
 import { replayHistoricalStock } from './historical-stock-replay';
 import { inventoryReversalBlockedReason, nextInventoryPeriods } from './closed-inventory-period';
@@ -17,6 +18,7 @@ import { getWarehouseBalance, resolveWarehouse, warehouseBalances, warehouseDocu
 import { lockRecipeGraph } from './recipe-resolution';
 import { assertWarehousePermission } from './warehouse-permissions';
 import { previewWriteoffSources, readWriteoffSnapshot, resolveWriteoffSources, serializeWriteoffSources, sourceInputs, writeoffDishAvailability, writeoffDishUnit, writeoffStockLines } from './writeoff-resolution';
+import { transferInputVat, type TransferAmounts } from './transfer-input-vat';
 import { writeTransferAct } from './transfer-act-xlsx';
 import { writeInventoryWorkbook } from './inventory-xlsx';
 import { warehouseDateColumn, warehouseMoneyFormat, warehouseRegisterColumns, warehouseRegisterRows,
@@ -34,7 +36,7 @@ const inventoryCostReset = 'inventory_zero_cost';
 const writeoffDeletionNote = 'Удаление списания';
 const writeoffDeletionMovementReason = 'writeoff_delete';
 const transactionOptions = { timeout: 30_000 };
-const transferRegisterColumns = {
+const commonRegisterColumns = {
   date: warehouseDateColumn,
   products: { label: 'Наименование', width: 52 },
   note: { label: 'Комментарий', width: 42 },
@@ -42,8 +44,13 @@ const transferRegisterColumns = {
   employee: { label: 'Сотрудник', width: 28 },
   warehouses: { label: 'Склады', width: 38 },
 };
+const transferRegisterColumns = {
+  ...commonRegisterColumns,
+  amountWithVat: { label: 'Сумма с НДС', width: 18, format: warehouseMoneyFormat },
+  amountWithoutVat: { label: 'Сумма без НДС', width: 18, format: warehouseMoneyFormat },
+};
 const writeoffRegisterColumns = {
-  ...transferRegisterColumns,
+  ...commonRegisterColumns,
   products: { label: 'Товары', width: 52 },
   warehouses: { label: 'Склад', width: 28 },
   categories: { label: 'Категории', width: 34 },
@@ -159,16 +166,18 @@ export class WarehouseDocumentsService {
         ...(sourceMatches.length ? [{ id: { in: sourceMatches.map(({ id }) => id) } }] : []),
       ] }] } : {}),
     };
-    const [documents, totals] = await this.prisma.$transaction([
-      this.prisma.warehouseDocument.findMany({
+    const { documents, totals, transfers } = await this.prisma.$transaction(async (tx) => {
+      const [documents, totals] = await Promise.all([
+      tx.warehouseDocument.findMany({
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: { items: { select: { name: true, ingredientId: true }, orderBy: [{ name: 'asc' }, { ingredientId: 'asc' }] },
           writeoffReason: writeoffReasonSelect },
       }),
-      this.prisma.$queryRaw<Array<{ id: string; itemsCount: number; varianceValue: Prisma.Decimal | null }>>`
+      tx.$queryRaw<Array<{ id: string; itemsCount: number; varianceValue: Prisma.Decimal | null }>>`
         SELECT d.id, COUNT(i.ingredient_id)::int AS "itemsCount",
-          CASE WHEN (d.kind = 'inventory' OR d.effective_at IS NOT NULL) AND d.status IN ('draft', 'submitted') THEN NULL
+          ${inventoryRegisterPeriodStart} AS "periodStartAt",
+          CASE WHEN ((d.kind = 'inventory' AND d.reopened_at IS NULL) OR d.effective_at IS NOT NULL) AND d.status IN ('draft', 'submitted') THEN NULL
             WHEN BOOL_AND(i.cost_known OR i.difference = 0) THEN ROUND(SUM(i.difference * i.unit_cost), 2) ELSE NULL END AS "varianceValue"
         FROM warehouse_documents d
         LEFT JOIN warehouse_document_items i ON i.cafe_id = d.cafe_id AND i.document_id = d.id
@@ -181,7 +190,9 @@ export class WarehouseDocumentsService {
         ${ids ? Prisma.sql`AND d.id IN (${Prisma.join(ids)})` : Prisma.empty}
         GROUP BY d.id
       `,
-    ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+      ]);
+      return { documents, totals, transfers: await transferInputVat(tx, cafeId, documents) };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     const categorySources = documents.flatMap((document) => {
       const sources = readWriteoffSnapshot(document.sourceLines);
       return sources ? sources.lines.map(({ kind, sourceId }) => ({ kind, sourceId }))
@@ -209,14 +220,17 @@ export class WarehouseDocumentsService {
         return [`${kind}:${sourceId}`, { kind, sourceId, name: product?.name ?? name }];
       })).values()] : undefined;
       return { ...this.summary(document, sources?.lines.length ?? summary?.itemsCount ?? 0, summary?.varianceValue ?? null),
+        ...(document.kind === 'inventory' && { periodStartAt: summary && 'periodStartAt' in summary && summary.periodStartAt instanceof Date
+          ? summary.periodStartAt : null }),
         writeoffProducts,
         categories: [...new Set(categories.filter((category): category is string => !!category))].sort((a, b) => a.localeCompare(b, 'ru')),
+        ...transfers.get(document.id)?.totals,
         productNames: (ids ? (sources?.lines ?? document.items) : (sources?.lines ?? document.items).slice(0, 3)).map(({ name }) => name) };
     });
   }
 
   async transferRegister(dto: WarehouseRegisterExportDto, showCosts: boolean) {
-    const columns = warehouseRegisterColumns<keyof typeof transferRegisterColumns>(dto.columns, transferRegisterColumns, showCosts ? undefined : 'amount');
+    const columns = warehouseRegisterColumns<keyof typeof transferRegisterColumns>(dto.columns, transferRegisterColumns, showCosts ? undefined : ['amount','amountWithVat','amountWithoutVat']);
     const rows = warehouseRegisterRows(dto.ids, await this.list(undefined, 'transfer', undefined, dto.ids));
     const warehouseIds = [...new Set(rows.flatMap(({ warehouseId, destinationWarehouseId }) =>
       destinationWarehouseId ? [warehouseId, destinationWarehouseId] : [warehouseId]))];
@@ -228,6 +242,7 @@ export class WarehouseDocumentsService {
       const cells = {
         date: row.effectiveAt ?? row.postedAt ?? row.createdAt,
         products: row.productNames.join(', '),
+        amountWithVat: row.amountWithVat ?? null, amountWithoutVat: row.amountWithoutVat ?? null,
         note: row.note,
         amount: row.varianceValue == null ? null : Math.abs(row.varianceValue),
         employee: row.postedByName ?? row.createdByName,
@@ -315,16 +330,17 @@ export class WarehouseDocumentsService {
   }
 
   async transferAct(id: string, showCosts: boolean) {
-    const { document, sender, recipient } = await this.prisma.$transaction(async (tx) => {
+    const { document, sender, recipient, amounts } = await this.prisma.$transaction(async (tx) => {
       const document = await this.load(tx, id);
       if (document.kind !== 'transfer' || !document.destinationWarehouseId) throw new NotFoundException('Перемещение не найдено');
       if (document.status !== 'posted' && document.status !== 'reversed') {
         throw new BadRequestException('Акт доступен после проведения перемещения');
       }
       const [sender, recipient] = await Promise.all([this.warehouse(tx, document.warehouseId), this.warehouse(tx, document.destinationWarehouseId)]);
-      return { document, sender, recipient };
+      const amounts = showCosts ? (await transferInputVat(tx,document.cafeId,[document])).get(document.id) : undefined;
+      return { document, sender, recipient, amounts };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
-    return writeTransferAct(document, sender.name, recipient.name, showCosts);
+    return writeTransferAct(document, sender.name, recipient.name, showCosts, amounts);
   }
 
   async inventoryWorkbook(id: string, showCosts: boolean) {
@@ -582,7 +598,8 @@ export class WarehouseDocumentsService {
     const document = await this.lockDocument(tx, id, revision, 'submitted');
     await this.validateSourceSnapshot(tx, document);
     if (document.kind === 'inventory' || document.kind === 'writeoff') this.assertActor(actor, true);
-    if (document.kind === 'supplier_return') await this.validateReturn(tx, document, await this.warehouse(tx, document.warehouseId));
+    const returnTaxes = document.kind === 'supplier_return'
+      ? await this.validateReturn(tx, document, await this.warehouse(tx, document.warehouseId)) : undefined;
     const { warehouse, ingredients, historicalPlan } = await this.validateLines(tx, document);
     const kind = document.kind;
     const destination = kind === 'transfer' ? await this.warehouse(tx, document.destinationWarehouseId!) : null;
@@ -618,6 +635,7 @@ export class WarehouseDocumentsService {
         allowNegative: effectiveAt || kind === 'transfer' ? true : undefined,
         movement: { ...dateEvidence, type: kind, sourceType: kind, sourceId: id, actorId: actor.id, actorName: actor.name,
           reason: document.writeoffReasonId ?? document.reason, comment,
+          inputVatEvidence: returnTaxes?.get(item.ingredientId),
           ...(resetCost ? { recipeSnapshot: { kind: inventoryCostReset } }
             : document.sourceLines ? { recipeSnapshot: document.sourceLines as Prisma.InputJsonValue } : {}) } });
       if (effectiveAt) insertedMovementIds.push(source.movement.id);
@@ -870,10 +888,13 @@ export class WarehouseDocumentsService {
       const snapshot = movement.recipeSnapshot;
       const resetCost = movement.sourceType === 'inventory' && snapshot && typeof snapshot === 'object'
         && !Array.isArray(snapshot) && snapshot.kind === inventoryCostReset;
-      const restoreCost = resetCost && !await tx.stockMovement.findFirst({
+      const checkReceipt = !historicalAt && movement.type === 'transfer' && movement.change.gt(0)
+        && !movement.costKnown && movement.beforeValuationKnown;
+      const latest = (checkReceipt || resetCost) && !await tx.stockMovement.findFirst({
         where: { cafeId: document.cafeId, ingredientId: movement.ingredientId, ...warehouseDocumentFilter(warehouse),
           id: { not: movement.id }, createdAt: { gte: movement.createdAt } }, select: { id: true },
-      }) && !await tx.warehouseDocumentItem.findFirst({
+      });
+      const restoreCost = resetCost && latest && !await tx.warehouseDocumentItem.findFirst({
         where: { cafeId: document.cafeId, ingredientId: movement.ingredientId, documentId: { not: id }, quantity: { not: null },
           document: { kind: 'inventory', status: 'posted', warehouseId: warehouse.id, postedAt: { gte: document.postedAt! } } },
         select: { ingredientId: true },
@@ -881,7 +902,9 @@ export class WarehouseDocumentsService {
       // A cost-only count has no physical reversal. A newer operation
       // already established the warehouse's own carrying average.
       if (resetCost && movement.change.isZero() && !restoreCost) continue;
+      const documentVat = documentedInputVat(movement.inputVatEvidence);
       const { movement: reversal } = await postStockMovement(tx, { ingredientId: movement.ingredientId, warehouse, change: movement.change.negated(),
+        directTransferReceipt: checkReceipt && latest ? movement : undefined,
         carriedAverage: restoreCost ? movement.costAtMoment : undefined,
         cost: movement.costAtMoment, costKnown: movement.costKnown,
         allowNegative: historicalAt ? true : undefined,
@@ -889,6 +912,7 @@ export class WarehouseDocumentsService {
         movement: { createdAt: movementAt, recordedAt: historicalAt ? recordedAt : undefined,
           type: 'cancel', sourceType: document.kind, sourceId: id, actorId: actor.id, actorName: actor.name,
           comment: `Сторно: ${note.trim()}`, reason,
+          inputVatEvidence: documentVat ? { documentVat: documentVat.neg().toString() } : undefined,
           ...(movement.recipeSnapshot ? { recipeSnapshot: movement.recipeSnapshot as Prisma.InputJsonValue } : {}) } });
       if (historicalAt) insertedMovementIds.push(reversal.id);
     }
@@ -926,11 +950,16 @@ export class WarehouseDocumentsService {
     const purchase = await this.sourcePurchase(tx, document.sourcePurchaseId!, warehouse);
     const prior = await tx.warehouseDocumentItem.findMany({ where: { cafeId: document.cafeId,
       document: { sourcePurchaseId: purchase.id, kind: 'supplier_return', status: 'posted' } } });
+    const credit = new Map<string, Prisma.InputJsonObject>();
     for (const item of document.items) {
-      const received = purchase.items.filter((line) => line.ingredientId === item.ingredientId).reduce((sum, line) => sum.add(line.quantityBase), zero);
+      const lines = purchase.items.filter((line) => line.ingredientId === item.ingredientId);
+      const received = lines.reduce((sum, line) => sum.add(line.quantityBase), zero);
       const returned = prior.filter((line) => line.ingredientId === item.ingredientId).reduce((sum, line) => sum.add(line.quantity ?? zero), zero);
       if (received.sub(returned).lt(item.quantity!)) throw new ConflictException(`Возврат «${item.name}» превышает количество исходного прихода`);
+      const amount = supplierReturnVat(lines, returned, item.quantity!);
+      if (amount) credit.set(item.ingredientId, { documentVat: amount.toString() });
     }
+    return credit;
   }
 
   private async saveLines(
@@ -1049,16 +1078,31 @@ export class WarehouseDocumentsService {
   /** Draft counts are preserved while the preview follows the current book stock.
    * Posted/reversed documents keep the immutable values captured at approval. */
   private async preview(tx: Prisma.TransactionClient, document: Document, includeInventoryContext = false,
-    inventoryIngredientId?: string): Promise<ReturnType<WarehouseDocumentsService['serialize']> & {
+    inventoryIngredientId?: string): Promise<ReturnType<WarehouseDocumentsService['serialize']> & Partial<TransferAmounts> & {
       reversalBlockedReason?: string;
+      periodStartAt?: Date | null;
       inventoryContext?: Awaited<ReturnType<typeof inventoryPeriodContext>>;
     }> {
     const reversalBlockedReason = await this.reversalBlockedReason(tx, document);
-    const serialize = (value: Document) => ({ ...this.serialize(value), ...(reversalBlockedReason ? { reversalBlockedReason } : {}) });
+    let periodStartAt: Date | null = null;
+    if (document.kind === 'inventory' && document.mode === 'full') {
+      const [period] = await tx.$queryRaw<{ periodStartAt: Date }[]>`
+        SELECT ${inventoryRegisterPeriodStart} AS "periodStartAt"
+        FROM warehouse_documents d WHERE d.cafe_id = ${document.cafeId} AND d.id = ${document.id}
+      `;
+      periodStartAt = period.periodStartAt;
+    }
+    const serialize = (value: Document) => ({ ...this.serialize(value),
+      ...(document.kind === 'inventory' && { periodStartAt }), ...(reversalBlockedReason ? { reversalBlockedReason } : {}) });
     const snapshot = readWriteoffSnapshot(document.sourceLines);
     if (snapshot && ['draft', 'submitted'].includes(document.status)) {
       const valuation = await previewWriteoffSources(tx, await this.warehouse(tx, document.warehouseId), snapshot);
       return { ...serialize(document), sourceLines: valuation.sourceLines, sourceTotal: valuation.total };
+    }
+    if (document.kind === 'transfer') {
+      const transfer = (await transferInputVat(tx,document.cafeId,[document])).get(document.id);
+      const result = serialize(document);
+      return transfer ? { ...result, ...transfer.totals, items: result.items.map((item) => ({...item,...transfer.items.get(item.ingredientId)})) } : result;
     }
     if (document.kind !== 'inventory') return serialize(document);
     if (document.reopenedAt) {
@@ -1247,12 +1291,19 @@ export class WarehouseDocumentsService {
       items: items.map((item) => {
         const unit = normalizeUnit(item.unit);
         const display = (value: Prisma.Decimal | null) => value == null ? null : fromBase(Number(value), unit);
+        let value: Prisma.Decimal | null = null;
+        if (item.difference !== null && item.unitCost !== null && item.costKnown) {
+          value = item.difference.mul(item.unitCost);
+          if (document.kind !== 'inventory') value = value.toDecimalPlaces(2);
+        } else if (document.kind === 'inventory' && item.difference?.isZero()) {
+          value = zero;
+        }
         return {
           ingredientId: item.ingredientId, name: item.name, unit: unitLabel(unit), expected: display(item.expected),
           quantity: display(item.quantity), difference: display(item.difference),
           costKnown: item.costKnown,
           unitCost: item.unitCost == null || !item.costKnown ? null : costFromBase(Number(item.unitCost), unit),
-          value: item.difference == null || item.unitCost == null || !item.costKnown ? null : Number(item.difference.mul(item.unitCost).toDecimalPlaces(2)),
+          value: value?.toNumber() ?? null,
         };
       }),
     };

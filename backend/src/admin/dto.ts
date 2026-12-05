@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsBoolean,
   IsEnum,
@@ -17,6 +18,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Role, DiscountType, TableStatus, OrderStatus } from '@prisma/client';
+import { CategorySourceRuleDto } from './catalog-source-rules.dto';
 import { TablePlanEditDto } from './floor-plan.dto';
 
 // ---------- Залы ----------
@@ -86,6 +88,9 @@ export class UpdateTableDto {
 
 // ---------- Категории ----------
 class CategorySettingsDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => CategorySourceRuleDto)
+  sourceRules?: CategorySourceRuleDto[];
+
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
   parentId?: string | null;
 
@@ -94,6 +99,9 @@ class CategorySettingsDto {
 
   @IsOptional() @IsUUID()
   taxId?: string | null;
+
+  @IsOptional() @IsIn(['#a1a1a1', '#e24747', '#f8a832', '#f4d81d', '#0bb73b', '#2981e4', '#2448bf', '#9d1d9b', '#333333', '#3bb990', '#47d41b', '#ff8b9d'])
+  coverColor?: string;
 
   @IsOptional() @IsString() @MaxLength(1500000)
   imageUrl?: string;
@@ -180,7 +188,21 @@ class MenuDishTaxDto {
   taxExempt?: boolean;
 }
 
-export class CreateDishDto extends MenuDishTaxDto {
+class MenuDishFieldsDto extends MenuDishTaxDto {
+  @IsOptional() @IsInt() @Min(0) @Max(2147483647)
+  cookingTime?: number | null;
+
+  @IsOptional() @IsInt() @Min(0) @Max(59)
+  cookingTimeSeconds?: number | null;
+}
+
+// A minute-only write from an older client replaces the duration with whole minutes.
+export function dishCookingTimeFields({ cookingTime, cookingTimeSeconds }: MenuDishFieldsDto) {
+  if (cookingTime === undefined && cookingTimeSeconds === undefined) return {};
+  return { cookingTime, cookingTimeSeconds: cookingTimeSeconds ?? 0 };
+}
+
+export class CreateDishDto extends MenuDishFieldsDto {
   @IsString() @IsNotEmpty() @MaxLength(120)
   name: string;
 
@@ -201,9 +223,6 @@ export class CreateDishDto extends MenuDishTaxDto {
 
   @IsOptional() @IsNumber() @Min(0)
   discountValue?: number;
-
-  @IsOptional() @IsInt() @Min(0)
-  cookingTime?: number;
 
   @IsOptional() @IsBoolean()
   isAvailable?: boolean;
@@ -240,7 +259,7 @@ export class CreateDishDto extends MenuDishTaxDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => DishVariantDto)
   variants?: DishVariantDto[];
 }
-export class UpdateDishDto extends MenuDishTaxDto {
+export class UpdateDishDto extends MenuDishFieldsDto {
   @IsOptional() @IsString() @MaxLength(120)
   name?: string;
 
@@ -261,9 +280,6 @@ export class UpdateDishDto extends MenuDishTaxDto {
 
   @IsOptional() @IsNumber() @Min(0)
   discountValue?: number;
-
-  @IsOptional() @IsInt() @Min(0)
-  cookingTime?: number;
 
   @IsOptional() @IsBoolean()
   isAvailable?: boolean;
@@ -455,11 +471,17 @@ export class UpdateShiftHistoryDto {
 
 // ---------- Заказы (фильтр/пагинация) ----------
 export class OrderQueryDto {
-  @IsOptional() @IsString()
-  tab?: 'all' | 'active' | 'paid' | 'cancelled';
+  // all | active | paid | cancelled; several comma-separated ("active,cancelled").
+  @IsOptional() @IsString() @MaxLength(60)
+  tab?: string;
 
-  @IsOptional() @IsIn(['dine_in', 'delivery', 'pickup'])
-  orderType?: 'dine_in' | 'delivery' | 'pickup';
+  // dine_in | delivery | pickup; several comma-separated.
+  @IsOptional() @IsString() @MaxLength(60)
+  orderType?: string;
+
+  // Order source names; several comma-separated.
+  @IsOptional() @IsString() @MaxLength(600)
+  sourceName?: string;
 
   @IsOptional() @IsString()
   search?: string;
@@ -479,15 +501,15 @@ export class OrderQueryDto {
   @IsOptional() @IsIn(['closed'])
   dateField?: 'closed';
 
-  // Фильтр по способу оплаты (qr|cash|card|mixed).
-  @IsOptional() @IsString()
+  // Фильтр по способу оплаты (qr|cash|card|mixed), можно несколько через запятую.
+  @IsOptional() @IsString() @MaxLength(60)
   paymentMethod?: string;
 
   @IsOptional() @IsIn(['with', 'without'])
   comments?: 'with' | 'without';
 
-  // Фильтр по официанту.
-  @IsOptional() @IsString()
+  // Фильтр по официанту, можно несколько id через запятую.
+  @IsOptional() @IsString() @MaxLength(4000)
   waiterId?: string;
 
   @IsOptional() @Type(() => Number) @IsInt() @Min(1)

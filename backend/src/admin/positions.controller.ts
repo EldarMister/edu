@@ -202,7 +202,7 @@ export class PositionsController {
         categoryRates: before.salaryRates[0]?.categoryRates ?? [], effectiveDay: before.salaryRates[0]?.effectiveDay ?? null },
       newValue: { name, permissions: row.permissions, salary: salaryRates(row.salaryRates[0]),
         categoryRates: row.salaryRates[0]?.categoryRates ?? [], effectiveDay: row.salaryRates[0]?.effectiveDay ?? null },
-      metadata: scheduledSalary ? { scheduledSalary } : undefined });
+      metadata: scheduledSalary ? { scheduledSalary } as unknown as Prisma.InputJsonValue : undefined });
     return positionView(row);
   }
 

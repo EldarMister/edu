@@ -12,6 +12,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { DishSourceRuleDto, SourcePriceDto } from './catalog-source-rules.dto';
 import { CreateDishDto, DishVariantDto } from './dto';
 import { MAX_RECIPE_PORTIONS, RecipeItemInputDto, RecipeMetadataDto } from '../warehouse/recipes.dto';
 import { MenuModifiersDto } from '../warehouse/menu-modifiers';
@@ -34,11 +35,15 @@ export class MenuRecipeDto extends MenuRecipeContentsDto {
   producedStockIngredientId?: string | null;
 }
 class MenuEntryVariantDto extends DishVariantDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SourcePriceDto)
+  sourcePrices?: SourcePriceDto[];
   @IsOptional() @IsString() @MaxLength(80) clientKey?: string;
   @IsOptional() @ValidateNested() @Type(() => MenuRecipeContentsDto)
   ownRecipe?: MenuRecipeContentsDto | null;
 }
 class MenuEntryDishDto extends CreateDishDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => DishSourceRuleDto)
+  sourceRules?: DishSourceRuleDto[];
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(100)

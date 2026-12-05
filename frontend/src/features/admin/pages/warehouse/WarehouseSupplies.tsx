@@ -1,4 +1,5 @@
 import { IconExport, IconImport, IconPrinter } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { Fragment, useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
 import { RowIconButton } from '../../components/RowIconButton';
@@ -31,15 +32,16 @@ const supplyColumns = {
   fundingAccounts: { label: 'Счёт', width: 12 },
   products: { label: 'Товары', width: 16 },
   note: { label: 'Комментарий', width: 12 },
-  status: { label: 'Статус', width: 11 },
+  status: { label: 'Статус документа', width: 11 },
   totalAmount: { label: 'Сумма', width: 9 },
-  paymentStatus: { label: 'Оплата', width: 12 },
+  paymentStatus: { label: 'Статус', width: 12 },
   paidAmount: { label: 'Оплачено', width: 9 },
   debtAmount: { label: 'Задолженность', width: 11 },
 };
 type SupplyColumn = keyof typeof supplyColumns;
 const allColumns = Object.keys(supplyColumns) as SupplyColumn[];
-const defaultColumns: SupplyColumn[] = ['number', 'date', 'supplier', 'warehouse', 'fundingAccounts', 'products', 'note', 'status', 'totalAmount', 'paymentStatus', 'debtAmount'];
+const defaultColumns: SupplyColumn[] = ['number', 'date', 'supplier', 'warehouse', 'fundingAccounts', 'products', 'note', 'paymentStatus', 'totalAmount', 'debtAmount'];
+const registerPaymentLabels = { ...purchasePaymentLabels, unpaid: 'Неоплаченная', paid: 'Оплаченная' };
 const moneyColumns: SupplyColumn[] = ['totalAmount', 'paidAmount', 'debtAmount'];
 const supplyPageSize = 25;
 const states = [
@@ -137,7 +139,9 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
       case 'note': return purchase.note || '—';
       case 'status': return purchaseStatus(purchase.status);
       case 'totalAmount': return balanceMoney(purchase.totalAmount);
-      case 'paymentStatus': return purchase.paymentStatus ? purchasePaymentLabels[purchase.paymentStatus] : '—';
+      case 'paymentStatus':
+        if (purchase.status !== 'completed') return purchaseStatus(purchase.status);
+        return purchase.paymentStatus ? registerPaymentLabels[purchase.paymentStatus] : '—';
       case 'paidAmount': return purchase.paidAmount == null ? '—' : balanceMoney(purchase.paidAmount);
       case 'debtAmount': return purchase.debtAmount == null ? '—' : balanceMoney(purchase.debtAmount);
     }
@@ -191,7 +195,8 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
     setExportError('');
     try {
       const q = purchaseListQuery(params);
-      q.set('columns', columns.join(','));
+      const exportKeys: Partial<Record<SupplyColumn, string>> = { status: 'documentStatus', paymentStatus: 'registerStatus' };
+      q.set('columns', columns.map((key) => exportKeys[key] ?? key).join(','));
       const response = await api.get(`/admin/warehouse/purchases/export.xlsx?${q}`, { responseType: 'blob' });
       const url = URL.createObjectURL(response.data);
       const link = document.createElement('a');
@@ -208,11 +213,11 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
       <WorkspaceHeaderCount count={query.data ? rows.length : undefined} />
       <WorkspaceHeaderActions>
         <ColumnButton expanded={!!settingsOpen} onClick={(event) => setSettingsOpen(settingsOpen ? null : event.currentTarget)} />
-        {canExport && <button type="button" className="workspace-tool" disabled={exporting}
-          onClick={() => void exportWorkbook()}><IconExport />{exporting ? 'Выгрузка…' : 'Экспорт'}</button>}
+        {canExport && <ToolButton icon={<IconExport aria-hidden="true" />} label={exporting ? 'Выгрузка…' : 'Экспорт'} disabled={exporting}
+          onClick={() => void exportWorkbook()} />}
         {canEdit && <button type="button" className="workspace-tool" onClick={() => onCreate(true)}><IconImport />Импорт с ИИ</button>}
-        {canExport && <button type="button" className="workspace-tool" disabled={!query.isSuccess || !rows.length}
-          onClick={printList}><IconPrinter />Печать</button>}
+        {canExport && <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!query.isSuccess || !rows.length}
+          onClick={printList} />}
         {canEdit && <button type="button" className="btn-primary btn-md" onClick={() => onCreate()}>Добавить</button>}
       </WorkspaceHeaderActions>
       {settingsOpen && <WarehouseColumnSettings anchor={settingsOpen} columns={columns} defaults={allowedColumns} resetColumns={resetColumns}

@@ -190,10 +190,37 @@ function SpeedSlider({
   onChange: (rate: KitchenSpeechRate) => void;
 }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const thumbRef = useRef<HTMLSpanElement | null>(null);
+  const dotRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const previous = useRef<number | null>(null);
+  const [dragging, setDragging] = useState(false);
   const n = rates.length;
   const index = Math.max(0, rates.indexOf(value));
   const posOf = (i: number) => (n > 1 ? (i / (n - 1)) * 100 : 0);
   const pct = posOf(index);
+
+  // Each new stop: the thumb squashes in the travel direction and bounces, and the stops it lit up flash.
+  useEffect(() => {
+    const from = previous.current;
+    previous.current = index;
+    if (from === null || from === index || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const direction = index > from ? 1 : -1;
+    thumbRef.current?.animate([
+      { transform: `translateX(${-6 * direction}px) scale(1.35, 0.78)` },
+      { transform: `translateX(${2 * direction}px) scale(0.9, 1.14)`, offset: 0.45 },
+      { transform: 'scale(1.05, 0.97)', offset: 0.75 },
+      { transform: 'none' },
+    ], { duration: 460, easing: 'cubic-bezier(.3,.7,.4,1)' });
+    const low = Math.min(from, index);
+    const high = Math.max(from, index);
+    for (let i = low; i <= high; i++) {
+      dotRefs.current[i]?.animate([
+        { transform: 'scale(1)' },
+        { transform: 'scale(2.1)', offset: 0.4 },
+        { transform: 'scale(1)' },
+      ], { duration: 380, delay: Math.abs(i - from) * 45, easing: 'ease-out' });
+    }
+  }, [index]);
 
   const setFromClientX = (clientX: number) => {
     const el = trackRef.current;
@@ -216,11 +243,15 @@ function SpeedSlider({
         aria-label="Скорость озвучки"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
+          setDragging(true);
           setFromClientX(e.clientX);
         }}
         onPointerMove={(e) => {
           if (e.buttons !== 0) setFromClientX(e.clientX);
         }}
+        onPointerUp={() => setDragging(false)}
+        onPointerCancel={() => setDragging(false)}
+        onLostPointerCapture={() => setDragging(false)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowLeft' && index > 0) onChange(rates[index - 1]);
           if (e.key === 'ArrowRight' && index < n - 1) onChange(rates[index + 1]);
@@ -228,18 +259,26 @@ function SpeedSlider({
         className="relative flex h-7 cursor-pointer touch-none items-center outline-none"
       >
         <div className="absolute inset-x-0 h-1.5 rounded-full bg-background" />
-        <div className="absolute h-1.5 rounded-full bg-primary" style={{ width: `${pct}%` }} />
+        <div className="absolute h-1.5 rounded-full bg-primary motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(.34,1.56,.64,1)]"
+          style={{ width: `${pct}%` }} />
         {rates.map((r, i) => (
-          <span
-            key={r}
-            className={`absolute h-2 w-2 -translate-x-1/2 rounded-full ${i <= index ? 'bg-primary' : 'bg-slate-300'}`}
-            style={{ left: `${posOf(i)}%` }}
-          />
+          <span key={r} className="absolute -translate-x-1/2" style={{ left: `${posOf(i)}%` }}>
+            <span ref={(node) => { dotRefs.current[i] = node; }}
+              className={`block h-2 w-2 rounded-full motion-safe:transition-colors motion-safe:duration-300 ${i <= index ? 'bg-primary' : 'bg-slate-300'}`} />
+          </span>
         ))}
-        <span
-          className="absolute h-5 w-5 -translate-x-1/2 rounded-full border-2 border-primary bg-white shadow-sm"
-          style={{ left: `${pct}%` }}
-        />
+        <span className="absolute -translate-x-1/2 motion-safe:transition-[left] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(.34,1.56,.64,1)]"
+          style={{ left: `${pct}%` }}>
+          {/* Value bubble while the thumb is held. */}
+          <span aria-hidden="true"
+            className={`pointer-events-none absolute bottom-full left-1/2 mb-2.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-white shadow-md motion-safe:transition-all motion-safe:duration-200 ${
+              dragging ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-1.5 scale-75 opacity-0'}`}>
+            {value.toFixed(1)}x
+          </span>
+          <span className={`block rounded-full motion-safe:transition-all motion-safe:duration-200 ${dragging ? 'scale-[1.3] shadow-[0_0_0_7px_rgb(var(--edu-primary)/0.18)]' : 'shadow-sm'}`}>
+            <span ref={thumbRef} className="block h-5 w-5 rounded-full border-2 border-primary bg-white" />
+          </span>
+        </span>
       </div>
       <div className="relative mt-2 h-4">
         {rates.map((r, i) => (
@@ -247,8 +286,8 @@ function SpeedSlider({
             key={r}
             type="button"
             onClick={() => onChange(r)}
-            className={`absolute -translate-x-1/2 text-xs font-semibold transition-colors ${
-              r === value ? 'text-primary' : 'text-text-muted hover:text-text-secondary'
+            className={`absolute -translate-x-1/2 text-xs font-semibold motion-safe:transition-all motion-safe:duration-300 ${
+              r === value ? 'scale-[1.15] text-primary' : 'text-text-muted hover:text-text-secondary'
             }`}
             style={{ left: `${posOf(i)}%` }}
           >

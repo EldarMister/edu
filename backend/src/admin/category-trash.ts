@@ -1,9 +1,11 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { Category, Prisma } from '@prisma/client';
 import { getCafeId } from '../tenant/tenant-context';
 import { ensureMainMenuCategory, MAIN_SCREEN } from './main-menu-category';
+import { categoriesMatchingNames, categoryNameConflict } from './category-name';
 import { updateInheritedTaxes } from './menu-category-tax';
 import { archiveMenuItems, earliestRestorableDate } from './recipe-trash';
+import { activeRecipeNames, reserveRecipeName } from './recipe-name';
 
 function collectSubtree(rootId: string, categories: { id: string; parentId: string | null }[]) {
   const children = new Map<string, string[]>();
@@ -84,6 +86,8 @@ export async function restoreCategoryGroup(tx: Prisma.TransactionClient, id: str
     throw new BadRequestException(`Сначала восстановите родительскую категорию «${archiveRoot?.name ?? parent.name}»`);
   }
   if (root.parentId && !parent) throw new BadRequestException('Родительская категория не найдена');
+  const restoring = await tx.category.findMany({ where: { cafeId, archiveRootId: id, archivedAt: { not: null } }, select: { name: true } });
+  if ((await categoriesMatchingNames(tx, restoring.map(({ name }) => name))).length) throw new ConflictException(categoryNameConflict);
   const dependency = await tx.setComponent.findFirst({
     where: { cafeId, set: { archivedWithCategoryId: id },
       dish: { archivedAt: { not: null }, OR: [{ archivedWithCategoryId: null }, { archivedWithCategoryId: { not: id } }] } },
@@ -97,6 +101,14 @@ export async function restoreCategoryGroup(tx: Prisma.TransactionClient, id: str
     throw new BadRequestException(`Сет «${dependency.set.name}» использует позицию «${dependency.dish.name}» из корзины. Сначала восстановите ${recover}.`);
   }
 
+  const recipes = await tx.dish.findMany({
+    where: { cafeId, archivedWithCategoryId: id, archivedAt: { not: null }, catalogKind: 'recipe', isSet: false },
+    select: { name: true },
+  });
+  if (recipes.length) {
+    const names = await activeRecipeNames(tx);
+    for (const recipe of recipes) await reserveRecipeName(tx, recipe.name, undefined, names);
+  }
   for (const active of [false, true]) {
     await tx.category.updateMany({
       where: { cafeId, archiveRootId: id, archivedAt: { not: null }, activeBeforeArchive: active },

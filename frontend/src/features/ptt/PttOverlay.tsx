@@ -4,9 +4,7 @@ import { SlidingTabs } from '@/components/SlidingTabs';
 import { getSocket } from '@/lib/socket';
 import { useAuth } from '@/store/auth';
 import { usePermissions } from '@/hooks/usePermissions';
-import { useAudioPttReceiver } from './useAudioPttReceiver';
-import { useAudioPttSender } from './useAudioPttSender';
-import { preparePttCapture } from './liveAudio';
+import { useLiveKitPtt } from './useLiveKitPtt';
 import {
   PTT_CHANNELS,
   PTT_EVENTS,
@@ -152,6 +150,9 @@ const STATE_STYLES: Record<
   RadioState,
   {
     circle: string;
+    /** Launcher glow at rest and while dragged, in the state's own colour. */
+    shadow: string;
+    shadowLifted: string;
     ring: string;
     label: string;
     bubble: string;
@@ -159,27 +160,35 @@ const STATE_STYLES: Record<
 > = {
   ready: {
     circle: 'bg-primary',
+    shadow: 'shadow-[0_8px_20px_rgb(var(--edu-primary)/0.26)]',
+    shadowLifted: 'shadow-[0_16px_32px_rgb(var(--edu-primary)/0.34)]',
     ring: 'border-primary/25',
     label: 'border-primary/35 text-primary',
-    bubble: 'border-primary/60 bg-primary/20',
+    bubble: 'border-primary/40 bg-white/40',
   },
   speakingSelf: {
     circle: 'bg-success',
+    shadow: 'shadow-[0_8px_20px_rgb(var(--edu-success)/0.26)]',
+    shadowLifted: 'shadow-[0_16px_32px_rgb(var(--edu-success)/0.34)]',
     ring: 'border-success/25',
     label: 'border-success/40 text-success',
-    bubble: 'border-success/70 bg-success/25',
+    bubble: 'border-success/45 bg-white/40',
   },
   speakingOther: {
     circle: 'bg-warning',
+    shadow: 'shadow-[0_8px_20px_rgb(var(--edu-warning)/0.26)]',
+    shadowLifted: 'shadow-[0_16px_32px_rgb(var(--edu-warning)/0.34)]',
     ring: 'border-warning/30',
     label: 'border-warning/40 text-warning',
-    bubble: 'border-warning/70 bg-warning/25',
+    bubble: 'border-warning/45 bg-white/40',
   },
   error: {
     circle: 'bg-danger',
+    shadow: 'shadow-[0_8px_20px_rgb(var(--edu-danger)/0.26)]',
+    shadowLifted: 'shadow-[0_16px_32px_rgb(var(--edu-danger)/0.34)]',
     ring: 'border-danger/30',
     label: 'border-danger/40 text-danger',
-    bubble: 'border-danger/60 bg-danger/20',
+    bubble: 'border-danger/40 bg-white/40',
   },
 };
 
@@ -216,6 +225,7 @@ function RadioChannelTabs({
         value={channel}
         onChange={onChange}
         pressed
+        draggable
         className="flex w-max gap-2"
         pillClassName="rounded-full bg-primary"
         itemClassName={(active) => `shrink-0 rounded-full border px-4 py-2 text-sm font-medium motion-safe:transition-colors ${active ? 'border-transparent text-white' : 'border-border text-text-secondary hover:text-text-primary'}`}
@@ -319,13 +329,12 @@ type LauncherDrag = {
 
 // Angle 0 points away from the screen edge the button is docked to, negative angles point up.
 const LAUNCHER_BUBBLES = [
-  { angle: -78, distance: 50, size: 9, delay: 0 },
-  { angle: -38, distance: 58, size: 12, delay: 260 },
-  { angle: 4, distance: 52, size: 8, delay: 540 },
-  { angle: -58, distance: 66, size: 7, delay: 820 },
-  { angle: 32, distance: 46, size: 10, delay: 1080 },
-  { angle: -14, distance: 62, size: 11, delay: 1340 },
-  { angle: -104, distance: 46, size: 7, delay: 1560 },
+  { angle: -82, distance: 52, size: 6, delay: 0 },
+  { angle: -48, distance: 58, size: 4, delay: 420 },
+  { angle: -20, distance: 50, size: 5, delay: 860 },
+  { angle: -66, distance: 64, size: 3, delay: 1280 },
+  { angle: -32, distance: 46, size: 5, delay: 1700 },
+  { angle: -98, distance: 44, size: 4, delay: 2120 },
 ];
 
 function prefersReducedMotion() {
@@ -356,6 +365,10 @@ function LauncherBubbles({ className, inward }: { className: string; inward: 1 |
   );
 }
 
+// Survives the launcher being remounted or hidden (dialogs, payment, order screens): once tucked into the edge,
+// the button stays there until the user taps or drags it.
+let launcherDocked = false;
+
 function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
   visible: boolean;
   opened: boolean;
@@ -366,7 +379,11 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
   const [saved, setSaved] = useState(readLauncherPosition);
   const [preview, setPreview] = useState<LauncherPosition | null>(null);
   const [pressed, setPressed] = useState(false);
-  const [docked, setDocked] = useState(false);
+  const [docked, setDockedState] = useState(() => launcherDocked);
+  const setDocked = (next: boolean) => {
+    launcherDocked = next;
+    setDockedState(next);
+  };
   const wrapper = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const icon = useRef<HTMLSpanElement>(null);
@@ -417,7 +434,10 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
 
   useEffect(() => {
     if (!visible || opened || pressed || docked) return;
-    const timer = window.setTimeout(() => setDocked(true), 5000);
+    const timer = window.setTimeout(() => {
+      launcherDocked = true;
+      setDockedState(true);
+    }, 5000);
     return () => window.clearTimeout(timer);
   }, [visible, opened, pressed, docked]);
 
@@ -532,8 +552,8 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
         }}
         className={`ptt-no-select relative flex h-14 w-14 cursor-grab touch-none items-center justify-center rounded-full text-white transition-[background-color,transform,box-shadow] duration-200 active:cursor-grabbing ${
           preview
-            ? 'shadow-[0_16px_32px_rgba(0,91,255,0.34)] motion-safe:scale-110'
-            : 'shadow-[0_8px_20px_rgba(0,91,255,0.26)] motion-safe:active:scale-90'
+            ? `${view.shadowLifted} motion-safe:scale-110`
+            : `${view.shadow} motion-safe:active:scale-90`
         } ${view.circle}`}
       >
         <span
@@ -570,8 +590,7 @@ export function PttOverlay({
   const [busySpeaker, setBusySpeaker] = useState<{ id: string; name?: string } | null>(null);
   const effectiveButtonHidden = buttonHidden || overlayOpen;
 
-  const sender = useAudioPttSender(channel, !!user?.id);
-  const { receiving, speaker: playingSpeaker } = useAudioPttReceiver(channel, !!user?.id);
+  const sender = useLiveKitPtt(channel, !!user?.id && joinedChannel === channel, open, user?.id);
 
   const floatingBottom = waiterMode && isMobile
     ? 'calc(var(--edu-ptt-floating-bottom, 78px) + env(safe-area-inset-bottom, 0px))'
@@ -597,7 +616,7 @@ export function PttOverlay({
       const expected = revision;
       const attempt = (delay: number) => {
         if (expected !== revision || !sock.connected) return;
-        sock.timeout(3000).emit(PTT_EVENTS.JOIN, { channel, codecs: ['opus-hq'], sequenced: true },
+        sock.timeout(3000).emit(PTT_EVENTS.JOIN, { channel },
           (error: Error | null, ack?: { ok: boolean; channel: PttChannel; onlineCount: number }) => {
             if (expected !== revision) return;
             if (!error && ack?.ok && ack.channel === channel) {
@@ -667,10 +686,7 @@ export function PttOverlay({
   };
 
   const onPressStop = () => sender.stop();
-  const openRadio = () => {
-    void preparePttCapture().catch(() => undefined);
-    setOpen(true);
-  };
+  const openRadio = () => setOpen(true);
 
   // Закрываем панель рации, сохраняя приём аудио.
   const stopSending = sender.stop;
@@ -682,10 +698,8 @@ export function PttOverlay({
     if (effectiveButtonHidden) closeRadio();
   }, [effectiveButtonHidden, closeRadio]);
 
-  // Keep the floor occupied while the last received audio is still playing.
-  const otherSpeaker = playingSpeaker ?? busySpeaker;
-  const speakingOther =
-    !sender.talking && (receiving || (!!busySpeaker && busySpeaker.id !== user?.id));
+  const otherSpeaker = busySpeaker;
+  const speakingOther = !sender.talking && !!busySpeaker && busySpeaker.id !== user?.id;
   const state: RadioState = !connected
     ? 'error'
     : sender.talking
@@ -701,7 +715,7 @@ export function PttOverlay({
         ? 'Вы говорите'
         : state === 'speakingOther'
           ? `Говорит: ${otherSpeaker?.name ?? 'Сотрудник'}`
-          : joinedChannel === channel ? 'Готово к разговору' : 'Подключаем канал…';
+          : joinedChannel === channel && sender.ready ? 'Готово к разговору' : 'Подключаем канал…';
 
   const statusHint =
     state === 'error'
@@ -711,7 +725,8 @@ export function PttOverlay({
         : state === 'speakingOther'
           ? 'Дождитесь освобождения канала'
           : joinedChannel !== channel ? 'Ожидаем соединения с рацией'
-            : (sender.deniedReason ?? (sender.starting ? 'Подключаем микрофон…' : 'Нажмите и удерживайте'));
+            : (sender.deniedReason ?? (sender.connecting ? 'Подключаем рацию…'
+              : sender.starting ? 'Подключаем микрофон…' : 'Нажмите и удерживайте'));
 
   return (
     <>

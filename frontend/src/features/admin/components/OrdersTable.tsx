@@ -14,9 +14,11 @@ const CANCELLABLE = new Set([
   'picked_up', 'served', 'waiting_payment', 'partially_rejected',
 ]);
 const businessDateTime = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Asia/Bishkek', dateStyle: 'short', timeStyle: 'short' });
+const channelLabels = { pos: 'В заведении', qr: 'QR-меню', pickup: 'Самовывоз', delivery: 'Доставка' };
 
 const orderColumns = {
   number: { label: '№ заказа', width: 92, className: 'font-medium text-text-primary' },
+  sourceName: { label: 'Название источника', width: 180 },
   date: { label: 'Дата и время', width: 156, className: 'whitespace-nowrap' },
   table: { label: 'Стол', width: 122 },
   waiter: { label: 'Официант', width: 128 },
@@ -29,7 +31,7 @@ const orderColumns = {
 
 type OrderColumn = keyof typeof orderColumns;
 export const availableOrderColumns = Object.keys(orderColumns) as OrderColumn[];
-export const defaultOrderColumns: OrderColumn[] = availableOrderColumns.filter((key) => key !== 'comment');
+export const defaultOrderColumns: OrderColumn[] = availableOrderColumns.filter((key) => key !== 'comment' && key !== 'sourceName');
 export function orderColumnLabel(column: OrderColumn) {
   return orderColumns[column].label;
 }
@@ -64,6 +66,7 @@ export function OrdersTable({ items, byClose = false, isLoading, error, columns,
         {displayOrderNumber(order.orderNumber)}
       </button>,
       date: date ? businessDateTime.format(new Date(date)) : '—',
+      sourceName: order.orderSourceNameSnapshot ?? tr(channelLabels[order.source ?? 'pos']),
       table: order.source === 'delivery' || order.source === 'pickup'
         ? <span className="inline-flex rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">{tr(order.source === 'pickup' ? 'Самовывоз' : 'Доставка')}</span>
         : orderPlaceLabel(order, tr),

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { CartLine } from '@/types';
 import { useT } from '@/lib/i18n';
 import { NumberTicker } from '@/components/NumberTicker';
-import { cartLineKey, cartLineName, cartLineUnitPrice, cartSetChanged } from './cart';
+import { canIncreaseCartLine, cartLineAmounts, cartLineKey, cartLineName, cartSetChanged } from './cart';
 
 /**
  * Компактный список блюд корзины: название · «−» кол-во «+» · цена,
@@ -35,21 +35,22 @@ export function CartLinesList({
       {modifierLine && <ModifierPicker editing line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers) => { setLineModifiers(cartLineKey(modifierLine), modifiers); setModifierLine(null); }} />}
       {lines.map((l) => {
         const key = cartLineKey(l);
-        const unit = cartLineUnitPrice(l);
+        const amount = cartLineAmounts(l).final;
         const isSet = !!l.set;
         const changed = isSet && cartSetChanged(l);
         const open = expanded[key];
         return (
           <div key={key} className="py-2">
-            <div className="flex items-center gap-3">
-              <div className="min-w-0 flex-1">
+            {/* In a narrow cart column the name wraps onto its own line instead of shrinking to nothing. */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="min-w-[7.5rem] flex-1">
                 <button
                   type="button"
                   onClick={() => isSet && setExpanded((e) => ({ ...e, [key]: !e[key] }))}
                   className="block w-full text-left"
                   disabled={!isSet}
                 >
-                  <span className="block truncate text-[15px] text-text-primary">{cartLineName(l)}</span>
+                  <span className="line-clamp-2 block break-words text-[15px] leading-5 text-text-primary">{cartLineName(l)}</span>
                   {isSet && (
                     <span className="text-xs text-text-muted">
                       {changed ? t('Состав изменён') : `${l.set!.components.length} ${t('блюд')}`}
@@ -58,6 +59,7 @@ export function CartLinesList({
                   )}
                 </button>
                 {(l.dish.hasModifiers || l.dish.allowIngredientExclusions || !!l.modifierSelections?.length || !!l.excludedIngredientIds?.length) && <button type="button" className="mt-1 text-xs text-primary" disabled={l.editAllowed === false || l.cancelAllowed === false} onClick={() => setModifierLine(l)}>Добавки и состав</button>}
+                {l.repeatUnavailable && <p className="text-xs text-text-muted">{t('Для новых порций выберите доступные добавки и состав.')}</p>}
                 {l.modifierSelections?.map((option) => <p key={option.optionId} className="text-sm text-text-secondary">
                   {option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : `+ ${option.name} ×${option.quantity}`}
                 </p>)}
@@ -75,13 +77,13 @@ export function CartLinesList({
                   </button>
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-2.5">
+              <div className="ml-auto flex shrink-0 items-center gap-2.5">
                 <RoundBtn disabled={l.editAllowed === false || l.cancelAllowed === false} variant="dec" onClick={() => dec(key)} label={t('Уменьшить количество')} />
                 <span className="w-5 text-center text-[15px] font-medium text-text-primary">{l.quantity}</span>
-                <RoundBtn disabled={l.editAllowed === false} variant="inc" onClick={() => inc(key)} label={t('Увеличить количество')} />
+                <RoundBtn disabled={!canIncreaseCartLine(l)} variant="inc" onClick={() => inc(key)} label={t('Увеличить количество')} />
               </div>
               <NumberTicker
-                value={unit * l.quantity}
+                value={amount}
                 className={`${priceWidth} shrink-0 justify-end text-[15px] font-semibold text-text-primary`}
               />
             </div>

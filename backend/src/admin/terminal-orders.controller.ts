@@ -26,6 +26,11 @@ export class TerminalOrdersController {
     return this.orders.waiters();
   }
 
+  @Get('source-names')
+  sourceNames() {
+    return this.orders.sourceNames();
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.orders.findOne(id);

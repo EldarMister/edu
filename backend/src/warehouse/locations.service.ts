@@ -10,6 +10,7 @@ import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
 import { assertUnitMatchesType, normalizeUnit, toBase } from './units';
 import { resolveWarehouse } from './warehouse-location';
+import { loadInputVatLedger, taxLane } from './input-vat-ledger';
 
 @Injectable()
 export class WarehouseLocationsService {
@@ -24,7 +25,7 @@ export class WarehouseLocationsService {
     const [locations, records, routes] = await Promise.all([
       this.prisma.warehouse.findMany({
         where: { cafeId },
-        select: { id: true, name: true, address: true, isDefault: true },
+        select: { id: true, number: true, name: true, address: true, isDefault: true },
         orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
       }),
       this.prisma.preparationStation.findMany({ where: { cafeId }, orderBy: { name: 'asc' } }),
@@ -41,28 +42,51 @@ export class WarehouseLocationsService {
 
   async valuation(cafeId: string | null) {
     if (!cafeId) return [];
-    const rows = await this.prisma.$queryRaw<{ warehouseId: string; stockValue: Prisma.Decimal; unknownCount: number }[]>`
+    return this.prisma.$transaction((tx) => this.stockValuation(tx, cafeId), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  private async stockValuation(tx: Prisma.TransactionClient, cafeId: string) {
+    const rows = await tx.$queryRaw<{
+      warehouseId: string; warehouseKey: string; ingredientIds: string[]; stockValue: Prisma.Decimal; unknownCount: number;
+    }[]>`
       WITH balances AS (
-        SELECT w.id AS warehouse_id, i.stock, i.avg_cost, i.valuation_known
+        SELECT w.id AS warehouse_id, i.id AS ingredient_id, i.stock, i.avg_cost, i.valuation_known
         FROM warehouses w JOIN ingredients i ON i.cafe_id = w.cafe_id
         WHERE w.cafe_id = ${cafeId} AND w.is_default AND i.is_active
           AND NOT (i.is_prepared AND i.preparation_mode = 'virtual') AND i.stock <> 0
         UNION ALL
-        SELECT s.warehouse_id, s.stock, s.avg_cost, s.valuation_known
+        SELECT s.warehouse_id, i.id AS ingredient_id, s.stock, s.avg_cost, s.valuation_known
         FROM warehouse_stock s
         JOIN warehouses w ON w.id = s.warehouse_id AND w.cafe_id = s.cafe_id
         JOIN ingredients i ON i.id = s.ingredient_id AND i.cafe_id = s.cafe_id
         WHERE s.cafe_id = ${cafeId} AND NOT w.is_default AND i.is_active
           AND NOT (i.is_prepared AND i.preparation_mode = 'virtual') AND s.stock <> 0
       )
-      SELECT w.id AS "warehouseId",
+      SELECT w.id AS "warehouseId", CASE WHEN w.is_default THEN 'default' ELSE w.id END AS "warehouseKey",
+        ARRAY_REMOVE(ARRAY_AGG(b.ingredient_id), NULL) AS "ingredientIds",
         COALESCE(SUM(ROUND(b.stock * b.avg_cost, 2)) FILTER (WHERE b.valuation_known), 0) AS "stockValue",
         COUNT(*) FILTER (WHERE b.valuation_known = false)::int AS "unknownCount"
       FROM warehouses w LEFT JOIN balances b ON b.warehouse_id = w.id
       WHERE w.cafe_id = ${cafeId}
       GROUP BY w.id
     `;
-    return rows.map((row) => ({ ...row, stockValue: Number(row.stockValue) }));
+    const ids = [...new Set(rows.flatMap((row) => row.ingredientIds))];
+    const { lanes } = await loadInputVatLedger(tx, cafeId, ids);
+    return rows.map(({ warehouseId, warehouseKey, ingredientIds, stockValue, unknownCount }) => {
+      let knownNet = new Prisma.Decimal(0), knownGross = new Prisma.Decimal(0), inputVatKnown = true;
+      for (const id of ingredientIds) {
+        const lane = lanes.get(taxLane(id, warehouseKey));
+        if (!lane) { inputVatKnown = false; continue; }
+        inputVatKnown &&= lane.stock.gte(0) && lane.stock.sub(lane.value.quantity).abs().lte('0.0000001');
+        knownNet = knownNet.add(lane.value.net);
+        knownGross = knownGross.add(lane.value.net).add(lane.value.vat);
+      }
+      const knownStockValueWithoutVat = knownNet.toDecimalPlaces(2).toNumber();
+      const knownStockValueWithVat = knownGross.toDecimalPlaces(2).toNumber();
+      return { warehouseId, stockValue: Number(stockValue), unknownCount, inputVatKnown, knownStockValueWithVat, knownStockValueWithoutVat,
+        stockValueWithVat: inputVatKnown ? knownStockValueWithVat : null,
+        stockValueWithoutVat: inputVatKnown ? knownStockValueWithoutVat : null };
+    });
   }
 
   async save(cafeId: string | null, value: string, id?: string, address?: string | null) {
@@ -81,7 +105,7 @@ export class WarehouseLocationsService {
       if (otherLocations.some((location) => location.name.toLowerCase() === normalized)) {
         throw new ConflictException('Склад с таким названием уже существует');
       }
-      const select = { id: true, name: true, address: true, isDefault: true } as const;
+      const select = { id: true, number: true, name: true, address: true, isDefault: true } as const;
       return id === undefined
         ? tx.warehouse.create({ data: { cafeId, name, address: address?.trim() || null }, select })
         : tx.warehouse.update({ where: { id, cafeId }, data: { name, address: address === undefined ? undefined : address?.trim() || null }, select });

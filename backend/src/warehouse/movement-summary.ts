@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { warehouseDateRange } from './report-range';
+import { loadInputVatLedger, taxLane } from './input-vat-ledger';
 import { reportIngredientFilters } from './report-ingredient-filters';
 import { WarehouseReportQuery } from './reports.dto';
 import { warehouseBalances } from './warehouse-location';
@@ -129,8 +130,27 @@ export async function movementSummary(db: Prisma.TransactionClient, query: Wareh
 
   // Rewind each location separately: an unknown opening price in one location
   // must not be hidden by a known price in another.
+  const ledger = await loadInputVatLedger(db, cafeId, ingredients.map(({id}) => id), true);
+  const openingTax = new Map(ledger.openingLanes), closingTax = new Map(ledger.openingLanes);
+  for (const {row,closing} of ledger.journal) {
+    const lane = { stock: row.afterStock, value: closing };
+    const key = taxLane(row.ingredientId, row.warehouseKey);
+    if (range?.gte && row.createdAt < range.gte) openingTax.set(key, lane);
+    if (!range?.lte || row.createdAt <= range.lte) closingTax.set(key, lane);
+  }
   const summaries = new Map(ingredients.map(({ id }) => [id, emptySummary()]));
   const locations = scope.includesDefault && !scope.defaultWarehouse ? [null, ...scope.selected] : scope.selected;
+  function taxAmounts(boundary: typeof openingTax, ingredientId: string) {
+    let net = zero, gross = zero;
+    for (const location of locations) {
+      const lane = boundary.get(taxLane(ingredientId, location && !location.isDefault ? location.id : 'default'));
+      if (!lane) continue;
+      if (lane.stock.lt(0) || lane.stock.sub(lane.value.quantity).abs().gt('0.0000001')) return { net: null, gross: null };
+      net = net.add(lane.value.net);
+      gross = gross.add(lane.value.net).add(lane.value.vat);
+    }
+    return { net: net.toDecimalPlaces(2).toNumber(), gross: gross.toDecimalPlaces(2).toNumber() };
+  }
   for (const location of locations) {
     const balances = location ? await warehouseBalances(db, location, ingredients) : null;
     for (const ingredient of ingredients) {
@@ -191,7 +211,10 @@ export async function movementSummary(db: Prisma.TransactionClient, query: Wareh
     totalAdjustment = totalAdjustment.add(summary.valuationAdjustment);
     openingComplete &&= openingKnown;
     closingComplete &&= closingKnown;
+    const opening = taxAmounts(openingTax, ingredient.id), closing = taxAmounts(closingTax, ingredient.id);
     rows.push({
+      openingValueWithVat: opening.gross, openingValueWithoutVat: opening.net,
+      closingValueWithVat: closing.gross, closingValueWithoutVat: closing.net,
       id: scope.single ? `${scope.single.id}:${ingredient.id}` : ingredient.id,
       ingredientId: ingredient.id, name: ingredient.name, kind: ingredient.kind, category: ingredient.category,
       warehouseId: scope.single?.id ?? null, warehouseName: scope.warehouseName, unit: unitLabel(unit),
@@ -209,7 +232,17 @@ export async function movementSummary(db: Prisma.TransactionClient, query: Wareh
   const collator = new Intl.Collator('ru', { numeric: true });
   const nameDirection = query.nameSort === 'desc' ? -1 : 1;
   rows.sort((a, b) => nameDirection * collator.compare(a.name, b.name) || a.id.localeCompare(b.id));
-  return { rows, openingValue: openingComplete ? Number(totalOpening.toDecimalPlaces(2)) : null,
+  type TaxField = 'openingValueWithoutVat' | 'closingValueWithoutVat' | 'openingValueWithVat' | 'closingValueWithVat';
+  function taxTotal(lines: Record<TaxField, number | null>[], key: TaxField) {
+    let total = zero;
+    for (const row of lines) {
+      if (row[key] == null) return null;
+      total = total.add(row[key]!);
+    }
+    return total.toDecimalPlaces(2).toNumber();
+  }
+  return { rows, openingValueWithVat: taxTotal(rows, 'openingValueWithVat'), openingValueWithoutVat: taxTotal(rows, 'openingValueWithoutVat'),
+    closingValueWithVat: taxTotal(rows, 'closingValueWithVat'), closingValueWithoutVat: taxTotal(rows, 'closingValueWithoutVat'), openingValue: openingComplete ? Number(totalOpening.toDecimalPlaces(2)) : null,
     closingValue: closingComplete ? Number(totalClosing.toDecimalPlaces(2)) : null,
     totalValuationAdjustment: Number(totalAdjustment.toDecimalPlaces(2)) };
 }

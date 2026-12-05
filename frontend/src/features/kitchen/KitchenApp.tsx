@@ -25,6 +25,8 @@ import { KitchenTapFeedback, KitchenTapFeedbackSetting } from './KitchenTapFeedb
 import { useListPeriod } from '@/features/admin/pages/warehouse/ListPeriodFilter';
 import { calendarDate, warehouseDay } from '@/features/admin/pages/warehouse/warehouse-period';
 import { usePreparationStations, usePreparationStationUpdates } from './stations';
+import { SwipeSwitch } from '@/components/SwipeSwitch';
+import { swipeTarget } from '@/lib/swipe';
 
 const TABS: { key: KitchenTab; label: string }[] = [
   { key: 'new', label: 'Новые' },
@@ -90,7 +92,7 @@ export function KitchenApp({
   const [tab, setTab] = useState<KitchenTab>('new');
   const [showStats, setShowStats] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const settingsButton = useRef<HTMLButtonElement>(null);
+  const sideTabs = useRef<HTMLDivElement>(null);
   const tracksShift = !!user && user.role !== 'OWNER' && user.permissions?.workShiftRequired !== false;
   const canOpenSettings = canChangeOrders || user?.role === 'BAR' || tracksShift;
   const showSettings = settingsOpen && canOpenSettings;
@@ -209,7 +211,8 @@ export function KitchenApp({
 
   function closeSettings() {
     setSettingsOpen(false);
-    requestAnimationFrame(() => settingsButton.current?.focus());
+    requestAnimationFrame(() => Array.from(sideTabs.current?.querySelectorAll('button') ?? [])
+      .find((button) => button.textContent === 'Настройки')?.focus());
   }
 
   return (
@@ -284,6 +287,7 @@ export function KitchenApp({
               setSettingsOpen(false);
             }}
             pressed
+            draggable
             className="flex w-max gap-2"
             pillClassName="rounded-lg bg-primary"
             itemClassName={(active) => `inline-flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-[15px] font-medium motion-safe:transition-colors ${active ? 'text-white' : 'text-text-secondary'}`}
@@ -291,29 +295,33 @@ export function KitchenApp({
         </div>
         <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
           {!showSettings && !showStats && historyTab && historyPeriod.filter}
-          <button
-            onClick={() => { setSettingsOpen(false); setShowStats((v) => !v); }}
-            className={`shrink-0 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors ${
-              showStats
-                ? 'border-primary bg-primary text-white'
-                : 'border-primary bg-white text-primary hover:bg-primary/5'
-            }`}
-          >
-            Статистика
-          </button>
-          {canOpenSettings && <button type="button" ref={settingsButton} aria-pressed={showSettings}
-            onClick={() => { setShowStats(false); setSettingsOpen(!showSettings); }}
-            className={`shrink-0 rounded-lg border border-primary px-3.5 py-2 text-sm font-medium transition-colors ${
-              showSettings ? 'bg-primary text-white' : 'bg-white text-primary hover:bg-primary/5'
-            }`}>
-            Настройки
-          </button>}
-          {canChangeStopList && <button
-            onClick={() => setStopListOpen(true)}
-            className="shrink-0 rounded-lg border border-primary bg-white px-3.5 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/5"
-          >
-            Стоп-лист
-          </button>}
+          {/* Same sliding, draggable pill as the order tabs. Statistics and settings toggle; the stop list opens its drawer. */}
+          <div ref={sideTabs} className="min-w-0 max-w-full">
+            <SlidingTabs
+              label="Разделы кухни"
+              items={[
+                { key: 'stats' as const, label: 'Статистика' },
+                ...(canOpenSettings ? [{ key: 'settings' as const, label: 'Настройки' }] : []),
+                ...(canChangeStopList ? [{ key: 'stopList' as const, label: 'Стоп-лист' }] : []),
+              ]}
+              value={showStats ? 'stats' : showSettings ? 'settings' : stopListOpen ? 'stopList' : null}
+              onChange={(key) => {
+                if (key === 'stopList') {
+                  setStopListOpen(true);
+                  return;
+                }
+                const opening = key === 'stats' ? !showStats : !showSettings;
+                setShowStats(key === 'stats' && opening);
+                setSettingsOpen(key === 'settings' && opening);
+              }}
+              pressed
+              draggable
+              className="flex w-max gap-2"
+              pillClassName="rounded-lg bg-primary"
+              itemClassName={(active) => `shrink-0 rounded-lg border border-primary px-3.5 py-2 text-sm font-medium motion-safe:transition-colors ${
+                active ? 'text-white' : 'text-primary hover:bg-primary/5'}`}
+            />
+          </div>
         </div>
       </div>
 
@@ -333,8 +341,12 @@ export function KitchenApp({
           <KitchenStats station={station} />
         </main>
       ) : (
-      /* Лента заказов */
-      <main className="flex-1 overflow-y-auto p-4 sm:p-5">
+      /* Лента заказов. A long swipe across it switches the tab, as in the app: left to right goes to the next one. */
+      <SwipeSwitch className="flex min-h-0 flex-1 flex-col" onSwipe={(direction) => {
+        const next = swipeTarget(TABS.map((item) => item.key), tab, direction);
+        if (next) setTab(next);
+      }}>
+      <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
         {ordersQ.isLoading ? (
           <div className="flex justify-center py-16 text-primary">
             <Spinner className="h-7 w-7" />
@@ -384,6 +396,7 @@ export function KitchenApp({
           </div>
         )}
       </main>
+      </SwipeSwitch>
       ))}
 
       {pending.length > 0 && (

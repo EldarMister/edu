@@ -10,7 +10,8 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
 import type { ReceiptPrintSettings } from '@/types';
 import { WorkspacePending } from '../admin/components/WorkspacePending';
-import { useAdminSettings, useUpdateSettings, type Settings } from './api';
+import { useAdminSettings, useTestFiscalConnection, useUpdateSettings, type Settings } from './api';
+import { SettingsCheck, SettingsChecks, SettingsForm, SettingsRow, SettingsSection } from './SettingsLayout';
 
 const RECEIPT_LIMIT = 120;
 const logoTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -19,29 +20,36 @@ const logoLimit = 500 * 1024;
 function receiptForm(settings: Settings) {
   return {
     ...receiptPrintSettings(settings),
+    receiptAutoPrint: settings.receiptAutoPrint ?? false,
+    receiptPrintComment: settings.receiptPrintComment ?? false,
+    receiptPrintTaxTotals: settings.receiptPrintTaxTotals ?? false,
     receiptText: settings.receiptText ?? DEFAULT_RECEIPT_TEXT,
     receiptLogoData: settings.receiptLogoData ?? '',
     receiptPrintRequestsOnly: settings.receiptPrintRequestsOnly ?? false,
+    fiscalProvider: settings.fiscalProvider ?? '',
   };
 }
 
 type ReceiptForm = ReturnType<typeof receiptForm>;
 type HeaderFlag = Exclude<keyof ReceiptPrintSettings, 'receiptLanguage'>;
 
+/** «Чек и ККМ»: настройки печати чека, режим ККМ и подключение фискальной кассы. Отправляются только изменённые поля. */
 export function ReceiptSettingsPage() {
   const t = useT();
   const { isOwner, canEditSection } = usePermissions();
   const editable = canEditSection('settings');
   const { data, isPending, error } = useAdminSettings();
   const update = useUpdateSettings();
+  const test = useTestFiscalConnection();
   const push = useNotifications((state) => state.push);
   const [changes, setChanges] = useState<Partial<ReceiptForm>>({});
   const [saveError, setSaveError] = useState('');
   const [readingLogo, setReadingLogo] = useState(false);
+  const [tested, setTested] = useState(false);
   const logoInput = useRef<HTMLInputElement>(null);
   const dirty = Object.keys(changes).length > 0;
   const { markSaved } = useEditorDirty(editable && dirty, save);
-  const busy = update.isPending || readingLogo;
+  const busy = update.isPending || readingLogo || test.isPending;
 
   if (isPending) return <WorkspacePending />;
   if (error || !data) return <p role="alert" className="text-sm text-danger">{apiError(error)}</p>;
@@ -57,6 +65,7 @@ export function ReceiptSettingsPage() {
 
   function set<K extends keyof ReceiptForm>(key: K, value: ReceiptForm[K]) {
     setSaveError('');
+    if (key === 'fiscalProvider') setTested(false);
     setChanges((current) => {
       const next = { ...current };
       if (value === saved[key]) delete next[key];
@@ -83,6 +92,18 @@ export function ReceiptSettingsPage() {
     }
   }
 
+  async function runTest() {
+    setSaveError('');
+    setTested(false);
+    try {
+      const result = await test.mutateAsync();
+      if (result.ok) setTested(true);
+      else setSaveError(t('Проверка эмуляции не прошла'));
+    } catch (failure) {
+      setSaveError(apiError(failure));
+    }
+  }
+
   async function save() {
     if (!editable || busy || !dirty) return false;
     setSaveError('');
@@ -99,44 +120,40 @@ export function ReceiptSettingsPage() {
   }
 
   return (
-    <form className="workspace-stagger max-w-3xl space-y-4" onSubmit={(event) => {
-      event.preventDefault();
-      void save();
-    }}>
-      {!editable && <p className="text-sm text-text-muted">{t('Настройки доступны только для просмотра.')}</p>}
-      <fieldset disabled={!editable || busy} className="min-w-0">
-        <section className="card space-y-4 p-5">
-          <div className="grid gap-1.5">
-            <span className="text-sm font-medium text-text-secondary">{t('Язык чека')}</span>
-            <Select className="h-11 w-full" value={form.receiptLanguage} ariaLabel={t('Язык чека')}
+    <SettingsForm editable={editable} dirty={dirty} saving={busy} onSave={save} error={saveError}>
+      <fieldset disabled={busy} className="min-w-0">
+        <SettingsSection title="Чек">
+          <SettingsRow label="Язык чека">
+            <Select className="w-full" value={form.receiptLanguage} ariaLabel={t('Язык чека')}
               disabled={!editable || busy}
               options={[
                 { value: 'ru', label: 'Русский' },
                 { value: 'ky', label: 'Кыргызча' },
               ]}
               onChange={(value) => set('receiptLanguage', value === 'ky' ? 'ky' : 'ru')} />
-          </div>
+          </SettingsRow>
 
-          <div className="space-y-3 border-y border-border py-4">
-            <h2 className="font-semibold text-text-primary">{t('Реквизиты для товарного чека и счёта')}</h2>
-            {headerFields.map(({ key, label, value }) => (
-              <label key={key} className="flex cursor-pointer items-start gap-3 text-sm">
-                <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary" aria-label={t(label)}
-                  checked={form[key]} onChange={(event) => set(key, event.target.checked)} />
-                <span>
-                  {t(label)}
-                  <span className="mt-0.5 block break-words text-xs text-text-muted">{value || t('Не указано')}</span>
-                </span>
-              </label>
-            ))}
-            {editable && <Link className="text-sm text-primary hover:underline" to="?section=settings&view=general">
-              {t('Заполнить реквизиты')}
-            </Link>}
-          </div>
+          <SettingsRow label="Товарный чек">
+            <SettingsChecks>
+              <SettingsCheck label="Автоматически печатать чек при закрытии заказа" checked={form.receiptAutoPrint}
+                onChange={value => set('receiptAutoPrint', value)} />
+              <SettingsCheck label="Печатать комментарий к чеку" checked={form.receiptPrintComment}
+                onChange={value => set('receiptPrintComment', value)} />
+              <SettingsCheck label="Печатать итоговые суммы по налогам" checked={form.receiptPrintTaxTotals}
+                onChange={value => set('receiptPrintTaxTotals', value)} />
+            </SettingsChecks>
+          </SettingsRow>
 
-          <div className="space-y-2">
-            <h2 className="text-sm font-medium text-text-secondary">{t('Логотип на чеке')}</h2>
-            {form.receiptLogoData && <img className="max-h-20 max-w-full rounded-md bg-[#fff] p-2 object-contain"
+          <SettingsRow label="Реквизиты для товарного чека и счёта"
+            hint={editable ? <Link to="?section=settings&view=general">{t('Заполнить реквизиты')}</Link> : undefined}>
+            <SettingsChecks>
+              {headerFields.map(({ key, label, value }) => <SettingsCheck key={key} label={label} checked={form[key]}
+                hint={value || t('Не указано')} onChange={(checked) => set(key, checked)} />)}
+            </SettingsChecks>
+          </SettingsRow>
+
+          <SettingsRow label="Логотип на чеке" hint={t('PNG, JPG или WEBP размером до 500 КБ.')}>
+            {form.receiptLogoData && <img className="mb-2 max-h-20 max-w-full rounded-md bg-[#fff] p-2 object-contain"
               src={form.receiptLogoData} alt={t('Логотип на чеке')} />}
             <input ref={logoInput} type="file" aria-label={t('Загрузить логотип')} className="hidden"
               accept={logoTypes.join(',')} onChange={chooseLogo} />
@@ -148,37 +165,59 @@ export function ReceiptSettingsPage() {
                 {t('Удалить логотип')}
               </button>}
             </div>}
-          </div>
+          </SettingsRow>
 
-          <label className="grid gap-1.5 text-sm font-medium text-text-secondary">
-            {t('Текст в чеке')}
-            <textarea className="input min-h-20 w-full resize-y py-2.5" maxLength={RECEIPT_LIMIT}
+          <SettingsRow label="Текст в чеке" hint={`${footerText.length}/${RECEIPT_LIMIT}`}>
+            <textarea className="input min-h-20 w-full resize-y" maxLength={RECEIPT_LIMIT}
               value={footerText} onChange={(event) => set('receiptText', event.target.value)} aria-label={t('Текст в чеке')} />
-            <span className="text-right text-xs text-text-muted">{footerText.length}/{RECEIPT_LIMIT}</span>
-          </label>
+          </SettingsRow>
 
-          {isOwner && <div className="grid gap-1.5">
-            <span className="text-sm font-medium text-text-secondary">{t('Список печати счетов и чеков')}</span>
-            <Select className="h-11 w-full" value={form.receiptPrintRequestsOnly ? 'requests' : 'all'}
+          {isOwner && <SettingsRow label="Список печати счетов и чеков">
+            <Select className="w-full" value={form.receiptPrintRequestsOnly ? 'requests' : 'all'}
               ariaLabel={t('Список печати счетов и чеков')} disabled={!editable || busy}
               options={[
                 { value: 'all', label: t('Все доступные счета и чеки') },
                 { value: 'requests', label: t('Только по заявкам официантов') },
               ]}
               onChange={(value) => set('receiptPrintRequestsOnly', value === 'requests')} />
-          </div>}
-        </section>
+          </SettingsRow>}
+        </SettingsSection>
 
+        <SettingsSection title="ККМ">
+          <SettingsRow label="Режим ККМ"
+            hint={form.fiscalProvider === 'mock' ? t('Эмуляция формирует тестовый чек для проверки печати.') : undefined}>
+            <select className="input" value={form.fiscalProvider} disabled={!editable || busy}
+              onChange={(event) => set('fiscalProvider', event.target.value === 'mock' ? 'mock' : '')}>
+              <option value="">{t('Выключена')}</option>
+              <option value="mock">{t('Эмуляция')}</option>
+              {saved.fiscalProvider === 'ekassa' && <option value="ekassa" disabled>eKassa · {t('Ожидает подключения')}</option>}
+              {saved.fiscalProvider === 'yakassa' && <option value="yakassa" disabled>YaKassa · {t('Ожидает подключения')}</option>}
+            </select>
+          </SettingsRow>
+          {editable && isOwner && saved.fiscalProvider === 'mock' && changes.fiscalProvider === undefined && <SettingsRow label="Проверка"
+            hint={tested ? <span role="status">{t('Эмуляция работает')}</span> : undefined} hintTone="success">
+            <button type="button" className="btn-secondary btn-md" disabled={test.isPending} onClick={() => void runTest()}>
+              {test.isPending ? t('Проверка…') : t('Проверить эмуляцию')}
+            </button>
+          </SettingsRow>}
+        </SettingsSection>
+
+        <SettingsSection title="Подключение кассы">
+          <SettingsRow label="NewCas" hint={<a href="https://support.goodoo.kg/knowledgebase.php?article=8" target="_blank" rel="noreferrer">
+            NewCas · {t('Установка FiscalCore для Windows')}
+          </a>}>
+            <p className="pt-2 text-text-secondary">
+              {t('Для смарт-карты NewCas использует FiscalCore на кассовом компьютере. Для подключения к EDU POS нужны модель считывателя и версия фискального сервиса.')}
+            </p>
+          </SettingsRow>
+          <SettingsRow label="eKassa и YaKassa" hint={<span className="flex flex-wrap gap-3">
+            <a href="https://ekassa.kg/api/" target="_blank" rel="noreferrer">eKassa API</a>
+            <a href="https://yakassa.kg/blog/integracziya-onlajn-kassy-s-vashej-sistemoj-uchyota-kak-eto-rabotaeta/" target="_blank" rel="noreferrer">YaKassa API</a>
+          </span>}>
+            <p className="pt-2 text-text-secondary">{t('Для подключения eKassa или YaKassa нужны спецификация API и тестовый доступ к кассе.')}</p>
+          </SettingsRow>
+        </SettingsSection>
       </fieldset>
-      {saveError && <p role="alert" className="text-sm text-danger">{saveError}</p>}
-      {editable && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
-        <p className={dirty ? 'text-sm text-warning' : 'text-sm text-text-muted'}>
-          {dirty ? t('Есть несохранённые изменения') : t('Все изменения сохранены')}
-        </p>
-        <button type="submit" className="btn-primary btn-md" disabled={!dirty || busy}>
-          {update.isPending ? t('Сохраняем…') : t('Сохранить изменения')}
-        </button>
-      </div>}
-    </form>
+    </SettingsForm>
   );
 }

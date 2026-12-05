@@ -41,7 +41,9 @@ export class TaxesService {
         ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
       },
       select: { id: true, name: true, type: true, rate: true },
-      orderBy: [{ name: query.sort ?? 'asc' }, { id: 'asc' }],
+      orderBy: query.sortBy === 'rate'
+        ? [{ rate: query.sort ?? 'asc' }, { name: 'asc' }, { id: 'asc' }]
+        : [{ name: query.sort ?? 'asc' }, { id: 'asc' }],
     });
   }
 

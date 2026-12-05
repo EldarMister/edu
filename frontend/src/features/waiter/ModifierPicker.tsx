@@ -1,12 +1,11 @@
 import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/Modal';
-import { api, apiError } from '@/lib/api';
+import { apiError } from '@/lib/api';
+import { dishModifiersQuery, type ModifierOption } from './modifier-configuration';
 import type { CartLine } from '@/types';
 import type { CartModifiers } from './cart';
 
-type Option = { id: string; name: string; price: number; maxQuantity: number; replacesIngredientId?: string; replacesIngredientName?: string };
-type Configuration = { groups: { id: string; name: string; minSelections: number; maxSelections: number | null; options: Option[] }[]; excludableIngredients: { id: string; name: string }[] };
 
 export function ModifierPicker({ line, editing = false, onClose, onConfirm }: {
   line: CartLine;
@@ -16,8 +15,7 @@ export function ModifierPicker({ line, editing = false, onClose, onConfirm }: {
 }) {
   const pickerId = useId();
   const variantId = line.variant?.id;
-  const query = useQuery({ queryKey: ['dish-modifiers', line.dish.id, variantId], queryFn: async ({ signal }) =>
-    (await api.get<Configuration>(`/dishes/${line.dish.id}/modifiers`, { signal, params: { variantId } })).data, staleTime: 0 });
+  const query = useQuery(dishModifiersQuery(line.dish.id, variantId));
   const [selected, setSelected] = useState<Record<string, number>>(() => Object.fromEntries((line.modifierSelections ?? []).map((option) => [option.optionId, option.quantity])));
   const [excluded, setExcluded] = useState<string[]>(line.excludedIngredientIds ?? []);
   const data = query.data;
@@ -28,7 +26,7 @@ export function ModifierPicker({ line, editing = false, onClose, onConfirm }: {
   const choices = data?.groups.flatMap((group) => group.options.filter((option) => selected[option.id] > 0)
     .map((option) => ({ optionId: option.id, name: option.name, quantity: selected[option.id], price: option.price,
       replacesIngredientName: option.replacesIngredientName }))) ?? [];
-  function conflicts(option: Option, skipIds: readonly string[] = []) {
+  function conflicts(option: ModifierOption, skipIds: readonly string[] = []) {
     return !!option.replacesIngredientId && !!data?.groups.some((group) => group.options.some((candidate) =>
       candidate.id !== option.id && !skipIds.includes(candidate.id) && selected[candidate.id] > 0
       && candidate.replacesIngredientId === option.replacesIngredientId));

@@ -16,12 +16,15 @@ import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
 import { AuditService, AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
+import { activeDishRules, activeVariantPrices, assertCatalogSources, saveDishSourceRules, saveVariantSourcePrices } from './catalog-source-rules';
 import { MenuEntryDto } from './menu-entry.dto';
+import { activeRecipeNames, reserveRecipeName } from './recipe-name';
 import { MAIN_SCREEN, ensureMainMenuCategory } from './main-menu-category';
 import { dishTaxFields } from '../settings/order-taxes';
 import { createHash } from 'node:crypto';
 import { getCafeId } from '../tenant/tenant-context';
 import { prepareMenuImport, readMenuImport, type ImportKind, type MenuImportFile } from './menu-import';
+import { dishCookingTimeFields } from './dto';
 
 @Injectable()
 export class MenuEntryService {
@@ -41,7 +44,8 @@ export class MenuEntryService {
           include: {
             category: { select: { id: true, cafeId: true, name: true, prepStation: true, taxId: true, sortOrder: true,
               isActive: true, createdAt: true, updatedAt: true, parentId: true } },
-            variants: { orderBy: { sortOrder: 'asc' } },
+            sourceRules: activeDishRules,
+            variants: { orderBy: { sortOrder: 'asc' }, include: { sourcePrices: activeVariantPrices } },
             setComponents: true,
           },
         });
@@ -84,15 +88,16 @@ export class MenuEntryService {
       await lockRecipeGraph(tx);
       await lockStationRouting(tx);
       const entries = await prepare(tx);
+      const names = entries.some((entry) => entry.catalogKind === 'recipe') ? await activeRecipeNames(tx) : undefined;
       const results: { dto: MenuEntryDto; result: { id: string; replay: boolean } }[] = [];
-      for (const dto of entries) results.push({ dto, result: await this.writeEntry(null, dto, actor, tx) });
+      for (const dto of entries) results.push({ dto, result: await this.writeEntry(null, dto, actor, tx, names) });
       return results;
     }, { timeout: 60000 });
     for (const { dto, result } of saved) await this.notifySaved(null, dto, actor, result);
     return saved.length;
   }
 
-  private async writeEntry(id: string | null, dto: MenuEntryDto, actor: AuditActor, transaction?: Prisma.TransactionClient) {
+  private async writeEntry(id: string | null, dto: MenuEntryDto, actor: AuditActor, transaction?: Prisma.TransactionClient, names?: Set<string>) {
     if (!id && !dto.requestKey?.trim())
       throw new BadRequestException('Не указан ключ создания позиции');
     const fingerprint = createHash('sha256')
@@ -168,12 +173,15 @@ export class MenuEntryService {
             throw new BadRequestException('Единица существующего товара не меняется');
         }
         if (!dto.dish.name.trim()) throw new BadRequestException('Укажите название');
+        if (dto.catalogKind === 'recipe') await reserveRecipeName(tx, dto.dish.name, previous?.name, names);
         const category = dto.dish.categoryId === MAIN_SCREEN ? await ensureMainMenuCategory(tx) : await tx.category.findUnique({
           where: { id: dto.dish.categoryId, archivedAt: null },
         });
         if (!category) throw new BadRequestException('Категория не найдена');
         await assertAssignableStation(tx, dto.dish.prepStation);
         const variants = dto.dish.variants;
+        const sourceCafeId = getCafeId();
+        await assertCatalogSources(tx, sourceCafeId ?? null, [dto.dish.sourceRules, ...(variants ?? []).map((variant) => variant.sourcePrices)]);
         if (variants?.some((variant) => !variant.name.trim()))
           throw new BadRequestException('Укажите названия вариантов');
         const ids = (variants ?? []).flatMap((variant) => (variant.id ? [variant.id] : []));
@@ -242,7 +250,7 @@ export class MenuEntryService {
           unit: dto.dish.unit === undefined ? undefined : unitLabel(normalizeUnit(dto.dish.unit)),
           discountType: dto.dish.discountType,
           discountValue: dto.dish.discountValue,
-          cookingTime: dto.dish.cookingTime,
+          ...dishCookingTimeFields(dto.dish),
           ...producedStockBinding,
         };
         if (previous) await this.recipes.archiveRevision(tx, previous.id, actor);
@@ -251,6 +259,7 @@ export class MenuEntryService {
           : await tx.dish.create({
               data: { ...data, menuCreateKey: createKey },
             });
+        if (dto.dish.sourceRules?.length) await saveDishSourceRules(tx, sourceCafeId!, dish.id, dto.dish.sourceRules);
         if (variants !== undefined) {
           // Existing variant identifiers and stock bindings survive edits.
           if (previous?.catalogKind === 'goods') {
@@ -327,6 +336,7 @@ export class MenuEntryService {
               : await tx.dishVariant.create({
                   data: { dishId: dish.id, ...variantData },
                 });
+            if (variant.sourcePrices?.length) await saveVariantSourcePrices(tx, sourceCafeId!, saved.id, variant.sourcePrices);
             if (variant.clientKey) variantIdsByClientKey.set(variant.clientKey, saved.id);
             if (variant.ownRecipe !== undefined) {
               if (variant.ownRecipe && (dish.stockIngredientId || saved.stockIngredientId))

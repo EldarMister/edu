@@ -5,6 +5,7 @@ import { decodeDishImage, dishImageRef } from './dish-image';
 import { MenuModifiersService } from '../warehouse/menu-modifiers';
 import { projectDishStock } from '../warehouse/dish-stock-projection';
 import { visibleMenuDish } from '../categories/menu-visibility';
+import { requirePosOrderSource, sourceCatalog } from '../orders/source-catalog';
 
 @Injectable()
 export class DishesService {
@@ -13,7 +14,9 @@ export class DishesService {
   modifiers(id: string, variantId?: string) { return new MenuModifiersService(this.prisma).get(id, true, variantId); }
 
   /** Активные блюда для меню официанта. Можно фильтровать по категории и поиску. */
-  async findAll(params: { categoryId?: string; search?: string }) {
+  async findAll(params: { categoryId?: string; search?: string; orderSourceId?: string; orderId?: string }) {
+    const source = params.orderSourceId && await requirePosOrderSource(this.prisma, params.orderSourceId, params.orderId);
+    const catalog = source ? await sourceCatalog(this.prisma, source.id) : null;
     const where: Prisma.DishWhereInput = {
       ...visibleMenuDish,
       ...(params.categoryId ? { categoryId: params.categoryId } : {}),
@@ -22,7 +25,7 @@ export class DishesService {
         : {}),
     };
 
-    const dishes = await this.prisma.dish.findMany({
+    const rows = await this.prisma.dish.findMany({
       where,
       // Популярность — главный ключ: в «Все» самые заказываемые блюда поднимаются
       // наверх по всему меню. Раньше первичной была сортировка по categoryId, из-за
@@ -77,15 +80,24 @@ export class DishesService {
     });
 
     // Вместо тяжёлого base64 отдаём лёгкую ссылку на картинку блюда.
+    const dishes = catalog ? rows.filter(catalog.visible) : rows;
     const stock = await projectDishStock(this.prisma, dishes);
     return dishes.map(({ updatedAt, stockIngredientId, stockAmount, category, _count, variants, excludableIngredientIds, ...d }) => {
       const allowIngredientExclusions = d.allowIngredientExclusions
         && (!Array.isArray(excludableIngredientIds) || excludableIngredientIds.length > 0);
       return {
         ...d,
+        price: catalog ? catalog.dishPrice(d) : d.price,
+        setComponents: catalog ? d.setComponents.map(component => ({
+          ...component,
+          dish: { ...component.dish, price: catalog.dishPrice(component.dish) },
+          dishVariant: component.dishVariant && { ...component.dishVariant, price: catalog.variantPrice(component.dishVariant) },
+        })) : d.setComponents,
         trackInventory: stock.get(d.id)!.trackInventory,
         stock: stock.get(d.id)!.stock,
-        variants: variants.map(({ stockIngredientId, stockAmount, ...variant }) => ({ ...variant, stock: stock.get(d.id)!.variantStocks.get(variant.id) ?? null })),
+        variants: variants.map(({ stockIngredientId, stockAmount, ...variant }) => ({
+          ...variant, price: catalog ? catalog.variantPrice(variant) : variant.price, stock: stock.get(d.id)!.variantStocks.get(variant.id) ?? null,
+        })),
         allowIngredientExclusions,
         hasModifiers: _count.modifierGroups > 0 || allowIngredientExclusions,
         imageUrl: dishImageRef(d.id, updatedAt, d.imageUrl),

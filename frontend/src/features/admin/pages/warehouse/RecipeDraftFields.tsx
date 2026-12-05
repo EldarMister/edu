@@ -1,26 +1,26 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal } from '@/components/Modal';
-import { IconPlus, IconSettings, IconX } from '../../components/icons';
 import { apiError } from '@/lib/api';
 import { money, taxRateLabel } from '@/lib/format';
 import { ItemCard } from './ItemCard';
 import { DocumentProductPicker, type ProductChoice } from './DocumentProductPicker';
 import { PROCESSING_METHODS, useIngredients, useWarehouseLocations, type Ingredient, type ProcessingBasis, type ProcessingStage } from './api';
 import type { RecipePreview, useRecipePreview } from './recipe-preview-api';
-import { displayedProcessingStages, lossFromAmounts, netFromLoss, pieceNetWeight, processingQuantities, processingRetention,
+import { displayedProcessingStages, lossFromAmounts, netFromLoss, pieceNetWeight, processingQuantities, processingRetention, weightEditBasis,
   recipeQuantity, supportsProcessing, type RecipeDraftRow } from './recipe-draft-values';
 import { RecipeProcessingFields } from './RecipeProcessingFields';
 import { QuantityInput, VolumeNetFields } from './RecipeQuantityInput';
 import { RecipeBatchPreview } from './RecipeBatchPreview';
+import { PartialCost } from './PartialCost';
 import { ALL_UNITS, unitLabel, unitsForType, type UnitCode } from './units';
 
 type NamedVariant = { id: string; name: string };
 type PreviewRow = RecipePreview['items'][number];
 type WarehouseOptions = { id: string; name: string }[];
-type RowDialog = 'processing' | 'net' | 'settings';
+type RowDialog = 'processing' | 'net';
 
-const compositionRowClass = 'relative align-top max-xl:grid max-xl:grid-cols-2 max-xl:gap-3 max-xl:rounded-md max-xl:border max-xl:border-border max-xl:p-3 xl:border-b xl:border-border';
+const compositionRowClass = 'relative max-md:grid max-md:grid-cols-2 max-md:gap-3 max-md:rounded-lg max-md:!border-0 max-md:bg-white max-md:p-3';
 
 function unitFactor(unit: UnitCode) {
   return ALL_UNITS.find((value) => value.code === unit)!.factor;
@@ -32,7 +32,7 @@ function ingredientOption(item: Ingredient): ProductChoice {
 
 function newRow(item: Ingredient): RecipeDraftRow {
   return { ingredientId: item.id, name: item.name, unitType: item.unitType,
-    amount: 0, unit: item.baseUnit ?? item.displayUnit };
+    amount: 0, unit: item.baseUnit ?? item.displayUnit, followWeightInput: supportsProcessing(item.unitType) };
 }
 
 function replacementRow(row: RecipeDraftRow, item: Ingredient): RecipeDraftRow {
@@ -44,8 +44,8 @@ function replacementRow(row: RecipeDraftRow, item: Ingredient): RecipeDraftRow {
 function DraftCell({ label, children, className = '', mobileActions }: {
   label: string; children: ReactNode; className?: string; mobileActions?: ReactNode;
 }) {
-  return <td className={'min-w-0 max-xl:!p-0 xl:px-2 xl:py-2 ' + className}>
-    <div className="mb-1 flex items-center justify-between gap-2 text-xs text-text-muted xl:hidden">
+  return <td className={'min-w-0 max-md:!p-0 ' + className}>
+    <div className="mb-1 flex items-center justify-between gap-2 text-xs text-text-muted md:hidden">
       <span>{label}</span>
       {mobileActions}
     </div>
@@ -126,112 +126,108 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   const output = calculatedOutput ? recipeQuantity(calculatedOutput.amount, unitLabel(calculatedOutput.unit)) : null;
   const scaleCostToBatch = inputPortions > 1 && !previewVariant;
   const footerCost = scaleCostToBatch ? preview.data?.batch?.compositionCost : preview.data?.compositionFoodCost;
+  const footerPartial = scaleCostToBatch ? preview.data?.batch?.compositionPartialCost : preview.data?.compositionPartialCost;
   const totalLabel = scaleCostToBatch ? 'Итого на партию' : inputPortions > 1 ? 'Итого на порцию' : 'Итого';
   const addProduct = !disabled && !addingProduct && <button type="button" ref={addProductButton}
-    className={(rows.length ? 'btn-ghost' : 'btn-secondary') + ' btn-md inline-flex items-center gap-1.5 text-primary'}
+    className="recipe-link inline-flex min-h-9 items-center gap-1"
     disabled={!allowCreate && !hasAvailable && !ingredients.isPending && !ingredients.isError}
     onClick={() => setAddingProduct(true)}>
-    <IconPlus aria-hidden="true" className="h-4 w-4" /> Добавить продукт
+    <span aria-hidden="true">+</span> Добавить ингредиент
   </button>;
-  const cancelProduct = <button type="button" className="btn-ghost h-9 w-9 text-text-muted hover:text-danger"
-    aria-label="Отменить добавление продукта" title="Отменить добавление продукта" disabled={disabled} onClick={cancelAdd}>
-    <IconX aria-hidden="true" className="h-4 w-4" />
-  </button>;
-  return <section className="w-full min-w-0 space-y-3 border-t border-border pt-4" aria-label="Состав техкарты">
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <h3 className="text-lg font-semibold">{heading}</h3>
-      {inputPortions > 1 && <span className="text-sm text-text-muted">Нормы на {inputPortions.toLocaleString('ru-RU')} порций</span>}
+  const cancelProduct = <button type="button" className="recipe-remove"
+    aria-label="Отменить добавление продукта" title="Отменить добавление продукта" disabled={disabled} onClick={cancelAdd}>×</button>;
+  return <section className="w-full min-w-0" aria-label="Состав техкарты">
+    <h3 className="recipe-section-title">{heading}</h3>
+    <p className="recipe-section-subtitle">Ингредиенты и полуфабрикаты, из которых состоит техкарта
+      {inputPortions > 1 && ` · нормы на ${inputPortions.toLocaleString('ru-RU')} порций`}</p>
+    <div className="recipe-panel">
+      {rows.length > 0 || addingProduct ? <div className="min-w-0 md:overflow-x-auto">
+        <table className="recipe-composition w-full text-sm max-md:block md:min-w-[660px] md:table-fixed">
+          <thead className="max-md:sr-only">
+            <tr>
+              <th scope="col">Продукты</th>
+              <th scope="col" className="w-[17%]">Метод приготовления</th>
+              <th scope="col" className="w-36">Брутто</th>
+              <th scope="col" className="w-32">Нетто</th>
+              {showCosts && <th scope="col" className="w-28 !text-right">Себестоимость без НДС</th>}
+              <th scope="col" className="w-10"><span className="sr-only">Убрать</span></th>
+            </tr>
+          </thead>
+          <tbody className="max-md:grid max-md:gap-2 max-md:py-2">
+            {rows.map((row, index) => <CompositionRow key={row.ingredientId} row={row} showCosts={showCosts} disabled={disabled}
+              ingredient={ingredientsById.get(row.ingredientId)} options={options}
+              autoFocusGross={focusGrossId === row.ingredientId} canReplace={hasAvailable}
+              calculated={calculatedById.get(row.ingredientId)} batch={batchById.get(row.ingredientId)} pending={preview.pending}
+              previewVariant={previewVariant} inputPortions={inputPortions}
+              variants={namedVariants} locations={warehouses.data?.locations ?? []}
+              onChange={(next) => onChange(rows.map((item, position) => position === index ? next : item))}
+              onReplace={(id) => {
+                const item = ingredientsById.get(id);
+                if (item?.isActive && !existing.has(id)) {
+                  onChange(rows.map((previous, position) => position === index ? replacementRow(previous, item) : previous));
+                }
+              }}
+              onRemove={() => onChange(rows.filter((_, position) => position !== index))} />)}
+            {addingProduct && <tr className={compositionRowClass}>
+              <DraftCell label="Продукт" className="max-md:col-span-2" mobileActions={cancelProduct}>
+                <DocumentProductPicker value="" label="Продукт для состава" placeholder="Найдите продукт…" options={options}
+                  autoFocus disabled={disabled} loading={ingredients.isPending}
+                  loadError={ingredients.isError ? apiError(ingredients.error) : undefined} onRetry={() => void ingredients.refetch()}
+                  onCreate={allowCreate ? setNewIngredientName : undefined}
+                  createLabel={(name) => {
+                    if (!name) return '+ Создать ингредиент';
+                    if (options.some((option) => option.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return;
+                    return `+ Создать ингредиент «${name}»`;
+                  }}
+                  onChange={(id) => {
+                    const selected = ingredientsById.get(id);
+                    if (selected?.isActive) add(selected);
+                  }} />
+              </DraftCell>
+              <DraftCell label="Метод приготовления" className="max-md:hidden"><span className="text-text-muted">—</span></DraftCell>
+              <DraftCell label="Брутто"><span className="text-text-muted">—</span></DraftCell>
+              <DraftCell label="Нетто"><span className="text-text-muted">—</span></DraftCell>
+              {showCosts && <DraftCell label="Себестоимость без НДС" className="max-md:hidden md:text-right">
+                <span className="text-text-muted">—</span>
+              </DraftCell>}
+              <td className="hidden md:table-cell">{cancelProduct}</td>
+            </tr>}
+          </tbody>
+          <tfoot className="max-md:block">
+            <tr className="max-md:flex max-md:flex-wrap max-md:items-baseline max-md:justify-between max-md:gap-x-4 max-md:gap-y-1 max-md:pb-2">
+              <td colSpan={3} className="max-md:w-full max-md:!p-0">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">{addProduct}{batchAction}</div>
+              </td>
+              <td className="whitespace-nowrap font-semibold max-md:!p-0">
+                {outputDetails ?? <>Выход: <span className="tabular-nums">{output ?? '—'}</span></>}
+              </td>
+              {showCosts && <td className="whitespace-nowrap font-semibold max-md:!p-0 md:text-right">
+                {totalLabel}: <span className="tabular-nums">{footerCost == null
+                  ? preview.pending ? 'Расчёт…' : footerPartial != null ? <PartialCost value={footerPartial} missing={missingCosts} format={money} />
+                  : '—' : money(footerCost)}</span>
+              </td>}
+              <td className="max-md:hidden" />
+            </tr>
+          </tfoot>
+        </table>
+      </div> : <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1 py-1">
+        {addProduct || <span className="text-sm text-text-muted">Состав не задан</span>}{batchAction}
+      </div>}
     </div>
-    {rows.length > 0 || addingProduct ? <div className="min-w-0 xl:overflow-x-auto xl:rounded-xl xl:border xl:border-border">
-      <table className="w-full text-sm max-xl:block xl:min-w-[800px] xl:table-fixed">
-        <thead className="max-xl:sr-only">
-          <tr className="border-b border-border text-left text-xs text-text-muted">
-            <th scope="col" className="py-2 pl-2 font-medium">Продукты</th>
-            <th scope="col" className="w-[19%] px-2 font-medium">Обработка</th>
-            <th scope="col" className="w-[17%] px-2 font-medium">Брутто</th>
-            <th scope="col" className="w-[15%] px-2 font-medium">Нетто</th>
-            {showCosts && <th scope="col" className="w-[14%] px-2 text-right font-medium">Себестоимость</th>}
-            <th scope="col" className="w-[80px]"><span className="sr-only">Действия</span></th>
-          </tr>
-        </thead>
-        <tbody className="max-xl:grid max-xl:gap-2">
-          {rows.map((row, index) => <CompositionRow key={row.ingredientId} row={row} showCosts={showCosts} disabled={disabled}
-            ingredient={ingredientsById.get(row.ingredientId)} options={options}
-            autoFocusGross={focusGrossId === row.ingredientId} canReplace={hasAvailable}
-            calculated={calculatedById.get(row.ingredientId)} batch={batchById.get(row.ingredientId)} pending={preview.pending}
-            previewVariant={previewVariant} inputPortions={inputPortions}
-            variants={namedVariants} locations={warehouses.data?.locations ?? []} loadingWarehouses={warehouses.isPending}
-            onChange={(next) => onChange(rows.map((item, position) => position === index ? next : item))}
-            onReplace={(id) => {
-              const item = ingredientsById.get(id);
-              if (item?.isActive && !existing.has(id)) {
-                onChange(rows.map((previous, position) => position === index ? replacementRow(previous, item) : previous));
-              }
-            }}
-            onRemove={() => onChange(rows.filter((_, position) => position !== index))} />)}
-          {addingProduct && <tr className={compositionRowClass}>
-            <DraftCell label="Продукт" className="max-xl:col-span-2" mobileActions={cancelProduct}>
-              <DocumentProductPicker value="" label="Продукт для состава" placeholder="Найдите продукт…" options={options}
-                autoFocus disabled={disabled} loading={ingredients.isPending}
-                loadError={ingredients.isError ? apiError(ingredients.error) : undefined} onRetry={() => void ingredients.refetch()}
-                onCreate={allowCreate ? setNewIngredientName : undefined}
-                createLabel={(name) => {
-                  if (!name) return '+ Добавить ингредиент';
-                  if (options.some((option) => option.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return;
-                  return `+ Добавить ингредиент «${name}»`;
-                }}
-                onChange={(id) => {
-                  const selected = ingredientsById.get(id);
-                  if (selected?.isActive) add(selected);
-                }} />
-            </DraftCell>
-            <DraftCell label="Обработка" className="max-xl:hidden"><span className="text-text-muted">—</span></DraftCell>
-            <DraftCell label="Брутто"><span className="text-text-muted">—</span></DraftCell>
-            <DraftCell label="Нетто"><span className="text-text-muted">—</span></DraftCell>
-            {showCosts && <DraftCell label="Себестоимость" className="max-xl:hidden xl:text-right">
-              <span className="text-text-muted">—</span>
-            </DraftCell>}
-            <td className="hidden text-right xl:table-cell">{cancelProduct}</td>
-          </tr>}
-        </tbody>
-        <tfoot className="max-xl:block">
-          <tr className="max-xl:flex max-xl:flex-wrap max-xl:justify-between max-xl:gap-x-3">
-            <td colSpan={3} className="align-top max-xl:w-full max-xl:!px-0 max-xl:!pb-1">
-              <div className="flex flex-wrap items-center gap-2">{addProduct}{batchAction}</div>
-            </td>
-            <td className="align-top max-xl:!px-0">
-              {outputDetails ?? <span>Выход порции <strong>{output ?? '—'}</strong></span>}
-            </td>
-            {showCosts && <td className="text-right align-top max-xl:!px-0">
-              {totalLabel}: <strong className="tabular-nums">{footerCost == null
-                ? preview.pending ? 'Расчёт…' : 'не рассчитано' : money(footerCost)}</strong>
-            </td>}
-            <td className="max-xl:hidden" />
-          </tr>
-        </tfoot>
-      </table>
-    </div> : <div className="space-y-3 rounded-xl border border-border bg-background px-4 py-4 sm:px-5">
-      <div className="space-y-1">
-        <p className="font-medium">В составе пока нет продуктов</p>
-        {!disabled && <p className="text-sm text-text-secondary">Добавьте ингредиенты или полуфабрикаты для расчёта выхода и себестоимости.</p>}
-      </div>
-      {(addProduct || inputPortions > 1) && <div className="flex flex-wrap items-center gap-2">{addProduct}{batchAction}</div>}
+    {rows.length > 0 && showBatchPreview && <div className="mt-3">
+      <RecipeBatchPreview preview={preview.data} input={preview.input} pending={preview.pending} showCosts={showCosts} />
     </div>}
-    {rows.length > 0 && showBatchPreview && <RecipeBatchPreview preview={preview.data} input={preview.input} pending={preview.pending} showCosts={showCosts} />}
-    {!addingProduct && ingredients.error && <p role="alert" className="text-sm text-danger">{apiError(ingredients.error)}{' '}
+    {!addingProduct && ingredients.error && <p role="alert" className="mt-2 text-sm text-danger">{apiError(ingredients.error)}{' '}
       <button type="button" className="underline" onClick={() => void ingredients.refetch()}>Повторить</button></p>}
-    {preview.error && <p role="alert" className="text-sm text-danger">{apiError(preview.error)}{' '}
+    {preview.error && <p role="alert" className="mt-2 text-sm text-danger">{apiError(preview.error)}{' '}
       <button type="button" className="underline" onClick={() => void preview.retry()}>Повторить расчёт</button></p>}
-    {showCosts && missingCosts.length > 0 && <p role="status" className="text-sm text-warning">
-      Неполная калькуляция. Нет данных о себестоимости: {missingCosts.join(', ')}.
-    </p>}
     {newIngredientName !== undefined && <ItemCard compact defaultKind="raw" initialName={newIngredientName}
       onClose={() => setNewIngredientName(undefined)} onSaved={add} />}
   </section>;
 }
 
 function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, calculated, batch, pending, showCosts, disabled, previewVariant, inputPortions,
-  variants, locations, loadingWarehouses, onChange, onReplace, onRemove }: {
+  variants, locations, onChange, onReplace, onRemove }: {
   row: RecipeDraftRow;
   ingredient?: Ingredient;
   options: ProductChoice[];
@@ -246,12 +242,13 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   inputPortions: number;
   variants: NamedVariant[];
   locations: WarehouseOptions;
-  loadingWarehouses: boolean;
   onChange: (row: RecipeDraftRow) => void;
   onReplace: (ingredientId: string) => void;
   onRemove: () => void;
 }) {
   const [dialog, setDialog] = useState<RowDialog>();
+  const [replacing, setReplacing] = useState(false);
+  const productButton = useRef<HTMLButtonElement>(null);
   const processing = supportsProcessing(row.unitType);
   const volume = row.unitType === 'volume';
   const pieces = row.unitType === 'count';
@@ -262,6 +259,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   const fallbackLoss = row.lossPercent ?? 0;
   const stages = displayedProcessingStages(row);
   const basis = row.processingBasis ?? (row.netAmount == null ? 'gross' : 'manual');
+  const fixedBasis = row.followWeightInput ? undefined : basis;
   const retention = processingRetention(stages, fallbackLoss);
   const calculatedBaseNet = previewVariant ? null : scaleAmount(calculated?.netAmount, inputPortions);
   const calculatedBaseWeight = previewVariant ? null : scaleAmount(calculated?.netWeightGrams, inputPortions);
@@ -278,19 +276,28 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   const appliedProcessingLoss = stages.length ? configuredLoss : effectiveLoss;
   const missingDefaults = ingredient && stages.some(({ method, lossPercent }) =>
     lossPercent === 0 && ingredient.processingLosses?.[method] == null);
-  const warehouseChoice = row.warehouseId ?? (row.fromCommonWarehouse ? 'common' : 'auto');
   const explicitWarehouse = locations.find((location) => location.id === row.warehouseId);
-  const savedWarehouseName = explicitWarehouse?.name ?? calculated?.warehouseName ?? 'Сохранённый склад';
-  const warehouseOverride = row.warehouseId ? savedWarehouseName : row.fromCommonWarehouse ? 'Общий склад' : null;
+  const warehouseOverride = row.warehouseId ? explicitWarehouse?.name ?? calculated?.warehouseName ?? 'Сохранённый склад'
+    : row.fromCommonWarehouse ? 'Общий склад' : null;
   const visibleWarehouse = warehouseOverride ?? (disabled ? calculated?.warehouseName : null);
-  const previewCost = displayedCost?.lineCost;
+  // Variant norms are now entered as the variant's own tech card; older ones stay visible until cleared.
+  const variantNorms = variants.flatMap(({ id, name }) => row.variantAmounts?.[id] == null ? []
+    : [(name || 'Новый вариант') + ' — ' + recipeQuantity(row.variantAmounts[id], unit)]);
+  const previewCost = displayedCost?.lineCostExcludingVat;
+  const bookCost = displayedCost?.lineCost;
   const selectedOption = ingredient ? ingredientOption(ingredient) : { id: row.ingredientId, name: row.name };
+  const productUnit = ingredient ? unitLabel(ingredient.baseUnit ?? ingredient.displayUnit) : unit;
   const grossLabel = 'Брутто ' + row.name;
   const netLabel = 'Нетто ' + row.name;
   const pieceWeightLabel = pieceGrams == null ? 'Вес штуки не задан в карточке ингредиента' : 'Вес одной штуки: ' + recipeQuantity(pieceGrams, 'г');
 
   function patch(next: Partial<RecipeDraftRow>) {
     onChange({ ...row, ...next });
+  }
+
+  function stopReplacing() {
+    setReplacing(false);
+    requestAnimationFrame(() => productButton.current?.focus({ preventScroll: true }));
   }
 
   function changeUnit(nextUnit: UnitCode) {
@@ -305,7 +312,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   function changeGross(value: number | null) {
     const amount = value ?? 0;
     if (processing) {
-      patch({ amount, processingBasis: basis, netAmount: basis === 'gross' ? undefined : netAmount });
+      const nextBasis = weightEditBasis('gross', fixedBasis);
+      patch({ amount, processingBasis: nextBasis, netAmount: nextBasis === 'gross' ? undefined : netAmount });
     } else {
       const nextNet = pieces || row.netAmount === row.amount ? undefined : row.netAmount;
       patch({ amount, netAmount: nextNet, ...(volume && nextNet != null && { lossPercent: lossFromAmounts(amount, nextNet) }) });
@@ -314,15 +322,20 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
 
   function updateProcessing(nextBasis: ProcessingBasis, nextStages?: ProcessingStage[]) {
     const nextRetention = nextStages === undefined ? retention : processingRetention(nextStages);
-    const quantities = processingQuantities(row.amount, netAmount ?? 0, nextBasis, nextRetention);
-    patch({ amount: quantities.amount, processingBasis: nextBasis,
-      netAmount: nextBasis === 'gross' ? undefined : netAmount,
-      ...(nextStages !== undefined && { processingStages: nextStages, processingMethod: null, lossPercent: 0 }) });
+    const selectedBasis = nextStages === undefined ? nextBasis : weightEditBasis('stages', fixedBasis);
+    const quantities = processingQuantities(row.amount, netAmount ?? 0, selectedBasis, nextRetention);
+    patch({ amount: quantities.amount, processingBasis: selectedBasis,
+      netAmount: selectedBasis === 'gross' ? undefined : netAmount,
+      ...(nextStages === undefined ? { followWeightInput: false } : { processingStages: nextStages, processingMethod: null, lossPercent: 0 }) });
   }
 
-  const processingFields = processing && <RecipeProcessingFields label={'Обработка: ' + row.name} basis={basis} stages={stages}
-    gross={row.amount} unit={unit} defaults={ingredient?.processingLosses} disabled={disabled}
-    onBasis={(nextBasis) => updateProcessing(nextBasis)} onStages={(nextStages) => updateProcessing(basis, nextStages)} />;
+  const processingFields = processing && <>
+    <RecipeProcessingFields label={'Метод приготовления: ' + row.name} basis={basis} automatic={row.followWeightInput} stages={stages}
+      gross={row.amount} unit={unit} defaults={ingredient?.processingLosses} disabled={disabled}
+      onBasis={(nextBasis) => updateProcessing(nextBasis)} onStages={(nextStages) => updateProcessing(basis, nextStages)} />
+    {basis === 'manual' && stages.length > 0 && effectiveLoss != null && Math.abs(effectiveLoss - configuredLoss) >= 0.01 &&
+      <p className="text-xs text-text-muted">По брутто и нетто: {lossLabel(effectiveLoss)}</p>}
+  </>;
   const measuredFields = volume ? <VolumeNetFields label={netLabel} unit={unit} grams={measuredGrams}
     volume={netAmount} invalidVolume={invalidNet} disabled={disabled}
     onGrams={(measuredNetWeightGrams) => patch({ measuredNetWeightGrams })}
@@ -343,118 +356,95 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
       onClick={() => patch({ measuredNetWeightGrams: null })}>Вернуть автоматический расчёт</button>}
   </div>;
 
-  const rowActions = <div className="flex shrink-0 items-center justify-end">
-    <button type="button" aria-label={'Параметры строки: ' + row.name}
-      title={variants.length ? 'Склад и нормы по вариантам' : 'Склад списания'}
-      className="btn-ghost h-9 w-9 text-text-muted" disabled={disabled} onClick={() => setDialog('settings')}>
-      <IconSettings className="h-4 w-4" />
-    </button>
-    <button type="button" aria-label={'Убрать ' + row.name} title="Убрать из состава"
-      className="btn-ghost h-9 w-9 text-text-muted hover:text-danger" disabled={disabled} onClick={onRemove}>
-      <IconX className="h-4 w-4" />
-    </button>
-  </div>;
+  const removeButton = <button type="button" aria-label={'Убрать ' + row.name} title="Убрать из состава"
+    className="recipe-remove" disabled={disabled} onClick={onRemove}>×</button>;
   return <tr className={compositionRowClass}>
-    <DraftCell label="Продукт" className="max-xl:col-span-2" mobileActions={rowActions}>
-      <DocumentProductPicker label={'Продукт: ' + row.name} value={row.ingredientId}
-        disabled={disabled || !canReplace} onChange={onReplace}
-        options={[selectedOption, ...options.filter((option) => option.id !== row.ingredientId)]} />
+    <DraftCell label="Продукт" className="max-md:col-span-2" mobileActions={removeButton}>
+      {replacing ? <div className="flex items-center gap-1" onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        stopReplacing();
+      }}>
+        <div className="min-w-0 flex-1">
+          <DocumentProductPicker label={'Заменить ' + row.name} value={row.ingredientId} autoFocus disabled={disabled}
+            onChange={(id) => { setReplacing(false); onReplace(id); }}
+            options={[selectedOption, ...options.filter((option) => option.id !== row.ingredientId)]} />
+        </div>
+        <button type="button" className="recipe-remove shrink-0" aria-label="Не заменять" title="Не заменять" onClick={stopReplacing}>×</button>
+      </div> : <button type="button" ref={productButton}
+        className="block w-full break-words text-left leading-snug enabled:hover:text-primary"
+        title={canReplace && !disabled ? 'Заменить продукт' : undefined} disabled={disabled || !canReplace}
+        onClick={() => setReplacing(true)}>
+        {row.name}<span className="text-text-muted">, {productUnit}</span>
+      </button>}
       {ingredient?.isActive === false && <p className="text-xs text-warning">Архивная складская позиция</p>}
       {previewVariant && calculated && <p className="mt-1 text-xs text-text-muted">
         Вариант: {recipeQuantity(calculated.amount, unitLabel(calculated.amountUnit))} брутто
         {calculated.netWeightGrams != null ? ' · ' + recipeQuantity(calculated.netWeightGrams, 'г') + ' нетто'
           : calculated.netAmount != null && ' · ' + recipeQuantity(calculated.netAmount, unitLabel(calculated.amountUnit)) + ' нетто'}
       </p>}
-      {visibleWarehouse && <p className="mt-1 break-words text-xs text-text-muted">Склад: {visibleWarehouse}</p>}
-    </DraftCell>
-    <DraftCell label="Обработка" className={processing || stages.length ? 'max-xl:col-span-2' : 'max-xl:hidden'}>
-      {processing ? <button type="button" className="break-words text-left text-sm text-primary hover:underline xl:min-h-10"
-        aria-label={'Обработка: ' + row.name} disabled={disabled} onClick={() => setDialog('processing')}>
-        {processingSummary(stages, appliedProcessingLoss)}
-      </button> : <span className="block py-2 text-sm text-text-muted">
-        {stages.length ? processingSummary(stages, fallbackLoss) : '—'}
-      </span>}
-      {missingDefaults && <p className="text-xs text-warning">Потери не настроены в карточке</p>}
-      {processing && basis === 'manual' && stages.length > 0 && effectiveLoss != null &&
-        Math.abs(effectiveLoss - configuredLoss) >= 0.01 && <p className="text-xs text-text-muted">
-        По брутто и нетто: {lossLabel(effectiveLoss)}
+      {visibleWarehouse && <p className="mt-1 break-words text-xs text-text-muted">
+        Склад: {visibleWarehouse}
+        {warehouseOverride && !disabled && <>{' · '}<button type="button" className="text-primary hover:underline"
+          title="Списывать со склада цеха" onClick={() => patch({ warehouseId: null, fromCommonWarehouse: false })}>по цеху</button></>}
+      </p>}
+      {variantNorms.length > 0 && <p className="mt-1 break-words text-xs text-text-muted">
+        По вариантам: {variantNorms.join(', ')}
+        {!disabled && <>{' · '}<button type="button" className="text-primary hover:underline"
+          title="Варианты будут списывать базовую норму" onClick={() => patch({ variantAmounts: undefined })}>сбросить</button></>}
       </p>}
     </DraftCell>
+    <DraftCell label="Метод приготовления" className={processing || stages.length ? 'max-md:col-span-2' : 'max-md:hidden'}>
+      {processing ? <button type="button" className="recipe-link break-words text-left"
+        aria-label={'Метод приготовления: ' + row.name} disabled={disabled} onClick={() => setDialog('processing')}>
+        {stages.length || appliedProcessingLoss ? processingSummary(stages, appliedProcessingLoss) : disabled ? '—' : 'Выбрать'}
+      </button> : <span className="text-text-muted">{stages.length ? processingSummary(stages, fallbackLoss) : '—'}</span>}
+      {missingDefaults && <p className="text-xs text-warning">Потери не настроены в карточке</p>}
+    </DraftCell>
     <DraftCell label="Брутто">
-      <div className="flex min-w-0 items-center gap-1.5 xl:max-w-40">
+      <div className="flex min-w-0 items-center gap-1.5 md:max-w-[8.5rem]">
         <QuantityInput label={grossLabel} value={row.amount || null} invalid={row.amount <= 0} disabled={disabled}
-          autoFocus={autoFocusGross} readOnly={processing && basis === 'net'} onChange={changeGross} />
+          autoFocus={autoFocusGross} readOnly={processing && fixedBasis === 'net'} onChange={changeGross} />
         {unitsForType(row.unitType).length > 1 ? <select aria-label={'Единица ' + row.name}
-          className="max-w-16 shrink-0 rounded border border-border bg-background px-1 py-1 text-xs" value={row.unit} disabled={disabled}
+          className="w-11 shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[13px] text-text-secondary" value={row.unit} disabled={disabled}
           onChange={(event) => changeUnit(event.target.value as UnitCode)}>
           {unitsForType(row.unitType).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-        </select> : <span className="shrink-0 text-xs text-text-muted">{unit}</span>}
+        </select> : <span className="w-11 shrink-0 text-[13px] text-text-secondary">{unit}</span>}
       </div>
       {pieces && stockWriteoff != null && grossForComparison != null && stockWriteoff !== grossForComparison &&
         <p className="mt-1 text-xs text-text-muted">Спишется {recipeQuantity(stockWriteoff, unit)}</p>}
     </DraftCell>
     <DraftCell label="Нетто">
-      {processing ? <div className="flex min-w-0 items-center gap-1.5 xl:max-w-36">
+      {processing ? <div className="flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]">
         <QuantityInput label={netLabel} value={netAmount} invalid={invalidNet} disabled={disabled}
-          readOnly={basis === 'gross'} onChange={(value) => patch({ processingBasis: basis, netAmount: value,
-            amount: processingQuantities(row.amount, value ?? 0, basis, retention).amount })} />
-        <span className="shrink-0 text-xs text-text-muted">{unit}</span>
+          readOnly={fixedBasis === 'gross'} onChange={(value) => {
+            const selectedBasis = weightEditBasis('net', fixedBasis);
+            patch({ processingBasis: selectedBasis, netAmount: value,
+              amount: processingQuantities(row.amount, value ?? 0, selectedBasis, retention).amount });
+          }} />
+        <span className="w-6 shrink-0 text-[13px] text-text-secondary">{unit}</span>
       </div> : <button type="button"
-        className={'min-h-10 text-left hover:underline ' + (invalidNet ? 'text-danger' : 'text-primary')}
+        className={'min-h-9 text-left hover:underline ' + (invalidNet ? 'text-danger' : 'text-primary')}
         aria-label={netLabel} title={pieces ? pieceWeightLabel : undefined} disabled={disabled} onClick={() => setDialog('net')}>
         {netGrams == null ? inlineAmount(netAmount, row.unit) : recipeQuantity(netGrams, 'г')}
       </button>}
     </DraftCell>
-    {showCosts && <DraftCell label="Себестоимость" className="max-xl:col-span-2 max-xl:flex max-xl:items-baseline max-xl:justify-between xl:text-right">
-      <div className="font-medium tabular-nums xl:pt-2">{previewCost == null
-        ? <span className="text-xs text-text-muted">{pending ? 'Расчёт…' : 'Не рассчитана'}</span>
-        : money(previewCost)}</div>
+    {showCosts && <DraftCell label="Себестоимость без НДС" className="max-md:col-span-2 max-md:flex max-md:items-baseline max-md:justify-between md:text-right">
+      <span className="whitespace-nowrap text-[15px] tabular-nums"
+        data-tooltip={bookCost == null ? undefined : 'Учётная себестоимость: ' + money(bookCost)}>
+        {previewCost == null ? <span className="text-xs text-text-muted">{pending ? 'Расчёт…' : bookCost != null ? 'Требует сверки' : '—'}</span> : money(previewCost)}
+        {bookCost != null && bookCost !== previewCost && <small className="block text-text-muted">Учётная {money(bookCost)}</small>}
+      </span>
     </DraftCell>}
-    <td className="hidden py-2 xl:table-cell">{rowActions}</td>
+    <td className="hidden md:table-cell">{removeButton}</td>
     {dialog && createPortal(
-      <Modal open manageFocus title={dialog === 'processing' ? 'Обработка: ' + row.name
-        : dialog === 'net' ? 'Нетто: ' + row.name : 'Параметры строки: ' + row.name}
+      <Modal open manageFocus title={(dialog === 'processing' ? 'Метод приготовления: ' : 'Нетто: ') + row.name}
         onClose={() => setDialog(undefined)} panelClassName="max-w-md"
         footer={<div className="flex justify-end"><button type="button" className="btn-primary btn-md"
           onClick={() => setDialog(undefined)}>Готово</button></div>}>
         <div className="space-y-4">
           {dialog === 'processing' && processingFields}
           {dialog === 'net' && measuredFields}
-          {dialog === 'settings' && <div className="space-y-2">
-            <label className="grid gap-1.5 text-sm font-medium">
-              Склад списания
-              <select aria-label={'Склад: ' + row.name} className="input h-10 w-full min-w-0 truncate"
-                value={warehouseChoice} disabled={disabled || loadingWarehouses} onChange={(event) => {
-                  const value = event.target.value;
-                  patch({ warehouseId: value === 'auto' || value === 'common' ? null : value, fromCommonWarehouse: value === 'common' });
-                }}>
-                <option value="auto">По цеху</option>
-                <option value="common">Общий склад</option>
-                {row.warehouseId && !explicitWarehouse && <option value={row.warehouseId}>{savedWarehouseName}</option>}
-                {locations.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-              </select>
-            </label>
-            {warehouseChoice === 'auto' && calculated?.warehouseName &&
-              <p className="text-xs text-text-muted">Списание по цеху: {calculated.warehouseName}</p>}
-            {showCosts && calculated?.avgCost != null &&
-              <p className="text-xs text-text-muted">Себестоимость за {unit}: {money(calculated.avgCost)}</p>}
-          </div>}
-          {dialog === 'settings' && variants.length > 0 && <div className="space-y-2">
-            <h4 className="font-medium">Нормы брутто по вариантам</h4>
-            <p className="text-xs text-text-muted">{inputPortions > 1 && 'Введите брутто для всей партии. '}
-              Пустое поле использует базовую норму брутто.</p>
-            {variants.map(({ id, name }) => <div key={id} className="grid grid-cols-[minmax(0,1fr)_96px_auto] items-center gap-2">
-              <span className="break-words text-sm">{name || 'Новый вариант'}</span>
-              <QuantityInput label={'Расход ' + row.name + ': ' + (name || 'Новый вариант')}
-                value={row.variantAmounts?.[id] ?? null} disabled={disabled} onChange={(value) => {
-                  const variantAmounts = { ...row.variantAmounts };
-                  if (value == null) delete variantAmounts[id];
-                  else variantAmounts[id] = value;
-                  patch({ variantAmounts });
-                }} />
-              <span className="text-xs text-text-muted">{unit}</span>
-            </div>)}
-          </div>}
         </div>
       </Modal>, document.body)}
   </tr>;

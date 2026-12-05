@@ -1,4 +1,5 @@
 import { IconExport, IconPrinter } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { EditorPage, useEditorDirty } from './EditorPage';
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
@@ -7,7 +8,8 @@ import { DocumentProductPicker } from './DocumentProductPicker';
 import { focusDocumentInput } from './document-focus';
 import './document-workspace.css';
 import './inventory-workspace.css';
-import { inventoryCountMatches, inventoryCountSummary, inventoryQuantity, type InventoryCountFilter } from './inventory-workflow';
+import { inventoryCountMatches, inventoryCountSummary, inventoryDifference, inventoryLineMoney, inventoryLineValue,
+  inventoryQuantity, inventoryVarianceTotal, type InventoryCountFilter } from './inventory-workflow';
 import { InventoryCountSheet } from './InventoryCountSheet';
 import { InventoryTimingFields } from './InventoryTimingFields';
 import { StockOperationDateField } from './StockOperationDateField';
@@ -210,10 +212,8 @@ function PostedWriteoffEditor({ document, locations, onClose, onReview, onReload
 
   return <div className="poster-form poster-form--document poster-document--modern space-y-6">
     <WorkspaceHeaderActions>
-      {can('actions.exportReports') && <button type="button" className="workspace-tool"
-        disabled={pending || !lines.enteredCount} onClick={() => exportWriteoffLines(lines.rows, canSeeCosts ? displayAmounts : undefined)}>
-        <IconExport />Экспорт CSV
-      </button>}
+      {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV"
+        disabled={pending || !lines.enteredCount} onClick={() => exportWriteoffLines(lines.rows, canSeeCosts ? displayAmounts : undefined)} />}
       <button type="button" className="btn-ghost btn-md text-primary" disabled={pending} onClick={showReview}>Посмотреть документ</button>
     </WorkspaceHeaderActions>
     <div className="poster-document-panel poster-document-fields space-y-3">
@@ -474,9 +474,10 @@ function StockDocumentDraft({
           ? -validQuantity
           : expected === null
             ? null
-            : validQuantity - expected;
+            : inventoryDifference(validQuantity, expected);
     const value =
-      difference === null || unitCost === null ? null : Math.round(difference * unitCost * 100) / 100;
+      writeoff ? difference === null || unitCost === null ? null : Math.round(difference * unitCost * 100) / 100
+        : inventoryLineValue(difference, unitCost);
     return {
       ...item,
       expected,
@@ -492,7 +493,8 @@ function StockDocumentDraft({
   });
   const totals = rows.filter((row) => row.quantity !== null);
   const unknownValue = totals.some((row) => row.value === null && row.difference !== 0);
-  const total = totals.length && !unknownValue ? totals.reduce((sum, row) => sum + (row.value ?? 0), 0) : null;
+  const total = !writeoff ? inventoryVarianceTotal(rows)
+    : totals.length && !unknownValue ? totals.reduce((sum, row) => sum + (row.value ?? 0), 0) : null;
   const submitHint = quantityError
     ? quantityError
     : document.kind === 'writeoff' && !writeoffLines.enteredCount
@@ -518,8 +520,8 @@ function StockDocumentDraft({
       </>}
       {document.kind === 'writeoff' && <>
         {can('actions.exportReports') && <WorkspaceHeaderActions>
-          <button type="button" className="workspace-tool" disabled={!writeoffLines.enteredCount || pending || fileReading}
-            onClick={() => exportWriteoffLines(writeoffLines.rows)}><IconExport />Экспорт CSV</button>
+          <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV" disabled={!writeoffLines.enteredCount || pending || fileReading}
+            onClick={() => exportWriteoffLines(writeoffLines.rows)} />
         </WorkspaceHeaderActions>}
         <WriteoffFileImport disabled={pending || stale || fileReading || !writeoffLines.options.isSuccess}
           onBusy={setFileReading} onRead={writeoffLines.importRows} />
@@ -744,8 +746,8 @@ function StockDocumentReview({
     >
       {document.kind === 'inventory' && <InventoryCountSheet document={document} warehouseName={warehouse.name} rows={document.items} />}
       {document.kind === 'writeoff' && document.itemsCount > 0 && can('actions.exportReports') && <WorkspaceHeaderActions>
-        <button type="button" className="workspace-tool"
-          onClick={() => exportWriteoffLines(writeoffDraftLines(document.sourceLines, document.items))}><IconExport />Экспорт CSV</button>
+        <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV"
+          onClick={() => exportWriteoffLines(writeoffDraftLines(document.sourceLines, document.items))} />
       </WorkspaceHeaderActions>}
       <div className="poster-document-panel poster-document-fields space-y-3">
         <DocumentHeader document={document} warehouse={warehouse} />
@@ -766,7 +768,14 @@ function StockDocumentReview({
       {pendingHistorical && can('actions.warehouseCosts') && <p className="inventory-timing-notice">
         Себестоимость будет рассчитана на складскую дату при проведении.
       </p>}
-      {document.kind === 'writeoff' && !!document.sourceLines?.length ? <WriteoffLines sourceLines={document.sourceLines} total={document.sourceTotal} showCost={!pendingHistorical} /> : <DocumentItems
+      {document.kind === 'writeoff' && !!document.sourceLines?.length ? <WriteoffLines sourceLines={document.sourceLines} total={document.sourceTotal} showCost={!pendingHistorical} /> : document.kind === 'transfer' && document.postedAt && can('actions.warehouseCosts') ? <div className="overflow-x-auto"><table className="poster-table w-full text-sm">
+        <thead><tr>{['Наименование', 'Количество', 'Учётная сумма', 'Сумма с НДС', 'Сумма без НДС'].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{document.items.map((item) => <tr key={item.ingredientId}><td>{item.name}</td><td>{item.quantity == null ? '—' : balanceQuantity(item.quantity,item.unit)}</td>
+          <td>{item.value == null ? '—' : balanceMoney(Math.abs(item.value))}</td>{(['amountWithVat','amountWithoutVat'] as const).map((key) =>
+          <td key={key}>{item[key] == null ? 'Требует сверки' : balanceMoney(item[key]!)}</td>)}</tr>)}</tbody>
+        <tfoot><tr><th scope="row" colSpan={2}>Итого</th><td>{document.varianceValue == null ? '—' : balanceMoney(Math.abs(document.varianceValue))}</td>
+          {(['amountWithVat','amountWithoutVat'] as const).map((key) => <td key={key}>{document[key] == null ? 'Требует сверки' : balanceMoney(document[key]!)}</td>)}</tr></tfoot>
+      </table></div> : <DocumentItems
         writeoff={document.kind !== 'inventory'}
         rows={document.items}
         total={document.varianceValue}
@@ -783,13 +792,7 @@ function StockDocumentReview({
       <WorkspaceHeaderActions>
         {document.kind === 'inventory' && can('actions.exportReports') &&
           <StockDocumentExportButton id={document.id} kind="inventory" disabled={pending} />}
-        <button
-          type="button"
-          className="workspace-tool"
-          onClick={() => window.print()}
-        >
-          <IconPrinter />Печать
-        </button>
+        <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={() => window.print()} />
       </WorkspaceHeaderActions>
       {((needsApproval && canApprove) || canReverse || canReopenPosted || onEditWriteoff) && (
         <DocumentFooter>
@@ -963,6 +966,7 @@ function DocumentItems({
   }
   const amount = (value: number | null) =>
     writeoff ? (value === null ? '—' : balanceMoney(Math.abs(value))) : formatVariance(value);
+  const lineAmount = writeoff ? amount : inventoryLineMoney;
   return (
     <section className={`poster-document-panel poster-document-products ${!writeoff ? 'poster-inventory-count' : ''}`}>
     {!writeoff && rows.length > 0 && (
@@ -1095,7 +1099,7 @@ function DocumentItems({
                   {row.difference === null ? '—' : inventoryQuantity(row.difference, row.unit, true)}
                 </td>
               )}
-              <td className={`px-3 py-3 text-right ${writeoff ? 'whitespace-nowrap tabular-nums' : ''}`} data-inventory-variance={!writeoff && inventoryCountMatches(row, 'shortage') ? 'shortage' : !writeoff && inventoryCountMatches(row, 'surplus') ? 'surplus' : undefined}>{costs ? amount(row.value) : ''}</td>
+              <td className={`px-3 py-3 text-right ${writeoff ? 'whitespace-nowrap tabular-nums' : ''}`} data-inventory-variance={!writeoff && inventoryCountMatches(row, 'shortage') ? 'shortage' : !writeoff && inventoryCountMatches(row, 'surplus') ? 'surplus' : undefined}>{costs ? lineAmount(row.value) : ''}</td>
               <td>
                 {editable?.onRemove && (
                   <button

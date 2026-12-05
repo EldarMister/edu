@@ -236,6 +236,8 @@ export interface WaiterShift {
     ordersCount: number;
     totalAmount: string;
     activeOrdersCount: number;
+    /** Only in the reply to closing a shift: what it earned at the employee's rates, without the monthly salary; null without rates. */
+    earnings?: string | null;
   };
 }
 
@@ -291,6 +293,8 @@ export interface Order {
   table: TableItem & { hall?: { name: string } };
   waiter: { id: string; name: string } | null;
   source?: 'pos' | 'qr' | 'delivery' | 'pickup';
+  orderSourceId?: string | null;
+  orderSourceNameSnapshot?: string | null;
   externalOrderId?: string | null;
   deliveryCustomerName?: string | null;
   deliveryCustomerPhone?: string | null;
@@ -331,6 +335,9 @@ export interface ReceiptPrintSettings {
 }
 
 export interface Receipt extends Partial<ReceiptPrintSettings> {
+  receiptPrintComment?: boolean;
+  receiptPrintTaxTotals?: boolean;
+  comment?: string | null;
   taxes?: ReceiptTax[];
   receiptLogoData?: string | null;
   cafeName: string;
@@ -419,6 +426,8 @@ export interface CartSetComponent {
 }
 
 export interface CartLine {
+  repeatUnavailable?: boolean;
+  recordedPrice?: { quantity: number; baseUnit: number; finalAmount: number; discountAmount?: number; configuration: string };
   modifierSelections?: MenuModifierSelection[];
   excludedIngredientIds?: string[];
   excludedIngredientNames?: string[];

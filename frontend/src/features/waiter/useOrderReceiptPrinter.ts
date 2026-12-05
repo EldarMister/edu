@@ -12,13 +12,13 @@ export function useOrderReceiptPrinter() {
   const push = useNotifications((state) => state.push);
 
   return async (orderId: string, printWindow: Window, {
-    preliminary = false, requestId, onAfterPrint,
-  }: { preliminary?: boolean; requestId?: string; onAfterPrint?: () => void } = {}) => {
+    preliminary = false, nonFiscal = false, requestId, onAfterPrint,
+  }: { preliminary?: boolean; nonFiscal?: boolean; requestId?: string; onAfterPrint?: () => void } = {}) => {
     const receipt = (await api.get<Receipt>(`/payments/${orderId}/receipt`, {
       params: { print: true, requestId },
     })).data;
     let fiscal: FiscalPrintData | undefined;
-    if (!preliminary && settings.data?.fiscalEnabled) {
+    if (!preliminary && !nonFiscal && settings.data?.fiscalEnabled) {
       try {
         const result = await fiscalize({ orderId, requestId });
         if (result?.success) {

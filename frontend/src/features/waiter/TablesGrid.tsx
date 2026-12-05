@@ -1,4 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { SlidingTabs } from '@/components/SlidingTabs';
+import { SwipeSwitch } from '@/components/SwipeSwitch';
+import { swipeTarget } from '@/lib/swipe';
 import type { Hall, TableStatus } from '@/types';
 import { TABLE_STATUS } from '@/lib/status';
 import { useT } from '@/lib/i18n';
@@ -26,17 +29,32 @@ export function TablesGrid({
   onSelect,
   useMap = false,
   trailingAction,
+  hallId: controlledHallId,
+  onHallChange,
 }: {
   halls: Hall[];
   selectedTableId: string | null;
   onSelect: (tableId: string) => void;
   useMap?: boolean;
   trailingAction?: ReactNode;
+  /** Optional controlled hall (used by the floor editor's phone preview). */
+  hallId?: string;
+  onHallChange?: (hallId: string) => void;
 }) {
   const t = useT();
-  const [hallId, setHallId] = useState(() => halls.find((hall) =>
+  const [ownHallId, setOwnHallId] = useState(() => halls.find((hall) =>
     hall.tables.some(({ id }) => id === selectedTableId))?.id ?? halls[0]?.id ?? '');
+  const hallId = controlledHallId ?? ownHallId;
+  const setHallId = (id: string) => {
+    onHallChange?.(id);
+    if (controlledHallId === undefined) setOwnHallId(id);
+  };
   const hall = halls.find((h) => h.id === hallId) ?? halls[0];
+  // A long swipe across the tables switches the hall: left to right goes to the next one (as in the app).
+  const swipeHall = (direction: 1 | -1) => {
+    const next = swipeTarget(halls.map((h) => h.id), hall?.id, direction);
+    if (next) setHallId(next);
+  };
   const showMap = hall?.useFloorPlan ?? useMap;
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
@@ -63,23 +81,24 @@ export function TablesGrid({
   return (
     <div className="flex h-full flex-col">
       {/* Вкладки залов */}
-      <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto" role="group" aria-label={t('Залы')}>
-        {halls.map((h) => (
-          <button
-            key={h.id}
-            onClick={() => setHallId(h.id)}
-            className={`shrink-0 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors ${
-              h.id === hall?.id
-                ? 'bg-primary text-white'
-                : 'bg-white text-text-secondary border border-border hover:bg-background'
-            }`}
-          >
-            {h.name}
-          </button>
-        ))}
+      {/* The selected hall slides and can be dragged, like the order and radio channel tabs. */}
+      <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto">
+        <SlidingTabs
+          label={t('Залы')}
+          items={halls.map((h) => ({ key: h.id, label: h.name }))}
+          value={hall?.id ?? null}
+          onChange={setHallId}
+          pressed
+          draggable
+          className="flex w-max gap-2"
+          pillClassName="rounded-lg bg-primary"
+          itemClassName={(active) => `shrink-0 rounded-lg border px-3.5 py-2 text-sm font-medium motion-safe:transition-colors ${
+            active ? 'border-transparent text-white' : 'border-border text-text-secondary hover:bg-background'}`}
+        />
         {trailingAction}
       </div>
 
+      <SwipeSwitch onSwipe={swipeHall} enabled={halls.length > 1} className="flex min-h-0 flex-1 flex-col">
       <div ref={viewportRef} className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
         {showMap && hall ? <WaiterFloorPlan hall={hall} selectedTableId={selectedTableId} onSelect={onSelect} /> : <div
           className="grid items-start justify-center"
@@ -94,7 +113,7 @@ export function TablesGrid({
                 type="button"
                 onClick={() => onSelect(table.id)}
                 title={tableLabel(table, t('Стол'))}
-                className={`relative flex aspect-square w-full min-w-0 items-center justify-center rounded-[22px] border font-medium transition-colors ${
+                className={`relative flex aspect-square w-full min-w-0 items-center justify-center rounded-[18px] border font-medium transition-colors ${
                   selected
                     ? 'border-primary/90 bg-primary/90 text-white shadow-soft'
                     : 'border-border bg-white text-text-primary hover:border-primary/40'
@@ -109,6 +128,7 @@ export function TablesGrid({
           })}
         </div>}
       </div>
+      </SwipeSwitch>
 
       {/* Легенда */}
       <div className="no-scrollbar mt-3 flex shrink-0 gap-3 overflow-x-auto border-t border-border pt-2">

@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { allocateOrderItemCents, amountWithoutDelivery, netItemAmount, netItemQuantity, netOrderAmount, netPaymentAmount } from '../orders/order-net';
+import { netProductLineCents, netItemAmount, netItemQuantity, netOrderAmount, netPaymentAmount } from '../orders/order-net';
 import type { RefundTaxReversal } from '../orders/order-refund-plan';
 import { preparedLossQuantity } from '../warehouse/movement-cost';
 import { warehouseDay } from '../warehouse/report-range';
@@ -85,6 +85,17 @@ export function historicalCosts(routesByLine: ReturnType<typeof historicalCostRo
     if (hasSale) costs.set(origin, active.every(({ unknown }) => !unknown) ? active.reduce((sum, route) => sum + route.cost, 0) : null);
   }
   return costs;
+}
+
+/** Known part of the original, still consumed ingredients after returns and split receipts. */
+export function knownSaleLineCost(
+  line: { cost: number | null; costOrigin?: string; costShare: number },
+  routesByLine: ReturnType<typeof historicalCostRoutes>,
+) {
+  if (line.cost != null) return line.cost;
+  const routes = line.costOrigin && routesByLine.get(line.costOrigin);
+  if (!routes || !line.costShare) return 0;
+  return activeCostRoutes(routes.values()).reduce((total, route) => total + (route.unknown ? 0 : route.cost), 0) * line.costShare;
 }
 
 function itemSnapshot(item: Item) {
@@ -177,17 +188,16 @@ function taxesForOrder(order: Order) {
 export function orderProductSales<ItemType extends Item>(order: Omit<Order, 'items'> & { items: ItemType[] }, costs: Map<string, number | null>, showCosts: boolean) {
   const taxes = taxesForOrder(order);
   const itemCosts = costsForOrder(order.items, costs, showCosts);
-  // Product sales exclude the service charge retained on legacy receipts.
-  const productPayable = Prisma.Decimal.max(0, amountWithoutDelivery(order).sub(order.serviceChargeAmount ?? 0));
-  const itemPayables = allocateOrderItemCents(productPayable, order.items);
+  const itemPayables = netProductLineCents(order, order.items);
   return {
     totalTax: taxes.total,
     taxByRate: taxes.byRate,
     lines: order.items.map((item, index) => {
       const attribution = itemCosts.get(item.id);
       const quantity = netItemQuantity(item);
-      return { item, quantity, gross: Number(item.priceSnapshot) * quantity,
-        revenue: Number(netItemAmount(item, itemPayables[index] / 100)),
+      const gross = netItemAmount(item, item.finalPrice).add(netItemAmount(item, item.discountAmount));
+      return { item, quantity, gross: gross.toNumber(),
+        revenue: itemPayables[index] / 100,
         tax: taxes.allAttributed ? taxes.byItem.get(item.id) ?? 0 : null,
         cost: attribution?.cost ?? null, costOrigin: attribution?.origin, costShare: attribution?.share ?? 0 };
     }),

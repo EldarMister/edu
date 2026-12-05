@@ -36,19 +36,27 @@ export interface RecipePreview {
     amountUnit: UnitCode;
     avgCost: number | null;
     lineCost: number | null;
+    lineCostExcludingVat?: number | null;
     lineCostForScaling?: number | null;
     knownLineCost?: number | null;
   }[];
   batch?: {
-    items: { ingredientId: string; stockWriteoffAmount: number; lineCost: number | null; lineCostForScaling?: number | null }[];
+    items: { ingredientId: string; stockWriteoffAmount: number; lineCost: number | null; lineCostExcludingVat?: number | null; lineCostForScaling?: number | null }[];
     compositionCost: number | null;
+    compositionPartialCost?: number | null;
   };
   stockItem: { id: string; name: string; unit: UnitCode; amount: number; warehouseName: string; kind: string } | null;
   output: { amount: number; unit: UnitCode } | null;
   compositionOutput?: { amount: number; unit: UnitCode } | null;
+  /** Poster-style output (1 ml = 1 g) while liquids have no measured weight. */
+  approximateOutput?: { amount: number; unit: UnitCode } | null;
   accountingConfigured: boolean;
   foodCost: number | null;
+  foodCostExcludingVat?: number | null;
+  /** Sum of the priced items when some have no cost yet (foodCost stays null). */
+  partialFoodCost?: number | null;
   compositionFoodCost: number | null;
+  compositionPartialCost?: number | null;
   compositionCostForScaling: number | null;
   compositionMissingCosts: string[];
   ingredientCost: number | null;

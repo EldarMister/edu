@@ -13,6 +13,8 @@ const columns = {
   products: { label: 'Товары', width: 55 },
   note: { label: 'Комментарий', width: 40 },
   status: { label: 'Статус', width: 16 },
+  documentStatus: { label: 'Статус документа', width: 20 },
+  registerStatus: { label: 'Статус', width: 23 },
   totalAmount: { label: 'Сумма', width: 18 },
   paymentStatus: { label: 'Оплата', width: 23 },
   paidAmount: { label: 'Оплачено', width: 18 },
@@ -27,6 +29,7 @@ const statuses: Record<PurchaseStatus, string> = { draft: 'Черновик', co
 const paymentStatuses: Record<PurchasePaymentStatus, string> = {
   untracked: 'Требует сверки', unpaid: 'Не оплачена', partly_paid: 'Частично оплачена', paid: 'Оплачена', overpaid: 'Переплата',
 };
+const registerPaymentLabels = { ...paymentStatuses, unpaid: 'Неоплаченная', paid: 'Оплаченная' };
 const excelDate = (date: Date) => (date.getTime() + 6 * 60 * 60 * 1000) / 86400000 + 25569;
 
 export function purchaseExportColumns(selection?: string): Column[] {
@@ -53,6 +56,9 @@ export function writePurchaseWorkbook(purchases: ExportPurchase[], warehouseName
     const row = { number, date, supplier: purchase.supplier, warehouse, fundingAccounts: [...(purchase.fundingAccounts ?? [])].join(', '),
       products: [...new Set(purchase.items.map(({ ingredient }) => ingredient.name))].join(', '),
       note: purchase.note ?? '', status: statuses[purchase.status], totalAmount: Number(purchase.totalAmount),
+      documentStatus: statuses[purchase.status],
+      registerStatus: purchase.status !== 'completed' ? statuses[purchase.status]
+        : purchase.paymentStatus ? registerPaymentLabels[purchase.paymentStatus] : '—',
       paymentStatus: purchase.paymentStatus ? paymentStatuses[purchase.paymentStatus] : '',
       paidAmount: purchase.paidAmount, debtAmount: purchase.debtAmount };
     XLSX.utils.sheet_add_aoa(sheet, [selection.map((key) => row[key])], { origin: { r: index + 1, c: 0 } });

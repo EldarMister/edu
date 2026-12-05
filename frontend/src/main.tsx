@@ -7,6 +7,7 @@ import { App } from './App';
 import { EditorNavigationGuard } from '@/components/EditorNavigationGuard';
 import { installAudioUnlock } from '@/lib/audio';
 import { APP_RELOAD_PARAM } from '@/lib/app-update';
+import { RouteErrorScreen, SplashReadiness, StartupErrorBoundary } from '@/features/splash/SplashGate';
 import './index.css';
 import './theme.css';
 import './features/admin/components/workspace-tool.css';
@@ -29,12 +30,18 @@ setAppHeight();
 window.addEventListener('resize', setAppHeight);
 window.visualViewport?.addEventListener('resize', setAppHeight);
 
-const router = createBrowserRouter([{ path: '*', element: <><App /><EditorNavigationGuard /></> }]);
+const router = createBrowserRouter([{
+  path: '*',
+  element: <><App /><EditorNavigationGuard /><SplashReadiness /></>,
+  errorElement: <RouteErrorScreen />,
+}]);
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    <StartupErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </StartupErrorBoundary>
   </React.StrictMode>,
 );

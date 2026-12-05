@@ -3,7 +3,7 @@ import type { SplitMode } from './splitBillModel';
 import { IconPrinter, IconSplit } from '@/features/admin/components/icons';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Order, OrderItemStatus, OrderSetComponent } from '@/types';
 import { OrderStatusBadges } from '@/components/StatusBadge';
 import { ORDER_STATUS } from '@/lib/status';
@@ -151,6 +151,7 @@ export function OrderPanel({
   const settings = usePublicSettings();
   const policies = settings.data?.waiterOrderPermissions;
   const editable = waiterOrderPermission(order, 'edit', policies).allowed;
+  const showEdit = !!onEdit && editable && !unclaimedQr;
   const billItem = order.items.find((item) => item.id === billItemId);
   const owner = useAuth((state) => state.user?.role === 'OWNER');
   const { canOwnerOperation } = usePermissions();
@@ -187,21 +188,24 @@ export function OrderPanel({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 border-b border-border pb-1.5">
+        {order.orderSourceNameSnapshot && <p className="pb-1 text-xs text-text-secondary">
+          {t('Источник заказа')} · {order.orderSourceNameSnapshot}
+        </p>}
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex min-w-0 flex-1 items-baseline gap-2 text-[15px] font-semibold leading-tight text-text-primary">
             <span className="shrink-0 whitespace-nowrap">{t('Заказ')} {displayOrderNumber(order.orderNumber)}</span>
             <span className="min-w-0 truncate text-[13px] font-normal text-text-muted">{orderPlaceLabel(order, t)}</span>
           </h2>
-          <div className="min-w-0 max-w-[55%]">
+          {!showEdit && <div className="min-w-0 max-w-[55%]">
             <OrderStatusBadges order={order} size="sm" />
-          </div>
+          </div>}
           <div className="flex shrink-0 items-center gap-2 empty:hidden">
             {unclaimedQr && (
               <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
                 QR
               </span>
             )}
-            {onEdit && editable && !unclaimedQr && (
+            {showEdit && (
               <button
                 onClick={onEdit}
                 title={waiterOrderPermission(order, 'edit', policies).reason}
@@ -216,6 +220,9 @@ export function OrderPanel({
             )}
           </div>
         </div>
+        {showEdit && <div className="mt-1.5 flex min-w-0">
+          <OrderStatusBadges order={order} size="sm" />
+        </div>}
         {relatedChecks.length > 1 && <Select value={order.id} ariaLabel={t('Чеки стола')}
           className="mt-2 h-9 w-full max-w-52" disabled={submitting}
           options={relatedChecks.map((check) => ({ value: check.id, label: `${t('Чек')} ${displayOrderNumber(check.orderNumber)}` }))}
@@ -379,7 +386,7 @@ export function OrderPanel({
               {t('Этот QR-заказ видят все официанты. Нажмите «Взять заказ», чтобы закрепить его за собой.')}
             </div>
           )}
-          {(canPrintBill || showSplit) && (
+          {showSplit && (
             <div className="mb-2 flex gap-2">
               {canPrintBill && <button type="button"
                 className="btn btn-lg min-w-0 flex-1 border border-primary bg-white px-2 font-medium text-primary hover:bg-primary/5"
@@ -407,6 +414,11 @@ export function OrderPanel({
             onToPayment={onToPayment}
             onContinueAfterRejection={onContinueAfterRejection}
             onCancelOrder={onCancelOrder}
+            leading={canPrintBill && !showSplit ? (compact) => <button type="button"
+              className={`btn btn-lg border border-primary bg-white font-medium text-primary hover:bg-primary/5 ${compact ? 'shrink-0 px-4' : 'w-full px-2'}`}
+              disabled={preliminaryPending} onClick={onPreliminaryReceipt}>
+              {preliminaryPending ? <Spinner /> : compact ? t('Счёт') : <><IconPrinter />{t('Счёт')}</>}
+            </button> : undefined}
           />
         </div>
       </div>
@@ -613,6 +625,7 @@ function ActionButton({
   onToPayment,
   onContinueAfterRejection,
   onCancelOrder,
+  leading,
 }: {
   order: Order;
   submitting: boolean;
@@ -623,9 +636,16 @@ function ActionButton({
   onToPayment?: () => void;
   onContinueAfterRejection: () => void;
   onCancelOrder: () => void;
+  /** Button shown before the action: compact beside a single action, full width otherwise. */
+  leading?: (compact: boolean) => ReactNode;
 }) {
   const t = useT();
   const [actionCooldown, setActionCooldown] = useState(0);
+  const inRow = (node: ReactNode) => leading
+    ? <div className="flex items-stretch gap-2">{leading(true)}<div className="min-w-0 flex-1">{node}</div></div>
+    : node;
+  const above = (node: ReactNode) => leading ? <div className="space-y-2">{leading(false)}{node}</div> : node;
+  const alone = leading?.(false) ?? null;
   const s = order.status;
   const delivery = order.source === 'delivery';
   const needsCourier = delivery && Boolean(order.externalOrderId || order.deliveryAddress);
@@ -656,7 +676,7 @@ function ActionButton({
   }
 
   if (unclaimedQr) {
-    return (
+    return inRow(
       <button className="btn-primary btn-lg w-full font-semibold" disabled={claimPending || submitting} onClick={onClaimQr}>
         {claimPending ? <Spinner /> : t('Взять заказ')}
       </button>
@@ -664,7 +684,7 @@ function ActionButton({
   }
 
   if (waitingDecision) {
-    return (
+    return above(
       <div className="space-y-2.5">
         <div className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
           {t('Кухня отказала часть заказа. Уточните у клиента, что делать дальше.')}
@@ -684,7 +704,7 @@ function ActionButton({
     !delivery && order.source !== 'pickup' && hasReadyStationItem &&
     !['paid', 'cancelled', 'rejected', 'waiting_payment', 'picked_up', 'served', 'ready'].includes(s)
   ) {
-    return (
+    return inRow(
       <button className="btn-primary btn-lg w-full font-semibold" disabled={submitting || cooldownActive} onClick={() => runProtectedAction(onPickedUp)}>
         {cooldownActive ? actionCooldown : spin ?? t('Забрал с кухни')}
       </button>
@@ -693,7 +713,7 @@ function ActionButton({
 
   // Заказ готов (ready) — независимо от того, есть ли кухонные позиции, показываем «Вынес гостям».
   if (s === 'ready') {
-    return (
+    return inRow(
       <button className="btn-primary btn-lg w-full font-semibold" disabled={submitting || cooldownActive}
         onClick={() => runProtectedAction(needsCourier ? onPickedUp : onServed)}>
         {cooldownActive ? actionCooldown : spin ?? t(needsCourier ? 'Передать курьеру' : delivery || order.source === 'pickup' ? 'Выдать заказ' : 'Вынес гостям')}
@@ -702,22 +722,22 @@ function ActionButton({
   }
 
   if (s === 'sent_to_kitchen' || s === 'accepted_by_kitchen' || s === 'cooking' || s === 'partially_rejected') {
-    return (
-      <div className="flex items-center justify-center gap-2 rounded-xl bg-background px-3 py-2.5 text-sm text-text-muted">
+    return inRow(
+      <div className="flex h-full min-h-12 items-center justify-center gap-2 rounded-xl bg-background px-3 py-2 text-sm leading-tight text-text-muted">
         <InfoIcon />
         <span>{t(ORDER_STATUS[s].label)} - {t('ожидаем кухню')}</span>
       </div>
     );
   }
   if (s === 'picked_up') {
-    return (
+    return inRow(
       <button className="btn-primary btn-lg w-full font-semibold" disabled={submitting || cooldownActive} onClick={() => runProtectedAction(onServed)}>
         {cooldownActive ? actionCooldown : spin ?? t(delivery ? 'Отметить доставленным' : 'Вынес гостям')}
       </button>
     );
   }
   if (s === 'served') {
-    if (!onToPayment) return null;
+    if (!onToPayment) return alone;
     return (
       <div className="space-y-2">
         {!allActiveItemsServed && (
@@ -725,36 +745,36 @@ function ActionButton({
             {t('Нельзя перейти к оплате: есть неподанные блюда.')}
           </div>
         )}
-        <button
+        {inRow(<button
           className="btn-primary btn-lg w-full font-semibold"
           disabled={submitting || cooldownActive || !allActiveItemsServed}
           onClick={() => runProtectedAction(onToPayment)}
         >
           {cooldownActive ? actionCooldown : spin ?? t('Перейти к оплате')}
-        </button>
+        </button>)}
       </div>
     );
   }
   if (s === 'waiting_payment') {
     if (onToPayment) {
-      return (
+      return inRow(
         <button type="button" className="btn-primary btn-lg w-full font-semibold" disabled={submitting} onClick={onToPayment}>
           {spin ?? t('Перейти к оплате')}
         </button>
       );
     }
-    return (
-      <div className="rounded-xl bg-purple-50 py-3 text-center text-sm text-purple-600">
+    return inRow(
+      <div className="flex h-full items-center justify-center rounded-xl bg-purple-50 py-3 text-center text-sm text-purple-600">
         {t('Ожидает оплаты')}
       </div>
     );
   }
   if (s === 'rejected') {
-    return (
-      <div className="rounded-xl bg-danger/5 py-3 text-center text-sm text-danger">
+    return inRow(
+      <div className="flex h-full items-center justify-center rounded-xl bg-danger/5 py-3 text-center text-sm text-danger">
         {t('Кухня отказала в заказе')}
       </div>
     );
   }
-  return null;
+  return alone;
 }

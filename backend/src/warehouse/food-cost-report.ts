@@ -1,19 +1,28 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { activeCostRoutes, historicalCostRoutes, historicalCosts, orderProductSales,
+import { activeCostRoutes, historicalCostRoutes, historicalCosts, knownSaleLineCost, orderProductSales,
   statisticsMovementSelect, statisticsOrderSelect } from '../admin/statistics-reports';
 import { getCafeId } from '../tenant/tenant-context';
+import { netItemAmount } from '../orders/order-net';
+import { hiddenSourceCategories } from '../orders/source-catalog';
 import { warehouseDateRange, warehouseDay } from './report-range';
 import { normalizeUnit, unitDef, unitLabel } from './units';
 
 type ReportDates = { from: string; to: string };
 type PeriodName = 'current' | 'previous';
-type Totals = { quantity: number; gross: number; revenue: number; cost: number | null; tax: number | null };
+type Totals = { costIncomplete?: boolean; quantity: number; gross: number; revenue: number; cost: number | null; tax: number | null };
 type IngredientFlow = { quantity: number; cost: number | null };
 type PurchaseTotals = { quantity: Prisma.Decimal; total: Prisma.Decimal };
 type DailyPurchase = PurchaseTotals & { ingredientId: string; date: string };
 type IngredientPeriods = Record<PeriodName, IngredientFlow>;
+type PriceTerm = {
+  sourcePrice: number | null; unitFactor: number; extras: number; quantity: number; refunded: number;
+  revenueWeight: number; taxWeight: number | null;
+};
 type Position = {
+  pricing: Map<string, PriceTerm> | null;
+  discountType: 'none' | 'percent' | 'fixed';
+  discountValue: number;
   id: string;
   dishId: string | null;
   variantId: string | null;
@@ -42,12 +51,18 @@ const money = (value: number) => fixed(value, 2);
 const addKnown = (left: number | null, right: number | null) => left == null || right == null ? null : left + right;
 const nullableMoney = (value: number | null) => value == null ? null : money(value);
 
-function addTotals(total: Totals, line: Totals) {
+/** Detailed positions require a complete cost. Period totals include the documented part. */
+function addTotals(total: Totals, line: Totals, knownCost?: number) {
   total.quantity += line.quantity;
   total.gross += line.gross;
   total.revenue += line.revenue;
-  total.cost = addKnown(total.cost, line.cost);
-  total.tax = addKnown(total.tax, line.tax);
+  if (line.cost == null) total.costIncomplete = true;
+  if (knownCost === undefined) {
+    total.cost = addKnown(total.cost, line.cost);
+    total.tax = addKnown(total.tax, line.tax);
+  } else {
+    total.cost = (total.cost ?? 0) + knownCost;
+  }
 }
 
 function asMetric(totals: Totals) {
@@ -56,6 +71,7 @@ function asMetric(totals: Totals) {
     gross: money(totals.gross),
     revenue: money(totals.revenue),
     cost: nullableMoney(totals.cost),
+    ...(totals.costIncomplete && { costIncomplete: true }),
     tax: nullableMoney(totals.tax),
     margin: totals.cost == null || totals.tax == null ? null : money(totals.revenue - totals.cost - totals.tax),
     foodCostPercent: totals.cost == null || totals.revenue <= 0 ? null : fixed(totals.cost / totals.revenue * 100, 4),
@@ -89,19 +105,64 @@ function reportScope(dates: ReportDates) {
 
 const foodCostOrderSelect = {
   ...statisticsOrderSelect,
+  orderSourceId: true, orderSourceNameSnapshot: true,
+  orderSource: { select: { cafeId: true, archivedAt: true, visibleOnPos: true } },
   items: {
     ...statisticsOrderSelect.items,
     select: {
       ...statisticsOrderSelect.items.select,
-      weightGrams: true,
+      weightGrams: true, modifierSelections: true,
+      setComponents: { where: { action: { not: 'default' } }, select: { action: true }, take: 1 },
       dish: { select: { category: { select: { id: true, name: true, cafeId: true } }, name: true, price: true,
+        discountType: true, discountValue: true, taxExempt: true,
+        sourceRules: { select: { sourceId: true, cafeId: true, visible: true, price: true } },
         cafeId: true, catalogKind: true, isWeighted: true, weightedMeasure: true, weightedPriceBase: true, isActive: true, isSet: true } },
-      dishVariant: { select: { dishId: true, cafeId: true, name: true, price: true } },
+      dishVariant: { select: { dishId: true, cafeId: true, name: true, price: true,
+        sourcePrices: { select: { sourceId: true, cafeId: true, price: true } } } },
     },
   },
 } satisfies Prisma.OrderSelect;
 
 type FoodCostItem = Prisma.OrderGetPayload<{ select: typeof foodCostOrderSelect }>['items'][number];
+type FoodCostOrder = Prisma.OrderGetPayload<{ select: typeof foodCostOrderSelect }>;
+
+function recordPriceTerm(position: Position, order: FoodCostOrder, item: FoodCostItem, revenue: number, tax: number | null,
+  hidden: Set<string> | undefined, cafeId: string) {
+  if (!position.pricing || item.refundedQuantity === item.quantity) return;
+  const source = order.orderSource;
+  const dishRule = item.dish?.sourceRules.find((rule) => rule.cafeId === cafeId && rule.sourceId === order.orderSourceId);
+  // An orphaned source or option snapshot cannot identify the price a new check would use.
+  if (!position.active || !Array.isArray(item.modifierSelections) || item.setComponents.length
+    || ((!source || source.cafeId !== cafeId || !source.visibleOnPos || source.archivedAt) && (order.orderSourceId || order.orderSourceNameSnapshot))
+    || dishRule?.visible === false || hidden?.has(position.categoryId)) {
+    position.pricing = null;
+    return;
+  }
+  let extras = 0;
+  for (const option of item.modifierSelections) {
+    if (!option || typeof option !== 'object' || Array.isArray(option) || (typeof option.price !== 'string' && typeof option.price !== 'number')
+      || !Number.isFinite(Number(option.price)) || typeof option.quantity !== 'number' || !Number.isInteger(option.quantity) || option.quantity < 1) {
+      position.pricing = null;
+      return;
+    }
+    extras += Number(option.price) * option.quantity;
+  }
+  // A variant without an override inherits its own menu price, even when the parent dish has a fixed source price.
+  const override = item.dishVariantId
+    ? item.dishVariant?.sourcePrices.find((price) => price.cafeId === cafeId && price.sourceId === order.orderSourceId)?.price : dishRule?.price;
+  const sourcePrice = override == null ? null : Number(override);
+  const unitFactor = item.weightGrams == null ? 1 : item.weightGrams / position.priceBasis;
+  const key = JSON.stringify([sourcePrice, unitFactor, extras, item.quantity, item.refundedQuantity]);
+  const group = position.pricing.get(key) ?? { sourcePrice, unitFactor, extras, quantity: item.quantity, refunded: item.refundedQuantity,
+    revenueWeight: 0, taxWeight: 0 };
+  // Group identical portions, retaining the share of each sale left after receipt rounding and its recorded tax.
+  const retained = Number(netItemAmount(item, item.finalPrice));
+  const weight = retained > 0 ? revenue / retained : 1;
+  group.revenueWeight += weight;
+  group.taxWeight = tax == null || group.taxWeight == null || (revenue === 0 && item.dish?.taxExempt !== true)
+    ? null : group.taxWeight + (revenue > 0 ? weight * tax / revenue : 0);
+  position.pricing.set(key, group);
+}
 
 function positionId(item: FoodCostItem) {
   // For a weighted dish, the variant snapshot is the selected weight/volume, not a menu variant.
@@ -132,6 +193,7 @@ function menuPosition(item: FoodCostItem, id: string, cafeId: string): Position 
     active: !!dish?.isActive && menuPrice != null,
     catalogKind: dish?.catalogKind === 'goods' && !dish.isSet ? 'goods' : 'recipe',
     isSet: !!dish?.isSet,
+    pricing: new Map(), discountType: dish?.discountType ?? 'none', discountValue: Number(dish?.discountValue ?? 0),
     current: emptyTotals(),
     previous: emptyTotals(),
     days: new Map(),
@@ -162,6 +224,9 @@ export async function readFoodCostReport(db: Prisma.TransactionClient, input: Re
     db.order.findMany({ where: { cafeId, status: 'paid', closedAt: range }, select: foodCostOrderSelect }),
     purchasesByDay(db, cafeId, range),
   ]);
+  const sourceIds = new Set(orders.flatMap((order) => order.orderSourceId && order.closedAt && getPeriod(warehouseDay(order.closedAt)) === 'current'
+    ? [order.orderSourceId] : []));
+  const hiddenBySource = new Map(await Promise.all([...sourceIds].map(async (id) => [id, await hiddenSourceCategories(db, id)] as const)));
 
   const movements: Prisma.StockMovementGetPayload<{ select: typeof statisticsMovementSelect }>[] = [];
   for (let offset = 0; offset < orders.length; offset += 5000) {
@@ -192,19 +257,25 @@ export async function readFoodCostReport(db: Prisma.TransactionClient, input: Re
     const date = warehouseDay(order.closedAt);
     const period = getPeriod(date);
     const day = days.get(date) ?? emptyTotals();
-    const { lines } = orderProductSales(order, costs, true);
+    const { lines, totalTax } = orderProductSales(order, costs, true);
+    // A receipt tax remains known for the day even when a legacy check lacks per-item bases.
+    totals[period].tax = (totals[period].tax ?? 0) + totalTax;
+    day.tax = (day.tax ?? 0) + totalTax;
     for (const line of lines) {
-      if (!line.quantity && !line.revenue && !line.cost) continue;
+      const knownCost = knownSaleLineCost(line, routes);
+      if (!line.quantity && !line.revenue && !knownCost) continue;
       const key = positionId(line.item);
       const position = positions.get(key) ?? menuPosition(line.item, key, cafeId);
+      if (period === 'current') recordPriceTerm(position, order, line.item, line.revenue, line.tax,
+        order.orderSourceId ? hiddenBySource.get(order.orderSourceId) : undefined, cafeId);
       const quantity = position.priceUnit !== 'pcs' && line.item.weightGrams != null
         ? line.quantity * line.item.weightGrams / position.priceBasis : line.quantity;
       const amounts = { ...line, quantity };
       const positionDay = position.days.get(date) ?? emptyTotals();
       addTotals(position[period], amounts);
       addTotals(positionDay, amounts);
-      addTotals(totals[period], amounts);
-      addTotals(day, amounts);
+      addTotals(totals[period], amounts, knownCost);
+      addTotals(day, amounts, knownCost);
       position.days.set(date, positionDay);
       positions.set(key, position);
       const byLine = line.costOrigin ? routes.get(line.costOrigin) : null;
@@ -238,7 +309,8 @@ export async function readFoodCostReport(db: Prisma.TransactionClient, input: Re
     current: periodResult('current'),
     previous: periodResult('previous'),
     positions: [...positions.values()].sort((a, b) => b.current.revenue - a.current.revenue || a.name.localeCompare(b.name, 'ru'))
-      .map(({ current, previous, days, ingredients, ...position }) => ({
+      .map(({ current, previous, days, ingredients, pricing, discountType, discountValue, ...position }) => ({
+        priceProjection: pricing ? { discountType, discountValue, terms: [...pricing.values()] } : null,
         ...position, current: asMetric(current), previous: asMetric(previous), days: series(days),
         ingredients: [...ingredients].flatMap(([id, flows]) => {
           const ingredient = details.get(id);

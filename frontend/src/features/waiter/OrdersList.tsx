@@ -6,6 +6,7 @@ import type { Order } from '@/types';
 import { OrderBadge } from '@/components/StatusBadge';
 import { displayOrderNumber, money, orderPlaceLabel, timeHM } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { TERMINAL_ORDER_TYPES, orderType, type TerminalOrderType } from './OrderFulfillmentFields';
 
 export function OrdersList({
@@ -15,6 +16,7 @@ export function OrdersList({
   claimPending,
   onEdit,
   onCancel,
+  showTypeFilter = true,
 }: {
   orders: Order[];
   onOpen: (order: Order) => void;
@@ -22,12 +24,15 @@ export function OrdersList({
   claimPending?: boolean;
   onEdit: (order: Order) => void;
   onCancel: (order: Order) => void;
+  /** All / Dine-in / Delivery switch; hidden when the waiter may not take delivery orders. */
+  showTypeFilter?: boolean;
 }) {
   const t = useT();
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [type, setType] = useState<TerminalOrderType | 'all'>('all');
 
-  const sortedOrders = orders.filter((order) => type === 'all' || orderType(order.source) === type).sort((a, b) => {
+  const shownType = showTypeFilter ? type : 'all';
+  const sortedOrders = orders.filter((order) => shownType === 'all' || orderType(order.source) === shownType).sort((a, b) => {
     const aAttention = isAttentionOrder(a) ? 1 : 0;
     const bAttention = isAttentionOrder(b) ? 1 : 0;
     if (aAttention !== bAttention) return bAttention - aAttention;
@@ -36,13 +41,19 @@ export function OrdersList({
 
   return (
     <div className="space-y-3 px-1.5">
-      <div className="flex flex-wrap gap-2" role="group" aria-label={t('Тип заказа')}>
-        {[{ value: 'all', label: 'Все' } as const, ...TERMINAL_ORDER_TYPES].map(({ value, label }) =>
-          <button type="button" key={value} aria-pressed={type === value}
-            className={`shrink-0 whitespace-nowrap rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${type === value
-              ? 'border-transparent bg-primary text-white' : 'border-border bg-white text-text-secondary hover:bg-background'}`}
-            onClick={() => setType(value)}>{t(label)}</button>)}
-      </div>
+      {/* The order-type filter slides and can be dragged, like the order and radio channel tabs. */}
+      {showTypeFilter && <SlidingTabs
+        label={t('Тип заказа')}
+        items={[{ value: 'all', label: 'Все' } as const, ...TERMINAL_ORDER_TYPES].map(({ value, label }) => ({ key: value, label: t(label) }))}
+        value={type}
+        onChange={setType}
+        pressed
+        draggable
+        className="flex w-max gap-2"
+        pillClassName="rounded-lg bg-primary"
+        itemClassName={(active) => `shrink-0 whitespace-nowrap rounded-lg border px-3.5 py-2 text-sm font-medium motion-safe:transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
+          active ? 'border-transparent text-white' : 'border-border text-text-secondary hover:bg-background'}`}
+      />}
       {!sortedOrders.length && <p className="py-12 text-center text-sm text-text-muted">{t('Активных заказов нет')}</p>}
       {sortedOrders.map((o) => {
         const attention = isAttentionOrder(o);

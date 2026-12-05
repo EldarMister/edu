@@ -320,7 +320,7 @@ test('HTTP + PostgreSQL: independent terminal and administration access with sta
           ] },
         } });
         await db.order.create({ data: { ...defaults, orderNumber: 'TENDER-XLSX-2', status: 'paid', paymentStatus: 'paid', paymentMethod: 'card',
-          finalAmount: 24, refundedAmount: 4, comment: '',
+          source: 'delivery', totalAmount: 22.35, discountAmount: 1.13, roundingAmount: 0.22, deliveryFee: 3, finalAmount: 24, refundedAmount: 4, comment: '',
         } });
         await db.order.create({ data: { ...defaults, orderNumber: 'TENDER-XLSX-3', status: 'cancelled', paymentMethod: 'card', finalAmount: 10 } });
         return user;
@@ -352,6 +352,8 @@ test('HTTP + PostgreSQL: independent terminal and administration access with sta
       const receipts = XLSX.utils.sheet_to_json(book.Sheets['Чеки']);
       assert.deepEqual(receipts.map((row) => [row['№ чека'], row['Выручка после возвратов'], row['Карта после возвратов']]),
         [['TENDER-XLSX-2', 20, 20], ['TENDER-XLSX-1', 95, 35]]);
+      assert.deepEqual([receipts[0]['Сумма до скидки'], receipts[0]['Скидка'], receipts[0]['Доставка'], receipts[0]['Округление']],
+        [22.35, 1.13, 3, -0.22]);
       assert.equal(receipts[1]['Наличные после возвратов'], 60);
       assert.equal(receipts[1]['Комментарий'], 'Подарочный заказ');
       assert.match(book.Sheets['Чеки'].B2.w, /^02\.07\.2026 23:58$/);

@@ -35,7 +35,7 @@ test('HTTP: warehouse action permissions and cost visibility are enforced by the
       actions: { warehouseProduce: false, warehouseRecipes: true, warehouseReports: false, warehouseCosts: false } });
     const outsider = await createUser('WAITER', { sections: { warehouse: true }, actions: { warehouseApprove: true } });
     const reportReader = await createUser('ADMIN', { sections: { warehouse: true }, actions: {
-      warehouseReports: true, warehouseCosts: true, warehouseReceive: false, exportReports: false,
+      warehouseReports: true, warehouseCosts: true, warehouseApprove: false, warehouseReceive: false, exportReports: false,
     } });
     const reportBlocked = await createUser('ADMIN', { actions: { warehouseReports: false } });
     const login = async (user) => {
@@ -52,8 +52,58 @@ test('HTTP: warehouse action permissions and cost visibility are enforced by the
       method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
+    assert.equal((await request(ownerToken, '/admin/warehouse/input-vat')).status, 200);
+    assert.equal((await request(reportReaderToken, '/admin/warehouse/input-vat')).status, 200);
+    assert.equal((await request(keeperToken, '/admin/warehouse/input-vat')).status, 403);
+    assert.equal((await request(reportBlockedToken, '/admin/warehouse/input-vat')).status, 403);
+    assert.equal((await request(reportReaderToken, '/admin/warehouse/input-vat/confirm', 'POST', {})).status, 403);
     const settings = await Promise.all(Array.from({ length: 5 }, () => request(ownerToken, '/settings')));
     assert.ok(settings.every(response => response.status === 200), 'first-use settings must be race safe');
+    const categoryPath = '/admin/warehouse/ingredients/categories';
+    const categoryName = 'QA / Дублируемая категория';
+    const newCategory = await request(ownerToken, categoryPath, 'POST', { name: categoryName });
+    assert.equal(newCategory.status, 201);
+    const firstCategory = await newCategory.json();
+    const duplicate = await (await request(ownerToken, categoryPath, 'POST', { name: categoryName })).json();
+    assert.notEqual(firstCategory.id, duplicate.id);
+    const importItems = (rows, apply = false) => request(ownerToken, '/admin/warehouse/ingredients/import', 'POST', { rows, apply });
+    const importRow = { name: 'QA импорт по номеру', category: categoryName, categoryNumber: duplicate.number, unit: 'шт' };
+    assert.equal((await importItems([importRow], true)).status, 201);
+    const duplicateUpload = await importItems([importRow], true);
+    assert.equal((await duplicateUpload.json()).rows[0].status, 'skip');
+    assert.equal((await importItems([{ ...importRow, categoryNumber: firstCategory.number }], true)).status, 400);
+    for (const invalid of [0, -1, 1.5, 2147483648, true, 'abc']) {
+      assert.equal((await importItems([{ ...importRow, categoryNumber: invalid }])).status, 400);
+    }
+    assert.equal((await importItems([{ ...importRow, category: 'Иное название' }], true)).status, 400);
+    const noMatch = await importItems([{ ...importRow, categoryNumber: 2147483647 }]);
+    assert.equal((await noMatch.json()).rows[0].status, 'error');
+    const route = categoryPath + '/by-id/' + firstCategory.id;
+    assert.equal((await request(keeperToken, route, 'PATCH', { name: 'Ошибка' })).status, 403);
+    assert.equal((await request(ownerToken, categoryPath + '/rename', 'POST', { from: categoryName, to: 'Ошибка' })).status, 409);
+    assert.equal((await request(ownerToken, categoryPath + '/' + encodeURIComponent(categoryName), 'DELETE')).status, 409);
+    const categoryItem = await (await request(ownerToken, '/admin/warehouse/ingredients', 'POST', {
+      name: 'QA отдельная категория', unit: 'pcs', kind: 'raw', categoryId: firstCategory.id,
+    })).json();
+    assert.equal(categoryItem.category, categoryName);
+    assert.equal(categoryItem.categoryId, firstCategory.id);
+    const selectedCategories = new URLSearchParams({ categoryIds: firstCategory.id });
+    const balances = await (await request(ownerToken, '/admin/warehouse/ingredients/balances?' + selectedCategories)).json();
+    assert.deepEqual(balances.rows.map(row => row.id), [categoryItem.id]);
+    assert.ok(balances.categoryOptions.some(row => row.id === firstCategory.id && row.number === firstCategory.number));
+    const scopedFile = await request(ownerToken, '/admin/warehouse/ingredients/export.xlsx?' + selectedCategories + '&columns=name');
+    assert.equal(scopedFile.status, 200);
+    const categoryBook = XLSX.read(Buffer.from(await scopedFile.arrayBuffer()), { type: 'buffer' });
+    assert.deepEqual(XLSX.utils.sheet_to_json(categoryBook.Sheets[categoryBook.SheetNames[0]], { header: 1 }),
+      [['Название'], [categoryItem.name]]);
+    const renamedCategory = await request(ownerToken, route, 'PATCH', { name: 'Новое название' });
+    assert.equal(renamedCategory.status, 200);
+    assert.equal((await renamedCategory.json()).number, firstCategory.number);
+    const maskedCategories = await (await request(keeperToken, categoryPath + '?includeStock=true')).json();
+    assert.equal(maskedCategories.find(row => row.id === firstCategory.id).stockValue, null);
+    assert.equal((await request(ownerToken, route, 'DELETE')).status, 200);
+    const retainedItem = await (await request(ownerToken, '/admin/warehouse/ingredients/' + categoryItem.id)).json();
+    assert.equal(retainedItem.categoryId, null);
     const created = await request(ownerToken, '/admin/warehouse/ingredients', 'POST', {
       name: 'HTTP позиция', unit: 'pcs', kind: 'goods', category: 'Напитки, холодные', stock: 5, avgCost: 7,
     });
@@ -229,6 +279,16 @@ test('HTTP: warehouse action permissions and cost visibility are enforced by the
     assert.equal(produceResponse.status, 201); const produced = await produceResponse.json();
     assert.equal(produced.totalCost, null); assert.equal(produced.unitCost, null);
     const journalResponse = await request(chefToken, '/admin/warehouse/preparation/batches');
+    const registerPath = '/admin/warehouse/preparation/journal/export.xlsx?columns=date,products,amount';
+    assert.equal((await request(chefToken, registerPath)).status, 403);
+    assert.equal((await request(outsiderToken, registerPath)).status, 403);
+    const restrictedRegister = await request(counterToken, registerPath);
+    assert.equal(restrictedRegister.status, 200);
+    const limitedBook = XLSX.read(Buffer.from(await restrictedRegister.arrayBuffer()), { type: 'buffer' });
+    const limitedRows = XLSX.utils.sheet_to_json(limitedBook.Sheets['Производства'], { header: 1 });
+    assert.deepEqual(limitedRows[0], ['Дата', 'Тех. карты и полуфабрикаты']);
+    assert.equal(limitedRows.length, 2);
+    assert.equal(limitedRows[1][1], `${output.name} № CHEF-HTTP`);
     assert.equal(journalResponse.status, 200); const journal = await journalResponse.json();
     assert.equal(journal.length, 1); assert.equal(journal[0].id, produced.id);
     assert.equal(journal[0].ingredientName, 'Chef production'); assert.equal(journal[0].actualQuantity, 1); assert.equal(journal[0].unit, 'pcs');
@@ -378,3 +438,74 @@ async function checkReadonlyWarehouse({ db, request, actor, token, ingredient })
   assert.equal(stock.find((row) => row.id === ingredient.id).avgCost, null);
   assert.equal(stock.find((row) => row.id === ingredient.id).knownStockValue, null);
 }
+
+test('HTTP: directory exports honor stored numbers, visible columns, tenant and read-only cost rights', { skip: !url || !api }, async () => {
+  const db = new PrismaClient({ datasourceUrl: url });
+  const cafe = await db.cafe.create({ data: { name: 'Directory QA ' + randomUUID() } });
+  const foreign = await db.cafe.create({ data: { name: 'Foreign directory ' + randomUUID() } });
+  try {
+    const password = randomUUID();
+    const passwordHash = await bcrypt.hash(password, 4);
+    async function login(role, permissions) {
+      const user = await db.user.create({ data: { cafeId: cafe.id, name: role, role, phone: '+9960' + randomInt(10000000, 99999999), passwordHash, permissions } });
+      const authenticate = () => fetch(api + '/api/auth/login', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: user.phone, password }),
+      });
+      let response = await authenticate();
+      if (response.status === 429) {
+        const retrySeconds = Number(response.headers.get('retry-after'));
+        assert.ok(retrySeconds > 0 && retrySeconds <= 60);
+        await new Promise(resolve => setTimeout(resolve, retrySeconds * 1000));
+        response = await authenticate();
+      }
+      assert.equal(response.status, 200);
+      return (await response.json()).accessToken;
+    }
+    const owner = await login('OWNER', {});
+    const viewer = await login('ADMIN', {sections:{warehouse:true},readOnlySections:['warehouse'],actions:{exportReports:true,warehouseCosts:false,warehouseSettings:true}});
+    const blocked = await login('ADMIN', {sections:{warehouse:true},actions:{exportReports:false}});
+    function post(token, path, body) {
+      return fetch(api + '/api/admin/warehouse/' + path, {method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(body)});
+    }
+    async function exportRows(token, type, ids, columns) {
+      const response = await post(token, 'directories/'+type+'/export.xlsx', {ids,columns});
+      assert.equal(response.status, 201);
+      const book = XLSX.read(Buffer.from(await response.arrayBuffer()),{type:'buffer'});
+      return XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1});
+    }
+    const record = await post(owner, 'suppliers', {name:'Поставщик',registrationCode:'00127',taxId:'00456',phone:'0123'});
+    assert.equal(record.status, 201);
+    const supplier = await record.json();
+    assert.equal(supplier.number,1);
+    const other = await db.warehouseSupplier.create({data:{cafeId:foreign.id,name:'Недоступный поставщик'}});
+    assert.equal(other.number,1);
+    const supplierCols = ['number','name','registration','taxId','gross','net','debt'];
+    assert.deepEqual(await exportRows(owner,'suppliers',[other.id,supplier.id],supplierCols),[
+      ['#','Имя','ЕГРПОУ','Номер налогоплательщика','Сумма поставок','Сумма поставок без НДС','Сумма задолженности'],
+      [1,'Поставщик','00127','00456',0,0,0]]);
+    assert.deepEqual(await exportRows(viewer,'suppliers',[supplier.id],supplierCols),[
+      ['#','Имя','ЕГРПОУ','Номер налогоплательщика'],[1,'Поставщик','00127','00456']]);
+    assert.equal((await post(viewer,'suppliers',{name:'Изменение'})).status,403);
+    assert.equal((await post(blocked,'directories/suppliers/export.xlsx',{ids:[supplier.id],columns:['name']})).status,403);
+    assert.equal((await post(owner,'directories/suppliers/export.xlsx',{ids:[supplier.id],columns:['invalid']})).status,400);
+    const packs = await Promise.all(['А','Б','В'].map(async name => {
+      const response = await post(owner,'packages',{name,unit:'kg',quantity:2.5});
+      assert.equal(response.status,201); return response.json();
+    }));
+    assert.deepEqual(packs.map(row=>row.number).sort((a,b)=>a-b),[1,2,3]);
+    await db.warehousePackage.update({where:{id:packs[0].id},data:{isActive:false}});
+    const next = await db.warehousePackage.create({data:{cafeId:cafe.id,name:'Г',unit:'kg',unitType:'mass',quantity:1,quantityBase:1000}});
+    assert.equal(next.number,4);
+    const chosen = [packs[2],packs[1]];
+    assert.deepEqual(await exportRows(viewer,'packages',chosen.map(row=>row.id),['number','unit','quantity']),[
+      ['#','Ед. измерения','Количество'],...chosen.map(row=>[row.number,'кг',2.5])]);
+    const locations = await fetch(api+'/api/admin/warehouse/locations',{headers:{authorization:'Bearer '+owner}}).then(response=>response.json());
+    const wh = locations.locations[0];
+    assert.deepEqual(await exportRows(owner,'locations',[wh.id],['name','gross','net']),[['Название','Сумма','Сумма без НДС'],[wh.name,0,0]]);
+    assert.deepEqual(await exportRows(viewer,'locations',[wh.id],['name','gross','net']),[['Название'],[wh.name]]);
+  } finally {
+    await db.user.deleteMany({where:{cafeId:cafe.id}});
+    await db.cafe.deleteMany({where:{id:{in:[cafe.id,foreign.id]}}});
+    await db.$disconnect();
+  }
+});

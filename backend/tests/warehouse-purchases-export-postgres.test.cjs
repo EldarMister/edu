@@ -12,7 +12,7 @@ const { WarehouseLocationsService } = require('../src/warehouse/locations.servic
 const { WarehouseSuppliersService } = require('../src/warehouse/suppliers.ts');
 const { PurchasesService } = require('../src/warehouse/purchases.service.ts');
 const { PurchaseExportQuery, purchaseDateRange } = require('../src/warehouse/purchases-query.dto.ts');
-const { purchaseExportColumns } = require('../src/warehouse/purchases-xlsx.ts');
+const { purchaseExportColumns, writePurchaseWorkbook } = require('../src/warehouse/purchases-xlsx.ts');
 
 const url = process.env.ORDER_FEATURE_TEST_DATABASE_URL;
 if (url && (!['localhost', '127.0.0.1'].includes(new URL(url).hostname) || !new URL(url).pathname.includes('test'))) {
@@ -37,6 +37,25 @@ async function fixture(run) {
     await db.$disconnect();
   }
 }
+
+test('supply register exports payment or document stage, preserving the legacy export fields', () => {
+  const sample = { number: 1, date: new Date('2026-12-01T12:00:00Z'), items: [], totalAmount: 180 };
+  const stages = [
+    ['completed', 'unpaid', 'Неоплаченная', 'Проведена', 'Не оплачена'],
+    ['completed', 'paid', 'Оплаченная', 'Проведена', 'Оплачена'],
+    ['completed', 'partly_paid', 'Частично оплачена', 'Проведена', 'Частично оплачена'],
+    ['completed', 'untracked', 'Требует сверки', 'Проведена', 'Требует сверки'],
+    ['completed', 'overpaid', 'Переплата', 'Проведена', 'Переплата'],
+    ['draft', null, 'Черновик', 'Черновик', ''],
+    ['cancelled', null, 'Отменена', 'Отменена', ''],
+  ];
+  const purchases = stages.map(([status, paymentStatus]) => ({ ...sample, status, paymentStatus }));
+  const keys = purchaseExportColumns('registerStatus,documentStatus,status,paymentStatus');
+  const workbook = XLSX.read(writePurchaseWorkbook(purchases, new Map(), 'Склад', keys), { type: 'buffer' });
+  const rows = XLSX.utils.sheet_to_json(workbook.Sheets['Поставки'], { header: 1 });
+  assert.deepEqual(rows[0], ['Статус', 'Статус документа', 'Статус', 'Оплата']);
+  assert.deepEqual(rows.slice(1), stages.map(([, , register, document, payment]) => [register, document, document, payment]));
+});
 
 test('purchase query: repeated exact names keep commas and validate enum/array inputs', async () => {
   const query = plainToInstance(PurchaseExportQuery, { suppliers: 'Поставщик, ООО', categories: ['Напитки, холодные', 'Сырьё'], dateSort: 'asc' });

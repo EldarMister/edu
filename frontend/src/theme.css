@@ -4,9 +4,14 @@
   --edu-card: 255 255 255;
   --edu-border: 226 232 240;
   --edu-text: 15 23 42;
+  --edu-heading: 51 51 51;
   --edu-text-secondary: 71 85 105;
   --edu-text-muted: 100 116 139;
+  --edu-catalogue-heading: 153 153 153;
   --edu-text-light: 148 163 184;
+  --edu-form-label: 51 51 51;
+  --edu-form-hint: 136 136 136;
+  --edu-table-caption: 128 128 128;
   --edu-primary: 0 91 255;
   --edu-primary-hover: 0 73 204;
   --edu-focus: 0 91 255;
@@ -30,9 +35,14 @@
     --edu-card: 25 25 25;
     --edu-border: 55 55 55;
     --edu-text: 240 240 240;
+    --edu-heading: var(--edu-text);
     --edu-text-secondary: 211 211 211;
     --edu-text-muted: 174 174 174;
+    --edu-catalogue-heading: var(--edu-text-muted);
     --edu-text-light: 153 153 153;
+    --edu-form-label: var(--edu-text-secondary);
+    --edu-form-hint: var(--edu-text-muted);
+    --edu-table-caption: var(--edu-text-muted);
     --edu-primary: 38 100 216;
     --edu-primary-hover: 36 91 193;
     --edu-focus: 138 182 255;
@@ -53,8 +63,12 @@
     background-color: #b62740;
   }
 
-  :where(:root[data-theme='dark']) .brand-logo {
-    filter: brightness(0) invert(1);
+  :where(:root[data-theme='dark']) .brand-logo--light {
+    display: none;
+  }
+
+  :where(:root:not([data-theme='dark'])) .brand-logo--dark {
+    display: none;
   }
 
   :where(:root[data-theme='dark']) :is(.bg-slate-50, .bg-slate-100) {

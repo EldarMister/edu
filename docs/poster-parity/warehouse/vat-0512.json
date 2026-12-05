@@ -1,0 +1,126 @@
+{
+  "date": "2026-12-05",
+  "currency": "KGS",
+  "reference": "0512-V",
+  "quantityUnit": "kg",
+  "unitPriceEntered": "без НДС",
+  "actualReceipts": [
+    {
+      "quantity": 2,
+      "unitPrice": 100,
+      "ratePercent": 20,
+      "net": 200,
+      "tax": 40,
+      "gross": 240
+    },
+    {
+      "quantity": 2,
+      "unitPrice": 100,
+      "ratePercent": 0,
+      "net": 200,
+      "tax": 0,
+      "gross": 200
+    }
+  ],
+  "nextReceiptTaxDefault": {
+    "poster": "Последняя использованная ставка 20%",
+    "edu": "Без налога"
+  },
+  "poster": {
+    "category": {
+      "quantity": 4,
+      "value": 440,
+      "label": "Стоимость остатков с НДС"
+    },
+    "warehouse": {
+      "quantity": 4,
+      "unitCost": 110,
+      "value": 440
+    },
+    "recipe": {
+      "grossGrams": 250,
+      "netGrams": 250,
+      "total": 25,
+      "label": "Себестоимость без НДС"
+    },
+    "transfer": {
+      "quantity": 1,
+      "value": 110
+    },
+    "movement": {
+      "source": {
+        "received": 4,
+        "used": 1,
+        "end": 3,
+        "value": 330
+      },
+      "destination": {
+        "received": 1,
+        "used": 0,
+        "end": 1,
+        "value": 110
+      },
+      "all": {
+        "received": 4,
+        "used": 0,
+        "end": 4,
+        "value": 440
+      }
+    },
+    "settings": {
+      "beforeScenario": false,
+      "whileTesting": true,
+      "afterSaveAndReopen": false
+    }
+  },
+  "edu": {
+    "category": {
+      "quantity": 4,
+      "value": 400,
+      "label": "Стоимость остатков"
+    },
+    "warehouse": {
+      "quantity": 4,
+      "unitCost": 100,
+      "value": 400
+    },
+    "recipe": {
+      "grossGrams": 250,
+      "netGrams": 250,
+      "withoutStation": {
+        "row": "—",
+        "list": "0,00 с*"
+      },
+      "routedToSource": {
+        "row": "25 с",
+        "list": "25,00 с",
+        "salePrice": 100,
+        "markupPct": 300
+      }
+    },
+    "transfer": {
+      "quantity": 1,
+      "value": 100
+    },
+    "movement": {
+      "source": {
+        "received": 4,
+        "used": 1,
+        "end": 3,
+        "value": 300
+      },
+      "destination": {
+        "received": 1,
+        "used": 0,
+        "end": 1,
+        "value": 100
+      },
+      "all": {
+        "received": 4,
+        "used": 0,
+        "end": 4,
+        "value": 400
+      }
+    }
+  }
+}

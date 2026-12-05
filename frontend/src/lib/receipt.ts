@@ -40,6 +40,11 @@ export function receiptFooterText(text: string, language: ReceiptLanguage): stri
   return text === DEFAULT_RECEIPT_TEXT ? translate(language, text) : text;
 }
 
+export function receiptPaymentParts(receipt: Pick<Receipt, 'payments' | 'paymentMethod' | 'finalAmount'>) {
+  if (receipt.payments?.length) return receipt.payments;
+  return receipt.paymentMethod ? [{ method: receipt.paymentMethod, amount: receipt.finalAmount }] : [];
+}
+
 const receiptClock = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'Asia/Bishkek',
   day: '2-digit', month: '2-digit', year: 'numeric',

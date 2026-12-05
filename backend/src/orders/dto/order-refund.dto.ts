@@ -23,6 +23,11 @@ export class OrderRefundApprovalDto {
   @IsBoolean()
   restockGoods?: boolean;
 
+  /** Also return recipe dish ingredients to stock (the dish was not consumed), like deleting a check in Poster. */
+  @IsOptional()
+  @IsBoolean()
+  restockIngredients?: boolean;
+
   @IsOptional()
   @IsString()
   @MaxLength(120)

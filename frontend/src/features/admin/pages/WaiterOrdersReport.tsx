@@ -5,6 +5,7 @@ import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { usePermissions } from '@/hooks/usePermissions';
 import { WorkspacePending } from '../components/WorkspacePending';
 import { IconPrinter, IconExport } from '../components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { ColumnButton } from '../components/ColumnControl';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { ReportPeriodFilter, type PeriodPreset } from './warehouse/ReportPeriodFilter';
@@ -174,15 +175,15 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
 
   return (
     <section className="waiter-orders-report min-w-0 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold tracking-tight text-text-primary">Отчёт официанта</h2>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <h2 className="sr-only">Отчёт официанта</h2>
         <div className="no-print flex flex-wrap items-center gap-2">
           <Select
             ariaLabel="Фильтр по сотруднику" value={selectedWaiterId} onChange={setWaiterId} options={waiterOptions}
             searchable placeholder={staffLoading ? 'Загрузка…' : 'Выберите сотрудника'}
-            disabled={staffLoading} className="min-h-10 w-56 max-w-full"
+            disabled={staffLoading} className="h-9 w-56 max-w-full rounded-lg text-sm"
           />
-          <div className="[&_.report-period-trigger]:min-h-10 [&_.report-period-trigger]:rounded-lg">
+          <div className="[&_.report-period-trigger]:min-h-9">
             <ReportPeriodFilter label="Период отчёта" includeAll={false}
               preset={period} today={today} range={{ dateFrom: from, dateTo: to }}
               onPreset={setPeriod} onRange={(dateFrom, dateTo) => {
@@ -206,12 +207,8 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
       <div className="min-w-0 rounded-xl border border-border bg-card" aria-busy={report.isLoading || staffLoading}>
         <WorkspaceHeaderActions>
           {view === 'orders' && <ColumnButton expanded={!!columnsOpen} onClick={(event) => setColumnsOpen(columnsOpen ? null : event.currentTarget)} />}
-          {canAction('exportReports') && <button type="button" onClick={() => outputReport('csv')} className="workspace-tool" disabled={!hasOutput}>
-            <IconExport />Экспорт CSV
-          </button>}
-          <button type="button" onClick={() => outputReport('print')} className="workspace-tool" disabled={!hasOutput}>
-            <IconPrinter />Печать
-          </button>
+          {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV" onClick={() => outputReport('csv')} disabled={!hasOutput} />}
+          <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={() => outputReport('print')} disabled={!hasOutput} />
         </WorkspaceHeaderActions>
         <div className="no-print flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-3 py-2">
           <div role="group" aria-label="Раздел отчёта" className="flex flex-wrap gap-1">

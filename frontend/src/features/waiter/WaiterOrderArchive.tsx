@@ -123,6 +123,7 @@ export function WaiterOrderArchive({
                       <span className="font-semibold tabular-nums">{amount(order.finalAmount)}</span>
                       <span className="col-span-2 truncate text-text-secondary">
                         {preview || (order.source === 'delivery' ? t('Доставка') : `${t('Стол')} ${order.tableNumber}`)}
+                        {order.orderSourceNameSnapshot && ` · ${order.orderSourceNameSnapshot}`}
                       </span>
                       <span className="col-span-2 text-xs text-text-muted">
                         {date.format(new Date(order.closedAt ?? order.createdAt))} · {t(state)}
@@ -206,6 +207,7 @@ function ArchiveReceipt({
           <div className="min-w-0">
             <h2 className="text-2xl font-semibold">{t(isReceipt ? 'Чек' : 'Заказ')} {displayOrderNumber(order.orderNumber)}</h2>
             <p className="mt-1 text-sm text-text-muted">{orderPlaceLabel(order, t)}</p>
+            {order.orderSourceNameSnapshot && <p className="mt-1 text-sm text-text-muted">{t('Источник заказа')} · {order.orderSourceNameSnapshot}</p>}
           </div>
           {isReceipt && (
             <div className="flex flex-wrap gap-2">
@@ -265,6 +267,7 @@ function ArchiveReceipt({
           <ReceiptLine label={t('Итого')}>{amount(order.totalAmount)}</ReceiptLine>
           {Number(order.discountAmount) > 0 && <ReceiptLine label={t('Скидка')}>{amount(-Number(order.discountAmount))}</ReceiptLine>}
           {Number(order.serviceChargeAmount) > 0 && <ReceiptLine label={t('Обслуживание')}>{amount(order.serviceChargeAmount)}</ReceiptLine>}
+          {Number(order.deliveryFee) > 0 && <ReceiptLine label={t('Доставка')}>{amount(order.deliveryFee ?? 0)}</ReceiptLine>}
           {Number(order.roundingAmount ?? 0) !== 0 && <ReceiptLine label={t('Округление')}>{amount(-Number(order.roundingAmount))}</ReceiptLine>}
           {order.taxes?.map((tax) => <ReceiptLine key={tax.id} label={`${t('В т. ч.')} ${tax.name} (${taxRateLabel(tax.rate)})`}>{amount(tax.amount)}</ReceiptLine>)}
           <ReceiptLine label={t(isReceipt ? 'Оплачено' : 'К оплате')} strong>{amount(order.finalAmount)}</ReceiptLine>

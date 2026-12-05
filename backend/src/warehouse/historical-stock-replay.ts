@@ -1,7 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma, type StockMovement } from '@prisma/client';
-import { calculateStockValuation } from './stock-posting';
+import { calculateStockValuation, confirmedOpeningAverage, transferOpeningAverage } from './stock-posting';
 import { calculatePurchaseCorrection, historicalPurchaseCorrection, historicalPurchaseValue } from './purchase-correction';
 import { getWarehouseBalance, setWarehouseBalance, type WarehouseLocation } from './warehouse-location';
 import { conversionDependencies, conversionPricing, conversionStrictStock, isConversionMovement,
@@ -11,7 +11,7 @@ type Movement = StockMovement;
 type Balance = { stock: Prisma.Decimal; avgCost: Prisma.Decimal | null; valuationKnown: boolean };
 type Price = { costAtMoment: Prisma.Decimal; costKnown: boolean };
 type Replayed = Price & { beforeStock: Prisma.Decimal; afterStock: Prisma.Decimal;
-  valuationAdjustment: Prisma.Decimal; beforeValuationKnown: boolean; valuationKnown: boolean };
+  recipeSnapshot?: { transferOpeningAverage: string }; valuationAdjustment: Prisma.Decimal; beforeValuationKnown: boolean; valuationKnown: boolean };
 type ReceiptLine = { ingredientId: string; quantityBase: Prisma.Decimal; total: Prisma.Decimal };
 
 const zero = new Prisma.Decimal(0);
@@ -60,12 +60,9 @@ function unpost(after: Balance, movement: Movement): Balance {
   }
   // The journal stores eight decimal places. Recover an exact representable
   // average, or rely on a movement that explicitly records that prior price.
-  const hint = usesBookCost(movement) || movement.type === 'inventory' ? costAtMoment : null;
-  const [first, last] = [value.sub(rounding).div(beforeStock), value.add(rounding).div(beforeStock)]
-    .sort((a, b) => a.comparedTo(b));
-  const low = first.toDecimalPlaces(8, Prisma.Decimal.ROUND_CEIL);
-  const high = last.toDecimalPlaces(8, Prisma.Decimal.ROUND_FLOOR);
-  const avgCost = hint && hint.gte(low) && hint.lte(high) ? hint : low.eq(high) ? low : null;
+  const hint = usesBookCost(movement) || movement.type === 'inventory' ? costAtMoment
+    : movement.type === 'transfer' && change.gt(0) ? transferOpeningAverage(movement) : null;
+  const avgCost = confirmedOpeningAverage(value, beforeStock, hint);
   if (!avgCost || avgCost.lt(0)) throw cannotReplay('исходная себестоимость не восстанавливается однозначно');
   return { stock: beforeStock, avgCost, valuationKnown: beforeValuationKnown };
 }
@@ -230,14 +227,16 @@ export function receiptMovementValue(movement: Movement, items: ReceiptLine[] | 
 
 type Pricing = { mode: 'preserve' | 'average' | 'value'; price: Price; value?: Prisma.Decimal };
 
-function replayStep(before: Balance, row: Movement, pricing: Pricing) {
+function replayStep(before: Balance, row: Movement, pricing: Pricing, directTransferReceipt?: Movement) {
   const { mode, price, value } = pricing;
   const { stock, avgCost, valuationKnown, cost, costKnown, valuationAdjustment } = calculateStockValuation(
     { ...before, avgCost: before.avgCost ?? zero },
-    { change: row.change, cost: price.costAtMoment, costKnown: price.costKnown, value, valuation: mode },
+    { change: row.change, cost: price.costAtMoment, costKnown: price.costKnown, value, valuation: mode, directTransferReceipt },
   );
   const balance = { stock, avgCost: before.avgCost === null && row.change.isZero() ? null : avgCost, valuationKnown };
   const movement = {
+    ...(row.type === 'transfer' && row.change.gt(0) && before.avgCost && before.valuationKnown && !costKnown
+      ? { recipeSnapshot: { transferOpeningAverage: before.avgCost.toFixed() } } : {}),
     costAtMoment: cost, costKnown, beforeStock: before.stock, afterStock: stock, valuationAdjustment,
     beforeValuationKnown: before.valuationKnown, valuationKnown,
   };
@@ -256,7 +255,7 @@ function replayPurchaseCorrection(before: Balance, row: Movement) {
   };
 }
 
-type OpeningWitness = Pick<Movement, 'change' | 'sourceType' | 'type' | 'afterStock' | 'valuationKnown' | 'costAtMoment'> & { key: string };
+type OpeningWitness = Pick<Movement, 'id' | 'change' | 'sourceType' | 'type' | 'afterStock' | 'valuationKnown' | 'costAtMoment'> & { key: string };
 
 async function verifyOpening(
   tx: Prisma.TransactionClient, cafeId: string, lanes: Map<string, Movement[]>, starts: Map<string, number>, balances: Map<string, Balance>,
@@ -265,7 +264,7 @@ async function verifyOpening(
     key, ingredient: first.ingredientId, warehouse: first.warehouseKey, cutoff: new Date(starts.get(key)!).toISOString(),
   }));
   const anchors = await tx.$queryRaw<OpeningWitness[]>`
-    SELECT s.key, m.change, m.source_type AS "sourceType", m.type, m.after_stock AS "afterStock",
+    SELECT s.key, m.id, m.change, m.source_type AS "sourceType", m.type, m.after_stock AS "afterStock",
       m.valuation_known AS "valuationKnown", m.cost_at_moment AS "costAtMoment"
     FROM jsonb_to_recordset(${JSON.stringify(scope)}::jsonb)
       AS s(key text, ingredient text, warehouse text, cutoff timestamptz)
@@ -286,9 +285,11 @@ async function verifyOpening(
     group.push(row);
     byKey.set(row.key, group);
   }
+  const previous = new Map<string, string>();
   for (const [key, balance] of balances) {
     const prior = byKey.get(key) ?? [];
     const matching = prior.filter((row) => row.afterStock.eq(balance.stock) && row.valuationKnown === balance.valuationKnown);
+    if (prior.length === 1 && matching.length === 1) previous.set(key, matching[0].id);
     if (!matching.length && (prior.length || !balance.stock.isZero())) {
       throw cannotReplay('журнал не подтверждает начальный остаток на выбранную дату');
     }
@@ -300,6 +301,7 @@ async function verifyOpening(
       }
     }
   }
+  return previous;
 }
 
 type InventoryRepost = { id: string; ingredientIds: string[]; recordedAt: Date; actorId: string; actorName: string; note: string | null };
@@ -332,7 +334,7 @@ function inventoryPlaceholder(cafeId: string, item: AppliedCount, locations: Map
   return {
     id: randomUUID(), cafeId, ingredientId, orderItemId: null, type: 'inventory', sourceType: 'inventory', sourceId: document.id,
     beforeStock: zero, change: zero, afterStock: zero, costAtMoment: zero, comment: document.note, createdAt: document.postedAt!,
-    recordedAt: null, receiptValue: null, warehouseId: document.warehouseId,
+    recordedAt: null, receiptValue: null, inputVatEvidence: null, warehouseId: document.warehouseId,
     valuationAdjustment: zero, actorId: document.postedById, actorName: document.postedByName, reason: null,
     recipeSnapshot: null, saleQuantity: null, warehouseKey: locations.get(document.warehouseId)?.isDefault ? 'default' : document.warehouseId,
     saleCycle: 0, saleLineId: null, costKnown: false, beforeValuationKnown: false, valuationKnown: false,
@@ -497,7 +499,7 @@ export async function replayHistoricalStock(tx: Prisma.TransactionClient, input:
       || Number(stagedOrder.has(a.id)) - Number(stagedOrder.has(b.id))
       || (stagedOrder.get(a.id) ?? oldOrder.get(a.id) ?? 0) - (stagedOrder.get(b.id) ?? oldOrder.get(b.id) ?? 0));
   }
-  await verifyOpening(tx, cafeId, laneRows, starts, balances);
+  const previous = await verifyOpening(tx, cafeId, laneRows, starts, balances);
 
   const prices = new Map(receipts.map(({ id, items }) => [id, items]));
   const sales = new Map(saleOrigins.map((row) => [saleKey(row, true), row]));
@@ -620,13 +622,17 @@ export async function replayHistoricalStock(tx: Prisma.TransactionClient, input:
       }
       const sources = dependencies.get(row.id) ?? [];
       if (sources.some((source) => source.createdAt > row.createdAt)) throw cannotReplay('связанная операция стоит раньше исходного движения');
+      const origin = sources[0];
+      const directReceipt = row.sourceType === 'transfer' && row.type === 'cancel' && row.change.lt(0)
+        && origin && previous.get(key) === origin.id ? { ...origin, ...replayed.get(origin.id) } : undefined;
       result = historicalPurchaseCorrection(row) ? replayPurchaseCorrection(before, row)
-        : replayStep(before, row, derivePricing(row, before, sources[0]));
+        : replayStep(before, row, derivePricing(row, before, origin), directReceipt);
       if (stagedOrder.has(row.id) && !row.change.isZero()) {
         chronicle.push({ at: row.createdAt.getTime(), change: row.change });
         quantityDifferences.set(key, chronicle);
       }
     }
+    previous.set(key, row.id);
     replayed.set(row.id, result.movement);
     balances.set(key, result.balance);
   }
@@ -644,7 +650,7 @@ export async function replayHistoricalStock(tx: Prisma.TransactionClient, input:
       if (placeholders.has(id)) {
         // Zero-variance counts still anchor the replay. Persist their movement only if it changes the ledger.
         if (!count.change.isZero() || count.reset) {
-          const { recipeSnapshot: _snapshot, ...base } = row;
+          const { recipeSnapshot: _snapshot, inputVatEvidence: _inputVat, ...base } = row;
           await tx.stockMovement.create({ data: { ...base, ...data, recordedAt: inventoryRepost?.recordedAt ?? new Date() } });
         }
       } else {

@@ -89,6 +89,13 @@ interface FinanceData {
   canViewAll: boolean;
   canEditPermissions: boolean;
 }
+
+export async function cashFlowForExport(from: string, to: string, accountIds: string) {
+  const { data } = await api.get<Pick<FinanceData, 'flow' | 'accounts' | 'categories' | 'entries'>>(
+    entrypoint + '/cash-flow/export', { params: { from, to, accountIds: accountIds || undefined } },
+  );
+  return data;
+}
 export interface CashShift {
   id: string;
   openedById: string;
@@ -115,6 +122,12 @@ interface CashShifts {
 }
 
 export const financeKey = ['admin', 'finance'] as const;
+export async function transactionsForExport(from: string, to: string) {
+  const { data } = await api.get<Pick<FinanceData, 'canViewAll' | 'accounts' | 'entries' | 'categories'>>(
+    entrypoint + '/transactions/export', { params: { from, to } },
+  );
+  return data;
+}
 const entrypoint = '/admin/finance';
 const shiftEndpoint = '/admin/cash-shifts';
 export const cashShiftKey = ['cash-shifts'] as const;
@@ -338,7 +351,7 @@ export interface PayrollStaffRow {
   ratesByMonth?: { month: string; rates: PositionSalary }[];
   rateIntervals: {
     from: string; to: string; effectiveDay: string | null; position: string | null; personal?: boolean; rates: PositionSalary;
-    categoryRates: PositionCategoryRate[]; hours: number; shifts: number; days: number;
+    categoryRates: PositionCategoryRate[]; hours: number; shifts: number; days: number; monthlyDays?: number;
     sales: { orderId: string; number: string; closedAt: string; kind: 'personalPercent' | 'shiftPercent';
       openerRecorded: boolean; categoryId: string | null; categoryName?: string; base: number; percent: number; amount: number }[];
   }[];

@@ -23,15 +23,43 @@
 
 .workspace-nav-label { display: inline-flex; }
 
+/* The selected item's icon and text slide right; the previous one slides back. */
+:is(.workspace-nav-section, .workspace-nav-child)[aria-current='page'] > .workspace-nav-label { translate: 6px 0; }
+.workspace-desktop-sidebar[data-mode='compact'] .workspace-nav-section > .workspace-nav-label { translate: none; }
+
 @keyframes workspace-nav-select {
-  from { translate: -4px 0; scale: .94; }
-  55% { translate: 2px 0; scale: 1.055; }
-  to { translate: 0; scale: 1; }
+  from { translate: 0 0; scale: .96; }
+  45% { translate: 10px 0; scale: 1.05; }
+  72% { translate: 4px 0; scale: .99; }
+  to { translate: 6px 0; scale: 1; }
+}
+
+@keyframes workspace-nav-icon-select {
+  from { rotate: 0deg; }
+  35% { rotate: -14deg; scale: 1.12; }
+  65% { rotate: 7deg; }
+  to { rotate: 0deg; scale: 1; }
+}
+
+@keyframes workspace-nav-compact-select {
+  from { translate: 0 0; scale: .86; }
+  45% { translate: 0 -3px; scale: 1.14; }
+  to { translate: 0 0; scale: 1; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .workspace-nav-label { transition: translate 300ms cubic-bezier(.3, 1.4, .5, 1); }
+
   :is(.workspace-nav-section, .workspace-nav-child)[aria-current='page'] > .workspace-nav-label {
-    animation: workspace-nav-select 400ms cubic-bezier(.24,.74,.4,1) both;
+    animation: workspace-nav-select 460ms cubic-bezier(.24,.74,.4,1) both;
+  }
+
+  .workspace-nav-section[aria-current='page'] > .workspace-nav-label > svg {
+    animation: workspace-nav-icon-select 520ms cubic-bezier(.3,.7,.4,1) both;
+  }
+
+  .workspace-desktop-sidebar[data-mode='compact'] .workspace-nav-section[aria-current='page'] > .workspace-nav-label {
+    animation: workspace-nav-compact-select 420ms cubic-bezier(.3,.7,.4,1) both;
   }
 }
 

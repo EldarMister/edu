@@ -168,10 +168,11 @@ export class OrderRefundsService {
 
     const now = new Date();
     // Stock cancellation and payment both lock the order first. Use the same order of locks.
-    const restockedGoods = approval.restockGoods === true && plan.items.length > 0
+    const restockIngredients = approval.restockIngredients === true;
+    const restockedGoods = (approval.restockGoods === true || restockIngredients) && plan.items.length > 0
       ? await this.ingredientStock.restockPaidGoods(tx, order.id, refund.id, plan.items.map(({ itemId, quantity }) => ({
         item: order.items.find((item) => item.id === itemId)!, quantity,
-      })), refund.reason)
+      })), refund.reason, restockIngredients)
       : false;
     if (order.cafeId) await recordRefundReceipts(tx, order.cafeId, actor.id, refund.id, order.orderNumber, plan.paymentParts, now);
 

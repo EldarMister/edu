@@ -18,9 +18,9 @@
 }
 :where(.date-picker) {
   width: 166px;
-  height: 46px;
+  height: 36px;
   border: 1px solid light-dark(#dce5f2, rgb(var(--edu-border)));
-  border-radius: 11px;
+  border-radius: 8px;
   background: rgb(var(--edu-card));
   padding-left: 13px;
   color: light-dark(#1f3156, rgb(var(--edu-text)));

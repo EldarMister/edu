@@ -32,6 +32,11 @@ export class AdminOrdersController {
     return this.orders.waiters();
   }
 
+  @Get('source-names')
+  sourceNames() {
+    return this.orders.sourceNames();
+  }
+
   @Get()
   list(@Query() query: OrderQueryDto) {
     return this.orders.list(query);

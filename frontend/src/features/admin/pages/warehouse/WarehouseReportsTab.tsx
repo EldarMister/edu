@@ -1,5 +1,6 @@
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { IconExport, IconPrinter } from '@/features/admin/components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -125,17 +126,8 @@ export function WarehouseReportsTab({
   return (
     <div className="card overflow-hidden">
       <WorkspaceHeaderActions>
-        {canExport && <button
-          type="button"
-          className="workspace-tool"
-          onClick={() => void download()}
-          disabled={exporting}
-        >
-          <IconExport />Экспорт CSV
-        </button>}
-        <button type="button" className="workspace-tool" disabled={!query.isSuccess} onClick={() => window.print()}>
-          <IconPrinter />Печать
-        </button>
+        {canExport && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV" onClick={() => void download()} disabled={exporting} />}
+        <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!query.isSuccess} onClick={() => window.print()} />
       </WorkspaceHeaderActions>
       <div className="space-y-3 border-b border-border p-4 print:hidden">
         <div className="flex flex-wrap gap-2">

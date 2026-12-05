@@ -14,6 +14,9 @@ export interface MenuCostRow {
   variantName: string | null;
   price: number;
   foodCost: number | null;
+  foodCostExcludingVat?: number | null;
+  /** Sum of the priced items when some have no cost yet (foodCost stays null). */
+  partialFoodCost?: number | null;
   foodCostPercent: number | null;
   markupPercent: number | null;
   marginAmount: number | null;
@@ -22,6 +25,8 @@ export interface MenuCostRow {
   costKnown: boolean;
   accountingConfigured?: boolean;
   output: { amount: number; unit: string } | null;
+  /** Output counted like Poster (1 ml = 1 g) while liquids have no measured weight yet. */
+  approximateOutput?: { amount: number; unit: string } | null;
 }
 
 export function useMenuCosts(params: {
@@ -39,6 +44,6 @@ export function useMenuCosts(params: {
 const percent = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 export const costPercent = (value: number) => percent.format(value) + '%';
 
-export function menuOutputLabel(output: MenuCostRow['output']) {
-  return output ? balanceQuantity(output.amount, normalizeUnitLabel(output.unit)) : '—';
+export function menuOutputLabel(output: MenuCostRow['output'], approximate = false) {
+  return output ? (approximate ? '≈ ' : '') + balanceQuantity(output.amount, normalizeUnitLabel(output.unit)) : '—';
 }

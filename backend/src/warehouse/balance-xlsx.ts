@@ -14,6 +14,8 @@ const columns = {
   stock: { label: 'Остатки', width: 17 },
   unit: { label: 'Ед. измерения', width: 16 },
   cost: { label: 'Себестоимость', width: 19 },
+  costWithVat: { label: 'Себестоимость с НДС', width: 23 },
+  totalWithVat: { label: 'Сумма с НДС', width: 19 },
   lastPurchasePrice: { label: 'Себестоимость последней поставки', width: 32 },
   retailValue: { label: 'Сумма по ценам реализации', width: 28 },
   total: { label: 'Сумма', width: 18 },
@@ -39,6 +41,12 @@ export class BalanceExportQuery {
 
   @IsOptional() @Transform(repeated) @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(120, { each: true })
   categories?: string[];
+
+  @IsOptional() @Transform(repeated) @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(160, { each: true })
+  categoryIds?: string[];
+
+  @IsOptional() @Transform(repeated) @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(120, { each: true })
+  uncataloguedCategories?: string[];
 
   @IsOptional() @IsString() @MaxLength(16)
   unit?: string;
@@ -80,10 +88,13 @@ export function balanceExportColumns(selection?: string): Column[] {
 
 export function filteredBalances(items: BalanceItem[], query: BalanceExportQuery) {
   const search = query.search?.trim().toLocaleLowerCase();
+  const byName = new Set(query.categories), byId = new Set(query.categoryIds), outsideCatalogue = new Set(query.uncataloguedCategories);
+  const filteringCategories = byName.size || byId.size || outsideCatalogue.size;
   return items.filter((item) =>
     (!search || [item.name, item.category].some((value) => value?.toLocaleLowerCase().includes(search))) &&
     (!query.kinds?.length || query.kinds.includes(balanceKind(item)) || query.kinds.includes(item.kind ?? '')) &&
-    (!query.categories?.length || query.categories.includes(item.category ?? '')) &&
+    (!filteringCategories || byName.has(item.category ?? '') ||
+      (item.categoryId ? byId.has(item.categoryId) : outsideCatalogue.has(item.category ?? ''))) &&
     (!query.unit || item.displayUnit === query.unit) &&
     (!query.stockFilter || (!isVirtual(item) && (query.stockFilter === 'empty' ? item.stockBase <= 0 : item.isLow && item.stockBase > 0))),
   ).sort((a, b) => a.name.localeCompare(b.name, 'ru') * (query.sort === 'desc' ? -1 : 1) || a.id.localeCompare(b.id));
@@ -100,7 +111,8 @@ export function writeBalanceWorkbook(rows: BalanceItem[], warehouse: string, sel
     const values = {
       name: item.name, warehouse, kind: kindLabels[balanceKind(item)], category: item.category,
       stock: virtual ? 'По рецепту' : item.stock, unit: item.unit,
-      cost: virtual ? item.recipeUnitCost : item.avgCost, lastPurchasePrice: item.lastPurchasePrice,
+      costWithVat: virtual ? null : item.avgCostWithVat, totalWithVat: virtual ? null : item.stockValueWithVat,
+      cost: virtual ? item.recipeUnitCost : item.avgCost ?? (item.stock === 0 ? 0 : null), lastPurchasePrice: item.lastPurchasePrice,
       retailValue: item.retailValue, total: virtual ? null : item.stockValue, limit: virtual ? null : item.lowStockThreshold,
     };
     const r = index + 1;
@@ -108,20 +120,25 @@ export function writeBalanceWorkbook(rows: BalanceItem[], warehouse: string, sel
     selected.forEach((key, c) => {
       const cell = sheet[XLSX.utils.encode_cell({ r, c })];
       if (cell?.t !== 'n') return;
-      if (key === 'cost' || key === 'total' || key === 'lastPurchasePrice' || key === 'retailValue') cell.z = '#,##0.00 "с"';
+      if (key === 'cost' || key === 'total' || key === 'costWithVat' || key === 'totalWithVat' || key === 'lastPurchasePrice' || key === 'retailValue') cell.z = '#,##0.00 "с"';
       if (key === 'stock' || key === 'limit') {
         const format = key === 'stock' && item.unitType === 'count' ? '#,##0.00' : '#,##0.000';
         cell.z = hasUnits ? format : `${format} "${item.unit}"`;
       }
     });
   }
-  if (rows.length && selected.includes('total')) {
+  if (rows.length && (selected.includes('total') || selected.includes('totalWithVat'))) {
     const stocked = rows.filter((item) => !isVirtual(item));
     const unknown = stocked.some((item) => item.stockValue == null);
     XLSX.utils.sheet_add_aoa(sheet, [selected.map((key, index) => key === 'total'
       ? stocked.reduce((sum, item) => sum + Math.round(item.knownStockValue * 100), 0) / 100
+      : key === 'totalWithVat' ? stocked.every((item) => item.stockValueWithVat != null) ? stocked.reduce((sum, item) => sum + Math.round(item.stockValueWithVat! * 100), 0) / 100 : null
       : index === 0 ? unknown ? 'Известная стоимость' : 'Всего' : null)], { origin: { r: rows.length + 1, c: 0 } });
-    sheet[XLSX.utils.encode_cell({ r: rows.length + 1, c: selected.indexOf('total') })].z = '#,##0.00 "с"';
+    for (const key of ['total', 'totalWithVat'] as const) {
+      const index = selected.indexOf(key);
+      const cell = index < 0 ? null : sheet[XLSX.utils.encode_cell({ r: rows.length + 1, c: index })];
+      if (cell?.t === 'n') cell.z = '#,##0.00 "с"';
+    }
   }
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, sheet, 'Остатки');

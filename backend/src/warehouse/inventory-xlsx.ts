@@ -9,6 +9,7 @@ type InventorySnapshot = {
   mode: WarehouseInventoryMode | null;
   reopenedAt: Date | null;
   createdAt: Date;
+  periodStartAt?: Date | null;
   postedAt: Date | null;
   note: string | null;
   varianceValue: number | null;
@@ -35,6 +36,8 @@ const statusLabels: Record<WarehouseDocumentStatus, string> = {
 };
 const quantityFormat = '#,##0.######';
 const moneyFormat = '#,##0.00 "с"';
+// Base quantity has three fractional digits and its unit cost has eight.
+const lineCostFormat = '0.########### "с"';
 
 export function writeInventoryWorkbook(
   inventory: InventorySnapshot, warehouse: string, context: InventoryContext | undefined, showCosts: boolean,
@@ -54,7 +57,8 @@ export function writeInventoryWorkbook(
     ['Склад', warehouse],
     ['Тип', inventory.mode === 'full' ? 'Полная' : 'Частичная'],
     ['Статус', inventory.reopenedAt && inventory.status === 'draft' ? 'Открыта для редактирования' : statusLabels[inventory.status]],
-    ['Начало (Бишкек)', dateTime.format(inventory.createdAt)],
+    ['Создана (Бишкек)', dateTime.format(inventory.createdAt)],
+    ['Начало периода (Бишкек)', inventory.periodStartAt ? dateTime.format(inventory.periodStartAt) : '—'],
     ...(context ? [['Проверка остатков (Бишкек)', dateTime.format(context.cutoffAt)]] : []),
     ...(inventory.postedAt ? [['Проведена (Бишкек)', dateTime.format(inventory.postedAt)]] : []),
     ...(inventory.note ? [['Комментарий', inventory.note]] : []),
@@ -76,7 +80,9 @@ export function writeInventoryWorkbook(
   for (let r = firstDataRow; r < lastDataRow; r++) {
     for (let c = 3; c < headers.length; c++) {
       const cell = sheet[XLSX.utils.encode_cell({ r, c })];
-      if (cell?.t === 'n') cell.z = c <= 10 ? quantityFormat : moneyFormat;
+      if (cell?.t !== 'n') continue;
+      if (c <= 10) cell.z = quantityFormat;
+      else cell.z = Number(cell.v.toFixed(2)) === cell.v ? moneyFormat : lineCostFormat;
     }
   }
   if (showCosts) {

@@ -42,6 +42,8 @@ export function ShiftSummaryModal({
     },
     { label: t('Закрыто заказов'), value: String(shift.stats?.ordersCount ?? 0) },
     { label: t('Сумма'), value: money(shift.stats?.totalAmount ?? 0) },
+    // Only when the employee has rates set: hours, the shift rate and sales commissions.
+    ...(shift.stats?.earnings != null ? [{ label: t('Заработок за смену'), value: money(shift.stats.earnings) }] : []),
   ];
 
   return (

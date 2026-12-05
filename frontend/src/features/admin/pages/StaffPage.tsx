@@ -1,6 +1,7 @@
 import { ColumnCheckbox, ColumnPopover } from '../components/ColumnPopover';
 import { ColumnButton } from '../components/ColumnControl';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { DatePicker, DateTimePicker } from '@/components/DatePicker';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -30,6 +31,7 @@ import { usePreparationStations, usePreparationStationUpdates } from '@/features
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
 import { IconPlus, IconEdit, IconTrash, IconEye, IconEyeOff, IconExport } from '../components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { WaiterOrdersReport } from './WaiterOrdersReport';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { WorkspaceSearch } from './WorkspaceSearch';
@@ -280,28 +282,26 @@ export function StaffPage({ initialTab = 'employees' }: { initialTab?: StaffTab 
             </ColumnCheckbox>)}
           <ColumnCheckbox checked disabled onChange={() => {}}>{tr('Действия')}</ColumnCheckbox>
         </ColumnPopover>}
-        <button type="button" onClick={exportCsv} disabled={!reportQ.data || !rows.length} className="workspace-tool">
-          <IconExport />{tr('Экспорт')}
-        </button>
+        <ToolButton icon={<IconExport aria-hidden="true" />} label={tr('Экспорт')} onClick={exportCsv} disabled={!reportQ.data || !rows.length} />
         {canManageStaff && <button type="button" className="btn-primary btn-md" onClick={() => openEditor({ type: 'employee' })}>
           <IconPlus className="h-4 w-4" /> {tr('Добавить сотрудника')}
         </button>}
       </WorkspaceHeaderActions>}
 
-      <div className="no-scrollbar flex items-center gap-5 overflow-x-auto border-b border-border">
-        <TabButton active={tab === 'employees'} onClick={() => setTab('employees')}>
-          Сотрудники
-        </TabButton>
-        <TabButton active={tab === 'waiter-orders'} onClick={() => setTab('waiter-orders')}>
-          <span className="flex items-center gap-2">
-            Отчет официанта
-            {showWaiterReportBadge && (
+      <div className="no-scrollbar overflow-x-auto border-b border-border">
+        <SlidingTabs label="Разделы сотрудников"
+          items={[
+            { key: 'employees', label: 'Сотрудники' },
+            { key: 'waiter-orders', label: 'Отчет официанта', accessory: showWaiterReportBadge && (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wide text-primary">
                 Новый
               </span>
-            )}
-          </span>
-        </TabButton>
+            ) },
+          ] satisfies { key: StaffTab; label: string; accessory?: React.ReactNode }[]}
+          value={tab} onChange={setTab}
+          className="flex w-max items-center gap-5" pillClassName="border-b-2 border-primary"
+          itemClassName={(active) => `inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-0.5 text-sm font-medium motion-safe:transition-colors ${
+            active ? 'text-primary' : 'text-text-secondary hover:text-text-primary'}`} />
       </div>
 
       {tab === 'waiter-orders' ? (
@@ -491,9 +491,7 @@ export function WorkShiftHistory() {
 
   return <div className="space-y-3">
     <WorkspaceHeaderActions>
-      <button type="button" className="workspace-tool" onClick={exportHistoryCsv} disabled={!historyQ.data?.items.length}>
-        <IconExport />Экспорт
-      </button>
+      <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт" onClick={exportHistoryCsv} disabled={!historyQ.data?.items.length} />
     </WorkspaceHeaderActions>
     <HistoryFilters filters={filters} setFilters={setFilters} staffOptions={staffOptions} roleOptions={roleOptions}
       loading={historyQ.isFetching} onRefresh={() => void historyQ.refetch()} />
@@ -526,20 +524,6 @@ export function WorkShiftHistory() {
 /** Обёртка, чтобы вернуть две <tr> из map без лишнего DOM-узла. */
 function FragmentRow({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
-}
-
-function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`relative -mb-px h-9 shrink-0 whitespace-nowrap px-0.5 text-sm font-medium transition-colors ${
-        active ? 'text-primary' : 'text-text-secondary hover:text-text-primary'
-      }`}
-    >
-      {children}
-      {active && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" />}
-    </button>
-  );
 }
 
 function HistoryFilters({

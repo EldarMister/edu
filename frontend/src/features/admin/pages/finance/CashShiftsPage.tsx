@@ -9,6 +9,7 @@ import { CashShiftForm, useCashShiftAccess } from '@/features/settings/CashShift
 import { api, apiError } from '@/lib/api';
 import { useAuth } from '@/store/auth';
 import { IconPrinter } from '../../components/icons';
+import { ToolButton } from '@/features/admin/components/ToolButton';
 import { QueryState } from '../warehouse/WarehouseUi';
 import { EditorPage } from '../warehouse/EditorPage';
 import { useEditorRoute, usePageFilters } from '../warehouse/workspace-route';
@@ -95,12 +96,12 @@ export function CashShiftsPage() {
     {shifts.data && <>
       <section className="finance-register cash-shift-history min-w-0">
         <WorkspaceHeaderActions>
-          <button type="button" className="workspace-tool" disabled={!rows.length}
+          <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!rows.length}
             onClick={() => setPrintBlocked(!printRegister('Кассовые смены', [
               [...columns.slice(0, 4), 'Книжный остаток при открытии', 'Разница при открытии', ...columns.slice(4)], ...rows.map((shift) => [
               String(shift.number), financeDateTime(shift.openedAt), shift.closedAt ? financeDateTime(shift.closedAt) : 'Не закрыта',
               shift.openingAmount, shift.openingExpectedAmount, shift.openingDifference, shift.collectionAmount, shift.actualAmount, shift.difference,
-            ])]))}><IconPrinter />Печать</button>
+            ])]))} />
           {canManage && !current && shifts.data.enabled && <button type="button" className="btn-primary btn-md"
             onClick={() => setEditing('open')}>Открыть смену</button>}
         </WorkspaceHeaderActions>
@@ -114,7 +115,7 @@ export function CashShiftsPage() {
         </div>}
         {!current && !shifts.data.enabled && <div className="cash-shift-history-notice print:hidden">
           <p className="text-sm text-text-secondary">Кассовые смены выключены. Продажи доступны без открытия смены.</p>
-          {isOwner && <Link className="text-sm text-primary hover:underline" to="?section=settings#cash-shift-settings">Включить в настройках</Link>}
+          {isOwner && <Link className="text-sm text-primary hover:underline" to="?section=settings&view=payments#cash-shift-settings">Включить в настройках</Link>}
         </div>}
         {printBlocked && <p role="alert" className="text-danger">Разрешите всплывающие окна и повторите печать.</p>}
         <FinanceTable headers={columns} amounts={[0, 3, 4, 5, 6]}

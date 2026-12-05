@@ -1,0 +1,52 @@
+/* EDU POS launch overlay: always dark, whatever the app's theme. Positions are set by edu-splash.js. */
+.edu-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  overflow: hidden;
+  background: #090a0c;
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.edu-splash .edu-splash__mark,
+.edu-splash .edu-splash__rest {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  max-width: none;
+  overflow: visible;
+  will-change: transform;
+}
+.edu-splash .edu-splash__mark { transform-origin: 50% 50%; opacity: 0; }
+.edu-splash .edu-splash__rest { transform-origin: 0 0; clip-path: inset(0 100% 0 0); }
+
+.edu-splash .edu-splash__caption,
+.edu-splash .edu-splash__footer {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  margin: 0;
+  text-align: center;
+  white-space: nowrap;
+  opacity: 0;
+}
+.edu-splash .edu-splash__caption {
+  color: #bcc2d0;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+}
+/* Centre at 94.6% of the height, raised above the bottom safe area (home indicator, gesture bar). */
+.edu-splash .edu-splash__footer {
+  top: min(94.6%, calc(100% - env(safe-area-inset-bottom, 0px) - 18px));
+  transform: translateY(-50%);
+  color: #949bab;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}

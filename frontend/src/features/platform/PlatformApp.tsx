@@ -1,3 +1,4 @@
+import { BrandLogo } from '@/components/BrandLogo';
 import { useState } from 'react';
 import { usePlatformAuth } from './auth';
 import { PlatformLogin } from './PlatformLogin';
@@ -17,7 +18,7 @@ export function PlatformApp() {
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-3">
         <div className="flex flex-wrap items-center gap-2 sm:gap-4">
-          <span className="text-[15px] font-bold text-text-primary">EDU POS · Платформа</span>
+          <span className="flex items-center gap-2"><BrandLogo /><span className="text-[15px] font-bold text-text-primary">Платформа</span></span>
           <nav className="flex rounded-lg bg-background p-1">
             <TabButton active={tab === 'cafes'} onClick={() => setTab('cafes')}>Кафе</TabButton>
             <TabButton active={tab === 'monitoring'} onClick={() => setTab('monitoring')}>Мониторинг</TabButton>

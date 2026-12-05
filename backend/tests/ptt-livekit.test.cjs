@@ -22,7 +22,7 @@ test('LiveKit issues cafe-scoped listen-only tokens and grants the microphone on
   const listener = client('listener', 'waiters', true);
   const legacy = client('old', 'waiters', false);
   const talkId = randomUUID();
-  let audience = [speaker, listener, legacy];
+  const audience = [speaker, listener, legacy];
   media.liveKitRadio = () => ({
     url: 'wss://radio.example.test/', key: 'test', secret: 'test-secret-for-local-token-tests-only',
     rooms: { async updateParticipant(room, id, options) { permissions.push({ room, id, permission: options.permission }); } },
@@ -48,9 +48,10 @@ test('LiveKit issues cafe-scoped listen-only tokens and grants the microphone on
     }
     assert.equal(gateway.readyLiveKit(speaker, { channel: 'waiters', ready: true }).ok, true);
     const request = { channel: 'waiters', talkId, codec: 'livekit' };
-    assert.equal((await gateway.handleStartTalk(speaker, request)).reason, 'legacy_required');
+    assert.equal((await gateway.handleStartTalk(speaker, { channel: 'waiters', talkId })).reason, 'update_required',
+      'a client without LiveKit cannot take the channel');
     assert.equal(permissions.length, 0);
-    audience = [speaker, listener];
+    // A listener that has not connected LiveKit does not hold the speaker back.
     const ack = await gateway.handleStartTalk(speaker, request);
     assert.equal(ack.codec, 'livekit');
     assert.equal(broadcasts.at(-1).payload.codec, 'livekit');
@@ -99,5 +100,56 @@ test('a room prefix keeps environments apart on a shared LiveKit server', () => 
   } finally {
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
     Object.assign(process.env, saved);
+  }
+});
+
+test('a warm speaker keeps its publish right and starts a talk without waiting for the media server', async () => {
+  const original = media.liveKitRadio;
+  const permissions = [];
+  const client = (id, ready) => ({
+    id, connected: true,
+    data: { user: { id, role: 'WAITER', cafeId: 'cafe-a' }, pttChannel: 'waiters', pttLiveKitChannel: 'waiters', pttLiveKitReady: ready },
+    handshake: { auth: { token: id } }, emit() {},
+  });
+  const speaker = client('speaker', false);
+  const listener = client('listener', true);
+  let slowGrant = false;
+  media.liveKitRadio = () => ({
+    url: 'wss://radio.example.test/', key: 'test', secret: 'test-secret-for-local-token-tests-only',
+    rooms: { async updateParticipant(room, id, options) {
+      permissions.push({ room, id, canPublish: options.permission.canPublish });
+      if (slowGrant) await new Promise(() => {}); // never answers: a warm talk must not wait for it
+    } },
+  });
+  try {
+    const gateway = new PttGateway({ verifyAsync: async (id) => ({ sub: id }) }, {
+      user: { findUnique: async () => ({ id: speaker.id, role: 'WAITER', cafeId: 'cafe-a', isActive: true }) },
+      cafe: { findUnique: async () => ({ status: 'active' }) },
+    });
+    const events = [];
+    gateway.server = { in: () => ({ fetchSockets: async () => [speaker, listener] }), to: () => ({ emit: (event) => events.push(event) }) };
+    assert.deepEqual(gateway.readyLiveKit(speaker, { channel: 'waiters', ready: true }), { ok: true, warm: false }, 'old clients stay cold');
+    assert.deepEqual(await gateway.readyLiveKit(speaker, { channel: 'waiters', ready: true, warm: true }), { ok: true, warm: true });
+    assert.deepEqual(permissions, [{ room: 'edu-pos:ptt:cafe-a:waiters', id: 'speaker', canPublish: true }]);
+    // The listener subscribed to the paused track before any talk.
+    const trackSid = 'TR_warm1';
+    gateway.subscribedLiveKit(listener, { channel: 'waiters', publisher: 'speaker', trackSid });
+    slowGrant = true;
+    const talk = { channel: 'waiters', talkId: randomUUID(), codec: 'livekit' };
+    const ack = await gateway.handleStartTalk(speaker, talk);
+    assert.equal(ack.ok, true);
+    const started = Date.now();
+    assert.deepEqual(await gateway.waitForLiveKitTrack(speaker, { ...talk, trackSid }), { ok: true });
+    assert.ok(Date.now() - started < 100, 'listeners already subscribed count at once');
+    await gateway.handleStopTalk(speaker, talk);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(events.at(-1), 'ptt_channel_free', 'the channel frees even while the media server is slow');
+    slowGrant = false;
+    assert.equal(permissions.filter((entry) => entry.canPublish === false).length, 0, 'the right is kept for the next talk');
+    // Reconnecting LiveKit starts listen-only again until the client asks.
+    await gateway.connectLiveKit(speaker, { channel: 'waiters' });
+    assert.deepEqual(gateway.readyLiveKit(speaker, { channel: 'waiters', ready: true }), { ok: true, warm: false });
+  } finally {
+    media.liveKitRadio = original;
   }
 });

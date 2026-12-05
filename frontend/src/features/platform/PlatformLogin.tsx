@@ -1,3 +1,4 @@
+import { BrandLogo } from '@/components/BrandLogo';
 import { useState } from 'react';
 import { apiError } from '@/lib/api';
 import { usePlatformAuth } from './auth';
@@ -23,7 +24,7 @@ export function PlatformLogin() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <form onSubmit={submit} className="card w-full max-w-sm p-6">
-        <div className="mb-1 text-lg font-bold text-text-primary">EDU POS · Платформа</div>
+        <div className="mb-1 flex items-center gap-2"><BrandLogo /><span className="text-lg font-bold text-text-primary">Платформа</span></div>
         <p className="mb-5 text-sm text-text-muted">Панель управления кафе</p>
 
         <label className="mb-1.5 block text-sm font-medium text-text-secondary">Логин</label>

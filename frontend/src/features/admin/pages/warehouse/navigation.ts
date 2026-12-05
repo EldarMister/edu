@@ -12,7 +12,7 @@ export type WarehouseView =
   | 'locations'
   | 'packages'
   | 'production';
-export type MenuView = 'goods' | 'recipes' | 'preparations' | 'ingredients' | 'categories';
+export type MenuView = 'goods' | 'recipes' | 'preparations' | 'ingredients' | 'foodCost' | 'categories';
 export const WAREHOUSE_NAV: { key: WarehouseView; label: string; permission?: string; costs?: boolean }[] = [
   { key: 'balances', label: 'Остатки' },
   { key: 'supplies', label: 'Поставки', permission: 'warehouseReceive', costs: true },
@@ -24,7 +24,7 @@ export const WAREHOUSE_NAV: { key: WarehouseView; label: string; permission?: st
   { key: 'suppliers', label: 'Поставщики', permission: 'warehouseSettings' },
   { key: 'locations', label: 'Склады', permission: 'warehouseSettings' },
   { key: 'packages', label: 'Фасовки', permission: 'warehouseSettings' },
-  { key: 'production', label: 'Производство', permission: 'warehouseProduce' },
+  { key: 'production', label: 'Производства', permission: 'warehouseProduce' },
 ];
 export function warehouseViewAllowed(
   view: { permission?: string; costs?: boolean },
@@ -39,8 +39,12 @@ export const MENU_NAV: { key: MenuView; label: string }[] = [
   { key: 'recipes', label: 'Техкарты' },
   { key: 'preparations', label: 'Полуфабрикаты' },
   { key: 'ingredients', label: 'Ингредиенты' },
+  { key: 'foodCost', label: 'Контроль фудкоста' },
   { key: 'categories', label: 'Категории' },
 ];
+
+export const WORKSHOP_NAV_ITEM = { key: 'stations', label: 'Цехи' } as const;
+export type MenuWorkspaceView = MenuView | typeof WORKSHOP_NAV_ITEM.key;
 
 export function warehouseViewInUse(view: WarehouseView, warehouseCount: number, policy?: {
   warehouseProductionEnabled: boolean; warehouseProcessingEnabled: boolean;

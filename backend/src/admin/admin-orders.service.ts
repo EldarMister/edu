@@ -10,7 +10,7 @@ import { preparedLossQuantity } from '../warehouse/movement-cost';
 import { warehouseDateRange } from '../warehouse/report-range';
 import { baseUnitForType, fromBase, unitLabel, unitType, type UnitCode } from '../warehouse/units';
 import { OrderExportQueryDto, OrderQueryDto } from './dto';
-import { receiptExportSelect, receiptExportItems, writeReceiptWorkbook } from './receipt-export-xlsx';
+import { receiptChannels, receiptExportSelect, receiptExportItems, writeReceiptWorkbook } from './receipt-export-xlsx';
 
 const ACTIVE_STATUSES: OrderStatus[] = [
   OrderStatus.sent_to_kitchen,
@@ -26,9 +26,24 @@ const ACTIVE_STATUSES: OrderStatus[] = [
 const CANCELLED_STATUSES: OrderStatus[] = [OrderStatus.cancelled, OrderStatus.rejected];
 const STOCK_UNITS: readonly UnitCode[] = ['g', 'kg', 'ml', 'l', 'pcs'];
 const TENDERS = [PaymentMethod.cash, PaymentMethod.card, PaymentMethod.qr];
+const TAB_STATUSES = { active: ACTIVE_STATUSES, paid: [OrderStatus.paid], cancelled: CANCELLED_STATUSES };
+const TYPE_SOURCES = { dine_in: ['pos', 'qr'], delivery: ['delivery'], pickup: ['pickup'] } as const;
 
-function getTender(method?: string): PaymentMethod | undefined {
-  return TENDERS.find((tender) => tender === method);
+/** A filter may name several values, comma-separated (`paymentMethod=cash,qr`); unknown ones are ignored. */
+function listParam<T extends string>(value: string | undefined, allowed: readonly T[]): T[] {
+  const picked = new Set((value ?? '').split(',').map((part) => part.trim()));
+  return allowed.filter((option) => picked.has(option));
+}
+
+/** One value stays a plain equality, as before lists were accepted. */
+function oneOrIn<T>(values: readonly T[]): T | { in: T[] } {
+  return values.length === 1 ? values[0] : { in: [...values] };
+}
+
+/** Cash, card or QR revenue is shown only for tenders alone: a mixed check has no single tender. */
+function revenueTenders(query: OrderQueryDto): PaymentMethod[] {
+  const methods = listParam(query.paymentMethod, [...TENDERS, PaymentMethod.mixed]);
+  return methods.includes(PaymentMethod.mixed) ? [] : methods;
 }
 
 function legacyTender(method: PaymentMethod): Prisma.OrderWhereInput {
@@ -89,22 +104,30 @@ export class AdminOrdersService {
   private buildWhere(query: OrderQueryDto): Prisma.OrderWhereInput {
     const where: Prisma.OrderWhereInput = {};
     const filters: Prisma.OrderWhereInput[] = [];
-    if (query.orderType) where.source = query.orderType === 'dine_in' ? { in: ['pos', 'qr'] } : query.orderType;
-
-    if (query.tab === 'active') where.status = { in: ACTIVE_STATUSES };
-    else if (query.tab === 'paid') where.status = OrderStatus.paid;
-    else if (query.tab === 'cancelled') where.status = { in: CANCELLED_STATUSES };
-
-    const tender = getTender(query.paymentMethod);
-    if (tender) {
+    const types = listParam(query.orderType, ['dine_in', 'delivery', 'pickup'] as const);
+    if (types.length) where.source = oneOrIn(types.flatMap((type) => TYPE_SOURCES[type]));
+    // Source names: several, comma-separated. A check from before named sources matches by its channel's name.
+    const sourceNames = (query.sourceName ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+    if (sourceNames.length) {
+      const channels = Object.keys(receiptChannels).filter((key) => sourceNames.includes(receiptChannels[key]));
       filters.push({ OR: [
-        { payments: { some: { method: tender, status: { in: [PaymentStatus.paid, PaymentStatus.refunded] } } } },
-        legacyTender(tender),
+        { orderSourceNameSnapshot: { in: sourceNames } },
+        { orderSourceNameSnapshot: null, source: { in: channels } },
       ] });
-    } else if (query.paymentMethod === PaymentMethod.mixed) {
-      where.paymentMethod = PaymentMethod.mixed;
     }
-    if (query.waiterId) where.waiterId = query.waiterId;
+
+    const tabs = listParam(query.tab, ['active', 'paid', 'cancelled'] as const);
+    if (tabs.length) where.status = oneOrIn(tabs.flatMap((tab) => TAB_STATUSES[tab]));
+
+    // Each chosen way to pay matches on its own; a check matching any of them is shown.
+    const payments = listParam(query.paymentMethod, [...TENDERS, PaymentMethod.mixed]).map((method): Prisma.OrderWhereInput =>
+      method === PaymentMethod.mixed ? { paymentMethod: PaymentMethod.mixed } : { OR: [
+        { payments: { some: { method, status: { in: [PaymentStatus.paid, PaymentStatus.refunded] } } } },
+        legacyTender(method),
+      ] });
+    if (payments.length) filters.push(payments.length === 1 ? payments[0] : { OR: payments });
+    const waiters = (query.waiterId ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+    if (waiters.length) where.waiterId = oneOrIn(waiters);
     if (query.comments === 'with') filters.push({ comment: { not: '' } });
     if (query.comments === 'without') filters.push({ OR: [{ comment: null }, { comment: '' }] });
     if (filters.length) where.AND = filters;
@@ -114,6 +137,7 @@ export class AdminOrdersService {
       const contains = { contains: search, mode: Prisma.QueryMode.insensitive };
       where.OR = [
         { orderNumber: contains },
+        { orderSourceNameSnapshot: contains },
         { waiter: { name: contains } },
         { externalOrderId: contains },
         { deliveryCustomerName: contains },
@@ -173,6 +197,12 @@ export class AdminOrdersService {
     });
   }
 
+  async sourceNames() {
+    const groups = await this.prisma.order.groupBy({ by: ['orderSourceNameSnapshot', 'source'] });
+    const names = groups.map((row) => row.orderSourceNameSnapshot ?? receiptChannels[row.source] ?? row.source);
+    return [...new Set(names)].sort((left, right) => left.localeCompare(right, 'ru'));
+  }
+
   async exportOrders(query: OrderExportQueryDto) {
     const includeDetails = query.includeDetails === 'true';
     const orders = await this.prisma.order.findMany({
@@ -187,7 +217,7 @@ export class AdminOrdersService {
     const base = this.buildWhere(query);
     const withStatus = (status: Prisma.OrderWhereInput['status']): Prisma.OrderWhereInput => ({ AND: [base, { status }] });
     const closed = withStatus(OrderStatus.paid);
-    const tender = getTender(query.paymentMethod);
+    const tenders = revenueTenders(query);
     const [total, paid, cancelled, unpaid, revenueAgg, tenderRevenue] = await Promise.all([
       this.prisma.order.count({ where: base }),
       this.prisma.order.count({ where: closed }),
@@ -197,7 +227,7 @@ export class AdminOrdersService {
         where: closed,
         _sum: { finalAmount: true, refundedAmount: true },
       }),
-      tender ? this.tenderRevenue(closed, tender) : null,
+      tenders.length ? this.tenderRevenue(closed, tenders) : null,
     ]);
     return {
       total,
@@ -209,14 +239,14 @@ export class AdminOrdersService {
     };
   }
 
-  private async tenderRevenue(closed: Prisma.OrderWhereInput, method: PaymentMethod) {
+  private async tenderRevenue(closed: Prisma.OrderWhereInput, methods: PaymentMethod[]) {
     const [payments, legacy] = await Promise.all([
       this.prisma.payment.aggregate({
-        where: { order: closed, method, status: PaymentStatus.paid },
+        where: { order: closed, method: oneOrIn(methods), status: PaymentStatus.paid },
         _sum: { amount: true, refundedAmount: true },
       }),
       this.prisma.order.aggregate({
-        where: { ...closed, ...legacyTender(method) },
+        where: { ...closed, paymentMethod: oneOrIn(methods), payments: { none: {} } },
         _sum: { finalAmount: true, refundedAmount: true },
       }),
     ]);

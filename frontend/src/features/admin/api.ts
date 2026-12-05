@@ -25,6 +25,7 @@ export interface AdminHall {
   useFloorPlan?: boolean | null;
 }
 export interface AdminCategory {
+  sourceRules?: { sourceId: string; visible: boolean }[];
   taxId?: string | null;
   parentId?: string | null;
   taxMode?: 'inherit' | 'none' | 'explicit';
@@ -34,9 +35,10 @@ export interface AdminCategory {
   sortOrder: number;
   isActive: boolean;
   prepStation: PrepStation;
+  coverColor?: string | null;
   _count: { dishes: number };
 }
-export type MenuCategoryInput = { name: string; prepStation?: PrepStation; parentId?: string | null;
+export type MenuCategoryInput = { sourceRules?: AdminCategory['sourceRules']; name: string; prepStation?: PrepStation; parentId?: string | null;
   taxMode?: AdminCategory['taxMode']; taxId?: string | null; imageUrl?: string };
 export interface AdminDish {
   taxId?: string | null;
@@ -56,6 +58,7 @@ export interface AdminDish {
   isAvailable: boolean;
   isActive: boolean;
   cookingTime: number | null;
+  cookingTimeSeconds?: number;
   trackInventory?: boolean;
   stock?: number;
   initialStock?: number;
@@ -72,6 +75,7 @@ export interface AdminDish {
   imageUrl?: string | null;
 }
 export interface AdminGood extends AdminDish {
+  goodsCosts?: { variantName: string | null; foodCost: number | null; costKnown: boolean; markupPercent: number | null }[];
   goodsStation: PrepStation;
   goodsPrice: number;
   goodsUnits: string[];
@@ -271,13 +275,15 @@ export function useOrdersOverview() {
       ),
   });
 }
+/** `tab`, `orderType`, `paymentMethod` and `waiterId` may hold several values, comma-separated. */
 export interface OrdersFilter {
   tab: string;
   search: string;
   page: number;
   sort?: 'default' | 'date' | 'amount';
   sortDirection?: 'asc' | 'desc';
-  orderType?: 'dine_in' | 'delivery' | 'pickup';
+  orderType?: string;
+  sourceName?: string;
   dateFrom?: string;
   dateTo?: string;
   dateField?: 'closed';
@@ -301,6 +307,7 @@ function ordersQueryString(params: Partial<OrdersFilter>) {
   if (params.sort && params.sort !== 'default') q.set('sort', params.sort);
   if (params.sortDirection) q.set('sortDirection', params.sortDirection);
   if (params.orderType) q.set('orderType', params.orderType);
+  if (params.sourceName) q.set('sourceName', params.sourceName);
   if (params.dateFrom) q.set('dateFrom', params.dateFrom);
   if (params.dateTo) q.set('dateTo', params.dateTo);
   if (params.dateField) q.set('dateField', params.dateField);
@@ -327,6 +334,14 @@ export function useOrderWaiters(scope: OrderRegisterScope = 'admin') {
   return useQuery({
     queryKey: [...register.key, 'waiters'],
     queryFn: () => get<{ id: string; name: string }[]>(register.path + '/waiters'),
+  });
+}
+
+export function useReceiptSourceNames(scope: OrderRegisterScope) {
+  const register = orderRegisters[scope];
+  return useQuery({
+    queryKey: [...register.key, 'source-names'],
+    queryFn: () => get<string[]>(register.path + '/source-names'),
   });
 }
 
@@ -620,10 +635,10 @@ export function useAdminDishes(categoryId: string, search: string, enabled = tru
   });
 }
 
-export function useAdminGoods(enabled: boolean) {
+export function useAdminGoods(enabled: boolean, includeCosts: boolean) {
   return useQuery({
-    queryKey: ['admin', 'dishes', 'goods'],
-    queryFn: () => get<AdminGood[]>('/admin/menu/goods'),
+    queryKey: includeCosts ? ['admin', 'warehouse', 'goods-cost-columns'] : ['admin', 'dishes', 'goods'],
+    queryFn: () => get<AdminGood[]>(includeCosts ? '/admin/menu/goods?costs=true' : '/admin/menu/goods'),
     enabled,
   });
 }
@@ -646,11 +661,12 @@ export function useCategoryTrash() {
   return { list, restore };
 }
 
+type CategoryMutationInput = MenuCategoryInput & Pick<AdminCategory, 'coverColor'>;
 export function useCategoryMutations() {
   const qc = useQueryClient();
   const invalidate = useInvalidate(menuCategoryQueries);
   const create = useMutation({
-    mutationFn: (b: MenuCategoryInput) =>
+    mutationFn: (b: CategoryMutationInput) =>
       api.post<Omit<AdminCategory, '_count'>>('/admin/categories', b).then((r) => r.data),
     onSuccess: async (category) => {
       await qc.cancelQueries({ queryKey: ['admin', 'categories'], exact: true });
@@ -661,7 +677,7 @@ export function useCategoryMutations() {
     },
   });
   const update = useMutation({
-    mutationFn: ({ id, ...b }: Partial<MenuCategoryInput> & { id: string; isActive?: boolean; sortOrder?: number; position?: number }) =>
+    mutationFn: ({ id, ...b }: Partial<CategoryMutationInput> & { id: string; isActive?: boolean; sortOrder?: number; position?: number }) =>
       api.patch(`/admin/categories/${id}`, b).then((r) => r.data),
     onSuccess: invalidate,
   });

@@ -10,6 +10,7 @@ import { homeForUser, workspaceForPath } from '@/lib/workspaces';
 import { getSocket } from '@/lib/socket';
 import { useNativePushAppBridge } from '@/lib/push';
 import { Toaster } from '@/components/Toaster';
+import { TooltipLayer } from '@/components/TooltipLayer';
 import { AudioUnlockButton } from '@/components/AudioUnlockButton';
 import { UpdateModal } from '@/components/UpdateModal';
 import { PttOverlay } from '@/features/ptt/PttOverlay';
@@ -23,7 +24,10 @@ import { AdminApp } from '@/features/admin/AdminApp';
 import { QrMenuApp } from '@/features/qr/QrMenuApp';
 import { QueueApp } from '@/features/queue/QueueApp';
 import { PlatformApp } from '@/features/platform/PlatformApp';
+import { HallPreviewScreen } from '@/features/admin/hall-preview/HallPreviewScreen';
+import { HALL_PREVIEW_PATH } from '@/features/admin/hall-preview/protocol';
 import { WorkShiftGate } from '@/features/settings/WorkShiftBanner';
+import { setThemeColor } from '@/features/splash/splash';
 
 export function App() {
   const user = useAuth((s) => s.user);
@@ -36,6 +40,8 @@ export function App() {
   const publicPage = /^\/(menu|queue|q)(\/|$)/.test(location.pathname);
   const waiterButtonVisible = useRadioVisibility((s) => s.waiterButtonVisible);
   const onWaiter = location.pathname.startsWith('/waiter');
+  // The floor editor's phone preview frame: only the waiter screen, no app-wide overlays.
+  const hallPreview = location.pathname === HALL_PREVIEW_PATH;
   const showPtt =
     !!user &&
     ['/waiter', '/kitchen', '/bar', '/admin', '/owner', '/warehouse'].some((prefix) =>
@@ -45,7 +51,7 @@ export function App() {
   useLayoutEffect(() => {
     const dark = theme === 'dark' && !publicPage;
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#101010' : '#005BFF');
+    setThemeColor(dark ? '#101010' : '#005BFF');
   }, [theme, publicPage]);
 
   // Обновляем должность и права также в открытой сессии, когда владелец меняет доступ.
@@ -104,6 +110,7 @@ export function App() {
 
         {/* Платформенная панель супер-админа — своя авторизация (вне ролей персонала). */}
         <Route path="/platform/*" element={<PlatformApp />} />
+        <Route path={HALL_PREVIEW_PATH} element={<HallPreviewScreen />} />
 
         <Route
           path="/login"
@@ -168,8 +175,9 @@ export function App() {
         />
       </Routes>
       {showPtt && <PttOverlay waiterMode={onWaiter} buttonHidden={onWaiter && !waiterButtonVisible} />}
-      <Toaster />
-      <UpdateModal />
+      {!hallPreview && <Toaster />}
+      <TooltipLayer />
+      {!hallPreview && <UpdateModal />}
     </>
   );
 }

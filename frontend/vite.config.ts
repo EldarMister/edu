@@ -78,7 +78,9 @@ export default defineConfig({
     } as Plugin,
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['edupos.png', 'sounds/*.mp3', 'sounds/*.wav', 'sounds/*.ogg'],
+      // The Apple icon and the favicon are in the precache with the app (manifest icons are added by the plugin;
+      // the launch animation draws its letters itself and needs no images).
+      includeAssets: ['icons/apple-touch-icon-180.png', 'icons/favicon-32.png', 'icons/notification-badge.png', 'brand/edupos-wordmark-light.svg', 'brand/edupos-wordmark-dark.svg', 'brand/edupos-mark.svg', 'sounds/*.mp3', 'sounds/*.wav', 'sounds/*.ogg'],
       workbox: {
         importScripts: ['push-sw.js'],
         // Hand recognition is opt-in. Never download its large model/WASM at PWA installation.
@@ -104,12 +106,17 @@ export default defineConfig({
         name: 'EDU POS',
         short_name: 'EDU POS',
         description: 'POS-система для кафе/ресторана',
-        theme_color: '#005BFF',
-        background_color: '#F8FAFC',
+        // The launch surface is dark like the launch animation; the app applies its own theme after it.
+        theme_color: '#090A0C',
+        background_color: '#090A0C',
         display: 'standalone',
         start_url: '/',
         icons: [
-          { src: 'edupos.png', sizes: '1254x1254', type: 'image/png', purpose: 'any maskable' },
+          // public/brand/edupos-app-icon.svg: the e at 63% of the height; maskable at 55%, inside the safe circle.
+          { src: 'icons/edupos-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icons/edupos-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icons/edupos-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+          { src: 'icons/edupos-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       devOptions: { enabled: false },
