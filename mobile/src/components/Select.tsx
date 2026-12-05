@@ -1,7 +1,7 @@
 import { ScrollView, View } from '@/components/themed';
 import React, { createContext, useContext, useState } from 'react';
 import { useBottomPanelController } from './BottomPanel';
-import { FlatList, StyleSheet, type ViewStyle } from 'react-native';
+import { FlatList, StyleSheet, type TextStyle, type ViewStyle } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
@@ -28,6 +28,8 @@ type SelectProps<T extends string> = {
   title?: string;
   placeholder?: string;
   style?: ViewStyle;
+  /** The chosen value's text, e.g. the admin order filters' 14 / 560 #1F3156. */
+  textStyle?: TextStyle;
   disabled?: boolean;
   searchable?: boolean;
   createOption?: SelectCreateOption;
@@ -43,17 +45,17 @@ export function Select<T extends string>(props: SelectProps<T>) {
   return useContext(AnchoredSelectContext) ? <PopupSelect {...props} /> : <SheetSelect {...props} />;
 }
 
-function SheetSelect<T extends string>({ value, options, onChange, title, placeholder, style, disabled = false }: SelectProps<T>) {
+function SheetSelect<T extends string>({ value, options, onChange, title, placeholder, style, textStyle, disabled = false }: SelectProps<T>) {
   const panel = useBottomPanelController();
   const selected = options.find((o) => o.value === value);
 
   return (
     <>
       <FastPressable style={[styles.control, style, disabled && { opacity: 0.5 }]} disabled={disabled} accessibilityRole="button" accessibilityLabel={title ?? placeholder} accessibilityState={{ disabled }} onPress={panel.open}>
-        <Text style={[styles.value, !selected && styles.placeholder]} numberOfLines={1} translate={selected?.translate !== false}>
+        <Text style={[styles.value, textStyle, !selected && styles.placeholder]} numberOfLines={1} translate={selected?.translate !== false}>
           {selected?.label ?? placeholder ?? ''}
         </Text>
-        <PwaIcon name="chevronDown" size={16} color={colors.textMuted} />
+        <PwaIcon name="chevronDown" size={16} color={colors.textLight} strokeWidth={2} />
       </FastPressable>
 
       <BottomSheet {...panel.bind} sheet title={title ?? placeholder} maxHeight="70%">
@@ -87,17 +89,17 @@ function SheetSelect<T extends string>({ value, options, onChange, title, placeh
   );
 }
 
-function PopupSelect<T extends string>({ value, options, onChange, title, placeholder = 'Выберите', style, disabled, searchable, createOption }: SelectProps<T>) {
+function PopupSelect<T extends string>({ value, options, onChange, title, placeholder = 'Выберите', style, textStyle, disabled, searchable, createOption }: SelectProps<T>) {
   const selected = options.find((option) => option.value === value);
   const search = !!createOption || (searchable ?? options.length > 12);
   const rowHeight = options.some(({ detail }) => detail) ? 48 : 36;
   return <AnchoredDropdown label={title ?? placeholder} disabled={disabled} buttonStyle={[styles.control, style]}
     width={search ? 260 : 160} height={Math.min(search ? 290 : 256, (search ? 44 : 0) + Math.max(1, options.length + (createOption ? 1 : 0)) * rowHeight + 12)}
     trigger={(open) => <>
-      <Text style={[styles.popupValue, !selected && styles.placeholder]} numberOfLines={1} translate={selected?.translate !== false}>
+      <Text style={[styles.popupValue, textStyle, !selected && styles.placeholder]} numberOfLines={1} translate={selected?.translate !== false}>
         {selected?.label ?? placeholder}
       </Text>
-      <View style={open && styles.flipped}><PwaIcon name="chevronDown" size={14} color={colors.textMuted} /></View>
+      <View style={open && styles.flipped}><PwaIcon name="chevronDown" size={16} color={colors.textLight} strokeWidth={2} /></View>
     </>}>
     {(close) => <SelectOptions value={value} options={options} search={search} createOption={createOption && {
       label: createOption.label, onCreate: (name) => { close(); createOption.onCreate(name); },

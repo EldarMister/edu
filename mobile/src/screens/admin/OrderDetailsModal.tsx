@@ -63,24 +63,39 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
   const date = new Date(order.createdAt);
   const isDelivery = order.source === 'delivery' || order.source === 'pickup';
 
-  const infoRows: { label: string; value: React.ReactNode }[] = [
-    { label: 'Статус', value: <OrderStatusBadges order={order} /> },
-    { label: isDelivery ? 'Оформил' : 'Официант', value: <Text style={styles.infoVal}>{order.waiter?.name ?? (isDelivery ? t('Онлайн-заказ') : 'QR menu')}</Text> },
-    { label: 'Дата', value: <Text style={styles.infoVal}>{`${date.toLocaleDateString('ru-RU')} ${timeHM(order.createdAt)}`}</Text> },
-    { label: 'Сумма', value: <Text style={styles.infoVal}>{money(order.finalAmount)}</Text> },
-    { label: isDelivery ? (order.externalOrderId ? 'Внешний заказ' : 'Тип заказа') : 'Стол', value: <Text style={styles.infoVal}>{isDelivery
-      ? order.externalOrderId ?? t(order.source === 'pickup' ? 'Самовывоз' : 'Доставка')
-      : `${order.table.name || `${t('Стол')} ${order.table.number}`}${hallSuffix(order.table)}`}</Text> },
-    { label: 'Оплата', value: <Text style={styles.infoVal}>{order.paymentMethod ? paymentDisplayLabel(order) : '—'}</Text> },
+  type InfoCell = { label: string; value: React.ReactNode };
+  const text = (value: React.ReactNode) => <Text style={styles.infoVal}>{value}</Text>;
+  // PWA infoRows: pairs of cells, side by side from 640 px (sm:grid-cols-2), stacked below.
+  const infoRows: InfoCell[][] = [
+    [
+      { label: 'Статус', value: <OrderStatusBadges order={order} /> },
+      { label: isDelivery ? 'Оформил' : 'Официант', value: text(order.waiter?.name ?? (isDelivery ? t('Онлайн-заказ') : 'QR menu')) },
+    ],
+    [
+      { label: 'Дата', value: text(`${date.toLocaleDateString('ru-RU')} ${timeHM(order.createdAt)}`) },
+      { label: 'Сумма', value: text(money(order.finalAmount)) },
+    ],
+    [
+      { label: isDelivery ? (order.externalOrderId ? 'Внешний заказ' : 'Тип заказа') : 'Стол', value: text(isDelivery
+        ? order.externalOrderId ?? t(order.source === 'pickup' ? 'Самовывоз' : 'Доставка')
+        : `${order.table.name || `${t('Стол')} ${order.table.number}`}${hallSuffix(order.table)}`) },
+      { label: 'Оплата', value: text(order.paymentMethod ? paymentDisplayLabel(order) : '—') },
+    ],
   ];
   if (order.paymentMethod === 'mixed' && !isSplitPayment(order)) {
-    infoRows.push(...mixedPaymentBreakdown(order.payments)
-      .map(({ method, amount }) => ({ label: paymentMethodLabel(method), value: <Text style={styles.infoVal}>{money(amount)}</Text> })));
+    const breakdown = mixedPaymentBreakdown(order.payments)
+      .map(({ method, amount }) => ({ label: paymentMethodLabel(method), value: text(money(amount)) }));
+    if (breakdown.length) infoRows.push(breakdown.slice(0, 2));
+    if (breakdown.length > 2) infoRows.push(breakdown.slice(2));
   }
   if (isDelivery) {
-    infoRows.push(...[{ label: 'Клиент', value: order.deliveryCustomerName ?? '—' }, { label: 'Телефон', value: order.deliveryCustomerPhone ?? '—' },
-      { label: order.source === 'pickup' ? 'Время самовывоза' : 'Адрес доставки', value: (order.source === 'pickup' ? order.pickupTime : order.deliveryAddress) ?? '—' }]
-      .map((r) => ({ label: r.label, value: <Text style={styles.infoVal}>{r.value}</Text> })));
+    infoRows.push(
+      [
+        { label: 'Клиент', value: text(order.deliveryCustomerName ?? '—') },
+        { label: 'Телефон', value: text(order.deliveryCustomerPhone ?? '—') },
+      ],
+      [{ label: order.source === 'pickup' ? 'Время самовывоза' : 'Адрес доставки', value: text((order.source === 'pickup' ? order.pickupTime : order.deliveryAddress) ?? '—') }],
+    );
   }
   const itemCancellationAllowed = allowItemCancellation && order.paymentStatus !== 'paid' && order.paymentStatus !== 'refunded'
     && !['paid', 'cancelled', 'rejected'].includes(order.status);
@@ -99,10 +114,15 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
         <View>
           <Text style={styles.sectionTitle} translate>Информация</Text>
           <View style={styles.infoBox}>
-            {infoRows.map((r, i) => (
-              <View key={i} style={[styles.infoRow, i < infoRows.length - 1 && styles.rowBorder]}>
-                <Text style={styles.infoLabel} translate>{r.label}</Text>
-                <View style={styles.infoValueWrap}>{r.value}</View>
+            {infoRows.map((pair, i) => (
+              <View key={i} style={[dialog && styles.infoPair, i < infoRows.length - 1 && styles.rowBorder]}>
+                {pair.map((cell, ci) => (
+                  <View key={ci} style={[styles.infoRow, dialog && styles.infoCellHalf,
+                    ci === 1 && (dialog ? styles.infoCellSecond : styles.infoCellStacked)]}>
+                    <Text style={styles.infoLabel} translate>{cell.label}</Text>
+                    <View style={styles.infoValueWrap}>{cell.value}</View>
+                  </View>
+                ))}
               </View>
             ))}
           </View>
@@ -147,8 +167,10 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
                   {item.rejectReason ? <Text style={styles.dishReject}>{t(item.status === 'cancelled' ? 'Причина' : 'Отказ')}: {item.rejectReason}</Text> : null}
                 </View>
                 <View style={styles.dishRight}>
-                  <Text style={styles.dishPrice}>{money(item.finalPrice)}</Text>
-                  <Text style={styles.dishStatus}>{ITEM_STATUS[item.status]}</Text>
+                  {/* PWA: «120 с · Готово» on one line, the cancel cross beside it. */}
+                  <Text style={styles.dishPrice} numberOfLines={1}>
+                    {money(item.finalPrice)}<Text style={styles.dishStatus} translate>{` · ${ITEM_STATUS[item.status]}`}</Text>
+                  </Text>
                   {itemCancellationAllowed && !['rejected', 'cancelled'].includes(item.status) ? <FastPressable accessibilityLabel={`${t('Отменить блюдо')} ${orderItemDisplayName(item)}`} onPress={() => setCancelItem(item)} hitSlop={6} style={styles.cancelItem}><AdminIcon name="x" size={16} color={colors.textLight} strokeWidth={2} /></FastPressable> : null}
                 </View>
               </View>
@@ -160,8 +182,8 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
         <View style={styles.totals}>
           <Total label="Итого" value={money(order.totalAmount)} />
           {Number(order.discountAmount) > 0 ? <Total label="Скидка" value={money(order.discountAmount)} /> : null}
-          {Number(order.deliveryFee) > 0 && <Total label="Доставка" value={money(order.deliveryFee ?? 0)} />}
           {Number(order.serviceChargeAmount) > 0 ? <Total label="Обслуживание" value={money(order.serviceChargeAmount)} /> : null}
+          {Number(order.deliveryFee) > 0 && <Total label="Доставка" value={money(order.deliveryFee ?? 0)} />}
           {Number(order.roundingAmount) > 0 ? <Total label="Округление" value={`−${money(order.roundingAmount ?? 0)}`} /> : null}
           {order.taxes?.map((tax) => <Total key={tax.id} label={`${t('В т. ч.')} ${tax.name} (${taxRateLabel(tax.rate)})`} value={money(tax.amount)} />)}
           <Total label={order.status === 'paid' ? 'Оплачено' : 'К оплате'} value={money(order.finalAmount)} strong />
@@ -256,9 +278,13 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary, marginBottom: spacing.sm },
   infoBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, overflow: 'hidden' },
   infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: 12 },
+  infoPair: { flexDirection: 'row' },
+  infoCellHalf: { flex: 1, minWidth: 0 },
+  infoCellSecond: { borderLeftWidth: 1, borderLeftColor: colors.border },
+  infoCellStacked: { borderTopWidth: 1, borderTopColor: colors.border },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: colors.border },
   infoLabel: { fontSize: fontSize.sm, color: colors.textMuted },
-  infoValueWrap: { alignItems: 'flex-end' },
+  infoValueWrap: { flexShrink: 1, alignItems: 'flex-end' },
   infoVal: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary, textAlign: 'right' },
   cancelItem: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
 
@@ -275,9 +301,10 @@ const styles = StyleSheet.create({
   dishName: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
   dishComment: { marginTop: 2, fontSize: fontSize.xs, color: colors.warning },
   dishReject: { marginTop: 2, fontSize: fontSize.xs, color: colors.danger },
-  dishRight: { alignItems: 'flex-end', flexShrink: 0 },
-  dishPrice: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
-  dishStatus: { marginTop: 2, fontSize: 11, color: colors.textMuted },
+  dishRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 0 },
+  dishPrice: { fontSize: fontSize.sm, lineHeight: 20, fontWeight: '600', color: colors.textPrimary },
+  // ml-1.5 text-xs font-medium text-text-muted.
+  dishStatus: { fontSize: fontSize.xs, fontWeight: '500', color: colors.textMuted },
 
   totals: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md, gap: 6 },
   totalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

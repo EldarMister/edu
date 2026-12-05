@@ -838,6 +838,7 @@ function CancelReadyItemSheet({
       onClose={onClose}
       dismissible={!submitting}
       title="Действие с блюдом"
+      panelStyle={{ maxWidth: 448 }}
       footer={
         <View style={styles.cancelReadyFooter}>
           <Button title="Отменить блюдо" variant="danger" fontWeight="600" disabled={!item} loading={submitting} onPress={onConfirm} />
@@ -1174,7 +1175,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   rejectedInfoText: { fontSize: fontSize.sm, color: colors.danger },
-  cancelReadyFooter: { gap: spacing.sm, paddingBottom: spacing.sm },
+  cancelReadyFooter: { gap: spacing.sm },
   cancelReadyDish: {
     borderRadius: radius.md,
     borderWidth: 1,
@@ -1184,10 +1185,11 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     marginBottom: spacing.md,
   },
-  cancelReadyName: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
+  // PWA OrderPanel «Действие с блюдом»: name font-medium, «Причина отмены» mb-2 font-medium, rows px-3 py-2.5.
+  cancelReadyName: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   cancelReadyMeta: { marginTop: 4, fontSize: fontSize.sm, color: colors.textMuted },
-  cancelReadyLabel: { marginBottom: 6, fontSize: fontSize.sm, fontWeight: '600', color: colors.textSecondary },
-  cancelReasonList: { gap: spacing.sm, marginBottom: spacing.md },
+  cancelReadyLabel: { marginBottom: spacing.sm, fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
+  cancelReasonList: { gap: spacing.sm },
   cancelReasonRow: {
     minHeight: 44,
     flexDirection: 'row',
@@ -1197,7 +1199,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 12,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: 10,
   },
   cancelReasonRowActive: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
   cancelRadio: {
@@ -1213,16 +1215,18 @@ const styles = StyleSheet.create({
   cancelRadioDot: { width: 9, height: 9, borderRadius: 4.5, backgroundColor: colors.primary },
   cancelReasonText: { fontSize: fontSize.base, color: colors.textSecondary },
   cancelReasonTextActive: { color: colors.textPrimary },
+  // .input mt-2: h-11 px-3.5 rounded-xl border bg-white text-[15px].
   cancelReadyInput: {
-    minHeight: 44,
+    height: 44,
+    marginTop: spacing.sm,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    backgroundColor: colors.white,
+    paddingHorizontal: 14,
+    paddingVertical: 0,
     fontSize: fontSize.base,
     color: colors.textPrimary,
-    textAlignVertical: 'top',
   },
   partialList: { paddingHorizontal: spacing.sm, paddingTop: spacing.md, paddingBottom: spacing.lg, gap: spacing.sm },
   partialTitle: { flexShrink: 1, fontSize: 18, fontWeight: '600', color: colors.textPrimary },
