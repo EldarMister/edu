@@ -1,5 +1,5 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type StockMovement } from '@prisma/client';
 import { getCafeId } from '../tenant/tenant-context';
 import { getWarehouseBalance, setWarehouseBalance, WarehouseLocation } from './warehouse-location';
 
@@ -14,7 +14,26 @@ type ValuationInput = {
   value?: Prisma.Decimal;
   valuation?: 'preserve' | 'average' | 'value';
   carriedAverage?: Prisma.Decimal;
+  directTransferReceipt?: Pick<StockMovement, 'beforeStock' | 'afterStock' | 'change' | 'costAtMoment' | 'costKnown'
+    | 'valuationAdjustment' | 'beforeValuationKnown' | 'valuationKnown' | 'recipeSnapshot'>;
 };
+
+export function transferOpeningAverage(receipt: Pick<StockMovement, 'recipeSnapshot'>) {
+  const hint = (receipt.recipeSnapshot as Prisma.JsonObject | null)?.transferOpeningAverage;
+  return typeof hint === 'string' && /^\d+(?:\.\d+)?$/.test(hint) ? new Prisma.Decimal(hint) : null;
+}
+
+// The journal rounds value adjustments to eight places. Accept an opening
+// price only when unique at that precision or confirmed by a stored witness.
+export function confirmedOpeningAverage(value: Prisma.Decimal, quantity: Prisma.Decimal, hint: Prisma.Decimal | null) {
+  const tolerance = new Prisma.Decimal('0.000000005');
+  const [first, last] = [value.sub(tolerance).div(quantity), value.add(tolerance).div(quantity)]
+    .sort((a, b) => a.comparedTo(b));
+  const low = first.toDecimalPlaces(8, Prisma.Decimal.ROUND_CEIL);
+  const high = last.toDecimalPlaces(8, Prisma.Decimal.ROUND_FLOOR);
+  const price = hint && hint.gte(low) && hint.lte(high) ? hint : low.eq(high) ? low : null;
+  return price?.gte(0) ? price : null;
+}
 
 export function calculateStockValuation(before: Balance, input: ValuationInput) {
   const change = input.change.toDecimalPlaces(3);
@@ -23,8 +42,16 @@ export function calculateStockValuation(before: Balance, input: ValuationInput) 
   const cost = (input.cost ?? before.avgCost).toDecimalPlaces(8);
   const costKnown = input.costKnown ?? (change.lte(0) && before.valuationKnown && before.stock.gte(change.abs()));
   if (!cost.isFinite() || cost.lt(0)) throw new ConflictException('Себестоимость должна быть неотрицательной');
+  const receipt = input.directTransferReceipt;
+  let restored: Prisma.Decimal | null = null;
+  if (receipt?.beforeValuationKnown && !receipt.costKnown && stock.gt(0) && stock.eq(receipt.beforeStock)
+      && change.neg().eq(receipt.change) && before.stock.eq(receipt.afterStock) && before.valuationKnown === receipt.valuationKnown) {
+    const value = before.stock.mul(before.avgCost).sub(receipt.change.mul(receipt.costAtMoment)).sub(receipt.valuationAdjustment);
+    restored = confirmedOpeningAverage(value, stock, transferOpeningAverage(receipt));
+  }
   let avgCost = before.avgCost;
-  if (input.valuation === 'average' && change.gt(0)) {
+  if (restored !== null) avgCost = restored;
+  else if (input.valuation === 'average' && change.gt(0)) {
     const positive = Prisma.Decimal.max(before.stock, 0);
     avgCost = positive.mul(before.avgCost).add(input.value ?? change.mul(cost)).div(positive.add(change));
   } else if (input.valuation === 'value' && stock.gt(0)) {
@@ -39,6 +66,7 @@ export function calculateStockValuation(before: Balance, input: ValuationInput) 
   let valuationKnown = before.valuationKnown;
   if (change.gt(0)) valuationKnown = (before.stock.lte(0) || before.valuationKnown) && costKnown;
   else if (input.valuation === 'value') valuationKnown = before.valuationKnown && costKnown;
+  if (restored !== null) valuationKnown = true;
   if (stock.lte(0)) valuationKnown = false;
   const valuationAdjustment = stock.mul(avgCost).sub(before.stock.mul(before.avgCost)).sub(change.mul(cost)).toDecimalPlaces(8);
   return { stock, avgCost, valuationKnown, change, cost, costKnown, valuationAdjustment };
@@ -73,6 +101,8 @@ export async function postStockMovement(tx: Prisma.TransactionClient, input: Val
     warehouseId: input.warehouse?.id ?? null,
     warehouseKey: input.warehouse?.isDefault ? 'default' : input.warehouse?.id ?? 'default',
     beforeStock: before.stock, change, afterStock: stock, costAtMoment: cost, valuationAdjustment,
+    ...(input.movement.type === 'transfer' && change.gt(0) && !costKnown && before.valuationKnown
+      ? { recipeSnapshot: { transferOpeningAverage: before.avgCost.toFixed() } } : {}),
     receiptValue: input.movement.sourceType === 'purchase' && input.movement.type === 'purchase' ? input.value : undefined,
     costKnown, beforeValuationKnown: before.valuationKnown, valuationKnown,
   } });

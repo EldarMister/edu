@@ -162,3 +162,62 @@ test('PostgreSQL: backdated receipt reprices two warehouse transfers, writeoff, 
     await db.$disconnect();
   }
 });
+
+test('PostgreSQL: reversing an unpriced transfer restores only the proven opening valuation', { skip: !url }, async () => {
+  const db = new PrismaClient({ datasourceUrl: url });
+  db.$use(tenantPrismaMiddleware);
+  const cafe = await db.cafe.create({ data: { name: 'Direct transfer reversal ' + randomUUID() } });
+  try {
+    await runWithTenant({ cafeId: cafe.id }, async () => {
+      const actor = await db.user.create({ data: { name: 'Owner', role: 'OWNER', phone: randomUUID(), passwordHash: 'unused' } });
+      const ingredients = new IngredientsService(db);
+      const docs = new WarehouseDocumentsService(db);
+      const purchases = new PurchasesService(db);
+      const locations = new WarehouseLocationsService(db, { emitBroadcast() {} });
+      const [source] = (await locations.list(cafe.id)).locations;
+      const destination = await locations.save(cafe.id, 'Destination');
+      const receive = (id, quantity, price, effectiveAt) => purchases.create({ complete: true, warehouseId: destination.id,
+        effectiveAt, items: [{ ingredientId: id, quantity, unit: 'pcs', purchasePrice: price }] }, actor);
+      const move = (id) => docs.create(actor, { kind: 'transfer', warehouseId: source.id, destinationWarehouseId: destination.id,
+        finalize: 'post', items: [{ ingredientId: id, quantity: 1 }] });
+      const read = async (id) => {
+        const row = (await ingredients.findAll({ warehouseId: destination.id })).find((item) => item.id === id);
+        return [row.stock, row.avgCost, row.stockValue];
+      };
+
+      const raw = await ingredients.create({ name: 'Opening', unit: 'pcs', stock: 3 });
+      await receive(raw.id, 10, 100);
+      const historyGap = new Date().toISOString();
+      const transfer = await move(raw.id);
+      assert.deepEqual(await read(raw.id), [11, null, null]);
+      // A pre-upgrade receipt has its rounding adjustment but no explicit opening price.
+      await db.stockMovement.updateMany({ where: { sourceId: transfer.id, warehouseId: destination.id }, data: { recipeSnapshot: Prisma.DbNull } });
+      await docs.reverse(actor, transfer.id, 'Exact reversal', transfer.revision);
+      assert.deepEqual(await read(raw.id), [10, 100, 1000]);
+      const cancellation = await db.stockMovement.findFirstOrThrow({ where: { sourceId: transfer.id, warehouseId: destination.id, type: 'cancel' } });
+      assert.deepEqual([cancellation.costKnown, cancellation.valuationKnown], [false, true]);
+      await receive(raw.id, 2, 220, historyGap);
+      assert.deepEqual(await read(raw.id), [12, 120, 1440]);
+
+      const firstUnknown = await move(raw.id);
+      await move(raw.id);
+      await docs.reverse(actor, firstUnknown.id, 'Another unpriced lot remains', firstUnknown.revision);
+      assert.deepEqual(await read(raw.id), [13, null, null]);
+
+      const fractional = await ingredients.create({ name: 'Fraction', unit: 'pcs', stock: 1 });
+      await receive(fractional.id, 0.125, 8);
+      const fractionMove = await move(fractional.id);
+      await docs.reverse(actor, fractionMove.id, 'Fractional opening', fractionMove.revision);
+      assert.deepEqual(await read(fractional.id), [0.125, 8, 1]);
+    });
+  } finally {
+    await db.auditLog.deleteMany({ where: { cafeId: cafe.id } });
+    await db.user.deleteMany({ where: { cafeId: cafe.id } });
+    await db.warehouseDocument.deleteMany({ where: { cafeId: cafe.id } });
+    await db.stockMovement.deleteMany({ where: { cafeId: cafe.id } });
+    await db.purchase.deleteMany({ where: { cafeId: cafe.id } });
+    await db.ingredient.deleteMany({ where: { cafeId: cafe.id } });
+    await db.cafe.delete({ where: { id: cafe.id } });
+    await db.$disconnect();
+  }
+});
