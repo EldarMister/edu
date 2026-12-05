@@ -3,6 +3,7 @@ import { useDialogEscape } from '@/components/useDialogEscape';
 import { IconX } from '@/features/admin/components/icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CartSetComponent, Category, Dish, DishVariant } from '@/types';
+import { cartUnitAmounts } from './cart';
 import { dishUnitPrice, minDishUnitPrice, money, variantNamesLine } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { VariantPickerSheet } from './VariantPickerSheet';
@@ -24,19 +25,6 @@ export function defaultSetComponents(set: Dish): CartSetComponent[] {
     replaceable: c.replaceable,
     action: 'default' as const,
   }));
-}
-
-/** Вычисляет итоговую цену сета с учётом изменений состава. */
-function calcSetPrice(basePrice: string, components: CartSetComponent[]): number {
-  let delta = 0;
-  for (const c of components) {
-    if (c.action === 'removed') {
-      delta -= Number(c.originalPrice) * c.quantity;
-    } else if (c.action === 'replaced' && c.finalPrice !== undefined) {
-      delta += (Number(c.finalPrice) - Number(c.originalPrice)) * c.quantity;
-    }
-  }
-  return Math.max(0, Number(basePrice) + delta);
 }
 
 /**
@@ -170,7 +158,7 @@ export function SetPickerSheet({
                   <span className="block text-xs text-text-muted">{count} блюд</span>
                 </span>
                 <span className="ml-auto shrink-0 text-[15px] font-semibold text-text-primary">
-                  {money(s.price)}
+                  {money(cartUnitAmounts({ dish: s }).final)}
                 </span>
               </button>
               <button
@@ -245,8 +233,8 @@ export function SetConfigSheet({
   }, [set?.id, open]);
 
   const currentPrice = useMemo(
-    () => (set ? calcSetPrice(set.price, components) : 0),
-    [set?.price, components],
+    () => (set ? cartUnitAmounts({ dish: set, set: { components } }).final : 0),
+    [set, components],
   );
 
   function patch(componentId: string, p: Partial<CartSetComponent>) {

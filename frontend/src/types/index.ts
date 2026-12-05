@@ -423,7 +423,8 @@ export interface CartSetComponent {
 }
 
 export interface CartLine {
-  recordedPrice?: { quantity: number; baseUnit: number; finalAmount: number; configuration: string };
+  repeatUnavailable?: boolean;
+  recordedPrice?: { quantity: number; baseUnit: number; finalAmount: number; discountAmount?: number; configuration: string };
   modifierSelections?: MenuModifierSelection[];
   excludedIngredientIds?: string[];
   excludedIngredientNames?: string[];

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { CartLine } from '@/types';
 import { useT } from '@/lib/i18n';
 import { NumberTicker } from '@/components/NumberTicker';
-import { cartLineAmounts, cartLineKey, cartLineName, cartSetChanged } from './cart';
+import { canIncreaseCartLine, cartLineAmounts, cartLineKey, cartLineName, cartSetChanged } from './cart';
 
 /**
  * Компактный список блюд корзины: название · «−» кол-во «+» · цена,
@@ -59,6 +59,7 @@ export function CartLinesList({
                   )}
                 </button>
                 {(l.dish.hasModifiers || l.dish.allowIngredientExclusions || !!l.modifierSelections?.length || !!l.excludedIngredientIds?.length) && <button type="button" className="mt-1 text-xs text-primary" disabled={l.editAllowed === false || l.cancelAllowed === false} onClick={() => setModifierLine(l)}>Добавки и состав</button>}
+                {l.repeatUnavailable && <p className="text-xs text-text-muted">{t('Для новых порций выберите доступные добавки и состав.')}</p>}
                 {l.modifierSelections?.map((option) => <p key={option.optionId} className="text-sm text-text-secondary">
                   {option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : `+ ${option.name} ×${option.quantity}`}
                 </p>)}
@@ -79,7 +80,7 @@ export function CartLinesList({
               <div className="ml-auto flex shrink-0 items-center gap-2.5">
                 <RoundBtn disabled={l.editAllowed === false || l.cancelAllowed === false} variant="dec" onClick={() => dec(key)} label={t('Уменьшить количество')} />
                 <span className="w-5 text-center text-[15px] font-medium text-text-primary">{l.quantity}</span>
-                <RoundBtn disabled={l.editAllowed === false} variant="inc" onClick={() => inc(key)} label={t('Увеличить количество')} />
+                <RoundBtn disabled={!canIncreaseCartLine(l)} variant="inc" onClick={() => inc(key)} label={t('Увеличить количество')} />
               </div>
               <NumberTicker
                 value={amount}

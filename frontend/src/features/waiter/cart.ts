@@ -16,6 +16,8 @@ export type CartModifiers = Pick<CartLine, 'modifierSelections' | 'excludedIngre
 type CartTarget = { kind: 'table'; tableId: string } | { kind: 'delivery'; orderId?: string };
 
 interface CartState {
+  editingOrderId: string | null;
+  endEditing: () => void;
   target: CartTarget | null;
   orderSourceId: string | null;
   setOrderSource: (id: string | null) => void;
@@ -32,7 +34,7 @@ interface CartState {
   add: (dish: Dish, variant?: DishVariant, weightGrams?: number, modifiers?: CartModifiers) => void;
   /** Добавляет сет отдельной линией (сеты не сливаются — у каждого свой состав). */
   addSet: (dish: Dish, components: CartSetComponent[], modifiers?: CartModifiers) => void;
-  replaceLines: (lines: CartLine[], comment: string, orderSourceId?: string | null) => void;
+  replaceLines: (lines: CartLine[], comment: string, orderSourceId?: string | null, editingOrderId?: string) => void;
   inc: (lineKey: string) => void;
   dec: (lineKey: string) => void;
   remove: (lineKey: string) => void;
@@ -81,30 +83,43 @@ export function cartSetChanged(line: CartLine) {
   return !!line.set?.components.some((c) => c.action !== 'default');
 }
 
-export function cartLineBasePrice(line: CartLine) {
+export function cartUnitAmounts(line: Pick<CartLine, 'dish' | 'variant' | 'weightGrams' | 'modifierSelections' | 'set'>) {
   const extra = (line.modifierSelections ?? []).reduce((sum, option) => sum + Number(option.price) * option.quantity, 0);
-  if (line.dish.isWeighted && line.weightGrams) {
-    return Number(line.dish.price) * line.weightGrams / (line.dish.weightedPriceBase ?? 100) + extra;
+  const base = line.dish.isWeighted && line.weightGrams
+    ? Number(line.dish.price) * line.weightGrams / (line.dish.weightedPriceBase ?? 100) : Number(line.variant?.price ?? line.dish.price);
+  const total = base + extra;
+  const final = dishUnitPrice(String(total), line.dish.discountType, line.dish.discountValue);
+  if (!line.set) return { total, final };
+  let delta = 0;
+  for (const part of line.set.components) {
+    if (part.action === 'removed') delta -= Number(part.originalPrice) * part.quantity;
+    else if (part.action === 'replaced' && part.finalPrice != null) delta += (Number(part.finalPrice) - Number(part.originalPrice)) * part.quantity;
   }
-  return Number(line.variant?.price ?? line.dish.price) + extra;
+  const adjusted = (price: number) => Math.max(0, Math.round((price + delta) * 100) / 100);
+  return { total: adjusted(total), final: adjusted(final) };
 }
 
-export function cartLineUnitPrice(line: CartLine) {
-  return dishUnitPrice(String(cartLineBasePrice(line)), line.dish.discountType, line.dish.discountValue);
+export function canIncreaseCartLine(line: CartLine) {
+  return line.editAllowed !== false && (!line.repeatUnavailable || line.quantity < (line.recordedPrice?.quantity ?? 0));
 }
+
+const roundMoney = (amount: number) => Math.round(amount * 100) / 100;
 
 export function cartLineAmounts(line: CartLine) {
-  const currentBase = cartLineBasePrice(line);
-  const currentFinal = cartLineUnitPrice(line);
+  const unit = cartUnitAmounts(line);
   const saved = line.recordedPrice;
-  if (!saved || saved.configuration !== cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line)) {
-    return { total: currentBase * line.quantity, final: currentFinal * line.quantity };
-  }
-  const kept = Math.min(line.quantity, saved.quantity);
-  const extra = line.quantity - kept;
+  const same = saved?.configuration === cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line);
+  const kept = saved && same ? Math.min(line.quantity, saved.quantity) : 0;
+  const added = line.quantity - kept;
+  const addedTotal = unit.total * added;
+  const addedFinal = roundMoney(unit.final * added);
+  const addedDiscount = Math.max(0, roundMoney(roundMoney(addedTotal) - addedFinal));
+  if (!saved || !kept) return { total: addedTotal, discount: addedDiscount, final: addedFinal };
+  const keptDiscount = saved.discountAmount ?? roundMoney(saved.baseUnit * saved.quantity - saved.finalAmount);
   return {
-    total: kept * saved.baseUnit + extra * currentBase,
-    final: Math.round(saved.finalAmount * kept / saved.quantity * 100) / 100 + extra * currentFinal,
+    total: kept * saved.baseUnit + addedTotal,
+    discount: roundMoney(keptDiscount * kept / saved.quantity) + addedDiscount,
+    final: roundMoney(saved.finalAmount * kept / saved.quantity) + addedFinal,
   };
 }
 
@@ -121,6 +136,8 @@ function mutate(s: CartState, fn: (cart: CartDraft) => CartDraft): Partial<CartS
 
 export const useCart = create<CartState>((set, get) => ({
   target: null,
+  editingOrderId: null,
+  endEditing: () => set({ editingOrderId: null }),
   ...EMPTY,
   carts: {},
   setOrderSource: (orderSourceId) => set((state) => mutate(state, (draft) =>
@@ -193,15 +210,16 @@ export const useCart = create<CartState>((set, get) => ({
 
   // Загружает позиции существующего заказа в корзину активного стола (режим редактирования).
   // Если у заказа уже есть комментарий — поле сразу открыто.
-  replaceLines: (lines, comment, orderSourceId) =>
-    set((s) => mutate(s, (draft) => ({ lines, comment, commentOpen: comment.trim().length > 0,
-      orderSourceId: orderSourceId === undefined ? draft.orderSourceId : orderSourceId }))),
+  replaceLines: (lines, comment, orderSourceId, editingOrderId) =>
+    set((s) => s.target ? { ...mutate(s, (draft) => ({ lines, comment, commentOpen: comment.trim().length > 0,
+      orderSourceId: orderSourceId === undefined ? draft.orderSourceId : orderSourceId })),
+      editingOrderId: editingOrderId ?? s.editingOrderId } : s),
 
   inc: (lineKey) =>
     set((s) =>
       mutate(s, (c) => ({
         ...c,
-        lines: c.lines.map((l) => (cartLineKey(l) === lineKey && l.editAllowed !== false ? { ...l, quantity: l.quantity + 1 } : l)),
+        lines: c.lines.map((l) => (cartLineKey(l) === lineKey && canIncreaseCartLine(l) ? { ...l, quantity: l.quantity + 1 } : l)),
       })),
     ),
 
@@ -218,7 +236,7 @@ export const useCart = create<CartState>((set, get) => ({
   remove: (lineKey) =>
     set((s) => mutate(s, (c) => ({ ...c, lines: c.lines.filter((l) => cartLineKey(l) !== lineKey || l.editAllowed === false || l.cancelAllowed === false) }))),
 
-  setLineModifiers: (lineKey, modifiers) => set((s) => mutate(s, (c) => ({ ...c, lines: c.lines.map((line) => cartLineKey(line) === lineKey && line.editAllowed !== false && line.cancelAllowed !== false ? { ...line, ...modifiers, lineId: line.lineId ?? `configured-${Date.now()}-${Math.random().toString(36).slice(2)}` } : line) }))),
+  setLineModifiers: (lineKey, modifiers) => set((s) => mutate(s, (c) => ({ ...c, lines: c.lines.map((line) => cartLineKey(line) === lineKey && line.editAllowed !== false && line.cancelAllowed !== false ? { ...line, ...modifiers, repeatUnavailable: false, lineId: line.lineId ?? `configured-${Date.now()}-${Math.random().toString(36).slice(2)}` } : line) }))),
 
   setLineComment: (lineKey, comment) =>
     set((s) =>
@@ -261,11 +279,11 @@ export function cartTotals(lines: CartLine[], roundTotal = false) {
   for (const l of lines) {
     const amounts = cartLineAmounts(l);
     total += amounts.total;
-    discount += amounts.total - amounts.final;
-    roundedLineSum += Math.round(amounts.final * 100) / 100;
+    discount += amounts.discount;
+    roundedLineSum += amounts.final;
     count += l.quantity;
   }
-  const beforeRounding = roundTotal ? roundedLineSum : total - discount;
+  const beforeRounding = roundMoney(roundedLineSum);
   const final = roundTotal ? roundOrderAmount(beforeRounding) : beforeRounding;
-  return { total, discount, final, count, roundingAmount: Math.round((beforeRounding - final) * 100) / 100 };
+  return { total: roundMoney(total), discount: roundMoney(discount), final, count, roundingAmount: roundMoney(beforeRounding - final) };
 }

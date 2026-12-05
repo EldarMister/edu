@@ -154,6 +154,63 @@ test('PostgreSQL: order sources keep catalog, terminal prices, payments, refunds
         assert.equal(Number(split.newOrder.finalAmount), 75);
       });
 
+      await t.test('reopening a variant with a repriced modifier preserves the first serving and prices only the addition', async () => {
+        const dish = await db.dish.create({ data: { categoryId: category.id, name: 'EDU QA · Дополнительная порция', price: 100,
+          discountType: 'percent', discountValue: 10 } });
+        const variant = await db.dishVariant.create({ data: { dishId: dish.id, name: 'Большая', price: 155 } });
+        const rule = await db.dishVariantSourcePrice.create({ data: { cafeId: cafe.id, variantId: variant.id, sourceId, price: 180 } });
+        const group = await db.menuModifierGroup.create({ data: { dishId: dish.id, name: 'Добавки' } });
+        const option = await db.menuModifierOption.create({ data: { groupId: group.id, name: 'Соус', price: 20 } });
+        const item = { dishId: dish.id, variantId: variant.id, quantity: 1, modifierSelections: [{ optionId: option.id, quantity: 1 }] };
+        const order = await newOrder([item]);
+        assert.deepEqual([Number(order.totalAmount), Number(order.discountAmount), Number(order.finalAmount)], [200, 20, 180]);
+        await db.dishVariantSourcePrice.update({ where: { id: rule.id }, data: { price: 200 } });
+        await db.menuModifierOption.update({ where: { id: option.id }, data: { price: 40 } });
+        const before = await orders.findByIdForActor(order.id, owner);
+        assert.equal(Number(before.finalAmount), 180);
+        await orders.editOrder(order.id, owner, [{ ...item, id: before.items[0].id, quantity: 2 }]);
+        const after = await orders.findByIdForActor(order.id, owner);
+        assert.deepEqual(after.items.map((row) => [Number(row.priceSnapshot), Number(row.discountAmount), Number(row.finalPrice),
+          Number(row.modifierSelections[0].price)]).sort((a, b) => a[0] - b[0]), [[200, 20, 180, 20], [240, 24, 216, 40]]);
+        assert.deepEqual([Number(after.totalAmount), Number(after.discountAmount), Number(after.finalAmount)], [440, 44, 396]);
+      });
+
+      await t.test('fractional source discounts reconcile each posted variant with its payable amount', async () => {
+        const dish = await db.dish.create({ data: { categoryId: category.id, name: 'EDU QA · Округление порций', price: 100,
+          discountType: 'percent', discountValue: 10, variants: { create: ['A', 'B'].map(name => ({ name, price: 150 })) } }, include: { variants: true } });
+        const group = await db.menuModifierGroup.create({ data: { dishId: dish.id, name: 'Добавки' } });
+        const option = await db.menuModifierOption.create({ data: { groupId: group.id, name: 'Соус', price: 20 } });
+        await db.dishVariantSourcePrice.createMany({ data: dish.variants.map(variant => ({ cafeId: cafe.id, variantId: variant.id, sourceId, price: 175.55 })) });
+        const items = dish.variants.map(v => ({ dishId: dish.id, variantId: v.id, quantity: 1, modifierSelections: [{ optionId: option.id, quantity: 1 }] }));
+        const created = await newOrder(items);
+        const saved = await orders.findByIdForActor(created.id, owner);
+        assert.deepEqual([Number(saved.totalAmount), Number(saved.discountAmount), Number(saved.finalAmount)], [391.1, 39.1, 352]);
+        assert.deepEqual(saved.items.map(row => [Number(row.priceSnapshot), Number(row.discountAmount), Number(row.finalPrice)]), [[195.55, 19.55, 176], [195.55, 19.55, 176]]);
+        const doubled = await newOrder([{ ...items[0], quantity: 2 }]);
+        assert.deepEqual([Number(doubled.totalAmount), Number(doubled.discountAmount), Number(doubled.finalAmount)], [391.1, 39.11, 351.99]);
+      });
+
+      await t.test('a changed set reports its effective discount on the source price with its replacement variant', async () => {
+        const original = await db.dish.create({ data: { categoryId: category.id, name: 'EDU QA · Исходный компонент', price: 20 } });
+        const replacement = await db.dish.create({ data: { categoryId: category.id, name: 'EDU QA · Замена', price: 30 } });
+        const variant = await db.dishVariant.create({ data: { dishId: replacement.id, name: 'Большая', price: 50 } });
+        const set = await db.dish.create({ data: { categoryId: category.id, isSet: true, name: 'EDU QA · Заказной сет', price: 200,
+          discountType: 'percent', discountValue: 10, setComponents: { create: [{ dishId: original.id, quantity: 2 }] } } });
+        await db.dishSourceRule.createMany({ data: [{ cafeId: cafe.id, sourceId, dishId: set.id, price: 250 },
+          { cafeId: cafe.id, sourceId, dishId: original.id, price: 30 }] });
+        await db.dishVariantSourcePrice.create({ data: { cafeId: cafe.id, sourceId, variantId: variant.id, price: 60 } });
+        const group = await db.menuModifierGroup.create({ data: { dishId: set.id, name: 'Добавки' } });
+        const option = await db.menuModifierOption.create({ data: { groupId: group.id, name: 'Соус', price: 20 } });
+        const input = { dishId: set.id, quantity: 1, modifierSelections: [{ optionId: option.id, quantity: 1 }],
+          setComponents: [{ originalDishId: original.id, finalDishId: replacement.id, finalVariantId: variant.id, action: 'replaced' }] };
+        const order = await newOrder([input]);
+        const reopened = await orders.findByIdForActor(order.id, owner);
+        assert.deepEqual([Number(reopened.totalAmount), Number(reopened.discountAmount), Number(reopened.finalAmount)], [330, 27, 303]);
+        const component = await db.orderItemSetComponent.findUniqueOrThrow({ where: { id: reopened.items[0].setComponents[0].id } });
+        assert.equal(Number(component.priceDelta), 60);
+        assert.equal(Number(reopened.items[0].discountAmount), 27);
+      });
+
       await t.test('visibility, archived sources, a delivery order and tenant isolation', async () => {
         await sources.update(sourceId, { name: record.name, visibleOnPos: true }, owner);
         await db.dish.update({ where: { id: base.id }, data: { discountType: 'percent', discountValue: 10 } });

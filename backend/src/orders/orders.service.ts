@@ -3095,8 +3095,9 @@ export class OrdersService {
       const pricing = unitPricing(new Prisma.Decimal(basePrice).add(selected.price), dish.discountType, dish.discountValue);
       // Для сета корректируем цену на дельту состава (не уходим в минус).
       const unit = dish.isSet ? Math.max(0, round2(pricing.unit + setDelta)) : pricing.unit;
-      const unitDiscount = dish.isSet ? 0 : pricing.unitDiscount;
       const unitFinal = dish.isSet ? Math.max(0, round2(pricing.unitFinal + setDelta)) : pricing.unitFinal;
+      const finalPrice = round2(unitFinal * i.quantity);
+      const lineDiscount = Math.max(0, round2(round2(unit * i.quantity) - finalPrice));
       return {
         dishId: dish.id,
         dishVariantId: variant?.id,
@@ -3109,8 +3110,8 @@ export class OrdersService {
         dishVoiceSnapshot: dish.voiceName ?? null,
         priceSnapshot: new Prisma.Decimal(unit),
         quantity: i.quantity,
-        discountAmount: new Prisma.Decimal(round2(unitDiscount * i.quantity)),
-        finalPrice: new Prisma.Decimal(round2(unitFinal * i.quantity)),
+        discountAmount: new Prisma.Decimal(lineDiscount),
+        finalPrice: new Prisma.Decimal(finalPrice),
         status: initialStatus,
         prepStation,
         comment: i.comment,
