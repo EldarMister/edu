@@ -12,7 +12,7 @@ import { displayOrderNumber, money, timeHM } from '@/utils/format';
 import type { Order } from '@/types';
 import { usePendingRefunds, useRefundHistory, type OrderRefund } from './api';
 import { OrderRefundForm, ReviewOrderRefund } from './RefundDialogs';
-import { canRefundOrder } from './refundRules';
+import { canRefundOrder, isWaiterRefundDay } from './refundRules';
 
 const statusLabels = {
   pending: 'Ожидает подтверждения',
@@ -55,7 +55,7 @@ export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 
       {pending && mode === 'manage' ? (
         <Button title="Рассмотреть заявку" size="md" onPress={() => setReview(pending)} />
       ) : null}
-      {history.isSuccess && !pending && canRefundOrder(order) ? (
+      {history.isSuccess && !pending && canRefundOrder(order) && (mode === 'manage' || isWaiterRefundDay(order)) ? (
         <Button title={mode === 'request' ? 'Оформить заявку на возврат' : 'Оформить возврат'} size="md" variant="secondary" onPress={() => setFormOpen(true)} />
       ) : null}
       {formOpen ? <OrderRefundForm order={order} mode={mode} onClose={() => setFormOpen(false)} /> : null}

@@ -14,7 +14,8 @@ export interface StatusMeta {
 // Зеркало frontend/src/lib/status.ts (цвета статусов по ТЗ §4.2).
 export const TABLE_STATUS: Record<TableStatus, StatusMeta> = {
   free: { label: 'Свободен', bg: colors.successSoft, fg: colors.success, dot: colors.success },
-  occupied: { label: 'Занят', bg: colors.warningSoft, fg: colors.warning, dot: colors.warning },
+  // Red since 6.12.2026 (the owner's request), as in the PWA.
+  occupied: { label: 'Занят', bg: colors.dangerSoft, fg: colors.danger, dot: colors.danger },
   sent_to_kitchen: { label: 'На кухне', bg: colors.orange100, fg: colors.orange600, dot: colors.orange500 },
   accepted: { label: 'Готовится', bg: colors.orange100, fg: colors.orange600, dot: colors.orange500 },
   cooking: { label: 'Готовится', bg: colors.orange100, fg: colors.orange600, dot: colors.orange500 },
@@ -23,6 +24,16 @@ export const TABLE_STATUS: Record<TableStatus, StatusMeta> = {
   waiting_payment: { label: 'Оплата', bg: colors.pink100, fg: colors.pink600, dot: colors.pink500 },
   paid: { label: 'Оплачен', bg: colors.slate100, fg: colors.textMuted, dot: colors.textLight },
 };
+
+/** A table another waiter serves: the waiter sees only that it is taken (red), not its order's stages. */
+export function isForeignTable(table: { status: TableStatus; occupiedBy?: { id: string } | null }, viewerId?: string | null): boolean {
+  return !!viewerId && table.status !== 'free' && !!table.occupiedBy && table.occupiedBy.id !== viewerId;
+}
+
+/** The status a waiter sees on a table: «Занят» for someone else's, its own stage for their own. */
+export function waiterTableStatus(table: { status: TableStatus; occupiedBy?: { id: string } | null }, viewerId?: string | null): TableStatus {
+  return isForeignTable(table, viewerId) ? 'occupied' : table.status;
+}
 
 export const ORDER_STATUS: Record<OrderStatus, StatusMeta> = {
   draft: { label: 'Черновик', bg: colors.slate100, fg: colors.textMuted, dot: colors.textLight },

@@ -11,7 +11,8 @@ import { swipeTarget } from '@/lib/swipe';
 import { Loading } from '@/components/ui';
 import { SplashHold } from '@/features/splash/SplashHold';
 import { colors, fontSize, softShadow, spacing, waiterLayout } from '@/theme';
-import { TABLE_STATUS } from '@/theme/status';
+import { TABLE_STATUS, isForeignTable, waiterTableStatus } from '@/theme/status';
+import { useAuth } from '@/store/auth';
 import { tableGridLayout } from '@/lib/layout';
 import { layoutFloorTables, tableLabel } from '@/utils/floorPlan';
 import type { Hall, TableItem, TableStatus } from '@/types';
@@ -47,6 +48,8 @@ export function WaiterTablesGrid({
   refreshing?: boolean;
   onRefresh?: () => void;
 }) {
+  // Other roles (the floor editor's preview) see every stage; a waiter sees others' tables only as taken.
+  const viewerId = useAuth((state) => (state.user?.role === 'WAITER' ? state.user.id : null));
   const [ownHallId, setOwnHallId] = React.useState(() => halls.find((hall) =>
     hall.tables.some(({ id }) => id === selectedTableId))?.id ?? halls[0]?.id ?? '');
   const hallId = controlledHallId ?? ownHallId;
@@ -85,7 +88,8 @@ export function WaiterTablesGrid({
   const wide = useWindowDimensions().width >= 640;
   const named = (table: TableItem) => !!table.name;
   const renderTable = (table: TableItem, placement?: ViewStyle, customLabel?: string, wideEnough = false, unit = 0) => {
-    const meta = TABLE_STATUS[table.status];
+    const meta = TABLE_STATUS[waiterTableStatus(table, viewerId)];
+    const foreign = isForeignTable(table, viewerId);
     const selected = table.id === selectedTableId;
     const name = customLabel || tableLabel(table);
     const description = [name, meta.label, table.occupiedBy?.name].filter(Boolean).join(' · ');
@@ -99,6 +103,7 @@ export function WaiterTablesGrid({
           styles.table,
           placement ?? { width: tableLayout.side, height: tableLayout.side },
           placement && styles.mapTable,
+          foreign && !selected ? styles.tableForeign : null,
           selected ? placement ? styles.mapTableSelected : styles.tableSelected : null,
         ]}
       >
@@ -119,6 +124,7 @@ export function WaiterTablesGrid({
             placement ? { fontSize: Math.min(30, Math.max(15, unit * 24 * 0.05)) }
               : named(table) ? { fontSize: wide ? 16 : 14, lineHeight: (wide ? 16 : 14) * 1.25, paddingHorizontal: 8 } : { fontSize: tableFontSize },
             placement && styles.mapNumber,
+            foreign && !selected && { color: colors.danger },
             selected && { color: colors.white },
           ]}
           numberOfLines={placement ? 1 : 2}
@@ -255,6 +261,8 @@ const styles = StyleSheet.create({
   // area, so a see-through fill shows that shadow as a darker square inside the selected table.
   tableSelected: { backgroundColor: '#1A6BFF', borderColor: '#1A6BFF', ...softShadow },
   mapTable: { gap: 2, paddingHorizontal: 4, overflow: 'hidden' },
+  // Another waiter's table: red, like the PWA's border-danger/40 bg-danger/5.
+  tableForeign: { borderColor: 'rgba(239, 68, 68, 0.4)', backgroundColor: colors.dangerSoft },
   mapTableSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
   dot: { position: 'absolute', right: 8, top: 8, width: 10, height: 10, borderRadius: 5 },
   dotRoomy: { right: 16, top: 16, width: 16, height: 16, borderRadius: 8 },

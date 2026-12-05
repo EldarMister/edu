@@ -7,7 +7,7 @@ import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { Button } from '@/components/ui';
 import { colors, fontSize, radius, spacing, waiterLayout } from '@/theme';
-import { TABLE_STATUS } from '@/theme/status';
+import { TABLE_STATUS, waiterTableStatus } from '@/theme/status';
 import { useActiveOrders, useHalls } from '@/services/api/waiter';
 import { useAuth } from '@/store/auth';
 import { useCart } from '@/store/cart';
@@ -107,7 +107,7 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
             <View style={styles.grid} onLayout={(event) => setGridWidth(event.nativeEvent.layout.width)}>
               {hall.tables.map((tbl) => {
                 const selected = tbl.id === currentTableId;
-                const meta = TABLE_STATUS[tbl.status];
+                const meta = TABLE_STATUS[waiterTableStatus(tbl, user?.role === 'WAITER' ? user.id : null)];
                 return (
                   <FastPressable
                     key={tbl.id}

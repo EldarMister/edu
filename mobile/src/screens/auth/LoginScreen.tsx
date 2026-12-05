@@ -3,7 +3,9 @@ import {
   ActivityIndicator, Animated, BackHandler, Keyboard, Pressable, StatusBar, StyleSheet,
   type TextInput as NativeTextInput, type View as NativeView,
 } from 'react-native';
-import Reanimated, { Extrapolation, interpolate, useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
+import Reanimated, {
+  Extrapolation, interpolate, useAnimatedKeyboard, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming,
+} from 'react-native-reanimated';
 import Constants from 'expo-constants';
 // The package root registers all 19 icon fonts (~3.9 MB in the bundle); this file needs one.
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -76,8 +78,20 @@ export function LoginScreen() {
   const surface = SURFACES[mode];
   // Follows the keyboard's own animation (the window does not resize while this screen is open).
   const keyboardMotion = useAnimatedKeyboard();
+  // Reanimated keeps the last height it saw. When the keyboard hides while another window has the focus (the
+  // country list) or while this screen is not mounted (after signing in, back here on sign-out), it never sees
+  // the end and the bar would stay half way up. `stale` is that leftover: it is taken off the height whenever the
+  // keyboard is known to be closed, and dropped as soon as a new keyboard animation reports a smaller height.
+  const stale = useSharedValue(0);
+  useAnimatedReaction(() => keyboardMotion.height.value, (now) => {
+    if (now < stale.value) stale.value = 0;
+  });
+  const settleClosedKeyboard = useCallback(() => {
+    if (Keyboard.isVisible()) return;
+    stale.value = withTiming(keyboardMotion.height.value, { duration: 220 });
+  }, [keyboardMotion, stale]);
   const barMotion = useAnimatedStyle(() => {
-    const height = keyboardMotion.height.value;
+    const height = Math.max(0, keyboardMotion.height.value - stale.value);
     const lifted = interpolate(height, [0, 80], [0, 1], Extrapolation.CLAMP);
     // Over the keyboard the bar loses its rounded top and sinks 8 px into it: a slimmer strip, as before.
     return {
@@ -87,20 +101,26 @@ export function LoginScreen() {
     };
   });
   // Keeps the fields reachable by scrolling on short screens and the footer just above the button.
-  const keyboardSpace = useAnimatedStyle(() => ({ height: keyboardMotion.height.value }));
+  const keyboardSpace = useAnimatedStyle(() => ({ height: Math.max(0, keyboardMotion.height.value - stale.value) }));
 
   useEffect(() => {
     const shown = Keyboard.addListener('keyboardDidShow', () => setKeyboard(true));
     const hidden = Keyboard.addListener('keyboardDidHide', () => {
       setKeyboard(false);
+      settleClosedKeyboard();
       // Android's back key hides the keyboard but keeps the focus (and the blue frame) on the field.
       TextInput.State.currentlyFocusedInput()?.blur();
     });
+    // Opened after sign-out: a height left from the sign-in keyboard must not lift the bar.
+    const first = setTimeout(settleClosedKeyboard, 50);
+    const later = setTimeout(settleClosedKeyboard, 400);
     return () => {
       shown.remove();
       hidden.remove();
+      clearTimeout(first);
+      clearTimeout(later);
     };
-  }, []);
+  }, [settleClosedKeyboard]);
 
   const onSubmit = () => {
     if (login.isPending) return;
@@ -136,6 +156,14 @@ export function LoginScreen() {
     setCountry(next);
     setDigits((current) => current.slice(0, next.digits));
     countries.close();
+    setTimeout(settleClosedKeyboard, 350);
+  };
+
+  const openCountries = () => {
+    Keyboard.dismiss();
+    countries.open();
+    // The list takes the focus while the keyboard is still sliding away: its end is never reported.
+    setTimeout(settleClosedKeyboard, 350);
   };
 
   const openLanguages = () => {
@@ -180,7 +208,7 @@ export function LoginScreen() {
               <View style={[styles.field, { backgroundColor: surface.field, borderColor: focused === 'phone' ? colors.primary : surface.field }]}>
                 <FastPressable
                   style={styles.country}
-                  onPress={() => { Keyboard.dismiss(); countries.open(); }}
+                  onPress={openCountries}
                   accessibilityRole="button"
                   accessibilityLabel="Код страны"
                 >

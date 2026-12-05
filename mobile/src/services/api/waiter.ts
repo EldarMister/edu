@@ -31,6 +31,36 @@ export interface CabinetRecentOrder {
 export interface WaiterCabinetData {
   stats: { completed: number; cancelled: number; revenue: string };
   recentOrders: CabinetRecentOrder[];
+  /** The waiter's latest paid orders: only these may print the receipt again. */
+  reprintableOrderIds?: string[];
+}
+
+export type WaiterRequestKind = 'receipt' | 'preliminary' | 'refund' | 'cancellation';
+export type WaiterRequestStatus = 'pending' | 'approved' | 'rejected' | 'printed';
+export interface WaiterRequest {
+  id: string;
+  kind: WaiterRequestKind;
+  status: WaiterRequestStatus;
+  orderId: string;
+  orderNumber: string;
+  source: string;
+  tableNumber: number | null;
+  amount: string | null;
+  itemName: string | null;
+  quantity: number | null;
+  reason: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** «Заявки» of the profile: receipt prints, refunds and item cancellations of the last 30 days. */
+export function useWaiterRequests(enabled = true) {
+  return useQuery({
+    queryKey: ['waiter', 'requests'],
+    queryFn: async ({ signal }) => (await api.get<WaiterRequest[]>('/orders/my-requests', { signal })).data,
+    enabled,
+    refetchInterval: enabled ? 15_000 : false,
+  });
 }
 
 export function useWaiterCabinet(period: 'day' | 'week' | 'month' = 'week', enabled = true) {

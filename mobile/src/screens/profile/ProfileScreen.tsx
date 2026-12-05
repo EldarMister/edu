@@ -14,16 +14,15 @@ import Constants from 'expo-constants';
 import { FastPressable } from '@/components/FastPressable';
 import { Button, Card } from '@/components/ui';
 import { DropdownSelect } from '@/components/DropdownSelect';
-import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
+import { BottomSheet, SheetFlatList, SheetScrollView } from '@/components/BottomSheet';
 import { PwaIcon } from '@/components/PwaIcon';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { ORDER_STATUS } from '@/theme/status';
 import { beep } from '@/lib/sound';
 import { apiError } from '@/lib/api';
 import { TerminalOrderRefunds } from '@/features/refunds/OrderRefunds';
-import { refundStatusLabel } from '@/features/refunds/refundRules';
-import { CabinetOrderRow, WaiterOrderArchive } from '@/features/refunds/WaiterOrderArchive';
-import { TerminalFunctionsButton } from '@/screens/waiter/TerminalFunctions';
+import { bishkekDay, refundStatusLabel } from '@/features/refunds/refundRules';
+import { CabinetOrderRow } from '@/features/refunds/WaiterOrderArchive';
 import { useAuth } from '@/store/auth';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { useLocale, type Locale } from '@/store/locale';
@@ -34,7 +33,10 @@ import {
   useOrderDetails,
   useStartShift,
   useWaiterCabinet,
+  useWaiterOrderHistory,
+  useWaiterRequests,
   type CabinetRecentOrder,
+  type WaiterRequest,
 } from '@/services/api/waiter';
 import { useShiftStartRequest } from '@/services/api/shift-request';
 import { useRetryFiscal } from '@/services/api/admin';
@@ -328,6 +330,8 @@ function WaiterCabinetScreen({
   const setLocale = useLocale((s) => s.setLocale);
   const [period, setPeriod] = React.useState<'day' | 'week' | 'month'>('week');
   const [historyOpen, setHistoryOpen] = React.useState(false);
+  const [requestsOpen, setRequestsOpen] = React.useState(false);
+  const requests = useWaiterRequests();
   const [voiceOpen, setVoiceOpen] = React.useState(false);
   const [detailId, setDetailId] = React.useState<string | null>(null);
   const cabinet = useWaiterCabinet(period);
@@ -402,26 +406,32 @@ function WaiterCabinetScreen({
             )}
           </Card>
 
+          {/* Заявки официанта: печать чека, возврат, отмена позиции и их решения. */}
+          <Card style={styles.cabinetSection}>
+            <View style={styles.recentHead}>
+              <Text style={styles.cabinetSectionTitle} translate>Заявки</Text>
+              {(requests.data?.length ?? 0) > REQUESTS_PREVIEW ? (
+                <FastPressable accessibilityRole="button" onPress={() => setRequestsOpen(true)}>
+                  <Text style={styles.viewAll} translate>Все заявки</Text>
+                </FastPressable>
+              ) : null}
+            </View>
+            <RequestList requests={requests.data?.slice(0, REQUESTS_PREVIEW)} loading={requests.isLoading}
+              error={requests.isError} onOpen={setDetailId} />
+          </Card>
+
           <WorkspaceSwitcher />
           <PrivacyPolicyLink />
           <Button title="Выйти" variant="secondary" danger onPress={onLogout} />
         </SheetScrollView>
       </SafeAreaView>
 
-      <WaiterOrderArchive
-        visible={historyOpen}
-        // PWA WaiterApp passes the «Функции» button to the archive title; in the terminal the
-        // menu itself never opens for the WAITER workspace role, so the button changes nothing.
-        titleActions={<TerminalFunctionsButton open={false} onOpen={() => undefined} />}
-        onClose={() => setHistoryOpen(false)}
-        onNewOrder={() => {
-          setHistoryOpen(false);
-          navigation.navigate('Tables');
-        }}
-        canStartOrder={canStartOrder}
-        onPrint={receiptRequest.available ? (order) => void receiptRequest.request(order.id, 'receipt') : undefined}
-        printing={receiptRequest.pending}
-      />
+      <OrderHistorySheet visible={historyOpen} onClose={() => setHistoryOpen(false)} onSelect={setDetailId} />
+      <BottomSheet visible={requestsOpen} onClose={() => setRequestsOpen(false)} title="Заявки" maxHeight="88%">
+        <SheetScrollView showsVerticalScrollIndicator={false}>
+          <RequestList requests={requests.data} loading={requests.isLoading} error={requests.isError} onOpen={setDetailId} />
+        </SheetScrollView>
+      </BottomSheet>
       <WaiterVoiceSettingsSheet visible={voiceOpen} onClose={() => setVoiceOpen(false)} userId={userId} />
       <OrderDetailsSheet
         visible={!!detailId}
@@ -429,6 +439,9 @@ function WaiterCabinetScreen({
         loading={detail.isLoading || detail.isFetching}
         onClose={() => setDetailId(null)}
         onRetriedFiscal={() => void detail.refetch()}
+        reprint={detailId && receiptRequest.available && cabinet.data?.reprintableOrderIds?.includes(detailId)
+          ? { busy: receiptRequest.pending, onPress: () => void receiptRequest.request(detailId, 'receipt') }
+          : undefined}
       />
     </>
   );
@@ -492,12 +505,15 @@ function OrderDetailsSheet({
   loading,
   onClose,
   onRetriedFiscal,
+  reprint,
 }: {
   visible: boolean;
   order: Order | null;
   loading: boolean;
   onClose: () => void;
   onRetriedFiscal: () => void;
+  /** One of the waiter's latest paid orders: the receipt may be printed again. */
+  reprint?: { busy: boolean; onPress: () => void };
 }) {
   const showMixedBreakdown = order?.paymentMethod === 'mixed' && !isSplitPayment(order) && !!order.payments?.length;
   const refunded = Number(order?.refundedAmount ?? 0);
@@ -598,6 +614,10 @@ function OrderDetailsSheet({
             ) : null}
           </View>
 
+          {reprint && order.status === 'paid' ? (
+            <Button title="Повторить печать чека" variant="secondary" size="md" loading={reprint.busy}
+              disabled={reprint.busy} onPress={reprint.onPress} />
+          ) : null}
           <TerminalOrderRefunds order={order} />
           <FiscalBlock order={order} onRetried={onRetriedFiscal} />
         </SheetScrollView>
@@ -722,6 +742,119 @@ function mixedSumBy(order: { payments?: { method: string; amount: string }[] }, 
   return (order.payments ?? [])
     .filter((payment) => payment.method === method)
     .reduce((sum, payment) => sum + Number(payment.amount), 0);
+}
+
+const REQUESTS_PREVIEW = 5;
+
+/** The whole history of the waiter's orders, newest first, by day, a page at a time (as before the terminal archive). */
+function OrderHistorySheet({ visible, onClose, onSelect }: { visible: boolean; onClose: () => void; onSelect: (id: string) => void }) {
+  const history = useWaiterOrderHistory('all', {}, visible);
+  const orders = React.useMemo(() => history.data?.pages.flatMap((page) => page.items) ?? [], [history.data]);
+  return (
+    <BottomSheet visible={visible} onClose={onClose} title="История заказов" inline expanded maxHeight="88%">
+      <SheetFlatList
+        data={orders}
+        keyExtractor={(order) => order.id}
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item, index }) => {
+          const day = bishkekDay(item.createdAt);
+          const newDay = index === 0 || bishkekDay(orders[index - 1].createdAt) !== day;
+          return (
+            <View>
+              {newDay ? <Text style={[styles.orderGroupLabel, styles.historyDate]} translate>{historyDayLabel(item.createdAt)}</Text> : null}
+              <CabinetOrderRow order={item} onPress={() => onSelect(item.id)} />
+            </View>
+          );
+        }}
+        ListEmptyComponent={history.isLoading ? (
+          <Text style={styles.cabinetMuted} translate>Загрузка заказов...</Text>
+        ) : history.isError ? (
+          <View style={styles.historyAction}>
+            <Text style={styles.cabinetError} translate>Не удалось загрузить заказы</Text>
+            <Button title="Повторить" size="md" variant="secondary" onPress={() => void history.refetch()} />
+          </View>
+        ) : (
+          <Text style={styles.cabinetMuted} translate>Заказов пока нет</Text>
+        )}
+        ListFooterComponent={history.hasNextPage ? (
+          <View style={[styles.historyAction, styles.historyFooter]}>
+            {history.isFetchNextPageError ? (
+              <Text style={styles.cabinetError} translate>Не удалось загрузить заказы</Text>
+            ) : null}
+            <Button
+              title={history.isFetchNextPageError ? 'Повторить' : 'Показать ещё'}
+              size="md"
+              variant="secondary"
+              loading={history.isFetchingNextPage}
+              disabled={history.isFetching}
+              onPress={() => void history.fetchNextPage({ cancelRefetch: false })}
+            />
+          </View>
+        ) : null}
+      />
+    </BottomSheet>
+  );
+}
+
+function historyDayLabel(iso: string) {
+  const day = bishkekDay(iso);
+  if (day === bishkekDay(new Date())) return 'Сегодня';
+  if (day === bishkekDay(new Date(Date.now() - 86_400_000))) return 'Вчера';
+  return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bishkek' });
+}
+
+const REQUEST_KIND: Record<WaiterRequest['kind'], string> = {
+  receipt: 'Печать чека',
+  preliminary: 'Печать счёта',
+  refund: 'Возврат',
+  cancellation: 'Отмена позиции',
+};
+const REQUEST_STATUS: Record<WaiterRequest['status'], { label: string; tone: 'warning' | 'success' | 'danger' }> = {
+  pending: { label: 'Ожидает', tone: 'warning' },
+  approved: { label: 'Одобрена', tone: 'success' },
+  printed: { label: 'Напечатан', tone: 'success' },
+  rejected: { label: 'Отклонена', tone: 'danger' },
+};
+
+function RequestList({ requests, loading, error, onOpen }: {
+  requests?: WaiterRequest[];
+  loading: boolean;
+  error: boolean;
+  onOpen: (orderId: string) => void;
+}) {
+  if (loading) return <Text style={styles.cabinetMuted} translate>Загрузка…</Text>;
+  if (error && !requests) return <Text style={styles.cabinetError} translate>Не удалось загрузить заявки</Text>;
+  if (!requests?.length) return <Text style={styles.cabinetMuted} translate>Заявок пока нет</Text>;
+  return (
+    <View style={styles.requestList}>
+      {requests.map((request) => {
+        const status = REQUEST_STATUS[request.status] ?? REQUEST_STATUS.pending;
+        const tone = status.tone === 'success' ? colors.success : status.tone === 'danger' ? colors.danger : colors.warning;
+        const place = request.source === 'delivery' ? 'Доставка' : request.source === 'pickup' ? 'Самовывоз'
+          : request.tableNumber != null ? `Стол ${request.tableNumber}` : '';
+        const what = request.itemName
+          ? `${request.itemName}${request.quantity && request.quantity > 1 ? ` × ${request.quantity}` : ''}`
+          : null;
+        return (
+          <FastPressable key={request.id} accessibilityRole="button" onPress={() => onOpen(request.orderId)} style={styles.requestRow}>
+            <View style={styles.requestHead}>
+              <Text style={styles.requestKind} translate>{REQUEST_KIND[request.kind]}</Text>
+              {request.amount ? <Text style={styles.requestAmount}>{money(request.amount)}</Text> : null}
+              <View style={[styles.requestStatus, { backgroundColor: tone + '1A' }]}>
+                <Text style={[styles.requestStatusText, { color: tone }]} translate>{status.label}</Text>
+              </View>
+            </View>
+            <Text style={styles.requestMeta}>
+              {[displayOrderNumber(request.orderNumber), place, timeHM(request.createdAt)].filter(Boolean).join(' · ')}
+            </Text>
+            {what || request.reason ? (
+              <Text style={styles.requestReason}>{[what, request.reason].filter(Boolean).join(' — ')}</Text>
+            ) : null}
+          </FastPressable>
+        );
+      })}
+    </View>
+  );
 }
 
 function groupCabinetOrders(orders: CabinetRecentOrder[]) {
@@ -966,6 +1099,18 @@ const styles = StyleSheet.create({
 
   recentHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
   viewAll: { fontSize: fontSize.sm, fontWeight: '700', color: colors.primary },
+  historyDate: { paddingTop: spacing.md, paddingBottom: spacing.xs },
+  historyAction: { gap: spacing.sm },
+  historyFooter: { paddingTop: spacing.md },
+  requestList: { gap: spacing.xs },
+  requestRow: { gap: 2, paddingVertical: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  requestHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  requestKind: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
+  requestAmount: { fontSize: fontSize.sm, color: colors.textSecondary },
+  requestStatus: { marginLeft: 'auto', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 },
+  requestStatusText: { fontSize: 11, fontWeight: '600' },
+  requestMeta: { fontSize: fontSize.sm, color: colors.textMuted },
+  requestReason: { fontSize: fontSize.sm, color: colors.textLight },
   cabinetMuted: { fontSize: fontSize.sm, color: colors.textMuted, textAlign: 'center', paddingVertical: spacing.md },
   cabinetError: { fontSize: fontSize.sm, color: colors.danger, textAlign: 'center', paddingVertical: spacing.md },
 
