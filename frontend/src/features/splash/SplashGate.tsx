@@ -2,7 +2,7 @@ import { Component, useEffect, useLayoutEffect, type ErrorInfo, type ReactNode }
 import { useLocation, useRouteError } from 'react-router-dom';
 import { holdSplash, startSplash, watchFirstScreen } from './splash';
 
-/** Rendered beside a full-screen placeholder: the launch animation waits while it is on screen. */
+/** Rendered beside a full-screen placeholder: the first screen is not ready while it is on screen. */
 export function SplashHold(): null {
   useLayoutEffect(() => holdSplash(), []);
   return null;

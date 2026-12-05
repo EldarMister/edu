@@ -145,8 +145,8 @@ function restoreGlobals() { for (const [key, descriptor] of savedGlobals) descri
   const file = path.join(__dirname, '..', 'src', 'features', 'splash', 'edu-splash.js');
   const source = fs.readFileSync(file, 'utf8');
   delete global.window; delete global.document;
-  const { mountEduSplash } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
-  assert.equal(typeof mountEduSplash, 'function'); passed.push('SSR-safe module import');
+  const { mountEduSplash, splashLayout, splashFrame, SPLASH_MS } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  assert.equal(typeof mountEduSplash, 'function'); assert.equal(SPLASH_MS, 2000); passed.push('SSR-safe module import');
 
   const setup = (settings, options = {}) => {
     const env = environment(settings); env.install();
@@ -154,66 +154,87 @@ function restoreGlobals() { for (const [key, descriptor] of savedGlobals) descri
     return { ...env, controller };
   };
   async function finish(env, expected) {
-    await flush(); env.clock.advance(250); await flush();
+    await flush();
     assert.equal((await env.controller.finished).reason, expected);
     assert.equal(env.root(), null); assert.equal(env.clock.jobs.size, 0);
   }
+  const near = (actual, expected, tolerance, label) =>
+    assert(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} is not ${expected} ± ${tolerance}`);
 
+  {
+    // Portrait phone, the spec's reference proportions.
+    const layout = splashLayout(390, 844);
+    const at = ms => splashFrame(layout, ms);
+    near(layout.wordWidth / 390, 0.67, 1e-9, 'word width');
+    near((layout.wordTop + layout.wordHeight / 2) / 844, 0.46, 1e-9, 'word centre');
+    near(at(0).eWidth / 390, 0.235, 1e-9, 'e width at the start'); near(at(0).eX / 390, 0.5, 1e-9, 'e centred');
+    near(at(0).eY / 844, 0.49, 0.001, 'e height at the start'); assert.equal(at(0).eOpacity, 0); assert.equal(at(125).eOpacity, 1);
+    assert.deepEqual(at(300), { ...at(125), time: 300 }, 'the e holds until 300 ms');
+    near(at(800).eWidth / 390, 0.1118, 0.0015, 'e width in the word'); near(at(800).eX / 390, 0.2209, 0.001, 'e centre in the word');
+    near(at(550).eWidth, (at(300).eWidth + at(800).eWidth) / 2, 1e-9, 'cubic in-out is symmetric');
+    assert(at(690).revealEdge < 0.18 && at(1190).revealEdge === 1, 'mask opens from the d to the end over 690–1190 ms');
+    assert.equal(at(1190).captionOpacity, 0); assert.equal(at(1460).captionOpacity, 1); assert(at(1300).captionShift > 0);
+    assert.equal(at(1460).captionShift, 0); assert.equal(at(1390).footerOpacity, 0); assert.equal(at(1640).footerOpacity, 1);
+    near((layout.captionY) / 844, 0.532, 0.001, 'caption centre');
+    // Landscape: a narrower composition with the same proportions.
+    const wide = splashLayout(844, 390);
+    assert(wide.wordWidth < 0.67 * 844 && wide.wordWidth / wide.eStart.width === layout.wordWidth / layout.eStart.width);
+    passed.push('spec timeline and geometry: 23.5% → 11.18% at 22.09%, word 67% at 46%, captions at 53.2%');
+  }
   {
     const env = setup();
     assert(env.root()); assert.equal(env.app.inert, true); assert.equal(env.app.getAttribute('aria-busy'), 'true');
+    assert(env.root().querySelector('.edu-splash__mark') && env.root().querySelector('.edu-splash__rest'), 'letters are inline SVG');
     env.controller.ready(); await flush();
-    env.clock.advance(1600); await flush(); assert(env.root(), 'animation does not exit before its final hold');
-    env.clock.advance(700); await finish(env, 'ready');
+    env.clock.advance(16 + 1990); await flush(); assert(env.root(), 'ready early still plays the full 2 s');
+    env.clock.advance(20); await finish(env, 'ready');
+    assert(env.clock.now - 16 >= 2000 && env.clock.now - 16 < 2016 + 1, 'removed within one frame of 2000 ms');
     assert.equal(env.app.inert, false); assert.equal(env.app.getAttribute('aria-busy'), null);
     const again = mountEduSplash({ container: env.doc.body, appContainer: env.app });
     assert.equal((await again.finished).reason, 'skipped'); assert.equal(env.root(), null);
-    assert.equal(env.clock.jobs.size, 0); passed.push('ready before decode, full animation, no SPA replay, app unlock and timer cleanup');
+    passed.push('2 s from the first frame, no SPA replay, app unlock and timer cleanup');
   }
   {
-    const env = setup({ images: 'pending' });
+    const env = setup(); await flush();
+    env.clock.advance(2040); await finish(env, 'elapsed');
+    assert.equal(env.app.inert, false); passed.push('a slow app is uncovered at 2 s, no extra pause');
+  }
+  {
+    const env = setup();
     env.controller.dispose(); await finish(env, 'disposed');
     env.controller = mountEduSplash({ container: env.doc.body, appContainer: env.app });
     assert(env.root(), 'aborted StrictMode mount must not mark this document completed');
-    env.controller.ready(); env.clock.advance(2100); await finish(env, 'ready');
-    env.resolveImages(); await flush(); assert.equal(env.root(), null); assert.equal(env.clock.jobs.size, 0);
-    passed.push('StrictMode cleanup/remount, bounded asset decode, ignored stale image resolution');
+    env.clock.advance(2100); await finish(env, 'elapsed');
+    passed.push('StrictMode cleanup/remount');
   }
   {
     const env = setup(); const first = env.controller;
     env.controller = mountEduSplash({ container: env.doc.body, appContainer: env.app });
     assert.equal((await first.finished).reason, 'replaced');
     assert.equal(env.doc.body.querySelectorAll('[data-edu-splash]').length, 1);
-    first.ready(); await flush(); assert(env.root());
+    first.ready(); first.fail(); await flush(); assert(env.root());
     env.controller.fail(); await finish(env, 'failed');
     passed.push('one active owner and harmless stale controller');
   }
   {
-    const env = setup({ reduced: true }); env.controller.ready(); await finish(env, 'ready');
-    assert(env.clock.now < 2200); passed.push('reduced motion skips animation wait');
-  }
-  {
-    const env = setup(); env.controller.ready(); await flush(); env.clock.advance(300);
-    env.reduced(true); await finish(env, 'ready');
-    passed.push('live reduced-motion change cancels animation');
-  }
-  {
-    let notices = 0;
-    const env = setup({}, { onTimeout() { notices++; } }); await flush();
-    env.clock.advance(6000); await flush(); assert(env.root(), 'slow startup must keep a visible loading view');
-    env.clock.advance(6100); await flush(); assert.equal(notices, 1); assert(env.root(), 'timeout must not reveal a blank application');
-    const retry = env.root().querySelector('button'); assert(retry); retry.click(); assert.equal(env.win.reloads, 1);
+    const env = setup({ reduced: true }); assert.equal(env.root().dataset.state, 'still');
+    env.clock.advance(400); await flush(); assert(env.root());
     env.controller.ready(); await finish(env, 'ready');
-    passed.push('6-second loading state, 12-second visible retry fallback and recovery from late ready');
+    assert(env.clock.now < 2000); passed.push('reduced motion: still logo until ready');
   }
   {
-    const env = setup({ images: 'pending' }); env.controller.fail(); await finish(env, 'failed');
-    assert.equal(env.app.inert, false); env.resolveImages(); await flush();
-    assert.equal(env.clock.jobs.size, 0); passed.push('app-owned error releases immediately and cancels pending work');
+    const env = setup({ reduced: true }); env.clock.advance(2000); await finish(env, 'elapsed');
+    passed.push('reduced motion: at most 2 s');
   }
   {
-    const env = setup({ images: 'error' }); env.controller.ready(); await finish(env, 'ready');
-    passed.push('missing asset does not trap a ready application');
+    const env = setup(); await flush(); env.clock.advance(300);
+    env.reduced(true); assert.equal(env.root().dataset.state, 'still');
+    env.controller.ready(); await finish(env, 'ready');
+    passed.push('live reduced-motion change stops the animation');
+  }
+  {
+    const env = setup(); env.clock.advance(500); env.controller.fail(); await finish(env, 'failed');
+    assert.equal(env.app.inert, false); passed.push('app-owned error releases immediately');
   }
   {
     const env = environment({ reduced: true }); env.app.inert = true; env.app.setAttribute('aria-busy', 'false'); env.install();

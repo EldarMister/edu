@@ -27,6 +27,7 @@ import { PlatformApp } from '@/features/platform/PlatformApp';
 import { HallPreviewScreen } from '@/features/admin/hall-preview/HallPreviewScreen';
 import { HALL_PREVIEW_PATH } from '@/features/admin/hall-preview/protocol';
 import { WorkShiftGate } from '@/features/settings/WorkShiftBanner';
+import { setThemeColor } from '@/features/splash/splash';
 
 export function App() {
   const user = useAuth((s) => s.user);
@@ -50,7 +51,7 @@ export function App() {
   useLayoutEffect(() => {
     const dark = theme === 'dark' && !publicPage;
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#101010' : '#005BFF');
+    setThemeColor(dark ? '#101010' : '#005BFF');
   }, [theme, publicPage]);
 
   // Обновляем должность и права также в открытой сессии, когда владелец меняет доступ.

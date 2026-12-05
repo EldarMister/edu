@@ -1,15 +1,37 @@
 import { mountEduSplash, type EduSplashController } from './edu-splash.js';
 import './edu-splash.css';
 
-/** Folder with ep-mark.png and edu-pos-wordmark.webp (public/splash), under the app's base path. */
-const ASSETS_BASE = `${import.meta.env.BASE_URL}splash/`;
+declare global {
+  interface Window {
+    /** The launch overlay's controller (spec: window.eduposSplash?.ready() / fail()). */
+    eduposSplash?: EduSplashController;
+  }
+}
+
+/** The status bar over the launch overlay; index.html and the manifest start with it too. */
+const SPLASH_THEME_COLOR = '#090A0C';
 
 let controller: EduSplashController | null = null;
+let covering = false;
+let appThemeColor: string | null = null;
+
+function applyThemeColor(color: string) {
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+}
+
+/**
+ * The app's status bar colour. While the launch overlay is up the bar stays dark like the overlay;
+ * the app's colour takes over when it goes.
+ */
+export function setThemeColor(color: string) {
+  appThemeColor = color;
+  if (!covering) applyThemeColor(color);
+}
 
 /**
  * The launch animation, mounted once per document over the app root (#root).
  * Its host #splash-root is a sibling of #root, so the app stays mounted, inert and aria-busy underneath.
- * Repeated calls return the same controller.
+ * Always dark: the app's own theme applies once it is gone. Repeated calls return the same controller.
  */
 export function startSplash(): EduSplashController {
   if (controller) return controller;
@@ -20,47 +42,22 @@ export function startSplash(): EduSplashController {
     container.id = 'splash-root';
     document.body.append(container);
   }
-  followTheme(container);
-  controller = mountEduSplash({ container, appContainer, assetsBase: ASSETS_BASE });
-  return controller;
-}
-
-/**
- * The splash starts before the app bundle, so it guesses the theme the way store/theme does (the account's
- * choice, the shared one, then the system), and follows <html data-theme> once the app has set it.
- */
-function followTheme(container: HTMLElement) {
-  const html = document.documentElement;
-  const apply = () => { container.dataset.theme = html.dataset.theme ?? guessTheme(); };
-  apply();
-  new MutationObserver(apply).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
-}
-
-function guessTheme(): 'light' | 'dark' {
-  // Guest pages (QR menu, queue screen) are always light.
-  if (/^\/(menu|queue|q)(\/|$)/.test(window.location.pathname)) return 'light';
-  const saved = (key: string) => {
-    try {
-      const value = window.localStorage.getItem(key);
-      return value === 'dark' || value === 'light' ? value : null;
-    } catch {
-      return null;
-    }
-  };
-  let userId: string | undefined;
-  try {
-    const session = window.sessionStorage.getItem('edu-pos-auth') ?? window.localStorage.getItem('edu-pos-auth');
-    userId = (JSON.parse(session ?? 'null') as { state?: { user?: { id?: string } } } | null)?.state?.user?.id;
-  } catch {
-    userId = undefined;
-  }
-  return (userId ? saved(`edu-pos-theme:${userId}`) : null) ?? saved('edu-pos-theme')
-    ?? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  covering = true;
+  applyThemeColor(SPLASH_THEME_COLOR);
+  const splash = mountEduSplash({ container, appContainer });
+  void splash.finished.then(() => {
+    covering = false;
+    if (appThemeColor) applyThemeColor(appThemeColor);
+  });
+  controller = splash;
+  window.eduposSplash = splash;
+  return splash;
 }
 
 /**
  * Placeholders that are not a usable first screen yet (a full-screen spinner while the waiter's halls and menu
- * load, the shift check). While any of them is mounted the splash keeps waiting.
+ * load, the shift check). While any of them is mounted the app is not ready: a reduced-motion splash keeps
+ * its still logo up (the animated one leaves after 2 s regardless, uncovering the placeholder).
  */
 let pending = 0;
 const listeners = new Set<() => void>();

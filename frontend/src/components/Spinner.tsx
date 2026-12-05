@@ -9,7 +9,7 @@ export function Spinner({ className = '' }: { className?: string }) {
   );
 }
 
-/** A whole screen still loading: the launch animation stays over it. */
+/** A whole screen still loading: the loading state the launch animation uncovers when the app is slow. */
 export function FullScreenLoader() {
   return (
     <div className="flex h-full min-h-[60vh] items-center justify-center text-primary">

@@ -1,12 +1,15 @@
 export type SplashFinishReason =
+  /** The 2 s ran out with the app ready, or a reduced-motion splash saw the app ready. */
   | "ready"
+  /** The 2 s ran out before the app was ready: its own loading state is on screen now. */
+  | "elapsed"
   | "failed"
   | "disposed"
   | "replaced"
   | "skipped";
 
 export interface EduSplashController {
-  /** Call only after a usable initial screen has committed to the DOM. */
+  /** Call only after a usable initial screen has committed to the DOM. Ends a reduced-motion splash at once. */
   ready(): void;
   /** Call only after the application's own error/offline fallback has committed. */
   fail(): void;
@@ -21,14 +24,9 @@ export interface EduSplashOptions {
   container?: HTMLElement;
   /** The covered app root, made inert and aria-busy for the overlay's lifetime. */
   appContainer?: HTMLElement;
-  /** Directory containing ep-mark.png and edu-pos-wordmark.webp. */
-  assetsBase?: string;
-  /** Show a loading status after this time. Default: 6000 ms. */
-  slowAfterMs?: number;
-  /** Show a retry screen after this time. Default: 12000 ms. */
-  maxWaitMs?: number;
-  /** Notification only. Does not imply app readiness or remove the overlay. */
-  onTimeout?: () => void;
 }
+
+/** From the first brand frame to the overlay's removal. */
+export const SPLASH_MS: number;
 
 export function mountEduSplash(options?: EduSplashOptions): EduSplashController;
