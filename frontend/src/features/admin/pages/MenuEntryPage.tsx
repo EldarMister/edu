@@ -14,6 +14,7 @@ import { useNotifications } from '@/store/notifications';
 import { routingOptions, usePreparationStations } from '@/features/kitchen/stations';
 import { useAdminCategories, useCategoryMutations, type AdminDish, type MenuCategoryInput } from '../api';
 import { IconPrinter } from '../components/icons';
+import { ToolButton } from '../components/ToolButton';
 import { dishTaxInput, dishTaxValue, MenuTaxSelect } from '../../settings/MenuTaxSelect';
 import { useIngredients, type Ingredient, type Recipe, type RecipeMetadata } from './warehouse/api';
 import { EditorPage } from './warehouse/EditorPage';
@@ -434,7 +435,6 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     </div>}
     {goodsBindingPending ? <p className="text-sm text-text-secondary">Складская привязка появится после сохранения.</p>
       : <RecipeCostSummary preview={preview} showCosts={canWarehouse && canCosts} showPriceMetrics={previewPrice != null && (!activeVariants.length || !!costVariant)}
-        showMissing={isGoods || hasStockBinding || !!dish?.isSet || !canRecipe}
         showError={isGoods || hasStockBinding || !!dish?.isSet || !canRecipe} />}
   </div>;
   const outputDetails = <RecipeOutput preview={preview.data} pending={preview.pending} metadata={previewMetadata}
@@ -466,19 +466,17 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           disabled={busy || preview.pending || !preview.data?.items.length}>
           Рассчитать партию
         </button>}
-        <button type="button" className="workspace-tool" onClick={printRecipe}
-          disabled={busy || preview.pending || !preview.data?.items.length}>
-          <IconPrinter />Распечатать
-        </button>
+        <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={printRecipe}
+          disabled={busy || preview.pending || !preview.data?.items.length} />
       </WorkspaceHeaderActions>}
-      <form id={formId} className={'min-w-0 space-y-6 pt-1 sm:space-y-8 sm:pt-2' + (isGoods ? ' max-w-6xl' : '')} noValidate
+      <form id={formId} className={'min-w-0 space-y-6 pt-1 sm:space-y-8 sm:pt-2' + (isGoods ? ' max-w-6xl' : ' recipe-editor')} noValidate
         onSubmit={(event) => {
           if (event.target !== event.currentTarget) return;
           event.preventDefault();
           void save();
         }}>
         <fieldset ref={startRef} disabled={!canEdit || busy} aria-label="Основные параметры"
-          className="grid min-w-0 max-w-[40rem] scroll-mt-4 gap-4">
+          className="menu-entry-fields grid min-w-0 max-w-[40rem] scroll-mt-4 gap-4">
           {/* Как в Poster: одна колонка, подпись слева. */}
           <FormRow label="Название" htmlFor={formId + '-name'}>
             <input id={formId + '-name'} ref={nameRef} className="input" value={form.name} maxLength={120}
@@ -505,8 +503,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
             <Select ariaLabel="Цех приготовления" className="h-11 w-full" value={form.prepStation} disabled={!canEdit || busy}
               onChange={(value) => patch({ prepStation: value })}
               options={[{ value: '', label: 'По категории' }, ...routingOptions(stations, form.prepStation)]} />
-            <p className="mt-1.5 text-[13px] leading-snug text-text-muted">
-              Выберите цех, чтобы печатать на него бегунки и правильно списывать ингредиенты с разных складов.
+            <p className="menu-entry-hint mt-1.5 text-[13px] leading-snug text-text-muted">
+              Цех определяет, в какой очереди кухни появится заказ и с какого склада будут списаны ингредиенты.
             </p>
           </FormRow>
           <FormRow label="Налог">
@@ -788,7 +786,7 @@ function RecipeVariantDialog({ initial, editing, allowOwnRecipe, allowCreateIngr
           onSelect={() => setUseOwnRecipe(true)} />
       </fieldset>}
       {separate && <>
-        {showCosts && validRecipe && <RecipeCostSummary preview={preview} showCosts showMissing={false} showError={false} />}
+        {showCosts && validRecipe && <RecipeCostSummary preview={preview} showCosts showError={false} />}
         {!recipe.rows.length && copyBaseRecipe && <button type="button" className="btn-secondary btn-md"
           onClick={() => setRecipe(copyBaseRecipe())}>Скопировать общий состав</button>}
         <RecipeDraftFields rows={recipe.rows} onChange={(rows) => setRecipe((current) => ({ ...current, rows }))}
@@ -925,8 +923,8 @@ function NewMenuCategoryFields({ disabled, saving, error, onSave, onCancel }: {
 }
 
 function FormRow({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
-  const labelClass = 'text-sm font-medium text-text-secondary sm:pt-2.5';
-  return <div className="grid min-w-0 gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-5">
+  const labelClass = 'menu-entry-label text-sm font-medium text-text-secondary sm:pt-2.5';
+  return <div className="menu-entry-row grid min-w-0 gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-5">
     {htmlFor ? <label htmlFor={htmlFor} className={labelClass}>{label}</label> : <div className={labelClass}>{label}</div>}
     <div className="min-w-0">{children}</div>
   </div>;

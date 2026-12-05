@@ -410,6 +410,15 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
   .poster-workspace .preparation-composition tfoot td > div { justify-content: flex-start; }
 }
 /* Tech card editor, measured on Poster's dish form: grey 12px panels under «Состав», «Варианты» and «Модификаторы». */
+.recipe-editor .menu-entry-label { color: rgb(var(--edu-form-label)); font-weight: 400; }
+.recipe-editor .menu-entry-hint { color: rgb(var(--edu-form-hint)); }
+.recipe-editor .recipe-section-subtitle,
+.recipe-editor .recipe-panel .recipe-composition th { color: rgb(var(--edu-table-caption)); }
+.poster-workspace .recipe-editor :is(input.input, button.rounded-xl.border, select.input) { height: 36px; min-height: 36px; }
+@media (min-width: 640px) {
+  .recipe-editor .menu-entry-fields, .recipe-editor .recipe-more { max-width: 657px; }
+  .recipe-editor .menu-entry-row { grid-template-columns: 167px minmax(0, 1fr); }
+}
 .recipe-section-title { font-size: 18px; font-weight: 700; line-height: 26px; color: rgb(var(--edu-text)); }
 .recipe-section-subtitle { font-size: 12px; line-height: 17px; color: rgb(var(--edu-text-muted)); }
 .recipe-panel { margin-top: 12px; padding: 8px 16px; border-radius: 12px; background: light-dark(#f4f4f4, rgb(255 255 255 / .05)); }

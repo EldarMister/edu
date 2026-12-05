@@ -24,11 +24,12 @@ export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true,
   const stockItem = match?.stockItem;
   const missing = stockItem ? match?.productionMissingCosts ?? match?.missingCosts : match?.missingCosts;
   const partial = match?.partialFoodCost ?? null;
-  const metrics = match && showPriceMetrics ? [
+  const incomplete = match?.foodCost == null && partial != null;
+  const metrics = match && (showPriceMetrics || incomplete) ? [
     { key: 'food', label: 'Фудкост', value: match.foodCostPercent, format: taxRateLabel },
     { key: 'markup', label: 'Наценка', value: match.markupPercent, format: taxRateLabel },
     { key: 'margin', label: 'Маржа', value: match.marginAmount, format: money },
-  ].filter(({ value }) => value != null && Number.isFinite(value)) : [];
+  ].filter(({ key, value }) => incomplete ? key !== 'margin' : value != null && Number.isFinite(value)) : [];
   if (!showCosts && !stockItem) return null;
   return <div className="space-y-2 text-sm">
     {showCosts && <dl className="flex flex-wrap gap-x-5 gap-y-2" aria-live="polite">
@@ -38,7 +39,7 @@ export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true,
           : match && !match.accountingConfigured ? 'Не настроена' : 'Не рассчитана'
           : money(match.foodCost)}</dd></div>
       {metrics.map(({ key, label, value, format }) => <div key={key}>
-        <dt className="text-text-muted">{label}</dt><dd className="font-medium tabular-nums">{format(value!)}</dd>
+        <dt className="text-text-muted">{label}</dt><dd className="font-medium tabular-nums">{incomplete || value == null ? '—' : format(value)}</dd>
       </div>)}
     </dl>}
     {stockItem && <RecipeStockBasis stockItem={stockItem} />}

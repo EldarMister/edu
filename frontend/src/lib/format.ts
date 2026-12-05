@@ -80,14 +80,12 @@ export function paymentCell(order: {
   return parts.length ? `${label} (${parts.join(' · ')})` : label;
 }
 
+const somFormatter = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 /** Форматирование суммы: 1063 → «1 063 с» (сом). */
 export function money(value: string | number): string {
-  const n = typeof value === 'string' ? Number(value) : value;
-  const rounded = Math.round(n * 100) / 100;
-  const intPart = Math.trunc(rounded);
-  const formatted = intPart.toLocaleString('ru-RU');
-  const frac = Math.round((rounded - intPart) * 100);
-  return frac > 0 ? `${formatted},${String(frac).padStart(2, '0')} с` : `${formatted} с`;
+  const amount = somFormatter.format(Number(value)).replace(/,00$/, '');
+  return (amount === '-0' ? '0' : amount) + ' с';
 }
 
 /** Номер заказа без ведущих нулей: №000006 -> №6. */
