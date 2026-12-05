@@ -522,7 +522,7 @@ export function PackagesPage() {
         </p>
       )}
       <QueryState pending={q.isPending} error={q.error}>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
         <table className="poster-table poster-directory-table poster-directory-table--packages w-full min-w-[540px]">
           <colgroup><col style={{ width: '34%' }} /><col style={{ width: '28%' }} /><col /><col style={{ width: 110 }} /></colgroup>
           <thead>
