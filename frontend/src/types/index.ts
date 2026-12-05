@@ -333,6 +333,9 @@ export interface ReceiptPrintSettings {
 }
 
 export interface Receipt extends Partial<ReceiptPrintSettings> {
+  receiptPrintComment?: boolean;
+  receiptPrintTaxTotals?: boolean;
+  comment?: string | null;
   taxes?: ReceiptTax[];
   receiptLogoData?: string | null;
   cafeName: string;

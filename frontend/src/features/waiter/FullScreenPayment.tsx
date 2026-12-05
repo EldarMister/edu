@@ -29,7 +29,7 @@ function animatePaymentButton(event: MouseEvent<HTMLDivElement>) {
 }
 
 export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, open, busy, error,
-  splitOpen, onClose, onSplitAmount, onSplitItems, onConfirm }: {
+  splitOpen, onClose, onSplitAmount, onSplitItems, onConfirm, printOption }: {
   order: Order;
   enabled: readonly string[];
   qrImageUrl: string | null;
@@ -42,6 +42,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
   onSplitAmount: (mode: AmountSplitMode) => void;
   onSplitItems?: () => void;
   onConfirm: (amounts: TenderAmounts, active: TenderMethod) => void;
+  printOption?: React.ReactNode;
 }) {
   const t = useT();
   const [draft, setDraft] = useState(EMPTY);
@@ -189,6 +190,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
                 <span className="font-medium text-text-primary">{money(remaining)}</span>
               </div>
             )}
+            {printOption}
             {error && <p role="alert" className="text-danger">{error}</p>}
           </div>
 

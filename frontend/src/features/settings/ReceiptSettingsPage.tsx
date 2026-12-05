@@ -20,6 +20,9 @@ const logoLimit = 500 * 1024;
 function receiptForm(settings: Settings) {
   return {
     ...receiptPrintSettings(settings),
+    receiptAutoPrint: settings.receiptAutoPrint ?? false,
+    receiptPrintComment: settings.receiptPrintComment ?? false,
+    receiptPrintTaxTotals: settings.receiptPrintTaxTotals ?? false,
     receiptText: settings.receiptText ?? DEFAULT_RECEIPT_TEXT,
     receiptLogoData: settings.receiptLogoData ?? '',
     receiptPrintRequestsOnly: settings.receiptPrintRequestsOnly ?? false,
@@ -128,6 +131,17 @@ export function ReceiptSettingsPage() {
                 { value: 'ky', label: 'Кыргызча' },
               ]}
               onChange={(value) => set('receiptLanguage', value === 'ky' ? 'ky' : 'ru')} />
+          </SettingsRow>
+
+          <SettingsRow label="Товарный чек">
+            <SettingsChecks>
+              <SettingsCheck label="Автоматически печатать чек при закрытии заказа" checked={form.receiptAutoPrint}
+                onChange={value => set('receiptAutoPrint', value)} />
+              <SettingsCheck label="Печатать комментарий к чеку" checked={form.receiptPrintComment}
+                onChange={value => set('receiptPrintComment', value)} />
+              <SettingsCheck label="Печатать итоговые суммы по налогам" checked={form.receiptPrintTaxTotals}
+                onChange={value => set('receiptPrintTaxTotals', value)} />
+            </SettingsChecks>
           </SettingsRow>
 
           <SettingsRow label="Реквизиты для товарного чека и счёта"

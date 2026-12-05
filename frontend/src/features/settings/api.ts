@@ -12,6 +12,9 @@ export function resolveQrSrc(value: string | null | undefined): string | null {
 }
 
 export interface Settings extends Partial<ReceiptPrintSettings> {
+  receiptAutoPrint?: boolean;
+  receiptPrintComment?: boolean;
+  receiptPrintTaxTotals?: boolean;
   workShiftApprovalRequired?: boolean;
   taxesEnabled?: boolean;
   roundOrderTotal?: boolean;
@@ -65,6 +68,7 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
 }
 
 export interface PublicSettings {
+  receiptAutoPrint?: boolean;
   roundOrderTotal?: boolean;
   useFloorPlan?: boolean;
   receiptPrintRequestsOnly: boolean;

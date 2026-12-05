@@ -27,6 +27,9 @@ const SETTINGS_FIELD_LABELS: Record<string, string> = {
   receiptPrintCafeName: 'название заведения в чеке',
   receiptPrintAddress: 'адрес в чеке',
   receiptPrintPhone: 'телефон в чеке',
+  receiptAutoPrint: 'автопечать товарного чека',
+  receiptPrintComment: 'комментарий к чеку',
+  receiptPrintTaxTotals: 'итоговые суммы по налогам в чеке',
   receiptLogoData: 'логотип чека',
   roundOrderTotal: 'округление суммы заказа',
   workShiftApprovalRequired: 'подтверждение начала рабочих смен',
@@ -184,6 +187,7 @@ export class SettingsService {
       // Лёгкая версионированная ссылка вместо тяжёлого base64 — кэшируется браузером.
       qrImageUrl: s.qrImageUrl ? `/settings/qr?ref=${encodeURIComponent(s.id)}&v=${s.updatedAt.getTime()}` : null,
       printerConnected: s.printerConnected,
+      receiptAutoPrint: s.receiptAutoPrint,
       receiptPrintRequestsOnly: s.receiptPrintRequestsOnly,
       useFloorPlan: s.useFloorPlan,
       // Включена ли ККМ — без раскрытия ключей (нужно фронтенду для подсказок/гейтинга).
