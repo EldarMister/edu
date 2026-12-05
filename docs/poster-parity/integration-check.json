@@ -450,5 +450,205 @@
       ]
     },
     "railwayCommit": "c9dd8df"
+  },
+  "roundTripReview": {
+    "date": "2026-12-05",
+    "baseline": "cd9888bc1d97245d057de1c26dd28963ccd4ca50",
+    "combinedCommit": "eabdde3353d5d95b70195636bd25721f502c12c9",
+    "pullRequests": [
+      {
+        "number": 56,
+        "head": "d837add7d23980739a7d28ec968dfcec3ffe7b70"
+      },
+      {
+        "number": 57,
+        "head": "33bd264ca11f7c330a77922c8857f05ab94ec2c3"
+      },
+      {
+        "number": 58,
+        "head": "c28eb5af2d19336a27be1284295718fc37c1e8fc"
+      },
+      {
+        "number": 59,
+        "head": "520f62e541e6b5bbba54c0b79a5b643ffce83286"
+      },
+      {
+        "number": 61,
+        "head": "685728414a5f4df148b33f934b34b16218a4c74d"
+      },
+      {
+        "number": 62,
+        "head": "e82fd330626d09fc4e1adad4348074932b4bed93"
+      },
+      {
+        "number": 63,
+        "head": "8b6a357b731ee10b8d9e9abfb74e77e2128a8e64"
+      },
+      {
+        "number": 64,
+        "head": "4119d6f757b62acef6c259686e7608e550c35161"
+      },
+      {
+        "number": 65,
+        "head": "ae14ee2c57cb4cd694ab8f0d460b57586eaa09b7"
+      },
+      {
+        "number": 66,
+        "head": "d74f55ae7265995c90741b1a9c60e7ff5bad4e26"
+      },
+      {
+        "number": 67,
+        "head": "0ea16fad5e3fc408682513d37e4bcd0cbffbacf1"
+      },
+      {
+        "number": 68,
+        "head": "d6e86a89bef934cec34c179e1cc0f2b1fb4cea49"
+      },
+      {
+        "number": 69,
+        "head": "fbb9972aad805dd67a24091e2d253c9c62663d51"
+      },
+      {
+        "number": 70,
+        "head": "00b27490610a0e956713c22a37e4189e43b4c9a1"
+      },
+      {
+        "number": 71,
+        "head": "65a8dac6e49835b7e6f49e3fd9a0db4c92d6d966"
+      },
+      {
+        "number": 72,
+        "head": "304ea0806113109ba16a921a4be6232260cefbaf"
+      },
+      {
+        "number": 73,
+        "head": "9827c89d1f2e6f9d7519b338f65773d7cf2de7f9"
+      },
+      {
+        "number": 74,
+        "head": "5e5a98583036c36cae86dcc016cf876a32d5eb08"
+      },
+      {
+        "number": 75,
+        "head": "5aaf0ca870915bd7d90c3c2ce3c5836a2f28e6c0"
+      },
+      {
+        "number": 76,
+        "head": "3d0bc44535a9a4c40329e7419f35886b02f51a8b"
+      },
+      {
+        "number": 77,
+        "head": "c6a20030378b24d8025724f5df9f8800ab111ea2"
+      },
+      {
+        "number": 78,
+        "head": "11576f98b491c68737daf575b9b817bd78cdcd1e"
+      },
+      {
+        "number": 79,
+        "head": "2f86083f58a9838ce8aba4c46a3dd5872803dd46"
+      },
+      {
+        "number": 80,
+        "head": "1927d9d770ca4cb6c79d88313a414c11e6838b56"
+      },
+      {
+        "number": 81,
+        "head": "4583f8e737299017294bd3d2f7f4f92d7d8049f2"
+      },
+      {
+        "number": 82,
+        "head": "ece4e75cfa8185a453961100ef909154ba99299f"
+      },
+      {
+        "number": 83,
+        "head": "060aba1b45ba019068dc4c62ce37a59f03dabe03"
+      },
+      {
+        "number": 84,
+        "head": "5773141a4e94e007ea18067a549c12a45d583b88"
+      },
+      {
+        "number": 85,
+        "head": "819fadee92eb6e68b542454014ebbe449cbe0b0c"
+      },
+      {
+        "number": 86,
+        "head": "78805ebd0d0e529a8d7b88d0d48b9dfbe30fb95f"
+      },
+      {
+        "number": 87,
+        "head": "0296a2219b6eb7a405ee8d5f5c95f43f5e929de6"
+      },
+      {
+        "number": 88,
+        "head": "fdc123bbe574de7e668c249d3253c7f12e47d24c"
+      },
+      {
+        "number": 89,
+        "head": "983f43af1789b925cd1d8d9ddeae80609d96dd5a"
+      },
+      {
+        "number": 90,
+        "head": "841081938e43402782e904b368b2b9bd1d7a2aad"
+      },
+      {
+        "number": 91,
+        "head": "231960187fee5ce3c6263522ac8e8d78d87af9f4"
+      },
+      {
+        "number": 92,
+        "head": "9501ee6a274f01c80fbac11a46f78931aa3a6587"
+      },
+      {
+        "number": 93,
+        "head": "36731f00de90a67b99928f175e22229aeaa6dfe1"
+      }
+    ],
+    "backend": {
+      "tests": 435,
+      "pass": 435,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "frontend": {
+      "tests": 143,
+      "pass": 143,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "typeChecks": {
+      "backend": "passed",
+      "frontend": "passed"
+    },
+    "pwa": {
+      "build": "passed",
+      "viewports": [
+        [
+          1440,
+          900
+        ],
+        [
+          390,
+          844
+        ]
+      ],
+      "dataSource": "Локальные API EDU и PostgreSQL. Проверка печатного документа в браузере.",
+      "checks": [
+        "Полный календарный месяц, возврат из выбора периода, расчёт сотрудника, високосный февраль и даты через границу года",
+        "Две записи техкарты с потерями 20% и 10%, подтверждённая часть стоимости 30 и 37,50, имя сырья без цены",
+        "Итоги остатков 100 и 120 и реальный экспорт 52 строк со второй страницы",
+        "Экран оплаты и документ для печати, сумма 190, скидка 28, наличные 162, НДС 12"
+      ]
+    },
+    "accounting": [
+      "Оплата поставки 150 и исправление цены после перемещения, окончательный долг 450, учётная стоимость на двух складах 343,75 + 156,25",
+      "Межсчётный перевод, перенос через полночь и сторно, счета в сумме 581,00, прибыль 0"
+    ],
+    "railwayCommit": "c9dd8df"
   }
 }
