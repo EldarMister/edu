@@ -3147,26 +3147,22 @@ export class OrdersService {
 
   private calcTotals(
     items: {
-      priceSnapshot: string | number | Prisma.Decimal | Prisma.DecimalJsLike;
-      quantity?: number | null;
       discountAmount?: string | number | Prisma.Decimal | Prisma.DecimalJsLike | null;
       finalPrice: string | number | Prisma.Decimal | Prisma.DecimalJsLike;
     }[],
     roundOrderTotal = false,
   ) {
-    let total = 0;
     let discount = 0;
     let final = 0;
     for (const i of items) {
-      const qty = i.quantity ?? 1;
-      total += Number(i.priceSnapshot) * qty;
       discount += Number(i.discountAmount ?? 0);
       final += Number(i.finalPrice);
     }
     const beforeRounding = round2(final);
     const payable = roundOrderTotal ? Math.floor(beforeRounding) : beforeRounding;
     return {
-      total: new Prisma.Decimal(round2(total)),
+      // Weighted lines retain their extended amounts after the unit snapshot is rounded to cents.
+      total: new Prisma.Decimal(round2(final + discount)),
       discount: new Prisma.Decimal(round2(discount)),
       final: new Prisma.Decimal(payable),
       roundingAmount: new Prisma.Decimal(round2(beforeRounding - payable)),
@@ -3177,7 +3173,7 @@ export class OrdersService {
   private async recalcOrder(tx: Prisma.TransactionClient, orderId: string) {
     const { roundOrderTotal, deliveryFee, items } = await tx.order.findUniqueOrThrow({
       where: { id: orderId },
-      select: { roundOrderTotal: true, deliveryFee: true, items: { select: { status: true, priceSnapshot: true, quantity: true, discountAmount: true, finalPrice: true } } },
+      select: { roundOrderTotal: true, deliveryFee: true, items: { select: { status: true, discountAmount: true, finalPrice: true } } },
     });
     const active = items.filter((item) => item.status !== OrderItemStatus.rejected && item.status !== OrderItemStatus.cancelled);
     const totals = this.calcTotals(active, roundOrderTotal);

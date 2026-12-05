@@ -70,6 +70,17 @@ test('reopened order uses the recorded amount for kept servings, then current va
   assert.equal(cartTotals(useCart.getState().lines).final, 360);
 });
 
+test('weighted portions retain their extended price when reopened from a rounded unit snapshot', () => {
+  const weighted = { ...dish, price: '129.09', isWeighted: true, weightedPriceBase: 1000, discountType: 'percent', discountValue: '10' };
+  const line = { dish: weighted, weightGrams: 333, quantity: 3 };
+  const saved = { ...line, recordedPrice: { configuration: cartLineKeyFromParts(dish.id, undefined, 333),
+    quantity: 3, baseUnit: 42.99, discountAmount: 12.90, finalAmount: 116.06 } };
+  for (const entry of [line, saved]) {
+    const amounts = cartTotals([entry], true);
+    assert.deepEqual([amounts.total, amounts.discount, amounts.final, amounts.roundingAmount], [128.96, 12.90, 116, 0.06]);
+  }
+});
+
 test('set composition changes are applied after the EDU discount on the source and modifier prices', () => {
   const set = { ...dish, price: '250', isSet: true, discountType: 'percent', discountValue: '10' };
   const component = { quantity: 2, action: 'replaced', originalPrice: '30', finalPrice: '60' };

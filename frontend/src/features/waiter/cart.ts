@@ -111,16 +111,14 @@ export function cartLineAmounts(line: CartLine) {
   const same = saved?.configuration === cartLineKeyFromParts(line.dish.id, line.variant?.id, line.weightGrams, line);
   const kept = saved && same ? Math.min(line.quantity, saved.quantity) : 0;
   const added = line.quantity - kept;
-  const addedTotal = unit.total * added;
+  const addedTotal = roundMoney(unit.total * added);
   const addedFinal = roundMoney(unit.final * added);
-  const addedDiscount = Math.max(0, roundMoney(roundMoney(addedTotal) - addedFinal));
+  const addedDiscount = Math.max(0, roundMoney(addedTotal - addedFinal));
   if (!saved || !kept) return { total: addedTotal, discount: addedDiscount, final: addedFinal };
   const keptDiscount = saved.discountAmount ?? roundMoney(saved.baseUnit * saved.quantity - saved.finalAmount);
-  return {
-    total: kept * saved.baseUnit + addedTotal,
-    discount: roundMoney(keptDiscount * kept / saved.quantity) + addedDiscount,
-    final: roundMoney(saved.finalAmount * kept / saved.quantity) + addedFinal,
-  };
+  const discount = roundMoney(keptDiscount * kept / saved.quantity) + addedDiscount;
+  const final = roundMoney(saved.finalAmount * kept / saved.quantity) + addedFinal;
+  return { total: roundMoney(final + discount), discount, final };
 }
 
 function mutate(s: CartState, fn: (cart: CartDraft) => CartDraft): Partial<CartState> {

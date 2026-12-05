@@ -190,6 +190,24 @@ test('PostgreSQL: order sources keep catalog, terminal prices, payments, refunds
         assert.deepEqual([Number(doubled.totalAmount), Number(doubled.discountAmount), Number(doubled.finalAmount)], [391.1, 39.11, 351.99]);
       });
 
+      await t.test('a weighed delivery keeps its line amounts after reopening and saving', async () => {
+        await settings.update({ roundOrderTotal: true }, owner);
+        try {
+          const weighed = await db.dish.create({ data: { categoryId: category.id, name: 'EDU QA · Вес на доставку',
+            price: 129.09, isWeighted: true, weightedPriceBase: 1000, discountType: 'percent', discountValue: 10 } });
+          const line = { dishId: weighed.id, quantity: 3, weightGrams: 333 };
+          const created = await orders.createTerminalDelivery(owner, { items: [line], deliveryFee: 23.45, deliveryAddress: 'EDU QA' });
+          const saved = await orders.editOrder(created.id, owner, [{ ...line, id: created.items[0].id }]);
+          for (const check of [created, saved]) {
+            assert.deepEqual([check.totalAmount, check.discountAmount, check.roundingAmount, check.deliveryFee, check.finalAmount].map(Number),
+              [128.96, 12.9, 0.06, 23.45, 139.45]);
+            assert.deepEqual([check.items[0].priceSnapshot, check.items[0].finalPrice].map(Number), [42.99, 116.06]);
+          }
+        } finally {
+          await settings.update({ roundOrderTotal: false }, owner);
+        }
+      });
+
       await t.test('a changed set reports its effective discount on the source price with its replacement variant', async () => {
         const original = await db.dish.create({ data: { categoryId: category.id, name: 'EDU QA · Исходный компонент', price: 20 } });
         const replacement = await db.dish.create({ data: { categoryId: category.id, name: 'EDU QA · Замена', price: 30 } });

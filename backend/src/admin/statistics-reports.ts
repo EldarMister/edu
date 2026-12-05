@@ -186,7 +186,8 @@ export function orderProductSales<ItemType extends Item>(order: Omit<Order, 'ite
     lines: order.items.map((item, index) => {
       const attribution = itemCosts.get(item.id);
       const quantity = netItemQuantity(item);
-      return { item, quantity, gross: Number(item.priceSnapshot) * quantity,
+      const gross = netItemAmount(item, item.finalPrice).add(netItemAmount(item, item.discountAmount));
+      return { item, quantity, gross: gross.toNumber(),
         revenue: Number(netItemAmount(item, itemPayables[index] / 100)),
         tax: taxes.allAttributed ? taxes.byItem.get(item.id) ?? 0 : null,
         cost: attribution?.cost ?? null, costOrigin: attribution?.origin, costShare: attribution?.share ?? 0 };
