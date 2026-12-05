@@ -254,5 +254,201 @@
       "backend": "passed",
       "frontend": "passed"
     }
+  },
+  "logicAndInterfaceReview": {
+    "combinedCommit": "cd9888bc1d97245d057de1c26dd28963ccd4ca50",
+    "baseCommit": "c9dd8dfc601478a6835475043410ac808965ff45",
+    "pullRequests": [
+      {
+        "headRefOid": "d837add7d23980739a7d28ec968dfcec3ffe7b70",
+        "number": 56
+      },
+      {
+        "headRefOid": "33bd264ca11f7c330a77922c8857f05ab94ec2c3",
+        "number": 57
+      },
+      {
+        "headRefOid": "c28eb5af2d19336a27be1284295718fc37c1e8fc",
+        "number": 58
+      },
+      {
+        "headRefOid": "520f62e541e6b5bbba54c0b79a5b643ffce83286",
+        "number": 59
+      },
+      {
+        "headRefOid": "d904d561628544ac79b5247beefba5935f55c02e",
+        "number": 61
+      },
+      {
+        "headRefOid": "e82fd330626d09fc4e1adad4348074932b4bed93",
+        "number": 62
+      },
+      {
+        "headRefOid": "8b6a357b731ee10b8d9e9abfb74e77e2128a8e64",
+        "number": 63
+      },
+      {
+        "headRefOid": "4119d6f757b62acef6c259686e7608e550c35161",
+        "number": 64
+      },
+      {
+        "headRefOid": "ae14ee2c57cb4cd694ab8f0d460b57586eaa09b7",
+        "number": 65
+      },
+      {
+        "headRefOid": "d74f55ae7265995c90741b1a9c60e7ff5bad4e26",
+        "number": 66
+      },
+      {
+        "headRefOid": "0ea16fad5e3fc408682513d37e4bcd0cbffbacf1",
+        "number": 67
+      },
+      {
+        "headRefOid": "d6e86a89bef934cec34c179e1cc0f2b1fb4cea49",
+        "number": 68
+      },
+      {
+        "headRefOid": "fbb9972aad805dd67a24091e2d253c9c62663d51",
+        "number": 69
+      },
+      {
+        "headRefOid": "00b27490610a0e956713c22a37e4189e43b4c9a1",
+        "number": 70
+      },
+      {
+        "headRefOid": "eed8f4e9c2b6b79c84877e2c42ff08ab4d77552e",
+        "number": 71
+      },
+      {
+        "headRefOid": "304ea0806113109ba16a921a4be6232260cefbaf",
+        "number": 72
+      },
+      {
+        "headRefOid": "9827c89d1f2e6f9d7519b338f65773d7cf2de7f9",
+        "number": 73
+      },
+      {
+        "headRefOid": "5e5a98583036c36cae86dcc016cf876a32d5eb08",
+        "number": 74
+      },
+      {
+        "headRefOid": "5aaf0ca870915bd7d90c3c2ce3c5836a2f28e6c0",
+        "number": 75
+      },
+      {
+        "headRefOid": "3d0bc44535a9a4c40329e7419f35886b02f51a8b",
+        "number": 76
+      },
+      {
+        "headRefOid": "c6a20030378b24d8025724f5df9f8800ab111ea2",
+        "number": 77
+      },
+      {
+        "headRefOid": "11576f98b491c68737daf575b9b817bd78cdcd1e",
+        "number": 78
+      },
+      {
+        "headRefOid": "2f86083f58a9838ce8aba4c46a3dd5872803dd46",
+        "number": 79
+      },
+      {
+        "headRefOid": "66c3f3382870042e5ef13a4a4abc90dffd7ace83",
+        "number": 80
+      },
+      {
+        "headRefOid": "4583f8e737299017294bd3d2f7f4f92d7d8049f2",
+        "number": 81
+      },
+      {
+        "headRefOid": "917c629e15ca291328686043454a79b60856b91d",
+        "number": 82
+      },
+      {
+        "headRefOid": "060aba1b45ba019068dc4c62ce37a59f03dabe03",
+        "number": 83
+      },
+      {
+        "headRefOid": "5773141a4e94e007ea18067a549c12a45d583b88",
+        "number": 84
+      },
+      {
+        "headRefOid": "819fadee92eb6e68b542454014ebbe449cbe0b0c",
+        "number": 85
+      },
+      {
+        "headRefOid": "78805ebd0d0e529a8d7b88d0d48b9dfbe30fb95f",
+        "number": 86
+      },
+      {
+        "headRefOid": "0296a2219b6eb7a405ee8d5f5c95f43f5e929de6",
+        "number": 87
+      },
+      {
+        "headRefOid": "fdc123bbe574de7e668c249d3253c7f12e47d24c",
+        "number": 88
+      },
+      {
+        "headRefOid": "983f43af1789b925cd1d8d9ddeae80609d96dd5a",
+        "number": 89
+      },
+      {
+        "headRefOid": "841081938e43402782e904b368b2b9bd1d7a2aad",
+        "number": 90
+      },
+      {
+        "headRefOid": "231960187fee5ce3c6263522ac8e8d78d87af9f4",
+        "number": 91
+      },
+      {
+        "headRefOid": "9501ee6a274f01c80fbac11a46f78931aa3a6587",
+        "number": 92
+      },
+      {
+        "headRefOid": "36731f00de90a67b99928f175e22229aeaa6dfe1",
+        "number": 93
+      }
+    ],
+    "backend": {
+      "tests": 435,
+      "passed": 435,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "durationSeconds": 188.2892683
+    },
+    "frontend": {
+      "tests": 141,
+      "passed": 141,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "durationSeconds": 6.0623378
+    },
+    "typeChecks": {
+      "backend": "passed",
+      "frontend": "passed"
+    },
+    "pwa": {
+      "build": "passed",
+      "precacheEntries": 24,
+      "viewports": [
+        [
+          1440,
+          900
+        ],
+        [
+          390,
+          844
+        ]
+      ],
+      "dataSource": "Тестовое кафе на изолированной PostgreSQL. Авторизация через локальный API.",
+      "checks": [
+        "Проверка маржи 163,60 в P&L и контроле фудкоста",
+        "Налог 16,40 в общем итоге при неизвестной разбивке по блюдам",
+        "Расход 0,001 кг и цена закупки 0,00125 сом/мл",
+        "История цены, поиск и сброс, загруженные CSV и отфильтрованный XLSX"
+      ]
+    },
+    "railwayCommit": "c9dd8df"
   }
 }
