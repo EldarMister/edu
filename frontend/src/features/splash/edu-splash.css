@@ -4,7 +4,7 @@
   inset: 0;
   z-index: 2147483000;
   overflow: hidden;
-  background: linear-gradient(180deg, #101114 0%, #090a0c 50%, #08090b 100%);
+  background: #090a0c;
   color-scheme: dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
