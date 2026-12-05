@@ -6,6 +6,7 @@ import type { CartSetComponent, Category, Dish, DishVariant } from '@/types';
 import { dishUnitPrice, minDishUnitPrice, money, variantNamesLine } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { VariantPickerSheet } from './VariantPickerSheet';
+import { SearchClearButton } from './SearchClearButton';
 
 const SHEET_MS = 440;
 const SHEET_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
@@ -231,6 +232,7 @@ export function SetConfigSheet({
   const [replacingId, setReplacingId] = useState<string | null>(null);
   const [variantDish, setVariantDish] = useState<Dish | null>(null);
   const [search, setSearch] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
   const [activeCat, setActiveCat] = useState<string>('all');
 
   // При открытии нового сета — сбрасываем состав
@@ -345,12 +347,14 @@ export function SetConfigSheet({
               </svg>
             </span>
             <input
-              className="input pl-9"
+              ref={searchInput}
+              className="input pl-9 pr-10"
               placeholder={t('Поиск блюда')}
               value={search}
               autoFocus
               onChange={(e) => setSearch(e.target.value)}
             />
+            <SearchClearButton value={search} onClear={() => setSearch('')} inputRef={searchInput} />
           </div>
         </div>
 

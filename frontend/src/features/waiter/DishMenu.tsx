@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { Category, CartSetComponent, Dish, DishVariant } from '@/types';
 import { money, dishUnitPrice, minDishUnitPrice, variantNamesLine } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -8,6 +8,7 @@ import { menuCategoryScope } from '@/lib/menu-category-scope';
 import { SetPickerSheet, SetConfigSheet, defaultSetComponents } from './SetSheets';
 import { VariantPickerSheet } from './VariantPickerSheet';
 import { WeightPickerSheet } from './WeightPickerSheet';
+import { SearchClearButton } from './SearchClearButton';
 
 export function DishMenu({
   categories,
@@ -36,6 +37,7 @@ export function DishMenu({
   const t = useT();
   const [activeCat, setActiveCat] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
   const [variantDish, setVariantDish] = useState<Dish | null>(null);
   const [weightDish, setWeightDish] = useState<Dish | null>(null);
   const [setPickerOpen, setSetPickerOpen] = useState(false);
@@ -74,11 +76,13 @@ export function DishMenu({
             </svg>
           </span>
           <input
-            className="input pl-9"
+            ref={searchInput}
+            className="input pl-9 pr-10"
             placeholder={t('Поиск блюда')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          <SearchClearButton value={search} onClear={() => setSearch('')} inputRef={searchInput} />
         </div>
       </div>
 
