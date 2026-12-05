@@ -32,15 +32,16 @@ const supplyColumns = {
   fundingAccounts: { label: 'Счёт', width: 12 },
   products: { label: 'Товары', width: 16 },
   note: { label: 'Комментарий', width: 12 },
-  status: { label: 'Статус', width: 11 },
+  status: { label: 'Статус документа', width: 11 },
   totalAmount: { label: 'Сумма', width: 9 },
-  paymentStatus: { label: 'Оплата', width: 12 },
+  paymentStatus: { label: 'Статус', width: 12 },
   paidAmount: { label: 'Оплачено', width: 9 },
   debtAmount: { label: 'Задолженность', width: 11 },
 };
 type SupplyColumn = keyof typeof supplyColumns;
 const allColumns = Object.keys(supplyColumns) as SupplyColumn[];
-const defaultColumns: SupplyColumn[] = ['number', 'date', 'supplier', 'warehouse', 'fundingAccounts', 'products', 'note', 'status', 'totalAmount', 'paymentStatus', 'debtAmount'];
+const defaultColumns: SupplyColumn[] = ['number', 'date', 'supplier', 'warehouse', 'fundingAccounts', 'products', 'note', 'paymentStatus', 'totalAmount', 'debtAmount'];
+const registerPaymentLabels = { ...purchasePaymentLabels, unpaid: 'Неоплаченная', paid: 'Оплаченная' };
 const moneyColumns: SupplyColumn[] = ['totalAmount', 'paidAmount', 'debtAmount'];
 const supplyPageSize = 25;
 const states = [
@@ -138,7 +139,9 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
       case 'note': return purchase.note || '—';
       case 'status': return purchaseStatus(purchase.status);
       case 'totalAmount': return balanceMoney(purchase.totalAmount);
-      case 'paymentStatus': return purchase.paymentStatus ? purchasePaymentLabels[purchase.paymentStatus] : '—';
+      case 'paymentStatus':
+        if (purchase.status !== 'completed') return purchaseStatus(purchase.status);
+        return purchase.paymentStatus ? registerPaymentLabels[purchase.paymentStatus] : '—';
       case 'paidAmount': return purchase.paidAmount == null ? '—' : balanceMoney(purchase.paidAmount);
       case 'debtAmount': return purchase.debtAmount == null ? '—' : balanceMoney(purchase.debtAmount);
     }
@@ -192,7 +195,8 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
     setExportError('');
     try {
       const q = purchaseListQuery(params);
-      q.set('columns', columns.join(','));
+      const exportKeys: Partial<Record<SupplyColumn, string>> = { status: 'documentStatus', paymentStatus: 'registerStatus' };
+      q.set('columns', columns.map((key) => exportKeys[key] ?? key).join(','));
       const response = await api.get(`/admin/warehouse/purchases/export.xlsx?${q}`, { responseType: 'blob' });
       const url = URL.createObjectURL(response.data);
       const link = document.createElement('a');
