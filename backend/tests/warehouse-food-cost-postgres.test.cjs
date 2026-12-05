@@ -197,6 +197,13 @@ test('PostgreSQL food cost report reconciles periods, weighted sales, refunds, t
       const [row] = XLSX.utils.sheet_to_json(workbook.Sheets['Ингредиенты']);
       assert.equal(row['Стоимость расхода'], 17.5);
       assert.equal(row['Закупочная цена тек. периода'], 105);
+      const lowPriceReport = { ...report, ingredients: [{ ...report.ingredients[0],
+        current: { quantity: 0.001, cost: 0.3, purchasePrice: 0.00125 } }] };
+      const lowPriceSheet = XLSX.read(writeFoodCostWorkbook(lowPriceReport, { tab: 'ingredients' }),
+        { type: 'buffer', cellNF: true }).Sheets['Ингредиенты'];
+      assert.equal(lowPriceSheet.C2.v, 0.001);
+      assert.equal(lowPriceSheet.G2.v, 0.00125);
+      assert.match(lowPriceSheet.G2.w, /0\.00125/);
       const unmatched = XLSX.read(writeFoodCostWorkbook(report, { tab: 'positions', search: 'Нет такой позиции' }), { type: 'buffer' });
       assert.deepEqual(XLSX.utils.sheet_to_json(unmatched.Sheets['Позиции']), []);
       const early = await db.ingredient.create({ data: { name: 'Поставка в полночь', unitType: 'volume', displayUnit: 'l' } });
