@@ -1,11 +1,13 @@
 import React, { type ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions, type ViewStyle } from 'react-native';
+import { StyleSheet, useWindowDimensions, type ScrollView, type ViewStyle } from 'react-native';
 import { RefreshControl, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { FloorPlanCanvas } from '@/components/FloorPlanCanvas';
 import { SlidingTabs } from '@/components/SlidingTabs';
+import { SwipeSwitch } from '@/components/SwipeSwitch';
+import { swipeTarget } from '@/lib/swipe';
 import { Loading } from '@/components/ui';
 import { SplashHold } from '@/features/splash/SplashHold';
 import { colors, fontSize, softShadow, spacing, waiterLayout } from '@/theme';
@@ -53,6 +55,21 @@ export function WaiterTablesGrid({
     if (controlledHallId === undefined) setOwnHallId(id);
   };
   const hall = halls.find((h) => h.id === hallId) ?? halls[0];
+  // A long swipe across the tables: left to right is the next hall, right to left the previous one.
+  const swipeHall = (direction: 1 | -1) => {
+    const next = swipeTarget(halls.map((h) => h.id), hall?.id, direction);
+    if (next) setHallId(next);
+  };
+  // The hall row scrolls when there are many halls; a hall chosen by a swipe is brought into view.
+  const hallScroll = React.useRef<ScrollView>(null);
+  const hallView = React.useRef({ x: 0, width: 0 });
+  const revealHall = React.useCallback(({ left, width }: { left: number; width: number }) => {
+    const view = hallView.current;
+    if (!view.width) return;
+    const margin = spacing.lg;
+    if (left - margin < view.x) hallScroll.current?.scrollTo({ x: Math.max(0, left - margin), animated: true });
+    else if (left + width + margin > view.x + view.width) hallScroll.current?.scrollTo({ x: left + width + margin - view.width, animated: true });
+  }, []);
   const [gridSize, setGridSize] = React.useState({ width: 0, height: 0 });
   const tables = React.useMemo(() => hall?.tables ?? [], [hall?.tables]);
   const showFloorPlan = hall?.useFloorPlan ?? useMap;
@@ -118,8 +135,10 @@ export function WaiterTablesGrid({
   return (
     <View style={styles.root}>
       {/* Вкладки залов */}
-      <SheetScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.hallTabs}
-        contentContainerStyle={styles.hallRow} accessibilityLabel="Залы">
+      <SheetScrollView ref={hallScroll} horizontal showsHorizontalScrollIndicator={false} style={styles.hallTabs}
+        contentContainerStyle={styles.hallRow} accessibilityLabel="Залы" scrollEventThrottle={32}
+        onLayout={(event) => { hallView.current.width = event.nativeEvent.layout.width; }}
+        onScroll={(event) => { hallView.current.x = event.nativeEvent.contentOffset.x; }}>
         {/* The selected hall slides and can be dragged, like the order and radio channel tabs. */}
         <SlidingTabs
           label="Залы"
@@ -132,6 +151,7 @@ export function WaiterTablesGrid({
           pillStyle={styles.hallSlidePill}
           itemStyle={(active) => [styles.hallPill, styles.hallSlideItem, active && styles.hallSlideItemActive]}
           textStyle={(active) => [styles.hallText, active && styles.hallTextActive]}
+          onActiveSlot={revealHall}
         />
         {trailingAction}
       </SheetScrollView>
@@ -147,6 +167,7 @@ export function WaiterTablesGrid({
         {loading ? (
           <><SplashHold /><Loading /></>
         ) : (
+          <SwipeSwitch onSwipe={swipeHall} enabled={halls.length > 1}>
           <SheetScrollView
             showsVerticalScrollIndicator={false}
             refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} /> : undefined}
@@ -169,6 +190,7 @@ export function WaiterTablesGrid({
               })}
             </View>}
           </SheetScrollView>
+          </SwipeSwitch>
         )}
       </View>
 

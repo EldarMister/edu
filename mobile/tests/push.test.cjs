@@ -237,3 +237,39 @@ test('notification taps are role/account scoped and accept only internal destina
   assert.deepEqual(notificationTarget({ url: '/kitchen?station=bar' }, 'cook-a', 'KITCHEN'), { kind: 'kitchen' });
   assert.equal(notificationTarget({ url: `/bar?station=${station}` }, 'cook-a', 'KITCHEN'), null);
 });
+
+test('a failed reconcile records the step and a safe code; success clears it', async () => {
+  const { describePushError, pushFailureText } = source('failure.ts');
+  const tokenError = Object.assign(new Error('Push token acquisition failed'), {
+    diagnostic: { stage: 'native', code: 'E_REGISTRATION_FAILED', reason: 'SERVICE_NOT_AVAILABLE' },
+  });
+  const f = fixture({ token: async () => { throw tokenError; }, describe: describePushError });
+  assert.equal(await f.manager.reconcile(), 'error');
+  assert.deepEqual(f.manager.failure, { step: 'token', code: 'native:E_REGISTRATION_FAILED:SERVICE_NOT_AVAILABLE' });
+  assert.match(pushFailureText(f.manager.failure), /Разрешение на телефоне есть.*сервисов Google.*SERVICE_NOT_AVAILABLE/);
+
+  f.adapter.token = async () => f.state.token;
+  f.adapter.register = async () => {
+    throw Object.assign(new Error('Request failed with status code 404'), { response: { status: 404, data: { message: 'Cannot POST /api/push/devices' } } });
+  };
+  assert.equal(await f.manager.reconcile(), 'error');
+  assert.deepEqual(f.manager.failure, { step: 'server', code: 'HTTP_404' });
+
+  f.adapter.register = async () => { throw Object.assign(new Error('Network Error ExponentPushToken[secret]'), { code: 'ERR_NETWORK' }); };
+  assert.equal(await f.manager.reconcile(), 'error');
+  assert.deepEqual(f.manager.failure, { step: 'server', code: 'ERR_NETWORK' });
+  assert.doesNotMatch(pushFailureText(f.manager.failure), /secret/);
+
+  f.adapter.register = async () => {};
+  assert.equal(await f.manager.reconcile(), 'subscribed');
+  assert.equal(f.manager.failure, null);
+});
+
+test('push error codes never carry messages, tokens or response bodies', () => {
+  const { describePushError } = source('failure.ts');
+  assert.equal(describePushError(new Error('ExponentPushToken[abc] failed')), 'UNKNOWN');
+  assert.equal(describePushError({ code: 'token ExponentPushToken[abc]' }), 'UNKNOWN');
+  assert.equal(describePushError({ response: { status: 400, data: { message: 'Некорректный Expo push token' } } }), 'HTTP_400_INVALID_TOKEN');
+  assert.equal(describePushError({ response: { status: 503, data: '<html>' } }), 'HTTP_503');
+  assert.equal(describePushError(new Error('Push session changed')), 'SESSION_CHANGED');
+});

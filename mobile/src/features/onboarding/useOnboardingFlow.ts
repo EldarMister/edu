@@ -15,6 +15,13 @@ import { openPermissionSettings, readPermission, requestPermission } from './per
 type States = Partial<Record<OnboardingStepId, PermissionState>>;
 type Outcomes = Partial<Record<OnboardingStepId, StepOutcome>>;
 
+/**
+ * After a return from the system settings the setting is read again at these delays (ms) until it reads as
+ * granted. Some phones apply the battery exemption a moment after the settings screen closes, and the app can
+ * resume before that: a single read right away kept the step showing optimization as still on.
+ */
+export const RESUME_READ_DELAYS = [0, 350, 900, 1800, 3500] as const;
+
 async function readAll(): Promise<States> {
   const entries = await Promise.all(ONBOARDING_STEPS.map(async (step) => [step, await readPermission(step)] as const));
   return Object.fromEntries(entries);
@@ -78,20 +85,33 @@ export function useOnboardingFlow(onFinish: (outcomes: Outcomes) => void) {
     return () => { cancelled = true; };
   }, [complete, show]);
 
-  // Back from the system settings (or any other app): read the real state again.
+  // Back from the system settings (or any other app): read the real state again, a few times.
+  const resumeReads = React.useRef(0);
   React.useEffect(() => {
+    const timers: ReturnType<typeof setTimeout>[] = [];
     const subscription = AppState.addEventListener('change', (next) => {
       const current = indexRef.current;
       // A system dialog in flight also pauses the app; its own result is handled by the request.
       if (next !== 'active' || current === null || lock.current || finished.current) return;
       const step = ONBOARDING_STEPS[current];
-      void readPermission(step).then((state) => {
-        if (indexRef.current !== current || finished.current) return;
-        setStates((previous) => ({ ...previous, [step]: state }));
-        if (state === 'granted') void leave(current);
+      const round = ++resumeReads.current;
+      timers.splice(0).forEach(clearTimeout);
+      let settled = false;
+      const read = () => void readPermission(step).then((state) => {
+        if (settled || round !== resumeReads.current || indexRef.current !== current || finished.current) return;
+        if (state === 'granted') {
+          settled = true;
+          timers.splice(0).forEach(clearTimeout);
+          setStates((previous) => ({ ...previous, [step]: state }));
+          void leave(current);
+          return;
+        }
+        // Each read shows the state as it is now; the first one that reads as granted moves on.
+        setStates((previous) => previous[step] === state ? previous : { ...previous, [step]: state });
       });
+      for (const delay of RESUME_READ_DELAYS) timers.push(setTimeout(read, delay));
     });
-    return () => subscription.remove();
+    return () => { subscription.remove(); timers.forEach(clearTimeout); };
   }, [leave]);
 
   // Android back returns to the previous step, or leaves the app from the first one.

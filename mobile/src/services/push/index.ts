@@ -10,16 +10,19 @@ import { API_BASE } from '@/config/env';
 import { api } from '@/lib/api';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
+import { useOrderUpdates } from '@/store/orderUpdates';
 import { queryClient } from '@/lib/queryClient';
 import { beep } from '@/lib/sound';
 import { waiterNotificationSoundEnabled } from '@/services/waiterVoiceSettings';
 import { displayOrderNumber } from '@/utils/format';
-import { PushRegistrationManager, type PushRegistrationState, type PushStatus } from './registration';
+import { PushRegistrationManager, type PushFailure, type PushRegistrationState, type PushStatus } from './registration';
+import { describePushError, pushFailureText } from './failure';
 import { PushTokenAcquisition, type NativePushToken } from './token';
 import { registerPushWithSession } from './request';
 import { notificationData, notificationDeduper, notificationTarget, type NotificationTarget } from './events';
 
-export type { PushStatus, NotificationTarget };
+export type { PushStatus, PushFailure, NotificationTarget };
+export { pushFailureText };
 export { notificationDeduper };
 export const ORDER_NOTIFICATION_CHANNEL_ID = 'orders_v3';
 const SILENT_ORDER_CHANNEL_ID = 'orders_silent_v1';
@@ -112,6 +115,7 @@ const registration = new PushRegistrationManager({
       appVersion: Constants.expoConfig?.version,
     }, { headers: { Authorization: `Bearer ${accessToken}` }, timeout: 15_000 }) });
   },
+  describe: describePushError,
   unregister: async (binding) => {
     await axios.delete(`${API_BASE}/push/devices`, {
       data: { pushToken: binding.pushToken }, headers: { Authorization: `Bearer ${binding.accessToken}` }, timeout: 15_000,
@@ -132,6 +136,9 @@ Notifications.setNotificationHandler({
     const data = notificationData(content);
     if (data.kind === 'sound-test') return { shouldShowAlert: true, shouldPlaySound: true, shouldSetBadge: false };
     const accepted = belongsToCurrentUser(data) && notificationDeduper.claim(data, content.body ?? '');
+    if (accepted && typeof data.orderId === 'string') {
+      useOrderUpdates.getState().changed(data.orderId, typeof data.notificationId === 'string' ? data.notificationId : undefined);
+    }
     if (accepted && AppState.currentState === 'active') {
       const number = typeof data.orderNumber === 'string' ? displayOrderNumber(data.orderNumber) : undefined;
       const body = content.body ?? content.title ?? 'Новое уведомление';
@@ -224,14 +231,15 @@ export function usePushNotificationLifecycle() {
 
 export function usePushNotifications(enabled: boolean) {
   const [status, setStatus] = useState<PushStatus>(enabled ? registration.status : 'unsupported');
+  const [failure, setFailure] = useState<PushFailure | null>(enabled ? registration.failure : null);
   useEffect(() => {
-    if (!enabled) { setStatus('unsupported'); return; }
-    const unsubscribe = registration.subscribe(setStatus);
+    if (!enabled) { setStatus('unsupported'); setFailure(null); return; }
+    const unsubscribe = registration.subscribe((next) => { setStatus(next); setFailure(registration.failure); });
     void registration.reconcile(false);
     return unsubscribe;
   }, [enabled]);
   const enable = useCallback(async () => { if (enabled) await registration.reconcile(true); }, [enabled]);
-  return { status, enable };
+  return { status, failure, enable };
 }
 
 export const useWaiterPushNotifications = usePushNotifications;

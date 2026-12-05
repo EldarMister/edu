@@ -215,8 +215,11 @@ export function WaiterTabBar({
                     <PwaIcon name={ICONS[name]} size={22} color={color} />
                   </SlidingTabIcon>
                   {badge > 0 ? (
-                    <View style={styles.ordersBadge}>
-                      <Text style={styles.ordersBadgeText}>{badge}</Text>
+                    // A ring in the bar's colour sets the count off the icon, like a messenger's unread badge.
+                    <View style={styles.ordersBadgeRing} pointerEvents="none">
+                      <View style={styles.ordersBadge}>
+                        <Text style={styles.ordersBadgeText} numberOfLines={1}>{badge > 99 ? '99+' : badge}</Text>
+                      </View>
                     </View>
                   ) : null}
                 </View>
@@ -273,22 +276,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ordersBadge: {
+  ordersBadgeRing: {
     position: 'absolute',
-    top: -6,
-    right: -8,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    paddingHorizontal: 4,
+    top: -9,
+    left: 13,
+    padding: 2,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+  },
+  ordersBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
   },
   ordersBadgeText: {
     color: colors.white,
-    fontSize: 10,
-    fontWeight: '500',
-    lineHeight: 12,
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 15,
+    includeFontPadding: false,
   },
 });

@@ -15,7 +15,7 @@ import { AccessibilityInfo, Dimensions, Platform, StatusBar, StyleSheet, View, t
 import Animated, {
   runOnJS, useAnimatedStyle, useFrameCallback, useSharedValue, type FrameInfo, type SharedValue,
 } from 'react-native-reanimated';
-import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 import { initialWindowMetrics } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 import { BRAND, E_BOX, E_PATH, REST_PATH, WORD } from './brand';
@@ -152,17 +152,7 @@ function SplashOverlay({ phase }: { phase: SplashPhase }) {
   return (
     <View style={styles.root} onLayout={onLayout} accessible accessibilityRole="image" accessibilityLabel={LABEL}
       accessibilityViewIsModal importantForAccessibility="yes">
-      <StatusBar barStyle="light-content" backgroundColor={BRAND.top} />
-      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
-        <Defs>
-          <LinearGradient id="edu-splash-bg" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={BRAND.top} />
-            <Stop offset="0.5" stopColor={BRAND.middle} />
-            <Stop offset="1" stopColor={BRAND.bottom} />
-          </LinearGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height="100%" fill="url(#edu-splash-bg)" />
-      </Svg>
+      <StatusBar barStyle="light-content" backgroundColor={BRAND.background} />
       {layout ? <Composition layout={layout} time={time} /> : null}
     </View>
   );
@@ -217,7 +207,7 @@ function Composition({ layout, time }: { layout: SplashLayout; time: SharedValue
 }
 
 const styles = StyleSheet.create({
-  root: { ...StyleSheet.absoluteFillObject, zIndex: 1000, backgroundColor: BRAND.middle, overflow: 'hidden' },
+  root: { ...StyleSheet.absoluteFillObject, zIndex: 1000, backgroundColor: BRAND.background, overflow: 'hidden' },
   mark: { position: 'absolute', left: 0, top: 0 },
   reveal: { position: 'absolute', overflow: 'hidden' },
   caption: {

@@ -2,7 +2,7 @@
   "expo": {
     "name": "EDU POS",
     "slug": "edu-pos-mobile",
-    "version": "0.3.14",
+    "version": "0.3.15",
     "orientation": "default",
     "icon": "./assets/brand/app-icon-1024.png",
     "scheme": "edupos",
@@ -47,7 +47,7 @@
     },
     "android": {
       "package": "com.edupos.mobile",
-      "versionCode": 22,
+      "versionCode": 23,
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/adaptive-foreground.png",
         "monochromeImage": "./assets/brand/adaptive-monochrome.png",
@@ -67,7 +67,7 @@
       ]
     },
     "androidStatusBar": {
-      "backgroundColor": "#101114",
+      "backgroundColor": "#090A0C",
       "barStyle": "light-content",
       "translucent": false
     },

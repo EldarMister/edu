@@ -264,6 +264,7 @@ test('printed realtime updates and the visible receipt sheet play exactly one ac
     '@/features/ptt/backgroundFlag': {},
     '@/services/push': { isRemotePushRegistered: () => false, notificationDeduper: { claim: () => true } },
     '@/store/receiptPrint': { useReceiptPrint: { getState: () => state } },
+    '@/store/orderUpdates': { useOrderUpdates: { getState: () => ({ reset: () => {}, changed: () => {} }) } },
     '@/utils/format': { displayOrderNumber: String }, '@/utils/orderCache': {},
     '@/features/requests/itemCancellations': { itemCancellationKey: ['item-cancellations'], invalidateItemCancellation: noop },
     '@/lib/workspaces': {},

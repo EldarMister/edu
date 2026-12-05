@@ -21,10 +21,11 @@ export const BRAND = {
   light: '#F6F7FB',
   /** The letters after the e on a light background (edupos-wordmark-light.svg). */
   ink: '#101114',
-  /** Launch background, top to bottom. */
-  top: '#101114',
-  middle: '#090A0C',
-  bottom: '#08090B',
+  /**
+   * Launch background: one flat colour, the same as the system splash (app.json). A gradient between such close
+   * dark tones has only a few 8-bit steps over the whole screen and showed as stripes.
+   */
+  background: '#090A0C',
   caption: '#BCC2D0',
   footer: '#949BAB',
 } as const;

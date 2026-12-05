@@ -135,7 +135,7 @@ export function RootNavigator() {
     <ThemeScope mode={dark ? 'dark' : 'light'}><NavigationContainer theme={navigationTheme} ref={navigationRef} linking={linking} fallback={<SplashHold />} onReady={() => { setNavigationReady(true); const state = navigationRef.getRootState(); if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }} onStateChange={state => { if (state) { setNavigationState(state); setActiveRoot(state.routes[state.index].name); } }}>
       <View style={{ flex: 1 }}>
       {/* Dark with light icons while the (always dark) launch animation covers the app. */}
-      <StatusBar animated barStyle={launching || dark || activeRoot === 'Waiter' ? 'light-content' : 'dark-content'} backgroundColor={launching ? BRAND.top : dark ? darkPalette.background : activeRoot === 'Waiter' ? colors.primary : colors.white} />
+      <StatusBar animated barStyle={launching || dark || activeRoot === 'Waiter' ? 'light-content' : 'dark-content'} backgroundColor={launching ? BRAND.background : dark ? darkPalette.background : activeRoot === 'Waiter' ? colors.primary : colors.white} />
       {isAuthed ? <AuthRuntime key={user.id} /> : null}
       <PanelScreenBoundary style={{ flex: 1 }}><Stack.Navigator screenOptions={{ headerShown: false, animation: 'none' }}>
         <Stack.Group navigationKey={isAuthed ? `${user.id}:${workspace ?? 'none'}` : 'guest'}>

@@ -10,6 +10,8 @@ import { Button } from '@/components/ui';
 import { ConnectionStatus, OfflineBanner } from '@/components/ConnectionStatus';
 import { Select } from '@/components/Select';
 import { SlidingTabs } from '@/components/SlidingTabs';
+import { SwipeSwitch } from '@/components/SwipeSwitch';
+import { swipeTarget } from '@/lib/swipe';
 import { colors, fontSize, spacing } from '@/theme';
 
 /** Кастомная PNG-иконка отмены действия (красный круг) — как на PWA. */
@@ -112,6 +114,10 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
   const pushNotifications = usePushNotifications(user?.role === 'KITCHEN' || user?.role === 'BAR');
 
   const [tab, setTab] = useState<KitchenTab>('new');
+  const swipeTab = (direction: 1 | -1) => {
+    const next = swipeTarget(TABS.map((item) => item.key), tab, direction);
+    if (next) setTab(next);
+  };
   const [showStats, setShowStats] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const tracksShift = !!user && user.role !== 'OWNER' && user.permissions?.workShiftRequired !== false;
@@ -429,7 +435,10 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
         <KitchenSettingsPanel voice={canChangeOrders} />
       ) : showStats ? (
         <KitchenStatsSheet inline visible station={station} onClose={() => setShowStats(false)} />
-      ) : ordersQ.isLoading ? (
+      ) : (
+        // A long swipe across the board: left to right is the next section, right to left the previous one.
+        <SwipeSwitch onSwipe={swipeTab}>
+        {ordersQ.isLoading ? (
         <View style={styles.boardLoading}><ActivityIndicator color={colors.primary} style={styles.boardSpinner} /></View>
       ) : ordersQ.isError && !ordersQ.data ? (
         <View style={styles.errorBox}>
@@ -480,6 +489,8 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
             })}
           </BalancedKitchenOrders></HandTargetClip>
         </ScrollView>
+      )}
+        </SwipeSwitch>
       )}
 
       {/* Действия с возможностью отмены — у каждого свой обратный отсчёт. */}

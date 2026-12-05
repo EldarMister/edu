@@ -1,4 +1,5 @@
 import { View, SafeAreaView } from '@/components/themed';
+import { Text } from '@/components/typography';
 import { PanelScreenBoundary } from '@/components/bottom-panel/context';
 import React from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
@@ -30,6 +31,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { CashShiftBanner } from '@/features/cash-shifts/CashShiftControls';
 import { WaiterOrderArchive } from '@/features/refunds/WaiterOrderArchive';
 import { WaiterTabBar } from './WaiterTabBar';
+import { useOrderUpdates, waiterOrdersBadge } from '@/store/orderUpdates';
 import type { WaiterTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<WaiterTabParamList>();
@@ -46,9 +48,8 @@ export function WaiterNavigator() {
   // account role and its cashier rights decide: cashiers, admins and owners keep the «Функции» menu.
   const waiterRole = role === 'WAITER' && !(['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts'] as const)
     .some((action) => canAction(action));
-  const ordersCount = (orders.data ?? []).filter(
-    (order) => order.requiresWaiterDecision || order.status === 'ready' || order.status === 'rejected',
-  ).length;
+  const unreadOrders = useOrderUpdates((state) => state.unread);
+  const ordersCount = waiterOrdersBadge(orders.data ?? [], unreadOrders);
 
   const shiftActive = shiftQ.data?.status === 'active';
   const shiftResolved = shiftQ.isFetched || shiftQ.data !== undefined;
@@ -56,6 +57,11 @@ export function WaiterNavigator() {
   const [busy, setBusy] = React.useState(false);
   const [topBarHeight, setTopBarHeight] = React.useState(0);
   const [activeTab, setActiveTab] = React.useState<keyof WaiterTabParamList>('Tables');
+  // The order list on screen is the changes seen.
+  React.useEffect(() => {
+    useOrderUpdates.getState().setWatching(activeTab === 'Orders');
+    return () => useOrderUpdates.getState().setWatching(false);
+  }, [activeTab]);
   const setShiftGateOpen = useRadioVisibility((s) => s.setShiftGateOpen);
   const showShiftLoading = trackShift && !shiftResolved;
   const showGate = trackShift && (busy || (shiftResolved && !shiftActive));
@@ -120,7 +126,7 @@ export function WaiterNavigator() {
             tabNavigation.current = props.navigation as unknown as BottomTabNavigationProp<WaiterTabParamList>;
             if (wide) return <View onLayout={(event) => setTopBarHeight(event.nativeEvent.layout.height)}>
               <WaiterHeader functionsOpen={functionsOpen} onOpenFunctions={openFunctions}
-                navigationTabs={<TerminalTopTabs {...props} onActiveRouteChange={setActiveTab} />} />
+                navigationTabs={<TerminalTopTabs {...props} ordersCount={ordersCount} onActiveRouteChange={setActiveTab} />} />
               {cashBanner}
             </View>;
             return (
@@ -235,10 +241,13 @@ const terminalTopItems = [
   { key: 'Profile', label: 'Профиль' },
 ] as const;
 
-function TerminalTopTabs({ state, navigation, onActiveRouteChange }: Pick<Parameters<typeof WaiterTabBar>[0], 'state' | 'navigation' | 'onActiveRouteChange'>) {
+function TerminalTopTabs({ state, navigation, onActiveRouteChange, ordersCount }: Pick<Parameters<typeof WaiterTabBar>[0], 'state' | 'navigation' | 'onActiveRouteChange' | 'ordersCount'>) {
   const route = state.routes[state.index].name as keyof WaiterTabParamList;
   React.useEffect(() => onActiveRouteChange(route), [onActiveRouteChange, route]);
-  return <SlidingTabs label="Разделы" items={terminalTopItems} value={route === 'Menu' ? 'Tables' : route}
+  const items = React.useMemo(() => terminalTopItems.map((item) => item.key === 'Orders' && ordersCount > 0
+    ? { ...item, accessory: <View style={styles.topBadge}><Text style={styles.topBadgeText}>{ordersCount > 99 ? '99+' : ordersCount}</Text></View> }
+    : item), [ordersCount]);
+  return <SlidingTabs label="Разделы" items={items} value={route === 'Menu' ? 'Tables' : route}
     onChange={(name) => {
       // PWA WaiterApp changeTab: «Столы / Заказ» (even when active) shows the tables again with the radio.
       useRadioVisibility.setState({ tabletMenuOpen: false });
@@ -249,9 +258,14 @@ function TerminalTopTabs({ state, navigation, onActiveRouteChange }: Pick<Parame
 
 const styles = StyleSheet.create({
   topPill: { backgroundColor: '#EDF4FF', borderRadius: 8 },
-  topTab: { paddingVertical: 8, paddingHorizontal: 12 },
+  topTab: { paddingVertical: 8, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center' },
   topText: { color: colors.textSecondary, fontSize: fontSize.sm },
   topTextActive: { color: colors.primary },
+  topBadge: {
+    minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, marginLeft: 6,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary,
+  },
+  topBadgeText: { color: colors.white, fontSize: 12, fontWeight: '700', lineHeight: 15, includeFontPadding: false },
   plainSafe: { flex: 1, backgroundColor: colors.white },
   workSafe: { flex: 1, backgroundColor: colors.primary },
   tabsHost: { flex: 1, position: 'relative' },

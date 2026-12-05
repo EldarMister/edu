@@ -12,6 +12,7 @@ import { waiterVoiceKey, waiterVoiceText, type WaiterVoicedOrder } from '@/servi
 import { isPttBackgroundRuntimeActive } from '@/features/ptt/backgroundFlag';
 import { notificationDeduper, isRemotePushRegistered } from '@/services/push';
 import { useReceiptPrint } from '@/store/receiptPrint';
+import { useOrderUpdates } from '@/store/orderUpdates';
 import { displayOrderNumber } from '@/utils/format';
 import { applyOrderStatusToCache } from '@/utils/orderCache';
 import { invalidateItemCancellation, itemCancellationKey, type ItemCancellationEvent } from '@/features/requests/itemCancellations';
@@ -46,6 +47,9 @@ export function useRealtimeSync() {
 
   useEffect(() => {
     const sock = getSocket();
+    // Unseen order changes belong to the account that received them.
+    useOrderUpdates.getState().reset();
+    const orderChanged = useOrderUpdates.getState().changed;
 
     const invalidateOrders = () => {
       qc.invalidateQueries({ queryKey: ['orders'] });
@@ -97,6 +101,8 @@ export function useRealtimeSync() {
       void qc.refetchQueries({ queryKey: itemCancellationKey, type: 'active' });
     };
     const onNotificationNew = (n: RealtimeNotification) => {
+      // Counted on the «Заказы» tab even when the system shows the push instead of a toast.
+      orderChanged(n.orderId, n.notificationId);
       if (AppState.currentState !== 'active' && isRemotePushRegistered()) return;
       if (backgroundRuntimeHandlesAudio()) return;
       if (!notificationDeduper.claim(n, n.message)) return;
@@ -124,6 +130,7 @@ export function useRealtimeSync() {
         // The visible receipt sheet owns its confirmation sound.
         return;
       }
+      orderChanged(req.orderId, `receipt:${req.id}:printed`);
       if (shouldNotify) push({
         message: `${label} ${displayOrderNumber(req.orderNumber)} распечатан. Заберите ${label.toLowerCase()}.`,
         type: 'success',
@@ -142,6 +149,7 @@ export function useRealtimeSync() {
       if (st.sheetOpen) {
         st.resolve('rejected');
       } else {
+        orderChanged(req.orderId, `receipt:${req.id}:rejected`);
         if (shouldNotify) push({
           message: 'Печать чека отклонена администратором',
           type: 'error',
@@ -184,6 +192,7 @@ export function useRealtimeSync() {
       if (workspace === 'admin' && (!permissions.sections.orders || permissions.readOnlySections?.includes('orders'))) return;
       const message = event.status === 'pending' ? 'Новая заявка на отмену блюда'
         : event.status === 'approved' ? 'Блюдо отменено' : 'Заявка на отмену блюда отклонена';
+      if (workspace === 'terminal') orderChanged(event.orderId);
       push({ message: message + ' · ' + displayOrderNumber(event.orderNumber), orderId: event.orderId,
         type: 'info', at: new Date().toISOString() });
     };

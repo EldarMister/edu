@@ -43,8 +43,10 @@ import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { disconnectSocket } from '@/services/socket';
 import {
   playNotificationSoundTest,
+  pushFailureText,
   unregisterPushDevice,
   usePushNotifications,
+  type PushFailure,
   type PushStatus,
 } from '@/services/push';
 import {
@@ -233,7 +235,7 @@ export function ProfileScreen() {
                   <View style={styles.notifTopRow}>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.notifTitle} translate>Системные уведомления</Text>
-                      <Text style={styles.notifSub} translate>{pushStatusText(pushNotifications.status)}</Text>
+                      <Text style={styles.notifSub} translate>{pushStatusText(pushNotifications.status, pushNotifications.failure)}</Text>
                     </View>
                     {showEnablePush ? (
                       <Button
@@ -744,7 +746,7 @@ function orderDate(iso: string): string {
   return new Date(iso).toLocaleDateString('ru-RU');
 }
 
-function pushStatusText(status: PushStatus) {
+function pushStatusText(status: PushStatus, failure: PushFailure | null) {
   switch (status) {
     case 'subscribed':
       return 'Включены. Уведомления доступны, даже если приложение свёрнуто.';
@@ -755,9 +757,9 @@ function pushStatusText(status: PushStatus) {
     case 'unsupported':
       return 'Это устройство не поддерживает push-уведомления.';
     case 'checking':
-      return 'Проверяем статус уведомлений…';
+      return failure ? `Проверяем снова… ${pushFailureText(failure)}` : 'Проверяем статус уведомлений…';
     case 'error':
-      return 'Не удалось включить. Проверьте разрешения и настройки push.';
+      return pushFailureText(failure);
     default:
       return 'Нажмите "Включить", чтобы получать уведомления в фоне.';
   }

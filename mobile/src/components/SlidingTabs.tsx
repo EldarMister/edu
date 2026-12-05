@@ -104,6 +104,7 @@ export function SlidingTabs<T extends string>({
   textStyle,
   translate = true,
   scroll,
+  onActiveSlot,
 }: {
   items: readonly SlidingTabItem<T>[];
   value: T | null;
@@ -118,6 +119,9 @@ export function SlidingTabs<T extends string>({
   textStyle: (active: boolean) => StyleProp<TextStyle>;
   translate?: boolean;
   scroll?: Pick<ScrollViewProps, 'style' | 'contentContainerStyle' | 'keyboardShouldPersistTaps'>;
+  /** Where the active tab sits in the row (left edge and width), each time it is placed: lets a scrolling
+   *  parent bring it into view. */
+  onActiveSlot?: (slot: { left: number; width: number }) => void;
 }) {
   const reduceMotion = useReducedMotion();
   const activeIndex = items.findIndex((item) => item.key === value);
@@ -127,6 +131,8 @@ export function SlidingTabs<T extends string>({
   onChangeRef.current = onChange;
   const itemsRef = React.useRef(items);
   itemsRef.current = items;
+  const onActiveSlotRef = React.useRef(onActiveSlot);
+  onActiveSlotRef.current = onActiveSlot;
 
   // Physics state lives on the UI thread, like the PWA requestAnimationFrame loop.
   const trackWidth = useSharedValue(0);
@@ -151,6 +157,8 @@ export function SlidingTabs<T extends string>({
   const dragStart = useSharedValue(0);
   const dragStartY = useSharedValue(0);
   const dragOrigin = useSharedValue(0);
+  // Layout height of the pill's pieces: React sets it once per slot height, it never animates.
+  const [pillHeight, setPillHeight] = React.useState(0);
   React.useEffect(() => { direct.value = reduceMotion; }, [direct, reduceMotion]);
 
   // Stable worklet: re-registering the frame callback on every render (clock ticks) is wasteful.
@@ -202,6 +210,7 @@ export function SlidingTabs<T extends string>({
     targetWidth.value = slot.width;
     targetTop.value = slot.top;
     targetHeight.value = slot.height;
+    setPillHeight((current) => current === slot.height ? current : slot.height);
     visible.value = true;
     if (!initialized.value) {
       initialized.value = true;
@@ -215,11 +224,30 @@ export function SlidingTabs<T extends string>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A tab chosen elsewhere (a swipe across the content) may be scrolled out of a long row: bring it into view,
+  // once per change of the active tab, so a row the user scrolled by hand is not pulled back on every layout.
+  const scrollRef = React.useRef<React.ElementRef<typeof ScrollView>>(null);
+  const scrollView = React.useRef({ x: 0, width: 0 });
+  const revealed = React.useRef(-1);
+  const reveal = React.useCallback((slot: Slot) => {
+    const left = slot.center - slot.width / 2;
+    onActiveSlotRef.current?.({ left, width: slot.width });
+    const view = scrollView.current;
+    if (!view.width) return;
+    if (left - 16 < view.x) scrollRef.current?.scrollTo({ x: Math.max(0, left - 16), animated: true });
+    else if (left + slot.width + 16 > view.x + view.width) scrollRef.current?.scrollTo({ x: left + slot.width + 16 - view.width, animated: true });
+  }, []);
+
   const sync = React.useCallback(() => {
     centers.value = slots.current.map((slot) => slot?.center ?? 0);
-    if (!dragging.value) moveTo(activeIndex >= 0 ? slots.current[activeIndex] : undefined);
+    const slot = activeIndex >= 0 ? slots.current[activeIndex] : undefined;
+    if (!dragging.value) moveTo(slot);
+    if (slot && trackWidthJs.current > 0 && revealed.current !== activeIndex) {
+      revealed.current = activeIndex;
+      reveal(slot);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeIndex, moveTo]);
+  }, [activeIndex, moveTo, reveal]);
 
   React.useEffect(() => {
     dragging.value = false;
@@ -302,29 +330,56 @@ export function SlidingTabs<T extends string>({
       runOnJS(finishDrag)(success ? nearest : -1);
     });
 
-  const animatedPill = useAnimatedStyle(() => {
-    const tw = Math.max(1, targetWidth.value);
+  // The pill is drawn by transforms only. Its layout size never animates: on Android (old architecture)
+  // Reanimated applies width/height through the native modules queue, frames after the transforms, so a busy
+  // queue (cards re-rendering after an action) showed the pill squashed. Two caps and a 1 px middle that
+  // stretches keep the corners round at any width.
+  const pillHeightValue = useSharedValue(0);
+  const pillShape = StyleSheet.flatten(useThemedStyle(pillStyle)) ?? {};
+  const radius = typeof pillShape.borderRadius === 'number' ? pillShape.borderRadius : 0;
+  const cap = Math.max(0, Math.min(radius, pillHeight / 2));
+  const capValue = useSharedValue(0);
+  React.useEffect(() => { capValue.value = cap; pillHeightValue.value = pillHeight; }, [cap, capValue, pillHeight, pillHeightValue]);
+
+  const geometry = () => {
+    'worklet';
     const moving = dragging.value && !dragMoved.value;
     const stretch = moving ? 0 : Math.min(width.value * 0.58,
       Math.abs(targetCenter.value - center.value) * 0.22 + Math.abs(velocity.value) * 0.026);
-    const painted = Math.min(trackWidth.value || tw, width.value * compression.value + stretch);
+    const painted = Math.min(trackWidth.value || width.value, width.value * compression.value + stretch);
     const left = Math.min(Math.max(0, center.value + Math.sign(velocity.value) * stretch * 0.18 - painted / 2),
       Math.max(0, trackWidth.value - painted));
     const heightScale = compression.value - (width.value > 0 ? (stretch / width.value) * 0.17 : 0);
+    const base = pillHeightValue.value || targetHeight.value || 1;
+    // The layout height follows the slot through React; until it lands the scale makes up the difference.
+    const scaleY = Math.max(0, heightScale * targetHeight.value / base);
+    const translateY = targetTop.value + (targetHeight.value - base) / 2;
+    return { painted, left, scaleY, translateY };
+  };
+  const middleStyle = useAnimatedStyle(() => {
+    const g = geometry();
+    const c = capValue.value;
     return {
       opacity: visible.value ? 1 : 0,
-      width: tw,
-      height: targetHeight.value,
       transform: [
-        { translateX: left + (painted - tw) / 2 },
-        { translateY: targetTop.value },
-        { scaleX: painted / tw },
-        { scaleY: heightScale },
+        { translateX: g.left + g.painted / 2 - 0.5 },
+        { translateY: g.translateY },
+        { scaleX: Math.max(0, g.painted - 2 * c) + (c > 0 ? 0.5 : 0) },
+        { scaleY: g.scaleY },
       ],
     };
   });
-
-  const themedPill = useThemedStyle(pillStyle);
+  const leftCapStyle = useAnimatedStyle(() => {
+    const g = geometry();
+    return { opacity: visible.value ? 1 : 0, transform: [{ translateX: g.left }, { translateY: g.translateY }, { scaleY: g.scaleY }] };
+  });
+  const rightCapStyle = useAnimatedStyle(() => {
+    const g = geometry();
+    return {
+      opacity: visible.value ? 1 : 0,
+      transform: [{ translateX: g.left + Math.max(g.painted, 2 * capValue.value) - 2 * capValue.value }, { translateY: g.translateY }, { scaleY: g.scaleY }],
+    };
+  });
 
   const row = (
     <GestureDetector gesture={pan}>
@@ -338,7 +393,13 @@ export function SlidingTabs<T extends string>({
           sync();
         }}
       >
-        <Animated.View pointerEvents="none" style={[styles.pill, themedPill, animatedPill]} />
+        {pillHeight > 0 ? <>
+          <Animated.View pointerEvents="none" style={[styles.pill, pillShape, { width: 1, height: pillHeight, borderRadius: 0 }, middleStyle]} />
+          {cap > 0 ? <>
+            <Animated.View pointerEvents="none" style={[styles.pill, pillShape, { width: 2 * cap, height: pillHeight, borderRadius: cap }, leftCapStyle]} />
+            <Animated.View pointerEvents="none" style={[styles.pill, pillShape, { width: 2 * cap, height: pillHeight, borderRadius: cap }, rightCapStyle]} />
+          </> : null}
+        </> : null}
         {items.map((item, index) => {
           const active = index === activeIndex;
           const accessory = typeof item.accessory === 'function' ? item.accessory(active) : item.accessory;
@@ -372,7 +433,9 @@ export function SlidingTabs<T extends string>({
   const nativeScroll = Gesture.Native().requireExternalGestureToFail(pan);
   return (
     <GestureDetector gesture={nativeScroll}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} {...scroll}>
+      <ScrollView ref={scrollRef} horizontal showsHorizontalScrollIndicator={false} {...scroll} scrollEventThrottle={32}
+        onLayout={(event) => { scrollView.current.width = event.nativeEvent.layout.width; }}
+        onScroll={(event) => { scrollView.current.x = event.nativeEvent.contentOffset.x; }}>
         {row}
       </ScrollView>
     </GestureDetector>
