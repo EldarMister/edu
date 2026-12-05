@@ -89,6 +89,13 @@ interface FinanceData {
   canViewAll: boolean;
   canEditPermissions: boolean;
 }
+
+export async function cashFlowForExport(from: string, to: string, accountIds: string) {
+  const { data } = await api.get<Pick<FinanceData, 'flow' | 'accounts' | 'categories' | 'entries'>>(
+    entrypoint + '/cash-flow/export', { params: { from, to, accountIds: accountIds || undefined } },
+  );
+  return data;
+}
 export interface CashShift {
   id: string;
   openedById: string;

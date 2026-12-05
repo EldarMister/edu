@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { assertWarehousePermission } from '../warehouse/warehouse-permissions';
+import { financeTenant } from './finance-access';
 import { sendWarehouseWorkbook } from '../warehouse/warehouse-register-xlsx';
 import { profitLossWorkbook } from './profit-loss';
 import { Role } from '@prisma/client';
@@ -51,6 +52,14 @@ export class FinanceController {
   profitLoss(@CurrentUser() actor: AuthUser, @Query() query: FinanceQueryDto) {
     assertWarehousePermission(actor, 'warehouseCosts');
     return this.finance.profitLoss(actor, query);
+  }
+
+  @Get('cash-flow/export')
+  @RequirePermission('sections.finance', 'actions.exportReports')
+  async exportCashFlow(@CurrentUser() actor: AuthUser, @Query() query: FinanceQueryDto) {
+    financeTenant(actor, false);
+    const { flow, accounts, categories, entries } = await this.finance.overview(actor, query);
+    return { flow, accounts, categories, entries };
   }
 
   @Get('profit-loss.xlsx')

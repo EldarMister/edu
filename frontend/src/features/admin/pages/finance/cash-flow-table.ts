@@ -143,3 +143,18 @@ export function flowCell(line: FlowLine, column: FlowColumn, byAccount: Map<stri
   const cents = line.measure === 'net' ? balance.closing - balance.opening : balance[line.measure];
   return { movements, cents };
 }
+
+export function flowRatio(line: FlowLine, column: FlowColumn, cents: number, byAccount: Map<string, FinanceAccount>) {
+  const total = flowCell(line, { ...column, type: undefined }, byAccount).cents;
+  return total ? cents / total : null;
+}
+
+export function cashFlowRows(lines: FlowLine[], columns: FlowColumn[], byAccount: Map<string, FinanceAccount>, depth = 0): (string | number | null)[][] {
+  return lines.flatMap((line) => [
+    ['  '.repeat(depth) + line.label, ...columns.map((column) => {
+      const { cents } = flowCell(line, column, byAccount);
+      return column.percent ? flowRatio(line, column, cents, byAccount) : cents / 100;
+    })],
+    ...cashFlowRows(line.children ?? [], columns, byAccount, depth + 1),
+  ]);
+}
