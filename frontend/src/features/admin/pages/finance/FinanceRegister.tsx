@@ -1,6 +1,7 @@
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { useState, type ReactNode } from 'react';
 import { usePermissions } from '@/hooks/usePermissions';
+import { apiError } from '@/lib/api';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { IconPrinter, IconExport } from '../../components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
@@ -75,7 +76,7 @@ export function printRegister(title: string, output: Output) {
 }
 
 export function FinanceRegister({
-  title, columns, rows, filters, tools, empty, totals, defaultColumns, columnPreference, reportActions = true,
+  title, columns, rows, filters, tools, empty, totals, defaultColumns, columnPreference, reportActions = true, exportXlsx,
 }: {
   title: string;
   columns: RegisterColumn[];
@@ -87,10 +88,13 @@ export function FinanceRegister({
   defaultColumns?: string[];
   columnPreference?: string;
   reportActions?: boolean;
+  exportXlsx?: (visible: RegisterColumn[]) => Promise<void>;
 }) {
   const [selection, setSelection] = useColumnPreference(columnPreference ?? title);
   const [showColumns, setShowColumns] = useState<HTMLButtonElement | null>(null);
   const [printError, setPrintError] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState(false);
   const { canAction } = usePermissions();
   const byKey = new Map(columns.map((column) => [column.key, column]));
   const keys = columns.map(({ key }) => key);
@@ -116,12 +120,21 @@ export function FinanceRegister({
     <WorkspaceHeaderActions>
       {defaultColumns && <ColumnButton expanded={!!showColumns} onClick={(event) => setShowColumns(showColumns ? null : event.currentTarget)} />}
       {reportActions && <>
+        {canAction('exportReports') && exportXlsx && <ToolButton icon={<span aria-hidden="true" className="text-xs font-semibold">XLSX</span>}
+          label="Экспорт в Excel" disabled={exporting || !rows.length} onClick={async () => {
+            setExporting(true);
+            setExportError('');
+            try { await exportXlsx(visible); }
+            catch (error) { setExportError(apiError(error)); }
+            finally { setExporting(false); }
+          }} />}
         {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт" disabled={!rows.length} onClick={() => downloadRegister(title, output())} />}
         <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!rows.length} onClick={() => setPrintError(!printRegister(title, output()))} />
       </>}
       {tools}
     </WorkspaceHeaderActions>
     {printError && <p className="px-4 py-2 text-sm text-danger" role="alert">Разрешите всплывающие окна для печати отчёта.</p>}
+    {exportError && <p className="px-4 py-2 text-sm text-danger" role="alert">{exportError}</p>}
     <div className="finance-register-scroll" tabIndex={0} role="region" aria-label="Таблица">
       <table className="finance-register-table" style={{ minWidth }}>
         <colgroup>

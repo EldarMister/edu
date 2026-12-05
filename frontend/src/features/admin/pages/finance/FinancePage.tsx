@@ -12,20 +12,22 @@ import { EditorPage } from '../warehouse/EditorPage';
 import { QueryState } from '../warehouse/WarehouseUi';
 import { useEditorRoute, usePageFilters } from '../warehouse/workspace-route';
 import { useListPeriod } from '../warehouse/ListPeriodFilter';
-import { financeKey, useFinance, useFinanceWrites, usePayroll, type FinanceAccount, type FinanceEntry } from './api';
+import { financeKey, transactionsForExport, useFinance, useFinanceWrites, usePayroll, type FinanceAccount } from './api';
 import { AccountTrashPage, ArchiveAccountDialog } from './AccountTrashPage';
 import { CashShiftsPage } from './CashShiftsPage';
 import { CashHandoverPage } from './CashHandoverPage';
 import { CashFlowMatrix } from './CashFlowMatrix';
 import { FinancePeriod } from './FinancePeriod';
 import { AccountForm, AccrualForm, CategoryForm, PayoutForm, ReverseTransactionDialog, TransactionDetail, TransactionForm } from './FinanceForms';
-import { FinanceRegister } from './FinanceRegister';
+import { FinanceRegister, type RegisterColumn } from './FinanceRegister';
+import { transactionDay, transactionReport } from './transaction-report';
+import { downloadWarehouseWorkbook } from '../warehouse/stock-documents-api';
 import { ProfitLossPage } from './ProfitLossPage';
 import { RowActionMenu } from '../../components/RowActionMenu';
 import { CategoryDirectory } from './CategoryDirectory';
 import { TransactionCell } from './TransactionCell';
-import { categoryAccepts, categoryAncestors, categoryOptions } from './category-options';
-import { entryCategoryLabel, entryLabel, entryLabels, financeDateTime, financeDay, financeLocalTime, financeMoney } from './finance-format';
+import { categoryAccepts, categoryOptions } from './category-options';
+import { entryLabels, financeDateTime, financeDay, financeMoney } from './finance-format';
 import type { FinanceView } from './navigation';
 import { PayrollRegister } from './PayrollRegister';
 import { SalaryAccrualCard } from './SalaryAccrualCard';
@@ -33,7 +35,6 @@ import { SalaryAccrualCard } from './SalaryAccrualCard';
 type AccountSortKey = 'name' | 'type' | 'balance';
 const accountTypeLabels = { cash: 'Наличные', noncash: 'Безналичный счёт' } as const;
 const filterByName = (value: string, term: string) => value.toLocaleLowerCase('ru').includes(term.trim().toLocaleLowerCase('ru'));
-const transactionDay = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Asia/Bishkek' });
 const transactionPeriodDefaults = { financeTransactionPeriod: 'all', financeTransactionFrom: '', financeTransactionTo: '' };
 const transactionFilterDefaults = { ...transactionPeriodDefaults, financeScope: '', financeKind: '', financeCategory: '' };
 const transactionColumns = ['date', 'category', 'note', 'amount', 'account'];
@@ -83,6 +84,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
   useSocketEvent('waiter:shift_ended', refreshPayroll, [view, queryClient]);
   useSocketEvent('waiter:shift_updated', refreshPayroll, [view, queryClient]);
   const [reversingEntryId, setReversingEntryId] = useState<string | null>(null);
+  const [transactionSortKey, setTransactionSortKey] = useState<'date' | 'amount'>('date');
   const [archivingAccount, setArchivingAccount] = useState<FinanceAccount | null>(null);
   const data = finance.data;
   const addButton = (label: string, type: string) => <button type="button" className="btn-primary btn-md"
@@ -262,41 +264,40 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
       : <p role="alert" className="text-text-muted">Отчёт недоступен.</p>;
   }
 
-  const accountNames = new Map(data.accounts.map(({ id, name }) => [id, name]));
-  const categoriesById = new Map(data.categories.map((category) => [category.id, category]));
+  const transactionFilters = { scope, kind, categoryId, search, transactionSortKey, ascending };
+  const { entries: transactions, categoriesById, accountNames, showDeleted, values } = transactionReport(data, transactionFilters);
   const editCategoryChoices = (entryKind: 'income' | 'expense') => [
     ...(data.canManage ? [{ value: '', label: 'Без категории' }] : []),
     ...categoryChoices.filter(({ value }) => categoryAccepts(categoriesById.get(value)!, entryKind)),
   ];
   const incomeCategories = editCategoryChoices('income');
   const expenseCategories = editCategoryChoices('expense');
-  const selectedCategories = new Set(categoryId ? data.categories.filter((category) => category.id === categoryId
-    || categoryAncestors(category, categoriesById).some(({ id }) => id === categoryId)).map(({ id }) => id) : []);
-  const categoryName = (entry: FinanceEntry) => entry.kind === 'transfer' && !entry.reversalOf ? 'Переводы'
-    : entryCategoryLabel(entry, entry.categoryId ? categoriesById.get(entry.categoryId)?.name : undefined);
-  const showDeleted = kind === 'reversal';
-  const transactions = data.entries.filter((entry) => (!scope || entry.accountId === scope) &&
-    (scope || entry.kind !== 'transfer' || !entry.counterpartyAccountId || entry.counterpartyArchived || entry.amount < 0) &&
-    (showDeleted ? !!(entry.reversalOf || entry.reversedAt) : !entry.reversalOf && !entry.reversedAt && (!kind || entry.kind === kind)) &&
-    (!categoryId || (entry.categoryId && selectedCategories.has(entry.categoryId))) &&
-    filterByName([entry.note, entry.actorName, accountNames.get(entry.accountId),
-      entry.counterpartyAccountId && (accountNames.get(entry.counterpartyAccountId) ?? entry.counterpartyName),
-      categoryName(entry), entryLabel(entry), financeDateTime(entry.occurredAt), transactionDay.format(new Date(entry.occurredAt)),
-      financeMoney(!scope && entry.kind === 'transfer' ? Math.abs(entry.amount) : entry.amount)].filter(Boolean).join(' '), search))
-    .sort((a, b) => (ascending ? 1 : -1) * (a.occurredAt.localeCompare(b.occurredAt)
-      || (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.id.localeCompare(b.id)));
+  const transactionHeaderSort = (key: 'date' | 'amount') => ({
+    ascending: key === transactionSortKey ? ascending : undefined,
+    toggle: () => {
+      setTransactionSortKey(key);
+      setAscending((previous) => key !== transactionSortKey || !previous);
+    },
+  });
+  async function exportTransactions(columns: RegisterColumn[]) {
+    const [fresh, { transactionWorkbook }] = await Promise.all([
+      transactionsForExport(transactionPeriod.range.dateFrom ?? '2000-01-01', transactionPeriod.range.dateTo ?? today),
+      import('./transaction-workbook'),
+    ]);
+    downloadWarehouseWorkbook(transactionWorkbook(fresh, transactionFilters, columns), 'Транзакции.xlsx');
+  }
   const selectedEntry = data.entries.find(({ id }) => id === transactionEditor?.id);
   const reversingEntry = data.entries.find(({ id }) => id === reversingEntryId);
   const total = transactions.reduce((sum, entry) => sum + (!scope && entry.kind === 'transfer' ? 0 : Math.round(entry.amount * 100)), 0) / 100;
   return <>
     {transactionToolbar}
     <WorkspaceHeaderCount count={transactions.length} />
-    <FinanceRegister title="Транзакции" columnPreference="finance-transactions" columns={[
-      { key: 'date', label: 'Дата', width: 132, sort: { ascending, toggle: toggleSort } },
+    <FinanceRegister title="Транзакции" columnPreference="finance-transactions" exportXlsx={exportTransactions} columns={[
+      { key: 'date', label: 'Дата', width: 132, sort: transactionHeaderSort('date') },
       { key: 'time', label: 'Время', width: 86 },
       { key: 'category', label: 'Категория', width: 152 },
       { key: 'note', label: 'Комментарий', width: 220 },
-      { key: 'amount', label: 'Сумма', width: 128, numeric: true },
+      { key: 'amount', label: 'Сумма', width: 128, numeric: true, sort: transactionHeaderSort('amount') },
       ...(data.canViewAll ? [{ key: 'balance', label: 'Баланс', width: 128, numeric: true }] : []),
       { key: 'account', label: 'Счёт', width: 156 },
       { key: 'type', label: 'Тип', width: 112 }, { key: 'actor', label: 'Сотрудник', width: 156 },
@@ -306,13 +307,12 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
       </>}
       totals={showDeleted ? undefined : { date: { value: 'Итого' }, amount: { value: total, display: <span className={total < 0 ? 'text-danger' : undefined}>{financeMoney(total)}</span> } }}
       rows={transactions.map((entry, index) => {
-        const categoryLabel = categoryName(entry);
+        const display = values(entry);
+        const categoryLabel = display.category;
         const comment = <span>{entry.note || '—'}{entry.reversedAt && <span className="ml-2 text-xs text-text-muted">Удалена</span>}</span>;
         const showDate = !index || financeDay(new Date(entry.occurredAt)) !== financeDay(new Date(transactions[index - 1].occurredAt));
-        const amount = !scope && entry.kind === 'transfer' ? Math.abs(entry.amount) : entry.amount;
+        const amount = display.amount;
         const accountName = accountNames.get(entry.accountId) ?? '—';
-        const counterpartyName = entry.counterpartyAccountId
-          ? accountNames.get(entry.counterpartyAccountId) ?? entry.counterpartyName ?? '—' : null;
         const available = entry.kind === 'income' ? incomeCategories : expenseCategories;
         const currentCategory = entry.categoryId;
         const editOptions = entry.editable && currentCategory && !available.some(({ value }) => value === currentCategory)
@@ -320,13 +320,13 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
         return {
           id: entry.id,
           values: {
-            date: { value: financeDateTime(entry.occurredAt), display: <time className={showDate ? undefined : 'sr-only'} dateTime={entry.occurredAt} title={financeDateTime(entry.occurredAt)}>
+            date: { value: display.date, display: <time className={showDate ? undefined : 'sr-only'} dateTime={entry.occurredAt} title={financeDateTime(entry.occurredAt)}>
               {transactionDay.format(new Date(entry.occurredAt))}
             </time> },
-            time: { value: financeLocalTime(new Date(entry.occurredAt)).slice(11) },
+            time: { value: display.time },
             category: { value: categoryLabel, display: entry.editable ? <TransactionCell field="category" value={entry.categoryId ?? ''}
               display={categoryLabel} options={editOptions} onSave={(value) => editTransaction.mutateAsync({ id: entry.id, categoryId: value || null })} /> : undefined },
-            note: { value: entry.note || '—', display: entry.editable ? <TransactionCell field="note" value={entry.note ?? ''}
+            note: { value: display.note, display: entry.editable ? <TransactionCell field="note" value={entry.note ?? ''}
               display={comment} onSave={(value) => editTransaction.mutateAsync({ id: entry.id, note: value })} /> : comment },
             amount: { value: amount, display: <span className={amount < 0 ? 'text-danger' : undefined}>{financeMoney(amount)}</span> },
             balance: { value: entry.balanceAfter ?? null, display: <span
@@ -334,10 +334,8 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
               className={entry.balanceAfter != null && entry.balanceAfter < 0 ? 'text-danger' : undefined}>
               {financeMoney(entry.balanceAfter)}
             </span> },
-            account: { value: counterpartyName
-              ? (entry.amount < 0 ? [accountName, counterpartyName] : [counterpartyName, accountName]).join(' → ')
-              : accountName },
-            type: { value: entryLabel(entry) }, actor: { value: entry.actorName || '—' },
+            account: { value: display.account },
+            type: { value: display.type }, actor: { value: display.actor },
           },
           action: <div className="flex items-center justify-end gap-2">
             {entry.detailsEditable || entry.editable ? (
