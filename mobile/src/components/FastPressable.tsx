@@ -9,9 +9,13 @@ import { themeStyle } from '@/theme/palette';
 /**
  * Pressable without Android ripple/touch delay. Use for all app chrome,
  * popup rows, list actions and controls where the PWA has immediate taps.
+ *
+ * No `android_ripple` unless a caller asks for one: even a transparent ripple turns on
+ * native press handling (hotspot and pressed state on every touch), which leaves a grey
+ * press highlight on some Android skins and costs three native calls per tap.
  */
 export const FastPressable = React.forwardRef<View, HandPressableProps>(function FastPressable(
-  { android_ripple, unstable_pressDelay, accessibilityLabel, accessibilityHint, handTargetKey, handExclude, ...props },
+  { unstable_pressDelay, accessibilityLabel, accessibilityHint, handTargetKey, handExclude, ...props },
   ref,
 ) {
   const t = useT();
@@ -29,7 +33,6 @@ export const FastPressable = React.forwardRef<View, HandPressableProps>(function
   return (
     <Pressable
       ref={targetRef}
-      android_ripple={android_ripple ?? { color: 'transparent' }}
       unstable_pressDelay={unstable_pressDelay ?? 0}
       {...props}
       style={themedStyle}

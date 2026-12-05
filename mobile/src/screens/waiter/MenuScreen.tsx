@@ -405,7 +405,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
             cancelEditing();
             setCartOpen(false);
             if (!tablet) navigation.navigate('Orders');
-          }}><Text style={styles.editingCancel} translate>Отмена</Text></FastPressable>
+          }} accessibilityRole="button" style={styles.editingCancelButton}><Text style={styles.editingCancel} translate>Отмена</Text></FastPressable>
         </View>
       ) : null}
       {/* Выбранный стол + поиск */}
@@ -1326,7 +1326,9 @@ const styles = StyleSheet.create({
   tabletDelivery: { backgroundColor: colors.primarySoft, color: colors.primary, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, fontSize: 12, fontWeight: '500' },
   editingBar: { marginHorizontal: spacing.md, marginTop: spacing.sm, marginBottom: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.primaryFaint, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   editingLabel: { color: colors.primary, fontSize: fontSize.sm, flexShrink: 1 },
-  editingCancel: { color: colors.primary, fontSize: fontSize.sm, fontWeight: '600' },
+  // A full finger target inside the blue bar instead of a bare 14 px word.
+  editingCancelButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, marginVertical: -6, marginRight: -6, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.white },
+  editingCancel: { color: colors.primary, fontSize: fontSize.base, fontWeight: '600' },
   safe: { flex: 1, backgroundColor: colors.white },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md },
   searchWrap: {
@@ -1456,12 +1458,12 @@ const styles = StyleSheet.create({
   replacementLabel: { fontSize: fontSize.xs, color: colors.primary, fontWeight: '700' },
   replacementName: { marginTop: 2, fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: '600' },
   replacementCancel: {
-    height: 36,
+    height: 44,
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.border,
     justifyContent: 'center',
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.lg,
   },
   replacementCancelText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textSecondary },
   variantTitle: { fontSize: 20, fontWeight: '600', color: colors.textPrimary },
@@ -1571,9 +1573,10 @@ const styles = StyleSheet.create({
   componentReplacementChipText: { fontSize: 12, color: colors.primary, fontWeight: '500' },
   componentDelta: { fontSize: 12, color: colors.danger, fontWeight: '500' },
   componentActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  componentTextButton: { minHeight: 26, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radius.sm },
-  componentTextButtonPrimary: { fontSize: 13, color: colors.primary, fontWeight: '500' },
-  componentTextButtonDanger: { fontSize: 13, color: colors.danger, fontWeight: '500' },
+  // «Отменить / Вернуть / Убрать / Заменить» in a set: 40 high, no longer a 26 px sliver of text.
+  componentTextButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.sm },
+  componentTextButtonPrimary: { fontSize: fontSize.sm, color: colors.primary, fontWeight: '500' },
+  componentTextButtonDanger: { fontSize: fontSize.sm, color: colors.danger, fontWeight: '500' },
   sheetHint: { fontSize: fontSize.sm, color: colors.textMuted, marginBottom: spacing.sm },
   searchWrapInSheet: {
     flexDirection: 'row',

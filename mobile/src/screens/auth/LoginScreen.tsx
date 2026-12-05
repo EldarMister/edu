@@ -4,7 +4,8 @@ import { KeyboardAvoidingView, Platform, StyleSheet, useWindowDimensions } from 
 import { Text } from '@/components/typography';
 
 import Constants from 'expo-constants';
-import { Ionicons } from '@expo/vector-icons';
+// The package root registers all 19 icon fonts (~3.9 MB in the bundle); this file needs one.
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { FastPressable } from '@/components/FastPressable';
 import { Button, Card, Field } from '@/components/ui';
 import { BrandLogo } from '@/components/BrandLogo';

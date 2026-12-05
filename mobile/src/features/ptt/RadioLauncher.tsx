@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -23,10 +23,15 @@ const RADIO_ICON = require('../../../assets/radio-icon.png');
 const POSITION_STORAGE_KEY = 'edu-pos:ptt-button-position';
 const SIZE = 56;
 const EDGE = 8;
-// Keep the center of the visible grip outside Android's default side back-gesture area.
-const DOCK_TRAVEL = Platform.OS === 'android' ? 12 : 40;
+// How far a docked button slides past the screen edge: 40 of 56, as in the PWA, leaving a 24 px grip.
+// A tap opens the radio, and a drag that starts upwards or downwards pulls it out (a flat sideways
+// pull from the very edge belongs to the Android back gesture).
+const DOCK_TRAVEL = 40;
 const DOCK_ICON_INSET = (DOCK_TRAVEL - EDGE) / 2;
 const IDLE_DOCK_MS = 5000;
+// Dropped against the edge, or thrown toward it, the button tucks in at once instead of waiting.
+const DOCK_DROP_GAP = 14;
+const DOCK_FLING_VELOCITY = 900;
 const MOVE = Easing.bezier(0.22, 1, 0.36, 1);
 
 // Fractions of the available travel. Only the drag preview can sit between the two edges.
@@ -235,14 +240,16 @@ export function RadioLauncher({ visible, opened, bottom, state, palette, forceDo
       top.value = minTop + next.y * travelY;
       setPreview(next);
     })
-    .onEnd((_event, success) => {
+    .onEnd((event, success) => {
       const current = drag.current;
       if (!current || !success) return;
       const dropped = { x: left.value / travelX, y: (top.value - minTop) / travelY };
       const next = nearestDock({ x: Math.min(1, Math.max(0, dropped.x)), y: Math.min(1, Math.max(0, dropped.y)) });
+      const edgeGap = next.x === 0 ? left.value : travelX - left.value;
+      const towardEdge = next.x === 0 ? -event.velocityX : event.velocityX;
       savedPosition = next;
       setSaved(next);
-      setDocked(false);
+      setDocked(edgeGap <= DOCK_DROP_GAP || towardEdge >= DOCK_FLING_VELOCITY);
       void AsyncStorage.setItem(POSITION_STORAGE_KEY, JSON.stringify(next)).catch(() => undefined);
     })
     .onFinalize(() => {

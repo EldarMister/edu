@@ -28,9 +28,51 @@ function pwaLineHeight(size: number) {
   return TAILWIND_LINE_HEIGHT[size] ?? size * 1.4;
 }
 
+type TypographyFields = Pick<TextStyle, 'fontSize' | 'fontWeight' | 'fontFamily' | 'lineHeight'>;
+const TYPOGRAPHY_KEYS = ['fontSize', 'fontWeight', 'fontFamily', 'lineHeight'] as const;
+const typographyFields = new WeakMap<object, TypographyFields>();
+
+/**
+ * The four font fields StyleSheet.flatten would return, read without building a merged style
+ * object on every render of every Text. A later style wins, also with an explicit undefined.
+ */
+function readTypography(style: unknown, into: TypographyFields) {
+  if (!style) return;
+  if (Array.isArray(style)) {
+    for (const item of style) readTypography(item, into);
+    return;
+  }
+  if (typeof style === 'number') {
+    readTypography(StyleSheet.flatten(style), into);
+    return;
+  }
+  if (typeof style !== 'object') return;
+  let fields = typographyFields.get(style);
+  if (!fields) {
+    fields = {};
+    for (const key of TYPOGRAPHY_KEYS) if (key in style) (fields as Record<string, unknown>)[key] = (style as Record<string, unknown>)[key];
+    typographyFields.set(style, fields);
+  }
+  Object.assign(into, fields);
+}
+
+// Shared per font, so the themed style array keeps the same objects between renders.
+const nativeStyles = new Map<string, TextStyle>();
+function nativeTextStyle(family: string, weight: TextStyle['fontWeight'], lineHeight: number): TextStyle {
+  const key = `${family}|${weight}|${lineHeight}`;
+  let style = nativeStyles.get(key);
+  if (!style) {
+    style = { fontFamily: family, fontWeight: family.startsWith('Inter') ? 'normal' : weight, lineHeight, includeFontPadding: false };
+    nativeStyles.set(key, style);
+  }
+  return style;
+}
+const ROOT_TEXT_STYLE: TextStyle = { fontSize: 15, color: colors.textPrimary };
+
 /** Android selects actual Inter weights by family, rather than synthesizing them. */
 function typographyStyle(style: StyleProp<TextStyle>, parent?: Typography) {
-  const resolved = StyleSheet.flatten(style) ?? {};
+  const resolved: TypographyFields = {};
+  readTypography(style, resolved);
   const size = resolved.fontSize ?? parent?.fontSize ?? 15;
   const weight = resolved.fontWeight ?? parent?.fontWeight ?? '400';
   const numericWeight = Number(weight === 'bold' ? 700 : weight) || 400;
@@ -44,13 +86,7 @@ function typographyStyle(style: StyleProp<TextStyle>, parent?: Typography) {
     ?? (resolved.fontSize === undefined ? parent?.lineHeight : undefined)
     ?? pwaLineHeight(size);
   const typography: Typography = { fontSize: size, lineHeight, fontWeight: weight, fontFamily: family };
-  const nativeStyle: TextStyle = {
-    fontFamily: family,
-    fontWeight: family.startsWith('Inter') ? 'normal' : weight,
-    lineHeight,
-    includeFontPadding: false,
-  };
-  return { typography, nativeStyle };
+  return { typography, nativeStyle: nativeTextStyle(family, weight, lineHeight) };
 }
 
 export type Text = React.ElementRef<typeof NativeText>;
@@ -60,7 +96,7 @@ export const Text = React.forwardRef<Text, TextProps & { translate?: boolean }>(
   const parent = React.useContext(TypographyContext);
   const { typography, nativeStyle } = typographyStyle(style, parent);
   const t = useT();
-  const themedStyle = useThemedStyle([!parent && { fontSize: 15, color: colors.textPrimary }, style, nativeStyle]);
+  const themedStyle = useThemedStyle([!parent && ROOT_TEXT_STYLE, style, nativeStyle]);
   const content = localized ? React.Children.map(children, child => typeof child === 'string' ? t(child) : child) : children;
   return (
     <TypographyContext.Provider value={typography}>
@@ -85,7 +121,7 @@ export const TextInput = Object.assign(React.forwardRef<TextInput, TextInputProp
   const { nativeStyle } = typographyStyle(style);
   const mapColor = useThemeColor();
   const mode = useThemeMode();
-  const themedStyle = useThemedStyle([{ fontSize: 15, color: colors.textPrimary }, style, nativeStyle]);
+  const themedStyle = useThemedStyle([ROOT_TEXT_STYLE, style, nativeStyle]);
   return <NativeTextInput {...props} ref={ref} style={themedStyle} placeholderTextColor={mapColor(placeholderTextColor ?? colors.textLight)} selectionColor={mapColor(selectionColor ?? colors.primary)} keyboardAppearance={keyboardAppearance ?? mode} placeholder={placeholder ? t(placeholder) : undefined} accessibilityLabel={accessibilityLabel ? t(accessibilityLabel) : undefined} accessibilityHint={accessibilityHint ? t(accessibilityHint) : undefined} />;
 }), { State: NativeTextInput.State });
 

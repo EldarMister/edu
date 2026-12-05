@@ -51,6 +51,7 @@ test('soft status backgrounds preserve their alpha and full-opacity fills do not
   assert.equal(color('rgba(22, 163, 74, 0.10)', 'backgroundColor'), 'rgba(92, 211, 149, 0.10)');
   assert.notEqual(color('#005BFF', 'backgroundColor'), color('#005BFF'));
   assert.equal(color('rgba(0,91,255,0.90)', 'backgroundColor'), 'rgba(38, 100, 216, 0.90)');
+  assert.equal(color('#1A6BFF', 'backgroundColor'), '#255DC5', 'opaque selected table: primary/90 over the dark card');
   assert.equal(color('rgba(255,255,255,0.96)', 'backgroundColor'), 'rgba(25, 25, 25, 0.96)');
   assert.equal(color('rgba(255,255,255,0.25)', 'backgroundColor'), 'rgba(255,255,255,0.25)');
 });

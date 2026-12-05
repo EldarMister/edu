@@ -16,6 +16,14 @@ export type HandTarget = {
 };
 export type TargetHit = { target: HandTarget; revision: number; layerVersion: number; bounds: Bounds; point: Point };
 const contains = (b: Bounds, p: Point) => b.width > 0 && b.height > 0 && p.x >= b.x && p.y >= b.y && p.x <= b.x + b.width && p.y <= b.y + b.height;
+/** Distance from a point to the nearest edge of a box; 0 inside it. */
+const gap = (b: Bounds, p: Point) => Math.hypot(Math.max(b.x - p.x, 0, p.x - b.x - b.width), Math.max(b.y - p.y, 0, p.y - b.y - b.height));
+/** A pointer this close to a control still picks it: a cook's finger need not land inside a 40 px button. */
+export const HAND_SNAP_DISTANCE = 18;
+/** Hover highlights reuse a layer's measured geometry this long; a pinch and a click always measure afresh. */
+export const HAND_GEOMETRY_TTL = 500;
+type Measured = { target: HandTarget; revision: number; bounds: Bounds | null; clip: Bounds | null; exclude: Bounds | null };
+type Scan = { at: number; layer: string; layerVersion: number; entries: Measured[] };
 function measure(input: View | ScrollView | null): Promise<Bounds | null> {
   // RN 0.76 exposes getNativeScrollRef at runtime, but omits it from ScrollView.d.ts.
   const measurable = input as (Partial<Pick<View, 'measureInWindow'>> & { getNativeScrollRef?: () => View | null }) | null;
@@ -44,7 +52,10 @@ export class HandTargetRegistry {
     this.layerVersion++;
     return () => { this.modals.delete(layer); this.layerVersion++; };
   }
-  async hit(point: Point): Promise<TargetHit | null> {
+  private geometry: Scan | null = null;
+  private scanning: Promise<Scan> | null = null;
+  /** Measures every target of the top layer once; a shared scroll boundary is measured once per scan. */
+  private async scan(): Promise<Scan> {
     const layer = this.currentLayer;
     const layerVersion = this.layerVersion;
     const measurements = new Map<View | ScrollView, Promise<Bounds | null>>();
@@ -57,22 +68,49 @@ export class HandTargetRegistry {
       return pending;
     };
     const candidates = [...this.targets.values()].filter(target => !target.disabled && target.press && target.layer === layer);
-    const hits = await Promise.all(candidates.map(async target => {
+    const entries = await Promise.all(candidates.map(async (target): Promise<Measured> => {
       const revision = target.revision;
       const [bounds, clip, exclude] = await Promise.all([
         measureOnce(target.view), measureOnce(target.clip?.current ?? null), measureOnce(target.exclude?.current ?? null),
       ]);
-      if (this.targets.get(target.id) !== target || revision !== target.revision || target.disabled || layerVersion !== this.layerVersion) return null;
-      if (!bounds || !contains(bounds, point) || (target.clip && (!clip || !contains(clip, point)))) return null;
-      if (target.exclude && (!exclude || contains(exclude, point))) return null;
-      return { target, revision, layerVersion, bounds, point: { ...point } };
+      return { target, revision, bounds, clip, exclude };
     }));
-    // A nested checkbox/button wins over a card's larger press target.
-    let closest: TargetHit | null = null;
-    for (const hit of hits) {
-      if (hit && (!closest || hit.bounds.width * hit.bounds.height < closest.bounds.width * closest.bounds.height)) closest = hit;
+    const scan = { at: Date.now(), layer, layerVersion, entries };
+    if (layerVersion === this.layerVersion) this.geometry = scan;
+    return scan;
+  }
+  /** The smallest control under the point (a nested button beats its card), else the nearest one within reach. */
+  private pick(point: Point, { layerVersion, entries }: Scan): TargetHit | null {
+    let inside: TargetHit | null = null, near: TargetHit | null = null, nearGap = HAND_SNAP_DISTANCE;
+    for (const { target, revision, bounds, clip, exclude } of entries) {
+      if (this.targets.get(target.id) !== target || revision !== target.revision || target.disabled || layerVersion !== this.layerVersion) continue;
+      // A scrolled-out control or the panel above a backdrop never takes the pointer, not even by reach.
+      if (!bounds || (target.clip && (!clip || !contains(clip, point)))) continue;
+      if (target.exclude && (!exclude || contains(exclude, point))) continue;
+      const distance = gap(bounds, point);
+      const hit = { target, revision, layerVersion, bounds, point: { ...point } };
+      if (distance === 0 && bounds.width > 0 && bounds.height > 0) {
+        if (!inside || bounds.width * bounds.height < inside.bounds.width * inside.bounds.height) inside = hit;
+      } else if (!inside && bounds.width > 0 && bounds.height > 0 && distance <= nearGap) {
+        near = hit; nearGap = distance;
+      }
     }
-    return closest;
+    return inside ?? near;
+  }
+  async hit(point: Point): Promise<TargetHit | null> {
+    return this.pick(point, await this.scan());
+  }
+  /**
+   * For the moving highlight only: reuses the last scan of the same layer for HAND_GEOMETRY_TTL, so a
+   * weak device is not asked for every control's frame on each camera sample. Clicks still call hit().
+   */
+  async hover(point: Point, now = Date.now()): Promise<TargetHit | null> {
+    const cached = this.geometry;
+    if (cached && cached.layerVersion === this.layerVersion && cached.layer === this.currentLayer && now - cached.at < HAND_GEOMETRY_TTL) {
+      return this.pick(point, cached);
+    }
+    this.scanning ??= this.scan().finally(() => { this.scanning = null; });
+    return this.pick(point, await this.scanning);
   }
   async activate(hit: TargetHit, shouldActivate: () => boolean = () => true) {
     const current = await this.hit(hit.point);
@@ -140,7 +178,8 @@ export function useHandTarget(props: HandPressableProps, forwarded: React.Forwar
     else if (forwarded) forwarded.current = view;
   }, [forwarded]);
   const current = target.current;
-  updateHandTarget(current, props, context);
+  // Without a hand-control provider (every screen but the kitchen board) there is nothing to keep current.
+  if (context) updateHandTarget(current, props, context);
   React.useLayoutEffect(() => {
     if (!context) return;
     context.registry.targets.set(current.id, current);

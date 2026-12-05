@@ -27,6 +27,8 @@ function harness() {
     },
     useRef(initial) { return (cells[cursor++] ??= { value: { current: initial } }).value; },
     useMemo(factory, deps) { const i = cursor++; if (!cells[i] || differs(cells[i].deps, deps)) cells[i] = { value: factory(), deps }; return cells[i].value; },
+    // No provider above the sheet in these tests: the success card is not up.
+    useContext: context => context._currentValue,
     useEffect(effect, deps) { const i = cursor++; if (!cells[i] || differs(cells[i].deps, deps)) { const previous = cells[i]; cells[i] = { deps }; effects.push(() => { previous?.cleanup?.(); cells[i].cleanup = effect(); }); } },
   };
   const requests = [], payloads = [];
@@ -41,6 +43,7 @@ function harness() {
     '@/components/ui': { Button: 'Button' },
     '@/components/BottomSheet': { BottomSheet: 'BottomSheet', SheetScrollView: 'SheetScrollView' },
     '@/components/motion': {}, '@/components/PwaIcon': { PwaIcon: 'PwaIcon' },
+    '@/components/AnchoredDropdown': { AnchoredDropdown: 'AnchoredDropdown' }, './PaymentSuccessModal': { PaymentSuccessModal: 'PaymentSuccessModal' },
     ...nativeThemeModules(native),
     '@/services/api/waiter': {}, '@/services/api/settings': {},
     '@/lib/api': { apiError: error => error.message }, '@/lib/sound': {},

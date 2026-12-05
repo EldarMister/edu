@@ -3,7 +3,8 @@ import { warehouseLocalTime } from '@/utils/warehouseTiming';
 import { ActivityIndicator, View } from '@/components/themed';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, useWindowDimensions, type View as NativeView } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+// The package root registers all 19 icon fonts (~3.9 MB in the bundle); this file needs one.
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useNavigation } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDeletionParticles } from '@/components/DeletionParticles';
