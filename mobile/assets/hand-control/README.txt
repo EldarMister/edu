@@ -7,6 +7,9 @@ Source URLs and SHA-256 digests are in provenance.json. License is in LICENSE.
 tracker.html is generated from scripts/hand-tracker.html and scripts/hand-tracker-worker.js,
 plus the pinned PWA runtime/model. Rebuild from mobile/ with:
   node scripts/build-hand-tracker.cjs /absolute/path/to/frontend
+The WASM loader, WASM and model sit in tracker.html gzip-compressed (as base64) and the
+worker inflates them with DecompressionStream; the inflated bytes match the digests in
+provenance.json (tests/hand-control.test.cjs checks this).
 
 This is only the local camera inference runtime. The kitchen UI and business logic
 remain React Native. The model, WASM and worker are embedded; no camera frames or
