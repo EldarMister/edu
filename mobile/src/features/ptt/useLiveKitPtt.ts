@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LocalAudioTrack, Room, RoomEvent, Track } from 'livekit-client';
+import { LocalAudioTrack, Room, RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
 import { randomUUID } from 'expo-crypto';
 import { getSocket } from '@/services/socket';
 import { PTT_EVENTS, type PttBusyPayload, type PttChannel, type PttDeniedPayload } from './types';
@@ -9,12 +9,15 @@ type ChannelToken = { channel: PttChannel; token: string };
 type ConnectionAck = { ok: boolean; reason?: string; url?: string; channels?: ChannelToken[] };
 type TalkAck = { ok: boolean; reason?: string; codec?: string };
 type Session = { rooms: Map<PttChannel, Room>; close(): void };
-type Attempt = { id: string; room: Room; released: boolean; active: boolean; cue: AbortController; keepalive?: ReturnType<typeof setInterval> };
+type Attempt = { id: string; room: Room; released: boolean; active: boolean; cue: AbortController; keepalive?: ReturnType<typeof setInterval>; warm?: Warm };
+/** The microphone track published ahead of a talk with its upstream paused (servers that allow it, see warmUp). */
+type Warm = { room: Room; track: LocalAudioTrack; publication: LocalTrackPublication };
 
 // Keep sending a short tail after release, then wait for it to reach listeners before freeing the channel.
 const TAIL_CAPTURE_MS = 200;
 const TAIL_DELIVERY_MS = 450;
 const MICROPHONE_OPTIONS = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+const PUBLISH_OPTIONS = { source: Track.Source.Microphone, audioPreset: { maxBitrate: 24000 }, forceStereo: false, dtx: false, red: true };
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const DENIED: Record<string, string> = {
@@ -39,6 +42,12 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
   const attempt = useRef<Attempt | null>(null);
   const panelOpen = useRef(open);
   panelOpen.current = open;
+  // Warm mode: the server lets this client keep a publish right, so the track is published, paused, as soon as
+  // the panel opens. A press then only takes the channel and resumes the track: no WebRTC negotiation and no
+  // wait for listeners to subscribe, about 0.5 s from press to the cue instead of 2.
+  const warmAllowed = useRef(false);
+  const warm = useRef<Warm | null>(null);
+  const warming = useRef<Promise<Warm | null> | null>(null);
 
   const prepareMicrophone = useCallback(() => {
     if (microphone.current?.mediaStreamTrack.readyState === 'live') return Promise.resolve(microphone.current);
@@ -81,13 +90,70 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
     return pending;
   }, []);
 
+  const coolDown = useCallback(() => {
+    warming.current = null;
+    const current = warm.current;
+    warm.current = null;
+    if (current && current.room.state === 'connected') {
+      void current.room.localParticipant.unpublishTrack(current.track, false).catch(() => undefined);
+    }
+  }, []);
+
   const stopMicrophone = useCallback(() => {
+    coolDown();
     micRequest.current = null;
     microphone.current?.stop();
     microphone.current = null;
     releaseStream.current?.();
     releaseStream.current = null;
+  }, [coolDown]);
+
+  /** Publishes `track` once the server's publish right has reached the room. Sends silence until enabled. */
+  const publish = useCallback(async (room: Room, track: LocalAudioTrack, still: () => boolean) => {
+    const cutoff = Date.now() + 1800;
+    while (still() && !room.localParticipant.permissions?.canPublish && Date.now() < cutoff) await delay(20);
+    if (!still()) return null;
+    if (!room.localParticipant.permissions?.canPublish) throw new Error('Media publishing grant timed out');
+    track.mediaStreamTrack.enabled = false;
+    return room.localParticipant.publishTrack(track, PUBLISH_OPTIONS);
   }, []);
+
+  /** The published, paused track for the current room; publishes it first when needed. Null without warm mode. */
+  const warmUp = useCallback((): Promise<Warm | null> => {
+    const room = session.current?.rooms.get(channel);
+    if (!warmAllowed.current || !room || room.state !== 'connected' || !panelOpen.current) return Promise.resolve(null);
+    const current = warm.current;
+    if (current && current.room === room && current.track === microphone.current
+      && current.track.mediaStreamTrack.readyState === 'live'
+      && room.localParticipant.getTrackPublication(Track.Source.Microphone) === current.publication) {
+      return Promise.resolve(current);
+    }
+    if (warming.current) return warming.current;
+    const pending: Promise<Warm | null> = (async () => {
+      const still = () => warming.current === pending && panelOpen.current && room.state === 'connected';
+      const track = await prepareMicrophone();
+      if (!track || !still()) return null;
+      if (current?.room === room) await room.localParticipant.unpublishTrack(current.track, false).catch(() => undefined);
+      const publication = await publish(room, track, still);
+      if (!publication) return null;
+      // Nothing leaves the phone until a talk resumes it; listeners stay subscribed to the paused track.
+      if (!attempt.current?.active) await track.pauseUpstream();
+      if (!still()) {
+        await room.localParticipant.unpublishTrack(track, false).catch(() => undefined);
+        return null;
+      }
+      const next = { room, track, publication };
+      warm.current = next;
+      return next;
+    })().catch((error: unknown) => {
+      console.warn('[ptt] warm-up failed:', error);
+      return null;
+    }).finally(() => {
+      if (warming.current === pending) warming.current = null;
+    });
+    warming.current = pending;
+    return pending;
+  }, [channel, prepareMicrophone, publish]);
 
   const finish = useCallback((talk: Attempt, socket = getSocket()) => {
     if (attempt.current !== talk) return;
@@ -96,6 +162,10 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
     talk.cue.abort();
     const mic = microphone.current;
     if (mic) mic.mediaStreamTrack.enabled = false;
+    // A warm track goes back to paused: no uplink until the next talk. On a warm server the publish right stays,
+    // so a track published per talk (warm-up had failed) is paused too and the next warm-up adopts it.
+    const paused = talk.warm?.track ?? (warmAllowed.current ? mic : null);
+    if (paused) void paused.pauseUpstream().catch(() => undefined);
     if (socket.connected) socket.emit(PTT_EVENTS.STOP_TALK, { channel, talkId: talk.id });
     setStarting(false);
     setTalking(false);
@@ -113,9 +183,9 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
   useEffect(() => {
     if (open && ready) {
       prepareRadioCue();
-      void prepareMicrophone().catch(() => undefined);
+      void prepareMicrophone().then(() => warmUp()).catch(() => undefined);
     }
-  }, [open, ready, prepareMicrophone]);
+  }, [open, ready, prepareMicrophone, warmUp]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -131,6 +201,9 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
       generation++;
       connecting = false;
       clearTimeout(retry);
+      warmAllowed.current = false;
+      warming.current = null;
+      warm.current = null;
       const current = session.current;
       session.current = null;
       current?.close();
@@ -189,8 +262,10 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
           return room.connect(response.url!, token, { autoSubscribe: true });
         }));
         if (!current() || !rooms.has(channel)) return;
-        const ack = await socket.timeout(2000).emitWithAck(PTT_EVENTS.LIVEKIT_READY, { channel, ready: true });
+        // warm: ask to keep a publish right (servers without it answer warm: false and stay per-talk).
+        const ack = await socket.timeout(2500).emitWithAck(PTT_EVENTS.LIVEKIT_READY, { channel, ready: true, warm: true });
         if (!ack?.ok || !current()) return;
+        warmAllowed.current = ack.warm === true;
         session.current = candidate;
         setup = undefined;
         const changed = () => {
@@ -198,7 +273,8 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
           const connected = Array.from(rooms.values()).every((room) => room.state === 'connected');
           if (!connected && attempt.current) finish(attempt.current, socket);
           setReady(connected);
-          socket.emit(PTT_EVENTS.LIVEKIT_READY, { channel, ready: connected });
+          if (!connected) warm.current = null;
+          socket.emit(PTT_EVENTS.LIVEKIT_READY, { channel, ready: connected, warm: connected && warmAllowed.current });
         };
         for (const room of rooms.values()) {
           room.on(RoomEvent.ConnectionStateChanged, changed);
@@ -266,6 +342,8 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
       if ((error as { name?: string } | null)?.name === 'NotAllowedError') throw error;
       return null;
     });
+    // Runs alongside the channel request: usually the paused track is already there.
+    const warmReady = micReady.then(() => warmUp()).catch(() => null);
     try {
       const result: TalkAck = await socket.timeout(3200).emitWithAck(PTT_EVENTS.START_TALK, {
         channel, talkId: talk.id, codec: 'livekit',
@@ -283,25 +361,34 @@ export function useLiveKitPtt(channel: PttChannel, enabled: boolean, open: boole
         if (socket.connected) socket.emit(PTT_EVENTS.LIVEKIT_KEEPALIVE, { channel, talkId: talk.id });
       }, 2000);
 
-      const track = await micReady;
+      const ready = await warmReady;
       if (attempt.current !== talk) return false;
-      if (!track) throw new Error('Microphone unavailable');
-      const cutoff = Date.now() + 1800;
-      while (attempt.current === talk && !room.localParticipant.permissions?.canPublish && Date.now() < cutoff) {
-        await delay(20);
+      const warmTrack = ready?.room === room ? ready : null;
+      let track: LocalAudioTrack;
+      let publication: LocalTrackPublication;
+      if (warmTrack) {
+        track = warmTrack.track;
+        publication = warmTrack.publication;
+        talk.warm = warmTrack;
+      } else {
+        // Per-talk path (servers without warm mode): negotiate with silence so the listeners are already playing
+        // before speech.
+        const mic = await micReady;
+        if (attempt.current !== talk) return false;
+        if (!mic) throw new Error('Microphone unavailable');
+        track = mic;
+        const published = await publish(room, mic, () => attempt.current === talk);
+        if (!published || attempt.current !== talk) return false;
+        publication = published;
       }
-      if (attempt.current !== talk) return false;
-      if (!room.localParticipant.permissions?.canPublish) throw new Error('Media publishing grant timed out');
-
-      // Negotiate with silence so the listeners are already playing before speech.
-      track.mediaStreamTrack.enabled = false;
-      const publication = await room.localParticipant.publishTrack(track, {
-        source: Track.Source.Microphone, audioPreset: { maxBitrate: 24000 }, forceStereo: false, dtx: false, red: true,
-      });
-      if (attempt.current !== talk) return false;
-      const reception = await socket.timeout(1500).emitWithAck(PTT_EVENTS.LIVEKIT_WAIT_TRACK, {
-        channel, talkId: talk.id, trackSid: publication.trackSid,
-      });
+      // A warm track resumes while the server checks the listeners (one round trip saved). It carries silence
+      // until the cue has played, so the listeners' playback is already running before the first word.
+      const [reception] = await Promise.all([
+        socket.timeout(1500).emitWithAck(PTT_EVENTS.LIVEKIT_WAIT_TRACK, {
+          channel, talkId: talk.id, trackSid: publication.trackSid,
+        }),
+        warmTrack ? track.resumeUpstream() : Promise.resolve(),
+      ]);
       if (attempt.current !== talk) return false;
       if (!reception?.ok) throw new Error('No listening client received the audio track');
       await radioCue('sender', talk.cue.signal);

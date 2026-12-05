@@ -29,10 +29,14 @@ export async function activateRadioAudio() {
   sessions++;
   if (sessions === 1) {
     audioMode = audioMode.catch(() => undefined).then(async () => {
+      // Media playback, like a voice message in a messenger: the media volume and the full loudspeaker level.
+      // The call preset (inCommunication / voiceCall stream) played the radio at the quieter call volume, even
+      // with the phone's volume at maximum. The radio is half-duplex: nothing plays while this phone talks, so
+      // the call mode's echo handling is not needed.
       await AudioSession.configureAudio({
         android: {
-          audioTypeOptions: AndroidAudioTypePresets.communication,
-          preferredOutputList: ['bluetooth', 'headset', 'speaker', 'earpiece'],
+          audioTypeOptions: AndroidAudioTypePresets.media,
+          preferredOutputList: ['bluetooth', 'headset', 'speaker'],
         },
       });
       await AudioSession.startAudioSession();
