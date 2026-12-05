@@ -13,10 +13,12 @@ import { useLaunchSplashVisible } from '@/features/splash/SplashHold';
 import { useAuth } from '@/store/auth';
 import { useThemeColors } from '@/theme';
 import { useTheme } from '@/store/theme';
+import { usePermissionOnboarding } from '@/store/permissionOnboarding';
 
 export default function App() {
   const hydrated = useAuth((state) => state.hydrated);
   const themeHydrated = useTheme((state) => state.hydrated);
+  const onboardingHydrated = usePermissionOnboarding((state) => state.hydrated);
   const theme = useTheme((state) => state.theme);
   const palette = useThemeColors();
   const launching = useLaunchSplashVisible();
@@ -26,7 +28,7 @@ export default function App() {
       {/* Under the launch animation the app keeps loading, hidden from accessibility. */}
       <SafeAreaProvider importantForAccessibility={launching ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={launching}>
         <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={palette.background} translucent={false} />
-        {!hydrated || !themeHydrated || (!fontsLoaded && !fontError) ? (
+        {!hydrated || !themeHydrated || !onboardingHydrated || (!fontsLoaded && !fontError) ? (
           <IntroSplash />
         ) : (
           <QueryClientProvider client={queryClient}>

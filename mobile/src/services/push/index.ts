@@ -199,7 +199,8 @@ export function usePushNotificationLifecycle() {
         } else { attempts = 0; }
       });
     };
-    sync(!!session());
+    // The system dialog is shown only from an explicit tap: the first-run permission screen or the profile.
+    sync();
     const authSub = useAuth.subscribe((next, previous) => {
       if (!next.hydrated) return;
       if (next.user?.id !== previous.user?.id) {
@@ -207,8 +208,8 @@ export function usePushNotificationLifecycle() {
         if (previous.user && previous.accessToken) {
           void registration.unregister({ userId: previous.user.id, accessToken: previous.accessToken });
         }
-        sync(!!next.user);
-      } else if (next.hydrated !== previous.hydrated) { sync(!!next.user); }
+        sync();
+      } else if (next.hydrated !== previous.hydrated) { sync(); }
       else if (next.accessToken !== previous.accessToken) { sync(); }
     });
     const tokenSub = Notifications.addPushTokenListener((token) => {
