@@ -24,9 +24,8 @@ import { categorySettings, categoryTaxMode, updateInheritedTaxes } from './menu-
 import { categoryImageRef, categoryPhoto } from '../categories/category-image';
 import { type SaveFloorPlanDto, type TablePlanEditDto, withinFloorPlan } from './floor-plan.dto';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import type { MenuPriceBatchDto } from './menu-prices.dto';
 import { RecipesService } from '../warehouse/recipes.service';
-import { goodsVariantSalePrice, saveMenuPrices } from './menu-prices';
+import { goodsVariantSalePrice } from './menu-prices';
 import {
   dishCookingTimeFields,
   CreateCategoryDto,
@@ -816,12 +815,6 @@ export class CatalogService {
       },
     });
     return withDishImageRef(updated);
-  }
-
-  async applyMenuPrices(dto: MenuPriceBatchDto, actor: AuthUser) {
-    const { changedDishIds, ...result } = await saveMenuPrices(this.prisma, dto, actor);
-    if (result.changed) this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { cafeId: actor.cafeId, dishIds: changedDishIds });
-    return result;
   }
 
   async deleteDish(id: string, actor: AuditActor) {

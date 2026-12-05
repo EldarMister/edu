@@ -6,7 +6,6 @@ import { hasPermission, resolvePermissions } from '../common/permissions';
 import { MenuEntryService } from './menu-entry.service';
 import { MenuEntryDto } from './menu-entry.dto';
 import type { MenuImportFile } from './menu-import';
-import { MenuPriceBatchDto } from './menu-prices.dto';
 import { Role } from '@prisma/client';
 import { assertWarehousePermission } from '../warehouse/warehouse-permissions';
 import { CatalogService } from './catalog.service';
@@ -53,9 +52,6 @@ export class CatalogController {
       hasPermission(user.permissions ?? resolvePermissions(user.role as Role, null), 'actions.warehouseRecipes');
     return this.entries.importCatalogue(kind, file, apply === 'true', canEditRecipe, user);
   }
-
-  @Post('menu/food-cost/prices') @RequirePermission('sections.menu', 'actions.editMenu')
-  applyMenuPrices(@Body() dto: MenuPriceBatchDto, @CurrentUser() user: AuthUser) { return this.catalog.applyMenuPrices(dto, user); }
 
   private assertRecipePermission(dto: MenuEntryDto, user: AuthUser) {
     if ((dto.recipe || dto.modifiers || dto.dish.variants?.some(({ ownRecipe }) => ownRecipe !== undefined))

@@ -179,11 +179,6 @@ export function WaiterApp() {
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [administratorCallTarget, setAdministratorCallTarget] = useState<{ order: Order; item?: Order['items'][number] } | null>(null);
   const itemCancellation = useRequestItemCancellation();
-  const administratorPromptAudio = useRef<HTMLAudioElement>(null);
-  useEffect(() => {
-    const audio = administratorPromptAudio.current;
-    return () => audio?.pause();
-  }, []);
   const [pendingCancel, setPendingCancel] = useState<PendingCancel | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [cabinetOpen, setCabinetOpen] = useState(false);
@@ -620,14 +615,9 @@ export function WaiterApp() {
     setCancelTarget(null);
     itemCancellation.reset();
     setAdministratorCallTarget({ order, item });
-    const audio = administratorPromptAudio.current;
-    if (!audio) return;
-    audio.currentTime = 0;
-    void audio.play().catch(() => undefined);
   }
 
   function closeAdministratorPrompt() {
-    administratorPromptAudio.current?.pause();
     setAdministratorCallTarget(null);
   }
 
@@ -1451,7 +1441,6 @@ export function WaiterApp() {
         onConfirm={confirmCancelOrder}
       />
 
-      <audio ref={administratorPromptAudio} src="/sounds/call-administrator.mp3" preload="auto" />
       <InsufficientPermissionsModal
         key={administratorCallTarget?.item?.id ?? administratorCallTarget?.order.id ?? 'closed'}
         open={!!administratorCallTarget}

@@ -18,7 +18,6 @@ import { WarehouseDocumentsController } from './documents.controller';
 import { WarehouseDocumentsService } from './documents.service';
 import { WarehouseReportsController } from './reports.controller';
 import { WarehouseReportsService } from './reports.service';
-import { FoodCostAnalysisController, FoodCostAnalysisService } from './food-cost-analysis';
 import { InputVatController } from './input-vat.controller';
 import { WarehousePolicyController } from './policy.controller';
 import { WarehouseSuppliersModule } from './suppliers';
@@ -46,7 +45,6 @@ import { DirectoryExportController } from './directory-export.controller';
     WarehouseLocationsController,
     WarehouseDocumentsController,
     WarehouseReportsController,
-    FoodCostAnalysisController,
     WarehousePolicyController,
     MenuModifiersController,
   ],
@@ -60,7 +58,6 @@ import { DirectoryExportController } from './directory-export.controller';
     WarehouseLocationsService,
     WarehouseDocumentsService,
     WarehouseReportsService,
-    FoodCostAnalysisService,
     IngredientStockService,
     MenuModifiersService,
   ],
