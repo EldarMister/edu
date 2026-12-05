@@ -19,19 +19,22 @@ const { accessForUser, canOpenWorkspace, homeForUser, workspaceForPath, workspac
   (name) => name === './permissions' ? { getDefaultPermissionsByRole, ...permissionExports } : require(name));
 const employee = (role, permissions, access) => ({ id: 'employee', name: 'Employee', phone: '+996700111222', role, permissions, access });
 
-test('terminal and administration access are independent for every combination', () => {
+test('the administration panel closes the cashier terminal; the terminal alone stays open', () => {
   for (const terminalAccess of [false, true]) for (const adminAccess of [false, true]) {
     const permissions = getDefaultPermissionsByRole('ADMIN');
     permissions.terminalAccess = terminalAccess;
     permissions.adminAccess = adminAccess;
     const user = employee('ADMIN', permissions);
-    assert.equal(canOpenWorkspace(user, 'terminal'), terminalAccess);
+    assert.equal(canOpenWorkspace(user, 'terminal'), terminalAccess && !adminAccess);
     assert.equal(canOpenWorkspace(user, 'admin'), adminAccess);
     assert.equal(canOpenWorkspace(user, 'warehouse'), adminAccess, 'stored warehouse rights alone do not enable administration');
     assert.equal(homeForUser(user), adminAccess ? '/admin' : terminalAccess ? '/waiter' : '/access-denied');
   }
   const revoked = employee('WAITER', undefined, { terminal: false, admin: false, production: null });
   assert.equal(canOpenWorkspace(revoked, 'terminal'), false, 'fresh server access overrides legacy role defaults');
+  const both = employee('ADMIN', undefined, { terminal: true, admin: true, production: null });
+  assert.equal(canOpenWorkspace(both, 'terminal'), false, 'server access with the panel still keeps the PWA out of the cashier');
+  assert.equal(homeForUser(both), '/admin');
   assert.equal(homeForUser(revoked), '/access-denied');
 });
 
@@ -63,7 +66,8 @@ test('disabled or read-only administration sections do not disable an authorized
 
 test('owner terminal projection keeps cashier boundaries and preserves owner identity', () => {
   const user = employee('OWNER');
-  assert.deepEqual({ ...accessForUser(user) }, { terminal: true, admin: true, production: null });
+  assert.deepEqual({ ...accessForUser(user) }, { terminal: false, admin: true, production: null });
+  assert.equal(canOpenWorkspace(user, 'terminal'), false, 'owners work in the administration panel, not the cashier');
   assert.equal(workspaceRole(user, 'admin'), 'OWNER');
   assert.equal(workspaceRole(user, 'terminal'), 'WAITER');
   const terminal = workspacePermissions(user, 'terminal');
@@ -79,7 +83,7 @@ test('legacy sessions retain the original workplace defaults without capability 
   const expected = {
     WAITER: { terminal: true, admin: false, production: null, home: '/waiter' },
     ADMIN: { terminal: false, admin: true, production: null, home: '/admin' },
-    OWNER: { terminal: true, admin: true, production: null, home: '/owner' },
+    OWNER: { terminal: false, admin: true, production: null, home: '/owner' },
     KITCHEN: { terminal: false, admin: false, production: 'kitchen', home: '/kitchen' },
     BAR: { terminal: false, admin: false, production: 'bar', home: '/bar' },
   };
