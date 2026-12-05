@@ -24,6 +24,12 @@ export interface FoodCostPeriod {
 }
 
 export interface FoodCostPosition {
+  priceProjection?: {
+    discountType: 'none' | 'percent' | 'fixed';
+    discountValue: number;
+    terms: { sourcePrice: number | null; unitFactor: number; extras: number; quantity: number; refunded: number;
+      revenueWeight: number; taxWeight: number | null }[];
+  } | null;
   id: string;
   dishId: string | null;
   variantId: string | null;

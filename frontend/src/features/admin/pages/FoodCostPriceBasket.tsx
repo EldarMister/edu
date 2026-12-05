@@ -69,7 +69,6 @@ export function FoodCostPriceBasket({ basket, report, close }: {
   const push = useNotifications((state) => state.push);
   const positions = new Map(report.positions.map((row) => [row.id, row]));
   const projection = projectFoodCostBasket(report, basket.prices);
-  const hasCompleteProjection = basket.entries.every(({ id }) => projection.positions[id] != null);
   const stale = basket.entries.some(({ id, expectedPrice, price, expectedPriceBase, expectedUnit }) => {
     const current = positions.get(id);
     return current != null && (!current.active || (current.price !== expectedPrice && current.price !== price)
@@ -122,10 +121,10 @@ export function FoodCostPriceBasket({ basket, report, close }: {
           </li>;
         })}
       </ul>
-      {hasCompleteProjection ? <p className="mt-3 text-sm">Фудкост заведения {formatFoodCost(projection.business.baselineFoodCostPercent)}
+      {projection.business ? <p className="mt-3 text-sm">Фудкост заведения {formatFoodCost(projection.business.baselineFoodCostPercent)}
         {' → '}{formatFoodCost(projection.business.foodCostPercent)}
         {' · Изменение маржи за 30 дней '}{formatMarginChange(projection.business.monthlyMarginChange)}</p> :
-        <p className="mt-3 text-sm text-text-muted">Для общего прогноза выберите период с продажами всех позиций из плана.</p>}
+        <p className="mt-3 text-sm text-text-muted">Для общего прогноза нужны продажи и сведения о цене каждой позиции плана.</p>}
     </>}
     {(error || stale) && <p className="mt-3 text-sm text-danger" role="alert">
       {error || 'Цена или единица продажи изменилась. Уберите устаревшую строку и заново запланируйте цену.'}

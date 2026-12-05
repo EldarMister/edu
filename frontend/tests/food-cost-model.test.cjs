@@ -105,7 +105,7 @@ test('uses weighted price units and adjusts for retained discounts and taxes in 
 
 test('combines price changes across positions and categories exactly once', () => {
   const { report, latte, pie } = fixture();
-  const result = projectFoodCostBasket(report, { [latte.id]: 120, [pie.id]: 90, obsolete: 50 });
+  const result = projectFoodCostBasket(report, { [latte.id]: 120, [pie.id]: 90 });
   assert.deepEqual(Object.keys(result.positions), [latte.id, pie.id]);
   assert.equal(result.categories.coffee.revenue, 1432);
   assert.equal(result.categories.pastry.revenue, 900);
@@ -124,6 +124,42 @@ test('reprices the observed quantity from the new menu price when historical rec
   assert.equal(free.position.margin, -180);
   assert.equal(projectFoodCostPrice(report, latte.id, 110).position.revenue, 396);
   assert.equal(foodCostInsights(report, 40).recommendations.find(({ positionId }) => positionId === latte.id).newPrice, 125);
+});
+
+test('a base price plan reprices only inherited sales, including distinct variants, discounts and explicit zero prices', () => {
+  const { report, latte, espresso } = fixture();
+  const term = (sourcePrice) => ({ sourcePrice, unitFactor: 1, extras: 0, quantity: 1, refunded: 0, revenueWeight: 1, taxWeight: .1 });
+  latte.current = metrics(2, 250, 250, 100, 25);
+  latte.price = 100;
+  latte.priceProjection = { discountType: 'none', discountValue: 0, terms: [term(null), term(150)] };
+  const project = (price) => projectFoodCostPrice(report, latte.id, price).position;
+  assert.equal(project(120).revenue, 270);
+  assert.equal(project(120).tax, 27);
+  assert.equal(projectFoodCostBasket(report, { [latte.id]: 120 }).positions[latte.id].revenue, 270);
+  assert.equal(foodCostInsights(report, 35).recommendations.find((r) => r.positionId === latte.id).newPrice, 136);
+
+  latte.priceProjection.discountType = 'percent';
+  latte.priceProjection.discountValue = 10;
+  assert.equal(project(120).revenue, 243);
+  latte.priceProjection.discountType = 'fixed';
+  latte.priceProjection.discountValue = 10;
+  assert.equal(project(120).revenue, 250);
+  assert.equal(project(0).revenue, 140);
+  latte.priceProjection.terms[1].sourcePrice = 0;
+  assert.equal(project(120).revenue, 110);
+  latte.priceProjection.terms[1].sourcePrice = null;
+  assert.equal(project(120).revenue, 220);
+  latte.priceProjection.terms = [term(150), term(150)];
+  assert.equal(project(150).monthlyMarginChange, 0);
+  assert.equal(foodCostInsights(report, 35).recommendations.find((r) => r.positionId === latte.id), undefined);
+
+  latte.priceProjection = null;
+  assert.equal(projectFoodCostPrice(report, latte.id, 120), null);
+  const incomplete = projectFoodCostBasket(report, { [latte.id]: 120, [espresso.id]: 80 });
+  assert.ok(incomplete.positions[espresso.id]);
+  assert.equal(incomplete.categories[latte.categoryId], undefined);
+  assert.equal(incomplete.business, null);
+  assert.equal(foodCostInsights(report, 35).recommendations.find((r) => r.positionId === latte.id), undefined);
 });
 
 test('keeps missing costs unknown and suppresses a ratio for zero revenue', () => {

@@ -61,8 +61,25 @@ function priceSensitivity({ current }: FoodCostPosition) {
 }
 
 function changeFromHistoricalSales(row: FoodCostPosition, price: number): PriceChange | null {
-  if (!Number.isFinite(price) || price < 0 || price > MAX_MENU_PRICE || row.current.quantity <= 0) return null;
+  if (!Number.isFinite(price) || price < 0 || price > MAX_MENU_PRICE || row.current.quantity <= 0 || row.priceProjection === null) return null;
   const { current } = row;
+  if (row.priceProjection) {
+    const { terms, discountType, discountValue } = row.priceProjection;
+    let revenue = 0;
+    let tax: number | null = 0;
+    for (const term of terms) {
+      // The terminal discounts the unit with its modifiers, then rounds the line and any returned portions.
+      const unit = (term.sourcePrice ?? price) * term.unitFactor + term.extras;
+      const discount = discountType === 'percent' ? unit * discountValue / 100 : discountType === 'fixed' ? discountValue : 0;
+      const lineCents = Math.round(Math.max(0, unit - Math.max(0, discount)) * term.quantity * 100);
+      const retained = (lineCents - Math.round(lineCents * term.refunded / term.quantity)) / 100;
+      revenue += retained * term.revenueWeight;
+      if (retained) tax = addKnown(tax, term.taxWeight == null ? null : retained * term.taxWeight);
+    }
+    return { revenue: Math.round(revenue * 100) / 100 - current.revenue,
+      tax: tax == null || current.tax == null ? null : Math.round(tax * 100) / 100 - current.tax };
+  }
+  // Older report endpoints provide only period totals.
   const revenue = price * priceSensitivity(row) - current.revenue;
   if (revenue === 0) return unchanged;
   const tax = current.tax == null || current.revenue <= 0 ? null : revenue * current.tax / current.revenue;
@@ -104,6 +121,7 @@ export function projectFoodCostBasket(report: FoodCostReport, changes: Readonly<
   const positions: Record<string, FoodCostProjection> = Object.create(null);
   const categories: Record<string, FoodCostProjection> = Object.create(null);
   const groups = new Map<string, { metrics: FoodCostMetric[]; scenario: PriceScenario }>();
+  const incompleteCategories = new Set<string>();
   let totalScenario = unmodified;
   for (const row of report.positions) {
     const group = groups.get(row.categoryId) ?? { metrics: [], scenario: unmodified };
@@ -111,15 +129,20 @@ export function projectFoodCostBasket(report: FoodCostReport, changes: Readonly<
     groups.set(row.categoryId, group);
     if (!Object.prototype.hasOwnProperty.call(changes, row.id)) continue;
     const scenario = priceScenario(row, changes[row.id]);
-    if (!scenario) continue;
+    if (!scenario) {
+      incompleteCategories.add(row.categoryId);
+      continue;
+    }
     positions[row.id] = project(row.current, scenario, days);
     group.scenario = addScenarios(group.scenario, scenario);
     totalScenario = addScenarios(totalScenario, scenario);
   }
   for (const [key, group] of groups) {
+    if (incompleteCategories.has(key)) continue;
     categories[key] = project(aggregateFoodCostMetrics(group.metrics), group.scenario, days);
   }
-  return { positions, categories, business: project(report.current.totals, totalScenario, days) };
+  const complete = Object.keys(changes).every((id) => positions[id] != null);
+  return { positions, categories, business: complete ? project(report.current.totals, totalScenario, days) : null };
 }
 
 export function projectFoodCostPrice(report: FoodCostReport, positionId: string, newPrice: number): FoodCostPriceProjection | null {
@@ -213,11 +236,30 @@ function componentCostDriver(report: FoodCostReport): FoodCostDriver | undefined
 
 function priceRecommendation(row: FoodCostPosition, target: number, days: number): FoodCostRecommendation | null {
   const { current } = row;
-  const sensitivity = priceSensitivity(row);
-  if (!row.active || !row.dishId || row.price == null || sensitivity <= 0 || current.revenue <= 0 ||
+  if (!row.active || !row.dishId || row.price == null || current.revenue <= 0 ||
       current.cost == null || current.foodCostPercent == null || current.foodCostPercent <= target) return null;
   const targetRevenue = 100 * current.cost / target;
-  const newPrice = Math.ceil(targetRevenue / sensitivity);
+  let newPrice: number;
+  if (row.priceProjection !== undefined) {
+    if (!row.priceProjection?.terms.some((term) => term.sourcePrice == null && term.revenueWeight > 0)) return null;
+    const reachesTarget = (price: number) => {
+      const change = changeFromHistoricalSales(row, price);
+      return change != null && current.revenue + change.revenue >= targetRevenue;
+    };
+    let low = Math.floor(row.price);
+    let high = Math.floor(MAX_MENU_PRICE);
+    if (reachesTarget(row.price) || !reachesTarget(high)) return null;
+    while (high - low > 1) {
+      const midpoint = Math.floor((low + high) / 2);
+      if (reachesTarget(midpoint)) high = midpoint;
+      else low = midpoint;
+    }
+    newPrice = high;
+  } else {
+    const sensitivity = priceSensitivity(row);
+    if (sensitivity <= 0) return null;
+    newPrice = Math.ceil(targetRevenue / sensitivity);
+  }
   const scenario = priceScenario(row, newPrice);
   if (!scenario || newPrice <= row.price) return null;
   const projected = project(current, scenario, days);
