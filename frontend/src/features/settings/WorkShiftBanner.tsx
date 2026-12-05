@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
+import { SplashHold } from '@/features/splash/SplashGate';
 import { api, apiError } from '@/lib/api';
 import { disconnectSocket, useSocketEvent } from '@/lib/socket';
 import { useAuth } from '@/store/auth';
@@ -130,7 +131,7 @@ export function WorkShiftGate({ children, adminWorkspace = false }: { children: 
         <ShiftRequiredScreen onBusyChange={setStarting} startShift={() => start.mutateAsync()} request={request.data?.status}
           idleSubtitle="Начните смену, чтобы приступить к работе." />
       ) : <div className="grid h-full place-content-center justify-items-center gap-4 px-4 text-center">
-        {query.isPending ? <Spinner /> : <>
+        {query.isPending ? <><SplashHold /><Spinner /></> : <>
           <p role="alert">{apiError(query.error)}</p>
           <button type="button" className="btn-secondary btn-md" onClick={() => void query.refetch()}>Повторить</button>
         </>}

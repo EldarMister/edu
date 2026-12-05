@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Spinner } from '@/components/Spinner';
+import { SplashHold } from '@/features/splash/SplashGate';
 import {
   joinSession,
   qrSessionKey,
@@ -138,6 +139,7 @@ export function QrMenuApp() {
   if (menuQ.isLoading) {
     return (
       <div className="flex h-full items-center justify-center text-primary">
+        <SplashHold />
         <Spinner className="h-7 w-7" />
       </div>
     );

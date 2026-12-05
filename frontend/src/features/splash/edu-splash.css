@@ -1,0 +1,131 @@
+.edu-splash {
+  --edu-splash-blue: #0073fe;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: #fff;
+  color: #081532;
+  color-scheme: light;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  opacity: 1;
+  transition: opacity 180ms ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.edu-splash *,
+.edu-splash *::before,
+.edu-splash *::after { box-sizing: border-box; }
+.edu-splash [hidden] { display: none !important; }
+.edu-splash--leaving { opacity: 0; }
+
+.edu-splash .edu-splash__stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: 24px 16px;
+}
+
+.edu-splash .edu-splash__lockup {
+  position: relative;
+  flex: 0 0 72px;
+  width: 278px;
+  height: 72px;
+}
+
+.edu-splash .edu-splash__badge {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: 0;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  border-radius: 22px;
+  background: var(--edu-splash-blue);
+}
+
+.edu-splash .edu-splash__monogram {
+  position: absolute;
+  width: 49.8px;
+  height: 30.142px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.edu-splash .edu-splash__letter {
+  position: absolute;
+  display: block;
+  width: 49.8px;
+  height: 30.142px;
+  max-width: none;
+  left: 0;
+  top: 0;
+}
+.edu-splash .edu-splash__letter--e { clip-path: inset(0 49% 0 0); }
+.edu-splash .edu-splash__letter--p { clip-path: inset(0 0 0 51%); }
+
+.edu-splash .edu-splash__wordmark-mask {
+  position: absolute;
+  z-index: 1;
+  left: 90px;
+  top: 0;
+  width: 188px;
+  height: 72px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.edu-splash .edu-splash__wordmark {
+  position: absolute;
+  display: block;
+  width: 188px;
+  height: 31.528px;
+  max-width: none;
+  left: 0;
+  top: 20.236px;
+}
+
+.edu-splash .edu-splash__text-logo {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+.edu-splash .edu-splash__status {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: calc(50% + 78px);
+  margin: 0;
+  color: #525f76;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.edu-splash .edu-splash__error { width: 100%; max-width: 350px; text-align: center; }
+.edu-splash .edu-splash__error-title { margin: 0 0 14px; font-size: 23px; line-height: 1.25; font-weight: 650; }
+.edu-splash .edu-splash__error-text { margin: 0 0 24px; color: #525f76; font-size: 16px; line-height: 1.5; }
+.edu-splash .edu-splash__retry {
+  display: inline-block;
+  min-height: 48px;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 14px;
+  background: #0061d9;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.edu-splash .edu-splash__retry:focus-visible { outline: 3px solid #004899; outline-offset: 3px; }
+.edu-splash .edu-splash__retry:active { background: #004faf; }
+
+@media (prefers-reduced-motion: reduce) {
+  .edu-splash { transition: none; }
+}
