@@ -36,7 +36,7 @@ import { EditorPage } from './warehouse/EditorPage';
 import { useEditorRoute, usePageFilters } from './warehouse/workspace-route';
 import { WarehouseMultiFilter, warehouseMultiFilterValues } from './warehouse/WarehouseMultiFilter';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './warehouse/WarehouseColumnSettings';
-import { filterMenuGoods, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, menuListFilters,
+import { filterMenuGoods, isGoodsCostColumn, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, menuListFilters,
   useMenuGoodsColumns, type MenuGoodsColumn } from './MenuGoodsControls';
 import { MenuEntryPage } from './MenuEntryPage';
 import { MenuImportButton } from './MenuImportButton';
@@ -126,17 +126,19 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const menuTaxName = (item: AdminDish) => taxNames.get(effectiveMenuTaxId(item) ?? '') ?? '';
   const taxCell = (item: AdminDish) => menuTaxName(item) || '—';
   const dishesQ = useAdminDishes('', search, !isGoods);
-  const goodsQ = useAdminGoods(isGoods);
+  const { can } = usePermissions();
+  const canReadCosts = can('sections.warehouse') && can('actions.warehouseCosts');
+  const goodsColumns = useMenuGoodsColumns(isGoods, canReadCosts);
+  const { columns } = goodsColumns;
+  const goodsQ = useAdminGoods(isGoods, canReadCosts && columns.some(isGoodsCostColumn));
   const listQ = isGoods ? goodsQ : dishesQ;
-  const { columns, saveColumns } = useMenuGoodsColumns(isGoods);
   const dataColumns = columns.filter((column): column is MenuGoodsColumn => column !== 'name');
   const { remove, update } = useDishMutations();
   const queryClient = useQueryClient();
   const push = useNotifications((state) => state.push);
-  const { can } = usePermissions();
   const editable = can('actions.editMenu');
   const canExportRecipes = !isGoods && can('sections.warehouse') && can('actions.exportReports');
-  const showRecipeCosts = !isGoods && can('sections.warehouse') && can('actions.warehouseCosts');
+  const showRecipeCosts = !isGoods && canReadCosts;
   const recipeDefaults = recipeColumnOrder.filter((column) =>
     (column !== 'tax' || displayTax) && (showRecipeCosts || !recipeCostColumns.has(column)));
   const recipeReset = recipeDefaults.filter((column) => recipePosterColumns.has(column));
@@ -191,6 +193,16 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const goodsCell = (dish: AdminGood, column: MenuGoodsColumn, interactive = true) => {
     switch (column) {
       case 'category': return categoryLabels.get(dish.categoryId) ?? dish.category.name;
+      case 'foodCost':
+      case 'markupPercent': {
+        const values = dish.goodsCosts ?? [];
+        const format = column === 'foodCost' ? balanceMoney : costPercent;
+        const first = values[0]?.[column];
+        const label = values.every((row) => row[column] === first) ? first == null ? '—' : format(first)
+          : values.map((row) => `${row.variantName} — ${row[column] == null ? '—' : format(row[column])}`).join('\n');
+        return interactive && column === 'foodCost' && values.some((row) => row.foodCost === 0 && !row.costKnown)
+          ? <span className="cursor-help" data-tooltip="Нет данных о закупочной себестоимости">{label}</span> : label;
+      }
       case 'price': {
         const label = `${dish.variants.length ? 'от ' : ''}${balanceMoney(dish.goodsPrice)}`;
         return interactive ? priceCell(dish, label) : label;
@@ -286,7 +298,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
       {!editor && (
         <WorkspaceHeaderActions>
           <div className="catalogue-header-actions">
-            {isGoods && <MenuGoodsActions filters={filters} columns={columns} saveColumns={saveColumns}
+            {isGoods && <MenuGoodsActions filters={filters} {...goodsColumns}
               ready={goodsQ.isSuccess} canExport={can('actions.exportReports')} />}
             {!isGoods && <ColumnButton expanded={!!recipeColumnsOpen} onClick={(event) => setRecipeColumnsOpen(recipeColumnsOpen ? null : event.currentTarget)} />}
             {canExportRecipes && <RecipeExportButton kind="recipes" ids={rows.map(({ id }) => id)} pending={!dishesQ.isSuccess} />}
@@ -345,7 +357,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                   </button>
                 </th>
                 {isGoods ? dataColumns.map((column) => <th key={column} scope="col" aria-sort={column === 'tax' ? taxAriaSort : undefined}
-                  className={`px-4 py-3 font-normal ${column === 'price' ? 'text-right' : ''}`}>{column === 'tax' ? taxHeader : menuGoodsColumns[column]}</th>)
+                  className={`px-4 py-3 font-normal ${column === 'price' || isGoodsCostColumn(column) ? 'text-right' : ''}`}>{column === 'tax' ? taxHeader : menuGoodsColumns[column]}</th>)
                   : recipeDataColumns.map((column) => <th key={column} scope="col" aria-sort={column === 'tax' ? taxAriaSort : undefined}
                     className={`px-4 py-3 font-normal ${column === 'category' || column === 'tax' ? '' : 'text-right'}`}>
                     {column === 'tax' ? taxHeader : recipeColumnLabels[column]}
@@ -388,7 +400,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                     </button>
                   </td>
                   {isGoods ? dataColumns.map((column) => <td key={column}
-                    className={`px-4 py-3 ${column === 'price' ? 'whitespace-nowrap text-right tabular-nums text-text-primary' : 'text-text-secondary'}`}>
+                    className={`px-4 py-3 ${isGoodsCostColumn(column) ? 'whitespace-pre-line text-right tabular-nums' : column === 'price' ? 'whitespace-nowrap text-right tabular-nums text-text-primary' : 'text-text-secondary'}`}>
                     {goodsCell(dish as AdminGood, column)}
                   </td>) : recipeDataColumns.map((column) => <td key={column}
                     className={`px-4 py-3 ${column === 'category' || column === 'tax' ? 'text-text-secondary' : 'whitespace-nowrap text-right tabular-nums text-text-primary'}`}>

@@ -16,14 +16,15 @@ import { lockRecipeGraph } from '../warehouse/recipe-resolution';
 import { reserveRecipeName } from './recipe-name';
 import { archiveDishRecipe } from '../warehouse/recipe-revisions';
 import { assertAssignableStation, BUILTIN_STATIONS, defaultCategoryStation, lockStationRouting, stationCatalog } from '../kitchen/preparation-stations';
-import { goodsExportColumns, writeGoodsWorkbook, type GoodsExportQuery } from './goods-xlsx';
+import { goodsExportColumns, includesGoodsCosts, writeGoodsWorkbook, type GoodsExportQuery } from './goods-xlsx';
 import { dishTaxFields } from '../settings/order-taxes';
 import { categorySettings, categoryTaxMode, updateInheritedTaxes } from './menu-category-tax';
 import { categoryImageRef, categoryPhoto } from '../categories/category-image';
 import { type SaveFloorPlanDto, type TablePlanEditDto, withinFloorPlan } from './floor-plan.dto';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import type { MenuPriceBatchDto } from './menu-prices.dto';
-import { saveMenuPrices } from './menu-prices';
+import { RecipesService } from '../warehouse/recipes.service';
+import { goodsVariantSalePrice, saveMenuPrices } from './menu-prices';
 import {
   CreateCategoryDto,
   CreateDishDto,
@@ -495,41 +496,45 @@ export class CatalogService {
   }
 
   /** Все блюда (включая неактивные) с категорией — для управления меню. */
-  async dishesAll(params: { categoryId?: string; search?: string; goodsOnly?: boolean }) {
+  async dishesAll(params: { categoryId?: string; search?: string; goodsOnly?: boolean }, db: Prisma.TransactionClient = this.prisma) {
     const where: Prisma.DishWhereInput = {
       archivedAt: null,
       ...(params.goodsOnly ? { catalogKind: 'goods' } : {}),
       ...(params.categoryId ? { categoryId: params.categoryId } : {}),
       ...(params.search ? { name: { contains: params.search, mode: 'insensitive' } } : {}),
     };
-    const dishes = await this.prisma.dish.findMany({
+    const dishes = await db.dish.findMany({
       where,
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       include: this.dishInclude(),
     });
-    const recipeDishIds = new Set((await this.prisma.recipeItem.findMany({ where: { dishId: { in: dishes.map((dish) => dish.id) } }, select: { dishId: true }, distinct: ['dishId'] })).map((row) => row.dishId));
-    const stock = await projectDishStock(this.prisma, dishes);
+    const recipeDishIds = new Set((await db.recipeItem.findMany({ where: { dishId: { in: dishes.map((dish) => dish.id) } }, select: { dishId: true }, distinct: ['dishId'] })).map((row) => row.dishId));
+    const stock = await projectDishStock(db, dishes);
     return dishes.map((dish) => withDishImageRef({ ...dish, trackInventory: stock.get(dish.id)!.trackInventory, stock: stock.get(dish.id)!.stock,
       variants: dish.variants.map((variant) => ({ ...variant, stock: stock.get(dish.id)!.variantStocks.get(variant.id) ?? null })),
       hasRecipe: recipeDishIds.has(dish.id),
       hasDirectStock: !!dish.stockIngredientId || dish.variants.some((variant) => !!variant.stockIngredientId) }));
   }
 
-  async goodsAll() {
-    const goods = await this.dishesAll({ goodsOnly: true });
+  goodsAll(includeCosts = false) {
+    if (!includeCosts) return this.readGoods(this.prisma, false);
+    return this.prisma.$transaction((tx) => this.readGoods(tx, true),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 });
+  }
+
+  private async readGoods(db: Prisma.TransactionClient, includeCosts: boolean) {
+    const goods = await this.dishesAll({ goodsOnly: true }, db);
+    const costs = includeCosts && goods.length
+      ? await new RecipesService(db as PrismaService).goodsCostColumns() : undefined;
     return goods.map((dish) => {
       const variants = dish.variants;
       const units = dish.isWeighted
         ? [`${dish.weightedPriceBase} ${dish.weightedMeasure === 'volume' ? 'мл' : 'г'}`]
         : variants.length ? [...new Set(variants.map((variant) => variant.unit || dish.unit))] : [dish.unit];
-      const price = variants.length ? Math.min(...variants.map((variant) => {
-        const value = Number(variant.price);
-        const discount = Number(dish.discountValue);
-        if (dish.discountType === 'percent') return Math.max(0, value - value * discount / 100);
-        if (dish.discountType === 'fixed') return Math.max(0, value - discount);
-        return value;
-      })) : Number(dish.price);
-      return { ...dish, goodsStation: dish.prepStation ?? dish.category.prepStation ?? 'none', goodsUnits: units, goodsPrice: price };
+      const price = variants.length ? Math.min(...variants.map((variant) =>
+        goodsVariantSalePrice(variant.price, dish.discountType, dish.discountValue).toNumber())) : Number(dish.price);
+      return { ...dish, goodsStation: dish.prepStation ?? dish.category.prepStation ?? 'none', goodsUnits: units, goodsPrice: price,
+        ...(costs && { goodsCosts: costs.get(dish.id) }) };
     });
   }
 
@@ -537,7 +542,7 @@ export class CatalogService {
     const columns = goodsExportColumns(query.columns);
     const cafeId = getCafeId();
     const [goods, stations, taxes] = await Promise.all([
-      this.goodsAll(),
+      this.goodsAll(includesGoodsCosts(columns)),
       cafeId ? this.prisma.preparationStation.findMany({ where: { cafeId }, select: { id: true, name: true, isActive: true } }) : [],
       columns.includes('tax') || query.taxSort
         ? this.prisma.menuTax.findMany({ where: { cafeId: cafeId ?? null }, select: { id: true, name: true, rate: true } }) : [],

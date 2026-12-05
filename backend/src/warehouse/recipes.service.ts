@@ -3,6 +3,7 @@ import { SERVER_EVENTS } from '../realtime/events';
 import { BadRequestException, ConflictException, Injectable, Optional, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { getCafeId } from '../tenant/tenant-context';
+import { goodsVariantSalePrice } from '../admin/menu-prices';
 import { MAIN_SCREEN } from '../admin/main-menu-category';
 import { assertAssignableStation } from '../kitchen/preparation-stations';
 import { PrismaService } from '../prisma/prisma.service';
@@ -168,6 +169,29 @@ export class RecipesService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
+  async goodsCostColumns() {
+    const [dishes, calculator] = await Promise.all([
+      this.prisma.dish.findMany({ where: { cafeId: getCafeId() ?? null, catalogKind: 'goods', archivedAt: null }, include: recipeDishInclude }),
+      RecipeCalculator.create(this.prisma),
+    ]);
+    const costs = new Map<string, { variantName: string | null; foodCost: number | null; costKnown: boolean; markupPercent: number | null }[]>();
+    for (const dish of dishes) {
+      // The goods register displays the selling price after the configured variant discount.
+      const variants = dish.variants.map((variant) => ({ ...variant,
+        price: goodsVariantSalePrice(variant.price, dish.discountType, dish.discountValue) }));
+      const pricedDish = { ...dish, variants };
+      const values = [];
+      for (const variant of variants.length ? variants : [null]) {
+        const { response, emptyStock } = await this.calculateSaved(pricedDish, calculator, variant?.id);
+        // An unpriced stock-bound product starts at zero in the register; its markup stays unknown.
+        const foodCost = response.foodCost ?? (emptyStock && response.partialFoodCost === 0 ? 0 : null);
+        values.push({ variantName: variant?.name ?? null, foodCost, costKnown: response.costKnown, markupPercent: response.markupPercent });
+      }
+      costs.set(dish.id, values);
+    }
+    return costs;
+  }
+
   async costSummary(query: RecipeCostsQuery) {
     const ids = query.dishIds === undefined ? undefined : [...new Set(query.dishIds.split(',').map((id) => id.trim()).filter(Boolean))];
     if (ids && (!ids.length || ids.length > 30 || ids.some((id) => id.length > 160))) throw new BadRequestException('Укажите до 30 позиций меню');
@@ -283,7 +307,7 @@ export class RecipesService {
     const tax = calculator.taxesEnabled && !dish.taxExempt ? dish.tax ?? dish.category.tax : null;
     const price = variant?.price ?? dish.price;
     const metrics = recipeMetrics(price, value, configured, tax);
-    return { value, response: {
+    return { value, emptyStock: direct?.emptyStock === true, response: {
       ...metrics, price: Number(price), dishId: dish.id, dishName: dish.name, items: composition.items, version: dish.recipeVersion,
       metadata: metadata ?? {}, output: recipeOutput(metadata, composition.output, recipeRows, compositionVariantId),
       compositionOutput: composition.output, approximateOutput: composition.approximateOutput,
