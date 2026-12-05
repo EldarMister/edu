@@ -727,7 +727,7 @@ const DishCard = memo(function DishCard({
         {active && canDecrement ? (
           <FastPressable
             style={styles.qtyBadge}
-            hitSlop={8}
+            hitSlop={QTY_HIT_SLOP}
             accessibilityRole="button"
             accessibilityLabel={`Убрать одну порцию: ${dish.name}`}
             onPress={(event) => {
@@ -1325,7 +1325,9 @@ function InlineVariantSheet({
   </BottomSheet>;
 }
 
-const QTY_BUTTON = 36;
+
+// The quantity button is drawn at 28 px (waiterLayout.roundButton) but reacts 12 px around it: the same 52 px area as before.
+const QTY_HIT_SLOP = 12;
 
 const styles = StyleSheet.create({
   categoryImage: { width: 24, height: 24, borderRadius: 4 },
@@ -1402,34 +1404,30 @@ const styles = StyleSheet.create({
   dishBottom: { marginTop: 'auto', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   dishPrice: { fontSize: fontSize.base, fontWeight: '600', color: colors.textPrimary },
   oldPrice: { fontSize: 12, fontWeight: '400', color: colors.textLight, textDecorationLine: 'line-through' },
-  // The count that takes one portion off: larger than the other round buttons, it is pressed many times in a row.
-  // It tucks into the card's bottom-right padding so the text above keeps its room.
+  // The count that takes one portion off: drawn at the old 28 px, but it is pressed many times in a row, so
+  // hitSlop keeps the larger touch area of 0.3.18 (36 + 2 × 8 = 52 px).
   qtyBadge: {
-    minWidth: QTY_BUTTON,
-    height: QTY_BUTTON,
-    borderRadius: QTY_BUTTON / 2,
-    marginRight: -4,
-    marginBottom: -2,
-    borderWidth: 1.5,
+    minWidth: waiterLayout.roundButton,
+    height: waiterLayout.roundButton,
+    borderRadius: waiterLayout.roundButton / 2,
+    borderWidth: 1,
     borderColor: colors.red400,
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
-  qtyBadgeText: { color: colors.red500, fontWeight: '700', fontSize: 16 },
+  qtyBadgeText: { color: colors.red500, fontWeight: '600', fontSize: fontSize.tab },
   qtyCounter: {
-    minWidth: QTY_BUTTON,
-    height: QTY_BUTTON,
-    borderRadius: QTY_BUTTON / 2,
-    marginRight: -4,
-    marginBottom: -2,
+    minWidth: waiterLayout.roundButton,
+    height: waiterLayout.roundButton,
+    borderRadius: waiterLayout.roundButton / 2,
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
   },
-  qtyCounterText: { color: colors.primary, fontWeight: '700', fontSize: 16 },
+  qtyCounterText: { color: colors.primary, fontWeight: '600', fontSize: 13 },
   unavailable: {
     position: 'absolute',
     right: 8,
