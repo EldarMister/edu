@@ -69,9 +69,12 @@ function changeFromHistoricalSales(row: FoodCostPosition, price: number): PriceC
     let tax: number | null = 0;
     for (const term of terms) {
       // The terminal discounts the unit with its modifiers, then rounds the line and any returned portions.
-      const unit = (term.sourcePrice ?? price) * term.unitFactor + term.extras;
+      const catalogPrice = term.sourcePrice ?? price;
+      const unit = term.unitFactor === 1 ? (Math.round(catalogPrice * 100) + Math.round(term.extras * 100)) / 100
+        : catalogPrice * Math.round(term.unitFactor * row.priceBasis) / row.priceBasis + term.extras;
       const discount = discountType === 'percent' ? unit * discountValue / 100 : discountType === 'fixed' ? discountValue : 0;
-      const lineCents = Math.round(Math.max(0, unit - Math.max(0, discount)) * term.quantity * 100);
+      const unitFinal = Math.max(0, unit - Math.max(0, discount));
+      const lineCents = row.isSet ? Math.round(unitFinal * 100) * term.quantity : Math.round(unitFinal * term.quantity * 100);
       const retained = (lineCents - Math.round(lineCents * term.refunded / term.quantity)) / 100;
       revenue += retained * term.revenueWeight;
       if (retained) tax = addKnown(tax, term.taxWeight == null ? null : retained * term.taxWeight);

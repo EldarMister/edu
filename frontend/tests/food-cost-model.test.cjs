@@ -126,6 +126,19 @@ test('reprices the observed quantity from the new menu price when historical rec
   assert.equal(foodCostInsights(report, 40).recommendations.find(({ positionId }) => positionId === latte.id).newPrice, 125);
 });
 
+test('a discounted 195.55 portion rounds like the terminal for two separate lines, a double portion, and a set', () => {
+  const { report, latte } = fixture();
+  const term = { sourcePrice: null, unitFactor: 1, extras: 15.55, quantity: 1, refunded: 0, revenueWeight: 2, taxWeight: 0 };
+  latte.current = metrics(2, 391.1, 352, 100, 0);
+  latte.priceProjection = { discountType: 'percent', discountValue: 10, terms: [term] };
+  const forecast = () => projectFoodCostPrice(report, latte.id, 180).position.revenue;
+  assert.equal(forecast(), 352);
+  Object.assign(term, { quantity: 2, revenueWeight: 1 });
+  assert.equal(forecast(), 351.99);
+  latte.isSet = true;
+  assert.equal(forecast(), 352);
+});
+
 test('a base price plan reprices only inherited sales, including distinct variants, discounts and explicit zero prices', () => {
   const { report, latte, espresso } = fixture();
   const term = (sourcePrice) => ({ sourcePrice, unitFactor: 1, extras: 0, quantity: 1, refunded: 0, revenueWeight: 1, taxWeight: .1 });
