@@ -31,6 +31,11 @@ export type BottomPanelProps = {
   handlePlacement?: 'outside' | 'inside'; hideHeader?: boolean; hideHandle?: boolean; draggable?: boolean; bodyDraggable?: boolean;
   inline?: boolean; contentKey?: string; presentation?: 'bottom' | 'center' | 'dialog';
   centerInViewport?: boolean;
+  /**
+   * PWA Modal width (max-w-*): a bottom sheet below `dialogFrom` (sm, 640) and a centred dialog with all corners
+   * rounded and no handle from it. Terminal dialogs pass `dialogFrom={768}` (md).
+   */
+  modal?: number; dialogFrom?: number;
   ownerKey?: string;
   bodyStyle?: ViewStyle; panelStyle?: ViewStyle; footerStyle?: ViewStyle;
   maxHeight?: ViewStyle['maxHeight']; bottomInset?: number; paddingBottomInset?: number;
@@ -76,7 +81,9 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   const content = visible ? current : snapshot.current;
   const full = content.fullScreen || (expanded ?? fillBody);
   const dismissible = content.dismissible !== false;
-  const centered = content.presentation === 'center' || content.presentation === 'dialog';
+  const modalDialog = content.modal != null && dimensions.width >= (content.dialogFrom ?? 640);
+  const centered = modalDialog || content.presentation === 'center' || content.presentation === 'dialog';
+  const hideHandle = content.hideHandle || modalDialog;
   const local = inline || persistent;
   const { rendered, active, interactive, measure, motion } = useBottomPanel({ id, parent: parent?.id, visible,
     persistent, inline: local, draggable: draggable && !centered && !content.fullScreen && dismissible, dismissible, onClose,
@@ -108,7 +115,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   const overlap = Platform.OS === 'android' && keyboardY !== null ? remainingKeyboardOverlap(container.y, container.height, keyboardY) : 0;
   const actualHeight = containerHeight ?? (inline && portalHeight > 0 ? portalHeight : container.height);
   const topGap = content.fullScreen ? Math.max(0, insets.top - container.y) : Math.max(24, insets.top + 24 - container.y);
-  const outsideHandle = !content.hideHandle && handlePlacement === 'outside';
+  const outsideHandle = !hideHandle && handlePlacement === 'outside';
   const available = Math.max(1, actualHeight - topGap - (content.bottomInset ?? 0) - overlap);
   const requestedHeight = typeof content.maxHeight === 'number' ? content.maxHeight
     : typeof content.maxHeight === 'string' && content.maxHeight.endsWith('%') ? actualHeight * parseFloat(content.maxHeight) / 100 : available;
@@ -148,7 +155,7 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
   const bodyStyle = useThemedStyle(content.bodyStyle);
   if (!rendered) return null;
 
-  const handle = content.hideHandle ? null : (
+  const handle = hideHandle ? null : (
     <GestureDetector gesture={handlePan}>
       <View collapsable={false} style={styles.handleBand}>
         <FastPressable testID="bottom-panel-handle" onPress={close} accessibilityRole="button" accessibilityLabel="Закрыть панель" style={styles.handleTouch}>
@@ -178,17 +185,20 @@ function BottomPanelSession({ visible, onClose, onDismiss, inline = false, persi
           <FastPressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Закрыть панель" handExclude={handPanelRef} />
         </Animated.View> : null}
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={container.y}
-          pointerEvents="box-none" style={[styles.viewport, centered && content.centerInViewport && styles.centered,
+          pointerEvents="box-none" style={[styles.viewport, centered && (content.centerInViewport || modalDialog) && styles.centered,
             { bottom: (content.bottomInset ?? 0) + overlap, paddingTop: topGap }]}>
           <Animated.View ref={handPanelRef} collapsable={false} accessibilityViewIsModal={!persistent && active}
             accessibilityElementsHidden={!active} importantForAccessibility={active ? 'yes' : 'no-hide-descendants'}
             pointerEvents={active ? 'auto' : 'none'} onLayout={event => measure(event.nativeEvent.layout.height)}
-            style={[styles.panel, { maxHeight: maximum, width: panelWidth ?? (content.fullScreen ? '100%' : dimensions.width >= 600 ? Math.min(dimensions.width - 32, 720) : '100%'), maxWidth, alignSelf: alignSelf ?? 'center' },
+            style={[styles.panel, { maxHeight: maximum, width: panelWidth ?? (content.fullScreen ? '100%'
+              // PWA Modal keeps px-4 beside a dialog at every width, also when dialogFrom drops below 600.
+              : modalDialog ? Math.min(dimensions.width - 32, content.modal ?? 720)
+              : dimensions.width >= 600 ? Math.min(dimensions.width - 32, Math.max(720, content.modal ?? 0)) : '100%'), maxWidth: maxWidth ?? content.modal, alignSelf: alignSelf ?? 'center' },
               full && { height: maximum }, content.presentation === 'center' && { maxWidth: 300 }, animation]}>
             {outsideHandle ? handle : null}
             {/* PWA Modal: .card rounded-2xl (16) with the bottom corners square; a panel style may still override it. */}
             <View style={[styles.surface, { borderTopLeftRadius: content.fullScreen ? 0 : 16, borderTopRightRadius: content.fullScreen ? 0 : 16 },
-              surfaceStyle, { flexShrink: 1, minHeight: 0 }, full && styles.fill]}>
+              modalDialog && styles.dialogSurface, surfaceStyle, { flexShrink: 1, minHeight: 0 }, full && styles.fill]}>
               {handlePlacement === 'inside' ? handle : null}
               {!content.hideHeader ? <GestureDetector gesture={headerPan}><View collapsable={false}>
                 {header}
@@ -219,6 +229,8 @@ const styles = StyleSheet.create({
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: '#000' },
   panel: { alignSelf: 'center', flexShrink: 1 },
   surface: { backgroundColor: colors.card, overflow: 'hidden' },
+  // .card rounded-2xl border border-border.
+  dialogSurface: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16, borderWidth: 1, borderColor: colors.border },
   fill: { flex: 1, minHeight: 0 },
   handleBand: { height: 28, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   handleTouch: { width: 88, height: '100%', alignItems: 'center', justifyContent: 'center' },

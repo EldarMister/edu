@@ -297,7 +297,7 @@ export function StaffScreen({ initialTab = 'current' }: {
 }
 
 function StaffEditorNotice({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-  return <BottomSheet visible title="Карточка сотрудника" onClose={onClose}
+  return <BottomSheet modal={448} visible title="Карточка сотрудника" onClose={onClose}
     footer={<Button title="Закрыть" variant="secondary" onPress={onClose} />}>
     <View style={styles.noticeBody}>{children}</View>
   </BottomSheet>;
@@ -634,7 +634,7 @@ function ShiftEditModal({ row, canChangeStatus, onClose }: { row: ShiftHistoryRo
   }
 
   return (
-    <BottomSheet visible dismissible={!pending} onClose={guarded.close} title="Редактировать время смены"
+    <BottomSheet modal={448} visible dismissible={!pending} onClose={guarded.close} title="Редактировать время смены"
       footer={<Button title="Сохранить" size="lg" fontWeight="600" loading={pending} disabled={!canSave} onPress={() => void submit()} />}>
       <View style={{ gap: spacing.md }}>
         <Text style={styles.muted}>{row.employeeName} · {t(ROLE_LABEL[row.role])} · {t('время Бишкека')}</Text>

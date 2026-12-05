@@ -268,7 +268,7 @@ test('printed realtime updates and the visible receipt sheet play exactly one ac
   useRealtimeSync(); listeners.get(events.RECEIPT_PRINT_REQUEST_PRINTED)(request);
   const refs = [];
   let refCursor = 0;
-  const native = { StyleSheet: { create: value => value }, View: 'View' };
+  const native = { StyleSheet: { create: value => value }, View: 'View', useWindowDimensions: () => ({ width: 390, height: 844 }) };
   const { ReceiptPrintSheet } = loadSource('src/components/ReceiptPrintSheet.tsx', {
     react: { ...React, useRef: initial => refs[refCursor++] ?? (refs[refCursor - 1] = { current: initial }), useEffect: effect => effect() },
     'react-native': native,

@@ -38,7 +38,7 @@ export function InsufficientPermissionsSheet({
   }, [visible, itemName]);
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} hideHeader footer={<View style={[styles.actions, { marginTop: 0 }]}>
+    <BottomSheet modal={512} visible={visible} onClose={onClose} hideHeader footer={<View style={[styles.actions, { marginTop: 0 }]}>
           {onRequestCancellation ? <>
             <Text style={styles.fieldLabel} translate>Причина отмены</Text>
             <TextInput value={reason} onChangeText={setReason} maxLength={160} editable={!pending}

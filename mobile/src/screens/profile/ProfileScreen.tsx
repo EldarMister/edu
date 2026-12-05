@@ -510,7 +510,7 @@ function OrderDetailsSheet({
   const showMixedBreakdown = order?.paymentMethod === 'mixed' && !isSplitPayment(order) && !!order.payments?.length;
   const refunded = Number(order?.refundedAmount ?? 0);
   return (
-    <BottomSheet
+    <BottomSheet modal={order ? 672 : 448}
       visible={visible}
       onClose={onClose}
       title={order ? `Заказ ${displayOrderNumber(order.orderNumber)}` : 'Заказ'}

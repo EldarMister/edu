@@ -80,7 +80,7 @@ export function TableQrModal({
   }
 
   return (
-    <BottomSheet visible onClose={onClose} title={`${t('QR-код')} · ${t('Стол')} ${table.number}`}>
+    <BottomSheet modal={448} visible onClose={onClose} title={`${t('QR-код')} · ${t('Стол')} ${table.number}`}>
       <View style={styles.wrap}>
         <PaperView style={styles.qrBox} accessible accessibilityRole="image" accessibilityLabel={`${t('QR стола')} ${table.number}`}>
           <QRCode value={menuUrl} size={220} quietZone={16} ecl="M" getRef={(ref: Svg) => { qrRef.current = ref; }} />

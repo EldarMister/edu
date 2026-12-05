@@ -236,7 +236,7 @@ function VoiceSettingsSheet({ visible, onClose, settings, patchSettings, getPrev
     test.setTestMessage('');
   };
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="Настройки озвучки" maxHeight="88%"
+    <BottomSheet visible={visible} onClose={onClose} title="Настройки озвучки" maxHeight="88%" panelStyle={{ maxWidth: 576 }}
       footer={<View style={{ paddingBottom: spacing.md }}><VoicePreview getPreviewSettings={getPreviewSettings} waiter={waiter} test={test} /></View>}>
       <VoiceControls settings={settings} patch={patch} waiter={waiter} />
     </BottomSheet>

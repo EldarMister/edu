@@ -136,7 +136,7 @@ export function OrderRefundForm({ order, mode, onClose }: { order: Order; mode: 
   }
 
   return (
-    <BottomSheet visible onClose={() => { if (!mutation.isPending) onClose(); }} title={label}
+    <BottomSheet modal={512} visible onClose={() => { if (!mutation.isPending) onClose(); }} title={label}
       draggable={!mutation.isPending} maxHeight="92%"
       footer={<View style={styles.footerRow}><Button title="Отмена" variant="secondary" disabled={mutation.isPending} onPress={onClose} style={styles.footerButton} /><Button title={mutation.isPending ? 'Сохраняем…' : label} disabled={!canSubmit} onPress={() => void submit()} style={styles.footerButton} /></View>}>
       <SheetScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.stack}>
@@ -199,7 +199,7 @@ export function ReviewOrderRefund({ refund, onClose }: { refund: OrderRefund; on
   }
 
   return (
-    <BottomSheet visible onClose={() => { if (!mutation.isPending) onClose(); }} title="Заявка на возврат"
+    <BottomSheet modal={512} visible onClose={() => { if (!mutation.isPending) onClose(); }} title="Заявка на возврат"
       draggable={!mutation.isPending} maxHeight="92%"
       footer={(
         <View style={styles.group}>

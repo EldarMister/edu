@@ -423,7 +423,7 @@ function DeletePosition({ position, positions, onClose }: { position: StaffPosit
   const { remove } = useStaffPositionMutations();
   const [replacementPositionId, setReplacementPositionId] = useState('');
   const needsReplacement = position.employees > 0;
-  return <BottomSheet visible onClose={onClose} title="Удалить должность?" dismissible={!remove.isPending}
+  return <BottomSheet modal={448} visible onClose={onClose} title="Удалить должность?" dismissible={!remove.isPending}
     footer={<View style={styles.buttons}>
       <Button title="Отмена" variant="secondary" disabled={remove.isPending} onPress={onClose} />
       <Button title="Удалить" variant="danger" disabled={needsReplacement && !replacementPositionId} loading={remove.isPending}

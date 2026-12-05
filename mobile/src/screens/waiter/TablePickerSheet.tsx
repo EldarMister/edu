@@ -81,7 +81,7 @@ export function TablePickerSheet({ visible, onClose, newOrderOnly = false }: { v
   };
 
   return (
-    <BottomSheet
+    <BottomSheet modal={448}
       visible={visible}
       onClose={close}
       title="Выбор стола"

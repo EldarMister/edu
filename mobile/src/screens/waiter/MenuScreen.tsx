@@ -749,6 +749,7 @@ function VariantSheet({
   onAdd: (variant: DishVariant) => void;
 }) {
   const t = useT();
+  const md = useWindowDimensions().width >= 768;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const lastDishRef = React.useRef(dish);
   if (dish) lastDishRef.current = dish;
@@ -765,10 +766,10 @@ function VariantSheet({
       sheet
       animationPreset="variant"
       maxHeight="82%"
-      panelStyle={styles.customSheetPanel}
-      headerContent={<View style={styles.variantHeader}>
-
-        <Text style={styles.variantTitle}>{renderedDish.name}</Text>
+      modal={448}
+      dialogFrom={768}
+      headerContent={<View style={[styles.variantHeader, md && styles.dialogHeader]}>
+        <DialogTitleRow md={md} onClose={onClose}><Text style={styles.variantTitle}>{renderedDish.name}</Text></DialogTitleRow>
         <Text style={styles.variantHint} translate>Выберите размер</Text>
       </View>}
       bodyStyle={{ paddingVertical: 0 }}
@@ -826,6 +827,7 @@ function SetPickerSheet({
   onDismiss?: () => void;
   children?: React.ReactNode;
 }) {
+  const md = useWindowDimensions().width >= 768;
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   React.useEffect(() => {
@@ -842,10 +844,10 @@ function SetPickerSheet({
       sheet
       animationPreset="set"
       maxHeight="82%"
-      panelStyle={styles.customSheetPanel}
-      headerContent={<View style={styles.setHeader}>
-
-        <Text style={styles.setTitle} translate>Сеты</Text>
+      modal={md ? 576 : 448}
+      dialogFrom={768}
+      headerContent={<View style={[styles.setHeader, md && styles.dialogHeader]}>
+        <DialogTitleRow md={md} onClose={onClose}><Text style={styles.setTitle} translate>Сеты</Text></DialogTitleRow>
         <Text style={styles.setHint} translate>Выберите сет</Text>
       </View>}
       bodyStyle={{ paddingVertical: 0 }}
@@ -918,6 +920,7 @@ function SetConfigSheet({
   onClose: () => void;
   onAdd: (set: Dish, components: CartSetComponent[]) => void;
 }) {
+  const md = useWindowDimensions().width >= 768;
   const [components, setComponents] = useState<CartSetComponent[]>([]);
   const lastSetRef = React.useRef(set);
   if (set) lastSetRef.current = set;
@@ -1012,10 +1015,10 @@ function SetConfigSheet({
         sheet
         animationPreset="set"
         maxHeight="82%"
-        panelStyle={styles.customSheetPanel}
-        headerContent={<View style={styles.setHeader}>
-
-          <Text style={styles.setTitle} translate>Настроить сет</Text>
+        modal={md ? 576 : 448}
+        dialogFrom={768}
+        headerContent={<View style={[styles.setHeader, md && styles.dialogHeader]}>
+          <DialogTitleRow md={md} onClose={onClose}><Text style={styles.setTitle} translate>Настроить сет</Text></DialogTitleRow>
         </View>}
         footerStyle={styles.variantFooter}
         bodyStyle={{ paddingTop: 0, paddingBottom: 0 }}
@@ -1241,6 +1244,16 @@ function ReplacementPickerModal({
  * Реализован как overlay (не отдельный RN Modal) — чтобы корректно рисоваться
  * над FullscreenSheet. Radio-список + кнопка действия, как VariantPickerSheet в PWA.
  */
+/** PWA terminal-dialog title row: from md (768) the handle is hidden and an X closes the dialog. */
+function DialogTitleRow({ md, onClose, children }: { md: boolean; onClose: () => void; children: React.ReactNode }) {
+  return <View style={styles.dialogTitleRow}>
+    <View style={styles.dialogTitle}>{children}</View>
+    {md ? <FastPressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Закрыть" style={styles.dialogClose}>
+      <PwaIcon name="close" size={20} color={colors.textMuted} />
+    </FastPressable> : null}
+  </View>;
+}
+
 function InlineVariantSheet({
   dish,
   actionLabel,
@@ -1252,6 +1265,7 @@ function InlineVariantSheet({
   onClose: () => void;
   onAdd: (variant: DishVariant) => void;
 }) {
+  const md = useWindowDimensions().width >= 768;
   const lastDish = React.useRef(dish);
   if (dish) lastDish.current = dish;
   const activeDish = dish ?? lastDish.current;
@@ -1259,9 +1273,9 @@ function InlineVariantSheet({
   React.useEffect(() => setSelectedId(null), [dish?.id]);
   const variants = activeDish?.variants.slice().sort((a, b) => a.sortOrder - b.sortOrder) ?? [];
   const selected = variants.find(v => v.id === selectedId) ?? null;
-  return <BottomSheet visible={!!dish} onClose={onClose}
-    headerContent={<View style={styles.inlineHandleWrap}>
-      <Text style={styles.inlineTitle}>{activeDish?.name}</Text>
+  return <BottomSheet visible={!!dish} onClose={onClose} modal={448} dialogFrom={768}
+    headerContent={<View style={[styles.inlineHandleWrap, md && styles.dialogHeader]}>
+      <DialogTitleRow md={md} onClose={onClose}><Text style={styles.inlineTitle}>{activeDish?.name}</Text></DialogTitleRow>
       <Text style={styles.inlineHint} translate>Выберите размер</Text>
     </View>}
     footer={<Button title={actionLabel} fontWeight="600" onPress={() => selected && onAdd(selected)} disabled={!selected} style={{ borderRadius: radius.sm }} />}>
@@ -1451,7 +1465,11 @@ const styles = StyleSheet.create({
   },
   replacementCancelText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textSecondary },
   variantTitle: { fontSize: 20, fontWeight: '600', color: colors.textPrimary },
-  customSheetPanel: { width: '100%', maxWidth: 448, alignSelf: 'center' },
+  // terminal-dialog header from md: md:pt-4, the title row «flex items-center justify-between gap-3», X rounded-lg p-1.
+  dialogHeader: { paddingTop: spacing.lg },
+  dialogTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+  dialogTitle: { flex: 1, minWidth: 0 },
+  dialogClose: { padding: 4, borderRadius: radius.sm },
   variantHeader: { paddingHorizontal: spacing.lg, paddingTop: 10, paddingBottom: spacing.sm },
   variantHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.slate300, marginBottom: spacing.lg },
   setHeader: { paddingHorizontal: spacing.lg, paddingTop: 10, paddingBottom: spacing.xs },
