@@ -27,7 +27,7 @@ export function NewIngredientCategory({ onClose, onSaved }: {
     }}>
       <DocumentField label="Название">
         <input aria-label="Название категории" className="input w-full" data-dialog-initial-focus
-          value={name} maxLength={120} required disabled={save.isPending} onChange={(event) => setName(event.target.value)} />
+          placeholder="Например, «Овощи» или «Мясо»" value={name} maxLength={120} required disabled={save.isPending} onChange={(event) => setName(event.target.value)} />
       </DocumentField>
       {save.isError && <p role="alert" className="mt-2 text-sm text-danger">{apiError(save.error)}</p>}
     </form>

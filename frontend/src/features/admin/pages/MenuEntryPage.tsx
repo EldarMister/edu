@@ -924,7 +924,7 @@ function NewMenuCategoryFields({ disabled, saving, error, onSave, onCancel }: {
   const trimmedName = name.trim();
 
   function submit() {
-    if (!disabled && !draft.uploading && trimmedName) onSave({ name: trimmedName, ...draft.input() });
+    if (!disabled && trimmedName) onSave({ name: trimmedName, ...draft.input() });
   }
 
   return <fieldset aria-label="Новая категория" disabled={disabled}
@@ -946,7 +946,7 @@ function NewMenuCategoryFields({ disabled, saving, error, onSave, onCancel }: {
     </label>
     <MenuCategoryFields draft={draft} disabled={disabled} />
     <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-      <button type="button" className="btn-primary btn-md" disabled={!trimmedName || disabled || draft.uploading} onClick={submit}>
+      <button type="button" className="btn-primary btn-md" disabled={!trimmedName || disabled} onClick={submit}>
         {saving ? 'Добавление…' : 'Добавить'}
       </button>
       <button type="button" className="btn-ghost btn-md" onClick={onCancel}>Отмена</button>

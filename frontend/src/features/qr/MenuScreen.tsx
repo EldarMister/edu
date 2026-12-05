@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { money } from '@/lib/format';
-import { resolveApiImage } from '@/lib/image';
 import { menuCategoryScope } from '@/lib/menu-category-scope';
 import { NumberTicker } from '@/components/NumberTicker';
 import type { QrDish, QrMenu, QrSession } from './api';
@@ -75,7 +74,6 @@ export function MenuScreen({
             <CategoryChip
               key={c.id}
               label={c.pathLabel || c.name}
-              imageUrl={c.imageUrl}
               active={categoryId === c.id}
               onClick={() => setCategoryId(c.id)}
             />
@@ -198,7 +196,7 @@ export function MenuScreen({
   );
 }
 
-function CategoryChip({ label, imageUrl, active, onClick }: { label: string; imageUrl?: string | null; active: boolean; onClick: () => void }) {
+function CategoryChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -207,7 +205,6 @@ function CategoryChip({ label, imageUrl, active, onClick }: { label: string; ima
         active ? 'bg-primary text-white' : 'bg-card text-text-secondary border border-border hover:bg-background'
       }`}
     >
-      {imageUrl && <img src={resolveApiImage(imageUrl) ?? undefined} alt="" loading="lazy" className="mr-1.5 inline-block h-6 w-6 rounded object-cover" />}
       {label}
     </button>
   );

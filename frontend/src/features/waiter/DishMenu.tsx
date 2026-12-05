@@ -5,7 +5,6 @@ import { useT } from '@/lib/i18n';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { SwipeSwitch } from '@/components/SwipeSwitch';
 import { swipeTarget } from '@/lib/swipe';
-import { resolveApiImage } from '@/lib/image';
 import { menuCategoryScope } from '@/lib/menu-category-scope';
 import { SetPickerSheet, SetConfigSheet, defaultSetComponents } from './SetSheets';
 import { VariantPickerSheet } from './VariantPickerSheet';
@@ -109,7 +108,6 @@ export function DishMenu({
             ...categories.map((c) => ({
               key: c.id,
               label: c.pathLabel || c.name,
-              icon: c.imageUrl ? <img src={resolveApiImage(c.imageUrl) ?? undefined} loading="lazy" alt="" className="inline-block h-6 w-6 rounded object-cover" /> : undefined,
             })),
           ]}
           value={setsCategoryIds.has(activeCat) ? null : activeCat}

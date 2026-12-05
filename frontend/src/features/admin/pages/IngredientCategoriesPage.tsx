@@ -20,6 +20,7 @@ import { RemoveDirectoryEntry } from './warehouse/RemoveDirectoryEntry';
 import { QueryState } from './warehouse/WarehouseUi';
 import { useEditorRoute, usePageFilters } from './warehouse/workspace-route';
 import { InputVatReconciliation } from './warehouse/InputVatReconciliation';
+import { NewIngredientCategory } from './warehouse/NewIngredientCategory';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 
 const labels = { name: 'Категория', count: 'Кол-во ингредиентов', stock: 'Остатки на всех складах', value: 'Учётная стоимость остатков', withVat: 'Стоимость остатков с НДС' };
@@ -60,6 +61,7 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
   const [removeIngredients, setRemoveIngredients] = useState(false);
   const [showColumns, setShowColumns] = useState<HTMLButtonElement | null>(null);
   const [printError, setPrintError] = useState('');
+  const [creating, setCreating] = useState(false);
   useEffect(() => { setName(selected?.name ?? ''); setNameError(false); }, [selected?.name, editing, editor?.type]);
   const canManage = can('actions.warehouseSettings');
   const canSeeCosts = can('actions.warehouseCosts');
@@ -141,7 +143,7 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
           {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV"
             disabled={!rows.length} onClick={() => report(false)} />}
           <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!rows.length} onClick={() => report(true)} />
-          {canManage && <button type="button" className="catalogue-add" onClick={() => { rename.reset(); openEditor({ type: 'ingredientCategory' }); }}>Добавить</button>}
+          {canManage && <button type="button" className="catalogue-add" onClick={() => setCreating(true)}>Добавить</button>}
         </div>
       </WorkspaceHeaderActions>
       {printError && <p className="py-2 text-sm text-danger" role="alert">{printError}</p>}
@@ -197,6 +199,7 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
         {(nameError || rename.error) && <p id={formId + "-error"} role="alert" className="text-sm text-danger">{nameError ? 'Поле «Название» обязательно для заполнения.' : apiError(rename.error)}</p>}
       </form>
     </EditorPage>}
+    {creating && canManage && <NewIngredientCategory onClose={() => setCreating(false)} />}
     {showColumns && <WarehouseColumnSettings anchor={showColumns} columns={columns} defaults={defaults} resetColumns={resetColumns} label={(column) => labels[column]}
       onClose={() => setShowColumns(null)} onChange={(selected, reset) => {
         setSavedColumns(reset && selected.join(',') === defaults.join(',') ? '' : selected.join(','));
