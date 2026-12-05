@@ -765,7 +765,7 @@ function VariantSheet({
       onClose={onClose}
       sheet
       animationPreset="variant"
-      maxHeight="82%"
+      maxHeight={md ? undefined : '82%'}
       modal={448}
       dialogFrom={768}
       headerContent={<View style={[styles.variantHeader, md && styles.dialogHeader]}>
@@ -843,7 +843,7 @@ function SetPickerSheet({
       onDismiss={onDismiss}
       sheet
       animationPreset="set"
-      maxHeight="82%"
+      maxHeight={md ? undefined : '82%'}
       modal={md ? 576 : 448}
       dialogFrom={768}
       headerContent={<View style={[styles.setHeader, md && styles.dialogHeader]}>
@@ -1014,7 +1014,7 @@ function SetConfigSheet({
         onClose={onClose}
         sheet
         animationPreset="set"
-        maxHeight="82%"
+        maxHeight={md ? undefined : '82%'}
         modal={md ? 576 : 448}
         dialogFrom={768}
         headerContent={<View style={[styles.setHeader, md && styles.dialogHeader]}>

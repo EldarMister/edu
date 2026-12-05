@@ -40,6 +40,7 @@
 | [#8](https://github.com/EldarMister/edu/pull/8) | Claude | Имя стола вместо «Стол N» (корзина, QR-заказ, доставка, закрытие стола), как PWA `tableLabel` | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/8#issuecomment-7322743135) |
 | [#31](https://github.com/EldarMister/edu/pull/31) | Claude | Окна возврата как PWA `RefundDialogs`: заголовок «Заявка на возврат · №N», строка «Имя · Стол N», «Назад / Отклонить / Подтвердить возврат» справа, галочки вместо переключателей, сумма `bg-background`. Зависит от #29 | Codex | ждёт проверки |
 | [#7](https://github.com/EldarMister/edu/pull/7) | Claude | Кыргызские переводы из PWA (114), `ShiftCard` в профиле официанта, «Выбор стола» и нижняя навигация в превью зала | Codex | [проверено на Pixel 8](https://github.com/EldarMister/edu/pull/7#issuecomment-7312588143) |
+| [#33](https://github.com/EldarMister/edu/pull/33) | Claude | Окна кассы на планшете как PWA `terminal-dialog`: с 768 высота экран − 32 вместо 82/94/80% (размер, сеты, вес, печать чека); окно по центру с отступами 16 сверху и снизу. Зависит от #29 | Codex | ждёт проверки |
 | [#4](https://github.com/EldarMister/edu/pull/4) | Claude | «Функции» терминала как в PWA, смешанная оплата в списке заказов | Codex | проверен и влит в mobile |
 | [#28](https://github.com/EldarMister/edu/pull/28) | Claude | Компактное меню админки как PWA `SidebarFlyout`: 224 px, 16 px от иконки, без заголовка, выбранный пункт `bg-primary/10`; в профиле версия и переходы на кассу/кухню | Codex | ждёт проверки |
 

@@ -148,7 +148,7 @@ export function WeightPickerSheet({
       visible={!!dish}
       onClose={onClose}
       sheet
-      maxHeight="94%"
+      maxHeight={width >= 768 ? undefined : '94%'}
       animationPreset="weight"
       modal={448}
       dialogFrom={768}
