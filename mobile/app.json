@@ -2,15 +2,12 @@
   "expo": {
     "name": "EDU POS",
     "slug": "edu-pos-mobile",
-    "version": "0.3.13",
+    "version": "0.3.14",
     "orientation": "default",
-    "icon": "./assets/launcher-icon.png",
+    "icon": "./assets/brand/app-icon-1024.png",
     "scheme": "edupos",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": false,
-    "splash": {
-      "backgroundColor": "#FFFFFF"
-    },
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -50,10 +47,11 @@
     },
     "android": {
       "package": "com.edupos.mobile",
-      "versionCode": 21,
+      "versionCode": 22,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/launcher-icon.png",
-        "backgroundColor": "#FFFFFF"
+        "foregroundImage": "./assets/brand/adaptive-foreground.png",
+        "monochromeImage": "./assets/brand/adaptive-monochrome.png",
+        "backgroundColor": "#090A0C"
       },
       "permissions": [
         "INTERNET",
@@ -69,8 +67,8 @@
       ]
     },
     "androidStatusBar": {
-      "backgroundColor": "#FFFFFF",
-      "barStyle": "dark-content",
+      "backgroundColor": "#101114",
+      "barStyle": "light-content",
       "translucent": false
     },
     "plugins": [
@@ -97,10 +95,18 @@
           ]
         }
       ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#090A0C",
+          "image": "./assets/brand/splash-mark.png",
+          "imageWidth": 100
+        }
+      ],
       "expo-asset",
       "./plugins/withNativeNotifications",
       "./plugins/withPttBackgroundService",
-      "./plugins/withWhiteLaunchScreen",
+      "./plugins/withWindowBackground",
       "./plugins/withPackagedAbis"
     ],
     "extra": {

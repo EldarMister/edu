@@ -8,12 +8,15 @@ import { useFonts } from 'expo-font';
 import { queryClient } from '@/lib/queryClient';
 import { RootNavigator } from '@/navigation/RootNavigator';
 import { IntroSplash } from '@/components/IntroSplash';
-import { LaunchSplash } from '@/features/splash/LaunchSplash';
+import { LaunchSplash, holdSystemSplash } from '@/features/splash/LaunchSplash';
 import { useLaunchSplashVisible } from '@/features/splash/SplashHold';
 import { useAuth } from '@/store/auth';
 import { useThemeColors } from '@/theme';
 import { useTheme } from '@/store/theme';
 import { usePermissionOnboarding } from '@/store/permissionOnboarding';
+
+// The system splash (dark, the e) stays until the launch animation's first frame is ready to take over.
+holdSystemSplash();
 
 export default function App() {
   const hydrated = useAuth((state) => state.hydrated);
@@ -36,12 +39,7 @@ export default function App() {
           </QueryClientProvider>
         )}
       </SafeAreaProvider>
-      <LaunchSplash onRetry={retryLaunch} />
+      <LaunchSplash />
     </GestureHandlerRootView>
   );
-}
-
-/** Retry on the launch timeout screen: what still holds the first screen is a request, so ask again. */
-function retryLaunch() {
-  void queryClient.refetchQueries({ type: 'active' });
 }

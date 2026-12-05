@@ -3,30 +3,26 @@
  * (frontend/src/features/splash/edu-splash.js). The overlay component draws it; this module decides when it goes.
  *
  * - Shown once per JS context (one app process). A disposed, unfinished splash may be mounted again.
- * - The overlay leaves only when both the animation has reached its last frame and the app is ready,
- *   then fades for 180 ms (at once with reduced motion or after the timeout screen).
+ * - The overlay goes when the animation reaches 2000 ms (elapsed(), from its frame clock), whatever the app's
+ *   state: a screen that is not ready yet shows its own loading state. No extra pause. If the frames come too
+ *   slowly, it goes SPLASH_MAX_MS after the first frame anyway.
+ * - Reduced motion: the finished logo, still, gone as soon as the app is ready (at most 2000 ms).
  * - Ready means: a screen has committed with no placeholder (hold) on it and stayed so for 120 ms.
- * - After 6 s a status line appears; after 12 s a message with a retry button. A late ready() still ends it.
+ * - fail(): the app's own error screen is up underneath; the overlay goes at once.
  */
-import { SPLASH_EXIT_MS } from './timeline';
+import { SPLASH_MAX_MS, SPLASH_MS } from './timeline';
 
 export type SplashPhase =
   /** Overlay drawn, lifecycle not started yet. */
   | 'idle'
-  /** Animation running. */
+  /** Mounted; the overlay waits for its size and the reduced-motion setting, then plays. */
   | 'animating'
-  /** Last frame shown, waiting for the app. */
-  | 'waiting'
-  /** Fading out. */
-  | 'exiting'
-  /** Took longer than maxWaitMs: message and retry button. */
-  | 'timeout'
+  /** Reduced motion: the finished logo until the app is ready. */
+  | 'still'
   /** Gone. */
   | 'done';
 
-export type SplashFinish = 'ready' | 'failed' | 'disposed';
-
-export type SplashSnapshot = Readonly<{ phase: SplashPhase; slow: boolean }>;
+export type SplashSnapshot = Readonly<{ phase: SplashPhase }>;
 
 export type SplashTimers = {
   setTimeout(callback: () => void, ms: number): unknown;
@@ -35,41 +31,32 @@ export type SplashTimers = {
 
 export type LaunchSplashOptions = {
   timers: SplashTimers;
-  slowAfterMs?: number;
-  maxWaitMs?: number;
   /** A redirect or a loader may commit right after the first screen: it has to stay put this long. */
   settleMs?: number;
-  exitMs?: number;
-  /** Notification only; it never removes the overlay. */
-  onTimeout?: () => void;
+  /** begin() never came (the overlay could not lay out): start the clock anyway after this long. */
+  beginFallbackMs?: number;
 };
 
 export type LaunchSplash = ReturnType<typeof createLaunchSplash>;
 
 export function createLaunchSplash(options: LaunchSplashOptions) {
-  const { timers, slowAfterMs = 6000, maxWaitMs = 12000, settleMs = 120, exitMs = SPLASH_EXIT_MS, onTimeout } = options;
-  if (!(slowAfterMs >= 0 && maxWaitMs > slowAfterMs)) throw new RangeError('Use 0 <= slowAfterMs < maxWaitMs.');
+  const { timers, settleMs = 120, beginFallbackMs = 1500 } = options;
 
-  let snapshot: SplashSnapshot = { phase: 'idle', slow: false };
+  let snapshot: SplashSnapshot = { phase: 'idle' };
   const listeners = new Set<() => void>();
   let completed = false;
   let pending = 0;
   let appReady = false;
-  let visualDone = false;
-  let reducedMotion = false;
-  let timedOut = false;
-  let retryHandler: (() => void) | undefined;
+  let begun = false;
   const live = new Set<unknown>();
-  let slowTimer: unknown;
-  let maxTimer: unknown;
   let settleTimer: unknown;
+  let endTimer: unknown;
 
   const active = () => snapshot.phase !== 'idle' && snapshot.phase !== 'done';
 
-  function set(next: Partial<SplashSnapshot>) {
-    const merged = { ...snapshot, ...next };
-    if (merged.phase === snapshot.phase && merged.slow === snapshot.slow) return;
-    snapshot = merged;
+  function set(phase: SplashPhase) {
+    if (phase === snapshot.phase) return;
+    snapshot = { phase };
     listeners.forEach((listener) => listener());
   }
 
@@ -88,52 +75,20 @@ export function createLaunchSplash(options: LaunchSplashOptions) {
     live.delete(id);
   }
 
-  function finish(reason: SplashFinish) {
-    if (snapshot.phase === 'done' || (snapshot.phase === 'idle' && reason === 'disposed')) return;
+  function clearAll() {
     for (const id of live) timers.clearTimeout(id);
     live.clear();
-    slowTimer = maxTimer = settleTimer = undefined;
-    if (reason === 'disposed') {
-      // Unmounted before it finished (the activity went away): the next mount starts over.
-      appReady = visualDone = timedOut = false;
-      set({ phase: 'idle', slow: false });
-      return;
-    }
+    settleTimer = endTimer = undefined;
+  }
+
+  function finish() {
+    if (snapshot.phase === 'done') return;
+    clearAll();
     completed = true;
-    set({ phase: 'done', slow: false });
+    set('done');
   }
 
-  function reveal() {
-    if (!active() || !appReady || !visualDone || snapshot.phase === 'exiting') return;
-    if (reducedMotion || timedOut) {
-      finish('ready');
-      return;
-    }
-    set({ phase: 'exiting', slow: false });
-    later(() => finish('ready'), exitMs);
-  }
-
-  function armTimers() {
-    slowTimer = later(() => {
-      if (!appReady && !timedOut) set({ slow: true });
-    }, slowAfterMs);
-    maxTimer = later(showTimeout, maxWaitMs);
-  }
-
-  function showTimeout() {
-    if (appReady) return;
-    timedOut = true;
-    visualDone = true;
-    cancel(slowTimer);
-    set({ phase: 'timeout', slow: false });
-    try {
-      onTimeout?.();
-    } catch {
-      // The built-in retry screen stays available if the notification fails.
-    }
-  }
-
-  /** Re-run after every hold change: ready once nothing holds the splash for settleMs. */
+  /** Re-run after every hold change: ready once nothing holds the first screen for settleMs. */
   function check() {
     cancel(settleTimer);
     settleTimer = undefined;
@@ -149,64 +104,60 @@ export function createLaunchSplash(options: LaunchSplashOptions) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    /** The overlay committed: start the clock and the readiness watch. False once the splash has been shown. */
+    /** The overlay committed: start the readiness watch. False once the splash has been shown. */
     start(): boolean {
       if (completed) return false;
       if (snapshot.phase !== 'idle') return true;
-      set({ phase: 'animating', slow: false });
-      armTimers();
+      set('animating');
+      // No first frame, so no frame clock either: the plain 2 s from here.
+      later(() => {
+        if (begun) return;
+        begun = true;
+        endTimer = later(finish, SPLASH_MS);
+      }, beginFallbackMs);
       check();
       return true;
     },
-    /** The animation reached its last frame (or was skipped: reduced motion, missing images). */
-    visualDone() {
-      if (!active() || visualDone) return;
-      visualDone = true;
-      if (snapshot.phase === 'animating') set({ phase: 'waiting' });
-      reveal();
+    /** The first frame is on screen (the system splash is handing over): the animation clock starts now. */
+    begin() {
+      if (!active() || begun) return;
+      begun = true;
+      endTimer = later(finish, snapshot.phase === 'still' ? SPLASH_MS : SPLASH_MAX_MS);
     },
-    /** Reduced motion switched on or off. Switching it on while fading out ends the splash at once. */
+    /** The animation clock reached SPLASH_MS: the last frame has been drawn. */
+    elapsed() {
+      if (snapshot.phase === 'animating' && begun) finish();
+    },
+    /** Reduced motion is on (at start or switched on later): the still logo, gone when the app is ready. */
     setReducedMotion(value: boolean) {
-      reducedMotion = value;
-      if (!value || !active()) return;
-      if (snapshot.phase === 'exiting') finish('ready');
+      if (!value || snapshot.phase !== 'animating') return;
+      set('still');
+      if (appReady) finish();
+      else if (begun) {
+        cancel(endTimer);
+        endTimer = later(finish, SPLASH_MS);
+      }
     },
     /** A usable screen has committed. Normally called by the readiness watch. */
     ready() {
       if (!active() || appReady) return;
       appReady = true;
-      cancel(slowTimer);
-      cancel(maxTimer);
       cancel(settleTimer);
-      if (snapshot.slow) set({ slow: false });
-      reveal();
+      if (snapshot.phase === 'still') finish();
     },
     /** The app's own error screen has committed underneath: remove the overlay now. */
     fail() {
-      if (snapshot.phase === 'idle' && !completed) {
-        completed = true;
-        set({ phase: 'done', slow: false });
-        return;
-      }
-      finish('failed');
+      completed = true;
+      finish();
     },
-    /** The overlay unmounted before it finished. */
-    dispose() { finish('disposed'); },
-    /** Retry button on the timeout screen: wait again, from the last frame, and ask the app to load again. */
-    retry() {
-      if (snapshot.phase !== 'timeout') return;
-      timedOut = false;
-      set({ phase: 'waiting', slow: false });
-      armTimers();
-      try {
-        retryHandler?.();
-      } catch {
-        // The timeout screen comes back after maxWaitMs if loading still does not finish.
-      }
-      check();
+    /** The overlay unmounted before it finished (the activity went away): the next mount starts over. */
+    dispose() {
+      if (!active()) return;
+      clearAll();
+      appReady = begun = false;
+      set('idle');
     },
-    setRetryHandler(handler: (() => void) | undefined) { retryHandler = handler; },
-    /** A full-screen placeholder is on screen: the splash waits. Returns the release function. */
+    /** A full-screen placeholder is on screen: the first screen is not ready. Returns the release function. */
     hold(): () => void {
       if (completed) return () => undefined;
       pending += 1;

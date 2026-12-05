@@ -2,8 +2,9 @@ import React from 'react';
 import { launchSplash } from './controller';
 
 /**
- * Rendered beside a full-screen placeholder (a loader instead of the first screen):
- * the launch animation keeps waiting while it is mounted. Does nothing once the splash is gone.
+ * Rendered beside a full-screen placeholder (a loader instead of the first screen): the first screen is not ready
+ * while it is mounted, so a reduced-motion splash keeps its still logo up (the animated one leaves after 2 s
+ * regardless, uncovering the loader). Does nothing once the splash is gone.
  */
 export function SplashHold(): null {
   React.useLayoutEffect(() => launchSplash.hold(), []);
