@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/Modal';
 import { apiError } from '@/lib/api';
+import { resolveApiImage } from '@/lib/image';
 import { dishModifiersQuery, type ModifierOption } from './modifier-configuration';
 import type { CartLine } from '@/types';
 import type { CartModifiers } from './cart';
@@ -55,14 +56,21 @@ export function ModifierPicker({ line, editing = false, onClose, onConfirm }: {
                 ...previous,
                 ...Object.fromEntries(group.options.map(({ id }) => [id, Number(id === option.id)])),
               }))} />
+            <OptionPhoto option={option} />
             <span>{option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : option.name}</span>
             {option.price > 0 && <span className="ml-auto text-text-muted">+{option.price.toLocaleString('ru-RU')}</span>}
           </label>)}</div>
         </fieldset>;
       }
       return <fieldset key={group.id}><legend className="font-semibold">{group.name}</legend><p className="mb-2 text-sm text-text-muted">{group.minSelections > 0 ? `Не менее ${group.minSelections}` : 'По желанию'}{group.maxSelections != null ? `, не более ${group.maxSelections}` : ''}</p>
-        <div className="divide-y divide-border">{group.options.map((option) => <div key={option.id} className="flex items-center justify-between gap-3 py-2"><span>{option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : option.name}{option.price > 0 && <span className="ml-2 text-text-muted">+{option.price.toLocaleString('ru-RU')}</span>}</span><div className="flex items-center gap-3"><button type="button" className="btn-secondary h-9 w-9 p-0" aria-label={`Убрать ${option.name}`} disabled={!selected[option.id]} onClick={() => setSelected((previous) => ({ ...previous, [option.id]: Math.max(0, (previous[option.id] ?? 0) - 1) }))}>−</button><output aria-label={`Количество ${option.name}`}>{selected[option.id] ?? 0}</output><button type="button" className="btn-secondary h-9 w-9 p-0" aria-label={`Добавить ${option.name}`} disabled={conflicts(option) || (selected[option.id] ?? 0) >= option.maxQuantity || (group.maxSelections != null && count >= group.maxSelections)} onClick={() => setSelected((previous) => ({ ...previous, [option.id]: (previous[option.id] ?? 0) + 1 }))}>+</button></div></div>)}</div>
+        <div className="divide-y divide-border">{group.options.map((option) => <div key={option.id} className="flex items-center justify-between gap-3 py-2"><span className="flex items-center gap-3"><OptionPhoto option={option} /><span>{option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : option.name}{option.price > 0 && <span className="ml-2 text-text-muted">+{option.price.toLocaleString('ru-RU')}</span>}</span></span><div className="flex items-center gap-3"><button type="button" className="btn-secondary h-9 w-9 p-0" aria-label={`Убрать ${option.name}`} disabled={!selected[option.id]} onClick={() => setSelected((previous) => ({ ...previous, [option.id]: Math.max(0, (previous[option.id] ?? 0) - 1) }))}>−</button><output aria-label={`Количество ${option.name}`}>{selected[option.id] ?? 0}</output><button type="button" className="btn-secondary h-9 w-9 p-0" aria-label={`Добавить ${option.name}`} disabled={conflicts(option) || (selected[option.id] ?? 0) >= option.maxQuantity || (group.maxSelections != null && count >= group.maxSelections)} onClick={() => setSelected((previous) => ({ ...previous, [option.id]: (previous[option.id] ?? 0) + 1 }))}>+</button></div></div>)}</div>
       </fieldset>;
     })}{!!data?.excludableIngredients.length && <fieldset><legend className="mb-2 font-semibold">Убрать из блюда</legend><div className="space-y-2">{data.excludableIngredients.map((ingredient) => <label key={ingredient.id} className="flex items-center gap-3 py-1"><input type="checkbox" checked={excluded.includes(ingredient.id)} onChange={(event) => setExcluded((previous) => event.target.checked ? [...previous, ingredient.id] : previous.filter((id) => id !== ingredient.id))} />Без {ingredient.name}</label>)}</div></fieldset>}</div>
   </Modal>;
+}
+
+/** The modifier photo set in the tech card, as Poster shows it at the register. */
+function OptionPhoto({ option }: { option: ModifierOption }) {
+  const src = resolveApiImage(option.imageUrl ?? null);
+  return src ? <img src={src} alt="" loading="lazy" className="h-9 w-9 shrink-0 rounded-md object-cover" /> : null;
 }

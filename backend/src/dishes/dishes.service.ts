@@ -106,6 +106,11 @@ export class DishesService {
   }
 
   /** Фото блюда как бинарь (для эндпоинта-картинки). */
+  async getModifierOptionImage(id: string): Promise<{ buffer: Buffer; mime: string } | null> {
+    const option = await this.prisma.menuModifierOption.findUnique({ where: { id }, select: { imageUrl: true } });
+    return decodeDishImage(option?.imageUrl ?? null);
+  }
+
   async getDishImage(id: string): Promise<{ buffer: Buffer; mime: string } | null> {
     const dish = await this.prisma.dish.findUnique({ where: { id }, select: { imageUrl: true } });
     return decodeDishImage(dish?.imageUrl ?? null);

@@ -141,13 +141,14 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
     <p className="recipe-section-subtitle">Ингредиенты и полуфабрикаты, из которых состоит техкарта
       {inputPortions > 1 && ` · нормы на ${inputPortions.toLocaleString('ru-RU')} порций`}</p>
     <div className="recipe-panel">
-      {rows.length > 0 || addingProduct ? <div className="min-w-0 md:overflow-x-auto">
+      {/* As in Poster the table, the output and the total stay even before the first ingredient. */}
+      <div className="min-w-0 md:overflow-x-auto">
         <table className="recipe-composition w-full text-sm max-md:block md:min-w-[660px] md:table-fixed">
           <thead className="max-md:sr-only">
             <tr>
               <th scope="col">Продукты</th>
               <th scope="col" className="w-[17%]">Метод приготовления</th>
-              <th scope="col" className="w-36">Брутто</th>
+              <th scope="col" className="w-44">Брутто</th>
               <th scope="col" className="w-32">Нетто</th>
               {showCosts && <th scope="col" className="w-28 !text-right">Себестоимость без НДС</th>}
               <th scope="col" className="w-10"><span className="sr-only">Убрать</span></th>
@@ -196,7 +197,9 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
           <tfoot className="max-md:block">
             <tr className="max-md:flex max-md:flex-wrap max-md:items-baseline max-md:justify-between max-md:gap-x-4 max-md:gap-y-1 max-md:pb-2">
               <td colSpan={3} className="max-md:w-full max-md:!p-0">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">{addProduct}{batchAction}</div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  {addProduct || (!rows.length && !addingProduct && <span className="text-sm text-text-muted">Состав не задан</span>)}{batchAction}
+                </div>
               </td>
               <td className="whitespace-nowrap font-semibold max-md:!p-0">
                 {outputDetails ?? <>Выход: <span className="tabular-nums">{output ?? '—'}</span></>}
@@ -210,9 +213,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
             </tr>
           </tfoot>
         </table>
-      </div> : <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1 py-1">
-        {addProduct || <span className="text-sm text-text-muted">Состав не задан</span>}{batchAction}
-      </div>}
+      </div>
     </div>
     {rows.length > 0 && showBatchPreview && <div className="mt-3">
       <RecipeBatchPreview preview={preview.data} input={preview.input} pending={preview.pending} showCosts={showCosts} />
@@ -356,6 +357,23 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
       onClick={() => patch({ measuredNetWeightGrams: null })}>Вернуть автоматический расчёт</button>}
   </div>;
 
+  // Poster's paperclip: net is the weight after processing, typed by hand instead of following gross and the losses.
+  const manualNet = processing ? !row.followWeightInput && basis === 'manual' : measuredGrams != null;
+  const paperclip = <button type="button" disabled={disabled}
+    aria-pressed={manualNet} aria-label={(manualNet ? 'Нетто введено вручную: ' : 'Указать нетто вручную: ') + row.name}
+    data-tooltip={manualNet ? 'Нетто введено вручную. Нажмите, чтобы считать его от брутто и потерь'
+      : 'Указать вес после обработки вручную'}
+    className={'ml-auto inline-grid h-8 w-7 shrink-0 place-items-center rounded enabled:hover:text-primary disabled:opacity-50 '
+      + (manualNet ? 'text-primary' : 'text-text-light')}
+    onClick={() => {
+      if (!processing) setDialog('net');
+      else if (manualNet) patch({ followWeightInput: true, processingBasis: 'gross', netAmount: undefined });
+      else updateProcessing('manual');
+    }}>
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <path d="M20.5 11.5 12.4 19.6a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
+    </svg>
+  </button>;
   const removeButton = <button type="button" aria-label={'Убрать ' + row.name} title="Убрать из состава"
     className="recipe-remove" disabled={disabled} onClick={onRemove}>×</button>;
   return <tr className={compositionRowClass}>
@@ -402,7 +420,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
       {missingDefaults && <p className="text-xs text-warning">Потери не настроены в карточке</p>}
     </DraftCell>
     <DraftCell label="Брутто">
-      <div className="flex min-w-0 items-center gap-1.5 md:max-w-[8.5rem]">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 md:max-w-[8.5rem]">
         <QuantityInput label={grossLabel} value={row.amount || null} invalid={row.amount <= 0} disabled={disabled}
           autoFocus={autoFocusGross} readOnly={processing && fixedBasis === 'net'} onChange={changeGross} />
         {unitsForType(row.unitType).length > 1 ? <select aria-label={'Единица ' + row.name}
@@ -410,6 +429,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
           onChange={(event) => changeUnit(event.target.value as UnitCode)}>
           {unitsForType(row.unitType).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </select> : <span className="w-11 shrink-0 text-[13px] text-text-secondary">{unit}</span>}
+        </div>
+        {paperclip}
       </div>
       {pieces && stockWriteoff != null && grossForComparison != null && stockWriteoff !== grossForComparison &&
         <p className="mt-1 text-xs text-text-muted">Спишется {recipeQuantity(stockWriteoff, unit)}</p>}

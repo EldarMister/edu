@@ -117,6 +117,8 @@ export interface RecipeMetadata {
   outputUnit?: string;
   photoUrl?: string;
   recipePortions?: number;
+  /** Name of the portion set among the modifiers. */
+  variantSetName?: string;
 }
 export interface Recipe {
   costKnown?: boolean;

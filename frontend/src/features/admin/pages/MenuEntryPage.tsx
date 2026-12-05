@@ -7,7 +7,6 @@ import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { api, apiError } from '@/lib/api';
-import { money } from '@/lib/format';
 import { printReport } from '@/lib/report-output';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
@@ -25,7 +24,7 @@ import {
 import { RecipeCostSummary } from './warehouse/RecipeCostSummary';
 import { RecipeBatchPanel } from './warehouse/RecipeBatchPreview';
 import { useRecipePreview, type RecipePreview, type RecipePreviewInput } from './warehouse/recipe-preview-api';
-import { ModifierDraftFields, type ModifierDraft } from './warehouse/ModifierDraftFields';
+import { DEFAULT_PORTION_SET_NAME, ModifierDraftFields, modifierDraftError, modifierPayload, type ModifierDraft } from './warehouse/ModifierDraftFields';
 import { normalizeUnitLabel, unitLabel, unitLabelOptions } from './warehouse/units';
 import { useWarehousePolicy } from './warehouse/settings-api';
 import { MenuOrderSourceFields } from './MenuOrderSourceFields';
@@ -139,8 +138,9 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const nameRef = useRef<HTMLInputElement>(null);
   const draggedVariant = useRef<number | null>(null);
   const [tax, setTax] = useState(() => dishTaxValue(source));
-  const [minutes, setMinutes] = useState(source?.cookingTime?.toString() ?? '');
-  const [seconds, setSeconds] = useState(source?.cookingTimeSeconds ? String(source.cookingTimeSeconds) : '');
+  // Minutes only; older seconds round up to a whole minute.
+  const [minutes, setMinutes] = useState(() => source?.cookingTime == null && !source?.cookingTimeSeconds ? ''
+    : String((source?.cookingTime ?? 0) + (source?.cookingTimeSeconds ? 1 : 0)));
   const [form, setForm] = useState(() => ({
     name: copy && source ? `${source.name.slice(0, 112).trimEnd()} (копия)` : source?.name ?? '',
     categoryId: (source?.categoryId ?? categoryId) || mainScreen.value,
@@ -201,7 +201,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const [variantEditor, setVariantEditor] = useState<VariantDraft>();
   const submission = useRef(false);
   const snapshot = JSON.stringify([
-    form, minutes, seconds, tax, activeVariants, withVariants, scaleRecipeDraftRows(rows, inputPortions, 1), metadata, modifiers, recipePortions, producedStockId,
+    form, minutes, tax, activeVariants, withVariants, scaleRecipeDraftRows(rows, inputPortions, 1), metadata, modifiers, recipePortions, producedStockId,
   ]);
   const [baseline] = useState(snapshot);
   const { markSaved } = useEditorDirty(snapshot !== baseline || pending || categorySaving);
@@ -297,23 +297,29 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       setError('Добавьте хотя бы один вариант товара или выберите одну позицию.');
       return;
     }
-    const durationMinutes = Number(minutes), durationSeconds = Number(seconds);
-    if (!isGoods && (!Number.isInteger(durationMinutes) || durationMinutes < 0 || durationMinutes > 2147483647 ||
-      !Number.isInteger(durationSeconds) || durationSeconds < 0 || durationSeconds > 59)) {
-      setError('Введите целое число минут и секунды от 0 до 59.');
+    const durationMinutes = Number(minutes);
+    if (!isGoods && (!Number.isInteger(durationMinutes) || durationMinutes < 0 || durationMinutes > 32767)) {
+      setError('Введите время приготовления целым числом минут.');
       return;
     }
+    const modifierError = canRecipe && !isGoods ? modifierDraftError(modifiers) : '';
+    if (modifierError) {
+      setError(modifierError);
+      return;
+    }
+    // Rows added to the portion set and left empty are dropped, as Poster drops empty modifier rows.
+    const filledVariants = activeVariants.filter((variant) => variant.id || variant.name.trim() || variant.price.trim() || variant.ownRecipe);
     const price = salePrice(form.price);
-    if (!activeVariants.length && price === null) {
+    if (!filledVariants.length && price === null) {
       setError('Укажите цену продажи с точностью до двух знаков после запятой.');
       return;
     }
     if (Object.values(sourceRules).some((rule) => !validSourcePrice(rule.price))
-      || activeVariants.some((variant) => Object.values(variant.sourcePrices ?? {}).some((price) => !validSourcePrice(price)))) {
+      || filledVariants.some((variant) => Object.values(variant.sourcePrices ?? {}).some((price) => !validSourcePrice(price)))) {
       setError('Укажите цену источника с точностью до двух знаков после запятой.');
       return;
     }
-    const pricedVariants = activeVariants.map(({ key, id, name, price, unit, ownRecipe, sourcePrices }) => ({
+    const pricedVariants = filledVariants.map(({ key, id, name, price, unit, ownRecipe, sourcePrices }) => ({
       sourcePrices: changedSourcePrices(sourcePrices ?? {}, priceDrafts(dish?.variants.find((variant) => variant.id === id)?.sourcePrices)),
       id, clientKey: key, name: name.trim(), price: salePrice(price) ?? 0, unit,
       ...(canRecipe && !isGoods && ownRecipe !== undefined && { ownRecipe: ownRecipe && {
@@ -324,7 +330,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       setError('Укажите название и цену больше нуля для каждого варианта. В цене допускаются два знака после запятой.');
       return;
     }
-    const invalidVariant = activeVariants.find(({ ownRecipe }) => ownRecipe &&
+    const invalidVariant = filledVariants.find(({ ownRecipe }) => ownRecipe &&
       (!ownRecipe.rows.length || !validRecipeRows(ownRecipe.rows)));
     if (canRecipe && invalidVariant) {
       setVariantEditor(invalidVariant);
@@ -339,13 +345,14 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     submission.current = true;
     setPending(true);
     try {
-      const modifiersToSave = { ...modifiers, excludableIngredientIds: modifiers.excludableIngredientIds
-        ?.filter((ingredientId) => recipeIngredientIds.has(ingredientId)) ?? modifiers.excludableIngredientIds };
+      const payload = modifierPayload(modifiers);
+      const modifiersToSave = { ...payload, excludableIngredientIds: payload.excludableIngredientIds
+        ?.filter((ingredientId) => recipeIngredientIds.has(ingredientId)) ?? payload.excludableIngredientIds };
       const body = {
         catalogKind, requestKey, expectedVersion: copy ? undefined : initial?.recipe.version,
         dish: {
           ...form,
-          ...(!isGoods && { cookingTime: minutes || seconds ? durationMinutes : null, cookingTimeSeconds: durationSeconds }),
+          ...(!isGoods && { cookingTime: minutes ? durationMinutes : null, cookingTimeSeconds: 0 }),
           ...(tax !== dishTaxValue(dish) ? dishTaxInput(tax) : {}),
           sourceRules: changedSourceRules(sourceRules, ruleDrafts(dish?.sourceRules)),
           name: form.name.trim(),
@@ -358,7 +365,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
             items: recipeDraftPayload(rows).map((row) => ({
               ...row,
               variantAmounts: Object.fromEntries(Object.entries(row.variantAmounts ?? {})
-                .filter(([id]) => activeVariants.some((variant) => (variant.id ?? variant.key) === id))),
+                .filter(([id]) => filledVariants.some((variant) => (variant.id ?? variant.key) === id))),
             })),
             metadata: dish?.isSet ? metadata : { ...metadata, recipePortions },
             ...(!dish?.isSet && { inputPortions }),
@@ -366,7 +373,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
               form.weightedMeasure !== dish?.weightedMeasure || form.weightedPriceBase !== dish?.weightedPriceBase))
               ? { producedStockIngredientId: producedStockId || null } : {}),
           },
-          ...(JSON.stringify(modifiersToSave) !== JSON.stringify(copy ? emptyModifiers : initialModifiers)
+          ...(JSON.stringify(modifiersToSave) !== JSON.stringify(modifierPayload(copy ? emptyModifiers : initialModifiers))
             ? { modifiers: modifiersToSave } : {}),
         } : {}),
       };
@@ -420,7 +427,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   function printRecipe() {
     if (!preview.data?.items.length || preview.pending) return;
     const details = preview.data;
-    const time = Number(minutes) || Number(seconds) ? `Время приготовления — ${Number(minutes)} мин ${Number(seconds)} с` : '';
+    const time = Number(minutes) ? `Время приготовления — ${Number(minutes)} мин` : '';
     const caption = [costVariant?.name, time, details.output
       ? 'Выход порции — ' + recipeQuantity(details.output.amount, unitLabel(details.output.unit)) : 'Выход порции не рассчитан']
       .filter(Boolean).join(' · ');
@@ -619,24 +626,24 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           changeVariantPrice={(key, sourceId, price) => setVariants((current) => current.map((variant) =>
             variant.key === key ? { ...variant, sourcePrices: { ...variant.sourcePrices, [sourceId]: price } } : variant))} />
 
+        {!isGoods && <fieldset disabled={!canEdit || busy} aria-label="Приготовление" className="menu-entry-fields grid min-w-0 max-w-[40rem] gap-4">
+          {/* As in Poster: the process and the time stand right above the composition. */}
+          {canRecipe && !dish?.isSet && <FormRow label="Процесс приготовления" htmlFor={formId + '-instructions'}>
+            <textarea id={formId + '-instructions'} className="input min-h-24 py-2" value={metadata.instructions ?? ''} maxLength={12_000}
+              onChange={(event) => setMetadata((current) => ({ ...current, instructions: event.target.value }))} />
+          </FormRow>}
+          <FormRow label="Время приготовления" htmlFor={formId + '-cook-min'}>
+            <label className="poster-number-unit">
+              <input id={formId + '-cook-min'} aria-label="Время приготовления в минутах" type="number" min={0} max={32767} step={1}
+                className="input text-right" placeholder="0" value={minutes} onChange={event => setMinutes(event.target.value)} />
+              <span>мин</span>
+            </label>
+          </FormRow>
+        </fieldset>}
         <fieldset disabled={!canEdit || busy} className="min-w-0">
           <details className="recipe-more max-w-[40rem]">
             <summary>Дополнительно</summary>
             <div className="mt-4 grid gap-4">
-              {!isGoods && <FormRow label="Время приготовления" htmlFor={formId + '-cook-min'}>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-8">
-                  <label className="poster-number-unit">
-                    <input id={formId + '-cook-min'} aria-label="Время приготовления в минутах" type="number" min={0} max={2147483647} step={1}
-                      className="input text-right" placeholder="0" value={minutes} onChange={event => setMinutes(event.target.value)} />
-                    <span>мин</span>
-                  </label>
-                  <label className="poster-number-unit">
-                    <input aria-label="Время приготовления в секундах" type="number" min={0} max={59} step={1}
-                      className="input text-right" placeholder="0" value={seconds} onChange={event => setSeconds(event.target.value)} />
-                    <span>с</span>
-                  </label>
-                </div>
-              </FormRow>}
               <FormRow label="Описание" htmlFor={formId + '-description'}>
                 <textarea id={formId + '-description'} className="input min-h-20 py-2" value={form.description} maxLength={300}
                   onChange={(event) => patch({ description: event.target.value })} />
@@ -645,16 +652,9 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
                 <input id={formId + '-voice-name'} className="input" value={form.voiceName} maxLength={120}
                   placeholder="Как произносить вслух" onChange={(event) => patch({ voiceName: event.target.value })} />
               </FormRow>
-              {!isGoods && canRecipe && !dish?.isSet && <>
-                <FormRow label="Процесс приготовления" htmlFor={formId + '-instructions'}>
-                  <textarea id={formId + '-instructions'} className="input min-h-24 py-2" value={metadata.instructions ?? ''} maxLength={12_000}
-                    onChange={(event) => setMetadata((current) => ({ ...current, instructions: event.target.value }))} />
-                </FormRow>
-                {!hasStockBinding && !ownRecipe && rows.length === 0 && <div className="text-sm">{outputDetails}</div>}
-                {!hasStockBinding && <FormRow label="Нормы рецепта">
-                  <button type="button" className="btn-secondary btn-md" onClick={() => setBasisOpen(true)}>Ввести нормы на партию</button>
-                </FormRow>}
-              </>}
+              {!isGoods && canRecipe && !dish?.isSet && !hasStockBinding && <FormRow label="Нормы рецепта">
+                <button type="button" className="btn-secondary btn-md" onClick={() => setBasisOpen(true)}>Ввести нормы на партию</button>
+              </FormRow>}
               {canBindProducedStock && !hasStockBinding && !activeVariants.some((variant) => variant.ownRecipe) &&
                 <ProducedStockField items={stock ?? []} value={producedStockId}
                 onChange={setProducedStockId} savedStockId={savedStockId} canProduce={can('actions.warehouseProduce')} />}
@@ -678,7 +678,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
             variants={activeVariants.filter((variant) => !variant.ownRecipe)
               .map((variant) => ({ id: variant.id ?? variant.key, name: variant.name }))}
             preview={preview} previewVariant={ownRecipe ? undefined : costVariant?.key} inputPortions={previewPortions}
-            outputDetails={previewRows.length ? outputDetails : undefined} showBatchPreview={false} batchAction={<>
+            outputDetails={outputDetails} showBatchPreview={false} batchAction={<>
               {ownRecipe && canEdit && costVariant && <button type="button" className="recipe-link min-h-9"
                 onClick={() => setVariantEditor(costVariant)}>Изменить состав варианта</button>}
               {!ownRecipe && inputPortions > 1 && <button type="button" className="recipe-link min-h-9"
@@ -689,39 +689,26 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
               onChange={setProducedStockId} savedStockId={savedStockId} canProduce={can('actions.warehouseProduce')} />
           </fieldset>}
         </fieldset>}
-        {!isGoods && !form.isWeighted && !dish?.isSet && <fieldset aria-label="Варианты порций" disabled={!canEdit || busy} className="min-w-0">
-          <h2 className="recipe-section-title">Варианты порций</h2>
-          <p className="recipe-section-subtitle">Размеры порции со своей ценой; свой состав задаётся в варианте</p>
-          <div className="recipe-panel">
-            {activeVariants.length > 0 && <ul className="recipe-panel-divided">
-              {activeVariants.map((variant, index) => <li key={variant.key} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1.5 text-[13px]"
-                draggable={canEdit && !busy} onDragStart={() => { draggedVariant.current = index; }}
-                onDragEnd={() => { draggedVariant.current = null; }} onDragOver={(event) => event.preventDefault()}
-                onDrop={() => {
-                  if (draggedVariant.current !== null) moveVariant(draggedVariant.current, index);
-                  draggedVariant.current = null;
-                }}>
-                <button type="button" className="min-h-8 grow basis-40 break-words text-left enabled:hover:text-primary"
-                  title="Изменить вариант" onClick={() => setVariantEditor({ ...variant })}>{variant.name || `Вариант ${index + 1}`}</button>
-                <span className="text-text-muted">{variant.ownRecipe ? 'Своя техкарта' : 'Общий состав'}</span>
-                <span className="w-24 text-right text-[15px] tabular-nums">{salePrice(variant.price) == null ? '—' : money(variant.price)}</span>
-                <div className="flex items-center">
-                  <button type="button" className="inline-grid h-8 w-7 place-items-center text-text-muted enabled:hover:text-primary disabled:opacity-30" aria-label={`Поднять ${variant.name}`} title="Выше"
-                    disabled={index === 0} onClick={() => moveVariant(index, index - 1)}>↑</button>
-                  <button type="button" className="inline-grid h-8 w-7 place-items-center text-text-muted enabled:hover:text-primary disabled:opacity-30" aria-label={`Опустить ${variant.name}`} title="Ниже"
-                    disabled={index === activeVariants.length - 1} onClick={() => moveVariant(index, index + 1)}>↓</button>
-                  <button type="button" className="recipe-remove" aria-label={`Удалить ${variant.name}`} title="Удалить вариант"
-                    onClick={() => setVariants((current) => current.filter(({ key }) => key !== variant.key))}>×</button>
-                </div>
-              </li>)}
-            </ul>}
-            <button type="button" className="recipe-link inline-flex min-h-9 items-center gap-1" onClick={() => setVariantEditor(newVariant())}>
-              <span aria-hidden="true">+</span> Добавить вариант
-            </button>
-          </div>
-        </fieldset>}
-        {!isGoods && canRecipe && <fieldset disabled={!canEdit || busy} className="min-w-0">
-          <ModifierDraftFields value={modifiers} onChange={setModifiers} recipeIngredientIds={[...recipeIngredientIds]} />
+        {!isGoods && (canRecipe || (canEdit && !dish?.isSet)) && <fieldset disabled={!canEdit || busy} className="min-w-0">
+          {/* Portion variants are a «Только один» set here, as in Poster; they keep their own price and tech card. */}
+          <ModifierDraftFields value={modifiers} onChange={setModifiers} recipeIngredientIds={[...recipeIngredientIds]}
+            canEditGroups={canRecipe} showCosts={canWarehouse && canCosts} disabled={!canEdit || busy}
+            portions={dish?.isSet ? undefined : {
+              name: metadata.variantSetName ?? '',
+              rows: activeVariants,
+              canAdd: !form.isWeighted,
+              onName: (variantSetName) => setMetadata((current) => ({ ...current,
+                variantSetName: variantSetName === DEFAULT_PORTION_SET_NAME ? undefined : variantSetName })),
+              onAdd: (count = 1) => setVariants((current) => [...current, ...Array.from({ length: count }, newVariant)]),
+              onChange: (key, value) => changeVariant(key, value),
+              onRemove: (key) => setVariants((current) => current.filter((variant) => variant.key !== key)),
+              onRemoveAll: () => { setVariants([]); setCostVariantKey(''); },
+              onMove: moveVariant,
+              onRecipe: (key) => {
+                const variant = activeVariants.find((item) => item.key === key);
+                if (variant) setVariantEditor({ ...variant });
+              },
+            }} />
         </fieldset>}
       </form>
       {batchOpen && createPortal(<Modal open manageFocus title="Расчёт партии" onClose={() => setBatchOpen(false)} panelClassName="max-w-xl">

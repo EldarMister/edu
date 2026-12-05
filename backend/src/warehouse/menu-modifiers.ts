@@ -12,6 +12,24 @@ import { RequirePermission } from '../common/decorators/require-permission.decor
 import { lockRecipeGraph, recipeAmount, recipeRowsForVariant } from './recipe-resolution';
 import { archiveDishRecipe, type RecipeRevisionEditor } from './recipe-revisions';
 import { assertUnitMatchesType, fromBase, normalizeUnit, toBase, UnitCode } from './units';
+import { createHash } from 'node:crypto';
+import { normalizeDishImage } from '../dishes/dish-image';
+
+const OPTION_IMAGE_REF = /^\/dishes\/modifier-options\/([0-9a-f-]{36})\/image(?:\?.*)?$/i;
+
+/** A copied set brings the photo link of its source option; the stored image is copied from that option. */
+async function modifierOptionImage(tx: Prisma.TransactionClient, input: string | null) {
+  const source = input?.match(OPTION_IMAGE_REF)?.[1];
+  if (source) return (await tx.menuModifierOption.findUnique({ where: { id: source }, select: { imageUrl: true } }))?.imageUrl ?? null;
+  return await normalizeDishImage(input ?? '') ?? null;
+}
+
+/** A light link to the option photo for the waiter and the QR menu; the editor gets the stored image itself. */
+export function modifierOptionImageRef(id: string, imageUrl: string | null) {
+  if (!imageUrl) return null;
+  if (/^https?:\/\//i.test(imageUrl)) return imageUrl;
+  return `/dishes/modifier-options/${id}/image?v=${createHash('sha1').update(imageUrl).digest('hex').slice(0, 12)}`;
+}
 
 class ModifierOptionDto {
   @IsOptional() @IsString() id?: string;
@@ -26,6 +44,7 @@ class ModifierOptionDto {
   @IsOptional() @IsInt() @Min(1) @Max(100) maxQuantity?: number;
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsOptional() @IsInt() @Min(0) sortOrder?: number;
+  @IsOptional() @IsString() @MaxLength(1500000) imageUrl?: string | null;
 }
 class ModifierGroupDto {
   @IsOptional() @IsString() id?: string;
@@ -149,9 +168,23 @@ export class MenuModifiersService {
         const { options, minSelections } = publicView ? modifierOrderGroup(group, targetNames) : group;
         return { id: group.id, name: group.name, minSelections, maxSelections: group.maxSelections, sortOrder: group.sortOrder,
           options: options.map((option) => ({ id: option.id, name: option.name, price: Number(option.price), maxQuantity: option.maxQuantity, isActive: option.isActive, sortOrder: option.sortOrder,
+          imageUrl: publicView ? modifierOptionImageRef(option.id, option.imageUrl) : option.imageUrl,
           ...(option.replacesIngredientId && { replacesIngredientId: option.replacesIngredientId, replacesIngredientName: targetNames.get(option.replacesIngredientId) }),
             ...(!publicView ? { ingredientId: option.ingredientId, amount: fromBase(Number(option.amount), option.amountUnit as UnitCode), unit: option.amountUnit, fromCommonWarehouse: option.fromCommonWarehouse, warehouseId: option.warehouseId } : {}) })) };
       }) };
+  }
+  async groups() {
+    const groups = await this.prisma.menuModifierGroup.findMany({
+      where: { dish: { archivedAt: null } },
+      orderBy: [{ name: 'asc' }, { sortOrder: 'asc' }],
+      take: 500,
+      include: { dish: { select: { id: true, name: true } }, options: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } } },
+    });
+    return groups.map((group) => ({ id: group.id, name: group.name, dishId: group.dish.id, dishName: group.dish.name,
+      minSelections: group.minSelections, maxSelections: group.maxSelections,
+      options: group.options.map((option) => ({ name: option.name, price: Number(option.price), ingredientId: option.ingredientId,
+        amount: fromBase(Number(option.amount), option.amountUnit as UnitCode), unit: option.amountUnit,
+        maxQuantity: option.maxQuantity, imageUrl: modifierOptionImageRef(option.id, option.imageUrl) })) }));
   }
   async save(dishId: string, dto: MenuModifiersDto, editor?: RecipeRevisionEditor) {
     await this.prisma.$transaction(async (tx) => {
@@ -205,10 +238,12 @@ export class MenuModifiersService {
             if (amount.lte(0) || amount.gte(100000000000)) throw new BadRequestException('Укажите расход продукта для добавки');
           }
           if (option.warehouseId && !await tx.warehouse.findUnique({ where: { id: option.warehouseId } })) throw new BadRequestException('Склад добавки не найден');
+          const imageUrl = option.imageUrl === undefined || (existing && option.imageUrl === existing.imageUrl)
+            ? existing?.imageUrl ?? null : await modifierOptionImage(tx, option.imageUrl);
           const data = { groupId: group.id, name: option.name.trim(), price: new Prisma.Decimal(option.price), ingredientId: option.ingredientId ?? null,
             replacesIngredientId: replacesIngredientId ?? null,
             amount, amountUnit: unit, fromCommonWarehouse: option.fromCommonWarehouse ?? false, warehouseId: option.warehouseId ?? null,
-            maxQuantity: replacesIngredientId ? 1 : option.maxQuantity ?? 1, isActive: option.isActive ?? true, sortOrder: option.sortOrder ?? optionIndex };
+            maxQuantity: replacesIngredientId ? 1 : option.maxQuantity ?? 1, isActive: option.isActive ?? true, sortOrder: option.sortOrder ?? optionIndex, imageUrl };
           const saved = option.id ? await tx.menuModifierOption.update({ where: { id: option.id }, data }) : await tx.menuModifierOption.create({ data });
           keptOptions.push(saved.id);
           if (saved.isActive) {
@@ -233,6 +268,8 @@ export class MenuModifiersService {
 @RequirePermission('sections.warehouse')
 export class MenuModifiersController {
   constructor(private modifiers: MenuModifiersService) {}
+  /** Sets of other tech cards, to start a new set from one of them, as in Poster. */
+  @Get('modifier-groups') groups() { return this.modifiers.groups(); }
   @Get(':id/modifiers') get(@Param('id') id: string) { return this.modifiers.get(id); }
   @Put(':id/modifiers') @RequirePermission('actions.warehouseRecipes')
   save(@Param('id') id: string, @Body() dto: MenuModifiersDto, @CurrentUser() user: AuthUser) {

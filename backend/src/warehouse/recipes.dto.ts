@@ -23,6 +23,8 @@ export class RecipeMetadataDto {
   @IsOptional() @IsNumber() @Min(0.001) outputQuantity?: number;
   @IsOptional() @IsString() @MaxLength(16) outputUnit?: string;
   @IsOptional() @IsString() @MaxLength(2000) photoUrl?: string;
+  /** Name of the portion set shown among the modifiers, as in Poster. */
+  @IsOptional() @IsString() @MaxLength(120) variantSetName?: string;
 }
 
 export class RecipeSettingsDto {

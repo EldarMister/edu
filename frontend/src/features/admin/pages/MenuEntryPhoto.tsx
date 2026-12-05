@@ -7,8 +7,11 @@ import { downscaleToDataUrl, resolveApiImage } from '@/lib/image';
 import { IconPlus } from '../components/icons';
 import { downloadMenuPhoto, searchMenuPhotos } from './menu-photo-search';
 
-export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, children, categoryCover }: {
+export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, children, categoryCover, thumb = false, disabled = false }: {
   name: string; imageUrl: string; loading: boolean;
+  /** A small picture in a table row (modifier photo), as in Poster; a click opens the same dialog. */
+  thumb?: boolean;
+  disabled?: boolean;
   categoryCover?: { color: string; palette: ReactNode };
   onImage: (value: string) => void; onBusy: (value: boolean) => void; children?: ReactNode;
 }) {
@@ -69,24 +72,32 @@ export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, child
     if (!loading) setOpen(false);
   }
 
+  function openDialog() {
+    setTab('search');
+    setQuery(name.trim());
+    setSearchTerm(name.trim());
+    setPhotoUrl(imageUrl.startsWith('http') ? imageUrl : '');
+    setError('');
+    setOpen(true);
+  }
+
   return <>
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+    {thumb ? <button type="button" disabled={disabled} onClick={openDialog}
+      aria-label={(imageUrl ? 'Изменить фото: ' : 'Добавить фото: ') + (name || 'модификатор')}
+      title={imageUrl ? 'Изменить фото' : 'Добавить фото'}
+      className="grid h-9 w-14 shrink-0 place-items-center overflow-hidden rounded-md border border-dashed border-border bg-white text-text-light enabled:hover:border-primary enabled:hover:text-primary disabled:opacity-60">
+      {imageUrl ? <img src={resolveApiImage(imageUrl) ?? undefined} alt="" className="h-full w-full object-cover" />
+        : <IconPlus className="h-4 w-4" aria-hidden="true" />}
+    </button> : <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
       {categoryCover && !imageUrl && <span className="h-12 w-16 rounded" style={{ backgroundColor: categoryCover.color }} aria-hidden="true" />}
       {imageUrl && <img src={resolveApiImage(imageUrl) ?? undefined} alt={name || 'Фото позиции'}
         className="h-[72px] w-24 rounded-md border border-border object-cover" />}
-      <button type="button" className="btn-secondary btn-md inline-flex items-center gap-1.5" onClick={() => {
-        setTab('search');
-        setQuery(name.trim());
-        setSearchTerm(name.trim());
-        setPhotoUrl(imageUrl.startsWith('http') ? imageUrl : '');
-        setError('');
-        setOpen(true);
-      }}>
+      <button type="button" className="btn-secondary btn-md inline-flex items-center gap-1.5" onClick={openDialog}>
         {!imageUrl && <IconPlus className="h-4 w-4" aria-hidden="true" />}
         {categoryCover ? 'Редактировать обложку' : imageUrl ? 'Изменить фото' : 'Добавить фото'}
       </button>
       {children}
-    </div>
+    </div>}
     {open && createPortal(<Modal open manageFocus title={categoryCover ? 'Обложка категории' : 'Фото позиции'} onClose={close} panelClassName="max-w-xl" toolbar={
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2" role="group" aria-label="Источник фотографии">
         <button type="button" className={tab === 'search' ? 'btn-secondary btn-md text-primary' : 'btn-ghost btn-md'}
