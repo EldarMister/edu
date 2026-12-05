@@ -6,7 +6,7 @@ import { syncIngredientPackages } from './packages';
 import { importCatalogue, type IngredientImportDto } from './ingredient-import';
 import {
   activeIngredientCategoryMembers, listIngredientCategories, listIngredientCategoriesWithStock, lockIngredientCategories,
-  registerIngredientCategories, removeIngredientCategory, saveIngredientCategory,
+  findIngredientCategory, ingredientCategoryAssignment, removeIngredientCategory, saveIngredientCategory, type IngredientCategoryKey,
 } from './ingredient-categories';
 import { archivePreparation, lockRecipeGraph, RecipeResolver, type ResolvedRecipePart } from './recipe-resolution';
 import { RecipeCalculator, type RecipeCostRow } from './recipe-calculation';
@@ -37,7 +37,7 @@ import {
   type UnitCode,
 } from './units';
 
-type IngredientRow = Ingredient & { supplierRecord?: { name: string } | null };
+type IngredientRow = Ingredient & { supplierRecord?: { name: string } | null; categoryRecord?: { number: number } | null };
 
 /**
  * Сырьё (ингредиенты). Всё в БД — в базовых единицах (g|ml|pcs); конвертация в
@@ -59,20 +59,25 @@ export class IngredientsService {
     });
   }
 
-  saveCategory(name: string, from?: string) {
-    return this.prisma.$transaction((tx) => saveIngredientCategory(tx, name, from));
+  saveCategory(name: string, from?: string | IngredientCategoryKey) {
+    return this.prisma.$transaction((tx) => saveIngredientCategory(tx, name, typeof from === 'string' ? { name: from } : from));
   }
 
-  removeCategory(name: string, removeIngredients = false) {
+  removeCategory(key: string | IngredientCategoryKey, removeIngredients = false) {
     return this.prisma.$transaction(async (tx) => {
       await lockIngredientCategories(tx);
+      const category = await findIngredientCategory(tx, typeof key === 'string' ? { name: key } : key);
+      if (!category) {
+        if (typeof key === 'string') return { ok: true };
+        throw new NotFoundException('Категория не найдена');
+      }
       if (removeIngredients) {
         await lockRecipeGraph(tx);
-        const ingredients = await activeIngredientCategoryMembers(tx, name);
+        const ingredients = await activeIngredientCategoryMembers(tx, category.id);
         await lockIngredients(tx, ingredients.map(({ id }) => id));
         for (const { id } of ingredients) await this.removeLockedIngredient(tx, id, true);
       }
-      return removeIngredientCategory(tx, name);
+      return removeIngredientCategory(tx, category.id);
     });
   }
 
@@ -84,7 +89,8 @@ export class IngredientsService {
     return {
       id: i.id,
       name: i.name,
-      kind: i.kind, category: i.category, supplier: i.supplierRecord?.name ?? i.supplier, supplierId: i.supplierId,
+      kind: i.kind, category: i.category, categoryId: i.categoryId, supplier: i.supplierRecord?.name ?? i.supplier, supplierId: i.supplierId,
+      categoryNumber: i.categoryRecord?.number ?? null,
       purchaseUnits: purchaseUnitsFor(i),
       purchaseUnit: i.purchaseUnit, purchaseFactor: i.purchaseFactor == null ? null : Number(i.purchaseFactor),
       preparationMode: i.preparationMode,
@@ -120,7 +126,9 @@ export class IngredientsService {
       };
       const warehouses = await resolveWarehouseSelection(db, params);
       const warehouse = warehouses.length === 1 ? warehouses[0] : null;
-      const items = await db.ingredient.findMany({ where, include: { supplierRecord: { select: { name: true } } }, orderBy: { name: 'asc' } });
+      const items = await db.ingredient.findMany({ where, include: {
+        supplierRecord: { select: { name: true } }, categoryRecord: { select: { number: true } },
+      }, orderBy: { name: 'asc' } });
       // Recipe costing is separate from stock valuation. Expand preparations with the
       // same resolver used for sales, then load all leaf balances in one batch.
       const resolver = new RecipeResolver(db, { allowInactive: true });
@@ -194,7 +202,16 @@ export class IngredientsService {
     const valued = rows.filter((item) => !item.isPrepared || item.preparationMode !== 'virtual');
     const pageSize = query.pageSize ?? 50;
     const page = Math.min(query.page ?? 1, Math.max(1, Math.ceil(rows.length / pageSize)));
+    const categoryOptions = new Map<string, { id: string; name: string; number: number }>();
+    const uncatalogued = new Set<string>();
+    for (const { category, categoryId, categoryNumber } of items) {
+      if (!category) continue;
+      if (categoryId && categoryNumber != null) categoryOptions.set(categoryId, { id: categoryId, name: category, number: categoryNumber });
+      else uncatalogued.add(category);
+    }
     return { rows: rows.slice((page - 1) * pageSize, page * pageSize), page, pageSize, totalRows: rows.length,
+      categoryOptions: [...categoryOptions.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru') || a.number - b.number),
+      uncataloguedCategories: [...uncatalogued].sort((a, b) => a.localeCompare(b, 'ru')),
       categories: [...new Set(items.flatMap(({ category }) => category ? [category] : []))].sort((a, b) => a.localeCompare(b, 'ru')),
       stockValue: valued.reduce((sum, item) => sum.add(item.knownStockValue), new Prisma.Decimal(0)).toNumber(),
       stockValueWithVat: valued.every((item) => item.stockValueWithVat != null) ? valued.reduce((sum,item) => sum.add(item.stockValueWithVat!), new Prisma.Decimal(0)).toNumber() : null,
@@ -444,8 +461,10 @@ export class IngredientsService {
         include: { items: { include: { ingredient: true } } },
       }) : null;
       const previousIngredient = previous?.items[0]?.ingredient;
+      const categoryInput = await ingredientCategoryAssignment(tx, dto.kind ?? 'raw', dto);
       if (previous && (!previousIngredient || previous.items.length !== 1 || previousIngredient.name !== dto.name.trim()
-          || previousIngredient.displayUnit !== unit || previousIngredient.category !== (dto.category?.trim() || null))) {
+          || previousIngredient.displayUnit !== unit || previousIngredient.categoryId !== categoryInput.categoryId
+          || previousIngredient.category !== categoryInput.category)) {
         throw new ConflictException('Начальная поставка уже создана для другого ингредиента');
       }
       if (previousIngredient && opening) {
@@ -459,14 +478,13 @@ export class IngredientsService {
       const created = await tx.ingredient.create({
         data: {
           ...this.metadata(dto) as Prisma.IngredientUncheckedCreateInput,
-          ...supplier, name: dto.name.trim(),
+          ...categoryInput, ...supplier, name: dto.name.trim(),
           unitType: type as IngredientUnitType,
           displayUnit: unit,
 
           lowStockThreshold: new Prisma.Decimal(toBase(dto.lowStockThreshold ?? 0, unit)),
         },
       });
-      if (created.kind === 'raw' || created.kind === 'consumable') await registerIngredientCategories(tx, [created.category]);
       await syncIngredientPackages(tx, created);
       if (opening) {
         await this.purchases.createInTransaction(tx, { requestKey, complete: true, warehouseId: opening.warehouseId,
@@ -488,7 +506,7 @@ export class IngredientsService {
   async update(id: string, dto: UpdateIngredientDto) {
     const warehouse = await resolveWarehouse(this.prisma, dto.warehouseId);
     return this.prisma.$transaction(async (tx) => {
-      const categoryChanged = dto.category !== undefined || dto.kind !== undefined;
+      const categoryChanged = dto.category !== undefined || dto.categoryId !== undefined || dto.kind !== undefined;
       if (categoryChanged) await lockIngredientCategories(tx);
       if (dto.kind !== undefined || dto.preparationMode !== undefined || dto.roundPieceWriteoff !== undefined) await lockRecipeGraph(tx);
       await lockIngredients(tx, [id]);
@@ -505,6 +523,13 @@ export class IngredientsService {
       const type = unitTypeOf(unit);
       if (type !== current.unitType) throw new BadRequestException('Нельзя менять массу на объём или штуки у существующего товара');
       const data: Prisma.IngredientUpdateInput = this.metadata(dto, current);
+      if (categoryChanged) {
+        const kind = dto.kind ?? current.kind;
+        const category = dto.category === undefined ? current.category : dto.category;
+        const categoryId = dto.categoryId === undefined && dto.category === undefined && (kind === 'raw' || kind === 'consumable')
+          ? current.categoryId ?? undefined : dto.categoryId;
+        Object.assign(data, await ingredientCategoryAssignment(tx, kind, { category, categoryId }));
+      }
       if (dto.name !== undefined) {
         if (!dto.name.trim()) throw new BadRequestException('Укажите название товара');
         data.name = dto.name.trim();
@@ -531,9 +556,6 @@ export class IngredientsService {
           (data.preparationMode !== undefined && data.preparationMode !== current.preparationMode) ||
           (data.roundPieceWriteoff !== undefined && data.roundPieceWriteoff !== current.roundPieceWriteoff)) await archivePreparation(tx, current);
       const updated = await tx.ingredient.update({ where: { id }, data });
-      if (categoryChanged && (updated.kind === 'raw' || updated.kind === 'consumable')) {
-        await registerIngredientCategories(tx, [updated.category]);
-      }
       await syncIngredientPackages(tx, updated);
       return this.serialize({ ...updated, ...after });
     });

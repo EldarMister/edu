@@ -242,6 +242,7 @@ model Cafe {
   lastSupplierNumber Int @default(0) @map("last_supplier_number")
   lastPackageNumber Int @default(0) @map("last_package_number")
   ingredientCategories IngredientCategory[]
+  lastIngredientCategoryNumber Int @default(0) @map("last_ingredient_category_number")
   writeoffReasons WriteoffReason[]
   processingDocuments ProcessingDocument[]
   id              String     @id @default(uuid())
@@ -1516,6 +1517,8 @@ model Ingredient {
 
   kind IngredientKind @default(raw)
   category String?
+  categoryId String? @map("category_id")
+  categoryRecord IngredientCategory? @relation(fields: [cafeId, categoryId], references: [cafeId, id], onDelete: Restrict)
   barcode String?
   supplier String?
   supplierId String? @map("supplier_id")
@@ -1540,6 +1543,7 @@ model Ingredient {
   warehouseDocumentItems WarehouseDocumentItem[]
 
   @@index([cafeId, kind])
+  @@index([cafeId, categoryId])
   @@index([cafeId, barcode])
   @@map("ingredients")
 }
@@ -1615,11 +1619,16 @@ model WarehouseStock {
 }
 
 model IngredientCategory {
+  id     String @id @default(uuid())
   cafeId String @map("cafe_id")
   name   String
+  number Int @default(0)
   cafe   Cafe @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  ingredients Ingredient[]
 
-  @@id([cafeId, name])
+  @@unique([cafeId, id])
+  @@unique([cafeId, number])
+  @@index([cafeId, name])
   @@map("ingredient_categories")
 }
 

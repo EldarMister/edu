@@ -14,14 +14,6 @@ export async function lockIngredientCategories(db: Prisma.TransactionClient) {
   ) AS category_lock`;
 }
 
-export async function registerIngredientCategories(db: Prisma.TransactionClient, names: (string | null | undefined)[]) {
-  const cafeId = getCafeId();
-  const categories = [...new Set(names.filter((name): name is string => !!name))];
-  if (cafeId && categories.length) {
-    await db.ingredientCategory.createMany({ data: categories.map((name) => ({ cafeId, name })), skipDuplicates: true });
-  }
-}
-
 function categoryScope() {
   const cafeId = getCafeId();
   if (!cafeId) throw new BadRequestException('Кафе не выбрано');
@@ -30,15 +22,10 @@ function categoryScope() {
 
 export async function listIngredientCategories(db: Prisma.TransactionClient) {
   const scope = categoryScope();
-  const [saved, assigned] = await Promise.all([
-    db.ingredientCategory.findMany({ where: { cafeId: scope.cafeId }, select: { name: true } }),
-    db.ingredient.groupBy({ by: ['category', 'isActive'], where: { ...scope, category: { not: null } }, _count: { _all: true } }),
-  ]);
-  const categories = new Map(saved.map(({ name }) => [name, 0]));
-  for (const { category, isActive, _count } of assigned) {
-    if (category) categories.set(category, (categories.get(category) ?? 0) + (isActive ? _count._all : 0));
-  }
-  return Array.from(categories, ([name, count]) => ({ name, count }));
+  const categories = await db.ingredientCategory.findMany({ where: { cafeId: scope.cafeId }, orderBy: { number: 'asc' },
+    select: { id: true, name: true, number: true, _count: { select: { ingredients: { where: { ...scope, isActive: true } } } } },
+  });
+  return categories.map(({ _count, ...row }) => ({ ...row, count: _count.ingredients }));
 }
 
 export async function listIngredientCategoriesWithStock(db: Prisma.TransactionClient) {
@@ -46,20 +33,20 @@ export async function listIngredientCategoriesWithStock(db: Prisma.TransactionCl
   const [categories, ingredients] = await Promise.all([
     listIngredientCategories(db),
     db.ingredient.findMany({
-      where: { ...scope, isActive: true, category: { not: null } },
-      select: { id: true, category: true, unitType: true, stock: true, avgCost: true, valuationKnown: true },
+      where: { ...scope, isActive: true, categoryId: { not: null } },
+      select: { id: true, categoryId: true, unitType: true, stock: true, avgCost: true, valuationKnown: true },
     }),
   ]);
   const tax = await loadInputVatLedger(db, scope.cafeId, ingredients.map(({ id }) => id));
   const taxByIngredient = inputVatWarehouseTotals(tax.lanes, []);
   const balances = await warehouseBalances(db, null, ingredients);
-  const totals = new Map(categories.map(({ name }) => [name, {
+  const totals = new Map(categories.map(({ id }) => [id, {
     stock: { mass: new Prisma.Decimal(0), volume: new Prisma.Decimal(0), count: new Prisma.Decimal(0) },
     value: new Prisma.Decimal(0),
     complete: true, gross: new Prisma.Decimal(0), grossKnown: true,
   }]));
-  for (const { id, category, unitType } of ingredients) {
-    const total = category == null ? undefined : totals.get(category);
+  for (const { id, categoryId, unitType } of ingredients) {
+    const total = categoryId == null ? undefined : totals.get(categoryId);
     if (!total) continue;
     const balance = balances.get(id)!;
     total.stock[unitType] = total.stock[unitType].add(balance.stock);
@@ -72,7 +59,7 @@ export async function listIngredientCategoriesWithStock(db: Prisma.TransactionCl
     }
   }
   return categories.map((category) => {
-    const total = totals.get(category.name)!;
+    const total = totals.get(category.id)!;
     return {
       ...category,
       stockByUnit: { kg: total.stock.mass.div(1000).toNumber(), l: total.stock.volume.div(1000).toNumber(), pcs: total.stock.count.toNumber() },
@@ -83,41 +70,76 @@ export async function listIngredientCategoriesWithStock(db: Prisma.TransactionCl
   });
 }
 
-export async function saveIngredientCategory(db: Prisma.TransactionClient, input: string, from?: string) {
+export type IngredientCategoryKey = { id: string } | { name: string };
+const categoryFields = { id: true, name: true, number: true } as const;
+
+export async function findIngredientCategory(db: Prisma.TransactionClient, key: IngredientCategoryKey) {
+  const found = await db.ingredientCategory.findMany({
+    where: { cafeId: categoryScope().cafeId, ...key }, select: categoryFields, take: 2,
+  });
+  if (found.length > 1) throw new ConflictException('Найдено несколько категорий с этим названием. Выберите категорию по номеру.');
+  return found[0];
+}
+
+export async function requireIngredientCategory(db: Prisma.TransactionClient, key: IngredientCategoryKey) {
+  const category = await findIngredientCategory(db, key);
+  if (!category) throw new NotFoundException('Категория не найдена');
+  return category;
+}
+
+/** Legacy clients can submit a fresh name together with the ingredient. The caller holds the category lock. */
+export async function ingredientCategoryAssignment(db: Prisma.TransactionClient, kind: string,
+  input: { category?: string | null; categoryId?: string | null }) {
+  const name = input.category?.trim() || null;
+  if (kind !== 'raw' && kind !== 'consumable') {
+    if (input.categoryId) throw new BadRequestException('Категория ингредиента доступна только для сырья и расходных материалов');
+    return { category: name, categoryId: null };
+  }
+  if (input.categoryId != null) {
+    const row = await requireIngredientCategory(db, { id: input.categoryId });
+    return { category: row.name, categoryId: row.id };
+  }
+  if (input.categoryId === null || !name) return { category: null, categoryId: null };
+  const row = await findIngredientCategory(db, { name })
+    ?? await db.ingredientCategory.create({ data: { cafeId: categoryScope().cafeId, name }, select: categoryFields });
+  return { category: row.name, categoryId: row.id };
+}
+
+export async function saveIngredientCategory(db: Prisma.TransactionClient, input: string, from?: IngredientCategoryKey) {
   const name = input.trim();
   if (!name) throw new BadRequestException('Укажите название категории');
   const scope = categoryScope();
   await lockIngredientCategories(db);
-  const categories = await listIngredientCategories(db);
-  const current = categories.find((category) => category.name === from);
-  if (from !== undefined && !current) throw new NotFoundException('Категория не найдена');
-  if (name !== from && categories.some((category) => category.name === name)) {
-    throw new ConflictException('Категория с таким названием уже существует');
+  if (!from) {
+    const row = await db.ingredientCategory.create({ data: { cafeId: scope.cafeId, name }, select: categoryFields });
+    return { ...row, count: 0 };
   }
-  await registerIngredientCategories(db, [name]);
-  if (from !== undefined && from !== name) {
-    await updateIngredientCategory(db, { ...scope, category: from }, name);
-    await db.ingredientCategory.deleteMany({ where: { cafeId: scope.cafeId, name: from } });
+  const current = await requireIngredientCategory(db, from);
+  if (name !== current.name) {
+    await db.ingredientCategory.update({ where: { id: current.id, cafeId: scope.cafeId }, data: { name } });
+    await updateIngredientCategory(db, { ...scope, categoryId: current.id }, { category: name });
   }
-  return { name, count: current?.count ?? 0 };
+  const count = await db.ingredient.count({ where: { ...scope, categoryId: current.id, isActive: true } });
+  return { ...current, name, count };
 }
 
-export function activeIngredientCategoryMembers(db: Prisma.TransactionClient, name: string) {
+export function activeIngredientCategoryMembers(db: Prisma.TransactionClient, categoryId: string) {
   return db.ingredient.findMany({
-    where: { ...categoryScope(), category: name, isActive: true },
+    where: { ...categoryScope(), categoryId, isActive: true },
     select: { id: true },
   });
 }
 
-export async function removeIngredientCategory(db: Prisma.TransactionClient, name: string) {
+export async function removeIngredientCategory(db: Prisma.TransactionClient, id: string) {
   const scope = categoryScope();
-  await updateIngredientCategory(db, { ...scope, category: name }, null);
-  await db.ingredientCategory.deleteMany({ where: { cafeId: scope.cafeId, name } });
+  await updateIngredientCategory(db, { ...scope, categoryId: id }, { category: null, categoryId: null });
+  await db.ingredientCategory.delete({ where: { cafeId: scope.cafeId, id } });
   return { ok: true };
 }
 
-async function updateIngredientCategory(db: Prisma.TransactionClient, where: Prisma.IngredientWhereInput, category: string | null) {
+async function updateIngredientCategory(db: Prisma.TransactionClient, where: Prisma.IngredientWhereInput,
+  data: { category: string | null; categoryId?: null }) {
   const ingredients = await db.ingredient.findMany({ where, select: { id: true } });
   await lockIngredients(db, ingredients.map(({ id }) => id));
-  await db.ingredient.updateMany({ where, data: { category } });
+  await db.ingredient.updateMany({ where, data });
 }

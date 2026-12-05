@@ -1,4 +1,6 @@
 import { useEffect, useId, useState } from 'react';
+import './menu-category-directory.css';
+import { ingredientCategoryOptions } from './warehouse/ingredient-category-options';
 import { ColumnButton } from '../components/ColumnControl';
 import { IconExport, IconPrinter } from '../components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
@@ -14,7 +16,6 @@ import { useIngredientCategories, useIngredientCategoryMutations, type Ingredien
 import { balanceMoney, balanceQuantity } from './warehouse/balance-format';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './warehouse/WarehouseColumnSettings';
 import { exportCsv, printReport } from '@/lib/report-output';
-import { NewIngredientCategory } from './warehouse/NewIngredientCategory';
 import { RemoveDirectoryEntry } from './warehouse/RemoveDirectoryEntry';
 import { QueryState } from './warehouse/WarehouseUi';
 import { useEditorRoute, usePageFilters } from './warehouse/workspace-route';
@@ -48,13 +49,18 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
   const formId = useId();
   const { editor, openEditor, closeEditor } = useEditorRoute();
   const editing = editor?.type === 'ingredientCategory' ? editor.id : undefined;
+  const categories = ingredientCategoryOptions(query.data ?? []);
+  const labelById = new Map(categories.map((option) => [option.value, option.label]));
+  const matches = editing ? (query.data ?? []).filter((category) =>
+    editor?.action === 'byId' ? category.id === editing : category.name === editing) : [];
+  const selected = matches.length === 1 ? matches[0] : undefined;
   const [name, setName] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [nameError, setNameError] = useState(false);
   const [removing, setRemoving] = useState<IngredientCategory | null>(null);
   const [removeIngredients, setRemoveIngredients] = useState(false);
   const [showColumns, setShowColumns] = useState<HTMLButtonElement | null>(null);
   const [printError, setPrintError] = useState('');
-  useEffect(() => { setName(editing ?? ''); }, [editing]);
+  useEffect(() => { setName(selected?.name ?? ''); setNameError(false); }, [selected?.name, editing, editor?.type]);
   const canManage = can('actions.warehouseSettings');
   const canSeeCosts = can('actions.warehouseCosts');
   const defaults: Column[] = canSeeCosts ? ['name', 'count', 'stock', 'withVat', 'value'] : ['name', 'count', 'stock'];
@@ -77,7 +83,7 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
   const moneyText = (value: number | null | undefined) => value == null ? 'Не рассчитана' : balanceMoney(value);
   function cellText(row: IngredientCategory, column: Column) {
     switch (column) {
-      case 'name': return row.name;
+      case 'name': return labelById.get(row.id ?? row.name) ?? row.name;
       case 'count': return String(row.count);
       case 'stock': return stockText(row.stockByUnit);
       case 'value': return moneyText(row.stockValue);
@@ -109,19 +115,24 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
         <p role="alert" className="text-text-secondary">У вас нет доступа к редактированию категорий ингредиентов.</p>
       </EditorPage>;
     }
-    if (!editing || (query.isSuccess && !rename.isPending && !query.data.some(({ name }) => name === editing))) {
+    if (editing && matches.length > 1) return <EditorPage title="Выберите категорию ингредиентов" onClose={closeEditor}>
+      <p role="alert">По этой ссылке найдено несколько одноимённых категорий. Выберите нужный номер.</p>
+      <div className="mt-3 flex flex-col items-start gap-2">{matches.map((row) => <button key={row.id} type="button" className="text-primary"
+        onClick={() => openEditor({ type: 'ingredientCategory', id: row.id, action: 'byId' }, true)}>{cellText(row, 'name')}</button>)}</div>
+    </EditorPage>;
+    if (editing && query.isSuccess && !rename.isPending && !selected) {
       return <EditorPage title="Категория не найдена" onClose={closeEditor}>
         <p role="alert" className="text-text-secondary">Категория по этой ссылке не найдена. Вернитесь к списку категорий.</p>
       </EditorPage>;
     }
-    if (!query.isSuccess) {
+    if (editing && !query.isSuccess) {
       return <EditorPage title="Редактирование категории ингредиентов" onClose={closeEditor}>
         <QueryState pending={query.isPending} error={query.error} />
       </EditorPage>;
     }
   }
   return <>
-    {!editing && <div>
+    {editor?.type !== 'ingredientCategory' && <div>
       <WorkspaceHeaderCount count={query.data?.length} />
       <WorkspaceHeaderActions>
         <div className="catalogue-header-actions">
@@ -130,7 +141,7 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
           {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV"
             disabled={!rows.length} onClick={() => report(false)} />}
           <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!rows.length} onClick={() => report(true)} />
-          {canManage && <button type="button" className="catalogue-add" onClick={() => setCreating(true)}>Добавить</button>}
+          {canManage && <button type="button" className="catalogue-add" onClick={() => { rename.reset(); openEditor({ type: 'ingredientCategory' }); }}>Добавить</button>}
         </div>
       </WorkspaceHeaderActions>
       {printError && <p className="py-2 text-sm text-danger" role="alert">{printError}</p>}
@@ -147,15 +158,15 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
             </th>)}
             {canManage && <th className="w-28"><span className="sr-only">Действия</span></th>}
           </tr></thead>
-          <tbody>{rows.map((row) => <tr key={row.name}>
+          <tbody>{rows.map((row) => <tr key={row.id ?? row.name}>
             {columns.map((column) => <td key={column} className={column === 'name' ? undefined : 'text-right tabular-nums'}>
               {column === 'name' ? <button type="button" className="block max-w-full truncate text-left text-primary"
-                title={row.name} onClick={() => setRoute({ section: 'menu', view: 'ingredients', category: row.name })}>{row.name}</button>
+                title={cellText(row, 'name')} onClick={() => setRoute({ section: 'menu', view: 'ingredients', ...(row.id ? { categoryId: row.id } : { category: row.name }) })}>{cellText(row, 'name')}</button>
                 : cellText(row, column)}
             </td>)}
             {canManage && <td><div className="poster-row-actions"><RowIconButton icon="edit"
-              label={`Редактировать категорию: ${row.name}`} onClick={() => { rename.reset(); setName(row.name); openEditor({ type: 'ingredientCategory', id: row.name }); }} />
-              <RowActionMenu label={row.name} action="Удалить" onAction={() => {
+              label={`Редактировать категорию: ${cellText(row, 'name')}`} onClick={() => { rename.reset(); openEditor({ type: 'ingredientCategory', id: row.id ?? row.name, action: row.id ? 'byId' : undefined }); }} />
+              <RowActionMenu label={cellText(row, 'name')} action="Удалить" onAction={() => {
                 remove.reset();
                 setRemoveIngredients(false);
                 setRemoving(row);
@@ -173,14 +184,17 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
         </table></div>
       </QueryState>
     </div>}
-    {editing && canManage && <EditorPage onClose={closeEditor} title="Редактирование категории ингредиентов"
-      footer={<button form={formId} type="submit" className="btn-primary btn-md" disabled={!name.trim() || rename.isPending}>Сохранить</button>}>
-      <form id={formId} onSubmit={(e) => {
+    {editor?.type === 'ingredientCategory' && canManage && <EditorPage onClose={closeEditor} title={editing ? 'Редактирование категории ингредиентов' : 'Добавление категории ингредиентов'}
+      footer={<div className="menu-category-actions"><button form={formId} type="submit" className="btn-primary btn-md" disabled={rename.isPending}>Сохранить</button></div>}>
+      <form id={formId} noValidate onSubmit={(e) => {
         e.preventDefault();
-        if (name.trim() && !rename.isPending) rename.mutate({ name, from: editing }, { onSuccess: closeEditor });
-      }} className="poster-form poster-form--directory space-y-4">
-        <DocumentField label="Название"><input aria-label="Название категории" className="input w-full" value={name} maxLength={120} required onChange={(e) => setName(e.target.value)} /></DocumentField>
-        {rename.error && <p role="alert" className="text-sm text-danger">{apiError(rename.error)}</p>}
+        if (rename.isPending) return;
+        if (!name.trim()) { setNameError(true); return; }
+        rename.mutate({ name: name.trim(), from: selected?.name, id: selected?.id }, { onSuccess: closeEditor });
+      }} className="poster-form poster-form--directory menu-category-form space-y-4">
+        <DocumentField label="Название"><input aria-label="Название категории" className="input w-full" value={name} placeholder="Например, «Овощи» или «Мясо»" maxLength={120} required aria-invalid={nameError || rename.isError}
+          aria-describedby={nameError || rename.isError ? formId + "-error" : undefined} disabled={rename.isPending} onChange={(e) => { setName(e.target.value); setNameError(false); rename.reset(); }} /></DocumentField>
+        {(nameError || rename.error) && <p id={formId + "-error"} role="alert" className="text-sm text-danger">{nameError ? 'Поле «Название» обязательно для заполнения.' : apiError(rename.error)}</p>}
       </form>
     </EditorPage>}
     {showColumns && <WarehouseColumnSettings anchor={showColumns} columns={columns} defaults={defaults} resetColumns={resetColumns} label={(column) => labels[column]}
@@ -188,11 +202,10 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
         setSavedColumns(reset && selected.join(',') === defaults.join(',') ? '' : selected.join(','));
         if (!selected.includes(sortColumn)) setListOptions({ sortBy: 'name', sort: 'asc' });
       }} />}
-    {creating && <NewIngredientCategory onClose={() => setCreating(false)} />}
     {removing && <RemoveDirectoryEntry title="Удалить категорию ингредиентов?" pending={remove.isPending} error={remove.error}
       onClose={() => setRemoving(null)}
-      onRemove={() => remove.mutate({ name: removing.name, removeIngredients }, { onSuccess: () => setRemoving(null) })}>
-      <p>Категория «{removing.name}» будет удалена.</p>
+      onRemove={() => remove.mutate({ name: removing.name, id: removing.id, removeIngredients }, { onSuccess: () => setRemoving(null) })}>
+      <p>Категория «{cellText(removing, 'name')}» будет удалена.</p>
       {removing.count > 0 && <fieldset className="mt-3 space-y-2" disabled={remove.isPending}>
         <legend className="mb-1 font-medium">Что сделать с ингредиентами?</legend>
         <label className="flex items-center gap-2">

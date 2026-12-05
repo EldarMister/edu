@@ -59,6 +59,51 @@ test('HTTP: warehouse action permissions and cost visibility are enforced by the
     assert.equal((await request(reportReaderToken, '/admin/warehouse/input-vat/confirm', 'POST', {})).status, 403);
     const settings = await Promise.all(Array.from({ length: 5 }, () => request(ownerToken, '/settings')));
     assert.ok(settings.every(response => response.status === 200), 'first-use settings must be race safe');
+    const categoryPath = '/admin/warehouse/ingredients/categories';
+    const categoryName = 'QA / Дублируемая категория';
+    const newCategory = await request(ownerToken, categoryPath, 'POST', { name: categoryName });
+    assert.equal(newCategory.status, 201);
+    const firstCategory = await newCategory.json();
+    const duplicate = await (await request(ownerToken, categoryPath, 'POST', { name: categoryName })).json();
+    assert.notEqual(firstCategory.id, duplicate.id);
+    const importItems = (rows, apply = false) => request(ownerToken, '/admin/warehouse/ingredients/import', 'POST', { rows, apply });
+    const importRow = { name: 'QA импорт по номеру', category: categoryName, categoryNumber: duplicate.number, unit: 'шт' };
+    assert.equal((await importItems([importRow], true)).status, 201);
+    const duplicateUpload = await importItems([importRow], true);
+    assert.equal((await duplicateUpload.json()).rows[0].status, 'skip');
+    assert.equal((await importItems([{ ...importRow, categoryNumber: firstCategory.number }], true)).status, 400);
+    for (const invalid of [0, -1, 1.5, 2147483648, true, 'abc']) {
+      assert.equal((await importItems([{ ...importRow, categoryNumber: invalid }])).status, 400);
+    }
+    assert.equal((await importItems([{ ...importRow, category: 'Иное название' }], true)).status, 400);
+    const noMatch = await importItems([{ ...importRow, categoryNumber: 2147483647 }]);
+    assert.equal((await noMatch.json()).rows[0].status, 'error');
+    const route = categoryPath + '/by-id/' + firstCategory.id;
+    assert.equal((await request(keeperToken, route, 'PATCH', { name: 'Ошибка' })).status, 403);
+    assert.equal((await request(ownerToken, categoryPath + '/rename', 'POST', { from: categoryName, to: 'Ошибка' })).status, 409);
+    assert.equal((await request(ownerToken, categoryPath + '/' + encodeURIComponent(categoryName), 'DELETE')).status, 409);
+    const categoryItem = await (await request(ownerToken, '/admin/warehouse/ingredients', 'POST', {
+      name: 'QA отдельная категория', unit: 'pcs', kind: 'raw', categoryId: firstCategory.id,
+    })).json();
+    assert.equal(categoryItem.category, categoryName);
+    assert.equal(categoryItem.categoryId, firstCategory.id);
+    const selectedCategories = new URLSearchParams({ categoryIds: firstCategory.id });
+    const balances = await (await request(ownerToken, '/admin/warehouse/ingredients/balances?' + selectedCategories)).json();
+    assert.deepEqual(balances.rows.map(row => row.id), [categoryItem.id]);
+    assert.ok(balances.categoryOptions.some(row => row.id === firstCategory.id && row.number === firstCategory.number));
+    const scopedFile = await request(ownerToken, '/admin/warehouse/ingredients/export.xlsx?' + selectedCategories + '&columns=name');
+    assert.equal(scopedFile.status, 200);
+    const categoryBook = XLSX.read(Buffer.from(await scopedFile.arrayBuffer()), { type: 'buffer' });
+    assert.deepEqual(XLSX.utils.sheet_to_json(categoryBook.Sheets[categoryBook.SheetNames[0]], { header: 1 }),
+      [['Название'], [categoryItem.name]]);
+    const renamedCategory = await request(ownerToken, route, 'PATCH', { name: 'Новое название' });
+    assert.equal(renamedCategory.status, 200);
+    assert.equal((await renamedCategory.json()).number, firstCategory.number);
+    const maskedCategories = await (await request(keeperToken, categoryPath + '?includeStock=true')).json();
+    assert.equal(maskedCategories.find(row => row.id === firstCategory.id).stockValue, null);
+    assert.equal((await request(ownerToken, route, 'DELETE')).status, 200);
+    const retainedItem = await (await request(ownerToken, '/admin/warehouse/ingredients/' + categoryItem.id)).json();
+    assert.equal(retainedItem.categoryId, null);
     const created = await request(ownerToken, '/admin/warehouse/ingredients', 'POST', {
       name: 'HTTP позиция', unit: 'pcs', kind: 'goods', category: 'Напитки, холодные', stock: 5, avgCost: 7,
     });
