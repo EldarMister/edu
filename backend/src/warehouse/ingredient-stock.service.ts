@@ -6,6 +6,7 @@ import { fromBase, unitLabel, type UnitCode } from './units';
 import { getWarehouseBalance } from './warehouse-location';
 import { RecipeResolver, recipeAmount, recipeRowsForVariant, warehouseKey, lockRecipeGraph } from './recipe-resolution';
 import { processingSnapshot } from './recipe-processing';
+import { legacyReturnPortions } from './stock-return-portions';
 import { postStockMovement } from './stock-posting';
 import type { ModifierSelectionSnapshot } from './menu-modifiers';
 
@@ -25,7 +26,7 @@ type Movement = {
 type SalePart = { kind?: string; amount?: string | number; componentId?: string | null;
   pieceRounding?: { rawAmount: string; portions: number; offset: number } };
 type PieceReturn = { portions: number; componentId: string | null; parts: SalePart[] };
-type SaleSnapshot = SalePart & { parts?: SalePart[]; restockedDirectGoods?: boolean; pieceReturn?: PieceReturn };
+type SaleSnapshot = SalePart & { parts?: SalePart[]; restockedDirectGoods?: boolean; pieceReturn?: PieceReturn; proportionalReturn?: boolean };
 
 // Each split owns a contiguous range of the original portions. Differences of
 // cumulative rounded requirements telescope to the original debit, even after reopening.
@@ -141,6 +142,15 @@ export class IngredientStockService {
               snapshot: (parts.length === 1 ? parts[0] : { parts }) as Prisma.InputJsonValue });
             continue;
           }
+          // Restore the exact rounded credit attributed to this split, including zero.
+          const ownReturns = matching.filter((row) => row.orderItemId === line.id || row.orderItemId?.startsWith(line.id + ':'));
+          if (ownReturns.some((row) => (row.recipeSnapshot as SaleSnapshot | null)?.proportionalReturn)) {
+            const amount = ownReturns.reduce((sum, row) => sum.add(row.change), new Prisma.Decimal(0));
+            plan.push({ ingredient: sale.ingredient, warehouse: sale.warehouse, lineId: line.id!, quantity: line.quantity!, cycle: cycle + 1,
+              change: amount.negated(), comment: 'Повторное открытие: восстановление исторического расхода',
+              snapshot: sale.recipeSnapshot as Prisma.InputJsonValue ?? undefined });
+            continue;
+          }
           const amount = matching.filter((row) => !split || row.orderItemId === line.id)
             .reduce((sum, row) => sum.add(row.change), new Prisma.Decimal(0));
           if (amount.lte(0)) continue;
@@ -239,7 +249,7 @@ export class IngredientStockService {
     // includeRecipes: also return the ingredients of recipe dishes at their sale cost, like deleting a check in Poster.
     await this.restoreDishSale(tx, orderId, items, reason, !includeRecipes, includeRecipes);
     return !!await tx.stockMovement.findFirst({
-      where: { sourceType: 'order', sourceId: orderId, type: 'return', orderItemId: { startsWith: refundId + ':' } },
+      where: { sourceType: 'order', sourceId: orderId, type: 'return', change: { gt: 0 }, orderItemId: { startsWith: refundId + ':' } },
       select: { id: true },
     });
   }
@@ -288,20 +298,32 @@ export class IngredientStockService {
     const recorded = new Set(returns.map((row) => [row.orderItemId, row.ingredientId, row.saleCycle, row.warehouseKey].join(':')));
     const movementKey = (lineId: string | null, movement: { ingredientId: string; saleCycle: number; warehouseKey: string }) =>
       [lineId, movement.ingredientId, movement.saleCycle, movement.warehouseKey].join(':');
+    const salesByKey = new Map(sales.map((sale) => [movementKey(sale.orderItemId, sale), sale]));
     const mixedSales = new Map(paidGoodsOnly ? sales.map((sale) => [movementKey(sale.orderItemId, sale),
       mixedSaleAllocation(sale.recipeSnapshot as SaleSnapshot | null, sale.change.abs())] as const) : []);
     const refunded = new Map<string, Prisma.Decimal>();
     const refundedDirect = new Map<string, Prisma.Decimal>();
     const cancelledPortions = new Map<string, number>();
+    const priorAmounts = new Map<string, Prisma.Decimal>();
+    const directOnlyScopes = new Set<string>();
+    const legacy = await legacyReturnPortions(tx, orderId, returns.filter((row) =>
+      row.saleQuantity == null && !(row.recipeSnapshot as SaleSnapshot | null)?.pieceReturn));
+    const impreciseScopes = new Set<string>();
     for (const row of returns) {
       const key = movementKey(row.saleLineId ?? row.orderItemId, row);
       const slice = (row.recipeSnapshot as SaleSnapshot | null)?.pieceReturn;
-      if (slice) {
-        const scope = JSON.stringify([key, slice.componentId]);
-        cancelledPortions.set(scope, (cancelledPortions.get(scope) ?? 0) + slice.portions);
-      }
+      const sale = salesByKey.get(key);
+      const snapshot = sale?.recipeSnapshot as SaleSnapshot | null;
+      const component = (snapshot?.parts ?? (snapshot ? [snapshot] : [])).find((part) =>
+        part.componentId && row.orderItemId?.endsWith(':' + part.componentId))?.componentId;
+      const scope = JSON.stringify([key, slice?.componentId ?? component ?? null]);
+      if ((row.recipeSnapshot as SaleSnapshot | null)?.restockedDirectGoods) directOnlyScopes.add(scope);
+      const portions = slice?.portions ?? row.saleQuantity ?? legacy.get(row.id);
+      if (portions == null) impreciseScopes.add(scope);
+      else cancelledPortions.set(scope, (cancelledPortions.get(scope) ?? 0) + portions);
       const loss = row.type === 'writeoff' ? new Prisma.Decimal(String((row.recipeSnapshot as { lossQuantity?: string } | null)?.lossQuantity ?? 0)) : new Prisma.Decimal(0);
       const handled = row.change.add(loss);
+      priorAmounts.set(scope, (priorAmounts.get(scope) ?? new Prisma.Decimal(0)).add(handled));
       refunded.set(key, (refunded.get(key) ?? new Prisma.Decimal(0)).add(handled));
       const mixed = mixedSales.get(key);
       if (mixed && handled.gt(0)) {
@@ -344,28 +366,45 @@ export class IngredientStockService {
         const scope = JSON.stringify([key, line.componentId ?? null]);
         const prior = cancelledPortions.get(scope) ?? 0;
         const slice = paidGoodsOnly ? null : pieceReturnSlice(parts, quantity, prior, line.quantity, line.componentId);
-        const share = slice ? slice.parts.reduce((sum, part) => sum.add(part.amount ?? 0), new Prisma.Decimal(0))
+        const unitShare = target.div(quantity);
+        const proportional = !slice && !impreciseScopes.has(scope) && !unitShare.eq(unitShare.toDecimalPlaces(3));
+        const portions = Math.min(line.quantity, Math.max(0, quantity - prior));
+        if (proportional && !portions) continue;
+        let share = slice ? slice.parts.reduce((sum, part) => sum.add(part.amount ?? 0), new Prisma.Decimal(0))
           : target.mul(line.quantity).div(quantity).toDecimalPlaces(3);
+        if (proportional) {
+          const through = (count: number) => target.mul(count).div(quantity).toDecimalPlaces(3);
+          share = through(prior + portions).sub(through(prior));
+          // Older credits may have rounded independently. Close the exact
+          // remaining amount when all portions share the same physical target.
+          if (prior + portions === quantity) {
+            if (!mixed && !directOnlyScopes.has(scope)) share = target.sub(priorAmounts.get(scope) ?? 0);
+            else if (mixed && !line.componentId) share = remainingDirect;
+          }
+        }
         const change = Prisma.Decimal.min(remaining, remainingDirect, share);
-        if (slice ? !slice.portions : change.lte(0)) continue;
+        if (slice ? !slice.portions : change.lt(0) || (change.isZero() && !proportional)) continue;
         recorded.add(eventKey);
-        if (slice) cancelledPortions.set(scope, prior + slice.portions);
+        cancelledPortions.set(scope, prior + (slice?.portions ?? portions));
+        priorAmounts.set(scope, (priorAmounts.get(scope) ?? new Prisma.Decimal(0)).add(change));
         refunded.set(key, (refunded.get(key) ?? new Prisma.Decimal(0)).add(change));
+        if (mixed) directOnlyScopes.add(scope);
         if (mixed) refundedDirect.set(key, (refundedDirect.get(key) ?? new Prisma.Decimal(0)).add(change));
         if (!restorable) {
           await postStockMovement(tx, { ingredientId: sale.ingredientId, warehouse: sale.warehouse, change: new Prisma.Decimal(0), cost: sale.costAtMoment, costKnown: sale.costKnown, allowNegative: true,
-            movement: { type: 'writeoff', sourceType: 'order', sourceId: orderId, orderItemId: line.id, saleLineId: sourceId, saleCycle: sale.saleCycle,
+            movement: { type: 'writeoff', sourceType: 'order', sourceId: orderId, orderItemId: line.id, saleLineId: sourceId, saleQuantity: slice?.portions ?? portions, saleCycle: sale.saleCycle,
               comment: reason ?? line.rejectReason ?? 'Отмена после начала приготовления',
               recipeSnapshot: { kind: 'prepared_loss', lossQuantity: change.toString(), reason: reason ?? line.rejectReason ?? 'Отмена после начала приготовления', sourceLineId: sourceId,
                 originalRecipe: sale.recipeSnapshot ?? null, status: status ?? 'unknown', ...(slice && { pieceReturn: slice }) } } });
           continue;
         }
-        plan.push({ ingredient: sale.ingredient, warehouse: sale.warehouse, lineId: line.id, quantity: line.quantity, cycle: sale.saleCycle,
+        plan.push({ ingredient: sale.ingredient, warehouse: sale.warehouse, lineId: line.id, quantity: slice?.portions ?? portions, cycle: sale.saleCycle,
           sourceLineId: sourceId, change, cost: sale.costAtMoment, costKnown: sale.costKnown,
           comment: paidGoodsOnly ? 'Возврат оплаченного товара: ' + reason
             : restockAll ? 'Возврат оплаченного заказа со склада: ' + reason : 'Возврат до начала приготовления',
           snapshot: slice ? { ...(sale.recipeSnapshot as Prisma.InputJsonObject), pieceReturn: slice }
-            : mixed ? { ...(sale.recipeSnapshot as Prisma.InputJsonObject), restockedDirectGoods: true }
+            : mixed || proportional ? { ...(sale.recipeSnapshot as Prisma.InputJsonObject),
+              ...(mixed && { restockedDirectGoods: true }), ...(proportional && { proportionalReturn: true }) }
             : sale.recipeSnapshot as Prisma.InputJsonValue ?? undefined });
       }
     }
@@ -419,7 +458,7 @@ export class IngredientStockService {
     for (const row of plan) await postStockMovement(tx, {
       ingredientId: row.ingredient.id, warehouse: row.warehouse, change: row.change, cost: row.cost, costKnown: row.costKnown,
       valuation: type === 'return' ? 'average' : 'preserve', allowNegative: type === 'return' || settings?.allowNegativeIngredientStock === true,
-      movement: { orderItemId: row.lineId, saleQuantity: type === 'sale' ? row.quantity : null, saleCycle: row.cycle,
+      movement: { orderItemId: row.lineId, saleQuantity: row.quantity, saleCycle: row.cycle,
         saleLineId: row.sourceLineId, type, sourceType: 'order', sourceId: orderId, comment: row.comment, recipeSnapshot: row.snapshot },
     });
     return warnings;

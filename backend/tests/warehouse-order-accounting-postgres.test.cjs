@@ -888,6 +888,88 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
         assert.equal(Number(loss.change), 0); assert.equal(loss.costKnown, false);
       });
 
+      await t.test('three partial refunds restore the entire weighted sale at its original price after replenishment', async () => {
+        const product = await ingredients.create({ name: 'Weighted QA', unit: 'pcs', kind: 'goods', stock: 0.010, avgCost: 30000 });
+        const menu = await dish('Weighted QA', { prepStation: 'none', isWeighted: true, weightedPriceBase: 1000 });
+        await recipes.updateSettings(menu.id, { stockIngredientId: product.id, stockAmount: 0.010, stockUnit: 'pcs' });
+        const ticket = await order([{ dishId: menu.id, quantity: 3, weightGrams: 333 }]);
+        const item = ticket.items[0];
+        const sale = await db.stockMovement.findFirstOrThrow({ where: { sourceId: ticket.id, type: 'sale' } });
+        assert.deepEqual([Number(sale.change), Number(sale.costAtMoment), await balance(product.id)], [-0.010, 30000, 0]);
+        await new PurchasesService(db).create({ complete: true, warehouseId: main.id,
+          items: [{ ingredientId: product.id, quantity: 1, unit: 'pcs', purchasePrice: 60000 }] }, owner);
+        const restore = (id) => db.$transaction((tx) => stock.restockPaidGoods(tx, ticket.id, id, [{ item, quantity: 1 }], 'Return'));
+        const first = randomUUID();
+        await Promise.all([restore(first), restore(first)]);
+        await restore(randomUUID());
+        await restore(randomUUID());
+        assert.equal(await restore(randomUUID()), false);
+        const rows = await db.stockMovement.findMany({ where: { sourceId: ticket.id, type: 'return' }, orderBy: { createdAt: 'asc' } });
+        const last = (await ingredients.findAll({ warehouseId: main.id })).find(r => r.id === product.id);
+        assert.deepEqual(rows.map((row) => [Number(row.change), Number(row.costAtMoment), row.saleQuantity]),
+          [[0.003, 30000, 1], [0.004, 30000, 1], [0.003, 30000, 1]]);
+        assert.deepEqual([last.stock, last.stockValue], [1.010, 60300]);
+      });
+
+      await t.test('a partial return with zero stock quantity is idempotent and maintains the portion range', async () => {
+        const goods = await ingredients.create({ name: 'Small portion', unit: 'pcs', kind: 'goods', stock: 0.001, avgCost: 30000 });
+        const menu = await dish('Small portion', { prepStation: 'none', isWeighted: true, weightedPriceBase: 1000 });
+        await recipes.updateSettings(menu.id, { stockIngredientId: goods.id, stockAmount: 0.001, stockUnit: 'pcs' });
+        const ticket = await order([{ dishId: menu.id, quantity: 3, weightGrams: 333 }]);
+        const item = ticket.items[0];
+        const restore = (key) => db.$transaction((tx) => stock.restockPaidGoods(tx, ticket.id, key, [{ item, quantity: 1 }], 'Return'));
+        const first = randomUUID();
+        assert.equal(await restore(first), false);
+        assert.equal(await restore(first), false);
+        assert.equal(await balance(goods.id), 0);
+        assert.equal(await restore(randomUUID()), true);
+        assert.equal(await balance(goods.id), 0.001);
+        assert.equal(await restore(randomUUID()), false);
+        const credits = await db.stockMovement.findMany({ where: { sourceId: ticket.id, type: 'return' }, orderBy: { createdAt: 'asc' } });
+        assert.deepEqual(credits.map((row) => [Number(row.change), row.saleQuantity]), [[0, 1], [0.001, 1], [0, 1]]);
+      });
+
+      await t.test('the last physical return includes a pre-upgrade residue evidenced by two approved refunds', async () => {
+        const goods = await ingredients.create({ name: 'Pre-upgrade stock', unit: 'pcs', kind: 'goods', stock: 0.010, avgCost: 30000 });
+        const menu = await dish('Pre-upgrade stock', { prepStation: 'none', isWeighted: true, weightedPriceBase: 1000 });
+        await recipes.updateSettings(menu.id, { stockIngredientId: goods.id, stockAmount: 0.010, stockUnit: 'pcs' });
+        const ticket = await order([{ dishId: menu.id, quantity: 3, weightGrams: 333 }]);
+        const item = ticket.items[0];
+        const sale = await db.stockMovement.findFirstOrThrow({ where: { type: 'sale', sourceId: ticket.id } });
+        for (let i = 0; i < 2; i++) await db.$transaction(async (tx) => {
+          const refund = await tx.orderRefund.create({ data: { orderId: ticket.id, status: 'approved', amount: 100, reason: 'Legacy return',
+            requestedById: owner.id, requestedByName: owner.name, quoteVersion: randomUUID(),
+            items: [{ itemId: item.id, quantity: 1 }], paymentParts: [], taxReversals: [] } });
+          await lockIngredients(tx, [goods.id]);
+          await postStockMovement(tx, { ingredientId: goods.id, warehouse: { ...main, cafeId: cafe.id },
+            change: new Prisma.Decimal('0.003'), cost: sale.costAtMoment, costKnown: true, valuation: 'average',
+            movement: { type: 'return', sourceType: 'order', sourceId: ticket.id, orderItemId: refund.id + ':' + item.id,
+              saleLineId: item.id, recipeSnapshot: sale.recipeSnapshot } });
+        });
+        assert.equal(await balance(goods.id), 0.006);
+        await db.$transaction((tx) => stock.restockPaidGoods(tx, ticket.id, randomUUID(), [{ item, quantity: 1 }], 'Final return'));
+        assert.equal(await balance(goods.id), 0.010);
+      });
+
+      await t.test('reopening fractional cancellations debits exactly the credited split lines', async () => {
+        const goods = await ingredients.create({ name: 'Split stock', unit: 'pcs', kind: 'goods', stock: 0.010, avgCost: 30000 });
+        const menu = await dish('Split stock', { prepStation: 'none', isWeighted: true, weightedPriceBase: 1000 });
+        await recipes.updateSettings(menu.id, { stockIngredientId: goods.id, stockAmount: 0.010, stockUnit: 'pcs' });
+        const ticket = await order([{ dishId: menu.id, quantity: 3, weightGrams: 333 }]);
+        const edit = (quantity) => orders.editOrder(ticket.id, owner, [{ id: ticket.items[0].id, dishId: menu.id, weightGrams: 333, quantity }], undefined, 'Cancel');
+        await edit(2);
+        await edit(1);
+        await orders.cancelOrder(ticket.id, owner, 'Last portion');
+        assert.equal(await balance(goods.id), 0.010);
+        await orders.adminUpdateStatus(ticket.id, owner, 'sent_to_kitchen');
+        assert.equal(await balance(goods.id), 0);
+        const history = await db.stockMovement.findMany({ where: { sourceId: ticket.id, ingredientId: goods.id } });
+        const credits = history.filter((row) => row.type === 'return');
+        const reopened = history.filter((row) => row.type === 'sale' && row.saleCycle === 1);
+        assert.deepEqual(reopened.map((row) => [row.orderItemId, -Number(row.change)]).sort(),
+          credits.map((row) => [row.orderItemId, Number(row.change)]).sort());
+      });
+
       await t.test('paid goods refund restores only the direct part of a shared stock movement after quantity correction', async () => {
         const goods = await ingredients.create({ name: 'Товар с добавкой из того же остатка', unit: 'pcs', stock: 20, avgCost: 10 });
         const replacement = await ingredients.create({ name: 'Новый остаток товара после продажи', unit: 'pcs', stock: 20, avgCost: 40 });
