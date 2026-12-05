@@ -55,6 +55,8 @@ interface TalkLock {
     id: string;
     liveKit: {
       grant: Promise<unknown>;
+      /** The speaker keeps its publish right and a paused track between talks (see readyLiveKit). */
+      warm: boolean;
       closing: boolean;
       listeners: Set<string>;
       subscribed: Map<string, string>;
@@ -86,6 +88,12 @@ export class PttGateway implements OnGatewayDisconnect {
   private readonly logger = new Logger('PttGateway');
   private readonly locks = new Map<string, TalkLock>();
   private readonly joining = new WeakMap<Socket, Promise<unknown>>();
+  /**
+   * listener socket → publisher socket → the publisher's track the listener is subscribed to. A warm speaker's
+   * track is published long before a talk, so its listeners report it outside any talk; the talk then starts
+   * with them already counted instead of waiting for a fresh subscription.
+   */
+  private readonly subscriptions = new Map<string, Map<string, string>>();
 
   constructor(
     private readonly jwt: JwtService,
@@ -94,6 +102,7 @@ export class PttGateway implements OnGatewayDisconnect {
 
   handleDisconnect(client: Socket) {
     const channel = client.data.pttChannel as PttChannel | undefined;
+    this.subscriptions.delete(client.id);
     this.releaseTalker(client);
     this.leaveLiveKit(client);
     if (channel) {
@@ -147,18 +156,43 @@ export class PttGateway implements OnGatewayDisconnect {
     if (!client.connected || client.data.pttChannel !== channel) return { ok: false, reason: 'not_in_channel' };
     client.data.pttLiveKitChannel = channel;
     client.data.pttLiveKitReady = false;
+    // New room connections start listen-only (the token): a warm client asks again once connected.
+    client.data.pttLiveKitWarm = false;
     return { ok: true, url: config.url, channels: credentials };
   }
 
+  /**
+   * `warm: true` (apps from 0.3.17): the client keeps a paused microphone track published in its channel's room,
+   * so pressing the button only takes the channel and resumes the track (about 0.5 s instead of 2). The publish
+   * right is granted here once and kept between talks; who may talk is still decided by the channel lock, and
+   * an honest client sends audio only while it holds it. Older clients never ask and keep the per-talk grant.
+   */
   @SubscribeMessage(PTT_EVENTS.LIVEKIT_READY)
-  readyLiveKit(@ConnectedSocket() client: Socket, @MessageBody() body: JoinBody & { ready?: boolean }) {
+  readyLiveKit(@ConnectedSocket() client: Socket, @MessageBody() body: JoinBody & { ready?: boolean; warm?: boolean }) {
     if (!this.isChannel(body?.channel) || body.channel !== client.data.pttLiveKitChannel
       || body.channel !== client.data.pttChannel) return { ok: false };
     client.data.pttLiveKitReady = body.ready === true;
+    if (!client.data.pttLiveKitReady) client.data.pttLiveKitWarm = false;
     const user = this.getCachedUser(client);
     const lock = user && this.locks.get(this.lockKey(user.cafeId, body.channel));
     if (!client.data.pttLiveKitReady && lock) this.releaseTalker(client, body.channel);
-    return { ok: true };
+    if (client.data.pttLiveKitReady && body.warm === true && user) return this.warmLiveKit(client, user, body.channel);
+    return { ok: true, warm: client.data.pttLiveKitWarm === true };
+  }
+
+  private async warmLiveKit(client: Socket, user: AuthenticatedSocketUser, channel: PttChannel) {
+    const config = liveKitRadio();
+    if (!config) return { ok: true, warm: false };
+    try {
+      await config.rooms.updateParticipant(radioRoom(user.cafeId, channel), client.id, { permission: radioPublishPermission(true) });
+    } catch {
+      return { ok: true, warm: false };
+    }
+    if (!client.connected || client.data.pttLiveKitChannel !== channel || client.data.pttLiveKitReady !== true) {
+      return { ok: false };
+    }
+    client.data.pttLiveKitWarm = true;
+    return { ok: true, warm: true };
   }
 
   @SubscribeMessage(PTT_EVENTS.LIVEKIT_KEEPALIVE)
@@ -177,6 +211,11 @@ export class PttGateway implements OnGatewayDisconnect {
   subscribedLiveKit(@ConnectedSocket() client: Socket, @MessageBody() body: TalkBody & { publisher?: string; trackSid?: string }) {
     const user = this.getCachedUser(client);
     if (!user || !this.isChannel(body?.channel) || !this.isTrackSid(body.trackSid)) return { ok: false };
+    if (client.data.pttLiveKitReady === true && typeof body.publisher === 'string' && body.publisher.length <= 64) {
+      const seen = this.subscriptions.get(client.id) ?? new Map<string, string>();
+      seen.set(body.publisher, body.trackSid);
+      this.subscriptions.set(client.id, seen);
+    }
     const lock = this.locks.get(this.lockKey(user.cafeId, body.channel));
     const live = lock?.live.liveKit;
     if (!live || live.closing || lock.socketId !== body.publisher || !live.listeners.has(client.id)) return { ok: false };
@@ -248,19 +287,28 @@ export class PttGateway implements OnGatewayDisconnect {
       this.releaseTalker(client, channel, talkId);
     }, LIVEKIT_IDLE_MS);
     timeout.unref();
+    const warm = client.data.pttLiveKitWarm === true;
     const grant = config.rooms.updateParticipant(radioRoom(user.cafeId, channel), client.id, {
       permission: radioPublishPermission(true),
     });
+    // A warm speaker already holds the right: the call only restores it if the media server lost it, and the
+    // talk does not wait for it.
+    if (warm) grant.catch(() => undefined);
+    const subscribed = new Map<string, string>();
+    for (const socket of listeners) {
+      const track = this.subscriptions.get(socket.id)?.get(client.id);
+      if (track) subscribed.set(socket.id, track);
+    }
     const lock: TalkLock = {
       socketId: client.id, userId: user.id, role: user.role, name: user.name, startedAt: new Date().toISOString(),
       live: {
         id: talkId, timeout,
-        liveKit: { grant, closing: false, listeners: new Set(listeners.map((socket) => socket.id)), subscribed: new Map() },
+        liveKit: { grant, warm, closing: false, listeners: new Set(listeners.map((socket) => socket.id)), subscribed },
       },
     };
     this.locks.set(key, lock);
     try {
-      await grant;
+      if (!warm) await grant;
       if (lock.live.liveKit.closing || !client.connected || client.data.pttChannel !== channel) {
         this.releaseTalker(client, channel, talkId);
         return { ok: false, reason: 'disconnected' };
@@ -365,6 +413,7 @@ export class PttGateway implements OnGatewayDisconnect {
     const previous = client.data.pttLiveKitChannel;
     client.data.pttLiveKitChannel = undefined;
     client.data.pttLiveKitReady = false;
+    client.data.pttLiveKitWarm = false;
     const user = this.getCachedUser(client);
     const config = liveKitRadio();
     if (!user || !config || !this.isChannel(previous)) return;
@@ -392,6 +441,8 @@ export class PttGateway implements OnGatewayDisconnect {
   }
 
   private async revokeLiveKitTalk(user: AuthenticatedSocketUser, channel: PttChannel, lock: TalkLock) {
+    // A warm speaker keeps its paused track published for the next talk; freeing the channel waits for nothing.
+    if (lock.live.liveKit.warm) return;
     await lock.live.liveKit.grant.catch(() => undefined);
     const config = liveKitRadio();
     if (!config) return;
