@@ -26,6 +26,7 @@ import type { MenuPriceBatchDto } from './menu-prices.dto';
 import { RecipesService } from '../warehouse/recipes.service';
 import { goodsVariantSalePrice, saveMenuPrices } from './menu-prices';
 import {
+  dishCookingTimeFields,
   CreateCategoryDto,
   CreateDishDto,
   CreateSetDto,
@@ -636,7 +637,7 @@ export class CatalogService {
           imageUrl,
           discountType: dto.discountType ?? 'none',
           discountValue: new Prisma.Decimal(dto.discountValue ?? 0),
-          cookingTime: dto.cookingTime,
+          ...dishCookingTimeFields(dto),
           isAvailable: dto.isAvailable ?? true,
           isWeighted: dto.isWeighted ?? false,
           weightedMeasure: dto.weightedMeasure ?? 'weight',
@@ -696,6 +697,7 @@ export class CatalogService {
       taxId: _taxId, taxExempt: _taxExempt, ...dishDto } = dto;
     const variants = variantsDto !== undefined ? this.normalizeVariants(variantsDto) : undefined;
     const data: Prisma.DishUpdateInput = { ...dishDto } as Prisma.DishUpdateInput;
+    Object.assign(data, dishCookingTimeFields(dto));
     if (variants !== undefined || dto.price !== undefined) {
       data.price = new Prisma.Decimal(this.resolveDishPrice(dto.price, variants ?? [], dish.price));
     }

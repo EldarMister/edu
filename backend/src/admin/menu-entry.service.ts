@@ -23,6 +23,7 @@ import { dishTaxFields } from '../settings/order-taxes';
 import { createHash } from 'node:crypto';
 import { getCafeId } from '../tenant/tenant-context';
 import { prepareMenuImport, readMenuImport, type ImportKind, type MenuImportFile } from './menu-import';
+import { dishCookingTimeFields } from './dto';
 
 @Injectable()
 export class MenuEntryService {
@@ -245,7 +246,7 @@ export class MenuEntryService {
           unit: dto.dish.unit === undefined ? undefined : unitLabel(normalizeUnit(dto.dish.unit)),
           discountType: dto.dish.discountType,
           discountValue: dto.dish.discountValue,
-          cookingTime: dto.dish.cookingTime,
+          ...dishCookingTimeFields(dto.dish),
           ...producedStockBinding,
         };
         if (previous) await this.recipes.archiveRevision(tx, previous.id, actor);

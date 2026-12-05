@@ -135,6 +135,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const nameRef = useRef<HTMLInputElement>(null);
   const draggedVariant = useRef<number | null>(null);
   const [tax, setTax] = useState(() => dishTaxValue(source));
+  const [minutes, setMinutes] = useState(source?.cookingTime?.toString() ?? '');
+  const [seconds, setSeconds] = useState(source?.cookingTimeSeconds ? String(source.cookingTimeSeconds) : '');
   const [form, setForm] = useState(() => ({
     name: copy && source ? `${source.name.slice(0, 112).trimEnd()} (копия)` : source?.name ?? '',
     categoryId: (source?.categoryId ?? categoryId) || mainScreen.value,
@@ -192,7 +194,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const [variantEditor, setVariantEditor] = useState<VariantDraft>();
   const submission = useRef(false);
   const snapshot = JSON.stringify([
-    form, tax, activeVariants, withVariants, scaleRecipeDraftRows(rows, inputPortions, 1), metadata, modifiers, recipePortions, producedStockId,
+    form, minutes, seconds, tax, activeVariants, withVariants, scaleRecipeDraftRows(rows, inputPortions, 1), metadata, modifiers, recipePortions, producedStockId,
   ]);
   const [baseline] = useState(snapshot);
   const { markSaved } = useEditorDirty(snapshot !== baseline || pending || categorySaving);
@@ -288,6 +290,12 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       setError('Добавьте хотя бы один вариант товара или выберите одну позицию.');
       return;
     }
+    const durationMinutes = Number(minutes), durationSeconds = Number(seconds);
+    if (!isGoods && (!Number.isInteger(durationMinutes) || durationMinutes < 0 || durationMinutes > 2147483647 ||
+      !Number.isInteger(durationSeconds) || durationSeconds < 0 || durationSeconds > 59)) {
+      setError('Введите целое число минут и секунды от 0 до 59.');
+      return;
+    }
     const price = salePrice(form.price);
     if (!activeVariants.length && price === null) {
       setError('Укажите цену продажи с точностью до двух знаков после запятой.');
@@ -324,6 +332,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
         catalogKind, requestKey, expectedVersion: copy ? undefined : initial?.recipe.version,
         dish: {
           ...form,
+          ...(!isGoods && { cookingTime: minutes || seconds ? durationMinutes : null, cookingTimeSeconds: durationSeconds }),
           ...(tax !== dishTaxValue(dish) ? dishTaxInput(tax) : {}),
           name: form.name.trim(),
           price: price ?? 0,
@@ -397,7 +406,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   function printRecipe() {
     if (!preview.data?.items.length || preview.pending) return;
     const details = preview.data;
-    const caption = [costVariant?.name, details.output
+    const time = Number(minutes) || Number(seconds) ? `Время приготовления — ${Number(minutes)} мин ${Number(seconds)} с` : '';
+    const caption = [costVariant?.name, time, details.output
       ? 'Выход порции — ' + recipeQuantity(details.output.amount, unitLabel(details.output.unit)) : 'Выход порции не рассчитан']
       .filter(Boolean).join(' · ');
     const printed = printReport(form.name.trim() || 'Техкарта', caption, ['Ингредиент / полуфабрикат', 'Брутто', 'Нетто', 'Склад'],
@@ -591,6 +601,20 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           <details className="recipe-more max-w-[40rem]">
             <summary>Дополнительно</summary>
             <div className="mt-4 grid gap-4">
+              {!isGoods && <FormRow label="Время приготовления" htmlFor={formId + '-cook-min'}>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-8">
+                  <label className="poster-number-unit">
+                    <input id={formId + '-cook-min'} aria-label="Время приготовления в минутах" type="number" min={0} max={2147483647} step={1}
+                      className="input text-right" placeholder="0" value={minutes} onChange={event => setMinutes(event.target.value)} />
+                    <span>мин</span>
+                  </label>
+                  <label className="poster-number-unit">
+                    <input aria-label="Время приготовления в секундах" type="number" min={0} max={59} step={1}
+                      className="input text-right" placeholder="0" value={seconds} onChange={event => setSeconds(event.target.value)} />
+                    <span>с</span>
+                  </label>
+                </div>
+              </FormRow>}
               <FormRow label="Описание" htmlFor={formId + '-description'}>
                 <textarea id={formId + '-description'} className="input min-h-20 py-2" value={form.description} maxLength={300}
                   onChange={(event) => patch({ description: event.target.value })} />

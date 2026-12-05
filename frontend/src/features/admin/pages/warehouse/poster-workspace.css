@@ -439,5 +439,6 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
 .recipe-remove:hover:not(:disabled) { color: rgb(var(--edu-danger)); }
 .recipe-more > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; color: rgb(var(--edu-link)); font-size: 14px; font-weight: 500; }
 .recipe-more > summary::-webkit-details-marker { display: none; }
+.poster-workspace .recipe-more .poster-number-unit .input { height: 36px; min-height: 36px; }
 .recipe-more > summary::after { content: ''; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 4px solid currentColor; transition: transform 150ms; }
 .recipe-more[open] > summary::after { transform: rotate(180deg); }

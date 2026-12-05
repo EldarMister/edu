@@ -56,6 +56,7 @@ export interface AdminDish {
   isAvailable: boolean;
   isActive: boolean;
   cookingTime: number | null;
+  cookingTimeSeconds?: number;
   trackInventory?: boolean;
   stock?: number;
   initialStock?: number;
