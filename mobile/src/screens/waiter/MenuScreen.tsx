@@ -1,6 +1,6 @@
 import { FlatList, ScrollView, View, SafeAreaView } from '@/components/themed';
 import { type terminalColumns } from '@/lib/layout';
-import React, { memo, useCallback, useMemo, useState } from 'react';
+import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { Image, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 import { useT } from '@/lib/i18n';
@@ -107,6 +107,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
   const pendingReplacement = React.useRef<object | null>(null);
 
   const [search, setSearch] = useState('');
+  const searchInput = useRef<TextInput>(null);
   const [categoryId, setCategoryId] = useState<string>('all');
   const [cartOpen, setCartOpen] = useState(false);
   const [choosingDineInTable, setChoosingDineInTable] = useState(false);
@@ -421,12 +422,14 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
         <View style={styles.searchWrap}>
           <PwaIcon name="search" size={18} color={colors.textLight} strokeWidth={2} />
           <TextInput
+            ref={searchInput}
             placeholder="Поиск блюда"
             placeholderTextColor={colors.textLight}
             value={search}
             onChangeText={setSearch}
             style={styles.searchInput}
           />
+          <SearchClear value={search} onClear={() => setSearch('')} inputRef={searchInput} />
         </View>
       </View>
 
@@ -603,6 +606,30 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
         ) : cartSheet(true)}
       </View>
     </View>
+  );
+}
+
+/** «×» on the right of a waiter search field: shown only while there is text, clears it and keeps the focus. */
+function SearchClear({ value, onClear, inputRef }: {
+  value: string;
+  onClear: () => void;
+  inputRef: React.RefObject<TextInput | null>;
+}) {
+  const t = useT();
+  if (!value) return null;
+  return (
+    <FastPressable
+      accessibilityRole="button"
+      accessibilityLabel={t('Очистить поиск')}
+      hitSlop={8}
+      onPress={() => {
+        onClear();
+        inputRef.current?.focus();
+      }}
+      style={styles.searchClear}
+    >
+      <PwaIcon name="close" size={18} color={colors.textLight} strokeWidth={2} />
+    </FastPressable>
   );
 }
 
@@ -1123,6 +1150,7 @@ function ReplacementPickerModal({
   onPickVariant: (variant: DishVariant) => void;
   onBackFromVariant: () => void;
 }) {
+  const searchInput = useRef<TextInput>(null);
   return (
     <FullscreenSheet visible={visible} onClose={onClose} style={styles.replacementSafe}>
       <SafeAreaView style={styles.replacementSafe} edges={['top']}>
@@ -1141,12 +1169,14 @@ function ReplacementPickerModal({
           <View style={styles.replacementSearch}>
             <PwaIcon name="search" size={17} color={colors.textLight} strokeWidth={2} />
             <TextInput
+              ref={searchInput}
               placeholder="Поиск блюда"
               placeholderTextColor={colors.textLight}
               value={search}
               onChangeText={onSearch}
               style={styles.replacementSearchInput}
             />
+            <SearchClear value={search} onClear={() => onSearch('')} inputRef={searchInput} />
           </View>
           <PillTabs
             items={[{ key: 'all', label: 'Все' }, ...categories.map((category) => ({ key: category.id, label: category.name , translate: false }))]}
@@ -1298,6 +1328,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
   },
   searchInput: { flex: 1, fontSize: fontSize.base, color: colors.textPrimary, padding: 0 },
+  searchClear: { width: 28, height: 28, marginRight: -6, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
   tableChip: {
     minWidth: 96,
     maxWidth: 112,
