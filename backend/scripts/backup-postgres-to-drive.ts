@@ -307,9 +307,7 @@ async function encryptBackup(inputPath: string, outputPath: string, logger: Logg
 /** What to do about the failures that need a person: said in the Telegram message itself. */
 function failureHint(message: string) {
   if (/invalid_grant/i.test(message)) {
-    return '
-
-Google Drive отклонил ключ доступа (refresh token отозван или истёк). '
+    return '\n\nGoogle Drive отклонил ключ доступа (refresh token отозван или истёк). '
       + 'Выпустите новый: npm run drive:oauth:url → npm run drive:oauth:token, сохраните его в GitHub secret '
       + 'GOOGLE_DRIVE_REFRESH_TOKEN и запустите workflow «Backup production database» вручную. '
       + 'Чтобы ключ не истекал через 7 дней, переведите OAuth consent screen в Google Cloud в статус «In production».';
