@@ -7,8 +7,9 @@ import { downscaleToDataUrl, resolveApiImage } from '@/lib/image';
 import { IconPlus } from '../components/icons';
 import { downloadMenuPhoto, searchMenuPhotos } from './menu-photo-search';
 
-export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, children }: {
+export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, children, categoryCover }: {
   name: string; imageUrl: string; loading: boolean;
+  categoryCover?: { color: string; palette: ReactNode };
   onImage: (value: string) => void; onBusy: (value: boolean) => void; children?: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -70,6 +71,7 @@ export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, child
 
   return <>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+      {categoryCover && !imageUrl && <span className="h-12 w-16 rounded" style={{ backgroundColor: categoryCover.color }} aria-hidden="true" />}
       {imageUrl && <img src={resolveApiImage(imageUrl) ?? undefined} alt={name || 'Фото позиции'}
         className="h-[72px] w-24 rounded-md border border-border object-cover" />}
       <button type="button" className="btn-secondary btn-md inline-flex items-center gap-1.5" onClick={() => {
@@ -81,11 +83,11 @@ export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, child
         setOpen(true);
       }}>
         {!imageUrl && <IconPlus className="h-4 w-4" aria-hidden="true" />}
-        {imageUrl ? 'Изменить фото' : 'Добавить фото'}
+        {categoryCover ? 'Редактировать обложку' : imageUrl ? 'Изменить фото' : 'Добавить фото'}
       </button>
       {children}
     </div>
-    {open && createPortal(<Modal open manageFocus title="Фото позиции" onClose={close} panelClassName="max-w-xl" toolbar={
+    {open && createPortal(<Modal open manageFocus title={categoryCover ? 'Обложка категории' : 'Фото позиции'} onClose={close} panelClassName="max-w-xl" toolbar={
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2" role="group" aria-label="Источник фотографии">
         <button type="button" className={tab === 'search' ? 'btn-secondary btn-md text-primary' : 'btn-ghost btn-md'}
           aria-pressed={tab === 'search'} disabled={loading} onClick={() => { setTab('search'); setError(''); }}>Поиск картинок</button>
@@ -99,7 +101,7 @@ export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, child
       <div className="flex justify-end"><button type="button" className="btn-primary btn-md" disabled={loading} onClick={close}>Готово</button></div>}>
       <div className="space-y-3" aria-busy={loading}>
         {tab === 'search' ? <>
-          <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); search(); }}>
+          <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); search(); }}>
             <input data-dialog-initial-focus type="search" aria-label="Поиск фото" className="input min-w-0 flex-1"
               placeholder="Например, бутерброд" value={query} maxLength={120} disabled={loading}
               onChange={(event) => setQuery(event.target.value)} />
@@ -130,7 +132,7 @@ export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, child
           }} />
           <button type="button" className="btn-secondary btn-md" disabled={loading}
             onClick={() => input.current?.click()}>{loading ? 'Загрузка…' : 'Выбрать файл'}</button>
-          <details>
+          {!categoryCover && <details>
             <summary className="w-fit cursor-pointer text-sm text-primary">Добавить по ссылке</summary>
             <div className="mt-2 flex flex-wrap gap-2">
               <input aria-label="Ссылка на фото" className="input min-w-0 flex-[1_1_11rem]" type="url" placeholder="https://…"
@@ -139,8 +141,9 @@ export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, child
               <button type="button" className="btn-secondary btn-md shrink-0" disabled={loading || !photoUrl.trim()}
                 onClick={previewUrl}>По ссылке</button>
             </div>
-          </details>
+          </details>}
         </>}
+        {categoryCover?.palette}
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       </div>
     </Modal>, document.body)}

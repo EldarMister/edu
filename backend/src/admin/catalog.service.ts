@@ -3,6 +3,7 @@ import { Prisma, TableStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { getCafeId } from '../tenant/tenant-context';
+import { assertCategoryName, categoriesMatchingNames, categoryNameConflict } from './category-name';
 import { mainMenuCategoryId } from './main-menu-category';
 import { archiveRecipes, earliestRestorableDate } from './recipe-trash';
 import { archiveCategory, listTrashedCategories, restoreCategoryGroup } from './category-trash';
@@ -329,15 +330,17 @@ export class CatalogService {
     const categories = await this.prisma.category.findMany({
       where: { archivedAt: null },
       orderBy: categoryOrder,
-      select: categorySelect,
+      select: { ...categorySelect, coverColor: true },
     });
-    return categories.map(adminCategory);
+    return categories.map(category => ({ ...adminCategory(category), coverColor: category.coverColor }));
   }
 
-  async createCategory(dto: CreateCategoryDto, actor: AuditActor) {
-    const photo = await categoryPhoto(dto.imageUrl);
+  async createCategory(input: CreateCategoryDto, actor: AuditActor) {
+    const dto = { ...input, name: input.name.trim() };
+    const photo = { ...await categoryPhoto(dto.imageUrl), coverColor: dto.coverColor };
     const category = await this.prisma.$transaction(async (tx) => {
       await lockStationRouting(tx);
+      await assertCategoryName(tx, dto.name);
       const prepStation = dto.prepStation ?? await defaultCategoryStation(tx);
       await assertAssignableStation(tx, prepStation);
       const settings = await categorySettings(tx, dto);
@@ -358,7 +361,7 @@ export class CatalogService {
       newValue: { name: category.name, taxId: category.taxId },
     });
     this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { categoryId: category.id, action: 'create-category' });
-    return adminCategory(category);
+    return { ...adminCategory(category), coverColor: dto.coverColor ?? null };
   }
 
   async updateCategory(id: string, dto: UpdateCategoryDto, actor: AuditActor) {
@@ -368,8 +371,12 @@ export class CatalogService {
     const { before, updated } = await this.prisma.$transaction(async (tx) => {
       if (fields.isActive !== undefined) await lockRecipeGraph(tx);
       await lockStationRouting(tx);
-      const before = await tx.category.findUnique({ where: { id, archivedAt: null }, select: categorySelect });
+      const before = await tx.category.findUnique({ where: { id, archivedAt: null }, select: { ...categorySelect, coverColor: true } });
       if (!before) throw new NotFoundException('Категория не найдена');
+      if (fields.name !== undefined) {
+        fields.name = fields.name.trim();
+        await assertCategoryName(tx, fields.name, before.name);
+      }
       await assertAssignableStation(tx, fields.prepStation);
       const settings = await categorySettings(tx, { parentId, taxId, taxMode }, before);
       const data = { ...fields, prepStation: fields.prepStation ?? undefined, ...photo, ...settings };
@@ -406,7 +413,7 @@ export class CatalogService {
       newValue: { name: updated.name, isActive: updated.isActive, taxId: updated.taxId, sortOrder: updated.sortOrder },
     });
     this.events.emitBroadcast(SERVER_EVENTS.MENU_UPDATED, { categoryId: id, action: 'update-category' });
-    return adminCategory(updated);
+    return { ...adminCategory(updated), coverColor: dto.coverColor === undefined ? before.coverColor : dto.coverColor };
   }
 
   async deleteCategory(id: string, dto: DeleteCategoryDto, actor: AuditActor) {
@@ -1005,7 +1012,8 @@ export class CatalogService {
 
   /** Категория «Сеты» (создаётся при необходимости). */
   private async ensureSetsCategory(tx: Prisma.TransactionClient): Promise<string> {
-    const existing = await tx.category.findFirst({ where: { name: 'Сеты', archivedAt: null } });
+    const [existing, duplicate] = await categoriesMatchingNames(tx, ['Сеты']);
+    if (duplicate) throw new ConflictException(categoryNameConflict);
     if (existing) return existing.id;
     const agg = await tx.category.aggregate({ where: { archivedAt: null }, _max: { sortOrder: true } });
     const cat = await tx.category.create({

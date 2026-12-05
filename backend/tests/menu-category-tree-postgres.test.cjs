@@ -33,6 +33,35 @@ test('Menu category hierarchy, photos and receipt taxes', { skip: !url }, async 
       const exemptLeaf = await catalog.createCategory({ name: 'Без налога, подкатегория', parentId: exempt.id, taxMode: 'inherit' }, actor);
       const overridden = await catalog.createCategory({ name: 'Свой налог', parentId: child.id, taxMode: 'explicit', taxId: nextTax.id }, actor);
       const lookup = async id => (await catalog.categoriesAll()).find(c => c.id === id);
+      await t.test('category names are unique across active branches, including concurrent writers, with historic rows preserved', async () => {
+        const duplicate = /категория с таким названием/;
+        const named = await catalog.createCategory({ name: '  EDU QA · Чай и кофе  ', coverColor: '#3bb990' }, actor);
+        assert.equal(named.coverColor, '#3bb990');
+        await catalog.updateCategory(named.id, { imageUrl: png }, actor);
+        assert.equal((await lookup(named.id)).coverColor, '#3bb990');
+        await catalog.updateCategory(named.id, { imageUrl: '', coverColor: '#2448bf' }, actor);
+        assert.equal((await pos.findAll()).find(({ id }) => id === named.id).coverColor, '#2448bf');
+        assert.equal(named.name, 'EDU QA · Чай и кофе');
+        await assert.rejects(catalog.createCategory({ name: 'edu qa · ЧАЙ И КОФЕ', parentId: parent.id }, actor), duplicate);
+        await assert.rejects(catalog.updateCategory(child.id, { name: named.name }, actor), duplicate);
+        await assert.rejects(catalog.createCategory({ name: '  ' }, actor), /обязательно/);
+        assert.ok(await catalog.createCategory({ name: 'EDU QA · Чай  и кофе' }, actor));
+        await runWithTenant({ cafeId: foreign.id }, () => catalog.createCategory({ name: named.name }, actor));
+        const writes = await Promise.allSettled(['EDU QA · Одновременная', 'edu qa · одновременная'].map(name =>
+          catalog.createCategory({ name }, actor)));
+        assert.equal(writes.filter(result => result.status === 'fulfilled').length, 1);
+        assert.match(writes.find(result => result.status === 'rejected').reason.message, duplicate);
+        const legacy = await db.category.create({ data: { name: named.name, prepStation: 'none' } });
+        await catalog.updateCategory(legacy.id, { name: named.name, isActive: false }, actor);
+        const listed = (await catalog.categoriesAll()).filter(({ name }) => name === named.name);
+        assert.deepEqual(new Set(listed.map(({ id }) => id)), new Set([named.id, legacy.id]));
+        await catalog.updateCategory(legacy.id, { name: 'EDU QA · Другая' }, actor);
+        await catalog.deleteCategory(named.id, { strategy: 'delete' }, actor);
+        const replacement = await catalog.createCategory({ name: named.name }, actor);
+        await assert.rejects(catalog.restoreCategory(named.id, actor), duplicate);
+        await catalog.updateCategory(replacement.id, { name: 'EDU QA · Новое имя' }, actor);
+        assert.equal((await catalog.restoreCategory(named.id, actor)).id, named.id);
+      });
       await t.test('flat legacy settings, paths, photo validation and visibility', async () => {
         assert.equal(parent.taxMode, 'explicit');
         assert.deepEqual([child.taxMode, child.taxId, leaf.taxId, overridden.taxId], ['inherit', oldTax.id, oldTax.id, nextTax.id]);

@@ -7,6 +7,8 @@ import { captureDeletionEffect } from '../components/deletion-effect';
 import { Select } from '@/components/Select';
 import { Spinner } from '@/components/Spinner';
 import { WorkspacePending } from '../components/WorkspacePending';
+import './menu-category-directory.css';
+import { DocumentField } from './warehouse/WarehouseUi';
 import { ColumnButton } from '../components/ColumnControl';
 import { minDishUnitPrice, taxRateLabel, variantNamesLine } from '@/lib/format';
 import { resolveApiImage } from '@/lib/image';
@@ -665,6 +667,11 @@ function ExistingSetPage({
     );
   return <SetModal key={id} set={set} stations={stations} onClose={onClose} />;
 }
+const categoryColumnLabels = { name: 'Название', station: 'Станция', count: 'Позиций меню' };
+type CategoryColumn = keyof typeof categoryColumnLabels;
+const categoryColumns: CategoryColumn[] = ['name', 'station', 'count'];
+const initialCategoryColumns: CategoryColumn[] = ['name'];
+
 export function MenuCategoriesPage({ search, clearSearch }: { search: string; clearSearch: () => void }) {
   const categoriesQ = useAdminCategories();
   const stations = usePreparationStations().data ?? [];
@@ -675,6 +682,9 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
   const { reorder, update } = useCategoryMutations();
   const push = useNotifications((state) => state.push);
   const [deleteTarget, setDeleteTarget] = useState<AdminCategory | null>(null);
+  const [preference, setPreference] = useColumnPreference('menu-product-categories');
+  const [columnAnchor, setColumnAnchor] = useState<HTMLButtonElement | null>(null);
+  const visible = visibleWarehouseColumns(preference, initialCategoryColumns, categoryColumns);
   const sorted = (categoriesQ.data ?? []).filter((category) => !category.id.startsWith('menu-root:')).sort((a, b) => a.sortOrder - b.sortOrder);
   const categoryPaths = new Map(menuCategoryOptions(sorted).map(({ value, label }) => [value, label]));
   const rows = sorted.filter((category) =>
@@ -704,12 +714,21 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
       <p role="alert" className="text-text-secondary">У вас нет доступа к восстановлению категорий.</p>
     </EditorPage>;
   }
+  if (creatingCategory) return <MenuCategoryForm key="new" stations={stations} onClose={closeEditor} />;
+  if (editingCategory) {
+    if (categoryIndex >= 0) return <MenuCategoryForm key={editor.id} category={sorted[categoryIndex]} position={categoryIndex + 1}
+      categoryCount={sorted.length} stations={stations} onClose={closeEditor} />;
+    return <EditorPage title="Категория" onClose={closeEditor}>{categoriesQ.isPending ? <Spinner /> : categoriesQ.isError
+      ? <ListLoadError error={categoriesQ.error} onRetry={() => void categoriesQ.refetch()} pending={categoriesQ.isFetching} />
+      : <p className="text-sm text-text-secondary">Категория недоступна.</p>}</EditorPage>;
+  }
   return (
     <div className="min-w-0">
       <WorkspaceHeaderCount count={categoriesQ.isSuccess ? rows.length : undefined} />
-      {editable && !editor && <WorkspaceHeaderActions>
+      {!editor && <WorkspaceHeaderActions>
         <div className="catalogue-header-actions">
-          <button type="button" className="workspace-tool" title="Корзина категорий"
+          <ColumnButton expanded={!!columnAnchor} onClick={(event) => setColumnAnchor(columnAnchor ? null : event.currentTarget)} />
+          {editable && <><button type="button" className="workspace-tool" title="Корзина категорий"
             onClick={() => openEditor({ type: 'categoryTrash' })}>
             <IconTrash aria-hidden="true" /><span className="catalogue-action-label">Корзина</span>
           </button>
@@ -719,9 +738,11 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
             onClick={() => openEditor({ type: 'category' })}
           >
             Добавить
-          </button>
+          </button></>}
         </div>
       </WorkspaceHeaderActions>}
+      {columnAnchor && <WarehouseColumnSettings anchor={columnAnchor} columns={visible} defaults={categoryColumns} resetColumns={initialCategoryColumns}
+        label={(key) => categoryColumnLabels[key]} onClose={() => setColumnAnchor(null)} onChange={(values, reset) => setPreference(reset ? '' : values.join(','))} />}
       {categoriesQ.isPending ? (
         <WorkspacePending />
       ) : categoriesQ.isError ? (
@@ -736,8 +757,7 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
             <thead>
               <tr>
                 <th scope="col">Название</th>
-                <th scope="col">Станция</th>
-                <th scope="col" className="text-right">Позиций меню</th>
+                {visible.slice(1).map((key) => <th key={key} scope="col" className={key === 'count' ? 'text-right' : undefined}>{categoryColumnLabels[key]}</th>)}
                 <th>
                   <span className="sr-only">Действия</span>
                 </th>
@@ -752,15 +772,15 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
                       className="inline-flex items-center gap-2 text-left text-primary"
                       onClick={() => openEditor({ type: 'category', id: category.id })}
                     >
-                      {category.imageUrl && <img src={resolveApiImage(category.imageUrl) ?? undefined} loading="lazy" alt="" className="h-8 w-10 rounded object-cover" />}
+                      {category.imageUrl ? <img src={resolveApiImage(category.imageUrl) ?? undefined} loading="lazy" alt="" className="h-8 w-10 rounded object-cover" />
+                        : category.coverColor && <span className="h-8 w-10 rounded" aria-hidden="true" style={{ backgroundColor: category.coverColor }} />}
                       {categoryPaths.get(category.id) ?? category.name}
                       {!category.isActive && <span className="text-xs text-text-muted">Скрыта</span>}
                     </button>
                   </td>
-                  <td className="text-text-secondary">
+                  {visible.slice(1).map((key) => key === 'station' ? <td key={key} className="text-text-secondary">
                     {stationNames.get(category.prepStation) ?? category.prepStation}
-                  </td>
-                  <td className="text-right tabular-nums">{category._count.dishes}</td>
+                  </td> : <td key={key} className="text-right tabular-nums">{category._count.dishes}</td>)}
                   <td className="w-px text-right">
                     <div className="poster-row-actions">
                       {editable && <button type="button" title="Изменить" aria-label={`Изменить категорию ${category.name}`}
@@ -820,17 +840,6 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
           )}
         </div>
       )}
-      {creatingCategory && <MenuCategoryForm key="new" stations={stations} onClose={closeEditor} />}
-      {editingCategory && (categoryIndex >= 0 ? (
-        <MenuCategoryForm key={editor.id} category={sorted[categoryIndex]} position={categoryIndex + 1}
-          categoryCount={sorted.length} stations={stations} onClose={closeEditor} />
-      ) : (
-        <Modal open title="Категория" onClose={closeEditor}>
-          {categoriesQ.isPending ? <Spinner /> : categoriesQ.isError ? (
-            <ListLoadError error={categoriesQ.error} onRetry={() => void categoriesQ.refetch()} pending={categoriesQ.isFetching} />
-          ) : <p className="text-sm text-text-secondary">Категория недоступна.</p>}
-        </Modal>
-      ))}
       {deleteTarget && (
         <DeleteCategorySheet
           category={deleteTarget}
@@ -893,6 +902,7 @@ function MenuCategoryForm({
   const editable = can('actions.editMenu');
   const [name, setName] = useState(category?.name ?? '');
   const draft = useMenuCategoryDraft(category);
+  const [color, setColor] = useState(category?.coverColor ?? '#a1a1a1');
   const [selectedStation, setSelectedStation] = useState(category?.prepStation);
   const prepStation = selectedStation ?? stations.find((station) => station.isActive)?.id ?? 'none';
   const [initialPosition] = useState(position);
@@ -905,7 +915,7 @@ function MenuCategoryForm({
     event.preventDefault();
     if (!editable || pending) return;
     if (!name.trim()) {
-      setError('Укажите название категории.');
+      setError('Поле «Название» обязательно для заполнения.');
       return;
     }
     const nextPosition = Number(newPosition);
@@ -915,7 +925,7 @@ function MenuCategoryForm({
     }
     setError('');
     try {
-      const body = { name: name.trim(), prepStation, ...draft.input() };
+      const body = { name: name.trim(), prepStation, ...draft.input(), ...(color !== (category?.coverColor ?? '#a1a1a1') ? { coverColor: color } : {}) };
       if (category) await update.mutateAsync({
         id: category.id, ...body, ...(nextPosition !== initialPosition ? { position: nextPosition } : {}),
       });
@@ -927,31 +937,32 @@ function MenuCategoryForm({
     }
   }
   const fields = (
-    <form id={formId} onSubmit={save}>
+    <form id={formId} noValidate onSubmit={save} className="poster-form poster-form--directory menu-category-form">
       <fieldset disabled={!editable || pending} className="min-w-0 space-y-4">
-        <CategoryModalField label="Название">
-          <input aria-label="Название категории" className="input" value={name} maxLength={60}
-            onChange={(event) => setName(event.target.value)} required autoFocus={editable} />
-        </CategoryModalField>
-        <CategoryModalField label="Станция">
+        <DocumentField label="Название">
+          <input aria-label="Название категории" className="input w-full" aria-invalid={!!error && (!name.trim() || /назван/i.test(error))} aria-describedby={error ? formId + "-error" : undefined} placeholder="Например, «Холодные напитки» или «Салаты»" value={name} maxLength={60}
+            onChange={(event) => { setName(event.target.value); setError(''); }} required autoFocus={editable} />
+        </DocumentField>
+        <MenuCategoryFields directory name={name} color={color} onColorChange={setColor} editingId={category?.id} draft={draft} disabled={!editable || pending}>
+        <DocumentField label="Станция">
           <Select ariaLabel="Станция категории" className="h-11 w-full" value={prepStation}
             onChange={setSelectedStation} options={routingOptions(stations, prepStation)} disabled={!editable || pending} />
-        </CategoryModalField>
-        <MenuCategoryFields editingId={category?.id} draft={draft} disabled={!editable || pending} />
-        {category && <CategoryModalField label="Позиция в списке">
+        </DocumentField>
+        {category && <DocumentField label="Позиция в списке">
           <div className="flex items-center gap-3">
             <input aria-label="Позиция в списке" className="input max-w-24" type="number" inputMode="numeric"
               min={1} max={categoryCount} step={1} required value={newPosition}
               onChange={(event) => setNewPosition(event.target.value)} />
             <span className="text-text-muted">из {categoryCount}</span>
           </div>
-        </CategoryModalField>}
+        </DocumentField>}
+        </MenuCategoryFields>
       </fieldset>
-      {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
+      {error && <p id={formId + "-error"} role="alert" className="mt-3 text-sm text-danger">{error}</p>}
     </form>
   );
   const footer = (
-    <div className="flex justify-end gap-2">
+    <div className="menu-category-actions">
       <button type="button" className="btn-secondary btn-md" onClick={close} disabled={pending}>
         {editable ? 'Отмена' : 'Закрыть'}
       </button>
@@ -961,14 +972,7 @@ function MenuCategoryForm({
     </div>
   );
   const title = category ? (editable ? 'Редактирование категории' : 'Категория') : 'Добавление категории';
-  return <Modal open title={title} onClose={close} footer={footer}>{fields}</Modal>;
-}
-
-function CategoryModalField({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="grid gap-1.5 text-sm text-text-secondary">
-    <span>{label}</span>
-    {children}
-  </div>;
+  return <EditorPage title={title} onClose={close} footer={footer}>{fields}</EditorPage>;
 }
 
 function DeleteCategorySheet({

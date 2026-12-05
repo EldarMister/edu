@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { OrderItemStatus, OrderStatus, Prisma } from '@prisma/client';
+import { assertCategoryName, categoriesMatchingNames, categoryNameConflict } from '../admin/category-name';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { defaultCategoryStation, lockStationRouting } from '../kitchen/preparation-stations';
@@ -157,13 +158,13 @@ export class DeliveryIntegrationService {
       for (const incomingCategory of dto.categories) {
         const categoryName = incomingCategory.name.trim();
         const categoryById = await tx.category.findUnique({ where: { id: incomingCategory.id } });
-        const existingCategory = categoryById ?? await tx.category.findFirst({
-          where: { name: { equals: categoryName, mode: 'insensitive' } },
-          orderBy: [{ archivedAt: { sort: 'desc', nulls: 'first' } }, { id: 'asc' }],
-        });
+        const matches = categoryById ? [] : await categoriesMatchingNames(tx, [categoryName], true);
+        if (matches.filter(({ archivedAt }) => !archivedAt).length > 1) throw new ConflictException(categoryNameConflict);
+        const existingCategory = categoryById ?? matches[0];
         if (existingCategory?.archivedAt) {
           throw new ConflictException(`Сначала восстановите категорию «${existingCategory.name}» из корзины`);
         }
+        await assertCategoryName(tx, categoryName, existingCategory?.name);
         const category = existingCategory
           ? await tx.category.update({
               where: { id: existingCategory.id },

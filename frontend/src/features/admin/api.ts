@@ -35,6 +35,7 @@ export interface AdminCategory {
   sortOrder: number;
   isActive: boolean;
   prepStation: PrepStation;
+  coverColor?: string | null;
   _count: { dishes: number };
 }
 export type MenuCategoryInput = { sourceRules?: AdminCategory['sourceRules']; name: string; prepStation?: PrepStation; parentId?: string | null;
@@ -660,11 +661,12 @@ export function useCategoryTrash() {
   return { list, restore };
 }
 
+type CategoryMutationInput = MenuCategoryInput & Pick<AdminCategory, 'coverColor'>;
 export function useCategoryMutations() {
   const qc = useQueryClient();
   const invalidate = useInvalidate(menuCategoryQueries);
   const create = useMutation({
-    mutationFn: (b: MenuCategoryInput) =>
+    mutationFn: (b: CategoryMutationInput) =>
       api.post<Omit<AdminCategory, '_count'>>('/admin/categories', b).then((r) => r.data),
     onSuccess: async (category) => {
       await qc.cancelQueries({ queryKey: ['admin', 'categories'], exact: true });
@@ -675,7 +677,7 @@ export function useCategoryMutations() {
     },
   });
   const update = useMutation({
-    mutationFn: ({ id, ...b }: Partial<MenuCategoryInput> & { id: string; isActive?: boolean; sortOrder?: number; position?: number }) =>
+    mutationFn: ({ id, ...b }: Partial<CategoryMutationInput> & { id: string; isActive?: boolean; sortOrder?: number; position?: number }) =>
       api.patch(`/admin/categories/${id}`, b).then((r) => r.data),
     onSuccess: invalidate,
   });

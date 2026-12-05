@@ -1,7 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { Category, Prisma } from '@prisma/client';
 import { getCafeId } from '../tenant/tenant-context';
 import { ensureMainMenuCategory, MAIN_SCREEN } from './main-menu-category';
+import { categoriesMatchingNames, categoryNameConflict } from './category-name';
 import { updateInheritedTaxes } from './menu-category-tax';
 import { archiveMenuItems, earliestRestorableDate } from './recipe-trash';
 import { activeRecipeNames, reserveRecipeName } from './recipe-name';
@@ -85,6 +86,8 @@ export async function restoreCategoryGroup(tx: Prisma.TransactionClient, id: str
     throw new BadRequestException(`Сначала восстановите родительскую категорию «${archiveRoot?.name ?? parent.name}»`);
   }
   if (root.parentId && !parent) throw new BadRequestException('Родительская категория не найдена');
+  const restoring = await tx.category.findMany({ where: { cafeId, archiveRootId: id, archivedAt: { not: null } }, select: { name: true } });
+  if ((await categoriesMatchingNames(tx, restoring.map(({ name }) => name))).length) throw new ConflictException(categoryNameConflict);
   const dependency = await tx.setComponent.findFirst({
     where: { cafeId, set: { archivedWithCategoryId: id },
       dish: { archivedAt: { not: null }, OR: [{ archivedWithCategoryId: null }, { archivedWithCategoryId: { not: id } }] } },
