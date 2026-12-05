@@ -100,7 +100,8 @@
       "expo-asset",
       "./plugins/withNativeNotifications",
       "./plugins/withPttBackgroundService",
-      "./plugins/withWhiteLaunchScreen"
+      "./plugins/withWhiteLaunchScreen",
+      "./plugins/withPackagedAbis"
     ],
     "extra": {
       "eas": {
