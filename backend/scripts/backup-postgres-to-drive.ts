@@ -304,6 +304,19 @@ async function encryptBackup(inputPath: string, outputPath: string, logger: Logg
   return outputPath;
 }
 
+/** What to do about the failures that need a person: said in the Telegram message itself. */
+function failureHint(message: string) {
+  if (/invalid_grant/i.test(message)) {
+    return '
+
+Google Drive отклонил ключ доступа (refresh token отозван или истёк). '
+      + 'Выпустите новый: npm run drive:oauth:url → npm run drive:oauth:token, сохраните его в GitHub secret '
+      + 'GOOGLE_DRIVE_REFRESH_TOKEN и запустите workflow «Backup production database» вручную. '
+      + 'Чтобы ключ не истекал через 7 дней, переведите OAuth consent screen в Google Cloud в статус «In production».';
+  }
+  return '';
+}
+
 async function main() {
   const logger = makeLogger();
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'edu-pos-db-backup-'));
@@ -355,7 +368,7 @@ async function main() {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logger.error(`Database backup failed: ${message}`);
-    await notify(`Database backup failed: ${message}`, true, logger);
+    await notify(`Database backup failed: ${message}${failureHint(message)}`, true, logger);
     process.exitCode = 1;
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });

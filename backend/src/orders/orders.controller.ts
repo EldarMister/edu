@@ -55,6 +55,12 @@ export class OrdersController {
     return this.orders.waiterOrderHistory(user.id, cursor, filter, period, dateFrom, dateTo);
   }
 
+  @Get('my-requests')
+  @Roles(Role.WAITER)
+  myRequests(@CurrentUser() user: AuthUser) {
+    return this.orders.waiterRequests(user.id);
+  }
+
   @Get('item-cancellation-requests')
   @Roles(Role.ADMIN, Role.OWNER)
   pendingItemCancellations(@CurrentUser() user: AuthUser) {

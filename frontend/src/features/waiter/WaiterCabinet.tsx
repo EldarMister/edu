@@ -18,9 +18,12 @@ import { useNotifications } from '@/store/notifications';
 import { IconPrinter } from '@/features/admin/components/icons';
 import { useOrderReceiptPrinter } from './useOrderReceiptPrinter';
 import { useReceiptPrint } from './receiptPrint';
-import { fetchReceipt, useCreateReceiptPrintRequest, useWaiterCabinet, useOrderDetails, type CabinetRecentOrder } from './api';
+import {
+  bishkekDay, fetchReceipt, useCreateReceiptPrintRequest, useOrderDetails, useWaiterCabinet, useWaiterOrderHistory, useWaiterRequests,
+  type CabinetRecentOrder, type WaiterRequest,
+} from './api';
 
-export function WaiterCabinet({ onBack, onOpenHistory }: { onBack: () => void; onOpenHistory: () => void }) {
+export function WaiterCabinet({ onBack }: { onBack: () => void }) {
   const logout = useAuth((s) => s.logout);
   const userId = useAuth((s) => s.user?.id);
   const { locale, setLocale } = useLocale();
@@ -28,6 +31,9 @@ export function WaiterCabinet({ onBack, onOpenHistory }: { onBack: () => void; o
   const [period, setPeriod] = useState<'day' | 'week' | 'month'>('week');
   const cabinetQ = useWaiterCabinet(period);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const requests = useWaiterRequests();
 
   function onLogout() {
     disconnectSocket();
@@ -105,7 +111,7 @@ export function WaiterCabinet({ onBack, onOpenHistory }: { onBack: () => void; o
       <div className="card p-5">
         <div className="mb-2 flex items-center justify-between gap-3">
           <h3 className="text-[15px] font-semibold text-text-primary">{t('Последние заказы')}</h3>
-          <button onClick={onOpenHistory} className="text-sm font-medium text-primary hover:underline">
+          <button onClick={() => setHistoryOpen(true)} className="text-sm font-medium text-primary hover:underline">
             {t('Смотреть все')}
           </button>
         </div>
@@ -132,6 +138,20 @@ export function WaiterCabinet({ onBack, onOpenHistory }: { onBack: () => void; o
         )}
       </div>
 
+      {/* Заявки: печать чека, возврат, отмена позиции и их решения */}
+      <div className="card p-5">
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <h3 className="text-[15px] font-semibold text-text-primary">{t('Заявки')}</h3>
+          {(requests.data?.length ?? 0) > REQUESTS_PREVIEW && (
+            <button onClick={() => setRequestsOpen(true)} className="text-sm font-medium text-primary hover:underline">
+              {t('Все заявки')}
+            </button>
+          )}
+        </div>
+        <RequestList requests={requests.data?.slice(0, REQUESTS_PREVIEW)} loading={requests.isLoading} error={requests.isError}
+          onOpen={setDetailId} />
+      </div>
+
       {/* Выход */}
       <button className="btn-secondary btn-lg w-full gap-2 text-danger hover:bg-danger/5" onClick={onLogout}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -141,12 +161,115 @@ export function WaiterCabinet({ onBack, onOpenHistory }: { onBack: () => void; o
         {t('Выйти')}
       </button>
 
-      {detailId && <WaiterOrderDetails id={detailId} onClose={() => setDetailId(null)} />}
+      {historyOpen && <WaiterHistory suspended={!!detailId} onClose={() => setHistoryOpen(false)} onOpen={setDetailId} />}
+      <Modal open={requestsOpen} suspended={!!detailId} onClose={() => setRequestsOpen(false)} title={t('Заявки')}>
+        <RequestList requests={requests.data} loading={requests.isLoading} error={requests.isError} onOpen={setDetailId} />
+      </Modal>
+      {detailId && <WaiterOrderDetails id={detailId} onClose={() => setDetailId(null)}
+        reprintable={cabinetQ.data?.reprintableOrderIds?.includes(detailId) ?? false} />}
     </div>
   );
 }
 
-function WaiterOrderDetails({ id, onClose }: { id: string; onClose: () => void }) {
+const REQUESTS_PREVIEW = 5;
+
+/** The whole history of the waiter's orders, newest first, by day, a page at a time. */
+function WaiterHistory({ suspended, onClose, onOpen }: { suspended: boolean; onClose: () => void; onOpen: (id: string) => void }) {
+  const t = useT();
+  const history = useWaiterOrderHistory('all', {});
+  const orders = history.data?.pages.flatMap((page) => page.items) ?? [];
+  return (
+    <Modal open suspended={suspended} onClose={onClose} title={t('История заказов')}>
+      {history.isLoading && <Spinner className="mx-auto h-5 w-5 text-primary" />}
+      {history.isError && <p className="py-2 text-sm text-danger">{t('Не удалось загрузить заказы')}</p>}
+      {!history.isLoading && !history.isError && !orders.length && (
+        <p className="py-4 text-center text-sm text-text-muted">{t('Заказов пока нет')}</p>
+      )}
+      {orders.map((order, index) => {
+        const day = bishkekDay(order.createdAt);
+        return (
+          <div key={order.id} className="border-b border-border last:border-b-0">
+            {(index === 0 || bishkekDay(orders[index - 1].createdAt) !== day) && (
+              <p className="pt-3 text-xs font-medium uppercase tracking-wide text-text-light">{dayLabel(order.createdAt, t)}</p>
+            )}
+            <OrderRow order={order} tableLabel={t('Стол')} onOpen={() => onOpen(order.id)} />
+          </div>
+        );
+      })}
+      {(history.hasNextPage || (history.isError && !orders.length)) && (
+        <button
+          type="button"
+          className="btn-secondary btn-md mt-3 w-full"
+          disabled={history.isFetching}
+          onClick={() => void (orders.length ? history.fetchNextPage({ cancelRefetch: false }) : history.refetch())}
+        >{t(history.isError ? 'Повторить' : 'Показать ещё')}</button>
+      )}
+    </Modal>
+  );
+}
+
+function dayLabel(iso: string, t: (value: string) => string) {
+  const day = bishkekDay(iso);
+  const now = new Date().toISOString();
+  if (day === bishkekDay(now)) return t('Сегодня');
+  if (day === bishkekDay(new Date(Date.now() - 86_400_000).toISOString())) return t('Вчера');
+  return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bishkek' });
+}
+
+const REQUEST_KIND: Record<WaiterRequest['kind'], string> = {
+  receipt: 'Печать чека',
+  preliminary: 'Печать счёта',
+  refund: 'Возврат',
+  cancellation: 'Отмена позиции',
+};
+const REQUEST_STATUS: Record<WaiterRequest['status'], { label: string; cls: string }> = {
+  pending: { label: 'Ожидает', cls: 'bg-warning/10 text-warning' },
+  approved: { label: 'Одобрена', cls: 'bg-success/10 text-success' },
+  printed: { label: 'Напечатан', cls: 'bg-success/10 text-success' },
+  rejected: { label: 'Отклонена', cls: 'bg-danger/10 text-danger' },
+};
+
+function RequestList({ requests, loading, error, onOpen }: {
+  requests?: WaiterRequest[]; loading: boolean; error: boolean; onOpen: (orderId: string) => void;
+}) {
+  const t = useT();
+  if (loading) return <div className="flex justify-center py-4 text-primary"><Spinner className="h-5 w-5" /></div>;
+  if (error && !requests) return <p className="py-4 text-center text-sm text-danger">{t('Не удалось загрузить заявки')}</p>;
+  if (!requests?.length) return <p className="py-4 text-center text-sm text-text-muted">{t('Заявок пока нет')}</p>;
+  return (
+    <div className="divide-y divide-border">
+      {requests.map((request) => {
+        const status = REQUEST_STATUS[request.status] ?? REQUEST_STATUS.pending;
+        const place = request.source === 'delivery' ? t('Доставка') : request.source === 'pickup' ? t('Самовывоз')
+          : request.tableNumber != null ? `${t('Стол')} ${request.tableNumber}` : '';
+        const what = request.itemName ? `${request.itemName}${request.quantity && request.quantity > 1 ? ` × ${request.quantity}` : ''}` : null;
+        return (
+          <button key={request.id} type="button" onClick={() => onOpen(request.orderId)}
+            className="-mx-1 flex w-[calc(100%+0.5rem)] flex-col gap-0.5 rounded-lg px-1 py-2.5 text-left text-sm transition-colors hover:bg-background">
+            <span className="flex w-full items-center gap-2">
+              <span className="font-medium text-text-primary">{t(REQUEST_KIND[request.kind])}</span>
+              {request.amount && <span className="text-text-secondary">{money(request.amount)}</span>}
+              <span className={`ml-auto shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${status.cls}`}>{t(status.label)}</span>
+            </span>
+            <span className="text-text-muted">
+              {[displayOrderNumber(request.orderNumber), place, timeHM(request.createdAt)].filter(Boolean).join(' · ')}
+            </span>
+            {(what || request.reason) && (
+              <span className="text-text-light">{[what, request.reason].filter(Boolean).join(' — ')}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function WaiterOrderDetails({ id, onClose, reprintable }: {
+  id: string;
+  onClose: () => void;
+  /** One of the waiter's latest paid orders: the receipt may be printed again. */
+  reprintable: boolean;
+}) {
   const t = useT();
   const { canAction, canOwnerOperation } = usePermissions();
   const detail = useOrderDetails(id);
@@ -180,7 +303,7 @@ function WaiterOrderDetails({ id, onClose }: { id: string; onClose: () => void }
 
   if (detail.data) return <OrderDetailsModal order={detail.data} onClose={onClose} waiterLayout
     refundMode={canOwnerOperation('refunds') ? 'request' : undefined}
-    repeatPrint={detail.data.status === 'paid' && (canAction('printReceipts') || canAction('requestReceiptPrints')) &&
+    repeatPrint={detail.data.status === 'paid' && reprintable && (canAction('printReceipts') || canAction('requestReceiptPrints')) &&
       <button type="button" className="btn-secondary btn-md inline-flex items-center gap-2" disabled={busy}
         onClick={() => void repeatPrint()}><IconPrinter />{t('Повторить печать чека')}</button>} />;
   return <Modal open onClose={onClose} title={t('Заказ')}>

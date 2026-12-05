@@ -1,6 +1,10 @@
 import { lockRecipeGraph } from '../warehouse/recipe-resolution';
 import { visibleMenuDish } from '../categories/menu-visibility';
 import { warehouseDateRange, warehouseDay } from '../warehouse/report-range';
+import {
+  sortWaiterRequests, waiterReprintableOrderIds, waiterRequestFromCancellation, waiterRequestFromPrint, waiterRequestFromRefund,
+  WAITER_REQUESTS_DAYS,
+} from './waiter-requests';
 import { recordOrderReceipts } from '../finance/order-receipts';
 import { receiptTaxes, recordOrderTaxes } from '../settings/order-taxes';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
@@ -255,7 +259,7 @@ export class OrdersService {
       since.setDate(since.getDate() - 7);
     }
 
-    const [completed, cancelled, revenue, recent] = await Promise.all([
+    const [completed, cancelled, revenue, recent, reprintableOrderIds] = await Promise.all([
       this.prisma.order.count({
         where: { waiterId, status: OrderStatus.paid, createdAt: { gte: since } },
       }),
@@ -272,6 +276,7 @@ export class OrdersService {
         take: 8,
         select: cabinetOrderSelect,
       }),
+      waiterReprintableOrderIds(this.prisma, waiterId),
     ]);
 
     return {
@@ -281,7 +286,41 @@ export class OrdersService {
         revenue: (revenue._sum.finalAmount ?? new Prisma.Decimal(0)).sub(revenue._sum.refundedAmount ?? 0).toString(),
       },
       recentOrders: recent.map(formatCabinetOrder),
+      // The receipt can be printed again only for these orders; a refund only for today's.
+      reprintableOrderIds,
+      today: warehouseDay(new Date()),
     };
+  }
+
+  /** «Заявки» in the waiter's profile: their receipt prints, refunds and item cancellations. */
+  async waiterRequests(waiterId: string) {
+    const since = new Date(Date.now() - WAITER_REQUESTS_DAYS * 86_400_000);
+    const order = { select: { orderNumber: true, source: true, table: { select: { number: true } } } };
+    const [prints, refunds, cancellations] = await Promise.all([
+      this.prisma.receiptPrintRequest.findMany({
+        where: { waiterId, createdAt: { gte: since } },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        include: { order: { select: { source: true } } },
+      }),
+      this.prisma.orderRefund.findMany({
+        where: { requestedById: waiterId, createdAt: { gte: since } },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        include: { order },
+      }),
+      this.prisma.orderItemCancellationRequest.findMany({
+        where: { requestedById: waiterId, createdAt: { gte: since } },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        include: { order },
+      }),
+    ]);
+    return sortWaiterRequests([
+      ...prints.map(waiterRequestFromPrint),
+      ...refunds.map(waiterRequestFromRefund),
+      ...cancellations.map(waiterRequestFromCancellation),
+    ]);
   }
 
   async waiterOrderHistory(waiterId: string, cursor?: string, filter = 'all', period = 'all', dateFrom?: string, dateTo?: string) {

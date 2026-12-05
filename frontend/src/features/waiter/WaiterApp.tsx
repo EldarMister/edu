@@ -1200,7 +1200,7 @@ export function WaiterApp() {
 
   // Личный кабинет официанта — отдельный экран поверх вкладки «Профиль».
   const cabinetNode = (
-    <WaiterCabinet onBack={() => setCabinetOpen(false)} onOpenHistory={() => setOrderArchiveOpen(true)} />
+    <WaiterCabinet onBack={() => setCabinetOpen(false)} />
   );
 
   const desktopView: DesktopTab = activeNavTab === 'orders' || activeNavTab === 'profile' ? activeNavTab : 'tables';

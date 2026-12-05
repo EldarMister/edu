@@ -8,11 +8,11 @@ interface StatusMeta {
   dot: string;
 }
 
-// Цвета статусов по ТЗ §4.2: свободен — зелёный, занят — жёлтый,
+// Цвета статусов по ТЗ §4.2: свободен — зелёный, занят — красный (по просьбе владельца, 6.12.2026),
 // готовится — оранжевый, готов — синий, отказ — красный, оплачен — серый.
 export const TABLE_STATUS: Record<TableStatus, StatusMeta> = {
   free: { label: 'Свободен', badge: 'bg-success/10 text-success', dot: 'bg-success' },
-  occupied: { label: 'Занят', badge: 'bg-warning/10 text-warning', dot: 'bg-warning' },
+  occupied: { label: 'Занят', badge: 'bg-danger/10 text-danger', dot: 'bg-danger' },
   sent_to_kitchen: { label: 'На кухне', badge: 'bg-orange-100 text-orange-600', dot: 'bg-orange-500' },
   accepted: { label: 'Готовится', badge: 'bg-orange-100 text-orange-600', dot: 'bg-orange-500' },
   cooking: { label: 'Готовится', badge: 'bg-orange-100 text-orange-600', dot: 'bg-orange-500' },
@@ -21,6 +21,16 @@ export const TABLE_STATUS: Record<TableStatus, StatusMeta> = {
   waiting_payment: { label: 'Оплата', badge: 'bg-pink-100 text-pink-600', dot: 'bg-pink-500' },
   paid: { label: 'Оплачен', badge: 'bg-slate-100 text-text-muted', dot: 'bg-text-light' },
 };
+
+/** A table another waiter serves: the waiter sees only that it is taken (red), not its order's stages. */
+export function isForeignTable(table: { status: TableStatus; occupiedBy?: { id: string } | null }, viewerId?: string | null) {
+  return !!viewerId && table.status !== 'free' && !!table.occupiedBy && table.occupiedBy.id !== viewerId;
+}
+
+/** The status a waiter sees on a table: «Занят» for someone else's, its own stage for their own. */
+export function waiterTableStatus(table: { status: TableStatus; occupiedBy?: { id: string } | null }, viewerId?: string | null): TableStatus {
+  return isForeignTable(table, viewerId) ? 'occupied' : table.status;
+}
 
 export const ORDER_STATUS: Record<OrderStatus, StatusMeta> = {
   draft: { label: 'Черновик', badge: 'bg-slate-100 text-text-muted', dot: 'bg-text-light' },

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Hall, TableItem } from '@/types';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
-import { TABLE_STATUS } from '@/lib/status';
+import { TABLE_STATUS, waiterTableStatus } from '@/lib/status';
+import { useAuth } from '@/store/auth';
 import { useT } from '@/lib/i18n';
 import { tableLabel } from '@/lib/format';
 import type { AvailableWaiter } from './api';
@@ -68,6 +69,7 @@ export function TableSelectModal({
   useMap?: boolean;
 }) {
   const t = useT();
+  const viewerId = useAuth((state) => (state.user?.role === 'WAITER' ? state.user.id : null));
   const hasMap = halls.some((hall) => hall.useFloorPlan ?? useMap);
   const groups = halls.map((h) => ({ name: h.name, tables: h.tables })).filter((g) => g.tables.length > 0);
 
@@ -94,7 +96,7 @@ export function TableSelectModal({
                     <span className="max-w-full truncate px-1">{tbl.name || tbl.number}</span>
                     {!selected && (
                       <span
-                        className={`absolute right-2 top-2 h-2.5 w-2.5 rounded-full ${TABLE_STATUS[tbl.status].dot}`}
+                        className={`absolute right-2 top-2 h-2.5 w-2.5 rounded-full ${TABLE_STATUS[waiterTableStatus(tbl, viewerId)].dot}`}
                       />
                     )}
                   </button>

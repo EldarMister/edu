@@ -12,6 +12,7 @@ import { SERVER_EVENTS } from '../realtime/events';
 import { IngredientStockService } from '../warehouse/ingredient-stock.service';
 import type { CreateOrderRefundDto, OrderRefundApprovalDto, OrderRefundSelectionDto } from './dto/order-refund.dto';
 import { lockOrder } from './order-lock';
+import { assertWaiterRefundDay } from './waiter-requests';
 import { buildRefundPlan, refundOrderInclude, requiresFiscalRefund, type RefundOrder, type RefundPlan } from './order-refund-plan';
 
 const refundOrderDetails = {
@@ -59,6 +60,7 @@ export class OrderRefundsService {
   async quote(actor: AuthUser, orderId: string, selection: OrderRefundSelectionDto) {
     return this.prisma.$transaction(async (tx) => {
       const order = await this.loadOrder(tx, actor, orderId);
+      if (actor.role === Role.WAITER) assertWaiterRefundDay(order);
       if (await this.findPending(tx, orderId)) throw new ConflictException('По заказу уже есть заявка на возврат');
       const plan = buildRefundPlan(order, selection);
       return {
@@ -107,6 +109,7 @@ export class OrderRefundsService {
         }
         return { refund: existing, waiterId: order.waiterId, changed: false };
       }
+      if (actor.role === Role.WAITER) assertWaiterRefundDay(order);
       if (await this.findPending(tx, orderId)) throw new ConflictException('По заказу уже есть заявка на возврат');
 
       const plan = buildRefundPlan(order, dto);

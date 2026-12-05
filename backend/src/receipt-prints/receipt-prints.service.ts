@@ -14,6 +14,7 @@ import type { AuditActor } from '../audit/audit.service';
 import { PushService } from '../push/push.service';
 import { lockOrder } from '../orders/order-lock';
 import { RECEIPT_REQUEST_TTL_MS } from './receipt-print-access';
+import { assertWaiterCanReprint } from '../orders/waiter-requests';
 
 const withWaiter = {
   waiter: { select: { id: true, name: true } },
@@ -169,6 +170,9 @@ export class ReceiptPrintsService {
       }
       if (type === ReceiptPrintType.receipt && order.status !== OrderStatus.paid) {
         throw new BadRequestException('Чек можно запросить после оплаты');
+      }
+      if (type === ReceiptPrintType.receipt && actor.role === Role.WAITER) {
+        await assertWaiterCanReprint(tx, actor.id, orderId);
       }
       if (type === ReceiptPrintType.preliminary && !PRELIMINARY_ORDER_STATUSES.includes(order.status) && order.status !== OrderStatus.draft) {
         throw new BadRequestException('Счёт доступен для открытого заказа');

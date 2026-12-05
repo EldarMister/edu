@@ -3,7 +3,8 @@ import { SlidingTabs } from '@/components/SlidingTabs';
 import { SwipeSwitch } from '@/components/SwipeSwitch';
 import { swipeTarget } from '@/lib/swipe';
 import type { Hall, TableStatus } from '@/types';
-import { TABLE_STATUS } from '@/lib/status';
+import { TABLE_STATUS, isForeignTable, waiterTableStatus } from '@/lib/status';
+import { useAuth } from '@/store/auth';
 import { useT } from '@/lib/i18n';
 import { tableLabel } from '@/lib/format';
 import { FloorPlan, layoutFloorTables } from '@/components/FloorPlan';
@@ -42,6 +43,7 @@ export function TablesGrid({
   onHallChange?: (hallId: string) => void;
 }) {
   const t = useT();
+  const viewerId = useTableViewer();
   const [ownHallId, setOwnHallId] = useState(() => halls.find((hall) =>
     hall.tables.some(({ id }) => id === selectedTableId))?.id ?? halls[0]?.id ?? '');
   const hallId = controlledHallId ?? ownHallId;
@@ -100,12 +102,13 @@ export function TablesGrid({
 
       <SwipeSwitch onSwipe={swipeHall} enabled={halls.length > 1} className="flex min-h-0 flex-1 flex-col">
       <div ref={viewportRef} className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
-        {showMap && hall ? <WaiterFloorPlan hall={hall} selectedTableId={selectedTableId} onSelect={onSelect} /> : <div
+        {showMap && hall ? <WaiterFloorPlan hall={hall} selectedTableId={selectedTableId} onSelect={onSelect} viewerId={viewerId} /> : <div
           className="grid items-start justify-center"
           style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, ${side}px))`, gap: TABLE_GAP, fontSize: tableFontSize }}
         >
           {hall?.tables.map((table) => {
-            const meta = TABLE_STATUS[table.status];
+            const meta = TABLE_STATUS[waiterTableStatus(table, viewerId)];
+            const foreign = isForeignTable(table, viewerId);
             const selected = table.id === selectedTableId;
             return (
               <button
@@ -116,7 +119,9 @@ export function TablesGrid({
                 className={`relative flex aspect-square w-full min-w-0 items-center justify-center rounded-[18px] border font-medium transition-colors ${
                   selected
                     ? 'border-primary/90 bg-primary/90 text-white shadow-soft'
-                    : 'border-border bg-white text-text-primary hover:border-primary/40'
+                    : foreign
+                      ? 'border-danger/40 bg-danger/5 text-danger hover:border-danger/60'
+                      : 'border-border bg-white text-text-primary hover:border-primary/40'
                 }`}
               >
                 {table.name ? <span className="line-clamp-2 break-words px-2 text-sm leading-tight sm:text-base">{table.name}</span> : <span>{table.number}</span>}
@@ -143,21 +148,29 @@ export function TablesGrid({
   );
 }
 
-function WaiterFloorPlan({ hall, selectedTableId, onSelect }: {
+/** The waiter looking at the tables; other roles (the floor editor's preview) see every stage. */
+function useTableViewer() {
+  return useAuth((s) => (s.user?.role === 'WAITER' ? s.user.id : null));
+}
+
+function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId }: {
   hall: Hall;
   selectedTableId: string | null;
   onSelect: (id: string) => void;
+  viewerId: string | null;
 }) {
   const t = useT();
   const tables = new Map(hall.tables.map((table) => [table.id, table]));
   if (!tables.size) return <p className="p-3 text-sm text-text-muted">{t('В этом зале пока нет столов')}</p>;
   return <FloorPlan fit placements={layoutFloorTables(hall.tables, hall.floorPlan)} renderTable={(placement, style) => {
     const table = tables.get(placement.tableId)!;
-    const status = TABLE_STATUS[table.status];
+    const status = TABLE_STATUS[waiterTableStatus(table, viewerId)];
+    const foreign = isForeignTable(table, viewerId);
     const selected = table.id === selectedTableId;
     const name = placement.label?.trim() || tableLabel(table, t('Стол'));
     const description = [name, t(status.label), table.occupiedBy?.name].filter(Boolean).join(' · ');
-    return <button key={table.id} type="button" style={style} className="floor-plan-table flex-col gap-0.5 overflow-hidden px-1"
+    return <button key={table.id} type="button" style={style}
+      className={`floor-plan-table flex-col gap-0.5 overflow-hidden px-1${foreign && !selected ? ' text-danger' : ''}`}
       data-shape={placement.shape} data-selected={selected} aria-pressed={selected}
       aria-label={description} title={description} onClick={() => onSelect(table.id)}>
       {!selected && <span className={`absolute right-[15%] top-[15%] h-2 w-2 shrink-0 rounded-full ${status.dot}`} />}

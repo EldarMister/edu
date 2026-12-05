@@ -6,6 +6,7 @@ import { useT } from '@/lib/i18n';
 import type { Order } from '@/types';
 import { usePendingRefunds, useRefundHistory, type OrderRefund } from './api';
 import { OrderRefundForm, ReviewOrderRefund } from './RefundDialogs';
+import { isWaiterRefundDay } from './refundDay';
 
 const labels = {
   pending: 'Ожидает подтверждения',
@@ -19,7 +20,9 @@ export function OrderRefunds({ order, mode }: { order: Order; mode: 'request' | 
   const [formOpen, setFormOpen] = useState(false);
   const [review, setReview] = useState<OrderRefund>();
   const pending = history.data?.find((refund) => refund.status === 'pending');
-  const refundable = order.paymentStatus !== 'refunded' && order.paymentStatus !== 'cancelled';
+  // A waiter's request is only for today's orders; the administrator refunds any order.
+  const refundable = order.paymentStatus !== 'refunded' && order.paymentStatus !== 'cancelled'
+    && (mode === 'manage' || isWaiterRefundDay(order));
   return <section className="space-y-2 rounded-xl border border-border px-3 py-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="font-semibold">{t('Возвраты')}</h4>

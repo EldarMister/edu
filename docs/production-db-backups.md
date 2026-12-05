@@ -146,6 +146,11 @@ npm run drive:oauth:token
 
 15. Save the printed value as repository secret `GOOGLE_DRIVE_REFRESH_TOKEN`.
 
+**Important:** while the OAuth consent screen of the Google Cloud project is in the "Testing" status, Google
+revokes the refresh token after 7 days and every backup then fails with `invalid_grant` (this is what stopped
+the backups from 2026-11-22). Open `APIs & Services -> OAuth consent screen` and press "Publish app" ("In
+production") before generating the token. Then repeat steps 11-15 and run the workflow by hand to check it.
+
 Default redirect URI for the helper is:
 
 ```text
