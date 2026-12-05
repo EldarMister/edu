@@ -4,6 +4,7 @@ import { loadInputVatLedger, taxLane } from './input-vat-ledger';
 import { calculateSaleTaxes } from '../settings/order-taxes';
 import { getCafeId } from '../tenant/tenant-context';
 import { recipeAmount, RecipeResolver, recipeStockAmount } from './recipe-resolution';
+import { warehouseBalanceForRecipe } from './recipe-price-at-zero-stock';
 import { measuredNetWeightForGross, processingStageResults, readProcessingStages, stagedNetAmount } from './recipe-processing';
 import { assertUnitMatchesType, baseUnitForType, costUnitLabel, normalizeUnit, toBase, unitLabel, type UnitCode } from './units';
 import { getWarehouseBalance, type WarehouseLocation } from './warehouse-location';
@@ -104,7 +105,7 @@ export class RecipeCalculator {
     const key = JSON.stringify([ingredient.id, warehouse?.isDefault ? null : (warehouse?.id ?? null)]);
     const previous = this.balances.get(key);
     if (previous) return previous;
-    const value = getWarehouseBalance(this.db, warehouse, ingredient);
+    const value = warehouseBalanceForRecipe(this.db, warehouse, ingredient);
     this.balances.set(key, value);
     return value;
   }

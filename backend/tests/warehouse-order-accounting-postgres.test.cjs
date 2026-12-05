@@ -539,6 +539,28 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
         assert.equal(Number(movement.recipeSnapshot.amount), Math.abs(Number(movement.change)));
       });
 
+      await t.test('only documented ingredients contribute to partial costs across recipe screens', async () => {
+        const mixed = await ingredients.create({ name: 'Сырьё со старым остатком', unit: 'kg', stock: 1 });
+        const priced = await ingredients.create({ name: 'Сырьё с полной ценой', unit: 'kg' });
+        const purchases = new PurchasesService(db);
+        await purchases.create({ complete: true, items: [
+          { ingredientId: mixed.id, quantity: 1, unit: 'kg', purchasePrice: 100 },
+          { ingredientId: priced.id, quantity: 1, unit: 'kg', purchasePrice: 200 },
+        ] }, owner);
+        const prep = await preparation.saveCard({ name: 'Смесь с неполной оценкой', unit: 'pcs', mode: 'virtual', outputQuantity: 1, outputUnit: 'pcs',
+          items: [{ ingredientId: mixed.id, quantity: 100, unit: 'g' }, { ingredientId: priced.id, quantity: 25, unit: 'g' }] });
+        const menu = await dish('Порция смеси');
+        const items = [{ ingredientId: prep.id, amount: 1, unit: 'pcs' }];
+        await recipes.saveDraft(menu.id, { expectedVersion: 1, items });
+        const card = await recipes.getByDish(menu.id);
+        const row = (await ingredients.findAll({ search: prep.name })).find(row => row.id === prep.id);
+        const ticket = await order([{ dishId: menu.id, quantity: 1 }]);
+        const moves = await db.stockMovement.findMany({ where: { sourceId: ticket.id, type: 'sale' } });
+        const known = moves.filter(row => row.costKnown).reduce((sum, row) => sum.add(row.change.abs().mul(row.costAtMoment)), new Prisma.Decimal(0));
+        assert.deepEqual([prep.knownTotalCost, row.knownRecipeTotalCost, card.partialFoodCost, card.missingCosts, known.toNumber()],
+          [5, 5, 5, [mixed.name], 5]);
+      });
+
       await t.test('explicit negative stock uses retained average cost and partial returns can reduce a deficit', async () => {
         const raw = await ingredients.create({ name: 'Разрешенный минус', unit: 'pcs', stock: 1, avgCost: 25 });
         const menu = await dish('Минус по настройке');
