@@ -46,7 +46,7 @@
       }
     },
     "android": {
-      "package": "com.edupos.mobile",
+      "package": "edu.pos",
       "versionCode": 27,
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/adaptive-foreground.png",
