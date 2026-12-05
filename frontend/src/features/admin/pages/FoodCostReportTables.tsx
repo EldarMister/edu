@@ -138,6 +138,9 @@ function PositionDetails({ report, row, price, canApply, onPlan, onOpen }: {
   const previousActualPrice = row.previous.quantity > 0 ? row.previous.revenue / row.previous.quantity : null;
   return <div className="food-cost-position-details">
     <section>
+      {row.current.tax == null && <p className="mb-2 text-sm text-text-secondary">
+        Налог учтён в итогах периода. В чеках нет полной разбивки налога по этой позиции, поэтому её маржа неизвестна.
+      </p>}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h4>Вклад ингредиентов в себестоимость единицы</h4>
         {row.dishId && <button type="button" className="text-sm text-primary hover:underline" onClick={() => onOpen(row)}>Открыть позицию</button>}
@@ -159,7 +162,9 @@ function PositionDetails({ report, row, price, canApply, onPlan, onOpen }: {
     </section>
     <section className="food-cost-model">
       <h4>Моделирование цены</h4>
-      {canModel ? <>
+      {canModel && row.priceProjection === null ? <p className="text-sm text-text-muted">
+        Для прогноза не хватает данных о цене части продаж.
+      </p> : canModel ? <>
         <div className="food-cost-model-inputs">
           <div><span className="text-text-muted">Цена меню</span><strong>{financeMoney(row.price)}{caption}</strong></div>
           <label><span className="text-text-muted">Новая цена{caption}</span>
@@ -183,7 +188,9 @@ function PositionDetails({ report, row, price, canApply, onPlan, onOpen }: {
               value={formatFoodCost(projected.business.foodCostPercent)} />
           </dl>
           <p className="text-xs text-text-muted">Изменение маржи за 30 дней {formatMarginChange(projected.position.monthlyMarginChange)}.
-            {' '}Для обеих цен использованы объём продаж, себестоимость, доля скидок и налога за выбранный период.</p>
+            {' '}{row.priceProjection
+              ? 'Прогноз повторяет проданные количества с действующими скидками меню. Для источников с собственной ценой сохраняется эта цена. Доли налога и округления взяты из чеков периода.'
+              : 'Для обеих цен использованы объём продаж, себестоимость и средние доли скидок и налога за выбранный период.'}</p>
           {canApply && newPrice != null && row.price !== newPrice && <button type="button" className="btn-primary btn-md mt-3"
             disabled={price === newPrice} onClick={() => onPlan(row, newPrice)}>{price === newPrice ? 'В плане цен' : 'Запланировать изменение'}</button>}
         </> : <p className="text-sm text-text-muted">{!validPrice
