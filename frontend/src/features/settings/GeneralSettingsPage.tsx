@@ -27,7 +27,7 @@ export function GeneralSettingsPage() {
   const receiptHint = <>
     {t('Название, адрес и телефоны печатаются на чеке, если это включено в')} <Link to="?section=settings&view=receipt">{t('настройках чека')}</Link>.
   </>;
-  return <SettingsGate query={draft.settings}>{() => form && <SettingsForm editable={draft.editable}
+  return <SettingsGate query={draft.settings}>{() => form && <SettingsForm className="settings-page--general" editable={draft.editable}
     dirty={draft.dirty} saving={draft.saving} canSave={draft.valid} onSave={draft.save}>
     <SettingsSection>
       <SettingsRow label="Название кафе" hint={receiptHint}>
