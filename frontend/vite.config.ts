@@ -80,7 +80,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       // The Apple icon and the favicon are in the precache with the app (manifest icons are added by the plugin;
       // the launch animation draws its letters itself and needs no images).
-      includeAssets: ['icons/apple-touch-icon-180.png', 'icons/favicon-32.png', 'sounds/*.mp3', 'sounds/*.wav', 'sounds/*.ogg'],
+      includeAssets: ['icons/apple-touch-icon-180.png', 'icons/favicon-32.png', 'icons/notification-badge.png', 'brand/edupos-wordmark-light.svg', 'brand/edupos-wordmark-dark.svg', 'brand/edupos-mark.svg', 'sounds/*.mp3', 'sounds/*.wav', 'sounds/*.ogg'],
       workbox: {
         importScripts: ['push-sw.js'],
         // Hand recognition is opt-in. Never download its large model/WASM at PWA installation.

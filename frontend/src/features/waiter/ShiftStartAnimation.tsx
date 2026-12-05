@@ -60,12 +60,12 @@ export function ShiftStartAnimation({ state }: { state: ShiftAnimState }) {
         />
       </svg>
 
-      {/* Логотип EP с прозрачным фоном — внутри круга пульсации */}
+      {/* Знак edupos (синяя e) — внутри круга пульсации */}
       <img
-        src="/ep-mark.png?v=edu-pos"
-        alt="EDU POS"
+        src="/brand/edupos-mark.svg"
+        alt="edupos"
         className="animate-shift-logo-in relative object-contain transition-opacity duration-200"
-        style={{ width: SIZE * 0.5, opacity: isSuccess ? 0 : 1 }}
+        style={{ width: SIZE * 0.32, opacity: isSuccess ? 0 : 1 }}
       />
 
       {/* Успех: галочка в синем круге */}

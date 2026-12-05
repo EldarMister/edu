@@ -9,8 +9,8 @@ self.addEventListener('push', (event) => {
   const title = payload.title || 'EDU POS';
   const options = {
     body: payload.body || 'Новое уведомление',
-    icon: '/icon.png',
-    badge: '/icon.png',
+    icon: '/icons/edupos-192.png',
+    badge: '/icons/notification-badge.png',
     tag: payload.orderId || payload.orderNumber || 'edu-pos-notification',
     renotify: true,
     requireInteraction: true,

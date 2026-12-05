@@ -63,8 +63,12 @@
     background-color: #b62740;
   }
 
-  :where(:root[data-theme='dark']) .brand-logo {
-    filter: brightness(0) invert(1);
+  :where(:root[data-theme='dark']) .brand-logo--light {
+    display: none;
+  }
+
+  :where(:root:not([data-theme='dark'])) .brand-logo--dark {
+    display: none;
   }
 
   :where(:root[data-theme='dark']) :is(.bg-slate-50, .bg-slate-100) {
