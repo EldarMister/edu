@@ -634,6 +634,41 @@ test('PostgreSQL: waiter policies, cooking races and retained history', { skip: 
         assert.deepEqual(await orders.waiterOrderHistory(owner.id), { items: [], nextCursor: null });
         await assert.rejects(orders.waiterOrderHistory(historyWaiter.id, 'invalid'), { status: 400 });
       });
+      await t.test('split tender and partial refunds keep each rate taxable base in step with the refunded item cents', async () => {
+        await settings.update({ taxesEnabled: true, roundOrderTotal: true, payCash: true, payCard: true, payQr: true }, owner);
+        const taxes = new TaxesService(db, audit);
+        const vat = await taxes.save({ name: 'Partial VAT', type: 'vat', rate: 12 }, owner);
+        const turnover = await taxes.save({ name: 'Partial turnover', type: 'turnover', rate: 4 }, owner);
+        const dishes = await Promise.all([vat, vat, turnover].map((tax, i) => db.dish.create({ data: {
+          name: 'Partial refund item ' + i, categoryId: category.id, price: '33.34', taxId: tax.id,
+        } })));
+        const order = await newOrder(dishes.map(({ id }) => ({ dishId: id, quantity: 3 })));
+        await db.orderItem.updateMany({ where: { orderId: order.id }, data: { status: 'served' } });
+        await db.order.update({ where: { id: order.id }, data: { status: 'served' } });
+        const paid = await orders.markPaid(order.id, waiter, 'mixed', [
+          { method: 'cash', amount: 150 }, { method: 'card', amount: 100 }, { method: 'qr', amount: 50 },
+        ], 'split');
+        assert.equal(String(paid.finalAmount), '300');
+
+        const refunds = new OrderRefundsService(db, audit, events, new IngredientStockService());
+        for (const item of order.items) {
+          const selection = { itemId: item.id, quantity: 1 };
+          const quote = await refunds.quote(owner, order.id, selection);
+          const input = { ...selection, requestId: randomUUID(), reason: 'One unit of each item', quoteVersion: quote.version,
+            approval: { fundsReturned: true } };
+          const refund = await refunds.create(owner, order.id, input, true);
+          assert.equal((await refunds.create(owner, order.id, input, true)).id, refund.id);
+          const posted = await db.orderRefund.findUniqueOrThrow({ where: { id: refund.id } });
+          assert.equal(quote.amount, '33.33');
+          assert.equal(posted.taxReversals[0].salesAmount, quote.amount);
+        }
+        const remaining = await refunds.quote(owner, order.id, {});
+        assert.equal(remaining.amount, '200.01');
+        const relevant = (await taxes.report({ kind: 'reversal' })).filter((row) => [vat.id, turnover.id].includes(row.taxId));
+        assert.deepEqual(relevant.map((row) => [row.type, String(row.salesAmount), String(row.amount)]).sort(), [
+          ['turnover', '-33.33', '-1.33'], ['vat', '-66.66', '-7.14'],
+        ]);
+      });
       assert.ok(initialSettings.cafeId === cafe.id);
     });
   } finally {

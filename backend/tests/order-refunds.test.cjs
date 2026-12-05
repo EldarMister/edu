@@ -15,7 +15,7 @@ const { IngredientStockService } = require('../src/warehouse/ingredient-stock.se
 const decimal = (value) => new Prisma.Decimal(value);
 const fakeOrder = (overrides) => ({
   id: 'order', status: 'paid', paymentStatus: 'paid', finalAmount: decimal('0.05'), refundedAmount: decimal(0),
-  roundingAmount: decimal(0), paymentMethod: 'cash', taxes: [], payments: [], fiscalizedAt: null, fiscalReceiptNumber: null,
+  roundingAmount: decimal(0), paymentMethod: 'cash', taxes: [], payments: [], refunds: [], fiscalizedAt: null, fiscalReceiptNumber: null,
   items: [{ id: 'item', quantity: 3, refundedQuantity: 0, finalPrice: decimal('0.05'), dishNameSnapshot: 'Product' }],
   ...overrides,
 });
@@ -44,6 +44,19 @@ test('historical checks without per-item tax records allow a full refund with th
   assert.deepEqual(buildRefundPlan(order, {}).taxReversals, [{
     taxId: tax.taxId, name: tax.name, type: tax.type, rate: '10', salesAmount: '0.03', amount: '0.01',
   }]);
+});
+
+test('the remaining tax reversal reconciles previously posted cents without changing past refunds', () => {
+  const tax = { taxId: 'vat', name: 'VAT', rate: decimal(12), type: 'vat', salesAmount: decimal(200),
+    amount: decimal('21.43'), itemAmounts: { a: '100', b: '100' } };
+  const posted = { taxId: 'vat', salesAmount: '66.67', amount: '7.14' };
+  const order = fakeOrder({ taxes: [tax], finalAmount: decimal(200), refundedAmount: decimal('66.66'),
+    refunds: [{ taxReversals: [posted] }],
+    items: ['a', 'b'].map((id) => ({ id, quantity: 3, refundedQuantity: 1, finalPrice: decimal(100), dishNameSnapshot: id })) });
+  const remaining = buildRefundPlan(order, {});
+  assert.equal(remaining.amount, '133.34');
+  assert.deepEqual(remaining.taxReversals.map((line) => [line.salesAmount, line.amount]), [['133.33', '14.29']]);
+  assert.equal(posted.salesAmount, '66.67');
 });
 
 const url = process.env.ORDER_FEATURE_TEST_DATABASE_URL;

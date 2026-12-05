@@ -24,6 +24,7 @@ export const refundOrderInclude = {
     orderBy: { taxId: 'asc' },
     select: { id: true, taxId: true, name: true, rate: true, type: true, salesAmount: true, amount: true, itemAmounts: true },
   },
+  refunds: { where: { status: 'approved' }, select: { taxReversals: true } },
 } satisfies Prisma.OrderInclude;
 
 export type RefundOrder = Prisma.OrderGetPayload<{ include: typeof refundOrderInclude }>;
@@ -89,7 +90,8 @@ function historicalTaxBases(order: RefundOrder, tax: RefundTax, wholeOrder: bool
   const factor = order.roundingAmount.gt(0)
     ? order.finalAmount.div(order.finalAmount.add(order.roundingAmount)) : new Prisma.Decimal(1);
   if (order.taxes.length === 1 && total.mul(factor).toDecimalPlaces(2).eq(tax.salesAmount)) {
-    return new Map(order.items.map((item) => [item.id, item.finalPrice]));
+    const allocated = allocateOrderItemCents(tax.salesAmount, order.items);
+    return new Map(order.items.map((item, index) => [item.id, new Prisma.Decimal(allocated[index]).div(100)]));
   }
   if (wholeOrder && order.items.every((item) => item.refundedQuantity === 0)) return null;
   throw new ConflictException('В этом старом чеке налоги сохранены только по заказу. Для него доступен возврат всего заказа.');
@@ -97,25 +99,35 @@ function historicalTaxBases(order: RefundOrder, tax: RefundTax, wholeOrder: bool
 
 function calculateTaxReversals(order: RefundOrder, lines: RefundLine[], wholeOrder: boolean): RefundTaxReversal[] {
   const quantities = new Map(lines.map((line) => [line.itemId, line.quantity]));
+  const posted = new Map<string, { sales: number; tax: number }>();
+  for (const refund of order.refunds) {
+    for (const row of refund.taxReversals as RefundTaxReversal[]) {
+      const sum = posted.get(row.taxId) ?? { sales: 0, tax: 0 };
+      sum.sales += cents(new Prisma.Decimal(row.salesAmount));
+      sum.tax += cents(new Prisma.Decimal(row.amount));
+      posted.set(row.taxId, sum);
+    }
+  }
   return order.taxes.flatMap((tax) => {
     const bases = historicalTaxBases(order, tax, wholeOrder);
     let salesAmount = tax.salesAmount;
     let amount = tax.amount;
     if (bases) {
-      const total = [...bases.values()].reduce((sum, value) => sum.add(value), new Prisma.Decimal(0));
-      let before = new Prisma.Decimal(0);
-      let after = new Prisma.Decimal(0);
-      if (total.isZero()) return [];
+      if (!tax.salesAmount.gt(0) || !lines.some((line) => bases.has(line.itemId))) return [];
+      let refundedBase = 0;
       for (const item of order.items) {
         const base = bases.get(item.id);
         if (!base || !item.quantity) continue;
-        before = before.add(base.mul(item.refundedQuantity).div(item.quantity));
-        after = after.add(base.mul(item.refundedQuantity + (quantities.get(item.id) ?? 0)).div(item.quantity));
+        const returned = item.refundedQuantity + (quantities.get(item.id) ?? 0);
+        refundedBase += proportionalCents(cents(base), returned, item.quantity);
       }
-      const delta = (original: Prisma.Decimal) => original.mul(after).div(total).toDecimalPlaces(2)
-        .sub(original.mul(before).div(total).toDecimalPlaces(2));
-      salesAmount = delta(salesAmount);
-      amount = delta(amount);
+      // Money is returned in cents per item. Tax is rounded once per rate, against the amount already posted.
+      const originalBase = cents(tax.salesAmount);
+      const cumulativeBase = Math.min(refundedBase, originalBase);
+      const cumulativeTax = proportionalCents(cents(tax.amount), cumulativeBase, originalBase);
+      const previous = posted.get(tax.taxId);
+      salesAmount = new Prisma.Decimal(Math.max(0, cumulativeBase - (previous?.sales ?? 0))).div(100);
+      amount = new Prisma.Decimal(Math.max(0, cumulativeTax - (previous?.tax ?? 0))).div(100);
     }
     return salesAmount.isZero() && amount.isZero() ? [] : [{
       taxId: tax.taxId, name: tax.name, type: tax.type, rate: tax.rate.toString(),
