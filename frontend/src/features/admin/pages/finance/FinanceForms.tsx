@@ -79,7 +79,7 @@ function Comment({ value, onChange, compact = false }: { value: string; onChange
   return <DocumentField label="Комментарий">{compact ? <input {...input} /> : <textarea {...input} rows={3} />}</DocumentField>;
 }
 
-function FormPage({ children, title, onClose, onSubmit, submitLabel = 'Сохранить', disabled = false, dialog = false, suspended = false, changed }: {
+function FormPage({ children, title, onClose, onSubmit, submitLabel = 'Сохранить', disabled = false, dialog = false, suspended = false, changed, className }: {
   children: ReactNode;
   title: string;
   onClose: () => void;
@@ -89,6 +89,7 @@ function FormPage({ children, title, onClose, onSubmit, submitLabel = 'Сохр�
   dialog?: boolean;
   suspended?: boolean;
   changed?: boolean;
+  className?: string;
 }) {
   const id = useId();
   const busy = useRef(false);
@@ -119,7 +120,7 @@ function FormPage({ children, title, onClose, onSubmit, submitLabel = 'Сохр�
         busy.current = false;
         setSaving(false);
       }
-    }} className={dialog ? undefined : 'poster-form poster-form--directory'}>
+    }} className={dialog ? undefined : ['poster-form poster-form--directory', className].filter(Boolean).join(' ')}>
       <fieldset disabled={saving} className="min-w-0 space-y-4">{children}</fieldset>
       {error && <p className="mt-4 text-sm text-danger" role="alert">{error}</p>}
     </form>;
@@ -136,7 +137,7 @@ export function AccountForm({ account, onClose }: { account?: FinanceAccount; on
   const [isDefault, setDefault] = useState(account?.isDefault ?? false);
   const boundType = account?.isDefault || account?.isCollection || account?.hasCashShifts;
   const openingBalance = parseMoney(opening);
-  return <FormPage title={account ? 'Редактирование счёта' : 'Добавление счёта'} onClose={onClose}
+  return <FormPage title={account ? 'Редактирование счёта' : 'Добавление счёта'} className="finance-account-form" onClose={onClose}
     disabled={!name.trim() || openingBalance == null}
     onSubmit={() => {
       const values = { name: name.trim(), type, openingBalance: openingBalance!, isDefault };

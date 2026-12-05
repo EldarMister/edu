@@ -38,6 +38,7 @@
 .finance-operation-kind input:focus-visible + span { outline: 2px solid rgb(var(--edu-link)); outline-offset: -2px; }
 .finance-transaction-date { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .finance-transaction-footer { display: flex; flex-wrap: wrap; gap: 8px; }
+.poster-workspace form.finance-account-form :is(input.input, button[aria-haspopup]) { height: 36px; min-height: 36px; }
 @media (min-width: 640px) {
   .modal-backdrop:has(.finance-transaction-modal) { align-items: flex-start; padding-top: min(5vh, 44px); }
   .finance-transaction-modal[data-modal-panel] { border-radius: 6px; }
