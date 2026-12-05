@@ -23,22 +23,16 @@ import {
   PTT_CHANNELS,
   PTT_CHANNEL_STORAGE_KEY,
   PTT_EVENTS,
-  type PttAudioPayload,
   type PttChannel,
 } from './types';
 import { setPttBackgroundRuntimeActive } from './backgroundFlag';
-import { PttPlaybackQueue } from './audioPlayback';
-import { radioJoinOptions } from './androidWavRadio';
 
 const DEFAULT_CHANNEL: PttChannel = 'general';
 const JOIN_INTERVAL_MS = 15_000;
 const RECONNECT_INTERVAL_MS = 4_000;
 
 let currentChannel: PttChannel = DEFAULT_CHANNEL;
-let nativeWavActive = false;
-let subscribedToAudio = false;
 let subscribedToRealtime = false;
-const playback = new PttPlaybackQueue();
 let runtimeEpoch = 0;
 const voicedOrders = new Map<string, string>();
 
@@ -70,15 +64,7 @@ async function readStoredChannel(): Promise<PttChannel> {
 function emitJoin(channel: PttChannel) {
   const sock = getSocket();
   if (!sock.connected) sock.connect();
-  sock.emit(PTT_EVENTS.JOIN, radioJoinOptions(channel));
-}
-
-function onBackgroundAudio(payload: PttAudioPayload) {
-  if (nativeWavActive || Platform.OS !== 'android' || AppState.currentState === 'active') return;
-  const userId = useAuth.getState().user?.id;
-  if (!userId || !useAuth.getState().accessToken) return;
-  if ((payload.channel !== currentChannel && payload.channel !== 'general') || payload.senderId === userId) return;
-  playback.enqueue(payload);
+  sock.emit(PTT_EVENTS.JOIN, { channel });
 }
 
 function shouldHandleBackgroundRealtime() {
@@ -197,12 +183,6 @@ function onBackgroundAdministratorCall(call: AdministratorVoiceCall) {
   });
 }
 
-function ensureBackgroundAudioSubscription() {
-  if (subscribedToAudio) return;
-  getSocket().on(PTT_EVENTS.AUDIO_MESSAGE, onBackgroundAudio);
-  subscribedToAudio = true;
-}
-
 function ensureBackgroundRealtimeSubscription() {
   if (subscribedToRealtime) return;
   const sock = getSocket();
@@ -215,14 +195,6 @@ function ensureBackgroundRealtimeSubscription() {
   sock.on(SERVER_EVENTS.RECEIPT_PRINT_REQUEST_CREATED, onBackgroundReceiptRequest);
   sock.on('administrator:called', onBackgroundAdministratorCall);
   subscribedToRealtime = true;
-}
-
-function removeBackgroundAudioSubscription() {
-  if (subscribedToAudio) {
-    getSocket().off(PTT_EVENTS.AUDIO_MESSAGE, onBackgroundAudio);
-    subscribedToAudio = false;
-  }
-  playback.clear();
 }
 
 function removeBackgroundRealtimeSubscription() {
@@ -245,7 +217,6 @@ async function pttBackgroundTask() {
   await configureBackgroundAudio().catch(() => undefined);
   if (epoch !== runtimeEpoch || !userId || useAuth.getState().user?.id !== userId || !useAuth.getState().accessToken) return;
   setPttBackgroundRuntimeActive(true);
-  ensureBackgroundAudioSubscription();
   ensureBackgroundRealtimeSubscription();
   let lastJoinAt = 0;
 
@@ -265,23 +236,16 @@ async function pttBackgroundTask() {
     }
   } finally {
     setPttBackgroundRuntimeActive(false);
-    removeBackgroundAudioSubscription();
     removeBackgroundRealtimeSubscription();
   }
 }
 
 export function updatePttBackgroundChannel(channel: PttChannel) {
-  if (channel !== currentChannel) playback.clear();
   currentChannel = channel;
   void AsyncStorage.setItem(PTT_CHANNEL_STORAGE_KEY, channel).catch(() => undefined);
   if (Platform.OS === 'android' && BackgroundService.isRunning()) {
     emitJoin(channel);
   }
-}
-
-export function setPttBackgroundWavMode(enabled: boolean) {
-  nativeWavActive = enabled;
-  if (enabled) playback.clear();
 }
 
 export async function startPttBackgroundRuntime(channel: PttChannel) {
@@ -294,7 +258,6 @@ export async function startPttBackgroundRuntime(channel: PttChannel) {
   // Logout or a new receiver lifetime can complete while native audio initializes.
   if (epoch !== runtimeEpoch || useAuth.getState().user?.id !== userId || !useAuth.getState().accessToken || AppState.currentState !== 'active') return;
   setPttBackgroundRuntimeActive(true);
-  ensureBackgroundAudioSubscription();
   ensureBackgroundRealtimeSubscription();
 
   if (BackgroundService.isRunning()) return;
@@ -310,7 +273,7 @@ export async function startPttBackgroundRuntime(channel: PttChannel) {
       },
       color: '#005BFF',
       linkingURI: 'edupos://ptt',
-      // Только mediaPlayback: фоновая служба лишь ВОСПРОИЗВОДИТ входящий звук.
+      // Только mediaPlayback: служба держит процесс, чтобы LiveKit воспроизводил входящий звук.
       // Тип microphone на Android 14 требует уже выданного RECORD_AUDIO в момент
       // старта службы (сразу после логина его ещё нет) и роняет приложение.
       foregroundServiceType: ['mediaPlayback'],
@@ -318,7 +281,6 @@ export async function startPttBackgroundRuntime(channel: PttChannel) {
     });
   } catch (error) {
     setPttBackgroundRuntimeActive(false);
-    removeBackgroundAudioSubscription();
     removeBackgroundRealtimeSubscription();
     throw error;
   }
@@ -326,10 +288,8 @@ export async function startPttBackgroundRuntime(channel: PttChannel) {
 
 export async function stopPttBackgroundRuntime() {
   runtimeEpoch += 1;
-  nativeWavActive = false;
   voicedOrders.clear();
   setPttBackgroundRuntimeActive(false);
-  removeBackgroundAudioSubscription();
   removeBackgroundRealtimeSubscription();
   if (Platform.OS === 'android' && BackgroundService.isRunning()) {
     await BackgroundService.stop();

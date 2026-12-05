@@ -29,17 +29,12 @@ import { useCart } from '@/store/cart';
 import { terminalTabletWidth } from '@/lib/layout';
 import { workspaceRole } from '@/lib/workspaces';
 import {
-  setPttBackgroundWavMode,
   startPttBackgroundRuntime,
   stopPttBackgroundRuntime,
   updatePttBackgroundChannel,
 } from './backgroundRuntime';
 import { useRadioVisibility } from './radioVisibility';
-import { useAudioPttReceiver } from './useAudioPttReceiver';
-import { useAudioPttSender } from './useAudioPttSender';
-import { useAndroidWavReceiver } from './useAndroidWavReceiver';
-import { useAndroidWavSender } from './useAndroidWavSender';
-import { radioJoinOptions } from './androidWavRadio';
+import { useLiveKitPtt } from './useLiveKitPtt';
 import { RadioLauncher } from './RadioLauncher';
 import {
   PTT_CHANNEL_STORAGE_KEY,
@@ -289,15 +284,10 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
   const [channel, setChannel] = React.useState<PttChannel>(() => defaultChannelForRole(role));
   const [onlineCount, setOnlineCount] = React.useState(0);
   const [busySpeaker, setBusySpeaker] = React.useState<{ id: string; name?: string } | null>(null);
-  const [joined, setJoined] = React.useState<{ channel: PttChannel; wav: boolean } | null>(null);
-  const ready = !!user?.id && connected && joined?.channel === channel;
-  const nativeWav = ready && joined.wav;
-  const opusSender = useAudioPttSender(channel, ready && !nativeWav, workspace);
-  const wavSender = useAndroidWavSender(channel, nativeWav);
-  const sender = nativeWav ? wavSender : opusSender;
-  const opusReceiver = useAudioPttReceiver(channel, !!user?.id, nativeWav);
-  const wavReceiver = useAndroidWavReceiver(channel, nativeWav);
-  const playingSpeaker = wavReceiver.speaker ?? opusReceiver.speaker;
+  const [joined, setJoined] = React.useState<PttChannel | null>(null);
+  const ready = !!user?.id && connected && joined === channel;
+  // The socket only takes and frees the channel; the voice travels through LiveKit.
+  const sender = useLiveKitPtt(channel, ready, open, user?.id);
   const stopRadio = sender.stop;
   const closeRadio = React.useCallback(() => {
     stopRadio();
@@ -387,15 +377,12 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
       const expected = revision;
       const attempt = (delay: number) => {
         if (expected !== revision || !sock.connected) return;
-        const options = radioJoinOptions(channel);
-        sock.timeout(3000).emit(PTT_EVENTS.JOIN, options,
-          (error: Error | null, ack?: { ok?: boolean; channel?: PttChannel; onlineCount?: number; nativeWav?: boolean }) => {
+        sock.timeout(3000).emit(PTT_EVENTS.JOIN, { channel },
+          (error: Error | null, ack?: { ok?: boolean; channel?: PttChannel; onlineCount?: number }) => {
             if (expected !== revision) return;
             if (!error && ack?.ok && (ack.channel === undefined || ack.channel === channel)) {
               if (typeof ack.onlineCount === 'number') setOnlineCount(ack.onlineCount);
-              const wav = options.nativeWav && ack.nativeWav === true;
-              setJoined({ channel, wav });
-              setPttBackgroundWavMode(wav);
+              setJoined(channel);
             } else {
               timer = setTimeout(() => attempt(Math.min(5000, delay * 2)), delay);
             }
@@ -453,11 +440,9 @@ export function PttOverlay({ navigationState }: { navigationState?: unknown }) {
     updatePttBackgroundChannel(next);
   };
 
-  // Keep the radio busy until the buffered audio finishes playing.
-  const receivingFromOther =
-    !sender.talking && (!!playingSpeaker || (!!busySpeaker && busySpeaker.id !== user?.id));
+  const receivingFromOther = !sender.talking && !!busySpeaker && busySpeaker.id !== user?.id;
   const speakerName =
-    playingSpeaker?.name ?? busySpeaker?.name ?? lastSpeakerNameRef.current ?? 'Сотрудник';
+    busySpeaker?.name ?? lastSpeakerNameRef.current ?? 'Сотрудник';
   const state: RadioState = !connected
     ? 'error'
     : sender.talking

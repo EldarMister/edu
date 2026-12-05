@@ -1,6 +1,0 @@
-{
-  "platforms": ["android"],
-  "android": {
-    "modules": ["kg.edupos.radio.playback.RadioPlaybackModule"]
-  }
-}
