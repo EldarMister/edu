@@ -54,6 +54,9 @@ export async function balancesWithRecipePrices(db: Prisma.TransactionClient, war
 export async function warehouseBalanceForRecipe(db: Prisma.TransactionClient, warehouse: WarehouseLocation | null,
   ingredient: Parameters<typeof getWarehouseBalance>[2]) {
   const balance = await getWarehouseBalance(db, warehouse, ingredient);
+  // A partially priced positive balance can carry an average for ledger arithmetic.
+  // The ingredient contributes no confirmed recipe cost until the whole balance is valued.
+  if (balance.stock.gt(0) && !balance.valuationKnown) return { ...balance, avgCost: new Prisma.Decimal(0) };
   if (!balance.stock.isZero() || balance.valuationKnown) return balance;
   const key = !warehouse || warehouse.isDefault ? 'default' : warehouse.id;
   const prices = await recipePricesAtZeroStock(db, [{ id: ingredient.id, balance }], [key]);
