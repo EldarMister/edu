@@ -200,6 +200,24 @@ function restoreGlobals() { for (const [key, descriptor] of savedGlobals) descri
     assert.equal(env.app.inert, false); passed.push('a slow app is uncovered at 2 s, no extra pause');
   }
   {
+    // The app mounting underneath blocks the main thread for 800 ms right after the first frame.
+    const env = setup(); let next = 800;
+    env.win.requestAnimationFrame = fn => { const id = env.clock.add(fn, next, true); next = 16; return id; };
+    env.clock.advance(16 + 800); await flush();
+    assert.equal(env.root().dataset.time, '50', 'the e has not jumped into the word: 50 ms of animation');
+    env.clock.advance(1900); await flush(); assert(env.root(), 'the stalled frame counted 50 ms, not 800');
+    env.clock.advance(100); await finish(env, 'elapsed');
+    passed.push('frame clock: a stalled frame moves the animation 50 ms at most');
+  }
+  {
+    // 5 frames a second: the animation would take 8 s; the overlay goes 4 s after the first frame.
+    const env = setup();
+    env.win.requestAnimationFrame = fn => env.clock.add(fn, 200, true);
+    env.clock.advance(16 + 3999); await flush(); assert(env.root());
+    env.clock.advance(1); await finish(env, 'elapsed');
+    passed.push('frame clock: gone 4 s after the first frame however slow the frames');
+  }
+  {
     const env = setup();
     env.controller.dispose(); await finish(env, 'disposed');
     env.controller = mountEduSplash({ container: env.doc.body, appContainer: env.app });

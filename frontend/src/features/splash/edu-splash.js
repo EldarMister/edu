@@ -12,11 +12,26 @@
  *   1390–1640 ms "Сделано в Кыргызстане" fades in;
  *   1640–2000 ms hold; at 2000 ms the overlay is removed.
  *
+ * The milliseconds are animation time (advanceClock): wall time, except that one frame counts 50 ms at most.
+ * While the app mounts underneath, a slow device can block the main thread for most of a second; with a wall
+ * clock the e would jump straight into the word. However slowly the frames come, the overlay goes 4 s after
+ * the first one.
+ *
  * Reduced motion: the finished logo, still, removed as soon as the app is ready (at most 2000 ms).
  */
 
 const documents = new WeakMap();
 export const SPLASH_MS = 2000;
+/** The most one frame moves the animation clock. */
+export const MAX_FRAME_STEP_MS = 50;
+/** However slowly the frames come, the overlay goes this long after the first one. */
+export const SPLASH_MAX_MS = 4000;
+
+/** The animation clock after one more frame, `sincePreviousFrame` ms after the previous one. */
+export function advanceClock(time, sincePreviousFrame) {
+  const step = Math.max(0, Math.min(MAX_FRAME_STEP_MS, Number(sincePreviousFrame) || 0));
+  return Math.min(SPLASH_MS, time + step);
+}
 
 /** Outlines from public/brand: edupos-mark.svg (the e) and edupos-rest.svg ("dupos" on the wordmark canvas). */
 const E_PATH = 'M90.5 217.471 C25.4 205.394 -13.681 142.252 5.723 80.5 C24.78 19.849 91.716 -13.565 151.5 7.729 C172.319 15.144 190.99 31.942 201.265 52.5 C207.737 65.45 212.986 86.5 212.996 99.552 L213 104.604 L201.25 107.275 C194.787 108.744 172.85 113.807 152.5 118.527 C132.15 123.246 104.77 129.526 91.656 132.481 C78.541 135.437 67.553 138.114 67.238 138.429 C65.004 140.662 78.693 154.999 87.516 159.666 C112.916 173.103 146.448 166.659 168.276 144.147 L175.478 136.721 L178.564 138.61 C180.262 139.65 188.254 144.497 196.325 149.382 C204.396 154.268 211 158.794 211 159.441 C211 161.283 204.571 171.498 199.031 178.462 C184.567 196.639 163.928 209.807 140.894 215.555 C127.592 218.874 103.088 219.806 90.5 217.471 Z M80.333 94.59 C90.875 92.164 106.925 88.513 116 86.475 C137.69 81.606 151.033 78.3 151.702 77.631 C152.776 76.557 146.927 68.106 142.266 63.996 C120.063 44.422 83.746 51.203 67.54 77.948 C62.922 85.57 58.483 99 60.583 99 C60.903 99 69.79 97.015 80.333 94.59 Z';
@@ -76,7 +91,7 @@ export function mountEduSplash(options = {}) {
   let alive = true;
   let appReady = false;
   let raf = null;
-  let startedAt = null;
+  let previousFrame = null;
   let elapsed = 0;
   let layout = null;
   let resolveFinished;
@@ -133,8 +148,9 @@ export function mountEduSplash(options = {}) {
     raf = null;
     if (!alive) return;
     // The clock starts on the first painted frame, so a page opened in the background plays it when shown.
-    startedAt ??= now;
-    elapsed = now - startedAt;
+    if (previousFrame === null) later(done, SPLASH_MAX_MS);
+    else elapsed = advanceClock(elapsed, now - previousFrame);
+    previousFrame = now;
     if (elapsed >= SPLASH_MS) {
       done();
       return;

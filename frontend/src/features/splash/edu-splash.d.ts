@@ -26,7 +26,13 @@ export interface EduSplashOptions {
   appContainer?: HTMLElement;
 }
 
-/** From the first brand frame to the overlay's removal. */
+/** From the first brand frame to the overlay's removal, in animation time. */
 export const SPLASH_MS: number;
+/** The most one frame moves the animation clock. */
+export const MAX_FRAME_STEP_MS: number;
+/** However slowly the frames come, the overlay goes this long after the first one. */
+export const SPLASH_MAX_MS: number;
+/** The animation clock after one more frame, `sincePreviousFrame` ms after the previous one. */
+export function advanceClock(time: number, sincePreviousFrame: number | null): number;
 
 export function mountEduSplash(options?: EduSplashOptions): EduSplashController;
