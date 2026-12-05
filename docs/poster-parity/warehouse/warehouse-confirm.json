@@ -1,0 +1,1026 @@
+{
+  "date": "2026-12-05",
+  "result": {
+    "inventory": {
+      "edu": {
+        "390": {
+          "title": "Инвентаризации",
+          "headers": [],
+          "noAccess": false,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "заголовок страницы",
+          "targetFont": "20px",
+          "targetColor": "rgb(15, 23, 42)",
+          "screenshot": "edu-inventory-390.png"
+        },
+        "1440": {
+          "title": "Инвентаризации",
+          "headers": [
+            "Склад",
+            "Проверка остатков на ↓",
+            "Дата и время проведения",
+            "Тип",
+            "Результат",
+            "Статус"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "12px",
+          "targetColor": "rgb(100, 116, 139)",
+          "screenshot": "edu-inventory-1440.png"
+        },
+        "form": {
+          "390": {
+            "path": "/admin",
+            "viewport": [
+              390,
+              844
+            ],
+            "labels": [
+              "Новая инвентаризация"
+            ],
+            "actions": [
+              "Начать подсчёт"
+            ],
+            "modal": false
+          },
+          "1440": {
+            "path": "/admin",
+            "viewport": [
+              1440,
+              900
+            ],
+            "labels": [
+              "Новая инвентаризация"
+            ],
+            "actions": [
+              "Начать подсчёт"
+            ],
+            "modal": false
+          }
+        }
+      },
+      "poster": {
+        "390": {
+          "title": "",
+          "headers": [
+            "Склад",
+            "Начало периода",
+            "Дата и время проведения",
+            "Тип",
+            "Результат",
+            "Статус"
+          ],
+          "noAccess": false,
+          "bodyWidth": 980,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/inventory/form",
+          "crop": "строка заголовков",
+          "targetFont": "13px",
+          "targetColor": "rgb(51, 51, 51)"
+        },
+        "1440": {
+          "title": "",
+          "headers": [
+            "Склад",
+            "Начало периода",
+            "Дата и время проведения",
+            "Тип",
+            "Результат",
+            "Статус"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1425,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/inventory/form",
+          "crop": "строка заголовков",
+          "targetFont": "13px",
+          "targetColor": "rgb(51, 51, 51)"
+        },
+        "form": {
+          "390": {
+            "path": "/manage/calculations/inventory/form",
+            "viewport": [
+              390,
+              844
+            ],
+            "labels": [
+              "Добавление инвентаризации",
+              "Склад",
+              "Проверка остатков",
+              "Тип инвентаризации"
+            ],
+            "actions": [
+              "Сохранить"
+            ],
+            "modal": false
+          },
+          "1440": {
+            "path": "/manage/calculations/inventory/form",
+            "viewport": [
+              1440,
+              900
+            ],
+            "labels": [
+              "Добавление инвентаризации",
+              "Склад",
+              "Проверка остатков",
+              "Тип инвентаризации"
+            ],
+            "actions": [
+              "Сохранить"
+            ],
+            "modal": false
+          }
+        }
+      }
+    },
+    "supplies": {
+      "edu": {
+        "390": {
+          "title": "Поставки",
+          "headers": [],
+          "noAccess": false,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "заголовок страницы",
+          "targetFont": "20px",
+          "targetColor": "rgb(15, 23, 42)",
+          "screenshot": "edu-supplies-390.png"
+        },
+        "1440": {
+          "title": "Поставки",
+          "headers": [
+            "№",
+            "Дата ↓",
+            "Поставщик",
+            "Склад",
+            "Счёт",
+            "Товары",
+            "Комментарий",
+            "Статус",
+            "Сумма",
+            "Оплата",
+            "Задолженность"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "12px",
+          "targetColor": "rgb(100, 116, 139)",
+          "screenshot": "edu-supplies-1440.png"
+        },
+        "form": {
+          "390": {
+            "path": "/admin",
+            "viewport": [
+              390,
+              844
+            ],
+            "labels": [
+              "Новая поставка",
+              "Наименование",
+              "Количество",
+              "Цена за единицу",
+              "Сумма без налога",
+              "Общая сумма"
+            ],
+            "actions": [
+              "Сохранить",
+              "Сохранить черновик"
+            ],
+            "modal": false
+          },
+          "1440": {
+            "path": "/admin",
+            "viewport": [
+              1440,
+              900
+            ],
+            "labels": [
+              "Новая поставка",
+              "Наименование",
+              "Количество",
+              "Цена за единицу",
+              "Сумма без налога",
+              "Общая сумма"
+            ],
+            "actions": [
+              "Сохранить",
+              "Сохранить черновик"
+            ],
+            "modal": false
+          }
+        }
+      },
+      "poster": {
+        "390": {
+          "title": "",
+          "headers": [
+            "№",
+            "Дата",
+            "Поставщик",
+            "Склад",
+            "Счет",
+            "Товары",
+            "Комментарий",
+            "Статус",
+            "Сумма",
+            "Задолженность"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1654,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/supply/form",
+          "crop": "строка заголовков",
+          "targetFont": "13px",
+          "targetColor": "rgb(51, 51, 51)"
+        },
+        "1440": {
+          "title": "",
+          "headers": [
+            "№",
+            "Дата",
+            "Поставщик",
+            "Склад",
+            "Счет",
+            "Товары",
+            "Комментарий",
+            "Статус",
+            "Сумма",
+            "Задолженность"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1425,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/supply/form",
+          "crop": "строка заголовков",
+          "targetFont": "13px",
+          "targetColor": "rgb(51, 51, 51)"
+        },
+        "form": {
+          "390": {
+            "path": "/manage/calculations/supply/form",
+            "viewport": [
+              390,
+              844
+            ],
+            "labels": [
+              "Добавление поставки",
+              "Дата и время поставки",
+              "Поставщик",
+              "Склад",
+              "Оплата",
+              "Комментарий"
+            ],
+            "actions": [
+              "Сохранить"
+            ],
+            "modal": false
+          },
+          "1440": {
+            "path": "/manage/calculations/supply/form",
+            "viewport": [
+              1440,
+              900
+            ],
+            "labels": [
+              "Добавление поставки",
+              "Дата и время поставки",
+              "Поставщик",
+              "Склад",
+              "Оплата",
+              "Комментарий"
+            ],
+            "actions": [
+              "Сохранить"
+            ],
+            "modal": false
+          }
+        }
+      }
+    },
+    "transfers": {
+      "edu": {
+        "390": {
+          "title": "Перемещения",
+          "headers": [],
+          "noAccess": false,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "заголовок страницы",
+          "targetFont": "20px",
+          "targetColor": "rgb(15, 23, 42)",
+          "screenshot": "edu-transfers-390.png"
+        },
+        "1440": {
+          "title": "Перемещения",
+          "headers": [
+            "Дата ↓",
+            "Наименование",
+            "Комментарий",
+            "Сумма",
+            "Сотрудник",
+            "Склады"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "12px",
+          "targetColor": "rgb(100, 116, 139)",
+          "screenshot": "edu-transfers-1440.png"
+        }
+      },
+      "poster": {
+        "390": {
+          "title": "Перемещения",
+          "headers": [
+            "Дата 1",
+            "Наименование",
+            "Сумма",
+            "Сотрудник",
+            "Склады"
+          ],
+          "noAccess": false,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/move_form",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-transfers-390.png"
+        },
+        "1440": {
+          "title": "Перемещения",
+          "headers": [
+            "Дата 1",
+            "Наименование",
+            "Сумма",
+            "Сотрудник",
+            "Склады"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/move_form",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-transfers-1440.png"
+        }
+      }
+    },
+    "production": {
+      "edu": {
+        "390": {
+          "title": "Производство",
+          "headers": [],
+          "noAccess": true,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [
+            "Нет доступа к этому разделу."
+          ],
+          "addPath": null,
+          "crop": "заголовок страницы",
+          "targetFont": "20px",
+          "targetColor": "rgb(15, 23, 42)"
+        },
+        "1440": {
+          "title": "Производство",
+          "headers": [],
+          "noAccess": true,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [
+            "Нет доступа к этому разделу."
+          ],
+          "addPath": null,
+          "crop": "заголовок страницы",
+          "targetFont": "24px",
+          "targetColor": "rgb(15, 23, 42)"
+        }
+      },
+      "poster": {
+        "390": {
+          "title": "Производства",
+          "headers": [
+            "Дата 1",
+            "Склад",
+            "Тех. карты и полуфабрикаты",
+            "Кол-во",
+            "Сумма",
+            "Сотрудник"
+          ],
+          "noAccess": false,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/manufacture/form",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-production-390.png"
+        },
+        "1440": {
+          "title": "Производства",
+          "headers": [
+            "Дата 1",
+            "Склад",
+            "Тех. карты и полуфабрикаты",
+            "Кол-во",
+            "Сумма",
+            "Сотрудник"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/manufacture/form",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-production-1440.png"
+        }
+      }
+    },
+    "processing": {
+      "edu": {
+        "390": {
+          "title": "Переработки",
+          "headers": [],
+          "noAccess": true,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [
+            "Нет доступа к этому разделу."
+          ],
+          "addPath": null,
+          "crop": "заголовок страницы",
+          "targetFont": "20px",
+          "targetColor": "rgb(15, 23, 42)"
+        },
+        "1440": {
+          "title": "Переработки",
+          "headers": [],
+          "noAccess": true,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [
+            "Нет доступа к этому разделу."
+          ],
+          "addPath": null,
+          "crop": "заголовок страницы",
+          "targetFont": "24px",
+          "targetColor": "rgb(15, 23, 42)"
+        }
+      },
+      "poster": {
+        "390": {
+          "title": "Переработки",
+          "headers": [
+            "Дата 1",
+            "Исходные продукты",
+            "Полученные продукты"
+          ],
+          "noAccess": false,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [
+            "Ничего не найдено"
+          ],
+          "addPath": "/manage/calculations/butcheries/form",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-processing-390.png"
+        },
+        "1440": {
+          "title": "Переработки",
+          "headers": [
+            "Дата 1",
+            "Исходные продукты",
+            "Полученные продукты"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [
+            "Ничего не найдено"
+          ],
+          "addPath": "/manage/calculations/butcheries/form",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-processing-1440.png"
+        }
+      }
+    },
+    "movement": {
+      "edu": {
+        "390": {
+          "title": "Отчёт по движению",
+          "headers": [],
+          "noAccess": false,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "заголовок страницы",
+          "targetFont": "20px",
+          "targetColor": "rgb(15, 23, 42)",
+          "screenshot": "edu-movement-390.png"
+        },
+        "1440": {
+          "title": "Отчёт по движению",
+          "headers": [
+            "Название ↑",
+            "Тип",
+            "Нач. остаток",
+            "Средняя себест. на начало",
+            "Нач. сумма",
+            "Поступления",
+            "Расход",
+            "Итог. остаток",
+            "Средняя себест. на конец",
+            "Итог. сумма"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "12px",
+          "targetColor": "rgb(100, 116, 139)",
+          "screenshot": "edu-movement-1440.png"
+        }
+      },
+      "poster": {
+        "390": {
+          "title": "Отчёт по движению",
+          "headers": [
+            "Название 1",
+            "Тип",
+            "Нач. остаток",
+            "Средняя себест. на начало",
+            "Нач. сумма",
+            "Поступления",
+            "Расход",
+            "Итог. остаток",
+            "Средняя себест. на конец",
+            "Итог. сумма"
+          ],
+          "noAccess": false,
+          "bodyWidth": 375,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-movement-390.png"
+        },
+        "1440": {
+          "title": "Отчёт по движению",
+          "headers": [
+            "Название 1",
+            "Тип",
+            "Нач. остаток",
+            "Средняя себест. на начало",
+            "Нач. сумма",
+            "Поступления",
+            "Расход",
+            "Итог. остаток",
+            "Средняя себест. на конец",
+            "Итог. сумма"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-movement-1440.png"
+        }
+      }
+    },
+    "suppliers": {
+      "edu": {
+        "390": {
+          "title": "Поставщики",
+          "headers": [
+            "Имя↑",
+            "Телефон",
+            "Адрес",
+            "Комментарий",
+            "Количество поставок",
+            "Сумма поставок",
+            "Задолженность",
+            "Действия"
+          ],
+          "noAccess": false,
+          "bodyWidth": 934,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "12px",
+          "targetColor": "rgb(100, 116, 139)",
+          "widthProbe": {
+            "before": 934,
+            "after": 390,
+            "main": {
+              "width": 390,
+              "scroll": 390
+            },
+            "wrapper": {
+              "width": 358,
+              "scroll": 1030
+            }
+          },
+          "screenshot": "edu-suppliers-390.png"
+        },
+        "1440": {
+          "title": "Поставщики",
+          "headers": [
+            "Имя↑",
+            "Телефон",
+            "Адрес",
+            "Комментарий",
+            "Количество поставок",
+            "Сумма поставок",
+            "Задолженность",
+            "Действия"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "12px",
+          "targetColor": "rgb(100, 116, 139)",
+          "screenshot": "edu-suppliers-1440.png"
+        }
+      },
+      "poster": {
+        "390": {
+          "title": "Поставщики",
+          "headers": [
+            "Имя 1",
+            "Телефон",
+            "Адрес",
+            "Комментарий",
+            "Количество поставок",
+            "Сумма поставок",
+            "Сумма задолженности"
+          ],
+          "noAccess": false,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/supplier_form",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-suppliers-390.png"
+        },
+        "1440": {
+          "title": "Поставщики",
+          "headers": [
+            "Имя 1",
+            "Телефон",
+            "Адрес",
+            "Комментарий",
+            "Количество поставок",
+            "Сумма поставок",
+            "Сумма задолженности"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/supplier_form",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-suppliers-1440.png"
+        }
+      }
+    },
+    "locations": {
+      "edu": {
+        "390": {
+          "title": "Склады",
+          "headers": [
+            "№",
+            "Название↑",
+            "Адрес",
+            "Сумма остатков",
+            "Действия"
+          ],
+          "noAccess": false,
+          "bodyWidth": 676,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "12px",
+          "targetColor": "rgb(100, 116, 139)",
+          "widthProbe": {
+            "before": 676,
+            "after": 390,
+            "main": {
+              "width": 390,
+              "scroll": 390
+            },
+            "wrapper": {
+              "width": 358,
+              "scroll": 740
+            }
+          },
+          "screenshot": "edu-locations-390.png"
+        },
+        "1440": {
+          "title": "Склады",
+          "headers": [
+            "№",
+            "Название↑",
+            "Адрес",
+            "Сумма остатков",
+            "Действия"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "12px",
+          "targetColor": "rgb(100, 116, 139)",
+          "screenshot": "edu-locations-1440.png"
+        }
+      },
+      "poster": {
+        "390": {
+          "title": "Склады",
+          "headers": [
+            "# 1",
+            "Название",
+            "Адрес",
+            "Сумма"
+          ],
+          "noAccess": false,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/storage_form",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-locations-390.png"
+        },
+        "1440": {
+          "title": "Склады",
+          "headers": [
+            "# 1",
+            "Название",
+            "Адрес",
+            "Сумма"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/storage_form",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-locations-1440.png"
+        }
+      }
+    },
+    "packages": {
+      "edu": {
+        "390": {
+          "title": "Фасовки",
+          "headers": [
+            "Название↑",
+            "Ед. измерения",
+            "Количество",
+            "Действия"
+          ],
+          "noAccess": false,
+          "bodyWidth": 462,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "12px",
+          "targetColor": "rgb(100, 116, 139)",
+          "widthProbe": {
+            "before": 462,
+            "after": 390,
+            "main": {
+              "width": 390,
+              "scroll": 390
+            },
+            "wrapper": {
+              "width": 358,
+              "scroll": 540
+            }
+          },
+          "screenshot": "edu-packages-390.png"
+        },
+        "1440": {
+          "title": "Фасовки",
+          "headers": [
+            "Название↑",
+            "Ед. измерения",
+            "Количество",
+            "Действия"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": null,
+          "crop": "строка заголовков",
+          "targetFont": "12px",
+          "targetColor": "rgb(100, 116, 139)",
+          "screenshot": "edu-packages-1440.png"
+        }
+      },
+      "poster": {
+        "390": {
+          "title": "Фасовки",
+          "headers": [
+            "Название 1",
+            "Ед. измерения",
+            "Количество"
+          ],
+          "noAccess": false,
+          "bodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/packing/add_packing",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-packages-390.png"
+        },
+        "1440": {
+          "title": "Фасовки",
+          "headers": [
+            "Название 1",
+            "Ед. измерения",
+            "Количество"
+          ],
+          "noAccess": false,
+          "bodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "empty": [],
+          "addPath": "/manage/calculations/packing/add_packing",
+          "crop": "строка заголовков",
+          "targetFont": "14px",
+          "targetColor": "rgba(33, 37, 41, 0.5)",
+          "screenshot": "poster-packages-1440.png"
+        }
+      }
+    }
+  }
+}

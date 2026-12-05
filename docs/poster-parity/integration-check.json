@@ -1,0 +1,951 @@
+{
+  "date": "2026-12-05",
+  "baseBranch": "dev",
+  "baseCommit": "c9dd8dfc601478a6835475043410ac808965ff45",
+  "combinedCommit": "57d68fef9d59e33160562cabe8efc43825a48889",
+  "pullRequests": [
+    {
+      "number": 56,
+      "head": "d837add7d23980739a7d28ec968dfcec3ffe7b70"
+    },
+    {
+      "number": 57,
+      "head": "ce79315b1e6db4c1dd622fbce2d5cabe4f8f893f"
+    },
+    {
+      "number": 58,
+      "head": "c28eb5af2d19336a27be1284295718fc37c1e8fc"
+    },
+    {
+      "number": 59,
+      "head": "520f62e541e6b5bbba54c0b79a5b643ffce83286"
+    },
+    {
+      "number": 61,
+      "head": "d904d561628544ac79b5247beefba5935f55c02e"
+    },
+    {
+      "number": 62,
+      "head": "e82fd330626d09fc4e1adad4348074932b4bed93"
+    },
+    {
+      "number": 63,
+      "head": "8b6a357b731ee10b8d9e9abfb74e77e2128a8e64"
+    },
+    {
+      "number": 64,
+      "head": "4119d6f757b62acef6c259686e7608e550c35161"
+    },
+    {
+      "number": 65,
+      "head": "ae14ee2c57cb4cd694ab8f0d460b57586eaa09b7"
+    },
+    {
+      "number": 66,
+      "head": "d74f55ae7265995c90741b1a9c60e7ff5bad4e26"
+    },
+    {
+      "number": 67,
+      "head": "0ea16fad5e3fc408682513d37e4bcd0cbffbacf1"
+    },
+    {
+      "number": 68,
+      "head": "d6e86a89bef934cec34c179e1cc0f2b1fb4cea49"
+    },
+    {
+      "number": 69,
+      "head": "fbb9972aad805dd67a24091e2d253c9c62663d51"
+    },
+    {
+      "number": 70,
+      "head": "00b27490610a0e956713c22a37e4189e43b4c9a1"
+    },
+    {
+      "number": 71,
+      "head": "eed8f4e9c2b6b79c84877e2c42ff08ab4d77552e"
+    },
+    {
+      "number": 72,
+      "head": "304ea0806113109ba16a921a4be6232260cefbaf"
+    },
+    {
+      "number": 73,
+      "head": "9827c89d1f2e6f9d7519b338f65773d7cf2de7f9"
+    },
+    {
+      "number": 74,
+      "head": "5e5a98583036c36cae86dcc016cf876a32d5eb08"
+    },
+    {
+      "number": 75,
+      "head": "5aaf0ca870915bd7d90c3c2ce3c5836a2f28e6c0"
+    },
+    {
+      "number": 76,
+      "head": "3d0bc44535a9a4c40329e7419f35886b02f51a8b"
+    },
+    {
+      "number": 77,
+      "head": "301b12d205d36daba74031ee6ecbbd3c012bef32"
+    },
+    {
+      "number": 78,
+      "head": "11576f98b491c68737daf575b9b817bd78cdcd1e"
+    },
+    {
+      "number": 79,
+      "head": "2f86083f58a9838ce8aba4c46a3dd5872803dd46"
+    },
+    {
+      "number": 80,
+      "head": "fa1fcbbc684b6adfb81a079786becfd46a4be122"
+    },
+    {
+      "number": 81,
+      "head": "4583f8e737299017294bd3d2f7f4f92d7d8049f2"
+    },
+    {
+      "number": 82,
+      "head": "917c629e15ca291328686043454a79b60856b91d"
+    },
+    {
+      "number": 83,
+      "head": "060aba1b45ba019068dc4c62ce37a59f03dabe03"
+    },
+    {
+      "number": 84,
+      "head": "5773141a4e94e007ea18067a549c12a45d583b88"
+    },
+    {
+      "number": 85,
+      "head": "819fadee92eb6e68b542454014ebbe449cbe0b0c"
+    },
+    {
+      "number": 86,
+      "head": "78805ebd0d0e529a8d7b88d0d48b9dfbe30fb95f"
+    },
+    {
+      "number": 87,
+      "head": "0296a2219b6eb7a405ee8d5f5c95f43f5e929de6"
+    },
+    {
+      "number": 88,
+      "head": "fdc123bbe574de7e668c249d3253c7f12e47d24c"
+    }
+  ],
+  "excludedPullRequest": {
+    "number": 60,
+    "reason": "Отчёт по сравнению, оформленный отдельным PR."
+  },
+  "mergeVerification": "Каждая из 32 голов на GitHub входит в локальный объединённый коммит. Все текущие ветки объединились автоматически. Объединённый коммит остался локальным.",
+  "fullTestCommit": "ab6aef80fc21f6c9381f8ee0edb9818d8dae4902",
+  "backend": {
+    "command": "node --test --test-concurrency=3 tests/*.test.cjs",
+    "tests": 423,
+    "passed": 423,
+    "failed": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "durationSeconds": 168.934,
+    "postgresqlVersion": "18.7",
+    "appliedMigrations": 140,
+    "fixtureFiles": [
+      "backend/tests/fixtures/warehouse-legacy.sql",
+      "backend/tests/fixtures/warehouse-active-legacy.sql"
+    ],
+    "api": "Локальный экземпляр Nest использовал ту же PostgreSQL, что и тесты.",
+    "conditionalCasesPassed": [
+      "migration: legacy open direct orders preserve allocation, station stock and safe cancellation",
+      "HTTP: warehouse action permissions and cost visibility are enforced by the running API",
+      "HTTP: directory exports honor stored numbers, visible columns, tenant and read-only cost rights",
+      "PostgreSQL: migration fixture preserves legacy quantities and recipe identity"
+    ]
+  },
+  "frontend": {
+    "command": "node --test tests/*.test.cjs",
+    "tests": 134,
+    "passed": 134,
+    "failed": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "durationSeconds": 7.521
+  },
+  "categoryControlFollowup": {
+    "before": {
+      "86": "bc25c1959c7ace294ff2636fc62582a738f4afd7",
+      "88": "0c99b071d84c85b5a26981025ac2320089c52855"
+    },
+    "after": {
+      "86": "78805ebd0d0e529a8d7b88d0d48b9dfbe30fb95f",
+      "88": "fdc123bbe574de7e668c249d3253c7f12e47d24c"
+    },
+    "changedFiles": [
+      "frontend/src/features/admin/pages/menu-category-directory.css"
+    ],
+    "chromium": {
+      "viewports": [
+        "1440×900",
+        "390×844"
+      ],
+      "saveButton": {
+        "widthPx": 129,
+        "heightPx": 36,
+        "borderRadiusPx": 8,
+        "fontSizePx": 14
+      },
+      "verification": [
+        "https://github.com/EldarMister/edu/pull/86#issuecomment-7425292747",
+        "https://github.com/EldarMister/edu/pull/88#issuecomment-7425292773"
+      ]
+    }
+  },
+  "shutdown": "После завершения тестов локальный сервер Nest остановлен. PostgreSQL штатно остановлен после проверки остальных клиентских соединений.",
+  "typeChecks": {
+    "commit": "57d68fef9d59e33160562cabe8efc43825a48889",
+    "command": "npx tsc --noEmit",
+    "backend": "passed",
+    "frontend": "passed"
+  },
+  "accountingFollowup": {
+    "combinedCommit": "0da5a321766477e98b664f5efd297764efa4c9b7",
+    "openThematicPRs": 34,
+    "updatedPullRequests": [
+      {
+        "number": 57,
+        "head": "a2cd6322d88f85edd0eb22f060976c0ecb70dd9d"
+      },
+      {
+        "number": 80,
+        "head": "66c3f3382870042e5ef13a4a4abc90dffd7ace83"
+      },
+      {
+        "number": 89,
+        "head": "f7e7d3b625f8f06d4597d77c6367e01c7b060fcb"
+      },
+      {
+        "number": 90,
+        "head": "841081938e43402782e904b368b2b9bd1d7a2aad"
+      }
+    ],
+    "backend": {
+      "passed": 27,
+      "failed": 0,
+      "skipped": 0,
+      "testFiles": [
+        "backend/tests/warehouse-food-cost-postgres.test.cjs",
+        "backend/tests/warehouse-sales-cost.test.cjs",
+        "backend/tests/finance-transaction-edit-postgres.test.cjs",
+        "backend/tests/stock-input-vat-postgres.test.cjs",
+        "backend/tests/recipe-price-after-depletion-postgres.test.cjs",
+        "backend/tests/warehouse-recipe-calculation-postgres.test.cjs",
+        "backend/tests/order-refunds.test.cjs",
+        "backend/tests/menu-taxes.test.cjs"
+      ]
+    },
+    "frontend": {
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "testFiles": [
+        "frontend/tests/food-cost-model.test.cjs"
+      ]
+    },
+    "typeChecks": {
+      "backend": "passed",
+      "frontend": "passed"
+    }
+  },
+  "logicAndInterfaceReview": {
+    "combinedCommit": "cd9888bc1d97245d057de1c26dd28963ccd4ca50",
+    "baseCommit": "c9dd8dfc601478a6835475043410ac808965ff45",
+    "pullRequests": [
+      {
+        "headRefOid": "d837add7d23980739a7d28ec968dfcec3ffe7b70",
+        "number": 56
+      },
+      {
+        "headRefOid": "33bd264ca11f7c330a77922c8857f05ab94ec2c3",
+        "number": 57
+      },
+      {
+        "headRefOid": "c28eb5af2d19336a27be1284295718fc37c1e8fc",
+        "number": 58
+      },
+      {
+        "headRefOid": "520f62e541e6b5bbba54c0b79a5b643ffce83286",
+        "number": 59
+      },
+      {
+        "headRefOid": "d904d561628544ac79b5247beefba5935f55c02e",
+        "number": 61
+      },
+      {
+        "headRefOid": "e82fd330626d09fc4e1adad4348074932b4bed93",
+        "number": 62
+      },
+      {
+        "headRefOid": "8b6a357b731ee10b8d9e9abfb74e77e2128a8e64",
+        "number": 63
+      },
+      {
+        "headRefOid": "4119d6f757b62acef6c259686e7608e550c35161",
+        "number": 64
+      },
+      {
+        "headRefOid": "ae14ee2c57cb4cd694ab8f0d460b57586eaa09b7",
+        "number": 65
+      },
+      {
+        "headRefOid": "d74f55ae7265995c90741b1a9c60e7ff5bad4e26",
+        "number": 66
+      },
+      {
+        "headRefOid": "0ea16fad5e3fc408682513d37e4bcd0cbffbacf1",
+        "number": 67
+      },
+      {
+        "headRefOid": "d6e86a89bef934cec34c179e1cc0f2b1fb4cea49",
+        "number": 68
+      },
+      {
+        "headRefOid": "fbb9972aad805dd67a24091e2d253c9c62663d51",
+        "number": 69
+      },
+      {
+        "headRefOid": "00b27490610a0e956713c22a37e4189e43b4c9a1",
+        "number": 70
+      },
+      {
+        "headRefOid": "eed8f4e9c2b6b79c84877e2c42ff08ab4d77552e",
+        "number": 71
+      },
+      {
+        "headRefOid": "304ea0806113109ba16a921a4be6232260cefbaf",
+        "number": 72
+      },
+      {
+        "headRefOid": "9827c89d1f2e6f9d7519b338f65773d7cf2de7f9",
+        "number": 73
+      },
+      {
+        "headRefOid": "5e5a98583036c36cae86dcc016cf876a32d5eb08",
+        "number": 74
+      },
+      {
+        "headRefOid": "5aaf0ca870915bd7d90c3c2ce3c5836a2f28e6c0",
+        "number": 75
+      },
+      {
+        "headRefOid": "3d0bc44535a9a4c40329e7419f35886b02f51a8b",
+        "number": 76
+      },
+      {
+        "headRefOid": "c6a20030378b24d8025724f5df9f8800ab111ea2",
+        "number": 77
+      },
+      {
+        "headRefOid": "11576f98b491c68737daf575b9b817bd78cdcd1e",
+        "number": 78
+      },
+      {
+        "headRefOid": "2f86083f58a9838ce8aba4c46a3dd5872803dd46",
+        "number": 79
+      },
+      {
+        "headRefOid": "66c3f3382870042e5ef13a4a4abc90dffd7ace83",
+        "number": 80
+      },
+      {
+        "headRefOid": "4583f8e737299017294bd3d2f7f4f92d7d8049f2",
+        "number": 81
+      },
+      {
+        "headRefOid": "917c629e15ca291328686043454a79b60856b91d",
+        "number": 82
+      },
+      {
+        "headRefOid": "060aba1b45ba019068dc4c62ce37a59f03dabe03",
+        "number": 83
+      },
+      {
+        "headRefOid": "5773141a4e94e007ea18067a549c12a45d583b88",
+        "number": 84
+      },
+      {
+        "headRefOid": "819fadee92eb6e68b542454014ebbe449cbe0b0c",
+        "number": 85
+      },
+      {
+        "headRefOid": "78805ebd0d0e529a8d7b88d0d48b9dfbe30fb95f",
+        "number": 86
+      },
+      {
+        "headRefOid": "0296a2219b6eb7a405ee8d5f5c95f43f5e929de6",
+        "number": 87
+      },
+      {
+        "headRefOid": "fdc123bbe574de7e668c249d3253c7f12e47d24c",
+        "number": 88
+      },
+      {
+        "headRefOid": "983f43af1789b925cd1d8d9ddeae80609d96dd5a",
+        "number": 89
+      },
+      {
+        "headRefOid": "841081938e43402782e904b368b2b9bd1d7a2aad",
+        "number": 90
+      },
+      {
+        "headRefOid": "231960187fee5ce3c6263522ac8e8d78d87af9f4",
+        "number": 91
+      },
+      {
+        "headRefOid": "9501ee6a274f01c80fbac11a46f78931aa3a6587",
+        "number": 92
+      },
+      {
+        "headRefOid": "36731f00de90a67b99928f175e22229aeaa6dfe1",
+        "number": 93
+      }
+    ],
+    "backend": {
+      "tests": 435,
+      "passed": 435,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "durationSeconds": 188.2892683
+    },
+    "frontend": {
+      "tests": 141,
+      "passed": 141,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "durationSeconds": 6.0623378
+    },
+    "typeChecks": {
+      "backend": "passed",
+      "frontend": "passed"
+    },
+    "pwa": {
+      "build": "passed",
+      "precacheEntries": 24,
+      "viewports": [
+        [
+          1440,
+          900
+        ],
+        [
+          390,
+          844
+        ]
+      ],
+      "dataSource": "Тестовое кафе на изолированной PostgreSQL. Авторизация через локальный API.",
+      "checks": [
+        "Проверка маржи 163,60 в P&L и контроле фудкоста",
+        "Налог 16,40 в общем итоге при неизвестной разбивке по блюдам",
+        "Расход 0,001 кг и цена закупки 0,00125 сом/мл",
+        "История цены, поиск и сброс, загруженные CSV и отфильтрованный XLSX"
+      ]
+    },
+    "railwayCommit": "c9dd8df"
+  },
+  "roundTripReview": {
+    "date": "2026-12-05",
+    "baseline": "cd9888bc1d97245d057de1c26dd28963ccd4ca50",
+    "combinedCommit": "f6e5daf737d67972cde49e9cd0169f234c40e2ca",
+    "pullRequests": [
+      {
+        "number": 56,
+        "head": "d837add7d23980739a7d28ec968dfcec3ffe7b70"
+      },
+      {
+        "number": 57,
+        "head": "33bd264ca11f7c330a77922c8857f05ab94ec2c3"
+      },
+      {
+        "number": 58,
+        "head": "c28eb5af2d19336a27be1284295718fc37c1e8fc"
+      },
+      {
+        "number": 59,
+        "head": "520f62e541e6b5bbba54c0b79a5b643ffce83286"
+      },
+      {
+        "number": 61,
+        "head": "685728414a5f4df148b33f934b34b16218a4c74d"
+      },
+      {
+        "number": 62,
+        "head": "e82fd330626d09fc4e1adad4348074932b4bed93"
+      },
+      {
+        "number": 63,
+        "head": "8b6a357b731ee10b8d9e9abfb74e77e2128a8e64"
+      },
+      {
+        "number": 64,
+        "head": "4119d6f757b62acef6c259686e7608e550c35161"
+      },
+      {
+        "number": 65,
+        "head": "ae14ee2c57cb4cd694ab8f0d460b57586eaa09b7"
+      },
+      {
+        "number": 66,
+        "head": "d74f55ae7265995c90741b1a9c60e7ff5bad4e26"
+      },
+      {
+        "number": 67,
+        "head": "0ea16fad5e3fc408682513d37e4bcd0cbffbacf1"
+      },
+      {
+        "number": 68,
+        "head": "d6e86a89bef934cec34c179e1cc0f2b1fb4cea49"
+      },
+      {
+        "number": 69,
+        "head": "fbb9972aad805dd67a24091e2d253c9c62663d51"
+      },
+      {
+        "number": 70,
+        "head": "00b27490610a0e956713c22a37e4189e43b4c9a1"
+      },
+      {
+        "number": 71,
+        "head": "086329f332def77c04b54b8566827abd6f8bd315"
+      },
+      {
+        "number": 72,
+        "head": "304ea0806113109ba16a921a4be6232260cefbaf"
+      },
+      {
+        "number": 73,
+        "head": "9827c89d1f2e6f9d7519b338f65773d7cf2de7f9"
+      },
+      {
+        "number": 74,
+        "head": "5e5a98583036c36cae86dcc016cf876a32d5eb08"
+      },
+      {
+        "number": 75,
+        "head": "5aaf0ca870915bd7d90c3c2ce3c5836a2f28e6c0"
+      },
+      {
+        "number": 76,
+        "head": "3d0bc44535a9a4c40329e7419f35886b02f51a8b"
+      },
+      {
+        "number": 77,
+        "head": "c6a20030378b24d8025724f5df9f8800ab111ea2"
+      },
+      {
+        "number": 78,
+        "head": "11576f98b491c68737daf575b9b817bd78cdcd1e"
+      },
+      {
+        "number": 79,
+        "head": "2f86083f58a9838ce8aba4c46a3dd5872803dd46"
+      },
+      {
+        "number": 80,
+        "head": "1927d9d770ca4cb6c79d88313a414c11e6838b56"
+      },
+      {
+        "number": 81,
+        "head": "4583f8e737299017294bd3d2f7f4f92d7d8049f2"
+      },
+      {
+        "number": 82,
+        "head": "ece4e75cfa8185a453961100ef909154ba99299f"
+      },
+      {
+        "number": 83,
+        "head": "060aba1b45ba019068dc4c62ce37a59f03dabe03"
+      },
+      {
+        "number": 84,
+        "head": "5773141a4e94e007ea18067a549c12a45d583b88"
+      },
+      {
+        "number": 85,
+        "head": "819fadee92eb6e68b542454014ebbe449cbe0b0c"
+      },
+      {
+        "number": 86,
+        "head": "78805ebd0d0e529a8d7b88d0d48b9dfbe30fb95f"
+      },
+      {
+        "number": 87,
+        "head": "0296a2219b6eb7a405ee8d5f5c95f43f5e929de6"
+      },
+      {
+        "number": 88,
+        "head": "fdc123bbe574de7e668c249d3253c7f12e47d24c"
+      },
+      {
+        "number": 89,
+        "head": "983f43af1789b925cd1d8d9ddeae80609d96dd5a"
+      },
+      {
+        "number": 90,
+        "head": "841081938e43402782e904b368b2b9bd1d7a2aad"
+      },
+      {
+        "number": 91,
+        "head": "231960187fee5ce3c6263522ac8e8d78d87af9f4"
+      },
+      {
+        "number": 92,
+        "head": "9501ee6a274f01c80fbac11a46f78931aa3a6587"
+      },
+      {
+        "number": 93,
+        "head": "36731f00de90a67b99928f175e22229aeaa6dfe1"
+      }
+    ],
+    "backend": {
+      "tests": 435,
+      "pass": 435,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0,
+      "testedCommit": "eabdde3353d5d95b70195636bd25721f502c12c9",
+      "sameBackendTreeAtCombinedCommit": true
+    },
+    "frontend": {
+      "tests": 143,
+      "pass": 143,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "typeChecks": {
+      "backend": "passed",
+      "frontend": "passed"
+    },
+    "pwa": {
+      "build": "passed",
+      "viewports": [
+        [
+          1440,
+          900
+        ],
+        [
+          390,
+          844
+        ]
+      ],
+      "dataSource": "Локальные API EDU и PostgreSQL. Проверка печатного документа в браузере.",
+      "checks": [
+        "Полный календарный месяц, возврат из выбора периода, расчёт сотрудника, високосный февраль и даты через границу года",
+        "Две записи техкарты с потерями 20% и 10%, подтверждённая часть стоимости 30 и 37,50, имя сырья без цены",
+        "Итоги остатков 100 и 120 и реальный экспорт 52 строк со второй страницы",
+        "Экран оплаты и документ для печати, сумма 190, скидка 28, наличные 162, НДС 12",
+        "Штатный вход, настройки, заказ и одна оплата наличными через API на 390×844, документ без уменьшения 80-миллиметровой ленты"
+      ],
+      "mobileReceipt": {
+        "width": 390,
+        "height": 844,
+        "root": 390,
+        "cardWidth": 356,
+        "printLayoutWidth": 380,
+        "printBodyCssPixels": 302.36,
+        "thermalWidthMm": 80,
+        "physicalPrint": false
+      }
+    },
+    "accounting": [
+      "Оплата поставки 150 и исправление цены после перемещения, окончательный долг 450, учётная стоимость на двух складах 343,75 + 156,25",
+      "Межсчётный перевод, перенос через полночь и сторно, счета в сумме 581,00, прибыль 0"
+    ],
+    "railwayCommit": "c9dd8df"
+  },
+  "detailedDocumentReview": {
+    "date": "2026-12-05",
+    "baseline": "f6e5daf737d67972cde49e9cd0169f234c40e2ca",
+    "combinedCommit": "7f4e293031e89c7b953130b31df645ee8ee6be55",
+    "combinedBranch": "codex/verified-owner-accounting",
+    "includedPullRequests": [
+      {
+        "number": 56,
+        "head": "d837add7d23980739a7d28ec968dfcec3ffe7b70"
+      },
+      {
+        "number": 57,
+        "head": "33bd264ca11f7c330a77922c8857f05ab94ec2c3"
+      },
+      {
+        "number": 58,
+        "head": "c28eb5af2d19336a27be1284295718fc37c1e8fc"
+      },
+      {
+        "number": 59,
+        "head": "520f62e541e6b5bbba54c0b79a5b643ffce83286"
+      },
+      {
+        "number": 61,
+        "head": "11c3a206bd8acfe08985caa9c0e31eecb0c64b15"
+      },
+      {
+        "number": 62,
+        "head": "e82fd330626d09fc4e1adad4348074932b4bed93"
+      },
+      {
+        "number": 63,
+        "head": "8b6a357b731ee10b8d9e9abfb74e77e2128a8e64"
+      },
+      {
+        "number": 64,
+        "head": "4119d6f757b62acef6c259686e7608e550c35161"
+      },
+      {
+        "number": 65,
+        "head": "ae14ee2c57cb4cd694ab8f0d460b57586eaa09b7"
+      },
+      {
+        "number": 66,
+        "head": "d74f55ae7265995c90741b1a9c60e7ff5bad4e26"
+      },
+      {
+        "number": 67,
+        "head": "4ba60db1168328c08a7881639a8fa57a8e37a547"
+      },
+      {
+        "number": 68,
+        "head": "d6e86a89bef934cec34c179e1cc0f2b1fb4cea49"
+      },
+      {
+        "number": 69,
+        "head": "fbb9972aad805dd67a24091e2d253c9c62663d51"
+      },
+      {
+        "number": 70,
+        "head": "00b27490610a0e956713c22a37e4189e43b4c9a1"
+      },
+      {
+        "number": 71,
+        "head": "086329f332def77c04b54b8566827abd6f8bd315"
+      },
+      {
+        "number": 72,
+        "head": "304ea0806113109ba16a921a4be6232260cefbaf"
+      },
+      {
+        "number": 73,
+        "head": "9827c89d1f2e6f9d7519b338f65773d7cf2de7f9"
+      },
+      {
+        "number": 74,
+        "head": "5e5a98583036c36cae86dcc016cf876a32d5eb08"
+      },
+      {
+        "number": 75,
+        "head": "5aaf0ca870915bd7d90c3c2ce3c5836a2f28e6c0"
+      },
+      {
+        "number": 76,
+        "head": "3557ee76398770d4ed798337f1b287bf02612b9c"
+      },
+      {
+        "number": 77,
+        "head": "ffa18144278050c96f8bae47861cdb0bb5cca432"
+      },
+      {
+        "number": 78,
+        "head": "11576f98b491c68737daf575b9b817bd78cdcd1e"
+      },
+      {
+        "number": 79,
+        "head": "2f86083f58a9838ce8aba4c46a3dd5872803dd46"
+      },
+      {
+        "number": 80,
+        "head": "1927d9d770ca4cb6c79d88313a414c11e6838b56"
+      },
+      {
+        "number": 81,
+        "head": "4583f8e737299017294bd3d2f7f4f92d7d8049f2"
+      },
+      {
+        "number": 82,
+        "head": "528d058397f892efea32972b35c5132301d1a449"
+      },
+      {
+        "number": 83,
+        "head": "060aba1b45ba019068dc4c62ce37a59f03dabe03"
+      },
+      {
+        "number": 84,
+        "head": "5773141a4e94e007ea18067a549c12a45d583b88"
+      },
+      {
+        "number": 85,
+        "head": "819fadee92eb6e68b542454014ebbe449cbe0b0c"
+      },
+      {
+        "number": 86,
+        "head": "78805ebd0d0e529a8d7b88d0d48b9dfbe30fb95f"
+      },
+      {
+        "number": 87,
+        "head": "0296a2219b6eb7a405ee8d5f5c95f43f5e929de6"
+      },
+      {
+        "number": 88,
+        "head": "fdc123bbe574de7e668c249d3253c7f12e47d24c"
+      },
+      {
+        "number": 89,
+        "head": "6e35cea6ce33887ae93560e2d4ed85a0d2ba938d"
+      },
+      {
+        "number": 90,
+        "head": "f0dbd07bbd982a3129bb67147b60f01cba78390c"
+      },
+      {
+        "number": 91,
+        "head": "231960187fee5ce3c6263522ac8e8d78d87af9f4"
+      },
+      {
+        "number": 92,
+        "head": "9501ee6a274f01c80fbac11a46f78931aa3a6587"
+      },
+      {
+        "number": 93,
+        "head": "c6113f95f53870a3189de6c988ec721a80da9fe7"
+      },
+      {
+        "number": 94,
+        "head": "12d516f68c4d9c1248b9475de2c0194e953c415b"
+      }
+    ],
+    "typeChecks": {
+      "backend": "passed",
+      "frontend": "passed"
+    },
+    "backend": {
+      "tests": 440,
+      "pass": 440,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "frontend": {
+      "tests": 147,
+      "pass": 147,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "pwa": {
+      "build": "passed",
+      "viewports": [
+        [
+          390,
+          844
+        ],
+        [
+          1440,
+          900
+        ]
+      ],
+      "checks": [
+        "Показатели техкарты при продаже ниже себестоимости с документированным входным НДС",
+        "Расчёт комиссии и сохранение прежнего начисления при возвратах",
+        "Выгрузка архива чеков и P&L, раздельные товары и доставка",
+        "Документ и журнал инвентаризаций с дробной стоимостью"
+      ]
+    },
+    "posterAsman": {
+      "recipe": {
+        "grams": 250,
+        "netCost": 25,
+        "price": 12.75,
+        "markupPercent": -49,
+        "eduMargin": -12.25,
+        "eduInvoice": {
+          "kilograms": 1,
+          "net": 100,
+          "inputVat": 20,
+          "gross": 120
+        },
+        "posterSavedPriceAfterCheck": 100,
+        "posterSavedMarkupPercentAfterCheck": 300
+      },
+      "salary": {
+        "monthlyRate": 3100,
+        "calculated": 100
+      },
+      "inventory": {
+        "status": "Проведенная",
+        "difference": 0
+      }
+    },
+    "eduDocumentChecks": {
+      "concentrate": {
+        "threePortions": 270,
+        "revisedRecipe": 540,
+        "returnedHistoricalPackages": 0.027
+      },
+      "partiallyValuedStock": {
+        "confirmedRecipeSubtotal": 5,
+        "previouslyShown": 10
+      },
+      "inventory": {
+        "exactRowDifferences": [
+          -0.005,
+          -0.005,
+          -0.005
+        ],
+        "postedTotal": -0.02,
+        "cancelledFilter": 0
+      },
+      "oldReceiptPayroll": {
+        "productSalesRemaining": 150,
+        "serviceRemaining": 15,
+        "personal": 20,
+        "shift": 7.5,
+        "payroll": 27.5,
+        "fullRefundEstimate": 0,
+        "existingAccrual": 42.5,
+        "alreadyPaid": 10,
+        "remainingPayableAfterRefund": 32.5
+      },
+      "delivery": {
+        "grossProducts": 128.96,
+        "discount": 12.9,
+        "rounding": -0.06,
+        "netProducts": 116,
+        "delivery": 23.45,
+        "totalAfterEachReturn": [
+          100.78,
+          23.45,
+          0
+        ],
+        "firstReturn": {
+          "products": 77.33,
+          "delivery": 23.45,
+          "vat": 8.29
+        }
+      }
+    },
+    "scope": "Совместная сборка на локальных HTTP API и PostgreSQL. Парные данные и отдельные проверки asman указаны в отчёте.",
+    "railwayCommit": "c9dd8df",
+    "newFindings": {
+      "P1": 9,
+      "P2": 1,
+      "P3": 0
+    },
+    "allFindings": {
+      "P1": 29,
+      "P2": 36,
+      "P3": 8
+    }
+  }
+}

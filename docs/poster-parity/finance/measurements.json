@@ -1,0 +1,1914 @@
+[
+  {
+    "screen": "account-form",
+    "system": "edu",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 185.6,
+        "height": 28,
+        "font": "20px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 366.4,
+        "height": 40,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 366.4,
+        "height": 40,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "account-form",
+    "system": "edu",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 222.7,
+        "height": 32,
+        "font": "24px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 470,
+        "height": 36,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 470,
+        "height": 36,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "account-form",
+    "system": "poster",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 217,
+        "height": 26.4,
+        "font": "24px",
+        "weight": "700",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 333.5,
+        "height": 37,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      }
+    ],
+    "currencyOptionCount": 132
+  },
+  {
+    "screen": "account-form",
+    "system": "poster",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 217,
+        "height": 26.4,
+        "font": "24px",
+        "weight": "700",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 470,
+        "height": 37,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      }
+    ],
+    "currencyOptionCount": 132
+  },
+  {
+    "screen": "accounts",
+    "system": "edu",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 59.6,
+        "height": 28,
+        "font": "20px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 297,
+        "height": 41.2,
+        "font": "12px",
+        "weight": "500",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 200,
+        "height": 40,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 104.1,
+        "height": 36,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(0, 91, 255)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "accounts",
+    "system": "edu",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 71.6,
+        "height": 32,
+        "font": "24px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 536.4,
+        "height": 41.2,
+        "font": "12px",
+        "weight": "500",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 200,
+        "height": 36,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 104.1,
+        "height": 36,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(0, 91, 255)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "accounts",
+    "system": "poster",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 51.8,
+        "height": 22,
+        "font": "18px",
+        "weight": "500",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 363.1,
+        "height": 43.9,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 164,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 96.6,
+        "height": 39,
+        "font": "13px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "accounts",
+    "system": "poster",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 51.8,
+        "height": 22,
+        "font": "18px",
+        "weight": "500",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 606.7,
+        "height": 43.9,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 164,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 96.6,
+        "height": 39,
+        "font": "13px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "cash-shifts",
+    "system": "edu",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 172.3,
+        "height": 28,
+        "font": "20px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 41,
+        "height": 48,
+        "font": "14px",
+        "weight": "600",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "cash-shifts",
+    "system": "edu",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 206.8,
+        "height": 32,
+        "font": "24px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 67.8,
+        "height": 48,
+        "font": "14px",
+        "weight": "600",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "cash-shifts",
+    "system": "poster",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 204.4,
+        "height": 26.4,
+        "font": "24px",
+        "weight": "700",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 54.4,
+        "height": 33.5,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "cash-shifts",
+    "system": "poster",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 204.4,
+        "height": 26.4,
+        "font": "24px",
+        "weight": "700",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 87.5,
+        "height": 33.5,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "cashflow",
+    "system": "edu",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 167.7,
+        "height": 28,
+        "font": "20px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 152,
+        "height": 42,
+        "font": "13px",
+        "weight": "400",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 275.4,
+        "height": 40,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "cashflow",
+    "system": "edu",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 201.3,
+        "height": 32,
+        "font": "24px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 429,
+        "height": 42,
+        "font": "13px",
+        "weight": "400",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 275.4,
+        "height": 36,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "cashflow",
+    "system": "poster",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "column",
+        "element": "DIV",
+        "width": 350,
+        "height": 40,
+        "font": "14px",
+        "weight": "600",
+        "color": "rgb(173, 181, 189)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 64.9,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(67, 141, 226)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "cashflow",
+    "system": "poster",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "column",
+        "element": "DIV",
+        "width": 350,
+        "height": 40,
+        "font": "14px",
+        "weight": "600",
+        "color": "rgb(173, 181, 189)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 64.9,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(67, 141, 226)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "categories",
+    "system": "edu",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 104.5,
+        "height": 28,
+        "font": "20px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 244.2,
+        "height": 360.4,
+        "font": "12px",
+        "weight": "500",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 200,
+        "height": 40,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 177.3,
+        "height": 40,
+        "font": "14px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(0, 91, 255)",
+        "radius": "12px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "categories",
+    "system": "edu",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 125.4,
+        "height": 32,
+        "font": "24px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 441,
+        "height": 74.8,
+        "font": "12px",
+        "weight": "500",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 200,
+        "height": 36,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 177.3,
+        "height": 40,
+        "font": "14px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(0, 91, 255)",
+        "radius": "12px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "categories",
+    "system": "poster",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 251.6,
+        "height": 50.7,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 217,
+        "height": 31,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "5px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 103.4,
+        "height": 34,
+        "font": "14px",
+        "weight": "700",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "5px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "categories",
+    "system": "poster",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 427.8,
+        "height": 33.5,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 217,
+        "height": 31,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "5px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 103.4,
+        "height": 34,
+        "font": "14px",
+        "weight": "700",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "5px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "order-settings",
+    "system": "edu",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 73,
+        "height": 28,
+        "font": "20px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 89.9,
+        "height": 58,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 18,
+        "height": 18,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 120,
+        "height": 36,
+        "font": "14px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(0, 91, 255)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "order-settings",
+    "system": "edu",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 87.6,
+        "height": 32,
+        "font": "24px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 583,
+        "height": 41.2,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 18,
+        "height": 18,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 120,
+        "height": 36,
+        "font": "14px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(0, 91, 255)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "order-settings",
+    "system": "poster",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 62.7,
+        "height": 22,
+        "font": "18px",
+        "weight": "500",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 327.1,
+        "height": 43.9,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 164,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 96.6,
+        "height": 39,
+        "font": "13px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "order-settings",
+    "system": "poster",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 62.7,
+        "height": 22,
+        "font": "18px",
+        "weight": "500",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 546.5,
+        "height": 43.9,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 164,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 96.6,
+        "height": 39,
+        "font": "13px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "payroll",
+    "system": "edu",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 93.4,
+        "height": 28,
+        "font": "20px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 160,
+        "height": 41.2,
+        "font": "12px",
+        "weight": "500",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 180,
+        "height": 40,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "payroll",
+    "system": "edu",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 112,
+        "height": 32,
+        "font": "24px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 189.9,
+        "height": 41.2,
+        "font": "12px",
+        "weight": "500",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 180,
+        "height": 36,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "payroll",
+    "system": "poster",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 82.2,
+        "height": 22,
+        "font": "18px",
+        "weight": "500",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 352.8,
+        "height": 43.9,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 164,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "payroll",
+    "system": "poster",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 82.2,
+        "height": 22,
+        "font": "18px",
+        "weight": "500",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 567.4,
+        "height": 43.9,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 164,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "pnl",
+    "system": "edu",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 207.8,
+        "height": 58,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "pnl",
+    "system": "edu",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 700.5,
+        "height": 41.2,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "pnl",
+    "system": "poster",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "pnl",
+    "system": "poster",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "receipt",
+    "system": "edu",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 390.4,
+        "height": 38.8,
+        "font": "18px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 16,
+        "height": 16,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 120,
+        "height": 36,
+        "font": "14px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(0, 91, 255)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "receipt",
+    "system": "edu",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 1221.6,
+        "height": 38.8,
+        "font": "18px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 16,
+        "height": 16,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 120,
+        "height": 36,
+        "font": "14px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(0, 91, 255)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "receipt",
+    "system": "poster",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 13,
+        "height": 13,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(0, 0, 0)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 129.3,
+        "height": 46,
+        "font": "16px",
+        "weight": "700",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "5px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "receipt",
+    "system": "poster",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 13,
+        "height": 13,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(0, 0, 0)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 129.3,
+        "height": 46,
+        "font": "16px",
+        "weight": "700",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "5px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "taxes",
+    "system": "edu",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 71.9,
+        "height": 28,
+        "font": "20px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 91.6,
+        "height": 48,
+        "font": "14px",
+        "weight": "600",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 200,
+        "height": 36,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 99.8,
+        "height": 40,
+        "font": "14px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(0, 91, 255)",
+        "radius": "12px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "taxes",
+    "system": "edu",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 86.2,
+        "height": 32,
+        "font": "24px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 298,
+        "height": 48,
+        "font": "14px",
+        "weight": "600",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 200,
+        "height": 36,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 99.8,
+        "height": 40,
+        "font": "14px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(0, 91, 255)",
+        "radius": "12px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "taxes",
+    "system": "poster",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 62.9,
+        "height": 22,
+        "font": "18px",
+        "weight": "500",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 301.1,
+        "height": 43.9,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 164,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 96.6,
+        "height": 39,
+        "font": "13px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "taxes",
+    "system": "poster",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 62.9,
+        "height": 22,
+        "font": "18px",
+        "weight": "500",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 484.3,
+        "height": 43.9,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 164,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 96.6,
+        "height": 39,
+        "font": "13px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "transactions",
+    "system": "edu",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 118.8,
+        "height": 28,
+        "font": "20px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 132,
+        "height": 41.2,
+        "font": "12px",
+        "weight": "500",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 366.4,
+        "height": 40,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 187.3,
+        "height": 40,
+        "font": "14px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(0, 91, 255)",
+        "radius": "12px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "transactions",
+    "system": "edu",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H1",
+        "width": 142.5,
+        "height": 32,
+        "font": "24px",
+        "weight": "600",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 178.9,
+        "height": 41.2,
+        "font": "12px",
+        "weight": "500",
+        "color": "rgb(100, 116, 139)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 200,
+        "height": 36,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(15, 23, 42)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "8px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 187.3,
+        "height": 40,
+        "font": "14px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(0, 91, 255)",
+        "radius": "12px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "transactions",
+    "system": "poster",
+    "viewport": [
+      390,
+      844
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 100.7,
+        "height": 22,
+        "font": "18px",
+        "weight": "500",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 102.7,
+        "height": 43.9,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 164,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 96.6,
+        "height": 39,
+        "font": "13px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  },
+  {
+    "screen": "transactions",
+    "system": "poster",
+    "viewport": [
+      1440,
+      900
+    ],
+    "elements": [
+      {
+        "label": "heading",
+        "element": "H2",
+        "width": 100.7,
+        "height": 22,
+        "font": "18px",
+        "weight": "500",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "column",
+        "element": "TH",
+        "width": 168.8,
+        "height": 43.9,
+        "font": "12px",
+        "weight": "400",
+        "color": "rgb(153, 153, 153)",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      {
+        "label": "control",
+        "element": "INPUT",
+        "width": 164,
+        "height": 32,
+        "font": "14px",
+        "weight": "400",
+        "color": "rgb(51, 51, 51)",
+        "background": "rgb(255, 255, 255)",
+        "radius": "4px"
+      },
+      {
+        "label": "button",
+        "element": "BUTTON",
+        "width": 96.6,
+        "height": 39,
+        "font": "13px",
+        "weight": "500",
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(25, 187, 90)",
+        "radius": "8px"
+      }
+    ],
+    "currencyOptionCount": null
+  }
+]

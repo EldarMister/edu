@@ -1,0 +1,2939 @@
+{
+  "date": "2026-12-05",
+  "source": "live DOM",
+  "result": {
+    "inventory": {
+      "edu": {
+        "path": "/admin",
+        "desktop": {
+          "title": "Инвентаризации",
+          "headers": [
+            "Склад",
+            "Проверка остатков на ↓",
+            "Дата и время проведения",
+            "Тип",
+            "Результат",
+            "Статус"
+          ],
+          "actions": [
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 232,
+            "y": 16,
+            "width": 201,
+            "height": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 228,
+            "y": 133,
+            "width": 171,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "12px 16px"
+          },
+          "controlStyle": {
+            "x": 1296,
+            "y": 12,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": {
+            "x": 228,
+            "y": 132,
+            "width": 1192,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 232,
+            "y": 16,
+            "width": 202,
+            "height": 32
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "edu-inventory-1440.png"
+        },
+        "mobile": {
+          "title": "Инвентаризации",
+          "headers": [],
+          "actions": [
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 58,
+            "y": 15,
+            "width": 168,
+            "height": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": {
+            "x": 16,
+            "y": 58,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": null,
+          "titleClip": {
+            "x": 58,
+            "y": 15,
+            "width": 168,
+            "height": 28
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "edu-inventory-390.png"
+        }
+      },
+      "poster": {
+        "path": "/manage/calculations/inventory",
+        "desktop": {
+          "title": "Инвентаризации",
+          "headers": [
+            "Склад",
+            "Начало периода",
+            "Дата и время проведения",
+            "Тип",
+            "Результат",
+            "Статус"
+          ],
+          "actions": [
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 241,
+            "y": 20,
+            "width": 145,
+            "height": 22,
+            "font": "18px",
+            "weight": "500",
+            "color": "rgb(51, 51, 51)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(51, 51, 51)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 219,
+            "y": 292,
+            "width": 155,
+            "height": 44,
+            "font": "12px",
+            "weight": "400",
+            "color": "rgb(153, 153, 153)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 229, 229)",
+            "radius": "0px",
+            "padding": "13px 8px 13px 30px"
+          },
+          "controlStyle": {
+            "x": 1299,
+            "y": 12,
+            "width": 97,
+            "height": 39,
+            "font": "13px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(25, 187, 90)",
+            "border": "rgb(255, 255, 255)",
+            "radius": "8px",
+            "padding": "11px 18px 12px"
+          },
+          "headerClip": {
+            "x": 219,
+            "y": 292,
+            "width": 1201,
+            "height": 45
+          },
+          "titleClip": {
+            "x": 241,
+            "y": 20,
+            "width": 145,
+            "height": 22
+          },
+          "visibleBodyWidth": 1425,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "poster-inventory-1440.png"
+        },
+        "mobile": {
+          "title": "Инвентаризации",
+          "headers": [
+            "Склад",
+            "Начало периода",
+            "Дата и время проведения",
+            "Тип",
+            "Результат",
+            "Статус"
+          ],
+          "actions": [
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 241,
+            "y": 50,
+            "width": 145,
+            "height": 22,
+            "font": "18px",
+            "weight": "500",
+            "color": "rgb(51, 51, 51)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(51, 51, 51)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 219,
+            "y": 373,
+            "width": 97,
+            "height": 44,
+            "font": "12px",
+            "weight": "400",
+            "color": "rgb(153, 153, 153)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 229, 229)",
+            "radius": "0px",
+            "padding": "13px 8px 13px 30px"
+          },
+          "controlStyle": {
+            "x": 854,
+            "y": 105,
+            "width": 97,
+            "height": 39,
+            "font": "13px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(25, 187, 90)",
+            "border": "rgb(255, 255, 255)",
+            "radius": "8px",
+            "padding": "11px 18px 12px"
+          },
+          "headerClip": {
+            "x": 219,
+            "y": 373,
+            "width": 171,
+            "height": 45
+          },
+          "titleClip": {
+            "x": 241,
+            "y": 50,
+            "width": 145,
+            "height": 22
+          },
+          "visibleBodyWidth": 980,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "poster-inventory-390.png"
+        }
+      }
+    },
+    "production": {
+      "edu": {
+        "path": "/admin",
+        "desktop": {
+          "title": "Производство",
+          "headers": [],
+          "actions": [],
+          "titleStyle": {
+            "x": 232,
+            "y": 16,
+            "width": 172,
+            "height": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": null,
+          "headerClip": null,
+          "titleClip": {
+            "x": 232,
+            "y": 15,
+            "width": 173,
+            "height": 33
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": true
+        },
+        "mobile": {
+          "title": "Производство",
+          "headers": [],
+          "actions": [],
+          "titleStyle": {
+            "x": 58,
+            "y": 18,
+            "width": 144,
+            "height": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": null,
+          "headerClip": null,
+          "titleClip": {
+            "x": 58,
+            "y": 17,
+            "width": 144,
+            "height": 29
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": true
+        }
+      },
+      "poster": {
+        "path": "/manage/calculations/manufacture",
+        "desktop": {
+          "title": "Производства",
+          "headers": [
+            "Дата 1",
+            "Склад",
+            "Тех. карты и полуфабрикаты",
+            "Кол-во",
+            "Сумма",
+            "Сотрудник"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 244,
+            "y": 54,
+            "width": 139,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 236,
+            "y": 165,
+            "width": 180,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 252,
+            "y": 118,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgba(134, 184, 227, 0.714)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 236,
+            "y": 164,
+            "width": 1188,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 244,
+            "y": 53,
+            "width": 140,
+            "height": 25
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "poster-production-1440.png"
+        },
+        "mobile": {
+          "title": "Производства",
+          "headers": [
+            "Дата 1",
+            "Склад",
+            "Тех. карты и полуфабрикаты",
+            "Кол-во",
+            "Сумма",
+            "Сотрудник"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 46,
+            "y": 96,
+            "width": 139,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 0,
+            "y": 245,
+            "width": 180,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 160,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(140, 193, 238)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 0,
+            "y": 245,
+            "width": 390,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 46,
+            "y": 95,
+            "width": 140,
+            "height": 25
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "poster-production-390.png"
+        }
+      }
+    },
+    "supplies": {
+      "edu": {
+        "path": "/admin",
+        "desktop": {
+          "title": "Поставки",
+          "headers": [
+            "№",
+            "Дата ↓",
+            "Поставщик",
+            "Склад",
+            "Счёт",
+            "Товары",
+            "Комментарий",
+            "Статус",
+            "Сумма",
+            "Оплата",
+            "Задолженность"
+          ],
+          "actions": [
+            "Столбцы",
+            "Экспорт",
+            "Импорт с ИИ",
+            "Печать",
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 232,
+            "y": 16,
+            "width": 114,
+            "height": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 228,
+            "y": 133,
+            "width": 45,
+            "height": 44,
+            "font": "12px",
+            "weight": "400",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "12px 10px"
+          },
+          "controlStyle": {
+            "x": 1296,
+            "y": 12,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": {
+            "x": 228,
+            "y": 132,
+            "width": 1212,
+            "height": 46
+          },
+          "titleClip": {
+            "x": 232,
+            "y": 16,
+            "width": 115,
+            "height": 32
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "edu-supplies-1440.png"
+        },
+        "mobile": {
+          "title": "Поставки",
+          "headers": [],
+          "actions": [
+            "Столбцы",
+            "Экспорт",
+            "Импорт с ИИ",
+            "Печать",
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 58,
+            "y": 15,
+            "width": 95,
+            "height": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": {
+            "x": 16,
+            "y": 102,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": null,
+          "titleClip": {
+            "x": 58,
+            "y": 15,
+            "width": 96,
+            "height": 28
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "edu-supplies-390.png"
+        }
+      },
+      "poster": {
+        "path": "/manage/calculations/supply",
+        "desktop": {
+          "title": "Поставки",
+          "headers": [
+            "№",
+            "Дата",
+            "Поставщик",
+            "Склад",
+            "Счет",
+            "Товары",
+            "Комментарий",
+            "Статус",
+            "Сумма",
+            "Задолженность"
+          ],
+          "actions": [
+            "Импорт с AI ✨",
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 241,
+            "y": 20,
+            "width": 81,
+            "height": 22,
+            "font": "18px",
+            "weight": "500",
+            "color": "rgb(51, 51, 51)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(51, 51, 51)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 219,
+            "y": 218,
+            "width": 52,
+            "height": 44,
+            "font": "12px",
+            "weight": "400",
+            "color": "rgb(153, 153, 153)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 229, 229)",
+            "radius": "0px",
+            "padding": "13px 8px 13px 30px"
+          },
+          "controlStyle": {
+            "x": 1299,
+            "y": 12,
+            "width": 97,
+            "height": 39,
+            "font": "13px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(25, 187, 90)",
+            "border": "rgb(255, 255, 255)",
+            "radius": "8px",
+            "padding": "11px 18px 12px"
+          },
+          "headerClip": {
+            "x": 219,
+            "y": 217,
+            "width": 1221,
+            "height": 45
+          },
+          "titleClip": {
+            "x": 241,
+            "y": 20,
+            "width": 81,
+            "height": 22
+          },
+          "visibleBodyWidth": 1425,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "poster-supplies-1440.png"
+        },
+        "mobile": {
+          "title": "Поставки",
+          "headers": [
+            "№",
+            "Дата",
+            "Поставщик",
+            "Склад",
+            "Счет",
+            "Товары",
+            "Комментарий",
+            "Статус",
+            "Сумма",
+            "Задолженность"
+          ],
+          "actions": [
+            "Импорт с AI ✨",
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 241,
+            "y": 50,
+            "width": 81,
+            "height": 22,
+            "font": "18px",
+            "weight": "500",
+            "color": "rgb(51, 51, 51)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(51, 51, 51)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 219,
+            "y": 352,
+            "width": 52,
+            "height": 44,
+            "font": "12px",
+            "weight": "400",
+            "color": "rgb(153, 153, 153)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 229, 229)",
+            "radius": "0px",
+            "padding": "13px 8px 13px 30px"
+          },
+          "controlStyle": {
+            "x": 854,
+            "y": 105,
+            "width": 97,
+            "height": 39,
+            "font": "13px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(25, 187, 90)",
+            "border": "rgb(255, 255, 255)",
+            "radius": "8px",
+            "padding": "11px 18px 12px"
+          },
+          "headerClip": {
+            "x": 219,
+            "y": 352,
+            "width": 171,
+            "height": 45
+          },
+          "titleClip": {
+            "x": 241,
+            "y": 50,
+            "width": 81,
+            "height": 22
+          },
+          "visibleBodyWidth": 1654,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "poster-supplies-390.png"
+        }
+      }
+    },
+    "transfers": {
+      "edu": {
+        "path": "/admin",
+        "desktop": {
+          "title": "Перемещения",
+          "headers": [],
+          "actions": [],
+          "titleStyle": {
+            "x": 232,
+            "y": 16,
+            "width": 172,
+            "height": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": null,
+          "headerClip": null,
+          "titleClip": {
+            "x": 232,
+            "y": 15,
+            "width": 173,
+            "height": 33
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": true
+        },
+        "mobile": {
+          "title": "Перемещения",
+          "headers": [],
+          "actions": [
+            "Столбцы",
+            "Экспорт Excel",
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 58,
+            "y": 15,
+            "width": 144,
+            "height": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": {
+            "x": 112,
+            "y": 59,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": null,
+          "titleClip": {
+            "x": 58,
+            "y": 15,
+            "width": 144,
+            "height": 28
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "edu-transfers-390.png"
+        }
+      },
+      "poster": {
+        "path": "/manage/calculations/moving",
+        "desktop": {
+          "title": "Перемещения",
+          "headers": [
+            "Дата 1",
+            "Наименование",
+            "Сумма",
+            "Сотрудник",
+            "Склады"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 244,
+            "y": 54,
+            "width": 141,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 236,
+            "y": 165,
+            "width": 180,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 252,
+            "y": 118,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgba(122, 168, 207, 0.467)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 236,
+            "y": 164,
+            "width": 1188,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 244,
+            "y": 53,
+            "width": 142,
+            "height": 25
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "poster-transfers-1440.png"
+        },
+        "mobile": {
+          "title": "Перемещения",
+          "headers": [
+            "Дата 1",
+            "Наименование",
+            "Сумма",
+            "Сотрудник",
+            "Склады"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 46,
+            "y": 96,
+            "width": 141,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 0,
+            "y": 245,
+            "width": 180,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 160,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(140, 193, 238)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 0,
+            "y": 245,
+            "width": 390,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 46,
+            "y": 95,
+            "width": 142,
+            "height": 25
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "poster-transfers-390.png"
+        }
+      }
+    },
+    "balances": {
+      "edu": {
+        "path": "/admin",
+        "desktop": {
+          "title": "Остатки",
+          "headers": [
+            "Название ↑",
+            "Тип",
+            "Категория",
+            "Остатки",
+            "Себестоимость",
+            "Сумма",
+            "Лимит"
+          ],
+          "actions": [
+            "Столбцы",
+            "Экспорт"
+          ],
+          "titleStyle": {
+            "x": 232,
+            "y": 16,
+            "width": 98,
+            "height": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 224,
+            "y": 140,
+            "width": 252,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "12px 16px"
+          },
+          "controlStyle": {
+            "x": 559,
+            "y": 88,
+            "width": 200,
+            "height": 36,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(226, 232, 240)",
+            "radius": "8px",
+            "padding": "0px 14px 0px 32px"
+          },
+          "headerClip": {
+            "x": 224,
+            "y": 140,
+            "width": 1190,
+            "height": 48
+          },
+          "titleClip": {
+            "x": 232,
+            "y": 15,
+            "width": 99,
+            "height": 33
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "edu-balances-1440.png"
+        },
+        "mobile": {
+          "title": "Остатки",
+          "headers": [],
+          "actions": [
+            "Столбцы",
+            "Экспорт"
+          ],
+          "titleStyle": {
+            "x": 58,
+            "y": 15,
+            "width": 82,
+            "height": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": {
+            "x": 28,
+            "y": 171,
+            "width": 334,
+            "height": 36,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(226, 232, 240)",
+            "radius": "8px",
+            "padding": "0px 14px 0px 32px"
+          },
+          "headerClip": null,
+          "titleClip": {
+            "x": 58,
+            "y": 15,
+            "width": 82,
+            "height": 28
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "edu-balances-390.png"
+        }
+      },
+      "poster": {
+        "path": "/manage/calculations",
+        "desktop": {
+          "title": "Остатки",
+          "headers": [
+            "Название 1",
+            "Тип",
+            "Категория",
+            "Остатки",
+            "Себестоимость",
+            "Сумма",
+            "Лимит"
+          ],
+          "actions": [
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 244,
+            "y": 54,
+            "width": 80,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 236,
+            "y": 165,
+            "width": 238,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 252,
+            "y": 118,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgba(140, 193, 237, 0.98)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 236,
+            "y": 164,
+            "width": 1188,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 244,
+            "y": 53,
+            "width": 81,
+            "height": 25
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "poster-balances-1440.png"
+        },
+        "mobile": {
+          "title": "Остатки",
+          "headers": [
+            "Название 1",
+            "Тип",
+            "Категория",
+            "Остатки",
+            "Себестоимость",
+            "Сумма",
+            "Лимит"
+          ],
+          "actions": [
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 46,
+            "y": 96,
+            "width": 80,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 0,
+            "y": 245,
+            "width": 80,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 160,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(140, 193, 238)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 0,
+            "y": 245,
+            "width": 390,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 46,
+            "y": 95,
+            "width": 81,
+            "height": 25
+          },
+          "visibleBodyWidth": 375,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "poster-balances-390.png"
+        }
+      }
+    },
+    "suppliers": {
+      "edu": {
+        "path": "/admin",
+        "desktop": {
+          "title": "Поставщики",
+          "headers": [
+            "Имя↑",
+            "Телефон",
+            "Адрес",
+            "Комментарий",
+            "Количество поставок",
+            "Сумма поставок",
+            "Задолженность",
+            "Действия"
+          ],
+          "actions": [
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 232,
+            "y": 16,
+            "width": 150,
+            "height": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 224,
+            "y": 141,
+            "width": 150,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "12px 16px"
+          },
+          "controlStyle": {
+            "x": 1296,
+            "y": 12,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": {
+            "x": 224,
+            "y": 140,
+            "width": 1200,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 232,
+            "y": 16,
+            "width": 150,
+            "height": 32
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "edu-suppliers-1440.png"
+        },
+        "mobile": {
+          "title": "Поставщики",
+          "headers": [
+            "Имя↑",
+            "Телефон",
+            "Адрес",
+            "Комментарий",
+            "Количество поставок",
+            "Сумма поставок",
+            "Задолженность",
+            "Действия"
+          ],
+          "actions": [
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 58,
+            "y": 15,
+            "width": 125,
+            "height": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 16,
+            "y": 183,
+            "width": 129,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "12px 16px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 58,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": {
+            "x": 16,
+            "y": 182,
+            "width": 374,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 58,
+            "y": 15,
+            "width": 125,
+            "height": 28
+          },
+          "visibleBodyWidth": 934,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "edu-suppliers-390.png"
+        }
+      },
+      "poster": {
+        "path": "/manage/calculations/suppliers",
+        "desktop": {
+          "title": "Поставщики",
+          "headers": [
+            "Имя 1",
+            "Телефон",
+            "Адрес",
+            "Комментарий",
+            "Количество поставок",
+            "Сумма поставок",
+            "Сумма задолженности"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 244,
+            "y": 54,
+            "width": 123,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 236,
+            "y": 165,
+            "width": 220,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 252,
+            "y": 118,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgba(136, 188, 232, 0.816)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 236,
+            "y": 164,
+            "width": 1188,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 244,
+            "y": 53,
+            "width": 124,
+            "height": 25
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "poster-suppliers-1440.png"
+        },
+        "mobile": {
+          "title": "Поставщики",
+          "headers": [
+            "Имя 1",
+            "Телефон",
+            "Адрес",
+            "Комментарий",
+            "Количество поставок",
+            "Сумма поставок",
+            "Сумма задолженности"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 46,
+            "y": 96,
+            "width": 123,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 0,
+            "y": 207,
+            "width": 80,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 160,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(140, 193, 238)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 0,
+            "y": 206,
+            "width": 390,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 46,
+            "y": 95,
+            "width": 124,
+            "height": 25
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "poster-suppliers-390.png"
+        }
+      }
+    },
+    "movement": {
+      "edu": {
+        "path": "/admin",
+        "desktop": {
+          "title": "Отчёт по движению",
+          "headers": [],
+          "actions": [
+            "Столбцы",
+            "Экспорт в Excel"
+          ],
+          "titleStyle": {
+            "x": 232,
+            "y": 16,
+            "width": 240,
+            "height": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": {
+            "x": 568,
+            "y": 88,
+            "width": 200,
+            "height": 36,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(226, 232, 240)",
+            "radius": "8px",
+            "padding": "0px 14px 0px 32px"
+          },
+          "headerClip": null,
+          "titleClip": {
+            "x": 232,
+            "y": 15,
+            "width": 240,
+            "height": 33
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "edu-movement-1440.png"
+        },
+        "mobile": {
+          "title": "Отчёт по движению",
+          "headers": [],
+          "actions": [
+            "Столбцы",
+            "Экспорт в Excel"
+          ],
+          "titleStyle": {
+            "x": 58,
+            "y": 15,
+            "width": 200,
+            "height": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": {
+            "x": 28,
+            "y": 171,
+            "width": 334,
+            "height": 36,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(226, 232, 240)",
+            "radius": "8px",
+            "padding": "0px 14px 0px 32px"
+          },
+          "headerClip": null,
+          "titleClip": {
+            "x": 58,
+            "y": 15,
+            "width": 200,
+            "height": 28
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "edu-movement-390.png"
+        }
+      },
+      "poster": {
+        "path": "/manage/calculations/reports",
+        "desktop": {
+          "title": "Отчёт по движению",
+          "headers": [
+            "Название 1",
+            "Тип",
+            "Нач. остаток",
+            "Средняя себест. на начало",
+            "Нач. сумма",
+            "Поступления",
+            "Расход",
+            "Итог. остаток",
+            "Средняя себест. на конец",
+            "Итог. сумма"
+          ],
+          "actions": [
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 244,
+            "y": 54,
+            "width": 196,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 236,
+            "y": 165,
+            "width": 254,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 252,
+            "y": 118,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgba(126, 174, 214, 0.53)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 236,
+            "y": 164,
+            "width": 1188,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 244,
+            "y": 53,
+            "width": 197,
+            "height": 25
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "poster-movement-1440.png"
+        },
+        "mobile": {
+          "title": "Отчёт по движению",
+          "headers": [
+            "Название 1",
+            "Тип",
+            "Нач. остаток",
+            "Средняя себест. на начало",
+            "Нач. сумма",
+            "Поступления",
+            "Расход",
+            "Итог. остаток",
+            "Средняя себест. на конец",
+            "Итог. сумма"
+          ],
+          "actions": [
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 46,
+            "y": 96,
+            "width": 196,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 0,
+            "y": 323,
+            "width": 80,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 160,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(140, 193, 238)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 0,
+            "y": 322,
+            "width": 390,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 46,
+            "y": 95,
+            "width": 197,
+            "height": 25
+          },
+          "visibleBodyWidth": 375,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "poster-movement-390.png"
+        }
+      }
+    },
+    "writeoffs": {
+      "edu": {
+        "path": "/admin",
+        "desktop": {
+          "title": "Списания",
+          "headers": [
+            "Дата ↓",
+            "Склад",
+            "Товары",
+            "Сумма",
+            "Сотрудник",
+            "Причина"
+          ],
+          "actions": [
+            "Столбцы",
+            "Экспорт Excel",
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 232,
+            "y": 16,
+            "width": 118,
+            "height": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 224,
+            "y": 195,
+            "width": 250,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "12px 16px"
+          },
+          "controlStyle": {
+            "x": 1296,
+            "y": 12,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": {
+            "x": 224,
+            "y": 195,
+            "width": 1200,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 232,
+            "y": 16,
+            "width": 118,
+            "height": 32
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "edu-writeoffs-1440.png"
+        },
+        "mobile": {
+          "title": "Списания",
+          "headers": [],
+          "actions": [
+            "Столбцы",
+            "Экспорт Excel",
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 58,
+            "y": 15,
+            "width": 98,
+            "height": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": {
+            "x": 112,
+            "y": 58,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": null,
+          "titleClip": {
+            "x": 58,
+            "y": 15,
+            "width": 99,
+            "height": 28
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "edu-writeoffs-390.png"
+        }
+      },
+      "poster": {
+        "path": "/manage/calculations/waste",
+        "desktop": {
+          "title": "Списания",
+          "headers": [
+            "Дата 1",
+            "Склад",
+            "Товары",
+            "Сумма",
+            "Сотрудник",
+            "Причина"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 244,
+            "y": 54,
+            "width": 96,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 236,
+            "y": 165,
+            "width": 180,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 252,
+            "y": 118,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgba(134, 184, 227, 0.714)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 236,
+            "y": 164,
+            "width": 1188,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 244,
+            "y": 53,
+            "width": 97,
+            "height": 25
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "poster-writeoffs-1440.png"
+        },
+        "mobile": {
+          "title": "Списания",
+          "headers": [
+            "Дата 1",
+            "Склад",
+            "Товары",
+            "Сумма",
+            "Сотрудник",
+            "Причина"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 46,
+            "y": 96,
+            "width": 96,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 0,
+            "y": 284,
+            "width": 180,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 160,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(140, 193, 238)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 0,
+            "y": 284,
+            "width": 390,
+            "height": 48
+          },
+          "titleClip": {
+            "x": 46,
+            "y": 95,
+            "width": 97,
+            "height": 25
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "poster-writeoffs-390.png"
+        }
+      }
+    },
+    "locations": {
+      "edu": {
+        "path": "/admin",
+        "desktop": {
+          "title": "Склады",
+          "headers": [
+            "№",
+            "Название↑",
+            "Адрес",
+            "Сумма остатков",
+            "Действия"
+          ],
+          "actions": [
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 232,
+            "y": 16,
+            "width": 94,
+            "height": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 224,
+            "y": 141,
+            "width": 68,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "12px 16px"
+          },
+          "controlStyle": {
+            "x": 1296,
+            "y": 12,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": {
+            "x": 224,
+            "y": 140,
+            "width": 1200,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 232,
+            "y": 16,
+            "width": 94,
+            "height": 32
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "edu-locations-1440.png"
+        },
+        "mobile": {
+          "title": "Склады",
+          "headers": [
+            "№",
+            "Название↑",
+            "Адрес",
+            "Сумма остатков",
+            "Действия"
+          ],
+          "actions": [
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 58,
+            "y": 15,
+            "width": 78,
+            "height": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 16,
+            "y": 183,
+            "width": 68,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "12px 16px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 58,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": {
+            "x": 16,
+            "y": 182,
+            "width": 374,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 58,
+            "y": 15,
+            "width": 79,
+            "height": 28
+          },
+          "visibleBodyWidth": 676,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "edu-locations-390.png"
+        }
+      },
+      "poster": {
+        "path": "/manage/calculations/storages",
+        "desktop": {
+          "title": "Склады",
+          "headers": [
+            "# 1",
+            "Название",
+            "Адрес",
+            "Сумма"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 244,
+            "y": 54,
+            "width": 77,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 236,
+            "y": 165,
+            "width": 157,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 252,
+            "y": 118,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgba(126, 173, 214, 0.525)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 236,
+            "y": 164,
+            "width": 1188,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 244,
+            "y": 53,
+            "width": 78,
+            "height": 25
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "poster-locations-1440.png"
+        },
+        "mobile": {
+          "title": "Склады",
+          "headers": [
+            "# 1",
+            "Название",
+            "Адрес",
+            "Сумма"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 46,
+            "y": 96,
+            "width": 77,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 0,
+            "y": 207,
+            "width": 50,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 160,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(140, 193, 238)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 0,
+            "y": 206,
+            "width": 390,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 46,
+            "y": 95,
+            "width": 78,
+            "height": 25
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "poster-locations-390.png"
+        }
+      }
+    },
+    "processing": {
+      "edu": {
+        "path": "/admin",
+        "desktop": {
+          "title": "Переработки",
+          "headers": [],
+          "actions": [],
+          "titleStyle": {
+            "x": 232,
+            "y": 16,
+            "width": 160,
+            "height": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": null,
+          "headerClip": null,
+          "titleClip": {
+            "x": 232,
+            "y": 15,
+            "width": 160,
+            "height": 33
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": true
+        },
+        "mobile": {
+          "title": "Переработки",
+          "headers": [],
+          "actions": [],
+          "titleStyle": {
+            "x": 58,
+            "y": 18,
+            "width": 133,
+            "height": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": null,
+          "controlStyle": null,
+          "headerClip": null,
+          "titleClip": {
+            "x": 58,
+            "y": 17,
+            "width": 134,
+            "height": 29
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": true
+        }
+      },
+      "poster": {
+        "path": "/manage/calculations/butcheries",
+        "desktop": {
+          "title": "Переработки",
+          "headers": [
+            "Дата 1",
+            "Исходные продукты",
+            "Полученные продукты"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 244,
+            "y": 54,
+            "width": 130,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 236,
+            "y": 165,
+            "width": 220,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 252,
+            "y": 118,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgba(122, 168, 207, 0.467)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 236,
+            "y": 164,
+            "width": 1188,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 244,
+            "y": 53,
+            "width": 131,
+            "height": 25
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "poster-processing-1440.png"
+        },
+        "mobile": {
+          "title": "Переработки",
+          "headers": [
+            "Дата 1",
+            "Исходные продукты",
+            "Полученные продукты"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 46,
+            "y": 96,
+            "width": 130,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 0,
+            "y": 245,
+            "width": 180,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 160,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(140, 193, 238)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 0,
+            "y": 245,
+            "width": 390,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 46,
+            "y": 95,
+            "width": 131,
+            "height": 25
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "poster-processing-390.png"
+        }
+      }
+    },
+    "packages": {
+      "edu": {
+        "path": "/admin",
+        "desktop": {
+          "title": "Фасовки",
+          "headers": [
+            "Название↑",
+            "Ед. измерения",
+            "Количество",
+            "Действия"
+          ],
+          "actions": [
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 232,
+            "y": 16,
+            "width": 104,
+            "height": 32,
+            "font": "24px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 224,
+            "y": 141,
+            "width": 408,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "12px 16px"
+          },
+          "controlStyle": {
+            "x": 1296,
+            "y": 12,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": {
+            "x": 224,
+            "y": 140,
+            "width": 1200,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 232,
+            "y": 16,
+            "width": 105,
+            "height": 32
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "edu-packages-1440.png"
+        },
+        "mobile": {
+          "title": "Фасовки",
+          "headers": [
+            "Название↑",
+            "Ед. измерения",
+            "Количество",
+            "Действия"
+          ],
+          "actions": [
+            "Добавить"
+          ],
+          "titleStyle": {
+            "x": 58,
+            "y": 15,
+            "width": 87,
+            "height": 28,
+            "font": "20px",
+            "weight": "600",
+            "color": "rgb(15, 23, 42)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 16,
+            "y": 223,
+            "width": 184,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgb(100, 116, 139)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "0px",
+            "padding": "12px 16px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 58,
+            "width": 100,
+            "height": 40,
+            "font": "14px",
+            "weight": "500",
+            "color": "rgb(255, 255, 255)",
+            "background": "rgb(0, 91, 255)",
+            "border": "rgb(229, 231, 235)",
+            "radius": "12px",
+            "padding": "0px 16px"
+          },
+          "headerClip": {
+            "x": 16,
+            "y": 222,
+            "width": 374,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 58,
+            "y": 15,
+            "width": 88,
+            "height": 28
+          },
+          "visibleBodyWidth": 462,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "edu-packages-390.png"
+        }
+      },
+      "poster": {
+        "path": "/manage/calculations/packing",
+        "desktop": {
+          "title": "Фасовки",
+          "headers": [
+            "Название 1",
+            "Ед. измерения",
+            "Количество"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 244,
+            "y": 54,
+            "width": 86,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 236,
+            "y": 165,
+            "width": 367,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 252,
+            "y": 118,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(140, 193, 238)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 236,
+            "y": 164,
+            "width": 1188,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 244,
+            "y": 53,
+            "width": 87,
+            "height": 25
+          },
+          "visibleBodyWidth": 1440,
+          "viewport": [
+            1440,
+            900
+          ],
+          "noAccess": false,
+          "screenshot": "poster-packages-1440.png"
+        },
+        "mobile": {
+          "title": "Фасовки",
+          "headers": [
+            "Название 1",
+            "Ед. измерения",
+            "Количество"
+          ],
+          "actions": [
+            "Добавить",
+            "Фильтр"
+          ],
+          "titleStyle": {
+            "x": 46,
+            "y": 96,
+            "width": 86,
+            "height": 24,
+            "font": "20px",
+            "weight": "500",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgb(33, 37, 41)",
+            "radius": "0px",
+            "padding": "0px"
+          },
+          "columnStyle": {
+            "x": 0,
+            "y": 245,
+            "width": 101,
+            "height": 48,
+            "font": "14px",
+            "weight": "600",
+            "color": "rgba(33, 37, 41, 0.5)",
+            "background": "rgba(0, 0, 0, 0)",
+            "border": "rgba(33, 37, 41, 0.5)",
+            "radius": "0px",
+            "padding": "0px 12.8px"
+          },
+          "controlStyle": {
+            "x": 16,
+            "y": 160,
+            "width": 196,
+            "height": 31,
+            "font": "14px",
+            "weight": "400",
+            "color": "rgb(33, 37, 41)",
+            "background": "rgb(255, 255, 255)",
+            "border": "rgb(140, 193, 238)",
+            "radius": "800px",
+            "padding": "4px 8px 4px 28px"
+          },
+          "headerClip": {
+            "x": 0,
+            "y": 245,
+            "width": 390,
+            "height": 49
+          },
+          "titleClip": {
+            "x": 46,
+            "y": 95,
+            "width": 87,
+            "height": 25
+          },
+          "visibleBodyWidth": 390,
+          "viewport": [
+            390,
+            844
+          ],
+          "noAccess": false,
+          "screenshot": "poster-packages-390.png"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,247 @@
+[
+  {
+    "screen": "ingredient",
+    "controls": [
+      {
+        "view": "desktop",
+        "viewportWidth": 1440,
+        "viewportHeight": 900,
+        "fieldWidth": 470,
+        "fieldHeight": 37,
+        "system": "poster",
+        "screen": "ingredient",
+        "font": "14px",
+        "weight": "400",
+        "radius": "4px",
+        "color": "rgb(51, 51, 51)",
+        "border": "rgb(62, 138, 204)",
+        "pageWidth": 1440
+      },
+      {
+        "view": "desktop",
+        "viewportWidth": 1440,
+        "viewportHeight": 900,
+        "fieldWidth": 470,
+        "fieldHeight": 36,
+        "system": "edu",
+        "screen": "ingredient",
+        "font": "14px",
+        "weight": "400",
+        "radius": "8px",
+        "color": "rgb(15, 23, 42)",
+        "border": "rgb(226, 232, 240)",
+        "pageWidth": 1440
+      },
+      {
+        "view": "phone",
+        "viewportWidth": 390,
+        "viewportHeight": 844,
+        "fieldWidth": 333.5,
+        "fieldHeight": 37,
+        "system": "poster",
+        "screen": "ingredient",
+        "font": "14px",
+        "weight": "400",
+        "radius": "4px",
+        "color": "rgb(51, 51, 51)",
+        "border": "rgb(62, 138, 204)",
+        "pageWidth": 980
+      },
+      {
+        "view": "phone",
+        "viewportWidth": 390,
+        "viewportHeight": 844,
+        "fieldWidth": 366.3999938964844,
+        "fieldHeight": 40,
+        "system": "edu",
+        "screen": "ingredient",
+        "font": "14px",
+        "weight": "400",
+        "radius": "8px",
+        "color": "rgb(15, 23, 42)",
+        "border": "rgb(226, 232, 240)",
+        "pageWidth": 390
+      }
+    ],
+    "attempts": [
+      {
+        "system": "poster",
+        "save": "нажато при пустом названии",
+        "route": "https://asman.joinposter.com/manage/menu/ingredient_form",
+        "errors": [
+          "×\n\nПоле «Название» обязательно для заполнения."
+        ],
+        "invalid": 0
+      },
+      {
+        "system": "edu",
+        "save": "заблокировано при пустом названии"
+      }
+    ]
+  },
+  {
+    "screen": "preparation",
+    "controls": [
+      {
+        "view": "desktop",
+        "viewportWidth": 1440,
+        "viewportHeight": 900,
+        "fieldWidth": 470,
+        "fieldHeight": 37,
+        "system": "poster",
+        "screen": "preparation",
+        "font": "14px",
+        "weight": "400",
+        "radius": "4px",
+        "color": "rgb(51, 51, 51)",
+        "border": "rgb(62, 138, 204)",
+        "pageWidth": 1440
+      },
+      {
+        "view": "desktop",
+        "viewportWidth": 1440,
+        "viewportHeight": 900,
+        "fieldWidth": 470,
+        "fieldHeight": 36,
+        "system": "edu",
+        "screen": "preparation",
+        "font": "14px",
+        "weight": "400",
+        "radius": "8px",
+        "color": "rgb(15, 23, 42)",
+        "border": "rgb(226, 232, 240)",
+        "pageWidth": 1440
+      },
+      {
+        "view": "phone",
+        "viewportWidth": 390,
+        "viewportHeight": 844,
+        "fieldWidth": 333.5,
+        "fieldHeight": 37,
+        "system": "poster",
+        "screen": "preparation",
+        "font": "14px",
+        "weight": "400",
+        "radius": "4px",
+        "color": "rgb(51, 51, 51)",
+        "border": "rgb(62, 138, 204)",
+        "pageWidth": 980
+      },
+      {
+        "view": "phone",
+        "viewportWidth": 390,
+        "viewportHeight": 844,
+        "fieldWidth": 366.3999938964844,
+        "fieldHeight": 40,
+        "system": "edu",
+        "screen": "preparation",
+        "font": "14px",
+        "weight": "400",
+        "radius": "8px",
+        "color": "rgb(15, 23, 42)",
+        "border": "rgb(226, 232, 240)",
+        "pageWidth": 390
+      }
+    ],
+    "attempts": [
+      {
+        "system": "poster",
+        "save": "нажато при пустом названии",
+        "route": "https://asman.joinposter.com/manage/prepack_form",
+        "errors": [
+          "×\n\nПоле «Название» обязательно для заполнения.\n\nУбедитесь, что выход полуфабриката больше нуля"
+        ],
+        "invalid": 0
+      },
+      {
+        "system": "edu",
+        "save": "заблокировано при пустом названии"
+      }
+    ]
+  },
+  {
+    "screen": "goods",
+    "controls": [
+      {
+        "view": "desktop",
+        "viewportWidth": 1440,
+        "viewportHeight": 900,
+        "fieldWidth": 470,
+        "fieldHeight": 37,
+        "system": "poster",
+        "screen": "goods",
+        "font": "14px",
+        "weight": "400",
+        "radius": "4px",
+        "color": "rgb(51, 51, 51)",
+        "border": "rgb(62, 138, 204)",
+        "pageWidth": 1440
+      },
+      {
+        "view": "desktop",
+        "viewportWidth": 1440,
+        "viewportHeight": 900,
+        "fieldWidth": 460,
+        "fieldHeight": 36,
+        "system": "edu",
+        "screen": "goods",
+        "font": "14px",
+        "weight": "400",
+        "radius": "8px",
+        "color": "rgb(15, 23, 42)",
+        "border": "rgb(0, 91, 255)",
+        "pageWidth": 1440
+      },
+      {
+        "view": "phone",
+        "viewportWidth": 390,
+        "viewportHeight": 844,
+        "fieldWidth": 333.5,
+        "fieldHeight": 37,
+        "system": "poster",
+        "screen": "goods",
+        "font": "14px",
+        "weight": "400",
+        "radius": "4px",
+        "color": "rgb(51, 51, 51)",
+        "border": "rgb(62, 138, 204)",
+        "pageWidth": 980
+      },
+      {
+        "view": "phone",
+        "viewportWidth": 390,
+        "viewportHeight": 844,
+        "fieldWidth": 366.3999938964844,
+        "fieldHeight": 40,
+        "system": "edu",
+        "screen": "goods",
+        "font": "14px",
+        "weight": "400",
+        "radius": "8px",
+        "color": "rgb(15, 23, 42)",
+        "border": "rgb(0, 91, 255)",
+        "pageWidth": 390
+      }
+    ],
+    "attempts": [
+      {
+        "system": "poster",
+        "save": "нажато при пустом названии",
+        "route": "https://asman.joinposter.com/manage/menu/product_form",
+        "errors": [
+          "×\n\nПоле «Название» обязательно для заполнения."
+        ],
+        "invalid": 0
+      },
+      {
+        "system": "edu",
+        "save": "нажато при пустом названии",
+        "route": "https://edu-production-8ab0.up.railway.app/owner?section=menu&view=goods&editor=entry",
+        "errors": [
+          "Укажите название и категорию."
+        ],
+        "invalid": 3
+      }
+    ]
+  }
+]
