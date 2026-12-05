@@ -24,11 +24,13 @@ export function useWarehouseLocationValuation(enabled: boolean) {
   });
 }
 
-export function useSuppliers(enabled = true) {
+export function useSuppliers(enabled = true, includeInactive = false) {
   return useQuery({
     enabled,
-    queryKey: [...KEY, 'suppliers'],
-    queryFn: async () => (await api.get<Supplier[]>('/admin/warehouse/suppliers')).data,
+    queryKey: includeInactive ? [...KEY, 'suppliers', 'with-archived'] : [...KEY, 'suppliers'],
+    queryFn: async () => (await api.get<Supplier[]>('/admin/warehouse/suppliers', {
+      params: includeInactive ? { includeInactive: true } : undefined,
+    })).data,
   });
 }
 
@@ -37,7 +39,7 @@ export function useSupplierSettlements(enabled: boolean) {
     enabled,
     queryKey: [...KEY, 'suppliers', 'settlements'],
     queryFn: async () => (await api.get<{
-      supplierId: string; purchaseTotal: number; knownDebt: number; missingSettlementCount: number;
+      supplierId: string; purchaseTotal: number; purchaseTotalWithoutTax: number; knownDebt: number; missingSettlementCount: number;
     }[]>('/admin/warehouse/suppliers/settlements')).data,
   });
 }

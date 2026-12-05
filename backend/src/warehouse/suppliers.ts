@@ -78,26 +78,32 @@ export class WarehouseSuppliersService {
   async settlements() {
     const tenant = cafeId();
     return this.prisma.$transaction(async (db) => {
-      const [suppliers, completed] = await Promise.all([
+      const [suppliers, completed, purchaseTaxes] = await Promise.all([
         db.warehouseSupplier.findMany({ where: { cafeId: tenant }, select: { id: true, name: true } }),
         db.purchase.findMany({ where: { cafeId: tenant, status: 'completed' }, select: {
           id: true, supplier: true, supplierId: true, status: true, totalAmount: true, settlementKnownAt: true, settlementOpeningPaid: true,
         } }),
+        db.purchaseItem.groupBy({ by: ['purchaseId'], where: {
+          purchase: { cafeId: tenant, status: 'completed' }, taxAmount: { not: 0 },
+        }, _sum: { taxAmount: true } }),
       ]);
+      const taxByPurchase = new Map(purchaseTaxes.map(item => [item.purchaseId, item._sum.taxAmount]));
       const idsByName = new Map(suppliers.map(({ id, name }) => [name.trim().toLocaleLowerCase('ru'), id]));
       const totals = await purchaseSettlementTotals(db, completed);
       const rows = new Map(suppliers.map(({ id }) => [id, { supplierId: id, purchaseTotal: new Prisma.Decimal(0),
-        knownDebt: new Prisma.Decimal(0), missingSettlementCount: 0 }]));
+        purchaseTotalWithoutTax: new Prisma.Decimal(0), knownDebt: new Prisma.Decimal(0), missingSettlementCount: 0 }]));
       for (const purchase of completed) {
         const supplierId = purchase.supplierId ?? idsByName.get(purchase.supplier.trim().toLocaleLowerCase('ru'));
         const row = supplierId ? rows.get(supplierId) : undefined;
         if (!row) continue;
         const settlement = purchaseSettlement(purchase, totals.get(purchase.id));
         row.purchaseTotal = row.purchaseTotal.add(purchase.totalAmount);
+        row.purchaseTotalWithoutTax = row.purchaseTotalWithoutTax.add(purchase.totalAmount).sub(taxByPurchase.get(purchase.id) ?? 0);
         if (settlement.debtAmount == null) row.missingSettlementCount += 1;
         else row.knownDebt = row.knownDebt.add(settlement.debtAmount);
       }
-      return [...rows.values()].map((row) => ({ ...row, purchaseTotal: Number(row.purchaseTotal), knownDebt: Number(row.knownDebt) }));
+      return [...rows.values()].map((row) => ({ ...row, purchaseTotal: Number(row.purchaseTotal),
+        purchaseTotalWithoutTax: Number(row.purchaseTotalWithoutTax), knownDebt: Number(row.knownDebt) }));
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 

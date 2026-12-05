@@ -18,6 +18,7 @@ import { UNIT_OPTIONS, unitLabel, type UnitCode } from './units';
 import { DocumentField, DocumentFooter, QueryState } from './WarehouseUi';
 import { balanceMoney } from './balance-format';
 import { SupplierForm } from './SupplierForm';
+import { useDirectoryConditions, type DirectoryField } from './DirectoryConditions';
 
 function DirectoryNameHeader({ ascending, onToggle, children = 'Название' }: {
   ascending: boolean;
@@ -152,26 +153,55 @@ export function SuppliersPage() {
   const permissions = usePermissions();
   const editable = permissions.canEditSection('warehouse') && permissions.canAction('warehouseSettings');
   const canReadCosts = permissions.canAction('warehouseCosts');
-  const q = useSuppliers();
+  const { editor, openEditor, closeEditor } = useEditorRoute();
   const settlement = useSupplierSettlements(canReadCosts);
+  const totals = new Map(settlement.data?.map((row) => [row.supplierId, row]));
+  const fields: DirectoryField<Supplier>[] = [
+    { key: 'supplierName', label: 'Имя', kind: 'text', read: row => row.name },
+    { key: 'phone', label: 'Телефон', kind: 'text', read: row => row.phone },
+    { key: 'address', label: 'Адрес', kind: 'text', read: row => row.address },
+    { key: 'taxId', label: 'ИНН', kind: 'text', read: row => row.taxId },
+    { key: 'note', label: 'Комментарий', kind: 'text', read: row => row.note },
+    { key: 'purchaseCount', label: 'Количество поставок', kind: 'number', read: row => row.purchaseCount },
+  ];
+  if (canReadCosts) fields.push(
+    { key: 'total', label: 'Сумма поставок', kind: 'number', read: row => totals.get(row.id)?.purchaseTotal },
+    { key: 'net', label: 'Сумма поставок без НДС', kind: 'number', read: row => totals.get(row.id)?.purchaseTotalWithoutTax },
+    { key: 'debt', label: 'Сумма задолженности', kind: 'number', read: row => {
+      const amount = totals.get(row.id);
+      return amount?.missingSettlementCount ? null : amount?.knownDebt;
+    } },
+  );
+  const conditions = useDirectoryConditions('suppliers', fields, true);
+  const [archiveTarget, setArchiveTarget] = useState<Supplier>();
+  const needsAmounts = conditions.activeKeys.some(key => ['total', 'net', 'debt'].includes(key));
+  const q = useSuppliers(true, !!conditions.archived || !!editor?.id);
   const mutations = useSupplierMutations();
   const [search, setSearch] = usePageFilter('search');
   const [sort, setSort] = usePageFilter('sort', 'asc');
-  const { editor, openEditor, closeEditor } = useEditorRoute();
   const [error, setError] = useState('');
   const rows = (q.data ?? []).filter((s) =>
+    (conditions.archived !== 'only' || !s.isActive) && conditions.accepts(s) &&
     `${s.name} ${s.phone ?? ''} ${s.address ?? ''} ${s.note ?? ''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
   ).sort((a, b) => a.name.localeCompare(b.name, 'ru') * (sort === 'desc' ? -1 : 1));
   async function archive(supplier: Supplier) {
-    if (!confirm(`Архивировать поставщика «${supplier.name}»? История поставок сохранится.`)) return;
+    if (mutations.archive.isPending) return;
+    setError('');
     try {
       await mutations.archive.mutateAsync(supplier.id);
     } catch (failure) {
       setError(apiError(failure));
+    } finally {
+      setArchiveTarget(undefined);
     }
   }
   const supplier = editor?.type === 'supplier' && editor.id ? q.data?.find((item) => item.id === editor.id) : undefined;
-  const totals = new Map(settlement.data?.map((row) => [row.supplierId, row]));
+  if (editor?.type === 'supplier') {
+    if (editor.id && !supplier) return <EditorPage title="Поставщик" onClose={closeEditor}>
+      <QueryState pending={q.isPending} error={q.error}><p>Поставщик не найден.</p></QueryState>
+    </EditorPage>;
+    return <SupplierForm key={editor.id ?? 'new'} page supplier={supplier} onClose={closeEditor} />;
+  }
   const footer = rows.reduce((sum, supplier) => {
     const amounts = totals.get(supplier.id);
     return {
@@ -187,6 +217,7 @@ export function SuppliersPage() {
         <button type="button" className="btn-primary btn-md" onClick={() => openEditor({ type: 'supplier' })}>Добавить</button>
       </WorkspaceHeaderActions>}
       <div className="poster-toolbar">
+        {conditions.controls}
         <WorkspaceSearch value={search} onChange={setSearch} label="Поиск поставщика" placeholder="Поиск..." />
       </div>
       {error && (
@@ -195,8 +226,8 @@ export function SuppliersPage() {
         </p>
       )}
       {canReadCosts && settlement.isError && <p role="alert" className="py-3 text-danger">Не удалось загрузить взаиморасчёты. <button type="button" className="text-primary" onClick={() => void settlement.refetch()}>Повторить</button></p>}
-      <QueryState pending={q.isPending} error={q.error}>
-        <div className="overflow-x-auto">
+      <QueryState pending={q.isPending || (needsAmounts && settlement.isPending)} error={q.error || (needsAmounts && settlement.error)}>
+        <div className="relative overflow-x-auto">
           <table className={`poster-table poster-directory-table poster-directory-table--suppliers w-full ${canReadCosts ? 'min-w-[1030px]' : 'min-w-[870px]'}`}>
             <thead>
               <tr>
@@ -205,7 +236,7 @@ export function SuppliersPage() {
                 <th>Адрес</th>
                 <th>Комментарий</th>
                 <th className="text-right">Количество поставок</th>
-                {canReadCosts && <><th className="text-right">Сумма поставок</th><th className="text-right">Задолженность</th></>}
+                {canReadCosts && <><th className="text-right">Сумма поставок</th><th className="text-right">Сумма задолженности</th></>}
                 <th><span className="sr-only">Действия</span></th>
               </tr>
             </thead>
@@ -223,6 +254,7 @@ export function SuppliersPage() {
                     >
                       {supplier.name}
                     </button>
+                    {!supplier.isActive && <span className="text-xs text-text-muted">В архиве</span>}
                   </td>
                   <td><span className="block truncate" title={supplier.phone || undefined}>{supplier.phone || '—'}</span></td>
                   <td><span className="block truncate" title={supplier.address || undefined}>{supplier.address || '—'}</span></td>
@@ -239,7 +271,7 @@ export function SuppliersPage() {
                     <DirectoryActions
                       label={supplier.name}
                       onEdit={() => openEditor({ type: 'supplier', id: supplier.id })}
-                      onArchive={() => void archive(supplier)}
+                      onArchive={supplier.isActive ? () => setArchiveTarget(supplier) : undefined}
                       pending={mutations.archive.isPending}
                     />
                   </td>
@@ -249,7 +281,7 @@ export function SuppliersPage() {
               {!rows.length && (
                 <tr>
                   <td colSpan={canReadCosts ? 8 : 6} className="poster-directory-empty text-center text-text-muted">
-                    {search ? 'Поставщики не найдены' : 'Здесь будут ваши поставщики'}
+                    {search || conditions.active ? 'Поставщики не найдены' : 'Здесь будут ваши поставщики'}
                   </td>
                 </tr>
               )}
@@ -269,11 +301,16 @@ export function SuppliersPage() {
           </table>
         </div>
       </QueryState>
-      {editor?.type === 'supplier' && (editor.id && !supplier ? <Modal open onClose={closeEditor} title="Поставщик недоступен">
-        <QueryState pending={q.isPending} error={q.error}>
-          <p className="text-sm text-text-secondary">Поставщик не найден или находится в архиве.</p>
-        </QueryState>
-      </Modal> : <SupplierForm key={editor.id ?? 'new'} supplier={supplier} onClose={closeEditor} />)}
+      {archiveTarget && <Modal open title="Архивировать поставщика?" manageFocus
+        onClose={() => { if (!mutations.archive.isPending) setArchiveTarget(undefined); }}
+        footer={<div className="flex justify-end gap-2">
+          <button className="btn-secondary btn-md" type="button" disabled={mutations.archive.isPending}
+            onClick={() => setArchiveTarget(undefined)}>Отмена</button>
+          <button className="btn-primary btn-md" type="button" disabled={mutations.archive.isPending}
+            onClick={() => void archive(archiveTarget)}>В архив</button>
+        </div>}>
+        <p>Поставщик «{archiveTarget.name}» будет перемещён в архив. История поставок сохранится.</p>
+      </Modal>}
     </div>
   );
 }
