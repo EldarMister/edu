@@ -320,8 +320,13 @@ export function IngredientsTab({
     setHiddenGuide(guideKey);
     try { localStorage.setItem(guideKey, 'hidden'); } catch { /* Keep hidden in this session. */ }
   }
+  const totalColumns = columns.filter((key) => key === 'total' || key === 'totalWithVat');
+  const totals = {
+    total: amount(total),
+    totalWithVat: balances.data?.stockValueWithVat == null ? 'Требует сверки' : amount(balances.data.stockValueWithVat),
+  };
   const showTotal = !preparedCatalogue && costs && rows.length > 0 &&
-    (catalogue ? selectedIngredientColumns.includes('total') : columns.includes('total') || columns.includes('totalWithVat'));
+    (catalogue ? selectedIngredientColumns.includes('total') : totalColumns.length > 0);
   const totalLabel = unknown ? 'Известная стоимость' : catalogue ? 'Итого' : 'Всего';
   function ingredientCell(item: Ingredient, key: IngredientColumn): ReactNode {
     switch (key) {
@@ -637,7 +642,7 @@ export function IngredientsTab({
                 </tr> : <tr>
                   <td>{totalLabel}</td>
                   {dataColumns.map((key) => <td key={key} className="whitespace-nowrap text-right tabular-nums">
-                    {key === 'total' ? amount(total) : key === 'totalWithVat' ? balances.data?.stockValueWithVat == null ? 'Требует сверки' : amount(balances.data.stockValueWithVat) : null}
+                    {key === 'total' || key === 'totalWithVat' ? totals[key] : null}
                   </td>)}
                 </tr>}
               </tfoot>
@@ -678,12 +683,21 @@ export function IngredientsTab({
             </article>
           ))}
           {!rows.length && emptyState}
-          {showTotal && (
+          {showTotal && (catalogue ? (
             <p className="flex justify-between py-3 text-sm font-medium">
-              <span>{totalLabel}</span>
-              <span>{!catalogue && columns.includes('totalWithVat') ? balances.data?.stockValueWithVat == null ? 'Требует сверки' : amount(balances.data.stockValueWithVat) : amount(total)}</span>
+              <span>{totalLabel}</span><span>{totals.total}</span>
             </p>
-          )}
+          ) : (
+            <div className="py-3 text-sm">
+              <p className="font-medium">{totalLabel}</p>
+              <dl className="mt-1 space-y-1">
+                {totalColumns.map((key) => <div key={key} className="flex justify-between gap-4">
+                  <dt>{columnSpec(key).label}</dt>
+                  <dd className="text-right tabular-nums">{totals[key]}</dd>
+                </div>)}
+              </dl>
+            </div>
+          ))}
         </div>
         {unknown && showTotal && (
           <p className="mt-2 text-xs text-text-muted">Стоимость части остатков неизвестна. Итог неполный.</p>
