@@ -6,7 +6,7 @@ import { getCafeId } from '../tenant/tenant-context';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateWarehouseDocumentDto, EditPostedWriteoffDto, UpdateWarehouseDocumentDto, WriteoffPreviewDto, WriteoffReasonDto, warehouseWriteoffReasons } from './documents.dto';
 import { assertInventoryCutoff, inventoryHistoricalPlan, parseInventoryCountedAt } from './inventory-historical-plan';
-import { inventoryPeriodContext } from './inventory-period-context';
+import { inventoryPeriodContext, inventoryRegisterPeriodStart } from './inventory-period-context';
 import { postStockMovement } from './stock-posting';
 import { parseStockEffectiveAt } from './stock-effective-time';
 import { replayHistoricalStock } from './historical-stock-replay';
@@ -168,7 +168,8 @@ export class WarehouseDocumentsService {
       }),
       this.prisma.$queryRaw<Array<{ id: string; itemsCount: number; varianceValue: Prisma.Decimal | null }>>`
         SELECT d.id, COUNT(i.ingredient_id)::int AS "itemsCount",
-          CASE WHEN (d.kind = 'inventory' OR d.effective_at IS NOT NULL) AND d.status IN ('draft', 'submitted') THEN NULL
+          ${inventoryRegisterPeriodStart} AS "periodStartAt",
+          CASE WHEN ((d.kind = 'inventory' AND d.reopened_at IS NULL) OR d.effective_at IS NOT NULL) AND d.status IN ('draft', 'submitted') THEN NULL
             WHEN BOOL_AND(i.cost_known OR i.difference = 0) THEN ROUND(SUM(i.difference * i.unit_cost), 2) ELSE NULL END AS "varianceValue"
         FROM warehouse_documents d
         LEFT JOIN warehouse_document_items i ON i.cafe_id = d.cafe_id AND i.document_id = d.id
@@ -209,6 +210,8 @@ export class WarehouseDocumentsService {
         return [`${kind}:${sourceId}`, { kind, sourceId, name: product?.name ?? name }];
       })).values()] : undefined;
       return { ...this.summary(document, sources?.lines.length ?? summary?.itemsCount ?? 0, summary?.varianceValue ?? null),
+        ...(document.kind === 'inventory' && { periodStartAt: summary && 'periodStartAt' in summary && summary.periodStartAt instanceof Date
+          ? summary.periodStartAt : null }),
         writeoffProducts,
         categories: [...new Set(categories.filter((category): category is string => !!category))].sort((a, b) => a.localeCompare(b, 'ru')),
         productNames: (ids ? (sources?.lines ?? document.items) : (sources?.lines ?? document.items).slice(0, 3)).map(({ name }) => name) };
@@ -1051,10 +1054,20 @@ export class WarehouseDocumentsService {
   private async preview(tx: Prisma.TransactionClient, document: Document, includeInventoryContext = false,
     inventoryIngredientId?: string): Promise<ReturnType<WarehouseDocumentsService['serialize']> & {
       reversalBlockedReason?: string;
+      periodStartAt?: Date | null;
       inventoryContext?: Awaited<ReturnType<typeof inventoryPeriodContext>>;
     }> {
     const reversalBlockedReason = await this.reversalBlockedReason(tx, document);
-    const serialize = (value: Document) => ({ ...this.serialize(value), ...(reversalBlockedReason ? { reversalBlockedReason } : {}) });
+    let periodStartAt: Date | null = null;
+    if (document.kind === 'inventory' && document.mode === 'full') {
+      const [period] = await tx.$queryRaw<{ periodStartAt: Date }[]>`
+        SELECT ${inventoryRegisterPeriodStart} AS "periodStartAt"
+        FROM warehouse_documents d WHERE d.cafe_id = ${document.cafeId} AND d.id = ${document.id}
+      `;
+      periodStartAt = period.periodStartAt;
+    }
+    const serialize = (value: Document) => ({ ...this.serialize(value),
+      ...(document.kind === 'inventory' && { periodStartAt }), ...(reversalBlockedReason ? { reversalBlockedReason } : {}) });
     const snapshot = readWriteoffSnapshot(document.sourceLines);
     if (snapshot && ['draft', 'submitted'].includes(document.status)) {
       const valuation = await previewWriteoffSources(tx, await this.warehouse(tx, document.warehouseId), snapshot);
@@ -1247,12 +1260,19 @@ export class WarehouseDocumentsService {
       items: items.map((item) => {
         const unit = normalizeUnit(item.unit);
         const display = (value: Prisma.Decimal | null) => value == null ? null : fromBase(Number(value), unit);
+        let value: Prisma.Decimal | null = null;
+        if (item.difference !== null && item.unitCost !== null && item.costKnown) {
+          value = item.difference.mul(item.unitCost);
+          if (document.kind !== 'inventory') value = value.toDecimalPlaces(2);
+        } else if (document.kind === 'inventory' && item.difference?.isZero()) {
+          value = zero;
+        }
         return {
           ingredientId: item.ingredientId, name: item.name, unit: unitLabel(unit), expected: display(item.expected),
           quantity: display(item.quantity), difference: display(item.difference),
           costKnown: item.costKnown,
           unitCost: item.unitCost == null || !item.costKnown ? null : costFromBase(Number(item.unitCost), unit),
-          value: item.difference == null || item.unitCost == null || !item.costKnown ? null : Number(item.difference.mul(item.unitCost).toDecimalPlaces(2)),
+          value: value?.toNumber() ?? null,
         };
       }),
     };

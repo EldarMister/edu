@@ -58,6 +58,7 @@ test('PostgreSQL: inventory confirms current physical stock and owner approval i
 
       const full = await docs.create(admin, { warehouseId: bar.id, kind: 'inventory', mode: 'full' });
       assert.equal(full.itemsCount, 2);
+      assert.deepEqual(full.periodStartAt, cafe.createdAt);
       const counted = await docs.update(admin, full.id, { revision: full.revision, items: [{ ingredientId: cola.id, quantity: 21 }] });
       assert.equal(counted.items.find(({ ingredientId }) => ingredientId === cola.id).expected, 24);
       const draftExport = inventoryWorkbookRows(await docs.inventoryWorkbook(full.id, true));
@@ -98,6 +99,8 @@ test('PostgreSQL: inventory confirms current physical stock and owner approval i
       assert.deepEqual(postedExport.find(([name]) => name === 'Сироп').slice(8), [2, 0, -2, 40, -80]);
       assert.equal(postedExport.find(([name]) => name === 'Итоговая разница в деньгах').at(-1), -92);
       const withoutCosts = inventoryWorkbookRows(await docs.inventoryWorkbook(full.id, false));
+      const dateFormat = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Asia/Bishkek', dateStyle: 'short', timeStyle: 'short' });
+      assert.equal(withoutCosts.find(([name]) => name === 'Начало периода (Бишкек)')[1], dateFormat.format(cafe.createdAt));
       assert.equal(withoutCosts.find(([name]) => name === 'Наименование').at(-1), 'Разница');
       assert.deepEqual(withoutCosts.find(([name]) => name === 'Кола').slice(8), [22, 21, -1]);
       assert.equal(withoutCosts.some(([name]) => name === 'Итоговая разница в деньгах'), false);
@@ -117,6 +120,16 @@ test('PostgreSQL: inventory confirms current physical stock and owner approval i
       const resubmitted = await docs.submit(admin, reopened.id, recounted.revision);
       await docs.approve(owner, reopened.id, resubmitted.revision);
       assert.equal(await stock(cola, bar.id), 18);
+
+      const nextFull = await docs.create(admin, { warehouseId: bar.id, kind: 'inventory', mode: 'full', note: 'Искомая проверка' });
+      const otherWarehouse = await docs.create(admin, { warehouseId: common.id, kind: 'inventory', mode: 'full' });
+      assert.deepEqual(nextFull.periodStartAt, posted.countedAt ?? posted.postedAt);
+      assert.deepEqual(otherWarehouse.periodStartAt, cafe.createdAt);
+      const [filteredCount] = await docs.list(bar.id, 'inventory', 'Искомая проверка');
+      assert.deepEqual(filteredCount.periodStartAt, nextFull.periodStartAt, 'search must include a predecessor outside the filtered list');
+      assert.equal((await docs.get(prior.id)).periodStartAt, null, 'a partial count has per-item periods only');
+      const partialExport = inventoryWorkbookRows(await docs.inventoryWorkbook(prior.id, false));
+      assert.equal(partialExport.find(([name]) => name === 'Начало периода (Бишкек)')[1], '—');
 
       await assert.rejects(docs.create(admin, { warehouseId: bar.id, kind: 'writeoff', reason: 'invented' }));
       const waste = await docs.create(admin, { warehouseId: bar.id, kind: 'writeoff', reason: 'expired', note: 'Проверка срока',
@@ -202,6 +215,21 @@ test('PostgreSQL: inventory confirms current physical stock and owner approval i
       assert.deepEqual(searchResult[0].productNames, ['A preview', 'B preview', 'C preview']);
       assert.equal(searchResult[0].itemsCount, 4);
       assert.deepEqual(await docs.list(common.id, 'writeoff', 'fourth product'), [], 'search respects the warehouse');
+      const syrups = [];
+      for (const name of ['A', 'B', 'C']) {
+        syrups.push(await ingredients.create({ name: 'Syrup ' + name, unit: 'ml', stock: 1200, avgCost: 0.00125 }));
+      }
+      const fractional = await docs.create(owner, { warehouseId: common.id, kind: 'inventory', mode: 'partial',
+        items: syrups.map(({ id }) => ({ ingredientId: id, quantity: 1196 })), finalize: 'post' });
+      assert.deepEqual(fractional.items.map(({ value }) => value), [-0.005, -0.005, -0.005]);
+      assert.equal(fractional.varianceValue, -0.02);
+      const sheet = XLSX.read(await docs.inventoryWorkbook(fractional.id, true)).Sheets['Инвентаризация'];
+      const output = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false });
+      const syrupRow = output.find(([name]) => name === 'Syrup A');
+      assert.equal(syrupRow[11], '0.00125 с');
+      assert.equal(syrupRow[12], '-0.005 с');
+      assert.equal(output.at(-1).at(-1), '-0.02 с');
+
       return { warehouseId: bar.id, documentId: full.id };
     });
 

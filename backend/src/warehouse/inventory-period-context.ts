@@ -2,6 +2,20 @@ import { Prisma, type WarehouseDocumentItem } from '@prisma/client';
 import { fromBase, normalizeUnit } from './units';
 import type { WarehouseLocation } from './warehouse-location';
 
+// The register has a warehouse-wide period only for full counts. The item history
+// below also considers partial counts and therefore answers a different question.
+export const inventoryRegisterPeriodStart = Prisma.sql`CASE WHEN d.kind = 'inventory' AND d.mode = 'full' THEN COALESCE(
+  (SELECT MAX(COALESCE(previous.counted_at, previous.posted_at))
+   FROM warehouse_documents previous
+   WHERE previous.cafe_id = d.cafe_id AND previous.warehouse_id = d.warehouse_id
+     AND previous.kind = 'inventory' AND previous.mode = 'full' AND previous.id <> d.id
+     AND previous.deleted_at IS NULL AND previous.posted_at IS NOT NULL
+     AND (previous.status = 'posted' OR previous.reopened_at IS NOT NULL OR
+          (previous.status = 'reversed' AND previous.reversed_at > COALESCE(d.counted_at, d.posted_at, d.created_at)))
+     AND COALESCE(previous.counted_at, previous.posted_at) < COALESCE(d.counted_at, d.posted_at, d.created_at)),
+  (SELECT cafe.created_at FROM cafes cafe WHERE cafe.id = d.cafe_id))
+END`;
+
 type PeriodRow = {
   ingredientId: string;
   lastCountAt: Date | null;
