@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { allocateOrderItemCents, amountWithoutDelivery, netItemAmount, netItemQuantity, netOrderAmount, netPaymentAmount } from '../orders/order-net';
+import { netProductLineCents, netItemAmount, netItemQuantity, netOrderAmount, netPaymentAmount } from '../orders/order-net';
 import type { RefundTaxReversal } from '../orders/order-refund-plan';
 import { preparedLossQuantity } from '../warehouse/movement-cost';
 import { warehouseDay } from '../warehouse/report-range';
@@ -177,9 +177,7 @@ function taxesForOrder(order: Order) {
 export function orderProductSales<ItemType extends Item>(order: Omit<Order, 'items'> & { items: ItemType[] }, costs: Map<string, number | null>, showCosts: boolean) {
   const taxes = taxesForOrder(order);
   const itemCosts = costsForOrder(order.items, costs, showCosts);
-  // Product sales exclude the service charge retained on legacy receipts.
-  const productPayable = Prisma.Decimal.max(0, amountWithoutDelivery(order).sub(order.serviceChargeAmount ?? 0));
-  const itemPayables = allocateOrderItemCents(productPayable, order.items);
+  const itemPayables = netProductLineCents(order, order.items);
   return {
     totalTax: taxes.total,
     taxByRate: taxes.byRate,
@@ -187,7 +185,7 @@ export function orderProductSales<ItemType extends Item>(order: Omit<Order, 'ite
       const attribution = itemCosts.get(item.id);
       const quantity = netItemQuantity(item);
       return { item, quantity, gross: Number(item.priceSnapshot) * quantity,
-        revenue: Number(netItemAmount(item, itemPayables[index] / 100)),
+        revenue: itemPayables[index] / 100,
         tax: taxes.allAttributed ? taxes.byItem.get(item.id) ?? 0 : null,
         cost: attribution?.cost ?? null, costOrigin: attribution?.origin, costShare: attribution?.share ?? 0 };
     }),

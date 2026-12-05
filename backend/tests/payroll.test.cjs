@@ -271,3 +271,21 @@ test('closing a shift still succeeds when its earnings cannot be estimated', asy
   assert.equal(await service.earnings('waiter', { ...closed, cafeId: null }), null);
   assert.equal(await new WaiterShiftsService(shiftEarningsDb({ orders: shiftOrders, rate: { hourly: 100 } }), {}).earnings('waiter', closed), '400.00');
 });
+
+test('a partial item return reduces legacy service and merchandise separately in payroll', () => {
+  const { payrollSale, salesCommission } = require('../src/finance/payroll-sales.ts');
+  const order = { id: 'order', orderNumber: '1', closedAt: new Date(), finalAmount: 295,
+    serviceChargeAmount: 25, deliveryFee: 20, refundedAmount: 110,
+    items: [
+      { id: 'food', finalPrice: 200, quantity: 2, refundedQuantity: 1, payrollCategoryId: 'kitchen' },
+      { id: 'drink', finalPrice: 50, quantity: 1, refundedQuantity: 0, payrollCategoryId: 'bar' },
+    ], refunds: [{ items: [{ itemId: 'food', amount: '110.00' }] }] };
+  const sale = payrollSale(order);
+  assert.equal(sale.amount.toNumber(), 150);
+  assert.deepEqual([...sale.categories].map(([key, value]) => [key, value.toNumber()]), [['kitchen', 100], ['bar', 50]]);
+  const rates = new Map([['bar', { personalPercent: 20 }]]);
+  assert.deepEqual(salesCommission(sale, 'personalPercent', 10, rates).map(row => row.amount.toNumber()), [10, 10]);
+  const returned = { ...order, refundedAmount: 275, items: order.items.map(item => ({ ...item, refundedQuantity: item.quantity })) };
+  assert.equal(payrollSale(returned).amount.toNumber(), 0);
+  assert.equal(payrollSale({ ...returned, refundedAmount: 295 }).amount.toNumber(), 0);
+});

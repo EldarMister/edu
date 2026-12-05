@@ -44,3 +44,13 @@ export function netItemAmount(item: { quantity: number; refundedQuantity?: numbe
   const returned = amount.mul(item.refundedQuantity).div(item.quantity).toDecimalPlaces(2);
   return amount.sub(returned);
 }
+
+/** Retained merchandise per line, in cents, excluding delivery and service. */
+export function netProductLineCents(
+  order: { finalAmount: Money; deliveryFee?: Money | null; serviceChargeAmount?: Money | null },
+  items: readonly { finalPrice: Money; quantity: number; refundedQuantity?: number | null }[],
+) {
+  const merchandise = Prisma.Decimal.max(0, amountWithoutDelivery(order).sub(order.serviceChargeAmount ?? 0));
+  const original = allocateOrderItemCents(merchandise, items);
+  return items.map((item, index) => netItemAmount(item, new Prisma.Decimal(original[index]).div(100)).mul(100).toNumber());
+}
