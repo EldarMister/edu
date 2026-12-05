@@ -35,5 +35,11 @@ test('warehouse selector can search labels and barcode metadata without changing
 test('compact sidebar flyout opens right of the icon and stays above the bottom safe area', () => {
   const location = anchoredSidePosition({ x: 8, y: 520, width: 40, height: 40 }, { width: 1100, height: 600 },
     { width: 210, height: 180 }, { ...insets, bottom: 20 });
-  assert.deepEqual(location, { left: 56, top: 392, width: 210, height: 180 });
+  assert.deepEqual(location, { left: 64, top: 392, width: 210, height: 180 });
+});
+
+test('the compact profile flyout ends level with its avatar button', () => {
+  const location = anchoredSidePosition({ x: 8, y: 520, width: 40, height: 40 }, { width: 1100, height: 600 },
+    { width: 224, height: 170 }, insets, 'end');
+  assert.deepEqual(location, { left: 64, top: 390, width: 224, height: 170 });
 });

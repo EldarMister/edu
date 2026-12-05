@@ -68,6 +68,9 @@ import {
 type Group = WorkspaceEntry['section'];
 type SectionIcon = { pwa: PwaIconName } | { admin: 'money' };
 const NEXT_SIDEBAR = { expanded: 'compact', compact: 'hidden', hidden: 'expanded' } as const;
+/** PWA SidebarFlyout w-56 and its px-3 py-2.5 / leading-5 rows. */
+const FLYOUT_WIDTH = 224;
+const FLYOUT_ITEM = 40;
 type SidebarMode = keyof typeof NEXT_SIDEBAR;
 const SIDEBAR_LABEL: Record<SidebarMode, string> = {
   expanded: 'Свернуть боковую панель до иконок', compact: 'Скрыть боковую панель', hidden: 'Развернуть боковую панель',
@@ -636,16 +639,16 @@ function AdminDrawer({
               if (compact) {
                 const icon = <SectionGlyph icon={s.icon} color={active ? colors.white : colors.textSecondary} />;
                 const buttonStyle = [styles.compactItem, active && styles.navItemActive];
+                // PWA SidebarFlyout: w-56 p-1.5 with the section's pages only (the icon's label names the section).
                 return entries.length ? <AnchoredDropdown key={s.key} label={t(s.label)} placement="right"
-                  width={210} height={38 + entries.length * 37} buttonStyle={buttonStyle} trigger={() => icon}>
+                  width={FLYOUT_WIDTH} height={entries.length * FLYOUT_ITEM + 14} buttonStyle={buttonStyle} trigger={() => icon}>
                   {(close) => <ScrollView bounces={false} style={styles.flyout}>
-                    <Text style={styles.flyoutTitle} translate>{s.label}</Text>
                     {entries.map((entry) => {
                       const selected = activeWorkspace?.section === entry.section && activeWorkspace.key === entry.key;
                       return <FastPressable key={entry.key} accessibilityRole="button" accessibilityState={{ selected }}
-                        style={[styles.flyoutItem, selected && styles.navItemActive]}
+                        style={[styles.flyoutItem, selected && styles.flyoutItemActive]}
                         onPress={() => { close(); onSelectWorkspace(entry); }}>
-                        <Text style={[styles.navChildLabel, selected && styles.navChildLabelActive]} numberOfLines={1} translate>{entry.label}</Text>
+                        <Text style={[styles.flyoutLabel, selected && styles.flyoutLabelActive]} numberOfLines={1} translate>{entry.label}</Text>
                       </FastPressable>;
                     })}
                   </ScrollView>}
@@ -684,7 +687,7 @@ function AdminDrawer({
           </ScrollView>
           {!compact ? <View style={styles.links}><WorkspaceSwitcher beforeSwitch={onSwitchWorkspace} /></View> : null}
           <SidebarProfile key={compact ? 'compact' : 'expanded'} name={profileName} compact={compact}
-            onOpenProfile={() => onSelect('profile')} onLogout={onLogout} />
+            onOpenProfile={() => onSelect('profile')} onLogout={onLogout} onSwitchWorkspace={onSwitchWorkspace} />
         </SafeAreaView>
       </Animated.View>
       </GestureDetector>
@@ -693,8 +696,8 @@ function AdminDrawer({
 }
 
 /** PWA SidebarProfile: avatar + name; the menu above holds the theme, the personal account and logout. */
-function SidebarProfile({ name, compact, onOpenProfile, onLogout }: {
-  name?: string; compact: boolean; onOpenProfile: () => void; onLogout: () => void;
+function SidebarProfile({ name, compact, onOpenProfile, onLogout, onSwitchWorkspace }: {
+  name?: string; compact: boolean; onOpenProfile: () => void; onLogout: () => void; onSwitchWorkspace: SettingsNavigationGuard;
 }) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
@@ -707,15 +710,24 @@ function SidebarProfile({ name, compact, onOpenProfile, onLogout }: {
       <PwaIcon name="adminStaff" size={20} color={colors.textSecondary} />
       <Text style={styles.profileActionText} translate>Личный кабинет</Text>
     </FastPressable>
+    {/* PWA: the compact rail has no room for WorkspaceLinks, so they move into this flyout (px-3 py-3). */}
+    {compact ? <WorkspaceSwitcher style={styles.flyoutLinks} beforeSwitch={(next) => { close(); onSwitchWorkspace(next); }} /> : null}
     <View style={styles.profileDivider} />
     <FastPressable style={styles.profileAction} accessibilityRole="button" onPress={() => { close(); onLogout(); }}>
       <PwaIcon name="logout" size={20} color={colors.textSecondary} />
       <Text style={styles.profileActionText} translate>Выйти</Text>
     </FastPressable>
   </>;
+  // PWA compact SidebarProfile: px-2 py-3 around a rounded-xl py-2 avatar button; the flyout (align end) ends with
+  // the version.
   if (compact) return <View style={styles.compactProfile}>
-    <AnchoredDropdown label={caption} width={210} height={145} placement="right" buttonStyle={styles.compactItem}
-      trigger={() => avatar}>{items}</AnchoredDropdown>
+    <AnchoredDropdown label={caption} width={FLYOUT_WIDTH} height={420} fit placement="right" align="end"
+      buttonStyle={styles.compactProfileButton} trigger={() => avatar}>{(close) => <ScrollView bounces={false}
+        style={styles.profileScroll} contentContainerStyle={styles.profileFlyout}>
+        {/* PWA SidebarFlyout scrolls its content when a short landscape screen cannot fit it. */}
+        {items(close)}
+        <Text style={styles.compactVersion}>v{Constants.expoConfig?.version ?? '0.2.1'}</Text>
+      </ScrollView>}</AnchoredDropdown>
   </View>;
   return <View style={styles.profile}>
     {open ? <View style={menuSurface} accessibilityLabel={t('Профиль')}>
@@ -780,11 +792,20 @@ const styles = StyleSheet.create({
   drawerLogo: { height: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20 },
   compactLogo: { justifyContent: 'center', paddingHorizontal: 0 },
   compactNav: { paddingHorizontal: 8 },
-  compactItem: { height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
-  compactProfile: { padding: 8, borderTopWidth: 1, borderTopColor: colors.border },
-  flyout: { flex: 1, paddingHorizontal: 4 },
-  flyoutTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '600', padding: 8 },
-  flyoutItem: { minHeight: 37, justifyContent: 'center', borderRadius: 6, paddingHorizontal: 9 },
+  // grid h-10 w-full place-items-center rounded-xl.
+  compactItem: { height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
+  compactProfile: { paddingHorizontal: 8, paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.border },
+  compactProfileButton: { height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
+  compactVersion: { marginVertical: 4, fontSize: 12, lineHeight: 16, textAlign: 'center', color: colors.textLight },
+  // The dropdown pads 4; p-1.5 needs 2 more. Items: rounded-lg px-3 py-2.5 text-sm leading-5.
+  flyout: { flex: 1, padding: 2 },
+  profileFlyout: { padding: 2 },
+  profileScroll: { flexGrow: 0, flexShrink: 1 },
+  flyoutLinks: { paddingHorizontal: spacing.md, paddingVertical: spacing.md },
+  flyoutItem: { minHeight: FLYOUT_ITEM, justifyContent: 'center', borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
+  flyoutItemActive: { backgroundColor: colors.primarySoft },
+  flyoutLabel: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
+  flyoutLabelActive: { color: colors.primary, fontWeight: '500' },
   drawerNav: { flex: 1 },
   drawerNavContent: { paddingHorizontal: spacing.md, gap: 4, paddingVertical: spacing.sm },
   navItem: {
