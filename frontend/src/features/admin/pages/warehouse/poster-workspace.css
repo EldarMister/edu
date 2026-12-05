@@ -190,6 +190,14 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
   line-height: 18px;
   vertical-align: middle;
 }
+.poster-workspace .poster-catalogue-table > thead > tr > th {
+  height: 44px;
+  padding-block: 6px;
+  color: rgb(var(--edu-catalogue-heading));
+  font-size: 12px;
+  font-weight: 400;
+}
+.poster-workspace .poster-menu-categories > thead > tr > th { height: 34px; }
 .poster-workspace .poster-movement-table > tbody > tr:not(.poster-movement-detail) > td { padding-left: 10px; padding-right: 10px; }
 .report-column-resizer { position: absolute; inset: 0 0 0 auto; width: 9px; cursor: col-resize; touch-action: none; }
 .report-column-resizer::after { content: ''; position: absolute; right: 3px; top: 30%; bottom: 30%; width: 1px; background: light-dark(#cbd5e1, #4a4a4a); opacity: 0; }

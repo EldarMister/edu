@@ -7,6 +7,7 @@
   --edu-heading: 51 51 51;
   --edu-text-secondary: 71 85 105;
   --edu-text-muted: 100 116 139;
+  --edu-catalogue-heading: 153 153 153;
   --edu-text-light: 148 163 184;
   --edu-form-label: 51 51 51;
   --edu-form-hint: 136 136 136;
@@ -37,6 +38,7 @@
     --edu-heading: var(--edu-text);
     --edu-text-secondary: 211 211 211;
     --edu-text-muted: 174 174 174;
+    --edu-catalogue-heading: var(--edu-text-muted);
     --edu-text-light: 153 153 153;
     --edu-form-label: var(--edu-text-secondary);
     --edu-form-hint: var(--edu-text-muted);
