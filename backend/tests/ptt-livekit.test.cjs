@@ -22,7 +22,7 @@ test('LiveKit issues cafe-scoped listen-only tokens and grants the microphone on
   const listener = client('listener', 'waiters', true);
   const legacy = client('old', 'waiters', false);
   const talkId = randomUUID();
-  let audience = [speaker, listener, legacy];
+  const audience = [speaker, listener, legacy];
   media.liveKitRadio = () => ({
     url: 'wss://radio.example.test/', key: 'test', secret: 'test-secret-for-local-token-tests-only',
     rooms: { async updateParticipant(room, id, options) { permissions.push({ room, id, permission: options.permission }); } },
@@ -48,9 +48,10 @@ test('LiveKit issues cafe-scoped listen-only tokens and grants the microphone on
     }
     assert.equal(gateway.readyLiveKit(speaker, { channel: 'waiters', ready: true }).ok, true);
     const request = { channel: 'waiters', talkId, codec: 'livekit' };
-    assert.equal((await gateway.handleStartTalk(speaker, request)).reason, 'legacy_required');
+    assert.equal((await gateway.handleStartTalk(speaker, { channel: 'waiters', talkId })).reason, 'update_required',
+      'a client without LiveKit cannot take the channel');
     assert.equal(permissions.length, 0);
-    audience = [speaker, listener];
+    // A listener that has not connected LiveKit does not hold the speaker back.
     const ack = await gateway.handleStartTalk(speaker, request);
     assert.equal(ack.codec, 'livekit');
     assert.equal(broadcasts.at(-1).payload.codec, 'livekit');

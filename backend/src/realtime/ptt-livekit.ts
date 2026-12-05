@@ -6,7 +6,7 @@ export function liveKitRadio() {
   const key = process.env.PTT_LIVEKIT_API_KEY?.trim();
   const secret = process.env.PTT_LIVEKIT_API_SECRET?.trim();
   if (!url || !key || !secret) return null;
-  // A malformed prefix would let environments share rooms on one server: radio falls back to the socket stream.
+  // A malformed prefix would let environments share rooms on one server: radio stays off instead.
   if (roomPrefix() === undefined) return null;
   try {
     const endpoint = new URL(url);

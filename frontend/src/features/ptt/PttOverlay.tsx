@@ -4,9 +4,7 @@ import { SlidingTabs } from '@/components/SlidingTabs';
 import { getSocket } from '@/lib/socket';
 import { useAuth } from '@/store/auth';
 import { usePermissions } from '@/hooks/usePermissions';
-import { useAudioPttReceiver } from './useAudioPttReceiver';
-import { useAudioPttSender } from './useAudioPttSender';
-import { preparePttCapture } from './liveAudio';
+import { useLiveKitPtt } from './useLiveKitPtt';
 import {
   PTT_CHANNELS,
   PTT_EVENTS,
@@ -592,8 +590,7 @@ export function PttOverlay({
   const [busySpeaker, setBusySpeaker] = useState<{ id: string; name?: string } | null>(null);
   const effectiveButtonHidden = buttonHidden || overlayOpen;
 
-  const sender = useAudioPttSender(channel, !!user?.id);
-  const { receiving, speaker: playingSpeaker } = useAudioPttReceiver(channel, !!user?.id);
+  const sender = useLiveKitPtt(channel, !!user?.id && joinedChannel === channel, open, user?.id);
 
   const floatingBottom = waiterMode && isMobile
     ? 'calc(var(--edu-ptt-floating-bottom, 78px) + env(safe-area-inset-bottom, 0px))'
@@ -619,7 +616,7 @@ export function PttOverlay({
       const expected = revision;
       const attempt = (delay: number) => {
         if (expected !== revision || !sock.connected) return;
-        sock.timeout(3000).emit(PTT_EVENTS.JOIN, { channel, codecs: ['opus-hq'], sequenced: true },
+        sock.timeout(3000).emit(PTT_EVENTS.JOIN, { channel },
           (error: Error | null, ack?: { ok: boolean; channel: PttChannel; onlineCount: number }) => {
             if (expected !== revision) return;
             if (!error && ack?.ok && ack.channel === channel) {
@@ -689,10 +686,7 @@ export function PttOverlay({
   };
 
   const onPressStop = () => sender.stop();
-  const openRadio = () => {
-    void preparePttCapture().catch(() => undefined);
-    setOpen(true);
-  };
+  const openRadio = () => setOpen(true);
 
   // Закрываем панель рации, сохраняя приём аудио.
   const stopSending = sender.stop;
@@ -704,10 +698,8 @@ export function PttOverlay({
     if (effectiveButtonHidden) closeRadio();
   }, [effectiveButtonHidden, closeRadio]);
 
-  // Keep the floor occupied while the last received audio is still playing.
-  const otherSpeaker = playingSpeaker ?? busySpeaker;
-  const speakingOther =
-    !sender.talking && (receiving || (!!busySpeaker && busySpeaker.id !== user?.id));
+  const otherSpeaker = busySpeaker;
+  const speakingOther = !sender.talking && !!busySpeaker && busySpeaker.id !== user?.id;
   const state: RadioState = !connected
     ? 'error'
     : sender.talking
