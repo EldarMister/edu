@@ -105,7 +105,7 @@ export function TablesGrid({
                 type="button"
                 onClick={() => onSelect(table.id)}
                 title={tableLabel(table, t('Стол'))}
-                className={`relative flex aspect-square w-full min-w-0 items-center justify-center rounded-[22px] border font-medium transition-colors ${
+                className={`relative flex aspect-square w-full min-w-0 items-center justify-center rounded-[18px] border font-medium transition-colors ${
                   selected
                     ? 'border-primary/90 bg-primary/90 text-white shadow-soft'
                     : 'border-border bg-white text-text-primary hover:border-primary/40'

@@ -715,7 +715,7 @@ export function PttOverlay({
         ? 'Вы говорите'
         : state === 'speakingOther'
           ? `Говорит: ${otherSpeaker?.name ?? 'Сотрудник'}`
-          : joinedChannel === channel ? 'Готово к разговору' : 'Подключаем канал…';
+          : joinedChannel === channel && sender.ready ? 'Готово к разговору' : 'Подключаем канал…';
 
   const statusHint =
     state === 'error'
@@ -725,7 +725,8 @@ export function PttOverlay({
         : state === 'speakingOther'
           ? 'Дождитесь освобождения канала'
           : joinedChannel !== channel ? 'Ожидаем соединения с рацией'
-            : (sender.deniedReason ?? (sender.starting ? 'Подключаем микрофон…' : 'Нажмите и удерживайте'));
+            : (sender.deniedReason ?? (sender.connecting ? 'Подключаем рацию…'
+              : sender.starting ? 'Подключаем микрофон…' : 'Нажмите и удерживайте'));
 
   return (
     <>
