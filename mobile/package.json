@@ -11,7 +11,8 @@
     "prebuild": "expo prebuild",
     "build:apk": "node scripts/build-apk.cjs",
     "test": "node --test tests/*.test.cjs",
-    "verify": "npm run lint && npm test && node scripts/verify-order-contracts.cjs"
+    "verify": "npm run lint && npm test && node scripts/verify-order-contracts.cjs",
+    "postinstall": "node scripts/fix-ios-pods.cjs"
   },
   "dependencies": {
     "@config-plugins/react-native-webrtc": "^15.0.2",
