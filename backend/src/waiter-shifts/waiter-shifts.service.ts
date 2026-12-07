@@ -8,6 +8,7 @@ import { lockFinance } from '../finance/finance-ledger';
 import { shiftEarnings } from '../finance/payroll';
 import { resolveUserPermissions } from '../common/permissions';
 import { recordWorkShiftChange } from './work-shift-history';
+import { PushService } from '../push/push.service';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 
 export const CLOSED_ORDER_STATUSES: OrderStatus[] = [
@@ -32,6 +33,7 @@ export class WaiterShiftsService {
   constructor(
     private prisma: PrismaService,
     private events: EventsGateway,
+    private push: PushService,
   ) {}
 
   current(waiterId: string, client: PrismaClientLike = this.prisma) {
@@ -157,6 +159,7 @@ export class WaiterShiftsService {
     if (!employee || (actor && (!actor.cafeId || actor.cafeId !== employee.cafeId))) {
       throw new ForbiddenException('Сотрудник не найден или отключён');
     }
+    let requested: { requestId: string; name: string } | null = null;
     const shift = await this.prisma.$transaction(async (tx) => {
       if (employee.cafeId) await lockFinance(tx, employee.cafeId);
       // Recheck after the same lock used by staff reassignment and deactivation.
@@ -177,6 +180,7 @@ export class WaiterShiftsService {
           const renewal = { requestId: randomUUID(), requestedAt: new Date(), rejectedAt: null };
           await tx.workShiftRequest.upsert({ where: { userId: waiterId },
             create: { cafeId, userId: waiterId, ...renewal }, update: renewal });
+          requested = { requestId: renewal.requestId, name: currentEmployee.name };
         }
         return null;
       }
@@ -192,6 +196,7 @@ export class WaiterShiftsService {
 
     if (!shift) {
       this.emitRequestUpdate(waiterId, employee.cafeId!);
+      if (requested) void this.notifyApprovers(employee.cafeId!, requested);
       if (!options.allowPending) throw new ConflictException('Запрос отправлен. Ожидайте подтверждения начала смены.');
       return null;
     }
@@ -202,6 +207,33 @@ export class WaiterShiftsService {
 
   private async approvalRequired(db: PrismaClientLike, cafeId: string) {
     return (await db.settings.findUnique({ where: { cafeId }, select: { workShiftApprovalRequired: true } }))?.workShiftApprovalRequired === true;
+  }
+
+  /**
+   * A new request to start a shift reaches, as a push, everyone who may approve it: the owner and the
+   * administrators with the staff section and the right to manage work shifts. A repeated tap while the
+   * request is still pending sends nothing.
+   */
+  private async notifyApprovers(cafeId: string, request: { requestId: string; name: string }) {
+    try {
+      const people = await this.prisma.user.findMany({
+        where: { cafeId, isActive: true, role: { in: [Role.OWNER, Role.ADMIN] } },
+        include: { position: true },
+      });
+      const approvers = people.filter((person) => {
+        if (person.role === Role.OWNER) return true;
+        const permissions = resolveUserPermissions(person);
+        return permissions.adminAccess === true && permissions.sections.staff && permissions.actions.closeShift;
+      });
+      await Promise.all(approvers.map((person) => this.push.notifyUser(person.id, {
+        title: 'Заявка на начало смены',
+        body: request.name + ' хочет начать смену',
+        notificationId: 'shift-request:' + request.requestId,
+        url: (person.role === Role.OWNER ? '/owner' : '/admin') + '?section=staff&view=shifts',
+      })));
+    } catch (error) {
+      this.logger.warn('Shift request push failed: ' + (error instanceof Error ? error.message : String(error)));
+    }
   }
 
   private emitRequestUpdate(userId: string, cafeId: string) {
