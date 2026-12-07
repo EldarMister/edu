@@ -697,7 +697,8 @@ export class PurchasesService {
       const quantityBase = quantity.mul(factor).toDecimalPlaces(3);
       if (quantityBase.lte(0) || quantityBase.gte('100000000000')) throw new BadRequestException('Количество вне допустимого диапазона');
       return { ingredientId: i.ingredientId, unit, quantity, total, grossTotal: total, quantityBase,
-        inputVatKnown: !!tax || (taxSource ? taxSource.inputVatKnown || (taxSource.taxId != null && i.taxId === null) : i.taxId === null),
+        // A new line without a tax is a purchase without VAT (opening stock, import, API), not an unknown one.
+        inputVatKnown: !!tax || (taxSource ? taxSource.inputVatKnown || (taxSource.taxId != null && i.taxId === null) : i.taxId == null),
         taxId: tax?.id ?? null, taxName: tax?.name ?? null, taxRate: tax?.rate ?? null, taxAmount: new Prisma.Decimal(0),
         ...(snapshot ? { packageId: snapshot.packageId!, packageName: snapshot.packageName ?? snapshot.unit,
           packageUnit: snapshot.packageUnit ?? undefined, packageQuantity: snapshot.packageQuantity ?? undefined, packageFactor: factor }
