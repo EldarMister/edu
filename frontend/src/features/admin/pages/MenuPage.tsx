@@ -339,7 +339,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     />;
   }
   return (
-    <div className="min-w-0">
+    <div className="poster-directory-surface">
       <WorkspaceHeaderCount count={listQ.isSuccess ? rows.length : undefined} />
       <div className="poster-toolbar">
         <WorkspaceSearch

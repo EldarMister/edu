@@ -465,8 +465,8 @@ export function IngredientsTab({
     </div>
   );
   return (
-    <div className={catalogue ? undefined : 'poster-balance-surface'}>
-      {catalogue && <WorkspaceHeaderCount count={query.data ? catalogueRows.length : undefined} />}
+    <div className={catalogue ? 'poster-directory-surface' : 'poster-balance-surface'}>
+      <WorkspaceHeaderCount count={catalogue ? (query.data ? catalogueRows.length : undefined) : (balances.isSuccess ? totalRows : undefined)} />
       {catalogue && <WorkspaceHeaderActions>
         <div className="catalogue-header-actions">
           <ColumnButton expanded={!!ingredientColumnsOpen} onClick={(event) => setIngredientColumnsOpen(ingredientColumnsOpen ? null : event.currentTarget)} />
@@ -544,7 +544,7 @@ export function IngredientsTab({
           { key: 'unit', label: 'Единица измерения', clear: unit ? { unit: '' } : undefined, control: unitFilter },
           { key: 'stock', label: 'Остаток', clear: filter ? { stockFilter: '' } : undefined, control: stockSelect },
         ]} />}
-        <WorkspaceSearch label="Поиск позиции" placeholder={catalogue ? 'Быстрый поиск' : 'Поиск...'} value={search} onChange={(value) => setBalanceFilter({ search: value })} />
+        <WorkspaceSearch label="Поиск позиции" placeholder="Быстрый поиск" value={search} onChange={(value) => setBalanceFilter({ search: value })} />
         {catalogue && !preparedCatalogue && <>
           <Select ariaLabel="Категория" className="poster-filter max-w-52" value={chosenCategories[0] ?? ''}
             onChange={(value) => {

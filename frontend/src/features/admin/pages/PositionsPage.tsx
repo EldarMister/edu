@@ -60,7 +60,7 @@ export function PositionsPage() {
         ]}
         defaultColumns={['name', 'access', 'employees']}
         filters={<>
-          <WorkspaceSearch label="Поиск должностей" placeholder="Поиск..." value={search}
+          <WorkspaceSearch label="Поиск должностей" placeholder="Быстрый поиск" value={search}
             onChange={(value) => setFilters({ search: value })} />
           <Select ariaLabel="Фильтр должностей" value={roleFilter} onChange={(value) => setFilters({ role: value })}
             options={[{ value: '', label: 'Все должности' }, ...accessFilters]} />

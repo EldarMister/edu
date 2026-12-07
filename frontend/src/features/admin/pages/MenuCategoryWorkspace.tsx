@@ -1,6 +1,5 @@
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { usePermissions } from '@/hooks/usePermissions';
-import { SlidingTabs } from '@/components/SlidingTabs';
 import { IngredientCategoriesPage } from './IngredientCategoriesPage';
 import { MenuCategoriesPage } from './MenuPage';
 import { WorkspaceSearch } from './WorkspaceSearch';
@@ -29,18 +28,14 @@ export function MenuCategoryWorkspace() {
     return <Navigate replace to={{ search: next.toString() }} />;
   }
   const showIngredients = selectedCategoryNav(params, canViewIngredients) === ingredientCategoriesNav;
-  return <>
-    {!editor && <div className="mb-4 flex flex-wrap items-center gap-2">
-      <WorkspaceSearch className="min-w-28 !w-auto flex-1 sm:!w-60 sm:flex-none [&>.input]:h-9"
-        label="Поиск категорий" value={search} onChange={(value) => update({ search: value })} />
-      {canViewIngredients && <SlidingTabs label="Типы категорий" pressed
-        items={[{ key: 'menu', label: 'Товары и блюда' }, { key: 'ingredients', label: 'Ингредиенты' }] as const}
-        value={showIngredients ? 'ingredients' : 'menu'}
-        onChange={(categoryType) => update({ categoryType, search: '', sort: 'asc' })}
-        className="flex flex-wrap gap-2" pillClassName="rounded-lg bg-primary"
-        itemClassName={(active) => `inline-flex h-9 items-center justify-center rounded-lg border px-4 text-[14px] font-medium motion-safe:transition-colors max-sm:px-2 max-sm:text-xs ${active
-          ? 'border-transparent text-white' : 'border-border text-text-primary hover:bg-background'}`} />}
-    </div>}
-    {showIngredients ? <IngredientCategoriesPage search={search} /> : <MenuCategoriesPage search={search} clearSearch={() => update({ search: '' })} />}
-  </>;
+  // Product and ingredient categories are two menu entries, so the page needs no switch of its own.
+  const page = showIngredients ? <IngredientCategoriesPage search={search} />
+    : <MenuCategoriesPage search={search} clearSearch={() => update({ search: '' })} />;
+  if (editor) return page;
+  return <div className="poster-directory-surface">
+    <div className="poster-toolbar">
+      <WorkspaceSearch label="Поиск категорий" value={search} onChange={(value) => update({ search: value })} />
+    </div>
+    {page}
+  </div>;
 }

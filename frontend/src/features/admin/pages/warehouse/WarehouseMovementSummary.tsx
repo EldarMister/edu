@@ -2,7 +2,7 @@ import { IconExport } from '@/features/admin/components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
-import { WorkspaceHeaderActions } from '../WorkspaceHeader';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { usePageFilter, usePageFilters } from './workspace-route';
 import { WarehouseFilters } from './WarehouseFilters';
@@ -218,10 +218,9 @@ export function WarehouseMovementSummary({ warehouseId, range, onOpen, onHistory
   const lastPage = Math.max(1, Math.ceil(totalRows / reportPageSize));
   return (
     <section className="poster-report-surface" aria-label="Отчёт по движению продуктов">
+      <WorkspaceHeaderCount count={summary ? totalRows : undefined} />
       <div className="poster-toolbar print:hidden">
         <WarehouseFilters view="movement" onClear={filter} filters={[
-          { key: 'period', label: 'Период', defaultVisible: true, control: periodFilter,
-            clear: conditions.stockPeriod !== 'week' ? { stockPeriod: 'week', stockFrom: '', stockTo: '' } : undefined },
           { key: 'warehouse', label: 'Склад', defaultVisible: true,
             clear: selectedWarehouses.length ? { warehouse: '', movementWarehouses: '' } : undefined,
             control: <WarehouseMultiFilter label="Склад" value={JSON.stringify(selectedWarehouses)}
@@ -249,7 +248,7 @@ export function WarehouseMovementSummary({ warehouseId, range, onOpen, onHistory
                 onChange={(event) => filter({ movementNameValue: event.target.value })} />}
             </div> },
         ]} />
-        <WorkspaceSearch label="Поиск продукта в движении" placeholder="Поиск…" value={search} onChange={(value) => filter({ movementSearch: value })} />
+        <WorkspaceSearch label="Поиск продукта в движении" placeholder="Быстрый поиск" value={search} onChange={(value) => filter({ movementSearch: value })} />
         {hasFilters && <button type="button" className="text-sm text-primary" onClick={() => {
           saveColumns('');
           storeWidths('');
@@ -263,6 +262,7 @@ export function WarehouseMovementSummary({ warehouseId, range, onOpen, onHistory
         <WorkspaceHeaderActions>
           <ColumnButton expanded={!!editingColumns} onClick={(event) => setEditingColumns(editingColumns ? null : event.currentTarget)} />
           {canExport && <ToolButton icon={<IconExport aria-hidden="true" />} label={exporting ? 'Выгрузка…' : 'Экспорт в Excel'} disabled={exporting} onClick={() => void download()} />}
+          {periodFilter}
         </WorkspaceHeaderActions>
       </div>
       {editingColumns && <WarehouseColumnSettings anchor={editingColumns} columns={columns} defaults={availableColumns} resetColumns={defaultColumns}

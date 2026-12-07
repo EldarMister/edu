@@ -209,7 +209,7 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
   }
 
   return (
-    <section className="warehouse-supplies" aria-label="Реестр поставок">
+    <section className="warehouse-supplies poster-register-surface" aria-label="Реестр поставок">
       <WorkspaceHeaderCount count={query.data ? rows.length : undefined} />
       <WorkspaceHeaderActions>
         <ColumnButton expanded={!!settingsOpen} onClick={(event) => setSettingsOpen(settingsOpen ? null : event.currentTarget)} />
@@ -218,6 +218,7 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
         {canEdit && <button type="button" className="workspace-tool" onClick={() => onCreate(true)}><IconImport />Импорт с ИИ</button>}
         {canExport && <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!query.isSuccess || !rows.length}
           onClick={printList} />}
+        {period.filter}
         {canEdit && <button type="button" className="btn-primary btn-md" onClick={() => onCreate()}>Добавить</button>}
       </WorkspaceHeaderActions>
       {settingsOpen && <WarehouseColumnSettings anchor={settingsOpen} columns={columns} defaults={allowedColumns} resetColumns={resetColumns}
@@ -229,8 +230,6 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
         }} />}
       <div className="poster-toolbar print:hidden">
         <WarehouseFilters view="supplies" onClear={filter} filters={[
-          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter,
-            clear: period.active ? { supplyPeriod: 'all', supplyFrom: '', supplyTo: '' } : undefined },
           { key: 'warehouse', label: 'Склад', defaultVisible: true, control: filters,
             clear: warehouseId ? { warehouse: '' } : undefined },
           { key: 'supplier', label: 'Поставщик', defaultVisible: true, clear: selectedSuppliers.length ? { supplySupplier: '' } : undefined,

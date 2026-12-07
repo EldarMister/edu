@@ -238,19 +238,17 @@ export function DocumentList({
     {filtered && <button type="button" className="mt-3 text-sm text-primary" onClick={resetFilters}>Сбросить фильтры</button>}
   </div>;
   return (
-    <div className={inventory ? 'poster-inventory-list' : 'poster-register-surface'}>
-      {inventory && <WorkspaceHeaderCount count={query.isSuccess ? rows.length : undefined} />}
+    <div className={inventory ? 'poster-inventory-list poster-register-surface' : 'poster-register-surface'}>
+      <WorkspaceHeaderCount count={query.isSuccess ? rows.length : undefined} />
       <WorkspaceHeaderActions>
         {!inventory && <ColumnButton expanded={!!editingColumns} onClick={(event) => setEditingColumns(editingColumns ? null : event.currentTarget)} />}
         {!inventory && can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт Excel" disabled={!rows.length || exporting}
           onClick={exportRegister} />}
+        {period.filter}
         {canCreate && <button type="button" className="btn-primary btn-md" onClick={onCreate}>Добавить</button>}
       </WorkspaceHeaderActions>
       <div className="poster-toolbar">
         <WarehouseFilters view={kind} onClear={(patch) => updateConditions({ ...patch, [kind + 'Page']: '1' })} filters={[
-          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter,
-            clear: period.preset !== (transfer ? 'month' : 'all')
-              ? { [kind + 'Period']: transfer ? 'month' : 'all', [kind + 'From']: '', [kind + 'To']: '' } : undefined },
           { key: 'warehouse', label: transfer ? 'Склады' : 'Склад', defaultVisible: true,
             clear: warehouseSelection ? { [kind + 'Warehouses']: '', warehouse: '' } : undefined,
             control: inventory ? filters : <WarehouseMultiFilter label={transfer ? 'Склады' : 'Склад'} value={warehouseSelection}
@@ -292,7 +290,7 @@ export function DocumentList({
               </fieldset> },
           ] : []),
         ]} />
-        <WorkspaceSearch label="Поиск документов" placeholder={inventory ? 'Быстрый поиск' : 'Поиск...'} value={search} onChange={(value) => changeFilter('Search', value)} />
+        <WorkspaceSearch label="Поиск документов" placeholder="Быстрый поиск" value={search} onChange={(value) => changeFilter('Search', value)} />
         {filtered && <button type="button" className="text-sm text-text-muted" onClick={resetFilters}>Сбросить всё</button>}
       </div>
       {!inventory && editingColumns && <WarehouseColumnSettings anchor={editingColumns} columns={selectedColumns} defaults={availableColumns} resetColumns={defaultColumns}
@@ -489,12 +487,13 @@ export function ProductionList({
     finally { setExporting(false); }
   }
   return (
-    <div>
+    <div className="poster-register-surface">
       <WorkspaceHeaderCount count={query.isSuccess ? totalRows : undefined} />
       <WorkspaceHeaderActions>
         <ColumnButton expanded={!!columnAnchor} onClick={(event) => setColumnAnchor(columnAnchor ? null : event.currentTarget)} />
         {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт"
           disabled={!totalRows || exporting} onClick={() => void exportRegister()} />}
+        {period.filter}
         {can('actions.warehouseProduce') && <button type="button" className="btn-primary btn-md" onClick={onCreate}>Добавить</button>}
       </WorkspaceHeaderActions>
       {columnAnchor && <WarehouseColumnSettings anchor={columnAnchor} columns={selected} defaults={keys} resetColumns={defaults}
@@ -503,8 +502,6 @@ export function ProductionList({
       {exportError && <p role="alert" className="mb-3 text-sm text-danger">{exportError}</p>}
       <div className="poster-toolbar print:hidden">
         <WarehouseFilters view="production" onClear={(patch) => update({ ...patch, productionPage: '1' })} filters={[
-          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter,
-            clear: period.active ? { productionPeriod: 'all', productionFrom: '', productionTo: '' } : undefined },
           { key: 'warehouse', label: 'Склад', defaultVisible: true, control: filters, clear: warehouseId ? { warehouse: '' } : undefined },
           { key: 'status', label: 'Статус производства', defaultVisible: true, clear: status ? { productionStatus: '' } : undefined,
             control: <Select ariaLabel="Статус производства" className="poster-filter h-9 min-w-36" value={status ?? ''}

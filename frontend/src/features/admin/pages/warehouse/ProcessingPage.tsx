@@ -84,12 +84,11 @@ export function ProcessingPage({
         <ColumnButton expanded={!!editingColumns} onClick={(event) => setEditingColumns(editingColumns ? null : event.currentTarget)} />
         {can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт Excel" disabled={!documents.length || exporting}
           onClick={exportRegister} />}
+        {period.filter}
         {canProduce && <button type="button" className="btn-primary btn-md" onClick={onCreate}>Добавить</button>}
       </WorkspaceHeaderActions>
       <div className="poster-toolbar">
         <WarehouseFilters view="processing" onClear={update} filters={[
-          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter,
-            clear: period.preset !== 'month' ? { processingPeriod: 'month', processingFrom: '', processingTo: '' } : undefined },
           { key: 'warehouse', label: 'Склад', defaultVisible: true, control: filters, clear: warehouseId ? { warehouse: '' } : undefined },
         ]} />
         <WorkspaceSearch label="Поиск переработок" value={search} onChange={(value) => update({ processingSearch: value })} />
