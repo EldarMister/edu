@@ -6,6 +6,20 @@ import { RequirePermission } from '../common/decorators/require-permission.decor
 import { StatsQueryDto } from './dto';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { hasPermission } from '../common/permissions';
+import { canViewFinance } from '../finance/finance-access';
+
+/** Cost columns of the sales reports: the owner, or warehouse costs and reports together. */
+function canSeeCosts(user: AuthUser) {
+  return user.role === Role.OWNER || [
+    'sections.warehouse', 'actions.warehouseCosts', 'actions.warehouseReports',
+  ].every((permission) => hasPermission(user.permissions, permission));
+}
+
+/** The same access as the P&L report: finance and warehouse costs. */
+function canSeeProfitLoss(user: AuthUser) {
+  return canViewFinance(user) && (user.role === Role.OWNER
+    || hasPermission(user.permissions, 'sections.warehouse') && hasPermission(user.permissions, 'actions.warehouseCosts'));
+}
 
 // Статистика — владелец всегда; админ — только если выдано право sections.statistics.
 @Controller('admin/statistics')
@@ -19,11 +33,13 @@ export class StatisticsController {
     return this.statistics.dashboard(query);
   }
 
+  @Get('overview')
+  overview(@Query() query: StatsQueryDto, @CurrentUser() user: AuthUser) {
+    return this.statistics.overview(query, { costs: canSeeCosts(user), profitLoss: canSeeProfitLoss(user) }, user.cafeId ?? null);
+  }
+
   @Get('reports')
   reports(@Query() query: StatsQueryDto, @CurrentUser() user: AuthUser) {
-    const showCosts = user.role === Role.OWNER || [
-      'sections.warehouse', 'actions.warehouseCosts', 'actions.warehouseReports',
-    ].every((permission) => hasPermission(user.permissions, permission));
-    return this.statistics.reports(query, showCosts);
+    return this.statistics.reports(query, canSeeCosts(user));
   }
 }

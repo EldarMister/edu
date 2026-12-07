@@ -217,15 +217,17 @@ export function buildStatisticsReports(orders: Order[], movements: Movement[], s
 
   for (const order of orders) {
     if (!order.closedAt) continue;
+    // A fully refunded check stays in the money columns but is no longer counted as a check.
+    const counted = !(Number(order.refundedAmount ?? 0) > 0 && netOrderAmount(order).lte(0)) ? 1 : 0;
     const date = warehouseDay(order.closedAt);
     const sale = sales.get(date) ?? { date, orders: 0, paidAmount: 0, refundedAmount: 0, discount: 0 };
-    sale.orders++;
+    sale.orders += counted;
     sale.paidAmount += Number(order.finalAmount);
     sale.refundedAmount += Number(order.refundedAmount ?? 0);
     sale.discount += Number(order.discountAmount);
     sales.set(date, sale);
     const payment = payments.get(date) ?? { date, orders: 0, cash: 0, card: 0, qr: 0, other: 0 };
-    payment.orders++;
+    payment.orders += counted;
     addPayments(payment, order);
     payments.set(date, payment);
 
@@ -233,10 +235,10 @@ export function buildStatisticsReports(orders: Order[], movements: Movement[], s
     const waiter = order.waiter?.name ?? 'QR-меню';
     const employee = staff.get(waiterId) ?? { id: waiterId, name: waiter, orders: 0, revenue: 0, seconds: 0, cost: 0, tax: 0, knownCost: 0 };
     const { totalTax, lines } = orderProductSales(order, costs, showCosts);
-    employee.orders++;
+    employee.orders += counted;
     employee.revenue += Number(netOrderAmount(order));
     employee.tax += totalTax;
-    employee.seconds += Math.max(0, (order.closedAt.getTime() - order.createdAt.getTime()) / 1000);
+    if (counted) employee.seconds += Math.max(0, (order.closedAt.getTime() - order.createdAt.getTime()) / 1000);
     if (!order.items.length || !showCosts) employee.cost = null;
     staff.set(waiterId, employee);
 
@@ -274,13 +276,13 @@ export function buildStatisticsReports(orders: Order[], movements: Movement[], s
       const paidAmount = money(row.paidAmount);
       const refundedAmount = money(row.refundedAmount);
       const revenue = money(paidAmount - refundedAmount);
-      return { ...row, paidAmount, refundedAmount, revenue, avgCheck: money(revenue / row.orders), discount: money(row.discount) };
+      return { ...row, paidAmount, refundedAmount, revenue, avgCheck: row.orders ? money(revenue / row.orders) : 0, discount: money(row.discount) };
     }),
     payments: [...payments.values()].sort(byDate).map((row) => ({ ...row, cash: money(row.cash), card: money(row.card),
       qr: money(row.qr), other: money(row.other), total: money(row.cash + row.card + row.qr + row.other) })),
     staff: [...staff.values()].sort(byRevenue).map(({ tax, cost, seconds, knownCost, ...row }) => {
       const exact = profit(row.revenue, cost, tax);
-      return { ...row, revenue: money(row.revenue), avgCheck: money(row.revenue / row.orders), avgSeconds: Math.round(seconds / row.orders),
+      return { ...row, revenue: money(row.revenue), avgCheck: row.orders ? money(row.revenue / row.orders) : 0, avgSeconds: row.orders ? Math.round(seconds / row.orders) : null,
         profit: exact, partialProfit: partialProfit(showCosts, exact, row.revenue, knownCost, tax) };
     }),
     products: [...products.values()].sort(byRevenue).map(({ tax, ...row }) => {
