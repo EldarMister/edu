@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { EditorPage } from './EditorPage';
 import { useEditorRoute, usePageFilter, usePageFilters } from './workspace-route';
 import { Select } from '@/components/Select';
-import { SlidingTabs } from '@/components/SlidingTabs';
+import { WorkspaceHeaderActions, WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { Spinner } from '@/components/Spinner';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -79,12 +79,16 @@ export function WarehouseSection({
   const { editor: active, openEditor: setActive, closeEditor: close } = useEditorRoute();
   const [stockFilter, setStockFilter] = usePageFilter('stockFilter');
   const reasonTab = view === 'writeoffs' && conditions.writeoffTab === 'reasons';
-  const writeoffNavigation = <SlidingTabs label="Списания"
-    items={[{ key: 'list', label: 'Список' }, { key: 'reasons', label: 'Причины' }] as const}
-    value={reasonTab ? 'reasons' : 'list'} onChange={(writeoffTab) => updateConditions({ writeoffTab })}
-    className="flex gap-2 border-b border-border" pillClassName="border-b-2 border-primary"
-    itemClassName={(active) => `border-b-2 border-transparent px-4 py-2 text-sm font-medium motion-safe:transition-colors ${active
-      ? 'text-primary' : 'text-text-muted hover:text-text-primary'}`} />;
+  // Reasons open from the header and come back with the arrow, as an editor page does: no tabs above the register.
+  const writeoffNavigation = reasonTab
+    ? <WorkspaceHeaderTitle><div className="flex min-w-0 items-center gap-3">
+      <button type="button" className="workspace-back shrink-0 text-primary" aria-label="К списаниям" onClick={() => updateConditions({ writeoffTab: 'list' })}>
+        <svg width="20" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+      </button>
+      <h1 className="text-xl font-semibold lg:text-2xl">Причины списания</h1>
+    </div></WorkspaceHeaderTitle>
+    : <WorkspaceHeaderActions><button type="button" className="workspace-tool" onClick={() => updateConditions({ writeoffTab: 'reasons' })}>
+      Причины списания</button></WorkspaceHeaderActions>;
   const policy = useWarehousePolicy();
   const permissions = usePermissions();
   const locationsQ = useWarehouseLocations();

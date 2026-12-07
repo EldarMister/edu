@@ -13,7 +13,6 @@ import { WriteoffReasonEditor } from './WriteoffReasonField';
 import { RemoveDirectoryEntry } from './RemoveDirectoryEntry';
 import { WriteoffReasonBadge } from './WriteoffReasonBadge';
 import { usePageFilters } from './workspace-route';
-import { WarehouseFilters } from './WarehouseFilters';
 
 export function WriteoffReasonsPage({ onSelect, navigation }: {
   onSelect: (id: string, period: Pick<ReturnType<typeof useListPeriod>, 'preset' | 'range'>) => void;
@@ -47,15 +46,12 @@ export function WriteoffReasonsPage({ onSelect, navigation }: {
   return <>
     {navigation}
     <WorkspaceHeaderActions>
+      {period.filter}
       {editable && <button type="button" className="btn-primary btn-md" onClick={() => setEditor('new')}>Добавить причину</button>}
     </WorkspaceHeaderActions>
     <div className="poster-register-surface">
       <div className="poster-toolbar">
-        <WarehouseFilters view="writeoff-reasons" onClear={update} filters={[
-          { key: 'period', label: 'Период', defaultVisible: true, control: period.filter,
-            clear: period.active ? { writeoffReasonsPeriod: 'all', writeoffReasonsFrom: '', writeoffReasonsTo: '' } : undefined },
-        ]} />
-        <WorkspaceSearch label="Поиск причин" placeholder="Поиск причин" value={search}
+        <WorkspaceSearch label="Поиск причин" placeholder="Быстрый поиск" value={search}
           onChange={(value) => update({ writeoffReasonsSearch: value })} />
       </div>
       <QueryState pending={reasons.isPending || documents.isPending} error={reasons.error ?? documents.error} empty={!filtered.length}>

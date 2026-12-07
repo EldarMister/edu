@@ -370,13 +370,11 @@ export function IngredientsTab({
       case 'unit': return item.unit;
       case 'pieceWeight': return item.unitType === 'count' && item.pieceWeightGrams != null
         ? qty(item.pieceWeightGrams, 'г') : '—';
-      case 'losses': return item.unitType === 'mass' ? <div className="flex flex-wrap justify-between gap-x-2 text-xs">
-        {PROCESSING_METHODS.map((method) => {
-          const loss = item.processingLosses?.[method.value] ?? 0;
-          const label = `${method.label}: ${loss}%`;
-          return <span key={method.value} title={label} aria-label={label}>{loss}%</span>;
-        })}
-      </div> : <span className="block md:text-center">—</span>;
+      case 'losses': {
+        // Only the methods that lose weight, named: four bare «0%» said nothing about which loss is which.
+        const text = lossText(item);
+        return text ? <span className="text-sm">{text}</span> : <span className="block md:text-center">—</span>;
+      }
       case 'stock': return stock(item);
       case 'cost': {
         const value = listCost(item);
@@ -433,7 +431,7 @@ export function IngredientsTab({
     const headings = preparedCatalogue ? prepColumns.map((key) => prepLabels[key]) : selectedIngredientColumns.map((key) => ingredientColumnSpec(key).label);
     const data = rows.map((item) => preparedCatalogue ? prepColumns.map((key) => key === 'name' ? item.name : key === 'output' ? output(item)
       : listCost(item) == null ? '—' : amount(listCost(item)!)) : selectedIngredientColumns.map((key) => key === 'losses'
-        ? item.unitType === 'mass' ? PROCESSING_METHODS.map(({ value, label }) => `${label} ${item.processingLosses?.[value] ?? 0}%`).join(', ') : '—'
+        ? lossText(item) || '—'
         : key === 'category' && !print ? categoryLabel(item) ?? '' : String(ingredientCell(item, key))));
     if (print) {
       if (!printReport(title, '', headings, data)) setExportError('Разрешите открытие окна печати в браузере.');
@@ -750,4 +748,10 @@ export function IngredientsTab({
       </QueryState>
     </div>
   );
+}
+
+function lossText(item: Ingredient) {
+  if (item.unitType !== 'mass') return '';
+  return PROCESSING_METHODS.filter(({ value }) => (item.processingLosses?.[value] ?? 0) > 0)
+    .map(({ value, label }) => `${label} ${item.processingLosses![value]}%`).join(', ');
 }

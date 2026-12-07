@@ -85,6 +85,12 @@ function knownTotal(rows: Row[], key: string) {
 
 function totalFor(rows: Row[], column: Column) {
   const { key, format } = column;
+  if (key === 'avgSeconds') {
+    // The average time of all receipts: each waiter's average weighted by their receipts.
+    const timed = rows.filter((row) => typeof row.avgSeconds === 'number' && numeric(row.orders) > 0);
+    const orders = sum(timed, 'orders');
+    return orders ? timed.reduce((total, row) => total + numeric(row.avgSeconds) * numeric(row.orders), 0) / orders : null;
+  }
   if (format === 'date' || format === 'duration' || ['name', 'category', 'waiter'].includes(key)) return null;
   if (key === 'avgCheck') return sum(rows, 'orders') ? sum(rows, 'revenue') / sum(rows, 'orders') : null;
   const rate = rateColumns.find((column) => column === key);
@@ -124,7 +130,8 @@ export function StatisticsReport({ report, data, before }: { report: Report; dat
   const [sort, setSort] = useState({ key: defaultSort[report], ascending: report === 'staff' });
   const [printBlocked, setPrintBlocked] = useState(false);
   const title = t(STATISTICS_LABELS[report]);
-  const source: Row[] = report === 'categories' ? data.categories.map((row) => ({
+  // A category with nothing sold in the period is an empty line, as Poster leaves it out.
+  const source: Row[] = report === 'categories' ? data.categories.filter((row) => row.quantity || row.revenue || row.cost).map((row) => ({
     ...row, foodCost: row.cost != null && row.revenue > 0 ? 100 * row.cost / row.revenue : null,
   })) : data[report];
   const allColumns = columns[report].filter(({ key }) => {
@@ -152,6 +159,8 @@ export function StatisticsReport({ report, data, before }: { report: Report; dat
     return effectiveSort.ascending ? difference : -difference;
   });
   const totals = visible.map((column, index) => index === 0 ? t('Итого') : formatValue(totalFor(rows, column), column.format));
+  // Lines without a known cost count with zero cost in the totals: the cost figures there are marked like those lines.
+  const partialTotals = rows.some((row) => row.profit === null && numeric(row.revenue) > 0);
   const headings = visible.map(({ label }) => t(label));
   const outputRows = () => [...rows.map((row) => visible.map(({ key, format }) => formatValue(row[key], format))), totals];
   const rangeDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'Asia/Bishkek' });
@@ -246,7 +255,9 @@ export function StatisticsReport({ report, data, before }: { report: Report; dat
           </tbody>
           {!!rows.length && <tfoot className="font-semibold text-text-primary"><tr>
             {totals.map((value, index) => <td key={visible[index].key} className={'px-4 ' + (index ? 'text-right tabular-nums' : 'text-left')}>
-              {index && value === '—' && !['money', 'percent'].includes(visible[index].format ?? '') ? '' : value}
+              {index && value === '—' && !['money', 'percent'].includes(visible[index].format ?? '') ? ''
+                : partialTotals && value !== '—' && protectedColumns.has(visible[index].key) && visible[index].key !== 'averageCost'
+                  ? <PartialCostMark hint={t('Без учёта позиций, у которых нет себестоимости')}>{value}</PartialCostMark> : value}
             </td>)}
           </tr></tfoot>}
         </table>

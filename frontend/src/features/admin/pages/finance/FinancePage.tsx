@@ -308,11 +308,10 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
         {data.accounts.length > 0 && (data.canManage || !data.canViewAll && data.categories.length > 0) && addButton('Добавить транзакцию', 'financeTransaction')}
       </>}
       totals={showDeleted ? undefined : { date: { value: 'Итого' }, amount: { value: total, display: <span className={total < 0 ? 'text-danger' : undefined}>{financeMoney(total)}</span> } }}
-      rows={transactions.map((entry, index) => {
+      rows={transactions.map((entry) => {
         const display = values(entry);
         const categoryLabel = display.category;
         const comment = <span>{entry.note || '—'}{entry.reversedAt && <span className="ml-2 text-xs text-text-muted">Удалена</span>}</span>;
-        const showDate = !index || financeDay(new Date(entry.occurredAt)) !== financeDay(new Date(transactions[index - 1].occurredAt));
         const amount = display.amount;
         const accountName = accountNames.get(entry.accountId) ?? '—';
         const available = entry.kind === 'income' ? incomeCategories : expenseCategories;
@@ -322,7 +321,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
         return {
           id: entry.id,
           values: {
-            date: { value: display.date, display: <time className={showDate ? undefined : 'sr-only'} dateTime={entry.occurredAt} title={financeDateTime(entry.occurredAt)}>
+            date: { value: display.date, display: <time dateTime={entry.occurredAt} title={financeDateTime(entry.occurredAt)}>
               {transactionDay.format(new Date(entry.occurredAt))}
             </time> },
             time: { value: display.time },
