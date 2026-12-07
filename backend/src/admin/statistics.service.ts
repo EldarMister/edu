@@ -6,6 +6,7 @@ import { StatsQueryDto } from './dto';
 import { SettingsService } from '../settings/settings.service';
 import { warehouseDay } from '../warehouse/report-range';
 import { buildStatisticsReports, statisticsMovementSelect, statisticsOrderSelect } from './statistics-reports';
+import { buildStatisticsOverview, overviewRange, type OverviewAccess } from './statistics-overview';
 
 type StatsPeriod = NonNullable<StatsQueryDto['period']>;
 
@@ -69,6 +70,18 @@ export class StatisticsService {
       return { range: { from: range.from.toISOString(), to: range.to.toISOString() },
         ...buildStatisticsReports(orders, movements, showCosts) };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  /** Owner overview over inclusive Bishkek days; fields the user may not see come back as null. */
+  async overview(query: StatsQueryDto, access: OverviewAccess, cafeId: string | null) {
+    const firstPaid = query.from ? null : await this.prisma.order.findFirst({
+      where: { status: OrderStatus.paid, closedAt: { not: null } }, orderBy: { closedAt: 'asc' }, select: { closedAt: true },
+    });
+    const range = overviewRange(query, new Date(), firstPaid?.closedAt ?? null);
+    const enabledMethods = await this.settings.enabledMethods();
+    return this.prisma.$transaction((db) => buildStatisticsOverview(db, range, access, cafeId, enabledMethods), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 60000,
+    });
   }
 
   async dashboard(query: StatsQueryDto = {}) {
