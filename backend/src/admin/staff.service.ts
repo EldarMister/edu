@@ -37,6 +37,11 @@ import {
 const staffPositionSelect = { id: true, name: true, role: true, isStarter: true, permissions: true } satisfies Prisma.StaffPositionSelect;
 type StaffPosition = Prisma.StaffPositionGetPayload<{ select: typeof staffPositionSelect }>;
 
+/** A work-shift audit value that records both times of a shift. */
+function isShiftTimes(value: Prisma.JsonValue): value is { startedAt: string; endedAt: string | null } {
+  return !!value && typeof value === 'object' && !Array.isArray(value) && typeof (value as { startedAt?: unknown }).startedAt === 'string';
+}
+
 function isManageableStarter(role: Role, position: StaffPosition | null) {
   if (!position?.isStarter || position.role !== role) return false;
   const baseline = getDefaultPermissionsByRole(role);
@@ -834,7 +839,9 @@ export class StaffService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     const history = new Map<string, typeof revisions>();
     for (const revision of revisions) {
-      if (!revision.entityId) continue;
+      // Only time changes carry both times. The record of an administrator opening or approving a shift has
+      // none, so it is not a time change to show here (it stays in the audit log).
+      if (!revision.entityId || !isShiftTimes(revision.oldValue) || !isShiftTimes(revision.newValue)) continue;
       const entries = history.get(revision.entityId) ?? [];
       entries.push(revision);
       history.set(revision.entityId, entries);
@@ -848,7 +855,7 @@ export class StaffService {
       const changes = (history.get(s.id) ?? []).map((revision) => {
         const oldTime = revision.oldValue as { startedAt: string; endedAt: string | null };
         const newTime = revision.newValue as { startedAt: string; endedAt: string | null };
-        const { kind, reason } = revision.metadata as { kind: WorkShiftChange; reason: string | null };
+        const { kind, reason = null } = (revision.metadata ?? {}) as { kind: WorkShiftChange; reason?: string | null };
         if (!newTime.endedAt) closedBy = null;
         else if (!oldTime.endedAt) closedBy = kind === 'auto-close' ? 'Автоматически' : revision.userName;
         return { id: revision.id, at: revision.createdAt.toISOString(), actorName: revision.userName, kind, reason, oldTime, newTime };
