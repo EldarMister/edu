@@ -65,18 +65,18 @@ function MetricNumber({ value, format, hint = partialHint }: { value: MetricValu
 
 function primaryMetrics(totals: OverviewTotals, previous: OverviewTotals | null, access: StatisticsOverview['access']): Metric[] {
   const metrics: Metric[] = [
-    { label: 'Выручка по чекам', value: totals.revenue.receipts, previous: previous?.revenue.receipts },
+    { label: 'Общая выручка', value: totals.revenue.receipts, previous: previous?.revenue.receipts },
     { label: 'Чистая прибыль', value: access.profitLoss ? totals.netProfit : null, previous: previous?.netProfit },
-    { label: 'Себестоимость продаж', value: access.costs ? totals.salesCost : null, previous: previous?.salesCost, lowerIsBetter: true },
-    { label: 'Расходы', value: access.profitLoss ? totals.expenses : null, previous: previous?.expenses, lowerIsBetter: true },
     { label: 'Чеки', value: totals.checks, previous: previous?.checks, format: 'count' },
-    { label: 'Средний чек', value: totals.avgCheck, previous: previous?.avgCheck },
+    { label: 'Себестоимость продаж', value: access.costs ? totals.salesCost : null, previous: previous?.salesCost, lowerIsBetter: true },
   ];
   return metrics.filter((item) => item.value !== null);
 }
 
 function financialBreakdown(totals: OverviewTotals, access: StatisticsOverview['access']): Metric[] {
   const metrics: Metric[] = [
+    { label: 'Средний чек', value: totals.avgCheck },
+    { label: 'Расходы', value: access.profitLoss ? totals.expenses : null },
     { label: 'Продажи товаров и техкарт', value: totals.revenue.products },
     { label: 'Доставка', value: totals.revenue.delivery },
     { label: 'Обслуживание', value: totals.revenue.service },
@@ -108,34 +108,67 @@ function SectionLink({ to, children }: { to: string; children: ReactNode }) {
   </Link>;
 }
 
-function OverviewMetrics({ metrics, hasPrevious }: { metrics: Metric[]; hasPrevious: boolean }) {
+function MetricBars({ current, previous }: { current: number; previous: number }) {
+  const min = Math.min(0, current, previous);
+  const span = Math.max(0, current, previous) - min;
+  const position = (amount: number) => span === 0 ? 0 : (amount - min) / span * 100;
+  const zero = position(0);
+
+  return <dd className="statistics-overview-metric-bars" aria-hidden="true">
+    {min < 0 && zero < 100 && <span className="statistics-overview-metric-zero" style={{ insetInlineStart: zero + '%' }} />}
+    {[current, previous].map((amount, index) => <span className="statistics-overview-metric-track" key={index}>
+      <span data-previous={index === 1} style={{
+        insetInlineStart: Math.min(zero, position(amount)) + '%',
+        width: Math.abs(position(amount) - zero) + '%',
+      }} />
+    </span>)}
+  </dd>;
+}
+
+function OverviewMetrics({ metrics, previousCaption }: { metrics: Metric[]; previousCaption: string }) {
   const t = useT();
-  return <dl className="statistics-overview-metrics">
-    {metrics.map(({ label, value, previous, format, lowerIsBetter }) => {
-      const change = overviewDelta(valueOf(value), valueOf(previous));
-      const direction = (change ?? 0) * (lowerIsBetter ? -1 : 1);
-      return <div key={label} className="statistics-overview-metric">
-        <dt>{t(label)}</dt>
-        <dd className="statistics-overview-metric-value"><MetricNumber value={value} format={format} /></dd>
-        {hasPrevious && <dd className="statistics-overview-metric-comparison">
-          <span className="sr-only">{t('Изменение к предыдущему периоду')}: </span>
-          <span className="statistics-overview-delta" data-trend={direction === 0 ? 'flat' : direction > 0 ? 'good' : 'bad'}>
-            {changeLabel(change)}
-          </span>
-          {previous != null && <span className="statistics-overview-previous">
-            <span className="sr-only">{t('Предыдущий период')}: </span><MetricNumber value={previous} format={format} />
-          </span>}
-        </dd>}
-      </div>;
-    })}
-  </dl>;
+  return <section className="card statistics-overview-summary" aria-labelledby="overview-summary">
+    <div className="statistics-overview-summary-heading">
+      <div>
+        <h2 id="overview-summary">{t('Итоги за период')}</h2>
+        {previousCaption && <p className="statistics-overview-comparison">
+          {t('Сравнение с периодом')} <strong>{previousCaption}</strong>
+        </p>}
+      </div>
+      {previousCaption && <div className="statistics-overview-metric-legend" aria-hidden="true">
+        <span>{t('За период')}</span><span>{t('Предыдущий период')}</span>
+      </div>}
+    </div>
+    <dl className="statistics-overview-metrics">
+      {metrics.map(({ label, value, previous, format, lowerIsBetter }) => {
+        const current = valueOf(value);
+        const baseline = valueOf(previous);
+        const change = overviewDelta(current, baseline);
+        const direction = (change ?? 0) * (lowerIsBetter ? -1 : 1);
+        return <div key={label} className="statistics-overview-metric">
+          <dt>{t(label)}</dt>
+          <dd className="statistics-overview-metric-value"><MetricNumber value={value} format={format} /></dd>
+          {previousCaption && <dd className="statistics-overview-metric-comparison">
+            <span className="sr-only">{t('Изменение к предыдущему периоду')}: </span>
+            <span className="statistics-overview-delta" data-trend={direction === 0 ? 'flat' : direction > 0 ? 'good' : 'bad'}>
+              {changeLabel(change)}
+            </span>
+            {previous != null && <span className="statistics-overview-previous">
+              <span className="sr-only">{t('Предыдущий период')}: </span><MetricNumber value={previous} format={format} />
+            </span>}
+          </dd>}
+          {current != null && baseline != null && <MetricBars current={current} previous={baseline} />}
+        </div>;
+      })}
+    </dl>
+  </section>;
 }
 
 function OverviewTopProducts({ data }: { data: StatisticsOverview }) {
   const t = useT();
   const showCost = data.access.costs && data.topProducts.some((item) => item.cost !== null);
   const showProfit = data.access.costs && data.topProducts.some((item) => item.profit !== null);
-  return <section className="statistics-overview-panel statistics-overview-products" aria-labelledby="overview-products">
+  return <section className="card statistics-overview-panel" aria-labelledby="overview-products">
     <div className="statistics-overview-panel-heading">
       <h2 id="overview-products">{t('Популярные товары')}</h2>
       <SectionLink to={reportLink('products', data.range)}>{t('Отчёт по товарам')}</SectionLink>
@@ -169,7 +202,7 @@ function OverviewUnsold({ unsold }: { unsold: StatisticsOverview['unsold'] }) {
   const [expanded, setExpanded] = useState(false);
   const items = expanded ? unsold.items : unsold.items.slice(0, unsoldPreviewSize);
   const expandable = unsold.items.length > unsoldPreviewSize;
-  return <section className="statistics-overview-panel" aria-labelledby="overview-unsold">
+  return <section className="card statistics-overview-panel" aria-labelledby="overview-unsold">
     <div className="statistics-overview-panel-heading">
       <h2 id="overview-unsold">{t('Товары без продаж')}</h2>
       <span className="statistics-overview-count">{count.format(unsold.count)}</span>
@@ -232,17 +265,24 @@ export function StatisticsOverviewPage() {
       }} />
       {period.filter}
     </WorkspaceHeaderActions>
-    <div className="poster-report-surface statistics-overview">
+    <div className="workspace-stagger statistics-overview">
       {printBlocked && <p role="alert" className="text-sm text-danger">{t('Разрешите всплывающие окна и повторите печать.')}</p>}
-      {query.isError ? <div className="space-y-3 p-2">
+      {query.isError ? <div className="card space-y-3 p-5">
         <p role="alert" className="text-danger">{apiError(query.error)}</p>
         <button type="button" className="btn-secondary btn-md" onClick={() => void query.refetch()}>{t('Повторить')}</button>
       </div> : query.isPending ? <WorkspacePending layout="overview" /> : data && <>
-        {previousCaption && <p className="statistics-overview-comparison">
-          {t('Сравнение с периодом')} <strong>{previousCaption}</strong>
-        </p>}
-        <OverviewMetrics metrics={metrics} hasPrevious={Boolean(previousCaption)} />
-        <details className="statistics-overview-breakdown">
+        <div className="card statistics-overview-panel statistics-overview-trend">
+          <OverviewRevenueChart days={data.series.days} showSalesProfit={data.access.costs} />
+          <SectionLink to={reportLink('sales', data.range)}>{t('Продажи по дням')}</SectionLink>
+        </div>
+        <div className="statistics-overview-summary-row">
+          <OverviewMetrics metrics={metrics} previousCaption={previousCaption} />
+          <div className="card statistics-overview-panel">
+            <OverviewPaymentsChart payments={data.payments} />
+            <SectionLink to={reportLink('payments', data.range)}>{t('Отчёт по оплатам')}</SectionLink>
+          </div>
+        </div>
+        <details className="card statistics-overview-breakdown">
           <summary>{t(data.access.costs || data.access.profitLoss ? 'Состав выручки и прибыли' : 'Состав выручки')}</summary>
           <dl>{breakdown.map(({ label, value, format }) => <div key={label}>
             <dt>{t(label)}</dt><dd><MetricNumber value={value} format={format} /></dd>
@@ -250,17 +290,9 @@ export function StatisticsOverviewPage() {
           {pnlLink && <SectionLink to={pnlLink}>{t('Прибыли и убытки (P&L)')}</SectionLink>}
         </details>
 
-        <div className="statistics-overview-charts">
-          <div className="statistics-overview-panel">
-            <OverviewRevenueChart days={data.series.days} showSalesProfit={data.access.costs} />
-            <SectionLink to={reportLink('sales', data.range)}>{t('Продажи по дням')}</SectionLink>
-          </div>
-          <div className="statistics-overview-panel">
-            <OverviewPaymentsChart payments={data.payments} />
-            <SectionLink to={reportLink('payments', data.range)}>{t('Отчёт по оплатам')}</SectionLink>
-          </div>
+        <div className="card statistics-overview-panel">
+          <OverviewRhythmCharts weekdays={data.series.weekdays} hours={data.series.hours} />
         </div>
-        <OverviewRhythmCharts weekdays={data.series.weekdays} hours={data.series.hours} />
         <div className="statistics-overview-lists">
           <OverviewTopProducts data={data} />
           <OverviewUnsold key={data.range.from + ':' + data.range.to} unsold={data.unsold} />

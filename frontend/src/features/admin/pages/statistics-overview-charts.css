@@ -147,12 +147,27 @@
 .statistics-chart-gridline { stroke-dasharray: 3 4; }
 .statistics-chart-zero { stroke-width: 1.3px; }
 
+.statistics-chart--trend .statistics-chart-gridline {
+  stroke: var(--edu-raised);
+  stroke-dasharray: none;
+  stroke-width: .8px;
+}
+
 .statistics-chart-line {
   fill: none;
   stroke: var(--statistics-chart-color);
   stroke-linejoin: round;
   stroke-linecap: round;
-  stroke-width: 2.5px;
+  stroke-width: 2.8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .statistics-chart--trend .revenue-line {
+    animation: none;
+    stroke-dasharray: none;
+  }
+
+  .statistics-chart--trend .revenue-area { animation: none; }
 }
 
 .statistics-chart-cursor {

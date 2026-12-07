@@ -1,6 +1,7 @@
 import { useId, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { money, paymentMethodLabel } from '@/lib/format';
 import type { OverviewDayPoint, OverviewHourPoint, OverviewPayment, OverviewWeekdayPoint } from './statistics-overview-api';
+import { smoothRevenuePath } from './statistics-chart-path';
 import './statistics-overview-charts.css';
 
 const metricLabels = {
@@ -175,12 +176,11 @@ function trendPaths(coordinates: ReadonlyArray<{ x: number; y: number } | null>,
   }
   if (current.length) segments.push(current);
 
-  const svgPoint = ({ x, y }: { x: number; y: number }) => x.toFixed(1) + ',' + y.toFixed(1);
   return segments.map((segment) => {
     const first = segment[0];
     const last = segment[segment.length - 1];
-    const line = 'M' + segment.map(svgPoint).join(' L');
-    const area = line + ' L' + svgPoint({ x: last.x, y: zeroY }) + ' L' + svgPoint({ x: first.x, y: zeroY }) + ' Z';
+    const line = smoothRevenuePath(segment.map(({ x, y }) => [x, y]));
+    const area = `${line} L ${last.x} ${zeroY} L ${first.x} ${zeroY} Z`;
     return { line, area, point: segment.length === 1 ? first : null };
   });
 }
@@ -264,17 +264,18 @@ function ChartPlot({ points, metric, label, kind }: {
       onPointerMove={(event) => { if (event.pointerType === 'mouse') selectAt(event); }}
       onClick={selectAt} onKeyDown={canSelect ? selectByKey : undefined}>
       <svg viewBox={'0 0 ' + plotWidth + ' ' + plotHeight} preserveAspectRatio="none" aria-hidden="true" focusable="false">
-        <defs>
+        {kind === 'trend' && <defs>
           <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="var(--statistics-chart-color)" stopOpacity="0.2" />
-            <stop offset="1" stopColor="var(--statistics-chart-color)" stopOpacity="0.015" />
+            <stop offset="0%" stopColor="var(--statistics-chart-color)" stopOpacity="0.18" />
+            <stop offset="58%" stopColor="var(--statistics-chart-color)" stopOpacity="0.055" />
+            <stop offset="100%" stopColor="var(--statistics-chart-color)" stopOpacity="0" />
           </linearGradient>
-        </defs>
+        </defs>}
         {ticks.map((tick) => <line key={tick} x1="0" x2={plotWidth} y1={y(tick)} y2={y(tick)}
           className={tick === 0 ? 'statistics-chart-zero' : 'statistics-chart-gridline'} vectorEffect="non-scaling-stroke" />)}
         {paths.map(({ area, line }) => <g key={line}>
-          <path d={area} fill={'url(#' + gradient + ')'} />
-          <path d={line} className="statistics-chart-line" vectorEffect="non-scaling-stroke" />
+          <path d={area} className="revenue-area" fill={'url(#' + gradient + ')'} />
+          <path d={line} className="statistics-chart-line revenue-line" pathLength={1} vectorEffect="non-scaling-stroke" />
         </g>)}
         {kind === 'bars' && coordinates.map((bar, barIndex) => bar && <rect key={barIndex}
           x={bar.x - barWidth / 2} y={Math.min(bar.y, zeroY)} width={barWidth} height={Math.abs(zeroY - bar.y)}
