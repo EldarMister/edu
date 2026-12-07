@@ -1,7 +1,7 @@
 import { ColumnCheckbox, ColumnPopover } from '../components/ColumnPopover';
 import { IconExport, IconPrinter } from '@/features/admin/components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ColumnButton } from '../components/ColumnControl';
 import { Link, useLocation } from 'react-router-dom';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
@@ -14,6 +14,7 @@ import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader'
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { STATISTICS_LABELS, type StatisticsView } from './statisticsViews';
 import { groupProductSales, productSalesMetrics } from './product-sales-report';
+import { PartialCostMark } from './warehouse/PartialCost';
 
 type Report = Exclude<StatisticsView, 'overview' | 'taxes'>;
 type Row = Record<string, string | number | null>;
@@ -47,6 +48,7 @@ const rateColumns = ['averagePrice', 'averageCost', 'foodCost', 'markup'] as con
 const optionalProductColumns = 'averagePrice,averageCost,markup';
 const protectedColumns = new Set(['cost', 'profit', 'foodCost', 'averageCost', 'markup']);
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
+const percent = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const currency = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
@@ -54,9 +56,18 @@ function formatValue(value: Row[string], format?: Column['format']) {
   if (value == null) return '—';
   if (typeof value === 'string') return format === 'date' ? shortDate.format(new Date(value + 'T00:00:00Z')) : value;
   if (format === 'money') return currency.format(value) + ' с';
-  if (format === 'percent') return number.format(value) + '%';
-  if (format === 'duration') return number.format(Math.round(value)) + ' сек.';
+  if (format === 'percent') return percent.format(value) + '%';
+  if (format === 'duration') return duration(value);
   return number.format(value);
+}
+
+/** «4 мин 46 сек», «14 ч 10 мин» instead of a raw count of seconds. */
+function duration(seconds: number) {
+  const total = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60), rest = total % 60;
+  if (hours) return minutes ? `${hours} ч ${minutes} мин` : `${hours} ч`;
+  if (minutes) return rest ? `${minutes} мин ${rest} сек` : `${minutes} мин`;
+  return `${rest} сек`;
 }
 
 function sum(rows: Row[], key: string) {
@@ -68,7 +79,8 @@ const numeric = (value: Row[string]) => typeof value === 'number' ? value : 0;
 /** Like Poster, a line without a known cost counts with zero cost in the totals, so its profit is its revenue. */
 function knownTotal(rows: Row[], key: string) {
   if (key !== 'profit') return sum(rows, key);
-  return rows.reduce((total, row) => total + (typeof row.profit === 'number' ? row.profit : numeric(row.revenue) - numeric(row.tax)), 0);
+  return rows.reduce((total, row) => total + (typeof row.profit === 'number' ? row.profit
+    : typeof row.partialProfit === 'number' ? row.partialProfit : numeric(row.revenue) - numeric(row.tax)), 0);
 }
 
 function totalFor(rows: Row[], column: Column) {
@@ -89,7 +101,7 @@ function choices(rows: Row[], key: string, label: string, all: string) {
     .sort((a, b) => a.label.localeCompare(b.label, 'ru'))];
 }
 
-export function StatisticsReport({ report, data }: { report: Report; data: StatisticsReports }) {
+export function StatisticsReport({ report, data, before }: { report: Report; data: StatisticsReports; before?: ReactNode }) {
   const t = useT();
   const { pathname } = useLocation();
   const { canAction, canSection } = usePermissions();
@@ -150,6 +162,8 @@ export function StatisticsReport({ report, data }: { report: Report; data: Stati
   const linkPaidChecks = (report === 'sales' || report === 'payments') && canSection('orders');
 
   function renderCell(row: Row, { key, format }: Pick<Column, 'key' | 'format'>) {
+    if (key === 'profit' && row.profit == null && typeof row.partialProfit === 'number') return <PartialCostMark
+      hint={t('Без учёта позиций, у которых нет себестоимости')}>{formatValue(row.partialProfit, format)}</PartialCostMark>;
     const value = formatValue(row[key], format);
     if (!linkPaidChecks || typeof row.date !== 'string') return value;
     if (key !== 'date' && (report !== 'payments' || !row[key])) return value;
@@ -197,8 +211,9 @@ export function StatisticsReport({ report, data }: { report: Report; data: Stati
         onClick={() => setPrintBlocked(!printReport(title, caption, headings, outputRows()))} />
     </WorkspaceHeaderActions>
     {printBlocked && <p role="alert" className="text-sm text-danger">{t('Разрешите всплывающие окна и повторите печать.')}</p>}
-    <section className="card min-w-0 overflow-hidden">
-      {(showSearch || report === 'payments') && <div className="flex flex-wrap items-center gap-2 px-4 py-4">
+    <div className="poster-report-surface">
+      {before}
+      {(showSearch || report === 'payments') && <div className="poster-toolbar">
         {showSearch && <WorkspaceSearch className="[&_.input]:pl-8 [&_.input]:pr-8" value={search} onChange={setSearch}
           label={t('Быстрый поиск')} placeholder={t('Быстрый поиск')} />}
         {(report === 'products' || report === 'categories') && <Select className="h-9 rounded-lg text-sm" ariaLabel={t('Категории')} value={category} onChange={setCategory}
@@ -212,9 +227,9 @@ export function StatisticsReport({ report, data }: { report: Report; data: Stati
           onClick={() => { setSearch(''); setCategory(''); setEmployee(''); setPayment(''); }}>{t('Сбросить всё')}</button>}
       </div>}
       <div className="overflow-x-auto" role="region" aria-label={title} tabIndex={0}>
-        <table className="w-full whitespace-nowrap text-sm">
-          <thead className="border-b border-border text-text-muted"><tr>
-            {visible.map(({ key, label, format }) => <th key={key} scope="col" className={'px-4 py-3.5 font-medium ' +
+        <table className="poster-table poster-register-table w-full whitespace-nowrap text-sm">
+          <thead><tr>
+            {visible.map(({ key, label, format }) => <th key={key} scope="col" className={
               (format === 'money' || format === 'duration' || format === 'percent' || key === 'quantity' || key === 'orders' ? 'text-right' : 'text-left')}
               aria-sort={effectiveSort.key === key ? (effectiveSort.ascending ? 'ascending' : 'descending') : undefined}>
               <button type="button" className="hover:text-primary" onClick={() => setSort({ key, ascending: effectiveSort.key === key ? !effectiveSort.ascending : true })}>
@@ -223,19 +238,19 @@ export function StatisticsReport({ report, data }: { report: Report; data: Stati
             </th>)}
           </tr></thead>
           <tbody>
-            {rows.map((row, index) => <tr key={String(row.date ?? row.id) + ':' + index} className="border-b border-border hover:bg-background">
-              {visible.map(({ key, format }) => <td key={key} className={'px-4 py-4 text-text-primary ' +
+            {rows.map((row, index) => <tr key={String(row.date ?? row.id) + ':' + index} className="hover:bg-background">
+              {visible.map(({ key, format }) => <td key={key} className={'text-text-primary ' +
                 (typeof row[key] === 'number' || format && format !== 'date' ? 'text-right tabular-nums' : 'text-left')}>{renderCell(row, { key, format })}</td>)}
             </tr>)}
             {!rows.length && <tr><td colSpan={visible.length} className="p-8 text-center text-text-muted">{t('Нет данных за период')}</td></tr>}
           </tbody>
-          {!!rows.length && <tfoot className="bg-background font-semibold text-text-primary"><tr>
-            {totals.map((value, index) => <td key={visible[index].key} className={'px-4 py-4 ' + (index ? 'text-right tabular-nums' : 'text-left')}>
+          {!!rows.length && <tfoot className="font-semibold text-text-primary"><tr>
+            {totals.map((value, index) => <td key={visible[index].key} className={'px-4 ' + (index ? 'text-right tabular-nums' : 'text-left')}>
               {index && value === '—' && !['money', 'percent'].includes(visible[index].format ?? '') ? '' : value}
             </td>)}
           </tr></tfoot>}
         </table>
       </div>
-    </section>
+    </div>
   </>;
 }

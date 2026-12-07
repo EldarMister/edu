@@ -71,13 +71,14 @@ export function StatisticsPage({ view }: { view: Exclude<StatisticsView, 'taxes'
         <button type="button" className="btn-secondary btn-md" onClick={() => void activeQuery.refetch()}>{t('Повторить')}</button>
       </div> : activeQuery.isPending ? (
         <WorkspacePending layout={view === 'overview' ? 'overview' : 'table'} />
-      ) : view !== 'overview' ? reportsQ.data && <div key={view} className="workspace-stagger space-y-4">
-        {view === 'sales' && reportsQ.data.sales.length > 0 && <section className="card p-4 sm:p-5">
-          <h2 className="mb-4 font-semibold text-text-primary">{t('Выручка за период')}</h2>
-          <RevenueChart data={[...reportsQ.data.sales].sort((a, b) => a.date.localeCompare(b.date))
-            .map(({ date, revenue }) => ({ label: chartDay.format(new Date(date + 'T00:00:00Z')), amount: revenue }))} />
-        </section>}
-        <StatisticsReport key={view} report={view} data={reportsQ.data} />
+      ) : view !== 'overview' ? reportsQ.data && <div key={view} className="workspace-stagger">
+        {/* One surface per report, as in Poster: the sales chart sits above the table inside it. */}
+        <StatisticsReport key={view} report={view} data={reportsQ.data}
+          before={view === 'sales' && reportsQ.data.sales.length > 0 && <section className="border-b border-border p-4 sm:p-5">
+            <h2 className="mb-4 font-semibold text-text-primary">{t('Выручка за период')}</h2>
+            <RevenueChart data={[...reportsQ.data.sales].sort((a, b) => a.date.localeCompare(b.date))
+              .map(({ date, revenue }) => ({ label: chartDay.format(new Date(date + 'T00:00:00Z')), amount: revenue }))} />
+          </section>} />
       </div> : d && (
         <div key={view} className="workspace-stagger space-y-4">
           {/* Метрики: десктоп — две карточки */}
@@ -93,7 +94,7 @@ export function StatisticsPage({ view }: { view: Exclude<StatisticsView, 'taxes'
           </div>
 
           {/* График выручки */}
-          <section className="rounded-xl border border-border bg-white p-4 sm:p-5">
+          <section className="card p-4 sm:p-5">
             <div className="mb-4 flex items-center justify-between gap-4">
               <h3 className="text-base font-semibold text-text-primary">Выручка за период</h3>
               <div className="flex shrink-0 items-baseline gap-3 text-right">
@@ -246,7 +247,7 @@ function SplitMetric({
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-border bg-white p-4">
+    <section className="card p-4">
       <h3 className="mb-3 text-base font-semibold text-text-primary">{title}</h3>
       {children}
     </section>

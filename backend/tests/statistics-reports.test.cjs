@@ -40,8 +40,8 @@ test('daily sales, payment splits and report dimensions aggregate the same close
   assert.deepEqual({ ...product, id: undefined }, { id: undefined, name: 'Эспрессо · Двойной',
     categoryId: 'coffee-category', category: 'Кофе', waiterId: 'alice', waiter: 'Алиса', quantity: 2,
     gross: 60, discount: 5, revenue: 55, cost: 8, profit: 47 });
-  assert.deepEqual(result.categories, [{ id: 'coffee-category', name: 'Кофе', quantity: 2, revenue: 55, cost: 8, tax: 0, profit: 47 }]);
-  assert.deepEqual(result.staff, [{ id: 'alice', name: 'Алиса', orders: 1, revenue: 60, avgCheck: 60, avgSeconds: 60, profit: 52 }]);
+  assert.deepEqual(result.categories, [{ id: 'coffee-category', name: 'Кофе', quantity: 2, revenue: 55, cost: 8, tax: 0, profit: 47, partialProfit: null }]);
+  assert.deepEqual(result.staff, [{ id: 'alice', name: 'Алиса', orders: 1, revenue: 60, avgCheck: 60, avgSeconds: 60, profit: 52, partialProfit: null }]);
 });
 
 test('weighted product gross and discounts use the recorded line amounts before and after a partial refund', () => {
@@ -141,6 +141,16 @@ test('missing or restricted stock prices surface as null instead of claiming zer
     assert.equal(result.categories[0].profit, null);
     assert.equal(result.staff[0].profit, null);
   }
+});
+
+test('a row with some unpriced lines shows the profit of its priced part, as Poster does', () => {
+  const [withCost, withoutCost] = [buildStatisticsReports([order], [movement], true), buildStatisticsReports([order], [], true)];
+  assert.equal(withoutCost.staff[0].profit, null);
+  // Revenue 60 with no known cost: Poster counts the unpriced line at zero cost.
+  assert.equal(withoutCost.staff[0].partialProfit, 60);
+  assert.equal(withoutCost.categories[0].partialProfit, 55);
+  assert.equal(withCost.staff[0].partialProfit, null);
+  assert.equal(buildStatisticsReports([order], [], false).staff[0].partialProfit, null);
 });
 
 test('custom report date boundaries filter closed paid checks and skip warehouse queries without cost permission', async () => {

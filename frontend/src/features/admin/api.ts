@@ -252,8 +252,8 @@ export interface StatisticsReports {
   range: { from: string | null; to: string };
   sales: { date: string; paidAmount: number; refundedAmount: number; revenue: number; orders: number; avgCheck: number; discount: number }[];
   products: ProductStats[];
-  categories: { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax: number | null; profit: number | null }[];
-  staff: { id: string; name: string; revenue: number; orders: number; avgCheck: number; avgSeconds: number | null; profit: number | null }[];
+  categories: { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax: number | null; profit: number | null; partialProfit?: number | null }[];
+  staff: { id: string; name: string; revenue: number; orders: number; avgCheck: number; avgSeconds: number | null; profit: number | null; partialProfit?: number | null }[];
   payments: { date: string; orders: number; cash: number; card: number; qr: number; other: number; total: number }[];
 }
 

@@ -230,7 +230,8 @@ const sortable = ['name', 'rate', null, null, 'salesAmount', 'amount'] as const;
 
 export function TaxReportPage() {
   const { canAction } = usePermissions();
-  const period = useListPeriod('tax', 'currentMonth');
+  // The same period as every other statistics report, so it stays when switching reports.
+  const period = useListPeriod('stats', 'week');
   const [filters, update] = usePageFilters({ kind: '', sort: 'name', direction: 'asc' });
   const params = { from: period.range.dateFrom, to: period.range.dateTo,
     kind: filters.kind || undefined, sort: filters.sort, direction: filters.direction };
@@ -239,30 +240,31 @@ export function TaxReportPage() {
   const table = { title: 'Налоги с продаж', headers: reportHeaders, rows: rows.map((row) =>
     [row.name, taxRateLabel(row.rate), TAX_TYPE_LABELS[row.type], TAX_REPORT_LABELS[row.operation ?? row.kind],
       balanceMoney(Number(row.salesAmount)), balanceMoney(Number(row.amount))]) };
-  return <div className="space-y-3">
+  return <div className="poster-report-surface">
+    <WorkspaceHeaderCount count={query.isSuccess ? rows.length : undefined} />
     <WorkspaceHeaderActions>
-      {period.filter}
       <TaxTableActions endpoint={TAX_REPORT_ENDPOINT} params={params} table={table} canExport={canAction('exportReports')} />
+      {period.filter}
     </WorkspaceHeaderActions>
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="poster-toolbar">
       <Select ariaLabel="Операции с налогом" className="w-auto" value={filters.kind} onChange={(kind) => update({ kind })}
         options={[{ value: '', label: 'Все операции' }, ...Object.entries(TAX_REPORT_LABELS).map(([value, label]) => ({ value, label }))]} />
     </div>
     <QueryState pending={query.isPending} error={query.error}>
-      <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full min-w-[720px] text-sm">
+      <div className="overflow-x-auto">
+        <table className="poster-table poster-register-table w-full min-w-[720px] text-sm">
           <thead><tr>{reportHeaders.map((label, index) => {
             const key = sortable[index];
             const active = key === filters.sort;
-            return <th key={label} scope="col" className={`border-b border-border p-3 font-medium ${index >= 4 ? 'text-right' : 'text-left'}`}
+            return <th key={label} scope="col" className={index >= 4 ? 'text-right' : 'text-left'}
               aria-sort={active ? filters.direction === 'desc' ? 'descending' : 'ascending' : undefined}>
               {key ? <button type="button" onClick={() => update({ sort: key, direction: active && filters.direction === 'asc' ? 'desc' : 'asc' })}>
                 {label}{active && <span aria-hidden> {filters.direction === 'desc' ? '↓' : '↑'}</span>}
               </button> : label}
             </th>;
           })}</tr></thead>
-          <tbody>{table.rows.map((cells, index) => <tr key={JSON.stringify(rows[index])} className="border-b border-border last:border-0">
-            {cells.map((value, column) => <td key={column} className={`p-3 ${column >= 4 ? 'text-right tabular-nums' : ''}`}>{value}</td>)}
+          <tbody>{table.rows.map((cells, index) => <tr key={JSON.stringify(rows[index])}>
+            {cells.map((value, column) => <td key={column} className={column >= 4 ? 'text-right tabular-nums' : undefined}>{value}</td>)}
           </tr>)}</tbody>
         </table>
         {!rows.length && <p role="status" className="py-10 text-center text-sm text-text-muted">За этот период нет операций с налогом</p>}

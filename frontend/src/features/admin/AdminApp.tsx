@@ -33,7 +33,7 @@ import {
   IconMoney,
 } from './components/icons';
 import { StatisticsPage } from './pages/StatisticsPage';
-import { STATISTICS_LABELS, STATISTICS_NAV, statisticsGroup, statisticsView, type StatisticsView } from './pages/statisticsViews';
+import { STATISTICS_LABELS, STATISTICS_NAV, statisticsView, type StatisticsView } from './pages/statisticsViews';
 import { OrdersPage } from './pages/OrdersPage';
 import { TablesPage } from './pages/TablesPage';
 import { MenuPage } from './pages/MenuPage';
@@ -48,7 +48,6 @@ import { FINANCE_NAV, PERSONNEL_NAV } from './pages/finance/navigation';
 import { AuditPage } from './pages/AuditPage';
 import { ReceiptPrintsPage } from './pages/ReceiptPrintsPage';
 import { WarehouseSection } from './pages/warehouse/WarehouseSection';
-import { SlidingTabs } from '@/components/SlidingTabs';
 import { WAREHOUSE_NAV, MENU_NAV, WORKSHOP_NAV_ITEM, warehouseViewAllowed, warehouseViewInUse, type WarehouseView, type MenuWorkspaceView } from './pages/warehouse/navigation';
 import { useWarehousePolicy } from './pages/warehouse/settings-api';
 import { useWarehouseLocations } from './pages/warehouse/api';
@@ -265,7 +264,6 @@ export function AdminApp() {
   }
   const [collapsedSection, setCollapsedSection] = useState<Section | null>(null);
   const statsView = statisticsView(route.get('view'));
-  const statsGroup = statisticsGroup(statsView);
   const warehouseView = (WAREHOUSE_NAV.some((item) => item.key === route.get('view')) ? route.get('view') : 'balances') as WarehouseView;
   const requestedMenuView = route.get('view') === 'ingredientCategories' ? 'categories' : route.get('view');
   const workshopNav = canSection('staff') ? [WORKSHOP_NAV_ITEM] : [];
@@ -280,7 +278,7 @@ export function AdminApp() {
   const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
   const settingsTab = settingsNav.find(({ key }) => key === requestedSettings) ?? settingsNav[0];
   const settingsView = settingsTab.key;
-  const posterWorkspace = ['menu', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
+  const posterWorkspace = ['stats', 'menu', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
     if (section === 'stats') {
@@ -465,7 +463,7 @@ export function AdminApp() {
 
   const current = sections.find((s) => s.key === section) ?? sections[0];
   const currentViewLabel = section === 'stats'
-    ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
+    ? statsView === 'sales' ? 'Статистика продаж' : STATISTICS_LABELS[statsView]
     : section === 'warehouse'
       ? WAREHOUSE_NAV.find((item) => item.key === warehouseView)?.label
       : section === 'menu' ? menuNav.find((item) => item.key === menuView)?.label
@@ -531,7 +529,7 @@ export function AdminApp() {
                     : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : [];
           const children = s.key === 'menu' ? [...sectionChildren, ...workshopNav] : sectionChildren;
           const currentView = s.key === 'warehouse' ? warehouseView
-            : s.key === 'menu' ? categoryNav?.key ?? menuView : s.key === 'stats' ? statsGroup.key
+            : s.key === 'menu' ? categoryNav?.key ?? menuView : s.key === 'stats' ? statsView
               : s.key === 'finance' ? financeView : s.key === 'settings' ? settingsView : s.key === 'requests' ? requestsView?.key : staffView;
           const hasChildren = children.length > 0;
           const expanded = hasChildren && active && collapsedSection !== s.key;
@@ -730,16 +728,7 @@ export function AdminApp() {
             <NoAccessScreen />
           ) : (
             <>
-              {section === 'stats' && canSection('statistics') && <div className="space-y-4">
-                {statsGroup.reports.length > 0 && <SlidingTabs label={t('Отчёты статистики')}
-                  items={statsGroup.reports.map((report) => ({ key: report, label: t(STATISTICS_LABELS[report]) }))}
-                  value={statsView} onChange={setStatsView}
-                  className="flex flex-wrap items-center gap-x-5 border-b border-border print:hidden"
-                  pillClassName="border-b-2 border-primary"
-                  itemClassName={(active) => `border-b-2 border-transparent px-1 py-2 text-sm font-medium motion-safe:transition-colors ${active
-                    ? 'text-primary' : 'text-text-secondary hover:text-text-primary'}`} />}
-                {statsView === 'taxes' ? <TaxReportPage /> : <StatisticsPage view={statsView} />}
-              </div>}
+              {section === 'stats' && canSection('statistics') && (statsView === 'taxes' ? <TaxReportPage /> : <StatisticsPage view={statsView} />)}
               {section === 'orders' && canSection('orders') && <OrdersPage />}
               {section === 'requests' && (requestsView?.key === 'refunds' ? <RefundQueuePage />
                 : requestsView?.key === 'cancellations' ? <ItemCancellationQueuePage />

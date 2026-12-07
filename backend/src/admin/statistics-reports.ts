@@ -35,8 +35,8 @@ type Item = Order['items'][number];
 type SaleCost = { ingredientId: string; cost: number; sold: number; released: number; unknown: boolean };
 type Product = { id: string; productKey: string; variantKey: string; baseName: string; name: string; categoryId: string; category: string; waiterId: string; waiter: string;
   quantity: number; gross: number; discount: number; revenue: number; cost: number | null; tax: number | null };
-type Category = { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax: number | null };
-type Staff = { id: string; name: string; orders: number; revenue: number; seconds: number; cost: number | null; tax: number };
+type Category = { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax: number | null; knownCost: number; knownTax: number };
+type Staff = { id: string; name: string; orders: number; revenue: number; seconds: number; cost: number | null; tax: number; knownCost: number };
 type Sale = { date: string; orders: number; paidAmount: number; refundedAmount: number; discount: number };
 type Payments = { date: string; orders: number; cash: number; card: number; qr: number; other: number };
 
@@ -44,6 +44,9 @@ const money = (value: number) => Number(new Prisma.Decimal(value).toDecimalPlace
 const plusCost = (left: number | null, right: number | null) => left == null || right == null ? null : left + right;
 const profitBeforeRounding = (revenue: number, cost: number | null, tax: number | null) =>
   cost == null || tax == null ? null : revenue - cost - tax;
+/** Like Poster, a line without a known cost counts with zero cost: the profit of a mixed row is the profit of its known part. */
+const partialProfit = (showCosts: boolean, exact: number | null, revenue: number, knownCost: number, knownTax: number) =>
+  showCosts && exact == null ? money(revenue - knownCost - knownTax) : null;
 const profit = (revenue: number, cost: number | null, tax: number | null) => {
   const value = profitBeforeRounding(revenue, cost, tax);
   return value == null ? null : money(value);
@@ -228,7 +231,7 @@ export function buildStatisticsReports(orders: Order[], movements: Movement[], s
 
     const waiterId = order.waiterId ?? 'qr';
     const waiter = order.waiter?.name ?? 'QR-меню';
-    const employee = staff.get(waiterId) ?? { id: waiterId, name: waiter, orders: 0, revenue: 0, seconds: 0, cost: 0, tax: 0 };
+    const employee = staff.get(waiterId) ?? { id: waiterId, name: waiter, orders: 0, revenue: 0, seconds: 0, cost: 0, tax: 0, knownCost: 0 };
     const { totalTax, lines } = orderProductSales(order, costs, showCosts);
     employee.orders++;
     employee.revenue += Number(netOrderAmount(order));
@@ -240,7 +243,7 @@ export function buildStatisticsReports(orders: Order[], movements: Movement[], s
     for (const { item, revenue, quantity, gross, cost, tax } of lines) {
       const categoryId = item.dish?.category.id ?? 'uncategorized';
       const category = item.dish?.category.name ?? 'Без категории';
-      const categoryRow = categories.get(categoryId) ?? { id: categoryId, name: category, quantity: 0, revenue: 0, cost: 0, tax: 0 };
+      const categoryRow = categories.get(categoryId) ?? { id: categoryId, name: category, quantity: 0, revenue: 0, cost: 0, tax: 0, knownCost: 0, knownTax: 0 };
       const name = item.dishVariantNameSnapshot ? `${item.dishNameSnapshot} · ${item.dishVariantNameSnapshot}` : item.dishNameSnapshot;
       const productKey = JSON.stringify([item.dishId, item.dishNameSnapshot, categoryId]);
       const variantKey = JSON.stringify([productKey, item.dishVariantId, item.dishVariantNameSnapshot]);
@@ -258,8 +261,11 @@ export function buildStatisticsReports(orders: Order[], movements: Movement[], s
       categoryRow.revenue += revenue;
       categoryRow.cost = plusCost(categoryRow.cost, cost);
       categoryRow.tax = plusCost(categoryRow.tax, tax);
+      categoryRow.knownCost += cost ?? 0;
+      categoryRow.knownTax += tax ?? 0;
       categories.set(categoryId, categoryRow);
       employee.cost = plusCost(employee.cost, cost);
+      employee.knownCost += cost ?? 0;
     }
   }
 
@@ -272,15 +278,20 @@ export function buildStatisticsReports(orders: Order[], movements: Movement[], s
     }),
     payments: [...payments.values()].sort(byDate).map((row) => ({ ...row, cash: money(row.cash), card: money(row.card),
       qr: money(row.qr), other: money(row.other), total: money(row.cash + row.card + row.qr + row.other) })),
-    staff: [...staff.values()].sort(byRevenue).map(({ tax, cost, seconds, ...row }) => ({ ...row, revenue: money(row.revenue),
-      avgCheck: money(row.revenue / row.orders), avgSeconds: Math.round(seconds / row.orders), profit: profit(row.revenue, cost, tax) })),
+    staff: [...staff.values()].sort(byRevenue).map(({ tax, cost, seconds, knownCost, ...row }) => {
+      const exact = profit(row.revenue, cost, tax);
+      return { ...row, revenue: money(row.revenue), avgCheck: money(row.revenue / row.orders), avgSeconds: Math.round(seconds / row.orders),
+        profit: exact, partialProfit: partialProfit(showCosts, exact, row.revenue, knownCost, tax) };
+    }),
     products: [...products.values()].sort(byRevenue).map(({ tax, ...row }) => {
       const profitBasis = profitBeforeRounding(row.revenue, row.cost, tax);
       return { ...row, gross: money(row.gross), discount: money(row.discount), revenue: money(row.revenue),
         costBasis: row.cost, cost: row.cost == null ? null : money(row.cost), profitBasis, profit: profitBasis == null ? null : money(profitBasis) };
     }),
-    categories: [...categories.values()].sort(byRevenue).map((row) => ({ ...row, revenue: money(row.revenue),
-      tax: row.tax == null ? null : money(row.tax), cost: row.cost == null ? null : money(row.cost),
-      profit: profit(row.revenue, row.cost, row.tax) })),
+    categories: [...categories.values()].sort(byRevenue).map(({ knownCost, knownTax, ...row }) => {
+      const exact = profit(row.revenue, row.cost, row.tax);
+      return { ...row, revenue: money(row.revenue), tax: row.tax == null ? null : money(row.tax), cost: row.cost == null ? null : money(row.cost),
+        profit: exact, partialProfit: partialProfit(showCosts, exact, row.revenue, knownCost, knownTax) };
+    }),
   };
 }
