@@ -92,7 +92,10 @@ function totalFor(rows: Row[], column: Column) {
     return orders ? timed.reduce((total, row) => total + numeric(row.avgSeconds) * numeric(row.orders), 0) / orders : null;
   }
   if (format === 'date' || format === 'duration' || ['name', 'category', 'waiter'].includes(key)) return null;
-  if (key === 'avgCheck') return sum(rows, 'orders') ? sum(rows, 'revenue') / sum(rows, 'orders') : null;
+  if (key === 'avgCheck') {
+    const checks = sum(rows, 'orders');
+    return checks ? sum(rows, 'revenue') / checks : 0;
+  }
   const rate = rateColumns.find((column) => column === key);
   if (rate) return productSalesMetrics({ quantity: sum(rows, 'quantity'), revenue: sum(rows, 'revenue'),
     cost: knownTotal(rows, 'cost'), profit: knownTotal(rows, 'profit'),
