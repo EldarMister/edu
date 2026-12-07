@@ -166,22 +166,6 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
         {!readOnly && canAction('exportReports') && <OrdersExportButton filters={listFilters} disabled={!items.length || !!ordersError} />}
       </WorkspaceHeaderActions>
       <div className="orders-controls">
-        <div className="orders-summary workspace-enter" aria-busy={summaryQ.isPending}>
-          <Sum label={tr('Всего заказов')} value={s?.total ?? summaryPlaceholder} />
-          <Sep />
-          <Sum label={tr('Оплачено')} value={s?.paid ?? summaryPlaceholder} />
-          <Sep />
-          <Sum label={tr('Не оплачено')} value={s?.unpaid ?? summaryPlaceholder} />
-          <Sep />
-          <Sum label={tr('Отменено')} value={s?.cancelled ?? summaryPlaceholder} />
-          <Sep />
-          <Sum label={tr(showTenderRevenue ? 'Выручка по чекам' : 'Выручка')} value={s ? money(s.revenue) : summaryPlaceholder} />
-          {showTenderRevenue && <>
-            <Sep />
-            <Sum label={tr(paymentMethods.length > 1 ? 'По выбранным способам оплаты' : 'По выбранному способу оплаты')} value={s?.tenderRevenue != null ? money(s.tenderRevenue) : summaryPlaceholder} />
-          </>}
-        </div>
-
         <OrdersFilters
           scope={scope}
           periodFilter={period.filter}
@@ -221,6 +205,22 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
         onEdit={readOnly ? undefined : openStatusEditor}
         onCancel={readOnly ? undefined : setCancelTarget}
       />
+      {/* Totals stay at the bottom of the screen under the list, as Poster shows them under its receipts. */}
+      <div className="orders-summary" aria-busy={summaryQ.isPending}>
+        <Sum label={tr('Всего заказов')} value={s?.total ?? summaryPlaceholder} />
+        <Sep />
+        <Sum label={tr('Оплачено')} value={s?.paid ?? summaryPlaceholder} />
+        <Sep />
+        <Sum label={tr('Не оплачено')} value={s?.unpaid ?? summaryPlaceholder} />
+        <Sep />
+        <Sum label={tr('Отменено')} value={s?.cancelled ?? summaryPlaceholder} />
+        <Sep />
+        <Sum label={tr(showTenderRevenue ? 'Выручка по чекам' : 'Выручка')} value={s ? money(s.revenue) : summaryPlaceholder} />
+        {showTenderRevenue && <>
+          <Sep />
+          <Sum label={tr(paymentMethods.length > 1 ? 'По выбранным способам оплаты' : 'По выбранному способу оплаты')} value={s?.tenderRevenue != null ? money(s.tenderRevenue) : summaryPlaceholder} />
+        </>}
+      </div>
       {columnsOpen && <WarehouseColumnSettings anchor={columnsOpen} columns={columns} defaults={columnOptions} resetColumns={defaultColumns}
         label={(key) => tr(orderColumnLabel(key))} onClose={() => setColumnsOpen(null)}
         onChange={(selected) => {

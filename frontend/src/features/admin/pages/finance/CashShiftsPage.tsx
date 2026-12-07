@@ -90,11 +90,11 @@ export function CashShiftsPage() {
     </EditorPage>;
   }
   const period = <FinancePeriod from={from} to={to} onApply={setPeriod} />;
-  if (!rangeValid) return <><div className="poster-toolbar">{period}</div>
+  if (!rangeValid) return <><WorkspaceHeaderActions>{period}</WorkspaceHeaderActions>
     <p role="alert" className="text-danger">Укажите начало и конец периода.</p></>;
   return <QueryState pending={shifts.isPending} error={shifts.error}>
     {shifts.data && <>
-      <section className="finance-register cash-shift-history min-w-0">
+      <section className="finance-register poster-register-surface cash-shift-history min-w-0">
         <WorkspaceHeaderActions>
           <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!rows.length}
             onClick={() => setPrintBlocked(!printRegister('Кассовые смены', [
@@ -104,8 +104,8 @@ export function CashShiftsPage() {
             ])]))} />
           {canManage && !current && shifts.data.enabled && <button type="button" className="btn-primary btn-md"
             onClick={() => setEditing('open')}>Открыть смену</button>}
+          {period}
         </WorkspaceHeaderActions>
-        <div className="finance-register-toolbar print:hidden">{period}</div>
         {current && <div className="cash-shift-history-notice print:hidden">
           <div>
             <p className="font-semibold">Кассовая смена открыта</p>

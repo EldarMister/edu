@@ -5,7 +5,7 @@ import { WorkspaceSearch } from '../WorkspaceSearch';
 import { QueryState } from '../warehouse/WarehouseUi';
 import { usePageFilter, type EditorRoute } from '../warehouse/workspace-route';
 import type { FinanceAccount, PayrollStaffRow, usePayroll } from './api';
-import { financeDay, financeMoney } from './finance-format';
+import { financeMoney } from './finance-format';
 import { FinanceRegister, type RegisterColumn } from './FinanceRegister';
 import { PayrollEmployeeCard, payrollMonthLabel } from './PayrollEmployeeCard';
 
@@ -46,15 +46,9 @@ function payrollCell(key: PayrollValueColumn, value: number | null) {
   return { value, display: workingTime.has(key) && value != null ? workNumber.format(value) : financeMoney(value) };
 }
 
-function adjacentMonth(month: string, offset: number) {
-  const date = new Date(month + '-01T00:00:00Z');
-  date.setUTCMonth(date.getUTCMonth() + offset);
-  return date.toISOString().slice(0, 7);
-}
-
-export function PayrollRegister({ report, month, changeMonth, search, changeSearch, position, changePosition,
+export function PayrollRegister({ report, month, search, changeSearch, position, changePosition,
   historyId, changeHistory, canAccrue, canPay, accounts, openEditor, range, periodPicker }: {
-  report: ReturnType<typeof usePayroll>; month: string; changeMonth: (month: string) => void;
+  report: ReturnType<typeof usePayroll>; month: string;
   search: string; changeSearch: (search: string) => void; position: string; changePosition: (position: string) => void;
   historyId: string | null; changeHistory: (id: string | null) => void; canAccrue: boolean; canPay: boolean;
   accounts: FinanceAccount[]; openEditor: (next: EditorRoute) => void;
@@ -103,24 +97,11 @@ export function PayrollRegister({ report, month, changeMonth, search, changeSear
     accounts={accounts} canAccrue={canAccrue} canPay={canPay} onClose={() => changeHistory(null)} openEditor={openEditor} />;
   return <>
     <WorkspaceHeaderCount count={report.isSuccess ? rows.length : undefined} />
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm text-text-muted">{range ? 'Начисления и выплаты доступны в режиме «Расчётный месяц».'
-        : canAccrue ? 'Выберите сотрудника, проверьте расчёт за месяц и выплатите зарплату.' : 'Откройте сотрудника для расшифровки.'}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        {periodPicker}
-        {range ? <button type="button" className="btn-secondary btn-md" onClick={() => changeMonth(month)}>Расчётный месяц</button> : <>
-        <button type="button" className="btn-secondary btn-md" aria-label="Предыдущий месяц" onClick={() => changeMonth(adjacentMonth(month, -1))}>‹</button>
-        <input type="month" aria-label="Расчётный месяц" className="input w-[180px]" value={month} max={financeDay().slice(0, 7)}
-          onChange={(event) => { if (/^\d{4}-\d{2}$/.test(event.target.value)) changeMonth(event.target.value); }} />
-        <button type="button" className="btn-secondary btn-md" aria-label="Следующий месяц" disabled={month >= financeDay().slice(0, 7)}
-          onClick={() => changeMonth(adjacentMonth(month, 1))}>›</button>
-        </>}
-      </div>
-    </div>
     <QueryState pending={report.isPending} error={report.error}>
       <FinanceRegister title={`Зарплата · ${range ? [range.from, range.to].map((day) => day.split('-').reverse().join('.')).join(' — ') : payrollMonthLabel(month)}`}
         columns={sortedColumns} defaultColumns={initialColumns.filter((key) => !range || !monthColumns.has(key))}
-        columnPreference={range ? 'payroll-period' : 'payroll-month'}
+        columnPreference={range ? 'payroll-period' : 'payroll-month'} period={periodPicker}
+        notice={range && <p className="px-4 pb-3 text-sm text-text-muted">Начисления и выплаты доступны, когда выбран целый месяц.</p>}
         filters={<><WorkspaceSearch label="Поиск сотрудника" value={search} onChange={changeSearch} />
           <Select ariaLabel="Должность" value={position} onChange={changePosition}
             options={[{ value: '', label: 'Все должности' }, ...positions.map((name) => ({ label: name, value: name }))]} />

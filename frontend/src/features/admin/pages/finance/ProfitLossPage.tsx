@@ -33,27 +33,27 @@ export function ProfitLossPage() {
     } catch (failure) { setError(apiError(failure)); }
     finally { setBusy(false); }
   }
-  return <section aria-label="Отчёт о прибылях и убытках">
+  return <section className="poster-report-surface" aria-label="Отчёт о прибылях и убытках">
     <WorkspaceHeaderActions>
       {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт в Excel" disabled={busy || !query.data}
         onClick={() => void download()} />}
-    </WorkspaceHeaderActions>
-    <div className="poster-toolbar">
       <FinancePeriod from={pnlFrom} to={pnlTo} onApply={({ from, to }) => update({ pnlFrom: from, pnlTo: to })} />
-    </div>
-    {error && <p role="alert" className="text-danger">{error}</p>}
+    </WorkspaceHeaderActions>
+    {error && <p role="alert" className="px-4 pt-3 text-danger">{error}</p>}
     <QueryState pending={query.isPending} error={query.error}>
-      <table className="poster-table w-full"><thead><tr><th scope="col">Статья</th><th scope="col" className="text-right">Сумма</th>
+      <table className="poster-table poster-register-table w-full"><thead><tr><th scope="col">Статья</th><th scope="col" className="text-right">Сумма</th>
         <th scope="col" className="text-right">Доля дохода</th></tr></thead><tbody>
         {query.data?.rows.map((row, index) => <tr key={index} className={row.detail ? 'text-text-secondary' : 'bg-background font-semibold'}>
           <td className={row.detail ? 'pl-6' : ''}>{row.label}</td><td className="whitespace-nowrap text-right tabular-nums">{financeMoney(row.value)}{row.partial && <span className="text-warning" aria-label="Предварительный итог"> *</span>}</td>
           <td className="text-right tabular-nums">{row.percent == null ? '—' : row.percent.toLocaleString('ru-RU') + (row.partial ? '% *' : '%')}</td>
         </tr>)}
       </tbody></table>
+      <div className="px-4 pb-4">
       <p className="mt-3 text-sm text-text-secondary">Продажи учтены по дате закрытия чека, доходы и расходы — по дате сделки.
         Оплаты поставщикам относятся к дате поставки. Их включение в расходы задаёт категория «Поставки».</p>
       {query.data?.rows.some((row) => row.partial) && <p className="mt-1 text-sm text-text-secondary">* Предварительный итог. У части продаж или складских операций нет подтверждённой себестоимости. В расчёт вошли только известные затраты.</p>}
       {query.data?.rows.some((row) => row.value == null) && <p className="mt-1 text-sm text-text-secondary">Для части позиций неизвестна себестоимость. Зависящие от неё итоги отмечены прочерком.</p>}
+      </div>
     </QueryState>
   </section>;
 }

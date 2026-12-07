@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Select } from '@/components/Select';
 import { useSocketEvent } from '@/lib/socket';
 import { IconTrash } from '../../components/icons';
-import { WorkspaceHeaderCount } from '../WorkspaceHeader';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { EditorPage } from '../warehouse/EditorPage';
 import { QueryState } from '../warehouse/WarehouseUi';
@@ -139,11 +139,8 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
     {add && <button type="button" className="btn-primary btn-md ml-auto" onClick={() => openEditor({ type: add.editor })}>{add.label}</button>}
   </div>;
   const categoryChoices = view === 'transactions' && data ? categoryOptions(data.categories) : [];
-  const transactionToolbar = <div className="finance-register finance-register-toolbar print:hidden">
-    <div className="finance-register-filters">
+  const transactionFilterControls = <>
       <FilterVisibility<Partial<typeof transactionFilterDefaults>> view="finance-transactions" onClear={(patches) => setFilters(Object.assign({}, ...patches))} filters={[
-        { key: 'period', label: 'Период', defaultVisible: true, control: transactionPeriod.filter,
-          clear: transactionPeriod.active ? transactionPeriodDefaults : undefined },
         { key: 'account', label: 'Счёт', defaultVisible: true, clear: scope ? { financeScope: '' } : undefined,
           control: <Select ariaLabel="Счёт" value={scope} onChange={setScope}
             options={[{ value: '', label: 'Счёт' }, ...(data?.accounts ?? []).map(({ id, name }) => ({ value: id, label: name }))]} /> },
@@ -163,8 +160,11 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
         Сбросить всё
       </button>}
       <WorkspaceSearch value={search} onChange={setSearch} label="Быстрый поиск" className="finance-transaction-search" />
-    </div>
-  </div>;
+  </>;
+  const transactionToolbar = <>
+    <WorkspaceHeaderActions>{transactionPeriod.filter}</WorkspaceHeaderActions>
+    <div className="poster-toolbar print:hidden"><div className="finance-register-filters">{transactionFilterControls}</div></div>
+  </>;
 
   if (!rangeValid) return <>
     {toolbar(null, undefined, false)}
@@ -247,8 +247,9 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
 
   if (view === 'payroll') return <PayrollRegister report={salary} month={month} range={payrollRange}
     periodPicker={<FinancePeriod from={payrollPeriod.from} to={payrollPeriod.to}
-      onApply={({ from, to }) => setFilters({ payrollFrom: from, payrollTo: to, payrollEmployee: '' })} />}
-    changeMonth={(value) => setFilters({ payrollMonth: value, payrollFrom: '', payrollTo: '', payrollEmployee: '' })}
+      onApply={({ from, to }) => setFilters(wholeMonth(from, to, today)
+        ? { payrollMonth: from.slice(0, 7), payrollFrom: '', payrollTo: '', payrollEmployee: '' }
+        : { payrollFrom: from, payrollTo: to, payrollEmployee: '' })} />}
     search={search} changeSearch={setSearch} position={payrollPosition}
     changePosition={(value) => setFilters({ payrollPosition: value })}
     historyId={payrollEmployee || null} changeHistory={(id) => setFilters({ payrollEmployee: id ?? '' })}
@@ -291,9 +292,9 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
   const reversingEntry = data.entries.find(({ id }) => id === reversingEntryId);
   const total = transactions.reduce((sum, entry) => sum + (!scope && entry.kind === 'transfer' ? 0 : Math.round(entry.amount * 100)), 0) / 100;
   return <>
-    {transactionToolbar}
     <WorkspaceHeaderCount count={transactions.length} />
-    <FinanceRegister title="Транзакции" columnPreference="finance-transactions" exportXlsx={exportTransactions} columns={[
+    <FinanceRegister title="Транзакции" columnPreference="finance-transactions" exportXlsx={exportTransactions}
+      period={transactionPeriod.filter} columns={[
       { key: 'date', label: 'Дата', width: 132, sort: transactionHeaderSort('date') },
       { key: 'time', label: 'Время', width: 86 },
       { key: 'category', label: 'Категория', width: 152 },
@@ -302,7 +303,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
       ...(data.canViewAll ? [{ key: 'balance', label: 'Баланс', width: 128, numeric: true }] : []),
       { key: 'account', label: 'Счёт', width: 156 },
       { key: 'type', label: 'Тип', width: 112 }, { key: 'actor', label: 'Сотрудник', width: 156 },
-    ]} defaultColumns={transactionColumns} filters={null}
+    ]} defaultColumns={transactionColumns} filters={transactionFilterControls}
       tools={<>
         {data.accounts.length > 0 && (data.canManage || !data.canViewAll && data.categories.length > 0) && addButton('Добавить транзакцию', 'financeTransaction')}
       </>}
@@ -363,6 +364,14 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
     {reversingEntry && <ReverseTransactionDialog key={reversingEntry.id} entry={reversingEntry}
       onClose={() => setReversingEntryId(null)} onSuccess={() => setReversingEntryId(null)} />}
   </>;
+}
+
+/** A whole calendar month (the current one may end today) is the payroll month: accruals and payouts work there. */
+function wholeMonth(from: string, to: string, today: string) {
+  if (!from.endsWith('-01') || from.slice(0, 7) !== to.slice(0, 7)) return false;
+  const end = new Date(from + 'T00:00:00Z');
+  end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  return to === end.toISOString().slice(0, 10) || (from.slice(0, 7) === today.slice(0, 7) && to >= today);
 }
 
 function EditButton({ name, onClick }: { name: string; onClick: () => void }) {

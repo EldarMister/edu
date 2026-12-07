@@ -17,6 +17,12 @@
 }
 
 .orders-summary {
+  position: sticky;
+  bottom: 0;
+  left: var(--orders-gutter);
+  z-index: 2;
+  width: calc(100cqw - 2 * var(--orders-gutter));
+  margin-top: 12px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -26,7 +32,7 @@
   border: 1px solid light-dark(#e8eef7, rgb(var(--edu-border)));
   border-radius: 15px;
   background: rgb(var(--edu-card));
-  box-shadow: 0 5px 24px rgba(26, 55, 104, .035);
+  box-shadow: 0 -6px 20px rgba(26, 55, 104, .06);
   color: light-dark(#536686, rgb(var(--edu-text-secondary)));
   font-size: 15px;
 }
@@ -48,7 +54,7 @@
   flex-wrap: wrap;
   gap: 10px;
   align-items: stretch;
-  margin: 14px 0 17px;
+  margin: 0 0 17px;
 }
 
 .orders-filters > .filter-visibility-trigger {

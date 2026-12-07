@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { Modal } from '@/components/Modal';
 import { Select } from '@/components/Select';
-import { SlidingTabs } from '@/components/SlidingTabs';
+import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { apiError } from '@/lib/api';
 import { QueryState } from '../warehouse/WarehouseUi';
 import { usePageFilters } from '../warehouse/workspace-route';
@@ -26,7 +26,7 @@ export function CashHandoverPage() {
   const { setEnabled } = useCashHandoverWrites();
   const period = <FinancePeriod from={from} to={to} onApply={(value) => setFilters({ handoverFrom: value.from, handoverTo: value.to })} />;
   if (!report.data || report.isError) return <>
-    <div className="poster-toolbar">{period}</div>
+    <WorkspaceHeaderActions>{period}</WorkspaceHeaderActions>
     <QueryState pending={report.isPending} error={report.error} />
     {report.isError && <button type="button" className="btn-secondary btn-md" onClick={() => void report.refetch()}>Повторить</button>}
   </>;
@@ -35,7 +35,10 @@ export function CashHandoverPage() {
   const employees = [...new Map(data.rows.map(({ employeeId, employee: name }) => [employeeId, name])).entries()]
     .sort(([, a], [, b]) => a.localeCompare(b, 'ru'));
   const rows = data.rows.filter(({ employeeId }) => !employee || employee === employeeId);
-  const filters = <>{period}{!byReceiptDate && <Select ariaLabel="Сотрудник" value={employee} onChange={(value) => setFilters({ handoverEmployee: value })}
+  const filters = <><Select ariaLabel="Вид отчёта" value={byReceiptDate ? 'days' : 'employees'}
+    onChange={(value) => setByReceiptDate(value === 'days')}
+    options={[{ value: 'employees', label: 'По сотрудникам' }, { value: 'days', label: 'По дням приёма' }]} />
+    {!byReceiptDate && <Select ariaLabel="Сотрудник" value={employee} onChange={(value) => setFilters({ handoverEmployee: value })}
     options={[{ value: '', label: 'Все сотрудники' }, ...employees.map(([value, label]) => ({ value, label })),
       ...(employee && !employees.some(([id]) => id === employee) ? [{ value: employee, label: 'Выбранный сотрудник' }] : [])]} />}</>;
 
@@ -53,20 +56,14 @@ export function CashHandoverPage() {
       </label> : <span className="text-sm text-text-muted">{data.enabled ? 'Включено владельцем' : 'Выключено'}</span>}
       {setEnabled.isError && <p role="alert" className="w-full text-sm text-danger">{apiError(setEnabled.error)}</p>}
     </div>}
-    <SlidingTabs label="Вид отчёта" pressed
-      items={[{ key: 'employees', label: 'По сотрудникам' }, { key: 'days', label: 'По дням приёма' }] as const}
-      value={byReceiptDate ? 'days' : 'employees'} onChange={(key) => setByReceiptDate(key === 'days')}
-      className="flex w-max flex-wrap gap-2" pillClassName="rounded-lg bg-primary"
-      itemClassName={(active) => `inline-flex h-9 items-center rounded-lg border px-4 text-[14px] font-medium motion-safe:transition-colors ${
-        active ? 'border-transparent text-white' : 'border-border text-text-primary hover:bg-background'}`} />
-    {byReceiptDate ? <FinanceRegister key="cash-handover-daily" title="Поступления наличных по дням" filters={filters}
+    {byReceiptDate ? <FinanceRegister key="cash-handover-daily" title="Поступления наличных по дням" filters={filters} period={period}
       empty="За этот период сдачу наличных не проводили"
       columns={[{ key: 'date', label: 'Дата поступления' }, { key: 'amount', label: 'Поступило с учётом уточнений', numeric: true }]}
       rows={data.daily.map(({ date, amount }) => ({ id: date, values: {
         date: { value: dateCell(date) }, amount: moneyCell(amount),
       } }))}
       totals={{ date: { value: 'Итого' }, amount: moneyCell(sumMoney(data.daily.map(({ amount }) => amount))) }} />
-      : <FinanceRegister key="cash-handover-staff" title="Сдача наличных" filters={filters} empty="За этот период нет наличных к сдаче"
+      : <FinanceRegister key="cash-handover-staff" title="Сдача наличных" filters={filters} period={period} empty="За этот период нет наличных к сдаче"
         columns={[
           { key: 'date', label: 'Дата продажи', width: 135 },
           { key: 'employee', label: 'Сотрудник', width: 175 },

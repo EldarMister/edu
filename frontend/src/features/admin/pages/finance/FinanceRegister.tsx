@@ -76,7 +76,7 @@ export function printRegister(title: string, output: Output) {
 }
 
 export function FinanceRegister({
-  title, columns, rows, filters, tools, empty, totals, defaultColumns, columnPreference, reportActions = true, exportXlsx,
+  title, columns, rows, filters, tools, empty, totals, defaultColumns, columnPreference, reportActions = true, exportXlsx, period, notice,
 }: {
   title: string;
   columns: RegisterColumn[];
@@ -89,6 +89,10 @@ export function FinanceRegister({
   columnPreference?: string;
   reportActions?: boolean;
   exportXlsx?: (visible: RegisterColumn[]) => Promise<void>;
+  /** The period picker: it goes to the page header, as on every report page. */
+  period?: ReactNode;
+  /** A line about the page state (e.g. an open cash shift), shown inside the surface above the table. */
+  notice?: ReactNode;
 }) {
   const [selection, setSelection] = useColumnPreference(columnPreference ?? title);
   const [showColumns, setShowColumns] = useState<HTMLButtonElement | null>(null);
@@ -113,30 +117,32 @@ export function FinanceRegister({
     ...(totals ? [visible.map(({ key }) => totals[key]?.value ?? null)] : []),
   ];
 
-  return <section className="finance-register" aria-label={title}>
-    {filters && <div className="finance-register-toolbar print:hidden">
+  return <section className="finance-register poster-register-surface" aria-label={title}>
+    {filters && <div className="poster-toolbar print:hidden">
       <div className="finance-register-filters">{filters}</div>
     </div>}
+    {notice}
     <WorkspaceHeaderActions>
       {defaultColumns && <ColumnButton expanded={!!showColumns} onClick={(event) => setShowColumns(showColumns ? null : event.currentTarget)} />}
       {reportActions && <>
-        {canAction('exportReports') && exportXlsx && <ToolButton icon={<span aria-hidden="true" className="text-xs font-semibold">XLSX</span>}
-          label="Экспорт в Excel" disabled={exporting || !rows.length} onClick={async () => {
+        {/* One export button, as in Poster: Excel when the page has a workbook, otherwise a table file. */}
+        {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label={exportXlsx ? 'Экспорт в Excel' : 'Экспорт'}
+          disabled={exporting || !rows.length} onClick={exportXlsx ? async () => {
             setExporting(true);
             setExportError('');
             try { await exportXlsx(visible); }
             catch (error) { setExportError(apiError(error)); }
             finally { setExporting(false); }
-          }} />}
-        {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт" disabled={!rows.length} onClick={() => downloadRegister(title, output())} />}
+          } : () => downloadRegister(title, output())} />}
         <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!rows.length} onClick={() => setPrintError(!printRegister(title, output()))} />
       </>}
+      {period}
       {tools}
     </WorkspaceHeaderActions>
     {printError && <p className="px-4 py-2 text-sm text-danger" role="alert">Разрешите всплывающие окна для печати отчёта.</p>}
     {exportError && <p className="px-4 py-2 text-sm text-danger" role="alert">{exportError}</p>}
     <div className="finance-register-scroll" tabIndex={0} role="region" aria-label="Таблица">
-      <table className="finance-register-table" style={{ minWidth }}>
+      <table className="finance-register-table poster-register-table" style={{ minWidth }}>
         <colgroup>
           {visible.map(({ key, width }) => <col key={key} style={{ width }} />)}
           {showActions && <col style={{ width: actionWidth }} />}

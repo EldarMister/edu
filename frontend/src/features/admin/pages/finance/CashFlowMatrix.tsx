@@ -13,19 +13,12 @@ import type { CashFlow, FinanceAccount, FinanceCategory, FinanceEntry } from './
 import { cashFlowForExport } from './api';
 import { buildCashFlowTable, cashFlowRows, flowCell, flowRatio, type FlowColumn, type FlowLine, type FlowMovement } from './cash-flow-table';
 import { downloadWarehouseWorkbook } from '../warehouse/stock-documents-api';
-import { downloadRegister } from './FinanceRegister';
 import './cash-flow-table.css';
 
 const money = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 2 });
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeZone: 'Asia/Bishkek' });
 const types = [{ label: 'карта', type: 'noncash' }, { label: 'наличн.', type: 'cash' }] as const;
-const summaryMeasures = [
-  { id: 'opening', label: 'На начало периода' },
-  { id: 'income', label: 'Поступления' },
-  { id: 'expense', label: 'Расходы' },
-  { id: 'closing', label: 'На конец периода' },
-] as const;
 
 type Detail = { key: string; label: string; trigger: HTMLButtonElement; movements: FlowMovement[] };
 
@@ -88,16 +81,10 @@ export function CashFlowMatrix({ flow, accounts, categories, entries, from, to, 
     return ratio == null ? '—' : percent.format(ratio);
   }
 
-  function outputReport(format: 'csv' | 'print') {
+  function printCashFlow() {
     const headings = ['Статья', ...columns.map(({ label }) => label)];
     const rows = cashFlowRows(lines, columns, byAccount).map((row) => row.map((value, index) =>
       value == null ? '—' : typeof value === 'number' && columns[index - 1]?.percent ? percent.format(value) : value));
-    if (format === 'csv') {
-      downloadRegister('Движение денег ' + from + ' — ' + to, [
-        ['Движение денег', scopeLabel, from, to], headings, ...rows,
-      ]);
-      return;
-    }
     setPrintError(!printReport('Движение денег', scopeLabel + ' · ' + from + ' — ' + to, headings,
       rows.map((row) => row.map((value) => typeof value === 'number' ? money.format(value) : value))));
   }
@@ -148,19 +135,7 @@ export function CashFlowMatrix({ flow, accounts, categories, entries, from, to, 
     });
   }
 
-  return <section className="cash-flow-report min-w-0 space-y-3">
-    {totalColumn && <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-border bg-card md:grid-cols-4"
-      aria-label="Итоги за период">
-      {summaryMeasures.map(({ id, label }) => {
-        const line = lines.find((row) => row.id === id);
-        const cents = line ? flowCell(line, totalColumn, byAccount).cents : 0;
-        return <div key={id}
-          className="min-w-0 border-border px-4 py-3 even:border-l max-md:[&:nth-child(n+3)]:border-t md:border-l md:first:border-l-0">
-          <dt className="text-sm text-text-muted">{label}</dt>
-          <dd className="mt-1 break-words text-lg font-semibold tabular-nums text-text-primary sm:text-xl">{money.format(cents / 100)} с</dd>
-        </div>;
-      })}
-    </dl>}
+  return <section className="cash-flow-report poster-report-surface">
     <WorkspaceHeaderActions>
       {(flow.accountOpening || orderedMonths.length > 1) && <>
         <ColumnButton expanded={!!columnAnchor} onClick={(event) => setColumnAnchor(columnAnchor ? null : event.currentTarget)} />
@@ -184,22 +159,17 @@ export function CashFlowMatrix({ flow, accounts, categories, entries, from, to, 
           </div>}
         </ColumnPopover>}
       </>}
-      {canAction('exportReports') && <>
-        <ToolButton icon={<span aria-hidden="true" className="text-xs font-semibold">XLSX</span>}
-          label="Экспорт в Excel" disabled={exporting} onClick={() => void exportXlsx()} />
-        <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV" onClick={() => outputReport('csv')} />
-      </>}
-      <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={() => outputReport('print')} />
+      {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />}
+        label="Экспорт в Excel" disabled={exporting} onClick={() => void exportXlsx()} />}
+      <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={printCashFlow} />
+      {period}
     </WorkspaceHeaderActions>
-    <div className="cash-flow-card min-w-0 rounded-xl border border-border bg-card">
-      <div className="cash-flow-toolbar">
-        <div className="cash-flow-filters">
-          <CashFlowAccountFilter accounts={accounts} selected={scope} onChange={(value) => {
-            setDetail(null);
-            setAccounts(value);
-          }} />
-          {period}
-        </div>
+    <div className="cash-flow-card min-w-0">
+      <div className="poster-toolbar print:hidden">
+        <CashFlowAccountFilter accounts={accounts} selected={scope} onChange={(value) => {
+          setDetail(null);
+          setAccounts(value);
+        }} />
       </div>
       {printError && <p role="alert" className="border-b border-border px-4 py-2 text-sm text-danger">
         Разрешите всплывающие окна, чтобы распечатать отчёт
