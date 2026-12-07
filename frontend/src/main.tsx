@@ -29,6 +29,12 @@ function setAppHeight() {
 setAppHeight();
 window.addEventListener('resize', setAppHeight);
 window.visualViewport?.addEventListener('resize', setAppHeight);
+// Скролл живёт во внутренних контейнерах; на компьютере (без экранной клавиатуры)
+// сама страница не должна сдвигаться, иначе под приложением появляется пустая полоса.
+const finePointer = window.matchMedia('(pointer: fine)');
+window.addEventListener('scroll', () => {
+  if (finePointer.matches && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
+}, { passive: true });
 
 const router = createBrowserRouter([{
   path: '*',

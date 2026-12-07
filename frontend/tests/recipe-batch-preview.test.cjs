@@ -53,7 +53,7 @@ test('partial cost identifies missing prices and keeps both percentage labels', 
     const masked = renderToStaticMarkup(React.createElement(RecipeCostSummary, { preview: { data }, showCosts: false }));
     assert.doesNotMatch(masked, /Соль/);
     assert.match(html, /data-tooltip="Без учёта: Соль"/);
-    assert.match(html, /Фудкост<\/dt><dd[^>]*>—/);
+    assert.doesNotMatch(html, /Фудкост/);
     assert.match(html, /Наценка<\/dt><dd[^>]*>—/);
   }
 });

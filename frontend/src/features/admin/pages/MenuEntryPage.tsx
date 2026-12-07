@@ -34,6 +34,7 @@ import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { MenuEntryPhoto } from './MenuEntryPhoto';
 import { MenuCategoryFields, useMenuCategoryDraft } from './MenuCategoryFields';
 import { menuCategoryOptions } from '@/lib/menu-category-scope';
+import { scrollToStart } from '@/lib/scroll';
 
 type MenuEntry = {
   dish: Omit<AdminDish, 'variants'> & {
@@ -248,10 +249,10 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
 
   useLayoutEffect(() => {
     if (initialTab === 'recipe' && canRecipe && !isGoods) {
-      recipeRef.current?.scrollIntoView({ block: 'start' });
+      scrollToStart(recipeRef.current);
       return;
     }
-    startRef.current?.scrollIntoView({ block: 'start' });
+    scrollToStart(startRef.current);
     if (canEdit) nameRef.current?.focus({ preventScroll: true });
   }, [initialTab, canEdit, canRecipe, isGoods]);
 
@@ -260,7 +261,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   }
 
   function focusMain() {
-    startRef.current?.scrollIntoView({ block: 'start' });
+    scrollToStart(startRef.current);
   }
 
   function closeCategoryForm() {
@@ -338,7 +339,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       return;
     }
     if (canRecipe && !isGoods && !validRows) {
-      recipeRef.current?.scrollIntoView({ block: 'start' });
+      scrollToStart(recipeRef.current);
       setError('Проверьте количество и этапы обработки. Для расчёта от нетто нужен положительный выход.');
       return;
     }
@@ -719,7 +720,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           changeInputPortions(portions);
           setRecipePortions(portions);
           setBasisOpen(false);
-          recipeRef.current?.scrollIntoView({ block: 'start' });
+          scrollToStart(recipeRef.current);
         }} />}
       {variantEditor && <RecipeVariantDialog initial={variantEditor} editing={variants.some(({ key }) => key === variantEditor.key)}
         allowOwnRecipe={canRecipe && !hasStockBinding && !initial?.dish.variants.find(({ id }) => id === variantEditor.id)?.stockIngredientId}

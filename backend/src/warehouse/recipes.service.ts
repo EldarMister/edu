@@ -214,11 +214,11 @@ export class RecipesService {
       for (const dish of dishes) {
         for (const variant of dish.variants.length ? dish.variants : [null]) {
           const { response } = await service.calculateSaved(dish, calculator, variant?.id);
-          const { price, foodCost, partialFoodCost, ingredientCost, packagingCost, foodCostPercent, markupPercent, marginAmount, marginPercent,
+          const { price, foodCost, foodCostExcludingVat, accountingConfigured, partialFoodCost, ingredientCost, packagingCost, foodCostPercent, markupPercent, marginAmount, marginPercent,
             taxAmount, profit, missingCosts, costKnown, output, approximateOutput, warehouseName, stockItem, compositionFoodCost, productionCost } = response;
           rows.push({ dishId: dish.id, dishName: dish.name, categoryId: dish.categoryId, categoryName: dish.category.name,
             isSet: dish.isSet, catalogKind: dish.catalogKind, isActive: dish.isActive, variantId: variant?.id ?? null, variantName: variant?.name ?? null,
-            price, foodCost, partialFoodCost, ingredientCost, packagingCost, foodCostPercent, markupPercent, marginAmount, marginPercent, taxAmount,
+            price, foodCost, foodCostExcludingVat, accountingConfigured, partialFoodCost, ingredientCost, packagingCost, foodCostPercent, markupPercent, marginAmount, marginPercent, taxAmount,
             profit, missingCosts, costKnown, output, approximateOutput: output ? null : approximateOutput ?? null,
             warehouseName, stockItem, compositionFoodCost, productionCost });
         }

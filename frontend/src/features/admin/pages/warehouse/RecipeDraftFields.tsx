@@ -453,8 +453,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     {showCosts && <DraftCell label="Себестоимость без НДС" className="max-md:col-span-2 max-md:flex max-md:items-baseline max-md:justify-between md:text-right">
       <span className="whitespace-nowrap text-[15px] tabular-nums"
         data-tooltip={bookCost == null ? undefined : 'Учётная себестоимость: ' + money(bookCost)}>
-        {previewCost == null ? <span className="text-xs text-text-muted">{pending ? 'Расчёт…' : bookCost != null ? 'Требует сверки' : '—'}</span> : money(previewCost)}
-        {bookCost != null && bookCost !== previewCost && <small className="block text-text-muted">Учётная {money(bookCost)}</small>}
+        {(previewCost ?? bookCost) == null ? <span className="text-xs text-text-muted">{pending ? 'Расчёт…' : '—'}</span> : money((previewCost ?? bookCost)!)}
+        {bookCost != null && previewCost != null && bookCost !== previewCost && <small className="block text-text-muted">Учётная {money(bookCost)}</small>}
       </span>
     </DraftCell>}
     <td className="hidden md:table-cell">{removeButton}</td>
