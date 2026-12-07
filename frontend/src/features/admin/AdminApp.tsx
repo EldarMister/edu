@@ -279,9 +279,7 @@ export function AdminApp() {
   const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
   const settingsTab = settingsNav.find(({ key }) => key === requestedSettings) ?? settingsNav[0];
   const settingsView = settingsTab.key;
-  const posterWorkspace = section === 'stats'
-    ? statsView !== 'overview'
-    : ['menu', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
+  const posterWorkspace = ['stats', 'menu', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
     if (section === 'stats') {

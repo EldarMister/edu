@@ -5,7 +5,6 @@ import { money } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { useStatisticsReports } from '../api';
 import { StatisticsReport } from './StatisticsReport';
-import { smoothRevenuePath } from './statistics-chart-path';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import type { StatisticsView } from './statisticsViews';
 import { REPORT_PERIODS } from './warehouse/ReportPeriodFilter';
@@ -78,7 +77,7 @@ function RevenueChart({ data }: { data: { label: string; amount: number }[] }) {
   const y = (v: number) => padT + (1 - v / niceMax) * (H - padT - padB);
 
   const pts = data.map((p, i) => [x(i), y(p.amount)] as const);
-  const line = smoothRevenuePath(pts);
+  const line = smoothPath(pts);
   const area = `${line} L ${x(n - 1)} ${H - padB} L ${x(0)} ${H - padB} Z`;
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => niceMax * t);
 
@@ -195,6 +194,19 @@ function RevenueChart({ data }: { data: { label: string; amount: number }[] }) {
 }
 
 /* ---------- Утилиты ---------- */
+
+/** Сглаженный путь (monotone cubic) по точкам. */
+function smoothPath(pts: readonly (readonly [number, number])[]): string {
+  if (pts.length < 2) return pts.length ? `M ${pts[0][0]} ${pts[0][1]}` : '';
+  let d = `M ${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[i + 1];
+    const cx = (x0 + x1) / 2;
+    d += ` C ${cx} ${y0}, ${cx} ${y1}, ${x1} ${y1}`;
+  }
+  return d;
+}
 
 function niceCeil(v: number): number {
   if (v <= 0) return 1;
