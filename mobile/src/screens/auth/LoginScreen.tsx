@@ -7,6 +7,7 @@ import Reanimated, {
   Extrapolation, interpolate, useAnimatedKeyboard, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming,
 } from 'react-native-reanimated';
 import Constants from 'expo-constants';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 // The package root registers all 19 icon fonts (~3.9 MB in the bundle); this file needs one.
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ScrollView, View } from '@/components/themed';
@@ -78,6 +79,9 @@ export function LoginScreen() {
   const surface = SURFACES[mode];
   // Follows the keyboard's own animation (the window does not resize while this screen is open).
   const keyboardMotion = useAnimatedKeyboard();
+  // The app draws under the system navigation bar (edge to edge): on phones with the three buttons the bar
+  // would cover «Войти», so the button keeps that inset below it while the keyboard is closed.
+  const navigationInset = useSafeAreaInsets().bottom;
   // Reanimated keeps the last height it saw. When the keyboard hides while another window has the focus (the
   // country list) or while this screen is not mounted (after signing in, back here on sign-out), it never sees
   // the end and the bar would stay half way up. `stale` is that leftover: it is taken off the height whenever the
@@ -98,8 +102,9 @@ export function LoginScreen() {
       transform: [{ translateY: -Math.max(0, height - 8 * lifted) }],
       borderTopLeftRadius: 28 * (1 - lifted),
       borderTopRightRadius: 28 * (1 - lifted),
+      paddingBottom: 20 + navigationInset * (1 - lifted),
     };
-  });
+  }, [navigationInset]);
   // Keeps the fields reachable by scrolling on short screens and the footer just above the button.
   const keyboardSpace = useAnimatedStyle(() => ({ height: Math.max(0, keyboardMotion.height.value - stale.value) }));
 
