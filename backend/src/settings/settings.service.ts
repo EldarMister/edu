@@ -173,10 +173,12 @@ export class SettingsService {
   async getPublic() {
     const s = await this.ensure();
     // Колонки «с НДС / без НДС» нужны только кафе, которое работает с НДС: налог заведён
-    // или уже есть закупки с НДС. Иначе там дублируется одна и та же себестоимость.
+    // или по живым позициям склада проведены закупки с НДС (удалённое сырьё не в счёт).
+    // Иначе там дублируется одна и та же себестоимость.
     const cafeId = s.cafeId ?? null;
     const vatEnabled = (s.taxesEnabled && !!await this.prisma.menuTax.findFirst({ where: { cafeId, type: 'vat' }, select: { id: true } }))
-      || !!await this.prisma.purchaseItem.findFirst({ where: { cafeId, taxAmount: { gt: 0 } }, select: { id: true } });
+      || !!await this.prisma.purchaseItem.findFirst({
+        where: { cafeId, taxAmount: { gt: 0 }, purchase: { status: 'completed' }, ingredient: { isActive: true } }, select: { id: true } });
     return {
       vatEnabled,
       cafeName: s.cafeName,
