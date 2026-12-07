@@ -20,6 +20,7 @@ const dayLabel = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'shor
 const fullDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' });
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const compactNumber = new Intl.NumberFormat('ru-RU', { notation: 'compact', maximumFractionDigits: 1 });
+const paymentPercent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 });
 const weekdayLabels = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
 const weekdayShort = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const plotWidth = 1000;
@@ -303,23 +304,34 @@ export function OverviewPaymentsChart({ payments }: { payments: readonly Overvie
   const heading = useId();
   const total = payments.reduce((sum, { amount }) => sum + amount, 0);
   const showDistribution = total > 0 && payments.every(({ amount }) => amount >= 0);
+  const rows = payments.map(({ method, amount, checks }) => ({
+    method,
+    amount,
+    checks,
+    label: method === 'other' ? 'Другие оплаты' : paymentMethodLabel(method),
+    share: showDistribution ? amount / total : null,
+  }));
+
   return <section className="statistics-chart-section statistics-chart-payments" aria-labelledby={heading}>
     <header className="statistics-chart-header">
       <h2 id={heading}>Способы оплаты</h2>
     </header>
     {showDistribution && <div className="statistics-chart-payment-bar" aria-hidden="true">
-      {payments.filter(({ amount }) => amount > 0).map(({ method, amount }) => <span key={method}
-        data-method={method} style={{ flexBasis: amount / total * 100 + '%' }} />)}
+      {rows.map(({ method, label, amount, share }) => share ? <span key={method}
+        data-method={method} style={{ flexBasis: share * 100 + '%' }}
+        data-tooltip={[label, money(amount), paymentPercent.format(share)].join(' · ')} /> : null)}
     </div>}
-    {payments.length ? <table className="statistics-chart-payment-table">
+    {rows.length ? <table className="statistics-chart-payment-table">
       <thead><tr><th scope="col">Способ</th><th scope="col">Чеки</th><th scope="col">Сумма</th></tr></thead>
       <tbody>
-        {payments.map(({ method, amount, checks }) => <tr key={method}>
-          <th scope="row"><span className="statistics-chart-payment-dot" data-method={method} aria-hidden="true" />
-            {method === 'other' ? 'Другие оплаты' : paymentMethodLabel(method)}</th>
-          <td>{number.format(checks)}</td>
-          <td>{money(amount)}</td>
-        </tr>)}
+        {rows.map(({ method, amount, checks, label, share }) => {
+          const shareHint = share === null ? undefined : paymentPercent.format(share) + ' от суммы оплат';
+          return <tr key={method}>
+            <th scope="row"><span className="statistics-chart-payment-dot" data-method={method} aria-hidden="true" />{label}</th>
+            <td>{number.format(checks)}</td>
+            <td tabIndex={shareHint ? 0 : undefined} aria-description={shareHint} data-tooltip={shareHint}>{money(amount)}</td>
+          </tr>;
+        })}
       </tbody>
     </table> : <p className="statistics-chart-empty">Нет оплат за период</p>}
   </section>;

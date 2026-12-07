@@ -219,6 +219,14 @@
 .statistics-chart-payment-bar span,
 .statistics-chart-payment-dot { background: var(--statistics-tender-color); }
 
+.statistics-chart-payment-bar span[data-tooltip],
+.statistics-chart-payment-table td[data-tooltip] { cursor: help; }
+
+.statistics-chart-payment-table td:focus-visible {
+  outline: 2px solid rgb(var(--edu-focus));
+  outline-offset: -2px;
+}
+
 .statistics-chart-section [data-method='cash'] { --statistics-tender-color: rgb(var(--edu-link)); }
 .statistics-chart-section [data-method='card'] { --statistics-tender-color: rgb(var(--edu-success)); }
 .statistics-chart-section [data-method='qr'] { --statistics-tender-color: rgb(var(--edu-warning)); }
