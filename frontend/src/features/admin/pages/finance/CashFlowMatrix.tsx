@@ -164,29 +164,27 @@ export function CashFlowMatrix({ flow, accounts, categories, entries, from, to, 
       <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={printCashFlow} />
       {period}
     </WorkspaceHeaderActions>
-    <div className="cash-flow-card min-w-0">
-      <div className="poster-toolbar print:hidden">
-        <CashFlowAccountFilter accounts={accounts} selected={scope} onChange={(value) => {
-          setDetail(null);
-          setAccounts(value);
-        }} />
-      </div>
-      {printError && <p role="alert" className="border-b border-border px-4 py-2 text-sm text-danger">
-        Разрешите всплывающие окна, чтобы распечатать отчёт
-      </p>}
-      {exportError && <p role="alert" className="border-b border-border px-4 py-2 text-sm text-danger">{exportError}</p>}
-      <div className="cash-flow-scroll" tabIndex={0} role="region" aria-label="Движение денег по месяцам">
-        <table className="cash-flow-grid">
-          <thead><tr>
-            <th scope="col" className="cash-flow-label">Статья</th>
-            {columns.map((column) => <th key={column.id} scope="col" className={column === totalColumn ? 'cash-flow-period-total' : undefined}>
-              {column.label}
-            </th>)}
-          </tr></thead>
-          <tbody>{renderRows(lines.filter((line) => line !== netLine))}</tbody>
-          {netLine && <tfoot>{renderRows([netLine])}</tfoot>}
-        </table>
-      </div>
+    <div className="poster-toolbar print:hidden">
+      <CashFlowAccountFilter accounts={accounts} selected={scope} onChange={(value) => {
+        setDetail(null);
+        setAccounts(value);
+      }} />
+    </div>
+    {printError && <p role="alert" className="border-b border-border px-4 py-2 text-sm text-danger">
+      Разрешите всплывающие окна, чтобы распечатать отчёт
+    </p>}
+    {exportError && <p role="alert" className="border-b border-border px-4 py-2 text-sm text-danger">{exportError}</p>}
+    <div className="cash-flow-scroll" tabIndex={0} role="region" aria-label="Движение денег по месяцам">
+      <table className="cash-flow-grid">
+        <thead><tr>
+          <th scope="col" className="cash-flow-label">Статья</th>
+          {columns.map((column) => <th key={column.id} scope="col" className={column === totalColumn ? 'cash-flow-period-total' : undefined}>
+            {column.label}
+          </th>)}
+        </tr></thead>
+        <tbody>{renderRows(lines.filter((line) => line !== netLine))}</tbody>
+        {netLine && <tfoot>{renderRows([netLine])}</tfoot>}
+      </table>
     </div>
     {detail && <CashFlowDetail detail={detail} accounts={byAccount} close={() => setDetail(null)} />}
   </section>;
