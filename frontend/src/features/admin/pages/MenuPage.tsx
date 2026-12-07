@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
 import { Navigate, useLocation } from 'react-router-dom';
+import { useVatEnabled } from '@/features/settings/api';
 import { Modal } from '@/components/Modal';
 import { captureDeletionEffect } from '../components/deletion-effect';
 import { Select } from '@/components/Select';
@@ -132,10 +133,14 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const editable = can('actions.editMenu');
   const canExportRecipes = !isGoods && can('sections.warehouse') && can('actions.exportReports');
   const showRecipeCosts = !isGoods && canReadCosts;
+  // Without VAT both costs are the same number: keep one column, called plain «Себестоимость».
+  const vat = useVatEnabled();
+  const recipeLabel = (column: RecipeColumn) => !vat && column === 'foodCostExcludingVat' ? 'Себестоимость' : recipeColumnLabels[column];
   const recipeDefaults = recipeColumnOrder.filter((column) =>
-    (column !== 'tax' || displayTax) && (showRecipeCosts || !recipeCostColumns.has(column)));
+    (column !== 'tax' || displayTax) && (showRecipeCosts || !recipeCostColumns.has(column)) && (vat || column !== 'foodCost'));
   const recipeReset = recipeDefaults.filter((column) => recipePosterColumns.has(column));
-  const recipeColumns = visibleWarehouseColumns(recipeColumnPreference, recipeReset, recipeDefaults);
+  const recipeColumns = visibleWarehouseColumns(vat ? recipeColumnPreference
+    : recipeColumnPreference.replace(/\bfoodCost\b/, 'foodCostExcludingVat'), recipeReset, recipeDefaults);
   const recipeDataColumns = recipeColumns.slice(1);
   const filtered = Object.entries(filters).some(([key, value]) => !['nameSort', 'taxSort', 'recipePage', 'recipeSort'].includes(key) && value);
   function clearFilters() {
@@ -284,7 +289,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     }} />;
   };
   function printList() {
-    const headers = isGoods ? dataColumns.map((column) => menuGoodsColumns[column]) : recipeDataColumns.map((column) => recipeColumnLabels[column]);
+    const headers = isGoods ? dataColumns.map((column) => menuGoodsColumns[column]) : recipeDataColumns.map(recipeLabel);
     const values = visibleRows.map((dish) => {
       const cells = isGoods ? dataColumns.map((column) => goodsCell(dish as AdminGood, column, false))
         : recipeDataColumns.map((column) => recipeCell(dish, column, false));
@@ -377,7 +382,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
       )}
       {!isGoods && recipeColumnsOpen && <WarehouseColumnSettings anchor={recipeColumnsOpen} columns={recipeColumns} defaults={recipeDefaults}
         resetColumns={recipeReset}
-        label={(column) => recipeColumnLabels[column]} onClose={() => setRecipeColumnsOpen(null)}
+        label={recipeLabel} onClose={() => setRecipeColumnsOpen(null)}
         onChange={(selected, reset) => {
           saveRecipeColumnPreference(reset && selected.join(',') === recipeReset.join(',') ? '' : selected.join(','));
         }} />}
@@ -418,7 +423,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                     return <th key={column} scope="col" aria-sort={sorted ? descending ? 'descending' : 'ascending' : undefined}
                       className={`px-4 py-3 font-normal ${recipeTextColumns.has(column) ? '' : 'text-right'}`}>
                       <button type="button" className="inline-flex items-center gap-1 hover:text-text-primary" onClick={() => sortRecipesBy(column)}>
-                        {recipeColumnLabels[column]}{sorted && <span aria-hidden>{descending ? '↓' : '↑'}</span>}
+                        {recipeLabel(column)}{sorted && <span aria-hidden>{descending ? '↓' : '↑'}</span>}
                       </button>
                     </th>;
                   })}

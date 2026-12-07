@@ -1,3 +1,4 @@
+import { useVatEnabled } from '@/features/settings/api';
 import { apiError } from '@/lib/api';
 import { money, taxRateLabel } from '@/lib/format';
 import { qty } from './api';
@@ -20,6 +21,7 @@ export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true,
   showMissing?: boolean;
   showError?: boolean;
 }) {
+  const vat = useVatEnabled();
   const match = preview.data;
   const stockItem = match?.stockItem;
   const missing = stockItem ? match?.productionMissingCosts ?? match?.missingCosts : match?.missingCosts;
@@ -37,7 +39,7 @@ export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true,
           ? preview.pending ? 'Расчёт…' : partial != null ? <PartialCost value={partial} missing={missing ?? []} format={money} />
           : match && !match.accountingConfigured ? 'Не настроена' : 'Не рассчитана'
           : money(match.foodCost)}</dd></div>
-      {match?.accountingConfigured && <div><dt className="text-text-muted">Себестоимость без НДС</dt>
+      {vat && match?.accountingConfigured && <div><dt className="text-text-muted">Себестоимость без НДС</dt>
         <dd className="font-medium tabular-nums">{match.foodCostExcludingVat == null ? match.foodCost == null ? '—' : money(match.foodCost) : money(match.foodCostExcludingVat)}</dd></div>}
       {metrics.map(({ key, label, value, format }) => <div key={key}>
         <dt className="text-text-muted">{label}</dt><dd className="font-medium tabular-nums">{incomplete || value == null ? '—' : format(value)}</dd>

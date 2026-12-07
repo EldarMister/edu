@@ -1,3 +1,4 @@
+import { useVatEnabled } from '@/features/settings/api';
 import { useId, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -426,6 +427,7 @@ function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disa
   showCosts: boolean; disabled: boolean; onEdit: () => void;
   onChange: (value: Partial<ModifierDraftGroup>) => void; onSettings: (optionIndex: number) => void;
 }) {
+  const vat = useVatEnabled();
   const multiple = !isSingleChoice(group);
   const drag = useRowDrag((from, to) => {
     const options = [...group.options];
@@ -444,8 +446,8 @@ function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disa
           <th scope="col" className="w-32">Брутто</th>
           <th scope="col" className="w-32">Цена</th>
           {showCosts && <th scope="col" className="w-36 !text-right">
-            Себестоимость без НДС <span className="cursor-help text-primary"
-              data-tooltip="Брутто модификатора по средней цене склада, без НДС">ⓘ</span>
+            {vat ? 'Себестоимость без НДС' : 'Себестоимость'} <span className="cursor-help text-primary"
+              data-tooltip={vat ? 'Брутто модификатора по средней цене склада, без НДС' : 'Брутто модификатора по средней цене склада'}>ⓘ</span>
           </th>}
           <th scope="col" className="w-16"><span className="sr-only">Действия</span></th>
         </tr></thead>

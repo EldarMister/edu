@@ -86,6 +86,8 @@ export interface PublicSettings {
   printerConnected: boolean;
   fiscalEnabled: boolean;
   deliveryEnabled: boolean;
+  /** VAT is set up or already on purchases: only then are «с НДС / без НДС» costs worth telling apart. */
+  vatEnabled?: boolean;
 }
 
 /** Публичные настройки (реквизиты + включённые способы оплаты) — для всех ролей. */
@@ -96,6 +98,11 @@ export function usePublicSettings() {
     staleTime: 30_000,
     refetchInterval: 30_000,
   });
+}
+
+/** Whether costs need the «с НДС / без НДС» split. Hidden until the settings say so. */
+export function useVatEnabled() {
+  return usePublicSettings().data?.vatEnabled === true;
 }
 
 /** Полные настройки — только владелец. */

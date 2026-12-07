@@ -41,6 +41,7 @@ test('partial cost identifies missing prices and keeps both percentage labels', 
   const { RecipeCostSummary } = loadComponent('RecipeCostSummary', {
     './PartialCost': partialCost,
     './api': {},
+    '@/features/settings/api': { useVatEnabled: () => true },
     './units': {},
     '@/lib/api': { apiError: String },
     '@/lib/format': { money: (value) => value + ' сом', taxRateLabel: (value) => value + '%' },

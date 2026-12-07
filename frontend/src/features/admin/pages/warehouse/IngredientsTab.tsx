@@ -17,6 +17,7 @@ import { balanceMoney, balanceQuantity, balanceValue } from './balance-format';
 import { CatalogueUsage, PreparationComposition } from './CatalogueDetails';
 import { WarehouseMultiFilter, warehouseMultiFilterValues } from './WarehouseMultiFilter';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './WarehouseColumnSettings';
+import { useVatEnabled } from '@/features/settings/api';
 import { RecipeExportButton } from './RecipeExportButton';
 import { printReport, exportCsv } from '@/lib/report-output';
 import { IngredientImportButton } from './IngredientImportButton';
@@ -47,7 +48,12 @@ const balanceColumns = {
 } satisfies Record<string, { label: string; width: number; numeric?: boolean; costs?: boolean; optional?: boolean }>;
 type BalanceColumn = keyof typeof balanceColumns;
 
-function columnSpec(key: BalanceColumn): { label: string; width: number; numeric?: boolean; costs?: boolean; optional?: boolean } {
+const vatColumns = new Set<BalanceColumn>(['costWithVat', 'totalWithVat']);
+/** Without VAT the «с НДС» pair repeats the book values: show those as plain «Себестоимость» and «Сумма». */
+function columnSpec(key: BalanceColumn, vat: boolean): { label: string; width: number; numeric?: boolean; costs?: boolean; optional?: boolean } {
+  if (vat) return balanceColumns[key];
+  if (key === 'cost') return { ...balanceColumns.cost, label: 'Себестоимость', optional: false };
+  if (key === 'total') return { ...balanceColumns.total, label: 'Сумма', optional: false };
   return balanceColumns[key];
 }
 
@@ -110,9 +116,14 @@ export function IngredientsTab({
   const categoryQuery = useIngredientCategories(catalogue === 'ingredients');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
-  const columnOptions = (Object.keys(balanceColumns) as BalanceColumn[]).filter((key) => costs || !columnSpec(key).costs);
-  const defaultColumns = columnOptions.filter((key) => !columnSpec(key).optional);
-  const columns = columnFilter ? visibleWarehouseColumns(columnFilter, columnOptions) : defaultColumns;
+  const vat = useVatEnabled();
+  const balanceSpec = (key: BalanceColumn) => columnSpec(key, vat);
+  const columnOptions = (Object.keys(balanceColumns) as BalanceColumn[])
+    .filter((key) => (costs || !balanceSpec(key).costs) && (vat || !vatColumns.has(key)));
+  const defaultColumns = columnOptions.filter((key) => !balanceSpec(key).optional);
+  // A saved «с НДС» choice maps onto the plain columns when the cafe has no VAT.
+  const savedColumns = vat ? columnFilter : columnFilter.replace(/\bcostWithVat\b/, 'cost').replace(/\btotalWithVat\b/, 'total');
+  const columns = savedColumns ? visibleWarehouseColumns(savedColumns, columnOptions) : defaultColumns;
   const dataColumns = columns.slice(1);
   const suppliesVisible = can('actions.warehouseReports') && costs;
   const preparedCatalogue = catalogue === 'preparations';
@@ -502,7 +513,7 @@ export function IngredientsTab({
             onClick={() => void exportBalances()} />}
         </WorkspaceHeaderActions>
         {columnsOpen && <WarehouseColumnSettings anchor={columnsOpen} columns={columns} defaults={columnOptions} resetColumns={defaultColumns}
-          label={(key) => columnSpec(key).label} onClose={() => setColumnsOpen(null)}
+          label={(key) => balanceSpec(key).label} onClose={() => setColumnsOpen(null)}
           onChange={(selection) => {
             const selected = selection.join(',');
             const value = selected === defaultColumns.join(',') ? '' : selected;
@@ -565,10 +576,10 @@ export function IngredientsTab({
           <table className={`poster-table w-full ${catalogue ? `poster-catalogue-table ${preparedCatalogue ? 'min-w-[680px]' : ''}` : 'poster-balance-table table-fixed'}`}
             style={preparedCatalogue ? undefined : { minWidth: catalogue === 'ingredients'
               ? selectedIngredientColumns.reduce((width, key) => width + ingredientColumnSpec(key).width, manageIngredients ? 140 : 100)
-              : columns.reduce((width, key) => width + columnSpec(key).width, 0) }}>
+              : columns.reduce((width, key) => width + balanceSpec(key).width, 0) }}>
             {!catalogue && (
               <colgroup>
-                {columns.map((key) => <col key={key} style={{ width: columnSpec(key).width }} />)}
+                {columns.map((key) => <col key={key} style={{ width: balanceSpec(key).width }} />)}
               </colgroup>
             )}
             <thead>
@@ -597,8 +608,8 @@ export function IngredientsTab({
                     {ingredientColumnSpec(key).label}
                   </th>)}
                   <th><span className="sr-only">Действия</span></th>
-                </> : dataColumns.map((key) => <th key={key} scope="col" data-column={key} className={columnSpec(key).numeric ? 'text-right' : undefined}>
-                  {columnSpec(key).label}
+                </> : dataColumns.map((key) => <th key={key} scope="col" data-column={key} className={balanceSpec(key).numeric ? 'text-right' : undefined}>
+                  {balanceSpec(key).label}
                 </th>)}
               </tr>
             </thead>
@@ -629,7 +640,7 @@ export function IngredientsTab({
                     <td>{actions(item)}</td>
                   </> : dataColumns.map((key) => {
                     const value = balanceCell(item, key);
-                    return <td key={key} className={columnSpec(key).numeric ? 'text-right whitespace-nowrap' : 'truncate'}
+                    return <td key={key} className={balanceSpec(key).numeric ? 'text-right whitespace-nowrap' : 'truncate'}
                       data-column={key} title={value}>{value}</td>;
                   })}
                 </tr>
@@ -704,7 +715,7 @@ export function IngredientsTab({
               </> : <>
                 {toggle(item, `${detailId}-mobile-${item.id}`)}
                 {dataColumns.length > 0 && <dl className="poster-balance-mobile-values mt-2">
-                  {dataColumns.map((key) => <div key={key}><dt>{columnSpec(key).label}</dt><dd>{balanceCell(item, key)}</dd></div>)}
+                  {dataColumns.map((key) => <div key={key}><dt>{balanceSpec(key).label}</dt><dd>{balanceCell(item, key)}</dd></div>)}
                 </dl>}
               </>}
               {catalogue ? <div className="mt-2">{actions(item)}</div> : expanded === item.id && details(item, `${detailId}-mobile-${item.id}`)}
@@ -721,7 +732,7 @@ export function IngredientsTab({
               <p className="font-medium">{totalLabel}</p>
               <dl className="mt-1 space-y-1">
                 {totalColumns.map((key) => <div key={key} className="flex justify-between gap-4">
-                  <dt>{columnSpec(key).label}</dt>
+                  <dt>{balanceSpec(key).label}</dt>
                   <dd className="text-right tabular-nums">{totals[key]}</dd>
                 </div>)}
               </dl>

@@ -1,3 +1,4 @@
+import { useVatEnabled } from '@/features/settings/api';
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal } from '@/components/Modal';
@@ -94,6 +95,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   inputPortions?: number;
   heading?: string;
 }) {
+  const costLabel = useVatEnabled() ? 'Себестоимость без НДС' : 'Себестоимость';
   const ingredients = useIngredients('');
   const warehouses = useWarehouseLocations(rows.length > 0);
   const [addingProduct, setAddingProduct] = useState(false);
@@ -150,7 +152,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
               <th scope="col" className="w-[17%]">Метод приготовления</th>
               <th scope="col" className="w-44">Брутто</th>
               <th scope="col" className="w-32">Нетто</th>
-              {showCosts && <th scope="col" className="w-28 !text-right">Себестоимость без НДС</th>}
+              {showCosts && <th scope="col" className="w-28 !text-right">{costLabel}</th>}
               <th scope="col" className="w-10"><span className="sr-only">Убрать</span></th>
             </tr>
           </thead>
@@ -188,7 +190,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
               <DraftCell label="Метод приготовления" className="max-md:hidden"><span className="text-text-muted">—</span></DraftCell>
               <DraftCell label="Брутто"><span className="text-text-muted">—</span></DraftCell>
               <DraftCell label="Нетто"><span className="text-text-muted">—</span></DraftCell>
-              {showCosts && <DraftCell label="Себестоимость без НДС" className="max-md:hidden md:text-right">
+              {showCosts && <DraftCell label={costLabel} className="max-md:hidden md:text-right">
                 <span className="text-text-muted">—</span>
               </DraftCell>}
               <td className="hidden md:table-cell">{cancelProduct}</td>
@@ -247,6 +249,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   onReplace: (ingredientId: string) => void;
   onRemove: () => void;
 }) {
+  const costLabel = useVatEnabled() ? 'Себестоимость без НДС' : 'Себестоимость';
   const [dialog, setDialog] = useState<RowDialog>();
   const [replacing, setReplacing] = useState(false);
   const productButton = useRef<HTMLButtonElement>(null);
@@ -450,7 +453,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
         {netGrams == null ? inlineAmount(netAmount, row.unit) : recipeQuantity(netGrams, 'г')}
       </button>}
     </DraftCell>
-    {showCosts && <DraftCell label="Себестоимость без НДС" className="max-md:col-span-2 max-md:flex max-md:items-baseline max-md:justify-between md:text-right">
+    {showCosts && <DraftCell label={costLabel} className="max-md:col-span-2 max-md:flex max-md:items-baseline max-md:justify-between md:text-right">
       <span className="whitespace-nowrap text-[15px] tabular-nums"
         data-tooltip={bookCost == null ? undefined : 'Учётная себестоимость: ' + money(bookCost)}>
         {(previewCost ?? bookCost) == null ? <span className="text-xs text-text-muted">{pending ? 'Расчёт…' : '—'}</span> : money((previewCost ?? bookCost)!)}
