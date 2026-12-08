@@ -14,6 +14,7 @@ const { IngredientStockService } = require('../src/warehouse/ingredient-stock.se
 const { tenantPrismaMiddleware, runWithTenant } = require('../src/tenant/tenant-context.ts');
 const { normalizeWaiterOrderPermissions } = require('../src/orders/order-policy.ts');
 const { lockOrder } = require('../src/orders/order-lock.ts');
+const { HISTORY_ITEM_CHANGE } = require('../src/orders/order-history-events.ts');
 const { KitchenService } = require('../src/kitchen/kitchen.service.ts');
 const { PreparationStationsController } = require('../src/kitchen/preparation-stations.controller.ts');
 const { CatalogService } = require('../src/admin/catalog.service.ts');
@@ -91,6 +92,34 @@ test('PostgreSQL: waiter policies, cooking races and retained history', { skip: 
         await settings.update({ waiterOrderPermissions: policy }, owner);
         return policy;
       };
+
+      await t.test('item history persists initial additions, idempotent additions and quantity edits', async () => {
+        const initial = await newOrder([{ dishId: dishes[0].id, quantity: 2 }, { dishId: dishes[1].id, quantity: 1 }]);
+        const addKey = randomUUID();
+        const added = await orders.addItems(initial.id, waiter, [{ dishId: dishes[2].id, quantity: 1 }], addKey);
+        await orders.addItems(initial.id, waiter, [{ dishId: dishes[2].id, quantity: 1 }], addKey);
+        const original = added.items.find(i => i.dishId === dishes[0].id);
+        const addedItem = added.items.find(i => i.dishId === dishes[2].id);
+        const smaller = await orders.editOrder(initial.id, owner, [{ ...editLine(original), quantity: 1 }, editLine(addedItem)], undefined, 'Проверка количества');
+        const smallerItem = smaller.items.find(i => i.id === original.id);
+        await orders.editOrder(initial.id, owner, [{ ...editLine(smallerItem), quantity: 4 }, editLine(addedItem)]);
+
+        const rows = await db.orderAction.findMany({ where: { orderId: initial.id, type: HISTORY_ITEM_CHANGE } });
+        const changes = rows.map(({ userId, details: { action, name, quantity, previousQuantity, actorName } }) =>
+          [action, name, quantity, previousQuantity ?? null, userId, actorName]);
+        assert.deepEqual(changes.sort(), [
+          ['added', dishes[0].name, 2, null, waiter.id, waiter.name],
+          ['added', dishes[1].name, 1, null, waiter.id, waiter.name],
+          ['added', dishes[2].name, 1, null, waiter.id, waiter.name],
+          ['removed', dishes[1].name, 1, null, owner.id, owner.name],
+          ['quantity_changed', dishes[0].name, 1, 2, owner.id, owner.name],
+          ['quantity_changed', dishes[0].name, 4, 1, owner.id, owner.name],
+        ].sort());
+        assert.equal(new Set(rows.map(({ idempotencyKey }) => idempotencyKey)).size, rows.length);
+        const shrink = rows.find(({ details }) => details.action === 'quantity_changed' && details.quantity === 1);
+        const cancellation = await db.kitchenEvent.findFirstOrThrow({ where: { orderId: initial.id, orderItemId: shrink.details.itemId, type: 'cancel' } });
+        assert.deepEqual(shrink.createdAt, cancellation.createdAt);
+      });
 
       await t.test('automatic table numbers fill gaps in the chosen hall without reviving archived tables', async () => {
         const catalog = new CatalogService(db, events, audit);

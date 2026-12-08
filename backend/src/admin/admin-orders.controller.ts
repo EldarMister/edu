@@ -57,6 +57,11 @@ export class AdminOrdersController {
     return this.orders.findOne(id);
   }
 
+  @Get(':id/history')
+  history(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.orders.history(id, user);
+  }
+
   @Get(':id/stock-movements')
   @RequirePermission('sections.warehouse')
   stockMovements(@Param('id') id: string, @CurrentUser() user: AuthUser) {

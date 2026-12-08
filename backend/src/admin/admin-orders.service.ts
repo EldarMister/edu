@@ -10,6 +10,7 @@ import { preparedLossQuantity } from '../warehouse/movement-cost';
 import { warehouseDateRange } from '../warehouse/report-range';
 import { baseUnitForType, fromBase, unitLabel, unitType, type UnitCode } from '../warehouse/units';
 import { OrderExportQueryDto, OrderQueryDto } from './dto';
+import { readOrderHistory } from './order-history';
 import { receiptChannels, receiptExportSelect, receiptExportItems, writeReceiptWorkbook } from './receipt-export-xlsx';
 
 const ACTIVE_STATUSES: OrderStatus[] = [
@@ -258,6 +259,11 @@ export class AdminOrdersService {
     const order = await this.prisma.order.findUnique({ where: { id }, include: { ...receiptInclude, taxes: receiptTaxes } });
     if (!order) throw new NotFoundException('Заказ не найден');
     return order;
+  }
+
+  history(id: string, user: AuthUser) {
+    return this.prisma.$transaction((tx) => readOrderHistory(tx, id, user.cafeId),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async stockMovements(id: string, user: AuthUser) {
