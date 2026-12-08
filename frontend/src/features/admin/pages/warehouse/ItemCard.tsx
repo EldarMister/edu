@@ -159,6 +159,13 @@ function ItemForm({
   const chargeValue = /^\d{1,8}([.,]\d{1,2})?$/.test(chargePrice.trim()) ? Number(chargePrice.trim().replace(',', '.')) : undefined;
   const chargeInvalid = packagingKind && charged && chargeValue === undefined;
   const orderPackingCount = /^\d{1,3}$/.test(orderPacking.trim()) && Number(orderPacking) <= 100 ? Number(orderPacking) : undefined;
+  // Рулон: пакеты — штук в рулоне, фольга/плёнка — метров; метры учитываются отрезами нужной длины.
+  const [rolled, setRolled] = useState(!!item?.packagingRoll);
+  const [rollUnit, setRollUnit] = useState<'pcs' | 'm'>(item?.packagingRoll?.unit ?? 'pcs');
+  const [rollQuantity, setRollQuantity] = useState(item?.packagingRoll ? String(item.packagingRoll.quantity) : '');
+  const [cutCm, setCutCm] = useState(item?.packagingRoll?.cutCm == null ? '' : String(item.packagingRoll.cutCm));
+  const roll = packagingRollValue(rollUnit, rollQuantity, cutCm);
+  const rollInvalid = packagingKind && rolled && !roll;
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const prepared = kind === 'preparation' || kind === 'prepared_dish';
@@ -179,7 +186,7 @@ function ItemForm({
   const unitOptions = packagingKind ? UNIT_OPTIONS.filter((option) => option.value === 'pcs')
     : item ? unitsForType(item.unitType) : UNIT_OPTIONS;
   const values = JSON.stringify([name, unit, category, categoryId, supplier, threshold, mode, losses, pieceWeight,
-    canRoundPieces && roundPieceWriteoff, packagingKind && leftoverPacking, packagingKind && orderPacking, packagingKind && charged && chargePrice, kind, warehouseId, openingQuantity, openingPrice]);
+    canRoundPieces && roundPieceWriteoff, packagingKind && leftoverPacking, packagingKind && orderPacking, packagingKind && charged && chargePrice, packagingKind && rolled && [rollUnit, rollQuantity, cutCm], kind, warehouseId, openingQuantity, openingPrice]);
   const initialValues = useRef(values);
   const dirty = editable && initialValues.current !== values;
   const { markSaved } = useEditorDirty(dirty);
@@ -226,7 +233,7 @@ function ItemForm({
     }
     if (pieces && !packagingKind && pieceWeightGrams === undefined) return;
     if (packagingKind && orderPackingCount === undefined) return;
-    if (chargeInvalid) return;
+    if (chargeInvalid || rollInvalid) return;
     const hasOpening = showOpening && (openingQuantity !== '' || openingPrice !== '');
     const quantity = Number(openingQuantity);
     const unitPrice = Number(openingPrice);
@@ -255,7 +262,8 @@ function ItemForm({
         ...(mass ? { processingLosses: losses } : {}),
         ...(pieces && !packagingKind ? { pieceWeightGrams } : {}),
         ...(canRoundPieces ? { roundPieceWriteoff } : {}),
-        ...(packagingKind ? { leftoverPacking, orderPacking: orderPackingCount ?? 0, chargePrice: charged ? chargeValue ?? null : null } : {}),
+        ...(packagingKind ? { leftoverPacking, orderPacking: orderPackingCount ?? 0, chargePrice: charged ? chargeValue ?? null : null,
+          packagingRoll: rolled && roll ? roll.value : null } : {}),
       };
       const saved = item
         ? await mutations.update.mutateAsync({ ...body, id: item.id })
@@ -287,7 +295,7 @@ function ItemForm({
           {editable ? 'Отмена' : 'Закрыть'}
         </button>
         {editable && <button type="submit" form={formId} className="btn-primary btn-md"
-          disabled={pending || (pieces && !packagingKind && pieceWeightGrams === undefined) || (packagingKind && orderPackingCount === undefined) || chargeInvalid}>
+          disabled={pending || (pieces && !packagingKind && pieceWeightGrams === undefined) || (packagingKind && orderPackingCount === undefined) || chargeInvalid || rollInvalid}>
           {pending ? 'Сохранение…' : 'Сохранить'}
         </button>}
       </div>}>
@@ -333,34 +341,32 @@ function ItemForm({
             />
           ) : <span className="block py-2.5 text-sm">{unitLabel(unit)}</span>}
         </DocumentField>
-        {packagingKind && <DocumentField label="Для остатков">
-          <div className="flex items-start gap-3 py-1.5">
+        {packagingKind && <DocumentField label="Для остатков" hint={<>
+          <p><b>Включено</b> — официант видит эту упаковку в «Упаковать» у любого блюда, в техкарты добавлять не нужно.</p>
+          <p className="mt-2"><b>Выключено</b> — списывается только по техкарте (например, коробка для доставки) и видна в «Упаковать» лишь у блюд, в техкарте которых она есть.</p>
+        </>}>
+          <div className="flex items-center gap-3 py-1.5">
             <Toggle checked={leftoverPacking} onChange={setLeftoverPacking} ariaLabel="Использовать для упаковки остатков" />
-            <span className="max-w-xl text-sm text-text-secondary">{leftoverPacking
-              ? 'Официант видит эту упаковку в «Упаковать» у любого блюда — в техкарты добавлять не нужно.'
-              : 'Списывается только по техкарте (например, коробка для доставки). В «Упаковать» видна лишь у блюд, в техкарте которых она есть.'}</span>
+            <span className="text-sm text-text-secondary">{leftoverPacking ? 'У любого блюда' : 'Только по техкарте'}</span>
           </div>
         </DocumentField>}
-        {packagingKind && <DocumentField label="На каждый заказ">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="poster-number-unit w-[136px]">
-              <input aria-label="Сколько штук добавлять к каждому заказу на доставку и самовывоз" className="input min-w-0 w-full"
-                inputMode="numeric" maxLength={3} value={orderPacking} aria-invalid={orderPackingCount === undefined || undefined}
-                onChange={(event) => setOrderPacking(event.target.value)} />
-              <span>шт</span>
-            </div>
-            <span className="max-w-xl text-sm text-text-secondary">
-              Добавляется к каждому заказу на доставку и самовывоз — например, внешний пакет. 0 — не добавлять. Кассир может изменить в заказе.
-            </span>
+        {packagingKind && <DocumentField label="На каждый заказ"
+          hint="Добавляется к каждому заказу на доставку и самовывоз — например, внешний пакет. 0 — не добавлять. Кассир может изменить в заказе.">
+          <div className="poster-number-unit w-[136px]">
+            <input aria-label="Сколько штук добавлять к каждому заказу на доставку и самовывоз" className="input min-w-0 w-full"
+              inputMode="numeric" maxLength={3} value={orderPacking} aria-invalid={orderPackingCount === undefined || undefined}
+              onChange={(event) => setOrderPacking(event.target.value)} />
+            <span>шт</span>
           </div>
         </DocumentField>}
-        {packagingKind && <DocumentField label="Включать в цену">
+        {packagingKind && <DocumentField label="Включать в цену" hint={<>
+          <p><b>Включено</b> — гость платит за упаковку: она добавляется в чек отдельной строкой по цене за штуку.</p>
+          <p className="mt-2"><b>Выключено</b> — упаковка бесплатна для гостя и только списывается со склада.</p>
+        </>}>
           <div className="space-y-3 py-1.5">
-            <div className="flex items-start gap-3">
+            <div className="flex items-center gap-3">
               <Toggle checked={charged} onChange={setCharged} ariaLabel="Включать упаковку в цену чека" />
-              <span className="max-w-xl text-sm text-text-secondary">{charged
-                ? 'Гость платит за упаковку: она добавляется в чек отдельной строкой.'
-                : 'Упаковка бесплатна для гостя и только списывается со склада.'}</span>
+              <span className="text-sm text-text-secondary">{charged ? 'Платно для гостя' : 'Бесплатно для гостя'}</span>
             </div>
             {charged && <div>
               <div className="poster-number-unit w-[136px]">
@@ -372,12 +378,42 @@ function ItemForm({
             </div>}
           </div>
         </DocumentField>}
-        {(baseKind === 'raw' || baseKind === 'consumable') && <DocumentField label="Расходник">
-          <div className="flex items-start gap-3 py-1.5">
+        {packagingKind && <DocumentField label="Рулон" hint={<>
+          <p>Пакеты и фольга часто приходят рулонами. Склад ведёт их в штуках:</p>
+          <p className="mt-2">• <b>пакеты</b> — поштучно, укажите, сколько штук в рулоне;</p>
+          <p className="mt-1">• <b>фольга, плёнка</b> — отрезами: укажите длину рулона и сколько отрезают на одну упаковку. Рулон 80 м при отрезе 30 см = 266 отрезов.</p>
+          <p className="mt-2">В приёмке выберите единицу «Рулон» — количество пересчитается само. В техкартах и в «Упаковать» указывайте штуки или отрезы.</p>
+        </>}>
+          <div className="space-y-3 py-1.5">
+            <div className="flex items-center gap-3">
+              <Toggle checked={rolled} onChange={setRolled} ariaLabel="Приходит рулоном" />
+              <span className="text-sm text-text-secondary">{rolled ? 'Приходит рулоном' : 'Приходит штуками'}</span>
+            </div>
+            {rolled && <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-text-secondary">В рулоне</span>
+              <input aria-label="Сколько в рулоне" className="input w-[104px]" inputMode="decimal" maxLength={9} placeholder="0"
+                value={rollQuantity} aria-invalid={rollInvalid || undefined} onChange={(event) => setRollQuantity(event.target.value)} />
+              <Select ariaLabel="Единица рулона" className="h-10 w-[88px]" value={rollUnit} onChange={(value) => setRollUnit(value as 'pcs' | 'm')}
+                options={[{ value: 'pcs', label: 'шт' }, { value: 'm', label: 'м' }]} />
+            </div>}
+            {rolled && rollUnit === 'm' && <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-text-secondary">Отрез на одну упаковку</span>
+              <div className="poster-number-unit w-[112px]">
+                <input aria-label="Длина отреза, см" className="input min-w-0 w-full" inputMode="decimal" maxLength={7} placeholder="30"
+                  value={cutCm} aria-invalid={rollInvalid || undefined} onChange={(event) => setCutCm(event.target.value)} />
+                <span>см</span>
+              </div>
+            </div>}
+            {rolled && (roll
+              ? <p className="text-sm text-text-primary">1 рулон = {roll.pieces} {rollUnit === 'm' ? 'отр.' : 'шт'} В приёмке — единица «Рулон».</p>
+              : <p className="text-xs text-danger">{rollUnit === 'm' ? 'Укажите длину рулона в метрах и отрез в сантиметрах.' : 'Укажите целое число штук в рулоне.'}</p>)}
+          </div>
+        </DocumentField>}
+        {(baseKind === 'raw' || baseKind === 'consumable') && <DocumentField label="Расходник"
+          hint="Фольга, перчатки, салфетки, пергамент: списывается по техкарте с каждой продажей, но не входит в вес и выход блюда.">
+          <div className="flex items-center gap-3 py-1.5">
             <Toggle checked={consumable} onChange={setConsumable} ariaLabel="Расходник" />
-            <span className="max-w-xl text-sm text-text-secondary">
-              Фольга, перчатки, салфетки, пергамент: списывается по техкарте с каждой продажей, но не входит в вес и выход блюда.
-            </span>
+            <span className="text-sm text-text-secondary">{consumable ? 'Не входит в вес блюда' : 'Входит в вес блюда'}</span>
           </div>
         </DocumentField>}
         {pieces && !packagingKind && <DocumentField label="Вес одной штуки">
@@ -582,4 +618,15 @@ export function Field({ label, children }: { label: string; children: ReactNode 
       {children}
     </label>
   );
+}
+
+/** Рулон из полей карточки: штук (или отрезов) в одном рулоне; undefined — поля заполнены неверно. */
+function packagingRollValue(unit: 'pcs' | 'm', quantityText: string, cutText: string) {
+  const number = (text: string) => /^\d{1,6}([.,]\d{1,2})?$/.test(text.trim()) ? Number(text.trim().replace(',', '.')) : NaN;
+  const quantity = number(quantityText);
+  if (!(quantity > 0)) return undefined;
+  if (unit === 'pcs') return Number.isInteger(quantity) ? { value: { quantity, unit } as const, pieces: quantity } : undefined;
+  const cut = number(cutText);
+  const pieces = cut > 0 ? Math.floor((quantity * 100) / cut + 1e-9) : 0;
+  return pieces >= 1 ? { value: { quantity, unit, cutCm: cut } as const, pieces } : undefined;
 }

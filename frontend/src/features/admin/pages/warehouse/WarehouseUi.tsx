@@ -1,3 +1,4 @@
+import { InfoHint } from '@/components/InfoHint';
 import { Children, cloneElement, isValidElement, useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { EditorFooterTarget } from './EditorPage';
@@ -45,7 +46,8 @@ export function DocumentFooter({ children, total }: { children: ReactNode; total
   return target ? createPortal(content, target) : content;
 }
 
-export function DocumentField({ label, children }: { label: string; children: ReactNode }) {
+/** hint — длинное пояснение: кнопка «?» рядом с названием поля, текст открывается по наведению или нажатию. */
+export function DocumentField({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   const controls = Children.map(children, (child) => {
     if (isValidElement<{ 'aria-label'?: string; 'aria-labelledby'?: string }>(child) &&
       typeof child.type === 'string' && ['input', 'textarea', 'select'].includes(child.type) &&
@@ -56,7 +58,9 @@ export function DocumentField({ label, children }: { label: string; children: Re
   });
   return (
     <div role="group" aria-label={label} className="document-field grid items-start gap-1.5 text-sm sm:grid-cols-[190px_minmax(0,1fr)] sm:gap-5">
-      <span className="document-field-label pt-2.5 text-text-secondary">{label}</span>
+      {hint ? <span className="document-field-label flex items-center gap-1.5 pt-2.5 text-text-secondary">
+        {label}<InfoHint label={`${label}: подробнее`}>{hint}</InfoHint>
+      </span> : <span className="document-field-label pt-2.5 text-text-secondary">{label}</span>}
       <span className="document-field-control block min-w-0 sm:max-w-xl">{controls}</span>
     </div>
   );

@@ -46,6 +46,8 @@ export interface Ingredient {
   leftoverPacking?: boolean;
   orderPacking?: number;
   chargePrice?: number | null;
+  /** Упаковка рулоном: штук в рулоне или метров и длина отреза (метры учитываются отрезами). */
+  packagingRoll?: PackagingRoll | null;
   kind?: ItemKind;
   category?: string | null;
   categoryId?: string | null;
@@ -466,6 +468,8 @@ export interface IngredientInput {
   leftoverPacking?: boolean;
   orderPacking?: number;
   chargePrice?: number | null;
+  /** Упаковка рулоном: штук в рулоне или метров и длина отреза (метры учитываются отрезами). */
+  packagingRoll?: PackagingRoll | null;
   processingLosses?: Partial<Record<ProcessingMethod, number>>;
   pieceWeightGrams?: number | null;
   kind?: ItemKind;
@@ -982,3 +986,5 @@ export function useWarehouseDishes(search: string) {
       >(`/admin/warehouse/dishes?${new URLSearchParams({ search })}`),
   });
 }
+
+export type PackagingRoll = { quantity: number; unit: 'pcs' | 'm'; cutCm?: number };
