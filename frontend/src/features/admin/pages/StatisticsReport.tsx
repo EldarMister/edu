@@ -20,6 +20,7 @@ import { PartialCostMark } from './warehouse/PartialCost';
 export type StatisticsReportView = Exclude<keyof StatisticsReports, 'range'>;
 type Row = Record<string, string | number | null>;
 type Column = { key: string; label: string; format?: 'money' | 'date' | 'duration' | 'percent' };
+type DisplayCell = { value: string; partial: boolean };
 const cash = (key: string, label: string): Column => ({ key, label, format: 'money' });
 const date = { key: 'date', label: 'Дата', format: 'date' } as const;
 const orders = { key: 'orders', label: 'Чеки' };
@@ -109,6 +110,13 @@ function totalFor(rows: Row[], column: Column) {
   return rows.length && rows.every((row) => row[key] == null) ? null : knownTotal(rows, key);
 }
 
+function detailCell(row: Row, { key, format }: Column): DisplayCell {
+  if (key === 'profit' && row.profit == null && typeof row.partialProfit === 'number') {
+    return { value: formatValue(row.partialProfit, format), partial: true };
+  }
+  return { value: formatValue(row[key], format), partial: false };
+}
+
 function choices(rows: Row[], key: string, label: string, all: string) {
   const values = new Map<string, string>();
   for (const row of rows) values.set(String(row[key]), String(row[label]));
@@ -170,11 +178,23 @@ export function StatisticsReport({ report, data, before }: { report: StatisticsR
     const difference = typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), 'ru');
     return effectiveSort.ascending ? difference : -difference;
   });
-  const totals = visible.map((column, index) => index === 0 ? t('Итого') : formatValue(totalFor(rows, column), column.format));
+  const displayedRows = rows.map((row) => visible.map((column) => detailCell(row, column)));
   // Lines without a known cost count with zero cost in the totals: the cost figures there are marked like those lines.
   const partialTotals = rows.some((row) => row.profit === null && numeric(row.revenue) > 0);
+  const totals = visible.map((column, index): DisplayCell => {
+    if (index === 0) return { value: t('Итого'), partial: false };
+    const value = formatValue(totalFor(rows, column), column.format);
+    if (value === '—' && column.format !== 'money' && column.format !== 'percent') {
+      return { value: '', partial: false };
+    }
+    return { value, partial: partialTotals && value !== '—' && protectedColumns.has(column.key) && column.key !== 'averageCost' };
+  });
+  const hasPartial = totals.some(({ partial }) => partial) || displayedRows.some((row) => row.some(({ partial }) => partial));
+  const partialCostHint = t('Без учёта позиций, у которых нет себестоимости');
+  const partialCostNote = '* ' + partialCostHint;
   const headings = visible.map(({ label }) => t(label));
-  const outputRows = () => [...rows.map((row) => visible.map(({ key, format }) => formatValue(row[key], format))), totals];
+  const outputRows = () => [...displayedRows, totals].map((row) =>
+    row.map(({ value, partial }) => partial ? value + '*' : value));
   const rangeDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'Asia/Bishkek' });
   const caption = data.range.from
     ? rangeDate.format(new Date(data.range.from)) + ' — ' + rangeDate.format(new Date(Date.parse(data.range.to) - 1))
@@ -182,11 +202,13 @@ export function StatisticsReport({ report, data, before }: { report: StatisticsR
   const showSearch = report === 'products' || report === 'categories' || report === 'staff';
   const linkPaidChecks = (report === 'sales' || report === 'payments') && canSection('orders');
 
-  function renderCell(row: Row, { key, format }: Pick<Column, 'key' | 'format'>) {
-    if (key === 'profit' && row.profit == null && typeof row.partialProfit === 'number') return <PartialCostMark
-      hint={t('Без учёта позиций, у которых нет себестоимости')}>{formatValue(row.partialProfit, format)}</PartialCostMark>;
-    const value = formatValue(row[key], format);
-    if (!linkPaidChecks || typeof row.date !== 'string') return value;
+  function displayCell({ value, partial }: DisplayCell) {
+    return partial ? <PartialCostMark hint={partialCostHint}>{value}</PartialCostMark> : value;
+  }
+
+  function renderCell(row: Row, key: string, cell: DisplayCell) {
+    const { value } = cell;
+    if (!linkPaidChecks || typeof row.date !== 'string') return displayCell(cell);
     if (key !== 'date' && (report !== 'payments' || !row[key])) return value;
     const methodKey = key === 'date' ? payment : key;
     const method = methods.find((entry) => entry.key === methodKey && entry.key !== 'other');
@@ -229,7 +251,8 @@ export function StatisticsReport({ report, data, before }: { report: StatisticsR
       {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label={t('Экспорт CSV')} disabled={!rows.length}
         onClick={() => exportCsv(title, headings, outputRows())} />}
       <ToolButton icon={<IconPrinter aria-hidden="true" />} label={t('Печать')} disabled={!rows.length}
-        onClick={() => setPrintBlocked(!printReport(title, caption, headings, outputRows()))} />
+        onClick={() => setPrintBlocked(!printReport(title, caption, headings, outputRows(),
+          hasPartial ? { title: t('Себестоимость'), text: partialCostNote } : undefined))} />
     </WorkspaceHeaderActions>
     {printBlocked && <p role="alert" className="text-sm text-danger">{t('Разрешите всплывающие окна и повторите печать.')}</p>}
     <div className="poster-report-surface">
@@ -264,20 +287,21 @@ export function StatisticsReport({ report, data, before }: { report: StatisticsR
           </tr></thead>
           <tbody>
             {rows.map((row, index) => <tr key={String(row.date ?? row.id) + ':' + index} className="hover:bg-background">
-              {visible.map(({ key, format }) => <td key={key} className={'text-text-primary ' +
-                (typeof row[key] === 'number' || format && format !== 'date' ? 'text-right tabular-nums' : 'text-left')}>{renderCell(row, { key, format })}</td>)}
+              {visible.map(({ key, format }, columnIndex) => <td key={key} className={'text-text-primary ' +
+                (typeof row[key] === 'number' || format && format !== 'date' ? 'text-right tabular-nums' : 'text-left')}>
+                {renderCell(row, key, displayedRows[index][columnIndex])}
+              </td>)}
             </tr>)}
             {!rows.length && <tr><td colSpan={visible.length} className="p-8 text-center text-text-muted">{t('Нет данных за период')}</td></tr>}
           </tbody>
           {!!rows.length && <tfoot className="font-semibold text-text-primary"><tr>
-            {totals.map((value, index) => <td key={visible[index].key} className={'px-4 ' + (index ? 'text-right tabular-nums' : 'text-left')}>
-              {index && value === '—' && !['money', 'percent'].includes(visible[index].format ?? '') ? ''
-                : partialTotals && value !== '—' && protectedColumns.has(visible[index].key) && visible[index].key !== 'averageCost'
-                  ? <PartialCostMark hint={t('Без учёта позиций, у которых нет себестоимости')}>{value}</PartialCostMark> : value}
+            {totals.map((cell, index) => <td key={visible[index].key} className={'px-4 ' + (index ? 'text-right tabular-nums' : 'text-left')}>
+              {displayCell(cell)}
             </td>)}
           </tr></tfoot>}
         </table>
       </div>
+      {hasPartial && <p className="px-4 pb-3 pt-2 text-xs text-text-muted">{partialCostNote}</p>}
     </div>
   </>;
 }
