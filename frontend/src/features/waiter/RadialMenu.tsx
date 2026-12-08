@@ -10,6 +10,8 @@ type Props = {
   /** Действия, недоступные для выбранного блюда (кнопка видна, но приглушена). */
   disabled?: Partial<Record<RadialAction, boolean>>;
   durationMs?: number;
+  /** На сколько px меню заходит ниже своей области (на блок итогов), чтобы стоять ниже. */
+  overhang?: number;
 };
 
 // Первые 35% — вылетает X, остальное — расходятся три кнопки. Закрытие идёт по той же кривой назад.
@@ -40,7 +42,7 @@ const ICONS: Record<RadialAction | 'close', ReactNode> = {
  * Радиальное меню блюда. Монтируется поверх списка позиций (родитель — relative),
  * вне прокрутки, и остаётся смонтированным, чтобы обратная анимация доигрывала до конца.
  */
-export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 550 }: Props) {
+export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 500, overhang = 0 }: Props) {
   const t = useT();
   const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -134,7 +136,7 @@ export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 550
   const circle = 'absolute bottom-0 left-1/2 flex flex-col items-center justify-center rounded-full border border-white/[0.035] bg-[rgba(53,53,53,0.78)] text-[#EEEEEE] backdrop-blur-[2px] transition-colors [-webkit-tap-highlight-color:transparent] active:bg-[rgba(75,75,75,0.85)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary will-change-transform';
 
   return (
-    <div ref={rootRef} className="pointer-events-none absolute inset-0 z-20 overflow-hidden" aria-hidden={!open}>
+    <div ref={rootRef} className="pointer-events-none absolute inset-x-0 top-0 z-20 overflow-hidden" style={{ bottom: -overhang }} aria-hidden={!open}>
       {mounted && <div className="absolute inset-x-0" style={{ bottom: CENTER_BOTTOM * unit }}>
         {ACTIONS.map(({ id }, i) => {
           const off = !!disabled?.[id];

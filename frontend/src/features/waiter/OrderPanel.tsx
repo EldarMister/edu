@@ -295,7 +295,7 @@ export function OrderPanel({
 
       {/* Позиции — компактный список; радиальное меню блюда лежит поверх, вне прокрутки. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className={`no-scrollbar min-h-0 flex-1 space-y-1.5 overflow-y-auto pt-2 ${menuOpen ? 'pb-48' : 'pb-2'}`}>
+      <div className={`no-scrollbar min-h-0 flex-1 space-y-1.5 overflow-y-auto pt-2 ${menuOpen ? 'pb-[152px]' : 'pb-2'}`}>
         {(order.source === 'delivery' || order.source === 'pickup') && (
           <div className="mb-2 space-y-1 rounded-lg border border-border px-3 py-2 text-sm">
             <p className="break-words font-medium text-text-primary">{order.deliveryAddress || order.pickupTime}</p>
@@ -329,7 +329,7 @@ export function OrderPanel({
               aria-haspopup="menu"
               aria-expanded={selected}
               onClick={() => setMenuItemId(selected ? null : it.id)}
-              className={`w-full scroll-mb-48 rounded-lg border px-3 py-2 text-left transition-colors ${
+              className={`w-full scroll-mb-[152px] rounded-lg border px-3 py-2 text-left transition-colors ${
                 rejected || cancelled
                   ? 'border-danger/30 bg-danger/5'
                   : waitingItem
@@ -437,7 +437,7 @@ export function OrderPanel({
           );
         })}
       </div>
-      <RadialMenu open={menuOpen} onClose={() => setMenuItemId(null)} onAction={runMenuAction}
+      <RadialMenu open={menuOpen} overhang={40} onClose={() => setMenuItemId(null)} onAction={runMenuAction}
         disabled={{ cancel: closed || (!!menuItem && cancellationPending(menuItem.id)), pack: !!menuItem?.packed }} />
       </div>
 
