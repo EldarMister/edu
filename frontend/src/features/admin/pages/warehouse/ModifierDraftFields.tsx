@@ -254,7 +254,7 @@ function OptionRow({ option, index, count, groupName, multiple, ingredients, ing
   const label = option.name || 'модификатор ' + (index + 1);
   const selectValue = option.ingredientId === undefined ? '' : option.ingredientId ?? NO_WRITEOFF;
   const choices = [
-    { value: NO_WRITEOFF, label: 'Без списания со склада' },
+    { value: NO_WRITEOFF, label: 'Без списания' },
     ...ingredients.filter((item) => item.isActive || item.id === option.ingredientId)
       .map((item) => ({ value: item.id, label: item.name + ', ' + unitLabel(item.displayUnit) })),
     ...(option.ingredientId && !ingredient ? [{ value: option.ingredientId, label: 'Складская позиция недоступна' }] : []),
@@ -367,7 +367,7 @@ function RowOrder({ index, count, label, disabled, drag, onMove }: {
   index: number; count: number; label: string; disabled: boolean; drag: DragProps; onMove: (from: number, to: number) => void;
 }) {
   if (count < 2) return null;
-  const buttonClass = 'grid h-9 w-7 place-items-center rounded-md text-text-secondary enabled:hover:bg-background disabled:opacity-40';
+  const buttonClass = 'grid h-8 w-6 place-items-center rounded text-text-secondary enabled:hover:bg-background disabled:opacity-40';
   return <div className="flex items-center">
     <span {...drag.handle} aria-hidden="true" title="Перетащите, чтобы изменить порядок"
       className={`hidden w-4 select-none text-text-light md:inline-block ${disabled ? '' : 'cursor-grab'}`}>⠿</span>
@@ -378,16 +378,14 @@ function RowOrder({ index, count, label, disabled, drag, onMove }: {
   </div>;
 }
 
-const setTable = 'w-full table-fixed text-sm [&_th]:bg-background/50 [&_th]:px-2.5 [&_th]:py-2.5 [&_th]:text-left [&_th]:text-xs [&_th]:font-medium [&_th]:text-text-secondary [&_td]:px-2.5 [&_td]:py-2 [&_td]:align-middle';
+const setTable = 'w-full table-fixed text-sm [&_thead]:!bg-transparent [&_th]:!px-2 [&_th]:!py-1.5 [&_th]:text-left [&_th]:text-xs [&_th]:font-medium [&_th]:text-text-secondary [&_td]:!px-2 [&_td]:!py-1 [&_td]:align-middle';
 const tableScroll = 'overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2 focus-visible:outline-primary';
 
 function SetHeader({ name, label, onEdit, disabled }: { name: string; label: string; onEdit: MouseEventHandler<HTMLButtonElement>; disabled: boolean }) {
-  return <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-3">
-    <div className="min-w-0">
-      <h4 className="text-base font-semibold text-text-primary [overflow-wrap:anywhere]">{name}</h4>
-      <p className="mt-0.5 text-xs text-text-secondary">{label}</p>
-    </div>
-    <button type="button" className="btn-secondary btn-md" aria-label={`Редактировать набор «${name}»`}
+  return <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 pb-1">
+    <h4 className="min-w-0 text-sm font-semibold text-text-primary [overflow-wrap:anywhere]">{name}</h4>
+    <p className="text-xs text-text-secondary">{label}</p>
+    <button type="button" className="recipe-link min-h-8" aria-label={`Редактировать набор «${name}»`}
       disabled={disabled} onClick={onEdit}>Редактировать</button>
   </div>;
 }
@@ -395,12 +393,12 @@ function SetHeader({ name, label, onEdit, disabled }: { name: string; label: str
 function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boolean; onEdit: MouseEventHandler<HTMLButtonElement> }) {
   const drag = useRowDrag(set.onMove, disabled);
   const name = set.name || DEFAULT_PORTION_SET_NAME;
-  return <section className="min-w-0 rounded-xl border border-border bg-card">
+  return <section className="min-w-0 py-1.5">
     <SetHeader name={name} label="Порции · один обязательный вариант" onEdit={onEdit} disabled={disabled} />
     <div role="region" aria-label={`Варианты порций «${name}»`} tabIndex={0} className={tableScroll}>
-    <table className={`${setTable} min-w-[620px]`}>
+    <table className={`${setTable} min-w-[600px]`}>
       <thead><tr>
-        <th scope="col" className="w-[96px]"><span className="sr-only">Порядок</span></th>
+        <th scope="col" className="w-20"><span className="sr-only">Порядок</span></th>
         <th scope="col">Наименование</th>
         <th scope="col" className="w-36">Цена</th>
         <th scope="col" className="w-36">Техкарта</th>
@@ -435,10 +433,10 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
       </tbody>
     </table>
     </div>
-    {set.canAdd && <div className="border-t border-border px-4 py-2.5">
-      <button type="button" className="btn-secondary btn-md" disabled={disabled}
-        aria-label={`Добавить вариант в набор «${name}»`} onClick={() => set.onAdd()}>Добавить порцию</button>
-    </div>}
+    {set.canAdd && <button type="button" className="recipe-link mt-0.5 inline-flex min-h-8 items-center gap-1.5" disabled={disabled}
+      aria-label={`Добавить вариант в набор «${name}»`} onClick={() => set.onAdd()}>
+      <span aria-hidden="true">+</span>Добавить порцию
+    </button>}
   </section>;
 }
 
@@ -460,18 +458,18 @@ function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disa
     : group.minSelections > 0 ? selectionLabel(group)
       : group.maxSelections === 1 ? 'Можно пропустить или выбрать один вариант'
         : group.maxSelections != null ? `Необязательный выбор · до ${group.maxSelections}` : 'Необязательный выбор нескольких вариантов';
-  return <section className="min-w-0 rounded-xl border border-border bg-card">
+  return <section className="min-w-0 py-1.5">
     <SetHeader name={group.name} label={summary} onEdit={onEdit} disabled={disabled} />
     {group.options.length > 0 ? <div role="region" aria-label={`Модификаторы набора «${group.name}»`} tabIndex={0} className={tableScroll}>
-      <table className={`${setTable} ${showCosts ? 'min-w-[1030px]' : 'min-w-[880px]'}`}>
+      <table className={`${setTable} ${showCosts ? 'min-w-[972px]' : 'min-w-[828px]'}`}>
         <thead><tr>
-          <th scope="col" className="w-[96px]"><span className="sr-only">Порядок</span></th>
+          <th scope="col" className="w-20"><span className="sr-only">Порядок</span></th>
           <th scope="col" className="w-52">Складская позиция</th>
           <th scope="col">Наименование</th>
           <th scope="col" className="w-[72px]">Фото</th>
           <th scope="col" className="w-[144px]">Брутто</th>
-          <th scope="col" className="w-32">Доплата</th>
-          {showCosts && <th scope="col" className="w-[150px] !text-right">
+          <th scope="col" className="w-28">Доплата</th>
+          {showCosts && <th scope="col" className="w-36 !text-right">
             {vat ? 'Учётная себестоимость' : 'Себестоимость'} <span className="cursor-help text-primary"
               data-tooltip="Брутто модификатора по средней цене склада">ⓘ</span>
           </th>}
@@ -486,15 +484,13 @@ function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disa
             onRemove={() => onChange({ options: group.options.filter((_, position) => position !== optionIndex) })} />)}
         </tbody>
       </table>
-    </div> : <p className="px-4 py-3 text-sm text-text-muted">В наборе пока нет модификаторов.</p>}
-    <div className="border-t border-border px-4 py-2.5">
-      <button type="button" className="btn-secondary btn-md"
-        disabled={disabled || group.options.length >= 100} data-group-index={index}
-        aria-label={`Добавить модификатор в набор «${group.name}»`}
-        onClick={() => onChange({ options: [...group.options, emptyOption(multiple, group.maxSelections)] })}>
-        Добавить модификатор
-      </button>
-    </div>
+    </div> : <p className="py-1 text-sm text-text-muted">В наборе пока нет модификаторов.</p>}
+    <button type="button" className="recipe-link mt-0.5 inline-flex min-h-8 items-center gap-1.5"
+      disabled={disabled || group.options.length >= 100} data-group-index={index}
+      aria-label={`Добавить модификатор в набор «${group.name}»`}
+      onClick={() => onChange({ options: [...group.options, emptyOption(multiple, group.maxSelections)] })}>
+      <span aria-hidden="true">+</span>Добавить модификатор
+    </button>
   </section>;
 }
 
@@ -566,21 +562,21 @@ export function ModifierDraftFields({
   return (
     <section>
       <h3 className="recipe-section-title">Модификаторы</h3>
-      <div className="mt-3 min-w-0 space-y-3">
+      <div className="recipe-panel recipe-editor-panel recipe-panel-divided min-w-0">
         {portions && hasPortions && <PortionRows set={portions} disabled={disabled}
           onEdit={(event) => openDialog(event.currentTarget, { mode: 'portions' })} />}
         {canEditGroups && value.groups.map((item, index) => <GroupRows key={item.id ?? item.key ?? index} group={item} index={index}
           ingredients={ingredients} ingredientsById={ingredientsById} showCosts={showCosts} disabled={disabled}
           onEdit={(event) => openDialog(event.currentTarget, { mode: 'group', index })} onChange={(patch) => group(index, patch)}
           onSettings={(option) => setSettings({ group: index, option })} />)}
-        <div>
-          <button type="button" className="btn-secondary btn-md"
+        <div className="py-1">
+          <button type="button" className="recipe-link inline-flex min-h-8 items-center gap-1.5"
             disabled={disabled || (!canEditGroups && (hasPortions || !portions?.canAdd)) || value.groups.length >= 30}
             onClick={(event) => openDialog(event.currentTarget, { mode: 'new' })}>
-            {canEditGroups ? 'Добавить набор модификаторов' : 'Добавить набор порций'}
+            <span aria-hidden="true">+</span>{canEditGroups ? 'Добавить набор модификаторов' : 'Добавить набор порций'}
           </button>
         </div>
-        {canEditGroups && <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-border bg-card px-4 py-2.5 text-[13px]">
+        {canEditGroups && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-[13px]">
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="h-4 w-4 accent-primary" disabled={disabled} checked={value.allowIngredientExclusions}
               onChange={(event) => onChange({
