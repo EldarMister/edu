@@ -100,7 +100,7 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
         assert.equal((await recipes.getByDish(menu.id)).foodCost, 40);
       });
 
-      await t.test('piece rounding applies to recipe consumption after scaling, with exact supplies, yields and historical returns', async () => {
+      await t.test('piece rounding applies to recipe consumption after scaling, while the recipe cost follows the norm as in Poster', async () => {
         const egg = await ingredients.create({ name: 'Яйцо с округлением', unit: 'pcs', roundPieceWriteoff: true, pieceWeightGrams: 50,
           initialSupply: { warehouseId: main.id, quantity: 10.5, unitPrice: 14, requestKey: randomUUID() } }, owner);
         assert.deepEqual([egg.roundPieceWriteoff, await balance(egg.id)], [true, 10.5]);
@@ -111,11 +111,11 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
         const items = [{ ingredientId: egg.id, amount: 0.5, unit: 'pcs' }];
         const card = (await recipes.saveDraft(menu.id, { expectedVersion: 1, items })).recipe;
         assert.deepEqual([card.output, card.items[0].amount, card.items[0].stockWriteoffAmount, card.items[0].avgCost, card.foodCost],
-          [{ amount: 25, unit: 'g' }, 0.5, 1, 14, 14]);
+          [{ amount: 25, unit: 'g' }, 0.5, 1, 14, 7]);
         const preview = await recipes.preview({ dishId: menu.id, items, batchPortions: 2 });
         assert.deepEqual([preview.batch.items[0].stockWriteoffAmount, preview.batch.compositionCost], [1, 14]);
         const small = await recipes.preview({ dishId: menu.id, items: [{ ...items[0], amount: 0.1 }], batchPortions: 11 });
-        assert.deepEqual([small.items[0].stockWriteoffAmount, small.batch.items[0].stockWriteoffAmount, small.batch.compositionCost], [1, 2, 28]);
+        assert.deepEqual([small.items[0].stockWriteoffAmount, small.batch.items[0].stockWriteoffAmount, small.batch.compositionCost], [1, 2, 15.4]);
         const stages = new WarehouseDocumentsService(db);
         const sourceLine = { kind: 'dish', sourceId: menu.id, sourceLineId: 'half-egg', quantity: 1 };
         const effectiveAt = new Date().toISOString();
@@ -131,9 +131,9 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
         const cream = await preparation.saveCard({ name: 'Яичная заготовка', unit: 'g', mode: 'virtual', outputQuantity: 25, outputUnit: 'g',
           items: [{ ingredientId: egg.id, quantity: 0.5, unit: 'pcs' }] });
         const component = await recipes.preview({ dishId: menu.id, items: [{ ingredientId: cream.id, amount: 25, unit: 'g' }], batchPortions: 2 });
-        assert.deepEqual([cream.items[0].stockWriteoffAmount, cream.totalCost, component.foodCost, component.batch.compositionCost], [1, 14, 14, 14]);
+        assert.deepEqual([cream.items[0].stockWriteoffAmount, cream.totalCost, component.foodCost, component.batch.compositionCost], [1, 7, 7, 14]);
         const recommended = (await ingredients.findAll({})).find(({ id }) => id === cream.id);
-        assert.deepEqual([recommended.recipeTotalCost, recommended.recipeUnitCost], [14, 0.56]);
+        assert.deepEqual([recommended.recipeTotalCost, recommended.recipeUnitCost], [7, 0.28]);
         await ingredients.update(egg.id, { roundPieceWriteoff: false });
         assert.equal((await writeoff(effectiveAt)).sourceLines[0].parts[0].quantity, 1);
         assert.equal((await writeoff()).sourceLines[0].parts[0].quantity, 0.5);

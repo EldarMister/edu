@@ -67,6 +67,26 @@ export function pieceNetWeight(pieces: number | null | undefined, gramsPerPiece:
   return Number((pieces * gramsPerPiece).toFixed(6));
 }
 
+/**
+ * Gross of a piece ingredient typed in grams: 200 г of a 400 g sausage is 0,5 шт.
+ * The recipe stores, costs and writes off the pieces, to the 0,001 шт the server keeps (half up).
+ */
+export function piecesFromGrams(grams: number | null | undefined, gramsPerPiece: number | null | undefined) {
+  if (grams == null || !Number.isFinite(grams) || grams < 0 || gramsPerPiece == null ||
+      !Number.isFinite(gramsPerPiece) || gramsPerPiece <= 0) return null;
+  return Math.round(Number((grams / gramsPerPiece * 1000).toFixed(6))) / 1000;
+}
+
+/** The grams shown for a gross kept in pieces: 0,5 шт × 400 г → 200 г. */
+export function pieceGrossGrams(pieces: number | null | undefined, gramsPerPiece: number | null | undefined) {
+  const grams = pieceNetWeight(pieces, gramsPerPiece);
+  return grams == null ? null : Number(grams.toFixed(3));
+}
+
+/** Why a fractional piece norm writes off a whole piece while its cost stays fractional (as in Poster). */
+export const PIECE_ROUNDING_HINT = 'В карточке ингредиента включено «Округлять»: со склада спишется целая штука, '
+  + 'а себестоимость считается по норме. Для дробного списания выберите «Без округления».';
+
 export function stockWriteoffQuantity(gross: number, unit: UnitCode, roundPieces = false) {
   if (!roundPieces || unit !== 'pcs' || gross <= 0) return gross;
   // A decimal production factor can produce 14.000000000000002 for exactly 14 pieces.

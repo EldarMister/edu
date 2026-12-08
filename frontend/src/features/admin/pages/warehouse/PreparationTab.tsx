@@ -33,7 +33,7 @@ import { DocumentField, DocumentFooter, QueryState } from './WarehouseUi';
 import { UNIT_OPTIONS, unitLabel, unitTypeOf, unitsForType, type UnitCode } from './units';
 import { inventoryTimeDisplay, inventoryTimeIso } from './inventory-time';
 import { displayedProcessingStages, lossFromAmounts, pieceNetWeight, preparationYieldBase, preparationWeights, recipeWeight,
-  processingRetention, recipeQuantity, stockWriteoffQuantity, supportsProcessing, validRecipeRows } from './recipe-draft-values';
+  PIECE_ROUNDING_HINT, processingRetention, recipeQuantity, stockWriteoffQuantity, supportsProcessing, validRecipeRows } from './recipe-draft-values';
 import { useRecipePreview } from './recipe-preview-api';
 import { RecipeProcessingFields, recipeProcessingLabel } from './RecipeProcessingFields';
 import { QuantityInput, VolumeNetFields } from './RecipeQuantityInput';
@@ -292,7 +292,8 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
     }
     return ingredient.avgCostBase == null
       ? null
-      : ingredient.avgCostBase * stockWriteoffQuantity(Number(row.quantity), row.unit, ingredient.roundPieceWriteoff) * unitFactor(row.unit);
+      // As in Poster the cost follows the norm; piece rounding changes only what the warehouse writes off.
+      : ingredient.avgCostBase * Number(row.quantity) * unitFactor(row.unit);
   }
   const rowCosts = rows.map(rowCost);
   const knownCosts = rows.map((row, index) => {
@@ -535,7 +536,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                           </select>
                         </div>
                         {row.unit && stockWriteoff !== '' && stockWriteoff !== Number(row.quantity) &&
-                          <p className="mt-1 text-xs text-text-muted">Спишется {recipeQuantity(stockWriteoff, unitLabel(row.unit))}</p>}
+                          <p className="mt-1 text-xs text-text-muted" title={PIECE_ROUNDING_HINT}>Спишется {recipeQuantity(stockWriteoff, unitLabel(row.unit))} — округление в карточке</p>}
                       </td>
                       <td data-label="Нетто">
                         <div className="flex items-center gap-1.5">

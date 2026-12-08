@@ -143,7 +143,7 @@ export class IngredientsService {
           const recipe = recipesById.get(item.id);
           if (!recipe?.items.length || recipe.outputAmount.lte(0)) { expanded.set(item.id, null); continue; }
           const parts: ResolvedRecipePart[] = [];
-          for (const row of recipe.items) parts.push(...await resolver.expand(row.ingredientId, row.amount, warehouse, { path: [item.id] }));
+          for (const row of recipe.items) parts.push(...await resolver.expand(row.ingredientId, row.amount, warehouse, { path: [item.id], roundPieces: false }));
           expanded.set(item.id, parts);
           for (const part of parts) costingItems.set(part.ingredient.id, part.ingredient);
         } catch (error) {

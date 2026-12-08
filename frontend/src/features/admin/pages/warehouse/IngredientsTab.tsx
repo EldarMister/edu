@@ -13,7 +13,7 @@ import { UNIT_OPTIONS, unitConversionFactor } from './units';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { BalanceSupplies } from './BalanceSupplies';
-import { balanceMoney, balanceQuantity, balanceValue } from './balance-format';
+import { balanceMoney, balanceQuantity, balanceValue, stockQuantity } from './balance-format';
 import { CatalogueUsage, PreparationComposition } from './CatalogueDetails';
 import { WarehouseMultiFilter, warehouseMultiFilterValues } from './WarehouseMultiFilter';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './WarehouseColumnSettings';
@@ -228,10 +228,8 @@ export function IngredientsTab({
   const balanceCost = (item: Ingredient) => unitCost(item) ?? (!virtual(item) && item.stock === 0 ? 0 : null);
   const listCost = (item: Ingredient) =>
     preparedCatalogue ? (item.recipeTotalCost ?? null) : unitCost(item);
-  const quantity = (value: number, item: Ingredient) =>
-    balanceQuantity(value, item.unit, item.unitType);
   const amount = balanceMoney;
-  const stock = (item: Ingredient) => (virtual(item) ? 'По рецепту' : quantity(item.stock, item));
+  const stock = (item: Ingredient) => (virtual(item) ? 'По рецепту' : stockQuantity(item.stock, item));
   const kindLabel = (item: Ingredient) =>
     item.kind === 'prepared_dish' ? 'Готовое блюдо' : item.isPrepared ? 'Полуфабрикат' : ['goods', 'beverage'].includes(item.kind ?? '') ? 'Товар' : 'Ингредиент';
   const includeUnit = !columns.includes('unit');
@@ -391,7 +389,7 @@ export function IngredientsTab({
       case 'warehouse': return warehouseName || 'Все склады';
       case 'kind': return kindLabel(item);
       case 'category': return categoryLabel(item) || '—';
-      case 'stock': return virtual(item) ? 'По рецепту' : balanceQuantity(item.stock, item.unit, item.unitType, includeUnit);
+      case 'stock': return virtual(item) ? 'По рецепту' : stockQuantity(item.stock, item, includeUnit);
       case 'unit': return item.unit;
       case 'cost': {
         const cost = balanceCost(item);
