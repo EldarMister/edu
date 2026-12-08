@@ -2,11 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { OrderStatus, PaymentMethod, PaymentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { allocateOrderItemCents, amountWithoutDelivery, netItemAmount, netItemQuantity, netOrderAmount, netPaymentAmount } from '../orders/order-net';
-import { StatsQueryDto } from './dto';
+import { AbcQueryDto, StatsQueryDto } from './dto';
 import { SettingsService } from '../settings/settings.service';
-import { warehouseDay } from '../warehouse/report-range';
+import { warehouseDateRange, warehouseDay } from '../warehouse/report-range';
 import { buildStatisticsReports, statisticsMovementSelect, statisticsOrderSelect } from './statistics-reports';
 import { buildStatisticsOverview, overviewRange, type OverviewAccess } from './statistics-overview';
+import { readStatisticsAbc } from './statistics-abc';
 
 type StatsPeriod = NonNullable<StatsQueryDto['period']>;
 
@@ -82,6 +83,14 @@ export class StatisticsService {
     return this.prisma.$transaction((db) => buildStatisticsOverview(db, range, access, cafeId, enabledMethods), {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 60000,
     });
+  }
+
+  abc(query: AbcQueryDto, showCosts: boolean, cafeId: string | null) {
+    const to = query.to ?? warehouseDay(new Date());
+    const closedAt = warehouseDateRange(query.from, to)!;
+    return this.prisma.$transaction((db) => readStatisticsAbc(db, query, closedAt, showCosts, cafeId), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 60000,
+    }).then((report) => ({ ...report, range: { from: query.from ?? null, to } }));
   }
 
   async dashboard(query: StatsQueryDto = {}) {

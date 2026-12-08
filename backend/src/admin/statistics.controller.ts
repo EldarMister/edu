@@ -3,7 +3,7 @@ import { Role } from '@prisma/client';
 import { StatisticsService } from './statistics.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
-import { StatsQueryDto } from './dto';
+import { AbcQueryDto, StatsQueryDto } from './dto';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { hasPermission } from '../common/permissions';
 import { canViewFinance } from '../finance/finance-access';
@@ -41,5 +41,10 @@ export class StatisticsController {
   @Get('reports')
   reports(@Query() query: StatsQueryDto, @CurrentUser() user: AuthUser) {
     return this.statistics.reports(query, canSeeCosts(user));
+  }
+
+  @Get('abc')
+  abc(@Query() query: AbcQueryDto, @CurrentUser() user: AuthUser) {
+    return this.statistics.abc(query, canSeeCosts(user), user.cafeId ?? null);
   }
 }

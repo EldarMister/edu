@@ -543,3 +543,17 @@ export class StatsQueryDto {
   @IsOptional() @IsString()
   to?: string;
 }
+
+export class AbcQueryDto {
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(10)
+  from?: string;
+
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(10)
+  to?: string;
+
+  @IsOptional() @IsString() @MaxLength(100)
+  waiterId?: string;
+
+  @IsOptional() @IsString() @MaxLength(100)
+  categoryId?: string;
+}
