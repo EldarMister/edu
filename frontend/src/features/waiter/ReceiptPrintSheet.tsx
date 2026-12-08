@@ -200,6 +200,7 @@ export function ReceiptPrintSheet() {
           </div>
         )}
         {Number(receipt.deliveryFee) > 0 && <div className="flex justify-between"><span>{t('Доставка')}</span><span>{money(receipt.deliveryFee ?? 0)}</span></div>}
+        {receipt.packagingCharges?.map((line) => <div key={line.name} className="flex justify-between"><span>{t('Упаковка')}: {line.name} × {Number(line.quantity)}</span><span>{money(line.amount)}</span></div>)}
           {Number(receipt.roundingAmount) > 0 && (
           <div className="mt-2 flex justify-between text-sm text-text-secondary">
             <span>{t('Округление')}</span>

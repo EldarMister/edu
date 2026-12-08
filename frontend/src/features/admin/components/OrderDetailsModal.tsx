@@ -250,6 +250,7 @@ export function OrderDetailsModal({
             <Total label="Обслуживание" value={money(order.serviceChargeAmount)} />
           )}
           {Number(order.deliveryFee) > 0 && <Total label="Доставка" value={money(order.deliveryFee ?? 0)} />}
+          {order.packagingCharges?.map((line) => <Total key={line.name} label={`Упаковка: ${line.name} × ${Number(line.quantity)}`} value={money(line.amount)} />)}
           {Number(order.roundingAmount) > 0 && <Total label="Округление" value={`−${money(order.roundingAmount ?? 0)}`} />}
           {order.taxes?.map((tax) => <Total key={tax.id}
             label={`В т. ч. ${tax.name} (${taxRateLabel(tax.rate)})`} value={money(tax.amount)} />)}

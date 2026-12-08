@@ -835,6 +835,9 @@ model Order {
   deliveryFee            Decimal        @default(0) @map("delivery_fee") @db.Decimal(10, 2)
   // Упаковка заказа целиком (пакет на доставку): [{ ingredientId, amount }]; null — по умолчанию из карточек упаковок.
   packaging              Json?
+  // Платная упаковка («Включать в цену»): сумма входит в finalAmount; строки чека [{ ingredientId, name, quantity, price, amount }].
+  packagingFee           Decimal        @default(0) @map("packaging_fee") @db.Decimal(10, 2)
+  packagingCharges       Json?          @map("packaging_charges")
   pickupTime             String?        @map("pickup_time")
   waiterShiftId          String?        @map("waiter_shift_id")
   status                 OrderStatus    @default(draft)
@@ -1531,6 +1534,8 @@ model Ingredient {
   leftoverPacking   Boolean            @default(true) @map("leftover_packing")
   // Упаковка: сколько штук добавлять к каждому заказу на доставку/самовывоз (0 — не добавлять).
   orderPacking      Int                @default(0) @map("order_packing")
+  // Упаковка «Включать в цену»: цена за штуку в чеке; null — бесплатно для гостя.
+  chargePrice       Decimal?           @map("charge_price") @db.Decimal(10, 2)
   // ВНИМАНИЕ: stock/avgCost/lowStockThreshold хранятся в БАЗОВЫХ единицах (g|ml|pcs).
   valuationKnown Boolean @default(false) @map("valuation_known")
   stock             Decimal            @default(0) @db.Decimal(14, 3) // в базовых единицах

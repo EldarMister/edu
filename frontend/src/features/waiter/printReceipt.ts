@@ -90,6 +90,7 @@ export async function printReceipt(
     ${Number(r.discountAmount) > 0 ? `<div class="pair"><span>${t('Сумма')}</span><span>${money(r.totalAmount)}</span></div><div class="pair"><span>${t('Скидка')}</span><span>−${money(r.discountAmount)}</span></div>` : ''}
     ${Number(r.serviceChargeAmount) > 0 ? `<div class="pair"><span>${t('Обслуживание')}</span><span>${money(r.serviceChargeAmount)}</span></div>` : ''}
     ${Number(r.deliveryFee) > 0 ? `<div class="pair"><span>${t('Доставка')}</span><span>${money(r.deliveryFee ?? 0)}</span></div>` : ''}
+    ${(r.packagingCharges ?? []).map((line) => `<div class="pair"><span>${t('Упаковка')}: ${escapeHtml(line.name)} × ${Number(line.quantity)}</span><span>${money(line.amount)}</span></div>`).join('')}
     ${Number(r.roundingAmount) > 0 ? `<div class="pair"><span>${t('Округление')}</span><span>−${money(r.roundingAmount ?? 0)}</span></div>` : ''}
     <div class="total"><span>${t('Итого')}</span><span>${money(r.finalAmount)}</span></div>
     ${!preliminary && !fiscal && r.receiptPrintTaxTotals ? (r.taxes ?? []).map((tax) =>

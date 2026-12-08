@@ -121,6 +121,8 @@ export class PaymentsService {
       discountAmount: order.discountAmount,
       serviceChargeAmount: order.serviceChargeAmount,
       deliveryFee: order.deliveryFee,
+      packagingFee: order.packagingFee,
+      packagingCharges: order.packagingCharges,
       roundingAmount: order.roundingAmount,
       finalAmount: order.finalAmount,
       paymentMethod: order.paymentMethod,

@@ -38,6 +38,8 @@ export class IngredientMetadataDto {
   leftoverPacking?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(100)
   orderPacking?: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(99999999.99)
+  chargePrice?: number | null;
   @IsOptional() @IsString() @MaxLength(160)
   supplierId?: string | null;
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => PurchaseUnitDto)

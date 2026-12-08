@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { getCafeId } from '../tenant/tenant-context';
 import { lockIngredients } from './stock-lock';
-import { fromBase, unitLabel, type UnitCode } from './units';
+import { fromBase, normalizeUnit, unitLabel, type UnitCode } from './units';
 import { getWarehouseBalance } from './warehouse-location';
 import { RecipeResolver, recipeAmount, recipeRowsForVariant, warehouseKey, lockRecipeGraph } from './recipe-resolution';
 import { processingSnapshot } from './recipe-processing';
@@ -460,7 +460,7 @@ export class IngredientStockService {
   async syncOrderPackaging(tx: Prisma.TransactionClient, orderId: string): Promise<IngredientStockWarning[]> {
     await this.lockOrderStock(tx, orderId);
     const order = await tx.order.findUnique({ where: { id: orderId }, select: {
-      status: true, source: true, packaging: true,
+      status: true, paymentStatus: true, source: true, packaging: true, packagingFee: true,
       items: { select: { id: true, dishId: true, dishVariantId: true, dishNameSnapshot: true, quantity: true, status: true,
         prepStation: true, takeaway: true, packed: true, packaging: true } },
     } });
@@ -581,10 +581,40 @@ export class IngredientStockService {
         returns.push(movement);
       }
     }
+    await this.syncPackagingCharges(tx, orderId, order, [...targets.values()]);
     if (!sales.length && !returns.length) return [];
     await lockIngredients(tx, [...sales, ...returns].map((row) => row.ingredient.id));
     await this.post(tx, orderId, returns, 'return');
     return this.post(tx, orderId, sales, 'sale');
+  }
+
+  /**
+   * «Включать в цену»: платная упаковка идёт в чек отдельными строками и в итог (packagingFee внутри finalAmount).
+   * Оплаченный чек не трогаем — упаковка после оплаты только списывается со склада.
+   */
+  private async syncPackagingCharges(tx: Prisma.TransactionClient, orderId: string,
+    order: { status: string; paymentStatus: string; packagingFee: Prisma.Decimal },
+    targets: { ingredient: Ingredient; amount: Prisma.Decimal }[]) {
+    if (order.status === 'paid' || order.paymentStatus === 'paid' || order.paymentStatus === 'refunded') return;
+    const lines = new Map<string, { ingredientId: string; name: string; quantity: Prisma.Decimal; price: Prisma.Decimal }>();
+    for (const { ingredient, amount } of targets) {
+      if (ingredient.chargePrice == null) continue;
+      const quantity = ingredient.unitType === 'count' ? amount.toDecimalPlaces(0, Prisma.Decimal.ROUND_UP)
+        : new Prisma.Decimal(fromBase(Number(amount), normalizeUnit(ingredient.displayUnit))).toDecimalPlaces(3);
+      if (quantity.lte(0)) continue;
+      const line = lines.get(ingredient.id) ?? { ingredientId: ingredient.id, name: ingredient.name, quantity: new Prisma.Decimal(0), price: ingredient.chargePrice };
+      line.quantity = line.quantity.add(quantity);
+      lines.set(ingredient.id, line);
+    }
+    const charges = [...lines.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru')).map((line) => ({
+      ingredientId: line.ingredientId, name: line.name, quantity: line.quantity.toString(), price: line.price.toFixed(2),
+      amount: line.quantity.mul(line.price).toDecimalPlaces(2).toFixed(2) }));
+    const fee = charges.reduce((sum, line) => sum.add(line.amount), new Prisma.Decimal(0));
+    const delta = fee.sub(order.packagingFee);
+    await tx.order.update({ where: { id: orderId }, data: {
+      packagingFee: fee, packagingCharges: charges.length ? charges : Prisma.DbNull,
+      ...(delta.isZero() ? {} : { finalAmount: { increment: delta } }),
+    } });
   }
 
   /** Активные упаковки кафе — варианты для кнопки «Упаковать». */

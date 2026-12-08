@@ -2794,22 +2794,24 @@ export class OrdersService {
   /** Independent rounding may discount the same som twice. Retain the original
    * total by sharing its rounding adjustment between both checks in that case. */
   private async preserveSplitTotal(tx: Prisma.TransactionClient, original: {
-    id: string; finalAmount: Prisma.Decimal; roundingAmount: Prisma.Decimal;
+    id: string; finalAmount: Prisma.Decimal; roundingAmount: Prisma.Decimal; packagingFee: Prisma.Decimal;
   }, childId: string) {
     const [remaining, child] = await Promise.all([original.id, childId].map((id) => tx.order.findUniqueOrThrow({
-      where: { id }, select: { id: true, finalAmount: true, roundingAmount: true },
+      where: { id }, select: { id: true, finalAmount: true, roundingAmount: true, packagingFee: true },
     })));
-    if (remaining.finalAmount.add(child.finalAmount).eq(original.finalAmount)) return;
-    const remainingSubtotal = remaining.finalAmount.add(remaining.roundingAmount);
-    const childSubtotal = child.finalAmount.add(child.roundingAmount);
-    const rounding = remainingSubtotal.add(childSubtotal).sub(original.finalAmount);
+    // Платная упаковка считается по целым штукам на каждый чек и в округление не входит.
+    const base = (order: { finalAmount: Prisma.Decimal; packagingFee: Prisma.Decimal }) => order.finalAmount.sub(order.packagingFee);
+    if (base(remaining).add(base(child)).eq(base(original))) return;
+    const remainingSubtotal = base(remaining).add(remaining.roundingAmount);
+    const childSubtotal = base(child).add(child.roundingAmount);
+    const rounding = remainingSubtotal.add(childSubtotal).sub(base(original));
     if (rounding.lt(0)) throw new ConflictException('Итог чека не совпадает с суммой его позиций');
     const childRounding = rounding.mul(childSubtotal).div(remainingSubtotal.add(childSubtotal)).toDecimalPlaces(2);
-    for (const { id, subtotal, adjustment } of [
-      { id: remaining.id, subtotal: remainingSubtotal, adjustment: rounding.sub(childRounding) },
-      { id: child.id, subtotal: childSubtotal, adjustment: childRounding },
+    for (const { id, subtotal, adjustment, fee } of [
+      { id: remaining.id, subtotal: remainingSubtotal, adjustment: rounding.sub(childRounding), fee: remaining.packagingFee },
+      { id: child.id, subtotal: childSubtotal, adjustment: childRounding, fee: child.packagingFee },
     ]) {
-      await tx.order.update({ where: { id }, data: { roundingAmount: adjustment, finalAmount: subtotal.sub(adjustment) } });
+      await tx.order.update({ where: { id }, data: { roundingAmount: adjustment, finalAmount: subtotal.sub(adjustment).add(fee) } });
     }
   }
 
@@ -3399,9 +3401,9 @@ export class OrdersService {
 
   /** Пересчитывает суммы заказа по его актуальным (не отказанным) позициям. */
   private async recalcOrder(tx: Prisma.TransactionClient, orderId: string) {
-    const { roundOrderTotal, deliveryFee, items } = await tx.order.findUniqueOrThrow({
+    const { roundOrderTotal, deliveryFee, packagingFee, items } = await tx.order.findUniqueOrThrow({
       where: { id: orderId },
-      select: { roundOrderTotal: true, deliveryFee: true, items: { select: { status: true, discountAmount: true, finalPrice: true } } },
+      select: { roundOrderTotal: true, deliveryFee: true, packagingFee: true, items: { select: { status: true, discountAmount: true, finalPrice: true } } },
     });
     const active = items.filter((item) => item.status !== OrderItemStatus.rejected && item.status !== OrderItemStatus.cancelled);
     const totals = this.calcTotals(active, roundOrderTotal);
@@ -3412,7 +3414,8 @@ export class OrdersService {
         discountAmount: totals.discount,
         serviceChargeAmount: 0,
         roundingAmount: totals.roundingAmount,
-        finalAmount: totals.final.add(active.length ? deliveryFee : 0),
+        // Платная упаковка (packagingFee) остаётся внутри итога; syncOrderPackaging ниже приведёт её к составу.
+        finalAmount: totals.final.add(active.length ? deliveryFee : 0).add(packagingFee),
       },
     });
     // Состав или статусы позиций изменились — упаковки навынос/«Упаковать» приводим в соответствие.

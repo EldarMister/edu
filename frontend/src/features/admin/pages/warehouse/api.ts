@@ -45,6 +45,7 @@ export interface Ingredient {
   roundPieceWriteoff?: boolean;
   leftoverPacking?: boolean;
   orderPacking?: number;
+  chargePrice?: number | null;
   kind?: ItemKind;
   category?: string | null;
   categoryId?: string | null;
@@ -464,6 +465,7 @@ export interface IngredientInput {
   roundPieceWriteoff?: boolean;
   leftoverPacking?: boolean;
   orderPacking?: number;
+  chargePrice?: number | null;
   processingLosses?: Partial<Record<ProcessingMethod, number>>;
   pieceWeightGrams?: number | null;
   kind?: ItemKind;

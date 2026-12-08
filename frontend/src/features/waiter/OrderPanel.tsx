@@ -420,6 +420,9 @@ export function OrderPanel({
         {Number(order.deliveryFee) > 0 && <div className="mb-1 flex items-center justify-between text-sm text-text-secondary">
           <span>{t('Доставка')}</span><span>{money(order.deliveryFee ?? 0)}</span>
         </div>}
+        {order.packagingCharges?.map((line) => <div key={line.name} className="mb-1 flex items-center justify-between text-sm text-text-secondary">
+          <span>{t('Упаковка')}: {line.name} × {Number(line.quantity)}</span><span>{money(line.amount)}</span>
+        </div>)}
         <div className="flex items-center justify-between">
           <span className="text-[15px] font-medium text-text-secondary">{t('Итого')}</span>
           <span className="text-xl font-semibold text-text-primary">{money(order.finalAmount)}</span>

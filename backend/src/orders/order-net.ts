@@ -54,3 +54,15 @@ export function netProductLineCents(
   const original = allocateOrderItemCents(merchandise, items);
   return items.map((item, index) => netItemAmount(item, new Prisma.Decimal(original[index]).div(100)).mul(100).toNumber());
 }
+
+/** Строки платной упаковки из Order.packagingCharges (для чека и ККМ). */
+export function packagingChargeLines(value: Prisma.JsonValue | null | undefined) {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return [];
+    const { name, quantity, price, amount } = row as Record<string, unknown>;
+    const values = [quantity, price, amount].map(Number);
+    return typeof name === 'string' && values.every(Number.isFinite) && values[0] > 0
+      ? [{ name, quantity: values[0], price: values[1], amount: values[2] }] : [];
+  });
+}

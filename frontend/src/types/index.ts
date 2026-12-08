@@ -281,6 +281,8 @@ export interface Order {
   discountAmount: string;
   serviceChargeAmount: string;
   deliveryFee?: string;
+  packagingFee?: string;
+  packagingCharges?: PackagingCharge[] | null;
   roundOrderTotal?: boolean;
   roundingAmount?: string;
   finalAmount: string;
@@ -364,6 +366,8 @@ export interface Receipt extends Partial<ReceiptPrintSettings> {
   discountAmount: string;
   serviceChargeAmount: string;
   deliveryFee?: string;
+  packagingFee?: string;
+  packagingCharges?: PackagingCharge[] | null;
   roundingAmount?: string;
   finalAmount: string;
   paymentMethod: PaymentMethod | null;
@@ -464,3 +468,6 @@ export interface AppNotification {
 }
 
 export interface MenuModifierSelection { optionId: string; quantity: number; name: string; price: string | number; replacesIngredientName?: string; }
+
+/** Платная упаковка в чеке («Включать в цену»). */
+export interface PackagingCharge { ingredientId?: string; name: string; quantity: string | number; price: string | number; amount: string | number }

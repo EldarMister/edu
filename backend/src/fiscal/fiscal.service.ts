@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
+import { packagingChargeLines } from '../orders/order-net';
 import type {
   FiscalPaymentType,
   FiscalReceiptData,
@@ -114,7 +115,8 @@ export class FiscalService {
         price: Number(i.priceSnapshot),
         quantity: i.quantity,
       })), ...(Number(order.deliveryFee ?? 0) > 0
-        ? [{ name: 'Доставка', price: Number(order.deliveryFee), quantity: 1 }] : [])],
+        ? [{ name: 'Доставка', price: Number(order.deliveryFee), quantity: 1 }] : []),
+        ...packagingChargeLines(order.packagingCharges).map((line) => ({ name: 'Упаковка: ' + line.name, price: line.price, quantity: line.quantity }))],
       totalAmount: Number(order.finalAmount),
       paymentType,
       cashAmount: cashAmount > 0 ? cashAmount : undefined,

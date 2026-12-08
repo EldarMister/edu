@@ -154,6 +154,10 @@ function ItemForm({
   const [roundPieceWriteoff, setRoundPieceWriteoff] = useState(item ? item.roundPieceWriteoff === true : true);
   const [leftoverPacking, setLeftoverPacking] = useState(item?.leftoverPacking ?? true);
   const [orderPacking, setOrderPacking] = useState(String(item?.orderPacking ?? 0));
+  const [charged, setCharged] = useState(item?.chargePrice != null);
+  const [chargePrice, setChargePrice] = useState(item?.chargePrice == null ? '' : String(item.chargePrice));
+  const chargeValue = /^\d{1,8}([.,]\d{1,2})?$/.test(chargePrice.trim()) ? Number(chargePrice.trim().replace(',', '.')) : undefined;
+  const chargeInvalid = packagingKind && charged && chargeValue === undefined;
   const orderPackingCount = /^\d{1,3}$/.test(orderPacking.trim()) && Number(orderPacking) <= 100 ? Number(orderPacking) : undefined;
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -175,7 +179,7 @@ function ItemForm({
   const unitOptions = packagingKind ? UNIT_OPTIONS.filter((option) => option.value === 'pcs')
     : item ? unitsForType(item.unitType) : UNIT_OPTIONS;
   const values = JSON.stringify([name, unit, category, categoryId, supplier, threshold, mode, losses, pieceWeight,
-    canRoundPieces && roundPieceWriteoff, packagingKind && leftoverPacking, packagingKind && orderPacking, kind, warehouseId, openingQuantity, openingPrice]);
+    canRoundPieces && roundPieceWriteoff, packagingKind && leftoverPacking, packagingKind && orderPacking, packagingKind && charged && chargePrice, kind, warehouseId, openingQuantity, openingPrice]);
   const initialValues = useRef(values);
   const dirty = editable && initialValues.current !== values;
   const { markSaved } = useEditorDirty(dirty);
@@ -222,6 +226,7 @@ function ItemForm({
     }
     if (pieces && !packagingKind && pieceWeightGrams === undefined) return;
     if (packagingKind && orderPackingCount === undefined) return;
+    if (chargeInvalid) return;
     const hasOpening = showOpening && (openingQuantity !== '' || openingPrice !== '');
     const quantity = Number(openingQuantity);
     const unitPrice = Number(openingPrice);
@@ -250,7 +255,7 @@ function ItemForm({
         ...(mass ? { processingLosses: losses } : {}),
         ...(pieces && !packagingKind ? { pieceWeightGrams } : {}),
         ...(canRoundPieces ? { roundPieceWriteoff } : {}),
-        ...(packagingKind ? { leftoverPacking, orderPacking: orderPackingCount ?? 0 } : {}),
+        ...(packagingKind ? { leftoverPacking, orderPacking: orderPackingCount ?? 0, chargePrice: charged ? chargeValue ?? null : null } : {}),
       };
       const saved = item
         ? await mutations.update.mutateAsync({ ...body, id: item.id })
@@ -282,7 +287,7 @@ function ItemForm({
           {editable ? 'Отмена' : 'Закрыть'}
         </button>
         {editable && <button type="submit" form={formId} className="btn-primary btn-md"
-          disabled={pending || (pieces && !packagingKind && pieceWeightGrams === undefined) || (packagingKind && orderPackingCount === undefined)}>
+          disabled={pending || (pieces && !packagingKind && pieceWeightGrams === undefined) || (packagingKind && orderPackingCount === undefined) || chargeInvalid}>
           {pending ? 'Сохранение…' : 'Сохранить'}
         </button>}
       </div>}>
@@ -347,6 +352,24 @@ function ItemForm({
             <span className="max-w-xl text-sm text-text-secondary">
               Добавляется к каждому заказу на доставку и самовывоз — например, внешний пакет. 0 — не добавлять. Кассир может изменить в заказе.
             </span>
+          </div>
+        </DocumentField>}
+        {packagingKind && <DocumentField label="Включать в цену">
+          <div className="space-y-3 py-1.5">
+            <div className="flex items-start gap-3">
+              <Toggle checked={charged} onChange={setCharged} ariaLabel="Включать упаковку в цену чека" />
+              <span className="max-w-xl text-sm text-text-secondary">{charged
+                ? 'Гость платит за упаковку: она добавляется в чек отдельной строкой.'
+                : 'Упаковка бесплатна для гостя и только списывается со склада.'}</span>
+            </div>
+            {charged && <div>
+              <div className="poster-number-unit w-[136px]">
+                <input aria-label="Цена упаковки за штуку" className="input min-w-0 w-full" inputMode="decimal" maxLength={11}
+                  placeholder="0" value={chargePrice} aria-invalid={chargeInvalid || undefined} onChange={(event) => setChargePrice(event.target.value)} />
+                <span>с/шт</span>
+              </div>
+              {chargeInvalid && <span className="mt-1 block text-xs text-danger">Укажите цену, например 20 или 15,50.</span>}
+            </div>}
           </div>
         </DocumentField>}
         {(baseKind === 'raw' || baseKind === 'consumable') && <DocumentField label="Расходник">
