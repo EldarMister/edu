@@ -33,6 +33,7 @@ import {
   IconMoney,
 } from './components/icons';
 import { StatisticsPage } from './pages/StatisticsPage';
+import { StatisticsOverviewPage } from './pages/StatisticsOverviewPage';
 import { STATISTICS_LABELS, STATISTICS_NAV, statisticsView, type StatisticsView } from './pages/statisticsViews';
 import { OrdersPage } from './pages/OrdersPage';
 import { TablesPage } from './pages/TablesPage';
@@ -728,7 +729,8 @@ export function AdminApp() {
             <NoAccessScreen />
           ) : (
             <>
-              {section === 'stats' && canSection('statistics') && (statsView === 'taxes' ? <TaxReportPage /> : <StatisticsPage view={statsView} />)}
+              {section === 'stats' && canSection('statistics') && (statsView === 'taxes' ? <TaxReportPage />
+                : statsView === 'overview' ? <StatisticsOverviewPage /> : <StatisticsPage view={statsView} />)}
               {section === 'orders' && canSection('orders') && <OrdersPage />}
               {section === 'requests' && (requestsView?.key === 'refunds' ? <RefundQueuePage />
                 : requestsView?.key === 'cancellations' ? <ItemCancellationQueuePage />
