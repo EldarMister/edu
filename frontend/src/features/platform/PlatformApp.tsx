@@ -4,9 +4,10 @@ import { usePlatformAuth } from './auth';
 import { PlatformLogin } from './PlatformLogin';
 import { CafesPage } from './CafesPage';
 import { MonitoringPage } from './MonitoringPage';
+import { AppReleasesPage } from './AppReleasesPage';
 import { ThemeSwitch } from '@/components/ThemeSwitch';
 
-type Tab = 'cafes' | 'monitoring' | 'settings';
+type Tab = 'cafes' | 'monitoring' | 'app' | 'settings';
 
 export function PlatformApp() {
   const { token, admin, logout } = usePlatformAuth();
@@ -22,6 +23,7 @@ export function PlatformApp() {
           <nav className="flex rounded-lg bg-background p-1">
             <TabButton active={tab === 'cafes'} onClick={() => setTab('cafes')}>Кафе</TabButton>
             <TabButton active={tab === 'monitoring'} onClick={() => setTab('monitoring')}>Мониторинг</TabButton>
+            <TabButton active={tab === 'app'} onClick={() => setTab('app')}>Приложение</TabButton>
             <TabButton active={tab === 'settings'} onClick={() => setTab('settings')}>Настройки</TabButton>
           </nav>
         </div>
@@ -36,6 +38,7 @@ export function PlatformApp() {
       <main className="mx-auto max-w-5xl px-4 py-5">
         {tab === 'cafes' && <CafesPage />}
         {tab === 'monitoring' && <MonitoringPage />}
+        {tab === 'app' && <AppReleasesPage />}
         {tab === 'settings' && <section aria-label="Внешний вид" className="card p-5"><ThemeSwitch /></section>}
       </main>
     </div>

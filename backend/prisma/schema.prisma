@@ -279,6 +279,25 @@ model PlatformAdmin {
   @@map("platform_admins")
 }
 
+enum AppPlatform {
+  ios
+  android
+}
+
+/// Версии мобильного приложения в сторах — общие для всей платформы, задаются супер-админом.
+/// latestVersion — «вышла новая версия» (мягко), minVersion — ниже неё приложение не пускает работать.
+model AppRelease {
+  platform      AppPlatform @id
+  latestVersion String?     @map("latest_version")
+  minVersion    String?     @map("min_version")
+  storeUrl      String?     @map("store_url")
+  notes         String?
+  updatedBy     String?     @map("updated_by")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  @@map("app_releases")
+}
+
 enum FinanceAccountType {
   cash
   noncash

@@ -53,3 +53,17 @@ export class SetStaffActiveDto {
   @IsBoolean()
   isActive!: boolean;
 }
+
+export class UpdateAppReleaseDto {
+  @IsOptional() @IsString() @MaxLength(20)
+  latestVersion?: string | null;
+
+  @IsOptional() @IsString() @MaxLength(20)
+  minVersion?: string | null;
+
+  @IsOptional() @IsString() @MaxLength(500)
+  storeUrl?: string | null;
+
+  @IsOptional() @IsString() @MaxLength(2000)
+  notes?: string | null;
+}
