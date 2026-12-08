@@ -41,7 +41,7 @@ export function StatisticsPage({ view }: { view: StatisticsReportView }) {
 
 /* ---------- График выручки ---------- */
 
-function RevenueChart({ data }: { data: { label: string; amount: number }[] }) {
+export function RevenueChart({ data }: { data: { label: string; amount: number }[] }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(600);
