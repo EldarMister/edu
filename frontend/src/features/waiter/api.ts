@@ -410,6 +410,32 @@ export function useItemPackaging(orderId: string | undefined, itemId: string | u
   });
 }
 
+export type OrderPackaging = ItemPackaging & { auto: boolean };
+
+/** Упаковка заказа целиком (пакет на доставку). auto — по умолчанию из карточек упаковок. */
+export function useOrderPackaging(orderId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['orders', orderId, 'packaging'],
+    queryFn: async () => (await api.get<OrderPackaging>(`/orders/${orderId}/packaging`)).data,
+    enabled: !!orderId && enabled,
+  });
+}
+
+/** packaging: null — вернуть по умолчанию, [] — без упаковки. */
+export function useUpdateOrderPackaging() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ orderId, packaging }: { orderId: string; packaging: PackagingChoice[] | null }) =>
+      (await api.patch<Order>(`/orders/${orderId}/packaging`, { packaging })).data,
+    retry: networkRetry,
+    onSuccess: (updated) => qc.setQueryData<Order[]>(['orders', 'active'], (orders) =>
+      orders?.map((order) => order.id === updated.id ? updated : order)),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['orders'] });
+    },
+  });
+}
+
 /** Радиальное меню блюда: «С собой / В заведении» и «Упаковать». Не требует права на отмену блюд. */
 export function useUpdateItemService() {
   const qc = useQueryClient();

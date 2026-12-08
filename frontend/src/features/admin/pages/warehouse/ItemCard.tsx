@@ -127,7 +127,10 @@ function ItemForm({
   const costs = can('actions.warehouseCosts');
   const categoriesId = useId();
   const [name, setName] = useState(item?.name ?? initialName ?? '');
-  const kind: ItemKind = item?.kind ?? defaultKind ?? 'raw';
+  const baseKind: ItemKind = item?.kind ?? defaultKind ?? 'raw';
+  // Расходник (фольга, перчатки, салфетки) списывается по техкарте, но не входит в вес и выход блюда.
+  const [consumable, setConsumable] = useState(baseKind === 'consumable');
+  const kind: ItemKind = baseKind === 'raw' || baseKind === 'consumable' ? (consumable ? 'consumable' : 'raw') : baseKind;
   const [unit, setUnit] = useState<UnitCode>(item?.displayUnit ?? (defaultKind === 'goods' || defaultKind === 'packaging' ? 'pcs' : 'kg'));
   const [category, setCategory] = useState(item?.category ?? '');
   const [categoryId, setCategoryId] = useState(item?.categoryId ?? '');
@@ -150,6 +153,8 @@ function ItemForm({
   const [pieceWeight, setPieceWeight] = useState(item?.pieceWeightGrams == null ? '' : String(item.pieceWeightGrams));
   const [roundPieceWriteoff, setRoundPieceWriteoff] = useState(item ? item.roundPieceWriteoff === true : true);
   const [leftoverPacking, setLeftoverPacking] = useState(item?.leftoverPacking ?? true);
+  const [orderPacking, setOrderPacking] = useState(String(item?.orderPacking ?? 0));
+  const orderPackingCount = /^\d{1,3}$/.test(orderPacking.trim()) && Number(orderPacking) <= 100 ? Number(orderPacking) : undefined;
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const prepared = kind === 'preparation' || kind === 'prepared_dish';
@@ -170,7 +175,7 @@ function ItemForm({
   const unitOptions = packagingKind ? UNIT_OPTIONS.filter((option) => option.value === 'pcs')
     : item ? unitsForType(item.unitType) : UNIT_OPTIONS;
   const values = JSON.stringify([name, unit, category, categoryId, supplier, threshold, mode, losses, pieceWeight,
-    canRoundPieces && roundPieceWriteoff, packagingKind && leftoverPacking, warehouseId, openingQuantity, openingPrice]);
+    canRoundPieces && roundPieceWriteoff, packagingKind && leftoverPacking, packagingKind && orderPacking, kind, warehouseId, openingQuantity, openingPrice]);
   const initialValues = useRef(values);
   const dirty = editable && initialValues.current !== values;
   const { markSaved } = useEditorDirty(dirty);
@@ -216,6 +221,7 @@ function ItemForm({
       return;
     }
     if (pieces && !packagingKind && pieceWeightGrams === undefined) return;
+    if (packagingKind && orderPackingCount === undefined) return;
     const hasOpening = showOpening && (openingQuantity !== '' || openingPrice !== '');
     const quantity = Number(openingQuantity);
     const unitPrice = Number(openingPrice);
@@ -244,7 +250,7 @@ function ItemForm({
         ...(mass ? { processingLosses: losses } : {}),
         ...(pieces && !packagingKind ? { pieceWeightGrams } : {}),
         ...(canRoundPieces ? { roundPieceWriteoff } : {}),
-        ...(packagingKind ? { leftoverPacking } : {}),
+        ...(packagingKind ? { leftoverPacking, orderPacking: orderPackingCount ?? 0 } : {}),
       };
       const saved = item
         ? await mutations.update.mutateAsync({ ...body, id: item.id })
@@ -276,7 +282,7 @@ function ItemForm({
           {editable ? 'Отмена' : 'Закрыть'}
         </button>
         {editable && <button type="submit" form={formId} className="btn-primary btn-md"
-          disabled={pending || (pieces && !packagingKind && pieceWeightGrams === undefined)}>
+          disabled={pending || (pieces && !packagingKind && pieceWeightGrams === undefined) || (packagingKind && orderPackingCount === undefined)}>
           {pending ? 'Сохранение…' : 'Сохранить'}
         </button>}
       </div>}>
@@ -328,6 +334,27 @@ function ItemForm({
             <span className="max-w-xl text-sm text-text-secondary">{leftoverPacking
               ? 'Официант видит эту упаковку в «Упаковать» у любого блюда — в техкарты добавлять не нужно.'
               : 'Списывается только по техкарте (например, коробка для доставки). В «Упаковать» видна лишь у блюд, в техкарте которых она есть.'}</span>
+          </div>
+        </DocumentField>}
+        {packagingKind && <DocumentField label="На каждый заказ">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="poster-number-unit w-[136px]">
+              <input aria-label="Сколько штук добавлять к каждому заказу на доставку и самовывоз" className="input min-w-0 w-full"
+                inputMode="numeric" maxLength={3} value={orderPacking} aria-invalid={orderPackingCount === undefined || undefined}
+                onChange={(event) => setOrderPacking(event.target.value)} />
+              <span>шт</span>
+            </div>
+            <span className="max-w-xl text-sm text-text-secondary">
+              Добавляется к каждому заказу на доставку и самовывоз — например, внешний пакет. 0 — не добавлять. Кассир может изменить в заказе.
+            </span>
+          </div>
+        </DocumentField>}
+        {(baseKind === 'raw' || baseKind === 'consumable') && <DocumentField label="Расходник">
+          <div className="flex items-start gap-3 py-1.5">
+            <Toggle checked={consumable} onChange={setConsumable} ariaLabel="Расходник" />
+            <span className="max-w-xl text-sm text-text-secondary">
+              Фольга, перчатки, салфетки, пергамент: списывается по техкарте с каждой продажей, но не входит в вес и выход блюда.
+            </span>
           </div>
         </DocumentField>}
         {pieces && !packagingKind && <DocumentField label="Вес одной штуки">

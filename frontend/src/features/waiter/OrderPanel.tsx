@@ -17,6 +17,7 @@ import { useAuth } from '@/store/auth';
 import { usePermissions } from '@/hooks/usePermissions';
 import { RadialMenu, type RadialAction } from './RadialMenu';
 import { PackagingModal } from './PackagingModal';
+import { OrderPackagingRow } from './OrderPackaging';
 import type { ItemServicePatch } from './api';
 
 const ITEM_CANCEL_REASONS = ['Клиент передумал', 'Ошибка официанта', 'Другое'] as const;
@@ -414,6 +415,8 @@ export function OrderPanel({
 
       {/* Низ */}
       <div className="shrink-0 border-t border-border pt-3">
+        {billCorrection && !unclaimedQr && (order.source === 'delivery' || order.source === 'pickup'
+          || order.items.some((item) => item.takeaway || item.packed)) && <OrderPackagingRow orderId={order.id} disabled={submitting} />}
         {Number(order.deliveryFee) > 0 && <div className="mb-1 flex items-center justify-between text-sm text-text-secondary">
           <span>{t('Доставка')}</span><span>{money(order.deliveryFee ?? 0)}</span>
         </div>}

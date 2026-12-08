@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsEnum,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsObject,
@@ -35,6 +36,8 @@ export class IngredientMetadataDto {
   roundPieceWriteoff?: boolean;
   @IsOptional() @IsBoolean()
   leftoverPacking?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(100)
+  orderPacking?: number;
   @IsOptional() @IsString() @MaxLength(160)
   supplierId?: string | null;
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => PurchaseUnitDto)

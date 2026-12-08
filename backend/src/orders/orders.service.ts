@@ -2487,6 +2487,54 @@ export class OrdersService {
     };
   }
 
+  /** Упаковка заказа целиком (пакет на доставку): варианты и текущий выбор; auto — по умолчанию из карточек упаковок. */
+  async orderPackaging(orderId: string, actor: AuditActor) {
+    const order = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+    if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor.id)) throw new ForbiddenException('Это не ваш заказ');
+    const options = await this.ingredientStock.packagingOptions(this.prisma);
+    const byId = new Map(options.map((option) => [option.id, option]));
+    const auto = order.packaging == null;
+    const chosen = !auto ? packagingSelection(order.packaging)
+      : isOffsiteOrder(order.source) ? await this.ingredientStock.orderPackagingDefaults(this.prisma) : [];
+    return {
+      auto,
+      options: options.map((option) => ({ id: option.id, name: option.name, unit: unitLabel(normalizeUnit(option.displayUnit)) })),
+      selected: chosen.filter(({ ingredientId }) => byId.has(ingredientId)).map(({ ingredientId, amount }) => ({ ingredientId,
+        quantity: Math.round(fromBase(Number(amount), normalizeUnit(byId.get(ingredientId)!.displayUnit)) * 1000) / 1000 })),
+    };
+  }
+
+  /** Кассир или официант меняет упаковку заказа; списание и возврат — через syncOrderPackaging. */
+  async updateOrderPackaging(orderId: string, actor: AuditActor, dto: { packaging?: { ingredientId: string; quantity: number }[] | null }) {
+    const { updated, label, warnings } = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+      this.assertOrderEditable(order, actor);
+      let label = 'по умолчанию';
+      let rows: { ingredientId: string; amount: string }[] | null = null;
+      if (dto.packaging) {
+        const options = new Map((await this.ingredientStock.packagingOptions(tx)).map((option) => [option.id, option]));
+        const choices = new Map<string, number>();
+        for (const choice of dto.packaging) {
+          if (!options.has(choice.ingredientId)) throw new BadRequestException('Упаковка не найдена или отключена');
+          choices.set(choice.ingredientId, (choices.get(choice.ingredientId) ?? 0) + choice.quantity);
+        }
+        rows = [...choices].map(([ingredientId, quantity]) => ({ ingredientId,
+          amount: new Prisma.Decimal(toBase(quantity, normalizeUnit(options.get(ingredientId)!.displayUnit))).toDecimalPlaces(3).toString() }));
+        label = rows.length ? [...choices].map(([ingredientId, quantity]) => `${options.get(ingredientId)!.name} × ${quantity}`).join(', ') : 'без упаковки';
+      }
+      await tx.order.update({ where: { id: orderId }, data: { packaging: rows ?? Prisma.DbNull } });
+      const warnings = await this.ingredientStock.syncOrderPackaging(tx, orderId);
+      const updated = await tx.order.update({ where: { id: orderId }, data: { updatedAt: new Date() }, include: orderInclude });
+      return { updated, label, warnings };
+    });
+    this.emitStatusChanged(updated);
+    await this.audit.log({ actor, actionType: AuditAction.ORDER_UPDATED, entityType: AuditEntity.ORDER, entityId: updated.id, orderId: updated.id, tableId: updated.tableId,
+      description: `${actor.name ?? 'Сотрудник'} изменил упаковку заказа ${updated.orderNumber}: ${label}`,
+      metadata: { packaging: dto.packaging ?? null } as unknown as Prisma.InputJsonValue });
+    return Object.assign(updated, { ingredientStockWarnings: warnings });
+  }
+
   async pendingItemCancellations(actor: AuthUser) {
     assertAdminSectionAccess(actor, 'orders', true);
     return this.prisma.orderItemCancellationRequest.findMany({

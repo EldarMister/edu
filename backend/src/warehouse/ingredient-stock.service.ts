@@ -80,6 +80,8 @@ function mixedSaleAllocation(snapshot: SaleSnapshot | null, sold: Prisma.Decimal
 
 /** Движения упаковок по позиции заказа хранятся отдельно от списания блюда, с этим префиксом в orderItemId. */
 export const PACKAGING_LINE = 'packaging:';
+/** Упаковка заказа целиком (пакет), а не отдельного блюда: строка движения 'packaging:order'. */
+export const ORDER_PACKAGING_KEY = 'order';
 
 export type PackagingChoice = { ingredientId: string; amount: string };
 
@@ -451,12 +453,14 @@ export class IngredientStockService {
    * - «Упаковать» (packed) — упаковки, выбранные официантом;
    * - иначе «с собой» / доставка / самовывоз (takeaway) — упаковки из техкарты × количество;
    * - иначе (в заведении, отменено, отказано, заказ закрыт отменой) — ничего.
+   * Плюс упаковка заказа целиком (внешний пакет): выбор кассира, иначе для доставки/самовывоза —
+   * упаковки «на каждый заказ» из карточек.
    * Разница списывается (sale) или возвращается (return). Идемпотентно: повторный вызов ничего не меняет.
    */
   async syncOrderPackaging(tx: Prisma.TransactionClient, orderId: string): Promise<IngredientStockWarning[]> {
     await this.lockOrderStock(tx, orderId);
     const order = await tx.order.findUnique({ where: { id: orderId }, select: {
-      status: true,
+      status: true, source: true, packaging: true,
       items: { select: { id: true, dishId: true, dishVariantId: true, dishNameSnapshot: true, quantity: true, status: true,
         prepStation: true, takeaway: true, packed: true, packaging: true } },
     } });
@@ -465,11 +469,17 @@ export class IngredientStockService {
     const active = (item: typeof order.items[number]) => !closed && item.status !== 'cancelled' && item.status !== 'rejected';
     const lineId = (itemId: string) => PACKAGING_LINE + itemId;
     const posted = await tx.stockMovement.findMany({
-      where: { sourceType: 'order', type: { in: ['sale', 'return'] }, orderItemId: { in: order.items.map((item) => lineId(item.id)) } },
+      where: { sourceType: 'order', type: { in: ['sale', 'return'] }, OR: [
+        { orderItemId: { in: order.items.map((item) => lineId(item.id)) } },
+        { orderItemId: lineId(ORDER_PACKAGING_KEY), sourceId: orderId },
+      ] },
       include: { ingredient: true, warehouse: true },
     });
     const wanted = order.items.filter((item) => active(item) && (item.packed || item.takeaway));
-    if (!wanted.length && !posted.length) return [];
+    const orderActive = !closed && order.items.some(active);
+    const offsite = order.source === 'delivery' || order.source === 'pickup';
+    const orderManual = order.packaging != null;
+    if (!wanted.length && !posted.length && !(orderActive && (orderManual || offsite))) return [];
 
     await lockRecipeGraph(tx, true);
     const cafeId = getCafeId();
@@ -483,8 +493,10 @@ export class IngredientStockService {
     });
     const byDish = new Map(dishes.map((dish) => [dish.id, dish]));
     const selections = new Map(wanted.filter((item) => item.packed).map((item) => [item.id, packagingSelection(item.packaging)]));
+    const orderSelection = !orderActive ? [] : orderManual ? packagingSelection(order.packaging)
+      : offsite ? await this.orderPackagingDefaults(tx) : [];
     const selected = await tx.ingredient.findMany({ where: {
-      id: { in: [...new Set([...selections.values()].flat().map((row) => row.ingredientId))] }, kind: 'packaging' } });
+      id: { in: [...new Set([...selections.values()].flat().concat(orderSelection).map((row) => row.ingredientId))] }, kind: 'packaging' } });
     const selectedById = new Map(selected.map((ingredient) => [ingredient.id, ingredient]));
 
     type Target = { ingredient: Ingredient; warehouse: Warehouse | null; itemId: string; amount: Prisma.Decimal };
@@ -517,6 +529,12 @@ export class IngredientStockService {
       }
     }
 
+    // Упаковка заказа — с общего склада.
+    for (const row of orderSelection) {
+      const ingredient = selectedById.get(row.ingredientId);
+      if (ingredient) want(ORDER_PACKAGING_KEY, ingredient, null, new Prisma.Decimal(row.amount));
+    }
+
     const done = new Map<string, { ingredient: Ingredient; warehouse: Warehouse | null; itemId: string; consumed: Prisma.Decimal;
       cycle: number; soldQuantity: Prisma.Decimal; soldValue: Prisma.Decimal; costKnown: boolean }>();
     for (const row of posted) {
@@ -541,16 +559,17 @@ export class IngredientStockService {
       const target = targets.get(key);
       const previous = done.get(key);
       const base = (target ?? previous)!;
-      const item = items.get(base.itemId);
+      const forOrder = base.itemId === ORDER_PACKAGING_KEY;
+      const item = forOrder ? undefined : items.get(base.itemId);
       // Упаковку не делят: штучную всегда списывают целыми, с округлением вверх (1,5 контейнера → 2).
       const wanted = target ? (target.ingredient.unitType === 'count' ? target.amount.toDecimalPlaces(0, Prisma.Decimal.ROUND_UP)
         : target.amount.toDecimalPlaces(3)) : new Prisma.Decimal(0);
       const diff = wanted.sub(previous?.consumed ?? 0);
-      if (diff.isZero() || !item) continue;
-      const movement: Movement = { ingredient: base.ingredient, warehouse: base.warehouse, lineId: lineId(item.id), quantity: item.quantity,
+      if (diff.isZero() || (!forOrder && !item)) continue;
+      const movement: Movement = { ingredient: base.ingredient, warehouse: base.warehouse, lineId: lineId(base.itemId), quantity: item?.quantity ?? 1,
         cycle: (previous?.cycle ?? -1) + 1, change: diff.negated(),
-        comment: (diff.gt(0) ? 'Упаковка: ' : 'Возврат упаковки: ') + item.dishNameSnapshot + ' × ' + item.quantity,
-        snapshot: { kind: 'packaging', reason: item.packed ? 'packed' : 'takeaway', amount: diff.abs().toString(),
+        comment: (diff.gt(0) ? 'Упаковка' : 'Возврат упаковки') + (item ? ': ' + item.dishNameSnapshot + ' × ' + item.quantity : ' заказа'),
+        snapshot: { kind: 'packaging', reason: !item ? 'order' : item.packed ? 'packed' : 'takeaway', amount: diff.abs().toString(),
           warehouseId: base.warehouse?.id ?? null } };
       if (diff.gt(0)) sales.push(movement);
       else {
@@ -573,9 +592,17 @@ export class IngredientStockService {
     const cafeId = getCafeId();
     return db.ingredient.findMany({
       where: { kind: 'packaging', isActive: true, ...(cafeId ? { cafeId } : {}) },
-      select: { id: true, name: true, displayUnit: true, unitType: true, leftoverPacking: true },
+      select: { id: true, name: true, displayUnit: true, unitType: true, leftoverPacking: true, orderPacking: true },
       orderBy: { name: 'asc' },
     });
+  }
+
+  /** Упаковки «на каждый заказ» доставки/самовывоза (например, пакет), в базовых единицах. */
+  async orderPackagingDefaults(db: Prisma.TransactionClient): Promise<PackagingChoice[]> {
+    const cafeId = getCafeId();
+    const rows = await db.ingredient.findMany({ where: { kind: 'packaging', isActive: true, orderPacking: { gt: 0 }, ...(cafeId ? { cafeId } : {}) },
+      select: { id: true, orderPacking: true } });
+    return rows.map((row) => ({ ingredientId: row.id, amount: String(row.orderPacking) }));
   }
 
   /** Упаковки из техкарты блюда на заданное количество порций, в базовых единицах. */

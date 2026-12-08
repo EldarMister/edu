@@ -234,7 +234,7 @@ export function IngredientsTab({
   const amount = balanceMoney;
   const stock = (item: Ingredient) => (virtual(item) ? 'По рецепту' : stockQuantity(item.stock, item));
   const kindLabel = (item: Ingredient) =>
-    item.kind === 'prepared_dish' ? 'Готовое блюдо' : item.isPrepared ? 'Полуфабрикат' : ['goods', 'beverage'].includes(item.kind ?? '') ? 'Товар' : item.kind === 'packaging' ? 'Упаковка' : 'Ингредиент';
+    item.kind === 'prepared_dish' ? 'Готовое блюдо' : item.isPrepared ? 'Полуфабрикат' : ['goods', 'beverage'].includes(item.kind ?? '') ? 'Товар' : item.kind === 'packaging' ? 'Упаковка' : item.kind === 'consumable' ? 'Расходник' : 'Ингредиент';
   const includeUnit = !columns.includes('unit');
   const threshold = (item: Ingredient) => virtual(item) ? '—'
     : item.lowStockThreshold.toLocaleString('ru-RU', { minimumFractionDigits: 3, maximumFractionDigits: 3 })

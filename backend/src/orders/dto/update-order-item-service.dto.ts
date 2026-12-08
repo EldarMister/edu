@@ -10,6 +10,12 @@ export class PackagingChoiceDto {
   quantity: number;
 }
 
+/** Упаковка заказа целиком (пакет на доставку). null — по умолчанию из карточек упаковок, [] — без упаковки. */
+export class UpdateOrderPackagingDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PackagingChoiceDto)
+  packaging?: PackagingChoiceDto[] | null;
+}
+
 /** Обслуживание позиции из радиального меню: «С собой / В заведении» и «Упаковать». */
 export class UpdateOrderItemServiceDto {
   @IsOptional() @IsBoolean()

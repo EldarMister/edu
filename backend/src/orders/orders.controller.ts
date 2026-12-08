@@ -6,7 +6,7 @@ import { AddItemsDto } from './dto/add-items.dto';
 import { EditOrderDto } from './dto/edit-order.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
 import { CancelOrderItemDto } from './dto/cancel-order-item.dto';
-import { UpdateOrderItemServiceDto } from './dto/update-order-item-service.dto';
+import { UpdateOrderItemServiceDto, UpdateOrderPackagingDto } from './dto/update-order-item-service.dto';
 import { ReplaceRejectedItemDto } from './dto/resolve-rejected-item.dto';
 import { SplitOrderDto } from './dto/split-order.dto';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -161,6 +161,18 @@ export class OrdersController {
   @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
   itemPackaging(@Param('id') id: string, @Param('itemId') itemId: string, @CurrentUser() user: AuthUser) {
     return this.orders.itemPackaging(id, itemId, user);
+  }
+
+  @Get(':id/packaging')
+  @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
+  orderPackaging(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.orders.orderPackaging(id, user);
+  }
+
+  @Patch(':id/packaging')
+  @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
+  updateOrderPackaging(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: UpdateOrderPackagingDto) {
+    return this.orders.updateOrderPackaging(id, user, dto);
   }
 
   @Patch(':id/items/:itemId/service')

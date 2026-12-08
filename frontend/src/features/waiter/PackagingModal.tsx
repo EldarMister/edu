@@ -8,6 +8,44 @@ import type { Order } from '@/types';
 import { useItemPackaging, type PackagingChoice } from './api';
 
 type Item = Order['items'][number];
+type Option = { id: string; name: string; unit: string };
+
+/** Список упаковок со счётчиками −/+ (блюдо и заказ целиком). */
+export function PackagingSteppers({ options, counts, disabled, onChange }: {
+  options: Option[];
+  counts: Record<string, number>;
+  disabled?: boolean;
+  onChange: (id: string, delta: number) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="space-y-2" role="list" aria-label={t('Упаковки')}>
+      {options.map((option) => {
+        const count = counts[option.id] ?? 0;
+        return (
+          <div key={option.id} role="listitem"
+            className={`flex items-center gap-3 rounded-xl border px-3 py-2 transition-colors ${count > 0 ? 'border-primary bg-primary/5' : 'border-border'}`}>
+            <span className="min-w-0 flex-1 truncate text-[15px] text-text-primary">{option.name}</span>
+            <button type="button" aria-label={`${t('Убрать')}: ${option.name}`} disabled={count <= 0 || disabled}
+              className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-lg text-text-secondary disabled:opacity-40"
+              onClick={() => onChange(option.id, -1)}>−</button>
+            <span className="w-14 shrink-0 text-center text-[15px] font-medium tabular-nums text-text-primary">
+              {count} <span className="text-xs font-normal text-text-muted">{option.unit}</span>
+            </span>
+            <button type="button" aria-label={`${t('Добавить')}: ${option.name}`} disabled={disabled}
+              className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-lg text-primary"
+              onClick={() => onChange(option.id, 1)}>+</button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Целые штуки: упаковку не делят. */
+export function stepCount(current: Record<string, number>, id: string, delta: number) {
+  return { ...current, [id]: Math.max(0, Math.round((current[id] ?? 0) + delta)) };
+}
 
 /**
  * «Упаковать»: официант выбирает одну или несколько упаковок (разные размеры контейнеров, пакеты, коробки)
@@ -31,10 +69,7 @@ export function PackagingModal({ orderId, item, submitting, onClose, onSubmit }:
 
   const options = query.data?.options ?? [];
   const chosen = options.flatMap(({ id }) => (counts[id] ?? 0) > 0 ? [{ ingredientId: id, quantity: counts[id] }] : []);
-  const change = (id: string, delta: number) => setCounts((current) => {
-    const next = Math.max(0, Math.round(((current[id] ?? 0) + delta) * 1000) / 1000);
-    return { ...current, [id]: next };
-  });
+  const change = (id: string, delta: number) => setCounts((current) => stepCount(current, id, delta));
 
   return (
     <Modal open={!!item} onClose={onClose} title={t('Упаковать')} panelClassName="max-w-md"
@@ -58,25 +93,8 @@ export function PackagingModal({ orderId, item, submitting, onClose, onSubmit }:
             : !options.length ? <p className="rounded-xl bg-background px-3 py-3 text-sm text-text-secondary">
               {t('Упаковки не заведены. Добавьте их в админке: Меню → Упаковки. Блюдо будет отмечено упакованным без списания.')}
             </p>
-              : <div className="space-y-2" role="list" aria-label={t('Упаковки')}>
-                {options.map((option) => {
-                  const count = counts[option.id] ?? 0;
-                  return (
-                    <div key={option.id} role="listitem"
-                      className={`flex items-center gap-3 rounded-xl border px-3 py-2 transition-colors ${count > 0 ? 'border-primary bg-primary/5' : 'border-border'}`}>
-                      <span className="min-w-0 flex-1 truncate text-[15px] text-text-primary">{option.name}</span>
-                      <button type="button" aria-label={`${t('Убрать')}: ${option.name}`} disabled={count <= 0 || submitting}
-                        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-lg text-text-secondary disabled:opacity-40"
-                        onClick={() => change(option.id, -1)}>−</button>
-                      <span className="w-14 shrink-0 text-center text-[15px] font-medium tabular-nums text-text-primary">
-                        {count} <span className="text-xs font-normal text-text-muted">{option.unit}</span>
-                      </span>
-                      <button type="button" aria-label={`${t('Добавить')}: ${option.name}`} disabled={submitting}
-                        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-lg text-primary"
-                        onClick={() => change(option.id, 1)}>+</button>
-                    </div>
-                  );
-                })}
+              : <div className="space-y-2">
+                <PackagingSteppers options={options} counts={counts} disabled={submitting} onChange={change} />
                 <p className="text-xs text-text-muted">{t('Выбранные упаковки спишутся со склада.')}</p>
               </div>}
       </div>}
