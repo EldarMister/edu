@@ -11,6 +11,8 @@ const DEFAULT_STORE_URL: Record<AppPlatform, string> = {
   android: `https://play.google.com/store/apps/details?id=${ANDROID_PACKAGE}`,
 };
 const VERSION = /^\d{1,4}(\.\d{1,4}){0,3}$/;
+/** Версии идут счётчиком из трёх цифр: 2.0.1 … 2.0.9 → 2.1.0 … 2.9.9 → 3.0.0. */
+const RELEASE_VERSION = /^[1-9]\d?\.\d\.\d$/;
 const STORE_CACHE_MS = 60 * 60 * 1000;
 
 /** 2.0.10 > 2.0.9; недостающие части считаются нулями (2.1 == 2.1.0). */
@@ -78,7 +80,9 @@ export class AppReleaseService {
     const storeUrl = clean(input.storeUrl);
     const notes = clean(input.notes);
     for (const [label, value] of [['Последняя версия', latestVersion], ['Минимальная версия', minVersion]] as const) {
-      if (value && !VERSION.test(value)) throw new BadRequestException(`${label}: укажите номер вида 2.1.0`);
+      if (value && !RELEASE_VERSION.test(value)) {
+        throw new BadRequestException(`${label}: три цифры через точку, например 2.0.1 (после 2.0.9 идёт 2.1.0, после 2.9.9 — 3.0.0)`);
+      }
     }
     if (latestVersion && minVersion && compareVersions(minVersion, latestVersion) > 0) {
       throw new BadRequestException('Минимальная версия не может быть выше последней');

@@ -20,6 +20,16 @@ interface AppRelease {
 type Form = { latestVersion: string; minVersion: string; storeUrl: string; notes: string };
 
 const KEY = ['platform', 'app-releases'];
+const RELEASE_VERSION = /^[1-9]\d?\.\d\.\d$/;
+
+/** Версии идут счётчиком из трёх цифр: 2.0.9 → 2.1.0, 2.9.9 → 3.0.0. */
+function nextVersion(version: string) {
+  if (!RELEASE_VERSION.test(version)) return null;
+  const [major, minor, patch] = version.split('.').map(Number);
+  if (patch < 9) return `${major}.${minor}.${patch + 1}`;
+  if (minor < 9) return `${major}.${minor + 1}.0`;
+  return `${major + 1}.0.0`;
+}
 const TITLE: Record<AppPlatform, string> = { ios: 'iPhone · App Store', android: 'Android · Google Play' };
 
 /** Версии мобильного приложения: по ним приложение предлагает обновиться или не пускает работать на старой версии. */
@@ -59,6 +69,10 @@ function ReleaseCard({ release }: { release: AppRelease }) {
     },
   });
   const changed = JSON.stringify(form) !== JSON.stringify(formOf(release));
+  // Следующая от последней известной: сохранённой или (для iPhone) той, что уже в App Store.
+  const known = [release.latestVersion, release.store?.version].filter((value): value is string => !!value && RELEASE_VERSION.test(value))
+    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true })).pop();
+  const next = known ? nextVersion(known) : null;
   return (
     <section className="card p-5" aria-label={TITLE[release.platform]}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -82,9 +96,16 @@ function ReleaseCard({ release }: { release: AppRelease }) {
         </p>
       )}
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <Field label="Последняя версия" hint="Например 2.1.0 — как version в app.json">
-          <input className="input" value={form.latestVersion} inputMode="decimal" placeholder="2.1.0"
-            onChange={(event) => set('latestVersion', event.target.value)} />
+        <Field label="Последняя версия" hint="Три цифры, как version в app.json: 2.0.9 → 2.1.0, 2.9.9 → 3.0.0">
+          <div className="flex gap-2">
+            <input className="input min-w-0 flex-1" value={form.latestVersion} inputMode="decimal" placeholder={next ?? '2.0.1'}
+              onChange={(event) => set('latestVersion', event.target.value)} />
+            {next && form.latestVersion !== next && (
+              <button type="button" className="btn-secondary btn-md shrink-0" onClick={() => set('latestVersion', next)}>
+                Следующая: {next}
+              </button>
+            )}
+          </div>
         </Field>
         <Field label="Минимальная версия" hint="Старее неё приложение не работает">
           <input className="input" value={form.minVersion} inputMode="decimal" placeholder="Не требуется"
