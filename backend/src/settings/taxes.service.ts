@@ -11,8 +11,8 @@ import { SaveTaxDto, TaxListQuery, type TaxReportKind, type TaxReportOperation, 
 
 const typeLabels: Record<MenuTaxType, string> = { vat: 'Добавленная стоимость', turnover: 'С оборота' };
 const operationLabels: Record<TaxReportOperation, string> = {
-  fiscal: 'Продажа с фискальным чеком', nonFiscal: 'Продажа без фискального чека',
-  fiscalReversal: 'Возврат с чеком ККМ', nonFiscalReversal: 'Возврат без чека ККМ',
+  fiscal: 'Продажи с фискальным чеком', nonFiscal: 'Продажи без фискального чека',
+  fiscalReversal: 'Возвраты с чеком ККМ', nonFiscalReversal: 'Возвраты без чека ККМ',
 };
 const columns = { name: 'Название', rate: 'Процент', type: 'Тип' } as const;
 type ReportRow = {
@@ -105,10 +105,12 @@ export class TaxesService {
     ]);
     const inRange = (date: Date | null) => date != null
       && (!range?.gte || date >= range.gte) && (!range?.lte || date <= range.lte);
+    const search = query.search?.trim().toLocaleLowerCase('ru');
     const grouped = new Map<string, ReportRow>();
     function add(entry: Omit<ReportRow, 'kind' | 'operation' | 'rate'> & { rate: Prisma.Decimal }, operation: TaxReportOperation) {
       const kind = operation === 'fiscal' || operation === 'nonFiscal' ? operation : 'reversal';
       if (query.kind && query.kind !== kind && query.kind !== operation) return;
+      if (search && !entry.name.toLocaleLowerCase('ru').includes(search)) return;
       const sign = kind === 'reversal' ? -1 : 1;
       const rate = entry.rate.toNumber();
       const key = JSON.stringify([entry.taxId, entry.name, rate, entry.type, operation]);
@@ -143,9 +145,21 @@ export class TaxesService {
 
   async exportReport(query: TaxReportQuery) {
     const rows = await this.report(query);
+    const data = rows.map((row) => [
+      row.name, row.rate, typeLabels[row.type], operationLabels[row.operation],
+      row.salesAmount.toNumber(), row.amount.toNumber(),
+    ]);
+    if (rows.length) {
+      let salesTotal = new Prisma.Decimal(0);
+      let taxTotal = new Prisma.Decimal(0);
+      for (const row of rows) {
+        salesTotal = salesTotal.add(row.salesAmount);
+        taxTotal = taxTotal.add(row.amount);
+      }
+      data.push(['Итого по строкам отчёта', '', '', '', salesTotal.toNumber(), taxTotal.toNumber()]);
+    }
     return workbook('Налоги с продаж', ['Название', 'Процент', 'Тип', 'Операция', 'Сумма продаж', 'Сумма налога'],
-      rows.map((row) => [row.name, row.rate, typeLabels[row.type], operationLabels[row.operation], row.salesAmount.toNumber(), row.amount.toNumber()]),
-      [28, 14, 25, 31, 18, 18]);
+      data, [28, 14, 25, 31, 18, 18]);
   }
 
   private async find(id: string) {

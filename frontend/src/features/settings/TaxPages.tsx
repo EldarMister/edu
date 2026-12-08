@@ -243,8 +243,9 @@ export function TaxReportPage() {
   const { canAction } = usePermissions();
   // The same period as every other statistics report, so it stays when switching reports.
   const period = useListPeriod('stats', 'week');
-  const [filters, update] = usePageFilters({ kind: '', sort: 'name', direction: 'asc' });
-  const params = { from: period.range.dateFrom, to: period.range.dateTo,
+  const [filters, update] = usePageFilters({ search: '', kind: '', sort: 'name', direction: 'asc' });
+  const search = filters.search.slice(0, 80).trim();
+  const params = { from: period.range.dateFrom, to: period.range.dateTo, search: search || undefined,
     kind: filters.kind || undefined, sort: filters.sort, direction: filters.direction };
   const query = useTaxReport(params);
   const rows = query.data ?? [];
@@ -256,10 +257,11 @@ export function TaxReportPage() {
   }
   const totals = rows.length ? [balanceMoney(salesTotal.toNumber()), balanceMoney(taxTotal.toNumber())] : undefined;
   const operation = TAX_REPORT_LABELS[filters.kind as TaxReportKind] ?? allOperations;
+  const printFilters = [taxReportPeriod(params.from, params.to), operation, search && `Поиск «${search}»`].filter(Boolean).join(' · ');
   const table: PrintTable = {
     title: 'Налоги с продаж',
     headers: reportHeaders,
-    caption: totals && `${taxReportPeriod(params.from, params.to)} · ${operation}`,
+    caption: totals && printFilters,
     rows: rows.map((row) => [row.name, taxRateLabel(row.rate), TAX_TYPE_LABELS[row.type], TAX_REPORT_LABELS[row.operation ?? row.kind],
       balanceMoney(Number(row.salesAmount)), balanceMoney(Number(row.amount))]),
     totalRow: totals && [totalLabel, '', '', '', ...totals],
@@ -271,6 +273,8 @@ export function TaxReportPage() {
       {period.filter}
     </WorkspaceHeaderActions>
     <div className="poster-toolbar">
+      <WorkspaceSearch label="Поиск в налоговом отчёте" value={filters.search}
+        onChange={(value) => update({ search: value.slice(0, 80) })} />
       <Select ariaLabel="Операции с налогом" className="w-auto" value={filters.kind} onChange={(kind) => update({ kind })}
         options={[{ value: '', label: allOperations }, ...Object.entries(TAX_REPORT_LABELS).map(([value, label]) => ({ value, label }))]} />
     </div>
@@ -296,7 +300,9 @@ export function TaxReportPage() {
             <td className="!px-4 text-right tabular-nums">{totals[1]}</td>
           </tr></tfoot>}
         </table>
-        {!rows.length && <p role="status" className="py-10 text-center text-sm text-text-muted">За этот период нет операций с налогом</p>}
+        {!rows.length && <p role="status" className="py-10 text-center text-sm text-text-muted">
+          {search || filters.kind ? 'Нет операций по заданным фильтрам' : 'За этот период нет операций с налогом'}
+        </p>}
       </div>
     </QueryState>
   </div>;

@@ -118,7 +118,37 @@ test('tax statistics separate refunds backed by a KKM receipt from ordinary and 
     assert.deepEqual(summary(await service.report({ kind: 'fiscalReversal' })), [['reversal', 'fiscalReversal', '-6']]);
     assert.deepEqual(summary(await service.report({ kind: 'nonFiscalReversal' })), [['reversal', 'nonFiscalReversal', '-12']]);
     const [, reportRow] = workbookRows(await service.exportReport({ kind: 'fiscalReversal' }));
-    assert.deepEqual(reportRow.slice(3), ['Возврат с чеком ККМ', -56, -6]);
+    assert.deepEqual(reportRow.slice(3), ['Возвраты с чеком ККМ', -56, -6]);
+  });
+});
+
+test('tax report search matches original sale and refund names and exports the same signed totals', async () => {
+  const sale = {
+    taxId: vat.id, name: vat.name, rate: vat.rate, type: vat.type,
+    salesAmount: decimal('56.30'), amount: decimal('6.03'),
+    soldAt: new Date('2026-11-20T23:55:00+06:00'), reversedAt: null, fiscalizedAt: null,
+  };
+  const service = new TaxesService({
+    orderTax: { findMany: async () => [
+      sale,
+      { ...sale, taxId: turnover.id, name: turnover.name, rate: turnover.rate, type: turnover.type },
+    ] },
+    orderRefund: { findMany: async () => [{
+      fiscalRefundReference: 'R-123',
+      taxReversals: [{ taxId: vat.id, name: vat.name, rate: '12', type: vat.type, salesAmount: '14.10', amount: '1.51' }],
+    }] },
+  }, {});
+  await runWithTenant({ cafeId: 'cafe' }, async () => {
+    const query = { search: '  ндс ', sort: 'salesAmount', direction: 'desc' };
+    const rows = await service.report(query);
+    assert.deepEqual(rows.map((row) => [row.name, String(row.salesAmount), String(row.amount)]), [
+      ['НДС', '56.3', '6.03'], ['НДС', '-14.1', '-1.51'],
+    ]);
+    const [, ...exported] = workbookRows(await service.exportReport(query));
+    assert.deepEqual(exported.map((row) => [row[0], ...row.slice(4)]), [
+      ['НДС', 56.3, 6.03], ['НДС', -14.1, -1.51], ['Итого по строкам отчёта', 42.2, 4.52],
+    ]);
+    assert.equal(workbookRows(await service.exportReport({ search: 'missing' })).length, 1);
   });
 });
 
