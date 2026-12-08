@@ -4,15 +4,14 @@ import { apiError } from '@/lib/api';
 import { money } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { useStatisticsReports } from '../api';
-import { StatisticsReport } from './StatisticsReport';
+import { StatisticsReport, type StatisticsReportView } from './StatisticsReport';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
-import type { StatisticsView } from './statisticsViews';
 import { REPORT_PERIODS } from './warehouse/ReportPeriodFilter';
 import { useListPeriod } from './warehouse/ListPeriodFilter';
 
 const chartDay = new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 
-export function StatisticsPage({ view }: { view: Exclude<StatisticsView, 'overview' | 'taxes'> }) {
+export function StatisticsPage({ view }: { view: StatisticsReportView }) {
   const t = useT();
   const period = useListPeriod('stats', 'week', t('Период'), REPORT_PERIODS);
   const report = useStatisticsReports({

@@ -9,14 +9,15 @@ import { Select } from '@/components/Select';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useT } from '@/lib/i18n';
 import { exportCsv, printReport } from '@/lib/report-output';
+import { usePageFilters } from './warehouse/workspace-route';
 import type { StatisticsReports } from '../api';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { WorkspaceSearch } from './WorkspaceSearch';
-import { STATISTICS_LABELS, type StatisticsView } from './statisticsViews';
+import { STATISTICS_LABELS } from './statisticsViews';
 import { groupProductSales, productSalesMetrics } from './product-sales-report';
 import { PartialCostMark } from './warehouse/PartialCost';
 
-type Report = Exclude<StatisticsView, 'overview' | 'taxes'>;
+export type StatisticsReportView = Exclude<keyof StatisticsReports, 'range'>;
 type Row = Record<string, string | number | null>;
 type Column = { key: string; label: string; format?: 'money' | 'date' | 'duration' | 'percent' };
 const cash = (key: string, label: string): Column => ({ key, label, format: 'money' });
@@ -31,7 +32,7 @@ const markup = { key: 'markup', label: 'Наценка', format: 'percent' } as 
 const avgCheck = cash('avgCheck', 'Средний чек');
 const methods = [cash('cash', 'Наличные'), cash('card', 'Карта'), cash('qr', 'QR-код'), cash('other', 'Другие оплаты')];
 
-const columns: Record<Report, Column[]> = {
+const columns: Record<StatisticsReportView, Column[]> = {
   sales: [date, orders, cash('paidAmount', 'Продажи до возвратов'), cash('refundedAmount', 'Возвраты'), revenue, avgCheck, cash('discount', 'Скидка')],
   products: [{ key: 'name', label: 'Товар' }, { key: 'category', label: 'Категория' }, { key: 'waiter', label: 'Официант' },
     quantity, cash('discount', 'Скидка'), revenue, cost, profit, foodCost,
@@ -51,6 +52,11 @@ const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
 const percent = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const currency = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+function matchesDish(productKey: string, dishId: string) {
+  // Product keys start with the menu ID, followed by the name snapshot and category.
+  return productKey.startsWith('[' + JSON.stringify(dishId) + ',');
+}
 
 function formatValue(value: Row[string], format?: Column['format']) {
   if (value == null) return '—';
@@ -110,7 +116,7 @@ function choices(rows: Row[], key: string, label: string, all: string) {
     .sort((a, b) => a.label.localeCompare(b.label, 'ru'))];
 }
 
-export function StatisticsReport({ report, data, before }: { report: Report; data: StatisticsReports; before?: ReactNode }) {
+export function StatisticsReport({ report, data, before }: { report: StatisticsReportView; data: StatisticsReports; before?: ReactNode }) {
   const t = useT();
   const { pathname } = useLocation();
   const { canAction, canSection } = usePermissions();
@@ -120,6 +126,8 @@ export function StatisticsReport({ report, data, before }: { report: Report; dat
   const [category, setCategory] = useState('');
   const [employee, setEmployee] = useState('');
   const [payment, setPayment] = useState('');
+  const [{ statsProductId, statsProductName }, updateRouteFilters] = usePageFilters({ statsProductId: '', statsProductName: '' });
+  const focusedProduct = report === 'products' ? statsProductId : '';
   const [productBreakdown, setProductBreakdown] = useColumnPreference('statistics-products-breakdown');
   const grouping = productBreakdown.split(',').filter(Boolean);
   const showVariants = grouping.includes('variants');
@@ -153,7 +161,8 @@ export function StatisticsReport({ report, data, before }: { report: Report; dat
     if (payment && !row[payment]) return false;
     return !text || ['name', 'category', 'waiter'].some((key) => String(row[key] ?? '').toLocaleLowerCase('ru').includes(text));
   };
-  const filtered: Row[] = report === 'products' ? groupProductSales(data.products.filter(matchesFilters), showVariants, showWaiters)
+  const filtered: Row[] = report === 'products' ? groupProductSales(data.products.filter((row) =>
+    (!focusedProduct || matchesDish(row.productKey, focusedProduct)) && matchesFilters(row)), showVariants, showWaiters)
     : source.filter(matchesFilters);
   const rows = filtered.sort((a, b) => {
     const left = a[effectiveSort.key], right = b[effectiveSort.key];
@@ -235,8 +244,12 @@ export function StatisticsReport({ report, data, before }: { report: Report; dat
         {report === 'payments' && <Select className="h-9 rounded-lg text-sm" ariaLabel={t('Оплаты')} value={payment} onChange={setPayment}
           options={[{ value: '', label: t('Все оплаты') }, ...methods.filter(({ key }) => key !== 'other' || source.some((row) => row.other !== 0))
             .map(({ key, label }) => ({ value: key, label: t(label) }))]} />}
-        {(search || category || employee || payment) && <button type="button" className="px-2 text-sm text-primary"
-          onClick={() => { setSearch(''); setCategory(''); setEmployee(''); setPayment(''); }}>{t('Сбросить всё')}</button>}
+        {focusedProduct && statsProductName && <span className="text-sm font-medium text-text-secondary">{statsProductName}</span>}
+        {(search || category || employee || payment || focusedProduct) && <button type="button" className="px-2 text-sm text-primary"
+          onClick={() => {
+            setSearch(''); setCategory(''); setEmployee(''); setPayment('');
+            if (focusedProduct) updateRouteFilters({ statsProductId: '', statsProductName: '' });
+          }}>{t('Сбросить всё')}</button>}
       </div>}
       <div className="overflow-x-auto" role="region" aria-label={title} tabIndex={0}>
         <table className="poster-table poster-register-table w-full whitespace-nowrap text-sm">

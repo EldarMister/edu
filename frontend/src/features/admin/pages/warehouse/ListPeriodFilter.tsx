@@ -4,7 +4,7 @@ import { usePageFilters } from './workspace-route';
 import { calendarDate, warehouseDay, warehousePeriodRange } from './warehouse-period';
 
 export function useListPeriod(name: string, defaultPeriod: PeriodPreset = 'all', label = 'Период',
-  presets?: ComponentProps<typeof ReportPeriodFilter>['presets']) {
+  presets?: ComponentProps<typeof ReportPeriodFilter>['presets'], getDefaultFrom?: (today: Date) => string) {
   const periodKey = `${name}Period`;
   const fromKey = `${name}From`;
   const toKey = `${name}To`;
@@ -14,7 +14,8 @@ export function useListPeriod(name: string, defaultPeriod: PeriodPreset = 'all',
   const selection = values[periodKey];
   const preset = selection === 'custom' ? selection : REPORT_PERIODS.find(({ value }) => value === selection)?.value ?? defaultPeriod;
   const today = warehouseDay();
-  const range = warehousePeriodRange(preset, today, values[fromKey] || calendarDate(today, -29), values[toKey] || calendarDate(today));
+  const range = warehousePeriodRange(preset, today, values[fromKey] || getDefaultFrom?.(today) || calendarDate(today, -29),
+    values[toKey] || calendarDate(today));
   return {
     preset,
     active: preset !== 'all',

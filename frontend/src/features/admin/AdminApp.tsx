@@ -33,6 +33,7 @@ import {
   IconMoney,
 } from './components/icons';
 import { StatisticsPage } from './pages/StatisticsPage';
+import { StatisticsAbcPage } from './pages/StatisticsAbcPage';
 import { StatisticsOverviewPage } from './pages/StatisticsOverviewPage';
 import { STATISTICS_LABELS, STATISTICS_NAV, statisticsView, type StatisticsView } from './pages/statisticsViews';
 import { OrdersPage } from './pages/OrdersPage';
@@ -464,7 +465,7 @@ export function AdminApp() {
 
   const current = sections.find((s) => s.key === section) ?? sections[0];
   const currentViewLabel = section === 'stats'
-    ? statsView === 'sales' ? 'Статистика продаж' : STATISTICS_LABELS[statsView]
+    ? statsView === 'sales' ? 'Статистика продаж' : statsView === 'abc' ? 'ABC' : STATISTICS_LABELS[statsView]
     : section === 'warehouse'
       ? WAREHOUSE_NAV.find((item) => item.key === warehouseView)?.label
       : section === 'menu' ? menuNav.find((item) => item.key === menuView)?.label
@@ -730,7 +731,7 @@ export function AdminApp() {
           ) : (
             <>
               {section === 'stats' && canSection('statistics') && (statsView === 'taxes' ? <TaxReportPage />
-                : statsView === 'overview' ? <StatisticsOverviewPage /> : <StatisticsPage view={statsView} />)}
+                : statsView === 'overview' ? <StatisticsOverviewPage /> : statsView === 'abc' ? <StatisticsAbcPage /> : <StatisticsPage view={statsView} />)}
               {section === 'orders' && canSection('orders') && <OrdersPage />}
               {section === 'requests' && (requestsView?.key === 'refunds' ? <RefundQueuePage />
                 : requestsView?.key === 'cancellations' ? <ItemCancellationQueuePage />
