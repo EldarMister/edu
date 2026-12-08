@@ -1525,6 +1525,8 @@ model Ingredient {
   displayUnit       String             @default("pcs") @map("display_unit")
   pieceWeightGrams  Decimal?           @map("piece_weight_grams") @db.Decimal(14, 3)
   roundPieceWriteoff Boolean           @default(false) @map("round_piece_writeoff")
+  // Упаковка: доступна официанту в «Упаковать» у любого блюда; иначе — только по техкарте.
+  leftoverPacking   Boolean            @default(true) @map("leftover_packing")
   // ВНИМАНИЕ: stock/avgCost/lowStockThreshold хранятся в БАЗОВЫХ единицах (g|ml|pcs).
   valuationKnown Boolean @default(false) @map("valuation_known")
   stock             Decimal            @default(0) @db.Decimal(14, 3) // в базовых единицах

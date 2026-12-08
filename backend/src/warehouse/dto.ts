@@ -33,6 +33,8 @@ export class IngredientMetadataDto {
   pieceWeightGrams?: number | null;
   @IsOptional() @IsBoolean()
   roundPieceWriteoff?: boolean;
+  @IsOptional() @IsBoolean()
+  leftoverPacking?: boolean;
   @IsOptional() @IsString() @MaxLength(160)
   supplierId?: string | null;
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => PurchaseUnitDto)

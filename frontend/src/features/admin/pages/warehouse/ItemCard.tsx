@@ -4,6 +4,7 @@ import { Modal } from '@/components/Modal';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Select } from '@/components/Select';
 import { Spinner } from '@/components/Spinner';
+import { Toggle } from '@/components/Toggle';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import { costLabel } from './cost-format';
@@ -148,6 +149,7 @@ function ItemForm({
   );
   const [pieceWeight, setPieceWeight] = useState(item?.pieceWeightGrams == null ? '' : String(item.pieceWeightGrams));
   const [roundPieceWriteoff, setRoundPieceWriteoff] = useState(item ? item.roundPieceWriteoff === true : true);
+  const [leftoverPacking, setLeftoverPacking] = useState(item?.leftoverPacking ?? true);
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const prepared = kind === 'preparation' || kind === 'prepared_dish';
@@ -168,7 +170,7 @@ function ItemForm({
   const unitOptions = packagingKind ? UNIT_OPTIONS.filter((option) => option.value === 'pcs')
     : item ? unitsForType(item.unitType) : UNIT_OPTIONS;
   const values = JSON.stringify([name, unit, category, categoryId, supplier, threshold, mode, losses, pieceWeight,
-    canRoundPieces && roundPieceWriteoff, warehouseId, openingQuantity, openingPrice]);
+    canRoundPieces && roundPieceWriteoff, packagingKind && leftoverPacking, warehouseId, openingQuantity, openingPrice]);
   const initialValues = useRef(values);
   const dirty = editable && initialValues.current !== values;
   const { markSaved } = useEditorDirty(dirty);
@@ -242,6 +244,7 @@ function ItemForm({
         ...(mass ? { processingLosses: losses } : {}),
         ...(pieces && !packagingKind ? { pieceWeightGrams } : {}),
         ...(canRoundPieces ? { roundPieceWriteoff } : {}),
+        ...(packagingKind ? { leftoverPacking } : {}),
       };
       const saved = item
         ? await mutations.update.mutateAsync({ ...body, id: item.id })
@@ -319,6 +322,14 @@ function ItemForm({
             />
           ) : <span className="block py-2.5 text-sm">{unitLabel(unit)}</span>}
         </DocumentField>
+        {packagingKind && <DocumentField label="Для остатков">
+          <div className="flex items-start gap-3 py-1.5">
+            <Toggle checked={leftoverPacking} onChange={setLeftoverPacking} ariaLabel="Использовать для упаковки остатков" />
+            <span className="max-w-xl text-sm text-text-secondary">{leftoverPacking
+              ? 'Официант видит эту упаковку в «Упаковать» у любого блюда — в техкарты добавлять не нужно.'
+              : 'Списывается только по техкарте (например, коробка для доставки). В «Упаковать» видна лишь у блюд, в техкарте которых она есть.'}</span>
+          </div>
+        </DocumentField>}
         {pieces && !packagingKind && <DocumentField label="Вес одной штуки">
           <div className="poster-number-unit w-[136px]">
             <input aria-label="Вес одной штуки, г" aria-invalid={pieceWeightGrams === undefined || undefined}

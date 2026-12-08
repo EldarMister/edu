@@ -2472,10 +2472,14 @@ export class OrdersService {
     if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor.id)) throw new ForbiddenException('Это не ваш заказ');
     const item = order.items.find((line) => line.id === itemId);
     if (!item) throw new NotFoundException('Блюдо не найдено');
-    const options = await this.ingredientStock.packagingOptions(this.prisma);
-    const byId = new Map(options.map((option) => [option.id, option]));
+    const all = await this.ingredientStock.packagingOptions(this.prisma);
+    const byId = new Map(all.map((option) => [option.id, option]));
+    const recipe = await this.ingredientStock.recipePackaging(this.prisma, item);
     const chosen = item.packed ? packagingSelection(item.packaging).map((row) => ({ ingredientId: row.ingredientId, amount: new Prisma.Decimal(row.amount) }))
-      : await this.ingredientStock.recipePackaging(this.prisma, item);
+      : recipe;
+    // Официанту — упаковки для остатков, плюс упаковки из техкарты этого блюда и уже выбранные.
+    const relevant = new Set([...recipe, ...chosen].map(({ ingredientId }) => ingredientId));
+    const options = all.filter((option) => option.leftoverPacking || relevant.has(option.id));
     return {
       options: options.map((option) => ({ id: option.id, name: option.name, unit: unitLabel(normalizeUnit(option.displayUnit)) })),
       selected: chosen.filter(({ ingredientId }) => byId.has(ingredientId)).map(({ ingredientId, amount }) => ({ ingredientId,

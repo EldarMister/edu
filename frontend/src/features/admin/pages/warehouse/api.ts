@@ -43,6 +43,7 @@ export interface Ingredient {
   processingLosses?: Partial<Record<ProcessingMethod, number>>;
   pieceWeightGrams?: number | null;
   roundPieceWriteoff?: boolean;
+  leftoverPacking?: boolean;
   kind?: ItemKind;
   category?: string | null;
   categoryId?: string | null;
@@ -460,6 +461,7 @@ export function useIngredient(id: string | null) {
 }
 export interface IngredientInput {
   roundPieceWriteoff?: boolean;
+  leftoverPacking?: boolean;
   processingLosses?: Partial<Record<ProcessingMethod, number>>;
   pieceWeightGrams?: number | null;
   kind?: ItemKind;
