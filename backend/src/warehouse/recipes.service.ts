@@ -11,7 +11,7 @@ import { MAX_RECIPE_PORTIONS, RecipeCostsQuery, RecipeDraftDto, RecipeItemInputD
 import { MenuModifiersService } from './menu-modifiers';
 import { lockRecipeGraph, recipeRowsForVariant } from './recipe-resolution';
 import { massProcessing, measuredNetWeight, nonMassProcessing, readProcessingStages } from './recipe-processing';
-import { addRecipeValue, RecipeCalculator, recipeMetrics, recipeOutput, type RecipeCostRow } from './recipe-calculation';
+import { addRecipeValue, emptyCalculation, RecipeCalculator, recipeMetrics, recipeOutput, type RecipeCostRow } from './recipe-calculation';
 import { assertUnitMatchesType, normalizeUnit, toBase, unitLabel, type UnitCode } from './units';
 import { archiveDishRecipe, readCompositionRevisions, type RecipeRevisionEditor } from './recipe-revisions';
 import { recipeExportProcessing, type RecipeExportCard, type RecipeExportLine } from './recipe-export-workbook';
@@ -24,6 +24,17 @@ const recipeDishInclude = {
 } satisfies Prisma.DishInclude;
 
 type RecipeDish = Prisma.DishGetPayload<{ include: typeof recipeDishInclude }>;
+type SetRecipeComponent = Pick<RecipeDish['setComponents'][number], 'dishId' | 'dishVariantId' | 'quantity'>;
+type CalculatedSetComponent = {
+  dishId: string;
+  dishName: string;
+  variantId: string | null;
+  variantName: string | null;
+  quantity: number;
+  foodCost: number | null;
+  foodCostExcludingVat: number | null;
+  accountingConfigured: boolean;
+};
 
 @Injectable()
 export class RecipesService {
@@ -270,7 +281,54 @@ export class RecipesService {
     return dish;
   }
 
-  private async calculateSaved(dish: RecipeDish, calculator: RecipeCalculator, variantId?: string, path: string[] = [], portions = 1) {
+  async previewSet(components: SetRecipeComponent[], price: Prisma.Decimal | null, tax: Prisma.MenuTaxGetPayload<{}> | null,
+    setId?: string, prepStation?: string | null) {
+    const calculator = await RecipeCalculator.create(this.prisma);
+    const effectiveTax = calculator.taxesEnabled ? tax : null;
+    if (setId) {
+      const dish = await this.readRecipeDish(setId);
+      const { value, costBasis, response } = await this.calculateSaved({
+        ...dish, setComponents: components, prepStation: prepStation === undefined ? dish.prepStation : prepStation,
+      }, calculator);
+      return { ...recipeMetrics(price, value, response.accountingConfigured, effectiveTax),
+        costBasis, stockItem: response.stockItem, components: response.components };
+    }
+    const result = await this.calculateSetComponents(components, calculator, [], 1);
+    return { ...recipeMetrics(price, result.value, result.configured, effectiveTax),
+      costBasis: 'components' as const, stockItem: null, components: result.components };
+  }
+
+  private async calculateSetComponents(input: SetRecipeComponent[], calculator: RecipeCalculator, path: string[], portions: number): Promise<{
+    value: ReturnType<typeof emptyCalculation>;
+    components: CalculatedSetComponent[];
+    configured: boolean;
+  }> {
+    const value = emptyCalculation();
+    const components: CalculatedSetComponent[] = [];
+    for (const component of input) {
+      const child = await this.readRecipeDish(component.dishId);
+      let accountingConfigured = false;
+      let foodCost: number | null = null;
+      let foodCostExcludingVat: number | null = null;
+      try {
+        const result = await this.calculateSaved(child, calculator, component.dishVariantId ?? undefined, path, portions * component.quantity);
+        accountingConfigured = result.response.accountingConfigured;
+        addRecipeValue(value, result.value);
+        foodCostExcludingVat = result.response.foodCostExcludingVat;
+        foodCost = result.response.costKnown ? Number(result.value.cost.toDecimalPlaces(2)) : null;
+      } catch (error) {
+        if (!(error instanceof BadRequestException)) throw error;
+      }
+      if (!accountingConfigured) value.missing.add('Не настроено: ' + child.name);
+      components.push({ dishId: component.dishId, dishName: child.name, variantId: component.dishVariantId,
+        variantName: child.variants.find(({ id }) => id === component.dishVariantId)?.name ?? null,
+        quantity: component.quantity, foodCost, foodCostExcludingVat, accountingConfigured });
+    }
+    return { value, components, configured: components.length > 0 && components.every((item) => item.accountingConfigured) };
+  }
+
+  private async calculateSaved(dish: Omit<RecipeDish, 'setComponents'> & { setComponents: SetRecipeComponent[] },
+    calculator: RecipeCalculator, variantId?: string, path: string[] = [], portions = 1) {
     if (path.includes(dish.id) || path.length >= 32) throw new BadRequestException('Циклический состав сетов');
     const variant = dish.variants.find((value) => value.id === variantId);
     if (variantId && !variant) throw new BadRequestException('Вариант не относится к блюду');
@@ -282,40 +340,21 @@ export class RecipesService {
     const directId = variant?.stockIngredientId ?? dish.stockIngredientId;
     const directAmount = variant?.stockIngredientId ? variant.stockAmount : dish.stockAmount;
     const direct = directId ? await calculator.direct(directId, directAmount.mul(portions), station) : null;
-    const value = direct?.value ?? composition.value;
-    const components: { dishId: string; dishName: string; variantId: string | null; variantName: string | null; quantity: number; foodCost: number | null; foodCostExcludingVat: number | null; accountingConfigured: boolean }[] = [];
-    if (!direct && !recipeRows.length && dish.isSet) {
-      for (const component of dish.setComponents) {
-        const child = await this.readRecipeDish(component.dishId);
-        let accountingConfigured = false;
-        let foodCost: number | null = null;
-        let foodCostExcludingVat: number | null = null;
-        try {
-          const result = await this.calculateSaved(child, calculator, component.dishVariantId ?? undefined, [...path, dish.id], portions * component.quantity);
-          accountingConfigured = result.response.accountingConfigured;
-          addRecipeValue(value, result.value);
-          foodCostExcludingVat = result.response.foodCostExcludingVat;
-          foodCost = result.response.costKnown ? Number(result.value.cost.toDecimalPlaces(2)) : null;
-        } catch (error) {
-          if (!(error instanceof BadRequestException)) throw error;
-        }
-        if (!accountingConfigured) value.missing.add('Не настроено: ' + child.name);
-        components.push({ dishId: component.dishId, dishName: child.name, variantId: component.dishVariantId,
-          variantName: child.variants.find(({ id }) => id === component.dishVariantId)?.name ?? null,
-          quantity: component.quantity, foodCost, foodCostExcludingVat, accountingConfigured });
-      }
-    }
-    const configured = !!directId || recipeRows.length > 0 || (components.length > 0 && components.every((item) => item.accountingConfigured));
+    const set = !direct && !recipeRows.length && dish.isSet
+      ? await this.calculateSetComponents(dish.setComponents, calculator, [...path, dish.id], portions) : null;
+    const value = direct?.value ?? set?.value ?? composition.value;
+    const configured = !!directId || recipeRows.length > 0 || set?.configured === true;
     const tax = calculator.taxesEnabled && !dish.taxExempt ? dish.tax ?? dish.category.tax : null;
     const price = variant?.price ?? dish.price;
     const metrics = recipeMetrics(price, value, configured, tax);
-    return { value, emptyStock: direct?.emptyStock === true, response: {
+    const costBasis = direct ? 'stock' : recipeRows.length ? 'recipe' : 'components';
+    return { value, costBasis, emptyStock: direct?.emptyStock === true, response: {
       ...metrics, price: Number(price), dishId: dish.id, dishName: dish.name, items: composition.items, version: dish.recipeVersion,
       metadata: metadata ?? {}, output: recipeOutput(metadata, composition.output, recipeRows, compositionVariantId),
       compositionOutput: composition.output, approximateOutput: composition.approximateOutput,
       stockIngredientId: directId, stockAmount: Number(directAmount), stockItem: direct?.stockItem ?? null,
       variants: dish.variants.map(({ id, name, stockIngredientId, stockAmount }) => ({ id, name, stockIngredientId, stockAmount: Number(stockAmount) })),
-      components, warehouseName: direct?.stockItem?.warehouseName ?? calculator.stationWarehouseName(station),
+      components: set?.components ?? [], warehouseName: direct?.stockItem?.warehouseName ?? calculator.stationWarehouseName(station),
       productionCost: direct ? metrics.foodCost : null, productionMissingCosts: direct ? [...value.missing] : [],
       compositionFoodCost: recipeMetrics(null, composition.value, composition.items.length > 0).foodCost,
       compositionMissingCosts: [...composition.value.missing],
