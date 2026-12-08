@@ -173,6 +173,7 @@ export function WarehouseSection({
                     <IngredientsTab
                       filters={balanceWarehouseFilter}
                       {...balanceScope}
+                      warehouseFiltered={locations.length > 1 && balanceLocations.length > 0}
                       warehouseName={balanceLocations.map(({ name }) => name).join(', ') || undefined}
                       filter={stockFilter as StockFilter}
                       onFilter={setStockFilter}

@@ -12,6 +12,7 @@ import { UNIT_OPTIONS, unitConversionFactor } from './units';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { BalanceSupplies } from './BalanceSupplies';
+import './balance-workspace.css';
 import { balanceMoney, balanceQuantity, balanceValue, stockQuantity } from './balance-format';
 import { CatalogueUsage, PreparationComposition } from './CatalogueDetails';
 import { ChoiceFilter, MultiChoiceFilter, multiFilterValues } from '../../components/FilterDropdown';
@@ -85,9 +86,11 @@ export function IngredientsTab({
   onProduce,
   catalogue = false,
   filters,
+  warehouseFiltered = false,
 }: {
   warehouseId?: string;
   warehouseIds?: string;
+  warehouseFiltered?: boolean;
   warehouseName?: string;
   filter: StockFilter;
   onFilter: (value: StockFilter) => void;
@@ -524,6 +527,7 @@ export function IngredientsTab({
         {exportError && <p role="alert" className="py-2 text-sm text-danger">{exportError}</p>}
       </>}
       <div className="poster-toolbar">
+        <WorkspaceSearch label="Поиск позиции" placeholder="Быстрый поиск" value={search} onChange={(value) => setBalanceFilter({ search: value })} />
         {!catalogue && <>
           {filters}
           <MultiChoiceFilter label="Тип" value={kind} onChange={(value) => setBalanceFilter({ kind: value })}
@@ -539,7 +543,6 @@ export function IngredientsTab({
           <ChoiceFilter label="Единица измерения" value={unit} onChange={(value) => setBalanceFilter({ unit: value })} options={UNIT_OPTIONS} />
           <ChoiceFilter label="Остаток" value={filter} onChange={(value) => setBalanceFilter({ stockFilter: value })} options={stockOptions} />
         </>}
-        <WorkspaceSearch label="Поиск позиции" placeholder="Быстрый поиск" value={search} onChange={(value) => setBalanceFilter({ search: value })} />
         {catalogue && !preparedCatalogue && <>
           <Select ariaLabel="Категория" className="poster-filter max-w-52" value={chosenCategories[0] ?? ''}
             onChange={(value) => {
@@ -561,7 +564,7 @@ export function IngredientsTab({
               : stockSelect}
           </div>
         </details>}
-        {!catalogue && (filtered || warehouseId || warehouseIds) && <button type="button" className="poster-balance-reset"
+        {!catalogue && (filtered || warehouseFiltered) && <button type="button" className="poster-balance-reset"
           onClick={() => setBalanceFilter({ search: '', kind: '', category: '', categoryId: '', uncataloguedCategory: '', unit: '', stockFilter: '', warehouse: '', balanceWarehouses: '' })}>
           Сбросить всё
         </button>}
