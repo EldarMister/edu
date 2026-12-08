@@ -425,31 +425,6 @@ function storeUpdatedOrder(qc: ReturnType<typeof useQueryClient>, updated: Order
   qc.setQueryData<Order | null>(['orders', 'last-closed'], (order) => order?.id === updated.id ? updated : order);
 }
 
-export type OrderPackaging = ItemPackaging & { auto: boolean };
-
-/** Упаковка заказа целиком (пакет на доставку). auto — по умолчанию из карточек упаковок. */
-export function useOrderPackaging(orderId: string | undefined, enabled = true) {
-  return useQuery({
-    queryKey: ['orders', orderId, 'packaging'],
-    queryFn: async () => (await api.get<OrderPackaging>(`/orders/${orderId}/packaging`)).data,
-    enabled: !!orderId && enabled,
-  });
-}
-
-/** packaging: null — вернуть по умолчанию, [] — без упаковки. */
-export function useUpdateOrderPackaging() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ orderId, packaging }: { orderId: string; packaging: PackagingChoice[] | null }) =>
-      (await api.patch<Order>(`/orders/${orderId}/packaging`, { packaging })).data,
-    retry: networkRetry,
-    onSuccess: (updated) => storeUpdatedOrder(qc, updated),
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: ['orders'] });
-    },
-  });
-}
-
 /** «С собой / В заведении» и «Упаковать» для одного или нескольких блюд. Не требует права на отмену блюд. */
 export function useUpdateItemsService() {
   const qc = useQueryClient();

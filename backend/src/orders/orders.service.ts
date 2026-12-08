@@ -2457,6 +2457,8 @@ export class OrdersService {
         }
       }
       if (dto.packed === true) {
+        const already = items.filter((item) => item.packed);
+        if (already.length) throw new BadRequestException(`Уже упаковано: ${already.map(label).join(', ')}`);
         const options = new Map((await this.ingredientStock.packagingOptions(tx)).map((option) => [option.id, option]));
         const choices = new Map<string, number>();
         for (const choice of dto.packaging ?? []) {

@@ -30,6 +30,8 @@ export function ItemActionsModal({ open, items, closed, pending, onEditCompositi
   // Возврат оформляется по одному блюду или на весь остаток заказа.
   const refundable = chosen.length === 1 || allChosen;
   const blockedCancel = chosen.some((item) => pending(item.id));
+  // Упакованные блюда повторно не упаковываются: «Упаковать» берёт только неупакованные из отмеченных.
+  const packable = chosen.some((item) => !item.packed);
 
   function toggle(id: string, on: boolean) {
     setSelected((current) => on ? [...current, id] : current.filter((value) => value !== id));
@@ -57,7 +59,8 @@ export function ItemActionsModal({ open, items, closed, pending, onEditCompositi
           : <button type="button" className={`${button} border-danger/60 bg-white text-danger hover:bg-danger/5`}
             disabled={!chosen.length || blockedCancel} onClick={() => run('cancel')}>{t('Отменить')}</button>}
         <button type="button" className={`${button} border-primary bg-white text-primary hover:bg-primary/5`}
-          disabled={!chosen.length} onClick={() => run('pack')}>{t('Упаковать')}</button>
+          disabled={!packable} title={chosen.length && !packable ? t('Уже упаковано') : undefined}
+          onClick={() => run('pack')}>{t('Упаковать')}</button>
         <button type="button" className={`${button} border-primary bg-white text-primary hover:bg-primary/5`}
           disabled={!chosen.length} onClick={() => run('status')}>{t('Статус')}</button>
       </div>

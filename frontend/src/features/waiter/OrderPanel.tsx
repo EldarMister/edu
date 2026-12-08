@@ -17,7 +17,6 @@ import { useAuth } from '@/store/auth';
 import { usePermissions } from '@/hooks/usePermissions';
 import { RadialMenu, type RadialAction } from './RadialMenu';
 import { PackagingModal } from './PackagingModal';
-import { OrderPackagingRow } from './OrderPackaging';
 import type { ItemServicePatch } from './api';
 import { ItemActionsModal, type ItemsAction } from './ItemActionsModal';
 import { OrderRefundForm } from '@/features/refunds/RefundDialogs';
@@ -208,7 +207,8 @@ export function OrderPanel({
   function runItemsAction(action: ItemsAction | RadialAction, items: Order['items']) {
     if (!items.length) return;
     if (action === 'status') { setStatusIds(items.map((item) => item.id)); return; }
-    if (action === 'pack') { setPackIds(items.map((item) => item.id)); return; }
+    // Упакованное блюдо повторно не упаковывается.
+    if (action === 'pack') { setPackIds(items.filter((item) => !item.packed).map((item) => item.id)); return; }
     if (action === 'refund') {
       setRefundItemId(items.length === actionableItems.length && items.length > 1 ? '' : items[0].id);
       return;
@@ -223,6 +223,7 @@ export function OrderPanel({
   function runMenuAction(action: RadialAction) {
     if (!menuItem) return;
     if (action === 'cancel' && (closed || cancellationPending(menuItem.id))) return;
+    if (action === 'pack' && menuItem.packed) return;
     setMenuItemId(null);
     runItemsAction(action, [menuItem]);
   }
@@ -437,13 +438,11 @@ export function OrderPanel({
         })}
       </div>
       <RadialMenu open={menuOpen} onClose={() => setMenuItemId(null)} onAction={runMenuAction}
-        disabled={{ cancel: closed || (!!menuItem && cancellationPending(menuItem.id)) }} />
+        disabled={{ cancel: closed || (!!menuItem && cancellationPending(menuItem.id)), pack: !!menuItem?.packed }} />
       </div>
 
       {/* Низ */}
       <div className="shrink-0 border-t border-border pt-3">
-        {billCorrection && !unclaimedQr && (order.source === 'delivery' || order.source === 'pickup'
-          || order.items.some((item) => item.takeaway || item.packed)) && <OrderPackagingRow orderId={order.id} disabled={submitting} />}
         {Number(order.deliveryFee) > 0 && <div className="mb-1 flex items-center justify-between text-sm text-text-secondary">
           <span>{t('Доставка')}</span><span>{money(order.deliveryFee ?? 0)}</span>
         </div>}
