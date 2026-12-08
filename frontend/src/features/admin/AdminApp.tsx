@@ -264,8 +264,8 @@ export function AdminApp() {
     }, 220);
   }
   const [collapsedSection, setCollapsedSection] = useState<Section | null>(null);
-  const statsView = statisticsView(route.get('view'));
-  const statsReceipts = section === 'stats' && statsView === 'receipts';
+  const statsView = statisticsView(section === 'stats' ? route.get('view') : null);
+  const statsReceipts = statsView === 'receipts';
   const canViewStatsReceipts = canSection('statistics') && canSection('orders');
   const warehouseView = (WAREHOUSE_NAV.some((item) => item.key === route.get('view')) ? route.get('view') : 'balances') as WarehouseView;
   const requestedMenuView = route.get('view') === 'ingredientCategories' ? 'categories' : route.get('view');
@@ -729,12 +729,13 @@ export function AdminApp() {
           className={`workspace-main app-scrollbar-subtle flex-1 ${scrollOrdersHeader ? 'orders-workspace overflow-auto' : 'overflow-y-auto overflow-x-hidden p-4 lg:p-6'} ${posterWorkspace ? 'poster-workspace' : ''} ${showPrintRequests || ['tables', 'menu', 'staff'].includes(section) ? 'pt-2 lg:pt-3' : ''}`}
         >
           {scrollOrdersHeader && workspaceHeader}
-          {profileOpen ? <AdminProfilePage /> : !current ? (
+            {profileOpen ? <AdminProfilePage /> : statsReceipts ? (
+              canViewStatsReceipts ? <OrdersPage receipts /> : <NoAccessScreen />
+            ) : !current ? (
             <NoAccessScreen />
           ) : (
             <>
-              {section === 'stats' && statsView === 'receipts' && (canViewStatsReceipts ? <OrdersPage receipts /> : <NoAccessScreen />)}
-              {section === 'stats' && statsView !== 'receipts' && canSection('statistics') && (statsView === 'taxes' ? <TaxReportPage />
+              {section === 'stats' && canSection('statistics') && (statsView === 'taxes' ? <TaxReportPage />
                 : statsView === 'overview' ? <StatisticsOverviewPage /> : <StatisticsPage view={statsView} />)}
               {section === 'orders' && canSection('orders') && <OrdersPage />}
               {section === 'requests' && (requestsView?.key === 'refunds' ? <RefundQueuePage />
