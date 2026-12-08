@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Modal } from '@/components/Modal';
 import { OrderRefunds } from '@/features/refunds/OrderRefunds';
 import { useT } from '@/lib/i18n';
 import { EditorPage } from '../pages/warehouse/EditorPage';
 import { OrderStatusBadges } from '@/components/StatusBadge';
 import type { Order, OrderItemStatus } from '@/types';
+import { financeDateTime } from '../pages/finance/finance-format';
 import { displayOrderNumber, hallSuffix, isSplitPayment, mixedPaymentBreakdown, money, orderItemDisplayName,
   paymentDisplayLabel, paymentMethodLabel, tableLabel, taxRateLabel, timeHM } from '@/lib/format';
 import { useNotifications } from '@/store/notifications';
@@ -13,6 +14,7 @@ import { apiError } from '@/lib/api';
 import { useCancelOrderItem, useRetryFiscal } from '../api';
 import { CancelOrderModal } from './CancelOrderModal';
 import { OrderStockMovements } from './OrderStockMovements';
+import { OrderHistoryTable } from './OrderHistoryTable';
 
 const ITEM_STATUS: Record<OrderItemStatus, string> = {
   new: 'Новое',
@@ -51,8 +53,9 @@ export function OrderDetailsModal({
   const cancelOrderItem = useCancelOrderItem();
   const push = useNotifications((s) => s.push);
   const { effectiveRole, canSection } = usePermissions();
-  const showStockMovements = !waiterLayout && (effectiveRole === 'ADMIN' || effectiveRole === 'OWNER')
-    && canSection('orders') && canSection('warehouse');
+  const adminLayout = !waiterLayout && (effectiveRole === 'ADMIN' || effectiveRole === 'OWNER');
+  const showStockMovements = adminLayout && canSection('orders') && canSection('warehouse');
+  const showTabs = adminLayout && presentation === 'modal' && canSection('orders');
 
   if (!order) return null;
 
@@ -84,7 +87,7 @@ export function OrderDetailsModal({
       { label: isDelivery ? 'Оформил' : 'Официант', value: order.waiter?.name ?? (isDelivery ? 'Онлайн-заказ' : 'QR menu') },
     ],
     [
-      { label: 'Дата', value: `${date.toLocaleDateString('ru-RU')} ${timeHM(order.createdAt)}` },
+      { label: 'Дата', value: showTabs ? financeDateTime(order.createdAt) : `${date.toLocaleDateString('ru-RU')} ${timeHM(order.createdAt)}` },
       { label: 'Сумма', value: money(order.finalAmount) },
     ],
     [
@@ -122,13 +125,56 @@ export function OrderDetailsModal({
     );
   }
 
-  return (
-    <Container
-      open={!!order}
-      onClose={onClose}
-      title={`Заказ ${displayOrderNumber(order.orderNumber)}`}
-      panelClassName="max-w-2xl"
-    >
+  function renderItem(item: Order['items'][number]) {
+    const name = orderItemDisplayName(item);
+    const notes = <>
+      {!!item.refundedQuantity && <p className="mt-0.5 text-xs text-text-muted">{t('Возвращено')} · {item.refundedQuantity} / {item.quantity}</p>}
+      {item.comment && <p className="mt-0.5 text-xs text-warning">{item.comment}</p>}
+      {item.rejectReason && <p className="mt-0.5 text-xs text-danger">
+        {item.status === 'cancelled' ? 'Причина' : 'Отказ'}: {item.rejectReason}
+      </p>}
+    </>;
+    const cancel = allowItemCancellation && itemCancellationAllowed && !['rejected', 'cancelled'].includes(item.status) && (
+      <button type="button" title="Отменить блюдо" aria-label={`Отменить блюдо ${name}`}
+        className="flex h-7 w-7 items-center justify-center rounded-lg text-text-light transition-colors hover:bg-danger/10 hover:text-danger"
+        onClick={() => setCancelItem(item)}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+    );
+    if (showTabs) return <tr key={item.id} className="align-top">
+      <th scope="row" className="px-4 py-2.5 text-left font-medium text-text-primary [overflow-wrap:anywhere]">
+        {name}
+        <p className="mt-0.5 text-xs text-text-muted">{ITEM_STATUS[item.status]}</p>
+        {notes}
+      </th>
+      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{money(item.priceSnapshot)}</td>
+      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{item.quantity}</td>
+      <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums">
+        <div className="flex items-center justify-end gap-2">{money(item.finalPrice)}{cancel}</div>
+      </td>
+    </tr>;
+    return <div key={item.id} className="border-b border-border px-4 py-2.5 last:border-0">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-text-primary">{item.quantity}× {name}</p>
+          {notes}
+        </div>
+        <div className="shrink-0 text-right">
+          <div className="flex items-center gap-2">
+            <p className="whitespace-nowrap text-sm font-semibold text-text-primary">
+              {money(item.finalPrice)}
+              <span className="ml-1.5 text-xs font-medium text-text-muted">· {ITEM_STATUS[item.status]}</span>
+            </p>
+            {cancel}
+          </div>
+        </div>
+      </div>
+    </div>;
+  }
+
+  const bill = (
       <div className="space-y-4">
         <div>
           <h4 className="mb-2 text-sm font-semibold text-text-primary">Информация</h4>
@@ -182,49 +228,19 @@ export function OrderDetailsModal({
             <h4 className="text-sm font-semibold text-text-primary">Блюда</h4>
             <span className="text-xs text-text-muted">{order.items.length} поз.</span>
           </div>
-          <div className="overflow-hidden rounded-xl border border-border">
-            {order.items.map((item) => (
-              <div key={item.id} className="border-b border-border px-4 py-2.5 last:border-0">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-text-primary">
-                      {item.quantity}× {orderItemDisplayName(item)}
-                    </p>
-                    {!!item.refundedQuantity && <p className="mt-0.5 text-xs text-text-muted">{t('Возвращено')} · {item.refundedQuantity} / {item.quantity}</p>}
-                    {item.comment && <p className="mt-0.5 text-xs text-warning">{item.comment}</p>}
-                    {item.rejectReason && (
-                      <p className="mt-0.5 text-xs text-danger">
-                        {item.status === 'cancelled' ? 'Причина' : 'Отказ'}: {item.rejectReason}
-                      </p>
-                    )}
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <div className="flex items-center gap-2">
-                      <p className="whitespace-nowrap text-sm font-semibold text-text-primary">
-                        {money(item.finalPrice)}
-                        <span className="ml-1.5 text-xs font-medium text-text-muted">· {ITEM_STATUS[item.status]}</span>
-                      </p>
-                      {allowItemCancellation &&
-                        itemCancellationAllowed &&
-                        !['rejected', 'cancelled'].includes(item.status) && (
-                        <button
-                          type="button"
-                          title="Отменить блюдо"
-                          aria-label={`Отменить блюдо ${orderItemDisplayName(item)}`}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg text-text-light transition-colors hover:bg-danger/10 hover:text-danger"
-                          onClick={() => setCancelItem(item)}
-                        >
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="M18 6 6 18M6 6l12 12" />
-                          </svg>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+          {showTabs ? <div role="region" aria-label="Позиции заказа" tabIndex={0}
+            className="overflow-x-auto overscroll-x-contain rounded-xl border border-border focus-visible:-outline-offset-2 focus-visible:outline-primary">
+            <table className="w-full min-w-[420px] text-sm">
+              <caption className="sr-only">Товары в счёте</caption>
+              <thead className="border-b border-border bg-background/50 text-xs text-text-muted"><tr>
+                <th scope="col" className="px-4 py-2.5 text-left font-medium">Товар</th>
+                <th scope="col" className="px-3 py-2.5 text-right font-medium">Цена</th>
+                <th scope="col" className="px-3 py-2.5 text-right font-medium">Количество</th>
+                <th scope="col" className="px-4 py-2.5 text-right font-medium">Итого</th>
+              </tr></thead>
+              <tbody className="divide-y divide-border">{order.items.map(renderItem)}</tbody>
+            </table>
+          </div> : <div className="overflow-hidden rounded-xl border border-border">{order.items.map(renderItem)}</div>}
         </div>
 
         <div className="grid gap-1.5 border-t border-border pt-3 text-sm">
@@ -245,10 +261,20 @@ export function OrderDetailsModal({
         </div>
 
         {repeatPrint}
-        {showStockMovements && <OrderStockMovements key={`stock-${order.id}`} orderId={order.id} />}
+        {!showTabs && showStockMovements && <OrderStockMovements key={`stock-${order.id}`} orderId={order.id} />}
         {refundMode && order.status === 'paid' && <OrderRefunds key={order.id} order={order} mode={refundMode} />}
         <FiscalBlock order={order} readOnly={readOnly} />
       </div>
+  );
+  return (
+    <Container
+      open={!!order}
+      onClose={onClose}
+      title={`Заказ ${displayOrderNumber(order.orderNumber)}`}
+      panelClassName={adminLayout ? 'max-w-6xl' : 'max-w-2xl'}
+      {...(showTabs && { manageFocus: true })}
+    >
+      {showTabs ? <OrderDetailsTabs key={order.id} orderId={order.id} showStockMovements={showStockMovements}>{bill}</OrderDetailsTabs> : bill}
       <CancelOrderModal
         open={!!cancelItem}
         orderLabel={
@@ -264,6 +290,56 @@ export function OrderDetailsModal({
       />
     </Container>
   );
+}
+
+const orderDetailTabs = [
+  { key: 'bill', label: 'Счёт' },
+  { key: 'history', label: 'История' },
+  { key: 'stock', label: 'Списания' },
+] as const;
+type OrderDetailTab = typeof orderDetailTabs[number]['key'];
+
+function OrderDetailsTabs({ orderId, showStockMovements, children }: {
+  orderId: string;
+  showStockMovements: boolean;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const [tab, setTab] = useState<OrderDetailTab>('bill');
+  const tabs = showStockMovements ? orderDetailTabs : orderDetailTabs.filter(({ key }) => key !== 'stock');
+  const selected = !showStockMovements && tab === 'stock' ? 'bill' : tab;
+
+  function switchTab(event: KeyboardEvent<HTMLDivElement>) {
+    const current = tabs.findIndex(({ key }) => key === selected);
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft': next = (current + tabs.length - 1) % tabs.length; break;
+      case 'ArrowRight': next = (current + 1) % tabs.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    setTab(tabs[next].key);
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  }
+
+  return <>
+    <div role="tablist" aria-label="Разделы заказа" onKeyDown={switchTab}
+      className="-mx-4 -mt-3 mb-4 flex gap-4 overflow-x-auto border-b border-border px-4 sm:gap-6">
+      {tabs.map(({ key, label }) => <button key={key} type="button" role="tab" id={`${id}-tab-${key}`}
+        aria-selected={selected === key} aria-controls={`${id}-panel-${key}`} tabIndex={selected === key ? 0 : -1}
+        data-dialog-initial-focus={key === 'bill' ? '' : undefined}
+        className={`shrink-0 border-b-2 px-1 py-3 text-sm font-medium focus-visible:outline-primary ${selected === key ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}
+        onClick={() => setTab(key)}>{label}</button>)}
+    </div>
+    {tabs.map(({ key }) => <div key={key} id={`${id}-panel-${key}`} role="tabpanel"
+      aria-labelledby={`${id}-tab-${key}`} hidden={selected !== key} tabIndex={0} className="min-w-0 focus-visible:outline-primary">
+      {key === 'bill' && children}
+      {key === 'history' && selected === key && <OrderHistoryTable orderId={orderId} />}
+      {key === 'stock' && selected === key && <OrderStockMovements orderId={orderId} inTab />}
+    </div>)}
+  </>;
 }
 
 /** ККМ / фискальный чек. Ничего не показывает, пока чек не пробит и нет ошибки

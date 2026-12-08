@@ -6,6 +6,8 @@
   color: light-dark(#14213e, rgb(var(--edu-text)));
 }
 
+main.orders-workspace > .orders-redesign { padding-block-start: 8px; }
+
 .orders-controls {
   position: sticky;
   left: var(--orders-gutter);
@@ -29,6 +31,14 @@
   box-shadow: 0 5px 24px rgba(26, 55, 104, .035);
   color: light-dark(#536686, rgb(var(--edu-text-secondary)));
   font-size: 15px;
+}
+
+main.orders-workspace .orders-summary {
+  min-height: 0;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .orders-summary span span {

@@ -52,6 +52,7 @@ import { requirePosOrderSource, sourceCatalog, sourceUnitPrice } from './source-
 import { orderInclude, unitPricing, round2 } from './order.helpers';
 import { resolveMenuSelections, selectionIdentity } from '../warehouse/menu-modifiers';
 import { lockOrder } from './order-lock';
+import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-history-events';
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
 import { aggregateOrderStatus, assertWaiterItemOperation, normalizeWaiterOrderPermissions } from './order-policy';
@@ -72,6 +73,7 @@ const ACTIVE_ORDER_STATUSES: OrderStatus[] = [
 const WAITER_HISTORY_PAGE_SIZE = 30;
 const HISTORY_PERIOD_DAYS: ReadonlyMap<string, number> = new Map([['today', 1], ['week', 7], ['month', 30]]);
 type OrderForCancellation = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
+type OrderHistoryItem = Pick<OrderForCancellation['items'][number], 'id' | 'dishNameSnapshot' | 'dishVariantNameSnapshot' | 'quantity'>;
 type TerminalOrderTarget = { tableId: string; delivery?: never } | {
   tableId?: never;
   delivery: Pick<CreateTerminalDeliveryDto, 'customerName' | 'customerPhone' | 'deliveryAddress' | 'deliveryFee'> & { type: 'delivery' };
@@ -574,6 +576,7 @@ export class OrdersService {
         });
         // Списываем сырьё по техкартам блюд заказа (блюда без техкарты пропускаются).
         const ingredientStockWarnings = await this.ingredientStock.applyDishSale(tx, createdOrder.id, createdOrder.items);
+        await this.recordAddedItems(tx, createdOrder.id, actor, createdOrder.items);
         return Object.assign(createdOrder, { ingredientStockWarnings });
       });
     } catch (err) {
@@ -678,6 +681,7 @@ export class OrdersService {
           });
           // Списываем сырьё по техкартам блюд заказа (блюда без техкарты пропускаются).
           const ingredientStockWarnings = await this.ingredientStock.applyDishSale(tx, createdOrder.id, createdOrder.items);
+          await this.recordAddedItems(tx, createdOrder.id, null, createdOrder.items);
           return Object.assign(createdOrder, { ingredientStockWarnings });
         });
         break;
@@ -813,6 +817,7 @@ export class OrdersService {
             createdOrder.id,
             createdOrder.items,
           );
+          await this.recordAddedItems(tx, createdOrder.id, null, createdOrder.items);
           return Object.assign(createdOrder, { ingredientStockWarnings });
         });
         break;
@@ -975,7 +980,9 @@ export class OrdersService {
       if (actor.role === Role.WAITER && actor.identityRole !== Role.OWNER) {
         for (const item of active) assertWaiterItemOperation(policy, order.status, item, 'cancel');
       }
-      for (const item of active) await this.cancelLine(tx, orderId, item, actor, cleanReason);
+      const historyAt = new Date();
+      for (const item of active) await this.cancelLine(tx, orderId, item, actor, cleanReason, historyAt);
+      await recordOrderItemChanges(tx, orderId, actor, active.map((item) => this.removedItemHistory(item)), historyAt);
       await this.recalcOrder(tx, orderId);
       await this.updateTableAfterClosingCheck(tx, order);
       return tx.order.update({ where: { id: orderId }, data: { status: OrderStatus.cancelled, requiresWaiterDecision: false, closedAt: new Date() }, include: orderInclude });
@@ -1014,11 +1021,11 @@ export class OrdersService {
     return normalizeWaiterOrderPermissions(settings?.waiterOrderPermissions);
   }
 
-  private async cancelLine(tx: Prisma.TransactionClient, orderId: string, item: { id: string; dishId: string | null; dishVariantId: string | null; quantity: number; status: OrderItemStatus; prepStation: PrepStation }, actor: AuditActor, reason: string) {
+  private async cancelLine(tx: Prisma.TransactionClient, orderId: string, item: { id: string; dishId: string | null; dishVariantId: string | null; quantity: number; status: OrderItemStatus; prepStation: PrepStation }, actor: AuditActor, reason: string, createdAt: Date) {
     await this.ingredientStock.restoreDishSale(tx, orderId, [item], reason);
     await tx.orderItem.update({ where: { id: item.id }, data: { status: OrderItemStatus.cancelled, rejectReason: reason } });
     await tx.orderItemSetComponent.updateMany({ where: { orderItemId: item.id, status: { notIn: [OrderItemStatus.cancelled, OrderItemStatus.rejected] } }, data: { status: OrderItemStatus.cancelled } });
-    await tx.kitchenEvent.create({ data: { orderId, orderItemId: item.id, prepStation: item.prepStation, type: KitchenEventType.cancel, createdById: actor.id, reason,
+    await tx.kitchenEvent.create({ data: { orderId, orderItemId: item.id, prepStation: item.prepStation, type: KitchenEventType.cancel, createdById: actor.id, reason, createdAt,
       comment: JSON.stringify({ previousStatus: item.status, quantity: item.quantity, actorName: actor.name ?? null }) } });
   }
 
@@ -1171,14 +1178,16 @@ export class OrdersService {
       const active = order.items.filter(i => ![OrderItemStatus.cancelled, OrderItemStatus.rejected].includes(i.status as any));
       const prepared = await this.buildItemsData(items, tx, order.orderSourceId, true, active.map(i => i.dishId).filter((id): id is string => !!id));
       const used = new Set<string>();
-      const additions: CreateOrderItemDto[] = [];
+      const additions: { input: CreateOrderItemDto; quantityIncrease?: true }[] = [];
+      const history: OrderItemHistoryDetails[] = [];
+      const historyAt = new Date();
       const changed: string[] = [];
       const signature = (i: any) => this.editItemSig(i.dishId, i.dishVariantId, i.weightGrams, '', Array.isArray(i.setComponents) ? i.setComponents : i.setComponents?.create, i.modifierSelections, i.excludedIngredientIds);
       for (let index = 0; index < items.length; index++) {
         const input = items[index]; const data = prepared.itemsData[index];
         const old = input.id ? active.find(i => i.id === input.id) : active.find(i => !used.has(i.id) && signature(i) === signature(data));
         if (input.id && (!old || used.has(old.id))) throw new BadRequestException('Позиция изменилась. Обновите заказ и повторите действие');
-        if (!old) { additions.push(input); continue; }
+        if (!old) { additions.push({ input }); continue; }
         used.add(old.id);
         const sameContent = signature(old) === signature(data);
         const notesChanged = (old.comment ?? '') !== (input.comment ?? '') || old.takeaway !== (input.takeaway ?? false);
@@ -1188,8 +1197,11 @@ export class OrdersService {
           assertOwnerOperation(actor, 'cancelItems');
           if (actor.role === Role.WAITER) assertWaiterItemOperation(policy, order.status, old, 'cancel');
           const cleanReason = this.cancellationReason(reason);
-          if (!sameContent) { await this.cancelLine(tx, orderId, old, actor, cleanReason); additions.push(input); }
-          else {
+          if (!sameContent) {
+            await this.cancelLine(tx, orderId, old, actor, cleanReason, historyAt);
+            history.push(this.removedItemHistory(old));
+            additions.push({ input });
+          } else {
             // Retain the live line and its per-component progress; a cancelled delta is permanent history.
             const raw = await tx.orderItem.findUniqueOrThrow({ where: { id: old.id }, include: { setComponents: true } });
             const { id: _id, orderId: _order, createdAt: _created, updatedAt: _updated, setComponents, ...copy } = raw;
@@ -1205,19 +1217,24 @@ export class OrdersService {
               discountAmount: new Prisma.Decimal(round2(Number(old.discountAmount) * input.quantity / old.quantity)),
               finalPrice: new Prisma.Decimal(round2(Number(old.finalPrice) * input.quantity / old.quantity)), comment: input.comment ?? null, takeaway: input.takeaway ?? false } });
             await tx.kitchenEvent.create({ data: { orderId, orderItemId: cancelled.id, prepStation: cancelled.prepStation, type: KitchenEventType.cancel, createdById: actor.id, reason: cleanReason,
-              comment: JSON.stringify({ originalItemId: old.id, removedQuantity: removedQty, actorName: actor.name ?? null }) } });
+              createdAt: historyAt, comment: JSON.stringify({ originalItemId: old.id, removedQuantity: removedQty, actorName: actor.name ?? null }) } });
+            history.push({ action: 'quantity_changed', ...this.itemHistoryIdentity(cancelled), previousQuantity: old.quantity, quantity: input.quantity });
           }
         } else {
           await tx.orderItem.update({ where: { id: old.id }, data: { comment: input.comment ?? null, takeaway: input.takeaway ?? false } });
           // Extra portions are fresh tasks, never inherit an already cooking/ready portion's progress.
-          if (input.quantity > old.quantity) additions.push({ ...input, id: undefined, quantity: input.quantity - old.quantity });
+          if (input.quantity > old.quantity) {
+            additions.push({ input: { ...input, id: undefined, quantity: input.quantity - old.quantity }, quantityIncrease: true });
+            history.push({ action: 'quantity_changed', ...this.itemHistoryIdentity(old), previousQuantity: old.quantity, quantity: input.quantity });
+          }
         }
         changed.push(old.id);
       }
       for (const old of active.filter(i => !used.has(i.id))) {
         assertOwnerOperation(actor, 'cancelItems');
         if (actor.role === Role.WAITER) { assertWaiterItemOperation(policy, order.status, old, 'edit'); assertWaiterItemOperation(policy, order.status, old, 'cancel'); }
-        await this.cancelLine(tx, orderId, old, actor, this.cancellationReason(reason));
+        await this.cancelLine(tx, orderId, old, actor, this.cancellationReason(reason), historyAt);
+        history.push(this.removedItemHistory(old));
         changed.push(old.id);
       }
       if (comment !== undefined && comment !== (order.comment ?? '')) {
@@ -1226,18 +1243,22 @@ export class OrdersService {
       }
       if (additions.length) {
         if (actor.role === Role.WAITER) assertWaiterItemOperation(policy, OrderStatus.sent_to_kitchen, { status: OrderItemStatus.new }, 'edit');
-        const built = await this.buildItemsData(additions, tx, order.orderSourceId);
+        const built = await this.buildItemsData(additions.map(({ input }) => input), tx, order.orderSourceId);
         const created = await this.createOrderItems(tx, orderId, built.itemsData);
         await this.ingredientStock.applyDishSale(tx, orderId, created);
         changed.push(...created.map(i => i.id));
+        created.forEach((item, index) => {
+          if (!additions[index].quantityIncrease) history.push({ action: 'added', ...this.itemHistoryIdentity(item), quantity: item.quantity });
+        });
       }
+      await recordOrderItemChanges(tx, orderId, actor, history, historyAt);
       changedItemIds = [...new Set(changed)];
       await this.recalcOrder(tx, orderId);
       const status = await this.statusFromActiveItems(tx, orderId);
       const nextTableStatus = this.tableStatusForOrderStatus(status);
       if (nextTableStatus) await this.updateOrderTable(tx, order, nextTableStatus);
       if (changedItemIds.length) await tx.kitchenEvent.createMany({ data: changedItemIds.map(orderItemId => ({ orderId, orderItemId,
-        type: KitchenEventType.change, createdById: actor.id, reason: reason?.trim(),
+        type: KitchenEventType.change, createdById: actor.id, reason: reason?.trim(), createdAt: historyAt,
         comment: JSON.stringify({ actorName: actor.name ?? null, orderComment: comment }) })) });
       return tx.order.update({ where: { id: orderId }, data: { comment, status, requiresWaiterDecision: await this.pendingRejectedDecisions(tx, orderId) > 0 }, include: orderInclude });
     }, { timeout: 15000 });
@@ -1266,6 +1287,23 @@ export class OrdersService {
     return item.dishVariantNameSnapshot
       ? `${item.dishNameSnapshot} · ${item.dishVariantNameSnapshot}`
       : item.dishNameSnapshot;
+  }
+
+  private itemHistoryIdentity(item: OrderHistoryItem) {
+    return { itemId: item.id, name: this.orderItemName(item) };
+  }
+
+  private removedItemHistory(item: OrderHistoryItem): OrderItemHistoryDetails {
+    return { action: 'removed', ...this.itemHistoryIdentity(item), quantity: item.quantity };
+  }
+
+  private recordAddedItems(
+    tx: Prisma.TransactionClient, orderId: string, actor: Pick<AuditActor, 'id' | 'name'> | null,
+    items: readonly OrderHistoryItem[],
+  ) {
+    return recordOrderItemChanges(tx, orderId, actor, items.map((item) => ({
+      action: 'added', ...this.itemHistoryIdentity(item), quantity: item.quantity,
+    })));
   }
 
   /**
@@ -1393,6 +1431,7 @@ export class OrdersService {
       const hasPrepAdded = fresh.itemsData.some((item) => item.prepStation !== PrepStation.none);
       const createdItems = await this.createOrderItems(tx, orderId, fresh.itemsData);
       const ingredientStockWarnings = await this.ingredientStock.applyDishSale(tx, orderId, createdItems);
+      await this.recordAddedItems(tx, orderId, actor, createdItems);
       await this.recalcOrder(tx, orderId);
       // Статус заказа всегда считаем по составу активных позиций, а не
       // принудительно откатываем в «отправлен на кухню». Иначе заказ, где часть
@@ -1440,7 +1479,7 @@ export class OrdersService {
         tableId: updated.tableId,
         description: `${actor.name ?? 'Сотрудник'} добавил ${addedCount} поз. в заказ ${updated.orderNumber} (стол ${updated.table.number})`,
         newValue: { items: requestedItems.map((i) => ({ dishId: i.dishId, variantId: i.variantId, quantity: i.quantity })) },
-        metadata: { tableNumber: updated.table.number, finalAmount: Number(updated.finalAmount) },
+        metadata: { tableNumber: updated.table.number, finalAmount: Number(updated.finalAmount), orderHistoryRecorded: true },
       });
     }
     return updated;
@@ -2054,6 +2093,8 @@ export class OrdersService {
       // Частичный отказ: уменьшаем количество исходной позиции и заводим
       // отдельную отказанную позицию на отказанное количество.
       const partialRejectedIds: string[] = [];
+      const quantityChanges: OrderItemHistoryDetails[] = [];
+      const historyAt = new Date();
       for (const it of partialItems) {
         const rejectQty = partialMap.get(it.id)!;
         const keepQty = it.quantity - rejectQty;
@@ -2094,7 +2135,9 @@ export class OrdersService {
         });
         await this.ingredientStock.restoreDishSale(tx, orderId, [{ ...rejected, sourceLineId: it.stockSourceLineId ?? it.id, sourceLineQuantity: it.quantity, sourceStatus: it.status }], reason);
         partialRejectedIds.push(rejected.id);
+        quantityChanges.push({ action: 'quantity_changed', ...this.itemHistoryIdentity(rejected), previousQuantity: it.quantity, quantity: keepQty });
       }
+      await recordOrderItemChanges(tx, orderId, { id: kitchenUserId }, quantityChanges, historyAt);
       if (components.length > 0) {
         for (const component of components) {
           const parent = order.items.find((item) => item.id === component.orderItemId);
@@ -2113,7 +2156,7 @@ export class OrdersService {
           ...fullIds.map((id) => ({ orderId, orderItemId: id })),
           ...partialRejectedIds.map((id) => ({ orderId, orderItemId: id })),
           ...components.map((c) => ({ orderId, orderItemId: c.orderItemId })),
-        ].map((e) => ({ ...e, prepStation: station, type: KitchenEventType.reject_item, reason, comment, createdById: kitchenUserId })),
+        ].map((e) => ({ ...e, prepStation: station, type: KitchenEventType.reject_item, reason, comment, createdById: kitchenUserId, createdAt: historyAt })),
       });
 
       // Статус сета выводим из состава; сет, отказанный целиком, возвращает остатки.
@@ -2303,6 +2346,7 @@ export class OrdersService {
       fresh.itemsData[0].replacementForItemId = itemId;
       const createdItems = await this.createOrderItems(tx, orderId, fresh.itemsData);
       const ingredientStockWarnings = await this.ingredientStock.applyDishSale(tx, orderId, createdItems);
+      await this.recordAddedItems(tx, orderId, { id: waiterId }, createdItems);
       await this.recalcOrder(tx, orderId);
       const pending = await this.pendingRejectedDecisions(tx, orderId);
       const nextStatus = pending > 0 ? OrderStatus.partially_rejected : await this.statusFromActiveItems(tx, orderId);
@@ -2441,7 +2485,9 @@ export class OrdersService {
 
   private async applyItemCancellation(tx: Prisma.TransactionClient, order: OrderForCancellation, item: OrderForCancellation['items'][number], actor: AuditActor, reason: string) {
     const orderId = order.id;
-    await this.cancelLine(tx, orderId, item, actor, reason);
+    const historyAt = new Date();
+    await this.cancelLine(tx, orderId, item, actor, reason, historyAt);
+    await recordOrderItemChanges(tx, orderId, actor, [this.removedItemHistory(item)], historyAt);
     await this.recalcOrder(tx, orderId);
     const status = await this.statusFromActiveItems(tx, orderId);
     const tableStatus = this.tableStatusForOrderStatus(status);
@@ -2587,9 +2633,15 @@ export class OrdersService {
         orderId: source.id, type: 'split_check', idempotencyKey: key, userId: actor.id,
         details: { signature, newOrderId: newOrder.id },
       } });
+      await recordOrderItemChanges(tx, orderId, actor, selected.map(({ item, quantity }): OrderItemHistoryDetails => {
+        if (quantity === item.quantity) return this.removedItemHistory(item);
+        return { action: 'quantity_changed', ...this.itemHistoryIdentity(item), previousQuantity: item.quantity, quantity: item.quantity - quantity };
+      }));
+      const childOrder = await tx.order.findUniqueOrThrow({ where: { id: newOrder.id }, include: orderInclude });
+      await this.recordAddedItems(tx, newOrder.id, actor, childOrder.items);
       return {
         sourceOrder: await tx.order.findUniqueOrThrow({ where: { id: source.id }, include: orderInclude }),
-        newOrder: await tx.order.findUniqueOrThrow({ where: { id: newOrder.id }, include: orderInclude }),
+        newOrder: childOrder,
         changed: true,
       };
     }, { timeout: 20000 });
@@ -2906,10 +2958,12 @@ export class OrdersService {
       }
 
       if (toClosedCancelled) {
-        await tx.kitchenEvent.createMany({ data: order.items
-          .filter(item => item.status !== OrderItemStatus.cancelled && item.status !== OrderItemStatus.rejected)
+        const cancelled = order.items.filter(item => item.status !== OrderItemStatus.cancelled && item.status !== OrderItemStatus.rejected);
+        const historyAt = new Date();
+        await tx.kitchenEvent.createMany({ data: cancelled
           .map(item => ({ orderId, orderItemId: item.id, prepStation: item.prepStation, type: KitchenEventType.cancel, reason: cleanReason,
-            createdById: actor.id, comment: JSON.stringify({ previousStatus: item.status, quantity: item.quantity, actorName: actor.name ?? null, administrative: true }) })) });
+            createdById: actor.id, createdAt: historyAt, comment: JSON.stringify({ previousStatus: item.status, quantity: item.quantity, actorName: actor.name ?? null, administrative: true }) })) });
+        await recordOrderItemChanges(tx, orderId, actor, cancelled.map((item) => this.removedItemHistory(item)), historyAt);
       }
 
       if (targetStatus !== OrderStatus.paid) {
