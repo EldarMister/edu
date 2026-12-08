@@ -4,15 +4,17 @@ export const STATISTICS_LABELS = {
   staff: 'Сотрудники',
   categories: 'Категории',
   products: 'Товары',
-  receipts: 'Чеки',
   payments: 'Оплаты',
   taxes: 'Налоги',
+  receipts: 'Чеки',
 } as const;
 
 export type StatisticsView = keyof typeof STATISTICS_LABELS;
 
+const statisticsOrder = ['overview', 'sales', 'staff', 'categories', 'products', 'abc', 'receipts', 'payments', 'taxes'] as const;
+
 /** As in Poster every report is its own menu item: no tabs inside a report page. */
-export const STATISTICS_NAV = (Object.keys(STATISTICS_LABELS) as StatisticsView[])
+export const STATISTICS_NAV = statisticsOrder.filter((key): key is StatisticsView => key in STATISTICS_LABELS)
   .map((key) => ({ key, label: STATISTICS_LABELS[key] }));
 
 export function statisticsView(value: string | null): StatisticsView {
