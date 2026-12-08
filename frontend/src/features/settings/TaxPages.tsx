@@ -291,9 +291,9 @@ export function TaxReportPage() {
             {cells.map((value, column) => <td key={column} className={column >= 4 ? 'text-right tabular-nums' : undefined}>{value}</td>)}
           </tr>)}</tbody>
           {totals && <tfoot className="font-semibold text-text-primary"><tr>
-            <th scope="row" colSpan={4} className="text-left">{totalLabel}</th>
-            <td className="text-right tabular-nums">{totals[0]}</td>
-            <td className="text-right tabular-nums">{totals[1]}</td>
+            <th scope="row" colSpan={4} className="!border-b-0 !px-4 text-left !font-semibold">{totalLabel}</th>
+            <td className="!px-4 text-right tabular-nums">{totals[0]}</td>
+            <td className="!px-4 text-right tabular-nums">{totals[1]}</td>
           </tr></tfoot>}
         </table>
         {!rows.length && <p role="status" className="py-10 text-center text-sm text-text-muted">За этот период нет операций с налогом</p>}
