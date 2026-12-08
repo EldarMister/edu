@@ -24,6 +24,7 @@ export const refundOrderInclude = {
     orderBy: { taxId: 'asc' },
     select: { id: true, taxId: true, name: true, rate: true, type: true, salesAmount: true, amount: true, itemAmounts: true },
   },
+  untaxedSale: { select: { itemAmounts: true } },
   refunds: { where: { status: 'approved' }, select: { taxReversals: true } },
 } satisfies Prisma.OrderInclude;
 
@@ -181,6 +182,15 @@ export function buildRefundPlan(order: RefundOrder, selected: OrderRefundSelecti
   if (credit > remaining) throw new ConflictException('Сумма возврата превышает остаток оплаты');
   const paymentParts = calculatePaymentParts(order, credit, remaining);
   const taxReversals = calculateTaxReversals(order, items, wholeOrder);
+  const untaxedBases = order.untaxedSale?.itemAmounts;
+  const untaxedSalesAmount = untaxedBases && typeof untaxedBases === 'object' && !Array.isArray(untaxedBases)
+    ? money(selectedLines.reduce((total, { item, quantity }) => {
+      const base = untaxedBases[item.id];
+      if (typeof base !== 'string') return total;
+      const salesCents = cents(new Prisma.Decimal(base));
+      return total + proportionalCents(salesCents, item.refundedQuantity + quantity, item.quantity)
+        - proportionalCents(salesCents, item.refundedQuantity, item.quantity);
+    }, 0)) : null;
   const requireFiscalReference = requiresFiscalRefund(order);
   const amount = money(credit);
   const version = createHash('sha256').update(JSON.stringify([
@@ -189,7 +199,7 @@ export function buildRefundPlan(order: RefundOrder, selected: OrderRefundSelecti
   ])).digest('hex');
   const fullyRefunded = credit === remaining && selectedLines.length === order.items.filter((item) => item.quantity > item.refundedQuantity).length
     && selectedLines.every(({ item, quantity }) => item.refundedQuantity + quantity === item.quantity);
-  return { items, amount, paymentParts, taxReversals, version, requireFiscalReference, fullyRefunded };
+  return { items, amount, paymentParts, taxReversals, untaxedSalesAmount, version, requireFiscalReference, fullyRefunded };
 }
 
 export type RefundPlan = ReturnType<typeof buildRefundPlan>;

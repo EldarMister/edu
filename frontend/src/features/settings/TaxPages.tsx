@@ -262,7 +262,8 @@ export function TaxReportPage() {
     title: 'Налоги с продаж',
     headers: reportHeaders,
     caption: totals && printFilters,
-    rows: rows.map((row) => [row.name, taxRateLabel(row.rate), TAX_TYPE_LABELS[row.type], TAX_REPORT_LABELS[row.operation ?? row.kind],
+    rows: rows.map((row) => [row.name, row.rate == null ? '—' : taxRateLabel(row.rate), row.type == null ? '—' : TAX_TYPE_LABELS[row.type],
+      row.kind === 'all' ? allOperations : TAX_REPORT_LABELS[row.operation ?? row.kind],
       balanceMoney(Number(row.salesAmount)), balanceMoney(Number(row.amount))]),
     totalRow: totals && [totalLabel, '', '', '', ...totals],
   };

@@ -867,6 +867,7 @@ model Order {
   items                OrderItem[]
   payments             Payment[]
   taxes                OrderTax[]
+  untaxedSale          OrderUntaxedSale?
   kitchenEvents        KitchenEvent[]
   incidents            Incident[]
   actions              OrderAction[]
@@ -925,6 +926,15 @@ model OrderTax {
   @@index([cafeId, soldAt])
   @@index([cafeId, reversedAt])
   @@map("order_taxes")
+}
+
+model OrderUntaxedSale {
+  orderId     String  @id @map("order_id")
+  salesAmount Decimal @map("sales_amount") @db.Decimal(12, 2)
+  itemAmounts Json    @map("item_amounts")
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_untaxed_sales")
 }
 
 model CashShift {
@@ -1145,6 +1155,7 @@ model OrderRefund {
   items                 Json
   paymentParts          Json              @map("payment_parts")
   taxReversals          Json              @map("tax_reversals")
+  untaxedSalesAmount    Decimal?          @map("untaxed_sales_amount") @db.Decimal(12, 2)
   quoteVersion          String            @map("quote_version")
   requestedById         String            @map("requested_by_id")
   requestedByName       String            @map("requested_by_name")

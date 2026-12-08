@@ -15,9 +15,12 @@ const operationLabels: Record<TaxReportOperation, string> = {
   fiscalReversal: 'Возвраты с чеком ККМ', nonFiscalReversal: 'Возвраты без чека ККМ',
 };
 const columns = { name: 'Название', rate: 'Процент', type: 'Тип' } as const;
+const unspecifiedName = 'Налог не указан';
+const reportKind = (operation: TaxReportOperation): TaxReportKind =>
+  operation === 'fiscal' || operation === 'nonFiscal' ? operation : 'reversal';
 type ReportRow = {
-  taxId: string; name: string; rate: number; type: MenuTaxType; kind: TaxReportKind;
-  operation: TaxReportOperation;
+  taxId: string | null; name: string; rate: number | null; type: MenuTaxType | null; kind: TaxReportKind | 'all';
+  operation: TaxReportOperation | null;
   salesAmount: Prisma.Decimal; amount: Prisma.Decimal;
 };
 
@@ -92,25 +95,35 @@ export class TaxesService {
     const cafeId = getCafeId() ?? null;
     const where: Prisma.OrderTaxWhereInput = { cafeId };
     if (range) where.OR = [{ soldAt: range }, { reversedAt: range }];
-    const includesRefunds = query.kind !== 'fiscal' && query.kind !== 'nonFiscal';
-    const [entries, refunds] = await Promise.all([
+    const search = query.search?.trim().toLocaleLowerCase('ru');
+    const matchesName = (name: string) => !search || name.toLocaleLowerCase('ru').includes(search);
+    const matchesOperation = (operation: TaxReportOperation) =>
+      !query.kind || query.kind === operation || query.kind === reportKind(operation);
+    const includesRefunds = matchesOperation('fiscalReversal') || matchesOperation('nonFiscalReversal');
+    const includesUntaxed = matchesName(unspecifiedName);
+    const includesUntaxedSales = includesUntaxed && (matchesOperation('fiscal') || matchesOperation('nonFiscal'));
+    const [entries, refunds, untaxedSales] = await Promise.all([
       this.prisma.orderTax.findMany({
         where, select: { taxId: true, name: true, rate: true, type: true, salesAmount: true, amount: true,
           fiscalizedAt: true, soldAt: true, reversedAt: true },
       }),
       includesRefunds ? this.prisma.orderRefund.findMany({
         where: { cafeId, status: 'approved', decidedAt: range },
-        select: { taxReversals: true, fiscalRefundReference: true },
+        select: { taxReversals: true, untaxedSalesAmount: true, fiscalRefundReference: true },
+      }) : [],
+      includesUntaxedSales ? this.prisma.order.findMany({
+        where: { cafeId, status: 'paid', closedAt: { not: null, ...range }, untaxedSale: { isNot: null },
+          fiscalizedAt: query.kind === 'fiscal' ? { not: null } : query.kind === 'nonFiscal' ? null : undefined },
+        select: { fiscalizedAt: true, untaxedSale: { select: { salesAmount: true } } },
       }) : [],
     ]);
     const inRange = (date: Date | null) => date != null
       && (!range?.gte || date >= range.gte) && (!range?.lte || date <= range.lte);
-    const search = query.search?.trim().toLocaleLowerCase('ru');
     const grouped = new Map<string, ReportRow>();
-    function add(entry: Omit<ReportRow, 'kind' | 'operation' | 'rate'> & { rate: Prisma.Decimal }, operation: TaxReportOperation) {
-      const kind = operation === 'fiscal' || operation === 'nonFiscal' ? operation : 'reversal';
-      if (query.kind && query.kind !== kind && query.kind !== operation) return;
-      if (search && !entry.name.toLocaleLowerCase('ru').includes(search)) return;
+    function add(entry: { taxId: string; name: string; type: MenuTaxType; rate: Prisma.Decimal;
+      salesAmount: Prisma.Decimal; amount: Prisma.Decimal }, operation: TaxReportOperation) {
+      if (!matchesOperation(operation) || !matchesName(entry.name)) return;
+      const kind = reportKind(operation);
       const sign = kind === 'reversal' ? -1 : 1;
       const rate = entry.rate.toNumber();
       const key = JSON.stringify([entry.taxId, entry.name, rate, entry.type, operation]);
@@ -127,6 +140,13 @@ export class TaxesService {
       if (inRange(entry.soldAt)) add(entry, entry.fiscalizedAt ? 'fiscal' : 'nonFiscal');
       if (inRange(entry.reversedAt)) add(entry, 'nonFiscalReversal');
     }
+    let untaxedTotal = new Prisma.Decimal(0);
+    let hasUntaxedOperations = false;
+    for (const order of untaxedSales) {
+      if (!order.untaxedSale || !matchesOperation(order.fiscalizedAt ? 'fiscal' : 'nonFiscal')) continue;
+      untaxedTotal = untaxedTotal.add(order.untaxedSale.salesAmount);
+      hasUntaxedOperations = true;
+    }
     for (const refund of refunds) {
       const reference = refund.fiscalRefundReference?.trim();
       const operation = reference && !reference.startsWith('MOCK-') ? 'fiscalReversal' : 'nonFiscalReversal';
@@ -134,11 +154,26 @@ export class TaxesService {
         add({ ...entry, rate: new Prisma.Decimal(entry.rate), salesAmount: new Prisma.Decimal(entry.salesAmount),
           amount: new Prisma.Decimal(entry.amount) }, operation);
       }
+      if (includesUntaxed && matchesOperation(operation) && refund.untaxedSalesAmount?.gt(0)) {
+        untaxedTotal = untaxedTotal.sub(refund.untaxedSalesAmount);
+        hasUntaxedOperations = true;
+      }
+    }
+    if (hasUntaxedOperations) {
+      const operation = query.kind && query.kind !== 'reversal' ? query.kind : null;
+      grouped.set(unspecifiedName, {
+        taxId: null, name: unspecifiedName, rate: null, type: null, operation,
+        kind: operation ? reportKind(operation) : query.kind === 'reversal' ? 'reversal' : 'all',
+        salesAmount: untaxedTotal, amount: new Prisma.Decimal(0),
+      });
     }
     const sort = query.sort ?? 'name';
     return Array.from(grouped.values()).sort((a, b) => {
+      if (sort === 'rate' && (a.rate == null || b.rate == null)) {
+        return Number(a.rate == null) - Number(b.rate == null);
+      }
       const order = sort === 'name' ? a.name.localeCompare(b.name, 'ru')
-        : sort === 'rate' ? a.rate - b.rate : a[sort].comparedTo(b[sort]);
+        : sort === 'rate' ? (a.rate ?? 0) - (b.rate ?? 0) : a[sort].comparedTo(b[sort]);
       return order * (query.direction === 'desc' ? -1 : 1);
     });
   }
@@ -146,7 +181,8 @@ export class TaxesService {
   async exportReport(query: TaxReportQuery) {
     const rows = await this.report(query);
     const data = rows.map((row) => [
-      row.name, row.rate, typeLabels[row.type], operationLabels[row.operation],
+      row.name, row.rate ?? '—', row.type ? typeLabels[row.type] : '—',
+      row.operation ? operationLabels[row.operation] : row.kind === 'reversal' ? 'Все возвраты' : 'Все операции',
       row.salesAmount.toNumber(), row.amount.toNumber(),
     ]);
     if (rows.length) {
