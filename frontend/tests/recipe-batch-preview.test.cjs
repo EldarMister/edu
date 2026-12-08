@@ -59,6 +59,30 @@ test('partial cost identifies missing prices and keeps both percentage labels', 
   }
 });
 
+test('recipe cost keeps accounting and confirmed cost excluding VAT separate', () => {
+  let vat = true;
+  const { RecipeCostSummary } = loadComponent('RecipeCostSummary', {
+    './PartialCost': partialCost,
+    './api': {},
+    '@/features/settings/api': { useVatEnabled: () => vat },
+    './units': {},
+    '@/lib/api': { apiError: String },
+    '@/lib/format': { money: (value) => value + ' сом', taxRateLabel: (value) => value + '%' },
+  });
+  const summary = (foodCost, foodCostExcludingVat) => renderToStaticMarkup(React.createElement(RecipeCostSummary, {
+    preview: { data: { accountingConfigured: true, foodCost, foodCostExcludingVat } }, showCosts: true,
+  }));
+  const unknownVat = summary(30, null);
+  assert.match(unknownVat, /Учётная себестоимость<\/dt><dd[^>]*>30 сом/);
+  assert.match(unknownVat, /Себестоимость без НДС<\/dt><dd[^>]*>—/);
+  assert.match(summary(30, 25), /Себестоимость без НДС<\/dt><dd[^>]*>25 сом/);
+  assert.match(summary(null, 0), /Себестоимость без НДС<\/dt><dd[^>]*>0 сом/);
+  vat = false;
+  const withoutVat = summary(30, 25);
+  assert.match(withoutVat, /Себестоимость<\/dt><dd[^>]*>30 сом/);
+  assert.doesNotMatch(withoutVat, /25 сом|без НДС/);
+});
+
 test('one portion shows the gross, whole piece written off, and net yield', () => {
   const html = render(1, preview);
   assert.match(html, /0.5 шт/);

@@ -95,7 +95,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   inputPortions?: number;
   heading?: string;
 }) {
-  const costLabel = useVatEnabled() ? 'Себестоимость без НДС' : 'Себестоимость';
+  const costLabel = useVatEnabled() ? 'Учётная себестоимость' : 'Себестоимость';
   const ingredients = useIngredients('');
   const warehouses = useWarehouseLocations(rows.length > 0);
   const [addingProduct, setAddingProduct] = useState(false);
@@ -249,7 +249,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   onReplace: (ingredientId: string) => void;
   onRemove: () => void;
 }) {
-  const costLabel = useVatEnabled() ? 'Себестоимость без НДС' : 'Себестоимость';
+  const vat = useVatEnabled();
+  const costLabel = vat ? 'Учётная себестоимость' : 'Себестоимость';
   const [dialog, setDialog] = useState<RowDialog>();
   const [replacing, setReplacing] = useState(false);
   const productButton = useRef<HTMLButtonElement>(null);
@@ -287,7 +288,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   // Variant norms are now entered as the variant's own tech card; older ones stay visible until cleared.
   const variantNorms = variants.flatMap(({ id, name }) => row.variantAmounts?.[id] == null ? []
     : [(name || 'Новый вариант') + ' — ' + recipeQuantity(row.variantAmounts[id], unit)]);
-  const previewCost = displayedCost?.lineCostExcludingVat;
+  const netCost = vat ? displayedCost?.lineCostExcludingVat : null;
   const bookCost = displayedCost?.lineCost;
   const selectedOption = ingredient ? ingredientOption(ingredient) : { id: row.ingredientId, name: row.name };
   const productUnit = ingredient ? unitLabel(ingredient.baseUnit ?? ingredient.displayUnit) : unit;
@@ -454,10 +455,9 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
       </button>}
     </DraftCell>
     {showCosts && <DraftCell label={costLabel} className="max-md:col-span-2 max-md:flex max-md:items-baseline max-md:justify-between md:text-right">
-      <span className="whitespace-nowrap text-[15px] tabular-nums"
-        data-tooltip={bookCost == null ? undefined : 'Учётная себестоимость: ' + money(bookCost)}>
-        {(previewCost ?? bookCost) == null ? <span className="text-xs text-text-muted">{pending ? 'Расчёт…' : '—'}</span> : money((previewCost ?? bookCost)!)}
-        {bookCost != null && previewCost != null && bookCost !== previewCost && <small className="block text-text-muted">Учётная {money(bookCost)}</small>}
+      <span className="whitespace-nowrap text-[15px] tabular-nums">
+        {bookCost == null ? <span className="text-xs text-text-muted">{pending ? 'Расчёт…' : '—'}</span> : money(bookCost)}
+        {netCost != null && netCost !== bookCost && <small className="block text-text-muted">Без НДС {money(netCost)}</small>}
       </span>
     </DraftCell>}
     <td className="hidden md:table-cell">{removeButton}</td>

@@ -446,8 +446,8 @@ function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disa
           <th scope="col" className="w-32">Брутто</th>
           <th scope="col" className="w-32">Цена</th>
           {showCosts && <th scope="col" className="w-36 !text-right">
-            {vat ? 'Себестоимость без НДС' : 'Себестоимость'} <span className="cursor-help text-primary"
-              data-tooltip={vat ? 'Брутто модификатора по средней цене склада, без НДС' : 'Брутто модификатора по средней цене склада'}>ⓘ</span>
+            {vat ? 'Учётная себестоимость' : 'Себестоимость'} <span className="cursor-help text-primary"
+              data-tooltip="Брутто модификатора по средней цене склада">ⓘ</span>
           </th>}
           <th scope="col" className="w-16"><span className="sr-only">Действия</span></th>
         </tr></thead>

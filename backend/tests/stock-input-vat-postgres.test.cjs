@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { PrismaClient } = require('@prisma/client');
+const XLSX = require('xlsx');
 const { runWithTenant, tenantPrismaMiddleware } = require('../src/tenant/tenant-context.ts');
 const { IngredientsService } = require('../src/warehouse/ingredients.service.ts');
 const { WarehouseLocationsService } = require('../src/warehouse/locations.service.ts');
@@ -10,6 +11,7 @@ const { PurchasesService } = require('../src/warehouse/purchases.service.ts');
 const { WarehouseDocumentsService } = require('../src/warehouse/documents.service.ts');
 const { ProcessingService } = require('../src/warehouse/processing.ts');
 const { RecipesService } = require('../src/warehouse/recipes.service.ts');
+const { writeRecipeWorkbook } = require('../src/warehouse/recipe-export-workbook.ts');
 const { InputVatController } = require('../src/warehouse/input-vat.controller.ts');
 const { listIngredientCategoriesWithStock } = require('../src/warehouse/ingredient-categories.ts');
 const { redactWarehouseCosts } = require('../src/warehouse/warehouse-cost.interceptor.ts');
@@ -47,6 +49,32 @@ test('stock input VAT is traced by invoice, location, conversion, reversal and d
       assert.deepEqual(await summary(flour.id, 'default'), [2,200,40,240,0]);
       const cost = await preview(flour.id); assert.deepEqual([cost.foodCost, cost.foodCostExcludingVat, cost.taxAmount], [25,25,40]);
       const oldCost = await preview(opening.id); assert.deepEqual([oldCost.foodCost, oldCost.foodCostExcludingVat], [30,null]);
+      const ratedStock = (await ingredients.balances({ warehouseId: common.id, columns: 'name,costWithVat,totalWithVat' }))
+        .rows.find(({ id }) => id === flour.id);
+      assert.deepEqual([ratedStock.avgCost, ratedStock.avgCostWithVat, ratedStock.stockValue, ratedStock.stockValueWithVat], [100, 120, 200, 240]);
+
+      const createRecipe = async (name, ingredientId) => {
+        const dish = await db.dish.create({ data: { name, categoryId: category.id, price: 240 } });
+        await recipes.saveDraft(dish.id, { expectedVersion: 1, items: [{ ingredientId, unit: 'g', amount: 250 }] });
+        return dish;
+      };
+      const knownRecipe = await createRecipe('Техкарта с подтверждённым НДС', flour.id);
+      const unconfirmedRecipe = await createRecipe('Техкарта без подтверждения', opening.id);
+      const recipeIds = [knownRecipe.id, unconfirmedRecipe.id];
+      const savedCosts = (await recipes.costSummary({ dishIds: recipeIds.join(',') })).rows;
+      const rowCosts = (dish) => {
+        const { foodCost, foodCostExcludingVat } = savedCosts.find(({ dishId }) => dish.id === dishId);
+        return [foodCost, foodCostExcludingVat];
+      };
+      assert.deepEqual(rowCosts(knownRecipe), [25, 25]);
+      assert.deepEqual(rowCosts(unconfirmedRecipe), [30, null]);
+
+      const recipeBook = XLSX.read(writeRecipeWorkbook(await recipes.exportCards(recipeIds, true), 'recipes', true, true));
+      const [columns, ...recipeRows] = XLSX.utils.sheet_to_json(recipeBook.Sheets['Техкарты'], { header: 1, defval: null });
+      const bookColumn = columns.indexOf('Себестоимость, сом');
+      const netColumn = columns.indexOf('Себестоимость без НДС, сом');
+      assert.deepEqual(recipeRows.map((row) => [row[bookColumn], row[netColumn]]), [[25, 25], [30, null]]);
+
       assert.deepEqual(await summary(opening.id,'default'), [2,0,0,null,2]);
       let categories = await listIngredientCategoriesWithStock(db);
       assert.deepEqual(categories.find((row)=>row.name==='Мука').stockValueWithVat, 240);
@@ -79,7 +107,6 @@ test('stock input VAT is traced by invoice, location, conversion, reversal and d
       assert.deepEqual([detail.amountWithVat,detail.amountWithoutVat,detail.items[0].amountWithVat],[110,100,110]);
       const register = await docs.list(undefined,'transfer',undefined,[transfer.id]);
       assert.deepEqual([register[0].amountWithVat,register[0].amountWithoutVat],[110,100]);
-      const XLSX = require('xlsx');
       const act = XLSX.read(await docs.transferAct(transfer.id,true));
       const actRows=XLSX.utils.sheet_to_json(act.Sheets['Акт перемещения'],{header:1});
       assert.deepEqual(actRows.find((r)=>r[0]==='Мука').slice(3),[100,110,100]);
@@ -205,8 +232,9 @@ test('stock input VAT is traced by invoice, location, conversion, reversal and d
       assert.equal(await db.auditLog.count({where:{actionType:'STOCK_INPUT_VAT_CONFIRMED'}}),1);
       assert.deepEqual(await summary(opening.id,'default'),[2,200,40,240,0]);
       const verified=await preview(opening.id); assert.deepEqual([verified.foodCost,verified.foodCostExcludingVat],[30,25]);
-      await purchases.create({complete:true,warehouseId:common.id,items:[{ingredientId:opening.id,quantity:2,unit:'kg',purchasePrice:100}]},owner);
-      assert.deepEqual(await summary(opening.id,'default'),[4,200,40,null,2]);
+      const withoutVat = await purchases.create({complete:true,warehouseId:common.id,items:[{ingredientId:opening.id,quantity:2,unit:'kg',purchasePrice:100}]},owner);
+      assert.deepEqual([withoutVat.items[0].inputVatKnown, withoutVat.items[0].taxAmount], [true, 0]);
+      assert.deepEqual(await summary(opening.id,'default'),[4,400,40,440,0]);
       const unpriced=await ingredients.create({name:'Неоценённый остаток',unit:'kg',stock:2});
       const pending=(await report.report({ingredientId:unpriced.id})).origins[0];
       assert.equal(pending.bookKnown,false);
@@ -215,9 +243,9 @@ test('stock input VAT is traced by invoice, location, conversion, reversal and d
       const restored=await preview(unpriced.id);
       assert.deepEqual([restored.foodCost,restored.foodCostExcludingVat],[null,25]);
       assert.deepEqual(await summary(unpriced.id,'default'),[2,200,40,240,0]);
-      const partially=await preview(opening.id); assert.deepEqual([partially.foodCost,partially.foodCostExcludingVat],[27.5,null]);
+      const mixed=await preview(opening.id); assert.deepEqual([mixed.foodCost,mixed.foodCostExcludingVat],[27.5,25]);
       categories=await listIngredientCategoriesWithStock(db);
-      assert.equal(categories.find((row)=>row.name==='Начальный').knownStockValueWithVat,240);
+      assert.equal(categories.find((row)=>row.name==='Начальный').knownStockValueWithVat,440);
     });
   } finally {
     try {
