@@ -252,10 +252,10 @@ export class WarehouseReportsService {
         costKnown,
         valuationAdjustment: Number(movement.valuationAdjustment), exactAdjustment: movement.valuationAdjustment,
         sourceId: movement.sourceId, receiptCorrection, exactReceiptValue: movement.receiptValue ?? undefined,
-        documentLabel: loss.gt(0) ? `Потери готового блюда · ${order ? `Заказ №${order.orderNumber}` : 'Заказ'}`
+        documentLabel: loss.gt(0) ? `Потери готового блюда · ${order ? `Заказ ${order.orderNumber}` : 'Заказ'}`
           : document ? documentName(document.kind) : purchase ? `Поставка №${purchase.number}`
           : movement.sourceType === 'processing' ? 'Переработка' : movement.sourceType === 'production' ? 'Производство'
-          : order ? `Заказ №${order.orderNumber}` : movement.comment ?? 'Движение склада',
+          : order ? `Заказ ${order.orderNumber}` : movement.comment ?? 'Движение склада',
         employeeId: movement.actorId ?? document?.postedById ?? order?.waiterId ?? null,
         employeeName: movement.actorName ?? document?.postedByName ?? order?.waiter?.name ?? null,
         reason: movement.reason ?? document?.reason ?? movement.comment, type: movement.type,
