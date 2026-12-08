@@ -178,3 +178,35 @@ export function useMemory() {
     refetchInterval: 15_000,
   });
 }
+
+export type AppPlatform = 'ios' | 'android';
+export interface AppRelease {
+  platform: AppPlatform;
+  latestVersion: string | null;
+  minVersion: string | null;
+  storeUrl: string | null;
+  notes: string | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  defaultStoreUrl: string;
+  store: { version: string; url: string | null; checkedAt: string } | null;
+}
+export type AppReleaseForm = { latestVersion: string; minVersion: string; storeUrl: string; notes: string };
+
+const appReleasesKey = ['platform', 'app-releases'] as const;
+
+/** Версии мобильного приложения: по ним приложение предлагает обновиться или не пускает работать на старой версии. */
+export function useAppReleases() {
+  return useQuery({
+    queryKey: appReleasesKey,
+    queryFn: async () => (await platformApi.get<AppRelease[]>('/platform/app-releases')).data,
+  });
+}
+
+export function useSaveAppRelease(platform: AppPlatform) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (form: AppReleaseForm) => (await platformApi.put<AppRelease>(`/platform/app-releases/${platform}`, form)).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: appReleasesKey }),
+  });
+}

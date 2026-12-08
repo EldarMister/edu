@@ -275,6 +275,8 @@ export interface OrderItem {
   excludedIngredientNames?: string[];
   comment: string | null;
   takeaway?: boolean;
+  /** «Упаковано» — гость забирает остаток блюда с собой. */
+  packed?: boolean;
   rejectReason: string | null;
   rejectionDecision?: RejectionDecision | null;
   replacementForItemId?: string | null;
@@ -291,6 +293,8 @@ export interface Order {
   discountAmount: string;
   serviceChargeAmount: string;
   deliveryFee?: string;
+  packagingFee?: string;
+  packagingCharges?: PackagingCharge[] | null;
   roundOrderTotal?: boolean;
   /** PWA order details: rounding and taxes included in the check. */
   roundingAmount?: string;
@@ -378,6 +382,8 @@ export interface Receipt extends Partial<ReceiptPrintSettings> {
   discountAmount: string;
   serviceChargeAmount: string;
   deliveryFee?: string;
+  packagingFee?: string;
+  packagingCharges?: PackagingCharge[] | null;
   finalAmount: string;
   paymentMethod: PaymentMethod | null;
   payments?: { method: PaymentMethod; amount: string; source?: PaymentSource }[];
@@ -452,3 +458,6 @@ export interface CartLine {
   lineId?: string;
   set?: { components: CartSetComponent[] };
 }
+
+/** Платная упаковка в чеке («Включать в цену»). */
+export interface PackagingCharge { ingredientId?: string; name: string; quantity: string | number; price: string | number; amount: string | number }

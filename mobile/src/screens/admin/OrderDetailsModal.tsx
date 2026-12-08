@@ -184,6 +184,7 @@ export function OrderDetailsModal({ order, onClose, onOrderChange, allowItemCanc
           {Number(order.discountAmount) > 0 ? <Total label="Скидка" value={money(order.discountAmount)} /> : null}
           {Number(order.serviceChargeAmount) > 0 ? <Total label="Обслуживание" value={money(order.serviceChargeAmount)} /> : null}
           {Number(order.deliveryFee) > 0 && <Total label="Доставка" value={money(order.deliveryFee ?? 0)} />}
+          {order.packagingCharges?.map((line) => <Total key={line.name} label={`${t('Упаковка')}: ${line.name} × ${Number(line.quantity)}`} value={money(line.amount)} />)}
           {Number(order.roundingAmount) > 0 ? <Total label="Округление" value={`−${money(order.roundingAmount ?? 0)}`} /> : null}
           {order.taxes?.map((tax) => <Total key={tax.id} label={`${t('В т. ч.')} ${tax.name} (${taxRateLabel(tax.rate)})`} value={money(tax.amount)} />)}
           <Total label={order.status === 'paid' ? 'Оплачено' : 'К оплате'} value={money(order.finalAmount)} strong />

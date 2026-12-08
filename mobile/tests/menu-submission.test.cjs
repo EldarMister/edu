@@ -144,6 +144,22 @@ test('editing a configuration preserves the identity and restriction of an exist
   assert.equal(h.cart.getState().lines[1], locked);
 });
 
+test('a sized configurable dish picks its size in the modifier picker; only a new cart line may change it', () => {
+  const h = harness();
+  const small = { id: 'small', name: 'S', price: '100', sortOrder: 0 }, large = { id: 'large', name: 'L', price: '150', sortOrder: 1 };
+  const latte = { ...dish, id: 'latte', hasModifiers: true, variants: [small, large] };
+  h.render(); h.replace(latte); h.render();
+  assert.equal(h.modifierPicker().line.variant, undefined);
+  h.modifierPicker().onConfirm({ modifierSelections: [] }, large);
+  const added = h.cart.getState().lines.find(line => line.dish.id === 'latte');
+  assert.equal(added.variant, large);
+  h.cart.getState().setLineModifiers(h.cartModule.cartLineKey(added), { modifierSelections: [] }, small);
+  assert.equal(h.cart.getState().lines.find(line => line.dish.id === 'latte').variant, small);
+  h.cart.getState().replaceLines([{ lineId: 'edit-1', orderItemId: '1', dish: latte, variant: large, quantity: 1 }]);
+  h.cart.getState().setLineModifiers('edit-1', { modifierSelections: [] }, small);
+  assert.equal(h.cart.getState().lines[0].variant, large);
+});
+
 test('same-frame submit runs once and late response only clears the submitted table', async () => {
   const h = harness(); h.render(); h.submit(); h.submit();
   assert.equal(h.requests.length, 1);

@@ -198,7 +198,8 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
     if (!draft.tableId || draft.pendingTables[draft.tableId]) return;
     const { dish, variant, weightGrams } = line;
     const quantity = variant ? currentVariantQuantity(variant.id) : currentDishQuantity(dish.id);
-    const stock = variant ? variant.stock : dish.stock;
+    // A sized dish without a size yet gets one in the modifier picker; its stock is checked on confirm.
+    const stock = variant ? variant.stock : dish.variants?.length ? undefined : dish.stock;
     if (!line.set && dish.trackInventory && typeof stock === 'number' && quantity >= stock) {
       push({ message: `Недостаточно на складе. Остаток: ${stock}`, type: 'error', at: new Date().toISOString() });
       return;
@@ -237,7 +238,8 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
       setWeightDish(dish);
       return;
     }
-    if (dish.variants && dish.variants.length > 0) {
+    // PWA DishMenu: a dish with additions or exclusions picks its size in the modifier picker instead.
+    if (dish.variants && dish.variants.length > 0 && !dish.hasModifiers && !dish.allowIngredientExclusions) {
       setVariantDish(dish);
       return;
     }
@@ -580,11 +582,12 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
 
       {pendingModifiers && pendingModifiers.tableId === tableId && pendingModifiers.activeOrderId === activeOrderId &&
         pendingModifiers.editingOrderId === editingOrderId && pendingModifiers.replacement === replacementTarget ? (
-        <ModifierPickerSheet line={pendingModifiers.line} onClose={() => setPendingModifiers(null)} onConfirm={(modifiers) => {
+        <ModifierPickerSheet line={pendingModifiers.line} onClose={() => setPendingModifiers(null)} onConfirm={(modifiers, variant) => {
           const current = useCart.getState();
           if (current.tableId === pendingModifiers.tableId && current.activeOrderId === pendingModifiers.activeOrderId &&
             current.editingOrderId === pendingModifiers.editingOrderId && useReplacement.getState().target === pendingModifiers.replacement) {
-            addSelectedLine(pendingModifiers.line, modifiers);
+            // PWA WaiterApp: the size chosen in the picker goes to the cart with the additions.
+            addSelectedLine({ ...pendingModifiers.line, variant: variant ?? pendingModifiers.line.variant }, modifiers);
           }
           setPendingModifiers(null);
         }} />

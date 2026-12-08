@@ -18,11 +18,12 @@ import { useNotifications } from '@/store/notifications';
 import {
   useCafeStaff, useCafes, useCleanupCafe, useCreateCafe, useDeleteCafe, useDeleteStaff, useHealth, useMemory,
   usePlatformLogin, useResumeCafe, useSetStaffActive, useSuspendCafe, useUpdateSubscription,
-  type AppHealth, type CleanupScope, type PlatformCafe,
+  useAppReleases, useSaveAppRelease,
+  type AppHealth, type AppPlatform, type AppRelease, type AppReleaseForm, type CleanupScope, type PlatformCafe,
 } from '@/services/api/platform';
 import { cardShadow, colors, fontSize, radius, spacing } from '@/theme';
 
-type Tab = 'cafes' | 'monitoring' | 'settings';
+type Tab = 'cafes' | 'monitoring' | 'app' | 'settings';
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('ru-RU') : '—');
 const isExpired = (iso: string | null) => !!iso && new Date(iso).getTime() < Date.now();
 const notify = (message: string, type: 'success' | 'error' | 'danger') =>
@@ -87,18 +88,20 @@ function PlatformDashboard() {
   const { width } = useWindowDimensions();
   const [tab, setTab] = React.useState<Tab>('cafes');
   const tabs: { key: Tab; label: string }[] = [
-    { key: 'cafes', label: 'Кафе' }, { key: 'monitoring', label: 'Мониторинг' }, { key: 'settings', label: 'Настройки' },
+    { key: 'cafes', label: 'Кафе' }, { key: 'monitoring', label: 'Мониторинг' }, { key: 'app', label: 'Приложение' },
+    { key: 'settings', label: 'Настройки' },
   ];
   return <View style={styles.screen}>
     <View style={styles.header}>
       <View style={[styles.headerLeft, width >= 640 && styles.headerLeftWide]}>
         <View style={styles.brandRow}><BrandLogo /><Text style={styles.headerTitle}>Платформа</Text></View>
-        <View style={styles.tabs}>
+        {/* Четыре вкладки не помещаются в узкий телефон: ряд прокручивается вбок. */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabs}>
           {tabs.map((item) => <FastPressable key={item.key} onPress={() => setTab(item.key)} accessibilityRole="tab"
-            accessibilityState={{ selected: tab === item.key }} style={[styles.tab, tab === item.key && styles.tabActive]}>
+            accessibilityState={{ selected: tab === item.key }} style={[styles.tab, width < 640 && styles.tabNarrow, tab === item.key && styles.tabActive]}>
             <Text style={[styles.tabText, tab === item.key && { color: colors.primary }]} translate>{item.label}</Text>
           </FastPressable>)}
-        </View>
+        </ScrollView>
       </View>
       <View style={styles.headerRight}>
         {width >= 640 && admin?.name ? <Text style={styles.adminName}>{admin.name}</Text> : null}
@@ -108,7 +111,7 @@ function PlatformDashboard() {
       </View>
     </View>
     <ScreenTransition style={styles.screen} transitionKey={tab}>
-      {tab === 'cafes' ? <CafesPage /> : tab === 'monitoring' ? <MonitoringPage /> : (
+      {tab === 'cafes' ? <CafesPage /> : tab === 'monitoring' ? <MonitoringPage /> : tab === 'app' ? <AppReleasesPage /> : (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={[styles.card, { padding: 20 }]} accessibilityLabel="Внешний вид"><ThemeSwitch compact={false} /></View>
         </ScrollView>
@@ -456,6 +459,105 @@ function MonitoringPage() {
   </ScrollView>;
 }
 
+const RELEASE_VERSION = /^[1-9]\d?\.\d\.\d$/;
+
+/** Версии идут счётчиком из трёх цифр: 2.0.9 → 2.1.0, 2.9.9 → 3.0.0. */
+function nextVersion(version: string) {
+  if (!RELEASE_VERSION.test(version)) return null;
+  const [major, minor, patch] = version.split('.').map(Number);
+  if (patch < 9) return `${major}.${minor}.${patch + 1}`;
+  if (minor < 9) return `${major}.${minor + 1}.0`;
+  return `${major + 1}.0.0`;
+}
+const RELEASE_TITLE: Record<AppPlatform, string> = { ios: 'iPhone · App Store', android: 'Android · Google Play' };
+
+/** PWA AppReleasesPage: версии мобильного приложения — по ним приложение предлагает обновиться или не пускает работать. */
+function AppReleasesPage() {
+  const query = useAppReleases();
+  const pull = usePullRefresh();
+  if (query.isLoading) return <PageSpinner />;
+  if (query.error) {
+    return <View style={styles.content}><View style={styles.errorBox}><Text style={styles.errorText}>{apiError(query.error)}</Text></View></View>;
+  }
+  return <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
+    refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={() => pull.run(() => query.refetch())} />}>
+    <View>
+      <Text style={styles.heading} translate>Версии приложения</Text>
+      <Text style={styles.releaseIntro} translate>Приложение сравнивает свою версию с этими при запуске. Ниже последней — предлагает обновиться (можно отложить). Ниже минимальной — не пускает работать, пока не обновят. Пустое поле — проверка выключена.</Text>
+    </View>
+    {query.data?.map((release) => <ReleaseCard key={release.platform} release={release} />)}
+  </ScrollView>;
+}
+
+function releaseForm(release: AppRelease): AppReleaseForm {
+  return { latestVersion: release.latestVersion ?? '', minVersion: release.minVersion ?? '', storeUrl: release.storeUrl ?? '', notes: release.notes ?? '' };
+}
+
+function ReleaseCard({ release }: { release: AppRelease }) {
+  const t = useT();
+  const { width } = useWindowDimensions();
+  const [form, setForm] = React.useState<AppReleaseForm>(() => releaseForm(release));
+  React.useEffect(() => setForm(releaseForm(release)), [release]);
+  const set = (key: keyof AppReleaseForm, value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const save = useSaveAppRelease(release.platform);
+  const changed = JSON.stringify(form) !== JSON.stringify(releaseForm(release));
+  // Следующая от последней известной: сохранённой или (для iPhone) той, что уже в App Store.
+  const known = [release.latestVersion, release.store?.version].filter((value): value is string => !!value && RELEASE_VERSION.test(value))
+    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true })).pop();
+  const next = known ? nextVersion(known) : null;
+  const twoColumns = width >= 640;
+  const half = twoColumns ? styles.releaseHalf : undefined;
+  return <View style={[styles.card, { padding: 20 }]} accessibilityLabel={RELEASE_TITLE[release.platform]}>
+    <View style={styles.releaseHead}>
+      <Text style={styles.cardTitle}>{RELEASE_TITLE[release.platform]}</Text>
+      {release.updatedAt ? <Text style={styles.releaseMeta}>
+        {t('Изменено')} {new Date(release.updatedAt).toLocaleString('ru-RU')}{release.updatedBy ? ` · ${release.updatedBy}` : ''}
+      </Text> : null}
+    </View>
+    {release.platform === 'ios' ? <Text style={styles.releaseNote}>
+      {release.store
+        ? <><Text translate>Сейчас в App Store:</Text> <Text style={styles.releaseStrong}>{release.store.version}</Text>. <Text translate>Если она новее последней версии ниже, приложение сразу предложит её.</Text></>
+        : t('App Store сейчас не ответил — используется только последняя версия ниже.')}
+    </Text> : <Text style={styles.releaseNote} translate>Google Play не сообщает вышедшую версию — впишите её, когда сборка станет доступна в Play (в том числе в закрытом тестировании).</Text>}
+    <View style={[styles.releaseFields, twoColumns && styles.releaseFieldsWide]}>
+      <ReleaseField label="Последняя версия" hint="Три цифры, как version в app.json: 2.0.9 → 2.1.0, 2.9.9 → 3.0.0" style={half}>
+        <View style={styles.releaseVersionRow}>
+          <PlatformInput containerStyle={styles.flex} value={form.latestVersion} keyboardType="decimal-pad" placeholder={next ?? '2.0.1'}
+            autoCapitalize="none" autoCorrect={false} onChangeText={(value) => set('latestVersion', value)} />
+          {next && form.latestVersion !== next ? <Button size="md" variant="secondary" title={`${t('Следующая')}: ${next}`}
+            onPress={() => set('latestVersion', next)} /> : null}
+        </View>
+      </ReleaseField>
+      <ReleaseField label="Минимальная версия" hint="Старее неё приложение не работает" style={half}>
+        <PlatformInput value={form.minVersion} keyboardType="decimal-pad" placeholder={t('Не требуется')}
+          autoCapitalize="none" autoCorrect={false} onChangeText={(value) => set('minVersion', value)} />
+      </ReleaseField>
+      <ReleaseField label="Ссылка на стор" hint="Пусто — стандартная ссылка">
+        <PlatformInput value={form.storeUrl} placeholder={release.defaultStoreUrl} keyboardType="url"
+          autoCapitalize="none" autoCorrect={false} onChangeText={(value) => set('storeUrl', value)} />
+      </ReleaseField>
+      <ReleaseField label="Что нового" hint="Покажем в окне обновления">
+        <PlatformInput value={form.notes} maxLength={2000} multiline textAlignVertical="top" style={styles.releaseNotes}
+          placeholder={t('Например: возврат упаковки на склад, исправления в заказах')} onChangeText={(value) => set('notes', value)} />
+      </ReleaseField>
+    </View>
+    {save.error ? <Text accessibilityRole="alert" style={styles.releaseError}>{apiError(save.error)}</Text> : null}
+    <View style={styles.releaseActions}>
+      {changed ? <Button size="md" variant="secondary" title="Отменить" disabled={save.isPending} onPress={() => setForm(releaseForm(release))} /> : null}
+      <Button size="md" title="Сохранить" disabled={!changed} loading={save.isPending}
+        onPress={() => save.mutate(form, { onSuccess: () => notify('Версии сохранены', 'success') })} />
+    </View>
+  </View>;
+}
+
+function ReleaseField({ label, hint, style, children }: { label: string; hint?: string; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  return <View style={[styles.releaseField, style]}>
+    <Text style={styles.releaseLabel} translate>{label}</Text>
+    {children}
+    {hint ? <Text style={styles.releaseHint} translate>{hint}</Text> : null}
+  </View>;
+}
+
 function StatGrid({ columns, items }: { columns: number; items: { label: string; value: string; bad?: boolean }[] }) {
   return <View style={styles.statGrid}>
     {items.map((item) => <View key={item.label} style={{ width: `${100 / columns}%`, paddingRight: spacing.lg }}>
@@ -541,8 +643,10 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
   adminName: { fontSize: fontSize.sm, color: colors.textMuted },
   logout: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
+  tabsScroll: { flexGrow: 0, maxWidth: '100%' },
   tabs: { flexDirection: 'row', borderRadius: radius.sm, backgroundColor: colors.background, padding: 4 },
   tab: { borderRadius: 6, paddingHorizontal: 16, paddingVertical: 6 },
+  tabNarrow: { paddingHorizontal: 12 },
   tabActive: { backgroundColor: colors.white, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
   tabText: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textMuted },
   content: { width: '100%', maxWidth: 1024, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 20, gap: spacing.lg },
@@ -610,4 +714,20 @@ const styles = StyleSheet.create({
   footnote: { fontSize: 12, color: colors.textMuted },
   errorBox: { borderRadius: radius.md, borderWidth: 1, borderColor: 'rgba(239,68,68,0.2)', backgroundColor: 'rgba(239,68,68,0.05)', paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   errorText: { fontSize: fontSize.sm, color: colors.danger },
+  // PWA AppReleasesPage: card p-5, поля grid gap-3 sm:grid-cols-2, подпись text-xs muted, подсказка text-xs light.
+  releaseIntro: { marginTop: 4, fontSize: fontSize.sm, lineHeight: 20, color: colors.textMuted },
+  releaseHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm },
+  releaseMeta: { fontSize: 12, color: colors.textMuted },
+  releaseNote: { marginTop: spacing.sm, fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
+  releaseStrong: { fontWeight: '700', color: colors.textPrimary },
+  releaseFields: { marginTop: spacing.lg, gap: spacing.md },
+  releaseFieldsWide: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md },
+  releaseField: { width: '100%' },
+  releaseHalf: { width: '48.5%' },
+  releaseLabel: { marginBottom: 4, fontSize: 12, color: colors.textMuted },
+  releaseHint: { marginTop: 4, fontSize: 12, color: colors.textLight },
+  releaseVersionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  releaseNotes: { height: 84, paddingTop: 8, paddingBottom: 8 },
+  releaseError: { marginTop: spacing.md, fontSize: fontSize.sm, color: colors.danger },
+  releaseActions: { marginTop: spacing.lg, flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
 });

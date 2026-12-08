@@ -35,8 +35,8 @@ export interface WaiterCabinetData {
   reprintableOrderIds?: string[];
 }
 
-export type WaiterRequestKind = 'receipt' | 'preliminary' | 'refund' | 'cancellation';
-export type WaiterRequestStatus = 'pending' | 'approved' | 'rejected' | 'printed';
+export type WaiterRequestKind = 'receipt' | 'preliminary' | 'refund' | 'cancellation' | 'status';
+export type WaiterRequestStatus = 'pending' | 'approved' | 'rejected' | 'printed' | 'closed';
 export interface WaiterRequest {
   id: string;
   kind: WaiterRequestKind;
@@ -238,21 +238,6 @@ function linesToItems(lines: CartLine[]) {
 
 export type DeliveryDetails = { type: 'delivery' };
 
-export function useUpdateOrderFulfillment() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ orderId, ...payload }: ({ tableId: string } | { delivery: DeliveryDetails }) & {
-      orderId: string; expectedUpdatedAt: string; comment?: string;
-    }) => (await api.patch<Order>('/orders/' + orderId + '/fulfillment', payload)).data,
-    onSuccess: (updated) => queryClient.setQueryData<Order[]>(['orders', 'active'], (orders) =>
-      orders?.map((order) => order.id === updated.id ? updated : order)),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['orders'] });
-      void queryClient.invalidateQueries({ queryKey: ['halls'] });
-    },
-  });
-}
-
 export function useCreateOrder() {
   const qc = useQueryClient();
   return useMutation({
@@ -364,6 +349,64 @@ export function useCancelReadyItem() {
       qc.invalidateQueries({ queryKey: ['orders'] });
       qc.invalidateQueries({ queryKey: ['halls'] });
       qc.invalidateQueries({ queryKey: ['waiter', 'shift'] });
+    },
+  });
+}
+
+export type PackagingChoice = { ingredientId: string; quantity: number };
+export type ItemServicePatch = { takeaway?: boolean; packed?: boolean; packaging?: PackagingChoice[] };
+export type ItemPackaging = { options: { id: string; name: string; unit: string }[]; selected: PackagingChoice[] };
+
+/** Упаковки кафе и предзаполнение для «Упаковать» одного или нескольких блюд (прежний выбор или техкарты). */
+export function useItemsPackaging(orderId: string | undefined, itemIds: string[]) {
+  const ids = itemIds.join(',');
+  return useQuery({
+    queryKey: ['orders', orderId, 'items-packaging', ids],
+    queryFn: async () => (await api.get<ItemPackaging>(`/orders/${orderId}/items-packaging`, { params: { itemIds: ids } })).data,
+    enabled: !!orderId && !!ids,
+    staleTime: 0,
+  });
+}
+
+/** Последний закрытый заказ официанта (оплачен сегодня): упаковать, заявка на смену статуса или возврат. */
+export function useLastClosedOrder(enabled = true) {
+  return useQuery({
+    queryKey: ['orders', 'last-closed'],
+    queryFn: async () => (await api.get<Order | ''>('/orders/last-closed')).data || null,
+    enabled,
+  });
+}
+
+function storeUpdatedOrder(qc: ReturnType<typeof useQueryClient>, updated: Order) {
+  qc.setQueryData<Order[]>(['orders', 'active'], (orders) => orders?.map((order) => order.id === updated.id ? updated : order));
+  qc.setQueryData<Order | null>(['orders', 'last-closed'], (order) => order?.id === updated.id ? updated : order);
+}
+
+/** «С собой / В заведении» и «Упаковать» для одного или нескольких блюд. Не требует права на отмену блюд. */
+export function useUpdateItemsService() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ orderId, ...patch }: { orderId: string; itemIds: string[] } & ItemServicePatch) =>
+      (await api.patch<Order>(`/orders/${orderId}/items-service`, patch)).data,
+    retry: networkRetry,
+    onSuccess: (updated) => storeUpdatedOrder(qc, updated),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['orders'] });
+    },
+  });
+}
+
+/** После оплаты смена «с собой / в заведении» — заявкой администратору. */
+export function useRequestItemStatus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ orderId, itemIds, takeaway }: { orderId: string; itemIds: string[]; takeaway: boolean }) => {
+      await api.post(`/orders/${orderId}/item-status-requests`, { itemIds, takeaway });
+    },
+    retry: networkRetry,
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['item-cancellations'] });
+      qc.invalidateQueries({ queryKey: ['waiter'] });
     },
   });
 }

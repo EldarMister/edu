@@ -185,13 +185,17 @@ export function useRealtimeSync() {
 
     const onItemCancellation = (event: ItemCancellationEvent) => {
       void invalidateItemCancellation(qc, event.status);
+      // Закрытые без решения (оплата, возврат) — только обновить списки.
+      if (event.status === 'closed') return;
       const { user, workspace } = useAuth.getState();
       if (!user || !workspace || workspace === 'production') return;
       if ((workspace === 'admin') !== (event.status === 'pending')) return;
       const permissions = workspacePermissions(user, workspace);
       if (workspace === 'admin' && (!permissions.sections.orders || permissions.readOnlySections?.includes('orders'))) return;
-      const message = event.status === 'pending' ? 'Новая заявка на отмену блюда'
-        : event.status === 'approved' ? 'Блюдо отменено' : 'Заявка на отмену блюда отклонена';
+      const status = event.kind === 'status';
+      const message = event.status === 'pending' ? (status ? 'Новая заявка на смену статуса' : 'Новая заявка на отмену блюда')
+        : event.status === 'approved' ? (status ? 'Смена статуса подтверждена' : 'Блюдо отменено')
+          : (status ? 'Заявка на смену статуса отклонена' : 'Заявка на отмену блюда отклонена');
       if (workspace === 'terminal') orderChanged(event.orderId);
       push({ message: message + ' · ' + displayOrderNumber(event.orderNumber), orderId: event.orderId,
         type: 'info', at: new Date().toISOString() });

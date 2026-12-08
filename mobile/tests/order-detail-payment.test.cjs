@@ -78,7 +78,7 @@ function screenHarness(options = {}) {
   const api = Object.fromEntries([
     'usePickedUp', 'useServed', 'useToPayment', 'useResolvePartialRejection',
     'useRemoveRejectedItem', 'useCancelReadyItem', 'useCancelOrder', 'useClaimQrOrder',
-    'useCreateReceiptPrintRequest', 'useCallAdministrator',
+    'useCreateReceiptPrintRequest', 'useCallAdministrator', 'useUpdateItemsService', 'useRequestItemStatus',
   ].map(name => [name, mutation]));
   const cart = { selectTable() {}, clear() {}, startEditing() {}, begin() {}, setTarget() {}, push() {}, ...options.cart };
   const store = selector => selector(cart);
@@ -148,7 +148,10 @@ function screenHarness(options = {}) {
     './SplitBillMenu': { SplitBillMenu: 'SplitBillMenu' },
     './InsufficientPermissionsSheet': { InsufficientPermissionsSheet: 'InsufficientPermissionsSheet' },
     '@/lib/i18n': { useT: () => value => value },
-    './OrderFulfillmentFields': { EditOrderFulfillment: 'EditOrderFulfillment' },
+    '@/features/refunds/RefundDialogs': { OrderRefundForm: 'OrderRefundForm' },
+    './RadialMenu': { RadialMenu: 'RadialMenu' },
+    './PackagingSheet': { PackagingSheet: 'PackagingSheet' },
+    './ItemActionsSheet': { ItemActionsSheet: 'ItemActionsSheet' },
     './orderRules': {
       isOffsite: source => source === 'delivery' || source === 'pickup',
       canRequestPreliminaryBill: () => false, orderLocation: () => 'Стол 2',

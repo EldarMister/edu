@@ -180,6 +180,11 @@ export function CartSheet({
             const key = cartLineKey(l);
             const isSet = !!l.set;
             const open = !!expanded[key];
+            const configurable = l.dish.hasModifiers || l.dish.allowIngredientExclusions || !!l.modifierSelections?.length || !!l.excludedIngredientIds?.length;
+            const configurationLocked = submitting || l.editAllowed === false || l.cancelAllowed === false;
+            const openModifiers = () => setModifierTarget({ line: l, tableId, activeOrderId, editingOrderId });
+            // PWA be112f5: в узкой колонке название переносится на 2 строки, а не исчезает.
+            const name = <Text style={styles.lineName} numberOfLines={2}>{cartLineName(l)}</Text>;
             return (
             <View
               key={key}
@@ -187,19 +192,22 @@ export function CartSheet({
             >
               <View style={styles.lineMain}>
               <View style={{ flex: 1, minWidth: 120 }}>
-                <FastPressable disabled={!isSet} onPress={() => setExpanded((current) => ({ ...current, [key]: !open }))}>
-                  {/* PWA be112f5: в узкой колонке название переносится на 2 строки, а не исчезает. */}
-                  <Text style={styles.lineName} numberOfLines={2}>{cartLineName(l)}</Text>
-                </FastPressable>
-                {l.set ? (
-                  <Text style={styles.lineSub} translate>
-                    {setChanged(l) ? 'Состав изменён' : `${l.set.components.length} блюд`}
-                    <Text style={styles.setToggle}>{open ? ' ▴' : ' ▾'}</Text>
-                  </Text>
-                ) : null}
-                {l.dish.hasModifiers || l.dish.allowIngredientExclusions || !!l.modifierSelections?.length || !!l.excludedIngredientIds?.length ? (
-                  <FastPressable accessibilityRole="button" disabled={submitting || l.editAllowed === false || l.cancelAllowed === false}
-                    onPress={() => setModifierTarget({ line: l, tableId, activeOrderId, editingOrderId })} style={styles.configure}>
+                {/* PWA CartItems: the name of a set opens its composition, of a configurable dish its modifier picker. */}
+                {isSet || configurable ? (
+                  <FastPressable accessibilityRole="button" disabled={!isSet && configurationLocked}
+                    accessibilityState={isSet ? { expanded: open } : { disabled: configurationLocked }}
+                    onPress={() => isSet ? setExpanded((current) => ({ ...current, [key]: !open })) : openModifiers()}>
+                    {name}
+                    {l.set ? (
+                      <Text style={styles.lineSub}>
+                        {setChanged(l) ? t('Состав изменён') : `${l.set.components.length} ${t('блюд')}`}
+                        <Text style={styles.setToggle}>{open ? ' ▴' : ' ▾'}</Text>
+                      </Text>
+                    ) : null}
+                  </FastPressable>
+                ) : name}
+                {isSet && configurable ? (
+                  <FastPressable accessibilityRole="button" disabled={configurationLocked} onPress={openModifiers} style={styles.configure}>
                     <Text style={styles.configureText} translate>Добавки и состав</Text>
                   </FastPressable>
                 ) : null}
@@ -242,10 +250,10 @@ export function CartSheet({
       </SheetScrollView>
       {visible && focused && modifierTarget && modifierTarget.tableId === tableId && modifierTarget.activeOrderId === activeOrderId &&
         modifierTarget.editingOrderId === editingOrderId ? (
-        <ModifierPickerSheet line={modifierTarget.line} editing onClose={() => setModifierTarget(null)} onConfirm={(modifiers) => {
+        <ModifierPickerSheet line={modifierTarget.line} editing onClose={() => setModifierTarget(null)} onConfirm={(modifiers, variant) => {
           const current = useCart.getState();
           if (current.tableId === modifierTarget.tableId && current.activeOrderId === modifierTarget.activeOrderId &&
-            current.editingOrderId === modifierTarget.editingOrderId) setLineModifiers(cartLineKey(modifierTarget.line), modifiers);
+            current.editingOrderId === modifierTarget.editingOrderId) setLineModifiers(cartLineKey(modifierTarget.line), modifiers, variant);
           setModifierTarget(null);
         }} />
       ) : null}

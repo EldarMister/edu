@@ -117,7 +117,8 @@ interface CartState {
   addLine: (line: CartLine) => void;
   setQuantity: (index: number, quantity: number) => void;
   setComment: (index: number, comment: string) => void;
-  setLineModifiers: (key: string, modifiers: CartModifiers) => void;
+  /** Новая позиция (без orderItemId) берёт и размер, выбранный в окне модификаторов. */
+  setLineModifiers: (key: string, modifiers: CartModifiers, variant?: DishVariant) => void;
   setTakeaway: (index: number, takeaway: boolean) => void;
   setAllTakeaway: (takeaway: boolean) => void;
   remove: (index: number) => void;
@@ -332,14 +333,15 @@ export const useCart = create<CartState>((set, get) => ({
       lines[index] = { ...lines[index], comment };
       return { lines, ...syncActiveCart(s.tableId, s.carts, lines, s.comment, s) };
     }),
-  setLineModifiers: (key, modifiers) =>
+  setLineModifiers: (key, modifiers, variant) =>
     set((s) => {
       if (s.tableId && s.pendingTables[s.tableId]) return s;
       const index = s.lines.findIndex((line) => cartLineKey(line) === key);
       const current = s.lines[index];
       if (!current || current.editAllowed === false || current.cancelAllowed === false) return s;
       const lines = [...s.lines];
-      lines[index] = { ...current, ...modifiers, lineId: current.lineId ?? makeIdempotencyKey() };
+      lines[index] = { ...current, ...modifiers, variant: !current.orderItemId && variant ? variant : current.variant,
+        lineId: current.lineId ?? makeIdempotencyKey() };
       return { lines, ...syncActiveCart(s.tableId, s.carts, lines, s.comment, s) };
     }),
   setTakeaway: (index, takeaway) =>

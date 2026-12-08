@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api, networkRetry } from '@/lib/api';
 
-export type ItemCancellationStatus = 'pending' | 'approved' | 'rejected';
-export type ItemCancellationEvent = { orderId: string; orderNumber: string; status: ItemCancellationStatus };
+export type ItemCancellationStatus = 'pending' | 'approved' | 'rejected' | 'closed';
+export type ItemCancellationEvent = { orderId: string; orderNumber: string; status: ItemCancellationStatus; kind?: 'cancel' | 'status' };
 export type ItemCancellationRequest = {
   id: string;
   orderId: string;
@@ -10,6 +10,8 @@ export type ItemCancellationRequest = {
   itemName: string;
   quantity: number;
   reason: string;
+  /** cancel — отмена блюда; status — смена «с собой / в заведении» после оплаты. */
+  kind?: 'cancel' | 'status';
   requestedByName: string;
   createdAt: string;
   order: { orderNumber: string };
@@ -30,7 +32,7 @@ export function usePendingItemCancellations(orderId: string | undefined) {
   return useQuery({
     queryKey: [...itemCancellationKey, 'pending', orderId],
     queryFn: async ({ signal }) =>
-      (await api.get<{ itemId: string }[]>(orderPath(orderId!) + '/item-cancellation-requests', { signal })).data,
+      (await api.get<{ itemId: string; kind?: 'cancel' | 'status' }[]>(orderPath(orderId!) + '/item-cancellation-requests', { signal })).data,
     enabled: !!orderId,
     retry: false,
   });
@@ -48,7 +50,7 @@ export function useRequestItemCancellation() {
 }
 
 export function invalidateItemCancellation(cache: QueryClient, status: ItemCancellationStatus) {
-  const keys: (readonly string[])[] = [itemCancellationKey];
+  const keys: (readonly string[])[] = [itemCancellationKey, ['waiter', 'requests']];
   if (status === 'approved') keys.push(['orders'], ['admin', 'orders'], ['admin', 'warehouse'], ['kitchen'], ['halls']);
   return Promise.all(keys.map((queryKey) => cache.invalidateQueries({ queryKey })));
 }

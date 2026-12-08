@@ -3,7 +3,7 @@ import { ModifierSummary } from '@/components/ModifierSummary';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ActivityIndicator, ScrollView, View, SafeAreaView } from '@/components/themed';
 import React, { useState } from 'react';
-import { Linking, StyleSheet, useWindowDimensions } from 'react-native';
+import { Linking, StyleSheet, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -32,7 +32,10 @@ import {
   useResolvePartialRejection,
   useCreateReceiptPrintRequest,
   useDishes,
+  useRequestItemStatus,
+  useUpdateItemsService,
   fetchReceipt,
+  type ItemServicePatch,
 } from '@/services/api/waiter';
 import { orderCartDestination, useCart } from '@/store/cart';
 import { useReceiptPrint } from '@/store/receiptPrint';
@@ -43,6 +46,7 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { isAxiosError } from 'axios';
 import { TerminalOrderRefunds } from '@/features/refunds/OrderRefunds';
+import { OrderRefundForm } from '@/features/refunds/RefundDialogs';
 import { usePendingItemCancellations, useRequestItemCancellation } from '@/features/requests/itemCancellations';
 import { useAuth } from '@/store/auth';
 import { displayOrderNumber, money } from '@/utils/format';
@@ -55,7 +59,9 @@ import { canSplitAmount, type AmountSplitMode, type SplitMode } from './splitBil
 import { SplitBillMenu } from './SplitBillMenu';
 import { InsufficientPermissionsSheet } from './InsufficientPermissionsSheet';
 import type { OrdersStackParamList } from '@/navigation/types';
-import { EditOrderFulfillment } from './OrderFulfillmentFields';
+import { RadialMenu, type RadialAction } from './RadialMenu';
+import { PackagingSheet } from './PackagingSheet';
+import { ItemActionsSheet, type ItemsAction } from './ItemActionsSheet';
 import { canRequestPreliminaryBill, isOffsite, orderLocation } from './orderRules';
 import type { Order, OrderItem, OrderItemStatus, OrderSetComponent } from '@/types';
 import { useTerminalCheckoutOpen } from '@/store/terminal';
@@ -63,7 +69,9 @@ import { useTerminalCheckoutOpen } from '@/store/terminal';
 type R = RouteProp<OrdersStackParamList, 'OrderDetail'>;
 const ITEM_CANCEL_REASONS = ['Клиент передумал', 'Ошибка официанта', 'Другое'] as const;
 const DEFAULT_ITEM_CANCEL_REASON = ITEM_CANCEL_REASONS[0];
-type AdministratorTarget = { item?: OrderItem };
+type AdministratorTarget = { items?: OrderItem[] };
+// Радиальное меню стоит поверх нижней части списка: снизу оставляем место, чтобы выбранное блюдо не пряталось под кнопками.
+const MENU_ROOM = 152;
 
 /** Порт PWA OrderPanel: подробный заказ терминала. */
 type InlineOrder = { orderId: string; onClose: () => void };
@@ -100,7 +108,10 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const print = useCreateReceiptPrintRequest();
   const administratorCall = useCallAdministrator();
   const requestCancellation = useRequestItemCancellation();
-  const pendingCancellations = usePendingItemCancellations(order && !['paid', 'cancelled', 'rejected'].includes(order.status)
+  const updateItemsService = useUpdateItemsService();
+  const requestItemStatus = useRequestItemStatus();
+  // Оплаченный заказ официант видит только последний закрытый: упаковка, заявки на статус и возврат.
+  const pendingCancellations = usePendingItemCancellations(order && !['cancelled', 'rejected'].includes(order.status)
     && !(order.source === 'qr' && !order.waiter) ? order.id : undefined);
   const selectTable = useCart((s) => s.selectTable);
   const startEditing = useCart((s) => s.startEditing);
@@ -111,7 +122,16 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const [paymentSplitMode, setPaymentSplitMode] = useState<AmountSplitMode>();
   const [splitOrder, setSplitOrder] = useState<Order | null>(null);
   useTerminalCheckoutOpen((payOpen && canAcceptPayment) || !!splitOrder);
-  const [billItem, setBillItem] = useState<OrderItem | null>(null);
+  const [cancelIds, setCancelIds] = useState<string[]>([]);
+  const [menuItemId, setMenuItemId] = useState<string | null>(null);
+  const [statusIds, setStatusIds] = useState<string[]>([]);
+  const [packIds, setPackIds] = useState<string[]>([]);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  // Заявка на возврат: id блюда, '' — весь остаток заказа, null — закрыта.
+  const [refundItemId, setRefundItemId] = useState<string | null>(null);
+  const listRef = React.useRef<ScrollViewInstance>(null);
+  const itemLayouts = React.useRef<Record<string, { y: number; height: number }>>({});
+  const listViewport = React.useRef({ height: 0, offset: 0 });
   const [cancelReason, setCancelReason] = useState<string>(DEFAULT_ITEM_CANCEL_REASON);
   const [cancelOther, setCancelOther] = useState('');
   const [actionCooldown, setActionCooldown] = useState(0);
@@ -138,10 +158,33 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
 
   React.useEffect(() => {
     setActionCooldown(0);
-    setBillItem(null);
+    setCancelIds([]);
+    setMenuItemId(null);
+    setStatusIds([]);
+    setPackIds([]);
+    setActionsOpen(false);
+    setRefundItemId(null);
     setSplitOrder(null);
     setAdministratorTarget(null);
   }, [order?.id]);
+
+  React.useEffect(() => {
+    if (administratorTarget) { setCancelIds([]); setMenuItemId(null); }
+  }, [administratorTarget]);
+
+  // Выбранное блюдо не должно прятаться под кнопками меню (PWA scrollIntoView block: 'nearest').
+  React.useEffect(() => {
+    if (!menuItemId) return undefined;
+    const id = requestAnimationFrame(() => {
+      const layout = itemLayouts.current[menuItemId];
+      const { height, offset } = listViewport.current;
+      if (!layout || !height) return;
+      const visibleBottom = offset + height - MENU_ROOM;
+      if (layout.y + layout.height > visibleBottom) listRef.current?.scrollTo({ y: layout.y + layout.height - height + MENU_ROOM, animated: true });
+      else if (layout.y < offset) listRef.current?.scrollTo({ y: layout.y, animated: true });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [menuItemId]);
 
   function openSplitItems(target: Order) {
     if (!canAcceptPayment || !canSplitOrder(target)) return;
@@ -215,20 +258,39 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   }
 
   const unclaimedQr = order.source === 'qr' && !order.waiter;
-  const family = orderCheckFamily(order, orders.data ?? []);
+  // Оплаченный (последний закрытый) заказ открывается отдельно, без чеков стола.
+  const family = order.status === 'paid' ? [] : orderCheckFamily(order, orders.data ?? []);
   const busy = pickedUp.isPending || served.isPending || toPayment.isPending || resolve.isPending || claimQr.isPending
-    || removeRejected.isPending || cancelReadyItem.isPending || cancelOrder.isPending;
+    || removeRejected.isPending || cancelReadyItem.isPending || cancelOrder.isPending
+    || updateItemsService.isPending || requestItemStatus.isPending;
   const cooldownActive = actionCooldown > 0;
   const stationItems = order.items.filter((item) => item.prepStation !== 'none');
   const hasReadyStationItem = stationItems.some((item) => item.status === 'ready');
   const activeItems = order.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled');
   const allActiveItemsServed = activeItems.length > 0 && activeItems.every((item) => item.status === 'served');
   const billCorrection = !['paid', 'cancelled', 'rejected'].includes(order.status);
-  const currentBillItem = order.items.find((item) => item.id === billItem?.id);
+  const closed = order.status === 'paid';
+  const offsite = isOffsite(order.source);
   const canCancelItem = (item: OrderItem) => canOwnerOperation('cancelItems')
     && (owner || waiterItemPermission(order, item, 'cancel', policies).allowed);
+  // Меню блюда открывается без проверки права на отмену: запрет касается только «Отменить».
+  const itemActionable = (item: OrderItem) => (billCorrection || closed) && !unclaimedQr
+    && item.status !== 'rejected' && item.status !== 'cancelled';
+  const actionableItems = order.items.filter(itemActionable);
+  const pendingRequest = (itemId: string) => {
+    const request = pendingCancellations.data?.find((row) => row.itemId === itemId);
+    return request ? request.kind === 'status' ? 'status' as const : 'cancel' as const : undefined;
+  };
+  const cancellationPending = (itemId: string) => pendingRequest(itemId) === 'cancel';
+  const menuItem = order.items.find((item) => item.id === menuItemId);
+  const menuOpen = !!menuItem && itemActionable(menuItem) && !administratorTarget;
+  const pick = (ids: string[]) => actionableItems.filter((item) => ids.includes(item.id));
+  const cancelItems = closed ? [] : pick(cancelIds);
+  const statusItems = pick(statusIds);
+  const packItems = pick(packIds);
   const canPrintPreliminary = (canPrint || canRequestPrint) && canRequestPreliminaryBill(order) && !unclaimedQr;
   const showEdit = waiterOrderPermission(order, 'edit', policies).allowed && !unclaimedQr;
+  const showActions = !unclaimedQr && (showEdit || actionableItems.length > 0);
   const splitModes: SplitMode[] = [];
   if (canAcceptPayment) {
     if (canSplitOrder(order)) splitModes.push('items');
@@ -256,32 +318,85 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
       .catch(onError);
   };
 
-  const openAdministratorPrompt = (item?: OrderItem) => {
-    setBillItem(null);
+  const openAdministratorPrompt = (items?: OrderItem[]) => {
+    setCancelIds([]);
     requestCancellation.reset();
-    setAdministratorTarget({ item });
+    setAdministratorTarget({ items: items?.length ? items : undefined });
   };
 
+  const itemsLabel = (items: OrderItem[]) => items.length === 1 ? orderItemName(items[0]) : `${t('Блюд')}: ${items.length}`;
+
   const reason = cancelReason === 'Другое' ? cancelOther.trim() || 'Другое' : cancelReason;
-  const confirmCancelReadyItem = () => {
-    if (!currentBillItem) return;
-    if (!canCancelItem(currentBillItem)) {
-      openAdministratorPrompt(currentBillItem);
+  // PWA cancelItemsFromOrder: блюда отменяются по одному; без права — оставшиеся уходят заявкой администратору.
+  const cancelItemsFromOrder = async (items: OrderItem[]) => {
+    const done: OrderItem[] = [];
+    for (const item of items) {
+      try {
+        await cancelReadyItem.mutateAsync({ orderId: order.id, itemId: item.id, reason });
+        done.push(item);
+      } catch (error) {
+        if (isAxiosError(error) && error.response?.status === 403) openAdministratorPrompt(items.slice(done.length));
+        else onError(error);
+        break;
+      }
+    }
+    if (!done.length) return;
+    const message = done.length === 1 ? `${orderItemName(done[0])} ${t('отменено')}` : `${t('Отменено блюд')}: ${done.length}`;
+    push({ message, type: 'danger', at: new Date().toISOString() });
+  };
+
+  const confirmCancelItems = () => {
+    if (!cancelItems.length) return;
+    const items = cancelItems;
+    setCancelIds([]);
+    if (items.every(canCancelItem)) void cancelItemsFromOrder(items);
+    else openAdministratorPrompt(items);
+  };
+
+  const updateItemsServiceFromOrder = async (items: OrderItem[], patch: ItemServicePatch) => {
+    try {
+      await updateItemsService.mutateAsync({ orderId: order.id, itemIds: items.map((item) => item.id), ...patch });
+      const message = patch.packed !== undefined
+        ? `${itemsLabel(items)}: ${t(patch.packed ? 'упаковано' : 'упаковка снята')}`
+        : `${itemsLabel(items)}: ${t(patch.takeaway ? 'с собой' : 'в заведении')}`;
+      push({ message, type: 'success', at: new Date().toISOString() });
+    } catch (error) {
+      onError(error);
+    }
+  };
+
+  const requestItemStatusFromOrder = async (items: OrderItem[], takeaway: boolean) => {
+    try {
+      await requestItemStatus.mutateAsync({ orderId: order.id, itemIds: items.map((item) => item.id), takeaway });
+      push({ message: `${itemsLabel(items)}: ${t('заявка на смену статуса отправлена')}`, type: 'success', at: new Date().toISOString() });
+    } catch (error) {
+      onError(error);
+    }
+  };
+
+  function runItemsAction(action: ItemsAction | RadialAction, items: OrderItem[]) {
+    if (!items.length) return;
+    if (action === 'status') { setStatusIds(items.map((item) => item.id)); return; }
+    // Упакованное блюдо повторно не упаковывается.
+    if (action === 'pack') { setPackIds(items.filter((item) => !item.packed).map((item) => item.id)); return; }
+    if (action === 'refund') {
+      setRefundItemId(items.length === actionableItems.length && items.length > 1 ? '' : items[0].id);
       return;
     }
-    const item = currentBillItem;
-    setBillItem(null);
-    cancelReadyItem.mutate(
-      { orderId: order.id, itemId: item.id, reason },
-      {
-        onSuccess: () => push({ message: `${orderItemName(item)} отменено`, type: 'danger', at: new Date().toISOString() }),
-        onError: (error) => {
-          if (isAxiosError(error) && error.response?.status === 403) openAdministratorPrompt(item);
-          else onError(error);
-        },
-      },
-    );
-  };
+    if (closed || items.some((item) => cancellationPending(item.id))) return;
+    if (items.some((item) => !canCancelItem(item))) { openAdministratorPrompt(items); return; }
+    setCancelIds(items.map((item) => item.id));
+    setCancelReason(DEFAULT_ITEM_CANCEL_REASON);
+    setCancelOther('');
+  }
+
+  function runMenuAction(action: RadialAction) {
+    if (!menuItem) return;
+    if (action === 'cancel' && (closed || cancellationPending(menuItem.id))) return;
+    if (action === 'pack' && menuItem.packed) return;
+    setMenuItemId(null);
+    runItemsAction(action, [menuItem]);
+  }
 
   const callAdministrator = () => administratorCall.mutate(order.id, {
     onSuccess: () => {
@@ -291,23 +406,24 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     onError,
   });
 
-  const requestItemCancellation = (itemReason: string) => {
-    const item = administratorTarget?.item;
-    if (!item || requestCancellation.isPending) return;
-    requestCancellation.mutate({ orderId: order.id, itemId: item.id, reason: itemReason }, {
-      onSuccess: () => {
-        setAdministratorTarget(null);
-        push({ message: 'Заявка на отмену отправлена', type: 'success', at: new Date().toISOString() });
-      },
-    });
+  const requestItemCancellation = async (itemReason: string) => {
+    const items = administratorTarget?.items;
+    if (!items || requestCancellation.isPending) return;
+    try {
+      for (const item of items) await requestCancellation.mutateAsync({ orderId: order.id, itemId: item.id, reason: itemReason });
+      setAdministratorTarget(null);
+      push({ message: 'Заявка на отмену отправлена', type: 'success', at: new Date().toISOString() });
+    } catch {
+      // Ошибка видна в окне (requestError).
+    }
   };
 
   const administratorSheet = (
     <InsufficientPermissionsSheet
       visible={!!administratorTarget}
       pending={administratorCall.isPending || requestCancellation.isPending}
-      itemName={administratorTarget?.item ? orderItemName(administratorTarget.item) : undefined}
-      onRequestCancellation={administratorTarget?.item ? requestItemCancellation : undefined}
+      itemName={administratorTarget?.items ? administratorTarget.items.map(orderItemName).join(', ') : undefined}
+      onRequestCancellation={administratorTarget?.items ? (value) => void requestItemCancellation(value) : undefined}
       requestError={requestCancellation.error ? apiError(requestCancellation.error) : undefined}
       onClose={() => setAdministratorTarget(null)}
       onCall={callAdministrator}
@@ -499,10 +615,21 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
     }
   };
 
-  const fulfillmentEditor = canAction('createDeliveryOrders') && order.updatedAt && order.source !== 'qr' && order.source !== 'pickup' && !order.externalOrderId
-    && !order.splitFromOrderId && family.length <= 1 && ['sent_to_kitchen', 'ready'].includes(order.status)
-    && order.items.every((item) => ['new', 'cancelled', 'rejected'].includes(item.status) || item.prepStation === 'none')
-    && waiterOrderPermission(order, 'edit', policies).allowed;
+  /** Открыть редактирование заказа (переиспользует логику корзины/сетов). */
+  const startEditOrder = () => {
+    const lines = orderToCartLines(order, dishes.data ?? [], policies);
+    if (lines.length === 0) {
+      push({ message: 'В заказе есть удалённое из меню блюдо. Используйте отмену отдельной позиции или обратитесь к администратору.', type: 'error', at: new Date().toISOString() });
+      return;
+    }
+    startEditing(
+      orderCartDestination(order),
+      { id: order.id, orderNumber: order.orderNumber, comment: order.comment },
+      lines,
+    );
+    push({ message: `${t('Редактирование')} ${displayOrderNumber(order.orderNumber)}`, type: 'info', at: new Date().toISOString() });
+    navigateToMenu();
+  };
 
   return (
     <SafeAreaView style={[styles.safe, wideDetail && styles.safeWide]} edges={[]}>
@@ -515,33 +642,20 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
               {orderLocation(order, t)}
             </Text>
           </Text>
-          {!showEdit ? <View style={styles.inlineBadges}>
+          {!showActions ? <View style={styles.inlineBadges}>
             <OrderStatusBadges order={order} size="sm" />
           </View> : null}
-          {unclaimedQr || showEdit ? <View style={styles.titleActions}>
+          {unclaimedQr || showActions ? <View style={styles.titleActions}>
             {unclaimedQr ? (
               <View style={styles.qrBadge}>
                 <Text style={styles.qrBadgeText}>QR</Text>
               </View>
             ) : null}
-            {showEdit ? (
+            {showActions ? (
               <FastPressable
                 accessibilityRole="button"
-                accessibilityHint={waiterOrderPermission(order, 'edit', policies).reason || undefined}
-                onPress={() => {
-                  const lines = orderToCartLines(order, dishes.data ?? [], policies);
-                  if (lines.length === 0) {
-                    push({ message: 'В заказе есть удалённое из меню блюдо. Используйте отмену отдельной позиции или обратитесь к администратору.', type: 'error', at: new Date().toISOString() });
-                    return;
-                  }
-                  startEditing(
-                    orderCartDestination(order),
-                    { id: order.id, orderNumber: order.orderNumber, comment: order.comment },
-                    lines,
-                  );
-                  push({ message: `${t('Редактирование')} ${displayOrderNumber(order.orderNumber)}`, type: 'info', at: new Date().toISOString() });
-                  navigateToMenu();
-                }}
+                accessibilityHint={t('Отметьте блюда и выберите действие.')}
+                onPress={() => setActionsOpen(true)}
                 style={styles.editOrderBtn}
               >
                 <PwaIcon name="pencil" size={16} color={colors.textSecondary} strokeWidth={2} />
@@ -550,7 +664,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
             ) : null}
           </View> : null}
         </View>
-        {showEdit ? <View style={styles.statusRow}>
+        {showActions ? <View style={styles.statusRow}>
           <OrderStatusBadges order={order} size="sm" align="start" />
         </View> : null}
         {family.length > 1 ? <Select title="Чеки стола" value={order.id} disabled={busy} style={styles.checkSelect}
@@ -561,7 +675,12 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           }} /> : null}
       </View>
 
-      <SheetScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
+      {/* Позиции — компактный список; радиальное меню блюда лежит поверх, вне прокрутки. */}
+      <View style={styles.listArea}>
+      <SheetScrollView ref={listRef} contentContainerStyle={[styles.list, menuOpen && styles.listMenuRoom]} showsVerticalScrollIndicator={false}
+        scrollEventThrottle={32}
+        onLayout={(event) => { listViewport.current.height = event.nativeEvent.layout.height; }}
+        onScroll={(event) => { listViewport.current.offset = event.nativeEvent.contentOffset.y; }}>
         {isOffsite(order.source) ? (
           <View style={styles.deliveryBox}>
             <Text style={styles.deliveryAddress}>{order.deliveryAddress || order.pickupTime}</Text>
@@ -572,36 +691,37 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
             </View> : null}
           </View>
         ) : null}
-        {fulfillmentEditor ? <EditOrderFulfillment order={order} /> : null}
         {order.comment ? <Text style={styles.orderComment}>{order.comment}</Text> : null}
         {order.items.map((it) => {
-          const cancellationRequested = pendingCancellations.data?.some(({ itemId }) => itemId === it.id) ?? false;
+          const selected = menuOpen && menuItemId === it.id;
           return (
             <ItemCard
               key={it.id}
               item={it}
-              clickable={billCorrection && !unclaimedQr && !['rejected', 'cancelled'].includes(it.status) && !cancellationRequested}
-              cancellationRequested={cancellationRequested}
+              clickable={itemActionable(it)}
+              requested={pendingRequest(it.id)}
+              offsite={offsite}
+              selected={selected}
               disabled={busy}
-              onPress={() => {
-                if (!canCancelItem(it)) {
-                  openAdministratorPrompt(it);
-                  return;
-                }
-                setBillItem(it);
-                setCancelReason(DEFAULT_ITEM_CANCEL_REASON);
-                setCancelOther('');
-              }}
+              onLayout={(layout) => { itemLayouts.current[it.id] = layout; }}
+              onPress={() => setMenuItemId(selected ? null : it.id)}
             />
           );
         })}
         <TerminalOrderRefunds order={order} />
       </SheetScrollView>
+      <RadialMenu open={menuOpen} overhang={40} onClose={() => setMenuItemId(null)} onAction={runMenuAction}
+        disabled={{ cancel: closed || (!!menuItem && cancellationPending(menuItem.id)), pack: !!menuItem?.packed }} />
+      </View>
 
       <View style={styles.footer}>
         {Number(order.deliveryFee) > 0 && <View style={styles.totalRow}>
           <Text style={styles.feeLabel} translate>Доставка</Text><Text style={styles.feeLabel}>{money(order.deliveryFee ?? 0)}</Text>
         </View>}
+        {order.packagingCharges?.map((line) => <View key={line.name} style={styles.totalRow}>
+          <Text style={[styles.feeLabel, styles.feeName]} numberOfLines={1}>{t('Упаковка')}: {line.name} × {Number(line.quantity)}</Text>
+          <Text style={styles.feeLabel}>{money(line.amount)}</Text>
+        </View>)}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel} translate>Итого</Text>
           <NumberTicker value={Number(order.finalAmount)} style={styles.totalValue} digitHeight={26} />
@@ -625,6 +745,12 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
           }} />}
 
         <View style={styles.footerActions}>
+          {closed && !unclaimedQr ? (
+            <View style={styles.closedInfoBox}>
+              <PwaIcon name="info" size={16} color={colors.textSecondary} strokeWidth={2} />
+              <Text style={styles.closedInfoText} translate>Заказ оплачен. Через «Изменить» можно упаковать блюда, отправить заявку на смену статуса или возврат.</Text>
+            </View>
+          ) : null}
           {unclaimedQr ? (
             <View style={styles.qrInfoBox}>
               <Text style={styles.qrInfoText} translate>Этот QR-заказ видят все официанты. Нажмите «Взять заказ», чтобы закрепить его за собой.</Text>
@@ -655,19 +781,38 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
         }} />}
 
       <CancelReadyItemSheet
-        item={billItem && !administratorTarget ? billItem : null}
+        items={administratorTarget ? [] : cancelItems}
+        canChooseReason={cancelItems.length > 0 && cancelItems.every(canCancelItem)}
         reason={cancelReason}
         other={cancelOther}
         submitting={cancelReadyItem.isPending}
         onReasonChange={setCancelReason}
         onOtherChange={setCancelOther}
         onClose={() => {
-          setBillItem(null);
+          setCancelIds([]);
           setCancelReason(DEFAULT_ITEM_CANCEL_REASON);
           setCancelOther('');
         }}
-        onConfirm={confirmCancelReadyItem}
+        onConfirm={confirmCancelItems}
       />
+      <PackagingSheet orderId={order.id} items={packItems} submitting={updateItemsService.isPending}
+        onClose={() => setPackIds([])}
+        onSubmit={(items, patch) => { setPackIds([]); void updateItemsServiceFromOrder(items, patch); }} />
+      <ItemStatusSheet items={statusItems} closed={closed} offsite={offsite}
+        submitting={updateItemsService.isPending || requestItemStatus.isPending}
+        onClose={() => setStatusIds([])}
+        onChoose={(changed, takeaway) => {
+          setStatusIds([]);
+          if (!changed.length) return;
+          if (closed) void requestItemStatusFromOrder(changed, takeaway);
+          else void updateItemsServiceFromOrder(changed, { takeaway });
+        }} />
+      <ItemActionsSheet open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest}
+        onEditComposition={showEdit && !closed ? startEditOrder : undefined}
+        onClose={() => setActionsOpen(false)}
+        onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
+      {refundItemId !== null && closed ? <OrderRefundForm order={order} mode="request" initialItemId={refundItemId || undefined}
+        onClose={() => setRefundItemId(null)} /> : null}
       {administratorSheet}
     </SafeAreaView>
   );
@@ -707,14 +852,20 @@ function itemStatusText(status: OrderItemStatus) {
 function ItemCard({
   item,
   clickable,
-  cancellationRequested,
+  requested,
+  offsite,
+  selected,
   disabled,
+  onLayout,
   onPress,
 }: {
   item: OrderItem;
   clickable: boolean;
-  cancellationRequested: boolean;
+  requested: 'cancel' | 'status' | undefined;
+  offsite: boolean;
+  selected: boolean;
   disabled: boolean;
+  onLayout: (layout: { y: number; height: number }) => void;
   onPress: () => void;
 }) {
   const name = orderItemName(item);
@@ -726,11 +877,13 @@ function ItemCard({
   const hasExtra = setParts.length > 0 || comment || (rejected && item.rejectReason) ||
     !!item.modifierSelections?.length || !!item.excludedIngredientNames?.length;
   return (
-    <FastPressable disabled={!clickable || disabled} onPress={onPress} style={[styles.itemCard, rejected && styles.itemCardRejected]}>
+    <FastPressable disabled={!clickable || disabled} onPress={onPress}
+      accessibilityState={{ expanded: selected, disabled: !clickable || disabled }}
+      onLayout={(event) => onLayout({ y: event.nativeEvent.layout.y, height: event.nativeEvent.layout.height })}
+      style={[styles.itemCard, rejected && styles.itemCardRejected, !rejected && selected && styles.itemCardSelected]}>
       <View style={styles.itemMainRow}>
         <Text style={[styles.itemName, rejected && styles.itemRejectedName]} numberOfLines={1}>
           {name}
-          {item.takeaway ? '  · с собой' : ''}
         </Text>
         <Text style={styles.itemQty}>×{item.quantity}</Text>
         <View style={styles.itemRight}>
@@ -744,7 +897,13 @@ function ItemCard({
           ) : null}
         </View>
       </View>
-      {cancellationRequested && !rejected ? <Text style={styles.cancellationRequested} translate>Отмена запрошена</Text> : null}
+      {requested && !rejected ? <Text style={styles.cancellationRequested} translate>
+        {requested === 'status' ? 'Смена статуса запрошена' : 'Отмена запрошена'}
+      </Text> : null}
+      {!rejected && ((item.takeaway && !offsite) || item.packed) ? <View style={styles.itemBadges}>
+        {item.takeaway && !offsite ? <View style={styles.takeawayBadge}><Text style={styles.takeawayBadgeText} translate>С собой</Text></View> : null}
+        {item.packed ? <View style={styles.packedBadge}><Text style={styles.packedBadgeText} translate>Упаковано</Text></View> : null}
+      </View> : null}
       {hasExtra ? (
         <View style={styles.itemExtra}>
           <ModifierSummary details={item} />
@@ -812,9 +971,64 @@ function ItemCard({
   );
 }
 
-/** PWA «Действие с блюдом»: причина отмены и «Отменить блюдо» (только при праве отмены). */
+/** Отмеченные блюда в окнах отмены и смены статуса (PWA SelectedItems). */
+function SelectedItems({ items }: { items: OrderItem[] }) {
+  return (
+    <SheetScrollView style={styles.selectedItems} contentContainerStyle={styles.selectedItemsContent} nestedScrollEnabled>
+      {items.map((item) => <View key={item.id} style={styles.selectedItemRow}>
+        <Text style={styles.selectedItemName} numberOfLines={1}>{orderItemName(item)}</Text>
+        <Text style={styles.selectedItemMeta}>×{item.quantity} · {money(item.finalPrice)}</Text>
+      </View>)}
+    </SheetScrollView>
+  );
+}
+
+/** PWA «Поменять статус» / «Заявка на смену статуса»: в заведении или с собой для отмеченных блюд. */
+function ItemStatusSheet({ items, closed, offsite, submitting, onClose, onChoose }: {
+  items: OrderItem[];
+  closed: boolean;
+  offsite: boolean;
+  submitting: boolean;
+  onClose: () => void;
+  /** changed — блюда, у которых статус действительно меняется; пусто — выбран текущий. */
+  onChoose: (changed: OrderItem[], takeaway: boolean) => void;
+}) {
+  return (
+    <BottomSheet
+      visible={items.length > 0}
+      // PWA: Modal max-w-sm.
+      modal={384}
+      panelStyle={{ maxWidth: 384 }}
+      onClose={onClose}
+      title={closed ? 'Заявка на смену статуса' : 'Поменять статус'}
+    >
+      {items.length > 0 ? <View style={styles.statusBody}>
+        <SelectedItems items={items} />
+        <View style={styles.statusChoices}>
+          {([[false, 'В заведении'], [true, 'С собой']] as const).map(([takeaway, label]) => {
+            const changed = items.filter((item) => !!item.takeaway !== takeaway);
+            const current = !changed.length;
+            const blocked = offsite && !takeaway;
+            return (
+              <FastPressable key={label} accessibilityRole="button" accessibilityState={{ selected: current, disabled: submitting || blocked }}
+                disabled={submitting || blocked} onPress={() => onChoose(current ? [] : changed, takeaway)}
+                style={[styles.statusChoice, current && styles.statusChoiceCurrent, (submitting || blocked) && styles.statusChoiceOff]}>
+                <Text style={[styles.statusChoiceText, current && styles.statusChoiceTextCurrent]} translate>{label}</Text>
+              </FastPressable>
+            );
+          })}
+        </View>
+        {closed ? <Text style={styles.statusNote} translate>Заказ оплачен: администратор подтвердит смену статуса. Сумма чека не изменится.</Text> : null}
+        {offsite ? <Text style={styles.statusNote} translate>В заказе навынос все блюда с собой</Text> : null}
+      </View> : null}
+    </BottomSheet>
+  );
+}
+
+/** PWA «Действие с блюдом» / «Отменить блюда»: причина отмены (только при праве отмены). */
 function CancelReadyItemSheet({
-  item,
+  items,
+  canChooseReason,
   reason,
   other,
   submitting,
@@ -823,7 +1037,8 @@ function CancelReadyItemSheet({
   onClose,
   onConfirm,
 }: {
-  item: OrderItem | null;
+  items: OrderItem[];
+  canChooseReason: boolean;
   reason: string;
   other: string;
   submitting: boolean;
@@ -832,27 +1047,24 @@ function CancelReadyItemSheet({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const many = items.length > 1;
   return (
     <BottomSheet
-      visible={!!item}
+      visible={items.length > 0}
       // PWA OrderPanel: Modal max-w-md — a sheet on the phone, a centred dialog without the handle from 640.
       modal={448}
       onClose={onClose}
       dismissible={!submitting}
-      title="Действие с блюдом"
+      title={many ? 'Отменить блюда' : 'Действие с блюдом'}
       panelStyle={{ maxWidth: 448 }}
       footer={
         <View style={styles.cancelReadyFooter}>
-          <Button title="Отменить блюдо" variant="danger" fontWeight="600" disabled={!item} loading={submitting} onPress={onConfirm} />
+          <Button title={many ? 'Отменить блюда' : 'Отменить блюдо'} variant="danger" fontWeight="600" disabled={!items.length} loading={submitting} onPress={onConfirm} />
         </View>
       }
     >
-      {item ? (
-        <View style={styles.cancelReadyDish}>
-          <Text style={styles.cancelReadyName}>{orderItemName(item)}</Text>
-          <Text style={styles.cancelReadyMeta}>×{item.quantity} · {money(item.finalPrice)}</Text>
-        </View>
-      ) : null}
+      {items.length > 0 ? <View style={styles.cancelReadyDish}><SelectedItems items={items} /></View> : null}
+      {canChooseReason ? <>
       <Text style={styles.cancelReadyLabel} translate>Причина отмены</Text>
       <View style={styles.cancelReasonList}>
         {ITEM_CANCEL_REASONS.map((itemReason) => {
@@ -883,6 +1095,7 @@ function CancelReadyItemSheet({
           style={styles.cancelReadyInput}
         />
       ) : null}
+      </> : null}
     </BottomSheet>
   );
 }
@@ -1033,6 +1246,32 @@ const styles = StyleSheet.create({
   deliveryContact: { fontSize: fontSize.sm, color: colors.textSecondary },
   deliveryPhone: { fontSize: fontSize.sm, color: colors.primary },
   cancellationRequested: { marginTop: 4, fontSize: 12, fontWeight: '500', color: colors.warning },
+  // PWA: «С собой» bg-primary/10 text-primary, «Упаковано» bg-green-50 text-green-600; px-1.5 py-0.5 text-[11px] font-semibold.
+  itemBadges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  takeawayBadge: { borderRadius: 6, backgroundColor: colors.primarySoft, paddingHorizontal: 6, paddingVertical: 2 },
+  takeawayBadgeText: { fontSize: 11, fontWeight: '600', color: colors.primary },
+  packedBadge: { borderRadius: 6, backgroundColor: '#F0FDF4', paddingHorizontal: 6, paddingVertical: 2 },
+  packedBadgeText: { fontSize: 11, fontWeight: '600', color: colors.green600 },
+  // Список позиций и радиальное меню поверх него; zIndex — чтобы меню, заходя на итоги, было над ними.
+  listArea: { flex: 1, minHeight: 0, zIndex: 1 },
+  listMenuRoom: { paddingBottom: MENU_ROOM },
+  feeName: { flex: 1, minWidth: 0, marginRight: spacing.sm },
+  closedInfoBox: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: 12, backgroundColor: colors.background,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  closedInfoText: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary },
+  selectedItems: { maxHeight: 192, flexGrow: 0, borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.background },
+  selectedItemsContent: { gap: 4, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  selectedItemRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
+  selectedItemName: { flexShrink: 1, minWidth: 0, fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
+  selectedItemMeta: { flexShrink: 0, fontSize: fontSize.sm, color: colors.textMuted },
+  statusBody: { gap: spacing.md },
+  statusChoices: { flexDirection: 'row', gap: spacing.sm },
+  statusChoice: { flex: 1, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: colors.border },
+  statusChoiceCurrent: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
+  statusChoiceOff: { opacity: 0.5 },
+  statusChoiceText: { fontSize: 15, fontWeight: '500', color: colors.textSecondary },
+  statusChoiceTextCurrent: { color: colors.primary },
+  statusNote: { fontSize: fontSize.sm, color: colors.textMuted },
   footerActions: { marginTop: spacing.sm, gap: spacing.sm },
   feeLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
   preReceiptCompact: { flexShrink: 0, paddingHorizontal: 16 },
@@ -1070,6 +1309,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     gap: 4,
   },
+  itemCardSelected: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
   itemCardRejected: {
     borderColor: 'rgba(239,68,68,0.30)',
     backgroundColor: 'rgba(239,68,68,0.05)',
@@ -1182,15 +1422,7 @@ const styles = StyleSheet.create({
   },
   rejectedInfoText: { fontSize: fontSize.sm, color: colors.danger },
   cancelReadyFooter: { gap: spacing.sm },
-  cancelReadyDish: {
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    marginBottom: spacing.md,
-  },
+  cancelReadyDish: { marginBottom: spacing.md },
   // PWA OrderPanel «Действие с блюдом»: name font-medium, «Причина отмены» mb-2 font-medium, rows px-3 py-2.5.
   cancelReadyName: { fontSize: fontSize.base, fontWeight: '500', color: colors.textPrimary },
   cancelReadyMeta: { marginTop: 4, fontSize: fontSize.sm, color: colors.textMuted },

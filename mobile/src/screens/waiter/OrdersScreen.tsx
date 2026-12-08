@@ -21,7 +21,8 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { OrderBadge } from '@/components/StatusBadge';
 import { colors, fontSize, softShadow, spacing, useThemeColor, useThemedStyle } from '@/theme';
 import Svg, { Circle } from 'react-native-svg';
-import { useActiveOrders, useCallAdministrator, useCancelOrder, useClaimQrOrder, useDishes } from '@/services/api/waiter';
+import { useActiveOrders, useCallAdministrator, useCancelOrder, useClaimQrOrder, useDishes, useLastClosedOrder } from '@/services/api/waiter';
+import { useQueryClient } from '@tanstack/react-query';
 import { orderCartDestination, useCart } from '@/store/cart';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
@@ -59,6 +60,11 @@ export function OrdersScreen() {
   const wideOrders = screenWidth >= 768;
   const orderGrid = { columns: 1 };
   const orders = useActiveOrders();
+  const queryClient = useQueryClient();
+  const waiter = useAuth((state) => state.user?.role === 'WAITER');
+  // Последний закрытый заказ официанта (сегодня): упаковать, заявка на статус или возврат.
+  const lastClosedQ = useLastClosedOrder(waiter);
+  const lastClosed = lastClosedQ.data ?? null;
   const settings = usePublicSettings();
   const policies = settings.data?.waiterOrderPermissions;
   const dishes = useDishes();
@@ -135,6 +141,12 @@ export function OrdersScreen() {
   const openOrder = React.useCallback((order: Order) => {
     navigation.navigate('OrderDetail', { orderId: order.id });
   }, [navigation]);
+
+  /** Оплаченный заказ: только просмотр и действия по блюдам, корзина и стол не трогаются. */
+  const openClosedOrder = React.useCallback((order: Order) => {
+    queryClient.setQueryData(['orders', 'detail', order.id], order);
+    navigation.navigate('OrderDetail', { orderId: order.id });
+  }, [navigation, queryClient]);
 
   const navigateToMenu = React.useCallback(() => {
     requestIdleCallback(() => {
@@ -290,7 +302,7 @@ export function OrdersScreen() {
             /> : null}
             {orders.isLoading ? (
               <Loading />
-            ) : sorted.length === 0 ? (
+            ) : sorted.length === 0 && !lastClosed ? (
               <EmptyState text="Активных заказов нет" />
             ) : (
               <FlatList
@@ -300,6 +312,8 @@ export function OrdersScreen() {
                 data={sorted}
                 renderItem={renderOrder}
                 keyExtractor={keyOrder}
+                ListEmptyComponent={<Text style={styles.emptyText} translate>Активных заказов нет</Text>}
+                ListFooterComponent={lastClosed ? <LastClosedOrder order={lastClosed} onOpen={openClosedOrder} /> : undefined}
                 contentContainerStyle={[styles.list, wideOrders && styles.listWide]}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
@@ -551,6 +565,36 @@ const OrderCard = memo(function OrderCard({
   prev.claimPending === next.claimPending
 );
 
+/** PWA OrdersList: последний закрытый заказ официанта под активными — упаковать, заявка на статус или возврат. */
+function LastClosedOrder({ order, onOpen }: { order: Order; onOpen: (order: Order) => void }) {
+  const t = useT();
+  return (
+    <View style={styles.lastClosed} accessibilityLabel={t('Последний закрытый заказ')}>
+      <Text style={styles.lastClosedTitle} translate>Последний закрытый заказ</Text>
+      <Card onPress={() => onOpen(order)} style={styles.orderCard}>
+        <View style={styles.row}>
+          <View style={styles.headLeft}>
+            <View style={styles.titleRow}>
+              <Text style={styles.orderNumber} numberOfLines={1}>{displayOrderNumber(order.orderNumber)}</Text>
+              <Text style={styles.tableText} numberOfLines={1} translate>{orderLocation(order)}</Text>
+            </View>
+            <View style={styles.metaRow}>
+              <PwaIcon name="clock" size={13} color={colors.textLight} strokeWidth={2} />
+              <Text style={styles.metaText}>
+                {t('Оплачен')} {timeHM(order.closedAt ?? order.createdAt)} · {order.items.length} {t('поз')}.
+              </Text>
+            </View>
+          </View>
+          <View style={styles.headRight}>
+            <OrderBadge status={order.status} source={order.source} />
+            <Text style={styles.money}>{money(order.finalAmount)}</Text>
+          </View>
+        </View>
+      </Card>
+    </View>
+  );
+}
+
 /** PWA OrderActionsMenu: отменить можно только незавершённый заказ с действующими позициями. */
 function canAttemptCancel(order: Order) {
   return !['paid', 'cancelled', 'rejected'].includes(order.status)
@@ -572,6 +616,10 @@ const styles = StyleSheet.create({
   panelHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.md },
   panelTitle: { flexShrink: 1, fontSize: fontSize.lg, fontWeight: '600', color: colors.textPrimary },
   list: { gap: spacing.md, paddingHorizontal: 6, paddingBottom: spacing.lg },
+  emptyText: { paddingVertical: 48, textAlign: 'center', fontSize: fontSize.sm, color: colors.textMuted },
+  // PWA: section pt-1, заголовок mb-2 text-xs font-semibold uppercase tracking-wide text-muted.
+  lastClosed: { paddingTop: 4 },
+  lastClosedTitle: { marginBottom: spacing.sm, fontSize: 12, fontWeight: '600', letterSpacing: 0.4, textTransform: 'uppercase', color: colors.textMuted },
   listWide: { width: '100%', maxWidth: 768, alignSelf: 'center' },
   orderItem: { width: '100%' },
   orderCard: { paddingHorizontal: spacing.lg, paddingVertical: 14 },

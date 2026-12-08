@@ -19,7 +19,7 @@ export function ItemCancellationQueuePage() {
       <Text accessibilityRole="alert" style={styles.error}>{apiError(queue.error)}</Text>
       <Button title="Повторить" size="md" variant="secondary" onPress={() => void queue.refetch()} />
     </View>}
-    {queue.isSuccess && !queue.data.length && <Text style={styles.muted} translate>Ожидающих заявок на отмену блюд нет</Text>}
+    {queue.isSuccess && !queue.data.length && <Text style={styles.muted} translate>Ожидающих заявок по блюдам нет</Text>}
     {queue.data?.map((request) => <View key={request.id} style={styles.card}>
       <Text style={styles.heading}>{request.quantity} × {request.itemName}</Text>
       <Text style={styles.muted}><Text translate>Заказ</Text> {displayOrderNumber(request.order.orderNumber)} · {request.requestedByName} · {timeHM(request.createdAt)}</Text>
@@ -36,16 +36,18 @@ function ReviewCancellation({ request, onClose }: { request: ItemCancellationReq
   const { width } = useWindowDimensions();
   const { canOwnerOperation } = usePermissions();
   const decision = useDecideItemCancellation(request);
-  return <BottomSheet visible title="Заявка на отмену блюда" presentation={width >= 768 ? 'dialog' : 'bottom'}
+  const status = request.kind === 'status';
+  return <BottomSheet visible title={status ? 'Заявка на смену статуса' : 'Заявка на отмену блюда'} presentation={width >= 768 ? 'dialog' : 'bottom'}
     onClose={onClose} dismissible={!decision.isPending} footer={<View style={styles.buttons}>
       <Button title="Отклонить" variant="secondary" disabled={decision.isPending}
         onPress={() => decision.mutate('reject', { onSuccess: onClose })} />
-      {canOwnerOperation('cancelItems') && <Button title="Подтвердить отмену" variant="danger" disabled={decision.isPending}
+      {(status || canOwnerOperation('cancelItems')) && <Button title={status ? 'Подтвердить' : 'Подтвердить отмену'} variant={status ? 'primary' : 'danger'} disabled={decision.isPending}
         onPress={() => decision.mutate('approve', { onSuccess: onClose })} />}
     </View>}>
     <View style={styles.details}>
       <Text style={styles.heading}><Text translate>Заказ</Text> {displayOrderNumber(request.order.orderNumber)} · {request.quantity} × {request.itemName}</Text>
       <Text style={styles.muted}>{request.reason}</Text>
+      {status && <Text style={styles.muted} translate>Заказ оплачен: сумма чека не изменится, поменяется только списание упаковки.</Text>}
       {decision.isError && <Text accessibilityRole="alert" style={styles.error}>{apiError(decision.error)}</Text>}
     </View>
   </BottomSheet>;

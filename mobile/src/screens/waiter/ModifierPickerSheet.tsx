@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions } from 'react-native';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
@@ -9,12 +9,14 @@ import { Text } from '@/components/typography';
 import { Button, Loading } from '@/components/ui';
 import { api, apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
-import type { CartModifiers } from '@/store/cart';
+import { resolveApiImage } from '@/screens/admin/menuImage';
+import { linePrice, type CartModifiers } from '@/store/cart';
 import { colors, radius } from '@/theme';
-import type { CartLine } from '@/types';
+import type { CartLine, DishVariant } from '@/types';
+import { dishUnitPrice, money } from '@/utils/format';
 
-type Option = { id: string; name: string; price: number; maxQuantity: number; replacesIngredientId?: string; replacesIngredientName?: string };
-type Group = { id: string; name: string; minSelections: number; maxSelections: number | null; options: Option[] };
+type Option = { id: string; name: string; price: number; maxQuantity: number; replacesIngredientId?: string; replacesIngredientName?: string; imageUrl?: string | null };
+type Group = { id: string; name: string; selectionMode?: 'single' | 'multiple'; minSelections: number; maxSelections: number | null; options: Option[] };
 type ModifierConfig = { groups: Group[]; excludableIngredients: { id: string; name: string }[] };
 
 function countSelected(group: Group, quantities: Record<string, number>) {
@@ -25,16 +27,24 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
   line: CartLine;
   editing?: boolean;
   onClose: () => void;
-  onConfirm: (modifiers: CartModifiers) => void;
+  onConfirm: (modifiers: CartModifiers, variant?: DishVariant) => void;
 }) {
   const t = useT();
-  const tablet = useWindowDimensions().width >= 768;
-  const dishId = line.dish.id;
-  // PWA: состав добавок зависит от размера блюда (variantId).
-  const variantId = line.variant?.id;
+  // PWA ModifierPicker: grid-cols-2 sm:grid-cols-3 tiles; from sm the footer is one row.
+  const wide = useWindowDimensions().width >= 640;
+  const { dish } = line;
+  // A size changes the stock recipe and identity of the serving. Existing order lines keep that size.
+  const canChooseVariant = !line.orderItemId && !line.set && !dish.isWeighted && dish.variants.length > 0;
+  const [variant, setVariant] = useState(line.variant);
+  const variantReady = !canChooseVariant || !!variant;
+  const outOfStock = (option: DishVariant) => !!dish.trackInventory && typeof option.stock === 'number' && option.stock <= 0;
+  // PWA dishModifiersQuery: состав добавок зависит от размера блюда (variantId) и ждёт выбранный размер.
+  const variantId = variant?.id;
   const query = useQuery({
-    queryKey: ['dishes', dishId, 'modifiers', variantId],
-    queryFn: async ({ signal }) => (await api.get<ModifierConfig>(`/dishes/${dishId}/modifiers`, { signal, params: { variantId } })).data,
+    queryKey: ['dishes', dish.id, 'modifiers', variantId],
+    staleTime: 0,
+    enabled: variantReady,
+    queryFn: async ({ signal }) => (await api.get<ModifierConfig>(`/dishes/${dish.id}/modifiers`, { signal, params: { variantId } })).data,
   });
   const [quantities, setQuantities] = useState<Record<string, number>>(() => Object.fromEntries(
     (line.modifierSelections ?? []).map(({ optionId, quantity }) => [optionId, quantity]),
@@ -44,110 +54,115 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
   const ingredients = [...new Map(config?.excludableIngredients.map((ingredient) => [ingredient.id, ingredient])).values()];
   const valid = config?.groups.every((group) => {
     const count = countSelected(group, quantities);
-    return count >= group.minSelections && (group.maxSelections == null || count <= group.maxSelections) &&
-      group.options.every((option) => (quantities[option.id] ?? 0) <= option.maxQuantity);
+    return group.options.every((option) => (quantities[option.id] ?? 0) <= option.maxQuantity)
+      && count >= group.minSelections && (group.maxSelections == null || count <= group.maxSelections);
   });
   const selection = config?.groups.flatMap(({ options }) => options.filter(({ id }) => quantities[id] > 0)
-    .map(({ id, name, price, replacesIngredientName }) => ({ optionId: id, name, price, quantity: quantities[id], replacesIngredientName }))) ?? [];
+    .map(({ id, name, price, replacesIngredientName }) => ({ optionId: id, name, quantity: quantities[id], price, replacesIngredientName }))) ?? [];
+  const removed = ingredients.filter(({ id }) => excluded.includes(id));
+  const modifiers: CartModifiers = { modifierSelections: selection, excludedIngredientIds: removed.map(({ id }) => id),
+    excludedIngredientNames: removed.map(({ name }) => name) };
+  const canConfirm = !!config && !!valid && !query.isFetching && !query.isError
+    && (!canChooseVariant || (!!variant && !outOfStock(variant)));
+  // PWA «Итого»: the line total with the chosen size and additions (cartLineAmounts().final).
+  const total = config ? linePrice({ ...line, variant, ...modifiers }) : null;
+
   // Две замены одного ингредиента взаимоисключающие (PWA ModifierPicker.conflicts).
   const conflicts = (option: Option, skipIds: readonly string[] = []) => !!option.replacesIngredientId && !!config?.groups.some((group) => group.options.some((candidate) =>
     candidate.id !== option.id && !skipIds.includes(candidate.id) && (quantities[candidate.id] ?? 0) > 0
     && candidate.replacesIngredientId === option.replacesIngredientId));
-  const extra = selection.reduce((sum, option) => sum + option.price * option.quantity, 0);
-  const canConfirm = !!config && valid && !query.isFetching && !query.isError;
 
   function changeQuantity(group: Group, option: Option, delta: number) {
     setQuantities((current) => {
-      const next = (current[option.id] ?? 0) + delta;
-      if (next < 0 || next > option.maxQuantity) return current;
-      if (delta > 0 && group.maxSelections != null && countSelected(group, current) >= group.maxSelections) return current;
+      const next = Math.max(0, (current[option.id] ?? 0) + delta);
+      if (delta > 0 && (next > option.maxQuantity || (group.maxSelections != null && countSelected(group, current) >= group.maxSelections))) return current;
       return { ...current, [option.id]: next };
     });
   }
 
   return (
-    <BottomSheet visible title={line.dish.name} onClose={onClose}
-      presentation={tablet ? 'dialog' : 'bottom'} maxHeight="85%" hideHandle={tablet}
-      footer={<Button title={`${t(editing ? 'Сохранить' : 'Добавить')}${extra > 0 ? ` · +${extra.toLocaleString('ru-RU')}` : ''}`}
-        disabled={!canConfirm} onPress={() => {
-          if (!config || !canConfirm) return;
-          const removed = ingredients.filter(({ id }) => excluded.includes(id));
-          onConfirm({
-            modifierSelections: selection,
-            excludedIngredientIds: removed.map(({ id }) => id),
-            excludedIngredientNames: removed.map(({ name }) => name),
-          });
-        }} />}>
+    <BottomSheet visible title={`${dish.name} — ${t('модификаторы')}`} onClose={onClose} modal={672} maxHeight="85%"
+      footer={<View style={[styles.footer, wide && styles.footerWide]}>
+        <Text style={styles.totalLabel}>
+          <Text translate>Итого</Text>{' '}
+          <Text style={styles.totalValue} accessibilityLiveRegion="polite">{total == null ? '—' : money(total)}</Text>
+        </Text>
+        <View style={styles.actions}>
+          <Button title="Отменить" variant="secondary" onPress={onClose} />
+          <Button title={editing ? 'Сохранить' : 'Добавить в чек'} fontWeight="600" disabled={!canConfirm}
+            style={wide ? undefined : styles.confirm} onPress={() => { if (canConfirm) onConfirm(modifiers, variant); }} />
+        </View>
+      </View>}>
       <SheetScrollView contentContainerStyle={styles.content}>
-        {query.isPending ? <Loading text="Загружаем добавки…" /> : null}
+        {canChooseVariant ? (
+          <View accessibilityRole="radiogroup" accessibilityLabel={t('Размер')}>
+            <Text accessibilityRole="header" style={[styles.title, styles.titleGap]} translate>Размер</Text>
+            <TileGrid wide={wide}>
+              {dish.variants.map((option) => {
+                const unavailable = outOfStock(option);
+                return <ChoiceTile key={option.id} label={option.name} checked={option.id === variant?.id}
+                  description={unavailable ? t('Нет в наличии') : money(dishUnitPrice(option.price, dish.discountType, dish.discountValue))}
+                  disabled={unavailable} onSelect={() => setVariant(option)} />;
+              })}
+            </TileGrid>
+          </View>
+        ) : variant ? <Text style={styles.size}><Text translate>Размер</Text>: {variant.name}</Text> : null}
+        {!variantReady ? <Text style={styles.hint} translate>Выберите размер, чтобы настроить добавки.</Text> : null}
+        {variantReady && query.isPending ? <Loading text="Загружаем добавки…" /> : null}
         {query.isError ? (
-          <View style={styles.content}>
-            <Text accessibilityRole="alert" style={styles.error}>{apiError(query.error)}</Text>
-            <Button title="Повторить" size="md" variant="secondary" onPress={() => void query.refetch()} />
+          <View accessibilityRole="alert" style={styles.errorBox}>
+            <Text style={styles.error}>{apiError(query.error)}</Text>
+            <Button title="Повторить" size="md" variant="secondary" style={styles.retry} onPress={() => void query.refetch()} />
           </View>
         ) : null}
-        {config?.groups.map((group) => {
+        {config?.groups.filter((group) => group.options.length > 0 || group.minSelections > 0).map((group) => {
           const count = countSelected(group, quantities);
-          // PWA ModifierPicker: a group with exactly one required choice is a radio list.
-          if (group.minSelections === 1 && group.maxSelections === 1) {
-            const groupIds = group.options.map(({ id }) => id);
-            return (
-              <View key={group.id} style={styles.group} accessibilityRole="radiogroup" accessibilityLabel={group.name}>
-                <Text accessibilityRole="header" style={styles.title}>{group.name}</Text>
-                <Text style={styles.hint} translate>Выберите один вариант</Text>
-                {group.options.map((option, index) => {
-                  const checked = quantities[option.id] === 1;
-                  const disabled = conflicts(option, groupIds);
-                  const label = option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : option.name;
-                  return (
-                    <FastPressable key={option.id} accessibilityRole="radio" accessibilityLabel={label}
-                      accessibilityState={{ checked, disabled }} disabled={disabled}
-                      style={[styles.option, index > 0 && styles.divider, disabled && styles.disabled]}
-                      onPress={() => setQuantities((current) => ({
-                        ...current,
-                        ...Object.fromEntries(groupIds.map((id) => [id, Number(id === option.id)])),
-                      }))}>
-                      <View style={[styles.radio, checked && styles.radioChecked]}>
-                        {checked ? <View style={styles.radioDot} /> : null}
-                      </View>
-                      <Text style={[styles.name, styles.description]}>{label}</Text>
-                      {option.price > 0 ? <Text style={styles.price}>+{option.price.toLocaleString('ru-RU')}</Text> : null}
-                    </FastPressable>
-                  );
-                })}
-              </View>
-            );
-          }
+          // A group's own selection mode decides radio tiles; older configurations fall back to «exactly one».
+          const single = group.selectionMode ? group.selectionMode === 'single' : group.minSelections === 1 && group.maxSelections === 1;
+          const hint = single ? t('Выберите один вариант')
+            : `${group.minSelections > 0 ? `${t('Не менее')} ${group.minSelections}` : t('По желанию')}${group.maxSelections == null ? '' : `, ${t('не более')} ${group.maxSelections}`}`;
+          const groupIds = group.options.map(({ id }) => id);
           return (
-            <View key={group.id} style={styles.group}>
+            <View key={group.id} accessibilityRole={single ? 'radiogroup' : undefined} accessibilityLabel={group.name}>
               <Text accessibilityRole="header" style={styles.title}>{group.name}</Text>
-              <Text style={styles.hint}>
-                {group.minSelections > 0 ? `${t('Не менее')} ${group.minSelections}` : t('По желанию')}
-                {group.maxSelections != null ? `, ${t('не более')} ${group.maxSelections}` : ''}
-              </Text>
-              {group.options.map((option, index) => {
-                const quantity = quantities[option.id] ?? 0;
-                const label = option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : option.name;
-                return (
-                  <View key={option.id} style={[styles.option, index > 0 && styles.divider]}>
-                    <View style={styles.description}>
-                      {/* PWA: the price follows the name inline (ml-2 text-muted). */}
-                      <Text style={styles.name}>{label}{option.price > 0 ? <Text style={styles.price}>{'  +'}{option.price.toLocaleString('ru-RU')}</Text> : null}</Text>
+              <Text style={[styles.hint, styles.titleGap]}>{hint}</Text>
+              {!group.options.length ? <Text style={styles.hint} translate>Нет доступных модификаторов</Text> : (
+                <TileGrid wide={wide}>{group.options.map((option) => {
+                  const label = option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : option.name;
+                  const price = option.price > 0 ? `+${money(option.price)}` : undefined;
+                  const photo = resolveApiImage(option.imageUrl ?? null);
+                  const quantity = quantities[option.id] ?? 0;
+                  if (single) return <ChoiceTile key={option.id} label={label} description={price} photo={photo}
+                    checked={quantity === 1} disabled={conflicts(option, groupIds)}
+                    onSelect={() => setQuantities((current) => ({
+                      ...current,
+                      ...Object.fromEntries(groupIds.map((id) => [id, Number(id === option.id)])),
+                    }))} />;
+
+                  // Several choices: a tap on the tile adds a portion, the red «−» takes one back.
+                  const disabled = conflicts(option) || quantity >= option.maxQuantity || (group.maxSelections != null && count >= group.maxSelections);
+                  return (
+                    <View key={option.id} style={styles.fill}>
+                      <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Добавить')} ${option.name}`}
+                        accessibilityState={{ disabled }} disabled={disabled} onPress={() => changeQuantity(group, option, 1)}
+                        style={[styles.tile, quantity > 0 ? styles.tileSelected : disabled && styles.disabled]}>
+                        <TileContents label={label} description={price} photo={photo} quantity={quantity} />
+                      </FastPressable>
+                      {quantity > 0 ? (
+                        <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Убрать')} ${option.name}`}
+                          onPress={() => changeQuantity(group, option, -1)} style={styles.remove}>
+                          <PwaIcon name="minus" color={colors.white} size={18} strokeWidth={2.4} />
+                        </FastPressable>
+                      ) : null}
                     </View>
-                    <QuantityButton icon="minus" label={`${t('Убрать')} ${option.name}`}
-                      disabled={quantity === 0} onPress={() => changeQuantity(group, option, -1)} />
-                    <Text style={styles.quantity} accessibilityLabel={`${option.name}, ${quantity}`}>{quantity}</Text>
-                    <QuantityButton icon="plus" label={`${t('Добавить')} ${option.name}`}
-                      disabled={conflicts(option) || quantity >= option.maxQuantity || (group.maxSelections != null && count >= group.maxSelections)}
-                      onPress={() => changeQuantity(group, option, 1)} />
-                  </View>
-                );
-              })}
+                  );
+                })}</TileGrid>
+              )}
             </View>
           );
         })}
         {ingredients.length ? (
-          <View style={styles.group}>
+          <View>
             <Text accessibilityRole="header" style={[styles.title, styles.titleGap]} translate>Убрать из блюда</Text>
             <View style={styles.exclusions}>{ingredients.map(({ id, name }) => {
               const checked = excluded.includes(id);
@@ -168,39 +183,93 @@ export function ModifierPickerSheet({ line, editing = false, onClose, onConfirm 
   );
 }
 
-function QuantityButton({ icon, label, disabled, onPress }: {
-  icon: 'plus' | 'minus'; label: string; disabled: boolean; onPress: () => void;
+/** PWA `grid grid-cols-2 gap-2 sm:grid-cols-3`: the tiles of one row share its height. */
+function TileGrid({ wide, children }: { wide: boolean; children: React.ReactNode }) {
+  const width = wide ? '33.3333%' : '50%';
+  return (
+    <View style={styles.grid}>
+      {React.Children.map(children, (child) => child ? <View style={[styles.cell, { width }]}>{child}</View> : null)}
+    </View>
+  );
+}
+
+/** PWA ChoiceTile: a radio drawn as a tile. */
+function ChoiceTile({ label, description, photo, checked, disabled = false, onSelect }: {
+  label: string; description?: string; photo?: string | null; checked: boolean; disabled?: boolean; onSelect: () => void;
 }) {
   return (
-    <FastPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
-      disabled={disabled} onPress={onPress} style={[styles.step, disabled && styles.disabled]}>
-      <PwaIcon name={icon} color={colors.textPrimary} size={16} strokeWidth={2.4} />
+    <FastPressable accessibilityRole="radio" accessibilityLabel={description ? `${label}, ${description}` : label}
+      accessibilityState={{ checked, disabled }} disabled={disabled} onPress={onSelect}
+      style={[styles.tile, checked && styles.tileSelected, disabled && styles.disabled]}>
+      <TileContents label={label} description={description} photo={photo} />
     </FastPressable>
   );
 }
 
+function TileContents({ label, description, photo, quantity = 0 }: {
+  label: string; description?: string; photo?: string | null; quantity?: number;
+}) {
+  const badge = quantity > 0 ? (
+    <View style={[styles.badge, photo ? styles.badgeOnPhoto : null]}>
+      <Text style={styles.badgeText}>×{quantity}</Text>
+    </View>
+  ) : null;
+  return (
+    <>
+      {photo ? <Image source={{ uri: photo }} resizeMode="cover" style={styles.photo} /> : null}
+      <View style={[styles.tileText, quantity > 0 && !photo && styles.tileTextBadge]}>
+        <Text style={styles.tileLabel}>{label}</Text>
+        {description ? <Text style={styles.tileDescription}>{description}</Text> : null}
+        {photo ? null : badge}
+      </View>
+      {photo ? badge : null}
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
-  // PWA ModifierPicker: space-y-5 groups, legend font-semibold, hint text-sm mb-2, divide-y rows (min-h-11 py-2 gap-3),
-  // btn-secondary h-9 w-9 steppers, «Убрать из блюда» checkboxes space-y-2 py-1.
+  // PWA ModifierPicker: space-y-5 sections, legend font-semibold, hint text-sm text-muted mb-2.
   content: { gap: 20 },
-  group: {},
   title: { color: colors.textPrimary, fontSize: 15, fontWeight: '600' },
   titleGap: { marginBottom: 8 },
   name: { color: colors.textPrimary, fontSize: 15 },
-  hint: { color: colors.textMuted, fontSize: 14, marginBottom: 8 },
-  price: { color: colors.textMuted, fontSize: 15 },
-  description: { flex: 1 },
-  option: { minHeight: 44, paddingVertical: 8, gap: 12, flexDirection: 'row', alignItems: 'center' },
-  divider: { borderTopWidth: 1, borderTopColor: colors.border },
-  step: { height: 36, width: 36, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.white },
-  disabled: { opacity: 0.35 },
-  quantity: { minWidth: 18, textAlign: 'center', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
-  exclusions: { gap: 8 },
-  exclusion: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
+  hint: { color: colors.textMuted, fontSize: 14 },
+  size: { color: colors.textSecondary, fontSize: 14 },
+  errorBox: { gap: 8 },
+  error: { color: colors.danger },
+  retry: { alignSelf: 'flex-start' },
+  // gap-2: half the gap on each side of a cell, the full gap between rows.
+  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4, rowGap: 8 },
+  cell: { paddingHorizontal: 4 },
+  fill: { flex: 1 },
+  // tileClass: relative flex min-h-14 flex-col overflow-hidden rounded-xl border; selected border-primary bg-primary/5.
+  tile: { flex: 1, minHeight: 56, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.card, overflow: 'hidden' },
+  tileSelected: { borderColor: colors.primary, backgroundColor: colors.primaryFaint },
+  disabled: { opacity: 0.5 },
+  photo: { height: 80, width: '100%' },
+  // TileContents: flex-1 flex-col justify-center gap-0.5 px-3 py-2 text-sm; pr-11 leaves room for the «−» button.
+  tileText: { flex: 1, justifyContent: 'center', gap: 2, paddingHorizontal: 12, paddingVertical: 8 },
+  tileTextBadge: { paddingRight: 44 },
+  tileLabel: { color: colors.textPrimary, fontSize: 14, fontWeight: '500' },
+  tileDescription: { color: colors.textMuted, fontSize: 12 },
+  // w-fit rounded-md bg-primary px-1.5 py-0.5 text-sm font-semibold text-white; over a photo absolute left-2 top-2.
+  badge: { alignSelf: 'flex-start', borderRadius: 6, backgroundColor: colors.primary, paddingHorizontal: 6, paddingVertical: 2 },
+  badgeOnPhoto: { position: 'absolute', left: 8, top: 8 },
+  badgeText: { color: colors.white, fontSize: 14, fontWeight: '600' },
+  // btn-danger absolute right-1 top-1 z-10 size-9 rounded-full.
+  remove: { position: 'absolute', right: 4, top: 4, zIndex: 10, height: 36, width: 36, borderRadius: 18,
+    backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center' },
+  // «Убрать из блюда»: space-y-1, rows min-h-10 gap-3 py-1.
+  exclusions: { gap: 4 },
+  exclusion: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
   checkbox: { height: 16, width: 16, borderRadius: 3, borderWidth: 1, borderColor: colors.textMuted, alignItems: 'center', justifyContent: 'center' },
   checked: { borderColor: colors.primary, backgroundColor: colors.primary },
-  radio: { height: 20, width: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  radioChecked: { borderColor: colors.primary },
-  radioDot: { height: 10, width: 10, borderRadius: 5, backgroundColor: colors.primary },
-  error: { color: colors.danger },
+  // Footer: grid gap-2 pb-4 on phones; from sm one row, «Итого» on the left and the buttons on the right.
+  footer: { gap: 8, paddingBottom: 16 },
+  footerWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 0 },
+  totalLabel: { color: colors.textSecondary, fontSize: 14, fontWeight: '500' },
+  totalValue: { color: colors.textPrimary, fontWeight: '600' },
+  actions: { flexDirection: 'row', gap: 8 },
+  confirm: { flex: 1 },
 });

@@ -622,6 +622,9 @@ function ReceiptContent({
         {Number(receipt.deliveryFee) > 0 && <View style={styles.receiptPlainRow}>
           <Text style={styles.receiptPlainText}>{label('Доставка')}</Text><Text style={styles.receiptPlainText}>{money(receipt.deliveryFee ?? 0)}</Text>
         </View>}
+        {receipt.packagingCharges?.map((line) => <View key={line.name} style={styles.receiptPlainRow}>
+          <Text style={styles.receiptPlainText}>{label('Упаковка')}: {line.name} × {Number(line.quantity)}</Text><Text style={styles.receiptPlainText}>{money(line.amount)}</Text>
+        </View>)}
         {Number(receipt.roundingAmount) > 0 ? (
           <View style={[styles.receiptPlainRow, styles.receiptRounding]}>
             <Text style={styles.receiptLineText}>{label('Округление')}</Text>

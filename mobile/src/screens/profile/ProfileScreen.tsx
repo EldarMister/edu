@@ -808,12 +808,15 @@ const REQUEST_KIND: Record<WaiterRequest['kind'], string> = {
   preliminary: 'Печать счёта',
   refund: 'Возврат',
   cancellation: 'Отмена позиции',
+  status: 'Смена статуса',
 };
-const REQUEST_STATUS: Record<WaiterRequest['status'], { label: string; tone: 'warning' | 'success' | 'danger' }> = {
+const REQUEST_STATUS: Record<WaiterRequest['status'], { label: string; tone: 'warning' | 'success' | 'danger' | 'muted' }> = {
   pending: { label: 'Ожидает', tone: 'warning' },
   approved: { label: 'Одобрена', tone: 'success' },
   printed: { label: 'Напечатан', tone: 'success' },
   rejected: { label: 'Отклонена', tone: 'danger' },
+  // Выполнять больше нечего: заказ оплачен (отмена → только возврат), блюдо отменено или возвращено.
+  closed: { label: 'Закрыта', tone: 'muted' },
 };
 
 function RequestList({ requests, loading, error, onOpen }: {
@@ -829,7 +832,8 @@ function RequestList({ requests, loading, error, onOpen }: {
     <View style={styles.requestList}>
       {requests.map((request) => {
         const status = REQUEST_STATUS[request.status] ?? REQUEST_STATUS.pending;
-        const tone = status.tone === 'success' ? colors.success : status.tone === 'danger' ? colors.danger : colors.warning;
+        const tone = status.tone === 'success' ? colors.success : status.tone === 'danger' ? colors.danger
+          : status.tone === 'muted' ? colors.textMuted : colors.warning;
         const place = request.source === 'delivery' ? 'Доставка' : request.source === 'pickup' ? 'Самовывоз'
           : request.tableNumber != null ? `Стол ${request.tableNumber}` : '';
         const what = request.itemName
@@ -840,7 +844,7 @@ function RequestList({ requests, loading, error, onOpen }: {
             <View style={styles.requestHead}>
               <Text style={styles.requestKind} translate>{REQUEST_KIND[request.kind]}</Text>
               {request.amount ? <Text style={styles.requestAmount}>{money(request.amount)}</Text> : null}
-              <View style={[styles.requestStatus, { backgroundColor: tone + '1A' }]}>
+              <View style={[styles.requestStatus, { backgroundColor: status.tone === 'muted' ? colors.background : tone + '1A' }]}>
                 <Text style={[styles.requestStatusText, { color: tone }]} translate>{status.label}</Text>
               </View>
             </View>

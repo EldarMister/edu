@@ -212,6 +212,9 @@ function ReceiptCard() {
       {Number(receipt.deliveryFee) > 0 && <View style={styles.receiptRow}>
         <Text style={styles.receiptRowValue} translate>Доставка</Text><Text style={styles.receiptRowValue}>{money(receipt.deliveryFee ?? 0)}</Text>
       </View>}
+      {receipt.packagingCharges?.map((line) => <View key={line.name} style={styles.receiptRow}>
+        <Text style={styles.receiptRowValue}><Text translate>Упаковка</Text>: {line.name} × {Number(line.quantity)}</Text><Text style={styles.receiptRowValue}>{money(line.amount)}</Text>
+      </View>)}
       {Number(receipt.serviceChargeAmount) > 0 ? (
         <View style={styles.receiptRow}>
           <Text style={styles.receiptRowLabel} translate>Обслуживание</Text>
