@@ -13,26 +13,26 @@ import { useStatisticsAbc, type AbcReport, type AbcRow } from './statistics-abc-
 import { useListPeriod } from './warehouse/ListPeriodFilter';
 import { PartialCostMark } from './warehouse/PartialCost';
 import { REPORT_PERIODS } from './warehouse/ReportPeriodFilter';
+import { calendarDate } from './warehouse/warehouse-period';
 import { usePageFilters } from './warehouse/workspace-route';
 
 type Metric = 'quantity' | 'revenue' | 'profit';
-type MetricColumn = { metric: Metric; field: 'value' | 'share' | 'class'; title: string };
+type MetricColumn = { metric: Metric; field: 'value' | 'share' | 'class'; title: string; accessibleTitle?: string };
 
 const columns: readonly MetricColumn[] = [
-  { metric: 'quantity', field: 'value', title: 'Продажи, шт.' },
+  { metric: 'quantity', field: 'value', title: 'Продажи' },
   { metric: 'quantity', field: 'share', title: 'Продажи, %' },
   { metric: 'revenue', field: 'value', title: 'Выручка' },
   { metric: 'revenue', field: 'share', title: 'Выручка, %' },
   { metric: 'profit', field: 'value', title: 'Прибыль' },
   { metric: 'profit', field: 'share', title: 'Прибыль, %' },
-  { metric: 'quantity', field: 'class', title: 'Класс продаж' },
-  { metric: 'revenue', field: 'class', title: 'Класс выручки' },
-  { metric: 'profit', field: 'class', title: 'Класс прибыли' },
+  { metric: 'quantity', field: 'class', title: 'Продажи', accessibleTitle: 'Класс продаж' },
+  { metric: 'revenue', field: 'class', title: 'Выручка', accessibleTitle: 'Класс выручки' },
+  { metric: 'profit', field: 'class', title: 'Прибыль', accessibleTitle: 'Класс прибыли' },
 ];
 
 const classColors = { A: 'bg-success/[0.15]', B: 'bg-warning/[0.15]', C: 'bg-danger/[0.15]' };
 const amount = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const count = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
 const day = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'UTC' });
 const partialHint = 'Часть себестоимости или налогов по продажам неизвестна';
 
@@ -41,12 +41,19 @@ function dateCaption({ from, to }: AbcReport['range']) {
   return from && from !== to ? `${date(from)} — ${date(to)}` : date(to);
 }
 
-function cellText(row: AbcRow, { metric, field }: MetricColumn) {
+function previousCalendarMonth(today: Date) {
+  const year = today.getUTCFullYear();
+  const month = today.getUTCMonth();
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return calendarDate(new Date(Date.UTC(year, month - 1, Math.min(today.getUTCDate(), lastDay))));
+}
+
+function cellText(row: AbcRow, { metric, field }: MetricColumn, pieceUnit: string) {
   const value = row[metric]?.[field];
   if (value == null) return '—';
   if (typeof value === 'string') return value;
-  if (field === 'share') return amount.format(value) + ' %';
-  return metric === 'quantity' ? count.format(value) : amount.format(value) + ' с';
+  if (field === 'share') return amount.format(value) + '%';
+  return `${amount.format(value)} ${metric === 'quantity' ? pieceUnit : 'с'}`;
 }
 
 function isPartial(row: AbcRow, column: MetricColumn) {
@@ -60,7 +67,7 @@ function metricOptions(options: { id: string; name: string }[] | undefined, all:
 export function StatisticsAbcPage() {
   const t = useT();
   const { pathname, search: routeSearch } = useLocation();
-  const period = useListPeriod('stats', 'week', t('Период'), REPORT_PERIODS);
+  const period = useListPeriod('stats', 'custom', t('Период'), REPORT_PERIODS, previousCalendarMonth);
   const [{ abcWaiter, abcCategory }, updateFilters] = usePageFilters({ abcWaiter: '', abcCategory: '' });
   const [search, setSearch] = useState('');
   const [printBlocked, setPrintBlocked] = useState(false);
@@ -69,18 +76,20 @@ export function StatisticsAbcPage() {
   const data = report.data;
   const visibleColumns = data?.access.costs ? columns : columns.filter(({ metric }) => metric !== 'profit');
   const needle = search.trim().toLocaleLowerCase('ru-RU');
-  const rows = (data?.rows ?? []).filter(({ name }) => name.toLocaleLowerCase('ru-RU').includes(needle));
-  const showPartial = data?.access.costs && rows.some(({ profit }) => profit?.partial);
-  const title = t('ABC-анализ');
-  const headings = ['№', t('Товар'), ...visibleColumns.map(({ title }) => t(title))];
+  const rows = (data?.rows ?? []).flatMap((row, index) => row.name.toLocaleLowerCase('ru-RU').includes(needle)
+    ? [{ row, position: index + 1 }] : []);
+  const showPartial = data?.access.costs && rows.some(({ row }) => row.profit?.partial);
+  const title = 'ABC';
+  const pieceUnit = t('шт.');
+  const headings = ['#', t('Товар'), ...visibleColumns.map(({ title }) => t(title))];
 
   function print() {
     if (!data) return;
     const caption = [data.range.from ? dateCaption(data.range) : t('Всё время'),
       data.filters.waiters.find(({ id }) => id === abcWaiter)?.name,
       data.filters.categories.find(({ id }) => id === abcCategory)?.name].filter(Boolean).join(' · ');
-    const output = rows.map((row, index) => [String(index + 1), row.name,
-      ...visibleColumns.map((column) => cellText(row, column) + (isPartial(row, column) ? '*' : ''))]);
+    const output = rows.map(({ row, position }) => [String(position), row.name,
+      ...visibleColumns.map((column) => cellText(row, column, pieceUnit) + (isPartial(row, column) ? '*' : ''))]);
     setPrintBlocked(!printReport(title, caption, headings, output,
       showPartial ? { title: t('Прибыль'), text: '* ' + t(partialHint) } : undefined));
   }
@@ -93,13 +102,24 @@ export function StatisticsAbcPage() {
     query.set('statsProductName', row.name);
     query.delete('abcWaiter');
     query.delete('abcCategory');
+    const from = data ? data.range.from : period.range.dateFrom;
+    const to = data?.range.to ?? period.range.dateTo;
+    if (from && to) {
+      query.set('statsPeriod', 'custom');
+      query.set('statsFrom', from);
+      query.set('statsTo', to);
+    } else {
+      query.set('statsPeriod', 'all');
+      query.delete('statsFrom');
+      query.delete('statsTo');
+    }
     return <Link className="font-medium text-primary hover:underline" to={{ pathname, search: query.toString() }}>{row.name}</Link>;
   }
 
   return <>
     <WorkspaceHeaderCount count={data && rows.length} />
     <WorkspaceHeaderActions>
-      <ToolButton icon={<IconPrinter aria-hidden="true" />} label={t('Печать')} disabled={!rows.length || report.isError} onClick={print} />
+      <ToolButton icon={<IconPrinter aria-hidden="true" />} label={t('Распечатать')} disabled={!rows.length || report.isError} onClick={print} />
       {period.filter}
     </WorkspaceHeaderActions>
     <div className="poster-report-surface">
@@ -122,14 +142,19 @@ export function StatisticsAbcPage() {
         <button type="button" className="btn-secondary btn-md" onClick={() => void report.refetch()}>{t('Повторить')}</button>
       </div> : report.isPending ? <WorkspacePending /> : <div className="overflow-x-auto" role="region" aria-label={title} tabIndex={0}>
         <table className="poster-table poster-register-table w-full whitespace-nowrap text-sm">
-          <thead><tr>{headings.map((heading, index) => <th scope="col" key={heading}
-            className={`!whitespace-normal ${index < 2 ? 'text-left' : 'text-right'}`}>{heading}</th>)}</tr></thead>
-          <tbody>{rows.map((row, index) => <tr key={row.id} className="hover:bg-background">
-            <td>{index + 1}</td>
+          <thead><tr>
+            <th scope="col" className="text-left">#</th>
+            <th scope="col" className="text-left">{t('Товар')}</th>
+            {visibleColumns.map(({ metric, field, title, accessibleTitle }) => <th scope="col" key={metric + field}
+              aria-label={accessibleTitle && t(accessibleTitle)}
+              className={`!whitespace-normal ${field === 'class' ? 'text-center' : 'text-right'}`}>{t(title)}</th>)}
+          </tr></thead>
+          <tbody>{rows.map(({ row, position }) => <tr key={row.id} className="hover:bg-background">
+            <td>{position}</td>
             <th scope="row" className="text-left font-medium">{productReport(row)}</th>
             {visibleColumns.map((column) => {
               const { metric, field } = column;
-              const text = cellText(row, column);
+              const text = cellText(row, column, pieceUnit);
               const rank = field === 'class' && row[metric]?.class;
               return <td key={metric + field} className={rank ? `text-center font-semibold text-text-primary ${classColors[rank]}` : 'text-right tabular-nums'}>
                 {isPartial(row, column) ? <PartialCostMark hint={t(partialHint)}>{text}</PartialCostMark> : text}

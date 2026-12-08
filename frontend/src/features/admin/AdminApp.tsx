@@ -465,7 +465,7 @@ export function AdminApp() {
 
   const current = sections.find((s) => s.key === section) ?? sections[0];
   const currentViewLabel = section === 'stats'
-    ? statsView === 'sales' ? 'Статистика продаж' : STATISTICS_LABELS[statsView]
+    ? statsView === 'sales' ? 'Статистика продаж' : statsView === 'abc' ? 'ABC' : STATISTICS_LABELS[statsView]
     : section === 'warehouse'
       ? WAREHOUSE_NAV.find((item) => item.key === warehouseView)?.label
       : section === 'menu' ? menuNav.find((item) => item.key === menuView)?.label
