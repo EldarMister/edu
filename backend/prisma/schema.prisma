@@ -1539,8 +1539,6 @@ model Ingredient {
   orderPacking      Int                @default(0) @map("order_packing")
   // Упаковка «Включать в цену»: цена за штуку в чеке; null — бесплатно для гостя.
   chargePrice       Decimal?           @map("charge_price") @db.Decimal(10, 2)
-  // Упаковка приходит рулоном: { quantity, unit: 'pcs' | 'm', cutCm? } — даёт закупочную единицу «Рулон».
-  packagingRoll     Json?              @map("packaging_roll")
   // ВНИМАНИЕ: stock/avgCost/lowStockThreshold хранятся в БАЗОВЫХ единицах (g|ml|pcs).
   valuationKnown Boolean @default(false) @map("valuation_known")
   stock             Decimal            @default(0) @db.Decimal(14, 3) // в базовых единицах

@@ -159,13 +159,6 @@ function ItemForm({
   const chargeValue = /^\d{1,8}([.,]\d{1,2})?$/.test(chargePrice.trim()) ? Number(chargePrice.trim().replace(',', '.')) : undefined;
   const chargeInvalid = packagingKind && charged && chargeValue === undefined;
   const orderPackingCount = /^\d{1,3}$/.test(orderPacking.trim()) && Number(orderPacking) <= 100 ? Number(orderPacking) : undefined;
-  // Рулон: пакеты — штук в рулоне, фольга/плёнка — метров; метры учитываются отрезами нужной длины.
-  const [rolled, setRolled] = useState(!!item?.packagingRoll);
-  const [rollUnit, setRollUnit] = useState<'pcs' | 'm'>(item?.packagingRoll?.unit ?? 'pcs');
-  const [rollQuantity, setRollQuantity] = useState(item?.packagingRoll ? String(item.packagingRoll.quantity) : '');
-  const [cutCm, setCutCm] = useState(item?.packagingRoll?.cutCm == null ? '' : String(item.packagingRoll.cutCm));
-  const roll = packagingRollValue(rollUnit, rollQuantity, cutCm);
-  const rollInvalid = packagingKind && rolled && !roll;
   const [error, setError] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const prepared = kind === 'preparation' || kind === 'prepared_dish';
@@ -186,7 +179,9 @@ function ItemForm({
   const unitOptions = packagingKind ? UNIT_OPTIONS.filter((option) => option.value === 'pcs')
     : item ? unitsForType(item.unitType) : UNIT_OPTIONS;
   const values = JSON.stringify([name, unit, category, categoryId, supplier, threshold, mode, losses, pieceWeight,
-    canRoundPieces && roundPieceWriteoff, packagingKind && leftoverPacking, packagingKind && orderPacking, packagingKind && charged && chargePrice, packagingKind && rolled && [rollUnit, rollQuantity, cutCm], kind, warehouseId, openingQuantity, openingPrice]);
+    canRoundPieces && roundPieceWriteoff, packagingKind && leftoverPacking, packagingKind && orderPacking, packagingKind && charged && chargePrice, kind, warehouseId, openingQuantity, openingPrice]);
+  const saveBlocked = pending || (pieces && !packagingKind && pieceWeightGrams === undefined)
+    || (packagingKind && orderPackingCount === undefined) || chargeInvalid;
   const initialValues = useRef(values);
   const dirty = editable && initialValues.current !== values;
   const { markSaved } = useEditorDirty(dirty);
@@ -233,7 +228,7 @@ function ItemForm({
     }
     if (pieces && !packagingKind && pieceWeightGrams === undefined) return;
     if (packagingKind && orderPackingCount === undefined) return;
-    if (chargeInvalid || rollInvalid) return;
+    if (chargeInvalid) return;
     const hasOpening = showOpening && (openingQuantity !== '' || openingPrice !== '');
     const quantity = Number(openingQuantity);
     const unitPrice = Number(openingPrice);
@@ -262,8 +257,7 @@ function ItemForm({
         ...(mass ? { processingLosses: losses } : {}),
         ...(pieces && !packagingKind ? { pieceWeightGrams } : {}),
         ...(canRoundPieces ? { roundPieceWriteoff } : {}),
-        ...(packagingKind ? { leftoverPacking, orderPacking: orderPackingCount ?? 0, chargePrice: charged ? chargeValue ?? null : null,
-          packagingRoll: rolled && roll ? roll.value : null } : {}),
+        ...(packagingKind ? { leftoverPacking, orderPacking: orderPackingCount ?? 0, chargePrice: charged ? chargeValue ?? null : null } : {}),
       };
       const saved = item
         ? await mutations.update.mutateAsync({ ...body, id: item.id })
@@ -294,8 +288,7 @@ function ItemForm({
         <button type="button" className="btn-ghost btn-md" disabled={pending} onClick={requestClose}>
           {editable ? 'Отмена' : 'Закрыть'}
         </button>
-        {editable && <button type="submit" form={formId} className="btn-primary btn-md"
-          disabled={pending || (pieces && !packagingKind && pieceWeightGrams === undefined) || (packagingKind && orderPackingCount === undefined) || chargeInvalid || rollInvalid}>
+        {editable && <button type="submit" form={formId} className="btn-primary btn-md" disabled={saveBlocked}>
           {pending ? 'Сохранение…' : 'Сохранить'}
         </button>}
       </div>}>
@@ -376,37 +369,6 @@ function ItemForm({
               </div>
               {chargeInvalid && <span className="mt-1 block text-xs text-danger">Укажите цену, например 20 или 15,50.</span>}
             </div>}
-          </div>
-        </DocumentField>}
-        {packagingKind && <DocumentField label="Рулон" hint={<>
-          <p>Пакеты и фольга часто приходят рулонами. Склад ведёт их в штуках:</p>
-          <p className="mt-2">• <b>пакеты</b> — поштучно, укажите, сколько штук в рулоне;</p>
-          <p className="mt-1">• <b>фольга, плёнка</b> — отрезами: укажите длину рулона и сколько отрезают на одну упаковку. Рулон 80 м при отрезе 30 см = 266 отрезов.</p>
-          <p className="mt-2">В приёмке выберите единицу «Рулон» — количество пересчитается само. В техкартах и в «Упаковать» указывайте штуки или отрезы.</p>
-        </>}>
-          <div className="space-y-3 py-1.5">
-            <div className="flex items-center gap-3">
-              <Toggle checked={rolled} onChange={setRolled} ariaLabel="Приходит рулоном" />
-              <span className="text-sm text-text-secondary">{rolled ? 'Приходит рулоном' : 'Приходит штуками'}</span>
-            </div>
-            {rolled && <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm text-text-secondary">В рулоне</span>
-              <input aria-label="Сколько в рулоне" className="input w-[104px]" inputMode="decimal" maxLength={9} placeholder="0"
-                value={rollQuantity} aria-invalid={rollInvalid || undefined} onChange={(event) => setRollQuantity(event.target.value)} />
-              <Select ariaLabel="Единица рулона" className="h-10 w-[88px]" value={rollUnit} onChange={(value) => setRollUnit(value as 'pcs' | 'm')}
-                options={[{ value: 'pcs', label: 'шт' }, { value: 'm', label: 'м' }]} />
-            </div>}
-            {rolled && rollUnit === 'm' && <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm text-text-secondary">Отрез на одну упаковку</span>
-              <div className="poster-number-unit w-[112px]">
-                <input aria-label="Длина отреза, см" className="input min-w-0 w-full" inputMode="decimal" maxLength={7} placeholder="30"
-                  value={cutCm} aria-invalid={rollInvalid || undefined} onChange={(event) => setCutCm(event.target.value)} />
-                <span>см</span>
-              </div>
-            </div>}
-            {rolled && (roll
-              ? <p className="text-sm text-text-primary">1 рулон = {roll.pieces} {rollUnit === 'm' ? 'отр.' : 'шт'} В приёмке — единица «Рулон».</p>
-              : <p className="text-xs text-danger">{rollUnit === 'm' ? 'Укажите длину рулона в метрах и отрез в сантиметрах.' : 'Укажите целое число штук в рулоне.'}</p>)}
           </div>
         </DocumentField>}
         {(baseKind === 'raw' || baseKind === 'consumable') && <DocumentField label="Расходник"
@@ -599,13 +561,21 @@ function ItemForm({
     </form>
     </ItemFrame>
     {creatingCategory && <NewIngredientCategory onClose={() => setCreatingCategory(false)} onSaved={(created) => { setCategory(created.name); setCategoryId(created.id ?? ''); }} />}
+    {/* Как в техкарте: «Сохранить и выйти», под ним «Продолжить редактирование» и «Выйти без сохранения». */}
     {confirmDiscard && createPortal(<Modal open manageFocus title="Есть несохранённые изменения" onClose={() => setConfirmDiscard(false)}
-      footer={<div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn-secondary btn-md" data-dialog-initial-focus
-          onClick={() => setConfirmDiscard(false)}>Продолжить редактирование</button>
-        <button type="button" className="btn-danger btn-md" onClick={() => { markSaved(); onClose(); }}>Выйти без сохранения</button>
+      footer={<div className="space-y-2">
+        <button type="button" className="btn-primary btn-lg w-full" disabled={saveBlocked}
+          onClick={() => {
+            setConfirmDiscard(false);
+            (document.getElementById(formId) as HTMLFormElement | null)?.requestSubmit();
+          }}>Сохранить и выйти</button>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className="btn-secondary btn-lg h-auto min-h-12 px-2 py-2" data-dialog-initial-focus
+            onClick={() => setConfirmDiscard(false)}>Продолжить редактирование</button>
+          <button type="button" className="btn-danger btn-lg h-auto min-h-12 px-2 py-2" onClick={() => { markSaved(); onClose(); }}>Выйти без сохранения</button>
+        </div>
       </div>}>
-      <p className="text-sm text-text-secondary">Изменения в карточке {packagingKind ? 'упаковки' : 'ингредиента'} ещё не сохранены.</p>
+      <p className="text-sm text-text-secondary">Сохранить изменения в карточке {packagingKind ? 'упаковки' : 'ингредиента'} перед выходом?</p>
     </Modal>, document.body)}
     </>
   );
@@ -620,13 +590,3 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-/** Рулон из полей карточки: штук (или отрезов) в одном рулоне; undefined — поля заполнены неверно. */
-function packagingRollValue(unit: 'pcs' | 'm', quantityText: string, cutText: string) {
-  const number = (text: string) => /^\d{1,6}([.,]\d{1,2})?$/.test(text.trim()) ? Number(text.trim().replace(',', '.')) : NaN;
-  const quantity = number(quantityText);
-  if (!(quantity > 0)) return undefined;
-  if (unit === 'pcs') return Number.isInteger(quantity) ? { value: { quantity, unit } as const, pieces: quantity } : undefined;
-  const cut = number(cutText);
-  const pieces = cut > 0 ? Math.floor((quantity * 100) / cut + 1e-9) : 0;
-  return pieces >= 1 ? { value: { quantity, unit, cutCm: cut } as const, pieces } : undefined;
-}

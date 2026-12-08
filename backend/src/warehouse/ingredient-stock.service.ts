@@ -622,7 +622,7 @@ export class IngredientStockService {
     const cafeId = getCafeId();
     return db.ingredient.findMany({
       where: { kind: 'packaging', isActive: true, ...(cafeId ? { cafeId } : {}) },
-      select: { id: true, name: true, displayUnit: true, unitType: true, leftoverPacking: true, orderPacking: true, packagingRoll: true },
+      select: { id: true, name: true, displayUnit: true, unitType: true, leftoverPacking: true, orderPacking: true },
       orderBy: { name: 'asc' },
     });
   }

@@ -14,7 +14,6 @@ import { RecipeCalculator, type RecipeCostRow } from './recipe-calculation';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { resolveWarehouseSupplier } from './suppliers';
 import { purchaseUnitsFor, validatePurchaseUnits } from './purchase-units';
-import { packagingRollOf, rollPieces, ROLL_UNIT_NAME, validatePackagingRoll } from './packaging-roll';
 import { postStockMovement } from './stock-posting';
 import { PurchasesService } from './purchases.service';
 import { lockIngredients, lockWarehouseCatalog } from './stock-lock';
@@ -102,7 +101,6 @@ export class IngredientsService {
       leftoverPacking: i.leftoverPacking,
       orderPacking: i.orderPacking,
       chargePrice: i.chargePrice == null ? null : Number(i.chargePrice),
-      packagingRoll: packagingRollOf(i.packagingRoll),
       unitType: i.unitType,
       baseUnit: baseUnitForType(i.unitType as 'mass' | 'volume' | 'count'),
       displayUnit: display,
@@ -644,17 +642,6 @@ export class IngredientsService {
       const multiplier = toBase(1, normalizeUnit(current.displayUnit)) / toBase(1, normalizeUnit(dto.unit));
       units = units.map((entry) => ({ ...entry, factor: Number(new Prisma.Decimal(entry.factor).mul(multiplier)) }));
     }
-    // Рулон упаковки — закупочная единица «Рулон»: приёмка рулонами, склад и списание в штуках (отрезах).
-    let packagingRoll: Prisma.InputJsonValue | typeof Prisma.DbNull | undefined;
-    if (kind !== 'packaging' && current?.packagingRoll != null) {
-      packagingRoll = Prisma.DbNull;
-      units = units.filter((entry) => entry.name !== ROLL_UNIT_NAME);
-    } else if (kind === 'packaging' && dto.packagingRoll !== undefined) {
-      const roll = validatePackagingRoll(dto.packagingRoll);
-      units = units.filter((entry) => entry.name !== ROLL_UNIT_NAME);
-      if (roll) units = [{ name: ROLL_UNIT_NAME, factor: rollPieces(roll) }, ...units];
-      packagingRoll = roll ?? Prisma.DbNull;
-    }
     units = validatePurchaseUnits(units, dto.unit ?? current?.displayUnit ?? 'pcs');
     const type = current?.unitType ?? unitTypeOf(normalizeUnit(dto.unit));
     if (kind === 'packaging' && type !== 'count') throw new BadRequestException('Упаковка учитывается только в штуках');
@@ -692,7 +679,6 @@ export class IngredientsService {
       leftoverPacking: kind === 'packaging' ? dto.leftoverPacking ?? undefined : undefined,
       orderPacking: kind === 'packaging' ? dto.orderPacking ?? undefined : 0,
       chargePrice: kind === 'packaging' ? dto.chargePrice : null,
-      packagingRoll,
       category: dto.category === undefined ? undefined : dto.category?.trim() || null,
       supplier: dto.supplier === undefined ? undefined : dto.supplier?.trim() || null,
       purchaseUnits: units.map(({ name, factor }) => ({ name, factor })), purchaseUnit: units[0]?.name ?? null,

@@ -265,8 +265,8 @@
 .poster-modifier-dialog > div:has(> .poster-modifier-dialog-buttons) { padding: 15px 20px calc(15px + env(safe-area-inset-bottom)); border-color: var(--modifier-dialog-border); }
 .poster-modifier-dialog-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .poster-modifier-dialog-buttons button { min-height: 34px; padding-inline: 12px; border: 1px solid; border-radius: 4px; font-size: 13px; }
-.poster-modifier-dialog-buttons .poster-modifier-confirm { min-width: 108px; border-color: transparent; background: #18b853; color: #fff; font-weight: 600; }
-.poster-modifier-dialog-buttons .poster-modifier-confirm:hover:enabled { background: #149d47; }
+.poster-modifier-dialog-buttons .poster-modifier-confirm { min-width: 108px; border-color: transparent; background: rgb(var(--edu-primary)); color: #fff; font-weight: 600; }
+.poster-modifier-dialog-buttons .poster-modifier-confirm:hover:enabled { background: rgb(var(--edu-primary-hover)); }
 .poster-modifier-dialog-buttons .poster-modifier-confirm:disabled { opacity: .45; }
 .poster-modifier-dialog-buttons .poster-modifier-cancel { border-color: var(--modifier-dialog-border); color: var(--modifier-dialog-muted); }
 .poster-modifier-dialog-buttons .poster-modifier-remove-set { margin-inline-start: auto; border-color: rgb(var(--edu-danger)); color: rgb(var(--edu-danger)); }

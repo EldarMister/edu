@@ -54,7 +54,6 @@ import { orderInclude, unitPricing, round2 } from './order.helpers';
 import { resolveMenuSelections, selectionIdentity } from '../warehouse/menu-modifiers';
 import { lockOrder } from './order-lock';
 import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-history-events';
-import { packagingUnitLabel } from '../warehouse/packaging-roll';
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
 import { aggregateOrderStatus, assertWaiterItemOperation, normalizeWaiterOrderPermissions } from './order-policy';
@@ -2542,7 +2541,7 @@ export class OrdersService {
     // Официанту — упаковки для остатков, плюс упаковки из техкарт этих блюд и уже выбранные.
     const options = all.filter((option) => option.leftoverPacking || relevant.has(option.id));
     return {
-      options: options.map((option) => ({ id: option.id, name: option.name, unit: packagingUnitLabel(option.packagingRoll, unitLabel(normalizeUnit(option.displayUnit))) })),
+      options: options.map((option) => ({ id: option.id, name: option.name, unit: unitLabel(normalizeUnit(option.displayUnit)) })),
       selected: [...totals].filter(([ingredientId]) => byId.has(ingredientId)).map(([ingredientId, amount]) => ({ ingredientId,
         quantity: Math.ceil(fromBase(Number(amount), normalizeUnit(byId.get(ingredientId)!.displayUnit)) - 1e-9) })),
     };
@@ -2586,7 +2585,7 @@ export class OrdersService {
       : isOffsiteOrder(order.source) ? await this.ingredientStock.orderPackagingDefaults(this.prisma) : [];
     return {
       auto,
-      options: options.map((option) => ({ id: option.id, name: option.name, unit: packagingUnitLabel(option.packagingRoll, unitLabel(normalizeUnit(option.displayUnit))) })),
+      options: options.map((option) => ({ id: option.id, name: option.name, unit: unitLabel(normalizeUnit(option.displayUnit)) })),
       selected: chosen.filter(({ ingredientId }) => byId.has(ingredientId)).map(({ ingredientId, amount }) => ({ ingredientId,
         quantity: Math.round(fromBase(Number(amount), normalizeUnit(byId.get(ingredientId)!.displayUnit)) * 1000) / 1000 })),
     };

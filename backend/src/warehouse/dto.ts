@@ -40,9 +40,6 @@ export class IngredientMetadataDto {
   orderPacking?: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(99999999.99)
   chargePrice?: number | null;
-  /** Упаковка рулоном: { quantity, unit: 'pcs' | 'm', cutCm? }; null — не рулон. Проверяется в сервисе. */
-  @IsOptional() @IsObject()
-  packagingRoll?: { quantity: number; unit: 'pcs' | 'm'; cutCm?: number } | null;
   @IsOptional() @IsString() @MaxLength(160)
   supplierId?: string | null;
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => PurchaseUnitDto)
