@@ -39,7 +39,7 @@ export interface PortionSet {
 }
 
 type LibraryGroup = ModifierDraftGroup & { id: string; version: number };
-type GroupDialog = { mode: 'new' } | { mode: 'group'; index: number } | { mode: 'portions' | 'new-portions' };
+type GroupDialog = { mode: 'new' } | { mode: 'group'; index: number } | { mode: 'portions' };
 type IngredientTarget = { id: string; name: string };
 type ModifierDishTarget = { id: string; name: string; kind: 'dish' | 'goods'; unit: 'pcs'; unitCost?: number | null };
 
@@ -128,7 +128,7 @@ function ChoicePreview({ multiple = false }: { multiple?: boolean }) {
 }
 
 function ModifierGroupDialog({ group, portions, dishId, library, attachedGroupIds, libraryLoading, libraryError, onRetryLibrary,
-  onClose, onSave, onRemove }: {
+  canCreateModifiers = true, onSavePortions, onClose, onSave, onRemove }: {
   group?: ModifierDraftGroup;
   /** Editing the portion set: always one of several. */
   portions?: boolean;
@@ -138,6 +138,8 @@ function ModifierGroupDialog({ group, portions, dishId, library, attachedGroupId
   libraryLoading?: boolean;
   libraryError?: boolean;
   onRetryLibrary?: () => void;
+  canCreateModifiers?: boolean;
+  onSavePortions?: (name: string) => void;
   onClose: () => void;
   onSave: (settings: GroupSettings, source?: { group: LibraryGroup; mode: 'link' | 'copy' }) => void;
   onRemove?: () => void;
@@ -146,6 +148,7 @@ function ModifierGroupDialog({ group, portions, dishId, library, attachedGroupId
   const editing = !!group;
   const [chooseExisting, setChooseExisting] = useState(false);
   const [sourceId, setSourceId] = useState('');
+  const [fullPrice, setFullPrice] = useState(!canCreateModifiers);
   const [name, setName] = useState(group?.name ?? '');
   const [single, setSingle] = useState(portions || !group || isSingleChoice(group));
   const [minOn, setMinOn] = useState(!!group && !isSingleChoice(group) && group.minSelections > 0);
@@ -160,9 +163,7 @@ function ModifierGroupDialog({ group, portions, dishId, library, attachedGroupId
     && (single || !minOn || min.trim() !== '')
     && (maxSelections === null || (Number.isInteger(maxSelections) && maxSelections >= Math.max(1, minSelections) && maxSelections <= 100));
   const canSave = !group?.attach && (chooseExisting ? !!source && !alreadyAttached : !!name.trim() && validRange);
-  const baseTitle = portions
-    ? editing ? 'Редактирование набора порций' : 'Добавление набора порций'
-    : editing ? 'Редактирование набора модификаторов' : 'Добавление набора модификаторов';
+  const baseTitle = editing ? 'Редактирование набора модификаторов' : 'Добавление набора модификаторов';
   const title = group?.name ? `${baseTitle} «${group.name}»` : baseTitle;
   const limits = [
     { label: 'Установить минимум', enabled: minOn, setEnabled: setMinOn, value: min, setValue: setMin, floor: 0 },
@@ -172,7 +173,12 @@ function ModifierGroupDialog({ group, portions, dishId, library, attachedGroupId
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     event.stopPropagation();
-    if (canSave) onSave({ name: name.trim(), minSelections, maxSelections,
+    if (!canSave) return;
+    if (!chooseExisting && single && fullPrice && onSavePortions) {
+      onSavePortions(name.trim());
+      return;
+    }
+    onSave({ name: name.trim(), minSelections, maxSelections,
       selectionMode: single ? 'single' : 'multiple' }, source && { group: source, mode: 'link' });
   }
 
@@ -205,7 +211,7 @@ function ModifierGroupDialog({ group, portions, dishId, library, attachedGroupId
       </button>}
       <button type="button" className="poster-modifier-cancel" onClick={onClose}>Отменить</button>
       {onRemove && <button type="button" className="poster-modifier-remove-set" onClick={onRemove}>
-        {portions ? 'Удалить набор порций' : 'Удалить набор из тех. карты'}
+        Удалить набор из тех. карты
       </button>}
     </div>}>
     <form id={formId} onSubmit={submit}>
@@ -234,12 +240,17 @@ function ModifierGroupDialog({ group, portions, dishId, library, attachedGroupId
         <button type="button" className="poster-modifier-dialog-link" onClick={onRetryLibrary}>Повторить загрузку наборов</button>
       </div>}
       {group && <OtherGroupUses group={group} dishId={dishId} />}
-      {portions ? <p className="mt-3 text-sm text-text-secondary">Для блюда выбирают одну порцию. У каждой порции своя цена.</p>
+      {portions ? <p className="mt-3 text-sm text-text-secondary">Только один вариант. Цена указана за порцию целиком.</p>
       : !chooseExisting && <fieldset className="poster-modifier-choices" disabled={group?.attach}>
         <legend>Сколько модификаторов можно выбрать одновременно:</legend>
         {choice(single, false, 'Только один', 'Выбор одного варианта из нескольких.', 'Например, диаметр пиццы.',
-          () => setSingle(true))}
-        {choice(!single, true, 'Несколько', 'Любое количество в заданном диапазоне.', 'Например, добавки к пицце.',
+          () => setSingle(true), single && onSavePortions && <div className="poster-modifier-limits text-sm">
+            {canCreateModifiers ? <label>
+              <input type="checkbox" checked={fullPrice} onChange={(event) => setFullPrice(event.target.checked)} />
+              У каждого варианта полная цена
+            </label> : <p>У каждого варианта полная цена</p>}
+          </div>)}
+        {canCreateModifiers && choice(!single, true, 'Несколько', 'Любое количество в заданном диапазоне.', 'Например, добавки к пицце.',
           () => setSingle(false), !single && <div className="poster-modifier-limits">
             {limits.map(({ label, enabled, setEnabled, value, setValue, floor }) =>
               <div key={label}>
@@ -486,7 +497,7 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
       <thead><tr>
         <th scope="col" className="w-20"><span className="sr-only">Порядок</span></th>
         <th scope="col">Наименование</th>
-        <th scope="col" className="w-36">Цена</th>
+        <th scope="col" className="w-36">Цена порции</th>
         <th scope="col" className="w-44">Состав порции</th>
         <th scope="col" className="w-12"><span className="sr-only">Удалить</span></th>
       </tr></thead>
@@ -628,7 +639,8 @@ export function ModifierDraftFields({
   const [editingExclusions, setEditingExclusions] = useState(false);
   const dialogTrigger = useRef<HTMLButtonElement | null>(null);
   const ingredientsQuery = useIngredients('', undefined, canEditGroups);
-  const library = useModifierLibrary(canEditGroups && dialog?.mode === 'new');
+  const canCreateModifiers = canEditGroups && !newGroupsBlocked && value.groups.length < 30;
+  const library = useModifierLibrary(canCreateModifiers && dialog?.mode === 'new');
   const ingredients = ingredientsQuery.data ?? [];
   const ingredientsById = new Map(ingredients.map((ingredient) => [ingredient.id, ingredient]));
   const costIds = showCosts ? [...new Set(value.groups.flatMap(({ options }) => options.flatMap(({ targetDishId }) =>
@@ -642,6 +654,7 @@ export function ModifierDraftFields({
   const eligible = allowlist == null ? recipeIds : recipeIds.filter((id) => allowlist.includes(id));
   const exclusionOptions = recipeIds.map((id) => ({ id, name: ingredientsById.get(id)?.name ?? '' }));
   const hasPortions = !!portions?.rows.length;
+  const canCreatePortions = !!portions?.canAdd && !hasPortions;
 
   function group(index: number, patch: Partial<ModifierDraftGroup>) {
     onChange({ ...value, groups: value.groups.map((item, i) => (i === index ? { ...item, ...patch } : item)) });
@@ -657,10 +670,6 @@ export function ModifierDraftFields({
   function saveGroup(next: GroupSettings, source?: { group: LibraryGroup; mode: 'link' | 'copy' }) {
     if (!dialog) return;
     if (dialog.mode === 'portions') portions?.onName(next.name);
-    else if (dialog.mode === 'new-portions') {
-      portions?.onName(next.name);
-      portions?.onAdd(2);
-    }
     else if (dialog.mode === 'group') {
       const current = value.groups[dialog.index];
       // Switching to «Только один» keeps each modifier once, as Poster does.
@@ -678,35 +687,37 @@ export function ModifierDraftFields({
     closeDialog();
   }
   const editedGroup = dialog?.mode === 'group' ? value.groups[dialog.index] : undefined;
-  const portionDialog = dialog?.mode === 'portions' || dialog?.mode === 'new-portions';
+  const portionDialog = dialog?.mode === 'portions';
   const settingsGroup = settings ? value.groups[settings.group] : undefined;
   const settingsOption = settings && settingsGroup?.options[settings.option];
 
   return (
     <div className="min-w-0 space-y-5">
-      {canEditGroups && <section className="poster-modifiers">
+      {(canEditGroups || hasPortions || canCreatePortions) && <section className="poster-modifiers">
         <h3 className="recipe-section-title">Модификаторы</h3>
-        <p className="recipe-section-subtitle">Выбор среди разновидностей или возможность добавить дополнительные ингредиенты</p>
+        <p className="recipe-section-subtitle">Выбор размера, порции или добавок</p>
         <div className="recipe-panel recipe-editor-panel poster-modifier-panel">
-          {value.groups.map((item, index) => <GroupRows key={item.id ?? item.key ?? index} group={item} index={index} dishId={dishId}
+          {portions && hasPortions && <PortionRows set={portions} disabled={disabled}
+            onEdit={(event) => openDialog(event.currentTarget, { mode: 'portions' })} />}
+          {canEditGroups && value.groups.map((item, index) => <GroupRows key={item.id ?? item.key ?? index} group={item} index={index} dishId={dishId}
             ingredients={ingredients} ingredientsById={ingredientsById} dishes={dishes} dishesById={dishesById}
             showCosts={showCosts} vatRate={vatRate} disabled={disabled}
             onEdit={(event) => openDialog(event.currentTarget, { mode: 'group', index })} onChange={(patch) => group(index, patch)}
             onSettings={(option) => setSettings({ group: index, option })} />)}
-          {newGroupsBlocked ? <div className="poster-modifier-add-set text-[13px] text-text-secondary">{newGroupsBlocked}</div>
-            : <div className="poster-modifier-add-set">
-            <button type="button" className="recipe-link"
-              disabled={disabled || value.groups.length >= 30}
+          {(canCreateModifiers || canCreatePortions) ? <div className="poster-modifier-add-set">
+            <button type="button" className="recipe-link" disabled={disabled}
               onClick={(event) => openDialog(event.currentTarget, { mode: 'new' })}>
               <span aria-hidden="true">+</span>Добавить набор модификаторов…
             </button>
+          </div> : canEditGroups && <div className="poster-modifier-add-set text-[13px] text-text-secondary">
+            {newGroupsBlocked || 'Можно добавить до 30 наборов.'}
           </div>}
         </div>
-        {value.groups.length > 0 && dishesQuery.isError && <p role="alert" className="mt-2 text-sm text-danger">
+        {canEditGroups && value.groups.length > 0 && dishesQuery.isError && <p role="alert" className="mt-2 text-sm text-danger">
           Позиции меню для модификаторов недоступны.{' '}
           <button type="button" className="underline" onClick={() => void dishesQuery.refetch()}>Повторить загрузку</button>
         </p>}
-        <div className="poster-modifier-exclusions">
+        {canEditGroups && <div className="poster-modifier-exclusions">
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="h-4 w-4 accent-primary" disabled={disabled} checked={value.allowIngredientExclusions}
               onChange={(event) => onChange({
@@ -721,31 +732,23 @@ export function ModifierDraftFields({
             onClick={(event) => { dialogTrigger.current = event.currentTarget; setEditingExclusions(true); }}>
             Выбрать ингредиенты · {eligible.length}
           </button>}
-        </div>
-      </section>}
-      {portions && (hasPortions || portions.canAdd) && <section>
-        <h3 className="recipe-section-title">Варианты порций</h3>
-        <p className="recipe-section-subtitle">У каждой порции своя цена продажи. Для неё можно задать отдельный состав.</p>
-        <div className="recipe-panel recipe-editor-panel poster-modifier-panel">
-          {hasPortions ? <PortionRows set={portions} disabled={disabled}
-            onEdit={(event) => openDialog(event.currentTarget, { mode: 'portions' })} />
-            : <div className="poster-modifier-add-set">
-              <button type="button" className="recipe-link" disabled={disabled}
-                onClick={(event) => openDialog(event.currentTarget, { mode: 'new-portions' })}>
-                <span aria-hidden="true">+</span>Добавить набор порций
-              </button>
-            </div>}
-        </div>
+        </div>}
       </section>}
       {dialog && createPortal(<ModifierGroupDialog
         dishId={dishId}
         group={dialog.mode === 'portions' ? { name: portions?.name || DEFAULT_PORTION_SET_NAME, minSelections: 1, maxSelections: 1, options: [] }
           : editedGroup}
         portions={portionDialog}
-        library={dialog.mode === 'new' ? library.data ?? [] : []}
+        canCreateModifiers={dialog.mode !== 'new' || canCreateModifiers}
+        onSavePortions={dialog.mode === 'new' && canCreatePortions && portions ? (name) => {
+          portions.onName(name);
+          portions.onAdd(2);
+          closeDialog();
+        } : undefined}
+        library={dialog.mode === 'new' && canCreateModifiers ? library.data ?? [] : []}
         attachedGroupIds={attachedGroupIds}
-        libraryLoading={dialog.mode === 'new' && library.isPending}
-        libraryError={dialog.mode === 'new' && library.isError}
+        libraryLoading={dialog.mode === 'new' && canCreateModifiers && library.isPending}
+        libraryError={dialog.mode === 'new' && canCreateModifiers && library.isError}
         onRetryLibrary={() => void library.refetch()}
         onClose={closeDialog} onSave={saveGroup}
         onRemove={dialog.mode === 'portions' ? () => { portions?.onRemoveAll(); closeDialog(); }

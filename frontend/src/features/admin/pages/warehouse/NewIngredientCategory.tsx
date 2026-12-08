@@ -2,7 +2,6 @@ import { useId, useState } from 'react';
 import { Modal } from '@/components/Modal';
 import { apiError } from '@/lib/api';
 import { useIngredientCategoryMutations, type IngredientCategory } from './api';
-import { DocumentField } from './WarehouseUi';
 
 export function NewIngredientCategory({ onClose, onSaved }: {
   onClose: () => void;
@@ -25,10 +24,11 @@ export function NewIngredientCategory({ onClose, onSaved }: {
         onClose();
       } });
     }}>
-      <DocumentField label="Название">
-        <input aria-label="Название категории" className="input w-full" data-dialog-initial-focus
+      <label className="grid gap-1.5 text-sm sm:grid-cols-[6rem_minmax(0,1fr)] sm:items-center sm:gap-4">
+        <span className="text-text-secondary">Название</span>
+        <input aria-label="Название категории" className="input w-full min-w-0" data-dialog-initial-focus
           placeholder="Например, «Овощи» или «Мясо»" value={name} maxLength={120} required disabled={save.isPending} onChange={(event) => setName(event.target.value)} />
-      </DocumentField>
+      </label>
       {save.isError && <p role="alert" className="mt-2 text-sm text-danger">{apiError(save.error)}</p>}
     </form>
   </Modal>;
