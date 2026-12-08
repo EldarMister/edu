@@ -265,6 +265,8 @@ export function AdminApp() {
   }
   const [collapsedSection, setCollapsedSection] = useState<Section | null>(null);
   const statsView = statisticsView(route.get('view'));
+  const statsReceipts = section === 'stats' && statsView === 'receipts';
+  const canViewStatsReceipts = canSection('statistics') && canSection('orders');
   const warehouseView = (WAREHOUSE_NAV.some((item) => item.key === route.get('view')) ? route.get('view') : 'balances') as WarehouseView;
   const requestedMenuView = route.get('view') === 'ingredientCategories' ? 'categories' : route.get('view');
   const workshopNav = canSection('staff') ? [WORKSHOP_NAV_ITEM] : [];
@@ -279,7 +281,7 @@ export function AdminApp() {
   const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
   const settingsTab = settingsNav.find(({ key }) => key === requestedSettings) ?? settingsNav[0];
   const settingsView = settingsTab.key;
-  const posterWorkspace = ['stats', 'menu', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
+  const posterWorkspace = !statsReceipts && ['stats', 'menu', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
     if (section === 'stats') {
@@ -475,7 +477,9 @@ export function AdminApp() {
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
   const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(categoryNav?.label ?? currentViewLabel ?? current.label) : '';
-  const scrollOrdersHeader = !profileOpen && section === 'orders' && canSection('orders');
+  const scrollOrdersHeader = !profileOpen && (
+    (section === 'orders' && canSection('orders')) || (statsReceipts && canViewStatsReceipts)
+  );
   useEffect(() => {
     const previous = document.title;
     document.title = pageTitle ? `${pageTitle} · EDU POS` : 'EDU POS';
@@ -525,7 +529,7 @@ export function AdminApp() {
                 )
               : s.key === 'menu'
                 ? MENU_NAV.filter((item) => !['preparations', 'ingredients'].includes(item.key) || canSection('warehouse'))
-                : s.key === 'stats' ? STATISTICS_NAV
+                : s.key === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav
                     : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : [];
           const children = s.key === 'menu' ? [...sectionChildren, ...workshopNav] : sectionChildren;
@@ -729,7 +733,8 @@ export function AdminApp() {
             <NoAccessScreen />
           ) : (
             <>
-              {section === 'stats' && canSection('statistics') && (statsView === 'taxes' ? <TaxReportPage />
+              {section === 'stats' && statsView === 'receipts' && (canViewStatsReceipts ? <OrdersPage receipts /> : <NoAccessScreen />)}
+              {section === 'stats' && statsView !== 'receipts' && canSection('statistics') && (statsView === 'taxes' ? <TaxReportPage />
                 : statsView === 'overview' ? <StatisticsOverviewPage /> : <StatisticsPage view={statsView} />)}
               {section === 'orders' && canSection('orders') && <OrdersPage />}
               {section === 'requests' && (requestsView?.key === 'refunds' ? <RefundQueuePage />

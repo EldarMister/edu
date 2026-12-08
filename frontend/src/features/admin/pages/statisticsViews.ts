@@ -4,6 +4,7 @@ export const STATISTICS_LABELS = {
   staff: 'Сотрудники',
   categories: 'Категории',
   products: 'Товары',
+  receipts: 'Чеки',
   payments: 'Оплаты',
   taxes: 'Налоги',
 } as const;

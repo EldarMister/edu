@@ -12,11 +12,11 @@ import { exportCsv, printReport } from '@/lib/report-output';
 import type { StatisticsReports } from '../api';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { WorkspaceSearch } from './WorkspaceSearch';
-import { STATISTICS_LABELS, type StatisticsView } from './statisticsViews';
+import { STATISTICS_LABELS } from './statisticsViews';
 import { groupProductSales, productSalesMetrics } from './product-sales-report';
 import { PartialCostMark } from './warehouse/PartialCost';
 
-type Report = Exclude<StatisticsView, 'overview' | 'taxes'>;
+export type StatisticsReportView = Exclude<keyof StatisticsReports, 'range'>;
 type Row = Record<string, string | number | null>;
 type Column = { key: string; label: string; format?: 'money' | 'date' | 'duration' | 'percent' };
 const cash = (key: string, label: string): Column => ({ key, label, format: 'money' });
@@ -31,7 +31,7 @@ const markup = { key: 'markup', label: 'Наценка', format: 'percent' } as 
 const avgCheck = cash('avgCheck', 'Средний чек');
 const methods = [cash('cash', 'Наличные'), cash('card', 'Карта'), cash('qr', 'QR-код'), cash('other', 'Другие оплаты')];
 
-const columns: Record<Report, Column[]> = {
+const columns: Record<StatisticsReportView, Column[]> = {
   sales: [date, orders, cash('paidAmount', 'Продажи до возвратов'), cash('refundedAmount', 'Возвраты'), revenue, avgCheck, cash('discount', 'Скидка')],
   products: [{ key: 'name', label: 'Товар' }, { key: 'category', label: 'Категория' }, { key: 'waiter', label: 'Официант' },
     quantity, cash('discount', 'Скидка'), revenue, cost, profit, foodCost,
@@ -110,7 +110,7 @@ function choices(rows: Row[], key: string, label: string, all: string) {
     .sort((a, b) => a.label.localeCompare(b.label, 'ru'))];
 }
 
-export function StatisticsReport({ report, data, before }: { report: Report; data: StatisticsReports; before?: ReactNode }) {
+export function StatisticsReport({ report, data, before }: { report: StatisticsReportView; data: StatisticsReports; before?: ReactNode }) {
   const t = useT();
   const { pathname } = useLocation();
   const { canAction, canSection } = usePermissions();
