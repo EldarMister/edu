@@ -23,7 +23,7 @@ const ACTIONS: { id: RadialAction; x: number; y: number }[] = [
 ];
 const ACTION_SIZE = 65;
 const CLOSE_SIZE = 58;
-const CENTER_BOTTOM = 50;
+const CENTER_BOTTOM = 36;
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 const easeOutCubic = (v: number) => 1 - Math.pow(1 - clamp(v), 3);
@@ -40,7 +40,7 @@ const ICONS: Record<RadialAction | 'close', ReactNode> = {
  * Радиальное меню блюда. Монтируется поверх списка позиций (родитель — relative),
  * вне прокрутки, и остаётся смонтированным, чтобы обратная анимация доигрывала до конца.
  */
-export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 1000 }: Props) {
+export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 550 }: Props) {
   const t = useT();
   const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
