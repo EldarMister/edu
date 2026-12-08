@@ -14,10 +14,12 @@ export const TAX_REPORT_LABELS = {
   nonFiscalReversal: 'Возвраты без чека ККМ',
 } as const;
 export type TaxReportKind = keyof typeof TAX_REPORT_LABELS;
-export type TaxReportRow = Omit<MenuTax, 'id'> & {
-  taxId: string;
-  kind: TaxReportKind;
-  operation?: Exclude<TaxReportKind, 'reversal'>;
+export type TaxReportRow = Omit<MenuTax, 'id' | 'rate' | 'type'> & {
+  taxId: string | null;
+  rate: number | null;
+  type: MenuTaxType | null;
+  kind: TaxReportKind | 'all';
+  operation?: Exclude<TaxReportKind, 'reversal'> | null;
   salesAmount: string;
   amount: string;
 };

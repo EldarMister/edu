@@ -23,6 +23,7 @@ const TAX_REPORT_OPERATIONS = ['fiscal', 'nonFiscal', 'fiscalReversal', 'nonFisc
 export type TaxReportOperation = typeof TAX_REPORT_OPERATIONS[number];
 
 export class TaxReportQuery {
+  @IsOptional() @IsString() @MaxLength(80) search?: string;
   @IsOptional() @IsString() @MaxLength(10) from?: string;
   @IsOptional() @IsString() @MaxLength(10) to?: string;
   @IsOptional() @IsIn([...TAX_REPORT_OPERATIONS, 'reversal']) kind?: TaxReportOperation | 'reversal';

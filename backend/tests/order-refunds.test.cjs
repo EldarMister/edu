@@ -9,6 +9,7 @@ const { buildRefundPlan } = require('../src/orders/order-refund-plan.ts');
 const { allocateCents: allocateRefundCents } = require('../src/orders/order-net.ts');
 const { OrderRefundsService } = require('../src/orders/order-refunds.service.ts');
 const { TaxesService } = require('../src/settings/taxes.service.ts');
+const { receiptTaxes } = require('../src/settings/order-taxes.ts');
 const { tenantPrismaMiddleware, runWithTenant } = require('../src/tenant/tenant-context.ts');
 const { IngredientStockService } = require('../src/warehouse/ingredient-stock.service.ts');
 
@@ -59,6 +60,21 @@ test('the remaining tax reversal reconciles previously posted cents without chan
   assert.equal(posted.salesAmount, '66.67');
 });
 
+test('the untaxed refund base returns the original merchandise cents across partial refunds', () => {
+  const order = fakeOrder({ finalAmount: decimal('0.06'), untaxedSale: { itemAmounts: { item: '0.05' } } });
+  const oldQuote = buildRefundPlan({ ...order, untaxedSale: null }, { itemId: 'item', quantity: 1 });
+  assert.equal(buildRefundPlan(order, { itemId: 'item', quantity: 1 }).version, oldQuote.version);
+  const bases = [];
+  for (let count = 0; count < 3; count++) {
+    const plan = buildRefundPlan(order, { itemId: 'item', quantity: 1 });
+    bases.push(plan.untaxedSalesAmount);
+    assert.deepEqual(plan.taxReversals, []);
+    order.items[0].refundedQuantity++;
+    order.refundedAmount = order.refundedAmount.add(plan.amount);
+  }
+  assert.deepEqual(bases, ['0.02', '0.01', '0.02']);
+});
+
 const url = process.env.ORDER_FEATURE_TEST_DATABASE_URL;
 if (url && (!['localhost', '127.0.0.1'].includes(new URL(url).hostname) || !new URL(url).pathname.includes('test'))) {
   throw new Error('Only a dedicated local test database is allowed');
@@ -104,6 +120,9 @@ test('PostgreSQL: a server requests a refund and an administrator can reject, ap
       })) });
       await db.orderTax.create({ data: { cafeId, orderId: order.id, taxId: randomUUID(), type: 'turnover', name: 'Налог',
         rate: 10, salesAmount: 80, amount: 8, soldAt: now, fiscalizedAt: now, itemAmounts: { [bottle.id]: '80' } } });
+      await db.orderUntaxedSale.create({ data: { orderId: order.id, salesAmount: 20, itemAmounts: { [food.id]: '20' } } });
+      const receipt = await db.order.findUniqueOrThrow({ where: { id: order.id }, select: { taxes: receiptTaxes } });
+      assert.deepEqual(receipt.taxes.map(({ name, amount }) => [name, String(amount)]), [['Налог', '8']]);
       await db.payment.createMany({ data: [
         { cafeId, cashierId: waiter.id, orderId: order.id, method: 'cash', amount: 70 },
         { cafeId, cashierId: waiter.id, orderId: order.id, method: 'card', amount: 30 },
@@ -167,9 +186,14 @@ test('PostgreSQL: a server requests a refund and an administrator can reject, ap
         [['30', '30', 'paid'], ['70', '70', 'paid']]);
       const journal = await db.financeEntry.aggregate({ where: { cafeId, kind: 'refund' }, _sum: { amount: true } });
       assert.equal(journal._sum.amount.toString(), '-100');
-      const tax = (await new TaxesService(db, audit).report({ kind: 'reversal' }))[0];
+      const taxes = new TaxesService(db, audit);
+      const rows = await taxes.report({ kind: 'reversal' });
+      const tax = rows.find((row) => row.taxId !== null);
       assert.equal(tax.salesAmount.toString(), '-80');
       assert.equal(tax.amount.toString(), '-8');
+      assert.equal(rows.find((row) => row.taxId === null).salesAmount.toString(), '-20');
+      assert.equal((await taxes.report({ kind: 'fiscal', search: 'не указан' }))[0].salesAmount.toString(), '20');
+      assert.equal((await taxes.report({ search: 'не указан' }))[0].salesAmount.toString(), '0');
       assert.equal((await service.pending(administrator)).length, 0);
       assert.equal(logs.filter((log) => log.metadata.status === 'approved').length, 2);
       assert.ok(events.some(({ name }) => name === 'order:refund_updated'));

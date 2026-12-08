@@ -22,7 +22,7 @@ type RefundOrderDetails = Prisma.OrderGetPayload<typeof refundOrderDetails>;
 type RefundWithOrder = OrderRefund & { order: RefundOrderDetails };
 
 function serialize(refund: RefundWithOrder) {
-  const { order, cafeId: _cafeId, taxReversals: _taxes, quoteVersion: _version, ...details } = refund;
+  const { order, cafeId: _cafeId, taxReversals: _taxes, untaxedSalesAmount: _untaxedSales, quoteVersion: _version, ...details } = refund;
   return {
     ...details, amount: details.amount.toFixed(2), orderNumber: order.orderNumber, source: order.source,
     tableNumber: order.table.number, requireFiscalReference: requiresFiscalRefund(order),
@@ -196,7 +196,7 @@ export class OrderRefundsService {
       where: { id: refund.id },
       data: {
         status: 'approved', decidedAt: now, decidedById: actor.id, decidedByName: actor.name,
-        fiscalRefundReference: reference, restockedGoods,
+        fiscalRefundReference: reference, restockedGoods, untaxedSalesAmount: plan.untaxedSalesAmount,
       },
       include: { order: refundOrderDetails },
     });

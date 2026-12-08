@@ -27,6 +27,7 @@ test('VAT and turnover are calculated from prices after discounts and rounded on
 
 test('at payment a dish inherits the category rate, overrides it or can be exempt', async () => {
   let snapshot;
+  let untaxed;
   const foreign = { ...vat, cafeId: 'another' };
   const zero = { ...vat, id: 'zero', name: 'НДС 0%', rate: decimal(0) };
   const tx = {
@@ -43,6 +44,7 @@ test('at payment a dish inherits the category rate, overrides it or can be exemp
       { id: 'foreign', taxExempt: false, tax: foreign, category: { tax: null } },
     ] },
     orderTax: { createMany: async ({ data }) => { snapshot = data; } },
+    orderUntaxedSale: { create: async ({ data }) => { untaxed = data; } },
   };
   const soldAt = new Date('2026-11-21T12:00:00+06:00');
   const item = (dishId, finalPrice, status = 'served') => ({ id: 'line-' + dishId, dishId, finalPrice: decimal(finalPrice), status });
@@ -53,11 +55,14 @@ test('at payment a dish inherits the category rate, overrides it or can be exemp
   assert.deepEqual(snapshot.map((row) => [row.taxId, String(row.amount), row.soldAt]),
     [['vat', '12', soldAt], ['turnover', '2', soldAt], ['zero', '0', soldAt]]);
   assert.deepEqual(snapshot.map((row) => row.itemAmounts), [{ 'line-inherit': '112' }, { 'line-override': '50' }, { 'line-zero': '20' }]);
+  assert.deepEqual(untaxed.itemAmounts, { 'line-exempt': '70', 'line-unassigned': '20', 'line-foreign': '20' });
+  assert.equal(String(untaxed.salesAmount), '110');
   await recordOrderTaxes(tx, 'order', 'cafe',
     [item('exempt', '0.67'), item('inherit', '0.67'), item('override', '0.67')], soldAt, decimal(2));
   assert.deepEqual(snapshot.map((row) => [row.taxId, String(row.salesAmount), row.itemAmounts]), [
     ['vat', '0.67', { 'line-inherit': '0.67' }], ['turnover', '0.66', { 'line-override': '0.66' }],
   ]);
+  assert.deepEqual(untaxed.itemAmounts, { 'line-exempt': '0.67' });
   await recordOrderTaxes({ settings: { findFirst: async () => ({ taxesEnabled: false }) } }, 'order', 'cafe', [item('inherit', '112')], soldAt);
 });
 
@@ -85,7 +90,7 @@ test('a reversal belongs to its own business day and uses the original rate and 
   const service = new TaxesService({ orderTax: { findMany: async ({ where }) => {
     assert.equal(where.cafeId, 'cafe');
     return [entry];
-  } }, orderRefund: { findMany: async () => [] } }, {});
+  } }, orderRefund: { findMany: async () => [] }, order: { findMany: async () => [] } }, {});
   await runWithTenant({ cafeId: 'cafe' }, async () => {
     const sale = await service.report({ from: '2026-11-20', to: '2026-11-20' });
     const reversal = await service.report({ from: '2026-11-21', to: '2026-11-21' });
@@ -98,6 +103,53 @@ function workbookRows(buffer) {
   const book = XLSX.read(buffer, { type: 'buffer' });
   return XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1 });
 }
+
+test('no assigned rate is one report row, retaining its operation filters and staying distinct from a 0% rate', async () => {
+  const soldAt = new Date('2026-12-07T18:00:00Z');
+  const refundedAt = new Date('2026-12-08T18:00:00Z');
+  const fiscalSale = { fiscalizedAt: soldAt, untaxedSale: { salesAmount: decimal('100.33') } };
+  const ordinarySale = { fiscalizedAt: null, untaxedSale: { salesAmount: decimal(20) } };
+  const entry = { ...vat, taxId: 'zero', name: 'НДС 0%', rate: decimal(0), salesAmount: decimal(50), amount: decimal(0),
+    soldAt, reversedAt: null, fiscalizedAt: soldAt };
+  const includes = (where, date) => !where || (!where.gte || date >= where.gte) && (!where.lte || date <= where.lte);
+  const service = new TaxesService({
+    orderTax: { findMany: async () => [entry] },
+    order: { findMany: async ({ where }) => {
+      assert.equal(where.cafeId, 'cafe');
+      assert.equal(where.status, 'paid');
+      assert.deepEqual(where.untaxedSale, { isNot: null });
+      return includes(where.closedAt, soldAt) ? [fiscalSale, ordinarySale] : [];
+    } },
+    orderRefund: { findMany: async ({ where }) => {
+      assert.equal(where.status, 'approved');
+      return includes(where.decidedAt, refundedAt) ? [
+        { fiscalRefundReference: 'R-31', taxReversals: [], untaxedSalesAmount: decimal('20.20') },
+        { fiscalRefundReference: 'MOCK-R-32', taxReversals: [], untaxedSalesAmount: decimal('0.13') },
+        { fiscalRefundReference: null, taxReversals: [], untaxedSalesAmount: null },
+      ] : [];
+    } },
+  }, {});
+  await runWithTenant({ cafeId: 'cafe' }, async () => {
+    const summarize = ({ name, rate, type, kind, operation, salesAmount, amount }) =>
+      [name, rate, type, kind, operation, String(salesAmount), String(amount)];
+    const rows = await service.report({ sort: 'rate' });
+    assert.deepEqual(rows.map(summarize), [
+      ['НДС 0%', 0, 'vat', 'fiscal', 'fiscal', '50', '0'],
+      ['Налог не указан', null, null, 'all', null, '100', '0'],
+    ]);
+    const [untaxed] = await service.report({ search: 'НЕ УКАЗАН', from: '2026-12-08', to: '2026-12-08' });
+    assert.equal(String(untaxed.salesAmount), '120.33');
+    const query = { search: 'не указан', from: '2026-12-09', to: '2026-12-09', kind: 'reversal' };
+    const [, refund, total] = workbookRows(await service.exportReport(query));
+    assert.deepEqual(refund, ['Налог не указан', '—', '—', 'Все возвраты', -20.33, 0]);
+    assert.deepEqual(total.slice(4), [-20.33, 0]);
+    const [nonFiscal] = await service.report({ kind: 'nonFiscalReversal' });
+    assert.equal(String(nonFiscal.salesAmount), '-0.13');
+    const [fiscal] = await service.report({ kind: 'fiscal', search: 'не указан' });
+    assert.equal(String(fiscal.salesAmount), '100.33');
+    assert.deepEqual(await service.report({ from: '2026-12-10', to: '2026-12-10' }), []);
+  });
+});
 
 test('tax statistics separate refunds backed by a KKM receipt from ordinary and test refunds', async () => {
   const reversal = { taxId: vat.id, name: vat.name, rate: '12', type: vat.type, salesAmount: '56', amount: '6' };
@@ -118,7 +170,37 @@ test('tax statistics separate refunds backed by a KKM receipt from ordinary and 
     assert.deepEqual(summary(await service.report({ kind: 'fiscalReversal' })), [['reversal', 'fiscalReversal', '-6']]);
     assert.deepEqual(summary(await service.report({ kind: 'nonFiscalReversal' })), [['reversal', 'nonFiscalReversal', '-12']]);
     const [, reportRow] = workbookRows(await service.exportReport({ kind: 'fiscalReversal' }));
-    assert.deepEqual(reportRow.slice(3), ['Возврат с чеком ККМ', -56, -6]);
+    assert.deepEqual(reportRow.slice(3), ['Возвраты с чеком ККМ', -56, -6]);
+  });
+});
+
+test('tax report search matches original sale and refund names and exports the same signed totals', async () => {
+  const sale = {
+    taxId: vat.id, name: vat.name, rate: vat.rate, type: vat.type,
+    salesAmount: decimal('56.30'), amount: decimal('6.03'),
+    soldAt: new Date('2026-11-20T23:55:00+06:00'), reversedAt: null, fiscalizedAt: null,
+  };
+  const service = new TaxesService({
+    orderTax: { findMany: async () => [
+      sale,
+      { ...sale, taxId: turnover.id, name: turnover.name, rate: turnover.rate, type: turnover.type },
+    ] },
+    orderRefund: { findMany: async () => [{
+      fiscalRefundReference: 'R-123',
+      taxReversals: [{ taxId: vat.id, name: vat.name, rate: '12', type: vat.type, salesAmount: '14.10', amount: '1.51' }],
+    }] },
+  }, {});
+  await runWithTenant({ cafeId: 'cafe' }, async () => {
+    const query = { search: '  ндс ', sort: 'salesAmount', direction: 'desc' };
+    const rows = await service.report(query);
+    assert.deepEqual(rows.map((row) => [row.name, String(row.salesAmount), String(row.amount)]), [
+      ['НДС', '56.3', '6.03'], ['НДС', '-14.1', '-1.51'],
+    ]);
+    const [, ...exported] = workbookRows(await service.exportReport(query));
+    assert.deepEqual(exported.map((row) => [row[0], ...row.slice(4)]), [
+      ['НДС', 56.3, 6.03], ['НДС', -14.1, -1.51], ['Итого по строкам отчёта', 42.2, 4.52],
+    ]);
+    assert.equal(workbookRows(await service.exportReport({ search: 'missing' })).length, 1);
   });
 });
 

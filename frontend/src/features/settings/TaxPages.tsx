@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
+import Decimal from 'decimal.js-light';
 import { ColumnButton } from '@/features/admin/components/ColumnControl';
 import { RowIconButton } from '@/features/admin/components/RowIconButton';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
@@ -21,12 +22,12 @@ import { DocumentField, QueryState } from '../admin/pages/warehouse/WarehouseUi'
 import { EditorPage } from '../admin/pages/warehouse/EditorPage';
 import { useEditorRoute, usePageFilters } from '../admin/pages/warehouse/workspace-route';
 import { downloadTaxes, TAX_DIRECTORY_ENDPOINT, TAX_REPORT_ENDPOINT, TAX_REPORT_LABELS, TAX_TYPE_LABELS,
-  useTaxDirectory, useTaxMutations, useTaxReport } from './taxes-api';
+  useTaxDirectory, useTaxMutations, useTaxReport, type TaxReportKind } from './taxes-api';
 
 const labels = { name: 'Название', rate: 'Процент', type: 'Тип' } as const;
 const defaultColumns = Object.keys(labels) as (keyof typeof labels)[];
 const taxTypes = Object.entries(TAX_TYPE_LABELS).map(([value, label]) => ({ value, label }));
-type PrintTable = { title: string; headers: string[]; rows: string[][] };
+type PrintTable = { title: string; headers: string[]; rows: string[][]; caption?: string; totalRow?: string[] };
 
 function parseRate(value: string) {
   const text = value.trim().replace(',', '.');
@@ -54,7 +55,8 @@ function TaxTableActions({ endpoint, params, table, canExport }: {
       onClick={() => void exportTable()} />}
     <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!table.rows.length} onClick={() => {
       setError('');
-      if (!printReport(table.title, '', table.headers, table.rows)) {
+      const printRows = table.totalRow ? [...table.rows, table.totalRow] : table.rows;
+      if (!printReport(table.title, table.caption ?? '', table.headers, printRows)) {
         setError('Разрешите всплывающие окна для печати.');
       }
     }} />
@@ -227,19 +229,44 @@ function TaxEditor({ tax, onClose }: { tax?: MenuTax; onClose: () => void }) {
 
 const reportHeaders = ['Название', 'Процент', 'Тип', 'Операция', 'Сумма продаж', 'Сумма налога'];
 const sortable = ['name', 'rate', null, null, 'salesAmount', 'amount'] as const;
+const allOperations = 'Все операции';
+const totalLabel = 'Итого по строкам отчёта';
+const printDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'UTC' });
+
+function taxReportPeriod(from?: string, to?: string) {
+  if (!from || !to) return 'За всё время';
+  const start = printDate.format(new Date(`${from}T00:00:00Z`));
+  return from === to ? start : `${start} — ${printDate.format(new Date(`${to}T00:00:00Z`))}`;
+}
 
 export function TaxReportPage() {
   const { canAction } = usePermissions();
   // The same period as every other statistics report, so it stays when switching reports.
   const period = useListPeriod('stats', 'week');
-  const [filters, update] = usePageFilters({ kind: '', sort: 'name', direction: 'asc' });
-  const params = { from: period.range.dateFrom, to: period.range.dateTo,
+  const [filters, update] = usePageFilters({ search: '', kind: '', sort: 'name', direction: 'asc' });
+  const search = filters.search.slice(0, 80).trim();
+  const params = { from: period.range.dateFrom, to: period.range.dateTo, search: search || undefined,
     kind: filters.kind || undefined, sort: filters.sort, direction: filters.direction };
   const query = useTaxReport(params);
   const rows = query.data ?? [];
-  const table = { title: 'Налоги с продаж', headers: reportHeaders, rows: rows.map((row) =>
-    [row.name, taxRateLabel(row.rate), TAX_TYPE_LABELS[row.type], TAX_REPORT_LABELS[row.operation ?? row.kind],
-      balanceMoney(Number(row.salesAmount)), balanceMoney(Number(row.amount))]) };
+  let salesTotal = new Decimal(0);
+  let taxTotal = new Decimal(0);
+  for (const row of rows) {
+    salesTotal = salesTotal.plus(row.salesAmount);
+    taxTotal = taxTotal.plus(row.amount);
+  }
+  const totals = rows.length ? [balanceMoney(salesTotal.toNumber()), balanceMoney(taxTotal.toNumber())] : undefined;
+  const operation = TAX_REPORT_LABELS[filters.kind as TaxReportKind] ?? allOperations;
+  const printFilters = [taxReportPeriod(params.from, params.to), operation, search && `Поиск «${search}»`].filter(Boolean).join(' · ');
+  const table: PrintTable = {
+    title: 'Налоги с продаж',
+    headers: reportHeaders,
+    caption: totals && printFilters,
+    rows: rows.map((row) => [row.name, row.rate == null ? '—' : taxRateLabel(row.rate), row.type == null ? '—' : TAX_TYPE_LABELS[row.type],
+      row.kind === 'all' ? allOperations : TAX_REPORT_LABELS[row.operation ?? row.kind],
+      balanceMoney(Number(row.salesAmount)), balanceMoney(Number(row.amount))]),
+    totalRow: totals && [totalLabel, '', '', '', ...totals],
+  };
   return <div className="poster-report-surface">
     <WorkspaceHeaderCount count={query.isSuccess ? rows.length : undefined} />
     <WorkspaceHeaderActions>
@@ -247,8 +274,10 @@ export function TaxReportPage() {
       {period.filter}
     </WorkspaceHeaderActions>
     <div className="poster-toolbar">
+      <WorkspaceSearch label="Поиск в налоговом отчёте" value={filters.search}
+        onChange={(value) => update({ search: value.slice(0, 80) })} />
       <Select ariaLabel="Операции с налогом" className="w-auto" value={filters.kind} onChange={(kind) => update({ kind })}
-        options={[{ value: '', label: 'Все операции' }, ...Object.entries(TAX_REPORT_LABELS).map(([value, label]) => ({ value, label }))]} />
+        options={[{ value: '', label: allOperations }, ...Object.entries(TAX_REPORT_LABELS).map(([value, label]) => ({ value, label }))]} />
     </div>
     <QueryState pending={query.isPending} error={query.error}>
       <div className="overflow-x-auto">
@@ -266,8 +295,15 @@ export function TaxReportPage() {
           <tbody>{table.rows.map((cells, index) => <tr key={JSON.stringify(rows[index])}>
             {cells.map((value, column) => <td key={column} className={column >= 4 ? 'text-right tabular-nums' : undefined}>{value}</td>)}
           </tr>)}</tbody>
+          {totals && <tfoot className="font-semibold text-text-primary"><tr>
+            <th scope="row" colSpan={4} className="!border-b-0 !px-4 text-left !font-semibold">{totalLabel}</th>
+            <td className="!px-4 text-right tabular-nums">{totals[0]}</td>
+            <td className="!px-4 text-right tabular-nums">{totals[1]}</td>
+          </tr></tfoot>}
         </table>
-        {!rows.length && <p role="status" className="py-10 text-center text-sm text-text-muted">За этот период нет операций с налогом</p>}
+        {!rows.length && <p role="status" className="py-10 text-center text-sm text-text-muted">
+          {search || filters.kind ? 'Нет операций по заданным фильтрам' : 'За этот период нет операций с налогом'}
+        </p>}
       </div>
     </QueryState>
   </div>;

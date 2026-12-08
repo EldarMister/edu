@@ -55,21 +55,30 @@ export async function recordOrderTaxes(
 ) {
   const active = items.filter((item) => item.status !== 'cancelled' && item.status !== 'rejected');
   const dishIds = [...new Set(active.flatMap(({ dishId }) => dishId ? [dishId] : []))];
-  if (!dishIds.length) return;
+  if (!active.length) return;
   const settings = await tx.settings.findFirst({ where: { cafeId }, select: { taxesEnabled: true } });
   if (!settings?.taxesEnabled) return;
-  const dishes = await tx.dish.findMany({
+  const dishes = dishIds.length ? await tx.dish.findMany({
     where: { cafeId, id: { in: dishIds } },
     select: { id: true, taxExempt: true, tax: { select: rateSelect }, category: { select: { tax: { select: rateSelect } } } },
-  });
+  }) : [];
   const rates = new Map(dishes.map((dish) => [dish.id, dish.taxExempt ? null : (dish.tax ?? dish.category.tax)]));
   const prorated = roundedPayable === undefined ? null : allocateCents(roundedPayable.mul(100).round().toNumber(),
     active.map(({ finalPrice }) => Math.max(0, finalPrice.mul(100).round().toNumber())));
-  const lines = active.flatMap((item, index) => {
+  const lines: (TaxableLine & { itemId: string })[] = [];
+  const untaxedItems: Record<string, string> = {};
+  let untaxedSalesAmount = new Prisma.Decimal(0);
+  for (const [index, item] of active.entries()) {
     const rate = item.dishId ? rates.get(item.dishId) : null;
     const salesAmount = prorated ? new Prisma.Decimal(prorated[index]).div(100) : item.finalPrice;
-    return rate && rate.cafeId === cafeId && salesAmount.gt(0) ? [{ itemId: item.id, rate, salesAmount }] : [];
-  });
+    if (!salesAmount.gt(0)) continue;
+    if (rate && rate.cafeId === cafeId) {
+      lines.push({ itemId: item.id, rate, salesAmount });
+    } else {
+      untaxedItems[item.id] = salesAmount.toString();
+      untaxedSalesAmount = untaxedSalesAmount.add(salesAmount);
+    }
+  }
   const itemAmountsByTax = new Map<string, Record<string, string>>();
   for (const { itemId, rate, salesAmount } of lines) {
     const itemAmounts = itemAmountsByTax.get(rate.id) ?? {};
@@ -79,5 +88,8 @@ export async function recordOrderTaxes(
   const snapshot = calculateSaleTaxes(lines);
   if (snapshot.length) {
     await tx.orderTax.createMany({ data: snapshot.map((line) => ({ ...line, orderId, cafeId, soldAt, itemAmounts: itemAmountsByTax.get(line.taxId) })) });
+  }
+  if (untaxedSalesAmount.gt(0)) {
+    await tx.orderUntaxedSale.create({ data: { orderId, itemAmounts: untaxedItems, salesAmount: untaxedSalesAmount } });
   }
 }
