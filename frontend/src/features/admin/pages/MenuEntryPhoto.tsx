@@ -7,10 +7,11 @@ import { downscaleToDataUrl, resolveApiImage } from '@/lib/image';
 import { IconPlus } from '../components/icons';
 import { downloadMenuPhoto, searchMenuPhotos } from './menu-photo-search';
 
-export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, children, thumb = false, disabled = false }: {
+export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, children, thumb = false, cover = false, disabled = false }: {
   name: string; imageUrl: string; loading: boolean;
   /** A small picture in a table row (modifier photo), as in Poster; a click opens the same dialog. */
   thumb?: boolean;
+  cover?: boolean;
   disabled?: boolean;
   onImage: (value: string) => void; onBusy: (value: boolean) => void; children?: ReactNode;
 }) {
@@ -80,8 +81,15 @@ export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, child
     setOpen(true);
   }
 
+  const photoLabel = imageUrl ? 'Изменить фото' : 'Добавить фото';
+  const initials = name.trim().split(/\s+/).slice(0, 3).map((word) => word[0] ?? '').join('').toLocaleUpperCase('ru-RU');
   return <>
-    {thumb ? <button type="button" disabled={disabled} onClick={openDialog}
+    {cover ? <button type="button" disabled={disabled} onClick={openDialog} className="poster-techcard-cover"
+      aria-label={photoLabel} title={photoLabel}>
+      {imageUrl ? <img src={resolveApiImage(imageUrl) ?? undefined} alt="" /> : <span aria-hidden="true">
+        {initials || <IconPlus className="h-6 w-6" />}
+      </span>}
+    </button> : thumb ? <button type="button" disabled={disabled} onClick={openDialog}
       aria-label={(imageUrl ? 'Изменить фото: ' : 'Добавить фото: ') + (name || 'модификатор')}
       title={imageUrl ? 'Изменить фото' : 'Добавить фото'}
       className="grid h-9 w-14 shrink-0 place-items-center overflow-hidden rounded-md border border-dashed border-border bg-white text-text-light enabled:hover:border-primary enabled:hover:text-primary disabled:opacity-60">

@@ -11,6 +11,7 @@ import { useIngredients, type Ingredient } from './api';
 import { unitConversionFactor, unitLabel, unitsForType, type UnitCode } from './units';
 import { isSingleChoice, modifierDraftError, modifierPayload, selectionLabel,
   type GroupSettings, type ModifierDraft, type ModifierDraftGroup, type ModifierDraftOption } from './modifier-draft';
+import './modifier-poster-layout.css';
 
 export { modifierDraftError, modifierPayload };
 export type { ModifierDraft, ModifierDraftGroup, ModifierDraftOption };
@@ -92,6 +93,18 @@ function NumberCell({ value, onChange, label, invalid, disabled, className = 'w-
   </div>;
 }
 
+function ChoicePreview({ multiple = false }: { multiple?: boolean }) {
+  return multiple
+    ? <span className="poster-modifier-preview poster-modifier-preview-multiple" aria-hidden="true">
+      <span className="modifier-preview-mushroom"><i>2</i></span>
+      <span className="modifier-preview-cheese"><i>1</i></span>
+      <span className="modifier-preview-tomato" />
+    </span>
+    : <span className="poster-modifier-preview poster-modifier-preview-single" aria-hidden="true">
+      <span>S</span><span>M</span><span>L</span>
+    </span>;
+}
+
 function ModifierGroupDialog({ group, portions, allowPortions, library, onClose, onSave, onRemove }: {
   group?: GroupSettings;
   /** Editing the portion set: always one of several. */
@@ -120,9 +133,10 @@ function ModifierGroupDialog({ group, portions, allowPortions, library, onClose,
     && (single || !minOn || min.trim() !== '')
     && (maxSelections === null || (Number.isInteger(maxSelections) && maxSelections >= Math.max(1, minSelections) && maxSelections <= 100));
   const canSave = !!name.trim() && validRange;
-  const title = portions
+  const baseTitle = portions
     ? editing ? 'Редактирование набора порций' : 'Добавление набора порций'
     : editing ? 'Редактирование набора модификаторов' : 'Добавление набора модификаторов';
+  const title = group?.name ? `${baseTitle} «${group.name}»` : baseTitle;
   const limits = [
     { label: 'Установить минимум', enabled: minOn, setEnabled: setMinOn, value: min, setValue: setMin, floor: 0 },
     { label: 'Установить максимум', enabled: maxOn, setEnabled: setMaxOn, value: max, setValue: setMax, floor: 1 },
@@ -147,56 +161,61 @@ function ModifierGroupDialog({ group, portions, allowPortions, library, onClose,
     if (canSave) onSave({ name: name.trim(), minSelections, maxSelections }, { copyFrom, portions: single && asPortions });
   }
 
-  const choice = (checked: boolean, label: string, description: string, onSelect: () => void, children?: ReactNode) =>
-    <div className={`rounded-xl border px-3 py-3 ${checked ? 'border-primary bg-primary/5' : 'border-border'}`}>
-      <label className="flex cursor-pointer gap-3">
-        <input type="radio" name={formId + '-mode'} className="mt-0.5 h-4 w-4 shrink-0 accent-primary" checked={checked}
+  const choice = (checked: boolean, multiple: boolean, label: string, description: string, example: string,
+    onSelect: () => void, children?: ReactNode) =>
+    <div className="poster-modifier-choice">
+      <label className="poster-modifier-choice-label">
+        <input type="radio" name={formId + '-mode'} checked={checked}
           onChange={onSelect} />
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-text-primary">{label}</span>
-          <span className="mt-1 block text-xs leading-5 text-text-secondary">{description}</span>
+        <span className="poster-modifier-choice-copy">
+          <strong>{label}</strong>
+          <span>{description}<br />{example}</span>
         </span>
+        <ChoicePreview multiple={multiple} />
       </label>
       {children}
     </div>;
 
-  return <Modal open manageFocus panelClassName="max-w-xl" onClose={onClose} title={title}
-    footer={<div className="flex flex-wrap items-center gap-2">
-      <button type="submit" form={formId} className="btn-primary btn-md min-w-28 font-semibold" disabled={!canSave}>
+  return <Modal open manageFocus panelClassName="poster-modifier-dialog" onClose={onClose} title={title}
+    contentClassName="poster-modifier-dialog-content"
+    footer={<div className="poster-modifier-dialog-buttons">
+      <button type="submit" form={formId} className="poster-modifier-confirm" disabled={!canSave}>
         {editing ? 'Сохранить' : 'Добавить'}
       </button>
-      <button type="button" className="btn-secondary btn-md" onClick={onClose}>Отменить</button>
-      {onRemove && <button type="button" className="btn-ghost btn-md ml-auto text-danger" onClick={onRemove}>Удалить набор</button>}
+      <button type="button" className="poster-modifier-cancel" onClick={onClose}>Отменить</button>
+      {onRemove && <button type="button" className="poster-modifier-remove-set" onClick={onRemove}>
+        {portions ? 'Удалить набор порций' : 'Удалить набор из тех. карты'}
+      </button>}
     </div>}>
     <form id={formId} onSubmit={submit}>
       {!editing && library.length > 0 && <div className="mb-4">
-        <Select searchable ariaLabel="Копировать набор из техкарты" className="h-11 w-full" value={sourceId} onChange={pickSource}
+        <Select searchable ariaLabel="Копировать набор из техкарты" className="poster-modifier-dialog-field w-full" value={sourceId} onChange={pickSource}
           options={[{ value: '', label: 'Создать новый набор' },
             ...library.map((item) => ({ value: item.id, label: 'Копия: ' + item.name + ' · ' + item.dishName }))]} />
       </div>}
-      <input className="input h-11 w-full" data-dialog-initial-focus required maxLength={120} value={name}
+      <input className="input poster-modifier-dialog-field w-full" data-dialog-initial-focus required maxLength={120} value={name}
         aria-label="Название набора" placeholder="Название набора" onChange={(event) => setName(event.target.value)} />
       {portions ? <p className="mt-3 text-sm text-text-secondary">Для блюда выбирают одну порцию. У каждой порции своя цена.</p>
-      : <fieldset className="mt-4 space-y-2.5">
-        <legend className="mb-2 text-sm font-medium text-text-primary">Правило выбора на кассе</legend>
-        {choice(single, 'Только один', 'Кассир выбирает один обязательный вариант.',
+      : <fieldset className="poster-modifier-choices">
+        <legend>Сколько модификаторов можно выбрать одновременно:</legend>
+        {choice(single, false, 'Только один', 'Выбор одного варианта из нескольких.', 'Например, диаметр пиццы.',
           () => setSingle(true),
-          allowPortions && single && !editing && !copyFrom && <label className="ml-7 mt-3 flex items-start gap-2 text-[13px] text-text-secondary">
-            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={asPortions}
+          allowPortions && single && !editing && !copyFrom && <label className="poster-modifier-portion-choice">
+            <input type="checkbox" checked={asPortions}
               onChange={(event) => setAsPortions(event.target.checked)} />
             <span>Варианты порции с отдельными ценами. Состав можно настроить для каждой.</span>
           </label>)}
-        {choice(!single, 'Несколько', 'Без минимума набор можно пропустить.',
-          () => setSingle(false), !single && <div className="ml-7 mt-3 grid gap-2">
+        {choice(!single, true, 'Несколько', 'Любое количество в заданном диапазоне.', 'Например, добавки к пицце.',
+          () => setSingle(false), !single && <div className="poster-modifier-limits">
             {limits.map(({ label, enabled, setEnabled, value, setValue, floor }) =>
-              <div key={label} className="flex items-center gap-3">
-                <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-                  <input type="checkbox" className="h-4 w-4 shrink-0 accent-primary" checked={enabled}
+              <div key={label}>
+                <label>
+                  <input type="checkbox" checked={enabled}
                     onChange={(event) => setEnabled(event.target.checked)} />
                   {label}
                 </label>
                 <input aria-label={label.replace('Установить ', '')} type="number" min={floor} max={100} step={1}
-                  className="input h-9 w-16 px-2 text-center tabular-nums" disabled={!enabled} value={value}
+                  className="input poster-modifier-dialog-field w-16 px-2 text-center tabular-nums" disabled={!enabled} value={value}
                   onChange={(event) => setValue(event.target.value)} />
               </div>)}
           </div>)}
@@ -276,8 +295,9 @@ function OptionRow({ option, index, count, groupName, multiple, ingredients, ing
       ...(id === option.replacesIngredientId && { replacesIngredientId: null }) });
   }
 
-  return <tr {...drag.row} className={drag.over ? 'bg-primary/5' : undefined}>
-    <td><RowOrder index={index} count={count} label={label} disabled={disabled} drag={drag} onMove={onMove} /></td>
+  return <tr {...drag.row} className={drag.over ? 'modifier-row-drag-over' : undefined}>
+    <td className="modifier-grip-cell">{!disabled && count > 1 && <span {...drag.handle} aria-hidden="true"
+      className="modifier-grip" title="Перетащите, чтобы изменить порядок">⠿</span>}</td>
     <td>
       <Select searchable ariaLabel={'Модификатор ' + (index + 1) + ' в наборе ' + groupName} placeholder="Выберите…"
         className="h-9 w-full" value={selectValue} disabled={disabled} options={choices} onChange={choose} />
@@ -287,14 +307,14 @@ function OptionRow({ option, index, count, groupName, multiple, ingredients, ing
         value={option.name} onChange={(event) => onChange({ name: event.target.value })} />
       {extras && <p className="mt-0.5 text-xs text-text-muted">{extras}</p>}
     </td>
-    <td>
+    <td className="modifier-photo">
       {option.ingredientId !== undefined || option.name.trim() ? <MenuEntryPhoto thumb disabled={disabled} name={option.name}
         imageUrl={option.imageUrl ?? ''} loading={photoBusy} onBusy={setPhotoBusy}
         onImage={(imageUrl) => onChange({ imageUrl: imageUrl || null })} /> : null}
     </td>
     <td>
       {option.ingredientId ? <div className="flex items-center gap-1">
-        <NumberCell label={'Брутто: ' + label} value={option.amount} disabled={disabled} className="w-20"
+        <NumberCell label={'Брутто: ' + label} value={option.amount} disabled={disabled} className="modifier-amount"
           invalid={!(Number(option.amount) > 0)} onChange={(amount) => onChange({ amount })} />
         {units.length > 1 ? <select aria-label={'Единица: ' + label} value={unit} disabled={disabled}
           className="w-10 shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[13px] text-text-secondary"
@@ -305,17 +325,22 @@ function OptionRow({ option, index, count, groupName, multiple, ingredients, ing
     </td>
     <td>
       {option.ingredientId !== undefined || option.name.trim()
-        ? <NumberCell label={'Цена: ' + label} value={option.price} disabled={disabled} className="w-20" suffix="с"
+        ? <NumberCell label={'Цена: ' + label} value={option.price} disabled={disabled} className="modifier-amount" suffix="с"
           onChange={(price) => onChange({ price: price ?? 0 })} /> : null}
     </td>
-    {showCosts && <td className="whitespace-nowrap text-right text-[15px] tabular-nums">
+    {showCosts && <td className="modifier-cost">
       {option.ingredientId ? cost == null ? <span className="text-xs text-text-muted">—</span> : money(cost) : null}
     </td>}
-    <td className="whitespace-nowrap text-right">
-      {option.ingredientId !== undefined && <button type="button" className="recipe-remove !w-6 !text-lg" disabled={disabled}
-        aria-label={'Настройки: ' + label} title="Замена и количество" onClick={onSettings}>⋯</button>}
-      <button type="button" className="recipe-remove" disabled={disabled} aria-label={'Удалить ' + label}
-        title="Удалить модификатор" onClick={onRemove}>×</button>
+    <td>
+      <div className="modifier-row-buttons">
+        {count > 1 && <span className="modifier-row-reorder">
+          <RowMoveButtons index={index} count={count} label={label} disabled={disabled} onMove={onMove} />
+        </span>}
+        {option.ingredientId !== undefined && <button type="button" className="modifier-row-settings" disabled={disabled}
+          aria-label={'Настройки: ' + label} title="Замена и количество" onClick={onSettings}>⋯</button>}
+        <button type="button" className="recipe-remove" disabled={disabled} aria-label={'Удалить ' + label}
+          title="Удалить модификатор" onClick={onRemove}>×</button>
+      </div>
     </td>
   </tr>;
 }
@@ -367,25 +392,32 @@ function RowOrder({ index, count, label, disabled, drag, onMove }: {
   index: number; count: number; label: string; disabled: boolean; drag: DragProps; onMove: (from: number, to: number) => void;
 }) {
   if (count < 2) return null;
-  const buttonClass = 'grid h-8 w-6 place-items-center rounded text-text-secondary enabled:hover:bg-background disabled:opacity-40';
   return <div className="flex items-center">
     <span {...drag.handle} aria-hidden="true" title="Перетащите, чтобы изменить порядок"
       className={`hidden w-4 select-none text-text-light md:inline-block ${disabled ? '' : 'cursor-grab'}`}>⠿</span>
+    <RowMoveButtons index={index} count={count} label={label} disabled={disabled} onMove={onMove} />
+  </div>;
+}
+
+function RowMoveButtons({ index, count, label, disabled, onMove }: {
+  index: number; count: number; label: string; disabled: boolean; onMove: (from: number, to: number) => void;
+}) {
+  const buttonClass = 'modifier-move-button';
+  return <>
     <button type="button" className={buttonClass} disabled={disabled || index === 0}
       aria-label={`Переместить «${label}» выше`} onClick={() => onMove(index, index - 1)}>↑</button>
     <button type="button" className={buttonClass} disabled={disabled || index === count - 1}
       aria-label={`Переместить «${label}» ниже`} onClick={() => onMove(index, index + 1)}>↓</button>
-  </div>;
+  </>;
 }
 
-const setTable = 'w-full table-fixed text-sm [&_thead]:!bg-transparent [&_th]:!px-2 [&_th]:!py-1.5 [&_th]:text-left [&_th]:text-xs [&_th]:font-medium [&_th]:text-text-secondary [&_td]:!px-2 [&_td]:!py-1 [&_td]:align-middle';
-const tableScroll = 'overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2 focus-visible:outline-primary';
+const tableScroll = 'poster-modifier-table-scroll';
 
 function SetHeader({ name, label, onEdit, disabled }: { name: string; label: string; onEdit: MouseEventHandler<HTMLButtonElement>; disabled: boolean }) {
-  return <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 pb-1">
-    <h4 className="min-w-0 text-sm font-semibold text-text-primary [overflow-wrap:anywhere]">{name}</h4>
-    <p className="text-xs text-text-secondary">{label}</p>
-    <button type="button" className="recipe-link min-h-8" aria-label={`Редактировать набор «${name}»`}
+  return <div className="poster-modifier-set-heading">
+    <h4>{name}</h4>
+    <p>({label})</p>
+    <button type="button" className="recipe-link" aria-label={`Редактировать набор «${name}»`}
       disabled={disabled} onClick={onEdit}>Редактировать</button>
   </div>;
 }
@@ -393,10 +425,11 @@ function SetHeader({ name, label, onEdit, disabled }: { name: string; label: str
 function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boolean; onEdit: MouseEventHandler<HTMLButtonElement> }) {
   const drag = useRowDrag(set.onMove, disabled);
   const name = set.name || DEFAULT_PORTION_SET_NAME;
-  return <section className="min-w-0 py-1.5">
-    <SetHeader name={name} label="Порции · один обязательный вариант" onEdit={onEdit} disabled={disabled} />
+  return <section className="poster-modifier-set">
+    <SetHeader name={name} label={selectionLabel({ name, minSelections: 1, maxSelections: 1 })}
+      onEdit={onEdit} disabled={disabled} />
     <div role="region" aria-label={`Варианты порций «${name}»`} tabIndex={0} className={tableScroll}>
-    <table className={`${setTable} min-w-[600px]`}>
+    <table className="poster-modifier-table poster-modifier-portions-table">
       <thead><tr>
         <th scope="col" className="w-20"><span className="sr-only">Порядок</span></th>
         <th scope="col">Наименование</th>
@@ -404,12 +437,12 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
         <th scope="col" className="w-36">Техкарта</th>
         <th scope="col" className="w-12"><span className="sr-only">Удалить</span></th>
       </tr></thead>
-      <tbody className="divide-y divide-border">
+      <tbody>
         {set.rows.map((row, index) => {
           const label = row.name || 'вариант ' + (index + 1);
           const price = row.price.trim() === '' ? undefined : Number(row.price.replace(',', '.'));
           const order = drag(index);
-          return <tr key={row.key} {...order.row} className={order.over ? 'bg-primary/5' : undefined}>
+          return <tr key={row.key} {...order.row} className={order.over ? 'modifier-row-drag-over' : undefined}>
             <td><RowOrder index={index} count={set.rows.length} label={label} disabled={disabled} drag={order} onMove={set.onMove} /></td>
             <td>
               <input aria-label={'Наименование варианта ' + (index + 1)} className="input h-9 w-full" maxLength={80} disabled={disabled}
@@ -433,7 +466,7 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
       </tbody>
     </table>
     </div>
-    {set.canAdd && <button type="button" className="recipe-link mt-0.5 inline-flex min-h-8 items-center gap-1.5" disabled={disabled}
+    {set.canAdd && <button type="button" className="recipe-link poster-modifier-add-row" disabled={disabled}
       aria-label={`Добавить вариант в набор «${name}»`} onClick={() => set.onAdd()}>
       <span aria-hidden="true">+</span>Добавить порцию
     </button>}
@@ -454,28 +487,36 @@ function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disa
     onChange({ options });
   }
   const drag = useRowDrag(move, disabled);
-  const summary = isSingleChoice(group) ? 'Один обязательный вариант'
-    : group.minSelections > 0 ? selectionLabel(group)
-      : group.maxSelections === 1 ? 'Можно пропустить или выбрать один вариант'
-        : group.maxSelections != null ? `Необязательный выбор · до ${group.maxSelections}` : 'Необязательный выбор нескольких вариантов';
-  return <section className="min-w-0 py-1.5">
-    <SetHeader name={group.name} label={summary} onEdit={onEdit} disabled={disabled} />
+  return <section className="poster-modifier-set">
+    <SetHeader name={group.name} label={selectionLabel(group)} onEdit={onEdit} disabled={disabled} />
     {group.options.length > 0 ? <div role="region" aria-label={`Модификаторы набора «${group.name}»`} tabIndex={0} className={tableScroll}>
-      <table className={`${setTable} ${showCosts ? 'min-w-[972px]' : 'min-w-[828px]'}`}>
+      <table className="poster-modifier-table" data-costs={showCosts}>
+        <colgroup>
+          <col className="modifier-col-grip" />
+          <col className="modifier-col-product" />
+          <col />
+          <col className="modifier-col-photo" />
+          <col className="modifier-col-gross" />
+          <col className="modifier-col-price" />
+          {showCosts && <col className="modifier-col-cost" />}
+          <col className="modifier-col-actions" />
+        </colgroup>
         <thead><tr>
-          <th scope="col" className="w-20"><span className="sr-only">Порядок</span></th>
-          <th scope="col" className="w-52">Складская позиция</th>
+          <th scope="col" className="modifier-grip-cell"><span className="sr-only">Порядок</span></th>
+          <th scope="col">Модификатор</th>
           <th scope="col">Наименование</th>
-          <th scope="col" className="w-[72px]">Фото</th>
-          <th scope="col" className="w-[144px]">Брутто</th>
-          <th scope="col" className="w-28">Доплата</th>
-          {showCosts && <th scope="col" className="w-36 !text-right">
-            {vat ? 'Учётная себестоимость' : 'Себестоимость'} <span className="cursor-help text-primary"
-              data-tooltip="Брутто модификатора по средней цене склада">ⓘ</span>
+          <th scope="col">Фото</th>
+          <th scope="col">Брутто</th>
+          <th scope="col">Цена</th>
+          {showCosts && <th scope="col" className="modifier-cost text-right">
+            <abbr title={vat ? 'Учётная себестоимость' : 'Себестоимость'}>Себест.</abbr>{' '}
+            <span className="modifier-cost-hint" tabIndex={0}
+              aria-label="Брутто модификатора по средней цене склада"
+              data-tooltip="Брутто модификатора по средней цене склада">?</span>
           </th>}
-          <th scope="col" className="w-20"><span className="sr-only">Действия</span></th>
+          <th scope="col"><span className="sr-only">Действия</span></th>
         </tr></thead>
-        <tbody className="divide-y divide-border">
+        <tbody>
           {group.options.map((option, optionIndex) => <OptionRow key={option.id ?? option.key ?? optionIndex}
             option={option} index={optionIndex} count={group.options.length} groupName={group.name} multiple={multiple}
             ingredients={ingredients} ingredientsById={ingredientsById} showCosts={showCosts} disabled={disabled}
@@ -484,12 +525,11 @@ function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disa
             onRemove={() => onChange({ options: group.options.filter((_, position) => position !== optionIndex) })} />)}
         </tbody>
       </table>
-    </div> : <p className="py-1 text-sm text-text-muted">В наборе пока нет модификаторов.</p>}
-    <button type="button" className="recipe-link mt-0.5 inline-flex min-h-8 items-center gap-1.5"
+    </div> : null}
+    <button type="button" className="recipe-link poster-modifier-add-row"
       disabled={disabled || group.options.length >= 100} data-group-index={index}
-      aria-label={`Добавить модификатор в набор «${group.name}»`}
       onClick={() => onChange({ options: [...group.options, emptyOption(multiple, group.maxSelections)] })}>
-      <span aria-hidden="true">+</span>Добавить модификатор
+      <span aria-hidden="true">+</span>{`Добавить модификатор в набор «${group.name}»`}
     </button>
   </section>;
 }
@@ -560,23 +600,24 @@ export function ModifierDraftFields({
   const settingsOption = settings && settingsGroup?.options[settings.option];
 
   return (
-    <section>
+    <section className="poster-modifiers">
       <h3 className="recipe-section-title">Модификаторы</h3>
-      <div className="recipe-panel recipe-editor-panel recipe-panel-divided min-w-0">
+      <p className="recipe-section-subtitle">Выбор среди разновидностей или возможность добавить дополнительные ингредиенты</p>
+      <div className="recipe-panel recipe-editor-panel poster-modifier-panel">
         {portions && hasPortions && <PortionRows set={portions} disabled={disabled}
           onEdit={(event) => openDialog(event.currentTarget, { mode: 'portions' })} />}
         {canEditGroups && value.groups.map((item, index) => <GroupRows key={item.id ?? item.key ?? index} group={item} index={index}
           ingredients={ingredients} ingredientsById={ingredientsById} showCosts={showCosts} disabled={disabled}
           onEdit={(event) => openDialog(event.currentTarget, { mode: 'group', index })} onChange={(patch) => group(index, patch)}
           onSettings={(option) => setSettings({ group: index, option })} />)}
-        <div className="py-1">
-          <button type="button" className="recipe-link inline-flex min-h-8 items-center gap-1.5"
+        <div className="poster-modifier-add-set">
+          <button type="button" className="recipe-link"
             disabled={disabled || (!canEditGroups && (hasPortions || !portions?.canAdd)) || value.groups.length >= 30}
             onClick={(event) => openDialog(event.currentTarget, { mode: 'new' })}>
-            <span aria-hidden="true">+</span>{canEditGroups ? 'Добавить набор модификаторов' : 'Добавить набор порций'}
+            <span aria-hidden="true">+</span>{canEditGroups ? 'Добавить набор модификаторов…' : 'Добавить набор порций'}
           </button>
         </div>
-        {canEditGroups && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-[13px]">
+        {canEditGroups && <div className="poster-modifier-exclusions">
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="h-4 w-4 accent-primary" disabled={disabled} checked={value.allowIngredientExclusions}
               onChange={(event) => onChange({

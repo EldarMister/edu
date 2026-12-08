@@ -36,17 +36,17 @@ export function CategoryOrderSourceFields({ hidden, onChange, disabled }: {
 
 type VariantPrices = { key: string; name: string; price: string; sourcePrices?: PriceDrafts };
 
-export function MenuOrderSourceFields({ rules, changeRule, variants, changeVariantPrice, basePrice, priceBasis, disabled }: {
+export function MenuOrderSourceFields({ rules, changeRule, variants, changeVariantPrice, basePrice, priceBasis, disabled, className = '' }: {
   rules: RuleDrafts; changeRule: (sourceId: string, update: Partial<SourceRuleDraft>) => void;
   variants: VariantPrices[]; changeVariantPrice: (variantKey: string, sourceId: string, price: string | null) => void;
-  basePrice: string; priceBasis?: string; disabled: boolean;
+  basePrice: string; priceBasis?: string; disabled: boolean; className?: string;
 }) {
   const t = useT();
   const sources = useCatalogOrderSources();
   if (sources.isError) return <LoadSourcesAgain retry={() => void sources.refetch()} />;
   if (!sources.data?.length) return null;
   const priceLabel = priceBasis ? t('Цена за') + ' ' + priceBasis : t('Цена');
-  return <details className="max-w-3xl">
+  return <details className={`max-w-3xl ${className}`}>
     <summary className="w-fit cursor-pointer py-2 text-sm text-primary">{t('Настройки цен и отображение для заведений')}</summary>
     <fieldset disabled={disabled} className="mt-2 max-w-[40rem] space-y-2 rounded-lg bg-background p-3">
       <legend className="sr-only">{t('Источники заказов')}</legend>
