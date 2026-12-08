@@ -440,8 +440,8 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
 .recipe-weight-mode-icon { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid rgb(var(--edu-border)); border-radius: 6px; color: rgb(var(--edu-text-muted)); }
 .recipe-weight-mode-icon > svg { width: 15px; height: 15px; }
 .recipe-weight-mode:hover .recipe-weight-mode-icon { border-color: rgb(var(--edu-link)); }
-.recipe-weight-mode :checked + .recipe-weight-mode-icon, .recipe-weight-mode-icon[data-active="true"] { border-color: rgb(var(--edu-primary)); background: rgb(var(--edu-primary)); color: white; }
-.recipe-weight-mode :focus-visible + .recipe-weight-mode-icon { outline: 2px solid rgb(var(--edu-link)); outline-offset: 2px; }
+.recipe-weight-mode[aria-pressed="true"] .recipe-weight-mode-icon, .recipe-weight-mode-icon[data-active="true"] { border-color: rgb(var(--edu-primary)); background: rgb(var(--edu-primary)); color: white; }
+.recipe-weight-mode:focus-visible .recipe-weight-mode-icon { outline: 2px solid rgb(var(--edu-link)); outline-offset: 2px; }
 .recipe-weight-mode:disabled, .recipe-weight-mode:has(:disabled) { opacity: .55; cursor: default; }
 .recipe-panel-divided > * + * { border-top: 1px solid light-dark(#e5e5e5, rgb(var(--edu-border))); }
 .recipe-link { color: rgb(var(--edu-link)); font-size: 13px; }

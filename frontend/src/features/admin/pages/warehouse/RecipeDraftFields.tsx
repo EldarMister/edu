@@ -10,7 +10,7 @@ import { DocumentProductPicker, type ProductChoice } from './DocumentProductPick
 import { PROCESSING_METHODS, useIngredients, useWarehouseLocations, type Ingredient, type ProcessingStage } from './api';
 import type { RecipePreview, useRecipePreview } from './recipe-preview-api';
 import { displayedProcessingStages, lossFromAmounts, netFromLoss, pieceGrossGrams, pieceNetWeight, piecesFromGrams, processingQuantities,
-  MAX_PROCESSING_STAGES, PIECE_ROUNDING_HINT, processingRetention, weightEditBasis, recipeQuantity, supportsProcessing, type RecipeDraftRow } from './recipe-draft-values';
+  MAX_PROCESSING_STAGES, PIECE_ROUNDING_HINT, processingRetention, recipeQuantity, supportsProcessing, type RecipeDraftRow } from './recipe-draft-values';
 import { RecipeProcessingFields } from './RecipeProcessingFields';
 import { QuantityInput, VolumeNetFields } from './RecipeQuantityInput';
 import { RecipeBatchPreview } from './RecipeBatchPreview';
@@ -278,12 +278,12 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   const grossForComparison = previewVariant ? calculated?.amount : row.amount;
   const fallbackLoss = row.lossPercent ?? 0;
   const stages = displayedProcessingStages(row);
-  const basis = row.processingBasis ?? (row.netAmount == null ? 'gross' : 'manual');
-  const fixedBasis = basis === 'manual' ? basis : undefined;
+  const basis = row.processingBasis ?? 'gross';
+  const manualNet = processing ? basis === 'manual' : row.measuredNetWeightGrams != null;
   const retention = processingRetention(stages, fallbackLoss);
   const calculatedBaseNet = previewVariant ? null : scaleAmount(calculated?.netAmount, inputPortions);
   const calculatedBaseWeight = previewVariant ? null : scaleAmount(calculated?.netWeightGrams, inputPortions);
-  const netAmount = processing && basis === 'gross' ? processingQuantities(row.amount, 0, basis, retention).netAmount
+  const netAmount = processing && row.processingBasis === 'gross' ? processingQuantities(row.amount, 0, basis, retention).netAmount
     : (row.processingBasis === 'manual' || row.processingBasis === 'net') && row.netAmount == null
       ? null : row.netAmount ?? calculatedBaseNet ?? netFromLoss(row.amount, fallbackLoss);
   const pieceGrams = ingredient ? ingredient.pieceWeightGrams : calculated?.pieceWeightGrams;
@@ -336,8 +336,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   function changeGross(value: number | null) {
     const amount = value ?? 0;
     if (processing) {
-      const nextBasis = weightEditBasis('gross', fixedBasis);
-      patch({ amount, processingBasis: nextBasis, netAmount: nextBasis === 'gross' ? undefined : netAmount });
+      patch({ amount, processingBasis: manualNet ? 'manual' : 'gross', netAmount: manualNet ? netAmount : undefined });
     } else {
       const nextNet = pieces || row.netAmount === row.amount ? undefined : row.netAmount;
       patch({ amount, netAmount: nextNet, ...(volume && nextNet != null && { lossPercent: lossFromAmounts(amount, nextNet) }) });
@@ -345,7 +344,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   }
 
   function updateStages(nextStages: ProcessingStage[]) {
-    const selectedBasis = weightEditBasis('stages', fixedBasis);
+    const selectedBasis = manualNet ? 'manual' : 'gross';
     const quantities = processingQuantities(row.amount, netAmount ?? 0, selectedBasis, processingRetention(nextStages));
     patch({ amount: quantities.amount, processingBasis: selectedBasis, netAmount: quantities.netAmount,
       processingStages: nextStages, processingMethod: null, lossPercent: 0 });
@@ -378,17 +377,12 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
       onClick={() => patch({ measuredNetWeightGrams: null })}>Вернуть автоматический расчёт</button>}
   </div>;
 
-  const manualNet = processing ? basis === 'manual' : measuredGrams != null;
-  const weightModeLabel = manualNet ? 'Нетто введено вручную. Включить связь с брутто' : 'Указать нетто вручную';
-  const weightMode = processing ? <label title={weightModeLabel} className="recipe-weight-mode">
-    <input type="checkbox" checked={manualNet} disabled={disabled} className="peer sr-only"
-      aria-label={'Указать нетто вручную: ' + row.name}
-      onChange={(event) => {
-        if (event.target.checked) patch({ processingBasis: 'manual', netAmount });
-        else patch({ processingBasis: 'gross', netAmount: undefined });
-      }} />
+  const weightModeLabel = manualNet ? 'Выключить ручной ввод нетто' : 'Указать нетто вручную';
+  const weightMode = processing ? <button type="button" disabled={disabled} aria-pressed={manualNet}
+    aria-label={'Указать нетто вручную: ' + row.name} title={weightModeLabel} className="recipe-weight-mode"
+    onClick={() => patch(manualNet ? { processingBasis: 'gross', netAmount: undefined } : { processingBasis: 'manual', netAmount })}>
     <span aria-hidden="true" className="recipe-weight-mode-icon"><WeightLinkIcon /></span>
-  </label> : <button type="button" disabled={disabled} aria-haspopup="dialog" title={weightModeLabel}
+  </button> : <button type="button" disabled={disabled} aria-haspopup="dialog" title={weightModeLabel}
     aria-label={weightModeLabel + ': ' + row.name} className="recipe-weight-mode"
     onClick={() => setDialog('net')}>
     <span aria-hidden="true" className="recipe-weight-mode-icon" data-active={manualNet}><WeightLinkIcon /></span>
@@ -485,7 +479,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     <DraftCell label="Нетто">
       {processing ? <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]"
         title={!manualNet ? 'Нетто рассчитывается автоматически. Для ручного ввода нажмите на скрепку.' : undefined}>
-        <QuantityInput label={netLabel} value={netAmount} invalid={invalidNet} disabled={disabled} readOnly={!manualNet}
+        <QuantityInput key={manualNet ? 'manual' : 'automatic'} label={netLabel} value={netAmount} invalid={invalidNet}
+          disabled={disabled} readOnly={!manualNet}
           onChange={(value) => {
             if (manualNet) patch({ netAmount: value });
           }} />

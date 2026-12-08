@@ -64,20 +64,19 @@
 .poster-techcard .recipe-composition-panel input.input:focus-visible { border-color: var(--pt-link); }
 .poster-techcard .recipe-composition-panel .recipe-weight-input input[readonly] { background: var(--pt-suffix); }
 .poster-techcard .recipe-weight-mode-icon {
-  width: 31px;
-  height: 31px;
+  width: 38px;
+  height: 38px;
   border-color: var(--pt-control-border);
   border-radius: 4px;
-  background: light-dark(#e8e8e8, rgb(var(--edu-background)));
+  background: var(--pt-panel);
   color: var(--pt-muted);
 }
 .poster-techcard .recipe-weight-mode-icon svg { width: 17px; height: 17px; }
-.poster-techcard .recipe-weight-mode :checked + .recipe-weight-mode-icon,
+.poster-techcard .recipe-weight-mode[aria-pressed="true"] .recipe-weight-mode-icon,
 .poster-techcard .recipe-weight-mode-icon[data-active="true"] {
-  border-color: var(--pt-link);
-  background: color-mix(in srgb, var(--pt-link) 14%, var(--pt-control));
-  color: var(--pt-link);
-  box-shadow: 0 0 0 1px var(--pt-link);
+  border-color: rgb(var(--edu-primary));
+  background: rgb(var(--edu-primary));
+  color: white;
 }
 
 @media (min-width: 768px) {
