@@ -730,8 +730,8 @@ export function AdminApp() {
             <NoAccessScreen />
           ) : (
             <>
-              {section === 'stats' && canSection('statistics') && (statsView === 'abc' ? <StatisticsAbcPage /> : statsView === 'taxes' ? <TaxReportPage />
-                : statsView === 'overview' ? <StatisticsOverviewPage /> : <StatisticsPage view={statsView} />)}
+              {section === 'stats' && canSection('statistics') && (statsView === 'taxes' ? <TaxReportPage />
+                : statsView === 'overview' ? <StatisticsOverviewPage /> : statsView === 'abc' ? <StatisticsAbcPage /> : <StatisticsPage view={statsView} />)}
               {section === 'orders' && canSection('orders') && <OrdersPage />}
               {section === 'requests' && (requestsView?.key === 'refunds' ? <RefundQueuePage />
                 : requestsView?.key === 'cancellations' ? <ItemCancellationQueuePage />
