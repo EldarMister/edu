@@ -13,8 +13,8 @@ import { useNotifications } from '@/store/notifications';
 import { routingOptions, usePreparationStations } from '@/features/kitchen/stations';
 import { useAdminCategories, useCategoryMutations, type AdminDish, type MenuCategoryInput } from '../api';
 import { IconPrinter } from '../components/icons';
-import { ToolButton } from '../components/ToolButton';
 import { dishTaxInput, dishTaxValue, MenuTaxSelect } from '../../settings/MenuTaxSelect';
+import { useMenuTaxOptions } from '../../settings/taxes-api';
 import { useIngredients, type Ingredient, type Recipe, type RecipeMetadata } from './warehouse/api';
 import { EditorPage } from './warehouse/EditorPage';
 import { RecipeDraftFields } from './warehouse/RecipeDraftFields';
@@ -35,6 +35,7 @@ import { MenuEntryPhoto } from './MenuEntryPhoto';
 import { MenuCategoryFields, useMenuCategoryDraft } from './MenuCategoryFields';
 import { menuCategoryOptions } from '@/lib/menu-category-scope';
 import { scrollToStart } from '@/lib/scroll';
+import './recipe-poster-form.css';
 
 type MenuEntry = {
   dish: Omit<AdminDish, 'variants'> & {
@@ -116,9 +117,10 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const dish = copy ? undefined : source;
   const catalogKind = source?.catalogKind ?? kind;
   const isGoods = catalogKind === 'goods';
-  const title = copy ? 'Копирование техкарты' : dish ? (isGoods ? 'Редактирование товара' : 'Редактирование техкарты')
-    : (isGoods ? 'Добавление товара' : 'Добавление техкарты');
+  const title = copy ? 'Копирование тех. карты' : dish ? (isGoods ? 'Редактирование товара' : 'Редактирование тех. карты')
+    : (isGoods ? 'Добавление товара' : 'Добавление тех. карты');
   const categories = useAdminCategories().data ?? [];
+  const menuTaxes = useMenuTaxOptions();
   const { create: createCategory } = useCategoryMutations();
   const stations = usePreparationStations().data ?? [];
   const { can, canEditSection } = usePermissions();
@@ -462,7 +464,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   </div>;
 
   const priceLabel = priceBasis && form.isWeighted ? 'Цена за ' + priceBasis : 'Цена';
-  const priceInput = <PriceInput label={priceLabel} value={form.price} disabled={!canEdit || busy}
+  const priceInput = <PriceInput label={priceLabel} value={form.price} disabled={!canEdit || busy} segmented={!isGoods}
     onChange={(price) => patch({ price })} />;
   const priceMetrics = ((!isGoods && activeVariants.length > 0) || canWarehouse && (canCosts || preview.data?.stockItem)) && <div className="min-w-0 space-y-3">
     {activeVariants.length > 0 && <div className="max-w-sm">
@@ -483,6 +485,27 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       value={form.description} maxLength={300}
       onChange={(event) => patch({ description: event.target.value })} />
   </FormRow>;
+  const taxField = <FormRow label="Налог">
+    <MenuTaxSelect value={tax} onChange={setTax} inherit disabled={!canEdit || busy}
+      categoryTaxId={categories.find((category) => category.id === form.categoryId)?.taxId} />
+  </FormRow>;
+  const showTaxWithMainFields = isGoods || !!source?.taxId || source?.taxExempt === true || !!menuTaxes.data?.length;
+  const availabilityOption = (isGoods || dish || copy) && <label className="flex items-center gap-2">
+    <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.isAvailable}
+      onChange={(event) => patch({ isAvailable: event.target.checked })} />
+    Доступно для заказа
+  </label>;
+  const batchButton = !hasStockBinding && !dish?.isSet && <button type="button" className="btn-secondary btn-md"
+    onClick={() => setBatchOpen(true)} disabled={busy || preview.pending || !preview.data?.items.length}>
+    Рассчитать партию
+  </button>;
+  const sourceFields = <MenuOrderSourceFields rules={sourceRules} basePrice={form.price} priceBasis={form.isWeighted ? priceBasis : undefined}
+    disabled={!canEdit || busy} variants={activeVariants} className={isGoods ? undefined : 'poster-techcard-source-fields'}
+    changeRule={(sourceId, update) => setForm((current) => ({ ...current, sourceRules: {
+      ...current.sourceRules, [sourceId]: { ...(current.sourceRules[sourceId] ?? { visible: true, price: null }), ...update },
+    } }))}
+    changeVariantPrice={(key, sourceId, price) => setVariants((current) => current.map((variant) =>
+      variant.key === key ? { ...variant, sourcePrices: { ...variant.sourcePrices, [sourceId]: price } } : variant))} />;
 
   function changeInputPortions(portions: number) {
     setRows((current) => scaleRecipeDraftRows(current, inputPortions, portions));
@@ -490,9 +513,10 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   }
 
   return (
-    <EditorPage title={title} onClose={() => !busy && !categorySaving && onClose()} footer={
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex flex-wrap gap-2">
+    <EditorPage title={title} className={isGoods ? undefined : 'poster-techcard'}
+      onClose={() => !busy && !categorySaving && onClose()} footer={
+      <div className="poster-techcard-footer flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="poster-techcard-footer-actions flex flex-wrap gap-2">
           {canEdit && <button type="submit" form={formId} className="btn-primary btn-md min-w-32 font-semibold" disabled={busy || categoryFormOpen}>
             {pending ? <Spinner /> : 'Сохранить'}
           </button>}
@@ -505,12 +529,11 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       </div>
     }>
       {!isGoods && canRecipe && <WorkspaceHeaderActions>
-        {!hasStockBinding && !dish?.isSet && <button type="button" className="workspace-tool" onClick={() => setBatchOpen(true)}
+        {!canEdit && batchButton}
+        <button type="button" className="poster-techcard-print" onClick={printRecipe}
           disabled={busy || preview.pending || !preview.data?.items.length}>
-          Рассчитать партию
-        </button>}
-        <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={printRecipe}
-          disabled={busy || preview.pending || !preview.data?.items.length} />
+          <IconPrinter aria-hidden="true" /> Распечатать
+        </button>
       </WorkspaceHeaderActions>}
       <form id={formId} className={'min-w-0 pt-1 sm:pt-2' + (isGoods ? ' max-w-6xl space-y-6 sm:space-y-8' : ' recipe-editor space-y-5 sm:space-y-6')} noValidate
         onSubmit={(event) => {
@@ -519,7 +542,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           void save();
         }} data-catalogue-goods-form={isGoods || undefined}>
         <fieldset ref={startRef} disabled={!canEdit || busy} aria-label="Основные параметры"
-          className="menu-entry-fields grid min-w-0 max-w-[40rem] scroll-mt-4 gap-4">
+          className="poster-techcard-top menu-entry-fields grid min-w-0 max-w-[40rem] scroll-mt-4 gap-4">
           {/* Как в Poster: одна колонка, подпись слева. */}
           <FormRow label="Название" htmlFor={formId + '-name'}>
             <input id={formId + '-name'} ref={nameRef} className="input" value={form.name} maxLength={120}
@@ -542,7 +565,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
             {categoryFormOpen && <NewMenuCategoryFields disabled={busy || categorySaving} saving={categorySaving}
               error={categoryError} onSave={addCategory} onCancel={closeCategoryForm} />}
           </FormRow>
-          <FormRow label="Цех приготовления">
+          <FormRow label="Цех приготовления" className="poster-techcard-station">
             <Select ariaLabel="Цех приготовления" className="h-11 w-full" value={form.prepStation} disabled={!canEdit || busy}
               onChange={(value) => patch({ prepStation: value })}
               options={[{ value: '', label: 'По категории' }, ...routingOptions(stations, form.prepStation)]} />
@@ -550,27 +573,21 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
               Цех определяет, в какой очереди кухни появится заказ и с какого склада будут списаны ингредиенты.
             </p>
           </FormRow>
-          <FormRow label="Налог">
-            <MenuTaxSelect value={tax} onChange={setTax} inherit disabled={!canEdit || busy}
-              categoryTaxId={categories.find((category) => category.id === form.categoryId)?.taxId} />
-          </FormRow>
-          <FormRow label="Обложка">
+          {showTaxWithMainFields && taxField}
+          <FormRow label="Обложка" className="poster-techcard-photo">
             <MenuEntryPhoto name={form.name} imageUrl={form.imageUrl} loading={photoBusy} onBusy={setPhotoBusy}
-              onImage={(imageUrl) => patch({ imageUrl })} />
+              cover={!isGoods} disabled={!canEdit || busy} onImage={(imageUrl) => patch({ imageUrl })} />
           </FormRow>
           <FormRow label="Опции">
-            <div className="grid justify-items-start gap-2 text-sm sm:pt-2.5">
-              {(isGoods || dish || copy) && <label className="flex items-center gap-2">
-                <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.isAvailable}
-                  onChange={(event) => patch({ isAvailable: event.target.checked })} />
-                Доступно для заказа
-              </label>}
+            <div className="poster-techcard-options grid justify-items-start gap-2 text-sm sm:pt-2.5">
+              {isGoods && availabilityOption}
               <label className="flex items-center gap-2 has-[:disabled]:text-text-muted">
                 <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.isWeighted}
                   onChange={(event) => patch({ isWeighted: event.target.checked })}
                   disabled={activeVariants.length > 0 || (isGoods && withVariants) || weightedLocked} />
-                {isGoods ? 'Весовой товар' : 'Весовая техкарта'}
+                {isGoods ? 'Весовой товар' : 'Весовая тех. карта'}
               </label>
+              {!isGoods && availabilityOption}
             </div>
             {form.isWeighted && <div className="mt-3 grid gap-3 border-l-2 border-border pl-3 min-[430px]:grid-cols-2">
               <Field label="Мера весовой позиции">
@@ -589,7 +606,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
         </fieldset>
 
         <fieldset disabled={busy || (isGoods && !canEdit)} aria-label={isGoods ? 'Цена и варианты' : 'Цена и себестоимость'}
-          className="min-w-0 max-w-3xl">
+          className="poster-techcard-price min-w-0 max-w-3xl">
           {isGoods ? <FormRow label="Цена товара">
             <div role="group" aria-label="Формат товара" className="divide-y divide-border rounded-xl border border-border">
               <div className={!withVariants ? 'bg-background/50' : undefined}>
@@ -622,54 +639,52 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
               </div>
             </div>
           </FormRow> : <FormRow label={priceLabel}>
-            <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-              {!activeVariants.length ? <div className="w-40 max-w-full">{priceInput}</div>
+            <div className="poster-techcard-price-content flex flex-wrap items-start gap-x-6 gap-y-3">
+              {!activeVariants.length ? <div className="poster-techcard-price-input w-40 max-w-full">{priceInput}</div>
                 : <p className="py-2.5 text-sm text-text-secondary">У каждого варианта своя цена</p>}
               {priceMetrics}
             </div>
           </FormRow>}
         </fieldset>
 
-        <MenuOrderSourceFields rules={sourceRules} basePrice={form.price} priceBasis={form.isWeighted ? priceBasis : undefined}
-          disabled={!canEdit || busy} variants={activeVariants}
-          changeRule={(sourceId, update) => setForm((current) => ({ ...current, sourceRules: {
-            ...current.sourceRules, [sourceId]: { ...(current.sourceRules[sourceId] ?? { visible: true, price: null }), ...update },
-          } }))}
-          changeVariantPrice={(key, sourceId, price) => setVariants((current) => current.map((variant) =>
-            variant.key === key ? { ...variant, sourcePrices: { ...variant.sourcePrices, [sourceId]: price } } : variant))} />
+        {sourceFields}
 
-        {!isGoods && <fieldset disabled={!canEdit || busy} className="menu-entry-fields min-w-0 max-w-[40rem]">
+        {!isGoods && <fieldset disabled={!canEdit || busy} className="poster-techcard-description menu-entry-fields min-w-0 max-w-[40rem]">
           {descriptionField}
         </fieldset>}
         <fieldset disabled={!canEdit || busy} className="min-w-0">
           <details ref={moreRef} className="recipe-more max-w-[40rem]">
             <summary>Дополнительно</summary>
-            <div className="mt-3 grid gap-3">
+            <div className="poster-techcard-additional-fields mt-3 grid gap-3">
               {isGoods && descriptionField}
-              {!isGoods && canRecipe && !dish?.isSet && <FormRow label="Способ приготовления" htmlFor={formId + '-instructions'}>
+              {!isGoods && canRecipe && !dish?.isSet && <FormRow label="Процесс приготовления" htmlFor={formId + '-instructions'}>
                 <textarea id={formId + '-instructions'} className="input min-h-14 py-2" value={metadata.instructions ?? ''} maxLength={12_000}
                   onChange={(event) => setMetadata((current) => ({ ...current, instructions: event.target.value }))} />
               </FormRow>}
               {!isGoods && <FormRow label="Время приготовления" htmlFor={formId + '-cook-min'}>
-                <div className="grid max-w-64 grid-cols-2 gap-2">
+                <div className="poster-techcard-duration grid max-w-64 grid-cols-2 gap-2">
                   <div className="poster-number-unit">
                     <input id={formId + '-cook-min'} aria-label="Минуты приготовления" type="number" min={0} max={32767} step={1}
-                      className="input min-w-0 text-right" placeholder="0" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+                      className="input min-w-0" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
                     <span aria-hidden="true">мин</span>
                   </div>
                   <div className="poster-number-unit">
                     <input aria-label="Секунды приготовления" id={formId + '-cook-sec'} type="number" min={0} max={59} step={1}
-                      className="input min-w-0 text-right" placeholder="0" value={seconds} onChange={(event) => setSeconds(event.target.value)} />
-                    <span aria-hidden="true">сек</span>
+                      className="input min-w-0" value={seconds} onChange={(event) => setSeconds(event.target.value)} />
+                    <span aria-hidden="true">с</span>
                   </div>
                 </div>
               </FormRow>}
+              {!showTaxWithMainFields && taxField}
               <FormRow label="Название для озвучки" htmlFor={formId + '-voice-name'}>
                 <input id={formId + '-voice-name'} className="input" value={form.voiceName} maxLength={120}
                   placeholder="Как произносить вслух" onChange={(event) => patch({ voiceName: event.target.value })} />
               </FormRow>
               {!isGoods && canRecipe && !dish?.isSet && !hasStockBinding && <FormRow label="Нормы рецепта">
-                <button type="button" className="btn-secondary btn-md" onClick={() => setBasisOpen(true)}>Ввести нормы на партию</button>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-secondary btn-md" onClick={() => setBasisOpen(true)}>Ввести нормы на партию</button>
+                  {batchButton}
+                </div>
               </FormRow>}
               {canBindProducedStock && !hasStockBinding && !activeVariants.some((variant) => variant.ownRecipe) &&
                 <ProducedStockField items={stock ?? []} value={producedStockId}
@@ -688,7 +703,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
               </li>)}
             </ul>
           </section>}
-          {!hasStockBinding && !dish?.isSet && <RecipeDraftFields rows={previewRows} onChange={(next) => { if (!ownRecipe) setRows(next); }}
+          {!hasStockBinding && !dish?.isSet && <RecipeDraftFields posterLayout rows={previewRows} onChange={(next) => { if (!ownRecipe) setRows(next); }}
             heading={ownRecipe ? 'Состав · ' + costVariant?.name : undefined} showCosts={canCosts} disabled={!canEdit || busy || !!ownRecipe}
             allowCreate={canEditSection('warehouse') && can('actions.warehouseReceive')}
             variants={activeVariants.filter((variant) => !variant.ownRecipe)
@@ -811,7 +826,7 @@ function RecipeVariantDialog({ initial, editing, allowOwnRecipe, allowCreateIngr
     });
   }
   return createPortal(<Modal open manageFocus title={editing ? 'Вариант порции' : 'Добавление варианта порции'} onClose={onClose}
-    panelClassName={separate ? 'max-w-6xl' : 'max-w-lg'}
+    panelClassName={separate ? 'poster-techcard max-w-6xl' : 'max-w-lg'}
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" onClick={onClose}>Отмена</button>
       <button type="button" className="btn-primary btn-md" disabled={!canSave} onClick={save}>Применить</button>
@@ -838,7 +853,7 @@ function RecipeVariantDialog({ initial, editing, allowOwnRecipe, allowCreateIngr
         {showCosts && validRecipe && <RecipeCostSummary preview={preview} showCosts showError={false} />}
         {!recipe.rows.length && copyBaseRecipe && <button type="button" className="btn-secondary btn-md"
           onClick={() => setRecipe(copyBaseRecipe())}>Скопировать общий состав</button>}
-        <RecipeDraftFields rows={recipe.rows} onChange={(rows) => setRecipe((current) => ({ ...current, rows }))}
+        <RecipeDraftFields posterLayout rows={recipe.rows} onChange={(rows) => setRecipe((current) => ({ ...current, rows }))}
           preview={preview} showCosts={showCosts} allowCreate={allowCreateIngredient}
           outputDetails={recipe.rows.length ? <RecipeOutput preview={preview.data} pending={preview.pending} metadata={recipe.metadata}
             manualApplies editable onChange={(outputQuantity, outputUnit) => setRecipe((current) => ({
@@ -881,8 +896,8 @@ function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onC
   return <>
     <div className="leading-snug">
       <div className="flex flex-wrap items-baseline gap-x-1.5">
-        <span>Выход</span>
-        {editable ? <button type="button" className="tabular-nums text-primary underline decoration-dotted underline-offset-4"
+        <span>Выход:</span>
+        {editable ? <button type="button" className="recipe-output-value tabular-nums"
           aria-haspopup="dialog" aria-label={manual ? 'Изменить выход, заданный вручную' : 'Изменить выход по составу'} onClick={() => {
             const suggestion = output ?? approximate;
             setManualDraft(manual);
@@ -890,10 +905,8 @@ function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onC
             setUnit(normalizeUnitLabel(suggestion?.unit ?? 'г'));
             setOpen(true);
           }}>{value}</button> : <span className="tabular-nums">{value}</span>}
-        <span className={'text-[11px] font-normal ' + (manual ? 'text-primary' : 'text-text-muted')}>
-          {manual ? 'вручную' : 'авто'}
-        </span>
       </div>
+      {manual && <span className="block text-xs font-normal text-text-muted">вручную</span>}
       {manual && calculated && <span className="block text-[11px] font-normal text-text-muted">
         По составу {recipeQuantity(calculated.amount, unitLabel(calculated.unit))}
       </span>}
@@ -995,9 +1008,9 @@ function NewMenuCategoryFields({ disabled, saving, error, onSave, onCancel }: {
   </fieldset>;
 }
 
-function FormRow({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+function FormRow({ label, htmlFor, children, className = '' }: { label: string; htmlFor?: string; children: ReactNode; className?: string }) {
   const labelClass = 'menu-entry-label text-sm font-medium text-text-secondary sm:pt-2.5';
-  return <div className="menu-entry-row grid min-w-0 gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-5">
+  return <div className={`menu-entry-row grid min-w-0 gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-5 ${className}`}>
     {htmlFor ? <label htmlFor={htmlFor} className={labelClass}>{label}</label> : <div className={labelClass}>{label}</div>}
     <div className="min-w-0">{children}</div>
   </div>;
@@ -1021,13 +1034,13 @@ function ModeOption({ name, checked, label, description, onSelect, disabled }: {
   </label>;
 }
 
-function PriceInput({ label, value, onChange, disabled }: {
-  label: string; value: string; onChange: (price: string) => void; disabled?: boolean;
+function PriceInput({ label, value, onChange, disabled, segmented = false }: {
+  label: string; value: string; onChange: (price: string) => void; disabled?: boolean; segmented?: boolean;
 }) {
-  return <div className="relative">
-    <input aria-label={label} type="text" inputMode="decimal" className="input !pr-9"
+  return <div className={segmented ? 'poster-number-unit' : 'relative'}>
+    <input aria-label={label} type="text" inputMode="decimal" className={segmented ? 'input min-w-0' : 'input !pr-9'}
       value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
-    <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-text-muted">с</span>
+    <span aria-hidden="true" className={segmented ? undefined : 'pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-text-muted'}>с</span>
   </div>;
 }
 

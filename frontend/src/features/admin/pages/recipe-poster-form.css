@@ -1,0 +1,165 @@
+.poster-techcard {
+  --pt-form-label: 166px;
+  --pt-form-control: 470px;
+  --pt-unit-surface: light-dark(#eee, rgb(var(--edu-card)));
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.poster-workspace .poster-techcard .recipe-editor {
+  padding: 0 8px;
+}
+
+.poster-techcard .poster-techcard-top {
+  row-gap: 14px;
+}
+
+.poster-techcard .menu-entry-label {
+  max-width: 132px;
+  color: var(--pt-text, rgb(var(--edu-text)));
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.poster-techcard .menu-entry-hint {
+  color: var(--pt-muted, rgb(var(--edu-text-muted)));
+  line-height: 18px;
+}
+
+.poster-workspace .poster-techcard :is(.poster-techcard-top, .poster-techcard-price, .poster-techcard-description, .recipe-more)
+  :is(input.input, select.input, button.rounded-xl.border) {
+  height: 38px;
+  min-height: 38px;
+  padding-inline: 11px;
+  border-color: var(--pt-control-border, rgb(var(--edu-border)));
+  border-radius: 4px;
+  background: var(--pt-control, rgb(var(--edu-card)));
+}
+
+.poster-workspace .poster-techcard :is(.recipe-more, .poster-techcard-description) textarea.input {
+  height: 46px;
+  min-height: 46px;
+  padding: 9px 11px;
+  border-color: var(--pt-control-border, rgb(var(--edu-border)));
+  border-radius: 4px;
+  background: var(--pt-control, rgb(var(--edu-card)));
+  line-height: 20px;
+}
+
+.poster-techcard .poster-techcard-photo { margin-top: 13px; }
+
+.poster-techcard-cover {
+  display: inline-grid;
+  width: 109px;
+  height: 79px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 6px;
+  background: light-dark(#a1a1a1, var(--edu-raised, #414141));
+  color: white;
+  font-size: 36px;
+  font-weight: 400;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.poster-techcard-cover:enabled:hover { filter: brightness(.94); }
+.poster-techcard-cover:focus-visible { outline: 2px solid var(--pt-link, rgb(var(--edu-link))); outline-offset: 2px; }
+.poster-techcard-cover img { width: 100%; height: 100%; object-fit: cover; }
+
+.poster-techcard .poster-techcard-options { gap: 4px; padding-top: 2px; }
+.poster-techcard .poster-techcard-options > label { min-height: 26px; }
+.poster-techcard .poster-techcard-options input[type="checkbox"] { width: 13px; height: 13px; margin: 0; }
+
+.poster-techcard .recipe-editor > .poster-techcard-price { max-width: 850px; margin-top: 3px; }
+.poster-techcard .poster-techcard-price-content { gap: 8px 31px; }
+.poster-techcard .poster-techcard-price-input { width: 137px; }
+.poster-techcard .poster-techcard-price-content dl { gap: 4px 22px; line-height: 18px; }
+.poster-techcard .poster-techcard-price-content dt { color: var(--pt-muted, rgb(var(--edu-text-muted))); }
+.poster-techcard .poster-techcard-price-content dd { font-weight: 700; }
+.poster-techcard .poster-techcard-price-content [data-recipe-metric="markup"] { order: -2; }
+.poster-techcard .poster-techcard-price-content [data-recipe-metric="net-cost"] { order: -1; }
+.poster-techcard .recipe-editor > .poster-techcard-source-fields { margin-top: 3px; }
+
+.poster-techcard .poster-techcard-duration { width: min(100%, 304px); max-width: none; column-gap: min(7vw, 31px); }
+.poster-techcard .poster-techcard-duration input { appearance: textfield; }
+.poster-techcard .poster-techcard-duration input::-webkit-inner-spin-button,
+.poster-techcard .poster-techcard-duration input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.poster-workspace .poster-techcard :is(.poster-techcard-price, .recipe-more) .poster-number-unit { display: flex; width: 100%; }
+.poster-workspace .poster-techcard :is(.poster-techcard-price, .recipe-more) .poster-number-unit .input {
+  width: 100%;
+  border-radius: 4px 0 0 4px;
+}
+.poster-workspace .poster-techcard :is(.poster-techcard-price, .recipe-more) .poster-number-unit > span {
+  flex-shrink: 0;
+  height: 38px;
+  min-width: 32px;
+  border-color: var(--pt-control-border, rgb(var(--edu-border)));
+  border-radius: 0 4px 4px 0;
+  background: var(--pt-unit-surface);
+  color: var(--pt-text, rgb(var(--edu-text)));
+  font-size: 14px;
+}
+.poster-workspace .poster-techcard .poster-techcard-duration > :first-child > span { min-width: 49px; }
+
+.poster-techcard .recipe-more > summary { color: var(--pt-link, rgb(var(--edu-link))); font-weight: 700; }
+.poster-techcard .poster-techcard-additional-fields { margin-top: 26px; row-gap: 14px; }
+
+.poster-techcard-print {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid light-dark(#d2e2f3, rgb(var(--edu-border)));
+  border-radius: 5px;
+  color: light-dark(#3488d9, rgb(var(--edu-link)));
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+}
+.poster-techcard-print svg { width: 15px; height: 15px; }
+.poster-techcard-print:enabled:hover { background: light-dark(#f2f8ff, var(--edu-raised, #414141)); }
+.poster-techcard-print:disabled { opacity: .55; }
+.workspace-header:has(.poster-techcard-print) .workspace-title-slot h1 {
+  font-family: Arial, Helvetica, sans-serif;
+  font-weight: 700;
+}
+
+.poster-workspace .poster-techcard > .editor-footer {
+  padding: 12px 28px max(12px, env(safe-area-inset-bottom));
+  border-top-color: var(--pt-border, rgb(var(--edu-border)));
+}
+.poster-workspace .poster-techcard .poster-techcard-footer-actions .btn-md {
+  min-width: auto;
+  height: 34px;
+  border-radius: 4px;
+  font-weight: 400;
+}
+.poster-workspace .poster-techcard .poster-techcard-footer-actions .btn-primary {
+  min-width: 130px;
+  height: 46px;
+  background: #099228;
+  color: #fff;
+  font-weight: 700;
+}
+.poster-workspace .poster-techcard .poster-techcard-footer-actions .btn-primary:enabled:hover { background: #087b22; }
+
+@media (min-width: 640px) {
+  .poster-techcard .recipe-editor :is(.menu-entry-fields, .recipe-more) { max-width: calc(var(--pt-form-label) + var(--pt-form-control)); }
+  .poster-techcard .recipe-editor .menu-entry-row { grid-template-columns: var(--pt-form-label) minmax(0, 1fr); column-gap: 0; }
+  .poster-techcard .menu-entry-label { padding-top: 8px; }
+  .poster-techcard .poster-techcard-source-fields { max-width: var(--pt-form-control); margin-inline-start: var(--pt-form-label); }
+  .poster-workspace .poster-techcard > .editor-content { flex: 0 0 auto; }
+  .poster-workspace .poster-techcard > .editor-footer { position: static; padding-block: 18px; }
+}
+
+@media (max-width: 639px) {
+  .poster-workspace .poster-techcard .recipe-editor { padding-inline: 0; }
+  .poster-techcard .poster-techcard-photo { margin-top: 4px; }
+  .poster-techcard .poster-techcard-options input[type="checkbox"] { width: 16px; height: 16px; }
+  .poster-techcard .poster-techcard-options > label { min-height: 30px; }
+  .poster-techcard .poster-techcard-additional-fields { margin-top: 14px; }
+  .poster-workspace .poster-techcard > .editor-footer { padding-inline: 12px; }
+  .poster-workspace .poster-techcard .poster-techcard-footer-actions .btn-md { height: 40px; }
+}

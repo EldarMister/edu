@@ -5,12 +5,13 @@ export { useEditorDirty } from '@/components/EditorNavigationGuard';
 
 export const EditorFooterTarget = createContext<HTMLDivElement | null>(null);
 
-export function EditorPage({ title, onClose, children, footer, open = true, dirty = false, pinnedFooter = false }: {
+export function EditorPage({ title, onClose, children, footer, open = true, dirty = false, pinnedFooter = false, className = '' }: {
   title?: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
   open?: boolean;
+  className?: string;
   panelClassName?: string;
   dirty?: boolean;
   pinnedFooter?: boolean;
@@ -23,7 +24,7 @@ export function EditorPage({ title, onClose, children, footer, open = true, dirt
   if (!open) return null;
   return (
     <EditorFooterTarget.Provider value={footerTarget}>
-    <section className={`min-w-0 bg-white text-text-primary ${pinnedFooter ? 'flex h-full flex-col' : ''}`} aria-label={title} data-editor-page
+    <section className={`min-w-0 bg-white text-text-primary ${pinnedFooter ? 'flex h-full flex-col' : ''} ${className}`} aria-label={title} data-editor-page
       style={pinnedFooter ? { minHeight: 0 } : undefined}>
       <WorkspaceHeaderTitle>
         <div className="flex min-w-0 items-center gap-3">
