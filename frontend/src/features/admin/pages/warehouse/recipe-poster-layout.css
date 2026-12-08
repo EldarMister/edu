@@ -62,6 +62,7 @@
 }
 .poster-techcard .recipe-composition-panel input.input[aria-invalid="true"] { border-color: rgb(var(--edu-danger)); }
 .poster-techcard .recipe-composition-panel input.input:focus-visible { border-color: var(--pt-link); }
+.poster-techcard .recipe-composition-panel .recipe-weight-input input[readonly] { background: var(--pt-suffix); }
 .poster-techcard .recipe-weight-mode-icon {
   width: 31px;
   height: 31px;

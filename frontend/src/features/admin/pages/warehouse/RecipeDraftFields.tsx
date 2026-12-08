@@ -82,7 +82,7 @@ function scaleAmount(amount: number | null | undefined, factor: number) {
 
 export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = true, allowCreate = true,
   disabled = false, preview, previewVariant, outputDetails, showBatchPreview = true, batchAction, inputPortions = 1,
-  heading = 'Состав', posterLayout = false }: {
+  heading = 'Состав', posterLayout = false, scopeControls }: {
   rows: RecipeDraftRow[];
   onChange: (rows: RecipeDraftRow[]) => void;
   variants?: { id?: string; name: string }[];
@@ -97,6 +97,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   inputPortions?: number;
   heading?: string;
   posterLayout?: boolean;
+  scopeControls?: ReactNode;
 }) {
   const costLabel = useVatEnabled() ? 'Учётная себестоимость' : 'Себестоимость';
   const ingredients = useIngredients('');
@@ -133,8 +134,9 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   const footerCost = scaleCostToBatch ? preview.data?.batch?.compositionCost : preview.data?.compositionFoodCost;
   const footerPartial = scaleCostToBatch ? preview.data?.batch?.compositionPartialCost : preview.data?.compositionPartialCost;
   const totalLabel = scaleCostToBatch ? 'Итого на партию' : inputPortions > 1 ? 'Итого на порцию' : 'Итого';
-  const emptySheet = posterLayout && rows.length === 0 && !addingProduct;
-  const addProduct = !disabled && !addingProduct && <button type="button" ref={addProductButton}
+  const showAddRow = addingProduct && !disabled;
+  const emptySheet = posterLayout && rows.length === 0 && !showAddRow;
+  const addProduct = !disabled && !showAddRow && <button type="button" ref={addProductButton}
     className={emptySheet ? 'recipe-empty-add' : 'recipe-link inline-flex min-h-9 items-center gap-1'}
     disabled={!allowCreate && !hasAvailable && !ingredients.isPending && !ingredients.isError}
     onClick={() => setAddingProduct(true)}>
@@ -146,6 +148,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
     <h3 className="recipe-section-title">{heading}</h3>
     <p className="recipe-section-subtitle">Ингредиенты и полуфабрикаты, из которых состоит техкарта
       {inputPortions > 1 && ` · нормы на ${inputPortions.toLocaleString('ru-RU')} порций`}</p>
+    {scopeControls}
     {emptySheet ? <div className="recipe-panel recipe-editor-panel recipe-composition-empty">
       <IconMenu aria-hidden="true" className="recipe-empty-art" />
       <div>
@@ -181,7 +184,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
                 }
               }}
               onRemove={() => onChange(rows.filter((_, position) => position !== index))} />)}
-            {addingProduct && <tr className={compositionRowClass}>
+            {showAddRow && <tr className={compositionRowClass}>
               <DraftCell label="Продукт" className="max-md:col-span-2" mobileActions={cancelProduct}>
                 <DocumentProductPicker value="" label="Продукт для состава" placeholder="Найдите продукт…" options={options}
                   autoFocus disabled={disabled} loading={ingredients.isPending}
@@ -210,7 +213,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
             <tr className="max-md:flex max-md:flex-wrap max-md:items-baseline max-md:justify-between max-md:gap-x-4 max-md:gap-y-1 max-md:pb-2">
               <td colSpan={3} className="max-md:w-full max-md:!p-0">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  {addProduct || (!rows.length && !addingProduct && <span className="text-sm text-text-muted">Состав не задан</span>)}{batchAction}
+                  {addProduct || (!rows.length && !showAddRow && <span className="text-sm text-text-muted">Состав не задан</span>)}{batchAction}
                 </div>
               </td>
               <td className="whitespace-nowrap font-semibold max-md:!p-0">
@@ -230,7 +233,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
     {rows.length > 0 && showBatchPreview && <div className="mt-3">
       <RecipeBatchPreview preview={preview.data} input={preview.input} pending={preview.pending} showCosts={showCosts} />
     </div>}
-    {!addingProduct && ingredients.error && <p role="alert" className="mt-2 text-sm text-danger">{apiError(ingredients.error)}{' '}
+    {!showAddRow && ingredients.error && <p role="alert" className="mt-2 text-sm text-danger">{apiError(ingredients.error)}{' '}
       <button type="button" className="underline" onClick={() => void ingredients.refetch()}>Повторить</button></p>}
     {preview.error && <p role="alert" className="mt-2 text-sm text-danger">{apiError(preview.error)}{' '}
       <button type="button" className="underline" onClick={() => void preview.retry()}>Повторить расчёт</button></p>}
@@ -394,7 +397,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     className="recipe-remove" disabled={disabled} onClick={onRemove}>×</button>;
   return <tr className={compositionRowClass}>
     <DraftCell label="Продукт" className="max-md:col-span-2" mobileActions={removeButton}>
-      {replacing ? <div className="flex items-center gap-1" onKeyDown={(event) => {
+      {replacing && !disabled ? <div className="flex items-center gap-1" onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
         stopReplacing();
@@ -480,19 +483,17 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
         <p className="mt-1 text-xs text-text-muted" title={PIECE_ROUNDING_HINT}>Спишется {recipeQuantity(stockWriteoff, unit)} — округление в карточке</p>}
     </DraftCell>
     <DraftCell label="Нетто">
-      {processing ? <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]">
-        <QuantityInput label={netLabel} value={netAmount} invalid={invalidNet} disabled={disabled}
+      {processing ? <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]"
+        title={!manualNet ? 'Нетто рассчитывается автоматически. Для ручного ввода нажмите на скрепку.' : undefined}>
+        <QuantityInput label={netLabel} value={netAmount} invalid={invalidNet} disabled={disabled} readOnly={!manualNet}
           onChange={(value) => {
-            const selectedBasis = weightEditBasis('net', fixedBasis);
-            patch({ processingBasis: selectedBasis, netAmount: value,
-              amount: processingQuantities(row.amount, value ?? 0, selectedBasis, retention).amount });
+            if (manualNet) patch({ netAmount: value });
           }} />
         <span className="w-6 shrink-0 text-[13px] text-text-secondary">{unit}</span>
-      </div> : <button type="button"
-        className={'min-h-9 text-left hover:underline ' + (invalidNet ? 'text-danger' : 'text-primary')}
-        aria-label={netLabel} title={pieces ? pieceWeightLabel : undefined} disabled={disabled} onClick={() => setDialog('net')}>
+      </div> : <span className={'inline-flex min-h-9 items-center ' + (invalidNet ? 'text-danger' : 'text-text-secondary')}
+        title={pieces ? pieceWeightLabel : undefined}>
         {netGrams == null ? inlineAmount(netAmount, row.unit) : recipeQuantity(netGrams, 'г')}
-      </button>}
+      </span>}
     </DraftCell>
     {showCosts && <DraftCell label={costLabel} className="max-md:col-span-2 max-md:flex max-md:items-baseline max-md:justify-between md:text-right">
       <span className="whitespace-nowrap text-[15px] tabular-nums">

@@ -21,8 +21,8 @@ export interface PortionDraft {
   key: string;
   name: string;
   price: string;
-  ownRecipe?: unknown;
 }
+export type PortionRecipeMode = 'common' | 'own' | 'stock';
 export interface PortionSet {
   name: string;
   rows: readonly PortionDraft[];
@@ -34,6 +34,7 @@ export interface PortionSet {
   onRemove: (key: string) => void;
   onRemoveAll: () => void;
   onMove: (from: number, to: number) => void;
+  recipeMode: (key: string) => PortionRecipeMode;
   onRecipe: (key: string) => void;
 }
 
@@ -434,7 +435,7 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
         <th scope="col" className="w-20"><span className="sr-only">Порядок</span></th>
         <th scope="col">Наименование</th>
         <th scope="col" className="w-36">Цена</th>
-        <th scope="col" className="w-36">Техкарта</th>
+        <th scope="col" className="w-44">Состав порции</th>
         <th scope="col" className="w-12"><span className="sr-only">Удалить</span></th>
       </tr></thead>
       <tbody>
@@ -442,6 +443,9 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
           const label = row.name || 'вариант ' + (index + 1);
           const price = row.price.trim() === '' ? undefined : Number(row.price.replace(',', '.'));
           const order = drag(index);
+          const mode = set.recipeMode(row.key);
+          const status = mode === 'own' ? 'Своя техкарта' : mode === 'stock' ? 'Складская привязка' : 'Общий состав';
+          const action = mode === 'own' ? 'Изменить техкарту' : mode === 'stock' ? 'Изменить параметры' : 'Настроить порцию';
           return <tr key={row.key} {...order.row} className={order.over ? 'modifier-row-drag-over' : undefined}>
             <td><RowOrder index={index} count={set.rows.length} label={label} disabled={disabled} drag={order} onMove={set.onMove} /></td>
             <td>
@@ -453,8 +457,9 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
                 invalid={!(Number(price) > 0)} onChange={(value) => set.onChange(row.key, { price: value == null ? '' : String(value) })} />
             </td>
             <td>
+              <p>{status}</p>
               <button type="button" className="recipe-link !text-[13px]" disabled={disabled} onClick={() => set.onRecipe(row.key)}>
-                {row.ownRecipe ? 'Своя техкарта' : 'Общий состав'}
+                {action}<span className="sr-only"> «{label}»</span>
               </button>
             </td>
             <td className="text-right">

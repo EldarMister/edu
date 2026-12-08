@@ -139,11 +139,8 @@
 .poster-workspace .poster-techcard .poster-techcard-footer-actions .btn-primary {
   min-width: 130px;
   height: 46px;
-  background: #099228;
-  color: #fff;
   font-weight: 700;
 }
-.poster-workspace .poster-techcard .poster-techcard-footer-actions .btn-primary:enabled:hover { background: #087b22; }
 
 @media (min-width: 640px) {
   .poster-techcard .recipe-editor :is(.menu-entry-fields, .recipe-more) { max-width: calc(var(--pt-form-label) + var(--pt-form-control)); }
