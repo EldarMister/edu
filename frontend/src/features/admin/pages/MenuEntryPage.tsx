@@ -136,12 +136,12 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const formId = useId();
   const startRef = useRef<HTMLFieldSetElement>(null);
   const recipeRef = useRef<HTMLFieldSetElement>(null);
+  const moreRef = useRef<HTMLDetailsElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const draggedVariant = useRef<number | null>(null);
   const [tax, setTax] = useState(() => dishTaxValue(source));
-  // Minutes only; older seconds round up to a whole minute.
-  const [minutes, setMinutes] = useState(() => source?.cookingTime == null && !source?.cookingTimeSeconds ? ''
-    : String((source?.cookingTime ?? 0) + (source?.cookingTimeSeconds ? 1 : 0)));
+  const [minutes, setMinutes] = useState(() => source?.cookingTime == null ? '' : String(source.cookingTime));
+  const [seconds, setSeconds] = useState(() => source?.cookingTimeSeconds ? String(source.cookingTimeSeconds) : '');
   const [form, setForm] = useState(() => ({
     name: copy && source ? `${source.name.slice(0, 112).trimEnd()} (копия)` : source?.name ?? '',
     categoryId: (source?.categoryId ?? categoryId) || mainScreen.value,
@@ -202,7 +202,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const [variantEditor, setVariantEditor] = useState<VariantDraft>();
   const submission = useRef(false);
   const snapshot = JSON.stringify([
-    form, minutes, tax, activeVariants, withVariants, scaleRecipeDraftRows(rows, inputPortions, 1), metadata, modifiers, recipePortions, producedStockId,
+    form, minutes, seconds, tax, activeVariants, withVariants, scaleRecipeDraftRows(rows, inputPortions, 1), metadata, modifiers, recipePortions, producedStockId,
   ]);
   const [baseline] = useState(snapshot);
   const { markSaved } = useEditorDirty(snapshot !== baseline || pending || categorySaving);
@@ -299,8 +299,13 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       return;
     }
     const durationMinutes = Number(minutes);
-    if (!isGoods && (!Number.isInteger(durationMinutes) || durationMinutes < 0 || durationMinutes > 32767)) {
-      setError('Введите время приготовления целым числом минут.');
+    const durationSeconds = Number(seconds);
+    const invalidMinutes = !Number.isInteger(durationMinutes) || durationMinutes < 0 || durationMinutes > 32767;
+    const invalidSeconds = !Number.isInteger(durationSeconds) || durationSeconds < 0 || durationSeconds > 59;
+    if (!isGoods && (invalidMinutes || invalidSeconds)) {
+      if (moreRef.current) moreRef.current.open = true;
+      document.getElementById(formId + (invalidMinutes ? '-cook-min' : '-cook-sec'))?.focus();
+      setError(invalidMinutes ? 'Введите целое количество минут от 0 до 32 767.' : 'Введите целое количество секунд от 0 до 59.');
       return;
     }
     const modifierError = canRecipe && !isGoods ? modifierDraftError(modifiers) : '';
@@ -353,7 +358,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
         catalogKind, requestKey, expectedVersion: copy ? undefined : initial?.recipe.version,
         dish: {
           ...form,
-          ...(!isGoods && { cookingTime: minutes ? durationMinutes : null, cookingTimeSeconds: 0 }),
+          ...(!isGoods && { cookingTime: minutes ? durationMinutes : null, cookingTimeSeconds: durationSeconds }),
           ...(tax !== dishTaxValue(dish) ? dishTaxInput(tax) : {}),
           sourceRules: changedSourceRules(sourceRules, ruleDrafts(dish?.sourceRules)),
           name: form.name.trim(),
@@ -428,7 +433,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   function printRecipe() {
     if (!preview.data?.items.length || preview.pending) return;
     const details = preview.data;
-    const time = Number(minutes) ? `Время приготовления — ${Number(minutes)} мин` : '';
+    const duration = [Number(minutes) ? `${Number(minutes)} мин` : '', Number(seconds) ? `${Number(seconds)} сек` : ''].filter(Boolean).join(' ');
+    const time = duration ? `Время приготовления — ${duration}` : '';
     const caption = [costVariant?.name, time, details.output
       ? 'Выход порции — ' + recipeQuantity(details.output.amount, unitLabel(details.output.unit)) : 'Выход порции не рассчитан']
       .filter(Boolean).join(' · ');
@@ -472,6 +478,10 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const outputDetails = <RecipeOutput preview={preview.data} pending={preview.pending} metadata={previewMetadata}
     manualApplies={!hasVariantNorms} editable={canEdit && !busy && !costVariant}
     onChange={(outputQuantity, outputUnit) => setMetadata((current) => ({ ...current, outputQuantity, outputUnit }))} />;
+  const descriptionField = <FormRow label="Описание" htmlFor={formId + '-description'}>
+    <textarea id={formId + '-description'} className="input min-h-20 py-2" value={form.description} maxLength={300}
+      onChange={(event) => patch({ description: event.target.value })} />
+  </FormRow>;
 
   function changeInputPortions(portions: number) {
     setRows((current) => scaleRecipeDraftRows(current, inputPortions, portions));
@@ -627,28 +637,32 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           changeVariantPrice={(key, sourceId, price) => setVariants((current) => current.map((variant) =>
             variant.key === key ? { ...variant, sourcePrices: { ...variant.sourcePrices, [sourceId]: price } } : variant))} />
 
-        {!isGoods && <fieldset disabled={!canEdit || busy} aria-label="Приготовление" className="menu-entry-fields grid min-w-0 max-w-[40rem] gap-4">
-          {/* As in Poster: the process and the time stand right above the composition. */}
-          {canRecipe && !dish?.isSet && <FormRow label="Процесс приготовления" htmlFor={formId + '-instructions'}>
-            <textarea id={formId + '-instructions'} className="input min-h-24 py-2" value={metadata.instructions ?? ''} maxLength={12_000}
-              onChange={(event) => setMetadata((current) => ({ ...current, instructions: event.target.value }))} />
-          </FormRow>}
-          <FormRow label="Время приготовления" htmlFor={formId + '-cook-min'}>
-            <label className="poster-number-unit">
-              <input id={formId + '-cook-min'} aria-label="Время приготовления в минутах" type="number" min={0} max={32767} step={1}
-                className="input text-right" placeholder="0" value={minutes} onChange={event => setMinutes(event.target.value)} />
-              <span>мин</span>
-            </label>
-          </FormRow>
+        {!isGoods && <fieldset disabled={!canEdit || busy} className="menu-entry-fields min-w-0 max-w-[40rem]">
+          {descriptionField}
         </fieldset>}
         <fieldset disabled={!canEdit || busy} className="min-w-0">
-          <details className="recipe-more max-w-[40rem]">
+          <details ref={moreRef} className="recipe-more max-w-[40rem]">
             <summary>Дополнительно</summary>
             <div className="mt-4 grid gap-4">
-              <FormRow label="Описание" htmlFor={formId + '-description'}>
-                <textarea id={formId + '-description'} className="input min-h-20 py-2" value={form.description} maxLength={300}
-                  onChange={(event) => patch({ description: event.target.value })} />
-              </FormRow>
+              {isGoods && descriptionField}
+              {!isGoods && canRecipe && !dish?.isSet && <FormRow label="Способ приготовления" htmlFor={formId + '-instructions'}>
+                <textarea id={formId + '-instructions'} className="input min-h-24 py-2" value={metadata.instructions ?? ''} maxLength={12_000}
+                  onChange={(event) => setMetadata((current) => ({ ...current, instructions: event.target.value }))} />
+              </FormRow>}
+              {!isGoods && <FormRow label="Время приготовления" htmlFor={formId + '-cook-min'}>
+                <div className="grid max-w-64 grid-cols-2 gap-2">
+                  <div className="poster-number-unit">
+                    <input id={formId + '-cook-min'} aria-label="Минуты приготовления" type="number" min={0} max={32767} step={1}
+                      className="input min-w-0 text-right" placeholder="0" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+                    <span aria-hidden="true">мин</span>
+                  </div>
+                  <div className="poster-number-unit">
+                    <input aria-label="Секунды приготовления" id={formId + '-cook-sec'} type="number" min={0} max={59} step={1}
+                      className="input min-w-0 text-right" placeholder="0" value={seconds} onChange={(event) => setSeconds(event.target.value)} />
+                    <span aria-hidden="true">сек</span>
+                  </div>
+                </div>
+              </FormRow>}
               <FormRow label="Название для озвучки" htmlFor={formId + '-voice-name'}>
                 <input id={formId + '-voice-name'} className="input" value={form.voiceName} maxLength={120}
                   placeholder="Как произносить вслух" onChange={(event) => patch({ voiceName: event.target.value })} />
@@ -848,6 +862,7 @@ function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onC
 }) {
   const amountId = useId();
   const [open, setOpen] = useState(false);
+  const [manualDraft, setManualDraft] = useState(false);
   const [input, setInput] = useState('');
   const [unit, setUnit] = useState('г');
   const manual = manualApplies && metadata.outputQuantity != null && !!metadata.outputUnit;
@@ -857,34 +872,54 @@ function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onC
   const amount = Number(input.trim().replace(',', '.'));
   const valid = Number.isFinite(amount) && amount >= 0.001;
   const close = () => setOpen(false);
-  const approximate = !output && preview?.approximateOutput;
+  const approximate = output ? undefined : preview?.approximateOutput;
   const value = output ? recipeQuantity(output.amount, normalizeUnitLabel(output.unit))
     : approximate ? '≈ ' + recipeQuantity(approximate.amount, normalizeUnitLabel(approximate.unit))
     : pending ? 'Расчёт…' : '—';
 
   return <>
-    <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
-      Выход:
-      {editable ? <button type="button" className="tabular-nums underline decoration-dotted decoration-1 underline-offset-4 hover:text-primary"
-        title="Уточнить выход" aria-label={'Выход ' + value + '. Уточнить выход'} onClick={() => {
-          setInput(output ? String(output.amount) : '');
-          setUnit(normalizeUnitLabel(output?.unit ?? calculated?.unit ?? 'г'));
+    <div className="grid gap-1 whitespace-normal">
+      <span className="tabular-nums">Выход {value}</span>
+      {editable ? <button type="button" className={'justify-self-start rounded-md border px-2 py-1 text-left text-xs font-medium '
+        + (manual ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border bg-background text-text-secondary hover:text-primary')}
+        aria-haspopup="dialog" aria-label={manual ? 'Изменить выход, заданный вручную' : 'Изменить выход по составу'} onClick={() => {
+          const suggestion = output ?? approximate;
+          setManualDraft(manual);
+          setInput(suggestion ? String(suggestion.amount) : '');
+          setUnit(normalizeUnitLabel(suggestion?.unit ?? 'г'));
           setOpen(true);
-        }}>{value}</button> : <span className="tabular-nums">{value}</span>}
-      {manual && <span className="text-xs font-normal text-text-muted">вручную</span>}
-    </span>
+        }}>{manual ? 'Задан вручную' : 'По составу'}</button>
+        : <span className="text-xs font-normal text-text-muted">{manual ? 'Задан вручную' : 'По составу'}</span>}
+      {manual && calculated && <span className="text-xs font-normal text-text-muted">
+        По составу {recipeQuantity(calculated.amount, unitLabel(calculated.unit))}
+      </span>}
+    </div>
     {open && createPortal(<Modal open manageFocus title="Выход порции" onClose={close} footer={
       <div className="flex flex-wrap justify-end gap-2">
-        {manual && <button type="button" className="btn-ghost btn-md" onClick={() => { onChange(); close(); }}>Считать по составу</button>}
-        <button type="button" className="btn-primary btn-md" disabled={!valid} onClick={() => { onChange(amount, unit); close(); }}>Применить</button>
+        <button type="button" className="btn-secondary btn-md" onClick={close}>Отмена</button>
+        <button type="button" className="btn-primary btn-md" disabled={manualDraft && !valid} onClick={() => {
+          if (manualDraft) onChange(amount, unit);
+          else if (manual) onChange();
+          close();
+        }}>Применить</button>
       </div>}>
-      <label className="mb-1 block text-sm" htmlFor={amountId}>Фактический выход одной порции</label>
-      <div className="flex items-center gap-2">
-        <input id={amountId} className="input min-w-0 flex-1" data-dialog-initial-focus inputMode="decimal"
-          value={input} onChange={(event) => setInput(event.target.value)} />
-        <Select ariaLabel="Ед. измерения выхода" value={unit} onChange={setUnit} options={unitLabelOptions(unit)} />
-      </div>
-      {calculated && <p className="mt-2 text-sm text-text-muted">По составу {recipeQuantity(calculated.amount, unitLabel(calculated.unit))}</p>}
+      <fieldset className="divide-y divide-border rounded-lg border border-border">
+        <legend className="sr-only">Режим расчёта выхода</legend>
+        <ModeOption name={amountId + '-mode'} checked={!manualDraft} label="По составу"
+          description={calculated ? recipeQuantity(calculated.amount, unitLabel(calculated.unit))
+            : approximate ? '≈ ' + recipeQuantity(approximate.amount, unitLabel(approximate.unit)) : 'По нетто ингредиентов'}
+          onSelect={() => setManualDraft(false)} />
+        <ModeOption name={amountId + '-mode'} checked={manualDraft} label="Указать вручную"
+          description="Фактический выход одной порции" onSelect={() => setManualDraft(true)} />
+      </fieldset>
+      {manualDraft && <div className="mt-4">
+        <label className="mb-1 block text-sm" htmlFor={amountId}>Фактический выход одной порции</label>
+        <div className="flex items-center gap-2">
+          <input id={amountId} className="input min-w-0 flex-1" inputMode="decimal"
+            value={input} onChange={(event) => setInput(event.target.value)} />
+          <Select ariaLabel="Ед. измерения выхода" value={unit} onChange={setUnit} options={unitLabelOptions(unit)} />
+        </div>
+      </div>}
       {approximate && <p className="mt-2 text-sm text-text-muted">Сейчас 1 мл считается как 1 г — укажите фактический выход для точности.</p>}
     </Modal>, document.body)}
   </>;
