@@ -42,7 +42,9 @@ import {
   useClaimQrOrder,
   useRemoveRejectedItem,
   useCancelReadyItem,
-  useUpdateItemService,
+  useUpdateItemsService,
+  useRequestItemStatus,
+  useLastClosedOrder,
   type ItemServicePatch,
   useReplaceRejectedItem,
   useCancelOrder,
@@ -155,7 +157,10 @@ export function WaiterApp() {
   const claimQrOrder = useClaimQrOrder();
   const removeRejectedItem = useRemoveRejectedItem();
   const cancelReadyItem = useCancelReadyItem();
-  const updateItemService = useUpdateItemService();
+  const updateItemsService = useUpdateItemsService();
+  const requestItemStatus = useRequestItemStatus();
+  const lastClosedQ = useLastClosedOrder(user?.role === 'WAITER');
+  const lastClosed = lastClosedQ.data ?? null;
   const replaceRejectedItem = useReplaceRejectedItem();
   const cancelOrder = useCancelOrder();
   const administratorCall = useCallAdministrator();
@@ -180,7 +185,7 @@ export function WaiterApp() {
   const [splitOrder, setSplitOrder] = useState<Order | null>(null);
   const editingOrderId = cart.editingOrderId;
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
-  const [administratorCallTarget, setAdministratorCallTarget] = useState<{ order: Order; item?: Order['items'][number] } | null>(null);
+  const [administratorCallTarget, setAdministratorCallTarget] = useState<{ order: Order; items?: Order['items'] } | null>(null);
   const itemCancellation = useRequestItemCancellation();
   const [pendingCancel, setPendingCancel] = useState<PendingCancel | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -276,9 +281,12 @@ export function WaiterApp() {
     if (staleEditLines && useCart.getState().lines === cart.lines) cart.replaceLines(cart.lines.filter((line) => !line.orderItemId), cart.comment);
   }, [staleEditLines, cart]);
   const roundCart = activeOrder ? editing && activeOrder.roundOrderTotal : settings.data?.roundOrderTotal;
-  const viewingOrder = viewingOrderId ? orders.find((o) => o.id === viewingOrderId) : undefined;
+  // Последний закрытый заказ открывается из «Заказов» без выбора стола: его нет среди активных.
+  const viewingOrder = viewingOrderId
+    ? orders.find((o) => o.id === viewingOrderId) ?? (lastClosed?.id === viewingOrderId ? lastClosed : undefined)
+    : undefined;
   const displayedOrder = viewingOrder ?? activeOrder;
-  const relatedChecks = !displayedOrder || orderType(displayedOrder.source) !== 'dine_in' ? []
+  const relatedChecks = !displayedOrder || displayedOrder.status === 'paid' || orderType(displayedOrder.source) !== 'dine_in' ? []
     : orders.filter((order) => checkFamily(order) === checkFamily(displayedOrder));
   const splitModes: SplitMode[] = [];
   if (displayedOrder && canTakePayment && canWork) {
@@ -614,10 +622,10 @@ export function WaiterApp() {
     setCancelTarget(order);
   }
 
-  function openAdministratorPrompt(order: Order, item?: Order['items'][number]) {
+  function openAdministratorPrompt(order: Order, items?: Order['items']) {
     setCancelTarget(null);
     itemCancellation.reset();
-    setAdministratorCallTarget({ order, item });
+    setAdministratorCallTarget({ order, items: items?.length ? items : undefined });
   }
 
   function closeAdministratorPrompt() {
@@ -641,9 +649,9 @@ export function WaiterApp() {
 
   async function requestItemCancellation(reason: string) {
     const target = administratorCallTarget;
-    if (!target?.item) return;
+    if (!target?.items) return;
     try {
-      await itemCancellation.mutateAsync({ orderId: target.order.id, itemId: target.item.id, reason });
+      for (const item of target.items) await itemCancellation.mutateAsync({ orderId: target.order.id, itemId: item.id, reason });
       closeAdministratorPrompt();
       push({ message: t('Заявка на отмену отправлена'), type: 'success', at: new Date().toISOString() });
     } catch {
@@ -675,6 +683,12 @@ export function WaiterApp() {
     setViewingOrderId(null);
     setCabinetOpen(false);
     setTab(next);
+  }
+
+  /** Оплаченный заказ: только просмотр и действия по блюдам, корзина и стол не трогаются. */
+  function openClosedOrder(order: Order) {
+    setViewingOrderId(order.id);
+    setTab('orders');
   }
 
   function openExistingOrder(order: Order) {
@@ -864,27 +878,47 @@ export function WaiterApp() {
     }
   }
 
-  async function cancelReadyItemFromOrder(order: Order, item: Order['items'][number], reason: string) {
+  async function cancelItemsFromOrder(order: Order, items: Order['items'], reason: string) {
+    let updated: Order | undefined;
+    const done: Order['items'] = [];
+    for (const item of items) {
+      try {
+        updated = await cancelReadyItem.mutateAsync({ orderId: order.id, itemId: item.id, reason });
+        done.push(item);
+      } catch (err) {
+        if (isAxiosError(err) && err.response?.status === 403) openAdministratorPrompt(order, items.slice(done.length));
+        else showCancellationError(order, err);
+        break;
+      }
+    }
+    if (!updated) return;
+    setViewingOrderId(updated.id);
+    selectOrderCart(updated);
+    setTab('orders');
+    const message = done.length === 1 ? `${orderItemName(done[0])} отменено` : `${t('Отменено блюд')}: ${done.length}`;
+    push({ message, type: 'danger', at: new Date().toISOString() });
+  }
+
+  function itemsLabel(items: Order['items']) {
+    return items.length === 1 ? orderItemName(items[0]) : `${t('Блюд')}: ${items.length}`;
+  }
+
+  async function updateItemsServiceFromOrder(order: Order, items: Order['items'], patch: ItemServicePatch) {
     try {
-      const updated = await cancelReadyItem.mutateAsync({ orderId: order.id, itemId: item.id, reason });
-      setViewingOrderId(updated.id);
-      selectOrderCart(updated);
-      setTab('orders');
-      push({ message: `${orderItemName(item)} отменено`, type: 'danger', at: new Date().toISOString() });
+      await updateItemsService.mutateAsync({ orderId: order.id, itemIds: items.map((item) => item.id), ...patch });
+      const message = patch.packed !== undefined
+        ? `${itemsLabel(items)}: ${t(patch.packed ? 'упаковано' : 'упаковка снята')}`
+        : `${itemsLabel(items)}: ${t(patch.takeaway ? 'с собой' : 'в заведении')}`;
+      push({ message, type: 'success', at: new Date().toISOString() });
     } catch (err) {
-      if (isAxiosError(err) && err.response?.status === 403) openAdministratorPrompt(order, item);
-      else showCancellationError(order, err);
+      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }
   }
 
-  async function updateItemServiceFromOrder(order: Order, item: Order['items'][number], patch: ItemServicePatch) {
+  async function requestItemStatusFromOrder(order: Order, items: Order['items'], takeaway: boolean) {
     try {
-      await updateItemService.mutateAsync({ orderId: order.id, itemId: item.id, ...patch });
-      const name = orderItemName(item);
-      const message = patch.packed !== undefined
-        ? `${name}: ${t(patch.packed ? 'упаковано' : 'упаковка снята')}`
-        : `${name}: ${t(patch.takeaway ? 'с собой' : 'в заведении')}`;
-      push({ message, type: 'success', at: new Date().toISOString() });
+      await requestItemStatus.mutateAsync({ orderId: order.id, itemIds: items.map((item) => item.id), takeaway });
+      push({ message: `${itemsLabel(items)}: ${t('заявка на смену статуса отправлена')}`, type: 'success', at: new Date().toISOString() });
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }
@@ -1121,14 +1155,15 @@ export function WaiterApp() {
           onContinueAfterRejection={() => continueAfterPartialRejection(displayedOrder)}
           onReplaceRejectedItem={(item) => replaceRejectedFromOrder(displayedOrder, item)}
           onRemoveRejectedItem={(item) => removeRejectedFromOrder(displayedOrder, item)}
-          onCancelReadyItem={(item, reason) => cancelReadyItemFromOrder(displayedOrder, item, reason)}
+          onCancelItems={(items, reason) => void cancelItemsFromOrder(displayedOrder, items, reason)}
           cancellationDeniedOpen={!!administratorCallTarget}
-          onInsufficientPermissions={(item) => openAdministratorPrompt(displayedOrder, item)}
+          onInsufficientPermissions={(items) => openAdministratorPrompt(displayedOrder, items)}
           onCancelOrder={() => cancelAfterPartialRejection(displayedOrder)}
           onEdit={() => startEditOrder(displayedOrder)}
           splitModes={splitModes}
           onSplitOrder={(mode) => mode === 'items' ? showSplitOrder(displayedOrder) : void goToPayment(displayedOrder, mode)}
-          onUpdateItemService={(item, patch) => void updateItemServiceFromOrder(displayedOrder, item, patch)}
+          onUpdateItemsService={(items, patch) => void updateItemsServiceFromOrder(displayedOrder, items, patch)}
+          onRequestItemStatus={(items, takeaway) => void requestItemStatusFromOrder(displayedOrder, items, takeaway)}
           relatedChecks={relatedChecks}
           onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
         />
@@ -1259,6 +1294,8 @@ export function WaiterApp() {
                     claimPending={claimQrOrder.isPending}
                     onEdit={startEditOrder}
                     onCancel={requestOrderCancellation}
+                    lastClosed={lastClosed}
+                    onOpenClosed={openClosedOrder}
                   />
                 </div>}
               </>
@@ -1290,6 +1327,8 @@ export function WaiterApp() {
                   claimPending={claimQrOrder.isPending}
                   onEdit={startEditOrder}
                   onCancel={requestOrderCancellation}
+                  lastClosed={lastClosed}
+                  onOpenClosed={openClosedOrder}
                 />
               </div>}
             </Panel>
@@ -1449,12 +1488,12 @@ export function WaiterApp() {
       />
 
       <InsufficientPermissionsModal
-        key={administratorCallTarget?.item?.id ?? administratorCallTarget?.order.id ?? 'closed'}
+        key={administratorCallTarget?.items?.map((item) => item.id).join(',') ?? administratorCallTarget?.order.id ?? 'closed'}
         open={!!administratorCallTarget}
         onClose={closeAdministratorPrompt}
         onCallAdministrator={callAdministrator}
-        itemName={administratorCallTarget?.item ? orderItemName(administratorCallTarget.item) : undefined}
-        onRequestCancellation={administratorCallTarget?.item ? requestItemCancellation : undefined}
+        itemName={administratorCallTarget?.items ? administratorCallTarget.items.map(orderItemName).join(', ') : undefined}
+        onRequestCancellation={administratorCallTarget?.items ? requestItemCancellation : undefined}
         requestError={itemCancellation.error ? apiError(itemCancellation.error) : undefined}
         submitting={administratorCall.isPending || itemCancellation.isPending}
       />

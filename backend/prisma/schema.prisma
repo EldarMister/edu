@@ -1200,6 +1200,9 @@ model OrderItemCancellationRequest {
   itemName        String                      @map("item_name")
   quantity        Int
   reason          String
+  // cancel — отмена блюда; status — смена «с собой / в заведении» после оплаты (takeaway — новое значение).
+  kind            String                      @default("cancel")
+  takeaway        Boolean?
   status          OrderItemCancellationStatus @default(pending)
   requestedById   String                      @map("requested_by_id")
   requestedByName String                      @map("requested_by_name")

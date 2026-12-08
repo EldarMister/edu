@@ -69,12 +69,16 @@ function canConfirm(refund: Pick<RefundQuote, 'requireFiscalReference' | 'paymen
     && (!refund.requireFiscalReference || !!approval.fiscalRefundReference?.trim());
 }
 
-export function OrderRefundForm({ order, mode, onClose }: { order: Order; mode: 'request' | 'manage'; onClose: () => void }) {
+export function OrderRefundForm({ order, mode, onClose, initialItemId }: {
+  order: Order; mode: 'request' | 'manage'; onClose: () => void;
+  /** Блюдо, выбранное заранее (панель «Изменить» у официанта); пусто — остаток заказа. */
+  initialItemId?: string;
+}) {
   const t = useT();
   const push = useNotifications((state) => state.push);
   const [requestId, refreshRequestId] = useState(clientId);
   const [reason, setReason] = useState('');
-  const [itemId, setItemId] = useState('');
+  const [itemId, setItemId] = useState(initialItemId ?? '');
   const [quantity, setQuantity] = useState('1');
   const [approvalDraft, setApprovalDraft] = useState<{ version: string; value: RefundApproval }>();
   const eligible = order.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled'

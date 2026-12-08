@@ -39,7 +39,7 @@ export interface WaiterCabinetData {
 
 export { bishkekDay } from '@/features/refunds/refundDay';
 
-export type WaiterRequestKind = 'receipt' | 'preliminary' | 'refund' | 'cancellation';
+export type WaiterRequestKind = 'receipt' | 'preliminary' | 'refund' | 'cancellation' | 'status';
 export type WaiterRequestStatus = 'pending' | 'approved' | 'rejected' | 'printed';
 export interface WaiterRequest {
   id: string;
@@ -400,14 +400,29 @@ export type PackagingChoice = { ingredientId: string; quantity: number };
 export type ItemServicePatch = { takeaway?: boolean; packed?: boolean; packaging?: PackagingChoice[] };
 export type ItemPackaging = { options: { id: string; name: string; unit: string }[]; selected: PackagingChoice[] };
 
-/** Упаковки кафе и предзаполнение для «Упаковать» (прежний выбор или техкарта блюда). */
-export function useItemPackaging(orderId: string | undefined, itemId: string | undefined) {
+/** Упаковки кафе и предзаполнение для «Упаковать» одного или нескольких блюд (прежний выбор или техкарты). */
+export function useItemsPackaging(orderId: string | undefined, itemIds: string[]) {
+  const ids = itemIds.join(',');
   return useQuery({
-    queryKey: ['orders', orderId, 'items', itemId, 'packaging'],
-    queryFn: async () => (await api.get<ItemPackaging>(`/orders/${orderId}/items/${itemId}/packaging`)).data,
-    enabled: !!orderId && !!itemId,
+    queryKey: ['orders', orderId, 'items-packaging', ids],
+    queryFn: async () => (await api.get<ItemPackaging>(`/orders/${orderId}/items-packaging`, { params: { itemIds: ids } })).data,
+    enabled: !!orderId && !!ids,
     staleTime: 0,
   });
+}
+
+/** Последний закрытый заказ официанта (оплачен сегодня): упаковать, заявка на смену статуса или возврат. */
+export function useLastClosedOrder(enabled = true) {
+  return useQuery({
+    queryKey: ['orders', 'last-closed'],
+    queryFn: async () => (await api.get<Order | ''>('/orders/last-closed')).data || null,
+    enabled,
+  });
+}
+
+function storeUpdatedOrder(qc: ReturnType<typeof useQueryClient>, updated: Order) {
+  qc.setQueryData<Order[]>(['orders', 'active'], (orders) => orders?.map((order) => order.id === updated.id ? updated : order));
+  qc.setQueryData<Order | null>(['orders', 'last-closed'], (order) => order?.id === updated.id ? updated : order);
 }
 
 export type OrderPackaging = ItemPackaging & { auto: boolean };
@@ -428,25 +443,38 @@ export function useUpdateOrderPackaging() {
     mutationFn: async ({ orderId, packaging }: { orderId: string; packaging: PackagingChoice[] | null }) =>
       (await api.patch<Order>(`/orders/${orderId}/packaging`, { packaging })).data,
     retry: networkRetry,
-    onSuccess: (updated) => qc.setQueryData<Order[]>(['orders', 'active'], (orders) =>
-      orders?.map((order) => order.id === updated.id ? updated : order)),
+    onSuccess: (updated) => storeUpdatedOrder(qc, updated),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['orders'] });
     },
   });
 }
 
-/** Радиальное меню блюда: «С собой / В заведении» и «Упаковать». Не требует права на отмену блюд. */
-export function useUpdateItemService() {
+/** «С собой / В заведении» и «Упаковать» для одного или нескольких блюд. Не требует права на отмену блюд. */
+export function useUpdateItemsService() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ orderId, itemId, ...patch }: { orderId: string; itemId: string } & ItemServicePatch) =>
-      (await api.patch<Order>(`/orders/${orderId}/items/${itemId}/service`, patch)).data,
+    mutationFn: async ({ orderId, ...patch }: { orderId: string; itemIds: string[] } & ItemServicePatch) =>
+      (await api.patch<Order>(`/orders/${orderId}/items-service`, patch)).data,
     retry: networkRetry,
-    onSuccess: (updated) => qc.setQueryData<Order[]>(['orders', 'active'], (orders) =>
-      orders?.map((order) => order.id === updated.id ? updated : order)),
+    onSuccess: (updated) => storeUpdatedOrder(qc, updated),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['orders'] });
+    },
+  });
+}
+
+/** После оплаты смена «с собой / в заведении» — заявкой администратору. */
+export function useRequestItemStatus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ orderId, itemIds, takeaway }: { orderId: string; itemIds: string[]; takeaway: boolean }) => {
+      await api.post(`/orders/${orderId}/item-status-requests`, { itemIds, takeaway });
+    },
+    retry: networkRetry,
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['item-cancellations'] });
+      qc.invalidateQueries({ queryKey: ['waiter'] });
     },
   });
 }

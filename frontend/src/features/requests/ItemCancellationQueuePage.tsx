@@ -17,7 +17,7 @@ export function ItemCancellationQueuePage() {
       <p role="alert" className="text-danger">{apiError(queue.error)}</p>
       <button type="button" className="btn-secondary btn-md" onClick={() => void queue.refetch()}>{t('Повторить')}</button>
     </div>}
-    {queue.isSuccess && !queue.data.length && <p className="py-6 text-center text-sm text-text-muted">{t('Ожидающих заявок на отмену блюд нет')}</p>}
+    {queue.isSuccess && !queue.data.length && <p className="py-6 text-center text-sm text-text-muted">{t('Ожидающих заявок по блюдам нет')}</p>}
     <ul className="divide-y divide-border">
       {queue.data?.map((request) => <li key={request.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
         <div className="min-w-0">
@@ -36,15 +36,17 @@ function ReviewCancellation({ request, onClose }: { request: ItemCancellationReq
   const t = useT();
   const { canOwnerOperation } = usePermissions();
   const decision = useDecideItemCancellation(request);
-  return <Modal open title={t('Заявка на отмену блюда')} onClose={decision.isPending ? () => undefined : onClose}
+  const status = request.kind === 'status';
+  return <Modal open title={t(status ? 'Заявка на смену статуса' : 'Заявка на отмену блюда')} onClose={decision.isPending ? () => undefined : onClose}
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={decision.isPending}
         onClick={() => decision.mutate('reject', { onSuccess: onClose })}>{t('Отклонить')}</button>
-      {canOwnerOperation('cancelItems') && <button type="button" className="btn-danger btn-md" disabled={decision.isPending}
-        onClick={() => decision.mutate('approve', { onSuccess: onClose })}>{t('Подтвердить отмену')}</button>}
+      {(status || canOwnerOperation('cancelItems')) && <button type="button" className={status ? 'btn-primary btn-md' : 'btn-danger btn-md'} disabled={decision.isPending}
+        onClick={() => decision.mutate('approve', { onSuccess: onClose })}>{t(status ? 'Подтвердить' : 'Подтвердить отмену')}</button>}
     </div>}>
     <p className="font-medium">{t('Заказ')} {displayOrderNumber(request.order.orderNumber)} · {request.quantity} × {request.itemName}</p>
     <p className="mt-2 break-words text-sm text-text-secondary">{request.reason}</p>
+    {status && <p className="mt-2 text-sm text-text-muted">{t('Заказ оплачен: сумма чека не изменится, поменяется только списание упаковки.')}</p>}
     {decision.isError && <p role="alert" className="mt-2 text-sm text-danger">{apiError(decision.error)}</p>}
   </Modal>;
 }

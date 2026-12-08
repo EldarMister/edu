@@ -38,7 +38,7 @@ export function assertWaiterRefundDay(order: { closedAt: Date | null; createdAt:
   }
 }
 
-export type WaiterRequestKind = 'receipt' | 'preliminary' | 'refund' | 'cancellation';
+export type WaiterRequestKind = 'receipt' | 'preliminary' | 'refund' | 'cancellation' | 'status';
 export type WaiterRequestStatus = 'pending' | 'approved' | 'rejected' | 'printed';
 
 export interface WaiterRequest {
@@ -104,12 +104,12 @@ export function waiterRequestFromRefund(row: {
 }
 
 export function waiterRequestFromCancellation(row: {
-  id: string; orderId: string; itemName: string; quantity: number; reason: string; status: string;
+  id: string; orderId: string; itemName: string; quantity: number; reason: string; status: string; kind?: string;
   createdAt: Date; decidedAt: Date | null; order: OrderRef;
 }): WaiterRequest {
   return {
     id: `cancellation:${row.id}`,
-    kind: 'cancellation',
+    kind: row.kind === 'status' ? 'status' : 'cancellation',
     status: row.status as WaiterRequestStatus,
     orderId: row.orderId,
     orderNumber: row.order.orderNumber,

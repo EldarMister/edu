@@ -5,7 +5,7 @@ import { apiError } from '@/lib/api';
 import { money, orderItemDisplayName } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import type { Order } from '@/types';
-import { useItemPackaging, type PackagingChoice } from './api';
+import { useItemsPackaging, type PackagingChoice } from './api';
 
 type Item = Order['items'][number];
 type Option = { id: string; name: string; unit: string };
@@ -49,17 +49,18 @@ export function stepCount(current: Record<string, number>, id: string, delta: nu
 
 /**
  * «Упаковать»: официант выбирает одну или несколько упаковок (разные размеры контейнеров, пакеты, коробки)
- * и их количество. Предзаполнено прежним выбором или упаковками из техкарты блюда. Выбранное списывается со склада.
+ * и их количество. Предзаполнено прежним выбором или упаковками из техкарт. Выбранное списывается со склада.
+ * Несколько блюд — в одну упаковку: выбранное спишется один раз на все отмеченные блюда.
  */
-export function PackagingModal({ orderId, item, submitting, onClose, onSubmit }: {
+export function PackagingModal({ orderId, items, submitting, onClose, onSubmit }: {
   orderId: string;
-  item: Item | undefined;
+  items: Item[];
   submitting: boolean;
   onClose: () => void;
-  onSubmit: (item: Item, patch: { packed: boolean; packaging?: PackagingChoice[] }) => void;
+  onSubmit: (items: Item[], patch: { packed: boolean; packaging?: PackagingChoice[] }) => void;
 }) {
   const t = useT();
-  const query = useItemPackaging(orderId, item?.id);
+  const query = useItemsPackaging(orderId, items.map((item) => item.id));
   const [counts, setCounts] = useState<Record<string, number>>({});
 
   useEffect(() => {
@@ -70,23 +71,27 @@ export function PackagingModal({ orderId, item, submitting, onClose, onSubmit }:
   const options = query.data?.options ?? [];
   const chosen = options.flatMap(({ id }) => (counts[id] ?? 0) > 0 ? [{ ingredientId: id, quantity: counts[id] }] : []);
   const change = (id: string, delta: number) => setCounts((current) => stepCount(current, id, delta));
+  const anyPacked = items.some((item) => item.packed);
+  const allPacked = items.length > 0 && items.every((item) => item.packed);
 
   return (
-    <Modal open={!!item} onClose={onClose} title={t('Упаковать')} panelClassName="max-w-md"
-      footer={item && <div className="flex gap-2">
-        {item.packed && <button type="button" className="btn-secondary btn-lg flex-1" disabled={submitting}
-          onClick={() => onSubmit(item, { packed: false })}>
+    <Modal open={items.length > 0} onClose={onClose} title={t(items.length > 1 ? 'Упаковать вместе' : 'Упаковать')} panelClassName="max-w-md"
+      footer={items.length > 0 && <div className="flex gap-2">
+        {anyPacked && <button type="button" className="btn-secondary btn-lg flex-1" disabled={submitting}
+          onClick={() => onSubmit(items, { packed: false })}>
           {t('Снять упаковку')}
         </button>}
         <button type="button" className="btn-primary btn-lg flex-1 font-semibold" disabled={submitting || query.isPending}
-          onClick={() => onSubmit(item, { packed: true, packaging: chosen })}>
-          {submitting ? <Spinner /> : t(item.packed ? 'Сохранить' : 'Упаковать')}
+          onClick={() => onSubmit(items, { packed: true, packaging: chosen })}>
+          {submitting ? <Spinner /> : t(allPacked ? 'Сохранить' : 'Упаковать')}
         </button>
       </div>}>
-      {item && <div className="space-y-3">
-        <div className="rounded-xl border border-border bg-background px-3 py-2">
-          <p className="font-medium text-text-primary">{orderItemDisplayName(item)}</p>
-          <p className="mt-1 text-sm text-text-muted">×{item.quantity} · {money(item.finalPrice)}</p>
+      {items.length > 0 && <div className="space-y-3">
+        <div className="space-y-1 rounded-xl border border-border bg-background px-3 py-2">
+          {items.map((item) => <p key={item.id} className="flex justify-between gap-3 text-sm">
+            <span className="min-w-0 truncate font-medium text-text-primary">{orderItemDisplayName(item)}</span>
+            <span className="shrink-0 text-text-muted">×{item.quantity} · {money(item.finalPrice)}</span>
+          </p>)}
         </div>
         {query.isPending ? <div className="flex justify-center py-6"><Spinner /></div>
           : query.isError ? <p role="alert" className="text-sm text-danger">{apiError(query.error)}</p>
@@ -95,7 +100,9 @@ export function PackagingModal({ orderId, item, submitting, onClose, onSubmit }:
             </p>
               : <div className="space-y-2">
                 <PackagingSteppers options={options} counts={counts} disabled={submitting} onChange={change} />
-                <p className="text-xs text-text-muted">{t('Выбранные упаковки спишутся со склада.')}</p>
+                <p className="text-xs text-text-muted">{t(items.length > 1
+                  ? 'Блюда упакуются вместе: выбранные упаковки спишутся со склада один раз.'
+                  : 'Выбранные упаковки спишутся со склада.')}</p>
               </div>}
       </div>}
     </Modal>

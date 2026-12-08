@@ -17,6 +17,8 @@ export function OrdersList({
   onEdit,
   onCancel,
   showTypeFilter = true,
+  lastClosed,
+  onOpenClosed,
 }: {
   orders: Order[];
   onOpen: (order: Order) => void;
@@ -26,6 +28,9 @@ export function OrdersList({
   onCancel: (order: Order) => void;
   /** All / Dine-in / Delivery switch; hidden when the waiter may not take delivery orders. */
   showTypeFilter?: boolean;
+  /** Последний закрытый заказ официанта (сегодня): упаковать, заявка на статус или возврат. */
+  lastClosed?: Order | null;
+  onOpenClosed?: (order: Order) => void;
 }) {
   const t = useT();
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -134,6 +139,26 @@ export function OrdersList({
           </div>
         );
       })}
+      {lastClosed && onOpenClosed && <section className="pt-1" aria-label={t('Последний закрытый заказ')}>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">{t('Последний закрытый заказ')}</p>
+        <button type="button" onClick={() => onOpenClosed(lastClosed)}
+          className="card flex w-full items-stretch gap-3 px-4 py-3 text-left transition-colors hover:border-primary/40">
+          <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span className="shrink-0 text-base font-semibold text-text-primary">{displayOrderNumber(lastClosed.orderNumber)}</span>
+              <span className="truncate text-sm text-text-muted">{orderPlaceLabel(lastClosed, t)}</span>
+            </span>
+            <span className="flex items-center gap-1.5 text-xs text-text-light">
+              <ClockIcon />
+              {t('Оплачен')} {timeHM(lastClosed.closedAt ?? lastClosed.createdAt)} · {lastClosed.items.length} {t('поз')}.
+            </span>
+          </span>
+          <span className="flex shrink-0 flex-col items-end justify-between gap-2">
+            <OrderBadge status={lastClosed.status} source={lastClosed.source} />
+            <span className="text-base font-semibold text-text-primary">{money(lastClosed.finalAmount)}</span>
+          </span>
+        </button>
+      </section>}
     </div>
   );
 }

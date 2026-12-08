@@ -3,7 +3,7 @@ import { visibleMenuDish } from '../categories/menu-visibility';
 import { warehouseDateRange, warehouseDay } from '../warehouse/report-range';
 import {
   sortWaiterRequests, waiterReprintableOrderIds, waiterRequestFromCancellation, waiterRequestFromPrint, waiterRequestFromRefund,
-  WAITER_REQUESTS_DAYS,
+  WAITER_REQUESTS_DAYS, isWaiterRefundDay,
 } from './waiter-requests';
 import { recordOrderReceipts } from '../finance/order-receipts';
 import { receiptTaxes, recordOrderTaxes } from '../settings/order-taxes';
@@ -2417,22 +2417,41 @@ export class OrdersService {
   async updateItemService(orderId: string, itemId: string, actor: AuditActor, dto: {
     takeaway?: boolean; packed?: boolean; packaging?: { ingredientId: string; quantity: number }[];
   }) {
+    return this.updateItemsService(orderId, actor, { ...dto, itemIds: [itemId] });
+  }
+
+  /**
+   * «Поменять статус» и «Упаковать» для одного или нескольких блюд (радиальное меню и панель «Изменить»).
+   * Запрет на отмену блюд сюда не применяется: состав и сумма блюд не меняются. Упаковки — через syncOrderPackaging.
+   * Несколько блюд в одну упаковку: выбранные упаковки записываются на первое блюдо, остальные лишь отмечены упакованными.
+   * После оплаты (последний закрытый заказ, в день оплаты) — только упаковка и без подтверждения: меняется лишь склад.
+   */
+  async updateItemsService(orderId: string, actor: AuditActor, dto: {
+    itemIds: string[]; takeaway?: boolean; packed?: boolean; packaging?: { ingredientId: string; quantity: number }[];
+  }) {
     if (dto.takeaway === undefined && dto.packed === undefined) throw new BadRequestException('Нечего изменять');
     if (dto.packaging?.length && dto.packed !== true) throw new BadRequestException('Упаковки выбираются вместе с «Упаковать»');
+    const itemIds = [...new Set(dto.itemIds)];
+    if (!itemIds.length) throw new BadRequestException('Выберите блюда');
     const { updated, changes, warnings } = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-      this.assertOrderEditable(order, actor);
-      const item = this.cancellableItem(order, itemId);
+      if (order.status === OrderStatus.paid) {
+        if (dto.takeaway !== undefined) throw new BadRequestException('Заказ уже оплачен: смену статуса отправьте заявкой администратору');
+        await this.assertClosedOrderService(tx, order, actor);
+      } else this.assertOrderEditable(order, actor);
+      const items = itemIds.map((id) => this.cancellableItem(order, id));
       if (dto.takeaway === false && isOffsiteOrder(order.source)) {
         throw new BadRequestException('В заказе навынос все блюда с собой');
       }
-      const data: Prisma.OrderItemUpdateInput = {};
-      const name = [item.dishNameSnapshot, item.dishVariantNameSnapshot].filter(Boolean).join(' · ');
+      const label = (item: typeof items[number]) => [item.dishNameSnapshot, item.dishVariantNameSnapshot].filter(Boolean).join(' · ');
       const changes: string[] = [];
-      if (dto.takeaway !== undefined && dto.takeaway !== item.takeaway) {
-        data.takeaway = dto.takeaway;
-        changes.push(`${name}: ${dto.takeaway ? 'с собой' : 'в заведении'}`);
+      if (dto.takeaway !== undefined) {
+        for (const item of items) {
+          if (dto.takeaway === item.takeaway) continue;
+          await tx.orderItem.update({ where: { id: item.id }, data: { takeaway: dto.takeaway } });
+          changes.push(`${label(item)}: ${dto.takeaway ? 'с собой' : 'в заведении'}`);
+        }
       }
       if (dto.packed === true) {
         const options = new Map((await this.ingredientStock.packagingOptions(tx)).map((option) => [option.id, option]));
@@ -2443,17 +2462,20 @@ export class OrdersService {
         }
         const packaging = [...choices].map(([ingredientId, quantity]) => ({ ingredientId,
           amount: new Prisma.Decimal(toBase(quantity, normalizeUnit(options.get(ingredientId)!.displayUnit))).toDecimalPlaces(3).toString() }));
-        const label = packaging.map(({ ingredientId }) => `${options.get(ingredientId)!.name} × ${choices.get(ingredientId)}`).join(', ');
-        data.packed = true;
-        data.packaging = packaging.length ? packaging : Prisma.DbNull;
-        changes.push(`${name}: упаковано${label ? ' (' + label + ')' : ''}`);
-      } else if (dto.packed === false && item.packed) {
-        data.packed = false;
-        data.packaging = Prisma.DbNull;
-        changes.push(`${name}: упаковка снята`);
+        const choiceLabel = packaging.map(({ ingredientId }) => `${options.get(ingredientId)!.name} × ${choices.get(ingredientId)}`).join(', ');
+        for (const [index, item] of items.entries()) {
+          await tx.orderItem.update({ where: { id: item.id }, data: {
+            packed: true, packaging: index === 0 && packaging.length ? packaging : Prisma.DbNull } });
+        }
+        changes.push(`${items.map(label).join(', ')}: упаковано${choiceLabel ? ' (' + choiceLabel + ')' : ''}`);
+      } else if (dto.packed === false) {
+        for (const item of items) {
+          if (!item.packed) continue;
+          await tx.orderItem.update({ where: { id: item.id }, data: { packed: false, packaging: Prisma.DbNull } });
+          changes.push(`${label(item)}: упаковка снята`);
+        }
       }
       if (!changes.length) return { updated: order, changes, warnings: [] };
-      await tx.orderItem.update({ where: { id: item.id }, data });
       const warnings = await this.ingredientStock.syncOrderPackaging(tx, orderId);
       const updated = await tx.order.update({ where: { id: orderId }, data: { updatedAt: new Date() }, include: orderInclude });
       return { updated, changes, warnings };
@@ -2461,30 +2483,95 @@ export class OrdersService {
     if (!changes.length) return updated;
     this.emitStatusChanged(updated);
     await this.audit.log({ actor, actionType: AuditAction.ORDER_UPDATED, entityType: AuditEntity.ORDER, entityId: updated.id, orderId: updated.id, tableId: updated.tableId,
-      description: `${actor.name ?? 'Сотрудник'} изменил блюдо в заказе ${updated.orderNumber}: ${changes.join('; ')}`,
-      metadata: { itemId, ...dto } as unknown as Prisma.InputJsonValue });
+      description: `${actor.name ?? 'Сотрудник'} изменил блюда в заказе ${updated.orderNumber}: ${changes.join('; ')}`,
+      metadata: { ...dto, itemIds } as unknown as Prisma.InputJsonValue });
     return Object.assign(updated, { ingredientStockWarnings: warnings });
+  }
+
+  /** Самый последний оплаченный заказ официанта — если он закрыт сегодня. */
+  private async lastClosedOrderId(db: Prisma.TransactionClient | PrismaService, waiterId: string) {
+    const row = await db.order.findFirst({
+      where: { waiterId, status: OrderStatus.paid },
+      orderBy: [{ closedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+      select: { id: true, closedAt: true, createdAt: true },
+    });
+    return row && isWaiterRefundDay(row) ? row.id : null;
+  }
+
+  /** Последний закрытый заказ официанта для раздела «Заказы»: упаковать, заявка на статус или возврат. */
+  async lastClosedForWaiter(waiterId: string) {
+    const id = await this.lastClosedOrderId(this.prisma, waiterId);
+    return id ? this.prisma.order.findUnique({ where: { id }, include: orderInclude }) : null;
+  }
+
+  /** После оплаты: только в день оплаты; официант — только свой самый последний закрытый заказ. */
+  private async assertClosedOrderService(tx: Prisma.TransactionClient, order: { id: string; waiterId: string | null; closedAt: Date | null; createdAt: Date }, actor: AuditActor) {
+    if (!isWaiterRefundDay(order)) throw new BadRequestException('Закрытый заказ можно изменить только в день оплаты');
+    if (actor.role === Role.WAITER && (order.waiterId !== actor.id || await this.lastClosedOrderId(tx, actor.id) !== order.id)) {
+      throw new BadRequestException('После оплаты можно изменить только последний закрытый заказ');
+    }
   }
 
   /** Варианты для «Упаковать»: упаковки кафе и предзаполнение (выбор официанта или техкарта блюда). */
   async itemPackaging(orderId: string, itemId: string, actor: AuditActor) {
+    return this.itemsPackaging(orderId, [itemId], actor);
+  }
+
+  /** То же для нескольких блюд в одну упаковку: предзаполнение — сумма по выбранным блюдам. */
+  async itemsPackaging(orderId: string, itemIds: string[], actor: AuditActor) {
     const order = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
     if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor.id)) throw new ForbiddenException('Это не ваш заказ');
-    const item = order.items.find((line) => line.id === itemId);
-    if (!item) throw new NotFoundException('Блюдо не найдено');
+    const items = [...new Set(itemIds)].map((id) => order.items.find((line) => line.id === id));
+    if (!items.length || items.some((item) => !item)) throw new NotFoundException('Блюдо не найдено');
     const all = await this.ingredientStock.packagingOptions(this.prisma);
     const byId = new Map(all.map((option) => [option.id, option]));
-    const recipe = await this.ingredientStock.recipePackaging(this.prisma, item);
-    const chosen = item.packed ? packagingSelection(item.packaging).map((row) => ({ ingredientId: row.ingredientId, amount: new Prisma.Decimal(row.amount) }))
-      : recipe;
-    // Официанту — упаковки для остатков, плюс упаковки из техкарты этого блюда и уже выбранные.
-    const relevant = new Set([...recipe, ...chosen].map(({ ingredientId }) => ingredientId));
+    const relevant = new Set<string>();
+    const totals = new Map<string, Prisma.Decimal>();
+    for (const item of items) {
+      const recipe = await this.ingredientStock.recipePackaging(this.prisma, item!);
+      const chosen = item!.packed
+        ? packagingSelection(item!.packaging).map((row) => ({ ingredientId: row.ingredientId, amount: new Prisma.Decimal(row.amount) }))
+        : recipe;
+      for (const { ingredientId } of recipe) relevant.add(ingredientId);
+      for (const { ingredientId, amount } of chosen) {
+        relevant.add(ingredientId);
+        totals.set(ingredientId, (totals.get(ingredientId) ?? new Prisma.Decimal(0)).add(amount));
+      }
+    }
+    // Официанту — упаковки для остатков, плюс упаковки из техкарт этих блюд и уже выбранные.
     const options = all.filter((option) => option.leftoverPacking || relevant.has(option.id));
     return {
       options: options.map((option) => ({ id: option.id, name: option.name, unit: unitLabel(normalizeUnit(option.displayUnit)) })),
-      selected: chosen.filter(({ ingredientId }) => byId.has(ingredientId)).map(({ ingredientId, amount }) => ({ ingredientId,
-        quantity: Math.round(fromBase(Number(amount), normalizeUnit(byId.get(ingredientId)!.displayUnit)) * 1000) / 1000 })),
+      selected: [...totals].filter(([ingredientId]) => byId.has(ingredientId)).map(([ingredientId, amount]) => ({ ingredientId,
+        quantity: Math.ceil(fromBase(Number(amount), normalizeUnit(byId.get(ingredientId)!.displayUnit)) - 1e-9) })),
     };
+  }
+
+  /** После оплаты «с собой / в заведении» — заявкой администратору; меняет только списание упаковки. */
+  async requestItemStatus(orderId: string, itemIds: string[], actor: AuthUser, takeaway: boolean) {
+    const { order, created } = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId, cafeId: actor.cafeId }, include: orderInclude });
+      if (order.status !== OrderStatus.paid) throw new BadRequestException('Заказ ещё не оплачен: статус меняется сразу');
+      if (!takeaway && isOffsiteOrder(order.source)) throw new BadRequestException('В заказе навынос все блюда с собой');
+      await this.assertClosedOrderService(tx, order, actor);
+      const created: OrderItemCancellationRequest[] = [];
+      for (const itemId of new Set(itemIds)) {
+        const item = this.cancellableItem(order, itemId);
+        if (item.takeaway === takeaway) continue;
+        if (await tx.orderItemCancellationRequest.findFirst({ where: { orderId, itemId, status: 'pending' } })) continue;
+        created.push(await tx.orderItemCancellationRequest.create({ data: {
+          cafeId: order.cafeId, orderId, itemId, quantity: item.quantity, kind: 'status', takeaway,
+          itemName: [item.dishNameSnapshot, item.dishVariantNameSnapshot].filter(Boolean).join(' · '),
+          reason: takeaway ? 'Смена статуса: с собой' : 'Смена статуса: в заведении',
+          requestedById: actor.id, requestedByName: actor.name,
+        } }));
+      }
+      if (!created.length) throw new BadRequestException('Статус уже такой или заявка уже отправлена');
+      return { order, created };
+    });
+    for (const request of created) this.emitItemCancellationRequest(request, order.orderNumber);
+    return created;
   }
 
   /** Упаковка заказа целиком (пакет на доставку): варианты и текущий выбор; auto — по умолчанию из карточек упаковок. */
@@ -2548,7 +2635,7 @@ export class OrdersService {
     const order = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId, cafeId: actor.cafeId } });
     if (!this.canWaiterAccessOrder(order, actor.id)) throw new ForbiddenException('Это не ваш заказ');
     return this.prisma.orderItemCancellationRequest.findMany({
-      where: { cafeId: actor.cafeId, orderId, status: 'pending' }, select: { itemId: true },
+      where: { cafeId: actor.cafeId, orderId, status: 'pending' }, select: { itemId: true, kind: true },
     });
   }
 
@@ -2574,24 +2661,33 @@ export class OrdersService {
 
   async decideItemCancellation(orderId: string, requestId: string, actor: AuthUser, status: 'approved' | 'rejected') {
     assertAdminSectionAccess(actor, 'orders', true);
-    if (status === 'approved') assertOwnerOperation(actor, 'cancelItems');
-    const { request, updated, orderNumber, changed } = await this.prisma.$transaction(async (tx) => {
+    const kind = (await this.prisma.orderItemCancellationRequest.findFirst({ where: { id: requestId, orderId, cafeId: actor.cafeId }, select: { kind: true } }))?.kind;
+    if (status === 'approved' && kind !== 'status') assertOwnerOperation(actor, 'cancelItems');
+    const { request, updated, statusOrder, orderNumber, changed } = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId, cafeId: actor.cafeId }, include: orderInclude });
       const pending = await tx.orderItemCancellationRequest.findFirstOrThrow({ where: { id: requestId, orderId, cafeId: actor.cafeId } });
-      if (pending.status === status) return { request: pending, updated: null, orderNumber: order.orderNumber, changed: false };
+      if (pending.status === status) return { request: pending, updated: null, statusOrder: null, orderNumber: order.orderNumber, changed: false };
       if (pending.status !== 'pending') throw new ConflictException('Заявка уже рассмотрена');
       let updated: OrderForCancellation | null = null;
-      if (status === 'approved') {
+      let statusOrder: OrderForCancellation | null = null;
+      if (status === 'approved' && pending.kind === 'status') {
+        // Смена «с собой / в заведении» после оплаты: сумма чека не меняется, только списание упаковки.
+        const item = this.cancellableItem(order, pending.itemId);
+        await tx.orderItem.update({ where: { id: item.id }, data: { takeaway: pending.takeaway ?? true } });
+        await this.ingredientStock.syncOrderPackaging(tx, orderId);
+        statusOrder = await tx.order.update({ where: { id: orderId }, data: { updatedAt: new Date() }, include: orderInclude });
+      } else if (status === 'approved') {
         this.assertOrderEditable(order, actor);
         const item = this.cancellableItem(order, pending.itemId);
         if (item.quantity !== pending.quantity) throw new ConflictException('Количество блюда изменилось. Отклоните заявку или отмените позицию в заказе.');
         updated = await this.applyItemCancellation(tx, order, item, actor, pending.reason);
       }
       const request = await this.recordCancellationDecision(tx, requestId, actor, status);
-      return { request, updated, orderNumber: order.orderNumber, changed: true };
+      return { request, updated, statusOrder, orderNumber: order.orderNumber, changed: true };
     });
     if (changed) this.emitItemCancellationRequest(request, orderNumber);
+    if (statusOrder) this.emitStatusChanged(statusOrder);
     if (updated) await this.publishItemCancellation(updated, request.itemId, actor, request.reason);
     return request;
   }

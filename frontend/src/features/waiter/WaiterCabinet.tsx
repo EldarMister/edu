@@ -221,6 +221,7 @@ const REQUEST_KIND: Record<WaiterRequest['kind'], string> = {
   preliminary: 'Печать счёта',
   refund: 'Возврат',
   cancellation: 'Отмена позиции',
+  status: 'Смена статуса',
 };
 const REQUEST_STATUS: Record<WaiterRequest['status'], { label: string; cls: string }> = {
   pending: { label: 'Ожидает', cls: 'bg-warning/10 text-warning' },

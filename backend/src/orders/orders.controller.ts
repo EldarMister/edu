@@ -6,7 +6,7 @@ import { AddItemsDto } from './dto/add-items.dto';
 import { EditOrderDto } from './dto/edit-order.dto';
 import { CancelOrderDto } from './dto/cancel-order.dto';
 import { CancelOrderItemDto } from './dto/cancel-order-item.dto';
-import { UpdateOrderItemServiceDto, UpdateOrderPackagingDto } from './dto/update-order-item-service.dto';
+import { RequestItemStatusDto, UpdateOrderItemServiceDto, UpdateOrderItemsServiceDto, UpdateOrderPackagingDto } from './dto/update-order-item-service.dto';
 import { ReplaceRejectedItemDto } from './dto/resolve-rejected-item.dto';
 import { SplitOrderDto } from './dto/split-order.dto';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -35,6 +35,12 @@ export class OrdersController {
   @Roles(Role.WAITER)
   active(@CurrentUser() user: AuthUser) {
     return this.orders.findActiveForWaiter(user.id);
+  }
+
+  @Get('last-closed')
+  @Roles(Role.WAITER)
+  lastClosed(@CurrentUser() user: AuthUser) {
+    return this.orders.lastClosedForWaiter(user.id);
   }
 
   @Get('cabinet')
@@ -161,6 +167,24 @@ export class OrdersController {
   @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
   itemPackaging(@Param('id') id: string, @Param('itemId') itemId: string, @CurrentUser() user: AuthUser) {
     return this.orders.itemPackaging(id, itemId, user);
+  }
+
+  @Get(':id/items-packaging')
+  @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
+  itemsPackaging(@Param('id') id: string, @Query('itemIds') itemIds: string | undefined, @CurrentUser() user: AuthUser) {
+    return this.orders.itemsPackaging(id, (itemIds ?? '').split(',').filter(Boolean).slice(0, 100), user);
+  }
+
+  @Patch(':id/items-service')
+  @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
+  updateItemsService(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: UpdateOrderItemsServiceDto) {
+    return this.orders.updateItemsService(id, user, dto);
+  }
+
+  @Post(':id/item-status-requests')
+  @Roles(Role.WAITER, Role.ADMIN, Role.OWNER)
+  requestItemStatus(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: RequestItemStatusDto) {
+    return this.orders.requestItemStatus(id, dto.itemIds, user, dto.takeaway);
   }
 
   @Get(':id/packaging')

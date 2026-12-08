@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsNumber, IsOptional, IsString, IsNotEmpty, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsNumber, IsOptional, IsString, IsNotEmpty, Max, Min, ValidateNested } from 'class-validator';
 
 export class PackagingChoiceDto {
   @IsString() @IsNotEmpty()
@@ -27,4 +27,19 @@ export class UpdateOrderItemServiceDto {
   /** Упаковки, выбранные официантом (вместе с packed: true). Списываются со склада. */
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PackagingChoiceDto)
   packaging?: PackagingChoiceDto[];
+}
+
+/** Те же действия для нескольких блюд сразу (панель «Изменить»). */
+export class UpdateOrderItemsServiceDto extends UpdateOrderItemServiceDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsString({ each: true })
+  itemIds: string[];
+}
+
+/** После оплаты: заявка администратору на «с собой / в заведении». */
+export class RequestItemStatusDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsString({ each: true })
+  itemIds: string[];
+
+  @IsBoolean()
+  takeaway: boolean;
 }

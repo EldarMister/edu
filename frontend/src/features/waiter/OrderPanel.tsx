@@ -19,6 +19,8 @@ import { RadialMenu, type RadialAction } from './RadialMenu';
 import { PackagingModal } from './PackagingModal';
 import { OrderPackagingRow } from './OrderPackaging';
 import type { ItemServicePatch } from './api';
+import { ItemActionsModal, type ItemsAction } from './ItemActionsModal';
+import { OrderRefundForm } from '@/features/refunds/RefundDialogs';
 
 const ITEM_CANCEL_REASONS = ['Клиент передумал', 'Ошибка официанта', 'Другое'] as const;
 
@@ -109,14 +111,15 @@ export function OrderPanel({
   onContinueAfterRejection,
   onReplaceRejectedItem,
   onRemoveRejectedItem,
-  onCancelReadyItem,
+  onCancelItems,
   cancellationDeniedOpen,
   onInsufficientPermissions,
   onCancelOrder,
   onEdit,
   onSplitOrder,
   splitModes,
-  onUpdateItemService,
+  onUpdateItemsService,
+  onRequestItemStatus,
   relatedChecks,
   onSelectCheck,
 }: {
@@ -132,25 +135,30 @@ export function OrderPanel({
   onContinueAfterRejection: () => void;
   onReplaceRejectedItem: (item: Order['items'][number]) => void;
   onRemoveRejectedItem: (item: Order['items'][number]) => void;
-  onCancelReadyItem: (item: Order['items'][number], reason: string) => void;
+  onCancelItems: (items: Order['items'], reason: string) => void;
   cancellationDeniedOpen: boolean;
-  onInsufficientPermissions: (item: Order['items'][number]) => void;
+  onInsufficientPermissions: (items: Order['items']) => void;
   onCancelOrder: () => void;
   /** Открыть редактирование заказа (переиспользует логику корзины/сетов). */
   onEdit?: () => void;
   onSplitOrder?: (mode: SplitMode) => void;
   splitModes: readonly SplitMode[];
-  /** «Поменять статус» (с собой / в заведении) и «Упаковать» из радиального меню блюда. */
-  onUpdateItemService: (item: Order['items'][number], patch: ItemServicePatch) => void;
+  /** «Поменять статус» (с собой / в заведении) и «Упаковать» — из меню блюда или панели «Изменить». */
+  onUpdateItemsService: (items: Order['items'], patch: ItemServicePatch) => void;
+  /** Оплаченный заказ: смена статуса — заявкой администратору. */
+  onRequestItemStatus: (items: Order['items'], takeaway: boolean) => void;
   relatedChecks: Pick<Order, 'id' | 'orderNumber'>[];
   onSelectCheck: (id: string) => void;
 }) {
   const t = useT();
   const [splitAnchor, setSplitAnchor] = useState<HTMLButtonElement | null>(null);
-  const [billItemId, setBillItemId] = useState<string | null>(null);
+  const [cancelIds, setCancelIds] = useState<string[]>([]);
   const [menuItemId, setMenuItemId] = useState<string | null>(null);
-  const [statusItemId, setStatusItemId] = useState<string | null>(null);
-  const [packItemId, setPackItemId] = useState<string | null>(null);
+  const [statusIds, setStatusIds] = useState<string[]>([]);
+  const [packIds, setPackIds] = useState<string[]>([]);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  // Заявка на возврат: id блюда, '' — весь остаток заказа, null — закрыта.
+  const [refundItemId, setRefundItemId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState<string>(ITEM_CANCEL_REASONS[0]);
   const [cancelOther, setCancelOther] = useState('');
   const waitingDecision = order.status === 'partially_rejected' && order.requiresWaiterDecision;
@@ -160,27 +168,35 @@ export function OrderPanel({
   const policies = settings.data?.waiterOrderPermissions;
   const editable = waiterOrderPermission(order, 'edit', policies).allowed;
   const showEdit = !!onEdit && editable && !unclaimedQr;
-  const billItem = order.items.find((item) => item.id === billItemId);
   const owner = useAuth((state) => state.user?.role === 'OWNER');
   const { canOwnerOperation } = usePermissions();
   const canCancelItem = (item: Order['items'][number]) => canOwnerOperation('cancelItems')
     && (owner || waiterItemPermission(order, item, 'cancel', policies).allowed);
   const billCorrection = !['paid', 'cancelled', 'rejected'].includes(order.status);
-  const pendingCancellations = usePendingItemCancellations(billCorrection && !unclaimedQr ? order.id : undefined);
+  // Оплаченный заказ официант видит только последний закрытый: упаковка, заявки на статус и возврат.
+  const closed = order.status === 'paid';
+  const pendingCancellations = usePendingItemCancellations((billCorrection || closed) && !unclaimedQr ? order.id : undefined);
   const finalCancelReason = cancelReason === 'Другое' ? cancelOther.trim() || 'Другое' : cancelReason;
   const offsite = order.source === 'delivery' || order.source === 'pickup';
   // Меню блюда открывается без проверки права на отмену: запрет касается только «Отменить».
-  const itemActionable = (item: Order['items'][number]) => billCorrection && !unclaimedQr
+  const itemActionable = (item: Order['items'][number]) => (billCorrection || closed) && !unclaimedQr
     && item.status !== 'rejected' && item.status !== 'cancelled';
-  const cancellationPending = (itemId: string) => !!pendingCancellations.data?.some((request) => request.itemId === itemId);
+  const actionableItems = order.items.filter(itemActionable);
+  const pendingRequest = (itemId: string) => {
+    const request = pendingCancellations.data?.find((row) => row.itemId === itemId);
+    return request ? request.kind === 'status' ? 'status' as const : 'cancel' as const : undefined;
+  };
+  const cancellationPending = (itemId: string) => pendingRequest(itemId) === 'cancel';
   const menuItem = order.items.find((item) => item.id === menuItemId);
   const menuOpen = !!menuItem && itemActionable(menuItem) && !cancellationDeniedOpen;
-  const statusItem = order.items.find((item) => item.id === statusItemId);
-  const statusOpen = !!statusItem && itemActionable(statusItem);
-  const packItem = order.items.find((item) => item.id === packItemId);
+  const pick = (ids: string[]) => actionableItems.filter((item) => ids.includes(item.id));
+  const cancelItems = closed ? [] : pick(cancelIds);
+  const statusItems = pick(statusIds);
+  const packItems = pick(packIds);
+  const showActions = !unclaimedQr && (showEdit || actionableItems.length > 0);
 
   useEffect(() => {
-    if (cancellationDeniedOpen) { setBillItemId(null); setMenuItemId(null); }
+    if (cancellationDeniedOpen) { setCancelIds([]); setMenuItemId(null); }
   }, [cancellationDeniedOpen]);
 
   // Выбранное блюдо не должно прятаться под кнопками меню.
@@ -189,16 +205,26 @@ export function OrderPanel({
     document.querySelector<HTMLElement>(`[data-order-item="${menuItemId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [menuItemId]);
 
-  function runMenuAction(action: RadialAction) {
-    if (!menuItem) return;
-    if (action === 'cancel' && cancellationPending(menuItem.id)) return;
-    setMenuItemId(null);
-    if (action === 'status') { setStatusItemId(menuItem.id); return; }
-    if (action === 'pack') { setPackItemId(menuItem.id); return; }
-    if (!canCancelItem(menuItem)) { onInsufficientPermissions(menuItem); return; }
-    setBillItemId(menuItem.id);
+  function runItemsAction(action: ItemsAction | RadialAction, items: Order['items']) {
+    if (!items.length) return;
+    if (action === 'status') { setStatusIds(items.map((item) => item.id)); return; }
+    if (action === 'pack') { setPackIds(items.map((item) => item.id)); return; }
+    if (action === 'refund') {
+      setRefundItemId(items.length === actionableItems.length && items.length > 1 ? '' : items[0].id);
+      return;
+    }
+    if (closed || items.some((item) => cancellationPending(item.id))) return;
+    if (items.some((item) => !canCancelItem(item))) { onInsufficientPermissions(items); return; }
+    setCancelIds(items.map((item) => item.id));
     setCancelReason(ITEM_CANCEL_REASONS[0]);
     setCancelOther('');
+  }
+
+  function runMenuAction(action: RadialAction) {
+    if (!menuItem) return;
+    if (action === 'cancel' && (closed || cancellationPending(menuItem.id))) return;
+    setMenuItemId(null);
+    runItemsAction(action, [menuItem]);
   }
 
   if (waitingDecision) {
@@ -232,7 +258,7 @@ export function OrderPanel({
             <span className="shrink-0 whitespace-nowrap">{t('Заказ')} {displayOrderNumber(order.orderNumber)}</span>
             <span className="min-w-0 truncate text-[13px] font-normal text-text-muted">{orderPlaceLabel(order, t)}</span>
           </h2>
-          {!showEdit && <div className="min-w-0 max-w-[55%]">
+          {!showActions && <div className="min-w-0 max-w-[55%]">
             <OrderStatusBadges order={order} size="sm" />
           </div>}
           <div className="flex shrink-0 items-center gap-2 empty:hidden">
@@ -241,10 +267,11 @@ export function OrderPanel({
                 QR
               </span>
             )}
-            {showEdit && (
+            {showActions && (
               <button
-                onClick={onEdit}
-                title={waiterOrderPermission(order, 'edit', policies).reason}
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => setActionsOpen(true)}
                 className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border px-2 text-[12px] font-medium text-text-secondary transition-colors hover:border-primary/50 hover:text-primary"
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -256,7 +283,7 @@ export function OrderPanel({
             )}
           </div>
         </div>
-        {showEdit && <div className="mt-1.5 flex min-w-0">
+        {showActions && <div className="mt-1.5 flex min-w-0">
           <OrderStatusBadges order={order} size="sm" />
         </div>}
         {relatedChecks.length > 1 && <Select value={order.id} ariaLabel={t('Чеки стола')}
@@ -288,7 +315,7 @@ export function OrderPanel({
           const waitingItem = waitingDecision && !rejected;
           const comment = safeComment(it.comment);
           const setParts = it.setComponents ?? [];
-          const cancellationRequested = cancellationPending(it.id);
+          const requested = pendingRequest(it.id);
           const clickable = itemActionable(it);
           const selected = menuOpen && menuItemId === it.id;
           const hasExtra = setParts.length > 0 || comment || ((rejected || cancelled) && it.rejectReason) || waitingItem;
@@ -348,8 +375,8 @@ export function OrderPanel({
                   )}
                 </div>
               </div>
-              {cancellationRequested && !rejected && !cancelled && (
-                <p className="mt-1 text-xs font-medium text-warning">{t('Отмена запрошена')}</p>
+              {requested && !rejected && !cancelled && (
+                <p className="mt-1 text-xs font-medium text-warning">{t(requested === 'status' ? 'Смена статуса запрошена' : 'Отмена запрошена')}</p>
               )}
               {!rejected && !cancelled && ((it.takeaway && !offsite) || it.packed) && (
                 <p className="mt-1 flex flex-wrap gap-1.5">
@@ -410,7 +437,7 @@ export function OrderPanel({
         })}
       </div>
       <RadialMenu open={menuOpen} onClose={() => setMenuItemId(null)} onAction={runMenuAction}
-        disabled={{ cancel: !!menuItem && cancellationPending(menuItem.id) }} />
+        disabled={{ cancel: closed || (!!menuItem && cancellationPending(menuItem.id)) }} />
       </div>
 
       {/* Низ */}
@@ -429,6 +456,12 @@ export function OrderPanel({
         </div>
 
         <div className="mt-3">
+          {closed && !unclaimedQr && (
+            <div className="mb-3 flex items-center gap-2 rounded-xl bg-background px-3 py-2 text-sm text-text-secondary">
+              <InfoIcon />
+              <span>{t('Заказ оплачен. Через «Изменить» можно упаковать блюда, отправить заявку на смену статуса или возврат.')}</span>
+            </div>
+          )}
           {unclaimedQr && (
             <div className="mb-3 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-sm text-primary">
               {t('Этот QR-заказ видят все официанты. Нажмите «Взять заказ», чтобы закрепить его за собой.')}
@@ -471,36 +504,31 @@ export function OrderPanel({
         </div>
       </div>
       <Modal
-        open={!!billItem && !cancellationDeniedOpen}
-        onClose={() => setBillItemId(null)}
-        title={t('Действие с блюдом')}
+        open={cancelItems.length > 0 && !cancellationDeniedOpen}
+        onClose={() => setCancelIds([])}
+        title={t(cancelItems.length > 1 ? 'Отменить блюда' : 'Действие с блюдом')}
         panelClassName="max-w-md"
         footer={
           <div className="space-y-2">
             <button
               className="btn-danger btn-lg w-full font-semibold"
-              disabled={submitting || !billItem}
+              disabled={submitting || !cancelItems.length}
               onClick={() => {
-                if (!billItem) return;
-                if (canCancelItem(billItem)) onCancelReadyItem(billItem, finalCancelReason);
-                else onInsufficientPermissions(billItem);
-                setBillItemId(null);
+                if (!cancelItems.length) return;
+                if (cancelItems.every(canCancelItem)) onCancelItems(cancelItems, finalCancelReason);
+                else onInsufficientPermissions(cancelItems);
+                setCancelIds([]);
               }}
             >
-              {submitting ? <Spinner /> : t('Отменить блюдо')}
+              {submitting ? <Spinner /> : t(cancelItems.length > 1 ? 'Отменить блюда' : 'Отменить блюдо')}
             </button>
           </div>
         }
       >
-        {billItem && (
+        {cancelItems.length > 0 && (
           <div className="space-y-3">
-            <div className="rounded-xl border border-border bg-background px-3 py-2">
-              <p className="font-medium text-text-primary">{orderItemDisplayName(billItem)}</p>
-              <p className="mt-1 text-sm text-text-muted">
-                ×{billItem.quantity} · {money(billItem.finalPrice)}
-              </p>
-            </div>
-            {canCancelItem(billItem) && <div>
+            <SelectedItems items={cancelItems} />
+            {cancelItems.every(canCancelItem) && <div>
               <p className="mb-2 text-sm font-medium text-text-secondary">{t('Причина отмены')}</p>
               <div className="space-y-2">
                 {ITEM_CANCEL_REASONS.map((reason) => (
@@ -534,24 +562,22 @@ export function OrderPanel({
           </div>
         )}
       </Modal>
-      <PackagingModal orderId={order.id} item={packItem && itemActionable(packItem) ? packItem : undefined} submitting={submitting}
-        onClose={() => setPackItemId(null)}
-        onSubmit={(item, patch) => { setPackItemId(null); onUpdateItemService(item, patch); }} />
+      <PackagingModal orderId={order.id} items={packItems} submitting={submitting}
+        onClose={() => setPackIds([])}
+        onSubmit={(items, patch) => { setPackIds([]); onUpdateItemsService(items, patch); }} />
       <Modal
-        open={statusOpen}
-        onClose={() => setStatusItemId(null)}
-        title={t('Поменять статус')}
+        open={statusItems.length > 0}
+        onClose={() => setStatusIds([])}
+        title={t(closed ? 'Заявка на смену статуса' : 'Поменять статус')}
         panelClassName="max-w-sm"
       >
-        {statusItem && (
+        {statusItems.length > 0 && (
           <div className="space-y-3">
-            <div className="rounded-xl border border-border bg-background px-3 py-2">
-              <p className="font-medium text-text-primary">{orderItemDisplayName(statusItem)}</p>
-              <p className="mt-1 text-sm text-text-muted">×{statusItem.quantity} · {money(statusItem.finalPrice)}</p>
-            </div>
+            <SelectedItems items={statusItems} />
             <div className="grid grid-cols-2 gap-2">
               {([[false, 'В заведении'], [true, 'С собой']] as const).map(([takeaway, label]) => {
-                const current = !!statusItem.takeaway === takeaway;
+                const changed = statusItems.filter((item) => !!item.takeaway !== takeaway);
+                const current = !changed.length;
                 const blocked = offsite && !takeaway;
                 return (
                   <button key={label} type="button" disabled={submitting || blocked} aria-pressed={current}
@@ -559,18 +585,38 @@ export function OrderPanel({
                       current ? 'border-primary bg-primary/5 text-primary' : 'border-border text-text-secondary hover:border-primary/40'
                     }`}
                     onClick={() => {
-                      setStatusItemId(null);
-                      if (!current) onUpdateItemService(statusItem, { takeaway });
+                      setStatusIds([]);
+                      if (current) return;
+                      if (closed) onRequestItemStatus(changed, takeaway);
+                      else onUpdateItemsService(changed, { takeaway });
                     }}>
                     {t(label)}
                   </button>
                 );
               })}
             </div>
+            {closed && <p className="text-sm text-text-muted">{t('Заказ оплачен: администратор подтвердит смену статуса. Сумма чека не изменится.')}</p>}
             {offsite && <p className="text-sm text-text-muted">{t('В заказе навынос все блюда с собой')}</p>}
           </div>
         )}
       </Modal>
+      <ItemActionsModal open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest}
+        onEditComposition={showEdit && !closed ? onEdit : undefined}
+        onClose={() => setActionsOpen(false)}
+        onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
+      {refundItemId !== null && closed && <OrderRefundForm order={order} mode="request" initialItemId={refundItemId || undefined}
+        onClose={() => setRefundItemId(null)} />}
+    </div>
+  );
+}
+
+function SelectedItems({ items }: { items: Order['items'] }) {
+  return (
+    <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-border bg-background px-3 py-2">
+      {items.map((item) => <div key={item.id} className="flex justify-between gap-3">
+        <span className="min-w-0 truncate font-medium text-text-primary">{orderItemDisplayName(item)}</span>
+        <span className="shrink-0 text-sm text-text-muted">×{item.quantity} · {money(item.finalPrice)}</span>
+      </div>)}
     </div>
   );
 }

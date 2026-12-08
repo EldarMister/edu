@@ -13,6 +13,8 @@ export type ItemCancellationRequest = {
   itemName: string;
   quantity: number;
   reason: string;
+  /** cancel — отмена блюда; status — смена «с собой / в заведении» после оплаты. */
+  kind?: 'cancel' | 'status';
   requestedByName: string;
   createdAt: string;
   order: { orderNumber: string };
@@ -33,7 +35,7 @@ export function useItemCancellationQueue() {
 export function usePendingItemCancellations(orderId?: string) {
   return useQuery({
     queryKey: [...key, 'pending', orderId],
-    queryFn: async ({ signal }) => (await api.get<{ itemId: string }[]>(orderPath(orderId!) + '/item-cancellation-requests', { signal })).data,
+    queryFn: async ({ signal }) => (await api.get<{ itemId: string; kind?: 'cancel' | 'status' }[]>(orderPath(orderId!) + '/item-cancellation-requests', { signal })).data,
     enabled: !!orderId,
   });
 }
