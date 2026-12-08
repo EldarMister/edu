@@ -26,6 +26,7 @@ import { WEB_URL } from '@/config/env';
 import type { AuthUser } from '@/types';
 import { useSocketLifecycle } from '@/services/socket';
 import { PttOverlay } from '@/features/ptt/PttOverlay';
+import { AppUpdateGate } from '@/features/appUpdate/AppUpdateGate';
 import { PermissionOnboarding } from '@/features/onboarding/PermissionOnboarding';
 import { usePermissionOnboarding } from '@/store/permissionOnboarding';
 import { LoginScreen } from '@/screens/auth/LoginScreen';
@@ -169,6 +170,8 @@ export function RootNavigator() {
       <EditorNavigationGuard />
       {/* PWA App renders the toast stack everywhere, including the platform panel. */}
       <Toaster />
+      {/* New store version: a sheet to update, or a screen over everything below the minimum version. */}
+      <AppUpdateGate />
       </View>
     </NavigationContainer></ThemeScope>
   );
