@@ -234,7 +234,7 @@ export function IngredientsTab({
   const amount = balanceMoney;
   const stock = (item: Ingredient) => (virtual(item) ? 'По рецепту' : stockQuantity(item.stock, item));
   const kindLabel = (item: Ingredient) =>
-    item.kind === 'prepared_dish' ? 'Готовое блюдо' : item.isPrepared ? 'Полуфабрикат' : ['goods', 'beverage'].includes(item.kind ?? '') ? 'Товар' : 'Ингредиент';
+    item.kind === 'prepared_dish' ? 'Готовое блюдо' : item.isPrepared ? 'Полуфабрикат' : ['goods', 'beverage'].includes(item.kind ?? '') ? 'Товар' : item.kind === 'packaging' ? 'Упаковка' : 'Ингредиент';
   const includeUnit = !columns.includes('unit');
   const threshold = (item: Ingredient) => virtual(item) ? '—'
     : item.lowStockThreshold.toLocaleString('ru-RU', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
@@ -437,6 +437,7 @@ export function IngredientsTab({
     } else exportCsv(title, headings, data);
   }
 
+  const packagingCatalogue = catalogue === 'packaging';
   const emptyState = (
     <div className="py-6 text-center">
       <p className="font-medium text-text-primary">
@@ -445,7 +446,7 @@ export function IngredientsTab({
           : preparedCatalogue
             ? 'Здесь будут ваши полуфабрикаты'
             : catalogue
-              ? 'Здесь будут ваши ингредиенты'
+              ? packagingCatalogue ? 'Здесь будут ваши упаковки' : 'Здесь будут ваши ингредиенты'
               : 'Здесь будут остатки на складе'}
       </p>
       <p className="mt-2 text-sm text-text-muted">
@@ -455,8 +456,8 @@ export function IngredientsTab({
             ? 'Полуфабрикаты объединяют ингредиенты в заготовки для блюд.'
             : catalogue
               ? canCreate
-                ? 'Нажмите «Добавить», чтобы создать первый ингредиент.'
-                : 'Ингредиенты появятся здесь после добавления в каталог.'
+                ? packagingCatalogue ? 'Нажмите «Добавить», чтобы создать первую упаковку: контейнер, пакет или коробку.' : 'Нажмите «Добавить», чтобы создать первый ингредиент.'
+                : packagingCatalogue ? 'Упаковки появятся здесь после добавления в каталог.' : 'Ингредиенты появятся здесь после добавления в каталог.'
               : 'Добавьте позиции в каталог и оформите поставку.'}
       </p>
     </div>
@@ -478,11 +479,11 @@ export function IngredientsTab({
         </div>
       </WorkspaceHeaderActions>}
       {creatingCategory && <NewIngredientCategory onClose={() => setCreatingCategory(false)} />}
-      {removing && <RemoveDirectoryEntry title="Удалить ингредиент?" pending={remove.isPending} error={remove.error}
+      {removing && <RemoveDirectoryEntry title={packagingCatalogue ? 'Удалить упаковку?' : 'Удалить ингредиент?'} pending={remove.isPending} error={remove.error}
         onClose={() => setRemoving(null)} onRemove={() => remove.mutate(removing.id, {
           onSuccess: () => setRemoving(null),
         })}>
-        Ингредиент «{removing.name}» исчезнет из справочника. Существующие техкарты и складская история сохранятся.
+        {packagingCatalogue ? 'Упаковка' : 'Ингредиент'} «{removing.name}» исчезнет из справочника. Существующие техкарты и складская история сохранятся.
       </RemoveDirectoryEntry>}
       {showGuide && <aside className="preparation-guide" aria-label="О полуфабрикатах">
         <span className="preparation-guide-symbol" aria-hidden="true">🥟</span>
@@ -615,7 +616,7 @@ export function IngredientsTab({
                     {catalogue ? <button
                       type="button"
                       className={`text-left ${preparedCatalogue ? 'text-primary' : 'text-text-primary'}`}
-                      title={preparedCatalogue ? 'Где используется полуфабрикат' : 'Остатки и использование ингредиента'}
+                      title={preparedCatalogue ? 'Где используется полуфабрикат' : packagingCatalogue ? 'Остатки и использование упаковки' : 'Остатки и использование ингредиента'}
                       aria-expanded={catalogueDetailsOpen.get(item.id) === 'usage'}
                       onClick={() => toggleCatalogue(item.id, 'usage')}
                     >

@@ -131,6 +131,7 @@ function ItemForm({
   const [category, setCategory] = useState(item?.category ?? '');
   const [categoryId, setCategoryId] = useState(item?.categoryId ?? '');
   const [creatingCategory, setCreatingCategory] = useState(false);
+  const packagingKind = kind === 'packaging';
   const ingredientKind = kind === 'raw' || kind === 'consumable' || kind === 'packaging';
   const catalogue = useIngredientCategories();
   const options = ingredientCategoryOptions(catalogue.data ?? []);
@@ -279,7 +280,7 @@ function ItemForm({
         <DocumentField label="Название">
           <input
             name="name"
-            aria-label="Название ингредиента"
+            aria-label={packagingKind ? 'Название упаковки' : 'Название ингредиента'}
             data-dialog-initial-focus
             className="input w-full"
             value={name}
@@ -290,7 +291,7 @@ function ItemForm({
         </DocumentField>
         {ingredientKind && <DocumentField label="Категория">
           <div className="flex flex-wrap items-center gap-2">
-            <Select ariaLabel="Категория ингредиента" className="h-10 min-w-[176px] flex-1" searchable
+            <Select ariaLabel={packagingKind ? 'Категория упаковки' : 'Категория ингредиента'} className="h-10 min-w-[176px] flex-1" searchable
               value={categoryId || category} onChange={(value) => {
                 const chosen = options.find((option) => option.value === value);
                 setCategoryId(chosen?.id ?? '');
@@ -408,7 +409,7 @@ function ItemForm({
           <summary className="cursor-pointer text-base font-semibold text-text-primary">Складской учёт</summary>
           <div className="mt-3 space-y-4">
           <p className="max-w-3xl text-sm text-text-secondary">
-            Если ингредиент уже есть в наличии, укажите количество, цену и склад. При сохранении будет проведена поставка.
+            {packagingKind ? 'Если упаковка уже есть в наличии' : 'Если ингредиент уже есть в наличии'}, укажите количество, цену и склад. При сохранении будет проведена поставка.
           </p>
           {openingNotice && <p role="status" className="text-sm text-text-secondary">{openingNotice}</p>}
           <DocumentField label="Количество в наличии">
@@ -505,7 +506,7 @@ function ItemForm({
           onClick={() => setConfirmDiscard(false)}>Продолжить редактирование</button>
         <button type="button" className="btn-danger btn-md" onClick={() => { markSaved(); onClose(); }}>Выйти без сохранения</button>
       </div>}>
-      <p className="text-sm text-text-secondary">Изменения в карточке ингредиента ещё не сохранены.</p>
+      <p className="text-sm text-text-secondary">Изменения в карточке {packagingKind ? 'упаковки' : 'ингредиента'} ещё не сохранены.</p>
     </Modal>, document.body)}
     </>
   );
