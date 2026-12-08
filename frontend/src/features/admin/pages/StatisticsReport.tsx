@@ -15,8 +15,9 @@ import { WorkspaceSearch } from './WorkspaceSearch';
 import { STATISTICS_LABELS, type StatisticsView } from './statisticsViews';
 import { groupProductSales, productSalesMetrics } from './product-sales-report';
 import { PartialCostMark } from './warehouse/PartialCost';
+import { usePageFilters } from './warehouse/workspace-route';
 
-type Report = Exclude<StatisticsView, 'overview' | 'taxes'>;
+type Report = Exclude<StatisticsView, 'overview' | 'taxes' | 'abc'>;
 type Row = Record<string, string | number | null>;
 type Column = { key: string; label: string; format?: 'money' | 'date' | 'duration' | 'percent' };
 const cash = (key: string, label: string): Column => ({ key, label, format: 'money' });
@@ -110,6 +111,11 @@ function choices(rows: Row[], key: string, label: string, all: string) {
     .sort((a, b) => a.label.localeCompare(b.label, 'ru'))];
 }
 
+function matchesDish(productKey: string, dishId: string) {
+  // Product keys start with the menu ID, followed by the name snapshot and category.
+  return productKey.startsWith('[' + JSON.stringify(dishId) + ',');
+}
+
 export function StatisticsReport({ report, data, before }: { report: Report; data: StatisticsReports; before?: ReactNode }) {
   const t = useT();
   const { pathname } = useLocation();
@@ -120,6 +126,8 @@ export function StatisticsReport({ report, data, before }: { report: Report; dat
   const [category, setCategory] = useState('');
   const [employee, setEmployee] = useState('');
   const [payment, setPayment] = useState('');
+  const [{ statsProductId, statsProductName }, updateRouteFilters] = usePageFilters({ statsProductId: '', statsProductName: '' });
+  const focusedProduct = report === 'products' ? statsProductId : '';
   const [productBreakdown, setProductBreakdown] = useColumnPreference('statistics-products-breakdown');
   const grouping = productBreakdown.split(',').filter(Boolean);
   const showVariants = grouping.includes('variants');
@@ -153,7 +161,8 @@ export function StatisticsReport({ report, data, before }: { report: Report; dat
     if (payment && !row[payment]) return false;
     return !text || ['name', 'category', 'waiter'].some((key) => String(row[key] ?? '').toLocaleLowerCase('ru').includes(text));
   };
-  const filtered: Row[] = report === 'products' ? groupProductSales(data.products.filter(matchesFilters), showVariants, showWaiters)
+  const filtered: Row[] = report === 'products' ? groupProductSales(data.products.filter((row) =>
+    (!focusedProduct || matchesDish(row.productKey, focusedProduct)) && matchesFilters(row)), showVariants, showWaiters)
     : source.filter(matchesFilters);
   const rows = filtered.sort((a, b) => {
     const left = a[effectiveSort.key], right = b[effectiveSort.key];
@@ -235,8 +244,12 @@ export function StatisticsReport({ report, data, before }: { report: Report; dat
         {report === 'payments' && <Select className="h-9 rounded-lg text-sm" ariaLabel={t('Оплаты')} value={payment} onChange={setPayment}
           options={[{ value: '', label: t('Все оплаты') }, ...methods.filter(({ key }) => key !== 'other' || source.some((row) => row.other !== 0))
             .map(({ key, label }) => ({ value: key, label: t(label) }))]} />}
-        {(search || category || employee || payment) && <button type="button" className="px-2 text-sm text-primary"
-          onClick={() => { setSearch(''); setCategory(''); setEmployee(''); setPayment(''); }}>{t('Сбросить всё')}</button>}
+        {focusedProduct && statsProductName && <span className="text-sm font-medium text-text-secondary">{statsProductName}</span>}
+        {(search || category || employee || payment || focusedProduct) && <button type="button" className="px-2 text-sm text-primary"
+          onClick={() => {
+            setSearch(''); setCategory(''); setEmployee(''); setPayment('');
+            if (focusedProduct) updateRouteFilters({ statsProductId: '', statsProductName: '' });
+          }}>{t('Сбросить всё')}</button>}
       </div>}
       <div className="overflow-x-auto" role="region" aria-label={title} tabIndex={0}>
         <table className="poster-table poster-register-table w-full whitespace-nowrap text-sm">

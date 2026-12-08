@@ -12,7 +12,7 @@ import { useListPeriod } from './warehouse/ListPeriodFilter';
 
 const chartDay = new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 
-export function StatisticsPage({ view }: { view: Exclude<StatisticsView, 'overview' | 'taxes'> }) {
+export function StatisticsPage({ view }: { view: Exclude<StatisticsView, 'overview' | 'taxes' | 'abc'> }) {
   const t = useT();
   const period = useListPeriod('stats', 'week', t('Период'), REPORT_PERIODS);
   const report = useStatisticsReports({
