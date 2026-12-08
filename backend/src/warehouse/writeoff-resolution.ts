@@ -117,6 +117,8 @@ export async function resolveWriteoffSources(tx: Prisma.TransactionClient, wareh
       { exactStockQuantity: input.kind === 'ingredient' || recipe.kind === 'direct' }));
     const aggregate = new Map<string, { part: typeof parts[number]; amount: Prisma.Decimal }>();
     for (const part of parts) {
+      // Испорченное блюдо не тратит упаковку из техкарты: она списывается только навынос или по «Упаковать».
+      if (input.kind !== 'ingredient' && part.ingredient.kind === 'packaging') continue;
       const previous = aggregate.get(part.ingredient.id);
       aggregate.set(part.ingredient.id, { part, amount: (previous?.amount ?? zero).add(part.amount) });
     }

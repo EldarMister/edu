@@ -10,7 +10,7 @@ import { useEditorRoute, usePageFilter, usePageFilters } from './workspace-route
 import { useWarehouseLocations } from './api';
 import { QueryState } from './WarehouseUi';
 
-export function MenuStockCatalogue({ view }: { view: 'ingredients' | 'preparations' }) {
+export function MenuStockCatalogue({ view }: { view: 'ingredients' | 'packaging' | 'preparations' }) {
   const [filter, setFilter] = usePageFilter('stockFilter');
   const { editor, openEditor, closeEditor } = useEditorRoute();
   const locations = useWarehouseLocations();
@@ -24,7 +24,7 @@ export function MenuStockCatalogue({ view }: { view: 'ingredients' | 'preparatio
   if (editor?.type === 'preparation')
     return <PreparationCardPage id={editor.id} copy={editor.action === 'copy'} warehouseId={warehouse?.id} onClose={closeEditor} />;
   if (editor?.type === 'item')
-    return <ItemCard key={editor.id ?? 'new'} id={editor.id} defaultKind="raw" onClose={closeEditor}
+    return <ItemCard key={editor.id ?? 'new'} id={editor.id} defaultKind={view === 'packaging' ? 'packaging' : 'raw'} onClose={closeEditor}
       onHistory={(id) => openEditor({ type: 'history', id })}
       onRecipe={(item) => openEditor({ type: 'preparation', id: item.id })} />;
   if (editor?.type === 'produce' && editor.id)

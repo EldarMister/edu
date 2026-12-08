@@ -33,6 +33,8 @@ export const orderInclude = {
       prepStation: true,
       comment: true,
       takeaway: true,
+      packed: true,
+      packaging: true,
       rejectReason: true,
       rejectionDecision: true,
       replacementForItemId: true,

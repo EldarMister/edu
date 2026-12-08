@@ -15,6 +15,9 @@ import { Modal } from '@/components/Modal';
 import { Select } from '@/components/Select';
 import { useAuth } from '@/store/auth';
 import { usePermissions } from '@/hooks/usePermissions';
+import { RadialMenu, type RadialAction } from './RadialMenu';
+import { PackagingModal } from './PackagingModal';
+import type { ItemServicePatch } from './api';
 
 const ITEM_CANCEL_REASONS = ['Клиент передумал', 'Ошибка официанта', 'Другое'] as const;
 
@@ -112,7 +115,7 @@ export function OrderPanel({
   onEdit,
   onSplitOrder,
   splitModes,
-  fulfillmentEditor,
+  onUpdateItemService,
   relatedChecks,
   onSelectCheck,
 }: {
@@ -136,13 +139,17 @@ export function OrderPanel({
   onEdit?: () => void;
   onSplitOrder?: (mode: SplitMode) => void;
   splitModes: readonly SplitMode[];
-  fulfillmentEditor?: React.ReactNode;
+  /** «Поменять статус» (с собой / в заведении) и «Упаковать» из радиального меню блюда. */
+  onUpdateItemService: (item: Order['items'][number], patch: ItemServicePatch) => void;
   relatedChecks: Pick<Order, 'id' | 'orderNumber'>[];
   onSelectCheck: (id: string) => void;
 }) {
   const t = useT();
   const [splitAnchor, setSplitAnchor] = useState<HTMLButtonElement | null>(null);
   const [billItemId, setBillItemId] = useState<string | null>(null);
+  const [menuItemId, setMenuItemId] = useState<string | null>(null);
+  const [statusItemId, setStatusItemId] = useState<string | null>(null);
+  const [packItemId, setPackItemId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState<string>(ITEM_CANCEL_REASONS[0]);
   const [cancelOther, setCancelOther] = useState('');
   const waitingDecision = order.status === 'partially_rejected' && order.requiresWaiterDecision;
@@ -160,10 +167,38 @@ export function OrderPanel({
   const billCorrection = !['paid', 'cancelled', 'rejected'].includes(order.status);
   const pendingCancellations = usePendingItemCancellations(billCorrection && !unclaimedQr ? order.id : undefined);
   const finalCancelReason = cancelReason === 'Другое' ? cancelOther.trim() || 'Другое' : cancelReason;
+  const offsite = order.source === 'delivery' || order.source === 'pickup';
+  // Меню блюда открывается без проверки права на отмену: запрет касается только «Отменить».
+  const itemActionable = (item: Order['items'][number]) => billCorrection && !unclaimedQr
+    && item.status !== 'rejected' && item.status !== 'cancelled';
+  const cancellationPending = (itemId: string) => !!pendingCancellations.data?.some((request) => request.itemId === itemId);
+  const menuItem = order.items.find((item) => item.id === menuItemId);
+  const menuOpen = !!menuItem && itemActionable(menuItem) && !cancellationDeniedOpen;
+  const statusItem = order.items.find((item) => item.id === statusItemId);
+  const statusOpen = !!statusItem && itemActionable(statusItem);
+  const packItem = order.items.find((item) => item.id === packItemId);
 
   useEffect(() => {
-    if (cancellationDeniedOpen) setBillItemId(null);
+    if (cancellationDeniedOpen) { setBillItemId(null); setMenuItemId(null); }
   }, [cancellationDeniedOpen]);
+
+  // Выбранное блюдо не должно прятаться под кнопками меню.
+  useEffect(() => {
+    if (!menuItemId) return;
+    document.querySelector<HTMLElement>(`[data-order-item="${menuItemId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [menuItemId]);
+
+  function runMenuAction(action: RadialAction) {
+    if (!menuItem) return;
+    if (action === 'cancel' && cancellationPending(menuItem.id)) return;
+    setMenuItemId(null);
+    if (action === 'status') { setStatusItemId(menuItem.id); return; }
+    if (action === 'pack') { setPackItemId(menuItem.id); return; }
+    if (!canCancelItem(menuItem)) { onInsufficientPermissions(menuItem); return; }
+    setBillItemId(menuItem.id);
+    setCancelReason(ITEM_CANCEL_REASONS[0]);
+    setCancelOther('');
+  }
 
   if (waitingDecision) {
     return (
@@ -229,8 +264,9 @@ export function OrderPanel({
           onChange={onSelectCheck} />}
       </div>
 
-      {/* Позиции — компактный список */}
-      <div className="no-scrollbar min-h-0 flex-1 space-y-1.5 overflow-y-auto py-2">
+      {/* Позиции — компактный список; радиальное меню блюда лежит поверх, вне прокрутки. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className={`no-scrollbar min-h-0 flex-1 space-y-1.5 overflow-y-auto pt-2 ${menuOpen ? 'pb-48' : 'pb-2'}`}>
         {(order.source === 'delivery' || order.source === 'pickup') && (
           <div className="mb-2 space-y-1 rounded-lg border border-border px-3 py-2 text-sm">
             <p className="break-words font-medium text-text-primary">{order.deliveryAddress || order.pickupTime}</p>
@@ -240,7 +276,6 @@ export function OrderPanel({
             </p>
           </div>
         )}
-        {fulfillmentEditor}
         {order.comment && (
           <p className="mb-2 break-words rounded-lg bg-background px-3 py-2 text-sm text-text-secondary">
             {order.comment}
@@ -252,31 +287,29 @@ export function OrderPanel({
           const waitingItem = waitingDecision && !rejected;
           const comment = safeComment(it.comment);
           const setParts = it.setComponents ?? [];
-          const cancellationRequested = pendingCancellations.data?.some(({ itemId }) => itemId === it.id);
-          const clickable = billCorrection && !rejected && !cancelled && !cancellationRequested;
+          const cancellationRequested = cancellationPending(it.id);
+          const clickable = itemActionable(it);
+          const selected = menuOpen && menuItemId === it.id;
           const hasExtra = setParts.length > 0 || comment || ((rejected || cancelled) && it.rejectReason) || waitingItem;
           return (
             <button
               key={it.id}
               type="button"
+              data-order-item={it.id}
               disabled={!clickable || submitting}
-              onClick={() => {
-                if (!canCancelItem(it)) {
-                  onInsufficientPermissions(it);
-                  return;
-                }
-                setBillItemId(it.id);
-                setCancelReason(ITEM_CANCEL_REASONS[0]);
-                setCancelOther('');
-              }}
-              className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
+              aria-haspopup="menu"
+              aria-expanded={selected}
+              onClick={() => setMenuItemId(selected ? null : it.id)}
+              className={`w-full scroll-mb-48 rounded-lg border px-3 py-2 text-left transition-colors ${
                 rejected || cancelled
                   ? 'border-danger/30 bg-danger/5'
                   : waitingItem
                     ? 'border-warning/20 bg-warning/5'
-                    : clickable
-                      ? 'border-border hover:border-primary/40 hover:bg-primary/[0.03] active:bg-primary/[0.06]'
-                      : 'border-border'
+                    : selected
+                      ? 'border-primary bg-primary/[0.05]'
+                      : clickable
+                        ? 'border-border hover:border-primary/40 hover:bg-primary/[0.03] active:bg-primary/[0.06]'
+                        : 'border-border'
               }`}
             >
               <div className="flex items-center justify-between gap-3">
@@ -316,6 +349,12 @@ export function OrderPanel({
               </div>
               {cancellationRequested && !rejected && !cancelled && (
                 <p className="mt-1 text-xs font-medium text-warning">{t('Отмена запрошена')}</p>
+              )}
+              {!rejected && !cancelled && ((it.takeaway && !offsite) || it.packed) && (
+                <p className="mt-1 flex flex-wrap gap-1.5">
+                  {it.takeaway && !offsite && <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">{t('С собой')}</span>}
+                  {it.packed && <span className="rounded-md bg-green-50 px-1.5 py-0.5 text-[11px] font-semibold text-green-600">{t('Упаковано')}</span>}
+                </p>
               )}
               {it.modifierSelections?.map((option) => <p key={option.optionId} className="mt-1 text-sm text-text-secondary">
                 {option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : `+ ${option.name} ×${option.quantity}`}
@@ -368,6 +407,9 @@ export function OrderPanel({
             </button>
           );
         })}
+      </div>
+      <RadialMenu open={menuOpen} onClose={() => setMenuItemId(null)} onAction={runMenuAction}
+        disabled={{ cancel: !!menuItem && cancellationPending(menuItem.id) }} />
       </div>
 
       {/* Низ */}
@@ -483,6 +525,43 @@ export function OrderPanel({
                 />
               )}
             </div>}
+          </div>
+        )}
+      </Modal>
+      <PackagingModal orderId={order.id} item={packItem && itemActionable(packItem) ? packItem : undefined} submitting={submitting}
+        onClose={() => setPackItemId(null)}
+        onSubmit={(item, patch) => { setPackItemId(null); onUpdateItemService(item, patch); }} />
+      <Modal
+        open={statusOpen}
+        onClose={() => setStatusItemId(null)}
+        title={t('Поменять статус')}
+        panelClassName="max-w-sm"
+      >
+        {statusItem && (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-border bg-background px-3 py-2">
+              <p className="font-medium text-text-primary">{orderItemDisplayName(statusItem)}</p>
+              <p className="mt-1 text-sm text-text-muted">×{statusItem.quantity} · {money(statusItem.finalPrice)}</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {([[false, 'В заведении'], [true, 'С собой']] as const).map(([takeaway, label]) => {
+                const current = !!statusItem.takeaway === takeaway;
+                const blocked = offsite && !takeaway;
+                return (
+                  <button key={label} type="button" disabled={submitting || blocked} aria-pressed={current}
+                    className={`h-12 rounded-xl border text-[15px] font-medium transition-colors disabled:opacity-50 ${
+                      current ? 'border-primary bg-primary/5 text-primary' : 'border-border text-text-secondary hover:border-primary/40'
+                    }`}
+                    onClick={() => {
+                      setStatusItemId(null);
+                      if (!current) onUpdateItemService(statusItem, { takeaway });
+                    }}>
+                    {t(label)}
+                  </button>
+                );
+              })}
+            </div>
+            {offsite && <p className="text-sm text-text-muted">{t('В заказе навынос все блюда с собой')}</p>}
           </div>
         )}
       </Modal>

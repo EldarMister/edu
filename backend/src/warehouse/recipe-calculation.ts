@@ -138,7 +138,7 @@ export class RecipeCalculator {
         else result.inputTaxKnown = false;
         const cost = part.amount.mul(balance.avgCost);
         result.cost = result.cost.add(cost);
-        if (part.ingredient.kind === 'consumable') result.packaging = result.packaging.add(cost);
+        if (part.ingredient.kind === 'consumable' || part.ingredient.kind === 'packaging') result.packaging = result.packaging.add(cost);
       }
     } catch (error) {
       if (!(error instanceof BadRequestException)) throw error;
@@ -191,8 +191,8 @@ export class RecipeCalculator {
       const netWeight = measured ?? pieceWeight?.mul(yieldAmount) ?? null;
       const outputUnit = netWeight == null ? baseUnit : 'g';
       const outputAmount = netWeight ?? yieldAmount;
-      if (ingredient.kind !== 'consumable' && measured != null && amount.gt(0)) hasMeasuredWeight = true;
-      if (outputAmount.gt(0) && ingredient.kind !== 'consumable') {
+      if (ingredient.kind !== 'consumable' && ingredient.kind !== 'packaging' && measured != null && amount.gt(0)) hasMeasuredWeight = true;
+      if (outputAmount.gt(0) && ingredient.kind !== 'consumable' && ingredient.kind !== 'packaging') {
         totalsByUnit.set(outputUnit, (totalsByUnit.get(outputUnit) ?? zero).add(outputAmount));
         // When every row is a piece and some weights are missing, the pieces still add up.
         if (countFallback != null) countFallback = baseUnit === 'pcs' && measured == null ? countFallback.add(yieldAmount) : null;

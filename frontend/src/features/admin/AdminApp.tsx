@@ -529,7 +529,7 @@ export function AdminApp() {
                     warehouseViewInUse(item.key, warehouseLocations.data?.locations.length ?? 0, warehousePolicy.data),
                 )
               : s.key === 'menu'
-                ? MENU_NAV.filter((item) => !['preparations', 'ingredients'].includes(item.key) || canSection('warehouse'))
+                ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
                 : s.key === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav
                     : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : [];

@@ -95,7 +95,7 @@ export function IngredientsTab({
   onCreate: () => void;
   onHistory: (id: string) => void;
   onProduce: (item: Ingredient) => void;
-  catalogue?: false | 'ingredients' | 'preparations';
+  catalogue?: false | 'ingredients' | 'packaging' | 'preparations';
   filters?: ReactNode;
 }) {
   const { can, canEditSection, effectiveRole } = usePermissions();
@@ -112,7 +112,9 @@ export function IngredientsTab({
   const [creatingCategory, setCreatingCategory] = useState(false);
   const [removing, setRemoving] = useState<Ingredient | null>(null);
   const { remove } = useIngredientMutations();
-  const categoryQuery = useIngredientCategories(catalogue === 'ingredients');
+  // «Упаковки» устроены как «Ингредиенты»: тот же справочник, категории, поставки и техкарты.
+  const ingredientCatalogue = catalogue === 'ingredients' || catalogue === 'packaging';
+  const categoryQuery = useIngredientCategories(ingredientCatalogue);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
   const vat = useVatEnabled();
@@ -184,8 +186,10 @@ export function IngredientsTab({
     preparedCatalogue
       ? item.isPrepared
       : catalogue === 'ingredients'
-        ? !item.isPrepared && item.kind !== 'goods' && item.kind !== 'beverage'
-        : true,
+        ? !item.isPrepared && item.kind !== 'goods' && item.kind !== 'beverage' && item.kind !== 'packaging'
+        : catalogue === 'packaging'
+          ? item.kind === 'packaging'
+          : true,
   );
   const rows = catalogue ? catalogueRows.filter(
     (item) =>
@@ -255,7 +259,7 @@ export function IngredientsTab({
     </div>
   );
   const canEditItem = can(preparedCatalogue ? 'actions.warehouseRecipes' : 'actions.warehouseSettings');
-  const manageIngredients = catalogue === 'ingredients' && canEditItem && canEditSection('warehouse') && canEditSection('menu');
+  const manageIngredients = ingredientCatalogue && canEditItem && canEditSection('warehouse') && canEditSection('menu');
   const actions = (item: Ingredient) => (
     <div className={`poster-row-actions ${catalogue ? 'justify-end' : 'poster-balance-actions'}`}>
       {preparedCatalogue ? (
@@ -422,7 +426,7 @@ export function IngredientsTab({
   }
 
   function reportCatalogue(print: boolean) {
-    const title = preparedCatalogue ? 'Полуфабрикаты' : 'Ингредиенты';
+    const title = preparedCatalogue ? 'Полуфабрикаты' : catalogue === 'packaging' ? 'Упаковки' : 'Ингредиенты';
     const headings = preparedCatalogue ? prepColumns.map((key) => prepLabels[key]) : selectedIngredientColumns.map((key) => ingredientColumnSpec(key).label);
     const data = rows.map((item) => preparedCatalogue ? prepColumns.map((key) => key === 'name' ? item.name : key === 'output' ? output(item)
       : listCost(item) == null ? '—' : amount(listCost(item)!)) : selectedIngredientColumns.map((key) => key === 'losses'
@@ -466,7 +470,7 @@ export function IngredientsTab({
           {canExportPreparations && <RecipeExportButton kind="preparations" ids={rows.map(({ id }) => id)} pending={!catalogueQuery.isSuccess} />}
           {!preparedCatalogue && can('actions.exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label="Экспорт CSV" disabled={!query.isSuccess}
             onClick={() => reportCatalogue(false)} />}
-          {!preparedCatalogue && canCreate && <IngredientImportButton />}
+          {catalogue === 'ingredients' && canCreate && <IngredientImportButton />}
           <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!query.isSuccess} onClick={() => reportCatalogue(true)} />
           {manageIngredients && <button type="button" className="workspace-tool"
             onClick={() => setCreatingCategory(true)}>Добавить категорию</button>}
@@ -493,7 +497,7 @@ export function IngredientsTab({
       {preparedCatalogue && ingredientColumnsOpen && <WarehouseColumnSettings anchor={ingredientColumnsOpen} columns={prepColumns} defaults={prepAvailable}
         label={(key) => prepLabels[key]} onClose={() => setIngredientColumnsOpen(null)}
         onChange={(selection) => { savePrepColumns(selection.join(',')); }} />}
-      {catalogue === 'ingredients' && ingredientColumnsOpen && <WarehouseColumnSettings anchor={ingredientColumnsOpen} columns={selectedIngredientColumns} defaults={ingredientOptions}
+      {ingredientCatalogue && ingredientColumnsOpen && <WarehouseColumnSettings anchor={ingredientColumnsOpen} columns={selectedIngredientColumns} defaults={ingredientOptions}
         resetColumns={ingredientDefaults} label={(key) => ingredientColumnSpec(key).label}
         onClose={() => setIngredientColumnsOpen(null)} onChange={(selection) => {
           const value = selection.join(',');
@@ -564,7 +568,7 @@ export function IngredientsTab({
       <QueryState pending={query.isPending} error={query.error}>
         <div className="hidden overflow-x-auto md:block">
           <table className={`poster-table w-full ${catalogue ? `poster-catalogue-table ${preparedCatalogue ? 'min-w-[680px]' : ''}` : 'poster-balance-table table-fixed'}`}
-            style={preparedCatalogue ? undefined : { minWidth: catalogue === 'ingredients'
+            style={preparedCatalogue ? undefined : { minWidth: ingredientCatalogue
               ? selectedIngredientColumns.reduce((width, key) => width + ingredientColumnSpec(key).width, manageIngredients ? 140 : 100)
               : columns.reduce((width, key) => width + balanceSpec(key).width, 0) }}>
             {!catalogue && (

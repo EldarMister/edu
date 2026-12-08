@@ -237,14 +237,14 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
   const savedItems = new Map(recipe.items.map((item) => [item.ingredientId, item]));
   // A saved measured yield can differ from the sum of its ingredients.
   const originalNet = preparationYieldBase(recipe.unitType, recipe.items
-    .filter((item) => byId.get(item.ingredientId)?.kind !== 'consumable')
+    .filter((item) => !['consumable', 'packaging'].includes(byId.get(item.ingredientId)?.kind ?? ''))
     .map((item) => ({ unitType: unitTypeOf(item.unit), unitFactor: unitFactor(item.unit),
       netAmount: item.netAmount ?? item.quantity * (1 - (item.lossPercent ?? 0) / 100),
       measuredNetWeightGrams: item.netWeightGrams })));
   const savedManualOutput = recipe.id && (originalNet === null || Math.abs(originalNet - recipe.outputQuantity * unitFactor(recipe.outputUnit)) > 0.0005)
     ? recipeWeight(recipe.outputQuantity * unitFactor(recipe.outputUnit) / unitFactor(outputUnit)) : null;
   const selected = new Set(rows.map((row) => row.ingredientId));
-  const yieldRows = rows.filter((row) => byId.get(row.ingredientId)?.kind !== 'consumable');
+  const yieldRows = rows.filter((row) => !['consumable', 'packaging'].includes(byId.get(row.ingredientId)?.kind ?? ''));
   const netBase = preparationYieldBase(unitTypeOf(outputUnit), yieldRows.map((row) => ({
     unitType: row.unit ? unitTypeOf(row.unit) : null,
     unitFactor: row.unit ? unitFactor(row.unit) : 1,

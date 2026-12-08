@@ -42,6 +42,8 @@ import {
   useClaimQrOrder,
   useRemoveRejectedItem,
   useCancelReadyItem,
+  useUpdateItemService,
+  type ItemServicePatch,
   useReplaceRejectedItem,
   useCancelOrder,
   useCallAdministrator,
@@ -55,7 +57,7 @@ import {
   fetchReceipt,
   type AvailableWaiter,
 } from './api';
-import { EditOrderFulfillment, orderType, orderTypeLabel, OrderTypeSelect, type TerminalOrderType } from './OrderFulfillmentFields';
+import { orderType, orderTypeLabel, OrderTypeSelect, type TerminalOrderType } from './OrderFulfillmentFields';
 import { useReceiptPrint } from './receiptPrint';
 import { TablesGrid } from './TablesGrid';
 import { DishMenu } from './DishMenu';
@@ -153,6 +155,7 @@ export function WaiterApp() {
   const claimQrOrder = useClaimQrOrder();
   const removeRejectedItem = useRemoveRejectedItem();
   const cancelReadyItem = useCancelReadyItem();
+  const updateItemService = useUpdateItemService();
   const replaceRejectedItem = useReplaceRejectedItem();
   const cancelOrder = useCancelOrder();
   const administratorCall = useCallAdministrator();
@@ -874,6 +877,19 @@ export function WaiterApp() {
     }
   }
 
+  async function updateItemServiceFromOrder(order: Order, item: Order['items'][number], patch: ItemServicePatch) {
+    try {
+      await updateItemService.mutateAsync({ orderId: order.id, itemId: item.id, ...patch });
+      const name = orderItemName(item);
+      const message = patch.packed !== undefined
+        ? `${name}: ${t(patch.packed ? 'упаковано' : 'упаковка снята')}`
+        : `${name}: ${t(patch.takeaway ? 'с собой' : 'в заведении')}`;
+      push({ message, type: 'success', at: new Date().toISOString() });
+    } catch (err) {
+      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
+    }
+  }
+
   async function cancelAfterPartialRejection(order: Order) {
     if (!canOwnerOperation('cancelOrders') || (user?.role !== 'OWNER' && !waiterOrderPermission(order, 'cancel', settings.data?.waiterOrderPermissions).allowed)) {
       openAdministratorPrompt(order);
@@ -1112,16 +1128,7 @@ export function WaiterApp() {
           onEdit={() => startEditOrder(displayedOrder)}
           splitModes={splitModes}
           onSplitOrder={(mode) => mode === 'items' ? showSplitOrder(displayedOrder) : void goToPayment(displayedOrder, mode)}
-          fulfillmentEditor={canCreateDelivery && canWork && displayedOrder.updatedAt && displayedOrder.source !== 'qr' && displayedOrder.source !== 'pickup' &&
-            !displayedOrder.externalOrderId && !displayedOrder.splitFromOrderId && relatedChecks.length <= 1 &&
-            ['sent_to_kitchen', 'ready'].includes(displayedOrder.status) &&
-            displayedOrder.items.every((item) => ['new', 'cancelled', 'rejected'].includes(item.status) || item.prepStation === 'none') &&
-            waiterOrderPermission(displayedOrder, 'edit', settings.data?.waiterOrderPermissions).allowed ? (
-              <EditOrderFulfillment order={displayedOrder} tables={halls.flatMap((hall) => hall.tables
-                .filter((table) => table.id === displayedOrder.table.id || table.status === 'free')
-                .map((table) => ({ value: table.id, label: `${tableLabel(table)} · ${hall.name}` })))}
-                onUpdated={(updated) => { selectOrderCart(updated); setViewingOrderId(updated.id); }} />
-            ) : undefined}
+          onUpdateItemService={(item, patch) => void updateItemServiceFromOrder(displayedOrder, item, patch)}
           relatedChecks={relatedChecks}
           onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
         />

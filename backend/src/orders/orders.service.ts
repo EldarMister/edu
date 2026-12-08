@@ -43,7 +43,8 @@ import { SettingsService } from '../settings/settings.service';
 import { DishPopularityService } from '../dishes/dish-popularity.service';
 import { AuditService, type AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
-import { IngredientStockService } from '../warehouse/ingredient-stock.service';
+import { IngredientStockService, packagingSelection } from '../warehouse/ingredient-stock.service';
+import { fromBase, normalizeUnit, toBase, unitLabel } from '../warehouse/units';
 import { assertAssignableStation, lockStationRouting, PrepStation } from '../kitchen/preparation-stations';
 import { CreateOrderDto, CreateOrderItemDto, CreateTerminalDeliveryDto, OrderCompositionDto, UpdateOrderFulfillmentDto } from './dto/create-order.dto';
 import type { SplitOrderDto } from './dto/split-order.dto';
@@ -445,6 +446,7 @@ export class OrdersService {
       if (wasOffsite !== offsite) await tx.orderItem.updateMany({
         where: { id: { in: active.map(({ id }) => id) } }, data: { takeaway: offsite },
       });
+      if (wasOffsite !== offsite) await this.ingredientStock.syncOrderPackaging(tx, orderId);
       const previousDelivery = order.source === 'delivery' ? order : null;
       const fee = source === 'delivery' ? dto.delivery?.deliveryFee ?? previousDelivery?.deliveryFee ?? 0 : 0;
       const updated = await tx.order.update({
@@ -575,7 +577,8 @@ export class OrdersService {
           include: orderInclude,
         });
         // Списываем сырьё по техкартам блюд заказа (блюда без техкарты пропускаются).
-        const ingredientStockWarnings = await this.ingredientStock.applyDishSale(tx, createdOrder.id, createdOrder.items);
+        const ingredientStockWarnings = [...await this.ingredientStock.applyDishSale(tx, createdOrder.id, createdOrder.items),
+          ...await this.ingredientStock.syncOrderPackaging(tx, createdOrder.id)];
         await this.recordAddedItems(tx, createdOrder.id, actor, createdOrder.items);
         return Object.assign(createdOrder, { ingredientStockWarnings });
       });
@@ -680,7 +683,8 @@ export class OrdersService {
             include: orderInclude,
           });
           // Списываем сырьё по техкартам блюд заказа (блюда без техкарты пропускаются).
-          const ingredientStockWarnings = await this.ingredientStock.applyDishSale(tx, createdOrder.id, createdOrder.items);
+          const ingredientStockWarnings = [...await this.ingredientStock.applyDishSale(tx, createdOrder.id, createdOrder.items),
+            ...await this.ingredientStock.syncOrderPackaging(tx, createdOrder.id)];
           await this.recordAddedItems(tx, createdOrder.id, null, createdOrder.items);
           return Object.assign(createdOrder, { ingredientStockWarnings });
         });
@@ -812,11 +816,11 @@ export class OrdersService {
             },
             include: orderInclude,
           });
-          const ingredientStockWarnings = await this.ingredientStock.applyDishSale(
+          const ingredientStockWarnings = [...await this.ingredientStock.applyDishSale(
             tx,
             createdOrder.id,
             createdOrder.items,
-          );
+          ), ...await this.ingredientStock.syncOrderPackaging(tx, createdOrder.id)];
           await this.recordAddedItems(tx, createdOrder.id, null, createdOrder.items);
           return Object.assign(createdOrder, { ingredientStockWarnings });
         });
@@ -1206,7 +1210,7 @@ export class OrdersService {
             const raw = await tx.orderItem.findUniqueOrThrow({ where: { id: old.id }, include: { setComponents: true } });
             const { id: _id, orderId: _order, createdAt: _created, updatedAt: _updated, setComponents, ...copy } = raw;
             const removedQty = old.quantity - input.quantity;
-            const cancelled = await tx.orderItem.create({ data: { ...copy, stockAccountingSnapshot: copy.stockAccountingSnapshot ?? undefined, modifierSelections: copy.modifierSelections ?? undefined, excludedIngredientIds: copy.excludedIngredientIds ?? undefined, excludedIngredientNames: copy.excludedIngredientNames ?? undefined, orderId, quantity: removedQty,
+            const cancelled = await tx.orderItem.create({ data: { ...copy, packed: false, packaging: undefined, stockAccountingSnapshot: copy.stockAccountingSnapshot ?? undefined, modifierSelections: copy.modifierSelections ?? undefined, excludedIngredientIds: copy.excludedIngredientIds ?? undefined, excludedIngredientNames: copy.excludedIngredientNames ?? undefined, orderId, quantity: removedQty,
               stockSourceLineId: old.stockSourceLineId ?? old.id,
               discountAmount: new Prisma.Decimal(round2(Number(old.discountAmount) * removedQty / old.quantity)),
               finalPrice: new Prisma.Decimal(round2(Number(old.finalPrice) * removedQty / old.quantity)),
@@ -1619,6 +1623,7 @@ export class OrdersService {
         where: { orderId, status: { notIn: [OrderItemStatus.rejected, OrderItemStatus.cancelled] } },
         data: { status: OrderItemStatus.rejected, rejectReason: reason, rejectionDecision: RejectionDecision.pending },
       });
+      await this.ingredientStock.syncOrderPackaging(tx, orderId);
       await tx.kitchenEvent.create({
         data: { orderId, type: KitchenEventType.reject_order, reason, comment, createdById: kitchenUserId },
       });
@@ -1920,6 +1925,7 @@ export class OrdersService {
             prepStation: it.prepStation,
             comment: it.comment,
             takeaway: it.takeaway,
+            packed: it.packed,
             replacementForItemId: it.replacementForItemId,
           },
           select: { id: true },
@@ -2401,6 +2407,80 @@ export class OrdersService {
     });
     if (request) this.emitItemCancellationRequest(request, updated.orderNumber);
     return this.publishItemCancellation(updated, itemId, actor, cleanReason);
+  }
+
+  /**
+   * Радиальное меню позиции: «С собой / В заведении» и «Упаковать».
+   * Запрет на отмену блюд (cancelItems, политика официанта) сюда намеренно не применяется:
+   * эти действия не меняют состав и сумму заказа. Упаковки списываются со склада через syncOrderPackaging.
+   */
+  async updateItemService(orderId: string, itemId: string, actor: AuditActor, dto: {
+    takeaway?: boolean; packed?: boolean; packaging?: { ingredientId: string; quantity: number }[];
+  }) {
+    if (dto.takeaway === undefined && dto.packed === undefined) throw new BadRequestException('Нечего изменять');
+    if (dto.packaging?.length && dto.packed !== true) throw new BadRequestException('Упаковки выбираются вместе с «Упаковать»');
+    const { updated, changes, warnings } = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+      this.assertOrderEditable(order, actor);
+      const item = this.cancellableItem(order, itemId);
+      if (dto.takeaway === false && isOffsiteOrder(order.source)) {
+        throw new BadRequestException('В заказе навынос все блюда с собой');
+      }
+      const data: Prisma.OrderItemUpdateInput = {};
+      const name = [item.dishNameSnapshot, item.dishVariantNameSnapshot].filter(Boolean).join(' · ');
+      const changes: string[] = [];
+      if (dto.takeaway !== undefined && dto.takeaway !== item.takeaway) {
+        data.takeaway = dto.takeaway;
+        changes.push(`${name}: ${dto.takeaway ? 'с собой' : 'в заведении'}`);
+      }
+      if (dto.packed === true) {
+        const options = new Map((await this.ingredientStock.packagingOptions(tx)).map((option) => [option.id, option]));
+        const choices = new Map<string, number>();
+        for (const choice of dto.packaging ?? []) {
+          if (!options.has(choice.ingredientId)) throw new BadRequestException('Упаковка не найдена или отключена');
+          choices.set(choice.ingredientId, (choices.get(choice.ingredientId) ?? 0) + choice.quantity);
+        }
+        const packaging = [...choices].map(([ingredientId, quantity]) => ({ ingredientId,
+          amount: new Prisma.Decimal(toBase(quantity, normalizeUnit(options.get(ingredientId)!.displayUnit))).toDecimalPlaces(3).toString() }));
+        const label = packaging.map(({ ingredientId }) => `${options.get(ingredientId)!.name} × ${choices.get(ingredientId)}`).join(', ');
+        data.packed = true;
+        data.packaging = packaging.length ? packaging : Prisma.DbNull;
+        changes.push(`${name}: упаковано${label ? ' (' + label + ')' : ''}`);
+      } else if (dto.packed === false && item.packed) {
+        data.packed = false;
+        data.packaging = Prisma.DbNull;
+        changes.push(`${name}: упаковка снята`);
+      }
+      if (!changes.length) return { updated: order, changes, warnings: [] };
+      await tx.orderItem.update({ where: { id: item.id }, data });
+      const warnings = await this.ingredientStock.syncOrderPackaging(tx, orderId);
+      const updated = await tx.order.update({ where: { id: orderId }, data: { updatedAt: new Date() }, include: orderInclude });
+      return { updated, changes, warnings };
+    });
+    if (!changes.length) return updated;
+    this.emitStatusChanged(updated);
+    await this.audit.log({ actor, actionType: AuditAction.ORDER_UPDATED, entityType: AuditEntity.ORDER, entityId: updated.id, orderId: updated.id, tableId: updated.tableId,
+      description: `${actor.name ?? 'Сотрудник'} изменил блюдо в заказе ${updated.orderNumber}: ${changes.join('; ')}`,
+      metadata: { itemId, ...dto } as unknown as Prisma.InputJsonValue });
+    return Object.assign(updated, { ingredientStockWarnings: warnings });
+  }
+
+  /** Варианты для «Упаковать»: упаковки кафе и предзаполнение (выбор официанта или техкарта блюда). */
+  async itemPackaging(orderId: string, itemId: string, actor: AuditActor) {
+    const order = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+    if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor.id)) throw new ForbiddenException('Это не ваш заказ');
+    const item = order.items.find((line) => line.id === itemId);
+    if (!item) throw new NotFoundException('Блюдо не найдено');
+    const options = await this.ingredientStock.packagingOptions(this.prisma);
+    const byId = new Map(options.map((option) => [option.id, option]));
+    const chosen = item.packed ? packagingSelection(item.packaging).map((row) => ({ ingredientId: row.ingredientId, amount: new Prisma.Decimal(row.amount) }))
+      : await this.ingredientStock.recipePackaging(this.prisma, item);
+    return {
+      options: options.map((option) => ({ id: option.id, name: option.name, unit: unitLabel(normalizeUnit(option.displayUnit)) })),
+      selected: chosen.filter(({ ingredientId }) => byId.has(ingredientId)).map(({ ingredientId, amount }) => ({ ingredientId,
+        quantity: Math.round(fromBase(Number(amount), normalizeUnit(byId.get(ingredientId)!.displayUnit)) * 1000) / 1000 })),
+    };
   }
 
   async pendingItemCancellations(actor: AuthUser) {
@@ -2975,7 +3055,7 @@ export class OrdersService {
 
       if (toClosedCancelled) await this.updateTableAfterClosingCheck(tx, latest);
       else await this.updateOrderTable(tx, latest, targetTableStatus);
-      return tx.order.update({
+      const result = await tx.order.update({
         where: { id: orderId },
         data: {
           status: targetStatus,
@@ -2986,6 +3066,9 @@ export class OrdersService {
         },
         include: orderInclude,
       });
+      // Отмена возвращает упаковки на склад, повторное открытие списывает снова.
+      await this.ingredientStock.syncOrderPackaging(tx, orderId);
+      return result;
     });
 
     this.emitStatusChanged(updated);
@@ -3280,6 +3363,8 @@ export class OrdersService {
         finalAmount: totals.final.add(active.length ? deliveryFee : 0),
       },
     });
+    // Состав или статусы позиций изменились — упаковки навынос/«Упаковать» приводим в соответствие.
+    await this.ingredientStock.syncOrderPackaging(tx, orderId);
   }
 
   private async shouldRoundOrderTotal(tx: Prisma.TransactionClient) {

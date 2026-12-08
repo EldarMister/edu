@@ -67,7 +67,7 @@ import {
 } from '../api';
 
 export function MenuPage({ view }: { view: Exclude<MenuView, 'categories'> }) {
-  if (view === 'ingredients' || view === 'preparations')
+  if (view === 'ingredients' || view === 'packaging' || view === 'preparations')
     return <MenuStockCatalogue key={view} view={view} />;
   if (view === 'stations') return <StationsPage />;
   return <MenuDishList key={view} view={view} />;

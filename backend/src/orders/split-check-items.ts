@@ -118,6 +118,7 @@ export async function moveSplitCheckItems(tx: Prisma.TransactionClient, sourceId
       modifierSelections: jsonValue(item.modifierSelections),
       excludedIngredientIds: jsonValue(item.excludedIngredientIds),
       excludedIngredientNames: jsonValue(item.excludedIngredientNames),
+      packaging: jsonValue(item.packaging),
     } });
     for (const { id: oldComponentId, ...component } of setComponents) {
       await tx.orderItemSetComponent.create({ data: { ...component, id: componentIds.get(oldComponentId), orderItemId: childItemId } });

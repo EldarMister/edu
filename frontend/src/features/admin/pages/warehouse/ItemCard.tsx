@@ -51,11 +51,12 @@ export function ItemCard({
   const query = useIngredient(id ?? null);
   const mutations = useIngredientMutations();
   const pending = mutations.create.isPending || mutations.update.isPending;
+  const packaging = (query.data?.kind ?? defaultKind) === 'packaging';
   const title = id
-    ? 'Редактирование ингредиента'
+    ? packaging ? 'Редактирование упаковки' : 'Редактирование ингредиента'
     : defaultKind === 'goods'
       ? 'Добавление товара'
-      : 'Добавление ингредиента';
+      : packaging ? 'Добавление упаковки' : 'Добавление ингредиента';
   const content = !id || query.data ? (
     <ItemForm key={id ?? 'new'} title={title} item={query.data} defaultKind={defaultKind} initialName={initialName}
       onClose={onClose} onSaved={onSaved} onHistory={onHistory} onRecipe={onRecipe} compact={compact}
@@ -126,11 +127,11 @@ function ItemForm({
   const categoriesId = useId();
   const [name, setName] = useState(item?.name ?? initialName ?? '');
   const kind: ItemKind = item?.kind ?? defaultKind ?? 'raw';
-  const [unit, setUnit] = useState<UnitCode>(item?.displayUnit ?? (defaultKind === 'goods' ? 'pcs' : 'kg'));
+  const [unit, setUnit] = useState<UnitCode>(item?.displayUnit ?? (defaultKind === 'goods' || defaultKind === 'packaging' ? 'pcs' : 'kg'));
   const [category, setCategory] = useState(item?.category ?? '');
   const [categoryId, setCategoryId] = useState(item?.categoryId ?? '');
   const [creatingCategory, setCreatingCategory] = useState(false);
-  const ingredientKind = kind === 'raw' || kind === 'consumable';
+  const ingredientKind = kind === 'raw' || kind === 'consumable' || kind === 'packaging';
   const catalogue = useIngredientCategories();
   const options = ingredientCategoryOptions(catalogue.data ?? []);
   const categories = [...new Set([
@@ -160,7 +161,7 @@ function ItemForm({
   const [openingRequestKey] = useState(() => crypto.randomUUID());
   const mass = unitTypeOf(unit) === 'mass';
   const pieces = unitTypeOf(unit) === 'count';
-  const canRoundPieces = pieces && (kind === 'raw' || kind === 'consumable');
+  const canRoundPieces = pieces && (kind === 'raw' || kind === 'consumable' || kind === 'packaging');
   const pieceWeightGrams = parsePieceWeightGrams(pieceWeight);
   const unitOptions = item ? unitsForType(item.unitType) : UNIT_OPTIONS;
   const values = JSON.stringify([name, unit, category, categoryId, supplier, threshold, mode, losses, pieceWeight,

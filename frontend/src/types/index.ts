@@ -262,6 +262,8 @@ export interface OrderItem {
   comment: string | null;
   /** «С собой» (навынос) — кухне нужно упаковать позицию. */
   takeaway?: boolean;
+  /** «Упаковано» — гость забирает остаток блюда с собой. */
+  packed?: boolean;
   rejectReason: string | null;
   rejectionDecision?: RejectionDecision | null;
   replacementForItemId?: string | null;

@@ -5,7 +5,7 @@ import { lockIngredients } from './stock-lock';
 import { inputVatWarehouseTotals, loadInputVatLedger } from './input-vat-ledger';
 import { warehouseBalances } from './warehouse-location';
 
-const ingredientScope = { isPrepared: false, kind: { in: ['raw', 'consumable'] } } satisfies Prisma.IngredientWhereInput;
+const ingredientScope = { isPrepared: false, kind: { in: ['raw', 'consumable', 'packaging'] } } satisfies Prisma.IngredientWhereInput;
 
 export async function lockIngredientCategories(db: Prisma.TransactionClient) {
   const cafeId = getCafeId();
@@ -91,7 +91,7 @@ export async function requireIngredientCategory(db: Prisma.TransactionClient, ke
 export async function ingredientCategoryAssignment(db: Prisma.TransactionClient, kind: string,
   input: { category?: string | null; categoryId?: string | null }) {
   const name = input.category?.trim() || null;
-  if (kind !== 'raw' && kind !== 'consumable') {
+  if (kind !== 'raw' && kind !== 'consumable' && kind !== 'packaging') {
     if (input.categoryId) throw new BadRequestException('Категория ингредиента доступна только для сырья и расходных материалов');
     return { category: name, categoryId: null };
   }

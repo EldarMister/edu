@@ -273,21 +273,6 @@ export function useCreateOrder() {
   });
 }
 
-export function useUpdateOrderFulfillment() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ orderId, ...payload }: OrderDestination & {
-      orderId: string; expectedUpdatedAt: string; comment?: string;
-    }) => (await api.patch<Order>(`/orders/${orderId}/fulfillment`, payload)).data,
-    onSuccess: (updated) => qc.setQueryData<Order[]>(['orders', 'active'], (orders) =>
-      orders?.map((order) => order.id === updated.id ? updated : order)),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ['orders'] });
-      void qc.invalidateQueries({ queryKey: ['halls'] });
-    },
-  });
-}
-
 export function useAddItems() {
   const qc = useQueryClient();
   return useMutation({
@@ -407,6 +392,35 @@ export function useCancelReadyItem() {
       qc.invalidateQueries({ queryKey: ['orders'] });
       qc.invalidateQueries({ queryKey: ['halls'] });
       qc.invalidateQueries({ queryKey: ['waiter', 'shift'] });
+    },
+  });
+}
+
+export type PackagingChoice = { ingredientId: string; quantity: number };
+export type ItemServicePatch = { takeaway?: boolean; packed?: boolean; packaging?: PackagingChoice[] };
+export type ItemPackaging = { options: { id: string; name: string; unit: string }[]; selected: PackagingChoice[] };
+
+/** Упаковки кафе и предзаполнение для «Упаковать» (прежний выбор или техкарта блюда). */
+export function useItemPackaging(orderId: string | undefined, itemId: string | undefined) {
+  return useQuery({
+    queryKey: ['orders', orderId, 'items', itemId, 'packaging'],
+    queryFn: async () => (await api.get<ItemPackaging>(`/orders/${orderId}/items/${itemId}/packaging`)).data,
+    enabled: !!orderId && !!itemId,
+    staleTime: 0,
+  });
+}
+
+/** Радиальное меню блюда: «С собой / В заведении» и «Упаковать». Не требует права на отмену блюд. */
+export function useUpdateItemService() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ orderId, itemId, ...patch }: { orderId: string; itemId: string } & ItemServicePatch) =>
+      (await api.patch<Order>(`/orders/${orderId}/items/${itemId}/service`, patch)).data,
+    retry: networkRetry,
+    onSuccess: (updated) => qc.setQueryData<Order[]>(['orders', 'active'], (orders) =>
+      orders?.map((order) => order.id === updated.id ? updated : order)),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['orders'] });
     },
   });
 }

@@ -533,7 +533,7 @@ export class IngredientsService {
       if (categoryChanged) {
         const kind = dto.kind ?? current.kind;
         const category = dto.category === undefined ? current.category : dto.category;
-        const categoryId = dto.categoryId === undefined && dto.category === undefined && (kind === 'raw' || kind === 'consumable')
+        const categoryId = dto.categoryId === undefined && dto.category === undefined && (kind === 'raw' || kind === 'consumable' || kind === 'packaging')
           ? current.categoryId ?? undefined : dto.categoryId;
         Object.assign(data, await ingredientCategoryAssignment(tx, kind, { category, categoryId }));
       }
@@ -582,7 +582,7 @@ export class IngredientsService {
 
   private async removeLockedIngredient(tx: Prisma.TransactionClient, id: string, fromIngredientCatalogue: boolean) {
     const current = await this.ensure(id, tx);
-    if (fromIngredientCatalogue && (current.kind !== 'raw' && current.kind !== 'consumable')) {
+    if (fromIngredientCatalogue && (current.kind !== 'raw' && current.kind !== 'consumable' && current.kind !== 'packaging')) {
       throw new BadRequestException('Эта позиция не относится к ингредиентам');
     }
     const [used, preparationInputs, purchased, movements, balances, documents, directDishes, directVariants, processing, modifiers] = await Promise.all([
@@ -641,7 +641,7 @@ export class IngredientsService {
     }
     units = validatePurchaseUnits(units, dto.unit ?? current?.displayUnit ?? 'pcs');
     const type = current?.unitType ?? unitTypeOf(normalizeUnit(dto.unit));
-    const canRoundPieces = type === 'count' && (kind === 'raw' || kind === 'consumable');
+    const canRoundPieces = type === 'count' && (kind === 'raw' || kind === 'consumable' || kind === 'packaging');
     if (dto.roundPieceWriteoff != null && (typeof dto.roundPieceWriteoff !== 'boolean' || (dto.roundPieceWriteoff && !canRoundPieces))) {
       throw new BadRequestException('Округление списания доступно только для штучных ингредиентов');
     }

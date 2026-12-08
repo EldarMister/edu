@@ -61,6 +61,7 @@ const kinds = [
   { value: 'preparation', label: 'Полуфабрикат' },
   { value: 'prepared_dish', label: 'Готовое блюдо' },
   { value: 'consumable', label: 'Расходник' },
+  { value: 'packaging', label: 'Упаковка' },
 ];
 const reportPageSize = 50;
 const repeatedParams = { indexes: null } as const;

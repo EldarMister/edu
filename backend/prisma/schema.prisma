@@ -207,6 +207,8 @@ enum IngredientKind {
   preparation
   prepared_dish
   consumable
+  // Упаковка: контейнеры, пакеты, коробки. Списывается только навынос или по кнопке «Упаковать».
+  packaging
 }
 
 enum IngredientUnitType {
@@ -1063,6 +1065,10 @@ model OrderItem {
   comment                 String?
   // «С собой» (навынос) — кухня видит, что позицию нужно упаковать.
   takeaway                Boolean            @default(false)
+  // «Упаковано» — гость забирает остаток блюда с собой.
+  packed                  Boolean            @default(false)
+  // Упаковки, выбранные официантом по «Упаковать»: [{ ingredientId, amount (база) }].
+  packaging               Json?
   rejectReason            String?            @map("reject_reason")
   rejectionDecision       RejectionDecision? @map("rejection_decision")
   replacementForItemId    String?            @map("replacement_for_item_id")

@@ -29,6 +29,7 @@ const kinds: Record<IngredientKind, string> = {
   preparation: 'Полуфабрикат',
   prepared_dish: 'Готовое блюдо',
   consumable: 'Расходник',
+  packaging: 'Упаковка',
 };
 const quantityColumns = new Set<ExportColumn>(['openingQuantity', 'incomingQuantity', 'outgoingQuantity', 'closingQuantity']);
 

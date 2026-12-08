@@ -23,7 +23,7 @@ export const PROCESSING_METHODS: { value: ProcessingMethod; label: string }[] = 
   { value: 'stewing', label: 'Тушение' },
   { value: 'baking', label: 'Запекание' },
 ];
-export type ItemKind = 'raw' | 'beverage' | 'goods' | 'preparation' | 'prepared_dish' | 'consumable';
+export type ItemKind = 'raw' | 'beverage' | 'goods' | 'preparation' | 'prepared_dish' | 'consumable' | 'packaging';
 export const ITEM_KINDS: { value: ItemKind; label: string }[] = [
   { value: 'raw', label: 'Сырьё' },
   { value: 'beverage', label: 'Напитки' },
@@ -31,6 +31,7 @@ export const ITEM_KINDS: { value: ItemKind; label: string }[] = [
   { value: 'preparation', label: 'Полуфабрикаты' },
   { value: 'prepared_dish', label: 'Заготовленные блюда' },
   { value: 'consumable', label: 'Расходники' },
+  { value: 'packaging', label: 'Упаковки' },
 ];
 export interface Ingredient {
   recipeOutputQuantity?: number | null;

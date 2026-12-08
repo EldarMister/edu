@@ -30,7 +30,7 @@ export async function importCatalogue(db: Prisma.TransactionClient, dto: Ingredi
   const names = [...new Set(dto.rows.map(row => row.category.trim()).filter(Boolean))];
   const numbers = [...new Set(dto.rows.flatMap(row => row.categoryNumber == null ? [] : [row.categoryNumber]))];
   const [existing, saved] = await Promise.all([
-    db.ingredient.findMany({ where: { cafeId, kind: { in: ['raw', 'consumable'] }, isActive: true },
+    db.ingredient.findMany({ where: { cafeId, kind: { in: ['raw', 'consumable', 'packaging'] }, isActive: true },
       select: { name: true, category: true, categoryId: true, displayUnit: true } }),
     db.ingredientCategory.findMany({ where: { cafeId, OR: [{ name: { in: names } }, { number: { in: numbers } }] },
       select: { name: true, id: true, number: true } }),
