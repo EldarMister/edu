@@ -641,6 +641,7 @@ export class IngredientsService {
     }
     units = validatePurchaseUnits(units, dto.unit ?? current?.displayUnit ?? 'pcs');
     const type = current?.unitType ?? unitTypeOf(normalizeUnit(dto.unit));
+    if (kind === 'packaging' && type !== 'count') throw new BadRequestException('Упаковка учитывается только в штуках');
     const canRoundPieces = type === 'count' && (kind === 'raw' || kind === 'consumable' || kind === 'packaging');
     if (dto.roundPieceWriteoff != null && (typeof dto.roundPieceWriteoff !== 'boolean' || (dto.roundPieceWriteoff && !canRoundPieces))) {
       throw new BadRequestException('Округление списания доступно только для штучных ингредиентов');

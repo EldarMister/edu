@@ -542,7 +542,10 @@ export class IngredientStockService {
       const previous = done.get(key);
       const base = (target ?? previous)!;
       const item = items.get(base.itemId);
-      const diff = (target?.amount ?? new Prisma.Decimal(0)).toDecimalPlaces(3).sub(previous?.consumed ?? 0);
+      // Упаковку не делят: штучную всегда списывают целыми, с округлением вверх (1,5 контейнера → 2).
+      const wanted = target ? (target.ingredient.unitType === 'count' ? target.amount.toDecimalPlaces(0, Prisma.Decimal.ROUND_UP)
+        : target.amount.toDecimalPlaces(3)) : new Prisma.Decimal(0);
+      const diff = wanted.sub(previous?.consumed ?? 0);
       if (diff.isZero() || !item) continue;
       const movement: Movement = { ingredient: base.ingredient, warehouse: base.warehouse, lineId: lineId(item.id), quantity: item.quantity,
         cycle: (previous?.cycle ?? -1) + 1, change: diff.negated(),

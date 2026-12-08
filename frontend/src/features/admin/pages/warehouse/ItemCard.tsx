@@ -162,9 +162,11 @@ function ItemForm({
   const [openingRequestKey] = useState(() => crypto.randomUUID());
   const mass = unitTypeOf(unit) === 'mass';
   const pieces = unitTypeOf(unit) === 'count';
-  const canRoundPieces = pieces && (kind === 'raw' || kind === 'consumable' || kind === 'packaging');
+  // Упаковка — только штуки и всегда целыми: без веса штуки и без выбора округления.
+  const canRoundPieces = pieces && (kind === 'raw' || kind === 'consumable');
   const pieceWeightGrams = parsePieceWeightGrams(pieceWeight);
-  const unitOptions = item ? unitsForType(item.unitType) : UNIT_OPTIONS;
+  const unitOptions = packagingKind ? UNIT_OPTIONS.filter((option) => option.value === 'pcs')
+    : item ? unitsForType(item.unitType) : UNIT_OPTIONS;
   const values = JSON.stringify([name, unit, category, categoryId, supplier, threshold, mode, losses, pieceWeight,
     canRoundPieces && roundPieceWriteoff, warehouseId, openingQuantity, openingPrice]);
   const initialValues = useRef(values);
@@ -211,7 +213,7 @@ function ItemForm({
       setError('Укажите минимальный остаток больше или равный нулю.');
       return;
     }
-    if (pieces && pieceWeightGrams === undefined) return;
+    if (pieces && !packagingKind && pieceWeightGrams === undefined) return;
     const hasOpening = showOpening && (openingQuantity !== '' || openingPrice !== '');
     const quantity = Number(openingQuantity);
     const unitPrice = Number(openingPrice);
@@ -238,7 +240,7 @@ function ItemForm({
         lowStockThreshold: Number(threshold),
         preparationMode: mode,
         ...(mass ? { processingLosses: losses } : {}),
-        ...(pieces ? { pieceWeightGrams } : {}),
+        ...(pieces && !packagingKind ? { pieceWeightGrams } : {}),
         ...(canRoundPieces ? { roundPieceWriteoff } : {}),
       };
       const saved = item
@@ -271,7 +273,7 @@ function ItemForm({
           {editable ? 'Отмена' : 'Закрыть'}
         </button>
         {editable && <button type="submit" form={formId} className="btn-primary btn-md"
-          disabled={pending || (pieces && pieceWeightGrams === undefined)}>
+          disabled={pending || (pieces && !packagingKind && pieceWeightGrams === undefined)}>
           {pending ? 'Сохранение…' : 'Сохранить'}
         </button>}
       </div>}>
@@ -317,7 +319,7 @@ function ItemForm({
             />
           ) : <span className="block py-2.5 text-sm">{unitLabel(unit)}</span>}
         </DocumentField>
-        {pieces && <DocumentField label="Вес одной штуки">
+        {pieces && !packagingKind && <DocumentField label="Вес одной штуки">
           <div className="poster-number-unit w-[136px]">
             <input aria-label="Вес одной штуки, г" aria-invalid={pieceWeightGrams === undefined || undefined}
               aria-describedby={pieceWeightGrams === undefined ? pieceWeightErrorId : undefined}
