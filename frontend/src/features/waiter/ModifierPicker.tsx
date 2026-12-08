@@ -39,7 +39,7 @@ export function ModifierPicker({ line, editing = false, onClose, onConfirm }: {
     const removed = data.excludableIngredients.filter(({ id }) => excluded.includes(id));
     onConfirm({ modifierSelections: choices, excludedIngredientIds: removed.map(({ id }) => id), excludedIngredientNames: removed.map(({ name }) => name) });
   }
-  return <Modal open onClose={onClose} title={line.dish.name} footer={<button type="button" className="btn-primary w-full" disabled={!canConfirm} onClick={confirm}>
+  return <Modal open onClose={onClose} title={line.dish.name} footer={<button type="button" className="btn-primary w-full max-sm:mb-4 max-sm:min-h-12 max-sm:font-semibold" disabled={!canConfirm} onClick={confirm}>
     {editing ? 'Сохранить' : 'Добавить'}{extra > 0 ? ` · +${extra.toLocaleString('ru-RU')}` : ''}
   </button>}>
     {query.isPending && <p role="status">Загружаем добавки…</p>}
