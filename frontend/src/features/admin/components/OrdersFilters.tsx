@@ -51,10 +51,9 @@ const SORT_OPTIONS: { value: OrderSort; label: string }[] = [
 
 export type OrderFilter = 'period' | 'status' | 'type' | 'payment' | 'waiter' | 'source' | 'comments' | 'sort';
 
-const PANEL_FILTERS: OrderFilter[] = ['status', 'type', 'payment', 'source', 'comments'];
-
 type Props = {
   scope: 'admin' | 'terminal';
+  receipts?: boolean;
   periodFilter: ReactNode;
   periodActive: boolean;
   onClearFilters: (filters: OrderFilter[]) => void;
@@ -90,13 +89,14 @@ export function OrdersFilters(props: Props) {
   const tr = useT();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const translated = (options: readonly SelectOption[]) => options.map((option) => ({ ...option, label: tr(String(option.label)) }));
-  const groups: FilterGroup[] = [
+  const filterGroups: FilterGroup[] = [
     { key: 'status', label: 'Статус заказа', allLabel: 'Все статусы', values: props.statuses, options: translated(STATUS_OPTIONS), onChange: props.onStatusesChange },
     { key: 'type', label: 'Тип заказа', allLabel: 'Все типы заказов', values: props.orderTypes, options: translated(ORDER_TYPES), onChange: props.onOrderTypesChange },
     { key: 'payment', label: 'Способ оплаты', allLabel: 'Все способы оплаты', values: props.paymentMethods, options: translated(PAYMENT_OPTIONS), onChange: props.onPaymentMethodsChange },
     { key: 'source', label: 'Название источника', allLabel: 'Все источники', values: props.sourceNames, options: props.sourceOptions, onChange: props.onSourceNamesChange },
     { key: 'comments', label: 'Комментарии к чекам', allLabel: 'Все чеки', values: props.comments, options: translated(COMMENT_OPTIONS), onChange: props.onCommentsChange },
   ];
+  const groups = props.receipts ? filterGroups.filter(({ key }) => key !== 'status') : filterGroups;
   const active = groups.filter(({ values }) => values.length > 0).length;
   const title = tr('Фильтры');
   return (
@@ -107,13 +107,13 @@ export function OrdersFilters(props: Props) {
         <IconSliders aria-hidden="true" />
         {active > 0 && <span className="orders-filter-count" aria-hidden="true">{active}</span>}
       </button>
-      <div className="orders-period-filter">{props.periodFilter}</div>
+      {props.periodFilter && <div className="orders-period-filter">{props.periodFilter}</div>}
       <WaiterFilter values={props.waiterIds} options={props.waiterOptions} onChange={props.onWaiterIdsChange} />
       <Select className="orders-filter-control orders-sort-select" ariaLabel={tr('Сортировка')} value={props.sort}
         options={translated(SORT_OPTIONS)} onChange={(value) => props.onSortChange(value as OrderSort)} />
-      <OrdersSearchField value={props.search} onChange={props.onSearchChange} />
+      <OrdersSearchField value={props.search} onChange={props.onSearchChange} receipts={props.receipts} />
       {anchor && <ColumnPopover anchor={anchor} title={title} align="start" onClose={() => setAnchor(null)}
-        onReset={active ? () => props.onClearFilters(PANEL_FILTERS) : undefined}>
+        onReset={active ? () => props.onClearFilters(groups.map(({ key }) => key)) : undefined}>
         {groups.map((group) => <ChoiceGroup key={group.key} label={tr(group.label)} allLabel={tr(group.allLabel)}
           values={group.values} options={group.options} onChange={group.onChange} />)}
       </ColumnPopover>}
@@ -173,7 +173,7 @@ function WaiterFilter({ values, options, onChange }: { values: string[]; options
   );
 }
 
-function OrdersSearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function OrdersSearchField({ value, onChange, receipts }: { value: string; onChange: (value: string) => void; receipts?: boolean }) {
   const tr = useT();
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -183,7 +183,7 @@ function OrdersSearchField({ value, onChange }: { value: string; onChange: (valu
         <path d="m16 16 4.5 4.5" />
       </svg>
       <input ref={input} type="search" className="orders-filter-control orders-search-input" placeholder={tr('Номер чека, блюдо или сотрудник')}
-        aria-label={tr('Поиск по заказам')} value={value} onChange={(event) => onChange(event.target.value)} />
+        aria-label={tr(receipts ? 'Поиск по чекам' : 'Поиск по заказам')} value={value} onChange={(event) => onChange(event.target.value)} />
       {value && <button type="button" className="orders-search-clear" aria-label={tr('Очистить поиск')} onClick={() => {
         onChange('');
         input.current?.focus();

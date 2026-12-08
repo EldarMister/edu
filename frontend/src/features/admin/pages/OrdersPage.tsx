@@ -9,15 +9,19 @@ import { useT } from '@/lib/i18n';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { orderComments, orderPaymentMethods, orderStatuses, orderTypes, OrdersFilters, type OrderFilter, type OrderSort } from '../components/OrdersFilters';
-import { availableOrderColumns, defaultOrderColumns, orderColumnLabel, orderTableWidth, OrdersTable } from '../components/OrdersTable';
+import {
+  availableOrderColumns, availableReceiptColumns, defaultOrderColumns, defaultReceiptColumns,
+  orderColumnLabel, orderTableWidth, OrdersTable,
+} from '../components/OrdersTable';
 import { OrdersExportButton } from '../components/OrdersExportButton';
 import { ColumnButton } from '../components/ColumnControl';
 import { CancelOrderModal } from '../components/CancelOrderModal';
 import { OrderDetailsModal } from '../components/OrderDetailsModal';
 import { useCanManageOrderRefunds } from '@/features/refunds/api';
 import { useAdminOrderDetails, useAdminOrdersInfinite, useOrdersSummary, useCancelOrder, useOrderWaiters, useReceiptSourceNames, useUpdateOrderStatus, type OrderListFilters } from '../api';
-import { WorkspaceHeaderActions } from './WorkspaceHeader';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { useListPeriod } from './warehouse/ListPeriodFilter';
+import { REPORT_PERIODS } from './warehouse/ReportPeriodFilter';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './warehouse/WarehouseColumnSettings';
 import { usePageFilters } from './warehouse/workspace-route';
 import './orders-redesign.css';
@@ -39,15 +43,15 @@ function sortRequest(sort: OrderSort): { sort: 'default' | 'date' | 'amount'; so
   return { sort: 'default' };
 }
 
-export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' } = {}) {
-  const readOnly = scope === 'terminal';
+export function OrdersPage({ scope = 'admin', receipts = false }: { scope?: 'admin' | 'terminal'; receipts?: boolean } = {}) {
+  const readOnly = scope === 'terminal' || receipts;
   const tr = useT();
   const [{ ordersTab: tab, ordersPaymentMethod, ordersComments, ordersType, ordersSourceName }, updateView] = usePageFilters({
     ordersTab: 'all', ordersPaymentMethod: '', ordersComments: '', ordersType: '', ordersSourceName: '',
     ordersPeriod: 'all', ordersFrom: '', ordersTo: '', ordersPage: '1', ordersExpanded: '',
   });
   // Status, type, payment, source name and comments keep several values each, comma-separated in the address.
-  const statuses = orderStatuses(tab);
+  const statuses = receipts ? ['paid'] : orderStatuses(tab);
   const types = orderTypes(ordersType);
   const paymentMethods = orderPaymentMethods(ordersPaymentMethod);
   const commentChoice = orderComments(ordersComments);
@@ -55,13 +59,16 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
   const comments = commentChoice.length === 1 ? commentChoice[0] as 'with' | 'without' : undefined;
   const showTenderRevenue = paymentMethods.length > 0 && !paymentMethods.includes('mixed');
   const [waiterIds, setWaiterIds] = useState<string[]>([]);
-  const period = useListPeriod('orders', 'all', tr(byClose ? 'Дата закрытия' : 'Период'));
+  const period = useListPeriod(receipts ? 'stats' : 'orders', receipts ? 'week' : 'all',
+    tr(byClose ? 'Дата закрытия' : 'Период'), receipts ? REPORT_PERIODS : undefined);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<OrderSort>('default');
   const [columnsOpen, setColumnsOpen] = useState<HTMLButtonElement | null>(null);
-  const [savedColumns, saveColumns] = useColumnPreference(scope + '-orders');
-  const columnOptions = readOnly ? availableOrderColumns.filter((key) => key !== 'actions') : availableOrderColumns;
-  const defaultColumns = readOnly ? defaultOrderColumns.filter((key) => key !== 'actions') : defaultOrderColumns;
+  const [savedColumns, saveColumns] = useColumnPreference(receipts ? 'stats-receipts' : scope + '-orders');
+  const columnOptions = receipts ? availableReceiptColumns
+    : readOnly ? availableOrderColumns.filter((key) => key !== 'actions') : availableOrderColumns;
+  const defaultColumns = receipts ? defaultReceiptColumns
+    : readOnly ? defaultOrderColumns.filter((key) => key !== 'actions') : defaultOrderColumns;
   const columns = visibleWarehouseColumns(savedColumns, defaultColumns, columnOptions);
 
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
@@ -161,19 +168,23 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
     <div className="orders-redesign" style={items.length && !ordersError
       ? { width: `max(100%, calc(${orderTableWidth(columns)}px + 2 * var(--orders-gutter)))` }
       : undefined}>
+      {receipts && <WorkspaceHeaderCount count={s?.total} />}
       <WorkspaceHeaderActions>
         <ColumnButton label={tr('Столбцы')} expanded={!!columnsOpen} onClick={(event) => setColumnsOpen(columnsOpen ? null : event.currentTarget)} />
-        {!readOnly && canAction('exportReports') && <OrdersExportButton filters={listFilters} disabled={!items.length || !!ordersError} />}
+        {scope === 'admin' && canAction('exportReports') && <OrdersExportButton filters={listFilters} disabled={!items.length || !!ordersError} />}
+        {receipts && period.filter}
       </WorkspaceHeaderActions>
       <div className="orders-controls">
         <div className="orders-summary workspace-enter" aria-busy={summaryQ.isPending}>
-          <Sum label={tr('Всего заказов')} value={s?.total ?? summaryPlaceholder} />
-          <Sep />
-          <Sum label={tr('Оплачено')} value={s?.paid ?? summaryPlaceholder} />
-          <Sep />
-          <Sum label={tr('Не оплачено')} value={s?.unpaid ?? summaryPlaceholder} />
-          <Sep />
-          <Sum label={tr('Отменено')} value={s?.cancelled ?? summaryPlaceholder} />
+          <Sum label={tr(receipts ? 'Чеков' : 'Всего заказов')} value={s?.total ?? summaryPlaceholder} />
+          {!receipts && <>
+            <Sep />
+            <Sum label={tr('Оплачено')} value={s?.paid ?? summaryPlaceholder} />
+            <Sep />
+            <Sum label={tr('Не оплачено')} value={s?.unpaid ?? summaryPlaceholder} />
+            <Sep />
+            <Sum label={tr('Отменено')} value={s?.cancelled ?? summaryPlaceholder} />
+          </>}
           <Sep />
           <Sum label={tr(showTenderRevenue ? 'Выручка по чекам' : 'Выручка')} value={s ? money(s.revenue) : summaryPlaceholder} />
           {showTenderRevenue && <>
@@ -184,7 +195,8 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
 
         <OrdersFilters
           scope={scope}
-          periodFilter={period.filter}
+          receipts={receipts}
+          periodFilter={receipts ? undefined : period.filter}
           periodActive={period.active}
           onClearFilters={clearFilters}
           statuses={statuses}
@@ -211,6 +223,7 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
       <OrdersTable
         columns={columns}
         byClose={byClose}
+        receipts={receipts}
         items={items}
         isLoading={ordersQ.isLoading}
         error={ordersError}
@@ -222,7 +235,7 @@ export function OrdersPage({ scope = 'admin' }: { scope?: 'admin' | 'terminal' }
         onCancel={readOnly ? undefined : setCancelTarget}
       />
       {columnsOpen && <WarehouseColumnSettings anchor={columnsOpen} columns={columns} defaults={columnOptions} resetColumns={defaultColumns}
-        label={(key) => tr(orderColumnLabel(key))} onClose={() => setColumnsOpen(null)}
+        label={(key) => tr(orderColumnLabel(key, receipts))} onClose={() => setColumnsOpen(null)}
         onChange={(selected) => {
           const value = selected.join(',');
           saveColumns(value === defaultColumns.join(',') ? '' : value);

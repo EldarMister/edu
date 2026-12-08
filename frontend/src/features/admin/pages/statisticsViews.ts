@@ -7,6 +7,7 @@ export const STATISTICS_LABELS = {
   abc: 'ABC-анализ',
   payments: 'Оплаты',
   taxes: 'Налоги',
+  receipts: 'Чеки',
 } as const;
 
 export type StatisticsView = keyof typeof STATISTICS_LABELS;
