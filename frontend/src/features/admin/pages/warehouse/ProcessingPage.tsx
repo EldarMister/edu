@@ -10,7 +10,6 @@ import { ItemCard } from './ItemCard';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { formatDocumentListDate } from './WarehouseDocumentLists';
 import { usePageFilters } from './workspace-route';
-import { WarehouseFilters } from './WarehouseFilters';
 import { Select } from '@/components/Select';
 import { StockOperationDateField } from './StockOperationDateField';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -88,9 +87,7 @@ export function ProcessingPage({
         {canProduce && <button type="button" className="btn-primary btn-md" onClick={onCreate}>Добавить</button>}
       </WorkspaceHeaderActions>
       <div className="poster-toolbar">
-        <WarehouseFilters view="processing" onClear={update} filters={[
-          { key: 'warehouse', label: 'Склад', defaultVisible: true, control: filters, clear: warehouseId ? { warehouse: '' } : undefined },
-        ]} />
+        {filters}
         <WorkspaceSearch label="Поиск переработок" value={search} onChange={(value) => update({ processingSearch: value })} />
       </div>
       {editingColumns && <WarehouseColumnSettings anchor={editingColumns} columns={columns} defaults={availableColumns} resetColumns={defaultColumns}

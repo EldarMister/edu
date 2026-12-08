@@ -3,7 +3,6 @@ import { ToolButton } from '@/features/admin/components/ToolButton';
 import { Fragment, useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
 import { RowIconButton } from '../../components/RowIconButton';
-import { Select } from '@/components/Select';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { api, apiError } from '@/lib/api';
@@ -18,9 +17,8 @@ import { inventoryTimeDisplay } from './inventory-time';
 import { formatDocumentListDate } from './WarehouseDocumentLists';
 import { QueryState } from './WarehouseUi';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './WarehouseColumnSettings';
-import { WarehouseMultiFilter, warehouseMultiFilterValues } from './WarehouseMultiFilter';
+import { ChoiceFilter, MultiChoiceFilter, multiFilterValues } from '../../components/FilterDropdown';
 import { usePageFilters } from './workspace-route';
-import { WarehouseFilters } from './WarehouseFilters';
 import { purchasePaymentLabels } from './purchase-settlement-api';
 import './warehouse-supplies.css';
 
@@ -81,8 +79,8 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
   const { supplySearch: search, supplyStatus: status, supplyPayment: paymentStatus, supplySupplier: supplier, supplyCategories: categories } = conditions;
   const dateSort = conditions.supplyOrder === 'asc' ? 'asc' : 'desc';
   const period = useListPeriod('supply');
-  const selectedSuppliers = warehouseMultiFilterValues(supplier);
-  const selectedCategories = warehouseMultiFilterValues(categories);
+  const selectedSuppliers = multiFilterValues(supplier);
+  const selectedCategories = multiFilterValues(categories);
   const [savedColumns, saveColumns] = useColumnPreference('warehouse-supplies');
   const columnSetting = conditions.supplyColumns || savedColumns;
   const columns = columnSetting ? visibleWarehouseColumns(columnSetting, allowedColumns) : resetColumns;
@@ -229,21 +227,11 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
           update({ supplyColumns: value });
         }} />}
       <div className="poster-toolbar print:hidden">
-        <WarehouseFilters view="supplies" onClear={filter} filters={[
-          { key: 'warehouse', label: 'Склад', defaultVisible: true, control: filters,
-            clear: warehouseId ? { warehouse: '' } : undefined },
-          { key: 'supplier', label: 'Поставщик', defaultVisible: true, clear: selectedSuppliers.length ? { supplySupplier: '' } : undefined,
-            control: <WarehouseMultiFilter label="Поставщик" value={supplier} options={supplierOptions}
-              onChange={(value) => filter({ supplySupplier: value })} /> },
-          { key: 'category', label: 'Категории', clear: selectedCategories.length ? { supplyCategories: '' } : undefined,
-            control: <WarehouseMultiFilter label="Категории" value={categories} options={categoryOptions}
-              onChange={(value) => filter({ supplyCategories: value })} /> },
-          { key: 'payment', label: 'Оплата поставки', clear: paymentStatus ? { supplyPayment: '' } : undefined,
-            control: <Select ariaLabel="Оплата поставки" value={paymentStatus} options={paymentStates}
-              onChange={(value) => filter({ supplyPayment: value })} /> },
-          { key: 'status', label: 'Статус поставки', clear: status ? { supplyStatus: '' } : undefined,
-            control: <Select ariaLabel="Статус поставки" value={status} options={states} onChange={(value) => filter({ supplyStatus: value })} /> },
-        ]} />
+        {filters}
+        <MultiChoiceFilter label="Поставщик" value={supplier} options={supplierOptions} onChange={(value) => filter({ supplySupplier: value })} />
+        <MultiChoiceFilter label="Категории" value={categories} options={categoryOptions} onChange={(value) => filter({ supplyCategories: value })} />
+        <ChoiceFilter label="Оплата поставки" value={paymentStatus} options={paymentStates} onChange={(value) => filter({ supplyPayment: value })} />
+        <ChoiceFilter label="Статус поставки" value={status} options={states} onChange={(value) => filter({ supplyStatus: value })} />
         <WorkspaceSearch label="Поиск поставок" placeholder="Быстрый поиск" value={search}
           onChange={(value) => filter({ supplySearch: value })} />
         {hasFilters && <button type="button" className="text-sm text-primary" onClick={() => {

@@ -3,6 +3,7 @@ import { Select, type SelectOption } from '@/components/Select';
 import { useT } from '@/lib/i18n';
 import { ColumnPopover } from './ColumnPopover';
 import { IconCheck, IconSliders, IconX } from './icons';
+import './filter-visibility.css';
 import './orders-filter-panel.css';
 import { ORDER_TYPES } from '@/features/waiter/OrderFulfillmentFields';
 

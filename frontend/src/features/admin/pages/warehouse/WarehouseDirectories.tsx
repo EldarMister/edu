@@ -10,6 +10,7 @@ import { EditorPage, useEditorDirty } from './EditorPage';
 import { Modal } from '@/components/Modal';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { Select } from '@/components/Select';
+import { ChoiceFilter } from '../../components/FilterDropdown';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useSuppliers, useSupplierMutations, useSupplierSettlements, useWarehouseLocationValuation, type Supplier } from './settings-api';
@@ -174,7 +175,7 @@ export function SuppliersPage() {
       return amount?.missingSettlementCount ? null : amount?.knownDebt;
     } },
   );
-  const conditions = useDirectoryConditions('suppliers', fields, true);
+  const conditions = useDirectoryConditions(fields, true);
   const [archiveTarget, setArchiveTarget] = useState<Supplier>();
   const needsAmounts = conditions.activeKeys.some(key => ['total', 'net', 'debt'].includes(key));
   const q = useSuppliers(true, !!conditions.archived || !!editor?.id);
@@ -356,7 +357,7 @@ export function LocationsPage({ data }: { data: WarehouseLocations }) {
   if (canReadCosts && hasInputVat) fields.push({
     key: 'locationNet', label: 'Сумма без НДС', kind: 'number', read: row => valuationByWarehouse.get(row.id)?.stockValueWithoutVat,
   });
-  const conditions = useDirectoryConditions('locations', fields);
+  const conditions = useDirectoryConditions(fields);
   const sortByName = sort === 'asc' || sort === 'desc';
   const descending = sort === 'desc' || sort === 'numberDesc';
   const term = search.trim().toLocaleLowerCase('ru');
@@ -577,7 +578,7 @@ export function PackagesPage() {
   const mutations = usePackageMutations();
   const [search, setSearch] = usePageFilter('search');
   const [unit, setUnit] = usePageFilter('unit');
-  const conditions = usePackageConditions<PackageUnit>('packages', [
+  const conditions = usePackageConditions<PackageUnit>([
     { key: 'packageNumber', label: '#', kind: 'number', read: row => row.number },
     { key: 'packageName', label: 'Название', kind: 'text', read: row => row.name },
   ]);
@@ -619,8 +620,7 @@ export function PackagesPage() {
       </WorkspaceHeaderActions>}
       <div className="poster-toolbar">
         {conditions.controls}
-        <Select ariaLabel="Единица фасовки" className="poster-filter w-44" value={unit}
-          onChange={setUnit} options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]} />
+        <ChoiceFilter label="Ед. измерения" value={unit} onChange={setUnit} options={UNIT_OPTIONS} />
         <WorkspaceSearch label="Поиск фасовок" value={search} onChange={setSearch} placeholder="Быстрый поиск" />
       </div>
       {error && (

@@ -37,7 +37,7 @@ import { balanceMoney, balanceQuantity } from './warehouse/balance-format';
 import { normalizeUnitLabel } from './warehouse/units';
 import { EditorPage } from './warehouse/EditorPage';
 import { useEditorRoute, usePageFilters } from './warehouse/workspace-route';
-import { WarehouseMultiFilter, warehouseMultiFilterValues } from './warehouse/WarehouseMultiFilter';
+import { MultiChoiceFilter, multiFilterValues } from '../components/FilterDropdown';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './warehouse/WarehouseColumnSettings';
 import { filterMenuGoods, isGoodsCostColumn, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, menuListFilters,
   useMenuGoodsColumns, type MenuGoodsColumn } from './MenuGoodsControls';
@@ -150,8 +150,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const categoryOptions = menuCategoryOptions(categoriesQ.data ?? [], { includeMain: true });
   const categoryLabels = new Map(categoryOptions.map(({ value, label }) => [value, label]));
   const dishStation = (dish: AdminDish) => dish.prepStation ?? categoryStations.get(dish.categoryId) ?? 'none';
-  const selectedCategories = warehouseMultiFilterValues(categoryId);
-  const selectedStations = warehouseMultiFilterValues(stationId);
+  const selectedCategories = multiFilterValues(categoryId);
+  const selectedStations = multiFilterValues(stationId);
   const stationOptions = [...stations.map((station) => ({ value: station.id, label: station.name })), { value: 'none', label: 'Без цеха' }];
   const stationLabel = (dish: AdminDish) => stationOptions.find((option) => option.value === dishStation(dish))?.label ?? '—';
   // Recipes sort by any column like Poster; goods keep their name / tax sort.
@@ -347,9 +347,9 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
           value={search}
           onChange={(search) => updateFilters({ search })}
         />
-        <WarehouseMultiFilter label="Категория" value={categoryId} onChange={(category) => updateFilters({ category })}
+        <MultiChoiceFilter label="Категория" value={categoryId} onChange={(category) => updateFilters({ category })}
           options={categoryOptions} />
-        <WarehouseMultiFilter label="Цех" value={stationId} onChange={(station) => updateFilters({ station })}
+        <MultiChoiceFilter label="Цех" value={stationId} onChange={(station) => updateFilters({ station })}
           options={stationOptions} />
         <MenuAdditionalFilters filters={filters} update={updateFilters} goods={isGoods} units={unitOptions}
           taxes={isGoods || displayTax ? taxFilters : []} />
@@ -592,8 +592,8 @@ function RecipeTrashPage({ onClose }: { onClose: () => void }) {
   const stationOptions = [...new Set(recipes.map(({ prepStation }) => prepStation))].map((value) => ({
     value, label: stationNames.get(value) ?? value,
   })).sort((a, b) => a.label.localeCompare(b.label, 'ru'));
-  const selectedCategories = warehouseMultiFilterValues(categoryFilter);
-  const selectedStations = warehouseMultiFilterValues(stationFilter);
+  const selectedCategories = multiFilterValues(categoryFilter);
+  const selectedStations = multiFilterValues(stationFilter);
   const query = search.trim().toLocaleLowerCase('ru');
   const rows = recipes.filter(({ name, category, prepStation }) =>
     (!query || name.toLocaleLowerCase('ru').includes(query))
@@ -603,8 +603,8 @@ function RecipeTrashPage({ onClose }: { onClose: () => void }) {
     <p className="py-3 text-sm text-text-secondary">Техкарту с её вариантами и модификаторами можно восстановить в течение 30 дней после удаления.</p>
     <div className="poster-toolbar">
       <WorkspaceSearch label="Поиск техкарт в корзине" value={search} onChange={setSearch} />
-      <WarehouseMultiFilter label="Категория" value={categoryFilter} options={categoryOptions} onChange={setCategoryFilter} />
-      <WarehouseMultiFilter label="Цех" value={stationFilter} options={stationOptions} onChange={setStationFilter} />
+      <MultiChoiceFilter label="Категория" value={categoryFilter} options={categoryOptions} onChange={setCategoryFilter} />
+      <MultiChoiceFilter label="Цех" value={stationFilter} options={stationOptions} onChange={setStationFilter} />
     </div>
     {list.isPending ? <WorkspacePending /> : list.isError ? <ListLoadError error={list.error}
       pending={list.isFetching} onRetry={() => void list.refetch()} /> : !rows.length ?

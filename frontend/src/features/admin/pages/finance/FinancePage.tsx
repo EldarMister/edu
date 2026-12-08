@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { FilterVisibility } from '../../components/FilterVisibility';
+import { ChoiceFilter } from '../../components/FilterDropdown';
 import { RowIconButton } from '../../components/RowIconButton';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -140,21 +140,12 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
   </div>;
   const categoryChoices = view === 'transactions' && data ? categoryOptions(data.categories) : [];
   const transactionFilterControls = <>
-      <FilterVisibility<Partial<typeof transactionFilterDefaults>> view="finance-transactions" onClear={(patches) => setFilters(Object.assign({}, ...patches))} filters={[
-        { key: 'account', label: 'Счёт', defaultVisible: true, clear: scope ? { financeScope: '' } : undefined,
-          control: <Select ariaLabel="Счёт" value={scope} onChange={setScope}
-            options={[{ value: '', label: 'Счёт' }, ...(data?.accounts ?? []).map(({ id, name }) => ({ value: id, label: name }))]} /> },
-        { key: 'type', label: 'Тип транзакции', clear: kind ? { financeKind: '' } : undefined,
-          control: <Select ariaLabel="Тип транзакции" value={kind} onChange={(value) => setFilters({ financeKind: value })}
-            options={[{ value: '', label: 'Все операции' }, ...Object.entries(entryLabels).map(([value, label]) => ({ value, label })),
-              { value: 'reversal', label: 'Удалённые' }]} /> },
-        ...(categoryChoices.length || categoryId ? [
-          { key: 'category', label: 'Категория транзакции', clear: categoryId ? { financeCategory: '' } : undefined,
-            control: <Select searchable ariaLabel="Категория транзакции" value={categoryId}
-              onChange={(value) => setFilters({ financeCategory: value })}
-              options={[{ value: '', label: 'Категория' }, ...categoryChoices]} /> },
-        ] : []),
-      ]} />
+      <ChoiceFilter label="Счёт" value={scope} onChange={setScope}
+        options={(data?.accounts ?? []).map(({ id, name }) => ({ value: id, label: name }))} />
+      <ChoiceFilter label="Тип транзакции" value={kind} onChange={(value) => setFilters({ financeKind: value })}
+        options={[...Object.entries(entryLabels).map(([value, label]) => ({ value, label })), { value: 'reversal', label: 'Удалённые' }]} />
+      {(categoryChoices.length > 0 || !!categoryId) && <ChoiceFilter label="Категория транзакции" value={categoryId}
+        onChange={(value) => setFilters({ financeCategory: value })} options={categoryChoices} />}
       {(scope || kind || categoryId || search || transactionPeriod.active) && <button type="button" className="finance-tool"
         onClick={() => setFilters({ ...transactionFilterDefaults, financeSearch: '' })}>
         Сбросить всё
