@@ -53,6 +53,11 @@ const percent = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maxim
 const currency = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
+function matchesDish(productKey: string, dishId: string) {
+  // Product keys start with the menu ID, followed by the name snapshot and category.
+  return productKey.startsWith('[' + JSON.stringify(dishId) + ',');
+}
+
 function formatValue(value: Row[string], format?: Column['format']) {
   if (value == null) return '—';
   if (typeof value === 'string') return format === 'date' ? shortDate.format(new Date(value + 'T00:00:00Z')) : value;
@@ -109,11 +114,6 @@ function choices(rows: Row[], key: string, label: string, all: string) {
   for (const row of rows) values.set(String(row[key]), String(row[label]));
   return [{ value: '', label: all }, ...Array.from(values, ([value, label]) => ({ value, label }))
     .sort((a, b) => a.label.localeCompare(b.label, 'ru'))];
-}
-
-function matchesDish(productKey: string, dishId: string) {
-  // Product keys start with the menu ID, followed by the name snapshot and category.
-  return productKey.startsWith('[' + JSON.stringify(dishId) + ',');
 }
 
 export function StatisticsReport({ report, data, before }: { report: StatisticsReportView; data: StatisticsReports; before?: ReactNode }) {
