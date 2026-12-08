@@ -13,6 +13,7 @@ import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { BalanceSupplies } from './BalanceSupplies';
 import './balance-workspace.css';
+import './preparation-poster.css';
 import { balanceMoney, balanceQuantity, balanceValue, stockQuantity } from './balance-format';
 import { CatalogueUsage, PreparationComposition } from './CatalogueDetails';
 import { ChoiceFilter, MultiChoiceFilter, multiFilterValues } from '../../components/FilterDropdown';
@@ -84,6 +85,7 @@ export function IngredientsTab({
   onCreate,
   onHistory,
   onProduce,
+  onCopyPreparation,
   catalogue = false,
   filters,
   warehouseFiltered = false,
@@ -98,6 +100,7 @@ export function IngredientsTab({
   onCreate: () => void;
   onHistory: (id: string) => void;
   onProduce: (item: Ingredient) => void;
+  onCopyPreparation?: (item: Ingredient) => void;
   catalogue?: false | 'ingredients' | 'packaging' | 'preparations';
   filters?: ReactNode;
 }) {
@@ -262,17 +265,28 @@ export function IngredientsTab({
     </div>
   );
   const canEditItem = can(preparedCatalogue ? 'actions.warehouseRecipes' : 'actions.warehouseSettings');
+  const canCreate = (!catalogue || canEditSection('menu')) && canEditSection('warehouse') &&
+    (preparedCatalogue ? can('actions.warehouseRecipes') : can('actions.warehouseReceive'));
   const manageIngredients = ingredientCatalogue && canEditItem && canEditSection('warehouse') && canEditSection('menu');
-  const actions = (item: Ingredient) => (
-    <div className={`poster-row-actions ${catalogue ? 'justify-end' : 'poster-balance-actions'}`}>
-      {preparedCatalogue ? (
-        <button type="button"
-          aria-label={`Состав: ${item.name}`}
+  const actions = (item: Ingredient) => {
+    const canProduce = production && item.isPrepared && item.preparationMode !== 'virtual' && can('actions.warehouseProduce');
+    if (preparedCatalogue) {
+      const menu = [
+        ...(canCreate && onCopyPreparation ? [{ label: 'Копировать', onAction: () => onCopyPreparation(item) }] : []),
+        ...(canProduce ? [{ label: 'Приготовить', onAction: () => onProduce(item) }] : []),
+      ];
+      return <div className="poster-row-actions poster-preparation-row-actions">
+        <button type="button" aria-label={`Состав: ${item.name}`}
           aria-expanded={catalogueDetailsOpen.get(item.id) === 'composition'}
-          onClick={() => toggleCatalogue(item.id, 'composition')}>
-          Состав
-        </button>
-      ) : catalogue && (
+          onClick={() => toggleCatalogue(item.id, 'composition')}>Состав</button>
+        <button type="button" aria-label={`${canEditItem ? 'Редактировать' : 'Открыть'}: ${item.name}`}
+          onClick={() => onOpen(item)}>{canEditItem ? 'Ред.' : 'Открыть'}</button>
+        {menu.length > 0 && <RowActionMenu label={item.name} actions={menu} />}
+      </div>;
+    }
+    return (
+    <div className={`poster-row-actions ${catalogue ? 'justify-end' : 'poster-balance-actions'}`}>
+      {catalogue && (
         <RowIconButton icon="details" label={`Детали: ${item.name}`}
           expanded={catalogueDetailsOpen.get(item.id) === 'usage'} onClick={() => toggleCatalogue(item.id, 'usage')} />
       )}
@@ -288,16 +302,14 @@ export function IngredientsTab({
       )}
       {manageIngredients && <RowActionMenu label={item.name} action="Удалить"
         onAction={() => { remove.reset(); setRemoving(item); }} />}
-      {production &&
-        item.isPrepared &&
-        item.preparationMode !== 'virtual' &&
-        can('actions.warehouseProduce') && (
+      {canProduce && (
           <button type="button" onClick={() => onProduce(item)}>
             Приготовить
           </button>
         )}
     </div>
-  );
+    );
+  };
   const details = (item: Ingredient, id: string) => (
     <div id={id} className="poster-balance-detail" aria-label={`Поставки: ${item.name}`}>
       {suppliesVisible && (
@@ -346,8 +358,6 @@ export function IngredientsTab({
     (!catalogue && kind) ||
     (!preparedCatalogue && filter)
   );
-  const canCreate = (!catalogue || canEditSection('menu')) && canEditSection('warehouse') &&
-    (preparedCatalogue ? can('actions.warehouseRecipes') : can('actions.warehouseReceive'));
   const guideKey = 'edu-preparation-guide:' + (userId ?? '');
   const [hiddenGuide, setHiddenGuide] = useState(() => {
     try { return localStorage.getItem(guideKey) === 'hidden' ? guideKey : ''; } catch { return ''; }
@@ -466,7 +476,7 @@ export function IngredientsTab({
     </div>
   );
   return (
-    <div className={catalogue ? 'poster-directory-surface' : 'poster-balance-surface'}>
+    <div className={preparedCatalogue ? 'poster-directory-surface poster-preparation-catalogue' : catalogue ? 'poster-directory-surface' : 'poster-balance-surface'}>
       <WorkspaceHeaderCount count={catalogue ? (query.data ? catalogueRows.length : undefined) : (balances.isSuccess ? totalRows : undefined)} />
       {catalogue && <WorkspaceHeaderActions>
         <div className="catalogue-header-actions">
@@ -571,7 +581,7 @@ export function IngredientsTab({
       </div>
       <QueryState pending={query.isPending} error={query.error}>
         <div className="hidden overflow-x-auto md:block">
-          <table className={`poster-table w-full ${catalogue ? `poster-catalogue-table ${preparedCatalogue ? 'min-w-[680px]' : ''}` : 'poster-balance-table table-fixed'}`}
+          <table className={`poster-table w-full ${catalogue ? `poster-catalogue-table ${preparedCatalogue ? 'poster-preparation-list min-w-[680px]' : ''}` : 'poster-balance-table table-fixed'}`}
             style={preparedCatalogue ? undefined : { minWidth: ingredientCatalogue
               ? selectedIngredientColumns.reduce((width, key) => width + ingredientColumnSpec(key).width, manageIngredients ? 140 : 100)
               : columns.reduce((width, key) => width + balanceSpec(key).width, 0) }}>
@@ -580,13 +590,19 @@ export function IngredientsTab({
                 {columns.map((key) => <col key={key} style={{ width: balanceSpec(key).width }} />)}
               </colgroup>
             )}
+            {preparedCatalogue && <colgroup>
+              {prepColumns.map((key) => <col key={key} className={`poster-preparation-col-${key}`} />)}
+              <col className="poster-preparation-col-actions" />
+            </colgroup>}
             <thead>
               <tr>
                 <th aria-sort={(catalogue ? catalogueSort : sort) === 'desc' ? 'descending' : 'ascending'}>
                   {catalogue ? (
                     <button type="button" className="flex items-center gap-2"
                       onClick={() => setCatalogueSort(catalogueSort === 'desc' ? 'asc' : 'desc')}>
-                      Название <span aria-hidden>{catalogueSort === 'desc' ? '↓' : '↑'}</span>
+                      Название {preparedCatalogue
+                        ? <span aria-hidden className="poster-preparation-sort" data-descending={catalogueSort === 'desc' || undefined} />
+                        : <span aria-hidden>{catalogueSort === 'desc' ? '↓' : '↑'}</span>}
                     </button>
                   ) : (
                     <button
@@ -628,7 +644,7 @@ export function IngredientsTab({
                   </td>
                   {catalogue ? <>
                     {preparedCatalogue ? <>
-                      {prepColumns.slice(1).map((key) => <td key={key} className="text-right whitespace-nowrap">
+                      {prepColumns.slice(1).map((key) => <td key={key} data-column={key} className="text-right whitespace-nowrap">
                         {key === 'output' ? output(item) : <PreparationCost value={listCost(item)} known={item.knownRecipeTotalCost} />}
                       </td>)}
                     </> : ingredientDataColumns.map((key) => <td key={key} data-column={key}

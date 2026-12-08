@@ -11,14 +11,16 @@ import { IconExport } from '../components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 
 export const menuGoodsColumns = {
-  name: 'Название', category: 'Категория', foodCost: 'Себестоимость', price: 'Цена', markupPercent: 'Наценка', station: 'Цех',
+  name: 'Название', category: 'Категория', foodCostExcludingVat: 'Себестоимость без НДС',
+  foodCost: 'Себестоимость', price: 'Цена', markupPercent: 'Наценка', station: 'Цех',
   unit: 'Ед. измерения', weighted: 'Весовой товар', availability: 'Доступность', tax: 'Налог',
 };
 export type MenuGoodsColumn = Exclude<keyof typeof menuGoodsColumns, 'name'>;
 type Column = keyof typeof menuGoodsColumns;
 const columnOptions = Object.keys(menuGoodsColumns) as Column[];
-const defaultColumns: Column[] = ['name', 'category', 'foodCost', 'price', 'markupPercent'];
-export function isGoodsCostColumn(column: Column) { return column === 'foodCost' || column === 'markupPercent'; }
+export function isGoodsCostColumn(column: Column) {
+  return column === 'foodCost' || column === 'foodCostExcludingVat' || column === 'markupPercent';
+}
 
 export const menuListFilters = {
   search: '', category: '', station: '', availability: '', goodsName: '', goodsUnit: '', goodsWeighted: '', tax: '', nameSort: 'asc', taxSort: '',
@@ -44,8 +46,9 @@ export function filterMenuGoods(items: AdminGood[], filters: Filters) {
   });
 }
 
-export function useMenuGoodsColumns(enabled: boolean, canReadCosts: boolean) {
-  const available = columnOptions.filter((key) => canReadCosts || !isGoodsCostColumn(key));
+export function useMenuGoodsColumns(enabled: boolean, canReadCosts: boolean, vat: boolean) {
+  const available = columnOptions.filter((key) => (vat || key !== 'foodCostExcludingVat') && (canReadCosts || !isGoodsCostColumn(key)));
+  const defaultColumns: Column[] = ['name', 'category', vat ? 'foodCostExcludingVat' : 'foodCost', 'price', 'markupPercent'];
   const defaults = defaultColumns.filter((key) => available.includes(key));
   const userId = useAuth((state) => state.user?.id);
   const key = `edu-pos-menu-goods-columns:${userId ?? ''}`;
@@ -55,7 +58,7 @@ export function useMenuGoodsColumns(enabled: boolean, canReadCosts: boolean) {
     catch { return ''; }
   });
   return {
-    columns: visibleWarehouseColumns(stored, defaults, available),
+    columns: visibleWarehouseColumns(vat ? stored : stored.replace(/\bfoodCostExcludingVat\b/g, 'foodCost'), defaults, available),
     available,
     defaults,
     saveColumns(columns: Column[]) {

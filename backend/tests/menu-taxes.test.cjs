@@ -5,7 +5,7 @@ const { Prisma } = require('@prisma/client');
 const XLSX = require('xlsx');
 const { calculateSaleTaxes, recordOrderTaxes, dishTaxFields } = require('../src/settings/order-taxes.ts');
 const { TaxesService } = require('../src/settings/taxes.service.ts');
-const { writeGoodsWorkbook } = require('../src/admin/goods-xlsx.ts');
+const { goodsExportColumns, includesGoodsCosts, writeGoodsWorkbook } = require('../src/admin/goods-xlsx.ts');
 const { runWithTenant } = require('../src/tenant/tenant-context.ts');
 
 const decimal = (value) => new Prisma.Decimal(value);
@@ -215,4 +215,21 @@ test('goods export matches tax sorting, with no-tax and exempt products before t
     .slice(1).map(([name]) => name);
   assert.deepEqual(order('asc'), ['Вода', 'Груша', 'Абрикос', 'Банан']);
   assert.deepEqual(order('desc'), ['Абрикос', 'Банан', 'Вода', 'Груша']);
+});
+
+test('goods export keeps supported VAT-free procurement cost and accounting cost as separate columns', () => {
+  const columns = goodsExportColumns('name,foodCostExcludingVat,foodCost,markupPercent');
+  const rows = [
+    { name: 'Напиток', foodCostExcludingVat: 40, foodCost: 50 },
+    { name: 'Товар без данных о НДС', foodCostExcludingVat: null, foodCost: 23 },
+  ].map(({ name, foodCost, foodCostExcludingVat }) => ({
+    name, category: { name: 'Главный экран' }, goodsUnits: ['шт'], variants: [],
+    goodsCosts: [{ foodCost, foodCostExcludingVat, markupPercent: 120 }],
+  }));
+  assert.equal(includesGoodsCosts(goodsExportColumns('foodCostExcludingVat')), true);
+  assert.deepEqual(workbookRows(writeGoodsWorkbook(rows, {}, columns, new Map())), [
+    ['Название', 'Себестоимость без НДС', 'Себестоимость', 'Наценка'],
+    ['Напиток', 40, 50, 1.2],
+    ['Товар без данных о НДС', '—', 23, 1.2],
+  ]);
 });

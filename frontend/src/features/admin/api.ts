@@ -75,7 +75,8 @@ export interface AdminDish {
   imageUrl?: string | null;
 }
 export interface AdminGood extends AdminDish {
-  goodsCosts?: { variantName: string | null; foodCost: number | null; costKnown: boolean; markupPercent: number | null }[];
+  goodsCosts?: { variantName: string | null; foodCost: number | null; foodCostExcludingVat?: number | null;
+    costKnown: boolean; markupPercent: number | null }[];
   goodsStation: PrepStation;
   goodsPrice: number;
   goodsUnits: string[];

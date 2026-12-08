@@ -767,6 +767,7 @@ type PurchaseListParams = {
   warehouseId?: string;
   suppliers?: string[];
   categories?: string[];
+  accounts?: string[];
   from?: string;
   to?: string;
   dateSort?: 'asc' | 'desc';
@@ -783,6 +784,7 @@ export function purchaseListQuery(params: PurchaseListParams) {
   if (params.dateSort) q.set('dateSort', params.dateSort);
   params.suppliers?.forEach((name) => q.append('suppliers', name));
   params.categories?.forEach((name) => q.append('categories', name));
+  params.accounts?.forEach((name) => q.append('accounts', name));
   return q;
 }
 

@@ -3,19 +3,26 @@ import { api, apiError } from '@/lib/api';
 import { IconImport } from '../../components/icons';
 import { invoiceFileIds, type InvoicePreview } from './invoice-import-values';
 
-export function PurchaseInvoiceImport({ initialOpen, disabled, appliedFiles, onBusy, onRead }: {
-  initialOpen: boolean;
+export function PurchaseInvoiceImport({ focusOnOpen, disabled, appliedFiles, onBusy, onRead }: {
+  focusOnOpen: boolean;
   disabled: boolean;
   appliedFiles: ReadonlySet<string>;
   onBusy: (busy: boolean) => void;
   onRead: (preview: InvoicePreview, filename: string, fileIds: string[]) => void;
 }) {
-  const [open, setOpen] = useState(initialOpen);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const focused = useRef(false);
   const request = useRef<AbortController>();
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (focusOnOpen && !disabled && !focused.current) {
+      focused.current = true;
+      trigger.current?.focus();
+    }
+  }, [focusOnOpen, disabled]);
 
   async function read(files: File[]) {
     if (!files.length || request.current || disabled) return;
@@ -44,7 +51,6 @@ export function PurchaseInvoiceImport({ initialOpen, disabled, appliedFiles, onB
       const result = await api.post<InvoicePreview>('/admin/warehouse/purchases/import/preview', body, { signal: controller.signal });
       if (!controller.signal.aborted) {
         onRead(result.data, files.map(file => file.name).join(', '), fileIds);
-        setOpen(false);
       }
     } catch (err) {
       if (!controller.signal.aborted) setError(apiError(err));
@@ -54,22 +60,20 @@ export function PurchaseInvoiceImport({ initialOpen, disabled, appliedFiles, onB
       onBusy(false);
     }
   }
-  return <section aria-label="Импорт накладной">
-    <button type="button" className="workspace-tool" data-disclosure aria-expanded={open} disabled={reading}
-      onClick={() => setOpen(!open)}>
+  return <section className="supply-import" aria-label="Импорт накладной"
+    onDragOver={(event) => event.preventDefault()}
+    onDrop={(event) => { event.preventDefault(); void read(Array.from(event.dataTransfer.files)); }}>
+    <input ref={input} type="file" multiple accept=".jpg,.jpeg,.png,.pdf,.xls,.xlsx,.csv" aria-label="Файл накладной" className="sr-only" tabIndex={-1}
+      onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void read(files); }} />
+    <button ref={trigger} type="button" disabled={disabled || reading} className="supply-import-target"
+      onClick={() => input.current?.click()}>
       <IconImport aria-hidden="true" />
-      {initialOpen ? 'Распознать накладную' : 'Импорт поставки'}
+      <span>
+        <strong>Импорт поставки</strong>
+        <span>{reading ? 'Распознаём накладную…' : 'Нажмите для выбора файла или перетащите таблицу CSV, XLS, XLSX, PDF или фото накладной.'}</span>
+      </span>
     </button>
-    {open && <div className="mt-2 rounded-lg border border-dashed border-border p-4"
-      onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void read(Array.from(event.dataTransfer.files)); }}>
-      <p className="text-sm">Перетащите фото, PDF или таблицу накладной. Распознанные позиции появятся в поставке для проверки.</p>
-      <p className="mb-3 mt-1 text-xs text-text-muted">До двух фото JPEG или PNG, либо один PDF, CSV, XLS или XLSX. До 12 МБ на файл.</p>
-      <input ref={input} type="file" multiple accept=".jpg,.jpeg,.png,.pdf,.xls,.xlsx,.csv" aria-label="Файл накладной" className="sr-only" tabIndex={-1}
-        onChange={e => { const files = Array.from(e.currentTarget.files ?? []); e.currentTarget.value = ''; void read(files); }} />
-      <button type="button" disabled={disabled || reading} className="btn-secondary btn-sm" onClick={() => input.current?.click()}>
-        {reading ? 'Распознаём накладную…' : 'Выбрать файл'}</button>
-      {reading && <button type="button" className="ml-3 text-sm text-primary" onClick={() => request.current?.abort()}>Отменить распознавание</button>}
-      {error && <p className="mt-2 text-sm text-danger" role="alert">{error}</p>}
-    </div>}
+    {reading && <button type="button" className="mt-2 text-sm text-primary" onClick={() => request.current?.abort()}>Отменить распознавание</button>}
+    {error && <p className="mt-2 text-sm text-danger" role="alert">{error}</p>}
   </section>;
 }

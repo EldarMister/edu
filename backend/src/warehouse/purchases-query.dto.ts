@@ -34,6 +34,10 @@ export class PurchaseListQuery {
   @IsString({ each: true }) @IsNotEmpty({ each: true }) @MaxLength(120, { each: true })
   categories?: string[];
 
+  @IsOptional() @Transform(repeated) @IsArray() @ArrayMaxSize(100)
+  @IsString({ each: true }) @IsNotEmpty({ each: true }) @MaxLength(160, { each: true })
+  accounts?: string[];
+
   @IsOptional() @IsIn(['asc', 'desc'])
   dateSort?: 'asc' | 'desc';
 }

@@ -68,6 +68,7 @@ export function MenuStockCatalogue({ view }: { view: 'ingredients' | 'packaging'
         })
       }
       onCreate={() => openEditor({ type: view === 'preparations' ? 'preparation' : 'item' })}
+      onCopyPreparation={view === 'preparations' ? (item) => openEditor({ type: 'preparation', id: item.id, action: 'copy' }) : undefined}
       onHistory={(id) => openEditor({ type: 'history', id })}
       onProduce={(item) => openEditor({ type: 'produce', id: item.id })}
     />

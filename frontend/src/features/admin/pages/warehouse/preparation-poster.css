@@ -1,0 +1,179 @@
+.poster-preparation-editor {
+  --prep-panel: light-dark(#f1f1f1, rgb(var(--edu-background)));
+  --prep-border: light-dark(#ddd, rgb(var(--edu-border)));
+  --prep-control: light-dark(#fff, rgb(var(--edu-card)));
+  --prep-link: light-dark(#2588e8, rgb(var(--edu-link)));
+}
+
+.poster-preparation-fields > .document-field + .document-field {
+  margin-top: 14px;
+}
+
+.poster-workspace .poster-preparation-editor .poster-form :is(input.input, textarea.input, .poster-preparation-product) {
+  border: 1px solid var(--prep-border);
+  border-radius: 4px;
+  background: var(--prep-control);
+}
+
+.poster-workspace .poster-preparation-editor .poster-preparation-fields input.input {
+  min-height: 37px;
+}
+
+.poster-workspace .poster-preparation-editor .poster-preparation-fields textarea.input {
+  min-height: 74px;
+}
+
+.poster-workspace .poster-preparation-editor .poster-form :is(input.input, textarea.input):focus-visible {
+  border-color: var(--prep-link);
+}
+
+.poster-workspace .poster-preparation-editor .poster-preparation-panel {
+  background: var(--prep-panel);
+}
+
+.poster-workspace .poster-preparation-panel .preparation-composition > tbody > tr {
+  border-color: var(--prep-border);
+}
+
+.poster-workspace .poster-preparation-panel .preparation-composition > tbody > tr:hover {
+  background: transparent;
+}
+
+.poster-workspace .poster-preparation-panel .preparation-composition > tbody > tr:focus-within {
+  background: color-mix(in srgb, var(--prep-panel), var(--prep-link) 4%);
+}
+
+.poster-preparation-panel .poster-preparation-product {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 37px;
+  padding: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  color: rgb(var(--edu-text));
+}
+
+.poster-preparation-chevron {
+  width: 0;
+  height: 0;
+  flex: none;
+  border-inline: 4px solid transparent;
+  border-top: 5px solid light-dark(#858585, rgb(var(--edu-text-muted)));
+}
+
+.poster-preparation-methods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.poster-preparation-method-button {
+  min-height: 30px;
+  color: var(--prep-link);
+  font-size: 13px;
+}
+
+.poster-preparation-panel .prep-quantity-link {
+  display: inline-grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  padding: 5px;
+  border-color: var(--prep-border);
+  background: light-dark(#e5e5e5, rgb(var(--edu-card)));
+  color: light-dark(#686868, rgb(var(--edu-text-muted)));
+  filter: none;
+}
+
+.poster-preparation-panel .prep-quantity-link svg {
+  width: 18px;
+  height: 18px;
+}
+
+.poster-workspace .poster-preparation-editor .poster-preparation-save {
+  min-height: 37px;
+  padding-inline: 18px;
+  border-radius: 4px;
+  background: light-dark(#078820, #187338);
+  color: white;
+}
+
+.poster-workspace .poster-preparation-editor .poster-preparation-save:hover:enabled {
+  background: light-dark(#06731a, #1c8441);
+}
+
+.poster-preparation-list {
+  table-layout: fixed;
+}
+
+.poster-preparation-col-output { width: 13%; }
+.poster-preparation-col-cost { width: 17.8%; }
+.poster-preparation-col-actions { width: 22%; }
+
+.poster-workspace .poster-preparation-list > :is(thead, tbody) > tr > :is(th, td):first-child {
+  padding-inline-start: clamp(10px, 2vw, 30px);
+  overflow-wrap: anywhere;
+}
+
+.poster-workspace .poster-preparation-list > :is(thead, tbody) > tr > .text-right {
+  padding-inline-end: clamp(10px, 2vw, 30px);
+}
+
+.poster-workspace .poster-preparation-list > tbody > tr:not(.poster-catalogue-detail-row) > td {
+  height: 48px;
+}
+
+.poster-preparation-list td[data-column="cost"] { font-weight: 600; }
+
+.poster-preparation-sort {
+  width: 0;
+  height: 0;
+  border-inline: 4px solid transparent;
+  border-bottom: 4px solid currentColor;
+}
+
+.poster-preparation-sort[data-descending] { transform: rotate(180deg); }
+
+.poster-workspace .poster-preparation-row-actions .row-action-icon {
+  color: rgb(var(--edu-link));
+}
+
+@media (min-width: 861px) {
+  .poster-preparation-product-column { width: 20%; }
+  .poster-preparation-method-column { width: 26%; }
+  .poster-preparation-gross-column { width: 16%; }
+
+  .poster-preparation-net:has(.prep-quantity-link) {
+    gap: clamp(6px, 2.9vw, 50px);
+  }
+
+  .poster-workspace .poster-preparation-editor > .editor-content {
+    flex: none;
+  }
+
+  .poster-workspace .poster-preparation-editor > .editor-footer {
+    position: static;
+  }
+}
+
+@media (min-width: 1120px) {
+  .poster-workspace .poster-preparation-list .poster-preparation-row-actions { gap: 30px; }
+}
+
+@media (max-width: 860px) {
+  .poster-workspace .poster-preparation-panel .preparation-composition td.poster-preparation-no-method {
+    display: none;
+  }
+
+  .poster-preparation-panel .poster-preparation-remove-cell {
+    align-self: end;
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}

@@ -1,4 +1,4 @@
-import { IconPrinter } from '@/features/admin/components/icons';
+import { IconEllipsis, IconPrinter } from '@/features/admin/components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { EditorPage, useEditorDirty } from './EditorPage';
@@ -15,6 +15,7 @@ import { costLabel } from './cost-format';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
 import {
+  PROCESSING_METHODS,
   qty,
   type ProcessingBasis,
   type ProcessingMethod,
@@ -35,11 +36,12 @@ import { inventoryTimeDisplay, inventoryTimeIso } from './inventory-time';
 import { displayedProcessingStages, lossFromAmounts, pieceNetWeight, preparationYieldBase, preparationWeights, recipeWeight,
   PIECE_ROUNDING_HINT, processingRetention, recipeQuantity, stockWriteoffQuantity, supportsProcessing, validRecipeRows } from './recipe-draft-values';
 import { useRecipePreview } from './recipe-preview-api';
-import { RecipeProcessingFields, recipeProcessingLabel } from './RecipeProcessingFields';
-import { QuantityInput, VolumeNetFields } from './RecipeQuantityInput';
+import { RecipeProcessingChoices, RecipeProcessingFields, recipeProcessingLabel } from './RecipeProcessingFields';
+import { QuantityInput, RecipeWeightLinkIcon, VolumeNetFields } from './RecipeQuantityInput';
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { PreparationPrintButton } from './PreparationPrintButton';
 import { PreparationCost } from './PreparationCost';
+import './preparation-poster.css';
 
 type PreparationAction = {
   kind: 'recipe' | 'produce';
@@ -99,7 +101,7 @@ export function PreparationCardPage({
     items: [],
   };
   return (
-    <EditorPage title="Добавление полуфабриката" onClose={onClose}>
+    <EditorPage title="Добавление полуфабриката" className="poster-preparation-editor" onClose={onClose}>
       <RecipeForm recipe={empty} warehouseId={warehouseId} onClose={onClose} />
     </EditorPage>
   );
@@ -123,7 +125,7 @@ function ExistingPreparation({
     ? readyDish ? 'Редактирование готового блюда' : 'Редактирование полуфабриката'
     : readyDish ? 'Готовое блюдо' : 'Полуфабрикат';
   return (
-    <EditorPage title={copy ? 'Копирование полуфабриката' : title} onClose={onClose}>
+    <EditorPage title={copy ? 'Копирование полуфабриката' : title} className="poster-preparation-editor" onClose={onClose}>
       {query.data && !copy && <WorkspaceHeaderActions>
         <PreparationPrintButton recipe={query.data} />
       </WorkspaceHeaderActions>}
@@ -362,7 +364,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
   return (
     <>
       <form id={formId} className="poster-form poster-form--preparation" onSubmit={submit} noValidate>
-        <fieldset disabled={!editable || save.isPending} className="space-y-4">
+        <fieldset disabled={!editable || save.isPending} className="poster-preparation-fields">
           {!recipe.id && production && <DocumentField label="Тип">
             <Select ariaLabel="Тип продукции" value={kind} onChange={(value) => {
               setKind(value as typeof kind);
@@ -389,18 +391,18 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
             />
           </DocumentField>
         </fieldset>
-        <fieldset disabled={!editable || save.isPending} className="poster-recipe-panel mt-6">
+        <fieldset disabled={!editable || save.isPending} className="poster-recipe-panel poster-preparation-panel">
           <h3>Состав</h3>
           <div className="overflow-x-auto">
             <table className="poster-table poster-recipe-table preparation-composition w-full min-w-[840px]">
               <thead>
                 <tr>
-                  <th className="w-[28%]">Продукты</th>
-                  <th className="w-[23%]">Метод приготовления</th>
-                  <th>Брутто</th>
-                  <th>Нетто</th>
-                  {costs && <th className="text-right">Себестоимость</th>}
-                  <th className="w-9" />
+                  <th scope="col" className="poster-preparation-product-column">Продукты</th>
+                  <th scope="col" className="poster-preparation-method-column">Метод приготовления</th>
+                  <th scope="col" className="poster-preparation-gross-column">Брутто</th>
+                  <th scope="col">Нетто</th>
+                  {costs && <th scope="col" className="text-right">Себестоимость</th>}
+                  <th scope="col" className="w-9"><span className="sr-only">Действия</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -418,6 +420,9 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                   const processingConfig = { processingStages: row.processingStages, lossPercent: Number(row.lossPercent),
                     processingMethod: row.processingMethod || null };
                   const stages = displayedProcessingStages(processingConfig);
+                  const ingredientName = ingredient?.name ?? saved?.name ?? 'Недоступный ингредиент';
+                  const methods = PROCESSING_METHODS.filter(({ value }) =>
+                    ingredient?.processingLosses?.[value] != null || stages.some(({ method }) => method === value)).slice(0, 3);
                   const basis = row.processingBasis ?? (saved?.netAmount != null ? 'manual' : 'gross');
                   const retention = processingRetention(stages, Number(row.lossPercent));
                   const fixedBasis = row.followWeightInput ? undefined : basis;
@@ -438,14 +443,23 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                     }}>
                       <td data-label="Продукт">
                         {row.ingredientId && replacingIngredient !== row.key ? (
-                          <button type="button" className="poster-recipe-product text-left"
+                          <button type="button" className="poster-preparation-product text-left"
                             title="Заменить ингредиент" disabled={!editable}
                             onClick={() => setReplacingIngredient(row.key)}>
-                            {ingredient?.name ?? savedItems.get(row.ingredientId)?.name ?? 'Недоступный ингредиент'}
-                            {row.unit && <span className="text-text-muted">, {unitLabel(row.unit)}</span>}
+                            <span>{ingredientName}{row.unit && <span className="text-text-muted">, {unitLabel(row.unit)}</span>}</span>
+                            {editable && <span className="poster-preparation-chevron" aria-hidden="true" />}
                           </button>
-                        ) : <DocumentProductPicker
+                        ) : <div onKeyDown={(event) => {
+                          if (event.key !== 'Escape' || replacingIngredient !== row.key) return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          const cell = event.currentTarget.parentElement;
+                          setReplacingIngredient(null);
+                          window.requestAnimationFrame(() => cell?.querySelector<HTMLButtonElement>('button')?.focus());
+                        }}><DocumentProductPicker
                           label={`Ингредиент ${index + 1}`}
+                          placeholder="Выберите ингредиент"
+                          autoFocus={replacingIngredient === row.key}
                           value={row.ingredientId}
                           options={choices.map((item) => ({ ...item, unit: unitLabel(item.baseUnit ?? item.displayUnit) }))}
                           onCreate={can('actions.warehouseReceive') ? (name) => setQuickIngredient({ key: row.key, name }) : undefined}
@@ -473,11 +487,18 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                               netAmount: row.quantity,
                             });
                           }}
-                        />}
+                        /></div>}
                       </td>
-                      <td data-label="Метод приготовления">
-                        {processing ? <><button type="button" className="text-primary" aria-label={`Метод приготовления ${index + 1}`}
-                          onClick={() => setProcessingRow(row.key)}>{recipeProcessingLabel(processingConfig) || '—'}</button>
+                      <td data-label="Метод приготовления" className={processing ? undefined : 'poster-preparation-no-method'}>
+                        {processing ? <><div className="poster-preparation-methods">
+                          <RecipeProcessingChoices methods={methods} rowName={ingredientName} stages={stages}
+                            defaults={ingredient?.processingLosses} disabled={!editable || save.isPending}
+                            onChange={(nextStages) => updateProcessing(basis, nextStages)} />
+                          {editable ? <button type="button" className="poster-preparation-method-button" aria-label={`Метод приготовления ${index + 1}`}
+                            title="Настроить этапы и потери" onClick={() => setProcessingRow(row.key)}>
+                            {methods.length ? <IconEllipsis aria-hidden="true" className="size-4" /> : recipeProcessingLabel(processingConfig) || 'Выбрать'}
+                          </button> : methods.length === 0 && <span className="text-text-muted">—</span>}
+                        </div>
                         {processingRow === row.key && <Modal open manageFocus title={`Обработка · ${ingredient?.name ?? saved?.name ?? ''}`}
                           onClose={() => setProcessingRow(null)} footer={<button type="button" className="btn-primary btn-md" onClick={() => setProcessingRow(null)}>Готово</button>}>
                           <RecipeProcessingFields label={`Обработка ${index + 1}`} basis={basis} automatic={row.followWeightInput} stages={stages}
@@ -539,10 +560,12 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                           <p className="mt-1 text-xs text-text-muted" title={PIECE_ROUNDING_HINT}>Спишется {recipeQuantity(stockWriteoff, unitLabel(row.unit))} — округление в карточке</p>}
                       </td>
                       <td data-label="Нетто">
-                        <div className="flex items-center gap-1.5">
+                        <div className="poster-preparation-net flex items-center gap-1.5">
                           {processing && <button type="button" aria-label={`Указать нетто вручную ${index + 1}`}
                             aria-pressed={basis === 'manual'} title="Связать брутто и нетто или указать их вручную"
-                            className="prep-quantity-link" onClick={() => updateProcessing(basis === 'manual' ? 'gross' : 'manual')}>📎</button>}
+                            className="prep-quantity-link" onClick={() => updateProcessing(basis === 'manual' ? 'gross' : 'manual')}>
+                            <RecipeWeightLinkIcon />
+                          </button>}
                           {pieces ? <div className="flex w-32 items-center gap-1">
                             <QuantityInput label={`Нетто ${index + 1}, г`} precision={3} value={netGrams} placeholder="—"
                               disabled={!editable} onChange={(value) => update(row.key, { measuredNetWeightGrams: value })} />
@@ -585,7 +608,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                           {virtualPreview.pending && ingredient?.preparationMode === 'virtual' && rowCosts[index] == null ? 'Расчёт…'
                             : <PreparationCost value={rowCosts[index]} known={knownCosts[index]} />}</td>
                       )}
-                      <td>
+                      <td className="poster-preparation-remove-cell">
                         <button
                           type="button"
                           aria-label={`Удалить ингредиент ${index + 1}`}
@@ -613,7 +636,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
                             setRows((current) => [...current, row]);
                           }}
                         >
-                          Добавить ингредиент
+                          + Добавить ингредиент
                         </button>
                       </div>
                     )}
@@ -706,7 +729,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
             <button
               type="submit"
               form={formId}
-              className="btn-primary btn-md"
+              className="btn-primary btn-md poster-preparation-save"
               disabled={save.isPending}
             >
               {save.isPending ? 'Сохранение…' : 'Сохранить'}

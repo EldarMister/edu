@@ -35,10 +35,12 @@ import { changedSourcePrices, changedSourceRules, priceDrafts, ruleDrafts, valid
 import { salePrice } from './menu-sale-price';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { MenuEntryPhoto } from './MenuEntryPhoto';
+import { ProductFormatOption, ProductPriceDetails } from './MenuProductPrice';
 import { MenuCategoryFields, useMenuCategoryDraft } from './MenuCategoryFields';
 import { menuCategoryOptions } from '@/lib/menu-category-scope';
 import { scrollToStart } from '@/lib/scroll';
 import './recipe-poster-form.css';
+import './menu-goods-poster.css';
 
 type MenuEntry = {
   dish: Omit<AdminDish, 'variants'> & {
@@ -466,34 +468,19 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     setError(printed ? '' : 'Разрешите открытие окна печати в браузере.');
   }
 
-  const variantCards = <div className="space-y-3">
-    {activeVariants.map((variant, index) => <VariantCard key={variant.key} value={variant} index={index}
-      count={activeVariants.length} disabled={!canEdit || busy} unitLocked={isGoods && !!variant.id}
-      onChange={(value) => changeVariant(variant.key, value)}
-      onMove={(direction) => moveVariant(index, index + direction)}
-      onDragStart={canEdit && !busy ? () => { draggedVariant.current = index; } : undefined}
-      onDragEnd={() => { draggedVariant.current = null; }}
-      onDrop={() => {
-        if (draggedVariant.current !== null) moveVariant(draggedVariant.current, index);
-        draggedVariant.current = null;
-      }}
-      onRemove={() => setVariants((current) => current.filter((item) => item.key !== variant.key))} />)}
-    <button type="button" className="btn-ghost btn-md px-2 text-primary" onClick={addVariant}>+ Добавить вариант</button>
-  </div>;
-
   const priceLabel = priceBasis && form.isWeighted ? 'Цена за ' + priceBasis : 'Цена';
-  const priceInput = <PriceInput label={priceLabel} value={form.price} disabled={!canEdit || busy} segmented={!isGoods}
+  const priceInput = <PriceInput label={priceLabel} value={form.price} disabled={!canEdit || busy} segmented
     onChange={(price) => patch({ price })} />;
   const costSummary = goodsBindingPending
     ? <p className="text-sm text-text-secondary">Складская привязка появится после сохранения.</p>
     : <RecipeCostSummary preview={preview} showCosts={canWarehouse && canCosts} showPriceMetrics={previewPrice != null && (!activeVariants.length || !!costVariant)}
       showError={isGoods || hasStockBinding || stockVariantView || !!dish?.isSet || !canRecipe} />;
-  const priceMetrics = !canChooseRecipeScope && ((!isGoods && activeVariants.length > 0) || canWarehouse && (canCosts || preview.data?.stockItem))
+  const priceMetrics = !isGoods && !canChooseRecipeScope && (activeVariants.length > 0 || canWarehouse && (canCosts || preview.data?.stockItem))
     && <div className="min-w-0 space-y-3">
     {activeVariants.length > 0 && <div className="max-w-sm">
       <Select ariaLabel={canCosts ? 'Вариант для расчёта себестоимости' : 'Вариант техкарты'}
         className="h-10 w-full" value={costVariant?.key ?? ''} onChange={setCostVariantKey}
-        options={[...(!isGoods ? [{ value: '', label: 'Вся техкарта' }] : []),
+        options={[{ value: '', label: 'Вся техкарта' },
           ...variantScopes.map(({ variant, name }) => ({ value: variant.key, label: name }))]} />
     </div>}
     {costSummary}
@@ -545,8 +532,31 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const categoryTaxId = categories.find((category) => category.id === form.categoryId)?.taxId;
   const currentTaxId = effectiveMenuTaxId({ ...dishTaxInput(tax), category: { taxId: categoryTaxId } });
   const vatRate = vatEnabled ? menuTaxes.data?.find((tax) => tax.id === currentTaxId && tax.type === 'vat')?.rate : undefined;
+  const productVariants = isGoods && withVariants && <div className="space-y-3">
+    {canWarehouse && canCosts && variantScopes.length > 1 && <Field label="Расчёт для модификации">
+      <Select ariaLabel="Модификация для расчёта себестоимости" className="h-11 w-full"
+        value={costVariant?.key ?? ''} onChange={setCostVariantKey}
+        options={variantScopes.map(({ variant, name }) => ({ value: variant.key, label: name }))} />
+    </Field>}
+    {activeVariants.map((variant, index) => <VariantCard key={variant.key} value={variant} index={index}
+      count={activeVariants.length} disabled={!canEdit || busy} unitLocked={!!variant.id}
+      priceDetails={canWarehouse && costVariant?.key === variant.key ? (total) => <ProductPriceDetails
+        preview={preview} showCosts={canCosts} bindingPending={goodsBindingPending} vatEnabled={vatEnabled}
+        editable={canEdit && !busy} total={total} displayLabel="Итого"
+        onPriceChange={(price) => changeVariant(variant.key, { price })} /> : undefined}
+      onChange={(value) => changeVariant(variant.key, value)}
+      onMove={(direction) => moveVariant(index, index + direction)}
+      onDragStart={canEdit && !busy ? () => { draggedVariant.current = index; } : undefined}
+      onDragEnd={() => { draggedVariant.current = null; }}
+      onDrop={() => {
+        if (draggedVariant.current !== null) moveVariant(draggedVariant.current, index);
+        draggedVariant.current = null;
+      }}
+      onRemove={() => setVariants((current) => current.filter((item) => item.key !== variant.key))} />)}
+    <button type="button" className="recipe-link min-h-8" onClick={addVariant}>+ Добавить модификацию</button>
+  </div>;
   const taxField = <FormRow label="Налог">
-    <MenuTaxSelect value={tax} onChange={setTax} inherit disabled={!canEdit || busy}
+    <MenuTaxSelect value={tax} onChange={setTax} inherit parentCategory={isGoods} disabled={!canEdit || busy}
       categoryTaxId={categoryTaxId} />
   </FormRow>;
   const showTaxWithMainFields = isGoods || !!source?.taxId || source?.taxExempt === true || !!menuTaxes.data?.length;
@@ -560,7 +570,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     Рассчитать партию
   </button>;
   const sourceFields = <MenuOrderSourceFields rules={sourceRules} basePrice={form.price} priceBasis={form.isWeighted ? priceBasis : undefined}
-    disabled={!canEdit || busy} variants={activeVariants} className={isGoods ? undefined : 'poster-techcard-source-fields'}
+    disabled={!canEdit || busy} variants={activeVariants} className="poster-techcard-source-fields"
     changeRule={(sourceId, update) => setForm((current) => ({ ...current, sourceRules: {
       ...current.sourceRules, [sourceId]: { ...(current.sourceRules[sourceId] ?? { visible: true, price: null }), ...update },
     } }))}
@@ -573,7 +583,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   }
 
   return (
-    <EditorPage title={title} className={isGoods ? undefined : 'poster-techcard'}
+    <EditorPage title={title} className={isGoods ? 'poster-techcard poster-goods-editor' : 'poster-techcard'}
       onClose={() => !busy && !categorySaving && onClose()} footer={
       <div className="poster-techcard-footer flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="poster-techcard-footer-actions flex flex-wrap gap-2">
@@ -595,7 +605,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           <IconPrinter aria-hidden="true" /> Распечатать
         </button>
       </WorkspaceHeaderActions>}
-      <form id={formId} className={'min-w-0 pt-1 sm:pt-2' + (isGoods ? ' max-w-6xl space-y-6 sm:space-y-8' : ' recipe-editor space-y-5 sm:space-y-6')} noValidate
+      <form id={formId} className="recipe-editor min-w-0 space-y-5 pt-1 sm:space-y-6 sm:pt-2" noValidate
         onSubmit={(event) => {
           if (event.target !== event.currentTarget) return;
           event.preventDefault();
@@ -607,7 +617,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           <FormRow label="Название" htmlFor={formId + '-name'}>
             <input id={formId + '-name'} ref={nameRef} className="input" value={form.name} maxLength={120}
               onChange={(event) => patch({ name: event.target.value })}
-              placeholder={isGoods ? 'Например, лимонад 0,5 л' : 'Например, капучино'} required />
+              placeholder={isGoods ? undefined : 'Например, капучино'} required />
           </FormRow>
           <FormRow label="Категория">
             <div ref={categoryPickerRef}>
@@ -629,25 +639,24 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
             <Select ariaLabel="Цех приготовления" className="h-11 w-full" value={form.prepStation} disabled={!canEdit || busy}
               onChange={(value) => patch({ prepStation: value })}
               options={[{ value: '', label: 'По категории' }, ...routingOptions(stations, form.prepStation)]} />
-            <p className="menu-entry-hint mt-1.5 text-[13px] leading-snug text-text-muted">
+            {!isGoods && <p className="menu-entry-hint mt-1.5 text-[13px] leading-snug text-text-muted">
               Цех определяет, в какой очереди кухни появится заказ и с какого склада будут списаны ингредиенты.
-            </p>
+            </p>}
           </FormRow>
           {showTaxWithMainFields && taxField}
           <FormRow label="Обложка" className="poster-techcard-photo">
             <MenuEntryPhoto name={form.name} imageUrl={form.imageUrl} loading={photoBusy} onBusy={setPhotoBusy}
-              cover={!isGoods} disabled={!canEdit || busy} onImage={(imageUrl) => patch({ imageUrl })} />
+              cover disabled={!canEdit || busy} onImage={(imageUrl) => patch({ imageUrl })} />
           </FormRow>
           <FormRow label="Опции">
             <div className="poster-techcard-options grid justify-items-start gap-2 text-sm sm:pt-2.5">
-              {isGoods && availabilityOption}
               <label className="flex items-center gap-2 has-[:disabled]:text-text-muted">
                 <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.isWeighted}
                   onChange={(event) => patch({ isWeighted: event.target.checked })}
                   disabled={activeVariants.length > 0 || (isGoods && withVariants) || weightedLocked} />
-                {isGoods ? 'Весовой товар' : 'Весовая тех. карта'}
+                {isGoods ? `Весовой товар${priceBasis ? `: цена за ${priceBasis}` : ''}` : 'Весовая тех. карта'}
               </label>
-              {!isGoods && availabilityOption}
+              {availabilityOption}
             </div>
             {form.isWeighted && <div className="mt-3 grid gap-3 border-l-2 border-border pl-3 min-[430px]:grid-cols-2">
               <Field label="Мера весовой позиции">
@@ -667,35 +676,34 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
 
         <fieldset disabled={busy || (isGoods && !canEdit)} aria-label={isGoods ? 'Цена и варианты' : 'Цена и себестоимость'}
           className="poster-techcard-price min-w-0 max-w-3xl">
-          {isGoods ? <FormRow label="Цена товара">
-            <div role="group" aria-label="Формат товара" className="divide-y divide-border rounded-xl border border-border">
-              <div className={!withVariants ? 'bg-background/50' : undefined}>
-                <ModeOption name={formId + '-mode'} checked={!withVariants} label="Без вариантов"
-                  description="Одна цена и общий остаток" onSelect={() => {
+          {isGoods ? <FormRow label="Цена">
+            <div role="group" aria-label="Формат товара" className="poster-goods-pricing">
+              <div className="poster-goods-mode">
+                <ProductFormatOption name={formId + '-mode'} checked={!withVariants} label="Без модификаций"
+                  description="один вид товара" onSelect={() => {
                     if (!dish?.stockIngredientId && dish?.variants?.length === 1 && dish.variants[0].stockIngredientId) {
                       patch({ unit: normalizeUnitLabel(dish.variants[0].unit) });
                     }
                     setWithVariants(false);
                   }} />
-                {!withVariants && <div className="space-y-3 px-4 pb-4">
-                  <div className="grid gap-3 min-[430px]:grid-cols-2">
-                    <Field label={priceLabel}>{priceInput}</Field>
-                    {!form.isWeighted && <Field label="Единица учёта">
+                {!withVariants && <div className="poster-goods-mode-body">
+                  {!form.isWeighted && <div className="poster-goods-unit"><Field label="Единица учёта">
                       <Select ariaLabel="Единица учёта" className="h-11 w-full" value={form.unit}
                         disabled={!canEdit || busy || !!dish?.stockIngredientId}
                         onChange={(unit) => patch({ unit })} options={unitLabelOptions(form.unit)} />
-                    </Field>}
-                  </div>
-                  {priceMetrics}
+                  </Field></div>}
+                  <ProductPriceDetails preview={preview} showCosts={canWarehouse && canCosts} bindingPending={goodsBindingPending}
+                    vatEnabled={vatEnabled} editable={canEdit && !busy} total={priceInput}
+                    onPriceChange={(price) => patch({ price })} displayLabel={form.isWeighted ? priceLabel : 'Итого'} />
                 </div>}
               </div>
-              <div className={withVariants ? 'bg-background/50' : undefined}>
-                <ModeOption name={formId + '-mode'} checked={withVariants} label="С вариантами"
-                  description="Отдельные цены и остатки" disabled={form.isWeighted} onSelect={() => {
+              <div className="poster-goods-mode">
+                <ProductFormatOption name={formId + '-mode'} checked={withVariants} label="С модификациями"
+                  description="несколько видов товара" disabled={form.isWeighted} onSelect={() => {
                     setWithVariants(true);
                     if (!variants.length) addVariant();
                   }} />
-                {withVariants && <div className="space-y-4 px-4 pb-4">{variantCards}{priceMetrics}</div>}
+                {withVariants && <div className="poster-goods-mode-body">{productVariants}</div>}
               </div>
             </div>
           </FormRow> : <FormRow label={priceLabel}>
@@ -1115,39 +1123,40 @@ function PriceInput({ label, value, onChange, disabled, segmented = false }: {
   </div>;
 }
 
-function VariantCard({ value, index, count, disabled, unitLocked, onChange, onMove, onRemove, onDragStart, onDragEnd, onDrop }: {
+function VariantCard({ value, index, count, disabled, unitLocked, priceDetails, onChange, onMove, onRemove, onDragStart, onDragEnd, onDrop }: {
   value: VariantDraft; index: number; count: number; disabled: boolean; unitLocked: boolean;
+  priceDetails?: (total: ReactNode) => ReactNode;
   onChange: (value: Partial<VariantDraft>) => void;
   onMove: (direction: -1 | 1) => void; onRemove: () => void;
   onDragStart?: () => void; onDragEnd: () => void; onDrop: () => void;
 }) {
   const caption = value.name || 'Вариант ' + (index + 1);
-  return <div className="min-w-0 rounded-lg border border-border bg-background/50 p-3 sm:p-4"
+  const total = <PriceInput label={'Цена ' + caption} value={value.price} disabled={disabled} segmented
+    onChange={(price) => onChange({ price })} />;
+  return <div className="poster-goods-variant min-w-0"
     draggable={!!onDragStart} onDragStart={onDragStart} onDragEnd={onDragEnd}
     onDragOver={(event) => { if (onDragStart) event.preventDefault(); }}
     onDrop={(event) => { if (onDragStart) { event.preventDefault(); onDrop(); } }}>
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-sm font-semibold">{caption}</h3>
-      <div className="flex items-center gap-1">
+    <div className="flex flex-wrap items-center justify-between gap-x-3">
+      <label className="text-sm text-text-secondary" htmlFor={`product-variant-${value.key}`}>Название</label>
+      <div className="poster-goods-variant-actions flex items-center gap-1">
         <button type="button" aria-label={'Поднять ' + caption} className="btn-ghost h-8 px-2"
-          disabled={index === 0} onClick={() => onMove(-1)}>↑</button>
+          disabled={disabled || index === 0} onClick={() => onMove(-1)}>↑</button>
         <button type="button" aria-label={'Опустить ' + caption} className="btn-ghost h-8 px-2"
-          disabled={index === count - 1} onClick={() => onMove(1)}>↓</button>
-        <button type="button" aria-label={'Удалить ' + caption} className="btn-ghost h-8 px-2 text-danger" onClick={onRemove}>Удалить</button>
+          disabled={disabled || index === count - 1} onClick={() => onMove(1)}>↓</button>
+        <button type="button" aria-label={'Удалить модификацию «' + caption + '»'} className="min-h-8 px-2 text-xs text-danger"
+          disabled={disabled} onClick={onRemove}>Удалить модификацию</button>
       </div>
     </div>
-    <div className="grid gap-3 min-[430px]:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr]">
-      <Field label="Название варианта">
-        <input aria-label="Название варианта" className="input" placeholder="Например, 250 мл" value={value.name}
-          maxLength={80} onChange={(event) => onChange({ name: event.target.value })} />
-      </Field>
-      <Field label="Цена продажи">
-        <PriceInput label={'Цена ' + caption} value={value.price} onChange={(price) => onChange({ price })} />
-      </Field>
+    <input id={`product-variant-${value.key}`} aria-label="Название варианта" className="input" value={value.name}
+      disabled={disabled} maxLength={80} onChange={(event) => onChange({ name: event.target.value })} />
+    <div className="poster-goods-variant-fields">
+      {!priceDetails && <Field label="Итого">{total}</Field>}
       <Field label="Единица учёта">
         <Select ariaLabel={'Единица учёта ' + caption} className="h-11 w-full" value={value.unit}
           disabled={disabled || unitLocked} onChange={(unit) => onChange({ unit })} options={unitLabelOptions(value.unit)} />
       </Field>
     </div>
+    {priceDetails && <div className="mt-3 grid gap-2">{priceDetails(total)}</div>}
   </div>;
 }

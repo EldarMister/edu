@@ -10,6 +10,7 @@ const repeated = ({ value }: { value: unknown }) => typeof value === 'string' ? 
 const columns = {
   name: 'Название',
   category: 'Категория',
+  foodCostExcludingVat: 'Себестоимость без НДС',
   foodCost: 'Себестоимость',
   price: 'Цена',
   markupPercent: 'Наценка',
@@ -22,15 +23,15 @@ const columns = {
 type Column = keyof typeof columns;
 
 export function includesGoodsCosts(selected: Column[]) {
-  return selected.includes('foodCost') || selected.includes('markupPercent');
+  return selected.includes('foodCost') || selected.includes('foodCostExcludingVat') || selected.includes('markupPercent');
 }
 
-function workbookMetric(item: GoodsRow, key: 'foodCost' | 'markupPercent') {
+function workbookMetric(item: GoodsRow, key: 'foodCost' | 'foodCostExcludingVat' | 'markupPercent') {
   const rows = item.goodsCosts ?? [];
   if (!rows.length) return '—';
   const value = rows[0][key];
   if (rows.every((row) => row[key] === value)) return value == null ? '—' : key === 'markupPercent' ? value / 100 : value;
-  const unit = key === 'foodCost' ? ' с' : '%';
+  const unit = key === 'markupPercent' ? '%' : ' с';
   return rows.map((row) => `${row.variantName} — ${row[key] == null ? '—' : row[key].toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + unit}`).join('\n');
 }
 
@@ -84,7 +85,8 @@ export function writeGoodsWorkbook(goods: GoodsRow[], query: GoodsExportQuery, s
   for (const [index, item] of rows.entries()) {
     const values = {
       name: item.name, category: item.category.name, price: item.goodsPrice,
-      foodCost: workbookMetric(item, 'foodCost'), markupPercent: workbookMetric(item, 'markupPercent'),
+      foodCost: workbookMetric(item, 'foodCost'), foodCostExcludingVat: workbookMetric(item, 'foodCostExcludingVat'),
+      markupPercent: workbookMetric(item, 'markupPercent'),
       station: item.goodsStation === 'none' ? 'Без цеха' : stations.get(item.goodsStation) ?? item.goodsStation,
       unit: item.goodsUnits.join(', '), weighted: item.isWeighted ? 'Да' : 'Нет',
       availability: item.isAvailable && item.isActive ? 'Доступен в меню' : 'Скрыт',
@@ -92,7 +94,7 @@ export function writeGoodsWorkbook(goods: GoodsRow[], query: GoodsExportQuery, s
     };
     const r = index + 1;
     XLSX.utils.sheet_add_aoa(sheet, [selected.map((key) => values[key])], { origin: { r, c: 0 } });
-    for (const key of ['foodCost', 'markupPercent'] as const) {
+    for (const key of ['foodCost', 'foodCostExcludingVat', 'markupPercent'] as const) {
       const c = selected.indexOf(key);
       if (c < 0 || typeof values[key] !== 'number') continue;
       sheet[XLSX.utils.encode_cell({ r, c })].z = key === 'markupPercent' ? '0.00%' : '#,##0.00 "с"';
