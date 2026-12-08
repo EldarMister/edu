@@ -5,6 +5,7 @@ import {
   sortWaiterRequests, waiterReprintableOrderIds, waiterRequestFromCancellation, waiterRequestFromPrint, waiterRequestFromRefund,
   WAITER_REQUESTS_DAYS, isWaiterRefundDay,
 } from './waiter-requests';
+import { closeItemRequests } from './item-requests';
 import { recordOrderReceipts } from '../finance/order-receipts';
 import { receiptTaxes, recordOrderTaxes } from '../settings/order-taxes';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
@@ -1028,6 +1029,8 @@ export class OrdersService {
   private async cancelLine(tx: Prisma.TransactionClient, orderId: string, item: { id: string; dishId: string | null; dishVariantId: string | null; quantity: number; status: OrderItemStatus; prepStation: PrepStation }, actor: AuditActor, reason: string, createdAt: Date) {
     await this.ingredientStock.restoreDishSale(tx, orderId, [item], reason);
     await tx.orderItem.update({ where: { id: item.id }, data: { status: OrderItemStatus.cancelled, rejectReason: reason } });
+    // Блюдо отменено — заявки по нему (отмена, смена статуса) больше не нужны.
+    await closeItemRequests(tx, { orderId, itemId: item.id });
     await tx.orderItemSetComponent.updateMany({ where: { orderItemId: item.id, status: { notIn: [OrderItemStatus.cancelled, OrderItemStatus.rejected] } }, data: { status: OrderItemStatus.cancelled } });
     await tx.kitchenEvent.create({ data: { orderId, orderItemId: item.id, prepStation: item.prepStation, type: KitchenEventType.cancel, createdById: actor.id, reason, createdAt,
       comment: JSON.stringify({ previousStatus: item.status, quantity: item.quantity, actorName: actor.name ?? null }) } });
@@ -2705,8 +2708,15 @@ export class OrdersService {
     return tx.orderItemCancellationRequest.update({ where: { id }, data: { status, decidedById: actor.id, decidedAt: new Date() } });
   }
 
+  /** Заявки закрыты без решения администратора: обновить очередь и «Заявки» официанта без уведомления. */
+  private emitItemRequestsClosed(order: { cafeId: string | null; id: string; orderNumber: string; waiterId: string | null }) {
+    const event = { cafeId: order.cafeId, orderId: order.id, orderNumber: order.orderNumber, status: 'closed' };
+    this.events.emitToAdmin(SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, event);
+    if (order.waiterId) this.events.emitToWaiter(order.waiterId, SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, event);
+  }
+
   private emitItemCancellationRequest(request: OrderItemCancellationRequest, orderNumber: string) {
-    const event = { cafeId: request.cafeId, orderId: request.orderId, orderNumber, status: request.status };
+    const event = { cafeId: request.cafeId, orderId: request.orderId, orderNumber, status: request.status, kind: request.kind };
     this.events.emitToAdmin(SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, event);
     this.events.emitToWaiter(request.requestedById, SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, event);
   }
@@ -3006,7 +3016,7 @@ export class OrdersService {
     }
     this.ensureAllActiveItemsServed(order);
 
-    const { updated, applied } = await this.prisma.$transaction(async (tx) => {
+    const { updated, applied, closedRequests } = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const latest = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
       if (Number(latest.finalAmount) !== final) throw new ConflictException('Сумма заказа изменилась. Обновите заказ перед оплатой');
@@ -3015,7 +3025,7 @@ export class OrdersService {
           throw new ForbiddenException('Это не ваш заказ');
         }
         this.assertMatchingPayment(latest, method, source, paymentParts);
-        return { updated: latest, applied: false };
+        return { updated: latest, applied: false, closedRequests: 0 };
       }
       this.assertOrderEditable(latest, actor);
       this.ensureAllActiveItemsServed(latest);
@@ -3053,10 +3063,13 @@ export class OrdersService {
         },
         include: orderInclude,
       });
-      return { updated, applied: true };
+      // После оплаты блюдо уже не отменить — только вернуть: заявки на отмену закрываются.
+      const closedRequests = await closeItemRequests(tx, { orderId, kind: 'cancel' });
+      return { updated, applied: true, closedRequests };
     });
 
     if (!applied) return updated;
+    if (closedRequests) this.emitItemRequestsClosed(updated);
     this.emitStatusChanged(updated);
     this.emitTableStatus(updated.table.id, updated.table.number, updated.table.status, updated.table.hallId);
 

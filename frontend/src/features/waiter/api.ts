@@ -40,7 +40,7 @@ export interface WaiterCabinetData {
 export { bishkekDay } from '@/features/refunds/refundDay';
 
 export type WaiterRequestKind = 'receipt' | 'preliminary' | 'refund' | 'cancellation' | 'status';
-export type WaiterRequestStatus = 'pending' | 'approved' | 'rejected' | 'printed';
+export type WaiterRequestStatus = 'pending' | 'approved' | 'rejected' | 'printed' | 'closed';
 export interface WaiterRequest {
   id: string;
   kind: WaiterRequestKind;

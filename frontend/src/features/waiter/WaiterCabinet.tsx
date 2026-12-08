@@ -228,6 +228,8 @@ const REQUEST_STATUS: Record<WaiterRequest['status'], { label: string; cls: stri
   approved: { label: 'Одобрена', cls: 'bg-success/10 text-success' },
   printed: { label: 'Напечатан', cls: 'bg-success/10 text-success' },
   rejected: { label: 'Отклонена', cls: 'bg-danger/10 text-danger' },
+  // Выполнять больше нечего: заказ оплачен (отмена → только возврат), блюдо отменено или возвращено.
+  closed: { label: 'Закрыта', cls: 'bg-background text-text-muted' },
 };
 
 function RequestList({ requests, loading, error, onOpen }: {

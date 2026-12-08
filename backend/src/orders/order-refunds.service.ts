@@ -9,6 +9,7 @@ import { recordRefundReceipts } from '../finance/refund-order-receipts';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
+import { closeItemRequests } from './item-requests';
 import { IngredientStockService } from '../warehouse/ingredient-stock.service';
 import type { CreateOrderRefundDto, OrderRefundApprovalDto, OrderRefundSelectionDto } from './dto/order-refund.dto';
 import { lockOrder } from './order-lock';
@@ -192,6 +193,13 @@ export class OrderRefundsService {
       where: { id: order.id },
       data: { refundedAmount: { increment: plan.amount }, paymentStatus: plan.fullyRefunded ? PaymentStatus.refunded : PaymentStatus.paid },
     });
+    // Возвращённое блюдо: ожидающие заявки по нему (смена статуса и т. п.) закрываются.
+    const returned = plan.items.filter(({ itemId, quantity }) => {
+      const item = order.items.find(({ id }) => id === itemId)!;
+      return plan.fullyRefunded || (item.refundedQuantity ?? 0) + quantity >= item.quantity;
+    }).map(({ itemId }) => itemId);
+    if (plan.fullyRefunded) await closeItemRequests(tx, { orderId: order.id });
+    else if (returned.length) await closeItemRequests(tx, { orderId: order.id, itemIds: returned });
     return tx.orderRefund.update({
       where: { id: refund.id },
       data: {
@@ -207,6 +215,12 @@ export class OrderRefundsService {
       cafeId: refund.cafeId, orderId: refund.orderId, orderNumber: refund.order.orderNumber, status: refund.status, refundId: refund.id,
     };
     this.events.emitToAdmin(SERVER_EVENTS.ORDER_REFUND_UPDATED, event);
+    if (refund.status === 'approved') {
+      // Возврат мог закрыть заявки по блюдам: очередь и «Заявки» обновляются без уведомления.
+      const closed = { cafeId: refund.cafeId, orderId: refund.orderId, orderNumber: refund.order.orderNumber, status: 'closed' };
+      this.events.emitToAdmin(SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, closed);
+      if (waiterId) this.events.emitToWaiter(waiterId, SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, closed);
+    }
     for (const userId of new Set([waiterId, refund.requestedById])) {
       this.events.emitToWaiter(userId, SERVER_EVENTS.ORDER_REFUND_UPDATED, event);
     }

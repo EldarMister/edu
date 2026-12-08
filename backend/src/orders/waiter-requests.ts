@@ -39,7 +39,7 @@ export function assertWaiterRefundDay(order: { closedAt: Date | null; createdAt:
 }
 
 export type WaiterRequestKind = 'receipt' | 'preliminary' | 'refund' | 'cancellation' | 'status';
-export type WaiterRequestStatus = 'pending' | 'approved' | 'rejected' | 'printed';
+export type WaiterRequestStatus = 'pending' | 'approved' | 'rejected' | 'printed' | 'closed';
 
 export interface WaiterRequest {
   id: string;

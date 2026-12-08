@@ -1190,6 +1190,7 @@ enum OrderItemCancellationStatus {
   pending
   approved
   rejected
+  closed // выполнять больше нечего: заказ оплачен, блюдо отменено или возвращено
 }
 
 model OrderItemCancellationRequest {
