@@ -1,0 +1,68 @@
+.poster-goods-list .menu-entry-thumb {
+  width: 48px;
+  height: 36px;
+}
+.poster-goods-list .menu-entry-thumb:has(img) { background: transparent; }
+.poster-goods-list .menu-entry-thumb img { object-fit: contain; }
+.poster-goods-list[data-default-goods-layout] { table-layout: fixed; }
+.poster-goods-list .poster-goods-name { width: 27%; }
+.poster-goods-list .poster-goods-foodCost,
+.poster-goods-list .poster-goods-foodCostExcludingVat { width: 18%; }
+.poster-goods-list .poster-goods-price { width: 10%; }
+.poster-goods-list .poster-goods-markupPercent { width: 11%; }
+.poster-goods-list .poster-goods-actions { width: 105px; }
+.poster-workspace .poster-goods-list tbody td { padding-block: 9px; }
+
+.poster-techcard.poster-goods-editor .poster-techcard-price { max-width: 850px; }
+.poster-goods-pricing {
+  display: grid;
+  gap: 8px;
+}
+.poster-goods-mode {
+  border-radius: 4px;
+  background: var(--pt-panel);
+}
+.poster-goods-mode-option {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+.poster-goods-mode-option > input { width: 14px; height: 14px; flex: none; accent-color: var(--pt-link); }
+.poster-goods-mode-option:has(:disabled) { opacity: .58; }
+.poster-goods-mode-option:has(:enabled) { cursor: pointer; }
+.poster-goods-mode-option .text-text-muted { font-size: 12px; }
+.poster-goods-mode-body { display: grid; gap: 12px; padding: 4px 12px 14px; }
+.poster-goods-unit { max-width: 168px; }
+.poster-goods-price-line { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+.poster-goods-price-readout, .poster-goods-price-total { display: grid; gap: 3px; }
+.poster-goods-price-label { font-size: 12px; color: var(--pt-muted); }
+.poster-goods-price-readout > output {
+  display: flex;
+  min-width: 86px;
+  min-height: 38px;
+  align-items: center;
+  padding: 5px 8px;
+  border: 1px solid var(--pt-control-border);
+  border-radius: 4px;
+  background: var(--pt-suffix);
+  color: var(--pt-text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.poster-goods-price-total { width: min(114px, 100%); }
+.poster-goods-markup { width: min(107px, 100%); }
+.poster-goods-formula-sign { align-self: end; color: var(--pt-muted); font-size: 20px; line-height: 38px; }
+.poster-goods-variant { padding-block: 4px 12px; border-bottom: 1px solid var(--pt-border); }
+.poster-goods-variant-fields { display: grid; gap: 12px; grid-template-columns: minmax(0, 114px) minmax(0, 168px); margin-top: 8px; }
+.poster-goods-variant-actions button:not(:disabled):hover { text-decoration: underline; }
+
+@media (max-width: 639px) {
+  .poster-goods-list .menu-entry-thumb { width: 42px; height: 32px; }
+  .poster-goods-list .poster-goods-actions { width: 83px; }
+  .poster-goods-mode-body { padding: 4px 10px 12px; }
+  .poster-goods-price-line { gap: 8px 10px; }
+  .poster-goods-formula-sign { display: none; }
+}

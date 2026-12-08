@@ -174,7 +174,8 @@ export class RecipesService {
       this.prisma.dish.findMany({ where: { cafeId: getCafeId() ?? null, catalogKind: 'goods', archivedAt: null }, include: recipeDishInclude }),
       RecipeCalculator.create(this.prisma),
     ]);
-    const costs = new Map<string, { variantName: string | null; foodCost: number | null; costKnown: boolean; markupPercent: number | null }[]>();
+    const costs = new Map<string, { variantName: string | null; foodCost: number | null; foodCostExcludingVat: number | null;
+      costKnown: boolean; markupPercent: number | null }[]>();
     for (const dish of dishes) {
       // The goods register displays the selling price after the configured variant discount.
       const variants = dish.variants.map((variant) => ({ ...variant,
@@ -185,7 +186,8 @@ export class RecipesService {
         const { response, emptyStock } = await this.calculateSaved(pricedDish, calculator, variant?.id);
         // An unpriced stock-bound product starts at zero in the register; its markup stays unknown.
         const foodCost = response.foodCost ?? (emptyStock && response.partialFoodCost === 0 ? 0 : null);
-        values.push({ variantName: variant?.name ?? null, foodCost, costKnown: response.costKnown, markupPercent: response.markupPercent });
+        values.push({ variantName: variant?.name ?? null, foodCost, foodCostExcludingVat: response.foodCostExcludingVat,
+          costKnown: response.costKnown, markupPercent: response.markupPercent });
       }
       costs.set(dish.id, values);
     }

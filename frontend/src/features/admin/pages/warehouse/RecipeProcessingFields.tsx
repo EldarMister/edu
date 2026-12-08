@@ -15,6 +15,29 @@ export function recipeProcessingLabel(item: Pick<RecipeRowInput, 'processingStag
   return stages.map(({ method }) => PROCESSING_METHODS.find(({ value }) => value === method)?.label ?? method).join(' → ');
 }
 
+export function RecipeProcessingChoices({ methods, rowName, stages, defaults, disabled, onChange }: {
+  methods: typeof PROCESSING_METHODS;
+  rowName: string;
+  stages: readonly ProcessingStage[];
+  defaults?: Ingredient['processingLosses'];
+  disabled?: boolean;
+  onChange: (stages: ProcessingStage[]) => void;
+}) {
+  return methods.map(({ value, label }) => {
+    const active = stages.filter(({ method }) => method === value);
+    const lossPercent = defaults?.[value];
+    const canToggle = active.length === 1 || (!active.length && lossPercent != null && stages.length < MAX_PROCESSING_STAGES);
+    return <label key={value} className="inline-flex items-center gap-1 text-xs">
+      <input type="checkbox" checked={active.length > 0} disabled={disabled || !canToggle}
+        aria-label={label + ': ' + rowName} className="size-3.5 accent-primary"
+        onChange={() => onChange(active.length
+          ? stages.filter(({ method }) => method !== value)
+          : [...stages, { method: value, lossPercent: lossPercent ?? 0 }])} />
+      <span>{label}</span>
+    </label>;
+  });
+}
+
 function StagePercent({ stage, label, disabled, onChange }: {
   stage: ProcessingStage; label: string; disabled?: boolean; onChange: (loss: number) => void;
 }) {

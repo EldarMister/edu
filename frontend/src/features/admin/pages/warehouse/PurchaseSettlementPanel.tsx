@@ -15,21 +15,22 @@ import { QueryState } from './WarehouseUi';
 
 type Action = { kind: 'pay' } | { kind: 'reconcile' } | { kind: 'reverse'; payment: PurchasePayment };
 
-export function PurchaseSettlementPanel({ purchase, openPayment = false }: { purchase: Purchase; openPayment?: boolean }) {
+export function PurchaseSettlementPanel({ purchase, openPayment = false, readOnly = false }: {
+  purchase: Purchase;
+  openPayment?: boolean;
+  readOnly?: boolean;
+}) {
   const permissions = usePermissions();
-  const allowed = permissions.canEditSection('finance') && permissions.canEditSection('warehouse')
+  const allowed = !readOnly && permissions.canEditSection('finance') && permissions.canEditSection('warehouse')
     && permissions.canAction('warehouseReceive') && permissions.canAction('warehouseCosts');
   const [action, setAction] = useState<Action | null>(openPayment && allowed && (purchase.debtAmount ?? 0) > 0 ? { kind: 'pay' } : null);
   const show = purchase.status === 'completed';
   if (!show) return null;
   const unknown = purchase.paymentStatus === 'untracked';
   return (
-    <section className="space-y-3 border-t border-border pt-4" aria-label="Оплата поставки">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-semibold">Оплата</h3>
-        {allowed && unknown && <button type="button" className="btn-secondary btn-sm" onClick={() => setAction({ kind: 'reconcile' })}>Сверить оплату</button>}
-        {allowed && (purchase.debtAmount ?? 0) > 0 && <button type="button" className="btn-secondary btn-sm" onClick={() => setAction({ kind: 'pay' })}>Добавить платёж</button>}
-      </div>
+    <section className="space-y-2" aria-label="Оплата поставки">
+      {allowed && unknown && <button type="button" className="supply-payment-add" onClick={() => setAction({ kind: 'reconcile' })}>Сверить оплату</button>}
+      {allowed && (purchase.debtAmount ?? 0) > 0 && <button type="button" className="supply-payment-add" onClick={() => setAction({ kind: 'pay' })}>+ Добавить платёж</button>}
       {unknown ? <p className="text-sm text-text-muted">По этой поставке нет подтверждённых данных об оплате.</p> :
         <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
           <div><dt className="text-text-muted">Оплачено</dt><dd>{purchase.paidAmount == null ? '—' : balanceMoney(purchase.paidAmount)}</dd></div>

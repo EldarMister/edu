@@ -190,6 +190,7 @@ export function WarehouseSection({
                       warehouseId={scopedWarehouse}
                       onOpen={(id, edit) => setActive({ type: 'purchase', id, action: edit ? 'correct' : undefined })}
                       onCreate={(importInvoice) => setActive({ type: 'purchase', action: importInvoice ? 'import' : undefined })}
+                      onPayment={(id) => setActive({ type: 'purchase', id, action: 'payment' })}
                     />
                   )}
                   {view === 'processing' && (

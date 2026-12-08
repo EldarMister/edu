@@ -94,6 +94,15 @@ test('PostgreSQL: supplier settlement preserves stock, reconciles old invoices, 
       const [header, ...listed] = XLSX.utils.sheet_to_json(workbook.Sheets['Поставки'], { header: 1 });
       assert.deepEqual(header, ['№', 'Счёт']);
       assert.ok(listed.some((row) => row[1]?.includes(bank.name) && row[1]?.includes(cash.name)));
+      assert.deepEqual((await purchases.findAll({ accounts: [bank.name] }, true)).map(({ id }) => id), [first.id],
+        'an account appears only when it has a payment that was not reversed');
+      assert.deepEqual((await purchases.findAll({ accounts: ['Неизвестный счёт', cash.name] }, true)).map(({ id }) => id), [first.id]);
+      await assert.rejects(purchases.findAll({ accounts: [bank.name] }), { status: 403 });
+      await assert.rejects(purchases.exportXlsx({ accounts: [bank.name], columns: 'number' }), { status: 403 });
+      const filteredWorkbook = XLSX.read(await purchases.exportXlsx({ accounts: [bank.name], columns: 'number' }, true), { type: 'buffer' });
+      const [filteredHeader, ...filteredRows] = XLSX.utils.sheet_to_json(filteredWorkbook.Sheets['Поставки'], { header: 1 });
+      assert.deepEqual(filteredHeader, ['№']);
+      assert.deepEqual(filteredRows, [['ЗКП-' + String(first.number).padStart(6, '0')]]);
       assert.equal((await shifts.list(cafeId, true)).current.expectedAmount, 300);
       assert.equal((await purchases.findAll({ paymentStatus: 'partly_paid' })).length, 2);
 

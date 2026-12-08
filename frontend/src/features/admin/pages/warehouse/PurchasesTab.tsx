@@ -7,7 +7,7 @@ import { apiError } from '@/lib/api';
 import { printReport } from '@/lib/report-output';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
-import { IconPrinter } from '../../components/icons';
+import { IconPrinter, IconTrash } from '../../components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { useStockDocuments } from './stock-documents-api';
@@ -24,6 +24,7 @@ import { invoiceRows, invoiceSupplierMatch, invoiceUnit, type InvoiceLine, type 
 import { inventoryLocalTime, inventoryTimeDisplay, inventoryTimingError, inventoryTimingFor, inventoryTimingValue } from './inventory-time';
 import './document-workspace.css';
 import './inventory-workspace.css';
+import './warehouse-supplies.css';
 import { documentStatus, formatDocumentDate } from './stock-document-format';
 import {
   useIngredients,
@@ -85,9 +86,10 @@ export function PurchaseModal({
       open
       onClose={onClose}
       title={
-        query.data ? `Поставка ${purchaseNumber(query.data.number)}` : id ? 'Поставка' : 'Новая поставка'
+        !id ? 'Добавление поставки' : query.data && (correcting || query.data.status === 'draft')
+          ? 'Редактирование поставки' : query.data ? `Поставка ${purchaseNumber(query.data.number)}` : 'Поставка'
       }
-      panelClassName="max-w-4xl"
+      className="supply-editor"
     >
       {id && query.isPending && (
         <div className="flex justify-center p-8">
@@ -239,6 +241,11 @@ function PurchaseForm({
   const taxTotal = !stockEditable && purchase ? roundPurchaseMoney((purchase.items ?? []).reduce((sum, item) => sum + (item.taxAmount ?? 0), 0))
     : purchaseTaxTotal(rows.map(row => ({ amount: purchaseRowTotal(row), rate: rateFor(row) })), discountAmount);
   const total = !stockEditable && purchase ? purchase.totalAmount : roundPurchaseMoney(subtotal - discountAmount + taxTotal);
+  const amountDue = purchase?.status === 'cancelled' ? null : purchase?.status !== 'completed'
+    ? Math.max(0, total)
+    : correcting && purchase.paidAmount != null
+      ? Math.max(0, roundPurchaseMoney(total - purchase.paidAmount))
+      : purchase.debtAmount;
   const enteredRows = rows.filter((row) => row.ingredientId || row.quantity || row.price || row.total || row.sourceName);
   const locationError = location ? '' : 'Выберите склад.';
   const discountError = !Number.isFinite(discountInput) || discountInput < 0 || discountAmount > subtotal
@@ -445,7 +452,7 @@ function PurchaseForm({
     }
   }
   return (
-    <div ref={formRef} className="poster-form poster-form--document poster-purchase-form space-y-6">
+    <div ref={formRef} className="poster-form poster-form--document poster-purchase-form">
       {costs && can('actions.exportReports') && <WorkspaceHeaderActions>
         <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать"
           disabled={busy || !enteredRows.length || (stockEditable && (!catalogReady || !dateValid || !timingReady || !!locationError || !!discountError || !!rowErrors.size))}
@@ -457,15 +464,15 @@ function PurchaseForm({
         </p>
       )}
       {purchase?.status === 'completed' ? (
-        <div className="space-y-1 text-sm text-text-muted">
+        <div className="supply-form-notice space-y-1 text-sm text-text-muted">
           <p>Поставка проведена{purchase.postedAt ? ` ${inventoryTimeDisplay(purchase.postedAt)} (Бишкек)` : ''}.{purchase.effectiveAt ? ' Остатки и себестоимость пересчитаны с даты складской операции.' : ' Остатки изменены в момент проведения.'}</p>
           {correcting && !stockEditable && <p role="status">{purchase.correctionBlockedReason} Доступно исправление реквизитов и комментария.</p>}
           {correcting && stockEditable && <p>{historicalCorrection
             ? 'Можно исправить количество и цену существующих товаров. Последующие движения и себестоимость будут пересчитаны. Склад, товары и фасовки сохраняются; предыдущая версия останется в истории.'
             : 'Исправление обновит остатки и себестоимость. Предыдущая версия останется в истории.'}</p>}
         </div>
-      ) : editable && <p className="text-sm text-text-muted">«Сохранить» оприходует товары на дату поставки. Черновик не меняет остатки.</p>}
-      <div className="poster-form-fields space-y-3">
+      ) : null}
+      <div className="supply-form-fields">
         {timingEditable ? <StockOperationDateField label="Дата и время поставки" value={timing} onChange={(next) => {
           setTiming(next);
           if (!separateInvoiceDate) { setDate(next.local); setDateValid(true); }
@@ -519,6 +526,15 @@ function PurchaseForm({
             </span>
           )}
         </DocumentField>
+        {purchase?.status === 'completed' ? <DocumentField label="Оплата">
+          <PurchaseSettlementPanel purchase={purchase} openPayment={openPayment} readOnly={correcting} />
+        </DocumentField> : editable && onProcessPayment && canEditSection('finance') ? <DocumentField label="Оплата">
+          <button type="button" className="supply-payment-add"
+            aria-describedby={`${formId}-payment-help`}
+            disabled={busy || total <= 0 || !catalogReady || !dateValid || !date || !timingReady}
+            onClick={() => void save(true, true)}>+ Добавить платёж</button>
+          <p id={`${formId}-payment-help`} className="mt-1 text-xs text-text-muted">Поставка сохранится перед переходом к оплате.</p>
+        </DocumentField> : null}
         <DocumentField label="Комментарий">
           {editable ? (
             <textarea
@@ -533,8 +549,8 @@ function PurchaseForm({
         </DocumentField>
       </div>
       <div className="poster-purchase-products">
-        {compositionEditable && !purchase && <div className="mb-4">
-          <PurchaseInvoiceImport initialOpen={importInvoice} disabled={busy || !catalogReady || taxOptions.isPending}
+        {compositionEditable && !purchase && <div className="supply-import-area">
+          <PurchaseInvoiceImport focusOnOpen={importInvoice} disabled={busy || !catalogReady || taxOptions.isPending}
             appliedFiles={new Set(rows.flatMap(row => row.invoiceFiles ?? []))} onBusy={setReadingInvoice} onRead={addInvoice} />
           {imported && <div role="status" className="mt-2 rounded-lg border border-border p-3 text-sm">
             <p>Проверьте позиции из файла «{imported.filename}» перед сохранением. Распознано строк — {imported.preview.lines.length}.</p>
@@ -554,25 +570,25 @@ function PurchaseForm({
             <button type="button" className="text-primary" onClick={() => { void ingredients.refetch(); void packages.refetch(); }}>Повторить загрузку</button>
           </div>
         )}
-        <div className="poster-document-table overflow-x-auto">
+        <div className="poster-document-table overflow-x-auto" role="region" aria-label="Позиции поставки" tabIndex={0}>
           {taxOptions.isError && <p className="mb-2 text-sm text-danger" role="alert">Не удалось загрузить ставки налога. <button type="button" className="text-primary" onClick={() => void taxOptions.refetch()}>Повторить</button></p>}
           <table className="poster-table poster-purchase-table w-full min-w-[850px] table-fixed text-left text-sm">
             <colgroup>
               <col />
-              <col style={{ width: showTax ? '11%' : '16%' }} />
-              <col style={{ width: showTax ? '10%' : '17%' }} />
-              <col style={{ width: showTax ? '14%' : '17%' }} />
-              <col style={{ width: showTax ? '13%' : '17%' }} />
-              {showTax && <><col style={{ width: '13%' }} /><col style={{ width: '13%' }} /></>}
+              <col style={{ width: showTax ? '12%' : '16%' }} />
+              <col style={{ width: showTax ? '11%' : '17%' }} />
+              <col style={{ width: showTax ? '13%' : '18%' }} />
+              <col style={{ width: showTax ? '12%' : '17%' }} />
+              {showTax && <><col style={{ width: '12%' }} /><col style={{ width: '12%' }} /></>}
               <col style={{ width: 40 }} />
             </colgroup>
             <thead>
               <tr className="border-b border-border text-xs font-normal text-text-muted">
                 <th className="pb-3 pr-2 font-normal">Наименование</th>
                 <th className="px-2 pb-3 font-normal">Фасовки</th>
-                <th className="px-2 pb-3 text-right font-normal">Количество</th>
-                <th className="px-2 pb-3 text-right font-normal">{costs && <>Цена<br />за единицу</>}</th>
-                <th className="px-2 pb-3 text-right font-normal">{costs && (showTax ? <>Сумма<br />без налога</> : <>Общая<br />сумма</>)}</th>
+                <th className="px-2 pb-3 font-normal">Количество</th>
+                <th className="px-2 pb-3 font-normal">{costs && <>Цена<br />за единицу</>}</th>
+                <th className="px-2 pb-3 font-normal">{costs && (showTax ? <>Сумма<br />без налога</> : <>Общая<br />сумма</>)}</th>
                 {showTax && <><th className="px-2 pb-3 font-normal">Налог</th><th className="px-2 pb-3 text-right font-normal">Общая сумма</th></>}
                 <th />
               </tr>
@@ -721,7 +737,7 @@ function PurchaseForm({
                           <>
                             <span
                               aria-hidden
-                              className="absolute -left-1.5 top-1/2 -translate-y-1/2 text-lg text-text-light"
+                              className="supply-table-operator"
                             >
                               ×
                             </span>
@@ -742,18 +758,15 @@ function PurchaseForm({
                               />
                               <span className="poster-value-unit__suffix">с</span>
                             </div>
-                            {previousPriceAmount && <div className="mt-1 space-y-1 text-right text-xs">
-                              <p className="text-text-muted" title={previousPriceDetails}>Прошлая цена — {previousPriceAmount}
-                                {previousPrice && <><br />{formatDocumentDate(previousPrice.date)}</>}
-                              </p>
-                              {previousPriceDelta && previousPriceDelta.difference !== 0 && <p className={previousPriceDelta.difference > 0 ? 'text-warning' : 'text-success'}>
-                                Цена {previousPriceDelta.difference > 0 ? 'выросла' : 'снизилась'} на {formatPurchaseUnitPrice(String(Math.abs(previousPriceDelta.difference)))}
-                                {previousPriceDelta.ratio != null && <> ({priceChangeFormatter.format(previousPriceDelta.ratio)})</>}
-                              </p>}
-                              {(!previousPriceDelta || previousPriceDelta.difference !== 0) && <button type="button" className="text-primary hover:underline"
-                                aria-label={`Подставить предыдущую цену ${previousPriceAmount}`} disabled={busy} title={previousPriceDetails}
-                                onClick={() => update(row.key, { price: previousConverted, total: undefined })}>Применить прошлую цену</button>}
-                            </div>}
+                            {previousPriceAmount && <button type="button" className="mt-1 text-xs text-primary hover:underline"
+                              aria-label={`Подставить предыдущую цену ${previousPriceAmount}`} disabled={busy} title={previousPriceDetails}
+                              onClick={() => update(row.key, { price: previousConverted, total: undefined })}>
+                              {previousPriceAmount}
+                              {previousPriceDelta && previousPriceDelta.difference !== 0 && <span aria-hidden="true"
+                                className={previousPriceDelta.difference > 0 ? 'ml-1 text-warning' : 'ml-1 text-success'}>
+                                {previousPriceDelta.difference > 0 ? '↑' : '↓'}
+                              </span>}
+                            </button>}
                             {row.sourcePrice != null && <p className="mt-1 text-xs text-warning">В накладной цена {formatPurchaseUnitPrice(String(row.sourcePrice))}. Проверьте расхождение с суммой строки.</p>}
                             {issues?.price && <p id={`${errorId}-price`} className="mt-1 text-xs text-danger">{issues.price}</p>}
                           </>
@@ -767,7 +780,7 @@ function PurchaseForm({
                           <>
                             <span
                               aria-hidden
-                              className="absolute -left-1.5 top-1/2 -translate-y-1/2 text-lg text-text-light"
+                              className="supply-table-operator"
                             >
                               =
                             </span>
@@ -828,7 +841,7 @@ function PurchaseForm({
                       {compositionEditable && (
                         <button
                           type="button"
-                          className="poster-remove"
+                          className="supply-remove"
                           disabled={busy}
                           aria-label={`Убрать ${item?.name ?? 'строку'}`}
                           onClick={() =>
@@ -837,7 +850,7 @@ function PurchaseForm({
                             )
                           }
                         >
-                          ×
+                          <IconTrash className="h-4 w-4" aria-hidden="true" />
                         </button>
                       )}
                     </td>
@@ -917,7 +930,6 @@ function PurchaseForm({
           </div>
         </details>
       )}
-      {purchase?.status === 'completed' && !correcting && <PurchaseSettlementPanel purchase={purchase} openPayment={openPayment} />}
       {purchase?.status === 'completed' && <section className="space-y-3 border-t border-border pt-4">
         <h3 className="font-medium">Возвраты по поставке</h3>
         {returns.isPending && <p className="text-sm text-text-muted">Загрузка возвратов…</p>}
@@ -941,7 +953,10 @@ function PurchaseForm({
           {error}
         </p>
       )}
-      <DocumentFooter total={costs ? `Итого: ${Number.isFinite(total) ? balanceMoney(total) : '—'}` : undefined}>
+      <DocumentFooter total={costs ? <div className="supply-footer-totals">
+        {amountDue != null && Number.isFinite(amountDue) && <span>К оплате: <strong className={amountDue > 0 ? 'text-danger' : undefined}>{balanceMoney(amountDue)}</strong></span>}
+        <span>Итого: <strong>{Number.isFinite(total) ? balanceMoney(total) : '—'}</strong></span>
+      </div> : undefined}>
         {editable ? (
           <>
             <button
@@ -952,10 +967,6 @@ function PurchaseForm({
             >
               {correcting ? 'Сохранить исправление' : 'Сохранить'}
             </button>
-            {!correcting && onProcessPayment && total > 0 && canEditSection('finance') && canEditSection('warehouse') &&
-              <button type="button" className="btn-secondary btn-md"
-                disabled={busy || (stockEditable && !catalogReady) || !dateValid || !date || !timingReady}
-                onClick={() => void save(true, true)}>Сохранить и перейти к оплате</button>}
             {correcting ? <button type="button" className="btn-secondary btn-md" disabled={busy} onClick={() => { markSaved(); onCorrecting(false); }}>Отменить изменения</button> : <button
               type="button"
               className="btn-secondary btn-md"

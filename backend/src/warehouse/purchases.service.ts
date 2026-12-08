@@ -155,6 +155,8 @@ export class PurchasesService {
   }
 
   async findAll(params: PurchaseListQuery, includeFundingAccounts = false) {
+    const selected = params.accounts;
+    if (selected?.length && !includeFundingAccounts) throw new ForbiddenException('Нет доступа к финансовым счетам');
     return this.prisma.$transaction(async (tx) => {
       const where = await this.listWhere(tx, params);
       const purchases = await tx.purchase.findMany({
@@ -176,13 +178,14 @@ export class PurchasesService {
       })).filter((purchase) => !params.paymentStatus || purchase.paymentStatus === params.paymentStatus);
       if (!includeFundingAccounts) return rows;
       const accounts = await purchaseFundingAccounts(tx, purchases);
-      return rows.map((row) => ({ ...row, fundingAccounts: [...(accounts.get(row.id) ?? [])] }));
+      return rows.map((row) => ({ ...row, fundingAccounts: [...(accounts.get(row.id) ?? [])] }))
+        .filter((row) => !selected?.length || row.fundingAccounts.some((name) => selected.includes(name)));
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async exportXlsx(params: PurchaseExportQuery, includeFundingAccounts = false) {
     const columns = purchaseExportColumns(params.columns);
-    if (columns.includes('fundingAccounts') && !includeFundingAccounts) throw new ForbiddenException('Нет доступа к финансовым счетам');
+    if ((columns.includes('fundingAccounts') || params.accounts?.length) && !includeFundingAccounts) throw new ForbiddenException('Нет доступа к финансовым счетам');
     const data = await this.prisma.$transaction(async (tx) => {
       const where = await this.listWhere(tx, params);
       const purchases = await tx.purchase.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: {
@@ -192,8 +195,10 @@ export class PurchasesService {
       const totals = await purchaseSettlementTotals(tx, purchases);
       const rows = purchases.map((purchase) => ({ ...purchase, ...purchaseSettlement(purchase, totals.get(purchase.id)) }))
         .filter((purchase) => !params.paymentStatus || purchase.paymentStatus === params.paymentStatus);
-      const accounts = columns.includes('fundingAccounts') ? await purchaseFundingAccounts(tx, rows) : null;
-      return { purchases: rows.map((row) => ({ ...row, fundingAccounts: accounts?.get(row.id) })), warehouses };
+      const accounts = columns.includes('fundingAccounts') || params.accounts?.length ? await purchaseFundingAccounts(tx, rows) : null;
+      const selected = params.accounts;
+      return { purchases: rows.filter((row) => !selected?.length || selected.some((name) => accounts?.get(row.id)?.has(name)))
+        .map((row) => ({ ...row, fundingAccounts: accounts?.get(row.id) })), warehouses };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     return writePurchaseWorkbook(this.sortByOperationDate(data.purchases, params.dateSort), new Map(data.warehouses.map(({ id, name }) => [id, name])),
       data.warehouses.find(({ isDefault }) => isDefault)?.name ?? 'Основной склад', columns);

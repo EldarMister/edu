@@ -10,9 +10,9 @@ import { DocumentProductPicker, type ProductChoice } from './DocumentProductPick
 import { PROCESSING_METHODS, useIngredients, useWarehouseLocations, type Ingredient, type ProcessingStage } from './api';
 import type { RecipePreview, useRecipePreview } from './recipe-preview-api';
 import { displayedProcessingStages, lossFromAmounts, netFromLoss, pieceGrossGrams, pieceNetWeight, piecesFromGrams, processingQuantities,
-  MAX_PROCESSING_STAGES, PIECE_ROUNDING_HINT, processingRetention, recipeQuantity, supportsProcessing, type RecipeDraftRow } from './recipe-draft-values';
-import { RecipeProcessingFields } from './RecipeProcessingFields';
-import { QuantityInput, VolumeNetFields } from './RecipeQuantityInput';
+  PIECE_ROUNDING_HINT, processingRetention, recipeQuantity, supportsProcessing, type RecipeDraftRow } from './recipe-draft-values';
+import { RecipeProcessingChoices, RecipeProcessingFields } from './RecipeProcessingFields';
+import { QuantityInput, RecipeWeightLinkIcon, VolumeNetFields } from './RecipeQuantityInput';
 import { RecipeBatchPreview } from './RecipeBatchPreview';
 import { PartialCost } from './PartialCost';
 import { ALL_UNITS, unitLabel, unitsForType, type UnitCode } from './units';
@@ -381,11 +381,11 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   const weightMode = processing ? <button type="button" disabled={disabled} aria-pressed={manualNet}
     aria-label={'Указать нетто вручную: ' + row.name} title={weightModeLabel} className="recipe-weight-mode"
     onClick={() => patch(manualNet ? { processingBasis: 'gross', netAmount: undefined } : { processingBasis: 'manual', netAmount })}>
-    <span aria-hidden="true" className="recipe-weight-mode-icon"><WeightLinkIcon /></span>
+    <span aria-hidden="true" className="recipe-weight-mode-icon"><RecipeWeightLinkIcon /></span>
   </button> : <button type="button" disabled={disabled} aria-haspopup="dialog" title={weightModeLabel}
     aria-label={weightModeLabel + ': ' + row.name} className="recipe-weight-mode"
     onClick={() => setDialog('net')}>
-    <span aria-hidden="true" className="recipe-weight-mode-icon" data-active={manualNet}><WeightLinkIcon /></span>
+    <span aria-hidden="true" className="recipe-weight-mode-icon" data-active={manualNet}><RecipeWeightLinkIcon /></span>
   </button>;
   const removeButton = <button type="button" aria-label={'Убрать ' + row.name} title="Убрать из состава"
     className="recipe-remove" disabled={disabled} onClick={onRemove}>×</button>;
@@ -428,19 +428,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     </DraftCell>
     <DraftCell label="Метод приготовления" className={processing || stages.length ? 'max-md:col-span-2' : 'max-md:hidden'}>
       {processing ? <div className="recipe-inline-methods flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1">
-        {methodOptions.map(({ value, label }) => {
-          const active = stages.filter(({ method }) => method === value);
-          const defaults = ingredient?.processingLosses?.[value];
-          const canToggle = active.length === 1 || (!active.length && defaults != null && stages.length < MAX_PROCESSING_STAGES);
-          return <label key={value} className="inline-flex items-center gap-1 text-xs">
-            <input type="checkbox" checked={active.length > 0} disabled={disabled || !canToggle}
-              aria-label={label + ': ' + row.name} className="size-3.5 accent-primary"
-              onChange={() => updateStages(active.length
-                ? stages.filter(({ method }) => method !== value)
-                : [...stages, { method: value, lossPercent: defaults ?? 0 }])} />
-            <span>{label}</span>
-          </label>;
-        })}
+        <RecipeProcessingChoices methods={methodOptions} rowName={row.name} stages={stages}
+          defaults={ingredient?.processingLosses} disabled={disabled} onChange={updateStages} />
         {!disabled && <button type="button" className="recipe-link text-left"
           aria-label={'Метод приготовления: ' + row.name} title="Настроить этапы и потери" onClick={() => setDialog('processing')}>
           {methodOptions.length ? <IconEllipsis className="recipe-method-more h-5 w-6" aria-hidden="true" />
@@ -508,10 +497,4 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
         </div>
       </Modal>, document.body)}
   </tr>;
-}
-
-function WeightLinkIcon() {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-    <path d="M20.5 11.5 12.4 19.6a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
-  </svg>;
 }

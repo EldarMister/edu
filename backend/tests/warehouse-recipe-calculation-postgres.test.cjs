@@ -54,17 +54,17 @@ test('PostgreSQL: recipe preview, saved card, and costing list use the same ware
       const owner = { role: 'OWNER' };
       const register = await controller.goods('true', owner);
       const plain = register.find((row) => row.id === goods.id);
-      assert.deepEqual(plain.goodsCosts, [{ variantName: null, foodCost: 20, costKnown: true, markupPercent: 400 }]);
+      assert.deepEqual(plain.goodsCosts, [{ variantName: null, foodCost: 20, foodCostExcludingVat: null, costKnown: true, markupPercent: 400 }]);
       assert.deepEqual(register.find((row) => row.id === unpriced.id).goodsCosts,
-        [{ variantName: null, foodCost: 0, costKnown: false, markupPercent: null }]);
+        [{ variantName: null, foodCost: 0, foodCostExcludingVat: null, costKnown: false, markupPercent: null }]);
       await db.warehouseStock.create({ data: { warehouseId: bar.id, ingredientId: unpricedIngredient.id,
         stock: 1, avgCost: 50, valuationKnown: true } });
       const supplied = (await controller.goods('true', owner)).find(({ id }) => id === unpriced.id);
-      assert.deepEqual(supplied.goodsCosts, [{ variantName: null, foodCost: 50, costKnown: true, markupPercent: 120 }]);
+      assert.deepEqual(supplied.goodsCosts, [{ variantName: null, foodCost: 50, foodCostExcludingVat: null, costKnown: true, markupPercent: 120 }]);
       await db.warehouseStock.update({ where: { warehouseId_ingredientId: { warehouseId: bar.id, ingredientId: unpricedIngredient.id } },
         data: { avgCost: 0, valuationKnown: false } });
       const legacyStock = (await controller.goods('true', owner)).find(({ id }) => id === unpriced.id);
-      assert.deepEqual(legacyStock.goodsCosts, [{ variantName: null, foodCost: null, costKnown: false, markupPercent: null }]);
+      assert.deepEqual(legacyStock.goodsCosts, [{ variantName: null, foodCost: null, foodCostExcludingVat: null, costKnown: false, markupPercent: null }]);
       const bottles = register.find((row) => row.name === 'Бутылки молока');
       assert.equal(bottles.goodsPrice, 108);
       assert.deepEqual(bottles.goodsCosts.map((row) => [row.variantName, row.foodCost, row.markupPercent]),
@@ -86,7 +86,7 @@ test('PostgreSQL: recipe preview, saved card, and costing list use the same ware
       assert.deepEqual(depleted.goodsCosts, plain.goodsCosts, 'depleted stock keeps the last known price');
       await db.warehouseStock.update({ where: barMilk, data: { stock: 1000 } });
       const partial = (await controller.goods('true', owner)).find(({ id }) => id === goods.id);
-      assert.deepEqual(partial.goodsCosts, [{ variantName: null, foodCost: null, costKnown: false, markupPercent: null }]);
+      assert.deepEqual(partial.goodsCosts, [{ variantName: null, foodCost: null, foodCostExcludingVat: null, costKnown: false, markupPercent: null }]);
       await db.warehouseStock.update({ where: barMilk, data: { valuationKnown: true } });
       const cup = await db.ingredient.create({ data: { name: 'Стакан', kind: 'consumable', stock: 10, avgCost: 5, valuationKnown: true } });
       const dish = await db.dish.create({ data: { name: 'Латте', price: 120, categoryId: category.id, variants: { create: [

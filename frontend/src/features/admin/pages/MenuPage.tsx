@@ -9,6 +9,7 @@ import { Select } from '@/components/Select';
 import { Spinner } from '@/components/Spinner';
 import { WorkspacePending } from '../components/WorkspacePending';
 import './menu-category-directory.css';
+import './menu-goods-poster.css';
 import { DocumentField } from './warehouse/WarehouseUi';
 import { ColumnButton } from '../components/ColumnControl';
 import { minDishUnitPrice, taxRateLabel, variantNamesLine } from '@/lib/format';
@@ -122,11 +123,13 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const dishesQ = useAdminDishes('', search, !isGoods);
   const { can } = usePermissions();
   const canReadCosts = can('sections.warehouse') && can('actions.warehouseCosts');
-  const goodsColumns = useMenuGoodsColumns(isGoods, canReadCosts);
+  const vat = useVatEnabled();
+  const goodsColumns = useMenuGoodsColumns(isGoods, canReadCosts, vat);
   const { columns } = goodsColumns;
   const goodsQ = useAdminGoods(isGoods, canReadCosts && columns.some(isGoodsCostColumn));
   const listQ = isGoods ? goodsQ : dishesQ;
   const dataColumns = columns.filter((column): column is MenuGoodsColumn => column !== 'name');
+  const defaultGoodsLayout = isGoods && columns.join(',') === goodsColumns.defaults.join(',');
   const { remove, update } = useDishMutations();
   const queryClient = useQueryClient();
   const push = useNotifications((state) => state.push);
@@ -134,7 +137,6 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const canExportRecipes = !isGoods && can('sections.warehouse') && can('actions.exportReports');
   const showRecipeCosts = !isGoods && canReadCosts;
   // A single accounting cost is displayed when the cafe disables VAT.
-  const vat = useVatEnabled();
   const defaultCost = vat ? costExcludingVat : accountingCost;
   const recipeLabel = (column: RecipeColumn) => !vat && column === 'foodCostExcludingVat' ? 'Себестоимость' : recipeColumnLabels[column];
   const recipeDefaults = recipeColumnOrder.filter((column) =>
@@ -233,15 +235,19 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const goodsCell = (dish: AdminGood, column: MenuGoodsColumn, interactive = true) => {
     switch (column) {
       case 'category': return categoryLabels.get(dish.categoryId) ?? dish.category.name;
+      case 'foodCostExcludingVat':
       case 'foodCost':
       case 'markupPercent': {
         const values = dish.goodsCosts ?? [];
-        const format = column === 'foodCost' ? balanceMoney : costPercent;
+        const format = column === 'markupPercent' ? costPercent : balanceMoney;
         const first = values[0]?.[column];
         const label = values.every((row) => row[column] === first) ? first == null ? '—' : format(first)
           : values.map((row) => `${row.variantName} — ${row[column] == null ? '—' : format(row[column])}`).join('\n');
-        return interactive && column === 'foodCost' && values.some((row) => row.foodCost === 0 && !row.costKnown)
-          ? <span className="cursor-help" data-tooltip="Нет данных о закупочной себестоимости">{label}</span> : label;
+        const help = column === 'foodCost' && values.some((row) => row.foodCost === 0 && !row.costKnown)
+          ? 'Нет данных о закупочной себестоимости'
+          : column === 'foodCostExcludingVat' && values.some((row) => row.foodCostExcludingVat == null && row.costKnown)
+            ? 'Нет подтверждённых данных для расчёта себестоимости без НДС' : '';
+        return interactive && help ? <span className="cursor-help" data-tooltip={help}>{label}</span> : label;
       }
       case 'price': {
         const label = `${dish.variants.length ? 'от ' : ''}${balanceMoney(dish.goodsPrice)}`;
@@ -408,8 +414,14 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
         />
       ) : (
         <div className="relative min-w-0 overflow-x-auto">
-          <table className="poster-table poster-menu-table poster-catalogue-table w-full min-w-[720px] text-sm"
+          <table className={`poster-table poster-menu-table poster-catalogue-table w-full min-w-[720px] text-sm ${isGoods ? 'poster-goods-list' : ''}`}
+            data-default-goods-layout={defaultGoodsLayout || undefined}
             style={{ minWidth: isGoods ? Math.max(560, 310 + dataColumns.length * 125) : Math.max(520, 300 + recipeDataColumns.length * 105) }}>
+            {defaultGoodsLayout && <colgroup>
+              <col className="poster-goods-name" />
+              {dataColumns.map((column) => <col key={column} className={`poster-goods-${column}`} />)}
+              <col className="poster-goods-actions" />
+            </colgroup>}
             <thead>
               <tr className="border-b border-border text-left text-xs text-text-muted">
                 <th scope="col" className="py-3 pr-4 font-normal" aria-sort={listTaxSort || recipeSort ? undefined : nameSort === 'desc' ? 'descending' : 'ascending'}>

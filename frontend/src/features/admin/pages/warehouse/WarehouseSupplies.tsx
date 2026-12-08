@@ -2,7 +2,7 @@ import { IconExport, IconImport, IconPrinter } from '@/features/admin/components
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { Fragment, useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
-import { RowIconButton } from '../../components/RowIconButton';
+import { RowActionMenu } from '../../components/RowActionMenu';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { api, apiError } from '@/lib/api';
@@ -27,11 +27,11 @@ const supplyColumns = {
   date: { label: 'Дата', width: 14 },
   supplier: { label: 'Поставщик', width: 13 },
   warehouse: { label: 'Склад', width: 11 },
-  fundingAccounts: { label: 'Счёт', width: 12 },
-  products: { label: 'Товары', width: 16 },
-  note: { label: 'Комментарий', width: 12 },
+  fundingAccounts: { label: 'Счёт', width: 11 },
+  products: { label: 'Товары', width: 14 },
+  note: { label: 'Комментарий', width: 11 },
   status: { label: 'Статус документа', width: 11 },
-  totalAmount: { label: 'Сумма', width: 9 },
+  totalAmount: { label: 'Сумма', width: 10 },
   paymentStatus: { label: 'Статус', width: 12 },
   paidAmount: { label: 'Оплачено', width: 9 },
   debtAmount: { label: 'Задолженность', width: 11 },
@@ -41,7 +41,7 @@ const allColumns = Object.keys(supplyColumns) as SupplyColumn[];
 const defaultColumns: SupplyColumn[] = ['number', 'date', 'supplier', 'warehouse', 'fundingAccounts', 'products', 'note', 'paymentStatus', 'totalAmount', 'debtAmount'];
 const registerPaymentLabels = { ...purchasePaymentLabels, unpaid: 'Неоплаченная', paid: 'Оплаченная' };
 const moneyColumns: SupplyColumn[] = ['totalAmount', 'paidAmount', 'debtAmount'];
-const supplyPageSize = 25;
+const supplyPageSize = 100;
 const states = [
   { value: '', label: 'Все статусы' },
   { value: 'draft', label: 'Черновики' },
@@ -59,21 +59,23 @@ function optionsFor(values: (string | null | undefined)[]) {
     .map((value) => ({ value, label: value }));
 }
 
-export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
+export function SupplyList({ warehouseId, filters, onOpen, onCreate, onPayment }: {
   warehouseId?: string;
   filters?: ReactNode;
   onOpen: (id: string, edit?: boolean) => void;
   onCreate: (importInvoice?: boolean) => void;
+  onPayment: (id: string) => void;
 }) {
   const permissions = usePermissions();
   const canEdit = permissions.canEditSection('warehouse') && permissions.canAction('warehouseReceive') && permissions.canAction('warehouseCosts');
   const canExport = permissions.canAction('warehouseCosts') && permissions.canAction('exportReports');
   const canViewAccounts = permissions.canSection('finance');
+  const canPay = canEdit && permissions.canEditSection('finance');
   const allowedColumns = canViewAccounts ? allColumns : allColumns.filter((key) => key !== 'fundingAccounts');
   const resetColumns = canViewAccounts ? defaultColumns : defaultColumns.filter((key) => key !== 'fundingAccounts');
   const [conditions, update] = usePageFilters({
     supplySearch: '', supplyStatus: '', supplyPayment: '', supplySupplier: '', supplyCategories: '', supplyOrder: 'desc',
-    supplyExpanded: '', supplyColumns: '', supplyPage: '1', warehouse: '',
+    supplyExpanded: '', supplyColumns: '', supplyPage: '1', supplyAccounts: '', warehouse: '',
     supplyPeriod: 'all', supplyFrom: '', supplyTo: '',
   });
   const { supplySearch: search, supplyStatus: status, supplyPayment: paymentStatus, supplySupplier: supplier, supplyCategories: categories } = conditions;
@@ -81,6 +83,7 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
   const period = useListPeriod('supply');
   const selectedSuppliers = multiFilterValues(supplier);
   const selectedCategories = multiFilterValues(categories);
+  const selectedAccounts = canViewAccounts ? multiFilterValues(conditions.supplyAccounts) : [];
   const [savedColumns, saveColumns] = useColumnPreference('warehouse-supplies');
   const columnSetting = conditions.supplyColumns || savedColumns;
   const columns = columnSetting ? visibleWarehouseColumns(columnSetting, allowedColumns) : resetColumns;
@@ -88,6 +91,8 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
   const [settingsOpen, setSettingsOpen] = useState<HTMLButtonElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [extraFilters, setExtraFilters] = useState(false);
+  const [showImport, setShowImport] = useState(() => sessionStorage.getItem('warehouse-supplies-import-hidden') !== '1');
   const params = { warehouseId, search, status, paymentStatus, suppliers: selectedSuppliers, categories: selectedCategories,
     from: period.range.dateFrom, to: period.range.dateTo, dateSort } as const;
   const query = usePurchases(params);
@@ -99,7 +104,9 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
   const supplierOptions = optionsFor([...selectedSuppliers, ...(suppliers.data ?? []).map((entry) => entry.name),
     ...(query.data ?? []).map((purchase) => purchase.supplier)]);
   const categoryOptions = optionsFor([...selectedCategories, ...(ingredients.data ?? []).map((item) => item.category)]);
-  const rows = query.data ?? [];
+  const accountOptions = optionsFor([...selectedAccounts, ...(query.data ?? []).flatMap((purchase) => purchase.fundingAccounts ?? [])]);
+  const rows = (query.data ?? []).filter((purchase) => !selectedAccounts.length ||
+    purchase.fundingAccounts?.some((account) => selectedAccounts.includes(account)));
   const totals = {
     totalAmount: rows.reduce((sum, purchase) => sum + Math.round(purchase.totalAmount * 100), 0) / 100,
     paidAmount: rows.reduce((sum, purchase) => sum + Math.round((purchase.paidAmount ?? 0) * 100), 0) / 100,
@@ -111,8 +118,8 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
   const page = Math.max(1, Math.min(Math.trunc(Number(conditions.supplyPage)) || 1, pages));
   const offset = (page - 1) * supplyPageSize;
   const visible = rows.slice(offset, offset + supplyPageSize);
-  const hasFilters = Boolean(search || status || paymentStatus || warehouseId || supplier || categories || period.active);
-  const actionWidth = 15;
+  const hasFilters = Boolean(search || status || paymentStatus || warehouseId || supplier || categories || selectedAccounts.length || period.active);
+  const actionWidth = 17;
   const totalWidth = actionWidth + columns.reduce((width, column) => width + supplyColumns[column].width, 0);
 
   function filter(patch: Partial<typeof conditions>) {
@@ -154,6 +161,8 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
         return <time dateTime={operationDate} title={`${inventoryTimeDisplay(operationDate)} (Бишкек)`}>{value}</time>;
       }
       case 'status': return <span className="document-status" data-status={purchase.status}>{value}</span>;
+      case 'paymentStatus': return value === '—' ? value : <span className="supply-payment-status"
+        data-payment={purchase.status === 'completed' ? purchase.paymentStatus : purchase.status}>{value}</span>;
       case 'supplier':
       case 'fundingAccounts':
       case 'products':
@@ -181,10 +190,15 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
   }
   function rowActions(purchase: Purchase) {
     return <div className="supply-actions">
-      <RowIconButton icon="details" label={`Детали поставки ${purchase.number}`}
-        expanded={expanded.has(purchase.id)} onClick={() => toggle(purchase.id)} />
-      {canEdit && purchase.status !== 'cancelled' && <RowIconButton icon="edit" label={`Редактировать поставку ${purchase.number}`}
-        onClick={() => onOpen(purchase.id, purchase.status === 'completed')} />}
+      <button type="button" aria-label={`Детали поставки ${purchase.number}`}
+        aria-expanded={expanded.has(purchase.id)} onClick={() => toggle(purchase.id)}>Детали</button>
+      {canEdit && purchase.status !== 'cancelled' && <button type="button" aria-label={`Редактировать поставку ${purchase.number}`}
+        onClick={() => onOpen(purchase.id, purchase.status === 'completed')}>Ред.</button>}
+      <RowActionMenu label={`поставка ${purchase.number}`} actions={[
+        { label: 'Открыть поставку', onAction: () => onOpen(purchase.id) },
+        ...(canPay && purchase.status === 'completed' && Number(purchase.debtAmount) > 0
+          ? [{ label: 'Добавить платёж', onAction: () => onPayment(purchase.id) }] : []),
+      ]} />
     </div>;
   }
   async function exportWorkbook() {
@@ -192,7 +206,7 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
     setExporting(true);
     setExportError('');
     try {
-      const q = purchaseListQuery(params);
+      const q = purchaseListQuery({ ...params, accounts: selectedAccounts });
       const exportKeys: Partial<Record<SupplyColumn, string>> = { status: 'documentStatus', paymentStatus: 'registerStatus' };
       q.set('columns', columns.map((key) => exportKeys[key] ?? key).join(','));
       const response = await api.get(`/admin/warehouse/purchases/export.xlsx?${q}`, { responseType: 'blob' });
@@ -213,10 +227,10 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
         <ColumnButton expanded={!!settingsOpen} onClick={(event) => setSettingsOpen(settingsOpen ? null : event.currentTarget)} />
         {canExport && <ToolButton icon={<IconExport aria-hidden="true" />} label={exporting ? 'Выгрузка…' : 'Экспорт'} disabled={exporting}
           onClick={() => void exportWorkbook()} />}
-        {canEdit && <button type="button" className="workspace-tool" onClick={() => onCreate(true)}><IconImport />Импорт с ИИ</button>}
         {canExport && <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!query.isSuccess || !rows.length}
           onClick={printList} />}
         {period.filter}
+        {canEdit && <button type="button" className="workspace-tool" onClick={() => onCreate(true)}><IconImport aria-hidden="true" />Импорт с ИИ</button>}
         {canEdit && <button type="button" className="btn-primary btn-md" onClick={() => onCreate()}>Добавить</button>}
       </WorkspaceHeaderActions>
       {settingsOpen && <WarehouseColumnSettings anchor={settingsOpen} columns={columns} defaults={allowedColumns} resetColumns={resetColumns}
@@ -226,16 +240,28 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
           saveColumns(value);
           update({ supplyColumns: value });
         }} />}
+      {canEdit && showImport && <aside className="supply-import-banner print:hidden">
+        <IconImport aria-hidden="true" />
+        <div><strong>Импорт накладных</strong><p>Распознайте товары, количества и цены из фото, PDF или таблицы.</p></div>
+        <button type="button" className="workspace-tool" onClick={() => onCreate(true)}>Распознать</button>
+        <button type="button" className="supply-import-banner-close" aria-label="Скрыть подсказку об импорте" onClick={() => {
+          sessionStorage.setItem('warehouse-supplies-import-hidden', '1');
+          setShowImport(false);
+        }}>×</button>
+      </aside>}
       <div className="poster-toolbar print:hidden">
-        {filters}
-        <MultiChoiceFilter label="Поставщик" value={supplier} options={supplierOptions} onChange={(value) => filter({ supplySupplier: value })} />
-        <MultiChoiceFilter label="Категории" value={categories} options={categoryOptions} onChange={(value) => filter({ supplyCategories: value })} />
-        <ChoiceFilter label="Оплата поставки" value={paymentStatus} options={paymentStates} onChange={(value) => filter({ supplyPayment: value })} />
-        <ChoiceFilter label="Статус поставки" value={status} options={states} onChange={(value) => filter({ supplyStatus: value })} />
         <WorkspaceSearch label="Поиск поставок" placeholder="Быстрый поиск" value={search}
           onChange={(value) => filter({ supplySearch: value })} />
+        <MultiChoiceFilter label="Поставщик" value={supplier} options={supplierOptions} onChange={(value) => filter({ supplySupplier: value })} />
+        {filters}
+        {canViewAccounts && <MultiChoiceFilter label="Счёт" value={conditions.supplyAccounts} options={accountOptions}
+          onChange={(value) => filter({ supplyAccounts: value })} />}
+        <MultiChoiceFilter label="Категории" value={categories} options={categoryOptions} onChange={(value) => filter({ supplyCategories: value })} />
+        <button type="button" aria-expanded={extraFilters} className="supply-filter-more" onClick={() => setExtraFilters(!extraFilters)}>+ Фильтр</button>
+        {(extraFilters || paymentStatus) && <ChoiceFilter label="Оплата поставки" value={paymentStatus} options={paymentStates} onChange={(value) => filter({ supplyPayment: value })} />}
+        {(extraFilters || status) && <ChoiceFilter label="Статус поставки" value={status} options={states} onChange={(value) => filter({ supplyStatus: value })} />}
         {hasFilters && <button type="button" className="text-sm text-primary" onClick={() => {
-          filter({ supplySearch: '', supplyStatus: '', supplyPayment: '', supplySupplier: '', supplyCategories: '', warehouse: '',
+          filter({ supplySearch: '', supplyStatus: '', supplyPayment: '', supplySupplier: '', supplyAccounts: '', supplyCategories: '', warehouse: '',
             supplyPeriod: 'all', supplyFrom: '', supplyTo: '' });
         }}>Сбросить всё</button>}
       </div>
@@ -256,14 +282,14 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
                   aria-sort={key === 'date' ? (dateSort === 'desc' ? 'descending' : 'ascending') : undefined}
                   className={moneyColumns.includes(key) ? 'text-right' : undefined}>
                   {key === 'date' ? <button type="button" onClick={() => filter({ supplyOrder: dateSort === 'desc' ? 'asc' : 'desc' })}>
-                    Дата <span aria-hidden="true">{dateSort === 'desc' ? '↓' : '↑'}</span>
+                    Дата <span aria-hidden="true">{dateSort === 'desc' ? '▾' : '▴'}</span>
                   </button> : supplyColumns[key].label}
                 </th>)}
                 <th scope="col" aria-label="Действия" />
               </tr></thead>
               <tbody>{visible.map((purchase) => <Fragment key={purchase.id}>
                 <tr data-expanded={expanded.has(purchase.id)}>
-                  {columns.map((key) => <td key={key} className={moneyColumns.includes(key) ? 'whitespace-nowrap text-right font-medium tabular-nums' : 'truncate'}>
+                  {columns.map((key) => <td key={key} className={moneyColumns.includes(key) ? 'whitespace-nowrap text-right font-medium tabular-nums' : key === 'paymentStatus' ? undefined : 'truncate'}>
                     {cell(purchase, key)}
                   </td>)}
                   <td>{rowActions(purchase)}</td>
@@ -274,7 +300,7 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate }: {
               </Fragment>)}</tbody>
               {columns.some((key) => moneyColumns.includes(key)) && <tfoot><tr>
                 <th scope="row">Итого</th>
-                {columns.slice(1).map((key) => <td key={key} className="text-right font-medium tabular-nums">
+                {columns.slice(1).map((key) => <td key={key} className="whitespace-nowrap text-right font-medium tabular-nums">
                   {footer(key)}
                 </td>)}
                 <td />
@@ -316,7 +342,7 @@ function SupplyLines({ id, number }: { id: string; number: number }) {
   const query = usePurchase(id);
   return <QueryState pending={query.isPending} error={query.error}>
     <table className="supply-lines-table w-full text-sm" aria-label={`Позиции поставки ${number}`}>
-      <thead><tr><th scope="col">Товар</th><th scope="col" className="text-right">Количество</th>
+      <thead><tr><th scope="col">Товар</th><th scope="col" className="text-right" aria-label="Количество">Кол-во</th>
         <th scope="col" className="text-right">Сумма</th></tr></thead>
       <tbody>{query.data?.items?.map((item) => <tr key={item.id}>
         <td>{item.ingredientName}</td>
