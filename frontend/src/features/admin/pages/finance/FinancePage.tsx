@@ -297,6 +297,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
       period={transactionPeriod.filter} columns={[
       { key: 'date', label: 'Дата', width: 132, sort: transactionHeaderSort('date') },
       { key: 'time', label: 'Время', width: 86 },
+      { key: 'dealDate', label: 'Дата сделки', width: 132 },
       { key: 'category', label: 'Категория', width: 152 },
       { key: 'note', label: 'Комментарий', width: 220 },
       { key: 'amount', label: 'Сумма', width: 128, numeric: true, sort: transactionHeaderSort('amount') },
@@ -310,6 +311,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
       totals={showDeleted ? undefined : { date: { value: 'Итого' }, amount: { value: total, display: <span className={total < 0 ? 'text-danger' : undefined}>{financeMoney(total)}</span> } }}
       rows={transactions.map((entry) => {
         const display = values(entry);
+        const dealDateLabel = display.dealDate?.split('-').reverse().join('.') ?? null;
         const categoryLabel = display.category;
         const comment = <span>{entry.note || '—'}{entry.reversedAt && <span className="ml-2 text-xs text-text-muted">Удалена</span>}</span>;
         const amount = display.amount;
@@ -325,6 +327,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
               {transactionDay.format(new Date(entry.occurredAt))}
             </time> },
             time: { value: display.time },
+            dealDate: { value: dealDateLabel, display: display.dealDate ? <time dateTime={display.dealDate}>{dealDateLabel}</time> : undefined },
             category: { value: categoryLabel, display: entry.editable ? <TransactionCell field="category" value={entry.categoryId ?? ''}
               display={categoryLabel} options={editOptions} onSave={(value) => editTransaction.mutateAsync({ id: entry.id, categoryId: value || null })} /> : undefined },
             note: { value: display.note, display: entry.editable ? <TransactionCell field="note" value={entry.note ?? ''}

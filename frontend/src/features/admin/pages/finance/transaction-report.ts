@@ -35,6 +35,7 @@ export function transactionReport(data: ReportData, { scope, kind, categoryId, s
     const counterparty = entry.counterpartyAccountId
       ? accountNames.get(entry.counterpartyAccountId) ?? entry.counterpartyName ?? '—' : null;
     return { date: financeDateTime(entry.occurredAt), time: financeLocalTime(new Date(entry.occurredAt)).slice(11),
+      dealDate: entry.dealDate?.slice(0, 10) || null,
       category: categoryName(entry), note: entry.note || '—', amount: amount(entry), balance: entry.balanceAfter ?? null,
       account: counterparty ? (entry.amount < 0 ? [name, counterparty] : [counterparty, name]).join(' → ') : name,
       type: entryLabel(entry), actor: entry.actorName || '—' };
