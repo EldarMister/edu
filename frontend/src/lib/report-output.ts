@@ -1,6 +1,6 @@
 export function exportCsv(title: string, headings: string[], rows: string[][]) {
   const csv = [headings, ...rows].map((row) => row.map((value) => {
-    const isNegativeNumber = /^-\d+(?:[\u00a0\u202f ]\d{3})*(?:[.,]\d+)?(?: с|%| сек\.)?$/.test(value);
+    const isNegativeNumber = /^-\d+(?:[\u00a0\u202f ]\d{3})*(?:[.,]\d+)?(?:(?: с|%)\*?| сек\.)?$/.test(value);
     const safe = /^\s*[=+@-]/.test(value) && !isNegativeNumber ? "'" + value : value;
     return '"' + safe.replaceAll('"', '""') + '"';
   }).join(';')).join('\r\n');
