@@ -153,6 +153,26 @@ test('editing composition preserves existing order line identity and respects st
   assert.equal(lines[0].modifierSelections.length, 0); assert.equal(lines[1].modifierSelections.length, 1);
 });
 
+test('the modifier picker changes the draft size without changing the size of a posted serving', () => {
+  const small = { id: 'small', name: '30 см', price: '300' };
+  const large = { id: 'large', name: '40 см', price: '420' };
+  const cart = useCart.getState();
+  cart.selectTable('size-edit');
+  cart.replaceLines([
+    { dish, variant: small, quantity: 1, lineId: 'draft', comment: 'Без соли' },
+    { dish, variant: small, quantity: 2, lineId: 'posted', orderItemId: 'server-line' },
+  ], '');
+  cart.setLineModifiers('draft', cheese, large);
+  cart.setLineModifiers('posted', cheese, large);
+  const [draftLine, postedLine] = useCart.getState().lines;
+  assert.equal(draftLine.variant.id, 'large');
+  assert.equal(draftLine.lineId, 'draft');
+  assert.equal(draftLine.comment, 'Без соли');
+  assert.equal(postedLine.variant.id, 'small');
+  assert.equal(postedLine.orderItemId, 'server-line');
+  assert.equal(cartTotals([draftLine, postedLine]).final, 1320);
+});
+
 test('som amounts retain fractional losses and avoid a negative zero after rounding', () => {
   assert.equal(format.money(-12.34), '-12,34 с');
   assert.equal(format.money('-0.25'), '-0,25 с');

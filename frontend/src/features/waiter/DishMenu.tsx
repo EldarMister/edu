@@ -145,7 +145,7 @@ export function DishMenu({
               disabled={isDishDisabled}
               onClick={() => {
                 if (d.isWeighted) setWeightDish(d);
-                else if (hasVariants) setVariantDish(d);
+                else if (hasVariants && !d.hasModifiers && !d.allowIngredientExclusions) setVariantDish(d);
                 else onAdd(d);
               }}
               className={`relative flex h-[100px] flex-col rounded-xl border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${

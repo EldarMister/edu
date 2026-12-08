@@ -5,7 +5,7 @@ import { EventsGateway } from '../realtime/events.gateway';
 import { getCafeId } from '../tenant/tenant-context';
 import { assertCategoryName, categoriesMatchingNames, categoryNameConflict } from './category-name';
 import { mainMenuCategoryId } from './main-menu-category';
-import { archiveRecipes, earliestRestorableDate } from './recipe-trash';
+import { archiveRecipes, assertModifierTargetsCanBeRemoved, earliestRestorableDate } from './recipe-trash';
 import { archiveCategory, listTrashedCategories, restoreCategoryGroup } from './category-trash';
 import { SERVER_EVENTS } from '../realtime/events';
 import { AuditService, type AuditActor } from '../audit/audit.service';
@@ -16,6 +16,7 @@ import { projectDishStock } from '../warehouse/dish-stock-projection';
 import { lockRecipeGraph } from '../warehouse/recipe-resolution';
 import { reserveRecipeName } from './recipe-name';
 import { archiveDishRecipe } from '../warehouse/recipe-revisions';
+import { removeUnusedModifierGroups } from '../warehouse/menu-modifiers';
 import { assertAssignableStation, BUILTIN_STATIONS, defaultCategoryStation, lockStationRouting, stationCatalog } from '../kitchen/preparation-stations';
 import { goodsExportColumns, includesGoodsCosts, writeGoodsWorkbook, type GoodsExportQuery } from './goods-xlsx';
 import { dishTaxFields } from '../settings/order-taxes';
@@ -823,8 +824,14 @@ export class CatalogService {
       const dish = await tx.dish.findUnique({ where: { id, archivedAt: null } });
       if (!dish) throw new NotFoundException('Блюдо не найдено');
       const used = await tx.orderItem.count({ where: { dishId: id } });
-      if (!dish.isSet && dish.catalogKind === 'recipe') await archiveRecipes(tx, [dish]);
-      else await tx.dish.delete({ where: { id } });
+      if (!dish.isSet && dish.catalogKind === 'recipe') {
+        await archiveRecipes(tx, [dish]);
+      } else {
+        await assertModifierTargetsCanBeRemoved(tx, [id], true);
+        const attachments = await tx.menuModifierGroupDish.findMany({ where: { dishId: id }, select: { groupId: true } });
+        await tx.dish.delete({ where: { id } });
+        await removeUnusedModifierGroups(tx, attachments.map(({ groupId }) => groupId));
+      }
       return { dish, used };
     });
     await this.audit.log({

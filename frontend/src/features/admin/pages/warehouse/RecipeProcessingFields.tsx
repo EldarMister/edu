@@ -20,15 +20,18 @@ function StagePercent({ stage, label, disabled, onChange }: {
 }) {
   const [draft, setDraft] = useState<string>();
   const invalid = stage.lossPercent < MIN_STAGE_LOSS || stage.lossPercent > 100;
-  return <input aria-label={label} aria-invalid={invalid || undefined} disabled={disabled}
-    className={`input h-9 w-20 shrink-0 px-2 tabular-nums ${invalid ? '!border-danger' : ''}`}
-    value={draft ?? stage.lossPercent} onBlur={() => setDraft(undefined)} onChange={(event) => {
-      const text = event.target.value;
-      if (!/^-?\d{0,3}([,.]\d{0,2})?$/.test(text)) return;
-      setDraft(text);
-      if (text === '') onChange(0);
-      else if (Number.isFinite(Number(text.replace(',', '.')))) onChange(Number(text.replace(',', '.')));
-    }} />;
+  return <div className="relative w-20 shrink-0">
+    <input aria-label={label} aria-invalid={invalid || undefined} disabled={disabled}
+      className={`input h-9 w-full pl-2 pr-6 tabular-nums ${invalid ? '!border-danger' : ''}`}
+      value={draft ?? stage.lossPercent} onBlur={() => setDraft(undefined)} onChange={(event) => {
+        const text = event.target.value;
+        if (!/^-?\d{0,3}([,.]\d{0,2})?$/.test(text)) return;
+        setDraft(text);
+        if (text === '') onChange(0);
+        else if (Number.isFinite(Number(text.replace(',', '.')))) onChange(Number(text.replace(',', '.')));
+      }} />
+    <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-xs text-text-muted">%</span>
+  </div>;
 }
 
 export function RecipeProcessingFields({ label, basis, automatic, stages, gross, unit, defaults, disabled, onBasis, onStages }: {

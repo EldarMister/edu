@@ -391,8 +391,8 @@ test(
             stockIngredientId: ingredient.id, stockAmount: 100,
             recipeItems: { create: [{ ingredientId: ingredient.id, amount: 75, amountUnit: 'ml' }] },
             variants: { create: [{ name: 'Большой', price: 200, stockIngredientId: ingredient.id, stockAmount: 175 }] },
-            modifierGroups: { create: [{ name: 'Добавки', options: { create: [{ name: 'Сливки', isActive: false,
-              ingredientId: ingredient.id, amount: 30, amountUnit: 'ml' }] } }] },
+            modifierGroups: { create: [{ group: { create: { name: 'Добавки', options: { create: [{ name: 'Сливки', isActive: false,
+              ingredientId: ingredient.id, amount: 30, amountUnit: 'ml' }] } } } }] },
           } });
           const foreign = await db.cafe.create({ data: { name: 'Foreign usage ' + randomUUID() } });
           try {
@@ -423,6 +423,7 @@ test(
       });
     } finally {
       afterDishRead = null;
+      await db.menuModifierGroup.deleteMany({ where: { cafeId: cafe.id } });
       await db.dish.deleteMany({ where: { cafeId: cafe.id } });
       await db.category.deleteMany({ where: { cafeId: cafe.id } });
       await db.ingredient.deleteMany({ where: { cafeId: cafe.id } });

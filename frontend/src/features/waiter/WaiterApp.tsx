@@ -1324,9 +1324,9 @@ export function WaiterApp() {
       )}
 
       {/* Корзина как bottom sheet поверх меню */}
-      {modifierLine && <ModifierPicker key={modifierLine.dish.id} line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers) => {
+      {modifierLine && <ModifierPicker key={modifierLine.dish.id} line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers, variant) => {
         if (modifierLine.set) addSetToCart(modifierLine.dish, modifierLine.set.components, modifiers);
-        else addDishToCart(modifierLine.dish, modifierLine.variant, modifierLine.weightGrams, modifiers);
+        else addDishToCart(modifierLine.dish, variant, modifierLine.weightGrams, modifiers);
         setModifierLine(null);
       }} />}
       <CartSheet

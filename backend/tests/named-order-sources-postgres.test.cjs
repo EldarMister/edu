@@ -128,7 +128,7 @@ test('PostgreSQL: order sources keep catalog, terminal prices, payments, refunds
         await sources.update(sourceId, { name: record.name, visibleOnPos: true }, owner);
         await db.dishSourceRule.update({ where: key, data: { price: 120 } });
         await db.dish.update({ where: { id: base.id }, data: { discountType: 'percent', discountValue: 10 } });
-        const group = await db.menuModifierGroup.create({ data: { dishId: base.id, name: 'EDU QA' } });
+        const group = await db.menuModifierGroup.create({ data: { dishes: { create: { dishId: base.id } }, name: 'EDU QA' } });
         const option = await db.menuModifierOption.create({ data: { groupId: group.id, name: 'EDU QA · Дополнение', price: 20 } });
         const item = { ...baseItem, modifierSelections: [{ optionId: option.id, quantity: 1 }] };
         const priced = await newOrder([item]);
@@ -159,7 +159,7 @@ test('PostgreSQL: order sources keep catalog, terminal prices, payments, refunds
           discountType: 'percent', discountValue: 10 } });
         const variant = await db.dishVariant.create({ data: { dishId: dish.id, name: 'Большая', price: 155 } });
         const rule = await db.dishVariantSourcePrice.create({ data: { cafeId: cafe.id, variantId: variant.id, sourceId, price: 180 } });
-        const group = await db.menuModifierGroup.create({ data: { dishId: dish.id, name: 'Добавки' } });
+        const group = await db.menuModifierGroup.create({ data: { dishes: { create: { dishId: dish.id } }, name: 'Добавки' } });
         const option = await db.menuModifierOption.create({ data: { groupId: group.id, name: 'Соус', price: 20 } });
         const item = { dishId: dish.id, variantId: variant.id, quantity: 1, modifierSelections: [{ optionId: option.id, quantity: 1 }] };
         const order = await newOrder([item]);
@@ -178,7 +178,7 @@ test('PostgreSQL: order sources keep catalog, terminal prices, payments, refunds
       await t.test('fractional source discounts reconcile each posted variant with its payable amount', async () => {
         const dish = await db.dish.create({ data: { categoryId: category.id, name: 'EDU QA · Округление порций', price: 100,
           discountType: 'percent', discountValue: 10, variants: { create: ['A', 'B'].map(name => ({ name, price: 150 })) } }, include: { variants: true } });
-        const group = await db.menuModifierGroup.create({ data: { dishId: dish.id, name: 'Добавки' } });
+        const group = await db.menuModifierGroup.create({ data: { dishes: { create: { dishId: dish.id } }, name: 'Добавки' } });
         const option = await db.menuModifierOption.create({ data: { groupId: group.id, name: 'Соус', price: 20 } });
         await db.dishVariantSourcePrice.createMany({ data: dish.variants.map(variant => ({ cafeId: cafe.id, variantId: variant.id, sourceId, price: 175.55 })) });
         const items = dish.variants.map(v => ({ dishId: dish.id, variantId: v.id, quantity: 1, modifierSelections: [{ optionId: option.id, quantity: 1 }] }));
@@ -217,7 +217,7 @@ test('PostgreSQL: order sources keep catalog, terminal prices, payments, refunds
         await db.dishSourceRule.createMany({ data: [{ cafeId: cafe.id, sourceId, dishId: set.id, price: 250 },
           { cafeId: cafe.id, sourceId, dishId: original.id, price: 30 }] });
         await db.dishVariantSourcePrice.create({ data: { cafeId: cafe.id, sourceId, variantId: variant.id, price: 60 } });
-        const group = await db.menuModifierGroup.create({ data: { dishId: set.id, name: 'Добавки' } });
+        const group = await db.menuModifierGroup.create({ data: { dishes: { create: { dishId: set.id } }, name: 'Добавки' } });
         const option = await db.menuModifierOption.create({ data: { groupId: group.id, name: 'Соус', price: 20 } });
         const input = { dishId: set.id, quantity: 1, modifierSelections: [{ optionId: option.id, quantity: 1 }],
           setComponents: [{ originalDishId: original.id, finalDishId: replacement.id, finalVariantId: variant.id, action: 'replaced' }] };

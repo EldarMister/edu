@@ -49,7 +49,7 @@ export class RecipesService {
       if (dto.expectedVersion !== dish.recipeVersion) throw new ConflictException('Техкарта уже изменена. Обновите страницу перед сохранением.');
       await this.archiveRevision(tx, dishId, editor);
       await this.saveRecipeItems(tx, dishId, dto.items, { inputPortions: dto.inputPortions });
-      if (dto.modifiers) await new MenuModifiersService(tx as PrismaService).saveInTransaction(tx, dishId, dto.modifiers, false);
+      if (dto.modifiers) await new MenuModifiersService(tx as PrismaService).saveInTransaction(tx, dishId, dto.modifiers, false, editor);
       await tx.dish.update({ where: { id: dishId }, data: {
         recipeVersion: { increment: 1 },
         ...(dto.metadata === undefined ? {} : { recipeMetadata: dto.metadata as Prisma.InputJsonValue }),
