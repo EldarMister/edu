@@ -246,6 +246,14 @@ export class UpdatePurchaseDto extends PurchaseMetadataDto {
 
 // ---------- Фильтры движений ----------
 
+export class ReturnSaleMovementDto {
+  @Type(() => Number) @IsNumber() @Min(0.001) @Max(1000000)
+  quantity: number;
+
+  @IsString() @IsNotEmpty() @MaxLength(500)
+  reason: string;
+}
+
 export class MovementsQueryDto {
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
   warehouseId?: string;

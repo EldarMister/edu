@@ -131,7 +131,6 @@ export function DocumentList({
     if (document.deletedAt) return canManage ? <RowActionMenu label={label} actions={[{ label: 'Восстановить',
       onAction: () => { restore.reset(); setRestoring(document); } }]} /> : null;
     const actions = [
-      ...(canCreate && onCopy ? [{ label: 'Копировать', onAction: () => onCopy(document.id) }] : []),
       ...(canManage ? [{ label: 'Удалить', danger: true, onAction: () => { remove.reset(); setRemoving(document); } }] : []),
     ];
     return actions.length > 0

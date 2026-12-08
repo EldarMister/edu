@@ -9,6 +9,7 @@ import { PurchasesService } from './purchases.service';
 import { PurchaseSettlementService } from './purchase-settlement';
 import { MovementsController } from './movements.controller';
 import { MovementsService } from './movements.service';
+import { OrderSaleReturnService } from './order-sale-return';
 import { IngredientStockService } from './ingredient-stock.service';
 import { WarehouseOverviewController } from './overview.controller';
 import { WarehouseOverviewService } from './overview.service';
@@ -54,6 +55,7 @@ import { DirectoryExportController } from './directory-export.controller';
     PurchasesService,
     PurchaseSettlementService,
     MovementsService,
+    OrderSaleReturnService,
     WarehouseOverviewService,
     WarehouseLocationsService,
     WarehouseDocumentsService,

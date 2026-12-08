@@ -3,7 +3,8 @@ import { IconExport, IconPrinter } from '@/features/admin/components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Modal } from '@/components/Modal';
 import { Select } from '@/components/Select';
 import { WorkspacePending } from '../../components/WorkspacePending';
 import { api, apiError } from '@/lib/api';
@@ -34,6 +35,7 @@ interface ReportRow {
   documentLabel: string | null;
   employeeName: string | null;
   reason: string | null;
+  type?: string;
 }
 interface SalesPerformance {
   ordersCount: number;
@@ -77,6 +79,8 @@ export function WarehouseReportsTab({
 }) {
   const permissions = usePermissions();
   const canExport = permissions.canAction('exportReports');
+  const canReturn = permissions.canAction('warehouseApprove');
+  const [returning, setReturning] = useState<ReportRow | null>(null);
   const [item, setItem] = usePageFilter('historyItem', ingredientId ?? '');
   const [search, setSearch] = usePageFilter('historySearch');
   const [employee, setEmployee] = usePageFilter('historyEmployee');
@@ -255,7 +259,9 @@ export function WarehouseReportsTab({
             view={view}
             canOpen={(sourceType) => canOpenMovementSource(sourceType, permissions)}
             onOpen={onOpen}
+            onReturn={canReturn ? setReturning : undefined}
           />
+          {returning && <SaleReturnDialog row={returning} onClose={() => setReturning(null)} />}
           {createPortal(
             <section className="warehouse-journal-print">
               <h1>{view === 'movements' ? 'Движение товара' : 'Отчёт по складу'}</h1>
@@ -290,11 +296,49 @@ export function WarehouseReportsTab({
   );
 }
 
-function WarehouseReportContents({ report, view, canOpen, onOpen }: {
+/** Автосписание по заказу (ингредиент или упаковка), которое на деле не потратили, возвращают на склад. */
+function SaleReturnDialog({ row, onClose }: { row: ReportRow; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [amount, setAmount] = useState(String(Math.abs(row.quantity)));
+  const [reason, setReason] = useState('');
+  const quantity = Number(amount.replace(',', '.'));
+  const save = useMutation({
+    mutationFn: async () => (await api.post('/admin/warehouse/movements/' + encodeURIComponent(row.id) + '/return',
+      { quantity, reason: reason.trim() })).data,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'warehouse'] });
+      onClose();
+    },
+  });
+  const valid = Number.isFinite(quantity) && quantity > 0 && !!reason.trim();
+  return <Modal open manageFocus title="Вернуть на склад?" onClose={() => { if (!save.isPending) onClose(); }}
+    footer={<div className="flex justify-end gap-2">
+      <button type="button" className="btn-secondary btn-md" disabled={save.isPending} onClick={onClose}>Отмена</button>
+      <button type="button" className="btn-primary btn-md" disabled={!valid || save.isPending} onClick={() => save.mutate()}>Вернуть</button>
+    </div>}>
+    <p className="text-sm text-text-secondary">
+      {row.ingredientName} · {row.documentLabel ?? 'Заказ'}. Списано {qty(Math.abs(row.quantity), row.unit)}.
+      Верните то, что на деле не потратили, — остаток на складе увеличится.
+    </p>
+    <label className="mt-4 block text-sm">
+      <span className="mb-1 block text-text-muted">Количество, {row.unit}</span>
+      <input className="input w-full" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
+    </label>
+    <label className="mt-3 block text-sm">
+      <span className="mb-1 block text-text-muted">Причина</span>
+      <input className="input w-full" maxLength={500} placeholder="Например: контейнер не понадобился" value={reason}
+        onChange={(event) => setReason(event.target.value)} />
+    </label>
+    {save.error && <p role="alert" className="mt-3 text-sm text-danger">{apiError(save.error)}</p>}
+  </Modal>;
+}
+
+function WarehouseReportContents({ report, view, canOpen, onOpen, onReturn }: {
   report: Report;
   view: string;
   canOpen?: (sourceType: string | null) => boolean;
   onOpen?: (type: string, id: string) => void;
+  onReturn?: (row: ReportRow) => void;
 }) {
   return (
     <>
@@ -397,6 +441,11 @@ function WarehouseReportContents({ report, view, canOpen, onOpen }: {
                   )}
                   {row.employeeName && (
                     <span className="block text-xs text-text-muted">{row.employeeName}</span>
+                  )}
+                  {onReturn && row.type === 'sale' && row.sourceType === 'order' && row.quantity < 0 && (
+                    <button type="button" className="block text-xs text-primary" onClick={() => onReturn(row)}>
+                      Вернуть на склад
+                    </button>
                   )}
                 </td>
               </tr>

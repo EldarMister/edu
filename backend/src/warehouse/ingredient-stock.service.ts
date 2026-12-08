@@ -82,6 +82,13 @@ function mixedSaleAllocation(snapshot: SaleSnapshot | null, sold: Prisma.Decimal
 export const PACKAGING_LINE = 'packaging:';
 /** Упаковка заказа целиком (пакет), а не отдельного блюда: строка движения 'packaging:order'. */
 export const ORDER_PACKAGING_KEY = 'order';
+/** Ручной возврат автосписания на склад: orderItemId такого движения, а saleLineId — строка исходной продажи. */
+export const MANUAL_RETURN_LINE = 'manual-return:';
+
+export async function lockOrderStock(tx: Prisma.TransactionClient, orderId: string) {
+  const key = 'warehouse-order:' + (getCafeId() ?? 'legacy') + ':' + orderId;
+  await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${key}))) AS order_stock_lock`;
+}
 
 export type PackagingChoice = { ingredientId: string; amount: string };
 
@@ -472,6 +479,8 @@ export class IngredientStockService {
       where: { sourceType: 'order', type: { in: ['sale', 'return'] }, OR: [
         { orderItemId: { in: order.items.map((item) => lineId(item.id)) } },
         { orderItemId: lineId(ORDER_PACKAGING_KEY), sourceId: orderId },
+        // Упаковка, которую вернули на склад вручную: её больше не списывают при пересчёте.
+        { orderItemId: { startsWith: MANUAL_RETURN_LINE }, sourceId: orderId, saleLineId: { startsWith: PACKAGING_LINE } },
       ] },
       include: { ingredient: true, warehouse: true },
     });
@@ -536,13 +545,15 @@ export class IngredientStockService {
     }
 
     const done = new Map<string, { ingredient: Ingredient; warehouse: Warehouse | null; itemId: string; consumed: Prisma.Decimal;
-      cycle: number; soldQuantity: Prisma.Decimal; soldValue: Prisma.Decimal; costKnown: boolean }>();
+      cycle: number; soldQuantity: Prisma.Decimal; soldValue: Prisma.Decimal; costKnown: boolean; manual: Prisma.Decimal }>();
     for (const row of posted) {
-      const itemId = row.orderItemId!.slice(PACKAGING_LINE.length);
+      const manual = row.orderItemId!.startsWith(MANUAL_RETURN_LINE);
+      const itemId = (manual ? row.saleLineId! : row.orderItemId!).slice(PACKAGING_LINE.length);
       const key = keyOf(itemId, row.ingredientId, row.warehouse);
       const entry = done.get(key) ?? { ingredient: row.ingredient, warehouse: row.warehouse, itemId, consumed: new Prisma.Decimal(0),
-        cycle: 0, soldQuantity: new Prisma.Decimal(0), soldValue: new Prisma.Decimal(0), costKnown: true };
+        cycle: 0, soldQuantity: new Prisma.Decimal(0), soldValue: new Prisma.Decimal(0), costKnown: true, manual: new Prisma.Decimal(0) };
       entry.consumed = entry.consumed.sub(row.change);
+      if (manual) entry.manual = entry.manual.add(row.change);
       entry.cycle = Math.max(entry.cycle, row.saleCycle);
       if (row.type === 'sale') {
         entry.soldQuantity = entry.soldQuantity.add(row.change.abs());
@@ -562,8 +573,10 @@ export class IngredientStockService {
       const forOrder = base.itemId === ORDER_PACKAGING_KEY;
       const item = forOrder ? undefined : items.get(base.itemId);
       // Упаковку не делят: штучную всегда списывают целыми, с округлением вверх (1,5 контейнера → 2).
-      const wanted = target ? (target.ingredient.unitType === 'count' ? target.amount.toDecimalPlaces(0, Prisma.Decimal.ROUND_UP)
+      const needed = target ? (target.ingredient.unitType === 'count' ? target.amount.toDecimalPlaces(0, Prisma.Decimal.ROUND_UP)
         : target.amount.toDecimalPlaces(3)) : new Prisma.Decimal(0);
+      // Вручную возвращённое на склад на деле не потратили: столько же меньше и нужно.
+      const wanted = Prisma.Decimal.max(0, needed.sub(previous?.manual ?? 0));
       const diff = wanted.sub(previous?.consumed ?? 0);
       if (diff.isZero() || (!forOrder && !item)) continue;
       const movement: Movement = { ingredient: base.ingredient, warehouse: base.warehouse, lineId: lineId(base.itemId), quantity: item?.quantity ?? 1,
@@ -666,8 +679,7 @@ export class IngredientStockService {
   }
 
   private async lockOrderStock(tx: Prisma.TransactionClient, orderId: string) {
-    const key = 'warehouse-order:' + (getCafeId() ?? 'legacy') + ':' + orderId;
-    await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${key}))) AS order_stock_lock`;
+    await lockOrderStock(tx, orderId);
   }
 
   private async post(tx: Prisma.TransactionClient, orderId: string, plan: Movement[], type: 'sale' | 'return') {
