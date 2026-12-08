@@ -37,6 +37,7 @@ import {
   CreateHallDto,
   CreateTableDto,
   SetComponentDto,
+  SetPreviewDto,
   UpdateCategoryDto,
   UpdateDishDto,
   UpdateSetDto,
@@ -884,6 +885,31 @@ export class CatalogService {
     });
   }
 
+  async previewSet(dto: SetPreviewDto) {
+    return this.prisma.$transaction(async (tx) => {
+      const cafeId = getCafeId() ?? null;
+      const set = dto.dishId ? await tx.dish.findFirst({
+        where: { id: dto.dishId, cafeId, isSet: true, archivedAt: null },
+        select: { id: true, price: true, tax: true, taxExempt: true, category: { select: { tax: true } } },
+      }) : null;
+      if (dto.dishId && !set) throw new NotFoundException('Сет не найден');
+      await assertAssignableStation(tx, dto.prepStation);
+      if (dto.components.length) await this.validateSetComponents(dto.components, tx);
+
+      const draftTax = await dishTaxFields(tx, dto);
+      const exempt = draftTax.taxExempt ?? set?.taxExempt;
+      const categoryTax = set ? set.category.tax : await this.setsCategoryTax(tx);
+      const dishTax = draftTax.taxId === undefined ? set?.tax : draftTax.taxId ? await tx.menuTax.findFirst({
+        where: { id: draftTax.taxId, cafeId },
+      }) : null;
+      const price = dto.price === undefined ? set?.price ?? null
+        : dto.price === null ? null : new Prisma.Decimal(dto.price).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      return new RecipesService(tx as PrismaService).previewSet(
+        this.mapSetComponents(dto.components), price, exempt ? null : dishTax ?? categoryTax, set?.id, dto.prepStation,
+      );
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
   async createSet(dto: CreateSetDto, actor: AuditActor) {
     const set = await this.prisma.$transaction(async (tx) => {
       await lockRecipeGraph(tx);
@@ -1012,14 +1038,25 @@ export class CatalogService {
 
   /** Категория «Сеты» (создаётся при необходимости). */
   private async ensureSetsCategory(tx: Prisma.TransactionClient): Promise<string> {
-    const [existing, duplicate] = await categoriesMatchingNames(tx, ['Сеты']);
-    if (duplicate) throw new ConflictException(categoryNameConflict);
+    const existing = await this.existingSetsCategory(tx);
     if (existing) return existing.id;
     const agg = await tx.category.aggregate({ where: { archivedAt: null }, _max: { sortOrder: true } });
     const cat = await tx.category.create({
       data: { name: 'Сеты', sortOrder: (agg._max.sortOrder ?? 0) + 1, prepStation: await defaultCategoryStation(tx) },
     });
     return cat.id;
+  }
+
+  private async setsCategoryTax(tx: Prisma.TransactionClient) {
+    const category = await this.existingSetsCategory(tx);
+    if (!category) return null;
+    return (await tx.category.findUnique({ where: { id: category.id }, select: { tax: true } }))?.tax ?? null;
+  }
+
+  private async existingSetsCategory(tx: Prisma.TransactionClient) {
+    const [category, duplicate] = await categoriesMatchingNames(tx, ['Сеты']);
+    if (duplicate) throw new ConflictException(categoryNameConflict);
+    return category;
   }
 
   private async ensureCategory(id: string, tx: Prisma.TransactionClient) {

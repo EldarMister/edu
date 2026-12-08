@@ -3,7 +3,7 @@ import { apiError } from '@/lib/api';
 import { money, taxRateLabel } from '@/lib/format';
 import { qty } from './api';
 import { PartialCost } from './PartialCost';
-import type { RecipePreview, useRecipePreview } from './recipe-preview-api';
+import type { RecipeCostEstimate, RecipePreview } from './recipe-preview-api';
 import { unitLabel } from './units';
 
 export function RecipeStockBasis({ stockItem }: { stockItem: NonNullable<RecipePreview['stockItem']> }) {
@@ -15,7 +15,12 @@ export function RecipeStockBasis({ stockItem }: { stockItem: NonNullable<RecipeP
 }
 
 export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true, showMissing = true, showError = true }: {
-  preview: ReturnType<typeof useRecipePreview>;
+  preview: {
+    data?: RecipeCostEstimate & Partial<Pick<RecipePreview, 'stockItem' | 'productionMissingCosts'>>;
+    pending: boolean;
+    error: unknown;
+    retry: () => Promise<unknown>;
+  };
   showCosts: boolean;
   showPriceMetrics?: boolean;
   showMissing?: boolean;
@@ -51,7 +56,7 @@ export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true,
         ? <>* Посчитано без учёта: {missing.join(', ')} — по ним нет данных о себестоимости.</>
         : <>Калькуляция неполная. Нет данных о себестоимости для {missing.join(', ')}.</>}
     </p>}
-    {showError && preview.error && <p role="alert" className="text-danger">{apiError(preview.error)}{' '}
+    {showError && !!preview.error && <p role="alert" className="text-danger">{apiError(preview.error)}{' '}
       <button type="button" className="underline" onClick={() => void preview.retry()}>Повторить расчёт</button></p>}
   </div>;
 }

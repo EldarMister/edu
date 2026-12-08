@@ -371,6 +371,20 @@ export class UpdateSetDto extends MenuDishTaxDto {
   components?: SetComponentDto[];
 }
 
+export class SetPreviewDto extends MenuDishTaxDto {
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(160)
+  dishId?: string;
+
+  @IsOptional() @IsString() @MaxLength(64)
+  prepStation?: string | null;
+
+  @IsOptional() @IsNumber() @Min(0) @Max(99999999.99)
+  price?: number | null;
+
+  @IsArray() @ValidateNested({ each: true }) @Type(() => SetComponentDto)
+  components: SetComponentDto[];
+}
+
 // ---------- Персонал ----------
 export class CreateStaffDto {
   @IsOptional() @IsUUID()

@@ -21,7 +21,22 @@ export interface RecipePreviewInput {
   items: (Omit<RecipeRowInput, 'netAmount'> & { ingredientId: string; netAmount?: number | null })[];
 }
 
-export interface RecipePreview {
+export interface RecipeCostEstimate {
+  accountingConfigured: boolean;
+  foodCost: number | null;
+  foodCostExcludingVat?: number | null;
+  /** Sum of the priced items when some have no cost yet (foodCost stays null). */
+  partialFoodCost?: number | null;
+  missingCosts: string[];
+  price: number | null;
+  taxAmount: number | null;
+  foodCostPercent: number | null;
+  markupPercent: number | null;
+  marginPercent: number | null;
+  marginAmount: number | null;
+}
+
+export interface RecipePreview extends RecipeCostEstimate {
   items: {
     ingredientId: string;
     name: string;
@@ -50,28 +65,20 @@ export interface RecipePreview {
   compositionOutput?: { amount: number; unit: UnitCode } | null;
   /** Poster-style output (1 ml = 1 g) while liquids have no measured weight. */
   approximateOutput?: { amount: number; unit: UnitCode } | null;
-  accountingConfigured: boolean;
-  foodCost: number | null;
-  foodCostExcludingVat?: number | null;
-  /** Sum of the priced items when some have no cost yet (foodCost stays null). */
-  partialFoodCost?: number | null;
   compositionFoodCost: number | null;
   compositionPartialCost?: number | null;
   compositionCostForScaling: number | null;
   compositionMissingCosts: string[];
   ingredientCost: number | null;
   packagingCost: number | null;
-  missingCosts: string[];
   productionMissingCosts?: string[];
-  price: number | null;
-  taxAmount: number | null;
-  foodCostPercent: number | null;
-  markupPercent: number | null;
-  marginPercent: number | null;
-  marginAmount: number | null;
 }
 
 export function useRecipePreview(input: RecipePreviewInput | null) {
+  return { input, ...useDraftCostPreview<RecipePreview>('recipe-preview', '/admin/warehouse/recipe-preview', input) };
+}
+
+export function useDraftCostPreview<T>(key: 'recipe-preview' | 'set-preview', endpoint: string, input: object | null) {
   const payload = input ? JSON.stringify(input) : null;
   const [readyPayload, setReadyPayload] = useState(payload);
   useEffect(() => {
@@ -81,16 +88,15 @@ export function useRecipePreview(input: RecipePreviewInput | null) {
 
   const ready = !!payload && readyPayload === payload;
   const query = useQuery({
-    queryKey: ['admin', 'warehouse', 'recipe-preview', readyPayload],
+    queryKey: ['admin', 'warehouse', key, readyPayload],
     enabled: ready,
     retry: false,
-    queryFn: async ({ signal }) => (await api.post<RecipePreview>(
-      '/admin/warehouse/recipe-preview', readyPayload, { signal, headers: { 'Content-Type': 'application/json' } },
+    queryFn: async ({ signal }) => (await api.post<T>(
+      endpoint, readyPayload, { signal, headers: { 'Content-Type': 'application/json' } },
     )).data,
   });
 
   return {
-    input,
     data: ready ? query.data : undefined,
     pending: !!payload && (!ready || query.isPending),
     error: ready ? query.error : null,

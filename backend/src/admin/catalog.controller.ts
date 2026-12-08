@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { GoodsExportQuery, goodsExportColumns, includesGoodsCosts } from './goods-xlsx';
@@ -22,6 +22,7 @@ import {
   DeleteCategoryDto,
   MoveCategoryDishesDto,
   ReorderCategoriesDto,
+  SetPreviewDto,
   UpdateCategoryDto,
   UpdateDishDto,
   UpdateSetDto,
@@ -236,6 +237,17 @@ export class CatalogController {
   @RequirePermission('sections.menu')
   sets() {
     return this.catalog.setsAll();
+  }
+
+  @Post('sets/preview')
+  @HttpCode(200)
+  previewSet(@Body() dto: SetPreviewDto, @CurrentUser() user: AuthUser) {
+    // Preview is available to readers with cost permissions as well as to editors.
+    if (user.role !== Role.OWNER && !hasPermission(resolvePermissions(user.role as Role, user.permissions), 'sections.menu')) {
+      throw new ForbiddenException();
+    }
+    assertWarehousePermission(user, 'warehouseCosts');
+    return this.catalog.previewSet(dto);
   }
 
   @Post('sets')

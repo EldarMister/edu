@@ -28,7 +28,7 @@ import {
   usePreparationStationUpdates,
   type PreparationStation,
 } from '@/features/kitchen/stations';
-import { IconEdit, IconEllipsis, IconPrinter, IconTrash, IconPlus } from '../components/icons';
+import { IconEdit, IconEllipsis, IconPrinter, IconTrash } from '../components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import type { MenuWorkspaceView as MenuView } from './warehouse/navigation';
 import { StationsPage } from './StationsPage';
@@ -49,7 +49,7 @@ import { InlineMenuPrice } from './InlineMenuPrice';
 import { RecipeExportButton } from './warehouse/RecipeExportButton';
 import { costPercent, menuOutputLabel, useMenuCostRows, type MenuCostRow } from './menu-cost-api';
 import { PartialCostMark, partialCostHint } from './warehouse/PartialCost';
-import { dishTaxInput, dishTaxValue, effectiveMenuTaxId, MenuTaxSelect } from '../../settings/MenuTaxSelect';
+import { effectiveMenuTaxId } from '../../settings/MenuTaxSelect';
 import { useMenuTaxOptions } from '../../settings/taxes-api';
 import {
   useAdminCategories,
@@ -60,13 +60,13 @@ import {
   useCategoryTrash,
   useDishMutations,
   useRecipeTrash,
-  useSetMutations,
   type AdminDish,
   type AdminGood,
   type AdminCategory,
 } from '../api';
 
 const MenuEntryPage = lazy(() => import('./MenuEntryPage').then(({ MenuEntryPage }) => ({ default: MenuEntryPage })));
+const SetEditorPage = lazy(() => import('./SetEditorPage').then(({ SetEditorPage }) => ({ default: SetEditorPage })));
 
 export function MenuPage({ view }: { view: Exclude<MenuView, 'categories'> }) {
   if (view === 'ingredients' || view === 'packaging' || view === 'preparations')
@@ -329,11 +329,10 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     return <Navigate replace to={{ pathname: location.pathname, search: categoryRoute.toString() }} />;
   }
   if (editor?.type === 'set')
-    return editor.id ? (
-      <ExistingSetPage key={editor.id} id={editor.id} stations={stations} onClose={closeEditor} />
-    ) : (
-      <SetModal set={null} stations={stations} onClose={closeEditor} />
-    );
+    return <Suspense fallback={<WorkspacePending />}>
+      {editor.id ? <ExistingSetPage key={editor.id} id={editor.id} stations={stations} onClose={closeEditor} />
+        : <SetEditorPage set={null} stations={stations} onClose={closeEditor} />}
+    </Suspense>;
   if (editor?.type === 'entry') {
     return <Suspense fallback={<WorkspacePending />}>
       <MenuEntryPage
@@ -743,7 +742,7 @@ function ExistingSetPage({
         <p>Позиция удалена или недоступна.</p>
       </EditorPage>
     );
-  return <SetModal key={id} set={set} stations={stations} onClose={onClose} />;
+  return <SetEditorPage key={id} set={set} stations={stations} onClose={onClose} />;
 }
 const categoryColumnLabels = { name: 'Название', station: 'Станция', count: 'Позиций меню' };
 type CategoryColumn = keyof typeof categoryColumnLabels;
@@ -1139,288 +1138,6 @@ function DeleteCategorySheet({
       </>}
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
     </Modal>
-  );
-}
-
-interface SetCompDraft {
-  uid: string;
-  dishId: string;
-  dishVariantId?: string;
-  name: string;
-  quantity: number;
-  removable: boolean;
-  replaceable: boolean;
-}
-
-function SetModal({
-  set,
-  stations,
-  onClose,
-}: {
-  set: AdminDish | null;
-  stations: PreparationStation[];
-  onClose: () => void;
-}) {
-  const isEdit = !!set;
-  const { can } = usePermissions();
-  const editable = can('actions.editMenu');
-  const { create, update } = useSetMutations();
-  const push = useNotifications((s) => s.push);
-  const [name, setName] = useState(set?.name ?? '');
-  const [price, setPrice] = useState(set ? String(Number(set.price)) : '');
-  const [tax, setTax] = useState(() => dishTaxValue(set ?? undefined));
-  const [prepStation, setPrepStation] = useState(set?.prepStation ?? '');
-  const [components, setComponents] = useState<SetCompDraft[]>(() =>
-    (set?.setComponents ?? []).map((c) => ({
-      uid: c.id,
-      dishId: c.dish.id,
-      dishVariantId: c.dishVariant?.id,
-      name: c.dishVariant ? `${c.dish.name} ${c.dishVariant.name}` : c.dish.name,
-      quantity: c.quantity,
-      removable: c.removable,
-      replaceable: c.replaceable,
-    })),
-  );
-  const [search, setSearch] = useState('');
-  const dishesQ = useAdminDishes('', search.trim());
-  const [error, setError] = useState('');
-  const pending = create.isPending || update.isPending;
-
-  // Каждый вариант блюда — отдельный кандидат: «Coca-Cola 0.5 л» и «Coca-Cola 1 л» — разные строки.
-  type Candidate = { dishId: string; dishVariantId?: string; name: string };
-  const candidates: Candidate[] = (dishesQ.data ?? [])
-    .filter((d) => !d.isSet && d.isActive)
-    .flatMap((d): Candidate[] =>
-      d.variants.length > 0
-        ? d.variants.map((v) => ({
-            dishId: d.id,
-            dishVariantId: v.id,
-            name: `${d.name} ${v.name}`,
-          }))
-        : [{ dishId: d.id, name: d.name }],
-    )
-    .filter(
-      (c) => !components.some((x) => x.dishId === c.dishId && x.dishVariantId === c.dishVariantId),
-    );
-
-  function addComp(c: Candidate) {
-    setComponents((cur) => [
-      ...cur,
-      {
-        uid: `tmp-${c.dishId}-${c.dishVariantId ?? ''}-${Date.now()}`,
-        dishId: c.dishId,
-        dishVariantId: c.dishVariantId,
-        name: c.name,
-        quantity: 1,
-        removable: true,
-        replaceable: true,
-      },
-    ]);
-  }
-  function patch(uid: string, p: Partial<SetCompDraft>) {
-    setComponents((cur) => cur.map((c) => (c.uid === uid ? { ...c, ...p } : c)));
-  }
-
-  async function onSubmit() {
-    if (!editable || pending) return;
-    setError('');
-    const priceNum = Number(price);
-    if (!name.trim()) return setError('Укажите название сета');
-    if (!Number.isFinite(priceNum) || priceNum <= 0)
-      return setError('Цена сета должна быть больше 0');
-    if (components.length === 0) return setError('Добавьте блюда в состав сета');
-    const body = {
-      name: name.trim(),
-      price: priceNum,
-      ...(tax !== dishTaxValue(set ?? undefined) ? dishTaxInput(tax) : {}),
-      prepStation: prepStation || null,
-      components: components.map((c) => ({
-        dishId: c.dishId,
-        dishVariantId: c.dishVariantId,
-        quantity: c.quantity,
-        removable: c.removable,
-        replaceable: c.replaceable,
-      })),
-    };
-    try {
-      if (isEdit) {
-        await update.mutateAsync({ id: set!.id, ...body });
-        push({ message: 'Сет обновлён', type: 'success', at: new Date().toISOString() });
-      } else {
-        await create.mutateAsync(body);
-        push({ message: 'Сет создан', type: 'success', at: new Date().toISOString() });
-      }
-      onClose();
-    } catch (err) {
-      setError(apiError(err));
-    }
-  }
-
-  return (
-    <EditorPage
-      open
-      onClose={onClose}
-      title={isEdit ? (editable ? 'Изменить сет' : set.name) : 'Новый сет'}
-      panelClassName="max-w-xl"
-      footer={
-        editable ? (
-          <button
-            className="btn-primary btn-lg w-full font-semibold"
-            disabled={pending}
-            onClick={onSubmit}
-          >
-            {pending ? <Spinner /> : isEdit ? 'Сохранить' : 'Создать сет'}
-          </button>
-        ) : undefined
-      }
-    >
-      <fieldset disabled={!editable || pending} className="min-w-0 space-y-3">
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Название">
-            <input
-              className="input"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Сет-6"
-            />
-          </Field>
-          <Field label="Цена (с)">
-            <input
-              className="input"
-              type="number"
-              inputMode="numeric"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-            />
-          </Field>
-        </div>
-
-        <Field label="Куда отправлять сет">
-          <Select
-            className="h-11 w-full"
-            value={prepStation}
-            onChange={setPrepStation}
-            options={[
-              { value: '', label: 'По категории' },
-              ...routingOptions(stations, prepStation),
-            ]}
-          />
-        </Field>
-        <Field label="Налог">
-          <MenuTaxSelect value={tax} onChange={setTax} inherit disabled={!editable || pending}
-            categoryTaxId={set?.category.taxId} />
-        </Field>
-        <div>
-          <p className="mb-1.5 text-sm font-medium text-text-secondary">Состав сета</p>
-          {components.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border px-3 py-3 text-sm text-text-muted">
-              {editable ? 'Добавьте блюда из списка ниже' : 'Состав сета не задан'}
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {components.map((c) => (
-                <div
-                  key={c.uid}
-                  className="flex flex-wrap items-center gap-2 rounded-xl border border-border px-3 py-2"
-                >
-                  <span className="min-w-0 flex-1 truncate text-[15px] text-text-primary">
-                    {c.name}
-                  </span>
-                  <input
-                    className="input h-9 w-16 px-2 text-center"
-                    type="number"
-                    min="1"
-                    value={c.quantity}
-                    onChange={(e) =>
-                      patch(c.uid, {
-                        quantity: Math.max(1, Number(e.target.value) || 1),
-                      })
-                    }
-                  />
-                  <label className="flex items-center gap-1 text-xs text-text-secondary">
-                    <input
-                      type="checkbox"
-                      checked={c.removable}
-                      onChange={(e) => patch(c.uid, { removable: e.target.checked })}
-                    />
-                    убирать
-                  </label>
-                  <label className="flex items-center gap-1 text-xs text-text-secondary">
-                    <input
-                      type="checkbox"
-                      checked={c.replaceable}
-                      onChange={(e) => patch(c.uid, { replaceable: e.target.checked })}
-                    />
-                    заменять
-                  </label>
-                  {editable && (
-                    <button
-                      type="button"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-danger hover:bg-danger/5"
-                      onClick={() => setComponents((cur) => cur.filter((x) => x.uid !== c.uid))}
-                      title="Убрать из состава"
-                    >
-                      <IconTrash className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {editable && (
-          <div>
-            <p className="mb-1.5 text-sm font-medium text-text-secondary">Добавить блюдо</p>
-            <input
-              className="input mb-2"
-              placeholder="Поиск блюда"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {dishesQ.isPending ? (
-              <Spinner />
-            ) : dishesQ.isError ? (
-              <ListLoadError
-                error={dishesQ.error}
-                onRetry={() => void dishesQ.refetch()}
-                pending={dishesQ.isFetching}
-              />
-            ) : (
-              <div className="max-h-48 space-y-1 overflow-y-auto">
-                {candidates.map((c) => (
-                  <button
-                    key={`${c.dishId}-${c.dishVariantId ?? ''}`}
-                    type="button"
-                    onClick={() => addComp(c)}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-left transition-colors hover:border-primary/40"
-                  >
-                    <span className="min-w-0 flex-1 truncate text-[15px] text-text-primary">
-                      {c.name}
-                    </span>
-                    <IconPlus className="h-4 w-4 shrink-0 text-primary" />
-                  </button>
-                ))}
-                {candidates.length === 0 && (
-                  <p className="py-3 text-center text-sm text-text-muted">Блюда не найдены</p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {error && <p className="text-sm text-danger">{error}</p>}
-      </fieldset>
-    </EditorPage>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="mb-1.5 block text-sm font-medium text-text-secondary">{label}</label>
-      {children}
-    </div>
   );
 }
 
