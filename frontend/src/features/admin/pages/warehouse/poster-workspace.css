@@ -213,8 +213,6 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
 .report-pagination button { min-width: 24px; height: 28px; border-radius: 3px; font-size: 18px; }
 .report-pagination button:hover:not(:disabled) { background: light-dark(#f1f5f9, var(--edu-raised)); color: rgb(var(--edu-link)); }
 .report-pagination button:disabled { opacity: .4; }
-.poster-movement-name-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.poster-workspace .poster-toolbar .poster-movement-name-filter .input { width: min(180px, 100%); height: 32px; min-height: 32px; font-size: 14px; }
 .poster-workspace :is(.poster-balance-table, .poster-movement-table, .poster-register-table, .poster-directory-table) > tbody > tr > td {
   height: 48px;
   padding: 7px 16px;

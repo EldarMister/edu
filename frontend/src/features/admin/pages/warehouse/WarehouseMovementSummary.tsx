@@ -5,17 +5,15 @@ import { ColumnButton } from '../../components/ColumnControl';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { usePageFilter, usePageFilters } from './workspace-route';
-import { WarehouseFilters } from './WarehouseFilters';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { useQuery } from '@tanstack/react-query';
-import { Select } from '@/components/Select';
 import { Spinner } from '@/components/Spinner';
 import { WorkspacePending } from '../../components/WorkspacePending';
 import { api, apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useIngredients, type WarehouseLocation } from './api';
 import { balanceMoney, balanceQuantity as quantity } from './balance-format';
-import { WarehouseMultiFilter, warehouseMultiFilterValues } from './WarehouseMultiFilter';
+import { ChoiceFilter, ConditionFilter, MultiChoiceFilter, multiFilterValues } from '../../components/FilterDropdown';
 import { canOpenMovementSource } from './movement-source';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './WarehouseColumnSettings';
 
@@ -133,8 +131,8 @@ export function WarehouseMovementSummary({ warehouseId, range, onOpen, onHistory
     warehouse: '', stockPeriod: 'week', stockFrom: '', stockTo: '',
   });
   const { movementSearch: search, movementOnly: onlyWithMovement } = conditions;
-  const selectedKinds = warehouseMultiFilterValues(conditions.movementKind);
-  const selectedCategories = warehouseMultiFilterValues(conditions.movementCategory);
+  const selectedKinds = multiFilterValues(conditions.movementKind);
+  const selectedCategories = multiFilterValues(conditions.movementCategory);
   const warehouseSelection = conditions.movementWarehouses ? conditions.movementWarehouses.split(',') : warehouseId ? [warehouseId] : [];
   const selectedWarehouses = locations.map(({ id }) => id).filter((id) => warehouseSelection.includes(id)).sort();
   const scope = selectedWarehouses.length === 1
@@ -220,34 +218,16 @@ export function WarehouseMovementSummary({ warehouseId, range, onOpen, onHistory
     <section className="poster-report-surface" aria-label="Отчёт по движению продуктов">
       <WorkspaceHeaderCount count={summary ? totalRows : undefined} />
       <div className="poster-toolbar print:hidden">
-        <WarehouseFilters view="movement" onClear={filter} filters={[
-          { key: 'warehouse', label: 'Склад', defaultVisible: true,
-            clear: selectedWarehouses.length ? { warehouse: '', movementWarehouses: '' } : undefined,
-            control: <WarehouseMultiFilter label="Склад" value={JSON.stringify(selectedWarehouses)}
-              options={locations.map(({ id, name }) => ({ value: id, label: name }))}
-              onChange={(value) => filter({ movementWarehouses: warehouseMultiFilterValues(value).join(','), warehouse: '' })} /> },
-          { key: 'kind', label: 'Тип', clear: selectedKinds.length ? { movementKind: '' } : undefined,
-            control: <WarehouseMultiFilter label="Тип" value={conditions.movementKind} options={kinds}
-              onChange={(value) => filter({ movementKind: value })} /> },
-          { key: 'category', label: 'Категория', clear: selectedCategories.length ? { movementCategory: '' } : undefined,
-            control: <WarehouseMultiFilter label="Категория" value={conditions.movementCategory}
-              options={categories.map((value) => ({ value, label: value }))}
-              onChange={(value) => filter({ movementCategory: value })} /> },
-          { key: 'movement', label: 'Движение продуктов', clear: onlyWithMovement ? { movementOnly: '' } : undefined,
-            control: <Select ariaLabel="Движение продуктов" value={onlyWithMovement}
-              placeholder="Движение продуктов"
-              options={[{ value: 'true', label: 'Только продукты с движением' }, { value: 'false', label: 'Все продукты, в т.ч. без движения' }]}
-              onChange={(value) => filter({ movementOnly: value })} /> },
-          { key: 'name', label: 'По названию', clear: nameCondition ? { movementNameCondition: '', movementNameValue: '' } : undefined,
-            control: <div className="poster-movement-name-filter">
-              <Select ariaLabel="Условие по названию" value={nameCondition ?? ''}
-                options={[{ value: '', label: 'По названию' }, ...nameConditions]}
-                onChange={(value) => filter({ movementNameCondition: value, ...(value ? {} : { movementNameValue: '' }) })} />
-              {needsNameValue && <input className="input" aria-label="Значение названия" placeholder="Введите название"
-                value={conditions.movementNameValue} maxLength={160}
-                onChange={(event) => filter({ movementNameValue: event.target.value })} />}
-            </div> },
-        ]} />
+        <MultiChoiceFilter label="Склад" value={JSON.stringify(selectedWarehouses)}
+          options={locations.map(({ id, name }) => ({ value: id, label: name }))}
+          onChange={(value) => filter({ movementWarehouses: multiFilterValues(value).join(','), warehouse: '' })} />
+        <MultiChoiceFilter label="Тип" value={conditions.movementKind} options={kinds} onChange={(value) => filter({ movementKind: value })} />
+        <MultiChoiceFilter label="Категория" value={conditions.movementCategory} options={categories.map((value) => ({ value, label: value }))}
+          onChange={(value) => filter({ movementCategory: value })} />
+        <ChoiceFilter label="Движение продуктов" value={onlyWithMovement} onChange={(value) => filter({ movementOnly: value })}
+          options={[{ value: 'true', label: 'Только продукты с движением' }, { value: 'false', label: 'Все продукты, в т.ч. без движения' }]} />
+        <ConditionFilter label="По названию" operator={nameCondition ?? ''} value={conditions.movementNameValue} operators={nameConditions}
+          valueless={['empty', 'notEmpty']} onChange={(movementNameCondition, movementNameValue) => filter({ movementNameCondition, movementNameValue })} />
         <WorkspaceSearch label="Поиск продукта в движении" placeholder="Быстрый поиск" value={search} onChange={(value) => filter({ movementSearch: value })} />
         {hasFilters && <button type="button" className="text-sm text-primary" onClick={() => {
           saveColumns('');

@@ -4,7 +4,6 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
 import { RowIconButton } from '../../components/RowIconButton';
 import { RowActionMenu } from '../../components/RowActionMenu';
-import { Select } from '@/components/Select';
 import { Modal } from '@/components/Modal';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
@@ -25,12 +24,11 @@ import { balanceMoney } from './balance-format';
 import { QueryState } from './WarehouseUi';
 import { unitLabel } from './units';
 import { usePageFilters } from './workspace-route';
-import { WarehouseFilters } from './WarehouseFilters';
 import { useWriteoffOptions } from './writeoff-api';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { warehouseDay } from './warehouse-period';
-import { WarehouseMultiFilter, warehouseMultiFilterValues } from './WarehouseMultiFilter';
+import { ChoiceFilter, MultiChoiceFilter, multiFilterValues, RangeFilter, TextFilter } from '../../components/FilterDropdown';
 
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './WarehouseColumnSettings';
 import { RemoveDirectoryEntry } from './RemoveDirectoryEntry';
@@ -75,8 +73,8 @@ export function DocumentList({
   const transfer = kind === 'transfer';
   const inventory = kind === 'inventory';
   const writeoff = kind === 'writeoff';
-  const selectedReasons = writeoff ? warehouseMultiFilterValues(reasonValue) : [];
-  const selectedProducts = new Set(writeoff ? warehouseMultiFilterValues(conditions.writeoffProducts) : []);
+  const selectedReasons = writeoff ? multiFilterValues(reasonValue) : [];
+  const selectedProducts = new Set(writeoff ? multiFilterValues(conditions.writeoffProducts) : []);
   const reasons = useWriteoffReasons(writeoff, true);
   const writeoffOptions = useWriteoffOptions(writeoff);
   const remove = useRemoveWriteoff();
@@ -86,8 +84,8 @@ export function DocumentList({
   const [expanded, setExpanded] = useState<string | null>(null);
   const toggle = (id: string) => setExpanded((last) => last === id ? null : id);
   const warehouseSelection = conditions[kind + 'Warehouses'] || warehouseId || '';
-  const selectedWarehouses = inventory ? [] : warehouseMultiFilterValues(warehouseSelection);
-  const categories = kind === 'writeoff' ? warehouseMultiFilterValues(conditions.writeoffCategory) : [];
+  const selectedWarehouses = inventory ? [] : multiFilterValues(warehouseSelection);
+  const categories = kind === 'writeoff' ? multiFilterValues(conditions.writeoffCategory) : [];
   const ascending = conditions[kind + 'Sort'] === 'asc';
   const changeFilter = (name: 'Search' | 'Status' | 'Reason' | 'Products' | 'Employee' | 'Comment' | 'MinAmount' | 'MaxAmount', value: string) =>
     updateConditions({ [kind + name]: value, [kind + 'Page']: '1' });
@@ -248,48 +246,30 @@ export function DocumentList({
         {canCreate && <button type="button" className="btn-primary btn-md" onClick={onCreate}>Добавить</button>}
       </WorkspaceHeaderActions>
       <div className="poster-toolbar">
-        <WarehouseFilters view={kind} onClear={(patch) => updateConditions({ ...patch, [kind + 'Page']: '1' })} filters={[
-          { key: 'warehouse', label: transfer ? 'Склады' : 'Склад', defaultVisible: true,
-            clear: warehouseSelection ? { [kind + 'Warehouses']: '', warehouse: '' } : undefined,
-            control: inventory ? filters : <WarehouseMultiFilter label={transfer ? 'Склады' : 'Склад'} value={warehouseSelection}
-              options={locations.map(({ id, name }) => ({ value: id, label: name }))}
-              onChange={(value) => updateConditions({ [kind + 'Warehouses']: value, warehouse: '', [kind + 'Page']: '1' })} /> },
-          { key: 'status', label: 'Статус документа', clear: status ? { [kind + 'Status']: '' } : undefined,
-            control: <Select ariaLabel="Статус документа" value={status} onChange={(value) => changeFilter('Status', value)}
-              options={[{ value: '', label: 'Все статусы' }, ...statuses.map((value) => ({ value, label: documentStatus(value) }))]} /> },
-          ...(writeoff ? [
-            { key: 'reason', label: 'Причина', defaultVisible: true, clear: selectedReasons.length ? { writeoffReason: '' } : undefined,
-              control: <WarehouseMultiFilter label="Причина" value={reasonValue} onChange={(value) => changeFilter('Reason', value)}
-                options={[{ value: noWriteoffReason, label: 'Без причины' },
-                  ...(reasons.data?.map(({ id, label, archived }) => ({ value: id, label: archived ? `${label} (удалена)` : label })) ?? WRITEOFF_REASONS)]} /> },
-            { key: 'category', label: 'Категории', clear: categories.length ? { writeoffCategory: '' } : undefined,
-              control: <WarehouseMultiFilter label="Категории" value={conditions.writeoffCategory}
-                options={categoryOptions.map((category) => ({ value: category, label: category }))}
-                onChange={(value) => updateConditions({ writeoffCategory: value, writeoffPage: '1' })} /> },
-            { key: 'products', label: 'Товары', clear: selectedProducts.size ? { writeoffProducts: '' } : undefined,
-              control: <WarehouseMultiFilter label="Товары" value={conditions.writeoffProducts}
-                options={[...productOptions].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'ru'))}
-                onChange={(value) => changeFilter('Products', value)} /> },
-          ] : []),
-          ...(!inventory ? [
-            { key: 'employee', label: 'Сотрудник', clear: employeeFilter ? { [kind + 'Employee']: '' } : undefined,
-              control: <Select ariaLabel="Сотрудник" value={employeeFilter} onChange={(value) => changeFilter('Employee', value)}
-                options={[{ value: '', label: 'Все сотрудники' }, ...employees.map((name) => ({ value: name, label: name }))]} /> },
-            { key: 'comment', label: 'Комментарий', clear: comment ? { [kind + 'Comment']: '' } : undefined,
-              control: <input aria-label="Комментарий" placeholder="Комментарий" className="input w-40"
-                value={conditions[kind + 'Comment']} onChange={(event) => changeFilter('Comment', event.target.value)} /> },
-          ] : []),
-          ...(!inventory && costs ? [
-            { key: 'amount', label: transfer ? 'Сумма с НДС' : 'Сумма', clear: minAmount != null || maxAmount != null ? { [kind + 'MinAmount']: '', [kind + 'MaxAmount']: '' } : undefined,
-              control: <fieldset className="flex max-w-full items-center gap-2">
-                <legend className="sr-only">Сумма, с</legend>
-                <input aria-label="Сумма от" placeholder="Сумма от" className="input w-28" type="number" min="0" step="any"
-                  value={conditions[kind + 'MinAmount']} onChange={(event) => changeFilter('MinAmount', event.target.value)} />
-                <input aria-label="Сумма до" placeholder="Сумма до" className="input w-28" type="number" min="0" step="any"
-                  value={conditions[kind + 'MaxAmount']} onChange={(event) => changeFilter('MaxAmount', event.target.value)} />
-              </fieldset> },
-          ] : []),
-        ]} />
+        {inventory ? filters : <MultiChoiceFilter label={transfer ? 'Склады' : 'Склад'} value={warehouseSelection}
+          options={locations.map(({ id, name }) => ({ value: id, label: name }))}
+          onChange={(value) => updateConditions({ [kind + 'Warehouses']: value, warehouse: '', [kind + 'Page']: '1' })} />}
+        <ChoiceFilter label="Статус документа" value={status} onChange={(value) => changeFilter('Status', value)}
+          options={statuses.map((value) => ({ value, label: documentStatus(value) }))} />
+        {writeoff && <>
+          <MultiChoiceFilter label="Причина" value={reasonValue} onChange={(value) => changeFilter('Reason', value)}
+            options={[{ value: noWriteoffReason, label: 'Без причины' },
+              ...(reasons.data?.map(({ id, label, archived }) => ({ value: id, label: archived ? `${label} (удалена)` : label })) ?? WRITEOFF_REASONS)]} />
+          <MultiChoiceFilter label="Категории" value={conditions.writeoffCategory}
+            options={categoryOptions.map((category) => ({ value: category, label: category }))}
+            onChange={(value) => updateConditions({ writeoffCategory: value, writeoffPage: '1' })} />
+          <MultiChoiceFilter label="Товары" value={conditions.writeoffProducts}
+            options={[...productOptions].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'ru'))}
+            onChange={(value) => changeFilter('Products', value)} />
+        </>}
+        {!inventory && <>
+          <ChoiceFilter label="Сотрудник" value={employeeFilter} onChange={(value) => changeFilter('Employee', value)}
+            options={employees.map((name) => ({ value: name, label: name }))} />
+          <TextFilter label="Комментарий" value={conditions[kind + 'Comment']} onChange={(value) => changeFilter('Comment', value)} />
+        </>}
+        {!inventory && costs && <RangeFilter label={transfer ? 'Сумма с НДС' : 'Сумма'}
+          from={conditions[kind + 'MinAmount']} to={conditions[kind + 'MaxAmount']}
+          onChange={(from, to) => updateConditions({ [kind + 'MinAmount']: from, [kind + 'MaxAmount']: to, [kind + 'Page']: '1' })} />}
         <WorkspaceSearch label="Поиск документов" placeholder="Быстрый поиск" value={search} onChange={(value) => changeFilter('Search', value)} />
         {filtered && <button type="button" className="text-sm text-text-muted" onClick={resetFilters}>Сбросить всё</button>}
       </div>
@@ -501,13 +481,9 @@ export function ProductionList({
           savePreference(selection.join(',') === defaults.join(',') ? '' : selection.join(','))} />}
       {exportError && <p role="alert" className="mb-3 text-sm text-danger">{exportError}</p>}
       <div className="poster-toolbar print:hidden">
-        <WarehouseFilters view="production" onClear={(patch) => update({ ...patch, productionPage: '1' })} filters={[
-          { key: 'warehouse', label: 'Склад', defaultVisible: true, control: filters, clear: warehouseId ? { warehouse: '' } : undefined },
-          { key: 'status', label: 'Статус производства', defaultVisible: true, clear: status ? { productionStatus: '' } : undefined,
-            control: <Select ariaLabel="Статус производства" className="poster-filter h-9 min-w-36" value={status ?? ''}
-              onChange={(value) => update({ productionStatus: value, productionPage: '1' })}
-              options={[{ value: '', label: 'Все статусы' }, { value: 'posted', label: 'Проведена' }, { value: 'reversed', label: 'Сторнирована' }]} /> },
-        ]} />
+        {filters}
+        <ChoiceFilter label="Статус производства" value={status ?? ''} onChange={(value) => update({ productionStatus: value, productionPage: '1' })}
+          options={[{ value: 'posted', label: 'Проведена' }, { value: 'reversed', label: 'Сторнирована' }]} />
         <WorkspaceSearch label="Поиск производства" value={state.productionSearch} onChange={(value) => update({ productionSearch: value, productionPage: '1' })} />
       </div>
       <QueryState pending={query.isPending} error={query.error}>

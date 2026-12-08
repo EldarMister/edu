@@ -10,11 +10,7 @@ export function useColumnPreference(view: string, fallback = ''): [string, (valu
   return useVisibilityPreference('columns', view, fallback);
 }
 
-export function useFilterPreference(view: string, fallback: string): [string, (value: string) => void] {
-  return useVisibilityPreference('filters', view, fallback);
-}
-
-function useVisibilityPreference(kind: 'columns' | 'filters', view: string, fallback: string): [string, (value: string) => void] {
+function useVisibilityPreference(kind: 'columns', view: string, fallback: string): [string, (value: string) => void] {
   const userId = useAuth((state) => state.user?.id);
   const key = `edu-pos-${kind}:${userId ?? 'guest'}:${view}`;
   const [saved, setSaved] = useState(() => ({ key, value: readPreference(key, fallback) }));

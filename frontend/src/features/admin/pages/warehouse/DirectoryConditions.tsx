@@ -1,7 +1,5 @@
-import { Select } from '@/components/Select';
-import { WarehouseFilters } from './WarehouseFilters';
+import { ChoiceFilter, ConditionFilter } from '../../components/FilterDropdown';
 import { usePageFilters } from './workspace-route';
-import './directory-conditions.css';
 
 export type DirectoryField<Row> = {
   key: string;
@@ -16,6 +14,7 @@ const common = [
 const presence = [
   { value: 'empty', label: 'Пусто' }, { value: 'present', label: 'Не пусто' },
 ];
+const valueless = presence.map(({ value }) => value);
 const operators = {
   text: [...common, { value: 'contains', label: 'Содержит' }, { value: 'excludes', label: 'Не содержит' }, ...presence],
   number: [...common, { value: 'gt', label: 'Больше' }, { value: 'ge', label: 'Больше или равно' },
@@ -52,7 +51,7 @@ function matches(actual: string | number | null | undefined, kind: 'text' | 'num
   }
 }
 
-export function useDirectoryConditions<Row>(view: string, fields: DirectoryField<Row>[], archive?: boolean) {
+export function useDirectoryConditions<Row>(fields: DirectoryField<Row>[], archive?: boolean) {
   const defaults: Record<string, string> = archive ? { archived: '' } : {};
   for (const { key } of fields) {
     defaults[key + 'Op'] = '';
@@ -66,28 +65,17 @@ export function useDirectoryConditions<Row>(view: string, fields: DirectoryField
     return { ...field, opKey, valueKey, options, op, value: values[valueKey] };
   });
   const archived = archive && ['only', 'all'].includes(values.archived) ? values.archived : '';
-  const filters = conditions.map(({ key, label, kind, opKey, valueKey, options, op, value }) => ({
-    key, label, clear: op || value ? { [opKey]: '', [valueKey]: '' } : undefined,
-    control: <div className="poster-movement-name-filter directory-condition">
-      {op && <span className="text-sm text-text-secondary">{label}</span>}
-      <Select ariaLabel={label + ', условие'} value={op} options={[{ value: '', label }, ...options]}
-        onChange={next => update({ [opKey]: next, ...(!next || next === 'empty' || next === 'present' ? { [valueKey]: '' } : {}) })} />
-      {op && op !== 'empty' && op !== 'present' &&
-        <input className="input" aria-label={label + ', значение'} placeholder={label}
-          inputMode={kind === 'number' ? 'decimal' : 'text'} value={value}
-          onChange={event => update({ [valueKey]: event.target.value })} />}
-    </div>,
-  }));
-  if (archive) filters.push({
-    key: 'archived', label: 'Архив', clear: archived ? { archived: '' } : undefined,
-    control: <Select ariaLabel="Архив поставщиков" value={archived}
-      options={[{ value: '', label: 'Действующие' }, { value: 'only', label: 'В архиве' }, { value: 'all', label: 'Все поставщики' }]}
-      onChange={next => update({ archived: next })} />,
-  });
+  const controls = <>
+    {conditions.map(({ key, label, kind, opKey, valueKey, options, op, value }) => <ConditionFilter key={key} label={label}
+      operator={op} value={value} operators={options} valueless={valueless} numeric={kind === 'number'}
+      onChange={(nextOp, nextValue) => update({ [opKey]: nextOp, [valueKey]: nextValue })} />)}
+    {archive && <ChoiceFilter label="Архив" value={archived} onChange={(next) => update({ archived: next })}
+      options={[{ value: 'only', label: 'В архиве' }, { value: 'all', label: 'Все поставщики' }]} />}
+  </>;
   return {
     archived, active: Boolean(archived || conditions.some(({ op }) => op)),
     activeKeys: conditions.filter(({ op }) => op).map(({ key }) => key),
     accepts: (row: Row) => conditions.every(field => !field.op || matches(field.read(row), field.kind, field.op, field.value)),
-    controls: <WarehouseFilters view={view} filters={filters} onClear={update} />,
+    controls,
   };
 }

@@ -11,7 +11,7 @@ import { PurchaseModal } from './PurchasesTab';
 import type { StockDocumentKind } from './stock-documents-api';
 import { WarehouseReportsTab } from './WarehouseReportsTab';
 import { WarehouseMovementSummary } from './WarehouseMovementSummary';
-import { WarehouseMultiFilter, warehouseMultiFilterValues } from './WarehouseMultiFilter';
+import { ChoiceFilter, MultiChoiceFilter, multiFilterValues } from '../../components/FilterDropdown';
 import { ReportPeriodFilter, REPORT_PERIODS } from './ReportPeriodFilter';
 import { calendarDate, warehouseDay, warehousePeriodRange } from './warehouse-period';
 import { PreparationModal, ProductionBatchModal } from './PreparationTab';
@@ -129,13 +129,14 @@ export function WarehouseSection({
   const historyWarehouseId = movementHistory
     ? (movementLocations.length === 1 ? movementLocations[0].id : undefined)
     : balanceHistory ? balanceScope.warehouseId : active?.warehouseId;
-  const balanceWarehouseFilter = <WarehouseMultiFilter label="Склад" value={JSON.stringify(balanceLocations.map(({ id }) => id))}
+  const balanceWarehouseFilter = <MultiChoiceFilter label="Склад" value={JSON.stringify(balanceLocations.map(({ id }) => id))}
     options={locations.map(({ id, name }) => ({ value: id, label: name }))}
-    onChange={(value) => updateConditions({ balanceWarehouses: warehouseMultiFilterValues(value).join(','), warehouse: '',
+    onChange={(value) => updateConditions({ balanceWarehouses: multiFilterValues(value).join(','), warehouse: '',
       balancePage: '1', balanceExpanded: '' })} />;
-  const warehouseFilter = <Select ariaLabel="Склад" className="poster-filter h-9 min-w-44"
+  // Registers across warehouses clear the choice for all of them; the others always show one warehouse.
+  const warehouseFilter = <ChoiceFilter label="Склад" required={!aggregate}
     value={aggregate ? warehouseId : (warehouse?.id ?? '')} onChange={setWarehouseId}
-    options={[...(aggregate ? [{ value: '', label: view === 'balances' || view === 'movement' ? 'Склад' : 'Все склады' }] : []), ...locations.map((location) => ({ value: location.id, label: location.name }))]} />;
+    options={locations.map((location) => ({ value: location.id, label: location.name }))} />;
   function history(itemId?: string, sourceWarehouseId?: string) {
     setActive({ type: 'history', itemId, warehouseId: sourceWarehouseId ?? (view === 'balances' ? undefined : scopedWarehouse) });
   }

@@ -3,7 +3,7 @@ import { Select } from '@/components/Select';
 import { api, apiError } from '@/lib/api';
 import { useAuth } from '@/store/auth';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './warehouse/WarehouseColumnSettings';
-import { warehouseMultiFilterValues } from './warehouse/WarehouseMultiFilter';
+import { multiFilterValues } from '../components/FilterDropdown';
 import type { AdminGood } from '../api';
 import { effectiveMenuTaxId } from '../../settings/MenuTaxSelect';
 import { ColumnButton } from '../components/ColumnControl';
@@ -27,9 +27,9 @@ type Filters = typeof menuListFilters;
 type Option = { value: string; label: string };
 
 export function filterMenuGoods(items: AdminGood[], filters: Filters) {
-  const categories = warehouseMultiFilterValues(filters.category);
-  const stations = warehouseMultiFilterValues(filters.station);
-  const units = warehouseMultiFilterValues(filters.goodsUnit);
+  const categories = multiFilterValues(filters.category);
+  const stations = multiFilterValues(filters.station);
+  const units = multiFilterValues(filters.goodsUnit);
   const search = filters.search.trim().toLocaleLowerCase();
   const name = filters.goodsName.trim().toLocaleLowerCase();
   return items.filter((item) => {
@@ -91,9 +91,9 @@ export function MenuGoodsActions({ filters, columns, available, defaults, saveCo
       const values = { search: filters.search, name: filters.goodsName,
         weighted: filters.goodsWeighted, availability: filters.availability, tax: filters.tax };
       Object.entries(values).forEach(([key, value]) => { if (value.trim()) params.set(key, value.trim()); });
-      warehouseMultiFilterValues(filters.category).forEach((value) => params.append('categories', value));
-      warehouseMultiFilterValues(filters.station).forEach((value) => params.append('stations', value));
-      warehouseMultiFilterValues(filters.goodsUnit).forEach((value) => params.append('units', value));
+      multiFilterValues(filters.category).forEach((value) => params.append('categories', value));
+      multiFilterValues(filters.station).forEach((value) => params.append('stations', value));
+      multiFilterValues(filters.goodsUnit).forEach((value) => params.append('units', value));
       const response = await api.get<Blob>(`/admin/menu/goods/export.xlsx?${params}`, { responseType: 'blob' });
       const url = URL.createObjectURL(response.data);
       const link = document.createElement('a');
@@ -138,7 +138,7 @@ export function MenuAdditionalFilters({ filters, update, units, taxes, goods }: 
   const options: Partial<Record<Field, Option[]>> = { goodsWeighted: weightedOptions, availability: availabilityOptions, tax: taxes };
   const fieldOptions = field ? options[field] : undefined;
   function caption(key: Field) {
-    if (key === 'goodsUnit') return warehouseMultiFilterValues(filters.goodsUnit).join(', ');
+    if (key === 'goodsUnit') return multiFilterValues(filters.goodsUnit).join(', ');
     return options[key]?.find((option) => option.value === filters[key])?.label ?? filters[key];
   }
 
@@ -186,7 +186,7 @@ export function MenuAdditionalFilters({ filters, update, units, taxes, goods }: 
 
 function MenuGoodsUnitOptions({ units, value, onChange }: { units: Option[]; value: string; onChange: (value: string) => void }) {
   const [search, setSearch] = useState('');
-  const selected = warehouseMultiFilterValues(value);
+  const selected = multiFilterValues(value);
   const visible = units.filter((unit) => unit.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   const choose = (values: string[]) => onChange(values.length ? JSON.stringify(values) : '');
   return <div className="grid gap-2">

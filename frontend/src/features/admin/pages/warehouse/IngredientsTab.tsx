@@ -7,7 +7,6 @@ import { useAuth } from '@/store/auth';
 import { PROCESSING_METHODS, qty, useBalances, useIngredientCategories, useIngredientMutations, useIngredients, type Ingredient } from './api';
 import { QueryState } from './WarehouseUi';
 import { usePageFilter, usePageFilters } from './workspace-route';
-import { WarehouseFilters } from './WarehouseFilters';
 import { useWarehousePolicy } from './settings-api';
 import { UNIT_OPTIONS, unitConversionFactor } from './units';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader';
@@ -15,7 +14,7 @@ import { WorkspaceSearch } from '../WorkspaceSearch';
 import { BalanceSupplies } from './BalanceSupplies';
 import { balanceMoney, balanceQuantity, balanceValue } from './balance-format';
 import { CatalogueUsage, PreparationComposition } from './CatalogueDetails';
-import { WarehouseMultiFilter, warehouseMultiFilterValues } from './WarehouseMultiFilter';
+import { ChoiceFilter, MultiChoiceFilter, multiFilterValues } from '../../components/FilterDropdown';
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './WarehouseColumnSettings';
 import { useVatEnabled } from '@/features/settings/api';
 import { RecipeExportButton } from './RecipeExportButton';
@@ -155,10 +154,10 @@ export function IngredientsTab({
   }));
   const detailId = useId();
   const [catalogueSort, setCatalogueSort] = usePageFilter('nameSort', 'asc');
-  const balanceKinds = warehouseMultiFilterValues(kind);
-  const balanceCategories = warehouseMultiFilterValues(category);
-  const categoryIds = warehouseMultiFilterValues(balanceFilters.categoryId);
-  const categoryTexts = warehouseMultiFilterValues(balanceFilters.uncataloguedCategory);
+  const balanceKinds = multiFilterValues(kind);
+  const balanceCategories = multiFilterValues(category);
+  const categoryIds = multiFilterValues(balanceFilters.categoryId);
+  const categoryTexts = multiFilterValues(balanceFilters.uncataloguedCategory);
   const chosenCategories = [...categoryIds.map((id) => balanceCategoryKey('id', id)),
     ...categoryTexts.map((name) => balanceCategoryKey('text', name)),
     ...balanceCategories.map((name) => balanceCategoryKey('legacy', name))];
@@ -327,16 +326,14 @@ export function IngredientsTab({
       <span className="truncate">{item.name}</span>
     </button>
   );
+  const stockOptions = [{ value: 'low', label: 'Ниже лимита' }, { value: 'empty', label: 'Закончилось' }];
   const unitFilter = <Select ariaLabel="Единица измерения" className="poster-filter max-w-52" value={unit}
     onChange={(value) => setBalanceFilter({ unit: value })}
     options={[{ value: '', label: 'Ед. измерения' }, ...UNIT_OPTIONS]} />;
-  const stockSelect = <Select ariaLabel="Остатки" className={catalogue ? 'w-full' : 'poster-filter max-w-52'} value={filter}
-    onChange={(value) => catalogue ? onFilter(value as StockFilter) : setBalanceFilter({ stockFilter: value })}
-    options={[
-      { value: '', label: 'Все остатки' },
-      { value: 'low', label: 'Ниже лимита' },
-      { value: 'empty', label: 'Закончилось' },
-    ]} />;
+  // The catalogue keeps its own filter menu; the balance register uses the shared dropdown filters.
+  const stockSelect = <Select ariaLabel="Остатки" className="w-full" value={filter}
+    onChange={(value) => onFilter(value as StockFilter)}
+    options={[{ value: '', label: 'Все остатки' }, ...stockOptions]} />;
   const filtered = !!(
     searchText ||
     chosenCategories.length ||
@@ -524,24 +521,21 @@ export function IngredientsTab({
         {exportError && <p role="alert" className="py-2 text-sm text-danger">{exportError}</p>}
       </>}
       <div className="poster-toolbar">
-        {!catalogue && <WarehouseFilters view="balances" onClear={setBalanceFilter} filters={[
-          { key: 'warehouse', label: 'Склад', defaultVisible: true,
-            clear: warehouseId || warehouseIds ? { warehouse: '', balanceWarehouses: '' } : undefined, control: filters },
-          { key: 'kind', label: 'Тип', defaultVisible: true, clear: balanceKinds.length ? { kind: '' } : undefined,
-            control: <WarehouseMultiFilter label="Тип" value={kind} onChange={(value) => setBalanceFilter({ kind: value })}
-              options={[
-                { value: 'ingredient', label: 'Ингредиент' },
-                { value: 'goods', label: 'Товар' },
-                { value: 'preparation', label: 'Полуфабрикат' },
-                { value: 'prepared_dish', label: 'Готовое блюдо' },
-              ]} /> },
-          { key: 'category', label: 'Категория', defaultVisible: true, clear: chosenCategories.length ? { category: '', categoryId: '', uncataloguedCategory: '' } : undefined,
-            control: <WarehouseMultiFilter label="Категория" value={JSON.stringify(chosenCategories)}
-              onChange={(value) => setBalanceFilter(unpackBalanceCategoryKeys(warehouseMultiFilterValues(value)))}
-              options={balanceOptionsForFilter} /> },
-          { key: 'unit', label: 'Единица измерения', clear: unit ? { unit: '' } : undefined, control: unitFilter },
-          { key: 'stock', label: 'Остаток', clear: filter ? { stockFilter: '' } : undefined, control: stockSelect },
-        ]} />}
+        {!catalogue && <>
+          {filters}
+          <MultiChoiceFilter label="Тип" value={kind} onChange={(value) => setBalanceFilter({ kind: value })}
+            options={[
+              { value: 'ingredient', label: 'Ингредиент' },
+              { value: 'goods', label: 'Товар' },
+              { value: 'preparation', label: 'Полуфабрикат' },
+              { value: 'prepared_dish', label: 'Готовое блюдо' },
+            ]} />
+          <MultiChoiceFilter label="Категория" value={JSON.stringify(chosenCategories)}
+            onChange={(value) => setBalanceFilter(unpackBalanceCategoryKeys(multiFilterValues(value)))}
+            options={balanceOptionsForFilter} />
+          <ChoiceFilter label="Единица измерения" value={unit} onChange={(value) => setBalanceFilter({ unit: value })} options={UNIT_OPTIONS} />
+          <ChoiceFilter label="Остаток" value={filter} onChange={(value) => setBalanceFilter({ stockFilter: value })} options={stockOptions} />
+        </>}
         <WorkspaceSearch label="Поиск позиции" placeholder="Быстрый поиск" value={search} onChange={(value) => setBalanceFilter({ search: value })} />
         {catalogue && !preparedCatalogue && <>
           <Select ariaLabel="Категория" className="poster-filter max-w-52" value={chosenCategories[0] ?? ''}
