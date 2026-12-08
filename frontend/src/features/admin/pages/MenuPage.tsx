@@ -75,7 +75,7 @@ export function MenuPage({ view }: { view: Exclude<MenuView, 'categories'> }) {
 const recipePageSize = 24;
 const recipeColumnLabels = {
   name: 'Название', category: 'Категория', station: 'Цех', weighted: 'Весовая тех. карта', tax: 'Налог', output: 'Выход',
-  foodCostExcludingVat: 'Себестоимость без НДС', foodCost: 'Себестоимость с НДС', price: 'Цена', profit: 'Прибыль', markupPercent: 'Наценка',
+  foodCostExcludingVat: 'Себестоимость без НДС', foodCost: 'Учётная себестоимость', price: 'Цена', profit: 'Прибыль', markupPercent: 'Наценка',
 };
 type RecipeColumn = keyof typeof recipeColumnLabels;
 const recipeColumnOrder = Object.keys(recipeColumnLabels) as RecipeColumn[];
@@ -85,9 +85,8 @@ const recipeCostSortColumns = new Set<RecipeColumn>([...recipeCostColumns, 'outp
 const recipeTextColumns = new Set<RecipeColumn>(['category', 'station', 'weighted', 'tax']);
 /** Shown until the user picks columns: the same set as Poster (the rest stay available in «Столбцы»). */
 const recipePosterColumns = new Set<RecipeColumn>(['name', 'category', 'output', 'foodCostExcludingVat', 'price', 'profit', 'markupPercent']);
-/** Without input VAT on the purchases the cost is the same with and without it, so it is shown rather than left blank. */
-const costExcludingVat = (row: MenuCostRow) => row.foodCostExcludingVat ?? row.foodCost ?? row.partialFoodCost ?? null;
-const costWithVat = (row: MenuCostRow) => row.foodCost ?? row.partialFoodCost ?? null;
+const costExcludingVat = (row: MenuCostRow) => row.foodCostExcludingVat ?? null;
+const accountingCost = (row: MenuCostRow) => row.foodCost ?? row.partialFoodCost ?? null;
 
 /** Poster-like tile for an entry without a photo: initials of the first words, or the first two letters. */
 export function nameInitials(name: string) {
@@ -133,8 +132,9 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
   const editable = can('actions.editMenu');
   const canExportRecipes = !isGoods && can('sections.warehouse') && can('actions.exportReports');
   const showRecipeCosts = !isGoods && canReadCosts;
-  // Without VAT both costs are the same number: keep one column, called plain «Себестоимость».
+  // A single accounting cost is displayed when the cafe disables VAT.
   const vat = useVatEnabled();
+  const defaultCost = vat ? costExcludingVat : accountingCost;
   const recipeLabel = (column: RecipeColumn) => !vat && column === 'foodCostExcludingVat' ? 'Себестоимость' : recipeColumnLabels[column];
   const recipeDefaults = recipeColumnOrder.filter((column) =>
     (column !== 'tax' || displayTax) && (showRecipeCosts || !recipeCostColumns.has(column)) && (vat || column !== 'foodCost'));
@@ -174,8 +174,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
       case 'tax': return menuTaxName(dish) || null;
       case 'output': return lowest((row) => (row.output ?? row.approximateOutput)?.amount) ?? metadataOutput(dish)?.amount ?? null;
       case 'price': return dish.variants.length ? minDishUnitPrice(dish) : Number(dish.price);
-      case 'foodCostExcludingVat': return lowest(costExcludingVat);
-      case 'foodCost': return lowest(costWithVat);
+      case 'foodCostExcludingVat': return lowest(defaultCost);
+      case 'foodCost': return lowest(accountingCost);
       case 'profit': return lowest((row) => row.profit);
       case 'markupPercent': return lowest((row) => row.markupPercent);
     }
@@ -265,8 +265,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
       }
       case 'station': return stationLabel(dish);
       case 'weighted': return dish.isWeighted ? 'Да' : 'Нет';
-      case 'foodCost': return recipeCost(costs, interactive, costWithVat);
-      case 'foodCostExcludingVat': return recipeCost(costs, interactive, costExcludingVat);
+      case 'foodCost': return recipeCost(costs, interactive, accountingCost);
+      case 'foodCostExcludingVat': return recipeCost(costs, interactive, defaultCost, !vat);
       case 'profit': return recipeMetric(costs, 'profit', balanceMoney);
       case 'markupPercent': return interactive ? markupCell(dish, costs) : recipeMetric(costs, 'markupPercent', costPercent);
     }
@@ -636,14 +636,15 @@ function recipeMetric(rows: MenuCostRow[] | undefined, metric: 'profit' | 'marku
   return min === max ? format(min) : `${format(min)} – ${format(max)}`;
 }
 /** Like Poster, a card with unpriced items still shows the priced part — marked * with what it leaves out. */
-function recipeCost(rows: MenuCostRow[] | undefined, interactive: boolean, pick: (row: MenuCostRow) => number | null) {
+function recipeCost(rows: MenuCostRow[] | undefined, interactive: boolean,
+  pick: (row: MenuCostRow) => number | null, showPartial = true) {
   if (!rows?.length) return '—';
   const values = rows.flatMap((row) => { const value = pick(row); return value == null ? [] : [value]; });
   if (!values.length) return '—';
   if (values.length !== rows.length) return 'По вариантам';
   const min = Math.min(...values), max = Math.max(...values);
   const label = min === max ? balanceMoney(min) : `${balanceMoney(min)} – ${balanceMoney(max)}`;
-  const partial = rows.filter((row) => row.foodCost == null);
+  const partial = showPartial ? rows.filter((row) => row.foodCost == null) : [];
   if (!partial.length) return label;
   if (!interactive) return label + '*';
   return <PartialCostMark hint={partialCostHint([...new Set(partial.flatMap((row) => row.missingCosts))])}>{label}</PartialCostMark>;
