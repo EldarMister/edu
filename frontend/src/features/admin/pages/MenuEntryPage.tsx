@@ -479,7 +479,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     manualApplies={!hasVariantNorms} editable={canEdit && !busy && !costVariant}
     onChange={(outputQuantity, outputUnit) => setMetadata((current) => ({ ...current, outputQuantity, outputUnit }))} />;
   const descriptionField = <FormRow label="Описание" htmlFor={formId + '-description'}>
-    <textarea id={formId + '-description'} className="input min-h-20 py-2" value={form.description} maxLength={300}
+    <textarea id={formId + '-description'} className={'input py-2 ' + (isGoods ? 'min-h-20' : 'min-h-14')}
+      value={form.description} maxLength={300}
       onChange={(event) => patch({ description: event.target.value })} />
   </FormRow>;
 
@@ -511,7 +512,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
         <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" onClick={printRecipe}
           disabled={busy || preview.pending || !preview.data?.items.length} />
       </WorkspaceHeaderActions>}
-      <form id={formId} className={'min-w-0 space-y-6 pt-1 sm:space-y-8 sm:pt-2' + (isGoods ? ' max-w-6xl' : ' recipe-editor')} noValidate
+      <form id={formId} className={'min-w-0 pt-1 sm:pt-2' + (isGoods ? ' max-w-6xl space-y-6 sm:space-y-8' : ' recipe-editor space-y-5 sm:space-y-6')} noValidate
         onSubmit={(event) => {
           if (event.target !== event.currentTarget) return;
           event.preventDefault();
@@ -643,10 +644,10 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
         <fieldset disabled={!canEdit || busy} className="min-w-0">
           <details ref={moreRef} className="recipe-more max-w-[40rem]">
             <summary>Дополнительно</summary>
-            <div className="mt-4 grid gap-4">
+            <div className="mt-3 grid gap-3">
               {isGoods && descriptionField}
               {!isGoods && canRecipe && !dish?.isSet && <FormRow label="Способ приготовления" htmlFor={formId + '-instructions'}>
-                <textarea id={formId + '-instructions'} className="input min-h-24 py-2" value={metadata.instructions ?? ''} maxLength={12_000}
+                <textarea id={formId + '-instructions'} className="input min-h-14 py-2" value={metadata.instructions ?? ''} maxLength={12_000}
                   onChange={(event) => setMetadata((current) => ({ ...current, instructions: event.target.value }))} />
               </FormRow>}
               {!isGoods && <FormRow label="Время приготовления" htmlFor={formId + '-cook-min'}>
@@ -677,7 +678,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           </details>
         </fieldset>
         {!isGoods && canRecipe && <fieldset ref={recipeRef} aria-label="Состав техкарты" disabled={busy}
-          className="min-w-0 scroll-mt-4 space-y-6">
+          className="min-w-0 scroll-mt-4 space-y-5">
           {!!initial?.recipe.components?.length && <section>
             <h3 className="recipe-section-title">Состав сета</h3>
             <p className="recipe-section-subtitle">Позиции меню, которые входят в сет</p>
@@ -878,19 +879,22 @@ function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onC
     : pending ? 'Расчёт…' : '—';
 
   return <>
-    <div className="grid gap-1 whitespace-normal">
-      <span className="tabular-nums">Выход {value}</span>
-      {editable ? <button type="button" className={'justify-self-start rounded-md border px-2 py-1 text-left text-xs font-medium '
-        + (manual ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border bg-background text-text-secondary hover:text-primary')}
-        aria-haspopup="dialog" aria-label={manual ? 'Изменить выход, заданный вручную' : 'Изменить выход по составу'} onClick={() => {
-          const suggestion = output ?? approximate;
-          setManualDraft(manual);
-          setInput(suggestion ? String(suggestion.amount) : '');
-          setUnit(normalizeUnitLabel(suggestion?.unit ?? 'г'));
-          setOpen(true);
-        }}>{manual ? 'Задан вручную' : 'По составу'}</button>
-        : <span className="text-xs font-normal text-text-muted">{manual ? 'Задан вручную' : 'По составу'}</span>}
-      {manual && calculated && <span className="text-xs font-normal text-text-muted">
+    <div className="leading-snug">
+      <div className="flex flex-wrap items-baseline gap-x-1.5">
+        <span>Выход</span>
+        {editable ? <button type="button" className="tabular-nums text-primary underline decoration-dotted underline-offset-4"
+          aria-haspopup="dialog" aria-label={manual ? 'Изменить выход, заданный вручную' : 'Изменить выход по составу'} onClick={() => {
+            const suggestion = output ?? approximate;
+            setManualDraft(manual);
+            setInput(suggestion ? String(suggestion.amount) : '');
+            setUnit(normalizeUnitLabel(suggestion?.unit ?? 'г'));
+            setOpen(true);
+          }}>{value}</button> : <span className="tabular-nums">{value}</span>}
+        <span className={'text-[11px] font-normal ' + (manual ? 'text-primary' : 'text-text-muted')}>
+          {manual ? 'вручную' : 'авто'}
+        </span>
+      </div>
+      {manual && calculated && <span className="block text-[11px] font-normal text-text-muted">
         По составу {recipeQuantity(calculated.amount, unitLabel(calculated.unit))}
       </span>}
     </div>
