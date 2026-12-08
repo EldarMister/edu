@@ -961,7 +961,7 @@ function PurchaseForm({
           <>
             <button
               type="button"
-              className="btn-primary btn-md supply-primary"
+              className="btn-primary btn-md"
               disabled={busy || (stockEditable && !catalogReady) || !dateValid || !date || !timingReady}
               onClick={() => void save(true)}
             >

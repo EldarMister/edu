@@ -74,8 +74,6 @@
 }
 .supply-remove:hover:not(:disabled) { background: rgb(var(--edu-danger) / .09); border-radius: 4px; }
 .supply-footer-totals { display: flex; gap: 8px 20px; flex-wrap: wrap; }
-.supply-primary.btn-primary { color: white; background: #16a34a; border-color: #16a34a; }
-.supply-primary.btn-primary:hover:not(:disabled) { background: #15803d; border-color: #15803d; }
 @media (min-width: 640px) {
   .supply-form-fields .document-field { grid-template-columns: minmax(190px, 315px) minmax(0, 470px); gap: 18px; }
 }

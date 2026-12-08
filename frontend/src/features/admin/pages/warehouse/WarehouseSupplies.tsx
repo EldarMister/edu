@@ -231,7 +231,7 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate, onPayment }
           onClick={printList} />}
         {period.filter}
         {canEdit && <button type="button" className="workspace-tool" onClick={() => onCreate(true)}><IconImport aria-hidden="true" />Импорт с ИИ</button>}
-        {canEdit && <button type="button" className="btn-primary btn-md supply-primary" onClick={() => onCreate()}>Добавить</button>}
+        {canEdit && <button type="button" className="btn-primary btn-md" onClick={() => onCreate()}>Добавить</button>}
       </WorkspaceHeaderActions>
       {settingsOpen && <WarehouseColumnSettings anchor={settingsOpen} columns={columns} defaults={allowedColumns} resetColumns={resetColumns}
         label={(key) => supplyColumns[key].label} onClose={() => setSettingsOpen(null)}

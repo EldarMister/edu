@@ -100,12 +100,6 @@
   min-height: 37px;
   padding-inline: 18px;
   border-radius: 4px;
-  background: light-dark(#078820, #187338);
-  color: white;
-}
-
-.poster-workspace .poster-preparation-editor .poster-preparation-save:hover:enabled {
-  background: light-dark(#06731a, #1c8441);
 }
 
 .poster-preparation-list {
