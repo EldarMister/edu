@@ -654,6 +654,44 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
         assert.ok((await recipes.revisions(menu.id)).some(row => row.snapshot.modifierGroups?.length));
       });
 
+      await t.test('modifier sources charge their own price and consume selected recipe portions and products', async () => {
+        const flour = await ingredients.create({ name: 'Мука для блинов', unit: 'kg', stock: 3, avgCost: 100 });
+        const carton = await ingredients.create({ name: 'Сок в упаковке', unit: 'pcs', kind: 'goods', stock: 8, avgCost: 40 });
+        const breakfast = await dish('Завтрак по выбору');
+        const pancake = await dish('Блин для завтрака');
+        const juice = await dish('Сок к завтраку', { catalogKind: 'goods', stockIngredientId: carton.id });
+        await recipes.addItem(pancake.id, { ingredientId: flour.id, amount: 200, unit: 'g' });
+        const modifiers = new MenuModifiersService(db);
+
+        const config = await modifiers.save(breakfast.id, { allowIngredientExclusions: false, groups: [
+          { name: 'Завтрак', selectionMode: 'multiple', minSelections: 1, maxSelections: 3, options: [
+            { name: 'Блин', price: 25, targetDishId: pancake.id, amount: 1, maxQuantity: 3 },
+            { name: 'Сок', price: 15, targetDishId: juice.id, amount: 1 },
+          ] },
+        ] });
+        const [pancakeOption, juiceOption] = config.groups[0].options;
+        assert.deepEqual(config.groups[0].options.map(({ targetDishId }) => targetDishId), [pancake.id, juice.id]);
+        await assert.rejects(modifiers.save(pancake.id, { allowIngredientExclusions: false, groups: [
+          { name: 'Соусы', options: [{ name: 'Мёд', price: 0 }] },
+        ] }), /модификатор/i);
+
+        const ticket = await order([{ dishId: breakfast.id, quantity: 2, modifierSelections: [
+          { optionId: pancakeOption.id, quantity: 2 }, { optionId: juiceOption.id, quantity: 1 },
+        ] }]);
+        assert.equal(Number(ticket.items[0].finalPrice), 730);
+        assert.deepEqual([await balance(flour.id), await balance(carton.id)], [2200, 6]);
+        const line = await db.orderItem.findUniqueOrThrow({ where: { id: ticket.items[0].id } });
+        assert.deepEqual(line.stockAccountingSnapshot.warnings, []);
+        assert.deepEqual(line.modifierSelections.map(({ stockTarget }) => stockTarget.dishId), [pancake.id, juice.id]);
+        await recipes.updateItem((await recipes.getByDish(pancake.id)).items[0].id, { amount: 50, unit: 'g' });
+        await orders.cancelOrder(ticket.id, owner, 'Отмена после изменения модификатора');
+        assert.deepEqual([await balance(flour.id), await balance(carton.id)], [3000, 8]);
+        await db.dish.update({ where: { id: juice.id }, data: { isActive: false } });
+        const available = (await modifiers.get(breakfast.id, true)).groups[0];
+        assert.equal(available.minSelections, 1);
+        assert.deepEqual(available.options.map(({ id }) => id), [pancakeOption.id]);
+      });
+
       await t.test('selected exclusions follow the serving variant, preserve sale price and consume only the chosen addition', async () => {
         const bread = await ingredients.create({ name: 'Обязательный хлеб', unit: 'kg', stock: 3, avgCost: 100 });
         const onion = await ingredients.create({ name: 'Лук по выбору', unit: 'kg', stock: 3, avgCost: 50 });
@@ -738,12 +776,17 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
       await t.test('weighted substitutions scale stock with base recipe while ordinary additions and surcharges remain per portion', async () => {
         const raw = await ingredients.create({ name: 'Сырьё весового блюда', unit: 'kg', stock: 3, avgCost: 50 });
         const replacement = await ingredients.create({ name: 'Замена в весовом блюде', unit: 'kg', stock: 3, avgCost: 70 });
-        const menu = await dish('Весовое блюдо с заменой', { price: 500, isWeighted: true, weightedPriceBase: 1000 });
+        const menu = await dish('Весовое блюдо с заменой', { price: 500, weightedPriceBase: 1000 });
         await recipes.addItem(menu.id, { ingredientId: raw.id, amount: 100, unit: 'g' });
         const config = await new MenuModifiersService(db).save(menu.id, { allowIngredientExclusions: false, groups: [{ name: 'Дополнительно', options: [
           { name: 'Замена', ingredientId: replacement.id, replacesIngredientId: raw.id, amount: 40, unit: 'g', price: 25 },
           { name: 'Добавка отдельно', ingredientId: replacement.id, amount: 5, unit: 'g', price: 2 },
         ] }] });
+        // Existing weighted cards from earlier releases keep their saved groups.
+        await db.dish.update({ where: { id: menu.id }, data: { isWeighted: true } });
+        await assert.rejects(new MenuModifiersService(db).save(menu.id, { allowIngredientExclusions: false, groups: [
+          { name: 'Новый набор', options: [{ name: 'Без списания', price: 0 }] },
+        ] }), /недоступны для весовой/);
         const ticket = await order([{ dishId: menu.id, weightGrams: 250, quantity: 2,
           modifierSelections: config.groups[0].options.map(({ id }) => ({ optionId: id, quantity: 1 })) }]);
         assert.equal(Number(ticket.items[0].finalPrice), 304);
@@ -765,9 +808,10 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
       await t.test('weighted dishes consume modifier amounts per portion and prepared cancellation records their losses', async () => {
         const raw = await ingredients.create({ name: 'Весовой продукт добавки', unit: 'kg', stock: 2, avgCost: 100 });
         const packageItem = await ingredients.create({ name: 'Упаковка добавки', unit: 'pcs', stock: 10, avgCost: 5 });
-        const menu = await dish('Весовое с коробкой', { isWeighted: true, weightedPriceBase: 100 });
+        const menu = await dish('Весовое с коробкой', { weightedPriceBase: 100 });
         await recipes.addItem(menu.id, { ingredientId: raw.id, amount: 100, unit: 'g' });
         const config = await new MenuModifiersService(db).save(menu.id, { allowIngredientExclusions: false, groups: [{ name: 'Упаковать', options: [{ name: 'Коробка', price: 10, ingredientId: packageItem.id, amount: 1 }] }] });
+        await db.dish.update({ where: { id: menu.id }, data: { isWeighted: true } });
         const ticket = await order([{ dishId: menu.id, weightGrams: 250, quantity: 2, modifierSelections: [{ optionId: config.groups[0].options[0].id, quantity: 1 }] }]);
         assert.deepEqual([await balance(raw.id), await balance(packageItem.id)], [1500, 8]);
         assert.equal(Number(ticket.items[0].priceSnapshot), 760);
@@ -1104,6 +1148,7 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
     await db.preparationBatch.deleteMany({ where: { cafeId: cafe.id } });
     await db.order.deleteMany({ where: { cafeId: cafe.id } });
     await db.recipeRevision.deleteMany({ where: { cafeId: cafe.id } });
+    await db.menuModifierGroup.deleteMany({ where: { cafeId: cafe.id } });
     await db.dish.deleteMany({ where: { cafeId: cafe.id } });
     await db.preparationRecipe.deleteMany({ where: { cafeId: cafe.id } });
     await db.ingredient.deleteMany({ where: { cafeId: cafe.id } });

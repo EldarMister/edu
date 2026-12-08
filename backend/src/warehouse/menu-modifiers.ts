@@ -1,26 +1,28 @@
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
-import { BadRequestException, Body, Controller, Get, Injectable, Optional, NotFoundException, Param, Put } from '@nestjs/common';
-import { Prisma, Role } from '@prisma/client';
+import { BadRequestException, Body, ConflictException, Controller, Get, Injectable, Optional, NotFoundException, Param, Put, Query } from '@nestjs/common';
+import { ModifierSelectionMode, Prisma, Role } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { visibleMenuDish } from '../categories/menu-visibility';
 import { CurrentUser, type AuthUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
+import { hasPermission, resolvePermissions } from '../common/permissions';
 import { lockRecipeGraph, recipeAmount, recipeRowsForVariant } from './recipe-resolution';
 import { archiveDishRecipe, type RecipeRevisionEditor } from './recipe-revisions';
 import { assertUnitMatchesType, fromBase, normalizeUnit, toBase, UnitCode } from './units';
 import { createHash } from 'node:crypto';
 import { normalizeDishImage } from '../dishes/dish-image';
+import { availableModifierStockTargets, listModifierStockTargets, readModifierStockTarget, type ModifierStockTarget } from './modifier-stock-target';
 
 const OPTION_IMAGE_REF = /^\/dishes\/modifier-options\/([0-9a-f-]{36})\/image(?:\?.*)?$/i;
 
 /** A copied set brings the photo link of its source option; the stored image is copied from that option. */
-async function modifierOptionImage(tx: Prisma.TransactionClient, input: string | null) {
+async function modifierOptionImage(tx: Prisma.TransactionClient, input: string | null, cafeId: string | null) {
   const source = input?.match(OPTION_IMAGE_REF)?.[1];
-  if (source) return (await tx.menuModifierOption.findUnique({ where: { id: source }, select: { imageUrl: true } }))?.imageUrl ?? null;
+  if (source) return (await tx.menuModifierOption.findFirst({ where: { id: source, cafeId }, select: { imageUrl: true } }))?.imageUrl ?? null;
   return await normalizeDishImage(input ?? '') ?? null;
 }
 
@@ -36,6 +38,7 @@ class ModifierOptionDto {
   @IsString() @MaxLength(120) name: string;
   @IsNumber() @Min(0) @Max(1000000) price: number;
   @IsOptional() @IsString() ingredientId?: string | null;
+  @IsOptional() @IsString() targetDishId?: string | null;
   @IsOptional() @IsString() replacesIngredientId?: string | null;
   @IsOptional() @IsNumber() @Min(0) amount?: number;
   @IsOptional() @IsString() unit?: string;
@@ -48,11 +51,16 @@ class ModifierOptionDto {
 }
 class ModifierGroupDto {
   @IsOptional() @IsString() id?: string;
-  @IsString() @MaxLength(120) name: string;
+  @IsOptional() @IsBoolean() attach?: boolean;
+  @IsOptional() @IsInt() @Min(1) version?: number;
+  @ValidateIf((group: ModifierGroupDto) => !group.attach || group.name !== undefined)
+  @IsString() @MaxLength(120) name?: string;
+  @IsOptional() @IsEnum(ModifierSelectionMode) selectionMode?: ModifierSelectionMode;
   @IsOptional() @IsInt() @Min(0) @Max(100) minSelections?: number;
   @IsOptional() @IsInt() @Min(1) @Max(100) maxSelections?: number | null;
   @IsOptional() @IsInt() @Min(0) sortOrder?: number;
-  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => ModifierOptionDto) options: ModifierOptionDto[];
+  @ValidateIf((group: ModifierGroupDto) => !group.attach || group.options !== undefined)
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => ModifierOptionDto) options?: ModifierOptionDto[];
 }
 export class MenuModifiersDto {
   @IsBoolean() allowIngredientExclusions: boolean;
@@ -104,6 +112,7 @@ function modifierOrderGroup<T extends { isActive: boolean; replacesIngredientId:
 export type ModifierSelectionSnapshot = {
   optionId: string; groupId: string; name: string; quantity: number; price: string;
   ingredientId: string | null; amount: string; amountUnit: string; fromCommonWarehouse: boolean; warehouseId: string | null;
+  stockTarget?: ModifierStockTarget;
   replacesIngredientId?: string;
   replacesIngredientName?: string;
 };
@@ -120,10 +129,11 @@ export async function resolveMenuSelections(tx: Prisma.TransactionClient, dishId
     const options = (existing.modifierSelections ?? []) as ModifierSelectionSnapshot[];
     return { options, exclusions, exclusionNames: (existing.excludedIngredientNames ?? []) as string[], price: options.reduce((sum, option) => sum.add(new Prisma.Decimal(option.price).mul(option.quantity)), new Prisma.Decimal(0)) };
   }
-  const dish = await tx.dish.findUnique({ where: { id: dishId }, include: { modifierGroups: { include: { options: true } },
+  const dish = await tx.dish.findUnique({ where: { id: dishId }, include: { modifierGroups: { include: { group: { include: { options: true } } } },
     variants: { select: { id: true, stockIngredientId: true, recipeMetadata: true } }, recipeItems: { include: { ingredient: { select: { id: true, name: true } } } } } });
   if (!dish) throw new NotFoundException('Блюдо не найдено');
-  const byId = new Map(dish.modifierGroups.flatMap((group) => group.options.map((option) => [option.id, option] as const)));
+  const groups = dish.modifierGroups.map(({ group }) => group);
+  const byId = new Map(groups.flatMap((group) => group.options.map((option) => [option.id, option] as const)));
   const ingredients = servingIngredients(dish, variantId);
   const recipeNames = new Map(ingredients.map(({ id, name }) => [id, name]));
   const replaced = new Set<string>();
@@ -139,9 +149,10 @@ export async function resolveMenuSelections(tx: Prisma.TransactionClient, dishId
     if (target) replaced.add(target);
     options.push({ optionId: option.id, groupId: option.groupId, name: option.name, quantity: selected.quantity, price: option.price.toString(),
       ingredientId: option.ingredientId, amount: option.amount.toString(), amountUnit: option.amountUnit, fromCommonWarehouse: option.fromCommonWarehouse, warehouseId: option.warehouseId,
+      ...(option.targetDishId && { stockTarget: await readModifierStockTarget(tx, option.targetDishId, [dishId]) }),
       ...(target && replacesIngredientName && { replacesIngredientId: target, replacesIngredientName }) });
   }
-  for (const group of dish.modifierGroups) {
+  for (const group of groups) {
     const count = options.filter((option) => option.groupId === group.id).reduce((sum, option) => sum + option.quantity, 0);
     const { minSelections } = modifierOrderGroup(group, recipeNames);
     if (count < minSelections || (group.maxSelections != null && count > group.maxSelections)) throw new BadRequestException(`Проверьте количество добавок в группе «${group.name}»`);
@@ -151,40 +162,148 @@ export async function resolveMenuSelections(tx: Prisma.TransactionClient, dishId
   return { options, exclusions, exclusionNames: exclusions.map((id) => roots.get(id)!), price: options.reduce((sum, option) => sum.add(new Prisma.Decimal(option.price).mul(option.quantity)), new Prisma.Decimal(0)) };
 }
 
+const modifierGroupDetails = {
+  dishes: { select: { dish: { select: { id: true, name: true, archivedAt: true } } }, orderBy: { dishId: 'asc' } },
+  options: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+} satisfies Prisma.MenuModifierGroupInclude;
+type ModifierGroupDetails = Prisma.MenuModifierGroupGetPayload<{ include: typeof modifierGroupDetails }>;
+type StoredOption = ModifierGroupDetails['options'][number];
+type OptionValues = Omit<StoredOption, 'id' | 'groupId' | 'cafeId'>;
+
+function usedBy(group: ModifierGroupDetails) {
+  return group.dishes.flatMap(({ dish }) => dish.archivedAt ? [] : [{ id: dish.id, name: dish.name }]);
+}
+
+function optionDetails(option: StoredOption, publicView: boolean, targetNames?: ReadonlyMap<string, string>, photoRef = publicView) {
+  return {
+    id: option.id, name: option.name, price: Number(option.price), maxQuantity: option.maxQuantity,
+    isActive: option.isActive, sortOrder: option.sortOrder,
+    imageUrl: photoRef ? modifierOptionImageRef(option.id, option.imageUrl) : option.imageUrl,
+    ...(option.replacesIngredientId && {
+      replacesIngredientId: option.replacesIngredientId, replacesIngredientName: targetNames?.get(option.replacesIngredientId),
+    }),
+    ...(!publicView && {
+      ingredientId: option.ingredientId, targetDishId: option.targetDishId,
+      amount: fromBase(Number(option.amount), option.amountUnit as UnitCode), unit: option.amountUnit,
+      fromCommonWarehouse: option.fromCommonWarehouse, warehouseId: option.warehouseId,
+    }),
+  };
+}
+
+async function normalizeOption(tx: Prisma.TransactionClient, option: ModifierOptionDto, existing: StoredOption | undefined,
+  cafeId: string | null, index: number): Promise<OptionValues> {
+  const name = option.name.trim();
+  if (!name) throw new BadRequestException('Укажите название добавки');
+  const ingredientId = option.ingredientId ?? null;
+  const targetDishId = option.targetDishId === undefined ? existing?.targetDishId ?? null : option.targetDishId;
+  const replacesIngredientId = option.replacesIngredientId === undefined ? existing?.replacesIngredientId ?? null : option.replacesIngredientId;
+  if (targetDishId && (ingredientId || replacesIngredientId) || replacesIngredientId && (!ingredientId || ingredientId === replacesIngredientId)) {
+    throw new BadRequestException('Укажите один складской источник добавки или другой ингредиент для замены');
+  }
+  let amount = new Prisma.Decimal(0);
+  let amountUnit: UnitCode = 'pcs';
+  if (ingredientId) {
+    const preservesLink = existing?.ingredientId === ingredientId && (existing.isActive || option.isActive === false);
+    const ingredient = await tx.ingredient.findFirst({ where: { id: ingredientId, cafeId, ...(!preservesLink && { isActive: true }) } });
+    if (!ingredient) throw new BadRequestException('Складская позиция добавки недоступна');
+    amountUnit = normalizeUnit(option.unit ?? ingredient.displayUnit);
+    assertUnitMatchesType(amountUnit, ingredient.unitType);
+  }
+  if (targetDishId && option.unit !== undefined && normalizeUnit(option.unit) !== 'pcs') {
+    throw new BadRequestException('Укажите расход позиции меню в штуках');
+  }
+  if (targetDishId && targetDishId !== existing?.targetDishId && !await tx.dish.findFirst({
+    where: { id: targetDishId, cafeId }, select: { id: true },
+  })) throw new BadRequestException('Складская позиция добавки недоступна');
+  if (ingredientId || targetDishId) {
+    amount = new Prisma.Decimal(option.amount ?? 0).mul(toBase(1, amountUnit)).toDecimalPlaces(3);
+    if (amount.lte(0) || amount.gte(100000000000)) throw new BadRequestException('Укажите расход продукта для добавки');
+  }
+  const warehouseId = option.warehouseId ?? null;
+  if (warehouseId && (!cafeId || !await tx.warehouse.findFirst({ where: { id: warehouseId, cafeId } }))) {
+    throw new BadRequestException('Склад добавки не найден');
+  }
+  const imageUrl = option.imageUrl === undefined || option.imageUrl === existing?.imageUrl
+    ? existing?.imageUrl ?? null : await modifierOptionImage(tx, option.imageUrl, cafeId);
+  return {
+    name, price: new Prisma.Decimal(option.price).toDecimalPlaces(2), ingredientId, targetDishId, replacesIngredientId,
+    amount, amountUnit, fromCommonWarehouse: option.fromCommonWarehouse ?? false, warehouseId,
+    maxQuantity: replacesIngredientId ? 1 : option.maxQuantity ?? 1,
+    isActive: option.isActive ?? true, sortOrder: option.sortOrder ?? index, imageUrl,
+  };
+}
+
+function sameOption(values: OptionValues, old: StoredOption) {
+  return Object.entries(values).every(([key, value]) => {
+    const previous = old[key as keyof OptionValues];
+    return value instanceof Prisma.Decimal ? value.equals(previous as Prisma.Decimal) : value === previous;
+  });
+}
+
+async function assertGroupFitsDishes(tx: Prisma.TransactionClient, options: readonly OptionValues[], dishIds: string[]) {
+  const stockIds = new Set(options.flatMap(({ targetDishId, isActive }) => targetDishId && isActive ? [targetDishId] : []));
+  for (const targetId of stockIds) await readModifierStockTarget(tx, targetId, dishIds);
+  const replacementIds = new Set(options.flatMap(({ replacesIngredientId }) => replacesIngredientId ? [replacesIngredientId] : []));
+  if (!replacementIds.size) return;
+  const dishes = await tx.dish.findMany({ where: { id: { in: dishIds } }, select: {
+    name: true, isSet: true, stockIngredientId: true, recipeItems: { select: { ingredientId: true } },
+  } });
+  for (const dish of dishes) {
+    const recipeIds = new Set(dish.recipeItems.map(({ ingredientId }) => ingredientId));
+    if (dish.isSet || dish.stockIngredientId || [...replacementIds].some((id) => !recipeIds.has(id))) {
+      throw new BadRequestException(`Позиция для замены должна входить в состав техкарты «${dish.name}»`);
+    }
+  }
+}
+
+function assertGroupVersion(group: ModifierGroupDetails, input: ModifierGroupDto, requiresVersion = group.dishes.length > 1) {
+  if (input.version !== group.version && (input.version !== undefined || requiresVersion)) {
+    throw new ConflictException('Набор модификаторов уже изменён. Обновите страницу перед сохранением.');
+  }
+}
+
 @Injectable()
 export class MenuModifiersService {
   constructor(private prisma: PrismaService, @Optional() private events?: EventsGateway) {}
   async get(dishId: string, publicView = false, variantId?: string) {
     const where = { id: dishId, ...(publicView ? visibleMenuDish : { archivedAt: null }) };
-    const dish = await this.prisma.dish.findUnique({ where, include: { modifierGroups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } },
+    const dish = await this.prisma.dish.findUnique({ where, include: { modifierGroups: { orderBy: [{ sortOrder: 'asc' }, { groupId: 'asc' }],
+      include: { group: { include: modifierGroupDetails } } },
       variants: { select: { id: true, stockIngredientId: true, recipeMetadata: true } }, recipeItems: { include: { ingredient: { select: { id: true, name: true } } } } } });
     if (!dish) throw new NotFoundException('Блюдо не найдено');
     const ingredients = servingIngredients(dish, variantId);
     const targetNames = new Map(ingredients.map(({ id, name }) => [id, name]));
+    const availableTargets = publicView ? await availableModifierStockTargets(this.prisma, dish.modifierGroups.flatMap(({ group }) =>
+      group.options.flatMap(({ targetDishId, isActive }) => targetDishId && isActive ? [targetDishId] : []))) : null;
     return { dishId, allowIngredientExclusions: dish.allowIngredientExclusions,
       ...(!publicView && { excludableIngredientIds: exclusionAllowlist(dish.excludableIngredientIds) }),
       excludableIngredients: excludableIngredients(dish, ingredients),
-      groups: dish.modifierGroups.map((group) => {
+      groups: dish.modifierGroups.map(({ group, sortOrder }) => {
         const { options, minSelections } = publicView ? modifierOrderGroup(group, targetNames) : group;
-        return { id: group.id, name: group.name, minSelections, maxSelections: group.maxSelections, sortOrder: group.sortOrder,
-          options: options.map((option) => ({ id: option.id, name: option.name, price: Number(option.price), maxQuantity: option.maxQuantity, isActive: option.isActive, sortOrder: option.sortOrder,
-          imageUrl: publicView ? modifierOptionImageRef(option.id, option.imageUrl) : option.imageUrl,
-          ...(option.replacesIngredientId && { replacesIngredientId: option.replacesIngredientId, replacesIngredientName: targetNames.get(option.replacesIngredientId) }),
-            ...(!publicView ? { ingredientId: option.ingredientId, amount: fromBase(Number(option.amount), option.amountUnit as UnitCode), unit: option.amountUnit, fromCommonWarehouse: option.fromCommonWarehouse, warehouseId: option.warehouseId } : {}) })) };
+        return { id: group.id, name: group.name, selectionMode: group.selectionMode,
+          minSelections, maxSelections: group.maxSelections, sortOrder,
+          ...(!publicView && { version: group.version, usedBy: usedBy(group) }),
+          options: options.filter(({ targetDishId }) => !targetDishId || !availableTargets || availableTargets.has(targetDishId))
+            .map((option) => optionDetails(option, publicView, targetNames)) };
       }) };
   }
   async groups() {
     const groups = await this.prisma.menuModifierGroup.findMany({
-      where: { dish: { archivedAt: null } },
-      orderBy: [{ name: 'asc' }, { sortOrder: 'asc' }],
+      where: { dishes: { some: { dish: { archivedAt: null } } } },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 500,
-      include: { dish: { select: { id: true, name: true } }, options: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } } },
+      include: modifierGroupDetails,
     });
-    return groups.map((group) => ({ id: group.id, name: group.name, dishId: group.dish.id, dishName: group.dish.name,
-      minSelections: group.minSelections, maxSelections: group.maxSelections,
-      options: group.options.map((option) => ({ name: option.name, price: Number(option.price), ingredientId: option.ingredientId,
-        amount: fromBase(Number(option.amount), option.amountUnit as UnitCode), unit: option.amountUnit,
-        maxQuantity: option.maxQuantity, imageUrl: modifierOptionImageRef(option.id, option.imageUrl) })) }));
+    return groups.map((group) => {
+      const uses = usedBy(group);
+      return { id: group.id, name: group.name, selectionMode: group.selectionMode, version: group.version,
+        dishId: uses[0]?.id, dishName: uses[0]?.name, usedBy: uses,
+        minSelections: group.minSelections, maxSelections: group.maxSelections,
+        options: group.options.map((option) => optionDetails(option, false, undefined, true)) };
+    });
+  }
+  stockTargets(costIds: string[]) {
+    return listModifierStockTargets(this.prisma, costIds);
   }
   async save(dishId: string, dto: MenuModifiersDto, editor?: RecipeRevisionEditor) {
     await this.prisma.$transaction(async (tx) => {
@@ -195,72 +314,121 @@ export class MenuModifiersService {
     return this.get(dishId);
   }
   async saveInTransaction(tx: Prisma.TransactionClient, dishId: string, dto: MenuModifiersDto, archive = true, editor?: RecipeRevisionEditor) {
-      const dish = await tx.dish.findUnique({ where: { id: dishId, archivedAt: null }, include: { recipeItems: true, variants: true, modifierGroups: { include: { options: true } } } });
-      if (!dish) throw new NotFoundException('Блюдо не найдено');
-      const exclusionIds = dto.excludableIngredientIds;
-      if (Array.isArray(exclusionIds) && (new Set(exclusionIds).size !== exclusionIds.length
-        || exclusionIds.some((id) => !dish.recipeItems.some((row) => row.ingredientId === id)))) {
-        throw new BadRequestException('Выберите ингредиенты, которые входят в состав блюда');
+    const dish = await tx.dish.findUnique({ where: { id: dishId, archivedAt: null }, include: {
+      recipeItems: { select: { ingredientId: true } },
+      stockIngredient: { select: { isPrepared: true } },
+      modifierGroups: { include: { group: { include: modifierGroupDetails } } },
+    } });
+    if (!dish) throw new NotFoundException('Блюдо не найдено');
+    const exclusionIds = dto.excludableIngredientIds;
+    if (Array.isArray(exclusionIds) && (new Set(exclusionIds).size !== exclusionIds.length
+      || exclusionIds.some((id) => !dish.recipeItems.some((row) => row.ingredientId === id)))) {
+      throw new BadRequestException('Выберите ингредиенты, которые входят в состав блюда');
+    }
+    const addsModifiers = !dish.modifierGroups.length && dto.groups.length > 0;
+    const enablesExclusions = dto.allowIngredientExclusions && !dish.allowIngredientExclusions;
+    if ((addsModifiers || enablesExclusions) && await tx.menuModifierOption.findFirst({
+      where: { targetDishId: dishId, isActive: true, group: { dishes: { some: {} } } }, select: { id: true },
+    })) throw new BadRequestException('Эта позиция уже используется как складской источник модификатора');
+    if (archive) await archiveDishRecipe(tx, dishId, editor, 'full');
+
+    const groups = new Map(dish.modifierGroups.map((attachment) => [attachment.groupId, attachment]));
+    const keptGroups = new Set<string>();
+    const changedOtherDishes = new Set<string>();
+    for (const [index, input] of dto.groups.entries()) {
+      if (input.id && keptGroups.has(input.id)) throw new BadRequestException('Набор модификаторов указан дважды');
+      const attachment = input.id ? groups.get(input.id) : undefined;
+      if (!attachment && (dish.isWeighted || dish.stockIngredient?.isPrepared)) {
+        throw new BadRequestException(dish.isWeighted ? 'Новые модификаторы недоступны для весовой техкарты'
+          : 'Новые модификаторы недоступны для техкарты с готовым блюдом');
       }
-      if (archive) await archiveDishRecipe(tx, dishId, editor, 'full');
-      const groupIds = new Set(dish.modifierGroups.map((group) => group.id));
-      const existingOptions = new Map(dish.modifierGroups.flatMap((group) => group.options.map((option) => [option.id, option] as const)));
-      const keptGroups: string[] = [], seenOptions = new Set<string>();
-      for (const [groupIndex, input] of dto.groups.entries()) {
-        if (!input.name.trim() || (input.id && (!groupIds.has(input.id) || keptGroups.includes(input.id)))) throw new BadRequestException('Проверьте название и идентификатор группы');
-        if (input.maxSelections != null && input.maxSelections < (input.minSelections ?? 0)) throw new BadRequestException('Максимум добавок меньше минимума');
-        const data = { dishId, name: input.name.trim(), minSelections: input.minSelections ?? 0, maxSelections: input.maxSelections ?? null, sortOrder: input.sortOrder ?? groupIndex };
-        const group = input.id ? await tx.menuModifierGroup.update({ where: { id: input.id }, data }) : await tx.menuModifierGroup.create({ data });
-        keptGroups.push(group.id);
-        const keptOptions: string[] = [];
-        const activeReplacementTargets = new Set<string>();
-        let activeAdditionsCapacity = 0;
-        for (const [optionIndex, option] of input.options.entries()) {
-          const existing = option.id ? existingOptions.get(option.id) : undefined;
-          if (!option.name.trim() || (option.id && (!existing || seenOptions.has(option.id)))) throw new BadRequestException('Проверьте название и идентификатор добавки');
-          if (option.id) seenOptions.add(option.id);
-          const replacesIngredientId = option.replacesIngredientId === undefined ? existing?.replacesIngredientId : option.replacesIngredientId;
-          if (replacesIngredientId && (dish.isSet || dish.stockIngredientId || !option.ingredientId || replacesIngredientId === option.ingredientId
-            || !dish.recipeItems.some((row) => row.ingredientId === replacesIngredientId))) {
-            throw new BadRequestException('Укажите другой складской ингредиент для замены позиции из состава блюда');
-          }
-          let amount = new Prisma.Decimal(0), unit: UnitCode = 'pcs';
-          if (option.ingredientId) {
-            const preservesLink = existing?.ingredientId === option.ingredientId;
-            const reactivatesOption = existing?.isActive === false && option.isActive !== false;
-            const ingredient = await tx.ingredient.findFirst({ where: {
-              id: option.ingredientId,
-              ...(!preservesLink || reactivatesOption ? { isActive: true } : {}),
-            } });
-            if (!ingredient) throw new BadRequestException('Складская позиция добавки недоступна');
-            unit = normalizeUnit(option.unit ?? ingredient.displayUnit); assertUnitMatchesType(unit, ingredient.unitType);
-            amount = new Prisma.Decimal(option.amount ?? 0).mul(toBase(1, unit)).toDecimalPlaces(3);
-            if (amount.lte(0) || amount.gte(100000000000)) throw new BadRequestException('Укажите расход продукта для добавки');
-          }
-          if (option.warehouseId && !await tx.warehouse.findUnique({ where: { id: option.warehouseId } })) throw new BadRequestException('Склад добавки не найден');
-          const imageUrl = option.imageUrl === undefined || (existing && option.imageUrl === existing.imageUrl)
-            ? existing?.imageUrl ?? null : await modifierOptionImage(tx, option.imageUrl);
-          const data = { groupId: group.id, name: option.name.trim(), price: new Prisma.Decimal(option.price), ingredientId: option.ingredientId ?? null,
-            replacesIngredientId: replacesIngredientId ?? null,
-            amount, amountUnit: unit, fromCommonWarehouse: option.fromCommonWarehouse ?? false, warehouseId: option.warehouseId ?? null,
-            maxQuantity: replacesIngredientId ? 1 : option.maxQuantity ?? 1, isActive: option.isActive ?? true, sortOrder: option.sortOrder ?? optionIndex, imageUrl };
-          const saved = option.id ? await tx.menuModifierOption.update({ where: { id: option.id }, data }) : await tx.menuModifierOption.create({ data });
-          keptOptions.push(saved.id);
-          if (saved.isActive) {
-            if (replacesIngredientId) activeReplacementTargets.add(replacesIngredientId);
-            else activeAdditionsCapacity += saved.maxQuantity;
-          }
-        }
-        if (activeAdditionsCapacity + activeReplacementTargets.size < (input.minSelections ?? 0)) {
-          throw new BadRequestException('Недостаточно доступных добавок для обязательного выбора');
-        }
-        await tx.menuModifierOption.deleteMany({ where: { groupId: group.id, id: { notIn: keptOptions } } });
+      const sortOrder = input.sortOrder ?? index;
+      let groupId: string;
+      if (input.attach) {
+        const group = attachment?.group ?? (input.id && await tx.menuModifierGroup.findFirst({
+          where: { id: input.id, cafeId: dish.cafeId, dishes: { some: { dish: { archivedAt: null } } } },
+          include: modifierGroupDetails,
+        }));
+        if (!group) throw new BadRequestException('Набор модификаторов недоступен');
+        assertGroupVersion(group, input, true);
+        if (!attachment) await assertGroupFitsDishes(tx, group.options, [dishId]);
+        groupId = group.id;
+      } else {
+        if (input.id && !attachment) throw new BadRequestException('Сначала привяжите набор модификаторов из каталога');
+        groupId = await this.saveGroup(tx, dish, input, attachment?.group, changedOtherDishes, editor);
       }
-      await tx.menuModifierGroup.deleteMany({ where: { dishId, id: { notIn: keptGroups } } });
-      await tx.dish.update({ where: { id: dishId }, data: { allowIngredientExclusions: dto.allowIngredientExclusions,
-        ...(exclusionIds !== undefined && { excludableIngredientIds: exclusionIds ?? Prisma.DbNull }),
-        ...(archive ? { recipeVersion: { increment: 1 } } : {}) } });
+      keptGroups.add(groupId);
+      if (!attachment) {
+        await tx.menuModifierGroupDish.create({ data: { dishId, groupId, cafeId: dish.cafeId, sortOrder } });
+      } else if (attachment.sortOrder !== sortOrder) {
+        await tx.menuModifierGroupDish.update({ where: { dishId_groupId: { dishId, groupId } }, data: { sortOrder } });
+      }
+    }
+    const removed = [...groups.keys()].filter((id) => !keptGroups.has(id));
+    if (removed.length) {
+      await tx.menuModifierGroupDish.deleteMany({ where: { dishId, groupId: { in: removed } } });
+      await removeUnusedModifierGroups(tx, removed);
+    }
+    await tx.dish.update({ where: { id: dishId }, data: { allowIngredientExclusions: dto.allowIngredientExclusions,
+      ...(exclusionIds !== undefined && { excludableIngredientIds: exclusionIds ?? Prisma.DbNull }),
+      ...(archive ? { recipeVersion: { increment: 1 } } : {}) } });
+    if (changedOtherDishes.size) await tx.dish.updateMany({
+      where: { id: { in: [...changedOtherDishes] } }, data: { recipeVersion: { increment: 1 } },
+    });
   }
+
+  private async saveGroup(tx: Prisma.TransactionClient, dish: { id: string; cafeId: string | null },
+    input: ModifierGroupDto, group: ModifierGroupDetails | undefined, changedOtherDishes: Set<string>, editor?: RecipeRevisionEditor) {
+    const name = input.name?.trim();
+    if (!name || !input.options) throw new BadRequestException('Проверьте название и добавки набора модификаторов');
+    const minSelections = input.minSelections ?? 0;
+    const maxSelections = input.maxSelections ?? null;
+    const selectionMode = input.selectionMode ?? (minSelections === 1 && maxSelections === 1 ? 'single' : 'multiple');
+    if (maxSelections != null && maxSelections < minSelections) throw new BadRequestException('Максимум добавок меньше минимума');
+    if (selectionMode === 'single' && (minSelections !== 1 || maxSelections !== 1)) {
+      throw new BadRequestException('Для набора «Только один» укажите выбор одного модификатора');
+    }
+    const priorOptions = new Map(group?.options.map((option) => [option.id, option]));
+    const options = [];
+    const keptIds = new Set<string>();
+    for (const [index, option] of input.options.entries()) {
+      const previous = option.id ? priorOptions.get(option.id) : undefined;
+      if (option.id && (!previous || keptIds.has(option.id))) throw new BadRequestException('Проверьте идентификатор добавки');
+      if (option.id) keptIds.add(option.id);
+      options.push({ previous, values: await normalizeOption(tx, option, previous, dish.cafeId, index) });
+    }
+    const active = options.map(({ values }) => values).filter(({ isActive }) => isActive);
+    const replacementCount = new Set(active.flatMap(({ replacesIngredientId }) => replacesIngredientId ? [replacesIngredientId] : [])).size;
+    const additiveCapacity = active.reduce((sum, option) => sum + (option.replacesIngredientId ? 0 : option.maxQuantity), 0);
+    if (replacementCount + additiveCapacity < minSelections) throw new BadRequestException('Недостаточно доступных добавок для обязательного выбора');
+    const data = { name, minSelections, maxSelections, selectionMode };
+    const unchanged = group && group.name === name && group.selectionMode === selectionMode
+      && group.minSelections === minSelections && group.maxSelections === maxSelections && group.options.length === options.length
+      && options.every(({ previous, values }) => previous && sameOption(values, previous));
+    if (unchanged) return group.id;
+    if (group) assertGroupVersion(group, input);
+    const otherDishIds = group?.dishes.map(({ dish }) => dish.id).filter((id) => id !== dish.id) ?? [];
+    await assertGroupFitsDishes(tx, options.map(({ values }) => values), [dish.id, ...otherDishIds]);
+    for (const id of otherDishIds) {
+      if (changedOtherDishes.has(id)) continue;
+      await archiveDishRecipe(tx, id, editor, 'full', true);
+      changedOtherDishes.add(id);
+    }
+    const groupId = group
+      ? (await tx.menuModifierGroup.update({ where: { id: group.id }, data: { ...data, version: { increment: 1 } } })).id
+      : (await tx.menuModifierGroup.create({ data: { ...data, cafeId: dish.cafeId } })).id;
+    const removedIds = group?.options.filter(({ id }) => !keptIds.has(id)).map(({ id }) => id) ?? [];
+    if (removedIds.length) await tx.menuModifierOption.deleteMany({ where: { groupId, id: { in: removedIds } } });
+    for (const { previous, values } of options) {
+      if (!previous) await tx.menuModifierOption.create({ data: { ...values, cafeId: dish.cafeId, groupId } });
+      else if (!sameOption(values, previous)) await tx.menuModifierOption.update({ where: { id: previous.id }, data: values });
+    }
+    return groupId;
+  }
+}
+
+export async function removeUnusedModifierGroups(tx: Prisma.TransactionClient, ids: string[]) {
+  if (ids.length) await tx.menuModifierGroup.deleteMany({ where: { id: { in: ids }, dishes: { none: {} } } });
 }
 
 @Controller('admin/warehouse/dishes')
@@ -268,8 +436,14 @@ export class MenuModifiersService {
 @RequirePermission('sections.warehouse')
 export class MenuModifiersController {
   constructor(private modifiers: MenuModifiersService) {}
-  /** Sets of other tech cards, to start a new set from one of them, as in Poster. */
+  /** Shared sets used by tech cards in this cafe. */
   @Get('modifier-groups') groups() { return this.modifiers.groups(); }
+  @Get('modifier-dishes') stockTargets(@CurrentUser() user: AuthUser, @Query('costIds') costIds?: string) {
+    const showCosts = hasPermission(resolvePermissions(user.role as Role, user.permissions), 'actions.warehouseCosts');
+    const ids = showCosts && typeof costIds === 'string'
+      ? [...new Set(costIds.split(',').map((id) => id.trim()).filter((id) => id.length > 0 && id.length <= 100))].slice(0, 100) : [];
+    return this.modifiers.stockTargets(ids);
+  }
   @Get(':id/modifiers') get(@Param('id') id: string) { return this.modifiers.get(id); }
   @Put(':id/modifiers') @RequirePermission('actions.warehouseRecipes')
   save(@Param('id') id: string, @Body() dto: MenuModifiersDto, @CurrentUser() user: AuthUser) {

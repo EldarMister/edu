@@ -38,7 +38,7 @@ interface CartState {
   inc: (lineKey: string) => void;
   dec: (lineKey: string) => void;
   remove: (lineKey: string) => void;
-  setLineModifiers: (lineKey: string, modifiers: CartModifiers) => void;
+  setLineModifiers: (lineKey: string, modifiers: CartModifiers, variant?: DishVariant) => void;
   setLineComment: (lineKey: string, comment: string) => void;
   setLineTakeaway: (lineKey: string, takeaway: boolean) => void;
   /** Пометить «с собой» все позиции (тумблер на весь заказ). */
@@ -234,7 +234,11 @@ export const useCart = create<CartState>((set, get) => ({
   remove: (lineKey) =>
     set((s) => mutate(s, (c) => ({ ...c, lines: c.lines.filter((l) => cartLineKey(l) !== lineKey || l.editAllowed === false || l.cancelAllowed === false) }))),
 
-  setLineModifiers: (lineKey, modifiers) => set((s) => mutate(s, (c) => ({ ...c, lines: c.lines.map((line) => cartLineKey(line) === lineKey && line.editAllowed !== false && line.cancelAllowed !== false ? { ...line, ...modifiers, repeatUnavailable: false, lineId: line.lineId ?? `configured-${Date.now()}-${Math.random().toString(36).slice(2)}` } : line) }))),
+  setLineModifiers: (lineKey, modifiers, variant) => set((s) => mutate(s, (c) => ({ ...c, lines: c.lines.map((line) => {
+    if (cartLineKey(line) !== lineKey || line.editAllowed === false || line.cancelAllowed === false) return line;
+    return { ...line, ...modifiers, variant: !line.orderItemId && variant ? variant : line.variant, repeatUnavailable: false,
+      lineId: line.lineId ?? `configured-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+  }) }))),
 
   setLineComment: (lineKey, comment) =>
     set((s) =>

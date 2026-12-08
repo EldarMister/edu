@@ -114,6 +114,7 @@ export class PlatformService {
 
   private async wipeMenu(tx: Prisma.TransactionClient, cafeId: string) {
     const where = { cafeId };
+    await tx.menuModifierGroup.deleteMany({ where });
     await tx.setComponent.deleteMany({ where });
     await tx.recipeItem.deleteMany({ where });
     await tx.dishVariant.deleteMany({ where });

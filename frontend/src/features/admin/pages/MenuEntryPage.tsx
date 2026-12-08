@@ -14,8 +14,9 @@ import { useNotifications } from '@/store/notifications';
 import { routingOptions, usePreparationStations } from '@/features/kitchen/stations';
 import { useAdminCategories, useCategoryMutations, type AdminDish, type MenuCategoryInput } from '../api';
 import { IconPrinter } from '../components/icons';
-import { dishTaxInput, dishTaxValue, MenuTaxSelect } from '../../settings/MenuTaxSelect';
+import { dishTaxInput, dishTaxValue, effectiveMenuTaxId, MenuTaxSelect } from '../../settings/MenuTaxSelect';
 import { useMenuTaxOptions } from '../../settings/taxes-api';
+import { useVatEnabled } from '../../settings/api';
 import { useIngredients, type Ingredient, type Recipe, type RecipeMetadata } from './warehouse/api';
 import { EditorPage } from './warehouse/EditorPage';
 import { RecipeDraftFields } from './warehouse/RecipeDraftFields';
@@ -123,6 +124,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     : (isGoods ? 'Добавление товара' : 'Добавление тех. карты');
   const categories = useAdminCategories().data ?? [];
   const menuTaxes = useMenuTaxOptions();
+  const vatEnabled = useVatEnabled();
   const { create: createCategory } = useCategoryMutations();
   const stations = usePreparationStations().data ?? [];
   const { can, canEditSection } = usePermissions();
@@ -189,7 +191,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     && (!savedStockId || !!stock?.find((item) => item.id === savedStockId && item.isPrepared));
   const [initialModifiers] = useState<ModifierDraft>(() => {
     const { allowIngredientExclusions, excludableIngredientIds, groups } = initial?.modifiers ?? emptyModifiers;
-    return { allowIngredientExclusions, excludableIngredientIds, groups: copy ? groups.map(({ id: _id, options, ...group }) => ({
+    return { allowIngredientExclusions, excludableIngredientIds, groups: copy ? groups.map(({ id: _id, version: _version, usedBy: _usedBy, attach: _attach, options, ...group }) => ({
       ...group, options: options.map(({ id: _id, ...option }) => option),
     })) : groups };
   });
@@ -540,9 +542,12 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
       value={form.description} maxLength={300}
       onChange={(event) => patch({ description: event.target.value })} />
   </FormRow>;
+  const categoryTaxId = categories.find((category) => category.id === form.categoryId)?.taxId;
+  const currentTaxId = effectiveMenuTaxId({ ...dishTaxInput(tax), category: { taxId: categoryTaxId } });
+  const vatRate = vatEnabled ? menuTaxes.data?.find((tax) => tax.id === currentTaxId && tax.type === 'vat')?.rate : undefined;
   const taxField = <FormRow label="Налог">
     <MenuTaxSelect value={tax} onChange={setTax} inherit disabled={!canEdit || busy}
-      categoryTaxId={categories.find((category) => category.id === form.categoryId)?.taxId} />
+      categoryTaxId={categoryTaxId} />
   </FormRow>;
   const showTaxWithMainFields = isGoods || !!source?.taxId || source?.taxExempt === true || !!menuTaxes.data?.length;
   const availabilityOption = (isGoods || dish || copy) && <label className="flex items-center gap-2">
@@ -777,9 +782,11 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           </fieldset>}
         </fieldset>}
         {!isGoods && (canRecipe || (canEdit && !dish?.isSet)) && <fieldset disabled={!canEdit || busy} className="min-w-0">
-          {/* Portion variants are a «Только один» set here, as in Poster; they keep their own price and tech card. */}
-          <ModifierDraftFields value={modifiers} onChange={setModifiers} recipeIngredientIds={[...recipeIngredientIds]}
+          <ModifierDraftFields dishId={dish?.id} vatRate={vatRate == null ? undefined : Number(vatRate)} value={modifiers} onChange={setModifiers} recipeIngredientIds={[...recipeIngredientIds]}
             canEditGroups={canRecipe} showCosts={canWarehouse && canCosts} disabled={!canEdit || busy}
+            newGroupsBlocked={form.isWeighted ? 'Новые наборы недоступны для весовой техкарты.'
+              : hasStockBinding && (stock?.find(({ id }) => id === producedStockId)?.isPrepared ?? true)
+                ? 'Новые наборы недоступны для техкарты с готовым блюдом.' : undefined}
             portions={dish?.isSet ? undefined : {
               name: metadata.variantSetName ?? '',
               rows: activeVariants,

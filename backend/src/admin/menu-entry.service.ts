@@ -449,7 +449,7 @@ export class MenuEntryService {
             });
         }
         if (dto.modifiers)
-          await this.modifiers.saveInTransaction(tx, dish.id, dto.modifiers, false);
+          await this.modifiers.saveInTransaction(tx, dish.id, dto.modifiers, false, actor);
         if (previous)
           await tx.dish.update({
             where: { id: dish.id },

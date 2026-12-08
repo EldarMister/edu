@@ -301,8 +301,9 @@ export class IngredientsService {
           stockAmount: true, dish: { select: dishFields } } }),
         cafeId ? db.preparationRecipeItem.findMany({ where: { ingredientId: id, cafeId, recipe: { cafeId, ingredient: { cafeId } } },
           include: { recipe: { select: { ingredient: { select: { id: true, name: true, isActive: true } } } } } }) : Promise.resolve([]),
-        db.menuModifierOption.findMany({ where: { ingredientId: id, cafeId, group: { cafeId, dish: { cafeId } } }, select: { id: true,
-          name: true, isActive: true, amount: true, amountUnit: true, group: { select: { name: true, dish: { select: dishFields } } } } }),
+        db.menuModifierOption.findMany({ where: { ingredientId: id, cafeId, group: { cafeId, dishes: { some: { dish: { cafeId } } } } }, select: { id: true,
+          name: true, isActive: true, amount: true, amountUnit: true,
+          group: { select: { name: true, dishes: { where: { dish: { cafeId } }, select: { dish: { select: dishFields } } } } } } }),
         db.$queryRaw<Array<{ unitPriceBase: Prisma.Decimal | null }>>`
           SELECT SUM(pi.total) / NULLIF(SUM(pi.quantity_base), 0) AS "unitPriceBase"
           FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id
@@ -348,8 +349,9 @@ export class IngredientsService {
             active: product.isActive, catalogKind: null, isSet: false,
             ...await amounts({ ...row, ingredient, amountUnit: row.unit, warehouseId: null, fromCommonWarehouse: true, variantAmounts: null }, '') };
         })),
-        ...modifiers.map((option) => menuUsage(option.id, option.group.dish, 'modifier', option.amount, option.amountUnit,
-          `${option.group.name} · ${option.name}`, option.group.dish.isActive && option.isActive)),
+        ...modifiers.flatMap((option) => option.group.dishes.map(({ dish }) =>
+          menuUsage(option.id, dish, 'modifier', option.amount, option.amountUnit,
+            `${option.group.name} · ${option.name}`, dish.isActive && option.isActive))),
       ].sort((a, b) => a.name.localeCompare(b.name, 'ru') || a.kind.localeCompare(b.kind) || a.sourceId.localeCompare(b.sourceId));
       return { ...this.serialize({ ...ingredient, ...aggregateBalances.get(id)! }), balances, usage,
         usedInDishes: [...new Map(usage.filter(({ kind }) => kind !== 'preparation')
@@ -604,7 +606,7 @@ export class IngredientsService {
         preparationInputs && tx.preparationRecipeItem.count({ where: { ingredientId: id, recipe: { ingredient: { isActive: true } } } }),
         directDishes && tx.dish.count({ where: { stockIngredientId: id, isActive: true } }),
         directVariants && tx.dishVariant.count({ where: { stockIngredientId: id, dish: { isActive: true } } }),
-        modifiers && tx.menuModifierOption.count({ where: { ingredientId: id, isActive: true, group: { dish: { isActive: true } } } }),
+        modifiers && tx.menuModifierOption.count({ where: { ingredientId: id, isActive: true, group: { dishes: { some: { dish: { isActive: true } } } } } }),
       ]);
       if (activeReferences.some(Boolean)) {
         throw new ConflictException(`Сначала замените ингредиент «${current.name}» в действующих техкартах, полуфабрикатах и модификаторах`);

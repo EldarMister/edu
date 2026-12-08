@@ -77,7 +77,9 @@ export function CartSheet({
   // Закрытие по Escape и по системной кнопке «назад» (Android).
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCloseRef.current();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[data-modal-panel][aria-modal="true"]')) onCloseRef.current();
+    };
     const onPop = () => onCloseRef.current();
     window.addEventListener('keydown', onKey);
     window.history.pushState({ __cartSheet: true }, '');

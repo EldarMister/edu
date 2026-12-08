@@ -8,6 +8,7 @@ export interface ModifierDraftOption {
   price: number;
   /** undefined: nothing chosen yet (an empty row); null: no stock write-off. */
   ingredientId?: string | null;
+  targetDishId?: string | null;
   replacesIngredientId?: string | null;
   amount?: number;
   unit?: string;
@@ -24,6 +25,10 @@ export interface ModifierDraftGroup {
   name: string;
   minSelections: number;
   maxSelections?: number | null;
+  selectionMode?: 'single' | 'multiple';
+  version?: number;
+  attach?: boolean;
+  usedBy?: { id: string; name: string }[];
   sortOrder?: number;
   options: ModifierDraftOption[];
 }
@@ -33,10 +38,10 @@ export interface ModifierDraft {
   groups: ModifierDraftGroup[];
 }
 
-export type GroupSettings = Pick<ModifierDraftGroup, 'name' | 'minSelections' | 'maxSelections'>;
+export type GroupSettings = Pick<ModifierDraftGroup, 'name' | 'minSelections' | 'maxSelections' | 'selectionMode'>;
 
 export function isSingleChoice(group: GroupSettings) {
-  return group.minSelections === 1 && group.maxSelections === 1;
+  return group.selectionMode ? group.selectionMode === 'single' : group.minSelections === 1 && group.maxSelections === 1;
 }
 
 export function selectionLabel(group: GroupSettings) {
@@ -47,7 +52,7 @@ export function selectionLabel(group: GroupSettings) {
 }
 
 function isEmptyOption(option: ModifierDraftOption) {
-  return option.ingredientId === undefined && !option.name.trim() && !option.imageUrl;
+  return option.ingredientId === undefined && !option.targetDishId && !option.name.trim() && !option.imageUrl;
 }
 
 /**
@@ -60,6 +65,9 @@ export function modifierPayload(draft: ModifierDraft): ModifierDraft {
     ...(draft.excludableIngredientIds !== undefined && { excludableIngredientIds: draft.excludableIngredientIds }),
     groups: draft.groups.map((group, groupIndex) => ({
       ...(group.id && { id: group.id }),
+      ...(group.selectionMode && { selectionMode: group.selectionMode }),
+      ...(group.version !== undefined && { version: group.version }),
+      ...(group.attach && { attach: true }),
       name: group.name,
       minSelections: group.minSelections,
       maxSelections: group.maxSelections ?? null,
@@ -69,9 +77,10 @@ export function modifierPayload(draft: ModifierDraft): ModifierDraft {
         name: option.name,
         price: option.price,
         ingredientId: option.ingredientId ?? null,
+        ...(option.targetDishId !== undefined && { targetDishId: option.targetDishId }),
         ...(option.replacesIngredientId !== undefined && { replacesIngredientId: option.replacesIngredientId }),
-        amount: option.ingredientId ? option.amount ?? 0 : 0,
-        ...(option.ingredientId && option.unit && { unit: option.unit }),
+        amount: option.ingredientId || option.targetDishId ? option.amount ?? 0 : 0,
+        ...((option.ingredientId || option.targetDishId) && option.unit && { unit: option.unit }),
         ...(option.fromCommonWarehouse !== undefined && { fromCommonWarehouse: option.fromCommonWarehouse }),
         ...(option.warehouseId !== undefined && { warehouseId: option.warehouseId }),
         ...(option.maxQuantity !== undefined && { maxQuantity: option.maxQuantity }),
@@ -90,7 +99,7 @@ export function modifierDraftError(draft: ModifierDraft) {
     if (!group.options.length) return `Добавьте модификаторы в набор «${group.name}».`;
     for (const option of group.options) {
       if (!option.name.trim()) return `Укажите наименование модификатора в наборе «${group.name}».`;
-      if (option.ingredientId && !(Number(option.amount) > 0)) return `Укажите брутто модификатора «${option.name}».`;
+      if ((option.ingredientId || option.targetDishId) && !(Number(option.amount) > 0)) return `Укажите брутто модификатора «${option.name}».`;
       if (!Number.isFinite(option.price) || option.price < 0) return `Проверьте цену модификатора «${option.name}».`;
     }
   }

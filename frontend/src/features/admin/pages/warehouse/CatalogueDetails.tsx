@@ -91,7 +91,7 @@ export function IngredientUsageTable({ item }: { item: IngredientDetails }) {
       <thead><tr><th scope="col">Название</th><th scope="col" className="text-right">{group.composition ? 'Брутто' : 'Количество'}</th>
         {group.composition && <th scope="col" className="text-right">Нетто</th>}
         {group.composition && costs && <th scope="col" className="text-right">Цена, с</th>}</tr></thead>
-      <tbody>{entries.map((row) => <tr key={`${row.kind}:${row.sourceId}`}>
+      <tbody>{entries.map((row) => <tr key={`${row.kind}:${row.sourceId}:${row.targetId}`}>
         <td><MenuUsageLink id={row.targetId} variantId={row.variantId}
           kind={row.kind === 'preparation' ? 'preparation' : row.isSet ? 'set' : row.catalogKind === 'goods' ? 'goods' : 'recipe'}>
           {row.name}</MenuUsageLink>{row.label && <span className="ml-2 text-xs text-text-muted">{row.label}</span>}

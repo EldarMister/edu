@@ -198,20 +198,30 @@ export class IngredientStockService {
       const multiplier = new Prisma.Decimal(serving.quantity).mul(dish.isWeighted && line.weightGrams ? new Prisma.Decimal(line.weightGrams).div(dish.weightedPriceBase) : 1);
       const roots = serving.modifiersOnly ? [] : directId ? [{ ingredientId: directId, amount: directAmount, warehouseId: null, fromCommonWarehouse: false, variantAmounts: null }]
         : recipeRowsForVariant(dish.recipeItems, variant);
-      if (!roots.length && !serving.modifiersOnly) warnings.push({ kind: 'unconfigured', dishId: dish.id, ingredientId: '', ingredient: dish.name, warehouseId: route?.id ?? null,
-        unit: '', needed: 0, available: 0, missing: 0, message: 'Складской учёт для блюда «' + dish.name + '» не настроен' });
       const selectedModifiers = dish.id === parentDish.id ? modifiers : [];
+      if (!roots.length && !serving.modifiersOnly && !selectedModifiers.some(({ ingredientId, stockTarget }) => ingredientId || stockTarget?.roots.length)) warnings.push({ kind: 'unconfigured', dishId: dish.id, ingredientId: '', ingredient: dish.name, warehouseId: route?.id ?? null,
+        unit: '', needed: 0, available: 0, missing: 0, message: 'Складской учёт для блюда «' + dish.name + '» не настроен' });
       const selectedRoots = roots.filter((row) => dish.id !== parentDish.id || directId || !exclusions.has(row.ingredientId))
         .map((row) => ({ ...row, consumed: recipeAmount(row, variant?.recipeMetadata == null ? serving.variantId : undefined)
-          .mul(multiplier), modifier: null as ModifierSelectionSnapshot | null }));
+          .mul(multiplier), modifier: null as ModifierSelectionSnapshot | null, exactStockQuantity: !!directId }));
       for (const modifier of selectedModifiers) if (modifier.ingredientId) selectedRoots.push({ ingredientId: modifier.ingredientId,
         amount: new Prisma.Decimal(modifier.amount), warehouseId: modifier.warehouseId, fromCommonWarehouse: modifier.fromCommonWarehouse,
-        variantAmounts: null, consumed: new Prisma.Decimal(modifier.amount).mul(modifier.quantity)
+        variantAmounts: null, exactStockQuantity: false, consumed: new Prisma.Decimal(modifier.amount).mul(modifier.quantity)
           .mul(modifier.replacesIngredientId ? multiplier : line.quantity!), modifier } as typeof selectedRoots[number]);
+      for (const modifier of selectedModifiers) {
+        if (!modifier.stockTarget) continue;
+        const portions = new Prisma.Decimal(modifier.amount).mul(modifier.quantity).mul(line.quantity!);
+        for (const root of modifier.stockTarget.roots) {
+          const amount = new Prisma.Decimal(root.amount);
+          selectedRoots.push({ ...root, amount, variantAmounts: null, consumed: amount.mul(portions), modifier } as typeof selectedRoots[number]);
+        }
+      }
       for (const row of selectedRoots) {
-        const warehouse = row.warehouseId ? warehouseById.get(row.warehouseId) : row.fromCommonWarehouse ? null : route;
+        const target = row.modifier?.stockTarget;
+        const defaultRoute = target ? routeByStation.get(target.prepStation) ?? route : route;
+        const warehouse = row.warehouseId ? warehouseById.get(row.warehouseId) : row.fromCommonWarehouse ? null : defaultRoute;
         if (row.warehouseId && !warehouse) throw new BadRequestException('Склад рецептуры недоступен');
-        const parts = await resolver.expand(row.ingredientId, row.consumed, warehouse ?? null, { exactStockQuantity: !!directId && !row.modifier });
+        const parts = await resolver.expand(row.ingredientId, row.consumed, warehouse ?? null, { exactStockQuantity: row.exactStockQuantity });
         for (const part of parts) {
           // Different preparations can draw from the same stock. Allocate the rounded
           // total across paths so their snapshots add up to the actual debit.

@@ -38,3 +38,28 @@ test('the set label reads as in Poster', () => {
   assert.equal(draft.selectionLabel({ name: 'молоко', minSelections: 0, maxSelections: null }), 'Несколько из набора');
   assert.equal(draft.selectionLabel({ name: 'топпинги', minSelections: 1, maxSelections: 10 }), 'Несколько из набора, от 1 до 10');
 });
+
+test('shared attachments send a version and keep a named mode even when both limits are one', () => {
+  const item = group([milk], { id: 'shared', version: 2, attach: true, usedBy: [{ id: 'coffee', name: 'Кофе' }],
+    selectionMode: 'multiple', minSelections: 1, maxSelections: 1 });
+  const result = draft.modifierPayload({ allowIngredientExclusions: false, groups: [item] }).groups[0];
+  assert.equal(result.id, 'shared');
+  assert.equal(result.version, 2);
+  assert.equal(result.attach, true);
+  assert.equal(result.selectionMode, 'multiple');
+  assert.equal(result.usedBy, undefined);
+  assert.equal(result.options[0].id, 'o1');
+  assert.equal(draft.isSingleChoice(result), false);
+});
+
+test('a catalogue position keeps its own gross, while no write-off sends zero', () => {
+  const catalog = { name: 'Тост', price: 0, targetDishId: 'menu-item', amount: 2, unit: 'pcs' };
+  const without = { name: 'Без списания', price: 0, ingredientId: null, targetDishId: null, amount: 8 };
+  const makeDraft = (options) => ({ allowIngredientExclusions: false, groups: [group(options)] });
+  const result = draft.modifierPayload(makeDraft([catalog, without])).groups[0].options;
+  assert.deepEqual(result.map(({ targetDishId, ingredientId, amount, unit }) => ({ targetDishId, ingredientId, amount, unit })), [
+    { targetDishId: 'menu-item', ingredientId: null, amount: 2, unit: 'pcs' },
+    { targetDishId: null, ingredientId: null, amount: 0, unit: undefined },
+  ]);
+  assert.match(draft.modifierDraftError(makeDraft([{ ...catalog, amount: 0 }])), /брутто/);
+});

@@ -11,16 +11,20 @@ type ItemLabel = Prisma.IngredientGetPayload<{ select: typeof itemLabelSelect }>
 export type RecipeRevisionEditor = Pick<AuditActor, 'id' | 'name'>;
 
 export async function archiveDishRecipe(tx: Prisma.TransactionClient, dishId: string, editor?: RecipeRevisionEditor,
-  variantSnapshot: 'summary' | 'full' = 'summary') {
-  const dish = await tx.dish.findUnique({ where: { id: dishId, archivedAt: null }, include: {
+  variantSnapshot: 'summary' | 'full' = 'summary', includeArchived = false) {
+  const dish = await tx.dish.findUnique({ where: { id: dishId, ...(!includeArchived && { archivedAt: null }) }, include: {
     recipeItems: true,
     variants: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
-    modifierGroups: { include: { options: true } },
+    modifierGroups: { orderBy: [{ sortOrder: 'asc' }, { groupId: 'asc' }], include: {
+      group: { include: { options: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        include: { targetDish: { select: { id: true, name: true } } } } } },
+    } },
     setComponents: { include: { dish: { select: { name: true } }, dishVariant: { select: { name: true } } }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
   } });
   if (!dish) throw new BadRequestException('Техкарта отсутствует в меню');
+  const modifierGroups = dish.modifierGroups.map(({ group, sortOrder }) => ({ ...group, sortOrder }));
   const ids = [dish.stockIngredientId, ...dish.variants.map((variant) => variant.stockIngredientId),
-    ...dish.recipeItems.map((item) => item.ingredientId), ...dish.modifierGroups.flatMap((group) => group.options.map((option) => option.ingredientId))];
+    ...dish.recipeItems.map((item) => item.ingredientId), ...modifierGroups.flatMap((group) => group.options.map((option) => option.ingredientId))];
   const labels = await ingredientLabels(tx, ids);
   const variants = variantSnapshot === 'full' ? dish.variants : dish.variants.map(({ id, name, stockIngredientId, stockAmount, recipeMetadata }) => ({
     id, name, stockIngredientId, stockAmount, ...(recipeMetadata != null && { recipeMetadata }),
@@ -30,7 +34,7 @@ export async function archiveDishRecipe(tx: Prisma.TransactionClient, dishId: st
     create: { dishId, version: dish.recipeVersion, snapshot: JSON.parse(JSON.stringify({
       writeoffBasis: { name: dish.name, isSet: dish.isSet, isWeighted: dish.isWeighted, weightedMeasure: dish.weightedMeasure, weightedPriceBase: dish.weightedPriceBase },
       replacedBy: editor ? { id: editor.id, name: editor.name ?? null } : null,
-      modifierGroups: dish.modifierGroups, allowIngredientExclusions: dish.allowIngredientExclusions,
+      modifierGroups, allowIngredientExclusions: dish.allowIngredientExclusions,
       excludableIngredientIds: dish.excludableIngredientIds, metadata: dish.recipeMetadata,
       stockIngredientId: dish.stockIngredientId, stockAmount: dish.stockAmount, items: dish.recipeItems, variants,
       ingredientLabels: Object.fromEntries(labels),
@@ -150,7 +154,11 @@ function composition(snapshot: Prisma.JsonObject, labels: Map<string, ItemLabel>
       const ingredientId = string(option.ingredientId);
       const item = ingredientId ? ingredient(ingredientId) : null;
       const unit = unitCode(option.amountUnit) ?? item?.unit ?? null;
-      return [{ id, name, ingredient: item ? { ...item, unit, amount: quantity(option.amount, unit) } : null }];
+      const target = object(option.targetDish);
+      const targetId = string(target.id);
+      const targetName = string(target.name);
+      return [{ id, name, ingredient: item ? { ...item, unit, amount: quantity(option.amount, unit) } : null,
+        ...(targetId && targetName && { targetDish: { id: targetId, name: targetName, unit, amount: quantity(option.amount, unit) } }) }];
     });
     return [{ id, name, options }];
   });

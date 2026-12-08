@@ -38,11 +38,13 @@ export interface PortionSet {
   onRecipe: (key: string) => void;
 }
 
-type LibraryGroup = GroupSettings & { id: string; dishId: string; dishName: string; options: ModifierDraftOption[] };
-type GroupDialog = { mode: 'new' } | { mode: 'group'; index: number } | { mode: 'portions' };
+type LibraryGroup = ModifierDraftGroup & { id: string; version: number };
+type GroupDialog = { mode: 'new' } | { mode: 'group'; index: number } | { mode: 'portions' | 'new-portions' };
 type IngredientTarget = { id: string; name: string };
+type ModifierDishTarget = { id: string; name: string; kind: 'dish' | 'goods'; unit: 'pcs'; unitCost?: number | null };
 
 const NO_WRITEOFF = '__none';
+const catalogOption = (id: string) => 'menu:' + id;
 export const DEFAULT_PORTION_SET_NAME = 'Варианты порций';
 
 function rowKey() {
@@ -51,7 +53,7 @@ function rowKey() {
 
 function emptyOption(multiple: boolean, maxSelections?: number | null): ModifierDraftOption {
   // In Poster a topping of a «Несколько» set can be taken several times within the set's range.
-  return { key: rowKey(), name: '', price: 0, maxQuantity: multiple ? Math.min(100, maxSelections ?? 10) : 1 };
+  return { key: rowKey(), name: '', price: 0, maxQuantity: multiple ? Math.min(100, maxSelections ?? 100) : 1 };
 }
 
 function optionCost(option: ModifierDraftOption, ingredient?: Ingredient) {
@@ -71,6 +73,25 @@ function useModifierLibrary(enabled: boolean) {
     enabled,
     staleTime: 60_000,
   });
+}
+
+function useModifierDishTargets(enabled: boolean, costIds: string) {
+  return useQuery({
+    queryKey: ['admin', 'warehouse', 'modifier-dishes', costIds],
+    queryFn: async () => (await api.get<ModifierDishTarget[]>('/admin/warehouse/dishes/modifier-dishes', {
+      params: { costIds: costIds || undefined },
+    })).data,
+    enabled,
+    placeholderData: (previous) => previous,
+    staleTime: 60_000,
+  });
+}
+
+function OtherGroupUses({ group, dishId }: { group: ModifierDraftGroup; dishId?: string }) {
+  const titles = group.usedBy?.filter(({ id }) => id !== dishId).map(({ name }) => `«${name}»`) ?? [];
+  return titles.length > 0 ? <p className="poster-modifier-uses">
+    Ещё используется в {titles.join(', ')}. Изменения набора применяются во всех перечисленных тех. картах.
+  </p> : null;
 }
 
 /** Number typed as text so «1,» or «0.» stay while typing; a comma works as the decimal point. */
@@ -106,34 +127,39 @@ function ChoicePreview({ multiple = false }: { multiple?: boolean }) {
     </span>;
 }
 
-function ModifierGroupDialog({ group, portions, allowPortions, library, onClose, onSave, onRemove }: {
-  group?: GroupSettings;
+function ModifierGroupDialog({ group, portions, dishId, library, attachedGroupIds, libraryLoading, libraryError, onRetryLibrary,
+  onClose, onSave, onRemove }: {
+  group?: ModifierDraftGroup;
   /** Editing the portion set: always one of several. */
   portions?: boolean;
-  /** A new set may become the portion set (own price and tech card per size). */
-  allowPortions: boolean;
+  dishId?: string;
   library: LibraryGroup[];
+  attachedGroupIds: ReadonlySet<string | undefined>;
+  libraryLoading?: boolean;
+  libraryError?: boolean;
+  onRetryLibrary?: () => void;
   onClose: () => void;
-  onSave: (settings: GroupSettings, extra: { copyFrom?: LibraryGroup; portions: boolean }) => void;
+  onSave: (settings: GroupSettings, source?: { group: LibraryGroup; mode: 'link' | 'copy' }) => void;
   onRemove?: () => void;
 }) {
   const formId = useId();
   const editing = !!group;
+  const [chooseExisting, setChooseExisting] = useState(false);
   const [sourceId, setSourceId] = useState('');
   const [name, setName] = useState(group?.name ?? '');
   const [single, setSingle] = useState(portions || !group || isSingleChoice(group));
-  const [asPortions, setAsPortions] = useState(!!portions);
   const [minOn, setMinOn] = useState(!!group && !isSingleChoice(group) && group.minSelections > 0);
   const [maxOn, setMaxOn] = useState(!!group && !isSingleChoice(group) && group.maxSelections != null);
   const [min, setMin] = useState(String(group && minOn ? group.minSelections : 1));
   const [max, setMax] = useState(String(group?.maxSelections != null && maxOn ? group.maxSelections : 10));
-  const copyFrom = library.find(({ id }) => id === sourceId);
+  const source = chooseExisting ? library.find(({ id }) => id === sourceId) : undefined;
+  const alreadyAttached = !!source && attachedGroupIds.has(source.id);
   const minSelections = single ? 1 : minOn ? Number(min) : 0;
   const maxSelections = single ? 1 : maxOn ? Number(max) : null;
   const validRange = Number.isInteger(minSelections) && minSelections >= 0 && minSelections <= 100
     && (single || !minOn || min.trim() !== '')
     && (maxSelections === null || (Number.isInteger(maxSelections) && maxSelections >= Math.max(1, minSelections) && maxSelections <= 100));
-  const canSave = !!name.trim() && validRange;
+  const canSave = !group?.attach && (chooseExisting ? !!source && !alreadyAttached : !!name.trim() && validRange);
   const baseTitle = portions
     ? editing ? 'Редактирование набора порций' : 'Добавление набора порций'
     : editing ? 'Редактирование набора модификаторов' : 'Добавление набора модификаторов';
@@ -143,23 +169,17 @@ function ModifierGroupDialog({ group, portions, allowPortions, library, onClose,
     { label: 'Установить максимум', enabled: maxOn, setEnabled: setMaxOn, value: max, setValue: setMax, floor: 1 },
   ];
 
-  function pickSource(id: string) {
-    setSourceId(id);
-    const source = library.find((item) => item.id === id);
-    if (!source) return;
-    setName(source.name);
-    setAsPortions(false);
-    setSingle(isSingleChoice(source));
-    setMinOn(!isSingleChoice(source) && source.minSelections > 0);
-    setMaxOn(!isSingleChoice(source) && source.maxSelections != null);
-    setMin(String(source.minSelections || 1));
-    setMax(String(source.maxSelections ?? 10));
-  }
-
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     event.stopPropagation();
-    if (canSave) onSave({ name: name.trim(), minSelections, maxSelections }, { copyFrom, portions: single && asPortions });
+    if (canSave) onSave({ name: name.trim(), minSelections, maxSelections,
+      selectionMode: single ? 'single' : 'multiple' }, source && { group: source, mode: 'link' });
+  }
+
+  function copySource() {
+    if (!source) return;
+    onSave({ name: source.name, minSelections: source.minSelections, maxSelections: source.maxSelections,
+      selectionMode: source.selectionMode }, { group: source, mode: 'copy' });
   }
 
   const choice = (checked: boolean, multiple: boolean, label: string, description: string, example: string,
@@ -180,32 +200,45 @@ function ModifierGroupDialog({ group, portions, allowPortions, library, onClose,
   return <Modal open manageFocus panelClassName="poster-modifier-dialog" onClose={onClose} title={title}
     contentClassName="poster-modifier-dialog-content"
     footer={<div className="poster-modifier-dialog-buttons">
-      <button type="submit" form={formId} className="poster-modifier-confirm" disabled={!canSave}>
+      {!group?.attach && <button type="submit" form={formId} className="poster-modifier-confirm" disabled={!canSave}>
         {editing ? 'Сохранить' : 'Добавить'}
-      </button>
+      </button>}
       <button type="button" className="poster-modifier-cancel" onClick={onClose}>Отменить</button>
       {onRemove && <button type="button" className="poster-modifier-remove-set" onClick={onRemove}>
         {portions ? 'Удалить набор порций' : 'Удалить набор из тех. карты'}
       </button>}
     </div>}>
     <form id={formId} onSubmit={submit}>
-      {!editing && library.length > 0 && <div className="mb-4">
-        <Select searchable ariaLabel="Копировать набор из техкарты" className="poster-modifier-dialog-field w-full" value={sourceId} onChange={pickSource}
-          options={[{ value: '', label: 'Создать новый набор' },
-            ...library.map((item) => ({ value: item.id, label: 'Копия: ' + item.name + ' · ' + item.dishName }))]} />
+      {chooseExisting ? <div className="poster-modifier-existing">
+        <Select searchable ariaLabel="Существующий набор модификаторов" className="poster-modifier-dialog-field w-full"
+          placeholder="Выберите набор" value={sourceId} onChange={setSourceId}
+          options={library.map((item) => ({
+            value: item.id, label: [item.name, item.usedBy?.map(({ name }) => name).join(', ')].filter(Boolean).join(' · '),
+          }))} />
+        {source && <div>
+          <p>{selectionLabel(source)}</p>
+          <OtherGroupUses group={source} dishId={dishId} />
+          {alreadyAttached && <p className="poster-modifier-uses">Этот набор уже добавлен в тех. карту.</p>}
+          <button type="button" className="poster-modifier-dialog-link" onClick={copySource}>Создать отдельную копию</button>
+        </div>}
+      </div> : <input className="input poster-modifier-dialog-field w-full" data-dialog-initial-focus required maxLength={120}
+        disabled={group?.attach} value={name} aria-label="Название набора" placeholder="Название набора"
+        onChange={(event) => setName(event.target.value)} />}
+      {!editing && !portions && library.length > 0 && <div className="poster-modifier-existing-toggle">
+        <button type="button" className="poster-modifier-dialog-link" onClick={() => setChooseExisting((current) => !current)}>
+          {chooseExisting ? 'Создать новый набор' : 'Выбрать существующий набор'}
+        </button>
       </div>}
-      <input className="input poster-modifier-dialog-field w-full" data-dialog-initial-focus required maxLength={120} value={name}
-        aria-label="Название набора" placeholder="Название набора" onChange={(event) => setName(event.target.value)} />
+      {!editing && !portions && libraryLoading && <p role="status" className="poster-modifier-existing-toggle">Загружаем наборы…</p>}
+      {!editing && !portions && libraryError && <div className="poster-modifier-existing-toggle" role="alert">
+        <button type="button" className="poster-modifier-dialog-link" onClick={onRetryLibrary}>Повторить загрузку наборов</button>
+      </div>}
+      {group && <OtherGroupUses group={group} dishId={dishId} />}
       {portions ? <p className="mt-3 text-sm text-text-secondary">Для блюда выбирают одну порцию. У каждой порции своя цена.</p>
-      : <fieldset className="poster-modifier-choices">
+      : !chooseExisting && <fieldset className="poster-modifier-choices" disabled={group?.attach}>
         <legend>Сколько модификаторов можно выбрать одновременно:</legend>
         {choice(single, false, 'Только один', 'Выбор одного варианта из нескольких.', 'Например, диаметр пиццы.',
-          () => setSingle(true),
-          allowPortions && single && !editing && !copyFrom && <label className="poster-modifier-portion-choice">
-            <input type="checkbox" checked={asPortions}
-              onChange={(event) => setAsPortions(event.target.checked)} />
-            <span>Варианты порции с отдельными ценами. Состав можно настроить для каждой.</span>
-          </label>)}
+          () => setSingle(true))}
         {choice(!single, true, 'Несколько', 'Любое количество в заданном диапазоне.', 'Например, добавки к пицце.',
           () => setSingle(false), !single && <div className="poster-modifier-limits">
             {limits.map(({ label, enabled, setEnabled, value, setValue, floor }) =>
@@ -258,40 +291,56 @@ function OptionSettingsDialog({ option, multiple, targets, onClose, onSave }: {
   </Modal>;
 }
 
-function OptionRow({ option, index, count, groupName, multiple, ingredients, ingredientsById, showCosts, disabled, onChange, onRemove, onSettings, onMove, drag }: {
+function OptionRow({ option, index, count, groupName, multiple, ingredients, ingredientsById, dishes, dishesById,
+  showCosts, vatRate, disabled, onChange, onRemove, onSettings, onMove, drag }: {
   option: ModifierDraftOption; index: number; count: number; groupName: string; multiple: boolean;
   ingredients: readonly Ingredient[]; ingredientsById: Map<string, Ingredient>;
-  showCosts: boolean; disabled: boolean;
+  dishes: readonly ModifierDishTarget[]; dishesById: Map<string, ModifierDishTarget>;
+  showCosts: boolean; vatRate?: number; disabled: boolean;
   onChange: (value: Partial<ModifierDraftOption>) => void; onRemove: () => void; onSettings: () => void;
   onMove: (from: number, to: number) => void;
   drag: DragProps;
 }) {
   const [photoBusy, setPhotoBusy] = useState(false);
   const ingredient = option.ingredientId ? ingredientsById.get(option.ingredientId) : undefined;
+  const dish = option.targetDishId ? dishesById.get(option.targetDishId) : undefined;
+  const writesOff = !!(option.ingredientId || option.targetDishId);
+  const configured = writesOff || option.ingredientId === null || !!option.name.trim();
   const unit = (option.unit ?? ingredient?.displayUnit ?? 'pcs') as UnitCode;
   const units = ingredient ? unitsForType(ingredient.unitType) : [];
-  const cost = optionCost(option, ingredient);
+  const cost = option.targetDishId ? dish?.unitCost != null && option.amount ? dish.unitCost * option.amount : null
+    : optionCost(option, ingredient);
   const label = option.name || 'модификатор ' + (index + 1);
-  const selectValue = option.ingredientId === undefined ? '' : option.ingredientId ?? NO_WRITEOFF;
+  const selectValue = option.targetDishId ? catalogOption(option.targetDishId)
+    : option.ingredientId === undefined ? '' : option.ingredientId ?? NO_WRITEOFF;
   const choices = [
     { value: NO_WRITEOFF, label: 'Без списания' },
     ...ingredients.filter((item) => item.isActive || item.id === option.ingredientId)
       .map((item) => ({ value: item.id, label: item.name + ', ' + unitLabel(item.displayUnit) })),
+    ...dishes.map((item) => ({ value: catalogOption(item.id), label: item.name + ', ' + unitLabel(item.unit) })),
     ...(option.ingredientId && !ingredient ? [{ value: option.ingredientId, label: 'Складская позиция недоступна' }] : []),
+    ...(option.targetDishId && !dish ? [{ value: catalogOption(option.targetDishId), label: 'Позиция меню недоступна' }] : []),
   ];
   const extras = [option.replacesIngredientId && 'замена', multiple && (option.maxQuantity ?? 1) > 1 && 'до ' + option.maxQuantity + ' раз']
     .filter(Boolean).join(' · ');
 
   function choose(id: string) {
+    const target = id.startsWith('menu:') ? dishesById.get(id.slice('menu:'.length)) : undefined;
+    const previousName = ingredient?.name ?? dish?.name;
+    if (target) {
+      onChange({ ingredientId: null, targetDishId: target.id, unit: target.unit, amount: 1, replacesIngredientId: null,
+        ...((!option.name.trim() || option.name === previousName) && { name: target.name }) });
+      return;
+    }
     if (id === NO_WRITEOFF) {
-      onChange({ ingredientId: null, amount: 0, unit: undefined, replacesIngredientId: null });
+      onChange({ ingredientId: null, ...(option.targetDishId && { targetDishId: null }), amount: 0,
+        unit: undefined, replacesIngredientId: null });
       return;
     }
     const next = ingredientsById.get(id);
     if (!next) return;
-    const previousName = ingredient?.name;
-    onChange({ ingredientId: id, unit: next.displayUnit,
-      amount: option.ingredientId ? undefined : option.amount || undefined,
+    onChange({ ingredientId: id, ...(option.targetDishId && { targetDishId: null }), unit: next.displayUnit,
+      amount: writesOff ? undefined : option.amount || undefined,
       ...((!option.name.trim() || option.name === previousName) && { name: next.name }),
       ...(id === option.replacesIngredientId && { replacesIngredientId: null }) });
   }
@@ -309,12 +358,12 @@ function OptionRow({ option, index, count, groupName, multiple, ingredients, ing
       {extras && <p className="mt-0.5 text-xs text-text-muted">{extras}</p>}
     </td>
     <td className="modifier-photo">
-      {option.ingredientId !== undefined || option.name.trim() ? <MenuEntryPhoto thumb disabled={disabled} name={option.name}
+      {configured ? <MenuEntryPhoto thumb disabled={disabled} name={option.name}
         imageUrl={option.imageUrl ?? ''} loading={photoBusy} onBusy={setPhotoBusy}
         onImage={(imageUrl) => onChange({ imageUrl: imageUrl || null })} /> : null}
     </td>
     <td>
-      {option.ingredientId ? <div className="flex items-center gap-1">
+      {writesOff ? <div className="flex items-center gap-1">
         <NumberCell label={'Брутто: ' + label} value={option.amount} disabled={disabled} className="modifier-amount"
           invalid={!(Number(option.amount) > 0)} onChange={(amount) => onChange({ amount })} />
         {units.length > 1 ? <select aria-label={'Единица: ' + label} value={unit} disabled={disabled}
@@ -324,20 +373,23 @@ function OptionRow({ option, index, count, groupName, multiple, ingredients, ing
         </select> : <span className="w-10 shrink-0 text-[13px] text-text-secondary">{unitLabel(unit)}</span>}
       </div> : null}
     </td>
+    {vatRate != null && <td>
+      {configured && <span className="modifier-net-price">{money(option.price * 100 / (100 + vatRate))}</span>}
+    </td>}
     <td>
-      {option.ingredientId !== undefined || option.name.trim()
+      {configured
         ? <NumberCell label={'Цена: ' + label} value={option.price} disabled={disabled} className="modifier-amount" suffix="с"
           onChange={(price) => onChange({ price: price ?? 0 })} /> : null}
     </td>
     {showCosts && <td className="modifier-cost">
-      {option.ingredientId ? cost == null ? <span className="text-xs text-text-muted">—</span> : money(cost) : null}
+      {writesOff ? cost == null ? <span className="text-xs text-text-muted">—</span> : money(cost) : null}
     </td>}
     <td>
       <div className="modifier-row-buttons">
         {count > 1 && <span className="modifier-row-reorder">
           <RowMoveButtons index={index} count={count} label={label} disabled={disabled} onMove={onMove} />
         </span>}
-        {option.ingredientId !== undefined && <button type="button" className="modifier-row-settings" disabled={disabled}
+        {(multiple || option.ingredientId) && configured && <button type="button" className="modifier-row-settings" disabled={disabled}
           aria-label={'Настройки: ' + label} title="Замена и количество" onClick={onSettings}>⋯</button>}
         <button type="button" className="recipe-remove" disabled={disabled} aria-label={'Удалить ' + label}
           title="Удалить модификатор" onClick={onRemove}>×</button>
@@ -478,30 +530,36 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
   </section>;
 }
 
-function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disabled, onEdit, onChange, onSettings }: {
+function GroupRows({ group, index, dishId, ingredients, ingredientsById, dishes, dishesById, showCosts, vatRate,
+  disabled, onEdit, onChange, onSettings }: {
   group: ModifierDraftGroup; index: number; ingredients: readonly Ingredient[]; ingredientsById: Map<string, Ingredient>;
-  showCosts: boolean; disabled: boolean; onEdit: MouseEventHandler<HTMLButtonElement>;
+  dishId?: string; dishes: readonly ModifierDishTarget[]; dishesById: Map<string, ModifierDishTarget>;
+  showCosts: boolean; vatRate?: number; disabled: boolean; onEdit: MouseEventHandler<HTMLButtonElement>;
   onChange: (value: Partial<ModifierDraftGroup>) => void; onSettings: (optionIndex: number) => void;
 }) {
   const vat = useVatEnabled();
   const multiple = !isSingleChoice(group);
+  const locked = disabled || !!group.attach;
   function move(from: number, to: number) {
     const options = [...group.options];
     const [moved] = options.splice(from, 1);
     options.splice(to, 0, moved);
     onChange({ options });
   }
-  const drag = useRowDrag(move, disabled);
+  const drag = useRowDrag(move, locked);
   return <section className="poster-modifier-set">
     <SetHeader name={group.name} label={selectionLabel(group)} onEdit={onEdit} disabled={disabled} />
+    <OtherGroupUses group={group} dishId={dishId} />
+    {group.attach && <p className="poster-modifier-uses">После сохранения тех. карты набор можно редактировать.</p>}
     {group.options.length > 0 ? <div role="region" aria-label={`Модификаторы набора «${group.name}»`} tabIndex={0} className={tableScroll}>
-      <table className="poster-modifier-table" data-costs={showCosts}>
+      <table className="poster-modifier-table" data-costs={showCosts} data-net-price={vatRate != null}>
         <colgroup>
           <col className="modifier-col-grip" />
           <col className="modifier-col-product" />
-          <col />
+          <col className="modifier-col-name" />
           <col className="modifier-col-photo" />
           <col className="modifier-col-gross" />
+          {vatRate != null && <col className="modifier-col-price" />}
           <col className="modifier-col-price" />
           {showCosts && <col className="modifier-col-cost" />}
           <col className="modifier-col-actions" />
@@ -512,7 +570,8 @@ function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disa
           <th scope="col">Наименование</th>
           <th scope="col">Фото</th>
           <th scope="col">Брутто</th>
-          <th scope="col">Цена</th>
+          {vatRate != null && <th scope="col">Цена без налога</th>}
+          <th scope="col" title="Доплата к цене тех. карты за один выбранный модификатор">Цена</th>
           {showCosts && <th scope="col" className="modifier-cost text-right">
             <abbr title={vat ? 'Учётная себестоимость' : 'Себестоимость'}>Себест.</abbr>{' '}
             <span className="modifier-cost-hint" tabIndex={0}
@@ -524,7 +583,8 @@ function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disa
         <tbody>
           {group.options.map((option, optionIndex) => <OptionRow key={option.id ?? option.key ?? optionIndex}
             option={option} index={optionIndex} count={group.options.length} groupName={group.name} multiple={multiple}
-            ingredients={ingredients} ingredientsById={ingredientsById} showCosts={showCosts} disabled={disabled}
+            ingredients={ingredients} ingredientsById={ingredientsById} dishes={dishes} dishesById={dishesById}
+            showCosts={showCosts} vatRate={vatRate} disabled={locked}
             drag={drag(optionIndex)} onMove={move} onSettings={() => onSettings(optionIndex)}
             onChange={(value) => onChange({ options: group.options.map((item, position) => position === optionIndex ? { ...item, ...value } : item) })}
             onRemove={() => onChange({ options: group.options.filter((_, position) => position !== optionIndex) })} />)}
@@ -532,7 +592,7 @@ function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disa
       </table>
     </div> : null}
     <button type="button" className="recipe-link poster-modifier-add-row"
-      disabled={disabled || group.options.length >= 100} data-group-index={index}
+      disabled={locked || group.options.length >= 100} data-group-index={index}
       onClick={() => onChange({ options: [...group.options, emptyOption(multiple, group.maxSelections)] })}>
       <span aria-hidden="true">+</span>{`Добавить модификатор в набор «${group.name}»`}
     </button>
@@ -542,6 +602,9 @@ function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disa
 export function ModifierDraftFields({
   value,
   onChange,
+  dishId,
+  vatRate,
+  newGroupsBlocked,
   recipeIngredientIds = [],
   portions,
   canEditGroups = true,
@@ -550,8 +613,11 @@ export function ModifierDraftFields({
 }: {
   value: ModifierDraft;
   onChange: (value: ModifierDraft) => void;
+  dishId?: string;
+  vatRate?: number;
+  newGroupsBlocked?: string;
   recipeIngredientIds?: readonly string[];
-  /** Portion variants of the tech card, shown first as a «Только один» set. */
+  /** Portion variants of the tech card have their own sale price and composition. */
   portions?: PortionSet;
   canEditGroups?: boolean;
   showCosts?: boolean;
@@ -565,6 +631,12 @@ export function ModifierDraftFields({
   const library = useModifierLibrary(canEditGroups && dialog?.mode === 'new');
   const ingredients = ingredientsQuery.data ?? [];
   const ingredientsById = new Map(ingredients.map((ingredient) => [ingredient.id, ingredient]));
+  const costIds = showCosts ? [...new Set(value.groups.flatMap(({ options }) => options.flatMap(({ targetDishId }) =>
+    targetDishId ? [targetDishId] : [])))].sort().join(',') : '';
+  const dishesQuery = useModifierDishTargets(canEditGroups && value.groups.length > 0, costIds);
+  const dishes = dishesQuery.data?.filter(({ id }) => id !== dishId) ?? [];
+  const dishesById = new Map(dishes.map((item) => [item.id, item]));
+  const attachedGroupIds = new Set(value.groups.map(({ id }) => id));
   const recipeIds = [...new Set(recipeIngredientIds.filter(Boolean))];
   const allowlist = value.excludableIngredientIds;
   const eligible = allowlist == null ? recipeIds : recipeIds.filter((id) => allowlist.includes(id));
@@ -582,47 +654,59 @@ export function ModifierDraftFields({
     setDialog(null);
     dialogTrigger.current?.focus({ preventScroll: true });
   }
-  function saveGroup(next: GroupSettings, extra: { copyFrom?: LibraryGroup; portions: boolean }) {
+  function saveGroup(next: GroupSettings, source?: { group: LibraryGroup; mode: 'link' | 'copy' }) {
     if (!dialog) return;
     if (dialog.mode === 'portions') portions?.onName(next.name);
+    else if (dialog.mode === 'new-portions') {
+      portions?.onName(next.name);
+      portions?.onAdd(2);
+    }
     else if (dialog.mode === 'group') {
       const current = value.groups[dialog.index];
       // Switching to «Только один» keeps each modifier once, as Poster does.
       group(dialog.index, { ...next, ...(isSingleChoice(next) && !isSingleChoice(current)
         && { options: current.options.map((option) => ({ ...option, maxQuantity: 1 })) }) });
-    } else if ((extra.portions || !canEditGroups) && portions) {
-      portions.onName(next.name);
-      portions.onAdd(2);
+    } else if (source?.mode === 'link') {
+      const group = source.group;
+      onChange({ ...value, groups: [...value.groups, { ...group, attach: true }] });
     } else {
-      const options = extra.copyFrom?.options.map((option) => ({ ...option, key: rowKey() }))
+      const options = source?.group.options.filter(({ isActive }) => isActive !== false)
+        .map(({ id: _id, replacesIngredientId: _replacement, ...option }) => ({ ...option, key: rowKey() }))
         ?? [emptyOption(!isSingleChoice(next), next.maxSelections), emptyOption(!isSingleChoice(next), next.maxSelections)];
       onChange({ ...value, groups: [...value.groups, { ...next, key: rowKey(), options }] });
     }
     closeDialog();
   }
   const editedGroup = dialog?.mode === 'group' ? value.groups[dialog.index] : undefined;
+  const portionDialog = dialog?.mode === 'portions' || dialog?.mode === 'new-portions';
   const settingsGroup = settings ? value.groups[settings.group] : undefined;
   const settingsOption = settings && settingsGroup?.options[settings.option];
 
   return (
-    <section className="poster-modifiers">
-      <h3 className="recipe-section-title">Модификаторы</h3>
-      <p className="recipe-section-subtitle">Выбор среди разновидностей или возможность добавить дополнительные ингредиенты</p>
-      <div className="recipe-panel recipe-editor-panel poster-modifier-panel">
-        {portions && hasPortions && <PortionRows set={portions} disabled={disabled}
-          onEdit={(event) => openDialog(event.currentTarget, { mode: 'portions' })} />}
-        {canEditGroups && value.groups.map((item, index) => <GroupRows key={item.id ?? item.key ?? index} group={item} index={index}
-          ingredients={ingredients} ingredientsById={ingredientsById} showCosts={showCosts} disabled={disabled}
-          onEdit={(event) => openDialog(event.currentTarget, { mode: 'group', index })} onChange={(patch) => group(index, patch)}
-          onSettings={(option) => setSettings({ group: index, option })} />)}
-        <div className="poster-modifier-add-set">
-          <button type="button" className="recipe-link"
-            disabled={disabled || (!canEditGroups && (hasPortions || !portions?.canAdd)) || value.groups.length >= 30}
-            onClick={(event) => openDialog(event.currentTarget, { mode: 'new' })}>
-            <span aria-hidden="true">+</span>{canEditGroups ? 'Добавить набор модификаторов…' : 'Добавить набор порций'}
-          </button>
+    <div className="min-w-0 space-y-5">
+      {canEditGroups && <section className="poster-modifiers">
+        <h3 className="recipe-section-title">Модификаторы</h3>
+        <p className="recipe-section-subtitle">Выбор среди разновидностей или возможность добавить дополнительные ингредиенты</p>
+        <div className="recipe-panel recipe-editor-panel poster-modifier-panel">
+          {value.groups.map((item, index) => <GroupRows key={item.id ?? item.key ?? index} group={item} index={index} dishId={dishId}
+            ingredients={ingredients} ingredientsById={ingredientsById} dishes={dishes} dishesById={dishesById}
+            showCosts={showCosts} vatRate={vatRate} disabled={disabled}
+            onEdit={(event) => openDialog(event.currentTarget, { mode: 'group', index })} onChange={(patch) => group(index, patch)}
+            onSettings={(option) => setSettings({ group: index, option })} />)}
+          {newGroupsBlocked ? <div className="poster-modifier-add-set text-[13px] text-text-secondary">{newGroupsBlocked}</div>
+            : <div className="poster-modifier-add-set">
+            <button type="button" className="recipe-link"
+              disabled={disabled || value.groups.length >= 30}
+              onClick={(event) => openDialog(event.currentTarget, { mode: 'new' })}>
+              <span aria-hidden="true">+</span>Добавить набор модификаторов…
+            </button>
+          </div>}
         </div>
-        {canEditGroups && <div className="poster-modifier-exclusions">
+        {value.groups.length > 0 && dishesQuery.isError && <p role="alert" className="mt-2 text-sm text-danger">
+          Позиции меню для модификаторов недоступны.{' '}
+          <button type="button" className="underline" onClick={() => void dishesQuery.refetch()}>Повторить загрузку</button>
+        </p>}
+        <div className="poster-modifier-exclusions">
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="h-4 w-4 accent-primary" disabled={disabled} checked={value.allowIngredientExclusions}
               onChange={(event) => onChange({
@@ -637,13 +721,32 @@ export function ModifierDraftFields({
             onClick={(event) => { dialogTrigger.current = event.currentTarget; setEditingExclusions(true); }}>
             Выбрать ингредиенты · {eligible.length}
           </button>}
-        </div>}
-      </div>
+        </div>
+      </section>}
+      {portions && (hasPortions || portions.canAdd) && <section>
+        <h3 className="recipe-section-title">Варианты порций</h3>
+        <p className="recipe-section-subtitle">У каждой порции своя цена продажи. Для неё можно задать отдельный состав.</p>
+        <div className="recipe-panel recipe-editor-panel poster-modifier-panel">
+          {hasPortions ? <PortionRows set={portions} disabled={disabled}
+            onEdit={(event) => openDialog(event.currentTarget, { mode: 'portions' })} />
+            : <div className="poster-modifier-add-set">
+              <button type="button" className="recipe-link" disabled={disabled}
+                onClick={(event) => openDialog(event.currentTarget, { mode: 'new-portions' })}>
+                <span aria-hidden="true">+</span>Добавить набор порций
+              </button>
+            </div>}
+        </div>
+      </section>}
       {dialog && createPortal(<ModifierGroupDialog
-        group={dialog.mode === 'portions' ? { name: portions?.name || DEFAULT_PORTION_SET_NAME, minSelections: 1, maxSelections: 1 } : editedGroup}
-        portions={dialog.mode === 'portions' || !canEditGroups}
-        allowPortions={canEditGroups && !!portions?.canAdd && !hasPortions && (dialog.mode === 'new')}
-        library={dialog.mode === 'new' && canEditGroups ? library.data ?? [] : []}
+        dishId={dishId}
+        group={dialog.mode === 'portions' ? { name: portions?.name || DEFAULT_PORTION_SET_NAME, minSelections: 1, maxSelections: 1, options: [] }
+          : editedGroup}
+        portions={portionDialog}
+        library={dialog.mode === 'new' ? library.data ?? [] : []}
+        attachedGroupIds={attachedGroupIds}
+        libraryLoading={dialog.mode === 'new' && library.isPending}
+        libraryError={dialog.mode === 'new' && library.isError}
+        onRetryLibrary={() => void library.refetch()}
         onClose={closeDialog} onSave={saveGroup}
         onRemove={dialog.mode === 'portions' ? () => { portions?.onRemoveAll(); closeDialog(); }
           : dialog.mode === 'group' ? () => {
@@ -663,7 +766,7 @@ export function ModifierDraftFields({
           setEditingExclusions(false);
           dialogTrigger.current?.focus({ preventScroll: true });
         }} />, document.body)}
-    </section>
+    </div>
   );
 }
 

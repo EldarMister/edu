@@ -3,7 +3,7 @@ import { api } from '@/lib/api';
 import type { MenuModifierSelection } from '@/types';
 
 export type ModifierOption = { id: string; name: string; price: number; maxQuantity: number; replacesIngredientId?: string; replacesIngredientName?: string; imageUrl?: string | null };
-type Configuration = { groups: { id: string; name: string; minSelections: number; maxSelections: number | null; options: ModifierOption[] }[]; excludableIngredients: { id: string; name: string }[] };
+type Configuration = { groups: { id: string; name: string; selectionMode?: 'single' | 'multiple'; minSelections: number; maxSelections: number | null; options: ModifierOption[] }[]; excludableIngredients: { id: string; name: string }[] };
 
 export function dishModifiersQuery(dishId: string, variantId?: string) {
   return queryOptions({ queryKey: ['dish-modifiers', dishId, variantId], staleTime: 0, queryFn: async ({ signal }) =>

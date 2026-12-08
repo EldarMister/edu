@@ -32,33 +32,42 @@ export function CartLinesList({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   return (
     <div className="divide-y divide-border">
-      {modifierLine && <ModifierPicker editing line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers) => { setLineModifiers(cartLineKey(modifierLine), modifiers); setModifierLine(null); }} />}
+      {modifierLine && <ModifierPicker editing line={modifierLine} onClose={() => setModifierLine(null)} onConfirm={(modifiers, variant) => {
+        setLineModifiers(cartLineKey(modifierLine), modifiers, variant);
+        setModifierLine(null);
+      }} />}
       {lines.map((l) => {
         const key = cartLineKey(l);
         const amount = cartLineAmounts(l).final;
         const isSet = !!l.set;
         const changed = isSet && cartSetChanged(l);
         const open = expanded[key];
+        const configurable = l.dish.hasModifiers || l.dish.allowIngredientExclusions || !!l.modifierSelections?.length || !!l.excludedIngredientIds?.length;
+        const configurationLocked = l.editAllowed === false || l.cancelAllowed === false;
+        const name = cartLineName(l);
         return (
           <div key={key} className="py-2">
             {/* In a narrow cart column the name wraps onto its own line instead of shrinking to nothing. */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <div className="min-w-[7.5rem] flex-1">
-                <button
+                {isSet || configurable ? <button
                   type="button"
-                  onClick={() => isSet && setExpanded((e) => ({ ...e, [key]: !e[key] }))}
-                  className="block w-full text-left"
-                  disabled={!isSet}
+                  onClick={() => isSet ? setExpanded((e) => ({ ...e, [key]: !e[key] })) : setModifierLine(l)}
+                  className="block w-full text-left enabled:hover:underline"
+                  disabled={!isSet && configurationLocked}
+                  aria-expanded={isSet ? !!open : undefined}
+                  aria-haspopup={!isSet ? 'dialog' : undefined}
                 >
-                  <span className="line-clamp-2 block break-words text-[15px] leading-5 text-text-primary">{cartLineName(l)}</span>
+                  <span className="line-clamp-2 block break-words text-[15px] leading-5 text-text-primary">{name}</span>
                   {isSet && (
                     <span className="text-xs text-text-muted">
                       {changed ? t('Состав изменён') : `${l.set!.components.length} ${t('блюд')}`}
                       <span className="ml-1 text-primary">{open ? '▴' : '▾'}</span>
                     </span>
                   )}
-                </button>
-                {(l.dish.hasModifiers || l.dish.allowIngredientExclusions || !!l.modifierSelections?.length || !!l.excludedIngredientIds?.length) && <button type="button" className="mt-1 text-xs text-primary" disabled={l.editAllowed === false || l.cancelAllowed === false} onClick={() => setModifierLine(l)}>Добавки и состав</button>}
+                </button> : <span className="line-clamp-2 block break-words text-[15px] leading-5 text-text-primary">{name}</span>}
+                {isSet && configurable && <button type="button" className="mt-1 text-xs text-primary" disabled={configurationLocked}
+                  onClick={() => setModifierLine(l)}>{t('Добавки и состав')}</button>}
                 {l.repeatUnavailable && <p className="text-xs text-text-muted">{t('Для новых порций выберите доступные добавки и состав.')}</p>}
                 {l.modifierSelections?.map((option) => <p key={option.optionId} className="text-sm text-text-secondary">
                   {option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : `+ ${option.name} ×${option.quantity}`}
