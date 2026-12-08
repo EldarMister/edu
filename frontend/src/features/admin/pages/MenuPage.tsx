@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
 import { Navigate, useLocation } from 'react-router-dom';
@@ -41,7 +41,6 @@ import { MultiChoiceFilter, multiFilterValues } from '../components/FilterDropdo
 import { visibleWarehouseColumns, WarehouseColumnSettings } from './warehouse/WarehouseColumnSettings';
 import { filterMenuGoods, isGoodsCostColumn, MenuAdditionalFilters, MenuGoodsActions, menuGoodsColumns, menuListFilters,
   useMenuGoodsColumns, type MenuGoodsColumn } from './MenuGoodsControls';
-import { MenuEntryPage } from './MenuEntryPage';
 import { MenuImportButton } from './MenuImportButton';
 import { MenuCategoryFields, useMenuCategoryDraft } from './MenuCategoryFields';
 import { menuCategoryOptions } from '@/lib/menu-category-scope';
@@ -65,6 +64,8 @@ import {
   type AdminGood,
   type AdminCategory,
 } from '../api';
+
+const MenuEntryPage = lazy(() => import('./MenuEntryPage').then(({ MenuEntryPage }) => ({ default: MenuEntryPage })));
 
 export function MenuPage({ view }: { view: Exclude<MenuView, 'categories'> }) {
   if (view === 'ingredients' || view === 'packaging' || view === 'preparations')
@@ -328,15 +329,17 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
       <SetModal set={null} stations={stations} onClose={closeEditor} />
     );
   if (editor?.type === 'entry') {
-    return <MenuEntryPage
-      id={editor.id}
-      kind={isGoods ? 'goods' : 'recipe'}
-      categoryId={selectedCategories.length === 1 ? selectedCategories[0] : ''}
-      initialTab={editor.action === 'recipe' ? 'recipe' : 'main'}
-      initialVariantId={editor.itemId}
-      copy={editor.action === 'copy' && !isGoods && editable && can('actions.warehouseRecipes')}
-      onClose={closeEditor}
-    />;
+    return <Suspense fallback={<WorkspacePending />}>
+      <MenuEntryPage
+        id={editor.id}
+        kind={isGoods ? 'goods' : 'recipe'}
+        categoryId={selectedCategories.length === 1 ? selectedCategories[0] : ''}
+        initialTab={editor.action === 'recipe' ? 'recipe' : 'main'}
+        initialVariantId={editor.itemId}
+        copy={editor.action === 'copy' && !isGoods && editable && can('actions.warehouseRecipes')}
+        onClose={closeEditor}
+      />
+    </Suspense>;
   }
   return (
     <div className="poster-directory-surface">
