@@ -118,7 +118,9 @@ export async function moveSplitCheckItems(tx: Prisma.TransactionClient, sourceId
       modifierSelections: jsonValue(item.modifierSelections),
       excludedIngredientIds: jsonValue(item.excludedIngredientIds),
       excludedIngredientNames: jsonValue(item.excludedIngredientNames),
-      packaging: jsonValue(item.packaging),
+      // The waiter's packaging choice stays on the original line, where it was already written off;
+      // the moved part keeps its «packed» mark but adds no packaging, or it would be written off twice.
+      packaging: undefined,
     } });
     for (const { id: oldComponentId, ...component } of setComponents) {
       await tx.orderItemSetComponent.create({ data: { ...component, id: componentIds.get(oldComponentId), orderItemId: childItemId } });
