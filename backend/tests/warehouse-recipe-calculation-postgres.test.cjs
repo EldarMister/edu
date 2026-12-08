@@ -235,3 +235,38 @@ test('PostgreSQL: recipe preview, saved card, and costing list use the same ware
     await db.$disconnect();
   }
 });
+
+test('PostgreSQL: half of a 400 g sausage costs half a piece and yields 200 g, rounding only the writeoff', { skip: !url }, async () => {
+  const db = new PrismaClient({ datasourceUrl: url });
+  db.$use(tenantPrismaMiddleware);
+  const cafe = await db.cafe.create({ data: { name: 'Piece grams ' + randomUUID() } });
+  const cafeId = cafe.id;
+  try {
+    await runWithTenant({ cafeId }, async () => {
+      const recipes = new RecipesService(db);
+      await db.warehouse.create({ data: { name: 'Склад', isDefault: true } });
+      await db.settings.create({ data: {} });
+      const category = await db.category.create({ data: { name: 'Кухня', prepStation: 'kitchen' } });
+      const sausage = await db.ingredient.create({ data: { name: 'Колбаса', unitType: 'count', displayUnit: 'pcs',
+        pieceWeightGrams: 400, stock: 10, avgCost: 120, valuationKnown: true } });
+      // The editor turns 200 g into 0,5 шт before it sends the row, so both ways of typing send this norm.
+      const items = [{ ingredientId: sausage.id, amount: 0.5, unit: 'pcs' }];
+      const exact = await recipes.preview({ categoryId: category.id, items, batchPortions: 3 });
+      assert.deepEqual([exact.items[0].amount, exact.items[0].netWeightGrams, exact.items[0].lineCost, exact.items[0].stockWriteoffAmount,
+        exact.output, exact.compositionFoodCost], [0.5, 200, 60, 0.5, { amount: 200, unit: 'g' }, 60]);
+      assert.deepEqual([exact.batch.items[0].stockWriteoffAmount, exact.batch.compositionCost], [1.5, 180]);
+      await db.ingredient.update({ where: { id: sausage.id }, data: { roundPieceWriteoff: true } });
+      const rounded = await recipes.preview({ categoryId: category.id, items, batchPortions: 3 });
+      assert.deepEqual([rounded.items[0].netWeightGrams, rounded.items[0].lineCost, rounded.items[0].avgCost, rounded.items[0].stockWriteoffAmount,
+        rounded.compositionFoodCost], [200, 60, 120, 1, 60]);
+      assert.deepEqual([rounded.batch.items[0].stockWriteoffAmount, rounded.batch.compositionCost], [2, 180]);
+    });
+  } finally {
+    await db.category.deleteMany({ where: { cafeId } });
+    await db.warehouse.deleteMany({ where: { cafeId } });
+    await db.ingredient.deleteMany({ where: { cafeId } });
+    await db.settings.deleteMany({ where: { cafeId } });
+    await db.cafe.delete({ where: { id: cafeId } });
+    await db.$disconnect();
+  }
+});

@@ -119,11 +119,12 @@ export class RecipeCalculator {
     return pending;
   }
 
-  private async value(ingredient: RecipeIngredient, amount: Prisma.Decimal, warehouse: WarehouseLocation | null, exactStockQuantity = false) {
+  /** A recipe's cost follows its norm, as in Poster: the piece rounding of the ingredient card affects only the stock writeoff. */
+  private async value(ingredient: RecipeIngredient, amount: Prisma.Decimal, warehouse: WarehouseLocation | null) {
     const result = emptyCalculation();
     if (!amount.gt(0)) return result;
     try {
-      const parts = await this.resolver.expand(ingredient.id, amount, warehouse, { exactStockQuantity });
+      const parts = await this.resolver.expand(ingredient.id, amount, warehouse, { roundPieces: false });
       await this.primeInputVat(parts.map((part) => part.ingredient.id));
       for (const part of parts) {
         const balance = await this.balance(part.ingredient, part.warehouse);
@@ -203,7 +204,7 @@ export class RecipeCalculator {
       const balance = row.warehouseId && !warehouse ? null : await this.balance(ingredient, warehouse ?? null);
       const costKnown = rowValue.missing.size === 0;
       const stockAmount = recipeStockAmount(amount, ingredient.roundPieceWriteoff);
-      const unitCost = !costKnown ? null : stockAmount.gt(0) ? rowValue.cost.div(stockAmount) : balance?.valuationKnown ? balance.avgCost : null;
+      const unitCost = !costKnown ? null : amount.gt(0) ? rowValue.cost.div(amount) : balance?.valuationKnown ? balance.avgCost : null;
       items.push({ id: row.id, ingredientId: row.ingredientId, fromCommonWarehouse: row.fromCommonWarehouse,
         warehouseId: row.warehouseId, warehouseName: row.warehouseId && !warehouse ? null : warehouse?.name ?? this.defaultName,
         isPrepared: ingredient.isPrepared, preparationMode: ingredient.preparationMode, name: ingredient.name, unit: unitLabel(unit),
@@ -247,7 +248,7 @@ export class RecipeCalculator {
     if (!ingredient) return { value: { ...emptyCalculation(), inputTaxKnown: false, missing: new Set(['Складская позиция недоступна']) }, stockItem: null };
     const unit = normalizeUnit(ingredient.displayUnit);
     const balance = await this.balance(ingredient, warehouse);
-    return { value: await this.value(ingredient, amount, warehouse, true), emptyStock: balance.stock.isZero(), stockItem: { id: ingredient.id, name: ingredient.name,
+    return { value: await this.value(ingredient, amount, warehouse), emptyStock: balance.stock.isZero(), stockItem: { id: ingredient.id, name: ingredient.name,
       unit, amount: quantity(amount, unit), warehouseName: warehouse?.name ?? this.defaultName, kind: ingredient.kind } };
   }
 }
