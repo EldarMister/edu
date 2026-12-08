@@ -430,6 +430,8 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
 .recipe-section-title { font-size: 18px; font-weight: 700; line-height: 26px; color: rgb(var(--edu-text)); }
 .recipe-section-subtitle { font-size: 12px; line-height: 17px; color: rgb(var(--edu-text-muted)); }
 .recipe-panel { margin-top: 12px; padding: 8px 16px; border-radius: 12px; background: light-dark(#f4f4f4, rgb(255 255 255 / .05)); }
+.recipe-composition-panel { border: 1px solid rgb(var(--edu-border)); background: rgb(var(--edu-background)); }
+.recipe-composition-panel > [role="region"]:focus-visible { outline: 2px solid rgb(var(--edu-link)); outline-offset: 2px; }
 .recipe-panel-divided > * + * { border-top: 1px solid light-dark(#e5e5e5, rgb(var(--edu-border))); }
 .recipe-link { color: rgb(var(--edu-link)); font-size: 13px; }
 .recipe-link:hover:not(:disabled) { text-decoration: underline; }
@@ -440,6 +442,7 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
   .recipe-panel .recipe-composition tbody tr:is(:hover, :focus-within) { background: transparent; }
   .recipe-panel .recipe-composition th { padding: 8px 8px 8px 0; border-bottom: 0; text-align: left; font-size: 12px; font-weight: 400; color: rgb(var(--edu-text-muted)); vertical-align: bottom; }
   .recipe-panel .recipe-composition td { padding: 8px 8px 8px 0; font-size: 13px; vertical-align: middle; }
+  .recipe-composition-panel .recipe-composition tbody td { vertical-align: top; padding-top: 12px; }
   .recipe-panel .recipe-composition tbody tr { border-bottom: 0; }
   .recipe-panel .recipe-composition :is(tbody, tfoot) tr { border-top: 1px solid light-dark(#e5e5e5, rgb(var(--edu-border))); }
 }

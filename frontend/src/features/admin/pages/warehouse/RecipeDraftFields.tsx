@@ -6,7 +6,7 @@ import { apiError } from '@/lib/api';
 import { money, taxRateLabel } from '@/lib/format';
 import { ItemCard } from './ItemCard';
 import { DocumentProductPicker, type ProductChoice } from './DocumentProductPicker';
-import { PROCESSING_METHODS, useIngredients, useWarehouseLocations, type Ingredient, type ProcessingBasis, type ProcessingStage } from './api';
+import { PROCESSING_METHODS, useIngredients, useWarehouseLocations, type Ingredient, type ProcessingStage } from './api';
 import type { RecipePreview, useRecipePreview } from './recipe-preview-api';
 import { displayedProcessingStages, lossFromAmounts, netFromLoss, pieceGrossGrams, pieceNetWeight, piecesFromGrams, processingQuantities,
   PIECE_ROUNDING_HINT, processingRetention, weightEditBasis, recipeQuantity, supportsProcessing, type RecipeDraftRow } from './recipe-draft-values';
@@ -21,7 +21,7 @@ type PreviewRow = RecipePreview['items'][number];
 type WarehouseOptions = { id: string; name: string }[];
 type RowDialog = 'processing' | 'net';
 
-const compositionRowClass = 'relative max-md:grid max-md:grid-cols-2 max-md:gap-3 max-md:rounded-lg max-md:!border-0 max-md:bg-white max-md:p-3';
+const compositionRowClass = 'relative max-md:grid max-md:grid-cols-2 max-md:gap-3 max-md:rounded-lg max-md:!border-0 max-md:bg-background max-md:p-3';
 
 function unitFactor(unit: UnitCode) {
   return ALL_UNITS.find((value) => value.code === unit)!.factor;
@@ -142,16 +142,15 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
     <h3 className="recipe-section-title">{heading}</h3>
     <p className="recipe-section-subtitle">Ингредиенты и полуфабрикаты, из которых состоит техкарта
       {inputPortions > 1 && ` · нормы на ${inputPortions.toLocaleString('ru-RU')} порций`}</p>
-    <div className="recipe-panel">
-      {/* As in Poster the table, the output and the total stay even before the first ingredient. */}
-      <div className="min-w-0 md:overflow-x-auto">
+    <div className="recipe-panel recipe-composition-panel">
+      <div className="min-w-0 md:overflow-x-auto" role="region" aria-label="Таблица состава" tabIndex={0}>
         <table className="recipe-composition w-full text-sm max-md:block md:min-w-[660px] md:table-fixed">
           <thead className="max-md:sr-only">
             <tr>
-              <th scope="col">Продукты</th>
+              <th scope="col">Ингредиенты и полуфабрикаты</th>
               <th scope="col" className="w-[17%]">Метод приготовления</th>
               <th scope="col" className="w-44">Брутто</th>
-              <th scope="col" className="w-32">Нетто</th>
+              <th scope="col" className="w-40">Нетто</th>
               {showCosts && <th scope="col" className="w-28 !text-right">{costLabel}</th>}
               <th scope="col" className="w-10"><span className="sr-only">Убрать</span></th>
             </tr>
@@ -266,7 +265,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   const fallbackLoss = row.lossPercent ?? 0;
   const stages = displayedProcessingStages(row);
   const basis = row.processingBasis ?? (row.netAmount == null ? 'gross' : 'manual');
-  const fixedBasis = row.followWeightInput ? undefined : basis;
+  const fixedBasis = basis === 'manual' ? basis : undefined;
   const retention = processingRetention(stages, fallbackLoss);
   const calculatedBaseNet = previewVariant ? null : scaleAmount(calculated?.netAmount, inputPortions);
   const calculatedBaseWeight = previewVariant ? null : scaleAmount(calculated?.netWeightGrams, inputPortions);
@@ -329,19 +328,17 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     }
   }
 
-  function updateProcessing(nextBasis: ProcessingBasis, nextStages?: ProcessingStage[]) {
-    const nextRetention = nextStages === undefined ? retention : processingRetention(nextStages);
-    const selectedBasis = nextStages === undefined ? nextBasis : weightEditBasis('stages', fixedBasis);
-    const quantities = processingQuantities(row.amount, netAmount ?? 0, selectedBasis, nextRetention);
-    patch({ amount: quantities.amount, processingBasis: selectedBasis,
-      netAmount: selectedBasis === 'gross' ? undefined : netAmount,
-      ...(nextStages === undefined ? { followWeightInput: false } : { processingStages: nextStages, processingMethod: null, lossPercent: 0 }) });
+  function updateStages(nextStages: ProcessingStage[]) {
+    const selectedBasis = weightEditBasis('stages', fixedBasis);
+    const quantities = processingQuantities(row.amount, netAmount ?? 0, selectedBasis, processingRetention(nextStages));
+    patch({ amount: quantities.amount, processingBasis: selectedBasis, netAmount: quantities.netAmount,
+      processingStages: nextStages, processingMethod: null, lossPercent: 0 });
   }
 
   const processingFields = processing && <>
-    <RecipeProcessingFields label={'Метод приготовления: ' + row.name} basis={basis} automatic={row.followWeightInput} stages={stages}
+    <RecipeProcessingFields label={'Метод приготовления: ' + row.name} basis={basis} stages={stages}
       gross={row.amount} unit={unit} defaults={ingredient?.processingLosses} disabled={disabled}
-      onBasis={(nextBasis) => updateProcessing(nextBasis)} onStages={(nextStages) => updateProcessing(basis, nextStages)} />
+      onStages={updateStages} />
     {basis === 'manual' && stages.length > 0 && effectiveLoss != null && Math.abs(effectiveLoss - configuredLoss) >= 0.01 &&
       <p className="text-xs text-text-muted">По брутто и нетто: {lossLabel(effectiveLoss)}</p>}
   </>;
@@ -365,23 +362,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
       onClick={() => patch({ measuredNetWeightGrams: null })}>Вернуть автоматический расчёт</button>}
   </div>;
 
-  // Poster's paperclip: net is the weight after processing, typed by hand instead of following gross and the losses.
-  const manualNet = processing ? !row.followWeightInput && basis === 'manual' : measuredGrams != null;
-  const paperclip = <button type="button" disabled={disabled}
-    aria-pressed={manualNet} aria-label={(manualNet ? 'Нетто введено вручную: ' : 'Указать нетто вручную: ') + row.name}
-    data-tooltip={manualNet ? 'Нетто введено вручную. Нажмите, чтобы считать его от брутто и потерь'
-      : 'Указать вес после обработки вручную'}
-    className={'ml-auto inline-grid h-8 w-7 shrink-0 place-items-center rounded enabled:hover:text-primary disabled:opacity-50 '
-      + (manualNet ? 'text-primary' : 'text-text-light')}
-    onClick={() => {
-      if (!processing) setDialog('net');
-      else if (manualNet) patch({ followWeightInput: true, processingBasis: 'gross', netAmount: undefined });
-      else updateProcessing('manual');
-    }}>
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-      <path d="M20.5 11.5 12.4 19.6a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
-    </svg>
-  </button>;
+  const manualNet = processing ? basis === 'manual' : measuredGrams != null;
   const removeButton = <button type="button" aria-label={'Убрать ' + row.name} title="Убрать из состава"
     className="recipe-remove" disabled={disabled} onClick={onRemove}>×</button>;
   return <tr className={compositionRowClass}>
@@ -434,7 +415,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
           invalid={row.amount <= 0} disabled={disabled} precision={3}
           onChange={(grams) => changeGross(piecesFromGrams(grams, gramsPerPiece))} />
           : <QuantityInput key="amount" label={grossLabel} value={row.amount || null} invalid={row.amount <= 0} disabled={disabled}
-            autoFocus={autoFocusGross} readOnly={processing && fixedBasis === 'net'} onChange={changeGross} />}
+            autoFocus={autoFocusGross} onChange={changeGross} />}
         {gramsPerPiece != null ? <select aria-label={'Единица ' + row.name}
           className="w-11 shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[13px] text-text-secondary"
           value={gramInput ? 'g' : row.unit} disabled={disabled} onChange={(event) => setGrossInGrams(event.target.value === 'g')}>
@@ -447,7 +428,6 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
         </select> : <span className="w-11 shrink-0 text-[13px] text-text-secondary"
           title={pieces ? 'Чтобы вводить брутто в граммах, укажите вес одной штуки в карточке ингредиента' : undefined}>{unit}</span>}
         </div>
-        {paperclip}
       </div>
       {gramInput && row.amount > 0 && <p className="mt-1 text-xs text-text-muted">= {recipeQuantity(row.amount, unit)}</p>}
       {pieces && stockWriteoff != null && grossForComparison != null && stockWriteoff !== grossForComparison &&
@@ -456,7 +436,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     <DraftCell label="Нетто">
       {processing ? <div className="flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]">
         <QuantityInput label={netLabel} value={netAmount} invalid={invalidNet} disabled={disabled}
-          readOnly={fixedBasis === 'gross'} onChange={(value) => {
+          onChange={(value) => {
             const selectedBasis = weightEditBasis('net', fixedBasis);
             patch({ processingBasis: selectedBasis, netAmount: value,
               amount: processingQuantities(row.amount, value ?? 0, selectedBasis, retention).amount });
@@ -467,6 +447,19 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
         aria-label={netLabel} title={pieces ? pieceWeightLabel : undefined} disabled={disabled} onClick={() => setDialog('net')}>
         {netGrams == null ? inlineAmount(netAmount, row.unit) : recipeQuantity(netGrams, 'г')}
       </button>}
+      {processing ? <label className={'mt-1 inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium '
+        + (manualNet ? 'bg-primary/10 text-primary' : 'text-text-secondary')}>
+        <input type="checkbox" checked={manualNet} disabled={disabled} className="size-4 accent-primary"
+          aria-label={'Указать нетто вручную: ' + row.name}
+          onChange={(event) => {
+            if (event.target.checked) patch({ processingBasis: 'manual', netAmount });
+            else patch({ processingBasis: 'gross', netAmount: undefined });
+          }} />
+        Вручную
+      </label> : <button type="button" aria-haspopup="dialog" disabled={disabled}
+        className={'block min-h-8 rounded-md px-1.5 text-left text-xs font-medium enabled:hover:text-primary '
+          + (manualNet ? 'bg-primary/10 text-primary' : 'text-text-secondary')}
+        onClick={() => setDialog('net')}>{manualNet ? 'Вес задан вручную' : 'Указать вес вручную'}</button>}
     </DraftCell>
     {showCosts && <DraftCell label={costLabel} className="max-md:col-span-2 max-md:flex max-md:items-baseline max-md:justify-between md:text-right">
       <span className="whitespace-nowrap text-[15px] tabular-nums">

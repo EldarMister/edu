@@ -652,6 +652,48 @@ test(
           }
           assert.equal(await db.category.count({ where: { name: 'Главный экран' } }), 1);
         });
+        await t.test('manual and automatic recipe output stay distinct through preview, copy and save', async () => {
+          const ingredient = await db.ingredient.create({ data: { name: 'Продукт для выхода', unitType: 'mass', displayUnit: 'kg' } });
+          const entries = new RecipesService(db);
+          const items = [{ ingredientId: ingredient.id, amount: 20, netAmount: 19, unit: 'g', processingBasis: 'manual' }];
+          const automatic = { amount: 19, unit: 'g' };
+          const manual = { amount: 200, unit: 'g' };
+          const automaticMetadata = { instructions: 'Взвесить после приготовления', recipePortions: 4 };
+          const metadata = { ...automaticMetadata, outputQuantity: 200, outputUnit: 'г' };
+          const body = { catalogKind: 'recipe', requestKey: randomUUID(),
+            dish: { ...product.dish, name: 'Техкарта с выходом' }, recipe: { items, metadata } };
+          const original = await service.save(null, body, actor);
+          const dishId = original.dish.id;
+          const originalPreview = await entries.preview({ dishId, items });
+          assert.deepEqual([original.recipe.output, originalPreview.output, originalPreview.compositionOutput], [manual, manual, automatic]);
+
+          const automaticPreview = await entries.preview({ dishId, items, metadata: automaticMetadata });
+          assert.deepEqual([automaticPreview.output, automaticPreview.compositionOutput], [automatic, automatic]);
+          assert.deepEqual((await service.get(dishId)).recipe.output, manual);
+
+          const retained = await service.save(dishId, { ...body, expectedVersion: original.recipe.version, recipe: { items } }, actor);
+          assert.deepEqual([retained.recipe.output, retained.recipe.metadata], [manual, metadata]);
+
+          const copy = await service.save(null, { ...body, requestKey: randomUUID(),
+            dish: { ...body.dish, name: 'Копия техкарты с выходом' },
+            recipe: { items, metadata: original.recipe.metadata },
+          }, actor);
+          assert.notEqual(copy.dish.id, dishId);
+          assert.deepEqual(copy.recipe.output, manual);
+
+          const reset = await service.save(dishId, { ...body, expectedVersion: retained.recipe.version,
+            recipe: { items, metadata: automaticMetadata },
+          }, actor);
+          assert.deepEqual([reset.recipe.output, reset.recipe.metadata], [automatic, automaticMetadata]);
+          const recalculated = await entries.preview({ dishId, items: [{ ...items[0], amount: 40, netAmount: 38 }] });
+          assert.deepEqual(recalculated.output, { amount: 38, unit: 'g' });
+          assert.deepEqual((await service.get(copy.dish.id)).recipe.output, manual);
+
+          const resetCopy = await entries.saveDraft(copy.dish.id, { expectedVersion: copy.recipe.version, items, metadata: automaticMetadata });
+          assert.deepEqual([resetCopy.recipe.output, resetCopy.recipe.metadata], [automatic, automaticMetadata]);
+          const persisted = await service.get(copy.dish.id);
+          assert.deepEqual([persisted.recipe.output, persisted.recipe.metadata], [automatic, automaticMetadata]);
+        });
       });
     } finally {
       await db.$transaction(async (tx) => {

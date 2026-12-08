@@ -1,5 +1,5 @@
 import { useVatEnabled } from '@/features/settings/api';
-import { useId, useRef, useState, type FormEvent, type HTMLAttributes, type ReactNode } from 'react';
+import { useId, useRef, useState, type FormEvent, type HTMLAttributes, type MouseEventHandler, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/Modal';
@@ -85,34 +85,11 @@ function NumberCell({ value, onChange, label, invalid, disabled, className = 'w-
         const next = event.target.value;
         if (!/^\d{0,9}([,.]\d{0,3})?$/.test(next)) return;
         setText(next);
-        onChange(next === '' ? undefined : Number(next.replace(',', '.')));
+        const number = Number(next.replace(',', '.'));
+        onChange(next !== '' && Number.isFinite(number) ? number : undefined);
       }} />
-    {suffix && <span className="w-6 shrink-0 text-[13px] text-text-secondary">{suffix}</span>}
+    {suffix && <span className="shrink-0 text-[13px] text-text-secondary">{suffix}</span>}
   </div>;
-}
-
-/** Own simple pictures for the two choices of the dialog. */
-function SingleChoicePicture() {
-  return <svg aria-hidden="true" viewBox="0 0 132 48" className="h-12 w-[132px] shrink-0">
-    {[[18, 15, 'S'], [62, 20, 'M'], [108, 22, 'L']].map(([cx, r, letter], index) => <g key={letter as string}>
-      <circle cx={cx as number} cy={24} r={r as number} fill={index === 1 ? 'rgb(var(--edu-primary) / .16)' : 'transparent'}
-        stroke="rgb(var(--edu-primary) / .45)" strokeWidth={index === 1 ? 3 : 1.5} />
-      <text x={cx as number} y={30} textAnchor="middle" fontSize={index === 1 ? 17 : 15} fontWeight={700}
-        fill={index === 1 ? 'rgb(var(--edu-primary))' : 'rgb(var(--edu-primary) / .45)'}>{letter}</text>
-    </g>)}
-  </svg>;
-}
-
-function MultipleChoicePicture() {
-  return <svg aria-hidden="true" viewBox="0 0 132 48" className="h-12 w-[132px] shrink-0">
-    {[[6, '#f59e0b', '2'], [50, '#22c55e', '1'], [94, '#f472b6', '']].map(([x, color, count]) => <g key={x as number}>
-      <rect x={x as number} y={8} width={30} height={30} rx={9} fill={color as string} opacity={count ? 0.9 : 0.35} />
-      {count && <>
-        <circle cx={(x as number) + 30} cy={38} r={8} fill="#16a34a" stroke="white" strokeWidth={2} />
-        <text x={(x as number) + 30} y={42} textAnchor="middle" fontSize={11} fontWeight={700} fill="white">{count}</text>
-      </>}
-    </g>)}
-  </svg>;
 }
 
 function ModifierGroupDialog({ group, portions, allowPortions, library, onClose, onSave, onRemove }: {
@@ -140,8 +117,16 @@ function ModifierGroupDialog({ group, portions, allowPortions, library, onClose,
   const minSelections = single ? 1 : minOn ? Number(min) : 0;
   const maxSelections = single ? 1 : maxOn ? Number(max) : null;
   const validRange = Number.isInteger(minSelections) && minSelections >= 0 && minSelections <= 100
+    && (single || !minOn || min.trim() !== '')
     && (maxSelections === null || (Number.isInteger(maxSelections) && maxSelections >= Math.max(1, minSelections) && maxSelections <= 100));
   const canSave = !!name.trim() && validRange;
+  const title = portions
+    ? editing ? 'Редактирование набора порций' : 'Добавление набора порций'
+    : editing ? 'Редактирование набора модификаторов' : 'Добавление набора модификаторов';
+  const limits = [
+    { label: 'Установить минимум', enabled: minOn, setEnabled: setMinOn, value: min, setValue: setMin, floor: 0 },
+    { label: 'Установить максимум', enabled: maxOn, setEnabled: setMaxOn, value: max, setValue: setMax, floor: 1 },
+  ];
 
   function pickSource(id: string) {
     setSourceId(id);
@@ -162,22 +147,20 @@ function ModifierGroupDialog({ group, portions, allowPortions, library, onClose,
     if (canSave) onSave({ name: name.trim(), minSelections, maxSelections }, { copyFrom, portions: single && asPortions });
   }
 
-  const choice = (checked: boolean, label: string, lines: [string, string], picture: ReactNode, onSelect: () => void, disabled = false, children?: ReactNode) =>
-    <div className="border-t border-border py-4">
-      <label className={`flex gap-3 ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
-        <input type="radio" name={formId + '-mode'} className="mt-1 h-4 w-4 shrink-0 accent-primary" checked={checked}
-          disabled={disabled} onChange={onSelect} />
+  const choice = (checked: boolean, label: string, description: string, onSelect: () => void, children?: ReactNode) =>
+    <div className={`rounded-xl border px-3 py-3 ${checked ? 'border-primary bg-primary/5' : 'border-border'}`}>
+      <label className="flex cursor-pointer gap-3">
+        <input type="radio" name={formId + '-mode'} className="mt-0.5 h-4 w-4 shrink-0 accent-primary" checked={checked}
+          onChange={onSelect} />
         <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-semibold text-text-primary">{label}</span>
-          <span className="mt-1 block text-[13px] leading-5 text-text-muted">{lines[0]}<br />{lines[1]}</span>
+          <span className="block text-sm font-semibold text-text-primary">{label}</span>
+          <span className="mt-1 block text-xs leading-5 text-text-secondary">{description}</span>
         </span>
-        {picture}
       </label>
       {children}
     </div>;
 
-  return <Modal open manageFocus panelClassName="max-w-[812px]" onClose={onClose}
-    title={editing ? 'Редактирование набора модификаторов' : 'Добавление набора модификаторов'}
+  return <Modal open manageFocus panelClassName="max-w-xl" onClose={onClose} title={title}
     footer={<div className="flex flex-wrap items-center gap-2">
       <button type="submit" form={formId} className="btn-primary btn-md min-w-28 font-semibold" disabled={!canSave}>
         {editing ? 'Сохранить' : 'Добавить'}
@@ -187,38 +170,38 @@ function ModifierGroupDialog({ group, portions, allowPortions, library, onClose,
     </div>}>
     <form id={formId} onSubmit={submit}>
       {!editing && library.length > 0 && <div className="mb-4">
-        <Select searchable ariaLabel="Набор модификаторов" className="h-11 w-full" value={sourceId} onChange={pickSource}
+        <Select searchable ariaLabel="Копировать набор из техкарты" className="h-11 w-full" value={sourceId} onChange={pickSource}
           options={[{ value: '', label: 'Создать новый набор' },
-            ...library.map((item) => ({ value: item.id, label: item.name + ' · ' + item.dishName }))]} />
+            ...library.map((item) => ({ value: item.id, label: 'Копия: ' + item.name + ' · ' + item.dishName }))]} />
       </div>}
       <input className="input h-11 w-full" data-dialog-initial-focus required maxLength={120} value={name}
         aria-label="Название набора" placeholder="Название набора" onChange={(event) => setName(event.target.value)} />
-      <fieldset className="mt-5">
-        <legend className="mb-3 text-[15px] text-text-primary">Сколько модификаторов можно выбрать одновременно:</legend>
-        {choice(single, 'Только один', ['Выбор одного варианта из нескольких.', 'Например, диаметр пиццы.'],
-          <SingleChoicePicture />, () => setSingle(true), false,
+      {portions ? <p className="mt-3 text-sm text-text-secondary">Для блюда выбирают одну порцию. У каждой порции своя цена.</p>
+      : <fieldset className="mt-4 space-y-2.5">
+        <legend className="mb-2 text-sm font-medium text-text-primary">Правило выбора на кассе</legend>
+        {choice(single, 'Только один', 'Кассир выбирает один обязательный вариант.',
+          () => setSingle(true),
           allowPortions && single && !editing && !copyFrom && <label className="ml-7 mt-3 flex items-start gap-2 text-[13px] text-text-secondary">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={asPortions}
               onChange={(event) => setAsPortions(event.target.checked)} />
-            <span>Варианты порции: у каждого своя цена и, если нужно, своя техкарта (например, 0,3 л и 0,5 л)</span>
+            <span>Варианты порции с отдельными ценами. Состав можно настроить для каждой.</span>
           </label>)}
-        {choice(!single, 'Несколько', ['Любое количество в заданном диапазоне.', 'Например, добавки к пицце.'],
-          <MultipleChoicePicture />, () => setSingle(false), !!portions,
-          !single && <div className="ml-7 mt-3 grid gap-2">
-            {[['Установить минимум', minOn, setMinOn, min, setMin, 0], ['Установить максимум', maxOn, setMaxOn, max, setMax, 1]].map(
-              ([label, on, setOn, value, setValue, floor]) => <div key={label as string} className="flex items-center gap-3">
-                <label className="flex w-52 items-center gap-2 text-[15px]">
-                  <input type="checkbox" className="h-5 w-5 accent-primary" checked={on as boolean}
-                    onChange={(event) => (setOn as (value: boolean) => void)(event.target.checked)} />
-                  {label as string}
+        {choice(!single, 'Несколько', 'Без минимума набор можно пропустить.',
+          () => setSingle(false), !single && <div className="ml-7 mt-3 grid gap-2">
+            {limits.map(({ label, enabled, setEnabled, value, setValue, floor }) =>
+              <div key={label} className="flex items-center gap-3">
+                <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+                  <input type="checkbox" className="h-4 w-4 shrink-0 accent-primary" checked={enabled}
+                    onChange={(event) => setEnabled(event.target.checked)} />
+                  {label}
                 </label>
-                <input aria-label={label as string} type="number" min={floor as number} max={100} step={1}
-                  className="input h-11 w-16 px-2 text-center tabular-nums" disabled={!on} value={value as string}
-                  onChange={(event) => (setValue as (value: string) => void)(event.target.value)} />
+                <input aria-label={label.replace('Установить ', '')} type="number" min={floor} max={100} step={1}
+                  className="input h-9 w-16 px-2 text-center tabular-nums" disabled={!enabled} value={value}
+                  onChange={(event) => setValue(event.target.value)} />
               </div>)}
           </div>)}
         {!validRange && <p role="alert" className="text-sm text-danger">Минимум от 0 до 100, максимум от 1 до 100 и не меньше минимума.</p>}
-      </fieldset>
+      </fieldset>}
     </form>
   </Modal>;
 }
@@ -255,11 +238,12 @@ function OptionSettingsDialog({ option, multiple, targets, onClose, onSave }: {
   </Modal>;
 }
 
-function OptionRow({ option, index, groupName, multiple, ingredients, ingredientsById, showCosts, disabled, onChange, onRemove, onSettings, drag }: {
-  option: ModifierDraftOption; index: number; groupName: string; multiple: boolean;
+function OptionRow({ option, index, count, groupName, multiple, ingredients, ingredientsById, showCosts, disabled, onChange, onRemove, onSettings, onMove, drag }: {
+  option: ModifierDraftOption; index: number; count: number; groupName: string; multiple: boolean;
   ingredients: readonly Ingredient[]; ingredientsById: Map<string, Ingredient>;
   showCosts: boolean; disabled: boolean;
   onChange: (value: Partial<ModifierDraftOption>) => void; onRemove: () => void; onSettings: () => void;
+  onMove: (from: number, to: number) => void;
   drag: DragProps;
 }) {
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -292,10 +276,9 @@ function OptionRow({ option, index, groupName, multiple, ingredients, ingredient
       ...(id === option.replacesIngredientId && { replacesIngredientId: null }) });
   }
 
-  return <tr {...drag.row} className={'group/row ' + (drag.over ? 'bg-primary/5' : '')}>
-    <td className="relative">
-      <span {...drag.handle} aria-hidden="true" title="Перетащите, чтобы изменить порядок"
-        className="absolute -left-4 top-1/2 hidden -translate-y-1/2 cursor-grab select-none text-text-light group-hover/row:md:block">⠿</span>
+  return <tr {...drag.row} className={drag.over ? 'bg-primary/5' : undefined}>
+    <td><RowOrder index={index} count={count} label={label} disabled={disabled} drag={drag} onMove={onMove} /></td>
+    <td>
       <Select searchable ariaLabel={'Модификатор ' + (index + 1) + ' в наборе ' + groupName} placeholder="Выберите…"
         className="h-9 w-full" value={selectValue} disabled={disabled} options={choices} onChange={choose} />
     </td>
@@ -339,62 +322,98 @@ function OptionRow({ option, index, groupName, multiple, ingredients, ingredient
 
 type DragProps = {
   over: boolean;
-  row: Pick<HTMLAttributes<HTMLTableRowElement>, 'onDragOver' | 'onDrop' | 'onDragLeave' | 'draggable' | 'onDragStart' | 'onDragEnd'>;
-  handle: Pick<HTMLAttributes<HTMLSpanElement>, 'onMouseDown'>;
+  row: Pick<HTMLAttributes<HTMLTableRowElement>, 'onDragOver' | 'onDrop' | 'onDragLeave'>;
+  handle: Pick<HTMLAttributes<HTMLSpanElement>, 'draggable' | 'onDragStart' | 'onDragEnd'>;
 };
 
-/** Rows reorder by dragging the handle, as in Poster. */
 function useRowDrag(onMove: (from: number, to: number) => void, disabled: boolean) {
   const dragged = useRef<number | null>(null);
-  const [armed, setArmed] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
+  function finish() {
+    dragged.current = null;
+    setOver(null);
+  }
   return (index: number): DragProps => ({
     over: over === index && dragged.current !== null && dragged.current !== index,
-    handle: { onMouseDown: () => { if (!disabled) setArmed(index); } },
+    handle: {
+      draggable: !disabled,
+      onDragStart: (event) => {
+        if (disabled) { event.preventDefault(); return; }
+        dragged.current = index;
+        event.dataTransfer.setData('text/plain', String(index));
+        event.dataTransfer.effectAllowed = 'move';
+      },
+      onDragEnd: finish,
+    },
     row: {
-      draggable: armed === index,
-      onDragStart: () => { dragged.current = index; },
-      onDragEnd: () => { dragged.current = null; setArmed(null); setOver(null); },
-      onDragOver: (event) => { if (dragged.current === null) return; event.preventDefault(); setOver(index); },
+      onDragOver: (event) => {
+        if (disabled || dragged.current === null) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        setOver(index);
+      },
       onDragLeave: () => setOver((current) => current === index ? null : current),
       onDrop: (event) => {
+        if (disabled || dragged.current === null) return;
         event.preventDefault();
-        if (dragged.current !== null && dragged.current !== index) onMove(dragged.current, index);
-        dragged.current = null;
-        setArmed(null);
-        setOver(null);
+        if (dragged.current !== index) onMove(dragged.current, index);
+        finish();
       },
     },
   });
 }
 
-function SetHeader({ name, label, onEdit, disabled }: { name: string; label: string; onEdit: () => void; disabled: boolean }) {
-  return <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 pt-2">
-    <h4 className="break-words text-[17px] font-semibold text-text-primary">{name}</h4>
-    <span className="text-[15px] text-text-secondary">({label})</span>
-    <button type="button" className="recipe-link !text-[15px]" disabled={disabled} onClick={onEdit}>Редактировать</button>
+function RowOrder({ index, count, label, disabled, drag, onMove }: {
+  index: number; count: number; label: string; disabled: boolean; drag: DragProps; onMove: (from: number, to: number) => void;
+}) {
+  if (count < 2) return null;
+  const buttonClass = 'grid h-9 w-7 place-items-center rounded-md text-text-secondary enabled:hover:bg-background disabled:opacity-40';
+  return <div className="flex items-center">
+    <span {...drag.handle} aria-hidden="true" title="Перетащите, чтобы изменить порядок"
+      className={`hidden w-4 select-none text-text-light md:inline-block ${disabled ? '' : 'cursor-grab'}`}>⠿</span>
+    <button type="button" className={buttonClass} disabled={disabled || index === 0}
+      aria-label={`Переместить «${label}» выше`} onClick={() => onMove(index, index - 1)}>↑</button>
+    <button type="button" className={buttonClass} disabled={disabled || index === count - 1}
+      aria-label={`Переместить «${label}» ниже`} onClick={() => onMove(index, index + 1)}>↓</button>
   </div>;
 }
 
-function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boolean; onEdit: () => void }) {
+const setTable = 'w-full table-fixed text-sm [&_th]:bg-background/50 [&_th]:px-2.5 [&_th]:py-2.5 [&_th]:text-left [&_th]:text-xs [&_th]:font-medium [&_th]:text-text-secondary [&_td]:px-2.5 [&_td]:py-2 [&_td]:align-middle';
+const tableScroll = 'overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2 focus-visible:outline-primary';
+
+function SetHeader({ name, label, onEdit, disabled }: { name: string; label: string; onEdit: MouseEventHandler<HTMLButtonElement>; disabled: boolean }) {
+  return <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-3">
+    <div className="min-w-0">
+      <h4 className="text-base font-semibold text-text-primary [overflow-wrap:anywhere]">{name}</h4>
+      <p className="mt-0.5 text-xs text-text-secondary">{label}</p>
+    </div>
+    <button type="button" className="btn-secondary btn-md" aria-label={`Редактировать набор «${name}»`}
+      disabled={disabled} onClick={onEdit}>Редактировать</button>
+  </div>;
+}
+
+function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boolean; onEdit: MouseEventHandler<HTMLButtonElement> }) {
   const drag = useRowDrag(set.onMove, disabled);
-  return <div className="py-3">
-    <SetHeader name={set.name || DEFAULT_PORTION_SET_NAME} label="Выбор одного вида из нескольких" onEdit={onEdit} disabled={disabled} />
-    <table className="recipe-composition mt-2 w-full text-sm md:table-fixed">
+  const name = set.name || DEFAULT_PORTION_SET_NAME;
+  return <section className="min-w-0 rounded-xl border border-border bg-card">
+    <SetHeader name={name} label="Порции · один обязательный вариант" onEdit={onEdit} disabled={disabled} />
+    <div role="region" aria-label={`Варианты порций «${name}»`} tabIndex={0} className={tableScroll}>
+    <table className={`${setTable} min-w-[620px]`}>
       <thead><tr>
+        <th scope="col" className="w-[96px]"><span className="sr-only">Порядок</span></th>
         <th scope="col">Наименование</th>
-        <th scope="col" className="w-40">Цена</th>
-        <th scope="col" className="w-48">Техкарта</th>
-        <th scope="col" className="w-10"><span className="sr-only">Удалить</span></th>
+        <th scope="col" className="w-36">Цена</th>
+        <th scope="col" className="w-36">Техкарта</th>
+        <th scope="col" className="w-12"><span className="sr-only">Удалить</span></th>
       </tr></thead>
-      <tbody>
+      <tbody className="divide-y divide-border">
         {set.rows.map((row, index) => {
           const label = row.name || 'вариант ' + (index + 1);
           const price = row.price.trim() === '' ? undefined : Number(row.price.replace(',', '.'));
-          return <tr key={row.key} {...drag(index).row} className={'group/row ' + (drag(index).over ? 'bg-primary/5' : '')}>
-            <td className="relative">
-              <span {...drag(index).handle} aria-hidden="true" title="Перетащите, чтобы изменить порядок"
-                className="absolute -left-4 top-1/2 hidden -translate-y-1/2 cursor-grab select-none text-text-light group-hover/row:md:block">⠿</span>
+          const order = drag(index);
+          return <tr key={row.key} {...order.row} className={order.over ? 'bg-primary/5' : undefined}>
+            <td><RowOrder index={index} count={set.rows.length} label={label} disabled={disabled} drag={order} onMove={set.onMove} /></td>
+            <td>
               <input aria-label={'Наименование варианта ' + (index + 1)} className="input h-9 w-full" maxLength={80} disabled={disabled}
                 placeholder="Например, 0,3 л" value={row.name} onChange={(event) => set.onChange(row.key, { name: event.target.value })} />
             </td>
@@ -415,58 +434,68 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
         })}
       </tbody>
     </table>
-    {set.canAdd && <button type="button" className="recipe-link mt-1 inline-flex min-h-9 items-center gap-1" disabled={disabled}
-      onClick={() => set.onAdd()}>
-      <span aria-hidden="true">+</span>Добавить вариант в набор «{set.name || DEFAULT_PORTION_SET_NAME}»
-    </button>}
-  </div>;
+    </div>
+    {set.canAdd && <div className="border-t border-border px-4 py-2.5">
+      <button type="button" className="btn-secondary btn-md" disabled={disabled}
+        aria-label={`Добавить вариант в набор «${name}»`} onClick={() => set.onAdd()}>Добавить порцию</button>
+    </div>}
+  </section>;
 }
 
 function GroupRows({ group, index, ingredients, ingredientsById, showCosts, disabled, onEdit, onChange, onSettings }: {
   group: ModifierDraftGroup; index: number; ingredients: readonly Ingredient[]; ingredientsById: Map<string, Ingredient>;
-  showCosts: boolean; disabled: boolean; onEdit: () => void;
+  showCosts: boolean; disabled: boolean; onEdit: MouseEventHandler<HTMLButtonElement>;
   onChange: (value: Partial<ModifierDraftGroup>) => void; onSettings: (optionIndex: number) => void;
 }) {
   const vat = useVatEnabled();
   const multiple = !isSingleChoice(group);
-  const drag = useRowDrag((from, to) => {
+  function move(from: number, to: number) {
     const options = [...group.options];
     const [moved] = options.splice(from, 1);
     options.splice(to, 0, moved);
     onChange({ options });
-  }, disabled);
-  return <div className="py-3">
-    <SetHeader name={group.name} label={selectionLabel(group)} onEdit={onEdit} disabled={disabled} />
-    {group.options.length > 0 && <div className="md:overflow-x-auto">
-      <table className="recipe-composition mt-2 w-full min-w-[760px] text-sm md:table-fixed">
+  }
+  const drag = useRowDrag(move, disabled);
+  const summary = isSingleChoice(group) ? 'Один обязательный вариант'
+    : group.minSelections > 0 ? selectionLabel(group)
+      : group.maxSelections === 1 ? 'Можно пропустить или выбрать один вариант'
+        : group.maxSelections != null ? `Необязательный выбор · до ${group.maxSelections}` : 'Необязательный выбор нескольких вариантов';
+  return <section className="min-w-0 rounded-xl border border-border bg-card">
+    <SetHeader name={group.name} label={summary} onEdit={onEdit} disabled={disabled} />
+    {group.options.length > 0 ? <div role="region" aria-label={`Модификаторы набора «${group.name}»`} tabIndex={0} className={tableScroll}>
+      <table className={`${setTable} ${showCosts ? 'min-w-[1030px]' : 'min-w-[880px]'}`}>
         <thead><tr>
-          <th scope="col" className="w-[24%]">Модификатор</th>
+          <th scope="col" className="w-[96px]"><span className="sr-only">Порядок</span></th>
+          <th scope="col" className="w-52">Складская позиция</th>
           <th scope="col">Наименование</th>
-          <th scope="col" className="w-20">Фото</th>
-          <th scope="col" className="w-32">Брутто</th>
-          <th scope="col" className="w-32">Цена</th>
-          {showCosts && <th scope="col" className="w-36 !text-right">
+          <th scope="col" className="w-[72px]">Фото</th>
+          <th scope="col" className="w-[144px]">Брутто</th>
+          <th scope="col" className="w-32">Доплата</th>
+          {showCosts && <th scope="col" className="w-[150px] !text-right">
             {vat ? 'Учётная себестоимость' : 'Себестоимость'} <span className="cursor-help text-primary"
               data-tooltip="Брутто модификатора по средней цене склада">ⓘ</span>
           </th>}
-          <th scope="col" className="w-16"><span className="sr-only">Действия</span></th>
+          <th scope="col" className="w-20"><span className="sr-only">Действия</span></th>
         </tr></thead>
-        <tbody>
+        <tbody className="divide-y divide-border">
           {group.options.map((option, optionIndex) => <OptionRow key={option.id ?? option.key ?? optionIndex}
-            option={option} index={optionIndex} groupName={group.name} multiple={multiple}
+            option={option} index={optionIndex} count={group.options.length} groupName={group.name} multiple={multiple}
             ingredients={ingredients} ingredientsById={ingredientsById} showCosts={showCosts} disabled={disabled}
-            drag={drag(optionIndex)} onSettings={() => onSettings(optionIndex)}
+            drag={drag(optionIndex)} onMove={move} onSettings={() => onSettings(optionIndex)}
             onChange={(value) => onChange({ options: group.options.map((item, position) => position === optionIndex ? { ...item, ...value } : item) })}
             onRemove={() => onChange({ options: group.options.filter((_, position) => position !== optionIndex) })} />)}
         </tbody>
       </table>
-    </div>}
-    <button type="button" className="recipe-link mt-1 inline-flex min-h-9 items-center gap-1"
-      disabled={disabled || group.options.length >= 100} data-group-index={index}
-      onClick={() => onChange({ options: [...group.options, emptyOption(multiple, group.maxSelections)] })}>
-      <span aria-hidden="true">+</span>Добавить модификатор в набор «{group.name}»
-    </button>
-  </div>;
+    </div> : <p className="px-4 py-3 text-sm text-text-muted">В наборе пока нет модификаторов.</p>}
+    <div className="border-t border-border px-4 py-2.5">
+      <button type="button" className="btn-secondary btn-md"
+        disabled={disabled || group.options.length >= 100} data-group-index={index}
+        aria-label={`Добавить модификатор в набор «${group.name}»`}
+        onClick={() => onChange({ options: [...group.options, emptyOption(multiple, group.maxSelections)] })}>
+        Добавить модификатор
+      </button>
+    </div>
+  </section>;
 }
 
 export function ModifierDraftFields({
@@ -504,6 +533,10 @@ export function ModifierDraftFields({
   function group(index: number, patch: Partial<ModifierDraftGroup>) {
     onChange({ ...value, groups: value.groups.map((item, i) => (i === index ? { ...item, ...patch } : item)) });
   }
+  function openDialog(trigger: HTMLButtonElement, next: GroupDialog) {
+    dialogTrigger.current = trigger;
+    setDialog(next);
+  }
   function closeDialog() {
     setDialog(null);
     dialogTrigger.current?.focus({ preventScroll: true });
@@ -533,25 +566,21 @@ export function ModifierDraftFields({
   return (
     <section>
       <h3 className="recipe-section-title">Модификаторы</h3>
-      <p className="recipe-section-subtitle">Выбор среди разновидностей или возможность добавить дополнительные ингредиенты</p>
-      <div className="recipe-panel recipe-panel-divided">
+      <div className="mt-3 min-w-0 space-y-3">
         {portions && hasPortions && <PortionRows set={portions} disabled={disabled}
-          onEdit={() => setDialog({ mode: 'portions' })} />}
+          onEdit={(event) => openDialog(event.currentTarget, { mode: 'portions' })} />}
         {canEditGroups && value.groups.map((item, index) => <GroupRows key={item.id ?? item.key ?? index} group={item} index={index}
           ingredients={ingredients} ingredientsById={ingredientsById} showCosts={showCosts} disabled={disabled}
-          onEdit={() => setDialog({ mode: 'group', index })} onChange={(patch) => group(index, patch)}
+          onEdit={(event) => openDialog(event.currentTarget, { mode: 'group', index })} onChange={(patch) => group(index, patch)}
           onSettings={(option) => setSettings({ group: index, option })} />)}
-        <div className="py-3">
-          <button type="button" className="recipe-link inline-flex min-h-9 items-center gap-1 !text-[15px]"
+        <div>
+          <button type="button" className="btn-secondary btn-md"
             disabled={disabled || (!canEditGroups && (hasPortions || !portions?.canAdd)) || value.groups.length >= 30}
-            onClick={(event) => {
-              dialogTrigger.current = event.currentTarget;
-              setDialog({ mode: 'new' });
-            }}>
-            <span aria-hidden="true">+</span>Добавить набор модификаторов…
+            onClick={(event) => openDialog(event.currentTarget, { mode: 'new' })}>
+            {canEditGroups ? 'Добавить набор модификаторов' : 'Добавить набор порций'}
           </button>
         </div>
-        {canEditGroups && <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 text-[13px]">
+        {canEditGroups && <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-border bg-card px-4 py-2.5 text-[13px]">
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="h-4 w-4 accent-primary" disabled={disabled} checked={value.allowIngredientExclusions}
               onChange={(event) => onChange({
@@ -570,8 +599,8 @@ export function ModifierDraftFields({
       </div>
       {dialog && createPortal(<ModifierGroupDialog
         group={dialog.mode === 'portions' ? { name: portions?.name || DEFAULT_PORTION_SET_NAME, minSelections: 1, maxSelections: 1 } : editedGroup}
-        portions={dialog.mode === 'portions'}
-        allowPortions={!!portions?.canAdd && !hasPortions && (dialog.mode === 'new')}
+        portions={dialog.mode === 'portions' || !canEditGroups}
+        allowPortions={canEditGroups && !!portions?.canAdd && !hasPortions && (dialog.mode === 'new')}
         library={dialog.mode === 'new' && canEditGroups ? library.data ?? [] : []}
         onClose={closeDialog} onSave={saveGroup}
         onRemove={dialog.mode === 'portions' ? () => { portions?.onRemoveAll(); closeDialog(); }
