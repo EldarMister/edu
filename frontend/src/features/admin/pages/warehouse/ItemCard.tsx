@@ -11,7 +11,6 @@ import { money } from '@/lib/format';
 import {
   PROCESSING_METHODS,
   type ProcessingMethod,
-  qty,
   useIngredient,
   useIngredientCategories,
   useIngredientMutations,
@@ -28,6 +27,7 @@ import { UNIT_OPTIONS, unitConversionFactor, unitLabel, unitTypeOf, unitsForType
 import { IngredientUsageTable } from './CatalogueDetails';
 import { EditorPage } from './EditorPage';
 import { parsePieceWeightGrams } from './recipe-draft-values';
+import { stockQuantity } from './balance-format';
 
 export function ItemCard({
   id,
@@ -449,7 +449,7 @@ function ItemForm({
                 {(item.balances ?? []).map((balance) => (
                   <tr key={balance.warehouseId}>
                     <td>{balance.warehouseName}</td>
-                    <td className="text-right">{qty(balance.stock, item.unit)}</td>
+                    <td className="text-right">{stockQuantity(balance.stock, item)}</td>
                     {costs && (
                       <td className="text-right">
                         {costLabel(balance.avgCost)} / {item.unit}

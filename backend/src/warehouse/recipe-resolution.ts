@@ -66,8 +66,13 @@ export class RecipeResolver {
     return state;
   }
 
+  /**
+   * exactStockQuantity skips the piece rounding of this leaf only (a direct sale). roundPieces: false skips it on every level:
+   * as in Poster, a recipe's cost follows the norm (0,5 шт = half a piece) and only the stock writeoff is rounded.
+   */
   async expand(ingredientId: string, amount: Prisma.Decimal, warehouse: ResolvedRecipePart['warehouse'],
-    { path = [], preparations = [], exactStockQuantity = false }: { path?: string[]; preparations?: PreparationSnapshot[]; exactStockQuantity?: boolean } = {}): Promise<ResolvedRecipePart[]> {
+    { path = [], preparations = [], exactStockQuantity = false, roundPieces = true }: { path?: string[]; preparations?: PreparationSnapshot[];
+      exactStockQuantity?: boolean; roundPieces?: boolean } = {}): Promise<ResolvedRecipePart[]> {
     if (path.includes(ingredientId)) throw new BadRequestException('Циклическая зависимость в рецептуре полуфабриката');
     if (path.length >= 32) throw new BadRequestException('Слишком много уровней в рецептуре');
     if (amount.lte(0)) return [];
@@ -80,7 +85,7 @@ export class RecipeResolver {
     const nextPath = [...path, ingredientId];
     const { mode, recipe: recipeSnapshot, roundPieceWriteoff } = await this.preparation(ingredient);
     if (mode !== 'virtual') {
-      const rounded = !exactStockQuantity && roundPieceWriteoff;
+      const rounded = roundPieces && !exactStockQuantity && roundPieceWriteoff;
       return [{ ingredient, amount: recipeStockAmount(amount, rounded), ...(rounded && { roundedFromAmount: amount }), warehouse, path: nextPath, preparations }];
     }
     if (!recipeSnapshot?.items.length || !new Prisma.Decimal(recipeSnapshot.outputAmount).gt(0)) throw new BadRequestException(`Не настроена рецептура заготовки «${ingredient.name}»`);
@@ -88,7 +93,7 @@ export class RecipeResolver {
     const signature = createHash('sha256').update(JSON.stringify(recipeSnapshot)).digest('hex');
     const snapshot = { ...recipeSnapshot, signature };
     for (const item of recipeSnapshot.items) parts.push(...await this.expand(item.ingredientId, amount.mul(item.amount).div(recipeSnapshot.outputAmount), warehouse,
-      { path: nextPath, preparations: [...preparations, snapshot] }));
+      { path: nextPath, preparations: [...preparations, snapshot], roundPieces }));
     return parts;
   }
 }

@@ -120,7 +120,7 @@ export class PreparationProductionService {
     const missingCosts = new Set<string>(), resolver = new RecipeResolver(this.prisma, { allowInactive: true });
     for (const item of recipe?.items ?? []) {
       let rowCost = new Prisma.Decimal(0), rowKnown = true;
-      for (const part of await resolver.expand(item.ingredientId, item.amount, warehouse)) {
+      for (const part of await resolver.expand(item.ingredientId, item.amount, warehouse, { roundPieces: false })) {
         const balance = await warehouseBalanceForRecipe(this.prisma, warehouse, part.ingredient);
         if (!balance.valuationKnown) { missingCosts.add(part.ingredient.name); rowKnown = false; }
         else rowCost = rowCost.add(part.amount.mul(balance.avgCost));

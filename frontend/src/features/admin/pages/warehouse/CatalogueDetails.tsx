@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { usePermissions } from '@/hooks/usePermissions';
-import { balanceMoney as money, balanceQuantity as qty } from './balance-format';
+import { balanceMoney as money, balanceQuantity as qty, stockQuantity } from './balance-format';
 import { Select } from '@/components/Select';
 import type { AdminDish } from '../../api';
 import { useIngredient, usePreparationRecipe, useRecipe, type IngredientDetails, type IngredientUsage, type Recipe } from './api';
@@ -33,7 +33,7 @@ export function CatalogueUsage({ id, prepared }: { id: string; prepared: boolean
                   {item.balances.map((balance) => (
                     <tr key={balance.warehouseId}>
                       <td>{balance.warehouseName}</td>
-                      <td className="text-right whitespace-nowrap tabular-nums">{qty(balance.stock, item.unit, item.unitType)}</td>
+                      <td className="text-right whitespace-nowrap tabular-nums">{stockQuantity(balance.stock, item)}</td>
                       {costs && <td className="text-right whitespace-nowrap tabular-nums">{balance.avgCost == null ? '—' : money(balance.avgCost)}</td>}
                     </tr>
                   ))}
