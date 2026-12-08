@@ -10,14 +10,19 @@ import { useItemsPackaging, type PackagingChoice } from './api';
 type Item = Order['items'][number];
 type Option = { id: string; name: string; unit: string };
 
-/** Список упаковок со счётчиками −/+ (блюдо и заказ целиком). */
-export function PackagingSteppers({ options, counts, disabled, onChange }: {
+/** Не больше 10 упаковок на одно блюдо (при упаковке вместе — на каждое отмеченное). */
+export const PACKAGING_PER_ITEM = 10;
+
+/** Список упаковок со счётчиками −/+. maxTotal — предел суммы по всем упаковкам. */
+export function PackagingSteppers({ options, counts, disabled, maxTotal, onChange }: {
   options: Option[];
   counts: Record<string, number>;
   disabled?: boolean;
+  maxTotal?: number;
   onChange: (id: string, delta: number) => void;
 }) {
   const t = useT();
+  const full = maxTotal !== undefined && Object.values(counts).reduce((sum, value) => sum + value, 0) >= maxTotal;
   return (
     <div className="space-y-2" role="list" aria-label={t('Упаковки')}>
       {options.map((option) => {
@@ -32,8 +37,8 @@ export function PackagingSteppers({ options, counts, disabled, onChange }: {
             <span className="w-14 shrink-0 text-center text-[15px] font-medium tabular-nums text-text-primary">
               {count} <span className="text-xs font-normal text-text-muted">{option.unit}</span>
             </span>
-            <button type="button" aria-label={`${t('Добавить')}: ${option.name}`} disabled={disabled}
-              className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-lg text-primary"
+            <button type="button" aria-label={`${t('Добавить')}: ${option.name}`} disabled={disabled || full}
+              className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-lg text-primary disabled:opacity-40"
               onClick={() => onChange(option.id, 1)}>+</button>
           </div>
         );
@@ -71,10 +76,12 @@ export function PackagingModal({ orderId, items, submitting, onClose, onSubmit }
   const options = query.data?.options ?? [];
   const chosen = options.flatMap(({ id }) => (counts[id] ?? 0) > 0 ? [{ ingredientId: id, quantity: counts[id] }] : []);
   const change = (id: string, delta: number) => setCounts((current) => stepCount(current, id, delta));
+  const limit = PACKAGING_PER_ITEM * items.length;
+  const total = chosen.reduce((sum, { quantity }) => sum + quantity, 0);
 
   return (
     <Modal open={items.length > 0} onClose={onClose} title={t(items.length > 1 ? 'Упаковать вместе' : 'Упаковать')} panelClassName="max-w-md"
-      footer={items.length > 0 && <button type="button" className="btn-primary btn-lg w-full font-semibold" disabled={submitting || query.isPending}
+      footer={items.length > 0 && <button type="button" className="btn-primary btn-lg w-full font-semibold" disabled={submitting || query.isPending || total > limit}
         onClick={() => onSubmit(items, { packed: true, packaging: chosen })}>
         {submitting ? <Spinner /> : t('Упаковать')}
       </button>}>
@@ -91,10 +98,10 @@ export function PackagingModal({ orderId, items, submitting, onClose, onSubmit }
               {t('Упаковки не заведены. Добавьте их в админке: Меню → Упаковки. Блюдо будет отмечено упакованным без списания.')}
             </p>
               : <div className="space-y-2">
-                <PackagingSteppers options={options} counts={counts} disabled={submitting} onChange={change} />
-                <p className="text-xs text-text-muted">{t(items.length > 1
-                  ? 'Блюда упакуются вместе: выбранные упаковки спишутся со склада один раз.'
-                  : 'Выбранные упаковки спишутся со склада.')}</p>
+                <PackagingSteppers options={options} counts={counts} disabled={submitting} maxTotal={limit} onChange={change} />
+                {total >= limit && <p className={`text-xs ${total > limit ? 'text-danger' : 'text-text-muted'}`}>
+                  {t('Не больше')} {limit} {t(items.length > 1 ? 'упаковок на отмеченные блюда' : 'упаковок на блюдо')}
+                </p>}
               </div>}
       </div>}
     </Modal>

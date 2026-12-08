@@ -2465,6 +2465,9 @@ export class OrdersService {
           if (!options.has(choice.ingredientId)) throw new BadRequestException('Упаковка не найдена или отключена');
           choices.set(choice.ingredientId, (choices.get(choice.ingredientId) ?? 0) + choice.quantity);
         }
+        // Не больше 10 упаковок на одно блюдо (упакованные вместе — на каждое).
+        const total = [...choices.values()].reduce((sum, quantity) => sum + quantity, 0);
+        if (total > 10 * items.length) throw new BadRequestException(`Не больше ${10 * items.length} упаковок на ${items.length > 1 ? 'эти блюда' : 'блюдо'}`);
         const packaging = [...choices].map(([ingredientId, quantity]) => ({ ingredientId,
           amount: new Prisma.Decimal(toBase(quantity, normalizeUnit(options.get(ingredientId)!.displayUnit))).toDecimalPlaces(3).toString() }));
         const choiceLabel = packaging.map(({ ingredientId }) => `${options.get(ingredientId)!.name} × ${choices.get(ingredientId)}`).join(', ');
