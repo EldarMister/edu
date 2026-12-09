@@ -1332,6 +1332,15 @@ export function WaiterApp() {
       }
       actions.push({ key: 'edit', label: 'Изменить заказ', onClick: () => void startEditOrder(order) });
     }
+    // A paid order: the bill and the receipt can be printed again (the server decides which orders still allow it).
+    if (order?.status === 'paid' && !editing && (canPrintReceipts || canRequestPrint)) {
+      const busy = createPrintRequest.isPending || printingReceipt;
+      // A bill of a paid order cannot be requested from the administrator: only a cashier who prints directly gets it.
+      if (canPrintReceipts) {
+        actions.push({ key: 'print-bill', label: 'Печать счёта', disabled: busy, onClick: () => void requestOrderReceipt(order, 'preliminary') });
+      }
+      actions.push({ key: 'print-receipt', label: 'Печать чека', disabled: busy, onClick: () => void requestOrderReceipt(order, 'receipt') });
+    }
     if (menuEnabled && !menuOrder && (sourceChoices.length > 0 || cart.orderSourceId)) {
       actions.push({ key: 'source', label: 'Источник заказа', disabled: cart.lines.length > 0 || create.isPending,
         onClick: () => setSourcePickerOpen(true) });
