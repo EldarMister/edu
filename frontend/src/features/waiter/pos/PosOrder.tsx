@@ -241,7 +241,7 @@ export function PosOrder({
   const locked = !!line && (line.editAllowed === false || line.cancelAllowed === false);
   const lineTiles = line ? [
     <span key="quantity" className="pos-tile pos-tile--accent">{t('Кол-во')}</span>,
-    <button key="remove" type="button" className="pos-tile" disabled={locked}
+    <button key="remove" type="button" className="pos-tile pos-tile--red" disabled={locked}
       onClick={() => { remove(cartLineKey(line)); closeLine(); }}>{t('Удалить')}</button>,
     ...(delivery ? [] : [<button key="takeaway" type="button" aria-pressed={!!line.takeaway}
       className={`pos-tile${line.takeaway ? ' pos-tile--accent' : ''}`}

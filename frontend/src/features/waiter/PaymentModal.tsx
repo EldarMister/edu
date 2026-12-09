@@ -289,7 +289,7 @@ export function PaymentModal({
   if (showSuccess) {
     return (
       <div className="modal-backdrop z-50 flex items-center justify-center p-4">
-        <div className="animate-card-pop relative z-10 flex w-full max-w-[300px] flex-col items-center rounded-2xl bg-white px-6 py-8 text-center shadow-soft">
+        <div className="receipt-modal animate-card-pop relative z-10 flex w-full max-w-[300px] flex-col items-center rounded-2xl bg-white px-6 py-8 text-center shadow-soft">
           <div className="animate-check-pop flex h-16 w-16 items-center justify-center rounded-full bg-success/10">
             <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#16A34A" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M20 6 9 17l-5-5" />
@@ -319,6 +319,7 @@ export function PaymentModal({
         open={open}
         onClose={close}
         title={t('Оплата принята')}
+        panelClassName="receipt-modal max-w-md"
         footer={
           <div className="flex gap-2">
             <button className="btn-secondary btn-lg flex-1" onClick={close}>
@@ -413,7 +414,7 @@ export function PaymentModal({
     );
   }
 
-  if (paymentAccepted) return <Modal open={open} title={t('Оплата принята')} onClose={close}
+  if (paymentAccepted) return <Modal open={open} title={t('Оплата принята')} onClose={close} panelClassName="receipt-modal max-w-md"
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" onClick={close}>{t('Готово')}</button>
       <button type="button" className="btn-primary btn-md" disabled={receiptLoading} onClick={() => void loadReceipt()}>

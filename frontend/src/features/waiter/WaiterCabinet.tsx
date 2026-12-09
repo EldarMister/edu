@@ -75,7 +75,7 @@ export function WaiterCabinet({ onBack }: { onBack: () => void }) {
         <ThemeSwitch />
       </div>
 
-      {userId && <div className="flex justify-end"><WaiterVoiceSettings userId={userId} /></div>}
+      {userId && <div className="voice-open flex justify-end"><WaiterVoiceSettings userId={userId} /></div>}
 
       {/* Статистика */}
       <div className="card p-5">
@@ -318,7 +318,7 @@ function LangButton({ active, onClick, children }: { active: boolean; onClick: (
   return (
     <button
       onClick={onClick}
-      className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+      className={`lang-button rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
         active ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
       }`}
     >
