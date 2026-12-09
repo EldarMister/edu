@@ -21,12 +21,12 @@ export function ShiftCard({ startedAt, busy, onAction, showElapsed = false }: {
       <span className="text-text-muted">{t('Начало')}</span>
       <span className="font-medium text-text-primary">{timeHM(startedAt)}</span>
     </div>}
-    {showElapsed && startedAt ? <button type="button" className="btn-primary btn-lg mt-4 w-full gap-3" disabled={busy} onClick={onAction}>
+    {showElapsed && startedAt ? <button type="button" className="shift-action btn-primary btn-lg mt-4 w-full gap-3" disabled={busy} onClick={onAction}>
       {busy ? <Spinner /> : <>
         <span>{t('Завершить смену')}</span>
         <ShiftElapsed startedAt={startedAt} />
       </>}
-    </button> : <button type="button" className="btn-primary btn-lg mt-4 w-full" disabled={busy} onClick={onAction}>
+    </button> : <button type="button" className="shift-action btn-primary btn-lg mt-4 w-full" disabled={busy} onClick={onAction}>
       {busy ? <Spinner /> : t(startedAt ? 'Закончить смену' : 'Начать смену')}
     </button>}
   </section>;

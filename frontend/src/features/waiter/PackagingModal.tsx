@@ -29,16 +29,16 @@ export function PackagingSteppers({ options, counts, disabled, maxTotal, onChang
         const count = counts[option.id] ?? 0;
         return (
           <div key={option.id} role="listitem"
-            className={`flex items-center gap-3 rounded-xl border px-3 py-2 transition-colors ${count > 0 ? 'border-primary bg-primary/5' : 'border-border'}`}>
+            className={`packaging-row flex items-center gap-3 rounded-xl border px-3 py-2 transition-colors ${count > 0 ? 'border-primary bg-primary/5' : 'border-border'}`}>
             <span className="min-w-0 flex-1 truncate text-[15px] text-text-primary">{option.name}</span>
             <button type="button" aria-label={`${t('Убрать')}: ${option.name}`} disabled={count <= 0 || disabled}
-              className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-lg text-text-secondary disabled:opacity-40"
+              className="packaging-step flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-lg text-text-secondary disabled:opacity-40"
               onClick={() => onChange(option.id, -1)}>−</button>
             <span className="w-14 shrink-0 text-center text-[15px] font-medium tabular-nums text-text-primary">
               {count} <span className="text-xs font-normal text-text-muted">{option.unit}</span>
             </span>
             <button type="button" aria-label={`${t('Добавить')}: ${option.name}`} disabled={disabled || full}
-              className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-lg text-primary disabled:opacity-40"
+              className="packaging-step packaging-step--add flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-lg text-primary disabled:opacity-40"
               onClick={() => onChange(option.id, 1)}>+</button>
           </div>
         );
@@ -80,13 +80,13 @@ export function PackagingModal({ orderId, items, submitting, onClose, onSubmit }
   const total = chosen.reduce((sum, { quantity }) => sum + quantity, 0);
 
   return (
-    <Modal open={items.length > 0} onClose={onClose} title={t(items.length > 1 ? 'Упаковать вместе' : 'Упаковать')} panelClassName="max-w-md"
+    <Modal open={items.length > 0} onClose={onClose} title={t(items.length > 1 ? 'Упаковать вместе' : 'Упаковать')} panelClassName="packaging-modal max-w-md"
       footer={items.length > 0 && <button type="button" className="btn-primary btn-lg w-full font-semibold" disabled={submitting || query.isPending || total > limit}
         onClick={() => onSubmit(items, { packed: true, packaging: chosen })}>
         {submitting ? <Spinner /> : t('Упаковать')}
       </button>}>
       {items.length > 0 && <div className="space-y-3">
-        <div className="space-y-1 rounded-xl border border-border bg-background px-3 py-2">
+        <div className="packaging-items space-y-1 rounded-xl border border-border bg-background px-3 py-2">
           {items.map((item) => <p key={item.id} className="flex justify-between gap-3 text-sm">
             <span className="min-w-0 truncate font-medium text-text-primary">{orderItemDisplayName(item)}</span>
             <span className="shrink-0 text-text-muted">×{item.quantity} · {money(item.finalPrice)}</span>

@@ -1256,7 +1256,7 @@ export function WaiterApp() {
     if (tab === 'profile') {
       return (
         <PosPage title={t('Профиль')} onBack={() => cabinetOpen ? setCabinetOpen(false) : changeTab('orders')}>
-          <div className="mx-auto w-full max-w-xl">{cabinetOpen ? cabinetNode : profilePanel}</div>
+          <div className="pos-profile mx-auto w-full max-w-2xl">{cabinetOpen ? cabinetNode : profilePanel}</div>
         </PosPage>
       );
     }

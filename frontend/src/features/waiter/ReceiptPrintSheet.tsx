@@ -62,7 +62,7 @@ export function ReceiptPrintSheet() {
   }
 
   return (
-    <div className="fixed inset-0 z-[60]">
+    <div className="receipt-modal fixed inset-0 z-[60]">
       <div
         className="absolute inset-0 bg-black/40"
         style={{ transition: `opacity ${SHEET_MS}ms ease`, opacity: visible ? 1 : 0 }}
