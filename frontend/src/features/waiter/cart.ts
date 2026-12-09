@@ -37,6 +37,8 @@ interface CartState {
   replaceLines: (lines: CartLine[], comment: string, orderSourceId?: string | null, editingOrderId?: string) => void;
   inc: (lineKey: string) => void;
   dec: (lineKey: string) => void;
+  /** Sets the number of portions typed on the terminal's number pad; zero removes the line. */
+  setQuantity: (lineKey: string, quantity: number) => void;
   remove: (lineKey: string) => void;
   setLineModifiers: (lineKey: string, modifiers: CartModifiers, variant?: DishVariant) => void;
   setLineComment: (lineKey: string, comment: string) => void;
@@ -230,6 +232,18 @@ export const useCart = create<CartState>((set, get) => ({
           .filter((l) => l.quantity > 0),
       })),
     ),
+
+  setQuantity: (lineKey, quantity) =>
+    set((s) => mutate(s, (c) => ({
+      ...c,
+      lines: c.lines.map((l) => {
+        if (cartLineKey(l) !== lineKey || quantity === l.quantity) return l;
+        const allowed = quantity > l.quantity
+          ? l.editAllowed !== false && (!l.repeatUnavailable || quantity <= (l.recordedPrice?.quantity ?? 0))
+          : l.editAllowed !== false && l.cancelAllowed !== false;
+        return allowed ? { ...l, quantity } : l;
+      }).filter((l) => l.quantity > 0),
+    }))),
 
   remove: (lineKey) =>
     set((s) => mutate(s, (c) => ({ ...c, lines: c.lines.filter((l) => cartLineKey(l) !== lineKey || l.editAllowed === false || l.cancelAllowed === false) }))),

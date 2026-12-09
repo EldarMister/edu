@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { Modal } from '@/components/Modal';
-import { IconCash, IconCart, IconJournal, IconLogout, IconOrders, IconPrinter, IconStaff, IconWarehouse } from '@/features/admin/components/icons';
+import { IconCash, IconCart, IconJournal, IconLogout, IconMenu, IconMoney, IconOrders, IconPrinter, IconStaff, IconStats, IconTables,
+  IconWarehouse } from '@/features/admin/components/icons';
 import { WAREHOUSE_NAV, warehouseViewAllowed } from '@/features/admin/pages/warehouse/navigation';
 import { useCashShiftAccess, useCashShiftState, type CashShiftEditor } from '@/features/settings/CashShiftControls';
 import { useT } from '@/lib/i18n';
-import { hasPermission } from '@/lib/permissions';
+import { hasPermission, OFFICE_KEYS, OFFICE_LABELS } from '@/lib/permissions';
 import { disconnectSocket } from '@/lib/socket';
-import { canOpenWorkspace, workspacePermissions } from '@/lib/workspaces';
+import { canOpenWorkspace, OFFICE_PATH, workspacePermissions } from '@/lib/workspaces';
+import type { OfficeKey } from '@/types';
 import { useAuth } from '@/store/auth';
 
 export function TerminalFunctionsButton({ open, onOpen }: { open: boolean; onOpen: () => void }) {
@@ -33,9 +35,24 @@ type FunctionAction = {
   label: string;
   icon: typeof IconPrinter;
   disabled?: boolean;
-} & ({ onClick: () => void } | { href: string });
+} & ({ onClick: () => void } | { href: string; /** Opens in place of the terminal, not beside it. */ here?: boolean });
 
-export function TerminalFunctions({ onClose, onArchive, onAllOrders, onPrintQueue, canWork, onCashShift, onDelivery, onProfile }: {
+/** Where each part of the cash desk's back office opens. */
+const OFFICE_PAGES: Record<OfficeKey, { icon: typeof IconPrinter; query: string }> = {
+  cashShifts: { icon: IconCash, query: 'section=finance&view=cashShifts' },
+  transactions: { icon: IconMoney, query: 'section=finance&view=transactions' },
+  supplies: { icon: IconWarehouse, query: 'section=warehouse&view=supplies' },
+  warehouse: { icon: IconWarehouse, query: 'section=warehouse&view=balances' },
+  menu: { icon: IconMenu, query: 'section=menu&view=goods' },
+  tables: { icon: IconTables, query: 'section=tables' },
+  staff: { icon: IconStaff, query: 'section=staff&view=employees' },
+  statistics: { icon: IconStats, query: 'section=stats&view=overview' },
+  journal: { icon: IconJournal, query: 'section=audit' },
+};
+
+export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders, onPrintQueue, canWork, onCashShift, onDelivery, onProfile }: {
+  /** The cash desk on a wide screen: the functions are tiles. */
+  pos?: boolean;
   onClose: () => void;
   onArchive?: () => void;
   onAllOrders?: () => void;
@@ -96,6 +113,14 @@ export function TerminalFunctions({ onClose, onArchive, onAllOrders, onPrintQueu
     }
   }
 
+  const office: FunctionAction[] = [];
+  if (user && canOpenWorkspace(user, 'office')) {
+    const granted = workspacePermissions(user, 'office').office ?? {};
+    for (const key of OFFICE_KEYS) {
+      if (granted[key]) office.push({ label: OFFICE_LABELS[key], icon: OFFICE_PAGES[key].icon, href: `${OFFICE_PATH}?${OFFICE_PAGES[key].query}`, here: true });
+    }
+  }
+
   const workspace: FunctionAction[] = [];
   if (onDelivery) workspace.push({ label: 'Новая доставка', icon: IconCart, onClick: onDelivery, disabled: !canWork });
   workspace.push(
@@ -107,8 +132,30 @@ export function TerminalFunctions({ onClose, onArchive, onAllOrders, onPrintQueu
     { label: 'Чеки', actions: receipts },
     { label: 'Касса', actions: cash },
     { label: 'Склад', actions: warehouse },
+    { label: 'Бэк-офис', actions: office },
     { label: 'Рабочее место', actions: workspace },
   ].filter(({ actions }) => actions.length > 0);
+
+  if (pos) {
+    return (
+      <Modal open title={t('Функции')} onClose={onClose} panelClassName="max-w-3xl">
+        <div ref={menu} className="space-y-4 py-2">
+          {groups.map(({ label, actions }) => (
+            <section key={label} className="space-y-2">
+              <h4 className="pos-menu-group">{t(label)}</h4>
+              <div className="pos-menu-grid">
+                {actions.map(({ label, icon: Icon, disabled, ...action }) => 'href' in action
+                  ? <a key={label} href={action.href} className="pos-tile" {...(action.here ? {} : { target: '_blank', rel: 'noopener' })}
+                    onClick={onClose}><Icon />{t(label)}</a>
+                  : <button key={label} type="button" disabled={disabled} className="pos-tile"
+                    onClick={() => { onClose(); action.onClick(); }}><Icon />{t(label)}</button>)}
+              </div>
+            </section>
+          ))}
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal open title={t('Функции')} onClose={onClose} panelClassName="max-w-3xl">
@@ -127,7 +174,7 @@ export function TerminalFunctions({ onClose, onArchive, onAllOrders, onPrintQueu
                 </>;
                 return <li key={label}>
                   {'href' in action
-                    ? <a href={action.href} target="_blank" rel="noopener" className={style} onClick={onClose}>{content}</a>
+                    ? <a href={action.href} {...(action.here ? {} : { target: '_blank', rel: 'noopener' })} className={style} onClick={onClose}>{content}</a>
                     : <button type="button" disabled={disabled} className={style} onClick={() => { onClose(); action.onClick(); }}>{content}</button>}
                 </li>;
               })}

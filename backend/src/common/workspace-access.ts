@@ -1,15 +1,19 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import type { AuthUser } from './decorators/current-user.decorator';
-import { EmployeePermissions, getDefaultPermissionsByRole } from './permissions';
+import { EmployeePermissions, getDefaultPermissionsByRole, officePermissions } from './permissions';
 
-export type Workspace = 'terminal' | 'admin' | 'production';
-export interface WorkspaceAccess { terminal: boolean; admin: boolean; production: 'kitchen' | 'bar' | null }
+/** `office` is the part of the administration panel a cashier opens from the terminal. */
+export type Workspace = 'terminal' | 'admin' | 'production' | 'office';
+export interface WorkspaceAccess { terminal: boolean; admin: boolean; production: 'kitchen' | 'bar' | null; office: boolean }
 
 export function workspaceAccess(role: string, permissions: EmployeePermissions): WorkspaceAccess {
   return { terminal: role === Role.OWNER || permissions.terminalAccess === true,
     admin: role === Role.OWNER || permissions.adminAccess === true,
-    production: role === Role.KITCHEN ? 'kitchen' : role === Role.BAR ? 'bar' : null };
+    production: role === Role.KITCHEN ? 'kitchen' : role === Role.BAR ? 'bar' : null,
+    // The owner and administrators have the panel itself.
+    office: role !== Role.OWNER && permissions.terminalAccess === true && permissions.adminAccess !== true
+      && Object.keys(permissions.office ?? {}).length > 0 };
 }
 
 /** Workspace is a validated operational context, never a role change in storage. */
@@ -19,11 +23,11 @@ export function projectWorkspaceUser(user: AuthUser, requested?: unknown): AuthU
   const workspace = requested === undefined || requested === ''
     ? identityRole === Role.WAITER ? 'terminal' : access.production ? 'production' : 'admin'
     : requested;
-  if (!['terminal', 'admin', 'production'].includes(workspace as string)) {
+  if (!['terminal', 'admin', 'production', 'office'].includes(workspace as string)) {
     throw new ForbiddenException('Неизвестное рабочее пространство');
   }
   if ((workspace === 'terminal' && !access.terminal) || (workspace === 'admin' && !access.admin)
-    || (workspace === 'production' && !access.production)) {
+    || (workspace === 'production' && !access.production) || (workspace === 'office' && !access.office)) {
     throw new ForbiddenException('Ваша должность не имеет доступа к этому рабочему пространству');
   }
   let role: string = identityRole;
@@ -41,6 +45,9 @@ export function projectWorkspaceUser(user: AuthUser, requested?: unknown): AuthU
     permissions.actions.closeShift = user.permissions.actions.closeShift;
   } else if (workspace === 'admin') {
     role = identityRole === Role.OWNER ? Role.OWNER : Role.ADMIN;
+  } else if (workspace === 'office') {
+    role = Role.ADMIN;
+    permissions = officePermissions(user.permissions);
   } else {
     permissions = getDefaultPermissionsByRole(identityRole as Role);
     if (access.admin && user.permissions.sections.warehouse) {

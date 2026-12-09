@@ -3,8 +3,9 @@ import { Modal } from '@/components/Modal';
 import { Select } from '@/components/Select';
 import { DatePicker } from '@/components/DatePicker';
 import { apiError } from '@/lib/api';
-import { ACTION_LABELS, ACTION_KEYS, getDefaultPermissionsByRole, READ_ONLY_SECTION_KEYS, resolvePermissions, SECTION_KEYS, SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
-import type { ActionKey, EmployeePermissions, SectionKey } from '@/types';
+import { ACTION_LABELS, ACTION_KEYS, getDefaultPermissionsByRole, OFFICE_KEYS, OFFICE_LABELS, OFFICE_VIEW_ONLY, READ_ONLY_SECTION_KEYS,
+  resolvePermissions, SECTION_KEYS, SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
+import type { ActionKey, EmployeePermissions, OfficeKey, SectionKey } from '@/types';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { DocumentField } from './warehouse/WarehouseUi';
 import { financeDay, parseMoney } from './finance/finance-format';
@@ -30,6 +31,13 @@ const editorTabs = [
   { key: 'terminal', label: 'Касса' },
 ] as const;
 type EditorTab = (typeof editorTabs)[number]['key'];
+const OFFICE_NOTES: Partial<Record<OfficeKey, string>> = {
+  cashShifts: 'История кассовых смен и их операции. Полный доступ — ещё и исправление операций и пересчёта.',
+  transactions: 'Свои доходы и расходы в категориях, которые открыты должности в «Финансы → Категории». Отчёты и счета не видны.',
+  supplies: 'Приход товара от поставщиков. Просмотр — только список поставок.',
+  warehouse: 'Остатки, списания, перемещения, инвентаризации и техкарты. Утверждение и настройки склада остаются у администратора.',
+  staff: 'Список сотрудников. Должности и права меняет только владелец.',
+};
 const sectionLevels = [
   { value: 'none', label: 'Нет доступа' },
   { value: 'view', label: 'Просмотр' },
@@ -172,7 +180,9 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!valid || save.isPending) return;
-    save.mutate({ id: position?.id, name: name.trim(), role, permissions,
+    // The office rights are always sent whole: a missing block would keep what the position had before.
+    const office = adminEnabled || !terminalEnabled ? {} : permissions.office ?? {};
+    save.mutate({ id: position?.id, name: name.trim(), role, permissions: { ...permissions, office },
       ...(changesSalary ? { salary: Object.fromEntries(parsed) as PositionSalary, salaryEffectiveDay: effectiveDay,
         categoryRates: parsedCategories.map((row) => ({ categoryId: row.categoryId,
           personalPercent: row.personalPercent ?? undefined, shiftPercent: row.shiftPercent ?? undefined })) } : {}),
@@ -297,6 +307,22 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
         {terminalActions.map((key) => <AccessRow key={key} name={`${formId}-action-${key}`}
           label={ACTION_LABELS[key]} options={actionLevels} selected={permissions.actions[key] ? 'allowed' : 'denied'}
           onChange={(value) => setPermissions((current) => ({ ...current, actions: { ...current.actions, [key]: value === 'allowed' } }))} />)}
+        <h3 className="mt-5 border-t border-border pt-4 font-semibold">Разделы админ-панели в кассе</h3>
+        {adminEnabled
+          ? <p className="mt-1 text-sm text-text-muted">У должности есть сама админ-панель: её разделы настраиваются на вкладке «Админ-панель».</p>
+          : <>
+            <p className="mt-1 text-sm text-text-muted">Кассир открывает их из меню «Функции» кассы. Доступ даётся только к выбранному здесь.</p>
+            {OFFICE_KEYS.map((key) => <AccessRow<SectionLevel> key={key} name={`${formId}-office-${key}`} label={OFFICE_LABELS[key]} note={OFFICE_NOTES[key]}
+              options={OFFICE_VIEW_ONLY.includes(key) ? sectionLevels.filter(({ value }) => value !== 'full') : sectionLevels}
+              selected={permissions.office?.[key] ?? 'none'}
+              onChange={(value) => setPermissions((current) => {
+                const { office: before, ...rest } = current;
+                const office = { ...before };
+                if (value === 'none') delete office[key];
+                else office[key] = value;
+                return Object.keys(office).length ? { ...rest, office } : rest;
+              })} />)}
+          </>}
       </fieldset>)}
     </form>
   </Modal>;

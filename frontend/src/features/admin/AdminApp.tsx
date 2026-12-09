@@ -190,7 +190,11 @@ const MOBILE_NAV_OPEN_DISTANCE = 72;
 const MOBILE_NAV_CLOSE_DISTANCE = 40;
 const MOBILE_NAV_VERTICAL_TOLERANCE = 48;
 
-export function AdminApp() {
+/**
+ * The administration panel. With `office` it is the part of it a cashier opens from the terminal (/office): only the
+ * sections the position's «Касса» rights name, under a bar of tiles in place of the sidebar.
+ */
+export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const { user, logout } = useAuth();
   const qc = useQueryClient();
   const pushNotification = useNotifications((state) => state.push);
@@ -268,7 +272,10 @@ export function AdminApp() {
   const statsView = statisticsView(section === 'stats' ? route.get('view') : null);
   const statsReceipts = statsView === 'receipts';
   const canViewStatsReceipts = canSection('statistics') && canSection('orders');
-  const warehouseView = (WAREHOUSE_NAV.some((item) => item.key === route.get('view')) ? route.get('view') : 'balances') as WarehouseView;
+  // «Поставки» alone open the warehouse section for that one page.
+  const suppliesOnly = office && !permissions.permissions?.office?.warehouse;
+  const warehouseView = (suppliesOnly ? 'supplies'
+    : WAREHOUSE_NAV.some((item) => item.key === route.get('view')) ? route.get('view') : 'balances') as WarehouseView;
   const requestedMenuView = route.get('view') === 'ingredientCategories' ? 'categories' : route.get('view');
   const workshopNav = canSection('staff') ? [WORKSHOP_NAV_ITEM] : [];
   const menuNav = [...MENU_NAV, ...workshopNav];
@@ -487,6 +494,21 @@ export function AdminApp() {
     return () => { document.title = previous; };
   }, [pageTitle]);
 
+  const officeViews: { key: string; label: string }[] = !office ? [] : section === 'warehouse'
+    ? WAREHOUSE_NAV.filter((item) => (suppliesOnly ? item.key === 'supplies' : warehouseViewAllowed(item, permissions)
+      && warehouseViewInUse(item.key, warehouseLocations.data?.locations.length ?? 0, warehousePolicy.data)))
+    : section === 'menu' ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
+      : section === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
+        : section === 'finance' ? financeNav : section === 'staff' ? personnelNav : [];
+  const officeView = section === 'warehouse' ? warehouseView : section === 'menu' ? menuView
+    : section === 'stats' ? statsView : section === 'finance' ? financeView : staffView;
+  function openOfficeView(view: string) {
+    if (section === 'warehouse') setWarehouseView(view as WarehouseView);
+    else if (section === 'menu') setMenuView(view as MenuWorkspaceView);
+    else if (section === 'stats') setStatsView(view as StatisticsView);
+    else setRoute({ section, view });
+  }
+
   const sidebarToggleLabel = SIDEBAR_TOGGLE_LABELS[sidebarMode];
   const sidebarToggle = (
     <button
@@ -662,7 +684,7 @@ export function AdminApp() {
   const workspaceHeader = (
     <header className={`workspace-header flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-4 py-3 lg:px-6 ${scrollOrdersHeader ? 'sticky left-0' : ''}`}>
       <div className="flex min-w-0 flex-1 items-center gap-3 sm:min-w-40">
-        <button
+        {!office && <button
           className="-ml-1 shrink-0 rounded-lg p-1.5 text-text-secondary hover:bg-background lg:hidden"
           onClick={() => setMobileNav(true)}
           aria-label="Меню"
@@ -670,7 +692,7 @@ export function AdminApp() {
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M4 6h16M4 12h16M4 18h16" />
           </svg>
-        </button>
+        </button>}
         {sidebarMode === 'hidden' && <div className="hidden shrink-0 items-center gap-2 border-r border-border pr-3 lg:flex">
           <BrandLogo />
           {sidebarToggle}
@@ -686,45 +708,9 @@ export function AdminApp() {
     </header>
   );
 
-  return (
-    <WorkspaceHeaderProvider>
-    <div
-      className={`flex h-full ${isOwner ? 'owner-workspace' : 'bg-background'}`}
-      onTouchStart={handleAppTouchStart}
-      onTouchMove={handleAppTouchMove}
-      onTouchEnd={handleAppTouchEnd}
-      onTouchCancel={handleAppTouchEnd}
-    >
-      {/* Desktop sidebar */}
-      <div id="desktop-sidebar" data-mode={sidebarMode} aria-hidden={sidebarMode === 'hidden' || undefined}
-        ref={(element) => { if (element) element.inert = sidebarMode === 'hidden'; }}
-        className="workspace-desktop-sidebar hidden shrink-0 lg:block">
-        {renderSidebar('desktop')}
-      </div>
-
-      {/* Mobile drawer */}
-      {mobileNav && (
-        <div data-radio-blocking className="fixed inset-0 z-40 lg:hidden">
-          <div
-            className="absolute inset-0 bg-black/40"
-            onClick={() => setMobileNav(false)}
-            onTouchMove={(event) => event.preventDefault()}
-          />
-          <div
-            className="absolute inset-y-0 left-0 touch-pan-y"
-            onTouchStart={handleDrawerTouchStart}
-            onTouchMove={handleDrawerTouchMove}
-            onTouchEnd={handleDrawerTouchEnd}
-            onTouchCancel={handleDrawerTouchEnd}
-          >
-            {renderSidebar('mobile')}
-          </div>
-        </div>
-      )}
-
-      {/* Main */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <OfflineBanner />
+  const mainColumn = (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <OfflineBanner inFlow={office} />
         {!scrollOrdersHeader && workspaceHeader}
         <main
           className={`workspace-main app-scrollbar-subtle flex-1 ${scrollOrdersHeader ? 'orders-workspace overflow-auto' : 'overflow-y-auto overflow-x-hidden p-4 lg:p-6'} ${posterWorkspace ? 'poster-workspace' : ''} ${showPrintRequests || ['tables', 'menu', 'staff'].includes(section) ? 'pt-2 lg:pt-3' : ''}`}
@@ -776,6 +762,77 @@ export function AdminApp() {
           )}
         </main>
       </div>
+  );
+
+  if (office) {
+    return (
+      <WorkspaceHeaderProvider>
+        <div className="flex h-full flex-col bg-background">
+          <nav className="pos-office-bar" aria-label={t('Разделы')}>
+            {/* A full navigation: the terminal starts with its own cache and socket. */}
+            <a className="pos-tile pos-tile--fixed" href="/waiter">{t('Назад')}</a>
+            <div className="pos-office-nav">
+              {sections.map((item) => (
+                <button key={item.key} type="button" aria-current={item.key === section ? 'page' : undefined}
+                  className={`pos-tile${item.key === section ? ' pos-tile--accent' : ''}`} onClick={() => go(item.key)}>
+                  {t(item.key === 'warehouse' && suppliesOnly ? 'Поставки' : item.label)}</button>
+              ))}
+            </div>
+          </nav>
+          {officeViews.length > 1 && (
+            <nav className="pos-office-bar pos-office-bar--sub" aria-label={current ? t(current.label) : undefined}>
+              <div className="pos-office-nav">
+                {officeViews.map((item) => (
+                  <button key={item.key} type="button" aria-current={item.key === officeView ? 'page' : undefined}
+                    className={`pos-tile${item.key === officeView ? ' pos-tile--accent' : ''}`}
+                    onClick={() => openOfficeView(item.key)}>{t(item.label)}</button>
+                ))}
+              </div>
+            </nav>
+          )}
+          {mainColumn}
+        </div>
+      </WorkspaceHeaderProvider>
+    );
+  }
+
+  return (
+    <WorkspaceHeaderProvider>
+    <div
+      className={`flex h-full ${isOwner ? 'owner-workspace' : 'bg-background'}`}
+      onTouchStart={handleAppTouchStart}
+      onTouchMove={handleAppTouchMove}
+      onTouchEnd={handleAppTouchEnd}
+      onTouchCancel={handleAppTouchEnd}
+    >
+      {/* Desktop sidebar */}
+      <div id="desktop-sidebar" data-mode={sidebarMode} aria-hidden={sidebarMode === 'hidden' || undefined}
+        ref={(element) => { if (element) element.inert = sidebarMode === 'hidden'; }}
+        className="workspace-desktop-sidebar hidden shrink-0 lg:block">
+        {renderSidebar('desktop')}
+      </div>
+
+      {/* Mobile drawer */}
+      {mobileNav && (
+        <div data-radio-blocking className="fixed inset-0 z-40 lg:hidden">
+          <div
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setMobileNav(false)}
+            onTouchMove={(event) => event.preventDefault()}
+          />
+          <div
+            className="absolute inset-y-0 left-0 touch-pan-y"
+            onTouchStart={handleDrawerTouchStart}
+            onTouchMove={handleDrawerTouchMove}
+            onTouchEnd={handleDrawerTouchEnd}
+            onTouchCancel={handleDrawerTouchEnd}
+          >
+            {renderSidebar('mobile')}
+          </div>
+        </div>
+      )}
+
+      {mainColumn}
     </div>
     </WorkspaceHeaderProvider>
   );

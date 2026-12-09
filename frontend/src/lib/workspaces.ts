@@ -1,8 +1,10 @@
 import type { AuthUser, Role } from '@/types';
-import { getDefaultPermissionsByRole, resolvePermissions } from './permissions';
+import { getDefaultPermissionsByRole, officePermissions, resolvePermissions } from './permissions';
 
-export type Workspace = 'terminal' | 'admin' | 'production';
-export type WorkspaceDestination = 'terminal' | 'admin' | 'kitchen' | 'bar' | 'warehouse';
+/** `office` is the part of the administration panel a cashier opens from the terminal, at /office. */
+export type Workspace = 'terminal' | 'admin' | 'production' | 'office';
+export type WorkspaceDestination = 'terminal' | 'admin' | 'kitchen' | 'bar' | 'warehouse' | 'office';
+export const OFFICE_PATH = '/office';
 
 /**
  * Workspaces this PWA opens for the account. Anyone with the administration panel (owners included) works there
@@ -14,7 +16,9 @@ export function accessForUser(user: AuthUser) {
     terminal: permissions.terminalAccess === true, admin: permissions.adminAccess === true,
     production: user.role === 'KITCHEN' ? 'kitchen' as const : user.role === 'BAR' ? 'bar' as const : null,
   };
-  return access.admin ? { ...access, terminal: false } : access;
+  // The back office is opened from the terminal, so it follows it.
+  const office = user.role !== 'OWNER' && !access.admin && access.terminal && Object.keys(permissions.office ?? {}).length > 0;
+  return access.admin ? { ...access, terminal: false, office: false } : { ...access, office };
 }
 
 export function canOpenWorkspace(user: AuthUser, target: WorkspaceDestination) {
@@ -22,6 +26,7 @@ export function canOpenWorkspace(user: AuthUser, target: WorkspaceDestination) {
   const permissions = resolvePermissions(user.role, user.permissions);
   if (target === 'terminal') return access.terminal;
   if (target === 'admin') return access.admin;
+  if (target === 'office') return access.office;
   if (target === 'warehouse') return permissions.sections.warehouse && access.admin;
   return access.production === target || (access.admin && permissions.sections.orders);
 }
@@ -37,6 +42,7 @@ export function homeForUser(user: AuthUser): string {
 
 export function workspaceForPath(path: string, user?: AuthUser | null): Workspace {
   if (path.startsWith('/waiter')) return 'terminal';
+  if (path.startsWith(OFFICE_PATH)) return 'office';
   if (user && ['/kitchen', '/bar', '/warehouse'].some((prefix) => path.startsWith(prefix)) && accessForUser(user).production) return 'production';
   return 'admin';
 }
@@ -44,6 +50,7 @@ export function workspaceForPath(path: string, user?: AuthUser | null): Workspac
 export function workspacePermissions(user: AuthUser, workspace: Workspace) {
   const base = resolvePermissions(user.role, user.permissions);
   if (workspace === 'admin') return base;
+  if (workspace === 'office') return officePermissions(base);
   if (workspace === 'terminal') {
     const permissions = getDefaultPermissionsByRole('WAITER');
     permissions.actions.financeCashShifts = base.actions.financeCashShifts;
@@ -67,5 +74,6 @@ export function workspacePermissions(user: AuthUser, workspace: Workspace) {
 }
 
 export function workspaceRole(user: AuthUser, workspace: Workspace): Role {
-  return workspace === 'terminal' ? 'WAITER' : workspace === 'admin' ? user.role === 'OWNER' ? 'OWNER' : 'ADMIN' : user.role;
+  return workspace === 'terminal' ? 'WAITER' : workspace === 'office' ? 'ADMIN'
+    : workspace === 'admin' ? user.role === 'OWNER' ? 'OWNER' : 'ADMIN' : user.role;
 }

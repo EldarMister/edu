@@ -45,10 +45,22 @@ export const ACTION_KEYS = [
 ] as const;
 export type ActionKey = (typeof ACTION_KEYS)[number];
 
+/**
+ * Parts of the administration panel a cashier may open from the terminal («бэк-офис кассы»), each at its own level.
+ * They are separate from `sections`: a terminal position keeps operational section defaults that grant nothing there.
+ */
+export const OFFICE_KEYS = ['cashShifts', 'transactions', 'supplies', 'warehouse', 'menu', 'tables', 'staff', 'statistics', 'journal'] as const;
+export type OfficeKey = (typeof OFFICE_KEYS)[number];
+export type OfficeLevel = 'view' | 'full';
+export type OfficeAccess = Partial<Record<OfficeKey, OfficeLevel>>;
+/** Reports have nothing to change: their level is always «view». */
+export const OFFICE_VIEW_ONLY: readonly OfficeKey[] = ['statistics', 'journal'];
+
 export interface EmployeePermissions {
   sections: Record<SectionKey, boolean>;
   actions: Record<ActionKey, boolean>;
   readOnlySections?: SectionKey[];
+  office?: OfficeAccess;
   terminalAccess?: boolean;
   adminAccess?: boolean;
   workShiftRequired?: boolean;
@@ -161,6 +173,50 @@ export function getDefaultPermissionsByRole(role: Role): EmployeePermissions {
   }
 }
 
+function pickOffice(src: unknown): OfficeAccess {
+  const out: OfficeAccess = {};
+  if (!src || typeof src !== 'object') return out;
+  for (const key of OFFICE_KEYS) {
+    const level = (src as Record<string, unknown>)[key];
+    if (level === 'view' || level === 'full') out[key] = OFFICE_VIEW_ONLY.includes(key) ? 'view' : level;
+  }
+  return out;
+}
+
+/**
+ * What the cash desk's back office may do: an administrator who holds only what the position's office rights name.
+ * Nothing is taken from the stored sections and actions, and the finance section is never opened as a whole.
+ */
+export function officePermissions(source: EmployeePermissions): EmployeePermissions {
+  const office = source.office ?? {};
+  const sections = allSections(false);
+  const actions = allActions(false);
+  const readOnlySections: SectionKey[] = [];
+  const open = (section: SectionKey, level: OfficeLevel | undefined, write: ActionKey[] = []) => {
+    if (!level) return;
+    sections[section] = true;
+    if (level === 'full') for (const action of write) actions[action] = true;
+    else if (READ_ONLY_SECTION_KEYS.includes(section)) readOnlySections.push(section);
+  };
+  open('menu', office.menu, ['editMenu']);
+  open('tables', office.tables);
+  open('staff', office.staff, ['manageStaff']);
+  open('statistics', office.statistics);
+  open('journal', office.journal);
+  // Supplies live in the warehouse section: alone they add receiving, the whole warehouse adds the daily operations.
+  const warehouse = office.warehouse === 'full' || office.supplies === 'full' ? 'full' : office.warehouse ?? office.supplies;
+  open('warehouse', warehouse);
+  if (warehouse) actions.warehouseCosts = true;
+  if (office.supplies === 'full' || office.warehouse === 'full') actions.warehouseReceive = true;
+  if (office.warehouse) actions.warehouseReports = true;
+  if (office.warehouse === 'full') {
+    for (const action of ['warehouseTransfer', 'warehouseWriteoff', 'warehouseCount', 'warehouseRecipes', 'warehouseProduce'] as const) actions[action] = true;
+  }
+  actions.financeCashShifts = !!office.cashShifts;
+  return { sections, actions, readOnlySections, office, terminalAccess: true, adminAccess: false,
+    ...(source.workShiftRequired === undefined ? {} : { workShiftRequired: source.workShiftRequired }) };
+}
+
 /** Достать только известные boolean-ключи из произвольного объекта. */
 function pick<T extends string>(keys: readonly T[], src: unknown, fallback: Record<T, boolean>): Record<T, boolean> {
   const out = { ...fallback };
@@ -183,7 +239,8 @@ export function resolvePermissions(role: Role, stored: unknown, def = getDefault
     return { ...getDefaultPermissionsByRole(role), ownerOperations: pick(OWNER_OPERATION_KEYS, allowed, defaultOwnerOperations) };
   }
   if (!stored || typeof stored !== 'object') return def;
-  const s = stored as { sections?: unknown; actions?: unknown; readOnlySections?: unknown; terminalAccess?: unknown; adminAccess?: unknown; workShiftRequired?: unknown };
+  const s = stored as { sections?: unknown; actions?: unknown; readOnlySections?: unknown; terminalAccess?: unknown; adminAccess?: unknown;
+    workShiftRequired?: unknown; office?: unknown };
   const permissions: EmployeePermissions = {
     sections: pick(SECTION_KEYS, s.sections, def.sections),
     actions: pick(ACTION_KEYS, s.actions, def.actions),
@@ -195,6 +252,9 @@ export function resolvePermissions(role: Role, stored: unknown, def = getDefault
   if (fixedWorkspace === 'production' || fixedWorkspace === 'admin') permissions.terminalAccess = false;
   const workShiftRequired = typeof s.workShiftRequired === 'boolean' ? s.workShiftRequired : def.workShiftRequired;
   if (workShiftRequired !== undefined) permissions.workShiftRequired = workShiftRequired;
+  // The back office belongs to the cash desk: without the terminal there is nowhere to open it from.
+  const office = pickOffice(s.office === undefined ? def.office : s.office);
+  if (permissions.terminalAccess && Object.keys(office).length) permissions.office = office;
   const selected = Array.isArray(s.readOnlySections) ? s.readOnlySections : def.readOnlySections;
   if (selected) {
     permissions.readOnlySections = READ_ONLY_SECTION_KEYS.filter((key) => permissions.sections[key] && selected.includes(key));

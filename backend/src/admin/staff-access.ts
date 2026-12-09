@@ -32,7 +32,8 @@ export function canManagePosition(actor: AuthUser, position: PositionAccess): bo
   if (actor.role !== Role.ADMIN || !actorPermissions.sections.staff || !actorPermissions.actions.manageStaff || actorPermissions.readOnlySections?.includes('staff')
     || position.role === Role.OWNER) return false;
   const permissions = resolvePositionPermissions(position);
-  if (permissions.adminAccess) return false;
+  // Parts of the panel opened to a cashier are the owner's decision, like the panel itself.
+  if (permissions.adminAccess || permissions.office) return false;
   const production = position.role === Role.KITCHEN || position.role === Role.BAR;
   // Terminal menu/orders are operational defaults, not grants to the administration panel.
   return (!production || !permissions.sections.warehouse || (actorPermissions.sections.warehouse

@@ -18,7 +18,7 @@ import { currentPayrollMonth, payrollPeriodReport, payrollReport } from './payro
 import { canReverseEntry, type AccountShift } from './entry-reversal';
 import { editSalaryAccrual, salaryAccrualDetails, reverseSalaryPayment } from './salary-corrections';
 import { resolvePositionPermissions, resolveUserPermissions } from '../common/permissions';
-import { assertFinanceTransactionWrite, canEditFinancePermissions, canManageFinance, canViewFinance, financeTenant } from './finance-access';
+import { assertFinanceTransactionWrite, canEditFinancePermissions, canManageFinance, canViewFinance, financeTenant, officeTransactions } from './finance-access';
 
 type Db = Prisma.TransactionClient;
 const dayMs = 86_400_000;
@@ -80,6 +80,10 @@ function title(value: string) {
   if (!normalized) throw new BadRequestException('Введите название');
   return normalized;
 }
+
+/** Who may be given finance categories: the administration panel, or the transactions of the cash desk's back office. */
+const postsTransactions = (permissions: { adminAccess?: boolean; office?: { transactions?: string } }) =>
+  permissions.adminAccess === true || !!permissions.office?.transactions;
 
 function tenant(user: AuthUser) {
   if (!user.cafeId) throw new ForbiddenException();
@@ -203,7 +207,7 @@ export class FinanceService {
   async access(user: AuthUser) {
     const canViewAll = canViewFinance(user);
     const canManage = canManageFinance(user);
-    const limited = !canViewAll && !!user.cafeId && user.role === Role.ADMIN
+    const limited = !canViewAll && !!user.cafeId && user.role === Role.ADMIN && !!officeTransactions(user)
       && !!await this.prisma.financeCategory.findFirst({ where: grantWhere(user), select: { id: true } });
     return { allowed: canViewAll || limited, canViewAll, canManage,
       level: canManage ? 'full' : canViewAll ? 'view' : limited ? 'limited' : 'none' };
@@ -223,6 +227,8 @@ export class FinanceService {
     const canViewAll = canViewFinance(user);
     const canManage = canManageFinance(user);
     const canEditPermissions = canEditFinancePermissions(user);
+    // Without the whole section an employee posts their own transactions, unless the cash desk's back office only shows them.
+    const canPost = canManage || !canViewAll && officeTransactions(user) === 'full';
     if (!(await this.access(user)).allowed) throw new ForbiddenException();
     const bounds = period(query);
     const month = query.month ?? monthOf(new Date());
@@ -273,7 +279,7 @@ export class FinanceService {
           ...entry, amount: Number(entry.amount), actorName: entry.actorId ? authorNames.get(entry.actorId) : undefined,
           counterpartyName, counterpartyArchived: !!counterpartyName,
           reversedAt: reversed, reversalOf: reversalTarget(entry.sourceKey),
-          editable: (canManage || !canViewAll) && !reversed && !!isMetadataEntry(entry),
+          editable: canPost && !reversed && !!isMetadataEntry(entry),
           detailsEditable: canManage && !reversed && !counterpartyName && canEditDetails(entry, shifts),
           reversible: canManage && !reversed && !counterpartyName && !!isManualEntry(entry)
             && canReverseEntry(entry, shifts.get(entry.accountId))
@@ -281,7 +287,7 @@ export class FinanceService {
         };
       });
       if (!canViewAll) return {
-        canManage, canViewAll, canEditPermissions, accounts: accounts.map(({ id, name, type, isDefault, createdAt }) => ({ id, name, type, isDefault, createdAt, openingBalance: null, balance: null })),
+        canManage, canViewAll, canPost, canEditPermissions, accounts: accounts.map(({ id, name, type, isDefault, createdAt }) => ({ id, name, type, isDefault, createdAt, openingBalance: null, balance: null })),
         entries: entryRows, categories: categories.map(({ id, name, kind, parentId, showOnPos }) => ({
           id, name, kind, parentId, showOnPos, userIds: [], positionIds: [],
         })),
@@ -323,9 +329,9 @@ export class FinanceService {
       const positions = await db.staffPosition.findMany({ where: { cafeId },
         select: { id: true, name: true, role: true, permissions: true, isStarter: true }, orderBy: { name: 'asc' } });
       return {
-        canManage, canViewAll, canEditPermissions, entries: entryRows.map((entry) => ({ ...entry, balanceAfter: entryBalances.get(entry.id) })), categories,
-        employees: employees.map((employee) => ({ id: employee.id, name: employee.name, role: employee.role, adminAccess: resolveUserPermissions(employee).adminAccess })),
-        positions: positions.filter((position) => resolvePositionPermissions(position).adminAccess).map(({ id, name }) => ({ id, name })),
+        canManage, canViewAll, canPost, canEditPermissions, entries: entryRows.map((entry) => ({ ...entry, balanceAfter: entryBalances.get(entry.id) })), categories,
+        employees: employees.map((employee) => ({ id: employee.id, name: employee.name, role: employee.role, adminAccess: postsTransactions(resolveUserPermissions(employee)) })),
+        positions: positions.filter((position) => postsTransactions(resolvePositionPermissions(position))).map(({ id, name }) => ({ id, name })),
         accounts: accounts.map((account) => ({
           ...account, openingBalance: Number(account.openingBalance),
           hasCashShifts: shifts.has(account.id),
@@ -601,14 +607,14 @@ export class FinanceService {
       if (addedUsers.length) {
         const candidates = await db.user.findMany({ where: { cafeId, id: { in: addedUsers }, isActive: true, role: { not: Role.OWNER } },
           select: { id: true, role: true, permissions: true, position: { select: { role: true, permissions: true, isStarter: true } } } });
-        if (candidates.filter((candidate) => resolveUserPermissions(candidate).adminAccess).length !== addedUsers.length) {
-          throw new BadRequestException('Выберите сотрудников с доступом к админ-панели этого заведения');
+        if (candidates.filter((candidate) => postsTransactions(resolveUserPermissions(candidate))).length !== addedUsers.length) {
+          throw new BadRequestException('Выберите сотрудников с доступом к админ-панели или к транзакциям в кассе');
         }
       }
       if (addedPositions.length) {
         const candidates = await db.staffPosition.findMany({ where: { cafeId, id: { in: addedPositions } }, select: { role: true, permissions: true, isStarter: true } });
-        if (candidates.filter((candidate) => resolvePositionPermissions(candidate).adminAccess).length !== addedPositions.length) {
-          throw new BadRequestException('Выберите должности с доступом к админ-панели этого заведения');
+        if (candidates.filter((candidate) => postsTransactions(resolvePositionPermissions(candidate))).length !== addedPositions.length) {
+          throw new BadRequestException('Выберите должности с доступом к админ-панели или к транзакциям в кассе');
         }
       }
       const data = { name, kind, parentId, userIds, positionIds, showOnPos: input.showOnPos ?? previous?.showOnPos ?? false,

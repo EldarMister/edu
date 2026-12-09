@@ -41,7 +41,13 @@ export type ActionKey =
 
 export type OwnerOperations = Record<'refunds' | 'cancelOrders' | 'cancelItems' | 'printRequests', boolean>;
 
+/** Parts of the administration panel a cashier may open from the terminal, each at its own level (mirror of the backend). */
+export type OfficeKey = 'cashShifts' | 'transactions' | 'supplies' | 'warehouse' | 'menu' | 'tables' | 'staff' | 'statistics' | 'journal';
+export type OfficeLevel = 'view' | 'full';
+export type OfficeAccess = Partial<Record<OfficeKey, OfficeLevel>>;
+
 export interface EmployeePermissions {
+  office?: OfficeAccess;
   terminalAccess?: boolean;
   adminAccess?: boolean;
   workShiftRequired?: boolean;
@@ -52,7 +58,7 @@ export interface EmployeePermissions {
 }
 
 export interface AuthUser {
-  access?: { terminal: boolean; admin: boolean; production: 'kitchen' | 'bar' | null };
+  access?: { terminal: boolean; admin: boolean; production: 'kitchen' | 'bar' | null; office?: boolean };
   prepStation?: string | null;
   positionId?: string | null;
   positionName?: string | null;

@@ -1,4 +1,4 @@
-import type { ActionKey, EmployeePermissions, Role, SectionKey } from '@/types';
+import type { ActionKey, EmployeePermissions, OfficeAccess, OfficeKey, OfficeLevel, Role, SectionKey } from '@/types';
 
 export const SECTION_KEYS: SectionKey[] = [
   'statistics',
@@ -128,6 +128,55 @@ export function getDefaultPermissionsByRole(role: Role): EmployeePermissions {
   }
 }
 
+/** Parts of the administration panel a cashier may open from the terminal («бэк-офис кассы»). */
+export const OFFICE_KEYS: OfficeKey[] = ['cashShifts', 'transactions', 'supplies', 'warehouse', 'menu', 'tables', 'staff', 'statistics', 'journal'];
+/** Reports have nothing to change: their level is always «view». */
+export const OFFICE_VIEW_ONLY: OfficeKey[] = ['statistics', 'journal'];
+export const OFFICE_LABELS: Record<OfficeKey, string> = {
+  cashShifts: 'Кассовые смены', transactions: 'Транзакции', supplies: 'Поставки', warehouse: 'Склад целиком', menu: 'Меню',
+  tables: 'Столы и залы', staff: 'Сотрудники', statistics: 'Статистика', journal: 'Журнал действий',
+};
+
+function pickOffice(src: unknown): OfficeAccess {
+  const out: OfficeAccess = {};
+  if (!src || typeof src !== 'object') return out;
+  for (const key of OFFICE_KEYS) {
+    const level = (src as Record<string, unknown>)[key];
+    if (level === 'view' || level === 'full') out[key] = OFFICE_VIEW_ONLY.includes(key) ? 'view' : level;
+  }
+  return out;
+}
+
+/** What the cash desk's back office may do: only what the position's office rights name (mirror of the backend). */
+export function officePermissions(source: EmployeePermissions): EmployeePermissions {
+  const office = source.office ?? {};
+  const sections = allSections(false);
+  const actions = allActions(false);
+  const readOnlySections: SectionKey[] = [];
+  const open = (section: SectionKey, level: OfficeLevel | undefined, write: ActionKey[] = []) => {
+    if (!level) return;
+    sections[section] = true;
+    if (level === 'full') for (const action of write) actions[action] = true;
+    else if (READ_ONLY_SECTION_KEYS.includes(section)) readOnlySections.push(section);
+  };
+  open('menu', office.menu, ['editMenu']);
+  open('tables', office.tables);
+  open('staff', office.staff, ['manageStaff']);
+  open('statistics', office.statistics);
+  open('journal', office.journal);
+  const warehouse = office.warehouse === 'full' || office.supplies === 'full' ? 'full' : office.warehouse ?? office.supplies;
+  open('warehouse', warehouse);
+  if (warehouse) actions.warehouseCosts = true;
+  if (office.supplies === 'full' || office.warehouse === 'full') actions.warehouseReceive = true;
+  if (office.warehouse) actions.warehouseReports = true;
+  if (office.warehouse === 'full') {
+    for (const action of ['warehouseTransfer', 'warehouseWriteoff', 'warehouseCount', 'warehouseRecipes', 'warehouseProduce'] as const) actions[action] = true;
+  }
+  actions.financeCashShifts = !!office.cashShifts;
+  return { sections, actions, readOnlySections, office, terminalAccess: true, adminAccess: false,
+    ...(source.workShiftRequired === undefined ? {} : { workShiftRequired: source.workShiftRequired }) };
+}
+
 function pick<T extends string>(keys: T[], src: unknown, fallback: Record<T, boolean>): Record<T, boolean> {
   const out = { ...fallback };
   if (src && typeof src === 'object') {
@@ -144,7 +193,8 @@ export function resolvePermissions(role: Role, stored: unknown): EmployeePermiss
   const def = getDefaultPermissionsByRole(role);
   if (role === 'OWNER') return def;
   if (!stored || typeof stored !== 'object') return def;
-  const s = stored as { sections?: unknown; actions?: unknown; readOnlySections?: unknown; terminalAccess?: unknown; adminAccess?: unknown; workShiftRequired?: unknown };
+  const s = stored as { sections?: unknown; actions?: unknown; readOnlySections?: unknown; terminalAccess?: unknown; adminAccess?: unknown;
+    workShiftRequired?: unknown; office?: unknown };
   const permissions: EmployeePermissions = {
     terminalAccess: typeof s.terminalAccess === 'boolean' ? s.terminalAccess : def.terminalAccess,
     adminAccess: typeof s.adminAccess === 'boolean' ? s.adminAccess : def.adminAccess,
@@ -152,6 +202,8 @@ export function resolvePermissions(role: Role, stored: unknown): EmployeePermiss
     actions: pick(ACTION_KEYS, s.actions, def.actions),
   };
   if (typeof s.workShiftRequired === 'boolean') permissions.workShiftRequired = s.workShiftRequired;
+  const office = pickOffice(s.office);
+  if (permissions.terminalAccess && Object.keys(office).length) permissions.office = office;
   if (Array.isArray(s.readOnlySections)) {
     const selected = s.readOnlySections;
     permissions.readOnlySections = READ_ONLY_SECTION_KEYS.filter((key) => permissions.sections[key] && selected.includes(key));

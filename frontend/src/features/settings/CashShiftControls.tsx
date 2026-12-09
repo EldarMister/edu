@@ -19,10 +19,11 @@ type CurrentShift = Pick<CashShift, 'id' | 'expectedAmount' | 'collectionAccount
 type CashShiftState = { enabled: boolean; requireClosedOrders: boolean; current: CurrentShift | null };
 const key = cashShiftKey;
 export function useCashShiftAccess() {
-  const { canSection, canEditSection, canAction } = usePermissions();
+  const { canSection, canEditSection, canAction, officeLevel } = usePermissions();
   const finance = canSection('finance');
+  // In the cash desk's back office the shifts are read-only below the full level.
   return { canView: finance || canAction('financeCashShifts'),
-    canManage: finance ? canEditSection('finance') : canAction('financeCashShifts') };
+    canManage: finance ? canEditSection('finance') : canAction('financeCashShifts') && officeLevel('cashShifts') === 'full' };
 }
 export function useCashShiftState(enabled = true) {
   return useQuery({
@@ -78,8 +79,10 @@ export function CashShiftSettings({ collectionAccountId, onCollectionAccountChan
 
 export type CashShiftEditor = 'open' | 'close' | 'operation';
 
-export function CashShiftBanner({ promptOnEntry = false, editor, setEditor }: {
+export function CashShiftBanner({ promptOnEntry = false, bar = true, editor, setEditor }: {
   promptOnEntry?: boolean;
+  /** The cash desk has no bar: it opens the same dialogs from its own tiles. */
+  bar?: boolean;
   editor: CashShiftEditor | null;
   setEditor: (editor: CashShiftEditor | null) => void;
 }) {
@@ -94,7 +97,7 @@ export function CashShiftBanner({ promptOnEntry = false, editor, setEditor }: {
     setEditor(null);
   }
   return <>
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2 text-sm">
+    {bar && <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2 text-sm">
       <span>{current ? <>В кассе по расчёту <strong>{money(current.expectedAmount)}</strong></> : 'Кассовая смена не открыта'}</span>
       {canManage && <div className="flex flex-wrap gap-2">
         {current && <button type="button" className="btn-secondary btn-md" onClick={() => setEditor('operation')}>Операция с наличными</button>}
@@ -102,7 +105,7 @@ export function CashShiftBanner({ promptOnEntry = false, editor, setEditor }: {
           {current ? 'Закрыть кассовую смену' : 'Открыть кассовую смену'}
         </button>
       </div>}
-    </div>
+    </div>}
     {canManage && editor === 'operation' && current && <CashOperationDialog shiftId={current.id} cashier
       collectionAccountName={current.collectionAccountName} onClose={() => setEditor(null)} />}
     {showOpening && <CashShiftForm current={null} onClose={closeEditor} />}
