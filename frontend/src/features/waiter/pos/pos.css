@@ -43,6 +43,15 @@
     --pos-bar: 52px;
   }
 
+  /* The radio keeps its own blue: its button and channels look the same in every workspace. */
+  :root[data-pos] [data-radio] {
+    --edu-primary: 38 100 216;
+    --edu-primary-hover: 36 91 193;
+    --edu-focus: 138 182 255;
+    --edu-link: 138 182 255;
+    --edu-link-hover: 174 206 255;
+  }
+
   :root[data-pos] .modal-backdrop {
     background: rgb(0 0 0 / 0.72);
   }
