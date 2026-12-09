@@ -459,6 +459,8 @@ function MonitoringPage() {
   </ScrollView>;
 }
 
+// iOS decimal-pad ставит «,» для ru/ky, а Android numberDecimal не даёт вторую точку — версия «2.1.0» не набирается.
+const VERSION_KEYBOARD = Platform.OS === 'ios' ? 'numbers-and-punctuation' as const : 'default' as const;
 const RELEASE_VERSION = /^[1-9]\d?\.\d\.\d$/;
 
 /** Версии идут счётчиком из трёх цифр: 2.0.9 → 2.1.0, 2.9.9 → 3.0.0. */
@@ -522,14 +524,14 @@ function ReleaseCard({ release }: { release: AppRelease }) {
     <View style={[styles.releaseFields, twoColumns && styles.releaseFieldsWide]}>
       <ReleaseField label="Последняя версия" hint="Три цифры, как version в app.json: 2.0.9 → 2.1.0, 2.9.9 → 3.0.0" style={half}>
         <View style={styles.releaseVersionRow}>
-          <PlatformInput containerStyle={styles.flex} value={form.latestVersion} keyboardType="decimal-pad" placeholder={next ?? '2.0.1'}
+          <PlatformInput containerStyle={styles.flex} value={form.latestVersion} keyboardType={VERSION_KEYBOARD} placeholder={next ?? '2.0.1'}
             autoCapitalize="none" autoCorrect={false} onChangeText={(value) => set('latestVersion', value)} />
           {next && form.latestVersion !== next ? <Button size="md" variant="secondary" title={`${t('Следующая')}: ${next}`}
             onPress={() => set('latestVersion', next)} /> : null}
         </View>
       </ReleaseField>
       <ReleaseField label="Минимальная версия" hint="Старее неё приложение не работает" style={half}>
-        <PlatformInput value={form.minVersion} keyboardType="decimal-pad" placeholder={t('Не требуется')}
+        <PlatformInput value={form.minVersion} keyboardType={VERSION_KEYBOARD} placeholder={t('Не требуется')}
           autoCapitalize="none" autoCorrect={false} onChangeText={(value) => set('minVersion', value)} />
       </ReleaseField>
       <ReleaseField label="Ссылка на стор" hint="Пусто — стандартная ссылка">

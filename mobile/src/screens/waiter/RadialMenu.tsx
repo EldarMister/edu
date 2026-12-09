@@ -86,7 +86,8 @@ export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 500
     opening.value = open;
     if (!mounted) return;
     const target = open ? 1 : 0;
-    setReady(false);
+    // Быстрое повторное открытие с почти раскрытого меню не пересекает порог снова — кнопки готовы сразу.
+    setReady(open && progress.value >= READY_AT);
     if (reduceMotion || durationMs <= 0 || progress.value === target) {
       progress.value = target;
       setReady(open);

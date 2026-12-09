@@ -317,7 +317,7 @@ export function OrdersScreen() {
                 contentContainerStyle={[styles.list, wideOrders && styles.listWide]}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
-                  <RefreshControl refreshing={orders.isFetching} onRefresh={() => { void orders.refetch(); }} />
+                  <RefreshControl refreshing={orders.isFetching} onRefresh={() => { void orders.refetch(); if (waiter) void lastClosedQ.refetch(); }} />
                 }
                 removeClippedSubviews
                 initialNumToRender={8}

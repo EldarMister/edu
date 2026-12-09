@@ -6,7 +6,7 @@ import React, { useState } from 'react';
 import { Linking, StyleSheet, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { Text, TextInput } from '@/components/typography';
 
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import Svg, { Path } from 'react-native-svg';
 import { FastPressable } from '@/components/FastPressable';
 import { Button, EmptyState, Loading } from '@/components/ui';
@@ -32,6 +32,7 @@ import {
   useResolvePartialRejection,
   useCreateReceiptPrintRequest,
   useDishes,
+  useLastClosedOrder,
   useRequestItemStatus,
   useUpdateItemsService,
   fetchReceipt,
@@ -95,7 +96,10 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const printReceipt = useReceiptPrinter();
   const activeOrder = orders.data?.find((o) => o.id === orderId) ?? null;
   const details = useOrderDetails(orderId, orders.isFetched && !activeOrder);
-  const order = activeOrder ?? details.data ?? null;
+  // PWA WaiterApp: из оплаченных официант работает только с последним закрытым заказом; он обновляется сразу после упаковки.
+  const waiterRole = useAuth((state) => state.user?.role === 'WAITER');
+  const lastClosed = useLastClosedOrder(waiterRole).data ?? null;
+  const order = activeOrder ?? (lastClosed?.id === orderId ? lastClosed : null) ?? details.data ?? null;
 
   const pickedUp = usePickedUp();
   const served = useServed();
@@ -171,6 +175,10 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   React.useEffect(() => {
     if (administratorTarget) { setCancelIds([]); setMenuItemId(null); }
   }, [administratorTarget]);
+
+  // PWA закрывает панель заказа при смене вкладки; здесь экран остаётся в стеке — закрываем меню блюда,
+  // иначе скрытое меню перехватит системную «назад» на другой вкладке.
+  useFocusEffect(React.useCallback(() => () => setMenuItemId(null), []));
 
   // Выбранное блюдо не должно прятаться под кнопками меню (PWA scrollIntoView block: 'nearest').
   React.useEffect(() => {
@@ -269,7 +277,8 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
   const activeItems = order.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled');
   const allActiveItemsServed = activeItems.length > 0 && activeItems.every((item) => item.status === 'served');
   const billCorrection = !['paid', 'cancelled', 'rejected'].includes(order.status);
-  const closed = order.status === 'paid';
+  // Другие оплаченные заказы (из пуша, вчерашние) только для просмотра: сервер разрешает менять лишь последний закрытый.
+  const closed = order.status === 'paid' && lastClosed?.id === order.id;
   const offsite = isOffsite(order.source);
   const canCancelItem = (item: OrderItem) => canOwnerOperation('cancelItems')
     && (owner || waiterItemPermission(order, item, 'cancel', policies).allowed);
@@ -718,7 +727,7 @@ export function OrderDetailScreen({ inlineOrder }: { inlineOrder?: InlineOrder }
         {Number(order.deliveryFee) > 0 && <View style={styles.totalRow}>
           <Text style={styles.feeLabel} translate>Доставка</Text><Text style={styles.feeLabel}>{money(order.deliveryFee ?? 0)}</Text>
         </View>}
-        {order.packagingCharges?.map((line) => <View key={line.name} style={styles.totalRow}>
+        {order.packagingCharges?.map((line, index) => <View key={`${line.ingredientId ?? line.name}-${index}`} style={styles.totalRow}>
           <Text style={[styles.feeLabel, styles.feeName]} numberOfLines={1}>{t('Упаковка')}: {line.name} × {Number(line.quantity)}</Text>
           <Text style={styles.feeLabel}>{money(line.amount)}</Text>
         </View>)}

@@ -380,6 +380,7 @@ export function useLastClosedOrder(enabled = true) {
 function storeUpdatedOrder(qc: ReturnType<typeof useQueryClient>, updated: Order) {
   qc.setQueryData<Order[]>(['orders', 'active'], (orders) => orders?.map((order) => order.id === updated.id ? updated : order));
   qc.setQueryData<Order | null>(['orders', 'last-closed'], (order) => order?.id === updated.id ? updated : order);
+  qc.setQueryData<Order>(['orders', 'detail', updated.id], (order) => order ? updated : order);
 }
 
 /** «С собой / В заведении» и «Упаковать» для одного или нескольких блюд. Не требует права на отмену блюд. */

@@ -85,6 +85,7 @@ function screenHarness(options = {}) {
   store.getState = () => ({ ...cart });
   const cancellations = [];
   api.useCancelOrder = () => ({ isPending: false, mutate: (payload, callbacks) => cancellations.push({ payload, callbacks }) });
+  api.useLastClosedOrder = () => ({ data: options.lastClosed ?? null });
   const native = {
     ActivityIndicator: 'ActivityIndicator', InteractionManager: {}, Linking: { openURL() {} }, ScrollView: 'ScrollView',
     StyleSheet: { create: styles => styles }, View: 'View', useWindowDimensions: () => ({ width: 390, height: 844 }),

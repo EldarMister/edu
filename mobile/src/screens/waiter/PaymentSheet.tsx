@@ -613,6 +613,15 @@ function ReceiptContent({
             </View>
           ))}
         </View>
+        {/* PWA PaymentModal: при скидке — сумма до скидки и сама скидка над обслуживанием. */}
+        {Number(receipt.discountAmount) > 0 ? <View style={styles.receiptDiscount}>
+          <View style={styles.receiptPlainRow}>
+            <Text style={styles.receiptLineText}>{label('Сумма')}</Text><Text style={styles.receiptLineText}>{money(receipt.totalAmount)}</Text>
+          </View>
+          <View style={styles.receiptPlainRow}>
+            <Text style={styles.receiptLineText}>{label('Скидка')}</Text><Text style={styles.receiptLineText}>−{money(receipt.discountAmount)}</Text>
+          </View>
+        </View> : null}
         {Number(receipt.serviceChargeAmount) > 0 ? (
           <View style={styles.receiptLine}>
             <Text style={styles.receiptLineText}>{label('Обслуживание')}</Text>
@@ -622,7 +631,7 @@ function ReceiptContent({
         {Number(receipt.deliveryFee) > 0 && <View style={styles.receiptPlainRow}>
           <Text style={styles.receiptPlainText}>{label('Доставка')}</Text><Text style={styles.receiptPlainText}>{money(receipt.deliveryFee ?? 0)}</Text>
         </View>}
-        {receipt.packagingCharges?.map((line) => <View key={line.name} style={styles.receiptPlainRow}>
+        {receipt.packagingCharges?.map((line, index) => <View key={`${line.ingredientId ?? line.name}-${index}`} style={styles.receiptPlainRow}>
           <Text style={styles.receiptPlainText}>{label('Упаковка')}: {line.name} × {Number(line.quantity)}</Text><Text style={styles.receiptPlainText}>{money(line.amount)}</Text>
         </View>)}
         {Number(receipt.roundingAmount) > 0 ? (
@@ -1262,6 +1271,7 @@ const styles = StyleSheet.create({
   receiptItemName: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 },
   receiptQty: { color: colors.textLight },
   receiptItemPrice: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textPrimary },
+  receiptDiscount: { marginTop: spacing.sm, gap: 4, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm },
   receiptLine: {
     flexDirection: 'row',
     justifyContent: 'space-between',

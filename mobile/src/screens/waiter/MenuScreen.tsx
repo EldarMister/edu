@@ -202,7 +202,7 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
     const stock = variant ? variant.stock : dish.variants?.length ? undefined : dish.stock;
     if (!line.set && dish.trackInventory && typeof stock === 'number' && quantity >= stock) {
       push({ message: `Недостаточно на складе. Остаток: ${stock}`, type: 'error', at: new Date().toISOString() });
-      return;
+      return false;
     }
     const replacement = useReplacement.getState().target;
     if ((dish.hasModifiers || dish.allowIngredientExclusions) && !modifiers) {
@@ -587,7 +587,8 @@ export function MenuScreen({ tablet }: { tablet?: TabletMenu } = {}) {
           if (current.tableId === pendingModifiers.tableId && current.activeOrderId === pendingModifiers.activeOrderId &&
             current.editingOrderId === pendingModifiers.editingOrderId && useReplacement.getState().target === pendingModifiers.replacement) {
             // PWA WaiterApp: the size chosen in the picker goes to the cart with the additions.
-            addSelectedLine({ ...pendingModifiers.line, variant: variant ?? pendingModifiers.line.variant }, modifiers);
+            // No stock left for that size: keep the picker open so the chosen additions are not lost.
+            if (addSelectedLine({ ...pendingModifiers.line, variant: variant ?? pendingModifiers.line.variant }, modifiers) === false) return;
           }
           setPendingModifiers(null);
         }} />

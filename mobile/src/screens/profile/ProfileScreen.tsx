@@ -20,6 +20,7 @@ import { colors, fontSize, radius, spacing } from '@/theme';
 import { ORDER_STATUS } from '@/theme/status';
 import { beep } from '@/lib/sound';
 import { apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import { TerminalOrderRefunds } from '@/features/refunds/OrderRefunds';
 import { bishkekDay, refundStatusLabel } from '@/features/refunds/refundRules';
 import { CabinetOrderRow } from '@/features/refunds/WaiterOrderArchive';
@@ -515,6 +516,7 @@ function OrderDetailsSheet({
   /** One of the waiter's latest paid orders: the receipt may be printed again. */
   reprint?: { busy: boolean; onPress: () => void };
 }) {
+  const t = useT();
   const showMixedBreakdown = order?.paymentMethod === 'mixed' && !isSplitPayment(order) && !!order.payments?.length;
   const refunded = Number(order?.refundedAmount ?? 0);
   return (
@@ -605,6 +607,13 @@ function OrderDetailsSheet({
             <DetailTotal label="Итого" value={money(order.totalAmount)} />
             {Number(order.discountAmount) > 0 ? <DetailTotal label="Скидка" value={money(order.discountAmount)} /> : null}
             {Number(order.serviceChargeAmount) > 0 ? <DetailTotal label="Обслуживание" value={money(order.serviceChargeAmount)} /> : null}
+            {/* PWA WaiterCabinet показывает заказ окном админки: доставка, упаковка, округление и налоги до «Оплачено». */}
+            {Number(order.deliveryFee) > 0 ? <DetailTotal label="Доставка" value={money(order.deliveryFee ?? 0)} /> : null}
+            {order.packagingCharges?.map((line, index) => <DetailTotal key={`${line.ingredientId ?? line.name}-${index}`}
+              label={`${t('Упаковка')}: ${line.name} × ${Number(line.quantity)}`} value={money(line.amount)} />)}
+            {Number(order.roundingAmount) > 0 ? <DetailTotal label="Округление" value={`−${money(order.roundingAmount ?? 0)}`} /> : null}
+            {order.taxes?.map((tax) => <DetailTotal key={tax.id}
+              label={`${t('В т. ч.')} ${tax.name} (${Number(tax.rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%)`} value={money(tax.amount)} />)}
             <DetailTotal label={order.status === 'paid' ? 'Оплачено' : 'К оплате'} value={money(order.finalAmount)} strong />
             {refunded > 0 ? (
               <>
