@@ -453,3 +453,77 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
 .pos-menu-grid > .pos-tile { flex-direction: column; min-height: 92px; border-radius: 0; text-decoration: none; }
 
 .pos-panel--gate { position: relative; padding: 0; overflow: hidden; }
+
+/* Additions and composition of a dish: the same flat tiles as the menu, blue when chosen. */
+@media screen {
+  :root[data-pos] .modifier-grid {
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 2px;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  :root[data-pos] .modifier-tile {
+    min-height: 76px;
+    border: 0;
+    border-radius: 0;
+    background: var(--pos-tile);
+    text-align: center;
+  }
+  :root[data-pos] .modifier-tile > span { align-items: center; font-size: 15px; }
+  :root[data-pos] .modifier-tile > span > span { color: #fff; }
+  :root[data-pos] .modifier-tile > span > span + span { color: rgb(255 255 255 / .72); }
+  :root[data-pos] .modifier-tile--on { background: var(--pos-accent); }
+  :root[data-pos] .modifier-tile > span > .modifier-count { background: #000; color: #fff; }
+  :root[data-pos] .modifier-minus { border-radius: 6px; background: var(--pos-red); color: #fff; }
+  :root[data-pos] .modifier-excludes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 2px;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  :root[data-pos] .modifier-excludes > .modifier-exclude {
+    position: relative;
+    justify-content: center;
+    min-height: 60px;
+    margin: 0;
+    padding: 0 12px;
+    background: var(--pos-tile);
+    color: #fff;
+    font-weight: 500;
+    text-align: center;
+    cursor: pointer;
+  }
+  :root[data-pos] .modifier-exclude > input { position: absolute; opacity: 0; pointer-events: none; }
+  :root[data-pos] .modifier-exclude:has(:checked) { background: var(--pos-red); }
+  :root[data-pos] .modifier-exclude:has(:focus-visible) { outline: 2px solid #fff; outline-offset: -2px; }
+  :root[data-pos] .modifier-cancel,
+  :root[data-pos] .modifier-confirm {
+    min-width: 150px;
+    min-height: var(--pos-bar);
+    border: 0;
+    border-radius: 6px;
+    color: #fff;
+    font-weight: 500;
+  }
+  :root[data-pos] .modifier-cancel { background: var(--pos-red); }
+  :root[data-pos] .modifier-confirm { background: var(--pos-green); }
+  :root[data-pos] .modifier-confirm:disabled { background: #14502f; color: #8fbfa3; opacity: 1; }
+}
+
+/* Actions with a sent order: large tiles that fill the side, with a few facts above them. */
+.pos-grid > .pos-act { padding: 0 16px; font-size: 18px; line-height: 1.2; }
+.pos-facts {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 30%;
+  padding: 8px 14px;
+  overflow-y: auto;
+  background: var(--pos-dark);
+  color: #d6d6d6;
+  font-size: 14px;
+  user-select: text;
+}
+.pos-facts > p { margin: 0; overflow-wrap: anywhere; }

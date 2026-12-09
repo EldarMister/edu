@@ -7,6 +7,7 @@ import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
 import { cartLineAmounts, cartLineKey, cartLineName, cartSetChanged, cartTotals, useCart } from '../cart';
 import { ModifierPicker } from '../ModifierPicker';
+import type { OrderPanelPos } from '../OrderPanel';
 import { SetConfigSheet, SetPickerSheet, defaultSetComponents } from '../SetSheets';
 import { WeightPickerSheet } from '../WeightPickerSheet';
 import { PosKeyboard, PosNumberPad } from './PosKeyboard';
@@ -39,8 +40,8 @@ export function PosOrder({
   onType?: () => void;
   /** The sent order of this table or check, if there is one. */
   order?: Order;
-  /** The order card with everything that can be done with a sent order. */
-  details?: ReactNode;
+  /** Everything that can be done with a sent order, as tiles; the dishes it acts on are picked in the list here. */
+  details?: (pos: OrderPanelPos) => ReactNode;
   editing: boolean;
   /** A rejected dish is being replaced: the next dish picked takes its place. */
   replacing: boolean;
@@ -68,6 +69,7 @@ export function PosOrder({
   const { lines, comment, commentOpen, setQuantity, remove, setLineTakeaway, setLineModifiers, setLineComment, setComment, setCommentOpen } = useCart();
   // The menu is the working side; the details take its place only where nothing can be added.
   const [chosenSide, setSide] = useState<Side>('menu');
+  const [orderItemIds, setOrderItemIds] = useState<string[]>([]);
   const [entry, setEntry] = useState<Entry>(null);
   const [category, setCategory] = useState('all');
   const [lineKey, setLineKey] = useState<string | null>(null);
@@ -281,18 +283,20 @@ export function PosOrder({
       <div className="pos-body">
         <div className="pos-col pos-col--order">
           <div className="pos-joined pos-row">
-            <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Предыдущий чек')} disabled={checks.length < 2}
-              onClick={() => stepCheck(-1)}><Chevron direction="left" /></button>
+            {/* The arrows step through the bills of a split order: with one bill there is nothing to step through. */}
+            {checks.length > 1 && <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Предыдущий чек')}
+              onClick={() => stepCheck(-1)}><Chevron direction="left" /></button>}
             <span className="pos-tile pos-tile--grow" aria-live="polite">
               {checks.length > 1 && checkIndex >= 0 ? `${t('Чек')} ${checkIndex + 1} ${t('из')} ${checks.length}` : t(order ? 'Весь заказ' : 'Новый заказ')}
             </span>
-            <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Следующий чек')} disabled={checks.length < 2}
-              onClick={() => stepCheck(1)}><Chevron direction="right" /></button>
+            {checks.length > 1 && <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Следующий чек')}
+              onClick={() => stepCheck(1)}><Chevron direction="right" /></button>}
           </div>
 
           <div ref={list} className="pos-list">
             {showOrder && <>
-              <button type="button" className="pos-line pos-line--group" disabled={!hasDetails} onClick={() => setSide('details')}>
+              <button type="button" className="pos-line pos-line--group" disabled={!hasDetails}
+                onClick={() => { setOrderItemIds([]); setSide('details'); }}>
                 <span className="pos-line-name">{t('Заказ')} {displayOrderNumber(order!.orderNumber)}</span>
                 <span>{order!.items.reduce((sum, item) => sum + (inactive(item) ? 0 : item.quantity), 0)}</span>
                 <span>{money(order!.finalAmount)}</span>
@@ -300,7 +304,11 @@ export function PosOrder({
               {order!.items.map((item) => (
                 <div key={item.id}>
                   <button type="button" className={`pos-line${inactive(item) ? ' pos-line--struck' : ''}`} disabled={!hasDetails}
-                    onClick={() => setSide('details')}>
+                    aria-pressed={side === 'details' && orderItemIds.includes(item.id)}
+                    onClick={() => {
+                      setOrderItemIds((ids) => side !== 'details' ? [item.id] : ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id]);
+                      setSide('details');
+                    }}>
                     <span className="pos-line-name">
                       {ITEM_DOT[item.status] && <span className="pos-dot" style={{ background: ITEM_DOT[item.status] }} />}
                       {orderItemDisplayName(item)}
@@ -357,7 +365,7 @@ export function PosOrder({
             </div>
             {showOrder
               ? <button type="button" className="pos-tile pos-tile--grow" disabled={!hasDetails || !menuEnabled}
-                onClick={() => setSide(side === 'details' ? 'menu' : 'details')}>{t(side === 'details' ? 'Меню' : 'Детали заказа')}</button>
+                onClick={() => { setOrderItemIds([]); setSide(side === 'details' ? 'menu' : 'details'); }}>{t(side === 'details' ? 'Меню' : 'Действия')}</button>
               : <button type="button" className="pos-tile pos-tile--grow" disabled={!menuEnabled} onClick={() => openEntry('comment')}>
                 {commentOpen && comment ? <IconPencil /> : null}{t('Комментарий')}
               </button>}
@@ -373,7 +381,7 @@ export function PosOrder({
         </div>
 
         <div className="pos-col pos-col--wide">
-          {side === 'details' ? <div className="pos-panel">{details}</div> : (
+          {side === 'details' ? details!({ itemIds: orderItemIds, onSelectItems: setOrderItemIds, actions }) : (
             <div className="pos-body">
               <div className="pos-col pos-col--side">
                 <div className="pos-head"><span>{side === 'line' ? cartLineName(line!) : t('Меню')}</span></div>
@@ -410,7 +418,7 @@ export function PosOrder({
               <button type="button" className="pos-tile pos-tile--grow pos-tile--red" onClick={closeLine}>{t('Отмена')}</button>
               <button type="button" className="pos-tile pos-tile--grow pos-tile--green" onClick={applyPortions}>{t('Готово')}</button>
             </div>
-          ) : (shownActions.length > 0 || menuEnabled) && (
+          ) : side !== 'details' && (shownActions.length > 0 || menuEnabled) && (
             <div className="pos-row">
               {shownActions.map(actionTile)}
               {moreActions.length > 0 && <button type="button" className="pos-tile pos-tile--action" aria-haspopup="dialog"

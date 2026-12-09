@@ -3,7 +3,7 @@ import { ModifierPicker } from './ModifierPicker';
 import type { CartModifiers } from './cart';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Order, CartLine, Dish, DishVariant, ReceiptPrintType, WaiterShift } from '@/types';
 import { useAuth } from '@/store/auth';
@@ -1379,7 +1379,7 @@ export function WaiterApp() {
         onType={canCreateDelivery && !activeOrder && !editing && !viewingOrder && canWork && !create.isPending
           ? () => switchOrderType(newDelivery ? 'dine_in' : 'delivery') : undefined}
         order={order}
-        details={orderPanel}
+        details={orderPanel ? (pos) => cloneElement(orderPanel, { pos }) : undefined}
         editing={editing && ownsDraft}
         replacing={!!replacementTarget}
         roundTotal={roundCart}
