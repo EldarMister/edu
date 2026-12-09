@@ -5,7 +5,7 @@ import { resolveStation } from './preparation-stations';
 import { KitchenService, KitchenStatsPeriod, KitchenTab } from './kitchen.service';
 import { OrdersService } from '../orders/orders.service';
 import { RejectDto } from './dto/reject.dto';
-import { ReadyItemsDto, RejectItemsDto } from './dto/batch.dto';
+import { AcceptItemsDto, ReadyItemsDto, RejectItemsDto } from './dto/batch.dto';
 import { UpdateStopListDto } from './dto/stop-list.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
@@ -63,9 +63,9 @@ export class KitchenController {
 
   @Post('orders/:id/accept')
   @RequirePermission('sections.orders')
-  async accept(@Param('id') id: string, @CurrentUser() user: AuthUser, @Query('station') station?: string) {
+  async accept(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: AcceptItemsDto, @Query('station') station?: string) {
     const selected = await resolveStation(this.prisma, user, station);
-    return this.orders.stationAccept(id, user.id, selected.id, selected.name);
+    return this.orders.stationAccept(id, user.id, selected.id, selected.name, dto?.itemIds ?? []);
   }
 
   @Post('orders/:id/ready')

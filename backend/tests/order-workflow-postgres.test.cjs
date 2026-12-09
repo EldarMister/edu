@@ -392,6 +392,22 @@ test('PostgreSQL: waiter policies, cooking races and retained history', { skip: 
         assert.ok(await db.kitchenEvent.findFirst({ where: { orderId: edited.id, type: 'change' } }));
       });
 
+      await t.test('a cook starts single dishes: the rest stay new and the order moves to work', async () => {
+        const order = await newOrder([{ dishId: dishes[0].id, quantity: 1 }, { dishId: dishes[1].id, quantity: 1 }]);
+        const [first, second] = order.items;
+        const board = new KitchenService(db, events, audit);
+        const started = await orders.stationAccept(order.id, cooks[0].id, 'kitchen', undefined, [first.id]);
+        assert.equal(started.items.find(i => i.id === first.id).status, 'cooking');
+        assert.equal(started.items.find(i => i.id === second.id).status, 'new');
+        assert.ok((await board.findByTab('in_work', 'kitchen')).some(o => o.id === order.id));
+        assert.ok(!(await board.findByTab('new', 'kitchen')).some(o => o.id === order.id));
+        const before = eventLog.length;
+        const all = await orders.stationAccept(order.id, cooks[0].id, 'kitchen', undefined, [second.id]);
+        assert.ok(all.items.every(i => i.status === 'cooking'));
+        // The waiter was told once, with the first dish: the second start carries no message for them.
+        assert.ok(eventLog.slice(before).every(e => !e.args.some(a => a && typeof a === 'object' && (a.message || a.voice?.waiterText))));
+      });
+
       await t.test('partial cancellation stays explicit; full cancellation checks every affected item', async () => {
         await setPolicy({});
         const order = await newOrder([{ dishId: dishes[0].id, quantity: 1 }, { dishId: dishes[1].id, quantity: 1 }]);

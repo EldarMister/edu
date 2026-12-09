@@ -1498,14 +1498,19 @@ export class OrdersService {
    * Станционный приём заказа в работу: переводит в «готовится» только позиции
    * своей станции (кухня/бар). Глобальный статус заказа пересчитывается по всем
    * активным позициям, поэтому заказ «готов» только когда готовы обе станции.
+   * С `itemIds` в работу уходят только названные блюда: повар начинает их по одному.
    */
-  async stationAccept(orderId: string, kitchenUserId: string, station: PrepStation, stationName?: string) {
+  async stationAccept(orderId: string, kitchenUserId: string, station: PrepStation, stationName?: string, itemIds: string[] = []) {
     const order = await this.getMutableOrder(orderId);
     this.ensureStationDecision(order, station);
 
+    const only = itemIds.length > 0 ? new Set(itemIds) : null;
     const targetIds = order.items
-      .filter((it) => it.prepStation === station && it.status === OrderItemStatus.new)
+      .filter((it) => it.prepStation === station && it.status === OrderItemStatus.new && (!only || only.has(it.id)))
       .map((it) => it.id);
+    // Официант слышит «приняла ваш заказ» один раз: когда станция берёт первое блюдо.
+    const alreadyStarted = !!only && order.items.some((it) => it.prepStation === station
+      && ([OrderItemStatus.accepted, OrderItemStatus.cooking, OrderItemStatus.ready, OrderItemStatus.served] as OrderItemStatus[]).includes(it.status));
 
     let applied = false;
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -1521,7 +1526,7 @@ export class OrdersService {
       // Состав сетов этой станции тоже уходит в работу, чтобы кухня могла
       // отмечать каждое блюдо внутри сета по отдельности.
       await tx.orderItemSetComponent.updateMany({
-        where: { status: OrderItemStatus.new, orderItem: { orderId, prepStation: station } },
+        where: { status: OrderItemStatus.new, orderItem: { orderId, prepStation: station, ...(only ? { id: { in: targetIds } } : {}) } },
         data: { status: OrderItemStatus.cooking },
       });
       await tx.kitchenEvent.create({
@@ -1542,7 +1547,9 @@ export class OrdersService {
       });
     });
 
-    if (applied) {
+    if (applied && alreadyStarted) {
+      this.emitStatusChanged(updated, { suppressWaiter: true });
+    } else if (applied) {
       const acceptedText = stationName && stationName !== 'Бар' && stationName !== 'Кухня'
         ? `Станция «${stationName}» приняла ваш заказ`
         : station === PrepStation.bar ? 'Бар принял ваш заказ'
