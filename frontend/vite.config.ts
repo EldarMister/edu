@@ -83,6 +83,8 @@ export default defineConfig({
       includeAssets: ['icons/apple-touch-icon-180.png', 'icons/favicon-32.png', 'icons/notification-badge.png', 'brand/edupos-wordmark-light.svg', 'brand/edupos-wordmark-dark.svg', 'brand/edupos-mark.svg', 'sounds/*.mp3', 'sounds/*.wav', 'sounds/*.ogg'],
       workbox: {
         importScripts: ['push-sw.js'],
+        // The main bundle is above the default 2 MiB: past the limit the build fails and the app cannot work offline.
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         // Hand recognition is opt-in. Never download its large model/WASM at PWA installation.
         globIgnores: ['**/vision_wasm*', '**/hand.worker-*', '**/hand_landmarker.task'],
         runtimeCaching: [{
