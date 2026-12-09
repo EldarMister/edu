@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/store/auth';
 import { hasPermission } from '@/lib/permissions';
 import { workspaceForPath, workspacePermissions, workspaceRole } from '@/lib/workspaces';
-import type { ActionKey, EmployeePermissions, OwnerOperations, SectionKey } from '@/types';
+import type { ActionKey, EmployeePermissions, OfficeKey, OfficeLevel, OwnerOperations, SectionKey } from '@/types';
 
 /**
  * Итоговые права текущего пользователя + хелперы проверки.
@@ -14,14 +14,15 @@ export function usePermissions() {
   const { pathname } = useLocation();
 
   return useMemo(() => {
-    const perms: EmployeePermissions | null = user
-      ? workspacePermissions(user, workspaceForPath(pathname, user))
-      : null;
-    const effectiveRole = user ? workspaceRole(user, workspaceForPath(pathname, user)) : null;
+    const workspace = workspaceForPath(pathname, user);
+    const perms: EmployeePermissions | null = user ? workspacePermissions(user, workspace) : null;
+    const effectiveRole = user ? workspaceRole(user, workspace) : null;
     const isOwner = effectiveRole === 'OWNER';
 
     return {
       permissions: perms,
+      /** Level of a part of the cash desk's back office; elsewhere other rights decide, so it reads as full. */
+      officeLevel: (key: OfficeKey): OfficeLevel | undefined => workspace === 'office' ? perms?.office?.[key] : 'full',
       isOwner,
       effectiveRole,
       /** Доступен ли раздел (владельцу — всегда). */

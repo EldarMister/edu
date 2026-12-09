@@ -7,6 +7,7 @@ import { queryClient } from '@/lib/queryClient';
 import type { AuthUser } from '@/types';
 import { ProtectedRoute } from '@/routes/ProtectedRoute';
 import { homeForUser, workspaceForPath } from '@/lib/workspaces';
+import { useWideTerminal } from '@/lib/terminal-layout';
 import { getSocket } from '@/lib/socket';
 import { useNativePushAppBridge } from '@/lib/push';
 import { Toaster } from '@/components/Toaster';
@@ -48,11 +49,18 @@ export function App() {
       location.pathname.startsWith(prefix),
     );
 
+  // The cash desk on a tablet or a desktop, and the admin sections it opens, are always black (features/waiter/pos/pos.css).
+  const wideTerminal = useWideTerminal();
+  const pos = !!user && ((onWaiter && wideTerminal) || location.pathname.startsWith('/office'));
+
   useLayoutEffect(() => {
-    const dark = theme === 'dark' && !publicPage;
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    setThemeColor(dark ? '#101010' : '#005BFF');
-  }, [theme, publicPage]);
+    const dark = (theme === 'dark' || pos) && !publicPage;
+    const root = document.documentElement;
+    root.dataset.theme = dark ? 'dark' : 'light';
+    if (pos) root.dataset.pos = '';
+    else delete root.dataset.pos;
+    setThemeColor(pos ? '#000000' : dark ? '#101010' : '#005BFF');
+  }, [theme, publicPage, pos]);
 
   // Обновляем должность и права также в открытой сессии, когда владелец меняет доступ.
   useEffect(() => {
@@ -152,6 +160,15 @@ export function App() {
           element={
             <ProtectedRoute workspace="admin">
               <WorkShiftGate adminWorkspace><AdminApp /></WorkShiftGate>
+            </ProtectedRoute>
+          }
+        />
+        {/* Разделы админ-панели, открытые кассиру правами должности: из кассы, в её оформлении. */}
+        <Route
+          path="/office/*"
+          element={
+            <ProtectedRoute workspace="office">
+              <AdminApp office />
             </ProtectedRoute>
           }
         />

@@ -157,7 +157,8 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect, 
         const { orders, staff, checks } = user.permissions.sections;
         if (orders || staff || checks) client.join(ROOMS.cafeManagement(user.cafeId));
         if (orders) client.join(ROOMS.cafeKitchen(user.cafeId));
-        if (user.role === 'ADMIN') {
+        // A cashier in the back office is an administrator by projection only: no requests are addressed to them.
+        if (user.role === 'ADMIN' && user.workspace !== 'office') {
           client.join(ROOMS.cafeAdmins(user.cafeId));
         }
         if (checks && user.permissions.ownerOperations?.printRequests !== false) client.join(ROOMS.cafeReceiptPrinters(user.cafeId));

@@ -10,6 +10,7 @@ import { APP_RELOAD_PARAM } from '@/lib/app-update';
 import { RouteErrorScreen, SplashReadiness, StartupErrorBoundary } from '@/features/splash/SplashGate';
 import './index.css';
 import './theme.css';
+import './features/waiter/pos/pos.css';
 import './features/admin/components/workspace-tool.css';
 
 installAudioUnlock();

@@ -641,6 +641,8 @@ export class CashShiftsService {
 }
 
 function canWriteCashShifts(user: AuthUser) {
+  // The cash desk's back office shows the shifts; correcting them needs the full level.
+  if (user.workspace === 'office') return user.permissions.office?.cashShifts === 'full';
   // The finance section governs the admin workspace. A terminal keeps its separate cashier permission.
   return canViewFinance(user) ? canManageFinance(user) : hasPermission(user.permissions, 'actions.financeCashShifts');
 }

@@ -149,11 +149,11 @@ export function TablesGrid({
 }
 
 /** The waiter looking at the tables; other roles (the floor editor's preview) see every stage. */
-function useTableViewer() {
+export function useTableViewer() {
   return useAuth((s) => (s.user?.role === 'WAITER' ? s.user.id : null));
 }
 
-function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId }: {
+export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId }: {
   hall: Hall;
   selectedTableId: string | null;
   onSelect: (id: string) => void;

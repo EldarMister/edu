@@ -66,7 +66,7 @@ test('disabled or read-only administration sections do not disable an authorized
 
 test('owner terminal projection keeps cashier boundaries and preserves owner identity', () => {
   const user = employee('OWNER');
-  assert.deepEqual({ ...accessForUser(user) }, { terminal: false, admin: true, production: null });
+  assert.deepEqual({ ...accessForUser(user) }, { terminal: false, admin: true, production: null, office: false });
   assert.equal(canOpenWorkspace(user, 'terminal'), false, 'owners work in the administration panel, not the cashier');
   assert.equal(workspaceRole(user, 'admin'), 'OWNER');
   assert.equal(workspaceRole(user, 'terminal'), 'WAITER');
@@ -93,7 +93,7 @@ test('legacy sessions retain the original workplace defaults without capability 
     delete legacyPermissions.adminAccess;
     for (const permissions of [undefined, legacyPermissions]) {
       const user = employee(role, permissions);
-      assert.deepEqual({ ...accessForUser(user) }, access, role);
+      assert.deepEqual({ ...accessForUser(user) }, { ...access, office: false }, role);
       assert.equal(homeForUser(user), home, role);
     }
   }
@@ -140,4 +140,31 @@ test('request workspace follows the selected interface for mixed and production 
   assert.equal(workspaceForPath('/warehouse/recipes', production), 'production');
   assert.equal(workspaceForPath('/admin/menu', production), 'admin');
   assert.equal(workspaceForPath('/waiter', production), 'terminal');
+});
+
+test('the cash desk back office opens only what the position names, and only for a cashier', () => {
+  const { officePermissions, resolvePermissions } = permissionExports;
+  const cashier = (office) => employee('WAITER', { terminalAccess: true, office });
+  const user = cashier({ supplies: 'full', cashShifts: 'view', statistics: 'full', settings: 'full' });
+  assert.equal(workspaceForPath('/office', user), 'office');
+  assert.equal(canOpenWorkspace(user, 'office'), true);
+  assert.equal(canOpenWorkspace(user, 'admin'), false);
+  assert.equal(canOpenWorkspace(cashier(undefined), 'office'), false);
+  assert.equal(homeForUser(user), '/waiter', 'the terminal stays the home of a cashier');
+  assert.equal(workspaceRole(user, 'office'), 'ADMIN');
+
+  const { sections, actions, office, readOnlySections } = workspacePermissions(user, 'office');
+  assert.deepEqual({ ...office }, { supplies: 'full', cashShifts: 'view', statistics: 'view' }, 'unknown parts are dropped, reports are read-only');
+  assert.deepEqual(Object.keys(sections).filter((key) => sections[key]).sort(), ['statistics', 'warehouse']);
+  assert.deepEqual(Object.keys(actions).filter((key) => actions[key]).sort(), ['financeCashShifts', 'warehouseCosts', 'warehouseReceive']);
+  assert.deepEqual([...readOnlySections], []);
+  assert.equal(workspacePermissions(user, 'terminal').office, undefined, 'the terminal itself is unchanged');
+
+  const view = officePermissions(resolvePermissions('WAITER', { terminalAccess: true, office: { warehouse: 'view', menu: 'view' } }));
+  assert.deepEqual([...view.readOnlySections].sort(), ['menu', 'warehouse']);
+  assert.equal(view.actions.warehouseReceive || view.actions.editMenu, false);
+
+  const manager = employee('ADMIN', { terminalAccess: true, adminAccess: true, office: { menu: 'full' } });
+  assert.equal(canOpenWorkspace(manager, 'office'), false, 'the panel itself replaces the back office');
+  assert.equal(resolvePermissions('WAITER', { terminalAccess: false, office: { menu: 'full' } }).office, undefined);
 });

@@ -1,5 +1,5 @@
 import type { ActionKey, Role, SectionKey } from '@/types';
-import { resolvePermissions, SECTION_KEYS, SECTION_LABELS } from '@/lib/permissions';
+import { OFFICE_KEYS, OFFICE_LABELS, OFFICE_VIEW_ONLY, resolvePermissions, SECTION_KEYS, SECTION_LABELS } from '@/lib/permissions';
 
 export const SECTION_ACTIONS: Partial<Record<SectionKey, ActionKey[]>> = {
   menu: ['editMenu'],
@@ -30,6 +30,10 @@ export function positionAccessSummary(role: Role, stored?: unknown) {
   if (permissions.terminalAccess && permissions.actions.printReceipts) parts.push('Печать чеков');
   if (permissions.terminalAccess && permissions.actions.createDeliveryOrders) parts.push('Оформление доставки');
   if (permissions.terminalAccess && permissions.actions.viewAllOrders) parts.push('Просмотр всех заказов');
+  if (!permissions.adminAccess) {
+    parts.push(...OFFICE_KEYS.filter((key) => permissions.office?.[key]).map((key) => `${OFFICE_LABELS[key]} в кассе`
+      + (permissions.office![key] === 'view' && !OFFICE_VIEW_ONLY.includes(key) ? ' (просмотр)' : '')));
+  }
   if (role === 'KITCHEN' || role === 'BAR') parts.push(role === 'KITCHEN' ? 'Экран кухни' : 'Экран бара');
   if (permissions.adminAccess) parts.push(...SECTION_KEYS.filter((key) => permissions.sections[key]).map((key) => SECTION_LABELS[key]
     + (permissions.readOnlySections?.includes(key) ? ' (просмотр)' : '')));

@@ -18,8 +18,16 @@ export function financeTenant(user: AuthUser, write = true) {
   return user.cafeId!;
 }
 
+/**
+ * In the cash desk's back office the finances are the employee's own transactions in the categories granted to them,
+ * and only when the position's office rights name the transactions.
+ */
+export function officeTransactions(user: AuthUser) {
+  return user.workspace === 'office' ? user.permissions?.office?.transactions : 'full';
+}
+
 export function assertFinanceTransactionWrite(user: AuthUser) {
-  if (!user.cafeId || (user.role !== Role.OWNER && user.role !== Role.ADMIN)
+  if (!user.cafeId || (user.role !== Role.OWNER && user.role !== Role.ADMIN) || officeTransactions(user) !== 'full'
     || canViewFinance(user) && !canManageFinance(user)) throw new ForbiddenException('Нет права изменять финансы');
 }
 

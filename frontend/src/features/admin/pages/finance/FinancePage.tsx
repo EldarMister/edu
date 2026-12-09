@@ -280,6 +280,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
     downloadWarehouseWorkbook(transactionWorkbook(fresh, transactionFilters, columns), 'Транзакции.xlsx');
   }
   const selectedEntry = data.entries.find(({ id }) => id === transactionEditor?.id);
+  const mayPost = !data.canViewAll && data.canPost !== false;
   const reversingEntry = data.entries.find(({ id }) => id === reversingEntryId);
   const total = transactions.reduce((sum, entry) => sum + (!scope && entry.kind === 'transfer' ? 0 : Math.round(entry.amount * 100)), 0) / 100;
   return <>
@@ -297,7 +298,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
       { key: 'type', label: 'Тип', width: 112 }, { key: 'actor', label: 'Сотрудник', width: 156 },
     ]} defaultColumns={transactionColumns} filters={transactionFilterControls}
       tools={<>
-        {data.accounts.length > 0 && (data.canManage || !data.canViewAll && data.categories.length > 0) && addButton('Добавить транзакцию', 'financeTransaction')}
+        {data.accounts.length > 0 && (data.canManage || mayPost && data.categories.length > 0) && addButton('Добавить транзакцию', 'financeTransaction')}
       </>}
       totals={showDeleted ? undefined : { date: { value: 'Итого' }, amount: { value: total, display: <span className={total < 0 ? 'text-danger' : undefined}>{financeMoney(total)}</span> } }}
       rows={transactions.map((entry) => {
@@ -349,7 +350,7 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
       ? <TransactionForm key={selectedEntry.id} entry={selectedEntry} accounts={data.accounts} categories={data.categories} owner onClose={closeEditor} />
       : <TransactionDetail key={selectedEntry.id} entry={selectedEntry} accounts={data.accounts}
         categories={data.categories} owner={data.canManage} onClose={closeEditor} />
-      : !transactionEditor.id && data.accounts.length > 0 && (data.canManage || !data.canViewAll) ? <TransactionForm accounts={data.accounts}
+      : !transactionEditor.id && data.accounts.length > 0 && (data.canManage || mayPost) ? <TransactionForm accounts={data.accounts}
         categories={data.categories} owner={data.canManage} initialAccountId={scope} initialCategoryId={categoryId} onClose={closeEditor} />
       : <EditorPage title="Транзакция недоступна" onClose={closeEditor}>
         <p role="alert" className="text-text-secondary">Проверьте период или права доступа к транзакции.</p>
