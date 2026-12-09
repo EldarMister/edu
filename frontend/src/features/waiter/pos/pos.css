@@ -32,7 +32,8 @@
     --pos-tile-hover: #3d3d3d;
     --pos-dark: #1f1f1f;
     --pos-dark-hover: #2a2a2a;
-    --pos-accent: #8d7fdc;
+    /* The selected tile is EDU blue: buttons here are blue, green and red only. */
+    --pos-accent: #2664d8;
     --pos-green: #00cf6c;
     --pos-green-dark: #0b3d20;
     --pos-red: #cc1000;

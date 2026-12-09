@@ -1149,7 +1149,8 @@ export function WaiterApp() {
           onPickedUp={() => runAction(() => pickedUp.mutateAsync(displayedOrder.id))}
           onServed={() => runAction(() => served.mutateAsync(displayedOrder.id))}
           onToPayment={canTakePayment ? () => goToPayment(displayedOrder) : undefined}
-          onPreliminaryReceipt={canPrintReceipts || canRequestPrint ? () => requestOrderReceipt(displayedOrder, 'preliminary') : undefined}
+          // On the wide cash desk the bill is the tile in the bottom row.
+          onPreliminaryReceipt={!wideLayout && (canPrintReceipts || canRequestPrint) ? () => requestOrderReceipt(displayedOrder, 'preliminary') : undefined}
           onContinueAfterRejection={() => continueAfterPartialRejection(displayedOrder)}
           onReplaceRejectedItem={(item) => replaceRejectedFromOrder(displayedOrder, item)}
           onRemoveRejectedItem={(item) => removeRejectedFromOrder(displayedOrder, item)}
@@ -1326,7 +1327,7 @@ export function WaiterApp() {
       const printable = ['sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready', 'picked_up', 'partially_rejected', 'served', 'waiting_payment']
         .includes(order.status) && !order.requiresWaiterDecision && !(order.source === 'qr' && !order.waiter);
       if (printable && (canPrintReceipts || canRequestPrint)) {
-        actions.push({ key: 'precheck', label: 'Пречек', disabled: createPrintRequest.isPending || printingReceipt,
+        actions.push({ key: 'precheck', label: 'Счёт', disabled: createPrintRequest.isPending || printingReceipt,
           onClick: () => void requestOrderReceipt(order, 'preliminary') });
       }
       actions.push({ key: 'edit', label: 'Изменить заказ', onClick: () => void startEditOrder(order) });

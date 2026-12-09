@@ -8,7 +8,6 @@ import { Spinner } from '@/components/Spinner';
 import { cartLineAmounts, cartLineKey, cartLineName, cartSetChanged, cartTotals, useCart } from '../cart';
 import { ModifierPicker } from '../ModifierPicker';
 import { SetConfigSheet, SetPickerSheet, defaultSetComponents } from '../SetSheets';
-import { VariantPickerSheet } from '../VariantPickerSheet';
 import { WeightPickerSheet } from '../WeightPickerSheet';
 import { PosKeyboard, PosNumberPad } from './PosKeyboard';
 import { Chevron, IconBell, IconClose, IconPencil, IconSearch, PagedGrid } from './PosParts';
@@ -166,10 +165,23 @@ export function PosOrder({
   }
 
   const sheets = <>
-    <VariantPickerSheet dish={variantDish} onClose={() => setVariantDish(null)} onAdd={(variant) => {
-      if (variantDish) onAdd(variantDish, variant);
-      setVariantDish(null);
-    }} />
+    {/* One touch on a variant adds it, like a dish tile. */}
+    <Modal open={!!variantDish} title={variantDish?.name ?? ''} onClose={() => setVariantDish(null)} panelClassName="max-w-2xl">
+      {variantDish && <div className="space-y-2 py-2">
+        <h4 className="pos-menu-group">{t('Выберите размер')}</h4>
+        <div className="pos-menu-grid">
+          {variantDish.variants.map((variant) => {
+            const outOfStock = variantDish.trackInventory && typeof variant.stock === 'number' && variant.stock <= 0;
+            return <button key={variant.id} type="button" className="pos-tile" disabled={outOfStock}
+              onClick={() => { onAdd(variantDish, variant); setVariantDish(null); }}>
+              <span className="pos-cell-name">{variant.name}</span>
+              <span className="pos-cell-sub">{outOfStock ? t('Нет в наличии')
+                : money(dishUnitPrice(variant.price, variantDish.discountType, variantDish.discountValue))}</span>
+            </button>;
+          })}
+        </div>
+      </div>}
+    </Modal>
     <WeightPickerSheet dish={weightDish} onClose={() => setWeightDish(null)} onAdd={(weightGrams) => {
       if (weightDish) onAdd(weightDish, undefined, weightGrams);
       setWeightDish(null);
