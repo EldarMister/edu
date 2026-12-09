@@ -11,6 +11,14 @@ export class ItemQuantityDto {
   quantity!: number;
 }
 
+/** «Начать» по отдельным блюдам; без списка станция принимает весь заказ. */
+export class AcceptItemsDto {
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  itemIds?: string[];
+}
+
 export class ReadyItemsDto {
   @IsOptional()
   @IsArray()

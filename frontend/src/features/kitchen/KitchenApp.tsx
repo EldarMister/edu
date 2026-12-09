@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useAuth } from '@/store/auth';
@@ -38,6 +38,19 @@ const TABS: { key: KitchenTab; label: string }[] = [
 /** Сколько секунд показывается блок отмены, прежде чем действие уйдёт официанту. */
 const UNDO_SECONDS = 10;
 
+const BOARD = '(min-width: 640px)';
+
+function subscribeBoard(onChange: () => void) {
+  const media = window.matchMedia(BOARD);
+  media.addEventListener('change', onChange);
+  return () => media.removeEventListener('change', onChange);
+}
+
+/** A tablet or wider: the orders stand side by side and the feed scrolls sideways. A phone keeps the vertical feed. */
+function useBoardLayout() {
+  return useSyncExternalStore(subscribeBoard, () => window.matchMedia(BOARD).matches);
+}
+
 type PendingAction = {
   id: number;
   orderId: string;
@@ -49,16 +62,6 @@ type PendingAction = {
   partial?: { itemId: string; quantity: number }[];
   deadline: number;
 };
-
-/** Русское склонение: 1 позиция, 2 позиции, 5 позиций. */
-function pluralPositions(n: number): string {
-  const a = Math.abs(n) % 100;
-  const b = a % 10;
-  if (a > 10 && a < 20) return 'позиций';
-  if (b > 1 && b < 5) return 'позиции';
-  if (b === 1) return 'позиция';
-  return 'позиций';
-}
 
 export function KitchenApp({
   station: defaultStation = 'kitchen',
@@ -90,6 +93,7 @@ export function KitchenApp({
   const pushNotifications = usePushNotifications(user?.role === 'KITCHEN' || user?.role === 'BAR');
 
   const [tab, setTab] = useState<KitchenTab>('new');
+  const board = useBoardLayout();
   const [showStats, setShowStats] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const sideTabs = useRef<HTMLDivElement>(null);
@@ -195,11 +199,12 @@ export function KitchenApp({
     }
   }
 
-  function acceptOrder(id: string) {
+  /** Takes the order into work, or only the named dishes: started one by one, the rest stay new. */
+  function acceptOrder(id: string, itemIds?: string[]) {
     if (!canChangeOrders) return;
     const isOnlyNewOrder = tab === 'new' && orders.length === 1;
     return act(id, async () => {
-      await accept.mutateAsync(id);
+      await accept.mutateAsync({ orderId: id, itemIds });
       if (isOnlyNewOrder) setTab('in_work');
     });
   }
@@ -211,8 +216,7 @@ export function KitchenApp({
 
   function closeSettings() {
     setSettingsOpen(false);
-    requestAnimationFrame(() => Array.from(sideTabs.current?.querySelectorAll('button') ?? [])
-      .find((button) => button.textContent === 'Настройки')?.focus());
+    requestAnimationFrame(() => sideTabs.current?.querySelector<HTMLElement>('[data-side="settings"]')?.focus());
   }
 
   return (
@@ -222,52 +226,32 @@ export function KitchenApp({
       <OfflineBanner />
       <KitchenTapFeedback />
 
-      {/* Шапка */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-5 py-3.5">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="shrink-0 text-[26px] font-medium tracking-tight text-text-primary">
-            {new Date(now).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
-          </span>
-          <span aria-hidden="true" className="shrink-0 text-text-muted">|</span>
-          {canAccessBoth ? <Select
-            ariaLabel="Станция приготовления"
-            className="h-10 max-w-[45vw]"
-            value={station}
-            options={availableStations.map((item) => ({ value: item.id, label: item.isActive ? item.name : `${item.name} (архив)` }))}
-            onChange={(value) => {
-              setSelectedStation(value);
-              if (searchParams.has('station')) {
-                const next = new URLSearchParams(searchParams);
-                next.delete('station');
-                setSearchParams(next, { replace: true });
-              }
-              try { localStorage.setItem(stationKey, value); } catch { /* Storage can be disabled. */ }
-            }}
-            disabled={pending.length > 0 || actingId !== null || stopListOpen}
-          /> : <span className="text-sm font-medium text-text-primary">
-            {availableStations[0]?.name ?? (assignedStation === 'bar' ? 'Бар' : assignedStation === 'kitchen' ? 'Кухня' : 'Станция приготовления')}
-          </span>}
-        </div>
-        <div className="flex items-center gap-4 text-sm">
-          {canSection('warehouse')&&<Link to="/warehouse" className="text-primary">Склад и техкарты</Link>}
-          <ConnectionStatus />
-          {pushNotifications.status !== 'subscribed' &&
-            pushNotifications.status !== 'unsupported' &&
-            pushNotifications.status !== 'checking' && (
-            <button onClick={pushNotifications.enable} className="text-text-muted hover:text-primary">
-              Уведомления
-            </button>
-            )}
-          <button onClick={onLogout} className="text-text-muted hover:text-text-primary">
-            Выйти
-          </button>
-        </div>
-      </header>
-      <WorkspaceLinks current="production" />
+      {/* One compact bar: on a small tablet every row above the orders costs a dish on the screen. */}
+      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-white px-3 py-2">
+        <span className="shrink-0 text-xl font-semibold tabular-nums tracking-tight text-text-primary">
+          {new Date(now).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
+        </span>
+        {canAccessBoth ? <Select
+          ariaLabel="Станция приготовления"
+          className="h-10 max-w-[11rem]"
+          value={station}
+          options={availableStations.map((item) => ({ value: item.id, label: item.isActive ? item.name : `${item.name} (архив)` }))}
+          onChange={(value) => {
+            setSelectedStation(value);
+            if (searchParams.has('station')) {
+              const next = new URLSearchParams(searchParams);
+              next.delete('station');
+              setSearchParams(next, { replace: true });
+            }
+            try { localStorage.setItem(stationKey, value); } catch { /* Storage can be disabled. */ }
+          }}
+          disabled={pending.length > 0 || actingId !== null || stopListOpen}
+        /> : <span className="shrink-0 text-sm font-medium text-text-primary">
+          {availableStations[0]?.name ?? (assignedStation === 'bar' ? 'Бар' : assignedStation === 'kitchen' ? 'Кухня' : 'Станция приготовления')}
+        </span>}
 
-      {/* Вкладки + Стоп-лист */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-3 py-2.5 sm:flex-nowrap sm:px-5">
-        <div className="no-scrollbar min-w-0 w-full overflow-x-auto sm:w-auto sm:flex-1">
+        {/* On a phone the statuses take their own row under the bar. */}
+        <div className="no-scrollbar order-last w-full min-w-0 overflow-x-auto sm:order-none sm:w-auto sm:max-w-full">
           <SlidingTabs
             label="Статусы заказов"
             items={TABS.map((item) => {
@@ -288,42 +272,43 @@ export function KitchenApp({
             }}
             pressed
             draggable
-            className="flex w-max gap-2"
+            className="flex w-max gap-1.5"
             pillClassName="rounded-lg bg-primary"
-            itemClassName={(active) => `inline-flex shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-[15px] font-medium motion-safe:transition-colors ${active ? 'text-white' : 'text-text-secondary'}`}
+            itemClassName={(active) => `inline-flex h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-[15px] font-medium motion-safe:transition-colors ${active ? 'text-white' : 'text-text-secondary'}`}
           />
         </div>
-        <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
-          {!showSettings && !showStats && historyTab && historyPeriod.filter}
-          {/* Same sliding, draggable pill as the order tabs. Statistics and settings toggle; the stop list opens its drawer. */}
-          <div ref={sideTabs} className="min-w-0 max-w-full">
-            <SlidingTabs
-              label="Разделы кухни"
-              items={[
-                { key: 'stats' as const, label: 'Статистика' },
-                ...(canOpenSettings ? [{ key: 'settings' as const, label: 'Настройки' }] : []),
-                ...(canChangeStopList ? [{ key: 'stopList' as const, label: 'Стоп-лист' }] : []),
-              ]}
-              value={showStats ? 'stats' : showSettings ? 'settings' : stopListOpen ? 'stopList' : null}
-              onChange={(key) => {
-                if (key === 'stopList') {
-                  setStopListOpen(true);
-                  return;
-                }
-                const opening = key === 'stats' ? !showStats : !showSettings;
-                setShowStats(key === 'stats' && opening);
-                setSettingsOpen(key === 'settings' && opening);
-              }}
-              pressed
-              draggable
-              className="flex w-max gap-2"
-              pillClassName="rounded-lg bg-primary"
-              itemClassName={(active) => `shrink-0 rounded-lg border border-primary px-3.5 py-2 text-sm font-medium motion-safe:transition-colors ${
-                active ? 'text-white' : 'text-primary hover:bg-primary/5'}`}
-            />
-          </div>
+
+        <div ref={sideTabs} className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2 text-sm">
+          {/* Statistics and settings toggle; the stop list opens its drawer. Below 1100 px only the icons are left. */}
+          <SideButton side="stats" label="Статистика" active={showStats} onClick={() => { setShowStats(!showStats); setSettingsOpen(false); }}>
+            <path d="M5 20V10M12 20V4M19 20v-7" />
+          </SideButton>
+          {canOpenSettings && <SideButton side="settings" label="Настройки" active={showSettings}
+            onClick={() => { setSettingsOpen(!showSettings); setShowStats(false); }}>
+            <path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" />
+          </SideButton>}
+          {canChangeStopList && <SideButton side="stopList" label="Стоп-лист" active={stopListOpen} onClick={() => setStopListOpen(true)}>
+            <circle cx="12" cy="12" r="8.5" /><path d="m6 6 12 12" />
+          </SideButton>}
+          {canSection('warehouse') && <Link to="/warehouse" className="text-primary">Склад и техкарты</Link>}
+          <WorkspaceLinks current="production" />
+          <ConnectionStatus />
+          {pushNotifications.status !== 'subscribed' &&
+            pushNotifications.status !== 'unsupported' &&
+            pushNotifications.status !== 'checking' && (
+            <button onClick={pushNotifications.enable} className="text-text-muted hover:text-primary">
+              Уведомления
+            </button>
+            )}
+          <button onClick={onLogout} className="text-text-muted hover:text-text-primary">
+            Выйти
+          </button>
         </div>
-      </div>
+      </header>
+
+      {!showSettings && !showStats && historyTab && (
+        <div className="flex shrink-0 justify-end border-b border-border bg-white px-3 py-1.5">{historyPeriod.filter}</div>
+      )}
 
       {!canChangeOrders && <p className="border-b border-border bg-card px-5 py-2 text-sm text-text-muted">Заказы доступны только для просмотра.</p>}
 
@@ -341,23 +326,36 @@ export function KitchenApp({
           <KitchenStats station={station} />
         </main>
       ) : (
-      /* Лента заказов. A long swipe across it switches the tab, as in the app: left to right goes to the next one. */
-      <SwipeSwitch className="flex min-h-0 flex-1 flex-col" onSwipe={(direction) => {
+      /* Лента заказов. On a tablet the orders stand side by side, the oldest on the left, and the feed scrolls
+         sideways; a long order scrolls inside its own column. On a phone the feed stays vertical, and a long swipe
+         across it switches the tab, as in the app: left to right goes to the next one. */
+      <SwipeSwitch className="flex min-h-0 flex-1 flex-col" enabled={!board} onSwipe={(direction) => {
         const next = swipeTarget(TABS.map((item) => item.key), tab, direction);
         if (next) setTab(next);
       }}>
-      <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+      <main
+        className={board
+          ? 'flex min-h-0 flex-1 snap-x scroll-px-3 gap-3 overflow-x-auto overflow-y-hidden overscroll-x-contain p-3'
+          : 'min-h-0 flex-1 space-y-3 overflow-y-auto p-3'}
+        onWheel={board ? (event) => {
+          // A mouse wheel moves the board sideways, unless the pointer is over a column that still has dishes to scroll.
+          if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+          const list = (event.target as Element).closest('ul');
+          if (list && list.scrollHeight > list.clientHeight) return;
+          event.currentTarget.scrollLeft += event.deltaY;
+        } : undefined}
+      >
         {ordersQ.isLoading ? (
-          <div className="flex justify-center py-16 text-primary">
+          <div className="m-auto flex justify-center py-16 text-primary">
             <Spinner className="h-7 w-7" />
           </div>
         ) : ordersQ.isError ? (
-          <div role="alert" className="py-12 text-center text-danger">
+          <div role="alert" className="m-auto py-12 text-center text-danger">
             <p>{apiError(ordersQ.error)}</p>
             <button className="btn-secondary btn-md mt-3" onClick={() => void ordersQ.refetch()}>Повторить</button>
           </div>
         ) : orders.length === 0 ? (
-          <p className="py-16 text-center text-text-muted">
+          <p className="m-auto py-16 text-center text-text-muted">
             {tab === 'new'
               ? 'Новых заказов нет'
               : tab === 'in_work'
@@ -367,10 +365,7 @@ export function KitchenApp({
                   : 'Отказанных заказов нет'}
           </p>
         ) : (
-          // Masonry через CSS-колонки: карточки разной высоты упаковываются
-          // плотно по вертикали, без пустот «по высоте самой длинной в ряду»,
-          // как было у grid (Сет с раскрытым составом тянул весь ряд).
-          <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4">
+          <>
             {orders.map((o) => {
               const actions = pending.filter((action) => action.orderId === o.id);
               const pendingTypes = new Map<string, PendingAction['type']>();
@@ -378,64 +373,59 @@ export function KitchenApp({
                 for (const id of [...action.itemIds, ...action.setComponentIds]) pendingTypes.set(id, action.type);
               }
               return (
-                <div key={o.id} className="mb-4 break-inside-avoid">
+                // Three columns fit a small tablet; a wider screen shows the edge of the next one, so the row reads as scrollable.
+                <div key={o.id} className={board ? 'flex h-full w-[clamp(17rem,31vw,21.5rem)] shrink-0 snap-start flex-col' : undefined}>
                   <KitchenOrderCard
                     order={o}
                     tab={tab}
                     now={now}
+                    board={board}
                     submitting={actingId === o.id}
                     readOnly={!canChangeOrders}
                     pendingTypes={pendingTypes}
                     pendingPartial={actions.flatMap((action) => action.partial ?? [])}
-                    onAccept={() => acceptOrder(o.id)}
+                    pendingActions={actions.map((action) => ({
+                      id: action.id,
+                      type: action.type,
+                      count: action.itemIds.length + action.setComponentIds.length,
+                      secondsLeft: Math.max(0, Math.ceil((action.deadline - now) / 1000)),
+                    }))}
+                    onUndo={removePending}
+                    onAccept={(itemIds) => acceptOrder(o.id, itemIds)}
                     onBatch={(type, ids) => onBatch(o, type, ids)}
                   />
                 </div>
               );
             })}
-          </div>
+            {/* The right padding of a sideways scroller is dropped by browsers: this keeps the gap after the last order. */}
+            {board && <div aria-hidden="true" className="w-px shrink-0" />}
+          </>
         )}
       </main>
       </SwipeSwitch>
       ))}
-
-      {pending.length > 0 && (
-        <section aria-label="Действия с возможностью отмены"
-          className="max-h-[38dvh] shrink-0 space-y-2 overflow-y-auto px-4 pb-4 pt-1 sm:px-5 sm:pb-5">
-          {pending.map((action) => {
-            const count = action.itemIds.length + action.setComponentIds.length;
-            const secondsLeft = Math.max(0, Math.ceil((action.deadline - now) / 1000));
-            const orderNumber = displayOrderNumber(action.orderNumber);
-            return (
-              <div key={action.id} className="mx-auto flex w-full max-w-5xl items-center gap-3 rounded-2xl border border-border bg-white px-3 py-2 shadow-soft sm:px-5">
-                <UndoActionIcon />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[15px] font-semibold text-text-primary">
-                    {orderNumber} · {count} {pluralPositions(count)}{' '}
-                    {action.type === 'reject' ? 'помечены как отказ' : 'помечены как готовые'}
-                  </p>
-                  <p className="text-[13px] text-text-muted">
-                    Отправка официанту через{' '}
-                    <span className="font-semibold text-danger">
-                      {String(secondsLeft).padStart(2, '0')} сек
-                    </span>
-                  </p>
-                </div>
-                <button type="button" aria-label={'Отменить действие по заказу ' + orderNumber} onClick={() => removePending(action.id)}
-                  className="shrink-0 rounded-xl border border-primary bg-white px-3 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/5">
-                  Отменить
-                </button>
-              </div>
-            );
-          })}
-        </section>
-      )}
 
       {canChangeStopList && <StopListDrawer open={stopListOpen} station={station} onClose={() => setStopListOpen(false)} />}
     </div>
   );
 }
 
-function UndoActionIcon() {
-  return <img src="/undo-action-icon.png" width={48} height={48} className="h-12 w-12 shrink-0" alt="" />;
+/** A section button of the bar: an icon, with its name beside it once the screen is wide enough. */
+function SideButton({ side, label, active, onClick, children }: {
+  side: string;
+  label: string;
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button type="button" data-side={side} aria-label={label} aria-pressed={active} title={label} onClick={onClick}
+      className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-primary px-2.5 text-sm font-medium transition-colors ${
+        active ? 'bg-primary text-white' : 'text-primary hover:bg-primary/5'}`}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {children}
+      </svg>
+      <span className="hidden min-[1100px]:inline">{label}</span>
+    </button>
+  );
 }
