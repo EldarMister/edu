@@ -10,7 +10,8 @@ import type { CartLine, DishVariant } from '@/types';
 import { cartLineAmounts, type CartModifiers } from './cart';
 import { dishModifiersQuery, type ModifierOption } from './modifier-configuration';
 
-const optionGrid = 'grid grid-cols-2 gap-2 sm:grid-cols-3';
+// The modifier-* classes carry no styles of their own: the cash desk theme (pos.css) turns them into flat tiles.
+const optionGrid = 'modifier-grid grid grid-cols-2 gap-2 sm:grid-cols-3';
 
 export function ModifierPicker({ line, editing = false, onClose, onConfirm }: {
   line: CartLine;
@@ -63,8 +64,8 @@ export function ModifierPicker({ line, editing = false, onClose, onConfirm }: {
         <output aria-live="polite" className="font-semibold text-text-primary">{total == null ? '—' : money(total)}</output>
       </div>
       <div className="flex gap-2">
-        <button type="button" className="btn-secondary btn-lg" onClick={onClose}>{t('Отменить')}</button>
-        <button type="button" className="btn-primary btn-lg flex-1 whitespace-nowrap font-semibold sm:flex-none"
+        <button type="button" className="modifier-cancel btn-secondary btn-lg" onClick={onClose}>{t('Отменить')}</button>
+        <button type="button" className="modifier-confirm btn-primary btn-lg flex-1 whitespace-nowrap font-semibold sm:flex-none"
           disabled={!canConfirm} onClick={() => { if (canConfirm) onConfirm(modifiers, variant); }}>
           {editing ? t('Сохранить') : t('Добавить в чек')}
         </button>
@@ -113,14 +114,14 @@ export function ModifierPicker({ line, editing = false, onClose, onConfirm }: {
                 <TileContents label={label} description={price} photo={photo} quantity={quantity} />
               </button>
               {quantity > 0 && <button type="button" aria-label={`${t('Убрать')} ${option.name}`}
-                className="btn-danger absolute right-1 top-1 z-10 size-9 rounded-full text-lg" onClick={() => changeQuantity(option.id, -1)}>−</button>}
+                className="modifier-minus btn-danger absolute right-1 top-1 z-10 size-9 rounded-full text-lg" onClick={() => changeQuantity(option.id, -1)}>−</button>}
             </div>;
           })}</div>
         </fieldset>;
       })}
       {!!data?.excludableIngredients.length && <fieldset>
         <legend className="mb-2 font-semibold">{t('Убрать из блюда')}</legend>
-        <div className="space-y-1">{data.excludableIngredients.map((ingredient) => <label key={ingredient.id} className="flex min-h-10 items-center gap-3 py-1">
+        <div className="modifier-excludes space-y-1">{data.excludableIngredients.map((ingredient) => <label key={ingredient.id} className="modifier-exclude flex min-h-10 items-center gap-3 py-1">
           <input type="checkbox" checked={excluded.includes(ingredient.id)} onChange={(event) => setExcluded((previous) => event.target.checked
             ? [...previous, ingredient.id] : previous.filter((id) => id !== ingredient.id))} />
           {t('Без')} {ingredient.name}
@@ -131,7 +132,7 @@ export function ModifierPicker({ line, editing = false, onClose, onConfirm }: {
 }
 
 function tileClass(selected: boolean) {
-  return `relative flex min-h-14 min-w-0 flex-col overflow-hidden rounded-xl border ${selected
+  return `modifier-tile${selected ? ' modifier-tile--on' : ''} relative flex min-h-14 min-w-0 flex-col overflow-hidden rounded-xl border ${selected
     ? 'border-primary bg-primary/5' : 'border-border bg-card disabled:opacity-50'}`;
 }
 
@@ -152,7 +153,7 @@ function TileContents({ label, description, photo, quantity = 0 }: {
     <span className={`flex w-full flex-1 flex-col justify-center gap-0.5 break-words px-3 py-2 text-sm ${quantity > 0 && !photo ? 'pr-11' : ''}`}>
       <span className="font-medium text-text-primary">{label}</span>
       {description && <span className="text-xs text-text-muted">{description}</span>}
-      {quantity > 0 && <span className={`w-fit rounded-md bg-primary px-1.5 py-0.5 text-sm font-semibold text-white ${photo ? 'absolute left-2 top-2' : ''}`}>
+      {quantity > 0 && <span className={`modifier-count w-fit rounded-md bg-primary px-1.5 py-0.5 text-sm font-semibold text-white ${photo ? 'absolute left-2 top-2' : ''}`}>
         ×{quantity}
       </span>}
     </span>

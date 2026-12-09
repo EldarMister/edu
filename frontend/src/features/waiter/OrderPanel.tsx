@@ -21,6 +21,13 @@ import type { ItemServicePatch } from './api';
 import { ItemActionsModal, type ItemsAction } from './ItemActionsModal';
 import { OrderRefundForm } from '@/features/refunds/RefundDialogs';
 
+/** The cash desk shows the order as large tiles: the dishes are picked in its own list on the left. */
+export type OrderPanelPos = {
+  itemIds: string[];
+  onSelectItems: (ids: string[]) => void;
+  actions: { key: string; label: string; onClick: () => void; disabled?: boolean; active?: boolean }[];
+};
+
 const ITEM_CANCEL_REASONS = ['Клиент передумал', 'Ошибка официанта', 'Другое'] as const;
 
 function InfoIcon() {
@@ -121,6 +128,7 @@ export function OrderPanel({
   onRequestItemStatus,
   relatedChecks,
   onSelectCheck,
+  pos,
 }: {
   order: Order;
   submitting: boolean;
@@ -148,6 +156,7 @@ export function OrderPanel({
   onRequestItemStatus: (items: Order['items'], takeaway: boolean) => void;
   relatedChecks: Pick<Order, 'id' | 'orderNumber'>[];
   onSelectCheck: (id: string) => void;
+  pos?: OrderPanelPos;
 }) {
   const t = useT();
   const [splitAnchor, setSplitAnchor] = useState<HTMLButtonElement | null>(null);
@@ -229,7 +238,7 @@ export function OrderPanel({
   }
 
   if (waitingDecision) {
-    return (
+    const decision = (
       <PartialRejectionPanel
         order={order}
         submitting={submitting}
@@ -239,6 +248,7 @@ export function OrderPanel({
         onCancelOrder={onCancelOrder}
       />
     );
+    return pos ? <div className="pos-panel">{decision}</div> : decision;
   }
 
   const canPrintBill = onPreliminaryReceipt && [
@@ -247,6 +257,195 @@ export function OrderPanel({
   ].includes(order.status) && !order.requiresWaiterDecision && !unclaimedQr;
   const showSplit = !!onSplitOrder && splitModes.length > 0;
   const splitDisabled = submitting || preliminaryPending;
+
+  const dialogs = <>
+      <Modal
+        open={cancelItems.length > 0 && !cancellationDeniedOpen}
+        onClose={() => setCancelIds([])}
+        title={t(cancelItems.length > 1 ? 'Отменить блюда' : 'Действие с блюдом')}
+        panelClassName="max-w-md"
+        footer={
+          <div className="space-y-2">
+            <button
+              className="btn-danger btn-lg w-full font-semibold"
+              disabled={submitting || !cancelItems.length}
+              onClick={() => {
+                if (!cancelItems.length) return;
+                if (cancelItems.every(canCancelItem)) onCancelItems(cancelItems, finalCancelReason);
+                else onInsufficientPermissions(cancelItems);
+                setCancelIds([]);
+              }}
+            >
+              {submitting ? <Spinner /> : t(cancelItems.length > 1 ? 'Отменить блюда' : 'Отменить блюдо')}
+            </button>
+          </div>
+        }
+      >
+        {cancelItems.length > 0 && (
+          <div className="space-y-3">
+            <SelectedItems items={cancelItems} />
+            {cancelItems.every(canCancelItem) && <div>
+              <p className="mb-2 text-sm font-medium text-text-secondary">{t('Причина отмены')}</p>
+              <div className="space-y-2">
+                {ITEM_CANCEL_REASONS.map((reason) => (
+                  <label
+                    key={reason}
+                    className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-[15px] transition-colors ${
+                      cancelReason === reason ? 'border-primary bg-primary/5 text-text-primary' : 'border-border text-text-secondary'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="item-cancel-reason"
+                      className="accent-primary"
+                      checked={cancelReason === reason}
+                      onChange={() => setCancelReason(reason)}
+                    />
+                    {t(reason)}
+                  </label>
+                ))}
+              </div>
+              {cancelReason === 'Другое' && (
+                <input
+                  className="input mt-2"
+                  value={cancelOther}
+                  maxLength={160}
+                  placeholder={t('Укажите причину')}
+                  onChange={(e) => setCancelOther(e.target.value)}
+                />
+              )}
+            </div>}
+          </div>
+        )}
+      </Modal>
+      <PackagingModal orderId={order.id} items={packItems} submitting={submitting}
+        onClose={() => setPackIds([])}
+        onSubmit={(items, patch) => { setPackIds([]); onUpdateItemsService(items, patch); }} />
+      <Modal
+        open={statusItems.length > 0}
+        onClose={() => setStatusIds([])}
+        title={t(closed ? 'Заявка на смену статуса' : 'Поменять статус')}
+        panelClassName="max-w-sm"
+      >
+        {statusItems.length > 0 && (
+          <div className="space-y-3">
+            <SelectedItems items={statusItems} />
+            <div className="grid grid-cols-2 gap-2">
+              {([[false, 'В заведении'], [true, 'С собой']] as const).map(([takeaway, label]) => {
+                const changed = statusItems.filter((item) => !!item.takeaway !== takeaway);
+                const current = !changed.length;
+                const blocked = offsite && !takeaway;
+                return (
+                  <button key={label} type="button" disabled={submitting || blocked} aria-pressed={current}
+                    className={`h-12 rounded-xl border text-[15px] font-medium transition-colors disabled:opacity-50 ${
+                      current ? 'border-primary bg-primary/5 text-primary' : 'border-border text-text-secondary hover:border-primary/40'
+                    }`}
+                    onClick={() => {
+                      setStatusIds([]);
+                      if (current) return;
+                      if (closed) onRequestItemStatus(changed, takeaway);
+                      else onUpdateItemsService(changed, { takeaway });
+                    }}>
+                    {t(label)}
+                  </button>
+                );
+              })}
+            </div>
+            {closed && <p className="text-sm text-text-muted">{t('Заказ оплачен: администратор подтвердит смену статуса. Сумма чека не изменится.')}</p>}
+            {offsite && <p className="text-sm text-text-muted">{t('В заказе навынос все блюда с собой')}</p>}
+          </div>
+        )}
+      </Modal>
+      <ItemActionsModal open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest}
+        onEditComposition={showEdit && !closed ? onEdit : undefined}
+        onClose={() => setActionsOpen(false)}
+        onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
+      {refundItemId !== null && closed && <OrderRefundForm order={order} mode="request" initialItemId={refundItemId || undefined}
+        onClose={() => setRefundItemId(null)} />}
+  </>;
+
+  if (pos) {
+    const picked = order.items.filter((item) => pos.itemIds.includes(item.id));
+    const chosen = picked.filter(itemActionable);
+    const single = picked.length === 1 ? picked[0] : undefined;
+    const allTakeaway = chosen.length > 0 && chosen.every((item) => item.takeaway);
+    const allPacked = chosen.length > 0 && chosen.every((item) => item.packed);
+    const bill = pos.actions.find(({ key }) => key === 'precheck');
+    const tile = (key: string, label: string, onClick: () => void, options: { disabled?: boolean; tone?: 'accent' | 'red' } = {}) => (
+      <button key={key} type="button" className={`pos-tile pos-act${options.tone ? ` pos-tile--${options.tone}` : ''}`}
+        disabled={options.disabled || submitting} onClick={onClick}>{t(label)}</button>
+    );
+    // Dishes are picked in the list on the left; with none picked the tiles act on the whole order.
+    const tiles = picked.length ? [
+      tile('takeaway', 'С собой', () => {
+        if (closed) runItemsAction('status', chosen);
+        else onUpdateItemsService(chosen.filter((item) => !!item.takeaway === allTakeaway), { takeaway: !allTakeaway });
+      }, { tone: allTakeaway ? 'accent' : undefined, disabled: !chosen.length || offsite }),
+      tile('pack', allPacked ? 'Упаковано' : 'Упаковать', () => runItemsAction('pack', chosen), { disabled: !chosen.length || allPacked }),
+      closed
+        ? tile('refund', 'Возврат', () => runItemsAction('refund', chosen),
+          { disabled: chosen.length !== 1 && chosen.length !== actionableItems.length })
+        : tile('cancel', chosen.length > 1 ? 'Отменить блюда' : 'Отменить блюдо', () => runItemsAction('cancel', chosen),
+          { tone: 'red', disabled: !chosen.length || chosen.some((item) => cancellationPending(item.id)) }),
+      tile('all', 'Выбрать все блюда', () => pos.onSelectItems(actionableItems.map((item) => item.id)),
+        { disabled: chosen.length === actionableItems.length }),
+      tile('none', 'Снять выбор', () => pos.onSelectItems([])),
+    ] : [
+      ...pos.actions.filter(({ key }) => key !== 'precheck').map((action) => tile(action.key, action.label, action.onClick,
+        { disabled: action.disabled, tone: action.key === 'cancel' ? 'red' : action.active ? 'accent' : undefined })),
+      ...(showSplit ? [<button key="split" type="button" className="pos-tile pos-act" disabled={splitDisabled}
+        aria-haspopup="dialog" aria-expanded={!!splitAnchor}
+        onClick={(event) => setSplitAnchor(splitAnchor ? null : event.currentTarget)}>{t('Разделить счёт')}</button>] : []),
+    ];
+    while (tiles.length < 6 || tiles.length % 3) tiles.push(<span key={`empty-${tiles.length}`} className="pos-tile" />);
+
+    const facts: string[] = [];
+    if (single) {
+      const requested = pendingRequest(single.id);
+      const comment = safeComment(single.comment);
+      facts.push(itemStatusText(single.status, t));
+      if (requested) facts.push(t(requested === 'status' ? 'Смена статуса запрошена' : 'Отмена запрошена'));
+      if (single.packed) facts.push(t('Упаковано'));
+      for (const part of single.setComponents ?? []) {
+        const label = setComponentLabel(part);
+        facts.push(`${label.final ? `${label.original} → ${label.final}` : label.original}${part.quantity > 1 ? ` ×${part.quantity}` : ''} · ${itemStatusText(part.status, t)}`);
+      }
+      if (comment) facts.push(comment);
+      if (single.rejectReason && (single.status === 'rejected' || single.status === 'cancelled')) {
+        facts.push(`${t(single.status === 'rejected' ? 'Отказ' : 'Причина')}: ${single.rejectReason}`);
+      }
+    } else if (!picked.length) {
+      if (unclaimedQr) facts.push(t('Этот QR-заказ видят все официанты. Нажмите «Взять заказ», чтобы закрепить его за собой.'));
+      if (offsite) {
+        facts.push([order.deliveryAddress || order.pickupTime, order.deliveryCustomerName, order.deliveryCustomerPhone].filter(Boolean).join(' · '));
+      }
+      if (Number(order.deliveryFee) > 0) facts.push(`${t('Доставка')}: ${money(order.deliveryFee ?? 0)}`);
+      for (const line of order.packagingCharges ?? []) facts.push(`${t('Упаковка')}: ${line.name} × ${Number(line.quantity)} · ${money(line.amount)}`);
+      if (closed && !unclaimedQr) facts.push(t('Заказ оплачен. Выберите блюда слева, чтобы упаковать их, отправить заявку на смену статуса или возврат.'));
+      else if (actionableItems.length > 0) facts.push(t('Выберите блюда слева, чтобы упаковать их, отменить или отметить «С собой».'));
+    }
+    const head = single ? `${orderItemDisplayName(single)} ×${single.quantity} · ${money(single.finalPrice)}`
+      : picked.length ? `${t('Выбрано блюд')}: ${picked.length} · ${money(picked.reduce((sum, item) => sum + Number(item.finalPrice), 0))}`
+        : t('Действия с заказом');
+
+    return (
+      <>
+        <div className="pos-col" style={{ flex: 1 }}>
+          <div className="pos-head"><span>{head}</span></div>
+          {facts.filter(Boolean).length > 0 && <div className="pos-facts">{facts.filter(Boolean).map((fact) => <p key={fact}>{fact}</p>)}</div>}
+          <div className="pos-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gridAutoRows: 'minmax(0, 1fr)' }}>{tiles}</div>
+        </div>
+        <div className="pos-row">
+          {bill && <button type="button" className="pos-tile pos-tile--action" disabled={bill.disabled} onClick={bill.onClick}>{t(bill.label)}</button>}
+          <ActionButton tile order={order} submitting={submitting} claimPending={claimPending} onClaimQr={onClaimQr} onPickedUp={onPickedUp}
+            onServed={onServed} onToPayment={onToPayment} onContinueAfterRejection={onContinueAfterRejection} onCancelOrder={onCancelOrder} />
+        </div>
+        {splitAnchor && showSplit && !splitDisabled && <SplitBillMenu anchor={splitAnchor} availableModes={splitModes}
+          onClose={() => setSplitAnchor(null)} onSelect={onSplitOrder} />}
+        {dialogs}
+      </>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -502,109 +701,7 @@ export function OrderPanel({
           />
         </div>
       </div>
-      <Modal
-        open={cancelItems.length > 0 && !cancellationDeniedOpen}
-        onClose={() => setCancelIds([])}
-        title={t(cancelItems.length > 1 ? 'Отменить блюда' : 'Действие с блюдом')}
-        panelClassName="max-w-md"
-        footer={
-          <div className="space-y-2">
-            <button
-              className="btn-danger btn-lg w-full font-semibold"
-              disabled={submitting || !cancelItems.length}
-              onClick={() => {
-                if (!cancelItems.length) return;
-                if (cancelItems.every(canCancelItem)) onCancelItems(cancelItems, finalCancelReason);
-                else onInsufficientPermissions(cancelItems);
-                setCancelIds([]);
-              }}
-            >
-              {submitting ? <Spinner /> : t(cancelItems.length > 1 ? 'Отменить блюда' : 'Отменить блюдо')}
-            </button>
-          </div>
-        }
-      >
-        {cancelItems.length > 0 && (
-          <div className="space-y-3">
-            <SelectedItems items={cancelItems} />
-            {cancelItems.every(canCancelItem) && <div>
-              <p className="mb-2 text-sm font-medium text-text-secondary">{t('Причина отмены')}</p>
-              <div className="space-y-2">
-                {ITEM_CANCEL_REASONS.map((reason) => (
-                  <label
-                    key={reason}
-                    className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-[15px] transition-colors ${
-                      cancelReason === reason ? 'border-primary bg-primary/5 text-text-primary' : 'border-border text-text-secondary'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="item-cancel-reason"
-                      className="accent-primary"
-                      checked={cancelReason === reason}
-                      onChange={() => setCancelReason(reason)}
-                    />
-                    {t(reason)}
-                  </label>
-                ))}
-              </div>
-              {cancelReason === 'Другое' && (
-                <input
-                  className="input mt-2"
-                  value={cancelOther}
-                  maxLength={160}
-                  placeholder={t('Укажите причину')}
-                  onChange={(e) => setCancelOther(e.target.value)}
-                />
-              )}
-            </div>}
-          </div>
-        )}
-      </Modal>
-      <PackagingModal orderId={order.id} items={packItems} submitting={submitting}
-        onClose={() => setPackIds([])}
-        onSubmit={(items, patch) => { setPackIds([]); onUpdateItemsService(items, patch); }} />
-      <Modal
-        open={statusItems.length > 0}
-        onClose={() => setStatusIds([])}
-        title={t(closed ? 'Заявка на смену статуса' : 'Поменять статус')}
-        panelClassName="max-w-sm"
-      >
-        {statusItems.length > 0 && (
-          <div className="space-y-3">
-            <SelectedItems items={statusItems} />
-            <div className="grid grid-cols-2 gap-2">
-              {([[false, 'В заведении'], [true, 'С собой']] as const).map(([takeaway, label]) => {
-                const changed = statusItems.filter((item) => !!item.takeaway !== takeaway);
-                const current = !changed.length;
-                const blocked = offsite && !takeaway;
-                return (
-                  <button key={label} type="button" disabled={submitting || blocked} aria-pressed={current}
-                    className={`h-12 rounded-xl border text-[15px] font-medium transition-colors disabled:opacity-50 ${
-                      current ? 'border-primary bg-primary/5 text-primary' : 'border-border text-text-secondary hover:border-primary/40'
-                    }`}
-                    onClick={() => {
-                      setStatusIds([]);
-                      if (current) return;
-                      if (closed) onRequestItemStatus(changed, takeaway);
-                      else onUpdateItemsService(changed, { takeaway });
-                    }}>
-                    {t(label)}
-                  </button>
-                );
-              })}
-            </div>
-            {closed && <p className="text-sm text-text-muted">{t('Заказ оплачен: администратор подтвердит смену статуса. Сумма чека не изменится.')}</p>}
-            {offsite && <p className="text-sm text-text-muted">{t('В заказе навынос все блюда с собой')}</p>}
-          </div>
-        )}
-      </Modal>
-      <ItemActionsModal open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest}
-        onEditComposition={showEdit && !closed ? onEdit : undefined}
-        onClose={() => setActionsOpen(false)}
-        onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
-      {refundItemId !== null && closed && <OrderRefundForm order={order} mode="request" initialItemId={refundItemId || undefined}
-        onClose={() => setRefundItemId(null)} />}
+      {dialogs}
     </div>
   );
 }
@@ -756,6 +853,7 @@ function ActionButton({
   onContinueAfterRejection,
   onCancelOrder,
   leading,
+  tile,
 }: {
   order: Order;
   submitting: boolean;
@@ -768,6 +866,8 @@ function ActionButton({
   onCancelOrder: () => void;
   /** Button shown before the action: compact beside a single action, full width otherwise. */
   leading?: (compact: boolean) => ReactNode;
+  /** The cash desk: the action is one wide tile, a state is a plain tile. */
+  tile?: boolean;
 }) {
   const t = useT();
   const [actionCooldown, setActionCooldown] = useState(0);
@@ -789,6 +889,8 @@ function ActionButton({
   const activeItems = order.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled');
   const allActiveItemsServed = activeItems.length > 0 && activeItems.every((item) => item.status === 'served');
   const cooldownActive = actionCooldown > 0;
+  const action = tile ? 'pos-tile pos-tile--grow pos-tile--green' : 'btn-primary btn-lg w-full font-semibold';
+  const state = (text: string) => <div className="pos-tile pos-tile--grow" role="status">{text}</div>;
 
   useEffect(() => {
     if (!cooldownActive) return;
@@ -807,7 +909,7 @@ function ActionButton({
 
   if (unclaimedQr) {
     return inRow(
-      <button className="btn-primary btn-lg w-full font-semibold" disabled={claimPending || submitting} onClick={onClaimQr}>
+      <button className={action} disabled={claimPending || submitting} onClick={onClaimQr}>
         {claimPending ? <Spinner /> : t('Взять заказ')}
       </button>
     );
@@ -819,7 +921,7 @@ function ActionButton({
         <div className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
           {t('Кухня отказала часть заказа. Уточните у клиента, что делать дальше.')}
         </div>
-        <button className="btn-primary btn-lg w-full font-semibold" disabled={submitting} onClick={onContinueAfterRejection}>
+        <button className={action} disabled={submitting} onClick={onContinueAfterRejection}>
           {spin ?? t('Продолжить без отказанного блюда')}
         </button>
         <button className="btn-danger btn-lg w-full font-semibold" disabled={submitting} onClick={onCancelOrder}>
@@ -835,7 +937,7 @@ function ActionButton({
     !['paid', 'cancelled', 'rejected', 'waiting_payment', 'picked_up', 'served', 'ready'].includes(s)
   ) {
     return inRow(
-      <button className="btn-primary btn-lg w-full font-semibold" disabled={submitting || cooldownActive} onClick={() => runProtectedAction(onPickedUp)}>
+      <button className={action} disabled={submitting || cooldownActive} onClick={() => runProtectedAction(onPickedUp)}>
         {cooldownActive ? actionCooldown : spin ?? t('Забрал с кухни')}
       </button>
     );
@@ -844,7 +946,7 @@ function ActionButton({
   // Заказ готов (ready) — независимо от того, есть ли кухонные позиции, показываем «Вынес гостям».
   if (s === 'ready') {
     return inRow(
-      <button className="btn-primary btn-lg w-full font-semibold" disabled={submitting || cooldownActive}
+      <button className={action} disabled={submitting || cooldownActive}
         onClick={() => runProtectedAction(needsCourier ? onPickedUp : onServed)}>
         {cooldownActive ? actionCooldown : spin ?? t(needsCourier ? 'Передать курьеру' : delivery || order.source === 'pickup' ? 'Выдать заказ' : 'Вынес гостям')}
       </button>
@@ -852,6 +954,7 @@ function ActionButton({
   }
 
   if (s === 'sent_to_kitchen' || s === 'accepted_by_kitchen' || s === 'cooking' || s === 'partially_rejected') {
+    if (tile) return state(`${t(ORDER_STATUS[s].label)} - ${t('ожидаем кухню')}`);
     return inRow(
       <div className="flex h-full min-h-12 items-center justify-center gap-2 rounded-xl bg-background px-3 py-2 text-sm leading-tight text-text-muted">
         <InfoIcon />
@@ -861,12 +964,14 @@ function ActionButton({
   }
   if (s === 'picked_up') {
     return inRow(
-      <button className="btn-primary btn-lg w-full font-semibold" disabled={submitting || cooldownActive} onClick={() => runProtectedAction(onServed)}>
+      <button className={action} disabled={submitting || cooldownActive} onClick={() => runProtectedAction(onServed)}>
         {cooldownActive ? actionCooldown : spin ?? t(delivery ? 'Отметить доставленным' : 'Вынес гостям')}
       </button>
     );
   }
   if (s === 'served') {
+    // The cash desk takes the payment with its own «Оплата» button.
+    if (tile) return state(t(allActiveItemsServed ? ORDER_STATUS[s].label : 'Есть неподанные блюда'));
     if (!onToPayment) return alone;
     return (
       <div className="space-y-2">
@@ -876,7 +981,7 @@ function ActionButton({
           </div>
         )}
         {inRow(<button
-          className="btn-primary btn-lg w-full font-semibold"
+          className={action}
           disabled={submitting || cooldownActive || !allActiveItemsServed}
           onClick={() => runProtectedAction(onToPayment)}
         >
@@ -886,9 +991,10 @@ function ActionButton({
     );
   }
   if (s === 'waiting_payment') {
+    if (tile) return state(t('Ожидает оплаты'));
     if (onToPayment) {
       return inRow(
-        <button type="button" className="btn-primary btn-lg w-full font-semibold" disabled={submitting} onClick={onToPayment}>
+        <button type="button" className={action} disabled={submitting} onClick={onToPayment}>
           {spin ?? t('Перейти к оплате')}
         </button>
       );
@@ -900,11 +1006,12 @@ function ActionButton({
     );
   }
   if (s === 'rejected') {
+    if (tile) return state(t('Кухня отказала в заказе'));
     return inRow(
       <div className="flex h-full items-center justify-center rounded-xl bg-danger/5 py-3 text-center text-sm text-danger">
         {t('Кухня отказала в заказе')}
       </div>
     );
   }
-  return alone;
+  return tile ? state(t(ORDER_STATUS[s].label)) : alone;
 }
