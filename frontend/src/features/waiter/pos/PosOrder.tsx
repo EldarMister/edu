@@ -14,7 +14,7 @@ import { Chevron, IconBell, IconClose, IconPencil, IconSearch, PagedGrid } from 
 
 export type PosAction = { key: string; label: string; onClick: () => void; disabled?: boolean; active?: boolean };
 type Side = 'menu' | 'details' | 'line';
-type Entry = 'search' | 'comment' | null;
+type Entry = 'search' | 'comment' | 'line-comment' | null;
 
 const TONES = ['blue', 'green', 'orange', 'navy', 'plum', 'teal'] as const;
 const ITEM_DOT: Partial<Record<Order['items'][number]['status'], string>> = { ready: '#00cf6c', rejected: '#ff2a1a' };
@@ -65,7 +65,7 @@ export function PosOrder({
   notice?: ReactNode;
 }) {
   const t = useT();
-  const { lines, comment, commentOpen, setQuantity, remove, setLineTakeaway, setLineModifiers, setComment, setCommentOpen } = useCart();
+  const { lines, comment, commentOpen, setQuantity, remove, setLineTakeaway, setLineModifiers, setLineComment, setComment, setCommentOpen } = useCart();
   // The menu is the working side; the details take its place only where nothing can be added.
   const [chosenSide, setSide] = useState<Side>('menu');
   const [entry, setEntry] = useState<Entry>(null);
@@ -154,13 +154,18 @@ export function PosOrder({
   }
 
   function openEntry(next: Exclude<Entry, null>) {
-    setText(next === 'comment' && commentOpen ? comment : '');
+    setText(next === 'line-comment' ? line?.comment ?? '' : next === 'comment' && commentOpen ? comment : '');
     setEntry(next);
   }
 
   function saveComment() {
-    setComment(text.trim());
-    setCommentOpen(text.trim().length > 0);
+    if (entry === 'line-comment') {
+      // The comment belongs to this dish only and goes to its kitchen ticket.
+      if (line) setLineComment(cartLineKey(line), text.trim());
+    } else {
+      setComment(text.trim());
+      setCommentOpen(text.trim().length > 0);
+    }
     setEntry(null);
   }
 
@@ -207,11 +212,11 @@ export function PosOrder({
         <div className="pos-row">
           <button type="button" className="pos-tile pos-tile--fixed" onClick={() => setEntry(null)}>{t('Назад')}</button>
           <div className="pos-info" style={{ flex: '0 1 240px' }}>
-            <span className="pos-info-title">{searching ? title : t('Комментарий к заказу')}</span>
+            <span className="pos-info-title">{searching ? title : entry === 'line-comment' && line ? cartLineName(line) : t('Комментарий к заказу')}</span>
           </div>
           <input className="pos-search" autoFocus value={text} maxLength={searching ? 60 : 300}
-            placeholder={t(searching ? 'Поиск блюда' : 'Например: без лука, гость торопится')}
-            aria-label={t(searching ? 'Поиск блюда' : 'Комментарий к заказу')}
+            placeholder={t(searching ? 'Поиск блюда' : entry === 'line-comment' ? 'Например: без лука, поострее' : 'Например: без лука, гость торопится')}
+            aria-label={t(searching ? 'Поиск блюда' : entry === 'line-comment' ? 'Комментарий к блюду' : 'Комментарий к заказу')}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && !searching) saveComment(); }} />
           <button type="button" className="pos-tile pos-tile--fixed" onClick={() => setText('')}>{t('Очистить')}</button>
@@ -219,7 +224,8 @@ export function PosOrder({
             ? <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Закрыть поиск')} onClick={() => setEntry(null)}><IconClose /></button>
             : <button type="button" className="pos-tile pos-tile--fixed pos-tile--green" onClick={saveComment}>{t('Готово')}</button>}
         </div>
-        {!searching ? <div className="pos-panel"><p className="pos-empty">{text || t('Комментарий увидят кухня и бар вместе с заказом.')}</p></div>
+        {!searching ? <div className="pos-panel"><p className="pos-empty">{text || t(entry === 'line-comment' ? 'Комментарий увидят на кухне или в баре рядом с этим блюдом.'
+          : 'Комментарий увидят кухня и бар вместе с заказом.')}</p></div>
           : shownDishes.length ? <PagedGrid cells={shownDishes.map(dishCell)} columns={5} resetKey={text} label={t('Найденные блюда')} />
             : <p className="pos-empty">{t('Ничего не найдено')}</p>}
         <PosKeyboard onKey={(key) => setText((value) => value + key)} onBackspace={() => setText((value) => value.slice(0, -1))} />
@@ -238,6 +244,8 @@ export function PosOrder({
     ...(delivery ? [] : [<button key="takeaway" type="button" aria-pressed={!!line.takeaway}
       className={`pos-tile${line.takeaway ? ' pos-tile--accent' : ''}`}
       onClick={() => setLineTakeaway(cartLineKey(line), !line.takeaway)}>{t('С собой')}</button>]),
+    <button key="comment" type="button" className={`pos-tile${line.comment ? ' pos-tile--accent' : ''}`} disabled={line.editAllowed === false}
+      onClick={() => openEntry('line-comment')}>{t('Комментарий')}</button>,
     ...(configurable ? [<button key="modifiers" type="button" className="pos-tile" disabled={locked}
       onClick={() => setModifierLine(line)}>{t('Добавки и состав')}</button>] : []),
   ] : [];
@@ -331,6 +339,7 @@ export function PosOrder({
                     text={option.replacesIngredientName ? `${option.replacesIngredientName} → ${option.name}` : `+ ${option.name} ×${option.quantity}`} />)}
                   {item.excludedIngredientNames?.map((name) => <SubLine key={name} text={`${t('Без')} ${name}`} />)}
                   {item.takeaway && !delivery && <SubLine text={t('С собой')} />}
+                  {item.comment && <SubLine text={item.comment} />}
                   {item.restrictionReason && <SubLine text={item.restrictionReason} />}
                 </div>
               );

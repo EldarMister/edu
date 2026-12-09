@@ -521,6 +521,7 @@ function RadioLauncher({ visible, opened, bottom, state, onOpen }: {
   return (
     <div
       ref={wrapper}
+      data-radio
       aria-hidden={opened || undefined}
       className={`fixed flex h-14 w-14 items-center justify-center ${opened ? 'pointer-events-none z-[91] radio-launcher-exit' : 'z-[70]'} ${position ? '' : 'right-2'} ${preview ? '' : 'transition-[left,transform] duration-300 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none'}`}
       style={position
@@ -743,6 +744,7 @@ export function PttOverlay({
           />
           <section
             ref={panel}
+            data-radio
             className="radio-sheet-open absolute left-0 right-0 mx-auto max-w-xl rounded-t-[24px] border border-border bg-white px-4 pt-2 shadow-none sm:px-6"
             style={{
               bottom: 0,
