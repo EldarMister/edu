@@ -18,6 +18,8 @@ import { DocumentProductPicker } from './DocumentProductPicker';
 import { focusDocumentInput } from './document-focus';
 import { StockOperationDateField } from './StockOperationDateField';
 import { PurchaseSettlementPanel } from './PurchaseSettlementPanel';
+import { paymentDraft, PurchasePaymentFields, recordedPaymentRows } from './PurchasePaymentFields';
+import { usePurchaseSettlementAccounts } from './purchase-settlement-api';
 import { SupplierForm } from './SupplierForm';
 import { PurchaseInvoiceImport } from './PurchaseInvoiceImport';
 import { invoiceRows, invoiceSupplierMatch, invoiceUnit, type InvoiceLine, type InvoicePreview } from './invoice-import-values';
@@ -60,7 +62,6 @@ export function PurchaseModal({
   onClose,
   onReturn,
   onOpenDocument,
-  onProcessPayment,
   openPayment = false,
   edit = false,
   importInvoice = false,
@@ -71,7 +72,6 @@ export function PurchaseModal({
   onClose: () => void;
   onReturn?: (id: string, warehouseId: string) => void;
   onOpenDocument?: (id: string) => void;
-  onProcessPayment?: (id: string) => void;
   openPayment?: boolean;
   edit?: boolean;
   importInvoice?: boolean;
@@ -79,6 +79,7 @@ export function PurchaseModal({
   const query = usePurchase(id ?? null);
   const permissions = usePermissions();
   const [requestedCorrection, setCorrecting] = useState(edit);
+  const [editingPayment, setEditingPayment] = useState(openPayment);
   const correcting = requestedCorrection && query.data?.status === 'completed' &&
     permissions.canEditSection('warehouse') && permissions.canAction('warehouseReceive') && permissions.canAction('warehouseCosts');
   return (
@@ -86,7 +87,7 @@ export function PurchaseModal({
       open
       onClose={onClose}
       title={
-        !id ? 'Добавление поставки' : query.data && (correcting || query.data.status === 'draft')
+        !id ? 'Добавление поставки' : query.data && (correcting || editingPayment || query.data.status === 'draft')
           ? 'Редактирование поставки' : query.data ? `Поставка ${purchaseNumber(query.data.number)}` : 'Поставка'
       }
       className="supply-editor"
@@ -103,15 +104,15 @@ export function PurchaseModal({
       )}
       {(!id || query.data) && (
         <PurchaseForm
-          key={`${id ?? 'new'}:${query.data?.status ?? ''}:${correcting}:${!correcting && query.data?.status === 'completed' ? query.data.updatedAt : ''}`}
+          key={`${id ?? 'new'}:${query.data?.status ?? ''}:${correcting}:${editingPayment}:${!correcting && !editingPayment && query.data?.status === 'completed' ? query.data.updatedAt : ''}`}
           purchase={query.data}
           warehouseId={warehouseId}
           locations={locations}
           onClose={onClose}
           onReturn={onReturn}
           onOpenDocument={onOpenDocument}
-          onProcessPayment={onProcessPayment}
-          openPayment={openPayment}
+          editingPayment={editingPayment}
+          onEditingPayment={setEditingPayment}
           correcting={correcting}
           importInvoice={importInvoice}
           onCorrecting={setCorrecting}
@@ -139,8 +140,8 @@ function PurchaseForm({
   onClose,
   onReturn,
   onOpenDocument,
-  onProcessPayment,
-  openPayment,
+  editingPayment,
+  onEditingPayment,
   correcting,
   onCorrecting,
   importInvoice,
@@ -151,14 +152,14 @@ function PurchaseForm({
   onClose: () => void;
   onReturn?: (id: string, warehouseId: string) => void;
   onOpenDocument?: (id: string) => void;
-  onProcessPayment?: (id: string) => void;
-  openPayment: boolean;
+  editingPayment: boolean;
+  onEditingPayment: (value: boolean) => void;
   correcting: boolean;
   onCorrecting: (value: boolean) => void;
   importInvoice: boolean;
 }) {
   const purchaseSnapshot = useRef(latestPurchase).current;
-  const purchase = !correcting && latestPurchase?.status === 'completed' ? latestPurchase : purchaseSnapshot;
+  const purchase = !correcting && !editingPayment && latestPurchase?.status === 'completed' ? latestPurchase : purchaseSnapshot;
   const { can, canEditSection } = usePermissions();
   const costs = can('actions.warehouseCosts');
   const canReceive = canEditSection('warehouse') && can('actions.warehouseReceive') && costs;
@@ -206,6 +207,13 @@ function PurchaseForm({
   const ingredients = useIngredients('', location);
   const byId = new Map((ingredients.data ?? []).map((item) => [item.id, item]));
   const editable = canReceive && (!purchase || purchase.status === 'draft' || correcting);
+  const canPay = canReceive && canEditSection('finance') && purchase?.status !== 'cancelled' && purchase?.paymentStatus !== 'untracked';
+  const paymentEditable = canPay && (editable || editingPayment);
+  const accounts = usePurchaseSettlementAccounts(paymentEditable);
+  const [initialPayments] = useState(() => recordedPaymentRows(purchase?.payments));
+  const [paymentRows, setPaymentRows] = useState(initialPayments);
+  const [paymentRequestKey] = useState(() => crypto.randomUUID());
+  const payment = paymentDraft(paymentRows, initialPayments);
   const stockEditable = editable && (purchase?.status !== 'completed' || purchase.canCorrectStock === true);
   const taxOptions = usePurchaseTaxOptions(stockEditable);
   const showTax = !!taxOptions.data?.length || !!purchase?.items?.some(item => item.taxId) || rows.some(row => row.sourceTax);
@@ -222,7 +230,9 @@ function PurchaseForm({
   const push = useNotifications((state) => state.push);
   const signature = JSON.stringify({ location, supplier, date, separateInvoiceDate, timing, rows, discount, note });
   const initialSignature = useRef(signature);
-  const { markSaved } = useEditorDirty(editable && (signature !== initialSignature.current || !dateValid || !timingReady));
+  const documentChanged = signature !== initialSignature.current;
+  const paymentOnly = purchase?.status === 'completed' && payment.dirty && !documentChanged;
+  const { markSaved } = useEditorDirty((editable && (documentChanged || !dateValid || !timingReady)) || payment.dirty);
   const previousPriceBefore = correcting ? purchase?.effectiveAt ?? purchase?.date : effectiveAt ??
     (separateInvoiceDate ? inventoryTimingValue({ mode: 'past', local: date }, purchase?.date ?? initialOperationAt) ?? undefined : undefined);
   const previousPriceItems = stockEditable && timingReady && location ? rows.map((row) => row.ingredientId) : [];
@@ -241,11 +251,14 @@ function PurchaseForm({
   const taxTotal = !stockEditable && purchase ? roundPurchaseMoney((purchase.items ?? []).reduce((sum, item) => sum + (item.taxAmount ?? 0), 0))
     : purchaseTaxTotal(rows.map(row => ({ amount: purchaseRowTotal(row), rate: rateFor(row) })), discountAmount);
   const total = !stockEditable && purchase ? purchase.totalAmount : roundPurchaseMoney(subtotal - discountAmount + taxTotal);
-  const amountDue = purchase?.status === 'cancelled' ? null : purchase?.status !== 'completed'
-    ? Math.max(0, total)
-    : correcting && purchase.paidAmount != null
-      ? Math.max(0, roundPurchaseMoney(total - purchase.paidAmount))
-      : purchase.debtAmount;
+  const paidAmount = (purchase?.paidAmount ?? 0) + payment.amountChange;
+  const showPaymentRows = paymentEditable || paymentRows.length > 0 || !paidAmount;
+  const amountDue = purchase?.status === 'cancelled' || purchase?.paymentStatus === 'untracked'
+    ? null : Math.max(0, roundPurchaseMoney(total - paidAmount));
+  const paymentError = !payment.dirty ? '' : payment.payments.length > 20 || payment.reversePayments.length > 20
+    ? 'За одно сохранение можно изменить до 20 платежей.'
+    : payment.payments.length > 0 && roundPurchaseMoney(paidAmount) > total
+      ? 'Сумма платежей превышает сумму поставки.' : '';
   const enteredRows = rows.filter((row) => row.ingredientId || row.quantity || row.price || row.total || row.sourceName);
   const locationError = location ? '' : 'Выберите склад.';
   const discountError = !Number.isFinite(discountInput) || discountInput < 0 || discountAmount > subtotal
@@ -376,21 +389,30 @@ function PurchaseForm({
       push({ message: 'Разрешите открытие окна печати в браузере.', at: new Date().toISOString() });
     }
   }
-  async function save(complete: boolean, processPayment = false) {
-    if (busy || !editable || (stockEditable && !catalogReady) || !dateValid || !date || !timingReady) return;
+  async function save(complete: boolean) {
+    if (busy || !editable && !paymentOnly || !paymentOnly && ((stockEditable && !catalogReady) || !dateValid || !date || !timingReady)) return;
     setError('');
     setValidationAttempt((attempt) => attempt + 1);
+    if (payment.dirty && (!complete || !paymentEditable || paymentError || payment.errors.size)) return;
     if (discountError) setDiscountVisible(true);
-    if (stockEditable && (locationError || discountError || rowErrors.size)) return;
-    if (stockEditable && !enteredRows.length) {
+    if (!paymentOnly && stockEditable && (locationError || discountError || rowErrors.size)) return;
+    if (!paymentOnly && stockEditable && !enteredRows.length) {
       setError('Добавьте хотя бы один продукт.');
       return;
     }
-    if (stockEditable && (!Number.isFinite(total) || total < 0)) {
+    if (!paymentOnly && stockEditable && (!Number.isFinite(total) || total < 0)) {
       setError('Проверьте общую сумму поставки и скидку.');
       return;
     }
     try {
+      const settlement = payment.dirty ? { payments: payment.payments, reversePayments: payment.reversePayments, paymentRequestKey } : {};
+      if (paymentOnly && purchase) {
+        await mutations.update.mutateAsync({ id: purchase.id, expectedUpdatedAt: purchase.updatedAt, ...settlement });
+        markSaved();
+        push({ type: 'success', at: new Date().toISOString(), message: 'Оплата поставки сохранена' });
+        onClose();
+        return;
+      }
       // Keep the original link and label when editing other fields, even if the supplier is archived.
       const supplierChange = purchase && supplier.id === originalSupplier.id ? {}
         : { supplier: supplier.id ? supplier.name : '', supplierId: supplier.id || undefined };
@@ -438,15 +460,17 @@ function PurchaseForm({
           };
         }),
       };
-      const saved = purchase
-        ? await mutations.update.mutateAsync({ id: purchase.id,
+      if (purchase) {
+        await mutations.update.mutateAsync({ id: purchase.id,
           ...(purchase.status === 'completed' && !stockEditable ? { date: body.date, ...supplierChange, note: body.note } : body),
-          expectedUpdatedAt: purchase.updatedAt, complete: purchase.status === 'completed' ? false : complete })
-        : await mutations.create.mutateAsync({ ...body, supplier: supplier.id ? supplier.name : '', complete, requestKey });
+          expectedUpdatedAt: purchase.updatedAt, complete: purchase.status === 'completed' ? false : complete, ...settlement });
+      } else {
+        await mutations.create.mutateAsync({ ...body, supplier: supplier.id ? supplier.name : '', complete, requestKey,
+          ...(payment.dirty ? { payments: payment.payments } : {}) });
+      }
       markSaved();
       push({ type: 'success', at: new Date().toISOString(), message: correcting ? 'Исправления поставки сохранены' : complete ? 'Поставка проведена. Остатки обновлены.' : 'Черновик сохранён. Остатки не изменились.' });
-      if (processPayment && onProcessPayment) onProcessPayment(saved.id);
-      else onClose();
+      onClose();
     } catch (err) {
       setError(apiError(err));
     }
@@ -526,15 +550,17 @@ function PurchaseForm({
             </span>
           )}
         </DocumentField>
-        {purchase?.status === 'completed' ? <DocumentField label="Оплата">
-          <PurchaseSettlementPanel purchase={purchase} openPayment={openPayment} readOnly={correcting} />
-        </DocumentField> : editable && onProcessPayment && canEditSection('finance') ? <DocumentField label="Оплата">
-          <button type="button" className="supply-payment-add"
-            aria-describedby={`${formId}-payment-help`}
-            disabled={busy || total <= 0 || !catalogReady || !dateValid || !date || !timingReady}
-            onClick={() => void save(true, true)}>+ Добавить платёж</button>
-          <p id={`${formId}-payment-help`} className="mt-1 text-xs text-text-muted">Поставка сохранится перед переходом к оплате.</p>
-        </DocumentField> : null}
+        {(paymentEditable || purchase?.status === 'completed') && <DocumentField label="Оплата">
+          {purchase?.paymentStatus !== 'untracked' && (showPaymentRows ? <PurchasePaymentFields rows={paymentRows} setRows={setPaymentRows}
+            accounts={accounts.data ?? []} pending={accounts.isPending} loadError={accounts.isError} onRetry={() => { void accounts.refetch(); }}
+            amountDue={amountDue} disabled={busy} editing={paymentEditable} autoAdd={editingPayment}
+            errors={validationAttempt ? payment.errors : undefined} validationError={paymentError} />
+            : <span className="poster-readonly">Оплачено {balanceMoney(paidAmount)}</span>)}
+          {!paymentEditable && canPay && (amountDue ?? 0) > 0 && <button type="button" className="supply-payment-link"
+            onClick={() => onEditingPayment(true)}>+ Добавить платёж</button>}
+          {purchase?.status === 'completed' && <PurchaseSettlementPanel purchase={purchase} onReconciled={() => onCorrecting(false)}
+            canReconcile={canReceive && canEditSection('finance') && !editingPayment && !documentChanged} />}
+        </DocumentField>}
         <DocumentField label="Комментарий">
           {editable ? (
             <textarea
@@ -957,20 +983,22 @@ function PurchaseForm({
         {amountDue != null && Number.isFinite(amountDue) && <span>К оплате: <strong className={amountDue > 0 ? 'text-danger' : undefined}>{balanceMoney(amountDue)}</strong></span>}
         <span>Итого: <strong>{Number.isFinite(total) ? balanceMoney(total) : '—'}</strong></span>
       </div> : undefined}>
-        {editable ? (
+        {editable || editingPayment ? (
           <>
             <button
               type="button"
               className="btn-primary btn-md"
-              disabled={busy || (stockEditable && !catalogReady) || !dateValid || !date || !timingReady}
+              disabled={busy || !editable && !paymentOnly || !paymentOnly && ((stockEditable && !catalogReady) || !dateValid || !date || !timingReady)}
               onClick={() => void save(true)}
             >
-              {correcting ? 'Сохранить исправление' : 'Сохранить'}
+              Сохранить
             </button>
-            {correcting ? <button type="button" className="btn-secondary btn-md" disabled={busy} onClick={() => { markSaved(); onCorrecting(false); }}>Отменить изменения</button> : <button
+            {correcting || editingPayment ? <button type="button" className="btn-secondary btn-md" disabled={busy}
+              onClick={() => { markSaved(); onCorrecting(false); onEditingPayment(false); }}>Отменить изменения</button> : <button
               type="button"
               className="btn-secondary btn-md"
-              disabled={busy || (stockEditable && !catalogReady) || !dateValid || !date || !timingReady}
+              disabled={busy || (stockEditable && !catalogReady) || !dateValid || !date || !timingReady || payment.dirty}
+              title={payment.dirty ? 'Чтобы сохранить черновик, удалите строки оплаты.' : undefined}
               onClick={() => void save(false)}
             >
               Сохранить черновик

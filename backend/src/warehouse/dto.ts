@@ -1,6 +1,8 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -11,12 +13,15 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
 import { IngredientKind, PurchaseStatus } from '@prisma/client';
+import { PurchasePaymentLineDto } from './purchase-settlement.dto';
 
 // ---------- Сырьё (ингредиенты) ----------
 
@@ -186,6 +191,10 @@ export class PurchaseItemInputDto {
 }
 
 export class PurchaseMetadataDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true })
+  @Type(() => PurchasePaymentLineDto)
+  payments?: PurchasePaymentLineDto[];
+
   @IsOptional() @IsString() @MaxLength(35)
   effectiveAt?: string | null;
 
@@ -221,6 +230,12 @@ export class CreatePurchaseDto extends PurchaseMetadataDto {
 }
 
 export class UpdatePurchaseDto extends PurchaseMetadataDto {
+  @IsOptional() @IsString() @Matches(/^[a-zA-Z0-9_-]{1,65}$/)
+  paymentRequestKey?: string;
+
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ArrayUnique() @IsUUID(undefined, { each: true })
+  reversePayments?: string[];
+
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(40)
   expectedUpdatedAt?: string;
 

@@ -18,24 +18,14 @@ export function usePurchaseSettlementAccounts(enabled: boolean) {
   });
 }
 
-export function usePurchaseSettlementMutations(purchaseId: string) {
+export function useReconcilePurchase(purchaseId: string) {
   const query = useQueryClient();
   const url = `${base}/${purchaseId}`;
   async function invalidate() {
     await Promise.all([warehouseKey, financeKey, cashShiftKey].map((queryKey) => query.invalidateQueries({ queryKey })));
   }
-  const pay = useMutation({
-    mutationFn: (input: { requestKey: string; payments: { accountId: string; amount: number; occurredAt?: string; note?: string }[] }) =>
-      api.post(`${url}/payments`, input),
-    onSuccess: invalidate,
-  });
-  const reconcile = useMutation({
+  return useMutation({
     mutationFn: (input: { paidAmount: number; reason: string }) => api.post(`${url}/settlement/reconcile`, input),
     onSuccess: invalidate,
   });
-  const reverse = useMutation({
-    mutationFn: ({ paymentId, reason }: { paymentId: string; reason: string }) => api.post(`${url}/payments/${paymentId}/reverse`, { reason }),
-    onSuccess: invalidate,
-  });
-  return { pay, reconcile, reverse };
 }

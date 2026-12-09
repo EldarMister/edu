@@ -49,7 +49,8 @@ export class AuditService {
     const cutoff = new Date(Date.now() - AUDIT_LOG_TTL_MS);
     const { count } = await this.prisma.auditLog.deleteMany({
       where: { createdAt: { lt: cutoff }, actionType: { notIn: [
-        AuditAction.PURCHASE_SETTLEMENT_RECONCILED, AuditAction.STAFF_SHIFT_CHANGED, AuditAction.WAREHOUSE_WRITEOFF_EDITED,
+        AuditAction.PURCHASE_SETTLEMENT_RECONCILED, AuditAction.PURCHASE_SETTLEMENT_FORM_SAVED,
+        AuditAction.STAFF_SHIFT_CHANGED, AuditAction.WAREHOUSE_WRITEOFF_EDITED,
         AuditAction.WAREHOUSE_WRITEOFF_DELETED, AuditAction.WAREHOUSE_WRITEOFF_RESTORED,
       ] } },
     });

@@ -9,7 +9,7 @@ import { ensureFinanceAccounts, findAccount, lockFinance, shiftForEntry } from '
 import { PrismaService } from '../prisma/prisma.service';
 import { getCafeId } from '../tenant/tenant-context';
 import { assertWarehousePermission } from './warehouse-permissions';
-import type { PurchasePaymentsDto, ReconcilePurchaseDto } from './purchase-settlement.dto';
+import type { PurchasePaymentLineDto, PurchasePaymentsDto, ReconcilePurchaseDto } from './purchase-settlement.dto';
 
 type Db = Prisma.TransactionClient;
 type SettlementPurchase = { id: string; status: PurchaseStatus; totalAmount: Prisma.Decimal; settlementKnownAt: Date | null; settlementOpeningPaid: Prisma.Decimal | null };
@@ -81,6 +81,93 @@ async function completedPurchase(db: Db, cafeId: string, id: string) {
   return purchase;
 }
 
+export function purchaseSettlementTenant(actor?: AuthUser) {
+  if (!actor) throw new ForbiddenException('Нет права изменять финансы');
+  const cafeId = financeTenant(actor);
+  assertWarehousePermission(actor, 'warehouseReceive');
+  assertWarehousePermission(actor, 'warehouseCosts');
+  if (actor.permissions?.readOnlySections?.includes('warehouse') && actor.role !== 'OWNER') throw new ForbiddenException();
+  return cafeId;
+}
+
+export function preparePurchasePayments(scope: 'standalone' | 'create' | 'update', requestKey: string, payments: PurchasePaymentLineDto[]) {
+  const now = new Date();
+  const prefix = `${paymentKey}${scope === 'standalone' ? '' : scope + ':'}${hash(requestKey)}:`;
+  const lines = payments.map((row, index) => {
+    const occurredAt = row.occurredAt ? new Date(row.occurredAt) : undefined;
+    if (occurredAt && (!Number.isFinite(occurredAt.getTime()) || occurredAt > now)) throw new BadRequestException('Укажите дату оплаты не позже текущего времени');
+    const amount = amountOf(row.amount).negated();
+    const note = row.note?.trim() || null;
+    const fingerprint = hash(JSON.stringify([row.accountId, amount.toString(), note, occurredAt?.toISOString() ?? null]));
+    return { sourceKey: `${prefix}${index}:${fingerprint}`, accountId: row.accountId, amount, note, occurredAt };
+  });
+  return { prefix, lines };
+}
+
+type PaymentBatch = ReturnType<typeof preparePurchasePayments>;
+
+export async function repeatedPurchasePayments(db: Db, cafeId: string, id: string, actorId: string | undefined, batch: PaymentBatch) {
+  const previous = await db.financeEntry.findMany({ where: { cafeId, sourceKey: { startsWith: batch.prefix } },
+    select: { id: true, sourceKey: true, purchaseId: true, actorId: true } });
+  if (!previous.length) return undefined;
+  const byKey = new Map(previous.map((entry) => [entry.sourceKey, entry]));
+  if (previous.length !== batch.lines.length || !batch.lines.every((line) => {
+    const saved = byKey.get(line.sourceKey);
+    return saved?.purchaseId === id && saved.actorId === actorId;
+  })) throw new ConflictException('Этот запрос уже использован для другого платежа');
+  return { paymentIds: batch.lines.map(({ sourceKey }) => byKey.get(sourceKey)!.id) };
+}
+
+/** Call after taking the finance lock and serializing access to the purchase. */
+export async function postPurchasePayments(db: Db, cafeId: string, actor: AuthUser, purchase: SettlementPurchase, { lines }: PaymentBatch) {
+  if (!lines.length) return { paymentIds: [] };
+  if (!purchase.settlementKnownAt) throw new ConflictException('Сначала сверите оплату исторической поставки');
+  const id = purchase.id;
+  const ledger = await db.financeEntry.aggregate({ where: { cafeId, purchaseId: id }, _sum: { amount: true } });
+  const payable = purchase.totalAmount.sub(purchase.settlementOpeningPaid ?? zero).add(ledger._sum.amount ?? zero);
+  const amount = lines.reduce((sum, line) => sum.sub(line.amount), zero);
+  if (amount.gt(payable)) throw new BadRequestException('Оплата превышает задолженность по поставке');
+  const category = await db.financeCategory.upsert({ where: { cafeId_kind_name: { cafeId, kind: 'expense', name: 'Поставки' } },
+    // Stock reaches the P&L as cost of sales; paying the supplier does not double-count the expense by default.
+    create: { cafeId, kind: 'expense', name: 'Поставки', showInProfitLoss: false }, update: {} });
+  const settings = await db.settings.findFirst({ where: { cafeId }, select: { cashShiftsEnabled: true } });
+  const paymentIds: string[] = [];
+  for (const line of lines) {
+    const account = await findAccount(db, cafeId, line.accountId);
+    const occurredAt = line.occurredAt ?? new Date();
+    const cashShiftId = await shiftForEntry(db, cafeId, account.id, occurredAt, line.amount);
+    if (account.type === 'cash' && account.isDefault && settings?.cashShiftsEnabled && !cashShiftId) {
+      throw new ConflictException('Откройте кассовую смену перед оплатой из кассы');
+    }
+    const entry = await db.financeEntry.create({ data: { ...line, occurredAt, cafeId, purchaseId: id, actorId: actor.id,
+      categoryId: category.id, kind: 'expense', cashShiftId, pendingCashShift: !!cashShiftId } });
+    paymentIds.push(entry.id);
+  }
+  await recordAudit(db, cafeId, actor, id, 'PURCHASE_PAYMENT_POSTED', 'Оплата поставки', { paymentIds, amount: amount.toString() });
+  return { paymentIds };
+}
+
+export async function reversePurchasePayment(db: Db, cafeId: string, actor: AuthUser, id: string, paymentId: string, reason: string, allowReplay: boolean) {
+  const payment = await db.financeEntry.findFirst({ where: { cafeId, id: paymentId, purchaseId: id, sourceKey: { startsWith: paymentKey } },
+    include: { account: { select: { archivedAt: true } } } });
+  if (!payment) throw new NotFoundException('Платёж поставки не найден');
+  const sourceKey = reversalKey + payment.id;
+  const previous = await db.financeEntry.findUnique({ where: { cafeId_sourceKey: { cafeId, sourceKey } } });
+  if (previous) {
+    if (!allowReplay || previous.note !== reason || previous.actorId !== actor.id) throw new ConflictException('Платёж уже отменён');
+    return { id: previous.id, reversedAt: previous.createdAt };
+  }
+  const shift = await db.cashShift.findFirst({ where: { cafeId, accountId: payment.accountId }, orderBy: [{ openedAt: 'desc' }, { id: 'desc' }] });
+  if (payment.account.archivedAt || !canReverseEntry(payment, shift ?? undefined)) {
+    throw new ConflictException('Платёж учтён в закрытой кассовой смене или счёт архивирован');
+  }
+  const reversal = await db.financeEntry.create({ data: { cafeId, purchaseId: id, accountId: payment.accountId,
+    actorId: actor.id, categoryId: payment.categoryId, cashShiftId: payment.cashShiftId, pendingCashShift: payment.pendingCashShift,
+    sourceKey, kind: 'adjustment', amount: payment.amount.negated(), occurredAt: payment.occurredAt, note: reason } });
+  await recordAudit(db, cafeId, actor, id, 'PURCHASE_PAYMENT_REVERSED', reason, { paymentId, reversalId: reversal.id });
+  return { id: reversal.id, reversedAt: reversal.createdAt };
+}
+
 export async function purchaseSettlementHistory(db: Db, purchase: SettlementPurchase) {
   if (purchase.status !== 'completed') return undefined;
   const [entries, reconciliation] = await Promise.all([
@@ -105,7 +192,7 @@ export async function purchaseSettlementHistory(db: Db, purchase: SettlementPurc
   return {
     payments: entries.filter(({ sourceKey }) => sourceKey?.startsWith(paymentKey)).map((entry) => {
       const reverse = reversals.get(entry.id);
-      return { id: entry.id, occurredAt: entry.occurredAt, accountName: entry.account.name, amount: Number(entry.amount.negated()),
+      return { id: entry.id, occurredAt: entry.occurredAt, accountId: entry.accountId, accountName: entry.account.name, amount: Number(entry.amount.negated()),
         actorName: entry.actorId ? actorNames.get(entry.actorId) ?? null : null, note: entry.note,
         reversedAt: reverse?.createdAt ?? null, reversalReason: reverse?.note ?? null,
         reversible: !reverse && !entry.account.archivedAt && canReverseEntry(entry, shifts.get(entry.accountId)) };
@@ -118,16 +205,8 @@ export async function purchaseSettlementHistory(db: Db, purchase: SettlementPurc
 export class PurchaseSettlementService {
   constructor(private readonly db: PrismaService) {}
 
-  private writeTenant(actor: AuthUser) {
-    const cafeId = financeTenant(actor);
-    assertWarehousePermission(actor, 'warehouseReceive');
-    assertWarehousePermission(actor, 'warehouseCosts');
-    if (actor.permissions?.readOnlySections?.includes('warehouse') && actor.role !== 'OWNER') throw new ForbiddenException();
-    return cafeId;
-  }
-
   async accounts(actor: AuthUser) {
-    const cafeId = this.writeTenant(actor);
+    const cafeId = purchaseSettlementTenant(actor);
     return this.db.$transaction(async (db) => {
       await ensureFinanceAccounts(db, cafeId);
       return db.financeAccount.findMany({ where: { cafeId, archivedAt: null },
@@ -136,58 +215,19 @@ export class PurchaseSettlementService {
   }
 
   async pay(actor: AuthUser, id: string, input: PurchasePaymentsDto) {
-    const cafeId = this.writeTenant(actor);
+    const cafeId = purchaseSettlementTenant(actor);
     if (!input.payments.length) throw new BadRequestException('Добавьте хотя бы один платёж');
-    const now = new Date();
-    const prefix = `${paymentKey}${hash(input.requestKey)}:`;
-    const lines = input.payments.map((row, index) => {
-      const occurredAt = row.occurredAt ? new Date(row.occurredAt) : undefined;
-      if (occurredAt && (!Number.isFinite(occurredAt.getTime()) || occurredAt > now)) throw new BadRequestException('Укажите дату оплаты не позже текущего времени');
-      const amount = amountOf(row.amount).negated();
-      const note = row.note?.trim() || null;
-      const fingerprint = hash(JSON.stringify([row.accountId, amount.toString(), note, occurredAt?.toISOString() ?? null]));
-      return { sourceKey: `${prefix}${index}:${fingerprint}`, accountId: row.accountId, amount, note, occurredAt };
-    });
+    const batch = preparePurchasePayments('standalone', input.requestKey, input.payments);
     return this.db.$transaction(async (db) => {
       await lockFinance(db, cafeId);
       const purchase = await completedPurchase(db, cafeId, id);
-      const previous = await db.financeEntry.findMany({ where: { cafeId, sourceKey: { startsWith: prefix } } });
-      if (previous.length) {
-        const byKey = new Map(previous.map((entry) => [entry.sourceKey, entry]));
-        if (previous.length !== lines.length || !lines.every((line) => {
-          const saved = byKey.get(line.sourceKey);
-          return saved?.purchaseId === id && saved.actorId === actor.id;
-        })) throw new ConflictException('Этот запрос уже использован для другого платежа');
-        return { paymentIds: lines.map(({ sourceKey }) => byKey.get(sourceKey)!.id) };
-      }
-      if (!purchase.settlementKnownAt) throw new ConflictException('Сначала сверите оплату исторической поставки');
-      const ledger = await db.financeEntry.aggregate({ where: { cafeId, purchaseId: id }, _sum: { amount: true } });
-      const payable = purchase.totalAmount.sub(purchase.settlementOpeningPaid ?? zero).add(ledger._sum.amount ?? zero);
-      const amount = lines.reduce((sum, line) => sum.sub(line.amount), zero);
-      if (amount.gt(payable)) throw new BadRequestException('Оплата превышает задолженность по поставке');
-      const category = await db.financeCategory.upsert({ where: { cafeId_kind_name: { cafeId, kind: 'expense', name: 'Поставки' } },
-        // Stock already reaches the P&L as cost of sales; like Poster, paying the supplier is not an expense there by default.
-        create: { cafeId, kind: 'expense', name: 'Поставки', showInProfitLoss: false }, update: {} });
-      const settings = await db.settings.findFirst({ where: { cafeId }, select: { cashShiftsEnabled: true } });
-      const paymentIds: string[] = [];
-      for (const line of lines) {
-        const account = await findAccount(db, cafeId, line.accountId);
-        const occurredAt = line.occurredAt ?? new Date();
-        const cashShiftId = await shiftForEntry(db, cafeId, account.id, occurredAt, line.amount);
-        if (account.type === 'cash' && account.isDefault && settings?.cashShiftsEnabled && !cashShiftId) {
-          throw new ConflictException('Откройте кассовую смену перед оплатой из кассы');
-        }
-        const entry = await db.financeEntry.create({ data: { ...line, occurredAt, cafeId, purchaseId: id, actorId: actor.id,
-          categoryId: category.id, kind: 'expense', cashShiftId, pendingCashShift: !!cashShiftId } });
-        paymentIds.push(entry.id);
-      }
-      await recordAudit(db, cafeId, actor, id, 'PURCHASE_PAYMENT_POSTED', 'Оплата поставки', { paymentIds, amount: amount.toString() });
-      return { paymentIds };
+      const repeated = await repeatedPurchasePayments(db, cafeId, id, actor.id, batch);
+      return repeated ?? postPurchasePayments(db, cafeId, actor, purchase, batch);
     });
   }
 
   async reconcile(actor: AuthUser, id: string, input: ReconcilePurchaseDto) {
-    const cafeId = this.writeTenant(actor);
+    const cafeId = purchaseSettlementTenant(actor);
     const amount = amountOf(input.paidAmount, true);
     const reason = input.reason.trim();
     if (!reason) throw new BadRequestException('Укажите основание сверки');
@@ -210,30 +250,13 @@ export class PurchaseSettlementService {
   }
 
   async reverse(actor: AuthUser, id: string, paymentId: string, inputReason: string) {
-    const cafeId = this.writeTenant(actor);
+    const cafeId = purchaseSettlementTenant(actor);
     const reason = inputReason.trim();
     if (!reason) throw new BadRequestException('Укажите причину отмены платежа');
     return this.db.$transaction(async (db) => {
       await lockFinance(db, cafeId);
       await completedPurchase(db, cafeId, id);
-      const payment = await db.financeEntry.findFirst({ where: { cafeId, id: paymentId, purchaseId: id, sourceKey: { startsWith: paymentKey } },
-        include: { account: { select: { archivedAt: true } } } });
-      if (!payment) throw new NotFoundException('Платёж поставки не найден');
-      const sourceKey = reversalKey + payment.id;
-      const previous = await db.financeEntry.findUnique({ where: { cafeId_sourceKey: { cafeId, sourceKey } } });
-      if (previous) {
-        if (previous.note !== reason || previous.actorId !== actor.id) throw new ConflictException('Платёж уже отменён');
-        return { id: previous.id, reversedAt: previous.createdAt };
-      }
-      const shift = await db.cashShift.findFirst({ where: { cafeId, accountId: payment.accountId }, orderBy: [{ openedAt: 'desc' }, { id: 'desc' }] });
-      if (payment.account.archivedAt || !canReverseEntry(payment, shift ?? undefined)) {
-        throw new ConflictException('Платёж учтён в закрытой кассовой смене или счёт архивирован');
-      }
-      const reversal = await db.financeEntry.create({ data: { cafeId, purchaseId: id, accountId: payment.accountId,
-        actorId: actor.id, categoryId: payment.categoryId, cashShiftId: payment.cashShiftId, pendingCashShift: payment.pendingCashShift,
-        sourceKey, kind: 'adjustment', amount: payment.amount.negated(), occurredAt: payment.occurredAt, note: reason } });
-      await recordAudit(db, cafeId, actor, id, 'PURCHASE_PAYMENT_REVERSED', reason, { paymentId, reversalId: reversal.id });
-      return { id: reversal.id, reversedAt: reversal.createdAt };
+      return reversePurchasePayment(db, cafeId, actor, id, paymentId, reason, true);
     });
   }
 }
