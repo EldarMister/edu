@@ -6,6 +6,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, PurchaseStatus } from '@prisma/client';
+import { createHash } from 'node:crypto';
+import { AuditAction } from '../audit/audit.constants';
+import { lockFinance } from '../finance/finance-ledger';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePurchaseDto, PurchaseItemInputDto, UpdatePurchaseDto } from './dto';
 import { resolveWarehouseSupplier } from './suppliers';
@@ -22,11 +25,48 @@ import { PurchaseExportQuery, PurchaseListQuery, purchaseDateRange } from './pur
 import { purchaseExportColumns, writePurchaseWorkbook } from './purchases-xlsx';
 import { parseStockEffectiveAt } from './stock-effective-time';
 import { receiptMovementValue, replayHistoricalStock } from './historical-stock-replay';
-import { lockPurchaseRow, purchaseFundingAccounts, purchaseSettlement, purchaseSettlementHistory, purchaseSettlementTotals } from './purchase-settlement';
+import { lockPurchaseRow, postPurchasePayments, preparePurchasePayments, purchaseFundingAccounts, purchaseSettlement,
+  purchaseSettlementHistory, purchaseSettlementTenant, purchaseSettlementTotals, repeatedPurchasePayments, reversePurchasePayment } from './purchase-settlement';
 
 const postingTransaction = { timeout: 30_000 };
 const noSupplier = 'Без поставщика';
 type PurchaseSupplier = Pick<CreatePurchaseDto, 'supplier' | 'supplierId'>;
+type PurchaseActor = Pick<AuthUser, 'id' | 'name' | 'role'>;
+
+function inlinePaymentActor(actor?: AuthUser | PurchaseActor) {
+  if (!actor || !('cafeId' in actor)) throw new ForbiddenException('Нет права изменять финансы');
+  const cafeId = purchaseSettlementTenant(actor);
+  if (cafeId !== getCafeId()) throw new ForbiddenException('Заведение не назначено');
+  return { actor, cafeId };
+}
+
+function purchaseCorrectionFields(dto: UpdatePurchaseDto) {
+  const { expectedUpdatedAt, paymentRequestKey, payments, reversePayments, complete, ...fields } = dto;
+  return fields;
+}
+
+function canonicalJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalJson((value as Record<string, unknown>)[key])]));
+  }
+  return value;
+}
+
+function purchasePaymentEdit(dto: UpdatePurchaseDto, actor?: AuthUser) {
+  const reversals = dto.reversePayments ?? [];
+  if (!dto.payments?.length && !reversals.length) return undefined;
+  const context = inlinePaymentActor(actor);
+  const requestKey = dto.paymentRequestKey;
+  if (!requestKey || !dto.expectedUpdatedAt) throw new BadRequestException('Укажите версию поставки и ключ запроса для оплаты');
+  if (new Set(reversals).size !== reversals.length) throw new BadRequestException('Платёж указан для отмены дважды');
+  const batch = preparePurchasePayments('update', requestKey, dto.payments ?? []);
+  const fingerprint = createHash('sha256').update(JSON.stringify(canonicalJson({
+    version: dto.expectedUpdatedAt, complete: dto.complete ?? false, fields: purchaseCorrectionFields(dto),
+    reversals: [...reversals].sort(), payments: batch.lines.map(({ sourceKey }) => sourceKey),
+  }))).digest('hex');
+  return { ...context, requestKey, fingerprint, batch, reversals };
+}
 
 async function resolvePurchaseSupplier(tx: Prisma.TransactionClient, dto: PurchaseSupplier) {
   const { supplier, supplierId } = await resolveWarehouseSupplier(tx, dto);
@@ -308,10 +348,14 @@ export class PurchasesService {
 
   async create(dto: CreatePurchaseDto, actor?: AuthUser) {
     const purchaseId = await this.prisma.$transaction((tx) => this.createInTransaction(tx, dto, actor), postingTransaction);
-    return this.findOne(purchaseId);
+    return this.findOne(purchaseId, !!dto.payments?.length);
   }
 
-  async createInTransaction(tx: Prisma.TransactionClient, dto: CreatePurchaseDto, actor?: Pick<AuthUser, 'id' | 'name' | 'role'>) {
+  async createInTransaction(tx: Prisma.TransactionClient, dto: CreatePurchaseDto, actor?: AuthUser | PurchaseActor) {
+    const settlement = dto.payments?.length ? inlinePaymentActor(actor) : undefined;
+    if (settlement && (dto.complete !== true || !dto.requestKey)) {
+      throw new BadRequestException('Для оплаты новой поставки проведите её и укажите ключ запроса');
+    }
     const discount = new Prisma.Decimal(dto.discount ?? 0).toDecimalPlaces(2);
     this.validateDate(dto.date, dto.complete === true);
     this.validateAttachments(dto.attachments);
@@ -319,6 +363,8 @@ export class PurchasesService {
     const warehouse = await resolveWarehouse(tx, dto.warehouseId);
     const cafeId = getCafeId();
     if (!cafeId) throw new BadRequestException('Заведение не назначено');
+    const batch = dto.requestKey ? preparePurchasePayments('create', dto.requestKey, dto.payments ?? []) : undefined;
+    if (settlement) await lockFinance(tx, settlement.cafeId);
     if (dto.requestKey) {
       await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${`purchase-request:${cafeId}:${dto.requestKey}`}))) AS request_lock`;
       const previous = await tx.purchase.findUnique({ where: { cafeId_requestKey: { cafeId, requestKey: dto.requestKey } }, include: { items: true } });
@@ -328,9 +374,15 @@ export class PurchasesService {
         if (previous.warehouseId !== (warehouse?.id ?? null) || !previous.discount.eq(discount)
           || previous.effectiveAt?.getTime() !== effectiveAt?.getTime()
           || !matchesPurchaseSupplier(previous, dto)
+          || settlement && (previous.note !== (dto.note?.trim() || null)
+            || !!dto.date && previous.date.getTime() !== new Date(dto.date).getTime()
+            || JSON.stringify(previous.attachments) !== JSON.stringify(dto.attachments ?? []))
           || JSON.stringify(previous.items.map(lineKey).sort()) !== JSON.stringify(this.retryItems(dto.items, previous.items).map(lineKey).sort())) {
           throw new ConflictException('Ключ повторного запроса уже использован для другого прихода');
         }
+        const repeated = previous.status === PurchaseStatus.completed && batch
+          ? await repeatedPurchasePayments(tx, cafeId, previous.id, actor?.id, batch) : undefined;
+        if (settlement && !repeated) throw new ConflictException('Ключ повторного запроса уже использован для прихода без этой оплаты');
         return previous.id;
       }
     }
@@ -349,7 +401,10 @@ export class PurchasesService {
       },
       include: { items: true },
     });
-    if (dto.complete) await this.completePurchase(tx, purchase, actor);
+    if (dto.complete) {
+      const completed = await this.completePurchase(tx, purchase, actor);
+      if (settlement && batch) await postPurchasePayments(tx, cafeId, settlement.actor, completed, batch);
+    }
     return purchase.id;
   }
 
@@ -373,49 +428,95 @@ export class PurchasesService {
   }
 
   async update(id: string, dto: UpdatePurchaseDto, actor?: AuthUser) {
+    const settlement = purchasePaymentEdit(dto, actor);
     this.validateDate(dto.date);
     this.validateAttachments(dto.attachments);
     const effectiveAt = parseStockEffectiveAt(dto.effectiveAt);
     const warehouse = dto.warehouseId === undefined ? undefined : await resolveWarehouse(this.prisma, dto.warehouseId);
 
     await this.prisma.$transaction(async (tx) => {
+      if (settlement) await lockFinance(tx, settlement.cafeId);
       await this.lockPurchase(tx, id);
-      const purchase = await tx.purchase.findUnique({ where: { id }, include: { items: { include: { ingredient: { select: { name: true } } } } } });
+      const purchase = await tx.purchase.findUnique({
+        where: settlement ? { cafeId_id: { cafeId: settlement.cafeId, id } } : { id },
+        include: { items: { include: { ingredient: { select: { name: true } } } } },
+      });
       if (!purchase) throw new NotFoundException('Закупка не найдена');
       if (purchase.status === PurchaseStatus.cancelled) throw new BadRequestException('Отменённую закупку нельзя редактировать');
-      if (purchase.status === PurchaseStatus.completed) {
-        if (effectiveAt !== undefined && effectiveAt?.getTime() !== purchase.effectiveAt?.getTime()) {
-          throw new ConflictException('Складскую дату проведённой поставки нельзя менять');
+      const completed = purchase.status === PurchaseStatus.completed;
+      if (settlement) {
+        const previous = await tx.auditLog.findFirst({ where: { cafeId: settlement.cafeId, actionType: AuditAction.PURCHASE_SETTLEMENT_FORM_SAVED,
+          metadata: { path: ['requestKey'], equals: settlement.requestKey } }, select: { entityId: true, userId: true, metadata: true } });
+        if (previous) {
+          if (previous.entityId === id && previous.userId === settlement.actor.id &&
+            (previous.metadata as Prisma.JsonObject | null)?.fingerprint === settlement.fingerprint) return;
+          throw new ConflictException('Этот запрос уже использован для другого платежа');
         }
-        return this.correctCompleted(tx, purchase, dto, actor);
-      }
-      const rawItems = dto.items ? await this.normalizeItems(dto.items, tx, purchase.items) : undefined;
-      if (dto.discount !== undefined && !rawItems) throw new BadRequestException('Для изменения скидки передайте позиции прихода');
-      const supplier = dto.supplier !== undefined || dto.supplierId !== undefined ? await resolvePurchaseSupplier(tx, dto) : undefined;
-      const discount = new Prisma.Decimal(dto.discount ?? purchase.discount).toDecimalPlaces(2);
-      const items = rawItems ? this.discountItems(rawItems, discount) : undefined;
-      const total = items?.reduce((sum, item) => sum.add(item.total).add(item.taxAmount), new Prisma.Decimal(0));
-      if (items) {
-        await tx.purchaseItem.deleteMany({ where: { purchaseId: id } });
-        for (const item of items) {
-          await tx.purchaseItem.create({ data: { purchaseId: id, ...this.itemCreateData(item) } });
+        if (!completed && (dto.complete !== true || settlement.reversals.length)) {
+          throw new BadRequestException('Оплата доступна только при проведении поставки');
+        }
+        if (new Date(dto.expectedUpdatedAt!).getTime() !== purchase.updatedAt.getTime()) {
+          throw new ConflictException('Поставка изменилась. Обновите страницу перед исправлением.');
+        }
+        for (const paymentId of settlement.reversals) {
+          await reversePurchasePayment(tx, settlement.cafeId, settlement.actor, id, paymentId, 'Изменение оплаты поставки', false);
         }
       }
-      const updated = await tx.purchase.update({
-        where: { id },
-        data: {
-          date: dto.date !== undefined ? new Date(dto.date) : undefined,
-          effectiveAt,
-          ...supplier, note: dto.note === undefined ? undefined : dto.note?.trim() || null,
-          attachments: dto.attachments, discount,
-          warehouseId: warehouse !== undefined ? warehouse?.id ?? null : undefined,
-          totalAmount: total !== undefined ? new Prisma.Decimal(total) : undefined,
-        },
-        include: { items: true },
-      });
-      if (dto.complete) await this.completePurchase(tx, updated, actor);
+
+      const updated = completed
+        ? await this.updateCompleted(tx, purchase, dto, actor, effectiveAt, settlement !== undefined)
+        : await this.updateDraft(tx, purchase, dto, effectiveAt, warehouse, actor);
+      if (settlement) {
+        await postPurchasePayments(tx, settlement.cafeId, settlement.actor, updated, settlement.batch);
+        await tx.auditLog.create({ data: { cafeId: settlement.cafeId, userId: settlement.actor.id, userName: settlement.actor.name,
+          userRole: settlement.actor.role, actionType: AuditAction.PURCHASE_SETTLEMENT_FORM_SAVED, entityType: 'PURCHASE', entityId: id,
+          description: 'Оплата сохранена в поставке', metadata: { requestKey: settlement.requestKey, fingerprint: settlement.fingerprint } } });
+      }
     }, postingTransaction);
-    return this.findOne(id);
+    return this.findOne(id, !!settlement);
+  }
+
+  private async updateCompleted(tx: Prisma.TransactionClient, purchase: Prisma.PurchaseGetPayload<{ include: { items: true } }>,
+    dto: UpdatePurchaseDto, actor: AuthUser | undefined, effectiveAt: Date | null | undefined, settling: boolean) {
+    if (effectiveAt !== undefined && effectiveAt?.getTime() !== purchase.effectiveAt?.getTime()) {
+      throw new ConflictException('Складскую дату проведённой поставки нельзя менять');
+    }
+    if (!settling || Object.values(purchaseCorrectionFields(dto)).some(value => value !== undefined)) {
+      return this.correctCompleted(tx, purchase, dto, actor);
+    }
+    return tx.purchase.update({ where: { id: purchase.id },
+      data: { updatedAt: new Date(Math.max(Date.now(), purchase.updatedAt.getTime() + 1)) } });
+  }
+
+  private async updateDraft(tx: Prisma.TransactionClient, purchase: Prisma.PurchaseGetPayload<{ include: { items: true } }>,
+    dto: UpdatePurchaseDto, effectiveAt: Date | null | undefined,
+    warehouse: Awaited<ReturnType<typeof resolveWarehouse>> | undefined, actor?: AuthUser) {
+    const id = purchase.id;
+    const rawItems = dto.items ? await this.normalizeItems(dto.items, tx, purchase.items) : undefined;
+    if (dto.discount !== undefined && !rawItems) throw new BadRequestException('Для изменения скидки передайте позиции прихода');
+    const supplier = dto.supplier !== undefined || dto.supplierId !== undefined ? await resolvePurchaseSupplier(tx, dto) : undefined;
+    const discount = new Prisma.Decimal(dto.discount ?? purchase.discount).toDecimalPlaces(2);
+    const items = rawItems ? this.discountItems(rawItems, discount) : undefined;
+    const total = items?.reduce((sum, item) => sum.add(item.total).add(item.taxAmount), new Prisma.Decimal(0));
+    if (items) {
+      await tx.purchaseItem.deleteMany({ where: { purchaseId: id } });
+      for (const item of items) {
+        await tx.purchaseItem.create({ data: { purchaseId: id, ...this.itemCreateData(item) } });
+      }
+    }
+    const updated = await tx.purchase.update({
+      where: { id },
+      data: {
+        date: dto.date !== undefined ? new Date(dto.date) : undefined,
+        effectiveAt,
+        ...supplier, note: dto.note === undefined ? undefined : dto.note?.trim() || null,
+        attachments: dto.attachments, discount,
+        warehouseId: warehouse !== undefined ? warehouse?.id ?? null : undefined,
+        totalAmount: total !== undefined ? new Prisma.Decimal(total) : undefined,
+      },
+      include: { items: true },
+    });
+    return dto.complete ? this.completePurchase(tx, updated, actor) : updated;
   }
 
   private async correctCompleted(tx: Prisma.TransactionClient,
@@ -532,6 +633,7 @@ export class PurchasesService {
       actionType: 'PURCHASE_CORRECTED', entityType: 'PURCHASE', entityId: purchase.id, description: reason,
       oldValue: before, newValue: after, metadata: { accounting: historicalAt ? 'historical_replay' : 'current_adjustment',
         historicalSalesRecalculated: historicalAt !== null, ...(historicalAt ? { effectiveAt: historicalAt.toISOString() } : {}) } } });
+    return updated;
   }
 
   async complete(id: string, actor?: AuthUser) {
@@ -602,9 +704,10 @@ export class PurchasesService {
         description: 'Поставка проведена с пересчётом себестоимости',
         metadata: { effectiveAt: effectiveAt.toISOString(), postedAt: postedAt.toISOString(), movementIds: insertedMovementIds } } });
     }
-    await tx.purchase.update({
+    return tx.purchase.update({
       where: { id: purchase.id },
-      data: { status: PurchaseStatus.completed, totalAmount: total, warehouseId: warehouse?.id ?? null, stockPostedAt, settlementKnownAt: postedAt },
+      data: { status: PurchaseStatus.completed, totalAmount: total, warehouseId: warehouse?.id ?? null, stockPostedAt, settlementKnownAt: postedAt,
+        updatedAt: new Date(Math.max(Date.now(), purchase.updatedAt.getTime() + 1)) },
     });
   }
 

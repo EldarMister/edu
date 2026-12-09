@@ -45,6 +45,74 @@
 }
 .supply-payment-add:hover:not(:disabled) { background: rgb(var(--edu-link) / .08); }
 .supply-payment-add:disabled { opacity: .55; }
+.supply-payment-fields { min-width: 0; container-type: inline-size; }
+.supply-payment-table {
+  width: calc(100% + 28px);
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.supply-payment-table col:nth-child(1) { width: 31%; }
+.supply-payment-table col:nth-child(2) { width: 22%; }
+.supply-payment-table col:nth-child(3) { width: 16%; }
+.supply-payment-table col:last-child { width: 27px; }
+.poster-workspace .supply-payment-table :is(th, td) {
+  padding: 0 5px 5px 0;
+  text-align: left;
+  vertical-align: top;
+}
+.poster-workspace .supply-payment-table th {
+  color: rgb(var(--edu-text-muted));
+  font-size: 13px;
+  font-weight: normal;
+  white-space: nowrap;
+}
+.supply-payment-table .supply-payment-control {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 5px;
+  padding-inline: 7px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.supply-payment-table .date-picker-field { display: flex; }
+.supply-payment-table .date-picker.supply-payment-control { padding-right: 23px; }
+.supply-payment-table .date-picker-icon { width: 23px; }
+.supply-payment-table .date-picker-icon svg { width: 14px; height: 14px; }
+.supply-payment-remove .supply-remove { min-width: 26px; }
+.supply-payment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 13px;
+}
+.supply-payment-link { min-height: 28px; color: rgb(var(--edu-link)); font-size: 13px; }
+.supply-payment-link:hover:not(:disabled) { text-decoration: underline; }
+.supply-payment-mobile-label { display: none; }
+@container (max-width: 425px) {
+  .supply-payment-table, .supply-payment-table tbody { display: block; width: 100%; }
+  .supply-payment-table colgroup { display: none; }
+  .supply-payment-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .supply-payment-table tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.6fr) minmax(0, 0.8fr) 28px;
+    gap: 7px;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgb(var(--edu-border));
+  }
+  .poster-workspace .supply-payment-table td { min-width: 0; padding: 0; }
+  .supply-payment-table td:first-child { grid-column: 1 / -1; }
+  .supply-payment-table td:last-child { align-self: end; }
+  .supply-payment-mobile-label { display: block; margin-bottom: 3px; color: rgb(var(--edu-text-muted)); font-size: 11px; }
+}
+@media (min-width: 671px) {
+  .supply-form-fields .document-field:has(.supply-payment-table) > .document-field-label { padding-top: 29px; }
+}
 .supply-import-area { max-width: 805px; margin-bottom: clamp(20px, 3vw, 42px); }
 .supply-import-target {
   display: flex;

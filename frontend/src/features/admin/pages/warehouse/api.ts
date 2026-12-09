@@ -2,6 +2,7 @@ import type { IngredientCategoryIdentity } from './ingredient-category-options';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { downloadWarehouseWorkbook } from './stock-documents-api';
+import { cashShiftKey, financeKey } from '../finance/api';
 
 const get = async <T>(url: string) => (await api.get<T>(url)).data;
 
@@ -161,6 +162,7 @@ export type PurchasePaymentStatus = 'untracked' | 'unpaid' | 'partly_paid' | 'pa
 
 export interface PurchasePayment {
   id: string;
+  accountId: string;
   occurredAt: string;
   accountName: string;
   actorName: string | null;
@@ -169,6 +171,13 @@ export interface PurchasePayment {
   reversedAt: string | null;
   reversalReason: string | null;
   reversible: boolean;
+}
+
+export interface PurchasePaymentInput {
+  accountId: string;
+  amount: number;
+  occurredAt?: string;
+  note?: string;
 }
 
 export interface PurchaseItem {
@@ -814,6 +823,7 @@ export function usePurchasesOverview(warehouseId?: string) {
 }
 
 export interface CreatePurchaseInput {
+  payments?: PurchasePaymentInput[];
   requestKey?: string;
   supplierId?: string;
   note?: string;
@@ -835,6 +845,9 @@ export interface CreatePurchaseInput {
 }
 
 export interface UpdatePurchaseInput {
+  payments?: PurchasePaymentInput[];
+  reversePayments?: string[];
+  paymentRequestKey?: string;
   expectedUpdatedAt?: string;
   correctionReason?: string;
   warehouseId?: string;
@@ -861,15 +874,17 @@ export interface UpdatePurchaseInput {
 export function usePurchaseMutations() {
   const qc = useQueryClient();
   const invalidate = () => qc.invalidateQueries({ queryKey: KEY });
+  const invalidatePayment = () => Promise.all([invalidate(), qc.invalidateQueries({ queryKey: financeKey }),
+    qc.invalidateQueries({ queryKey: cashShiftKey })]);
   const create = useMutation({
     mutationFn: (body: CreatePurchaseInput) =>
       api.post<Purchase>('/admin/warehouse/purchases', body).then((r) => r.data),
-    onSuccess: invalidate,
+    onSuccess: (_, input) => input.payments?.length ? invalidatePayment() : invalidate(),
   });
   const update = useMutation({
     mutationFn: ({ id, ...body }: UpdatePurchaseInput) =>
       api.patch<Purchase>(`/admin/warehouse/purchases/${id}`, body).then((r) => r.data),
-    onSuccess: invalidate,
+    onSuccess: (_, input) => input.payments?.length || input.reversePayments?.length ? invalidatePayment() : invalidate(),
   });
   const complete = useMutation({
     mutationFn: (id: string) =>

@@ -322,7 +322,6 @@ export function WarehouseSection({
                 locations={locations}
                 onClose={close}
                   openPayment={active.action === 'payment'}
-                  onProcessPayment={(id) => setActive({ type: 'purchase', id, action: 'payment' }, true)}
                 onReturn={(id, warehouseId) =>
                   setActive({ type: 'start', action: 'supplier_return', id, warehouseId })
                 }
