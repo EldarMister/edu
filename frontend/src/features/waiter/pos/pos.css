@@ -604,3 +604,9 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
     font-size: 16px;
   }
 }
+@media screen {
+  /* Dialogs of the terminal with a form: square fields and buttons that share the footer. */
+  :root[data-pos] .receipt-modal .input { min-height: 48px; border-radius: 6px; font-size: 16px; }
+  :root[data-pos] .receipt-modal :is(.btn-primary, .btn-secondary) { flex: 1 1 0; }
+  :root[data-pos] .receipt-modal .rounded-xl { border-radius: 6px; }
+}

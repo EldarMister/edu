@@ -118,7 +118,7 @@ export function OrderRefundForm({ order, mode, onClose, initialItemId }: {
     }
   }
 
-  return <Modal open title={label} onClose={close} panelClassName="max-w-lg"
+  return <Modal open title={label} onClose={close} panelClassName="receipt-modal max-w-lg"
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" disabled={mutation.isPending} className="btn-secondary btn-md" onClick={close}>{t('Отмена')}</button>
       <button type="button" disabled={!canSubmit} className="btn-primary btn-md" onClick={() => void submit()}>
@@ -182,7 +182,7 @@ export function ReviewOrderRefund({ refund, onClose, onDone }: { refund: OrderRe
   }
 
   return <Modal open title={t('Заявка на возврат') + ' · ' + displayOrderNumber(refund.orderNumber)} onClose={close}
-    panelClassName="max-w-lg"
+    panelClassName="receipt-modal max-w-lg"
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" disabled={mutation.isPending} className="btn-secondary btn-md" onClick={close}>{t('Назад')}</button>
       <button type="button" className="btn-secondary btn-md text-danger" disabled={mutation.isPending} onClick={() => void decide('reject')}>{t('Отклонить')}</button>

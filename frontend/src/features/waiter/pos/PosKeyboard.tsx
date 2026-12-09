@@ -87,7 +87,9 @@ export function PosNumberPad({ value, onChange, decimal = false, maxLength = 4 }
         {['7', '8', '9', '4', '5', '6', '1', '2', '3', '0'].map((digit) => (
           <button key={digit} type="button" className="pos-tile pos-tile--dark" onClick={() => press(digit)}>{digit}</button>
         ))}
-        <button type="button" className="pos-tile pos-tile--dark" disabled={!decimal} aria-label="Запятая" onClick={() => press(',')}>,</button>
+        {decimal
+          ? <button type="button" className="pos-tile pos-tile--dark" aria-label="Запятая" onClick={() => press(',')}>,</button>
+          : <button type="button" className="pos-tile pos-tile--dark" aria-label="Стереть всё" onClick={() => { untouched.current = false; onChange(''); }}>C</button>}
         <button type="button" className="pos-tile pos-tile--dark" aria-label="Стереть цифру"
           onClick={() => { untouched.current = false; onChange(value.slice(0, -1)); }}>
           <IconBackspace />
