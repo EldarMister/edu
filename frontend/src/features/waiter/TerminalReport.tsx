@@ -5,6 +5,7 @@ import { api, apiError } from '@/lib/api';
 import { money } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { useAuth } from '@/store/auth';
+import { usePreparationStations } from '@/features/kitchen/stations';
 import { printTerminalReport } from './printReport';
 import { kindLabel, reportPayments, stationLabel, type TerminalReportData } from './reportData';
 import './terminal-report.css';
@@ -36,6 +37,7 @@ const validDate = (value: string) => {
 export function TerminalReport({ onClose }: { onClose: () => void }) {
   const t = useT();
   const user = useAuth((state) => state.user);
+  const { data: stations } = usePreparationStations();
   const [preset, setPreset] = useState<Preset>('today');
   const [from, setFrom] = useState(() => inputValue(dayStart(0)));
   const [to, setTo] = useState(() => inputValue(dayStart(1)));
@@ -67,7 +69,7 @@ export function TerminalReport({ onClose }: { onClose: () => void }) {
           {t('Обновить')}
         </button>
         <button type="button" className="btn-primary btn-lg flex-1 font-semibold" disabled={!data}
-          onClick={() => data && printTerminalReport(data, { cashier: user?.name ?? '' })}>
+          onClick={() => data && printTerminalReport(data, { cashier: user?.name ?? '', stations })}>
           {t('Печать')}
         </button>
       </div>}>
@@ -119,14 +121,14 @@ export function TerminalReport({ onClose }: { onClose: () => void }) {
                 <section>
                   <h4>{t('По официантам')}</h4>
                   {data.waiters.length ? <table>
-                    <thead><tr><th>{t('Официант')}</th><th>{t('Чеков')}</th><th>{t('Сумма')}</th><th>{t('Обслуживание')}</th></tr></thead>
+                    <thead><tr><th>{t('Официант')}</th><th>{t('Чеков')}</th><th>{t('Сумма')}</th><th>{t('ЗП')}</th></tr></thead>
                     <tbody>
                       {data.waiters.map((row) => <tr key={row.id}>
-                        <td>{t(row.name)}</td><td>{row.checks}</td><td>{money(row.amount)}</td><td>{money(row.service)}</td>
+                        <td>{t(row.name)}</td><td>{row.checks}</td><td>{money(row.amount)}</td><td>{money(row.salary)}</td>
                       </tr>)}
                     </tbody>
                     <tfoot><tr>
-                      <td>{t('Итого')}</td><td>{data.totals.checks}</td><td>{money(data.totals.revenue)}</td><td>{money(data.totals.service)}</td>
+                      <td>{t('Итого')}</td><td>{data.totals.checks}</td><td>{money(data.totals.revenue)}</td><td>{money(data.totals.salary)}</td>
                     </tr></tfoot>
                   </table> : <p className="terminal-report-empty">{t('За период нет закрытых чеков')}</p>}
 
@@ -136,8 +138,8 @@ export function TerminalReport({ onClose }: { onClose: () => void }) {
                   </dl>
 
                   {data.stations.length > 0 && <>
-                    <h4>{t('По разделам')}</h4>
-                    <dl>{data.stations.map((row) => <Row key={row.station} label={t(stationLabel(row.station))} value={money(row.amount)} />)}</dl>
+                    <h4>{t('По цехам')}</h4>
+                    <dl>{data.stations.map((row) => <Row key={row.station} label={t(stationLabel(row.station, stations))} value={money(row.amount)} />)}</dl>
                   </>}
                 </section>
               </div>}

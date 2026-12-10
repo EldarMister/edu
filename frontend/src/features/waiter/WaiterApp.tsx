@@ -1277,7 +1277,8 @@ export function WaiterApp() {
         ordersByTable={ordersByTable}
         selectedTableId={selectedTableId}
         useMap={settings.data?.useFloorPlan}
-        tableViewerId={tableViewerId}
+        // Whoever sees every order sees every table at its real stage, not merely as taken.
+        tableViewerId={canViewAllOrders ? null : tableViewerId}
         attentionCount={ordersAttentionCount}
         canWork={canWork}
         onOpenOrder={openExistingOrder}

@@ -22,6 +22,23 @@ export const TABLE_STATUS: Record<TableStatus, StatusMeta> = {
   paid: { label: 'Оплачен', badge: 'bg-slate-100 text-text-muted', dot: 'bg-text-light' },
 };
 
+/**
+ * The colour a table or an order is filled with on the register, the same as the waiter's table badge:
+ * taken is red, cooking orange, ready blue, served purple, waiting for payment pink. A free table has none.
+ */
+export type StatusTone = 'red' | 'orange' | 'blue' | 'purple' | 'pink';
+
+export const TABLE_TONE: Partial<Record<TableStatus, StatusTone>> = {
+  occupied: 'red', sent_to_kitchen: 'orange', accepted: 'orange', cooking: 'orange',
+  ready: 'blue', served: 'purple', waiting_payment: 'pink',
+};
+
+export const ORDER_TONE: Partial<Record<OrderStatus, StatusTone>> = {
+  draft: 'red', sent_to_kitchen: 'orange', accepted_by_kitchen: 'orange', cooking: 'orange',
+  ready: 'blue', picked_up: 'blue', served: 'purple', waiting_payment: 'pink',
+  rejected: 'red', partially_rejected: 'red',
+};
+
 /** A table another waiter serves: the waiter sees only that it is taken (red), not its order's stages. */
 export function isForeignTable(table: { status: TableStatus; occupiedBy?: { id: string } | null }, viewerId?: string | null) {
   return !!viewerId && table.status !== 'free' && !!table.occupiedBy && table.occupiedBy.id !== viewerId;
