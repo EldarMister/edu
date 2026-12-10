@@ -1,13 +1,12 @@
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type { QrMenu } from '@/features/qr/api';
-import { QrLanguageProvider } from '@/features/qr/i18n';
-import { MenuScreen } from '@/features/qr/MenuScreen';
 import { accentStyle, DEFAULT_QR_ACCENT, normalizeAccent, QR_ACCENT_PRESETS, type QrTheme } from '@/features/qr/theme';
 import { CafeLogo } from '@/features/qr/ui';
 import { SettingsForm, SettingsGate, SettingsRow, SettingsSection } from '@/features/settings/SettingsLayout';
 import { downscaleToDataUrl, resolveApiImage } from '@/lib/image';
 import { useT } from '@/lib/i18n';
 import { qrPreviewMenu, useQrMenuContent, useQrSlideMutations, type QrAdminSettings, type QrSettingsInput } from './api';
+import { QrPhonePreview } from './QrPhonePreview';
 import { useQrNotify, useQrSettingsDraft } from './useQrSettingsDraft';
 import '@/features/qr/qr.css';
 import './qr-admin.css';
@@ -96,7 +95,7 @@ export function QrDesignPage() {
                     onChange={(event) => set('displayName', event.target.value)}
                   />
                 </SettingsRow>
-                <SettingsRow label="Логотип" hint={t('Квадратная картинка PNG, JPG или WebP. Без логотипа показывается первая буква названия.')}>
+                <SettingsRow label="Логотип" hint={t('Квадратная картинка PNG, JPG или WebP. Без логотипа показывается знак EDU POS.')}>
                   <div className="flex flex-wrap items-center gap-3">
                     <div className="qr-root rounded-full bg-transparent" style={accentStyle(form.accentColor)}>
                       <CafeLogo src={form.logo} size={56} />
@@ -217,21 +216,14 @@ export function QrDesignPage() {
                   {t(theme === 'dark' ? 'Светлая тема' : 'Тёмная тема')}
                 </button>
               </div>
-              <div className="qr-preview-phone">
-                {previewMenu && (
-                  <QrLanguageProvider language={data.language}>
-                    <div className="qr-root h-full" data-qr-theme={theme} style={accentStyle(form.accentColor)}>
-                      <MenuScreen
-                        menu={previewMenu}
-                        theme={theme}
-                        onToggleTheme={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
-                        onOpenReview={() => undefined}
-                      />
-                    </div>
-                  </QrLanguageProvider>
-                )}
-              </div>
-              <p className="qr-preview-note">{t('Так меню увидит гость. Кнопки в предпросмотре ничего не заказывают.')}</p>
+              {previewMenu && (
+                <QrPhonePreview
+                  menu={previewMenu}
+                  theme={theme}
+                  onToggleTheme={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
+                />
+              )}
+              <p className="qr-preview-note">{t('Так меню увидит гость на телефоне. Заказ из предпросмотра не отправляется.')}</p>
             </aside>
           </div>
         )

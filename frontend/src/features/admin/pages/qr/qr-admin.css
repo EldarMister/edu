@@ -16,7 +16,7 @@
 /* --- Дизайн: форма слева, телефон справа --- */
 .qr-design { display: grid; gap: 24px 40px; align-items: start; min-height: 100%; }
 @media (min-width: 1180px) {
-  .qr-design { grid-template-columns: minmax(0, 1fr) 340px; }
+  .qr-design { grid-template-columns: minmax(0, 1fr) 360px; }
   .qr-preview { position: sticky; top: 0; }
 }
 .qr-preview-head {
@@ -24,12 +24,16 @@
   font-size: 14px; font-weight: 600; line-height: 20px;
 }
 .qr-preview-head .settings-link { font-weight: 400; color: rgb(var(--edu-link)); }
+/* Телефон нарисован в настоящем размере экрана и уменьшен целиком: вёрстка гостя не сжимается. */
+.qr-preview-stage { display: flex; width: 100%; justify-content: center; }
 .qr-preview-phone {
-  width: 340px; max-width: 100%; height: 660px; max-height: calc(100dvh - 190px); min-height: 420px;
-  margin: 0 auto; overflow: hidden; border: 9px solid #17181c; border-radius: 40px; background: #17181c;
-  box-shadow: 0 18px 40px rgb(15 23 42 / 0.18);
+  flex: none; overflow: hidden;
+  border: 9px solid #17181c; border-radius: 52px; background: #17181c; box-shadow: 0 18px 40px rgb(15 23 42 / 0.18);
 }
-.qr-preview-phone > .qr-root { border-radius: 31px; overflow: hidden; }
+.qr-preview-phone > .qr-root { position: relative; border-radius: 43px; overflow: hidden; }
+/* Шторки гостя меряются от экрана телефона, а не от окна кабинета. */
+.qr-preview-phone .h-\[92dvh\] { height: 92%; }
+.qr-preview-phone .max-h-\[88dvh\] { max-height: 88%; }
 .qr-preview-note { margin-top: 12px; color: rgb(var(--edu-text-muted)); font-size: 13px; line-height: 19px; text-align: center; }
 
 .qr-swatch {

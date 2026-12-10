@@ -44,7 +44,8 @@ export function InfoSheet({ open, menu, onClose }: { open: boolean; menu: QrMenu
     }
   };
 
-  const address = [info.address, info.city, info.postalCode, info.country].filter(Boolean).join(', ');
+  // Индекс и страну гостю не показываем: заведения работают в Кыргызстане.
+  const address = [info.address, info.city].filter(Boolean).join(', ');
   const socials = QR_SOCIALS.filter(({ key }) => info.socials?.[key]?.trim());
 
   return (

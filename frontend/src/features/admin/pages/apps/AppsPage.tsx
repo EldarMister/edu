@@ -157,8 +157,9 @@ export function AppsPage({ onOpen }: { onOpen: (view: AppsView) => void }) {
     <div className="apps-grid">
       <section className="apps-card apps-card--hero">
         <div className="apps-hero-copy">
-          <img className="apps-logo" src="/brand/edupos-wordmark-light.svg" alt="edupos" />
-          <h2>{t('EDU POS в телефоне')}</h2>
+          <h2>
+            <img className="apps-logo" src="/brand/edupos-wordmark-light.svg" alt="EDU POS" /> {t('в телефоне')}
+          </h2>
           <ul>
             {APP_FEATURES.map((feature) => (
               <li key={feature}><Check />{t(feature)}</li>

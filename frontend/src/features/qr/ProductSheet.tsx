@@ -15,11 +15,14 @@ export function ProductSheet({
   dish,
   menu,
   onClose,
+  onAdd,
 }: {
   token: string;
   dish: QrDish | null;
   menu: QrMenu;
   onClose: () => void;
+  /** Предпросмотр в кабинете: «Добавить» не идёт на сервер, а отдаёт блюдо сюда. */
+  onAdd?: (dish: QrDish, quantity: number) => void;
 }) {
   // Пока шторка уезжает вниз, в ней остаётся последнее открытое блюдо.
   const [shown, setShown] = useState(dish);
@@ -51,6 +54,7 @@ export function ProductSheet({
             comment={comment}
             onEditComment={() => setCommentOpen(true)}
             onClose={onClose}
+            onAdd={onAdd}
           />
         )}
       </BottomSheet>
@@ -72,6 +76,7 @@ function ProductBody({
   comment,
   onEditComment,
   onClose,
+  onAdd,
 }: {
   token: string;
   dish: QrDish;
@@ -79,6 +84,7 @@ function ProductBody({
   comment: string;
   onEditComment: () => void;
   onClose: () => void;
+  onAdd?: (dish: QrDish, quantity: number) => void;
 }) {
   const { t, money } = useQrT();
   const add = useAddItem(token);
@@ -113,6 +119,11 @@ function ProductBody({
 
   const submit = async () => {
     setError(null);
+    if (onAdd) {
+      onAdd(dish, quantity);
+      onClose();
+      return;
+    }
     try {
       const coords = menu.geo.required ? await getGuestPosition() : null;
       await add.mutateAsync({
