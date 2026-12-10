@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/store/auth';
 import { useTheme } from '@/store/theme';
+import { useTerminalLock } from '@/store/terminalLock';
 import { api } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 import type { AuthUser } from '@/types';
@@ -49,18 +50,20 @@ export function App() {
       location.pathname.startsWith(prefix),
     );
 
-  // The cash desk on a tablet or a desktop, and the admin sections it opens, are always black (features/waiter/pos/pos.css).
+  // The cash desk on a tablet or a desktop, and the admin sections it opens, have a theme of their own, kept on the
+  // device: black unless it was switched to light (features/waiter/pos/pos.css).
   const wideTerminal = useWideTerminal();
   const pos = !!user && ((onWaiter && wideTerminal) || location.pathname.startsWith('/office'));
+  const posLight = useTerminalLock((s) => s.lightTheme);
 
   useLayoutEffect(() => {
-    const dark = (theme === 'dark' || pos) && !publicPage;
+    const dark = (pos ? !posLight : theme === 'dark') && !publicPage;
     const root = document.documentElement;
     root.dataset.theme = dark ? 'dark' : 'light';
     if (pos) root.dataset.pos = '';
     else delete root.dataset.pos;
-    setThemeColor(pos ? '#000000' : dark ? '#101010' : '#005BFF');
-  }, [theme, publicPage, pos]);
+    setThemeColor(pos ? (posLight ? '#d3d8df' : '#000000') : dark ? '#101010' : '#005BFF');
+  }, [theme, publicPage, pos, posLight]);
 
   // Обновляем должность и права также в открытой сессии, когда владелец меняет доступ.
   useEffect(() => {

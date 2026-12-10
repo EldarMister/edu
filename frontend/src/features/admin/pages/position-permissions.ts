@@ -25,7 +25,7 @@ export const SECTION_HELP: Partial<Record<SectionKey, string>> = {
 export function positionAccessSummary(role: Role, stored?: unknown) {
   const permissions = resolvePermissions(role, stored);
   if (role === 'OWNER') return 'Полный доступ';
-  const parts = permissions.terminalAccess ? ['Касса'] : [];
+  const parts = permissions.terminalAccess ? [permissions.cashier ? 'Касса (кассир)' : 'Касса'] : [];
   if (permissions.terminalAccess && permissions.actions.acceptOrderPayments) parts.push('Приём оплаты');
   if (permissions.terminalAccess && permissions.actions.printReceipts) parts.push('Печать чеков');
   if (permissions.terminalAccess && permissions.actions.createDeliveryOrders) parts.push('Оформление доставки');

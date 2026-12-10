@@ -1,6 +1,15 @@
-/* The screen of a locked register. It stands in for the register itself, so it is always black like it, whatever
-   theme the app is in. */
+/* The screen of a locked register. It stands in for the register itself, so it has the register's theme, whatever
+   theme the app is in: black, or light when the device was switched to it. */
 .terminal-lock {
+  --lock-bg: #000;
+  --lock-ink: #fff;
+  --lock-tile: #333;
+  --lock-tile-hover: #3d3d3d;
+  --lock-muted: #b4b4b4;
+  --lock-ring: #6f6f6f;
+  --lock-link: #6f9bf0;
+  --lock-link-hover: #9dbcf6;
+  --lock-error: #ff5a4d;
   position: fixed;
   inset: 0;
   z-index: 50;
@@ -10,12 +19,23 @@
   gap: 20px;
   padding: max(24px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
   overflow-y: auto;
-  background: #000;
-  color: #fff;
+  background: var(--lock-bg);
+  color: var(--lock-ink);
+}
+.terminal-lock[data-light] {
+  --lock-bg: #d3d8df;
+  --lock-ink: #14171c;
+  --lock-tile: #fff;
+  --lock-tile-hover: #f1f4f8;
+  --lock-muted: #5d6673;
+  --lock-ring: #8a929d;
+  --lock-link: #2664d8;
+  --lock-link-hover: #1d4fae;
+  --lock-error: #c41200;
 }
 .terminal-lock-head { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: auto; text-align: center; }
 .terminal-lock-head h1 { font-size: 24px; font-weight: 600; }
-.terminal-lock-head p { color: #9b9b9b; font-size: 15px; }
+.terminal-lock-head p { color: var(--lock-muted); font-size: 15px; }
 
 .terminal-lock-staff {
   display: grid;
@@ -33,37 +53,37 @@
   gap: 4px;
   padding: 12px 16px;
   border-radius: 6px;
-  background: #333;
-  color: #fff;
+  background: var(--lock-tile);
+  color: var(--lock-ink);
   text-align: left;
 }
-.terminal-lock-staff button:hover { background: #3d3d3d; }
+.terminal-lock-staff button:hover { background: var(--lock-tile-hover); }
 .terminal-lock-staff b { max-width: 100%; overflow: hidden; font-size: 18px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.terminal-lock-staff span { color: #b4b4b4; font-size: 14px; }
+.terminal-lock-staff span { color: var(--lock-muted); font-size: 14px; }
 
 .terminal-lock-pin { display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .terminal-lock-name { font-size: 20px; font-weight: 500; }
 .terminal-lock-dots { display: flex; gap: 14px; }
-.terminal-lock-dots span { width: 16px; height: 16px; border: 2px solid #6f6f6f; border-radius: 999px; }
+.terminal-lock-dots span { width: 16px; height: 16px; border: 2px solid var(--lock-ring); border-radius: 999px; }
 .terminal-lock-dots span[data-on='true'] { border-color: #2664d8; background: #2664d8; }
-.terminal-lock-error { display: flex; min-height: 22px; align-items: center; color: #ff5a4d; font-size: 15px; }
+.terminal-lock-error { display: flex; min-height: 22px; align-items: center; color: var(--lock-error); font-size: 15px; }
 .terminal-lock-pad { display: grid; grid-template-columns: repeat(3, 88px); gap: 10px; }
 .terminal-lock-pad button {
   height: 68px;
   border-radius: 6px;
-  background: #333;
-  color: #fff;
+  background: var(--lock-tile);
+  color: var(--lock-ink);
   font-size: 26px;
   font-weight: 500;
 }
-.terminal-lock-pad button:hover:not(:disabled) { background: #3d3d3d; }
-.terminal-lock-pad button:active:not(:disabled) { background: #2664d8; }
+.terminal-lock-pad button:hover:not(:disabled) { background: var(--lock-tile-hover); }
+.terminal-lock-pad button:active:not(:disabled) { background: #2664d8; color: #fff; }
 .terminal-lock-pad button:disabled { opacity: .45; }
 .terminal-lock-pad .terminal-lock-pad-text { font-size: 15px; }
 
-.terminal-lock-note { display: flex; flex-direction: column; align-items: center; gap: 12px; color: #b4b4b4; font-size: 15px; text-align: center; }
-.terminal-lock-link { margin-bottom: auto; padding: 10px 14px; color: #6f9bf0; font-size: 15px; }
-.terminal-lock-link:hover { color: #9dbcf6; }
+.terminal-lock-note { display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--lock-muted); font-size: 15px; text-align: center; }
+.terminal-lock-link { margin-bottom: auto; padding: 10px 14px; color: var(--lock-link); font-size: 15px; }
+.terminal-lock-link:hover { color: var(--lock-link-hover); }
 .terminal-lock button:focus-visible { outline: 2px solid #2664d8; outline-offset: 2px; }
 
 @media (max-height: 560px) {

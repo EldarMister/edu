@@ -1,6 +1,6 @@
 /* The cashier terminal on a tablet or a desktop: black screen, flat tiles in tight grids. */
 @media screen {
-  :root[data-pos] {
+  :root[data-pos][data-theme='dark'] {
     color-scheme: dark;
     --edu-background: 0 0 0;
     --edu-card: 28 28 28;
@@ -29,6 +29,8 @@
     --edu-raised: #2b2b2b;
     --edu-inset: #141414;
     --edu-selected: #3a3a3a;
+  }
+  :root[data-pos] {
     --pos-tile: #333;
     --pos-tile-hover: #3d3d3d;
     --pos-dark: #1f1f1f;
@@ -40,12 +42,72 @@
     --pos-red: #cc1000;
     --pos-red-dark: #3d0a0c;
     --pos-muted: #9b9b9b;
+    /* The screen behind the tiles and the text on a plain tile. Coloured tiles keep white text in both themes. */
+    --pos-bg: #000;
+    --pos-ink: #fff;
+    --pos-ink-on: #000;
+    --pos-soft: #d6d6d6;
+    --pos-meta: #b4b4b4;
+    --pos-off: #6c6c6c;
+    --pos-press: #474747;
+    --pos-panel: #141414;
+    --pos-display: #1a1a1a;
+    --pos-line-hover: #151515;
+    --pos-selected-note: #555;
+    --pos-hairline: rgb(255 255 255 / .12);
+    --pos-dim: #191919;
+    --pos-dim-ink: #6f6f6f;
+    --pos-dim-meta: #5c5c5c;
+    --pos-notice: #2b240f;
+    --pos-notice-ink: #fac668;
+    --pos-link: #8ab6ff;
+    --pos-note: #a99cf0;
+    --pos-green-off: #14502f;
+    --pos-green-off-ink: #8fbfa3;
+    --pos-save-off: #3f6b52;
+    --pos-accent-off: #173a7a;
+    --pos-accent-off-ink: #9db8e8;
     --pos-gap: 10px;
     --pos-bar: 52px;
   }
+  /* The light register: white tiles on a grey screen. The app's own light theme colours everything else. */
+  :root[data-pos][data-theme='light'] {
+    --pos-tile: #fff;
+    --pos-tile-hover: #f1f4f8;
+    --pos-dark: #eceff3;
+    --pos-dark-hover: #e2e6ec;
+    --pos-green: #00a857;
+    --pos-green-dark: #d3f3e2;
+    --pos-red-dark: #fde0de;
+    --pos-muted: #69717d;
+    --pos-bg: #d3d8df;
+    --pos-ink: #14171c;
+    --pos-ink-on: #fff;
+    --pos-soft: #3a4250;
+    --pos-meta: #5d6673;
+    --pos-off: #a9afb8;
+    --pos-press: #e0e5eb;
+    --pos-panel: #f6f7f9;
+    --pos-display: #f6f7f9;
+    --pos-line-hover: #e6eaef;
+    --pos-selected-note: #c3c8d0;
+    --pos-hairline: rgb(0 0 0 / .12);
+    --pos-dim: #e3e6ea;
+    --pos-dim-ink: #99a0aa;
+    --pos-dim-meta: #a9afb8;
+    --pos-notice: #fff1cc;
+    --pos-notice-ink: #7a5200;
+    --pos-link: #2664d8;
+    --pos-note: #5b46c9;
+    --pos-green-off: #a8dcc1;
+    --pos-green-off-ink: #f2fbf6;
+    --pos-save-off: #9bcab2;
+    --pos-accent-off: #a9c3f0;
+    --pos-accent-off-ink: #fff;
+  }
 
   /* The radio keeps its own blue: its button and channels look the same in every workspace. */
-  :root[data-pos] [data-radio] {
+  :root[data-pos][data-theme='dark'] [data-radio] {
     --edu-primary: 38 100 216;
     --edu-primary-hover: 36 91 193;
     --edu-focus: 138 182 255;
@@ -53,7 +115,7 @@
     --edu-link-hover: 174 206 255;
   }
 
-  :root[data-pos] .modal-backdrop {
+  :root[data-pos][data-theme='dark'] .modal-backdrop {
     background: rgb(0 0 0 / 0.72);
   }
 }
@@ -65,8 +127,8 @@
   min-height: 0;
   flex: 1;
   padding: var(--pos-gap);
-  background: #000;
-  color: #fff;
+  background: var(--pos-bg);
+  color: var(--pos-ink);
   font-family: Roboto, Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 15px;
   line-height: 1.25;
@@ -103,7 +165,7 @@
   border: 0;
   border-radius: 6px;
   background: var(--pos-tile);
-  color: #fff;
+  color: var(--pos-ink);
   font: inherit;
   font-weight: 500;
   text-align: center;
@@ -111,9 +173,9 @@
   transition: background-color .12s;
 }
 .pos-tile:hover:not(:disabled) { background: var(--pos-tile-hover); }
-.pos-tile:active:not(:disabled) { background: #474747; }
+.pos-tile:active:not(:disabled) { background: var(--pos-press); }
 .pos-tile:focus-visible { outline: 2px solid var(--pos-green); outline-offset: -2px; }
-.pos-tile:disabled { cursor: default; color: #6c6c6c; }
+.pos-tile:disabled { cursor: default; color: var(--pos-off); }
 .pos-tile--dark { background: var(--pos-dark); }
 .pos-tile--dark:hover:not(:disabled) { background: var(--pos-dark-hover); }
 .pos-tile--fixed { flex: 0 0 116px; }
@@ -124,14 +186,14 @@ span.pos-tile:not(.pos-tile--accent):hover { background: var(--pos-tile); }
 div.pos-tile--green:hover { background: var(--pos-green); }
 .pos-tile--grow { flex: 1 1 0; }
 .pos-tile--accent,
-.pos-tile--accent:hover:not(:disabled) { background: var(--pos-accent); }
+.pos-tile--accent:hover:not(:disabled) { background: var(--pos-accent); color: #fff; }
 .pos-tile--green,
-.pos-tile--green:hover:not(:disabled) { background: var(--pos-green); }
-.pos-tile--green:disabled { background: #14502f; color: #8fbfa3; }
+.pos-tile--green:hover:not(:disabled) { background: var(--pos-green); color: #fff; }
+.pos-tile--green:disabled { background: var(--pos-green-off); color: var(--pos-green-off-ink); }
 .pos-tile--red,
-.pos-tile--red:hover:not(:disabled) { background: var(--pos-red); }
+.pos-tile--red:hover:not(:disabled) { background: var(--pos-red); color: #fff; }
 .pos-tile--save { color: var(--pos-green); }
-.pos-tile--save:disabled { color: #3f6b52; }
+.pos-tile--save:disabled { color: var(--pos-save-off); }
 .pos-tile svg { flex-shrink: 0; }
 
 .pos-info {
@@ -222,6 +284,7 @@ div.pos-tile--green:hover { background: var(--pos-green); }
   overflow-wrap: anywhere;
 }
 .pos-cell-sub { color: var(--pos-muted); font-size: 14px; font-weight: 400; }
+.pos-cell[data-tone] { color: #fff; }
 .pos-cell[data-tone] .pos-cell-sub { color: rgb(255 255 255 / .72); }
 .pos-cell[data-tone='blue'] { background: #003aa5; }
 .pos-cell[data-tone='green'] { background: #00791f; }
@@ -235,7 +298,7 @@ div.pos-tile--green:hover { background: var(--pos-green); }
   position: absolute;
   top: 0;
   right: 0;
-  border-top: 26px solid #fff;
+  border-top: 26px solid var(--pos-ink);
   border-left: 26px solid transparent;
   content: '';
 }
@@ -245,7 +308,7 @@ div.pos-tile--green:hover { background: var(--pos-green); }
   top: 0;
   right: 2px;
   z-index: 1;
-  color: #000;
+  color: var(--pos-ink-on);
   font-size: 11px;
   font-weight: 700;
   line-height: 14px;
@@ -272,12 +335,12 @@ div.pos-tile--green:hover { background: var(--pos-green); }
   padding: 6px 10px;
   border: 0;
   background: transparent;
-  color: #fff;
+  color: var(--pos-ink);
   font: inherit;
   text-align: left;
 }
 button.pos-line:not(:disabled) { cursor: pointer; }
-button.pos-line:not(:disabled):hover { background: #151515; }
+button.pos-line:not(:disabled):hover { background: var(--pos-line-hover); }
 .pos-line > :nth-child(2) { text-align: center; }
 .pos-line > :nth-child(3) { text-align: right; white-space: nowrap; }
 .pos-line--group,
@@ -285,8 +348,8 @@ button.pos-line--group:hover { background: var(--pos-tile); font-weight: 500; }
 .pos-line--draft,
 button.pos-line--draft:hover { background: var(--pos-green-dark); }
 .pos-line[aria-pressed='true'],
-button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
-.pos-line[aria-pressed='true'] .pos-line-note { color: #555; }
+button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: var(--pos-ink-on); }
+.pos-line[aria-pressed='true'] .pos-line-note { color: var(--pos-selected-note); }
 .pos-line-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pos-line-note {
   overflow: hidden;
@@ -296,7 +359,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   white-space: nowrap;
 }
 .pos-line--sub { min-height: 26px; padding: 2px 10px 2px 22px; }
-.pos-line--sub .pos-line-name { padding-left: 10px; border-left: 1px solid #fff; }
+.pos-line--sub .pos-line-name { padding-left: 10px; border-left: 1px solid var(--pos-ink); }
 .pos-line--struck .pos-line-name { color: var(--pos-muted); text-decoration: line-through; }
 .pos-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; }
 
@@ -319,10 +382,10 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
 .pos-order-tile[data-tone='purple'], .pos-panel .floor-plan-table[data-tone='purple'] { --pos-tone: #5d2a9c; }
 .pos-order-tile[data-tone='pink'], .pos-panel .floor-plan-table[data-tone='pink'] { --pos-tone: #a81c66; }
 .pos-order-tile[data-tone]:not([data-tone='dim']),
-.pos-order-tile[data-tone]:not([data-tone='dim']):hover:not(:disabled) { background: var(--pos-tone); }
+.pos-order-tile[data-tone]:not([data-tone='dim']):hover:not(:disabled) { background: var(--pos-tone); color: #fff; }
 .pos-order-tile[data-tone]:not([data-tone='dim']):hover:not(:disabled) { filter: brightness(1.14); }
 .pos-order-tile[data-tone]:not([data-tone='dim']) .pos-order-meta { color: rgb(255 255 255 / .78); }
-.pos-order-tile[data-tone]:not([data-tone='dim']) .pos-order-items { border-top-color: rgb(255 255 255 / .28); }
+.pos-order-tile[data-tone]:not([data-tone='dim']) .pos-order-items { border-top-color: rgb(255 255 255 / .28); color: rgb(255 255 255 / .88); }
 /* The hall map of the register: the table itself has the colour, so its status dot is not needed. */
 .pos-panel .floor-plan-table[data-tone]:not([data-selected='true']) {
   border-color: transparent;
@@ -345,10 +408,10 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   font-weight: 700;
   line-height: 1;
 }
-.pos-order-note { color: #a99cf0; }
+.pos-order-note { color: var(--pos-note); }
 .pos-order-tile[data-tone]:not([data-tone='dim']) .pos-order-note { color: #fff; }
-.pos-order-tile[data-tone='dim'] { background: #191919; color: #6f6f6f; }
-.pos-order-tile[data-tone='dim'] .pos-order-meta { color: #5c5c5c; }
+.pos-order-tile[data-tone='dim'] { background: var(--pos-dim); color: var(--pos-dim-ink); }
+.pos-order-tile[data-tone='dim'] .pos-order-meta { color: var(--pos-dim-meta); }
 .pos-order-tile[aria-pressed='true'] { outline: 2px solid var(--pos-accent); outline-offset: -2px; }
 .pos-order-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .pos-order-number {
@@ -362,7 +425,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
 .pos-order-total { flex-shrink: 0; font-size: 14px; font-weight: 500; white-space: nowrap; }
 .pos-order-meta {
   overflow: hidden;
-  color: #b4b4b4;
+  color: var(--pos-meta);
   font-size: 14px;
   font-weight: 400;
   text-overflow: ellipsis;
@@ -378,8 +441,8 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   margin-top: 4px;
   padding-top: 4px;
   overflow: hidden;
-  border-top: 1px solid rgb(255 255 255 / .12);
-  color: #dcdcdc;
+  border-top: 1px solid var(--pos-hairline);
+  color: var(--pos-soft);
   font-size: 13px;
   font-weight: 400;
   line-height: 1.3;
@@ -391,7 +454,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   white-space: nowrap;
 }
 .pos-order-items b { font-weight: 600; }
-.pos-order-tile[data-tone='dim'] .pos-order-items { color: #6f6f6f; }
+.pos-order-tile[data-tone='dim'] .pos-order-items { color: var(--pos-dim-ink); }
 .pos-order-flags { display: flex; align-items: center; gap: 6px; min-height: 18px; margin-top: auto; }
 
 /* The sections of the orders board: all orders, or the orders of one kind. */
@@ -410,7 +473,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   justify-content: flex-end;
   min-height: 0;
   padding: 0 18px;
-  background: #1a1a1a;
+  background: var(--pos-display);
   font-size: 54px;
   font-weight: 300;
 }
@@ -431,7 +494,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
 /* Large keys for a finger; on a low screen they give the height back to the dishes above. */
 .pos-key { flex: 1 1 0; min-height: clamp(48px, 8.5vh, 76px); padding: 0; font-size: 22px; }
 /* Locked capitals: a bar under the arrow, as on a phone keyboard. */
-.pos-key--lock { box-shadow: inset 0 -5px 0 #fff; }
+.pos-key--lock { box-shadow: inset 0 -5px 0 var(--pos-ink); }
 .pos-key--wide { flex-grow: 1.6; }
 .pos-key--space { flex-grow: 7; }
 .pos-keyboard-row--inset { padding: 0 4%; }
@@ -442,8 +505,8 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   padding: 0 14px;
   border: 2px solid var(--pos-green);
   border-radius: 6px;
-  background: #000;
-  color: #fff;
+  background: var(--pos-panel);
+  color: var(--pos-ink);
   font: inherit;
   outline: none;
   user-select: text;
@@ -458,15 +521,15 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   min-height: 40px;
   padding: 6px 12px;
   border-radius: 6px;
-  background: #2b240f;
-  color: #fac668;
+  background: var(--pos-notice);
+  color: var(--pos-notice-ink);
   font-size: 14px;
 }
 .pos-notice button {
   flex-shrink: 0;
   border: 0;
   background: none;
-  color: #fff;
+  color: var(--pos-ink);
   font: inherit;
   font-weight: 500;
   text-decoration: underline;
@@ -481,7 +544,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   min-height: 0;
   padding: 10px 12px;
   border-radius: 6px;
-  background: #141414;
+  background: var(--pos-panel);
   user-select: text;
 }
 .pos-panel--scroll { overflow-y: auto; }
@@ -496,7 +559,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   flex-shrink: 0;
   gap: 10px;
   padding: 10px;
-  background: #000;
+  background: var(--pos-bg);
   font-family: Roboto, Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 15px;
 }
@@ -512,7 +575,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
 .pos-office-nav::-webkit-scrollbar { display: none; }
 .pos-office-nav > .pos-tile { flex: 1 0 auto; border-radius: 0; white-space: nowrap; }
 .pos-office-bar--sub { padding-top: 0; }
-.pos-office-bar--sub .pos-tile { --pos-bar: 40px; --pos-tile: #1f1f1f; --pos-tile-hover: #2a2a2a; font-size: 14px; }
+.pos-office-bar--sub .pos-tile { --pos-bar: 40px; --pos-tile: var(--pos-dark); --pos-tile-hover: var(--pos-dark-hover); font-size: 14px; }
 
 /* Tiles of the functions menu. */
 .pos-menu-group { color: var(--pos-muted); font-size: 14px; font-weight: 500; }
@@ -537,8 +600,10 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
     text-align: center;
   }
   :root[data-pos] .modifier-tile > span { align-items: center; font-size: 15px; }
-  :root[data-pos] .modifier-tile > span > span { color: #fff; }
-  :root[data-pos] .modifier-tile > span > span + span { color: rgb(255 255 255 / .72); }
+  :root[data-pos] .modifier-tile > span > span { color: var(--pos-ink); }
+  :root[data-pos] .modifier-tile > span > span + span { color: var(--pos-muted); }
+  :root[data-pos] .modifier-tile--on > span > span { color: #fff; }
+  :root[data-pos] .modifier-tile--on > span > span + span { color: rgb(255 255 255 / .72); }
   :root[data-pos] .modifier-tile--on { background: var(--pos-accent); }
   :root[data-pos] .modifier-tile > span > .modifier-count { background: #000; color: #fff; }
   :root[data-pos] .modifier-minus { border-radius: 6px; background: var(--pos-red); color: #fff; }
@@ -556,14 +621,14 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
     margin: 0;
     padding: 0 12px;
     background: var(--pos-tile);
-    color: #fff;
+    color: var(--pos-ink);
     font-weight: 500;
     text-align: center;
     cursor: pointer;
   }
   :root[data-pos] .modifier-exclude > input { position: absolute; opacity: 0; pointer-events: none; }
-  :root[data-pos] .modifier-exclude:has(:checked) { background: var(--pos-red); }
-  :root[data-pos] .modifier-exclude:has(:focus-visible) { outline: 2px solid #fff; outline-offset: -2px; }
+  :root[data-pos] .modifier-exclude:has(:checked) { background: var(--pos-red); color: #fff; }
+  :root[data-pos] .modifier-exclude:has(:focus-visible) { outline: 2px solid var(--pos-ink); outline-offset: -2px; }
   :root[data-pos] .modifier-cancel,
   :root[data-pos] .modifier-confirm {
     min-width: 150px;
@@ -575,7 +640,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   }
   :root[data-pos] .modifier-cancel { background: var(--pos-red); }
   :root[data-pos] .modifier-confirm { background: var(--pos-green); }
-  :root[data-pos] .modifier-confirm:disabled { background: #14502f; color: #8fbfa3; opacity: 1; }
+  :root[data-pos] .modifier-confirm:disabled { background: var(--pos-green-off); color: var(--pos-green-off-ink); opacity: 1; }
 }
 
 /* Actions with a sent order: large tiles that fill the side, with a few facts above them. */
@@ -589,7 +654,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   padding: 8px 14px;
   overflow-y: auto;
   background: var(--pos-dark);
-  color: #d6d6d6;
+  color: var(--pos-soft);
   font-size: 14px;
   user-select: text;
 }
@@ -607,7 +672,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
     background: var(--pos-dark);
   }
   /* Blue text on a dark block is too dim: links and marks take the light blue. */
-  :root[data-pos] .text-primary:not([data-radio] *) { color: #8ab6ff; }
+  :root[data-pos] .text-primary:not([data-radio] *) { color: var(--pos-link); }
   :root[data-pos] :is(.pos-profile, .packaging-modal, .receipt-modal) :is(.btn-primary, .btn-secondary, .btn-danger) {
     min-height: var(--pos-bar);
     border: 0;
@@ -631,7 +696,7 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
     font-size: 16px;
   }
 
-  :root[data-pos] .packaging-items { border: 0; border-radius: 6px; background: #000; padding: 10px 12px; }
+  :root[data-pos] .packaging-items { border: 0; border-radius: 6px; background: var(--pos-bg); padding: 10px 12px; }
   :root[data-pos] .packaging-items > p { font-size: 15px; }
   :root[data-pos] .packaging-row {
     min-height: 60px;
@@ -641,18 +706,18 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
     background: var(--pos-tile);
   }
   :root[data-pos] .packaging-row.border-primary { box-shadow: inset 0 0 0 2px var(--pos-accent); }
-  :root[data-pos] .packaging-row > span { font-size: 16px; color: #fff; }
+  :root[data-pos] .packaging-row > span { font-size: 16px; color: var(--pos-ink); }
   :root[data-pos] .packaging-step {
     width: 52px;
     height: 52px;
     border: 0;
     border-radius: 6px;
     background: var(--pos-dark);
-    color: #fff;
+    color: var(--pos-ink);
     font-size: 26px;
   }
-  :root[data-pos] .packaging-step--add { background: var(--pos-accent); }
-  :root[data-pos] .packaging-step:disabled { background: var(--pos-dark); color: #6c6c6c; opacity: 1; }
+  :root[data-pos] .packaging-step--add { background: var(--pos-accent); color: #fff; }
+  :root[data-pos] .packaging-step:disabled { background: var(--pos-dark); color: var(--pos-off); opacity: 1; }
 }
 @media screen {
   :root[data-pos] .pos-profile .lang-button { min-width: 120px; min-height: 44px; border-radius: 6px; font-size: 15px; }
@@ -681,10 +746,10 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   :root[data-pos] .split-choice { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pos-gap); }
   :root[data-pos] .split-choice > .pos-tile { min-height: 132px; padding: 0 12px; border-radius: 6px; font-size: 19px; line-height: 1.2; }
 
-  :root[data-pos] .split-list { display: grid; gap: 2px; border: 0; border-radius: 6px; overflow: hidden; background: #000; }
+  :root[data-pos] .split-list { display: grid; gap: 2px; border: 0; border-radius: 6px; overflow: hidden; background: var(--pos-bg); }
   :root[data-pos] .split-list > li { min-height: 64px; border: 0; background: var(--pos-tile); padding: 8px 14px; }
   :root[data-pos] .split-list > li:has(.split-check:checked) { box-shadow: inset 0 0 0 2px var(--pos-accent); }
-  :root[data-pos] .split-list > li span.font-medium { font-size: 16px; color: #fff; }
+  :root[data-pos] .split-list > li span.font-medium { font-size: 16px; color: var(--pos-ink); }
   :root[data-pos] .split-check { width: 24px; height: 24px; accent-color: var(--pos-accent); }
 
   :root[data-pos] .split-part { border: 0; border-radius: 6px; background: var(--pos-tile); padding: 12px; }
@@ -703,10 +768,10 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
     border: 0;
     border-radius: 6px;
     background: var(--pos-tile);
-    color: #fff;
+    color: var(--pos-ink);
     font-size: 26px;
   }
-  :root[data-pos] .split-count:disabled { color: #6c6c6c; opacity: 1; }
+  :root[data-pos] .split-count:disabled { color: var(--pos-off); opacity: 1; }
 }
 
 /* Tables that fit one page grow to fill the screen, and their text grows with them. */
@@ -715,10 +780,10 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
 .pos-grid[data-fit] .pos-order-total { font-size: calc(14px * min(var(--pos-fit), 1.8)); }
 .pos-grid[data-fit] .pos-order-meta { font-size: calc(14px * min(var(--pos-fit), 1.6)); }
 /* The step button of an order («Вынес гостям») while it waits or counts down. */
-button.pos-tile--accent.pos-tile--grow:disabled { background: #173a7a; color: #9db8e8; }
+button.pos-tile--accent.pos-tile--grow:disabled { background: var(--pos-accent-off); color: var(--pos-accent-off-ink); }
 @media screen {
   /* Taking the money is the one green button of the payment screens. */
   :root[data-pos] .payment-accept.btn-primary,
   :root[data-pos] .payment-accept.btn-primary:hover:not(:disabled) { background: var(--pos-green); color: #fff; }
-  :root[data-pos] .payment-accept.btn-primary:disabled { background: #14502f; color: #8fbfa3; opacity: 1; }
+  :root[data-pos] .payment-accept.btn-primary:disabled { background: var(--pos-green-off); color: var(--pos-green-off-ink); opacity: 1; }
 }
