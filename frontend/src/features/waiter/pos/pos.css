@@ -336,7 +336,38 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The dishes on an order tile. Lines that do not fit whole wrap into a second column, which is cut off, so the
+   tile never shows half a line. */
+.pos-order-items {
+  display: flex;
+  flex: 1 1 0;
+  flex-flow: column wrap;
+  min-height: 0;
+  margin-top: 4px;
+  padding-top: 4px;
+  overflow: hidden;
+  border-top: 1px solid rgb(255 255 255 / .12);
+  color: #dcdcdc;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+.pos-order-items > span {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pos-order-items b { font-weight: 600; }
+.pos-order-tile[data-tone='dim'] .pos-order-items { color: #6f6f6f; }
 .pos-order-flags { display: flex; align-items: center; gap: 6px; min-height: 18px; margin-top: auto; }
+
+/* The sections of the orders board: all orders, or the orders of one kind. */
+.pos-sections { --pos-bar: 44px; }
+.pos-sections .pos-tile:not(.pos-tile--accent) { background: var(--pos-dark); }
+.pos-sections .pos-tile:not(.pos-tile--accent):hover { background: var(--pos-dark-hover); }
+.pos-section-count { color: var(--pos-muted); font-size: 14px; font-weight: 400; }
+.pos-tile--accent .pos-section-count { color: rgb(255 255 255 / .75); }
 .pos-new-tile { flex-direction: column; gap: 6px; font-weight: 500; }
 
 /* Number pad and on-screen keyboard */
