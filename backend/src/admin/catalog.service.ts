@@ -120,8 +120,9 @@ export class CatalogService {
     if (dto.tables.some((table) => !withinFloorPlan(table))) {
       throw new BadRequestException('Столы должны находиться в границах карты');
     }
-    const tables = dto.tables.map(({ tableId, x, y, width, height, shape, label }) => ({
+    const tables = dto.tables.map(({ tableId, x, y, width, height, shape, label, wide }) => ({
       tableId, x, y, width, height, shape, ...(label?.trim() ? { label: label.trim() } : {}),
+      ...(wide ? { wide: { x: wide.x, y: wide.y, width: wide.width, height: wide.height } } : {}),
     }));
     const result = await this.prisma.$transaction(async (tx) => {
       const hall = await tx.hall.findFirst({ where: { id: hallId, cafeId }, select: { id: true } });
@@ -263,9 +264,14 @@ export class CatalogService {
     const hall = await tx.hall.findUnique({ where: { id: hallId }, select: { floorPlan: true } });
     if (!hall) throw new NotFoundException('Зал не найден');
     const saved = Array.isArray(hall.floorPlan) ? hall.floorPlan : [];
-    const otherTables = saved.filter((entry) => !entry || typeof entry !== 'object' || !('tableId' in entry) || entry.tableId !== tableId);
+    const isTable = (entry: Prisma.JsonValue) => !!entry && typeof entry === 'object' && 'tableId' in entry && entry.tableId === tableId;
+    const otherTables = saved.filter((entry) => !isTable(entry));
+    // The table editor changes the shape and the label only: the table keeps its place on the register's plan.
+    const before = saved.find(isTable);
+    const wide = before && typeof before === 'object' && 'wide' in before ? before.wide : undefined;
     const { version, x, y, width, height, shape, label } = placement;
-    const floorPlan = [...otherTables, { tableId, x, y, width, height, shape, ...(label?.trim() ? { label: label.trim() } : {}) }];
+    const floorPlan = [...otherTables, { tableId, x, y, width, height, shape, ...(label?.trim() ? { label: label.trim() } : {}),
+      ...(wide ? { wide } : {}) }];
     const updated = await tx.hall.updateMany({
       where: { id: hallId, floorPlanVersion: version },
       data: { floorPlan: floorPlan as Prisma.InputJsonValue, floorPlanVersion: { increment: 1 } },

@@ -108,6 +108,8 @@ export interface FloorPlanTable {
   height: number;
   shape: 'rectangle' | 'round';
   label?: string;
+  /** The table on the register's own, landscape plan (48 × 27 cells). Without it the phone plan is stretched. */
+  wide?: { x: number; y: number; width: number; height: number };
 }
 
 export interface Hall {

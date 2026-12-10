@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
-import { FloorPlan, FLOOR_COLUMNS, FLOOR_MAX_ROWS, FLOOR_MIN_SIZE, floorPlanRows, layoutFloorTables } from '@/components/FloorPlan';
+import { FloorPlan, FLOOR_COLUMNS, FLOOR_MAX_ROWS, FLOOR_MIN_SIZE, floorPlanRows, hasWidePlan, layoutFloorTables, wideFloorTables,
+  WIDE_COLUMNS, WIDE_MIN_SIZE, WIDE_ROWS } from '@/components/FloorPlan';
 import { apiError } from '@/lib/api';
 import { tableLabel } from '@/lib/format';
 import type { FloorPlanTable, Hall } from '@/types';
@@ -85,6 +86,12 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
   const [selectedId, setSelectedId] = useState('');
   const [draft, setDraft] = useState<{ hallId: string; version: number; tables: FloorPlanTable[] } | null>(null);
   const [error, setError] = useState('');
+  // The hall has two plans: the tall one of a waiter's phone and the landscape one of the register.
+  const [mode, setMode] = useState<'phone' | 'wide'>('phone');
+  const wideMode = mode === 'wide';
+  const columns = wideMode ? WIDE_COLUMNS : FLOOR_COLUMNS;
+  const minSize = wideMode ? WIDE_MIN_SIZE : FLOOR_MIN_SIZE;
+  const maxRows = wideMode ? WIDE_ROWS : FLOOR_MAX_ROWS;
   const { save } = useFloorPlanMutations();
   const hall = halls.find(({ id }) => id === hallId) ?? halls[0];
   const activeDraft = draft?.hallId === hall?.id ? draft : null;
@@ -94,6 +101,9 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
   const [area, setArea] = useState<{ width: number; height: number } | null>(null);
   const drag = useRef<Drag | null>(null);
   const placements = hall ? layoutFloorTables(hall.tables, activeDraft?.tables ?? hall.floorPlan) : [];
+  // What the canvas shows and moves: the tables in the frame of the chosen plan.
+  const shown = wideMode ? wideFloorTables(placements) : placements;
+  const hasWide = hasWidePlan(placements);
   const tablesById = new Map(hall?.tables.map((table) => [table.id, table]));
   const canDiscard = editable && !save.isPending;
   const canEdit = canDiscard && (!draft || !!activeDraft);
@@ -101,10 +111,10 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
   const canChangeRecords = canEdit;
   // The whole hall fits the visible area, as on Poster: the grid fills its height, and a plan taller than
   // the area is drawn smaller instead of scrolling.
-  const cell = area ? area.width / FLOOR_COLUMNS : 0;
+  const cell = area ? area.width / columns : 0;
   const visibleRows = cell ? Math.max(FLOOR_MIN_SIZE + 2, Math.floor(area!.height / cell)) : undefined;
-  const rows = floorPlanRows(placements, visibleRows);
-  const mapWidth = area && cell ? Math.min(area.width, (area.height * FLOOR_COLUMNS) / rows) : undefined;
+  const rows = wideMode ? WIDE_ROWS : floorPlanRows(placements, visibleRows);
+  const mapWidth = area && cell ? Math.min(area.width, (area.height * columns) / rows) : undefined;
   const hasHall = !!hall;
 
   useLayoutEffect(() => {
@@ -158,17 +168,38 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
       return {
         hallId: hall.id,
         version: existing?.version ?? hall.floorPlanVersion ?? 0,
-        tables: tables.map((item) => item.tableId === table.tableId ? { ...item, ...patch } : item),
+        tables: wideMode ? placeWide(tables, table.tableId, patch)
+          : tables.map((item) => item.tableId === table.tableId ? { ...item, ...patch } : item),
       };
+    });
+  }
+
+  /** A move on the register's plan. The first one pins every table there, so later changes of the phone plan do not shift them. */
+  function placeWide(tables: FloorPlanTable[], tableId: string, patch: Partial<FloorPlanTable>) {
+    return wideFloorTables(tables).map(({ x, y, width, height }, index) => {
+      const wide = { x, y, width, height };
+      const item = tables[index];
+      return { ...item, wide: item.tableId === tableId ? { ...wide, ...patch } : wide };
+    });
+  }
+
+  /** Back to the phone plan stretched over the register. */
+  function dropWide() {
+    if (!hall || !canEdit) return;
+    setError('');
+    setDraft((current) => {
+      const existing = current?.hallId === hall.id ? current : null;
+      return { hallId: hall.id, version: existing?.version ?? hall.floorPlanVersion ?? 0,
+        tables: layoutFloorTables(hall.tables, existing?.tables ?? hall.floorPlan).map(({ wide: _wide, ...item }) => item) };
     });
   }
 
   function shift(table: FloorPlanTable, dx: number, dy: number, resize: boolean) {
     return resize
-      ? { width: clamp(table.width + dx, FLOOR_MIN_SIZE, FLOOR_COLUMNS - table.x),
-          height: clamp(table.height + dy, FLOOR_MIN_SIZE, FLOOR_MAX_ROWS - table.y) }
-      : { x: clamp(table.x + dx, 0, FLOOR_COLUMNS - table.width),
-          y: clamp(table.y + dy, 0, FLOOR_MAX_ROWS - table.height) };
+      ? { width: clamp(table.width + dx, minSize, columns - table.x),
+          height: clamp(table.height + dy, minSize, maxRows - table.y) }
+      : { x: clamp(table.x + dx, 0, columns - table.width),
+          y: clamp(table.y + dy, 0, maxRows - table.height) };
   }
 
   function start(event: PointerEvent<HTMLButtonElement>, table: FloorPlanTable, resize: boolean) {
@@ -177,7 +208,7 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
     if (!width) return;
     setSelectedId(table.tableId);
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { table, x: event.clientX, y: event.clientY, unit: width / FLOOR_COLUMNS, resize, moved: resize };
+    drag.current = { table, x: event.clientX, y: event.clientY, unit: width / columns, resize, moved: resize };
   }
 
   function move(event: PointerEvent<HTMLButtonElement>) {
@@ -187,7 +218,7 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
     gesture.moved = true;
     const dx = Math.round((event.clientX - gesture.x) / gesture.unit);
     const dy = Math.round((event.clientY - gesture.y) / gesture.unit);
-    const table = placements.find(({ tableId }) => tableId === gesture.table.tableId);
+    const table = shown.find(({ tableId }) => tableId === gesture.table.tableId);
     if (table) change(table, shift(gesture.table, dx, dy, gesture.resize));
   }
 
@@ -219,7 +250,7 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
       title="Удалить зал" disabled={!canChangeRecords} onClick={() => void afterSave(() => onRemoveHall(entry))}><IconTrash className="h-4 w-4" /></button>
   </>;
 
-  return <section aria-label="Редактор столов" className="hall-editor poster-register-surface">
+  return <section aria-label="Редактор столов" className="hall-editor poster-register-surface" data-plan={mode}>
     {/* Adding is in the page header, as on the warehouse and finance pages. */}
     {editable && <WorkspaceHeaderActions>
       <button type="button" className="workspace-tool" disabled={!canChangeRecords} onClick={() => void afterSave(onAddHall)}>
@@ -249,6 +280,10 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
       <div className="hall-editor-heading">
         <h2 className="min-w-0 truncate text-[15px] text-text-primary">{hall ? hall.name : 'План зала'}</h2>
         {hall && <span className="shrink-0 font-normal">Столов: {hall.tables.length}</span>}
+        {hall && <span className="hall-editor-modes" role="group" aria-label="Карта для устройства">
+          <button type="button" aria-pressed={!wideMode} onClick={() => setMode('phone')}>Телефон</button>
+          <button type="button" aria-pressed={wideMode} onClick={() => setMode('wide')}>Касса и планшет</button>
+        </span>}
         {editable && hall && <span className="ml-auto flex shrink-0 md:hidden">{hallActions(hall)}</span>}
       </div>
       {hall ? <>
@@ -256,7 +291,8 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
           <div className="hall-editor-map" style={mapWidth ? { width: mapWidth } : undefined} onClick={(event) => {
             if (!(event.target as HTMLElement).closest('.floor-plan-table')) setSelectedId('');
           }}>
-            <FloorPlan placements={placements} canvasRef={canvas} editing={editable} minRows={visibleRows} renderTable={(table, style) => {
+            <FloorPlan placements={shown} canvasRef={canvas} editing={editable} minRows={visibleRows}
+              columns={wideMode ? WIDE_COLUMNS : undefined} fixedRows={wideMode ? WIDE_ROWS : undefined} renderTable={(table, style) => {
               const item = tablesById.get(table.tableId)!;
               const title = table.label?.trim() || tableLabel(item);
               const selected = table.tableId === selectedId;
@@ -314,7 +350,9 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
             <button type="button" className="btn-secondary btn-md" disabled={!canDiscard}
               onClick={() => { setDraft(null); setError(''); }}>Отменить правки</button>
           </>}
-          <p role="status">{draft ? 'Не сохранено' : hall.floorPlanVersion ? 'Карта сохранена' : 'Автоматическая раскладка'}</p>
+          {wideMode && hasWide && <button type="button" className="btn-secondary btn-md" disabled={!canEdit} onClick={dropWide}>Как на телефоне</button>}
+          <p role="status">{draft ? 'Не сохранено' : wideMode && !hasWide ? 'Касса показывает карту телефона. Передвиньте стол, чтобы нарисовать свою'
+            : hall.floorPlanVersion ? 'Карта сохранена' : 'Автоматическая раскладка'}</p>
           {error && <p role="alert" className="basis-full text-danger">{error}</p>}
         </div>}
       </> : <p className="grid min-h-64 flex-1 place-items-center px-4 text-center text-sm text-text-muted">
