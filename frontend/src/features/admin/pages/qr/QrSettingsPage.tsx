@@ -57,8 +57,6 @@ export function QrSettingsPage() {
               <SettingsRow label="Эл. почта">{text('email', 'hello@edu-cafe.kg', { inputMode: 'email' })}</SettingsRow>
               <SettingsRow label="Адрес">{text('address', 'ул. Киевская 120', { maxLength: 200 })}</SettingsRow>
               <SettingsRow label="Город">{text('city', 'Бишкек', { maxLength: 80 })}</SettingsRow>
-              <SettingsRow label="Индекс">{text('postalCode', '720000', { maxLength: 20 })}</SettingsRow>
-              <SettingsRow label="Страна">{text('country', 'Кыргызстан', { maxLength: 80 })}</SettingsRow>
             </SettingsSection>
 
             <SettingsSection title="Wi-Fi" intro={t('Гость увидит название сети и сможет скопировать пароль.')}>
