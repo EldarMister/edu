@@ -1,17 +1,31 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCafeActive } from '../platform/cafe-status';
 import { resolveUserPermissions } from '../common/permissions';
 import { workspaceAccess } from '../common/workspace-access';
 import { accountPhoneAliases, normalizeAccountPhone } from '../common/account-phone';
+import { AuthUser } from '../common/decorators/current-user.decorator';
 import { LoginDto } from './dto/login.dto';
+import { TerminalPinDto } from './dto/terminal.dto';
 import { JwtPayload } from './strategies/jwt.strategy';
 import { getJwtAccessSecret, getJwtRefreshSecret } from './jwt.config';
 
+/** Marks the token of a locked register: it opens nothing but the PIN screen of its cafe. */
+const TERMINAL_DEVICE = 'terminal-device';
+/** Wrong PINs in a row before the employee has to wait, and for how long. */
+const PIN_ATTEMPTS = 5;
+const PIN_PAUSE_MS = 60_000;
+
+type SessionUser = Prisma.UserGetPayload<{ include: { position: true } }>;
+
 @Injectable()
 export class AuthService {
+  /** Wrong PINs by employee. Kept in memory: a restart only forgives the count. */
+  private readonly pinFailures = new Map<string, { count: number; until: number }>();
+
   constructor(
     private prisma: PrismaService,
     private jwt: JwtService,
@@ -45,6 +59,10 @@ export class AuthService {
       throw new UnauthorizedException('Неверный телефон или пароль');
     }
 
+    return this.session(user);
+  }
+
+  private async session(user: SessionUser) {
     // Кафе приостановлено — не пускаем персонал (сообщение видит пользователь на входе).
     await assertCafeActive(this.prisma, user.cafeId);
 
@@ -81,12 +99,71 @@ export class AuthService {
       throw new UnauthorizedException('Сессия истекла, войдите заново');
     }
 
+    // A register's device token is signed with the same secret but is nobody's session.
+    if (typeof payload.sub !== 'string') throw new UnauthorizedException('Сессия истекла, войдите заново');
     const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
     if (!user || !user.isActive) {
       throw new UnauthorizedException('Пользователь не найден или отключён');
     }
 
     return this.issueTokens(user.id, user.role);
+  }
+
+  /** The register is being locked: from now on it shows the employees who may open it with a PIN. */
+  async lockTerminal(actor: AuthUser) {
+    if (!actor.cafeId) throw new ForbiddenException('Блокировка кассы доступна только сотрудникам кафе');
+    return { deviceToken: await this.issueDeviceToken(actor.cafeId), staff: await this.pinStaff(actor.cafeId) };
+  }
+
+  async terminalStaff(deviceToken: string) {
+    const cafeId = await this.deviceCafe(deviceToken);
+    await assertCafeActive(this.prisma, cafeId);
+    return this.pinStaff(cafeId);
+  }
+
+  async pinLogin(dto: TerminalPinDto) {
+    const cafeId = await this.deviceCafe(dto.deviceToken);
+    const failure = this.pinFailures.get(dto.userId);
+    if (failure && failure.until > Date.now()) {
+      throw new HttpException('Слишком много попыток. Подождите минуту', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const user = await this.prisma.user.findFirst({
+      where: { id: dto.userId, cafeId, isActive: true, deletedAt: null }, include: { position: true },
+    });
+    const allowed = !!user?.pinHash && workspaceAccess(user.role, resolveUserPermissions(user)).terminal;
+    if (!user || !allowed || !await bcrypt.compare(dto.pin, user.pinHash!)) {
+      const count = (failure?.count ?? 0) + 1;
+      this.pinFailures.set(dto.userId, count >= PIN_ATTEMPTS ? { count: 0, until: Date.now() + PIN_PAUSE_MS } : { count, until: 0 });
+      throw new UnauthorizedException('Неверный ПИН-код');
+    }
+    this.pinFailures.delete(dto.userId);
+    return { ...await this.session(user), deviceToken: await this.issueDeviceToken(cafeId) };
+  }
+
+  /** Employees of the cafe who have a PIN and may work at the register. */
+  private async pinStaff(cafeId: string) {
+    const users = await this.prisma.user.findMany({
+      where: { cafeId, isActive: true, deletedAt: null, pinHash: { not: null } },
+      include: { position: true },
+      orderBy: { name: 'asc' },
+    });
+    return users.filter((user) => workspaceAccess(user.role, resolveUserPermissions(user)).terminal).map((user) => ({
+      id: user.id, name: user.name, positionName: user.position?.role === user.role ? user.position.name : null,
+    }));
+  }
+
+  private issueDeviceToken(cafeId: string) {
+    return this.jwt.signAsync({ kind: TERMINAL_DEVICE, cafeId }, { secret: getJwtRefreshSecret(), expiresIn: '30d' });
+  }
+
+  private async deviceCafe(deviceToken: string) {
+    try {
+      const payload = await this.jwt.verifyAsync<{ kind?: string; cafeId?: string }>(deviceToken, { secret: getJwtRefreshSecret() });
+      if (payload.kind === TERMINAL_DEVICE && typeof payload.cafeId === 'string') return payload.cafeId;
+    } catch {
+      // Falls through to the same answer as a token of another kind.
+    }
+    throw new UnauthorizedException('Касса не привязана к заведению. Войдите по телефону и паролю');
   }
 
   async me(userId: string) {

@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
+import { TerminalDeviceDto, TerminalPinDto } from './dto/terminal.dto';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 
@@ -21,6 +22,27 @@ export class AuthController {
   @HttpCode(200)
   refresh(@Body() dto: RefreshDto) {
     return this.auth.refresh(dto.refreshToken);
+  }
+
+  /** Locks the register: the device keeps a token of its cafe and offers the PIN screen. */
+  @Post('terminal/lock')
+  @HttpCode(200)
+  lockTerminal(@CurrentUser() user: AuthUser) {
+    return this.auth.lockTerminal(user);
+  }
+
+  @Public()
+  @Post('terminal/staff')
+  @HttpCode(200)
+  terminalStaff(@Body() dto: TerminalDeviceDto) {
+    return this.auth.terminalStaff(dto.deviceToken);
+  }
+
+  @Public()
+  @Post('terminal/pin')
+  @HttpCode(200)
+  pinLogin(@Body() dto: TerminalPinDto) {
+    return this.auth.pinLogin(dto);
   }
 
   @Get('me')

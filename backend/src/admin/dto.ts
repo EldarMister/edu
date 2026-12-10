@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Min,
   Max,
   MaxLength,
@@ -404,6 +405,10 @@ export class CreateStaffDto {
 
   @IsString() @IsNotEmpty()
   password: string;
+
+  /** The PIN that opens a locked register. */
+  @IsOptional() @Matches(/^(\d{4})?$/, { message: 'ПИН-код — 4 цифры' })
+  pin?: string;
 }
 export class UpdateStaffDto {
   @IsOptional() @IsUUID()
@@ -426,6 +431,10 @@ export class UpdateStaffDto {
 
   @IsOptional() @IsString()
   password?: string;
+
+  /** The PIN that opens a locked register; an empty string takes it away. */
+  @IsOptional() @Matches(/^(\d{4})?$/, { message: 'ПИН-код — 4 цифры' })
+  pin?: string;
 }
 
 // ---------- Отчёт по сменам: фиксация сдачи наличных ----------

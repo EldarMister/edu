@@ -63,6 +63,7 @@ const STAFF_SELECT = {
   isActive: true,
   permissions: true,
   createdAt: true,
+  pinHash: true,
 } satisfies Prisma.UserSelect;
 
 @Injectable()
@@ -78,10 +79,12 @@ export class StaffService {
   }
 
   /** Подставить итоговые (resolved) права вместо «сырого» json из БД. */
-  private withPermissions({ position, ...user }: Prisma.UserGetPayload<{ select: typeof STAFF_SELECT }>, actor?: AuthUser) {
+  private withPermissions({ position, pinHash, ...user }: Prisma.UserGetPayload<{ select: typeof STAFF_SELECT }>, actor?: AuthUser) {
     const assigned = position?.role === user.role ? position : null;
     return {
       ...user,
+      // The hash stays on the server: the panel only learns whether a PIN is set.
+      hasPin: !!pinHash,
       positionName: assigned?.name ?? null,
       positionIsStarter: isManageableStarter(user.role, assigned),
       canManage: actor ? canManagePosition(actor, assigned ?? { role: user.role, permissions: user.permissions }) : undefined,
@@ -231,7 +234,7 @@ export class StaffService {
       const prepStation = await staffStation(tx, role, dto.prepStation);
       const positionId = position?.id ?? null;
       const created = await tx.user.create({
-        data: { name: dto.name, phone, role, prepStation, passwordHash, positionId },
+        data: { name: dto.name, phone, role, prepStation, passwordHash, positionId, pinHash: dto.pin ? await bcrypt.hash(dto.pin, 10) : null },
         select: STAFF_SELECT,
       });
       if (actor.cafeId && role !== Role.OWNER) await syncEmployeeSalary(tx, actor.cafeId, [created.id], warehouseDay(new Date()));
@@ -279,6 +282,9 @@ export class StaffService {
     }
     if (dto.password) {
       data.passwordHash = await bcrypt.hash(dto.password, 10);
+    }
+    if (typeof dto.pin === 'string') {
+      data.pinHash = dto.pin ? await bcrypt.hash(dto.pin, 10) : null;
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -341,7 +347,7 @@ export class StaffService {
           : ''),
       oldValue: { name: user.name, role: user.role, phone: user.phone, isActive: user.isActive, prepStation: user.prepStation, positionId: user.positionId },
       newValue: { name: updated.name, role: updated.role, phone: updated.phone, isActive: updated.isActive, prepStation: updated.prepStation, positionId: updated.positionId },
-      metadata: { passwordChanged: !!dto.password },
+      metadata: { passwordChanged: !!dto.password, ...(typeof dto.pin === 'string' ? { pinChanged: dto.pin ? 'set' : 'removed' } : {}) },
     });
     return this.withPermissions(updated, actor);
   }
