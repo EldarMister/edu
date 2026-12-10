@@ -983,12 +983,14 @@ function StaffEditor({
   const stations = usePreparationStations().data ?? [];
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [pin, setPin] = useState('');
+  const [removePin, setRemovePin] = useState(false);
   const [isActive, setIsActive] = useState(member?.isActive ?? true);
   const [error, setError] = useState('');
   const formId = useId();
   const saving = useRef(false);
   const dirty = name !== (member?.name ?? '') || phone !== (member?.phone ?? '') || prepStation !== (member?.prepStation ?? '') ||
-    positionId !== (member?.positionId ?? '') || !!password || isActive !== (member?.isActive ?? true);
+    positionId !== (member?.positionId ?? '') || !!password || !!pin || removePin || isActive !== (member?.isActive ?? true);
   const { markSaved } = useEditorDirty(dirty);
 
   const pending = create.isPending || update.isPending;
@@ -1023,6 +1025,10 @@ function StaffEditor({
       setError('Укажите пароль');
       return;
     }
+    if (pin && pin.length !== 4) {
+      setError('ПИН-код — 4 цифры');
+      return;
+    }
     saving.current = true;
     setError('');
     const assignmentPatch = canAssignPosition ? { positionId } : {};
@@ -1036,10 +1042,11 @@ function StaffEditor({
           isActive,
           ...assignmentPatch,
           ...(password ? { password } : {}),
+          ...(pin ? { pin } : removePin ? { pin: '' } : {}),
         });
         push({ message: 'Сотрудник обновлён', type: 'success', at: new Date().toISOString() });
       } else {
-        await create.mutateAsync({ name, phone, password, positionId, ...(hasStation ? { prepStation: prepStation || null } : {}) });
+        await create.mutateAsync({ name, phone, password, positionId, ...(pin ? { pin } : {}), ...(hasStation ? { prepStation: prepStation || null } : {}) });
         push({ message: 'Сотрудник добавлен', type: 'success', at: new Date().toISOString() });
       }
       markSaved();
@@ -1133,6 +1140,27 @@ function StaffEditor({
                 {showPassword ? <IconEyeOff className="h-4 w-4" /> : <IconEye className="h-4 w-4" />}
               </button>
             </div>
+          </DocumentField>
+          <DocumentField label="ПИН-код для кассы">
+            <input
+              className="input h-9 w-full !rounded-md text-sm"
+              aria-label="ПИН-код для кассы"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={4}
+              disabled={removePin}
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder={member?.hasPin ? 'Задан. Введите новый, чтобы сменить' : '4 цифры'}
+            />
+            <p className="mt-2 text-xs text-text-muted">
+              По нему сотрудник открывает заблокированную кассу под своим именем.
+            </p>
+            {member?.hasPin && <label className="mt-2 flex items-center gap-2.5 text-sm text-text-secondary">
+              <input type="checkbox" checked={removePin} onChange={(e) => { setRemovePin(e.target.checked); if (e.target.checked) setPin(''); }} />
+              Убрать ПИН-код
+            </label>}
           </DocumentField>
           {isEdit && (
             <DocumentField label="Статус">

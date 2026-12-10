@@ -1,12 +1,14 @@
-import { FormEvent, useId, useState } from 'react';
+import { FormEvent, useCallback, useId, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, apiError } from '@/lib/api';
 import { useAuth } from '@/store/auth';
+import { useTerminalLock } from '@/store/terminalLock';
 import { homeForUser } from '@/lib/workspaces';
 import { Spinner } from '@/components/Spinner';
 import { BrandLogo } from '@/components/BrandLogo';
 import { AppVersion } from '@/components/AppVersion';
 import type { LoginResponse } from '@/types';
+import { TerminalLockScreen } from './TerminalLockScreen';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -18,6 +20,10 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // A register that was locked asks for a PIN first; the password stays a tap away.
+  const deviceToken = useTerminalLock((s) => s.deviceToken);
+  const [byPassword, setByPassword] = useState(false);
+  const usePassword = useCallback(() => setByPassword(true), []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -31,6 +37,8 @@ export function LoginPage() {
     setLoading(true);
     try {
       const { data } = await api.post<LoginResponse>('/auth/login', { phone: loginPhone, password });
+      // Entered with the password: the rule of own cash shifts is for those who take turns with a PIN.
+      useTerminalLock.getState().setPinUser(null);
       setSession(data);
       navigate(homeForUser(data.user), { replace: true });
     } catch (err) {
@@ -39,6 +47,8 @@ export function LoginPage() {
       setLoading(false);
     }
   }
+
+  if (deviceToken && !byPassword) return <TerminalLockScreen deviceToken={deviceToken} onPassword={usePassword} />;
 
   return (
     <div className="flex min-h-full flex-col items-center justify-center bg-background px-4">
@@ -101,6 +111,10 @@ export function LoginPage() {
           <button type="submit" className="btn-primary btn-lg w-full font-semibold" disabled={loading}>
             {loading ? <Spinner /> : 'Войти'}
           </button>
+
+          {deviceToken && <button type="button" className="btn-secondary btn-lg w-full" onClick={() => setByPassword(false)}>
+            Войти по ПИН-коду
+          </button>}
 
           <p className="text-center text-xs leading-5 text-text-muted">
             Нажимая «Войти», вы соглашаетесь с{' '}

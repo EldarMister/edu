@@ -12,7 +12,6 @@ import { isAxiosError } from 'axios';
 import { clientId } from '@/lib/id';
 import { displayOrderNumber, orderPlaceLabel, tableLabel, timeHM } from '@/lib/format';
 import { ORDER_STATUS } from '@/lib/status';
-import { disconnectSocket } from '@/lib/socket';
 import { isWideTerminal, useWideTerminal } from '@/lib/terminal-layout';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useT } from '@/lib/i18n';
@@ -82,6 +81,9 @@ import { TerminalFunctions, TerminalFunctionsButton } from './TerminalFunctions'
 import { useRefundUpdates } from '@/features/refunds/api';
 import { useItemCancellationUpdates, useRequestItemCancellation } from '@/features/requests/item-cancellations';
 import { TerminalReport } from './TerminalReport';
+import { AutoLockDialog } from './AutoLockDialog';
+import { leaveTerminal, lockTerminal } from './lockTerminal';
+import { useTerminalLock } from '@/store/terminalLock';
 import { CashShiftBanner, useCashShiftAccess, useCashShiftState, type CashShiftEditor } from '@/features/settings/CashShiftControls';
 import { WorkspaceLinks } from '@/components/WorkspaceLinks';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
@@ -170,12 +172,38 @@ export function WaiterApp() {
   const printOrderReceipt = useOrderReceiptPrinter();
   const [printQueueOpen, setPrintQueueOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [autoLockOpen, setAutoLockOpen] = useState(false);
+  const [foreignShiftOpen, setForeignShiftOpen] = useState(false);
   const [functionsOpen, setFunctionsOpen] = useState(false);
   const [cashShiftEditor, setCashShiftEditor] = useState<CashShiftEditor | null>(null);
   const [printingReceipt, setPrintingReceipt] = useState(false);
   const tableViewerId = useTableViewer();
   const cashShiftAccess = useCashShiftAccess();
   const cashShiftQ = useCashShiftState(wideLayout && cashShiftAccess.canView);
+  const pinUserId = useTerminalLock((s) => s.pinUserId);
+  const autoLockMinutes = useTerminalLock((s) => s.autoLockMinutes);
+  // Cashiers who take turns with a PIN each keep a cash shift of their own: the one who came does not take money
+  // into the shift of the one who left. Those who cannot open a shift keep paying into the open one.
+  const openCashShift = cashShiftQ.data?.enabled ? cashShiftQ.data.current : null;
+  const foreignCashShift = user && pinUserId === user.id && cashShiftAccess.canManage && openCashShift
+    && openCashShift.openedById !== user.id ? openCashShift : null;
+
+  // The register locks itself after the chosen time without a touch. Silent: with nobody to let back in it stays open.
+  useEffect(() => {
+    if (!wideLayout || !autoLockMinutes) return;
+    let timer = 0;
+    const arm = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => { lockTerminal().catch(() => undefined); }, autoLockMinutes * 60_000);
+    };
+    const events = ['pointerdown', 'keydown', 'wheel'] as const;
+    for (const name of events) window.addEventListener(name, arm, { capture: true, passive: true });
+    arm();
+    return () => {
+      window.clearTimeout(timer);
+      for (const name of events) window.removeEventListener(name, arm, { capture: true });
+    };
+  }, [wideLayout, autoLockMinutes]);
   const [boardView, setBoardView] = useState<BoardView>('orders');
   const [lockOpen, setLockOpen] = useState(false);
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
@@ -796,8 +824,22 @@ export function WaiterApp() {
     push({ message: `${set.name} добавлен`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
   }
 
+  /** The lock button: the PIN screen, or the plain exit while nobody in the cafe has a PIN. */
+  async function lockRegister() {
+    try {
+      if (await lockTerminal()) return;
+    } catch {
+      // Offline, or a server without PIN entry yet: the plain exit still works.
+    }
+    setLockOpen(true);
+  }
+
   async function goToPayment(order: Order, splitMode?: AmountSplitMode) {
     if (!canTakePayment) return;
+    if (foreignCashShift) {
+      setForeignShiftOpen(true);
+      return;
+    }
     if (order.status === 'waiting_payment') {
       setPaymentSplitMode(splitMode);
       setPaymentOrder(order);
@@ -1288,14 +1330,19 @@ export function WaiterApp() {
         onQuickCheck={canCreateDelivery ? startDelivery : undefined}
         functionsOpen={functionsOpen}
         onFunctions={() => setFunctionsOpen(true)}
-        onLock={() => setLockOpen(true)}
+        onLock={() => void lockRegister()}
         gate={showShiftGate ? shiftGate : undefined}
-        banner={cashShiftClosed && !showShiftGate && (
+        banner={!showShiftGate && (cashShiftClosed ? (
           <div className="pos-notice" role="status">
             <span>{t('Кассовая смена не открыта')}</span>
             {cashShiftAccess.canManage && <button type="button" onClick={() => setCashShiftEditor('open')}>{t('Открыть кассовую смену')}</button>}
           </div>
-        )}
+        ) : foreignCashShift && (
+          <div className="pos-notice" role="status">
+            <span>{t('Открыта кассовая смена другого кассира')}{foreignCashShift.openedByName ? ': ' + foreignCashShift.openedByName : ''}</span>
+            <button type="button" onClick={() => setCashShiftEditor('close')}>{t('Закрыть кассовую смену')}</button>
+          </div>
+        ))}
       />
     );
   }
@@ -1577,6 +1624,7 @@ export function WaiterApp() {
         } : undefined}
         onPrintQueue={canHandlePrintQueue ? () => setPrintQueueOpen(true) : undefined}
         onReport={canViewAllOrders && canTakePayment ? () => setReportOpen(true) : undefined}
+        onAutoLock={wideLayout ? () => setAutoLockOpen(true) : undefined}
         canWork={canWork}
         onCashShift={(editor) => {
           setOrderArchiveOpen(false);
@@ -1593,6 +1641,21 @@ export function WaiterApp() {
       />}
 
       {reportOpen && <TerminalReport onClose={() => setReportOpen(false)} />}
+      {autoLockOpen && <AutoLockDialog onClose={() => setAutoLockOpen(false)} />}
+      {foreignShiftOpen && (
+        <Modal open title={t('Чужая кассовая смена')} onClose={() => setForeignShiftOpen(false)} footer={
+          <div className="flex gap-2">
+            <button type="button" className="btn-secondary btn-lg flex-1" onClick={() => setForeignShiftOpen(false)}>{t('Отмена')}</button>
+            <button type="button" className="btn-primary btn-lg flex-1 font-semibold"
+              onClick={() => { setForeignShiftOpen(false); setCashShiftEditor('close'); }}>{t('Закрыть кассовую смену')}</button>
+          </div>
+        }>
+          <p className="text-sm text-text-secondary">
+            {t('Сейчас открыта кассовая смена другого кассира')}{foreignCashShift?.openedByName ? ': ' + foreignCashShift.openedByName : ''}.{' '}
+            {t('Закройте её и откройте свою, чтобы принимать оплату.')}
+          </p>
+        </Modal>
+      )}
       {canHandlePrintQueue && canWork && printQueueOpen && (
         <Modal open title={t('Печать чека')} onClose={() => setPrintQueueOpen(false)} panelClassName="max-w-5xl max-h-[90dvh]">
           <ReceiptPrintsPage terminal />
@@ -1695,7 +1758,7 @@ export function WaiterApp() {
           <div className="flex gap-2">
             <button type="button" className="btn-secondary btn-lg flex-1" onClick={() => setLockOpen(false)}>{t('Отмена')}</button>
             <button type="button" className="btn-primary btn-lg flex-1 font-semibold"
-              onClick={() => { disconnectSocket(); useAuth.getState().logout(); }}>{t('Выйти')}</button>
+              onClick={leaveTerminal}>{t('Выйти')}</button>
           </div>
         }>
           <p className="text-sm text-text-secondary">

@@ -1,0 +1,72 @@
+/* The screen of a locked register. It stands in for the register itself, so it is always black like it, whatever
+   theme the app is in. */
+.terminal-lock {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: max(24px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  background: #000;
+  color: #fff;
+}
+.terminal-lock-head { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: auto; text-align: center; }
+.terminal-lock-head h1 { font-size: 24px; font-weight: 600; }
+.terminal-lock-head p { color: #9b9b9b; font-size: 15px; }
+
+.terminal-lock-staff {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 220px));
+  justify-content: center;
+  gap: 10px;
+  width: min(100%, 940px);
+}
+.terminal-lock-staff button {
+  display: flex;
+  min-height: 88px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: #333;
+  color: #fff;
+  text-align: left;
+}
+.terminal-lock-staff button:hover { background: #3d3d3d; }
+.terminal-lock-staff b { max-width: 100%; overflow: hidden; font-size: 18px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-lock-staff span { color: #b4b4b4; font-size: 14px; }
+
+.terminal-lock-pin { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.terminal-lock-name { font-size: 20px; font-weight: 500; }
+.terminal-lock-dots { display: flex; gap: 14px; }
+.terminal-lock-dots span { width: 16px; height: 16px; border: 2px solid #6f6f6f; border-radius: 999px; }
+.terminal-lock-dots span[data-on='true'] { border-color: #2664d8; background: #2664d8; }
+.terminal-lock-error { display: flex; min-height: 22px; align-items: center; color: #ff5a4d; font-size: 15px; }
+.terminal-lock-pad { display: grid; grid-template-columns: repeat(3, 88px); gap: 10px; }
+.terminal-lock-pad button {
+  height: 68px;
+  border-radius: 6px;
+  background: #333;
+  color: #fff;
+  font-size: 26px;
+  font-weight: 500;
+}
+.terminal-lock-pad button:hover:not(:disabled) { background: #3d3d3d; }
+.terminal-lock-pad button:active:not(:disabled) { background: #2664d8; }
+.terminal-lock-pad button:disabled { opacity: .45; }
+.terminal-lock-pad .terminal-lock-pad-text { font-size: 15px; }
+
+.terminal-lock-note { display: flex; flex-direction: column; align-items: center; gap: 12px; color: #b4b4b4; font-size: 15px; text-align: center; }
+.terminal-lock-link { margin-bottom: auto; padding: 10px 14px; color: #6f9bf0; font-size: 15px; }
+.terminal-lock-link:hover { color: #9dbcf6; }
+.terminal-lock button:focus-visible { outline: 2px solid #2664d8; outline-offset: 2px; }
+
+@media (max-height: 560px) {
+  .terminal-lock { gap: 12px; }
+  .terminal-lock-pad button { height: 54px; }
+}

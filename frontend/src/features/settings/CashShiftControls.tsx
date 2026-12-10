@@ -15,7 +15,7 @@ import { CashOperationDialog } from '@/features/admin/pages/finance/CashOperatio
 import { useCashCollectionAccounts } from './api';
 import { SettingsRow, SettingsSection } from './SettingsLayout';
 
-type CurrentShift = Pick<CashShift, 'id' | 'expectedAmount' | 'collectionAccountName'>;
+type CurrentShift = Pick<CashShift, 'id' | 'expectedAmount' | 'collectionAccountName' | 'openedById' | 'openedByName'>;
 type CashShiftState = { enabled: boolean; requireClosedOrders: boolean; current: CurrentShift | null };
 const key = cashShiftKey;
 export function useCashShiftAccess() {
