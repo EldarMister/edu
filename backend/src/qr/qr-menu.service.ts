@@ -1,0 +1,497 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { DishesService } from '../dishes/dishes.service';
+import { CategoriesService } from '../categories/categories.service';
+import { decodeDishImage } from '../dishes/dish-image';
+import { visibleMenuCategory, visibleMenuDish } from '../categories/menu-visibility';
+import {
+  QR_MENU_TEXT_FIELDS,
+  type OrderQrMenuDto,
+  type QrMenuTextField,
+  type QrReviewDto,
+  type UpdateQrMenuSettingsDto,
+} from './qr-menu.dto';
+
+const DEFAULT_ACCENT = '#2664d8';
+const SOCIAL_FIELDS = ['instagram', 'facebook', 'tiktok', 'telegram', 'twitter', 'youtube'] as const;
+const IMAGE_DATA_URL_RE = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/;
+// Клиент сжимает картинки перед загрузкой: логотип до 320 px, слайд до 1280 px.
+const MAX_LOGO_CHARS = 600_000;
+const MAX_SLIDE_CHARS = 1_500_000;
+const MAX_SLIDES = 8;
+const STATS_PERIODS = [7, 30, 90];
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Дни статистики — календарные дни заведения (Бишкек, UTC+6), как в отчётах склада.
+const CAFE_UTC_OFFSET_MS = 6 * 60 * 60 * 1000;
+/** Повторное открытие страницы тем же гостем в эти секунды — не новый просмотр. */
+const VISIT_DEDUPE_MS = 30 * 1000;
+const REVIEWS_PER_GUEST_PER_DAY = 3;
+const REVIEWS_PER_TABLE_PER_DAY = 40;
+const REVIEWS_LIST_LIMIT = 300;
+
+/** Всё, кроме тяжёлого logoData: логотип отдаётся отдельной картинкой. */
+const settingsSelect = {
+  id: true,
+  displayName: true,
+  accentColor: true,
+  language: true,
+  reviewsEnabled: true,
+  updatedAt: true,
+  phone: true,
+  email: true,
+  address: true,
+  city: true,
+  postalCode: true,
+  country: true,
+  wifiName: true,
+  wifiPassword: true,
+  instagram: true,
+  facebook: true,
+  tiktok: true,
+  telegram: true,
+  twitter: true,
+  youtube: true,
+} satisfies Prisma.QrMenuSettingsSelect;
+
+type SettingsRow = Prisma.QrMenuSettingsGetPayload<{ select: typeof settingsSelect }>;
+type QrFlags = Map<string, { qrVisible: boolean; qrSortOrder: number | null }>;
+
+/**
+ * Кабинет «QR-меню»: оформление гостевой страницы, слайдер, видимость и порядок меню,
+ * статистика открытий и отзывы. Те же данные отдаются гостю через QrService.
+ */
+@Injectable()
+export class QrMenuService {
+  constructor(
+    private prisma: PrismaService,
+    private dishes: DishesService,
+    private categories: CategoriesService,
+  ) {}
+
+  // ---- Настройки и оформление ----
+
+  async adminSettings(cafeId: string) {
+    const [state, cafe] = await Promise.all([
+      this.loadState(cafeId),
+      this.prisma.settings.findFirst({ where: { cafeId }, select: { cafeName: true } }),
+    ]);
+    const { row } = state;
+    const text = Object.fromEntries(
+      QR_MENU_TEXT_FIELDS.map((field) => [field, row?.[field] ?? '']),
+    ) as Record<QrMenuTextField, string>;
+    return {
+      ...text,
+      cafeName: cafe?.cafeName ?? '',
+      displayName: row?.displayName ?? '',
+      logoUrl: this.logoRef(state),
+      accentColor: row?.accentColor ?? DEFAULT_ACCENT,
+      language: row?.language ?? 'ru',
+      reviewsEnabled: row?.reviewsEnabled ?? true,
+      slides: state.slides,
+    };
+  }
+
+  async updateSettings(cafeId: string, dto: UpdateQrMenuSettingsDto) {
+    const data: {
+      displayName?: string | null;
+      accentColor?: string;
+      language?: string;
+      reviewsEnabled?: boolean;
+      logoData?: string | null;
+    } & Partial<Record<QrMenuTextField, string | null>> = {};
+
+    if (dto.displayName !== undefined) data.displayName = blankToNull(dto.displayName);
+    if (dto.accentColor !== undefined) data.accentColor = dto.accentColor.toLowerCase();
+    if (dto.language !== undefined) data.language = dto.language;
+    if (dto.reviewsEnabled !== undefined) data.reviewsEnabled = dto.reviewsEnabled;
+    for (const field of QR_MENU_TEXT_FIELDS) {
+      const value = dto[field];
+      if (value !== undefined) data[field] = blankToNull(value);
+    }
+    if (dto.logo !== undefined) {
+      data.logoData = dto.logo === null || dto.logo.trim() === ''
+        ? null
+        : normalizeImage(dto.logo, MAX_LOGO_CHARS, 'Логотип');
+    }
+
+    await this.prisma.qrMenuSettings.upsert({
+      where: { cafeId },
+      create: { cafeId, ...data },
+      update: { ...data },
+    });
+    return this.adminSettings(cafeId);
+  }
+
+  async addSlide(cafeId: string, image: string) {
+    const imageData = normalizeImage(image, MAX_SLIDE_CHARS, 'Слайд');
+    const current = await this.prisma.qrMenuSlide.aggregate({
+      where: { cafeId },
+      _count: true,
+      _max: { sortOrder: true },
+    });
+    if (current._count >= MAX_SLIDES) {
+      throw new BadRequestException(`В слайдере может быть не больше ${MAX_SLIDES} картинок`);
+    }
+    await this.prisma.qrMenuSlide.create({
+      data: { cafeId, imageData, sortOrder: (current._max.sortOrder ?? -1) + 1 },
+    });
+    return this.adminSettings(cafeId);
+  }
+
+  async removeSlide(cafeId: string, id: string) {
+    const removed = await this.prisma.qrMenuSlide.deleteMany({ where: { id, cafeId } });
+    if (removed.count === 0) throw new NotFoundException('Слайд не найден');
+    return this.adminSettings(cafeId);
+  }
+
+  async orderSlides(cafeId: string, ids: string[]) {
+    await this.prisma.$transaction(
+      unique(ids).map((id, index) =>
+        this.prisma.qrMenuSlide.updateMany({ where: { id, cafeId }, data: { sortOrder: index } }),
+      ),
+    );
+    return this.adminSettings(cafeId);
+  }
+
+  // ---- Меню для гостей: что показывать и в каком порядке ----
+
+  async content() {
+    const [categories, dishes, flags] = await Promise.all([
+      this.categories.findAll(),
+      this.dishes.findAll({}),
+      this.menuFlags(),
+    ]);
+    return {
+      categories: sortForQr(categories, flags.categories)
+        .map((category) => ({ ...category, qrVisible: flags.categories.get(category.id)?.qrVisible ?? true })),
+      dishes: sortForQr(dishes, flags.dishes)
+        .map((dish) => ({ ...dish, qrVisible: flags.dishes.get(dish.id)?.qrVisible ?? true })),
+    };
+  }
+
+  async showCategory(id: string, visible: boolean) {
+    const updated = await this.prisma.category.updateMany({
+      where: { id, ...visibleMenuCategory },
+      data: { qrVisible: visible },
+    });
+    if (updated.count === 0) throw new NotFoundException('Категория не найдена');
+    return { id, qrVisible: visible };
+  }
+
+  async showDish(id: string, visible: boolean) {
+    const updated = await this.prisma.dish.updateMany({
+      where: { id, ...visibleMenuDish },
+      data: { qrVisible: visible },
+    });
+    if (updated.count === 0) throw new NotFoundException('Блюдо не найдено');
+    return { id, qrVisible: visible };
+  }
+
+  async orderMenu(dto: OrderQrMenuDto) {
+    const categoryIds = unique(dto.categoryIds ?? []);
+    const dishIds = unique(dto.dishIds ?? []);
+    if (categoryIds.length === 0 && dishIds.length === 0) {
+      throw new BadRequestException('Передайте порядок категорий или блюд');
+    }
+    await this.prisma.$transaction([
+      ...categoryIds.map((id, index) =>
+        this.prisma.category.updateMany({ where: { id }, data: { qrSortOrder: index } }),
+      ),
+      ...dishIds.map((id, index) =>
+        this.prisma.dish.updateMany({ where: { id }, data: { qrSortOrder: index } }),
+      ),
+    ]);
+    return { ok: true };
+  }
+
+  // ---- Статистика ----
+
+  /** Гости (разные устройства) и просмотры меню за период, с рядом по дням и прошлым периодом. */
+  async stats(cafeId: string, requestedDays?: number) {
+    const days = STATS_PERIODS.includes(Number(requestedDays)) ? Number(requestedDays) : 30;
+    const today = cafeDay(new Date());
+    // Конец периода — начало завтрашнего дня заведения (не включая).
+    const end = new Date(`${today}T00:00:00.000+06:00`).getTime() + DAY_MS;
+    const start = end - days * DAY_MS;
+    const previousStart = start - days * DAY_MS;
+
+    const [byDay, totals] = await Promise.all([
+      this.prisma.$queryRaw<{ day: string; views: number; guests: number }[]>`
+        SELECT to_char(created_at + interval '6 hours', 'YYYY-MM-DD') AS day,
+               count(*)::int AS views,
+               count(DISTINCT visitor_key)::int AS guests
+        FROM qr_menu_visits
+        WHERE cafe_id = ${cafeId}
+          AND created_at >= ${sqlTimestamp(start)}::timestamp
+          AND created_at < ${sqlTimestamp(end)}::timestamp
+        GROUP BY 1`,
+      this.prisma.$queryRaw<{ is_current: boolean; views: number; guests: number }[]>`
+        SELECT (created_at >= ${sqlTimestamp(start)}::timestamp) AS is_current,
+               count(*)::int AS views,
+               count(DISTINCT visitor_key)::int AS guests
+        FROM qr_menu_visits
+        WHERE cafe_id = ${cafeId}
+          AND created_at >= ${sqlTimestamp(previousStart)}::timestamp
+          AND created_at < ${sqlTimestamp(end)}::timestamp
+        GROUP BY 1`,
+    ]);
+
+    const dayRows = new Map(byDay.map((row) => [row.day, row]));
+    const series = Array.from({ length: days }, (_, index) => {
+      const date = cafeDay(new Date(start + index * DAY_MS));
+      const row = dayRows.get(date);
+      return { date, guests: row?.guests ?? 0, views: row?.views ?? 0 };
+    });
+    const current = totals.find((row) => row.is_current);
+    const previous = totals.find((row) => !row.is_current);
+    return {
+      days,
+      guests: current?.guests ?? 0,
+      views: current?.views ?? 0,
+      previousGuests: previous?.guests ?? 0,
+      previousViews: previous?.views ?? 0,
+      series,
+    };
+  }
+
+  // ---- Отзывы ----
+
+  async reviews(cafeId: string) {
+    const [items, byRating] = await Promise.all([
+      this.prisma.qrReview.findMany({
+        where: { cafeId },
+        orderBy: { createdAt: 'desc' },
+        take: REVIEWS_LIST_LIMIT,
+        select: { id: true, rating: true, text: true, authorName: true, tableNumber: true, createdAt: true },
+      }),
+      this.prisma.qrReview.groupBy({ by: ['rating'], where: { cafeId }, _count: { _all: true } }),
+    ]);
+    const counts = [0, 0, 0, 0, 0];
+    let total = 0;
+    let sum = 0;
+    for (const group of byRating) {
+      if (group.rating < 1 || group.rating > 5) continue;
+      counts[group.rating - 1] = group._count._all;
+      total += group._count._all;
+      sum += group.rating * group._count._all;
+    }
+    return { total, average: total ? Math.round((sum / total) * 10) / 10 : 0, counts, items };
+  }
+
+  async removeReview(cafeId: string, id: string) {
+    const removed = await this.prisma.qrReview.deleteMany({ where: { id, cafeId } });
+    if (removed.count === 0) throw new NotFoundException('Отзыв не найден');
+    return { ok: true };
+  }
+
+  // ---- QR-коды столов ----
+
+  async tables() {
+    const halls = await this.prisma.hall.findMany({
+      where: { isActive: true, NOT: { id: { startsWith: 'delivery-hall:' } } },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        tables: {
+          where: { isActive: true },
+          orderBy: [{ sortOrder: 'asc' }, { number: 'asc' }],
+          select: {
+            id: true, number: true, name: true, seats: true, status: true, isActive: true, hallId: true, qrToken: true,
+          },
+        },
+      },
+    });
+    return halls.filter((hall) => hall.tables.length > 0);
+  }
+
+  // ---- Гостевая страница (вызывается из QrService после определения кафе по столу) ----
+
+  /** Оформление, контакты и флаг отзывов для гостя. Без настроек — значения по умолчанию. */
+  async guestView(cafeId: string | null, cafeName: string) {
+    const state = cafeId ? await this.loadState(cafeId) : { row: null, hasLogo: false, slides: [] };
+    const { row } = state;
+    const socials = Object.fromEntries(
+      SOCIAL_FIELDS.filter((field) => row?.[field]).map((field) => [field, row![field]]),
+    );
+    return {
+      design: {
+        name: row?.displayName || cafeName,
+        logoUrl: this.logoRef(state),
+        accentColor: row?.accentColor ?? DEFAULT_ACCENT,
+        language: row?.language ?? 'ru',
+        slides: state.slides,
+      },
+      // Пустые поля не отдаём: гость видит только заполненное.
+      info: {
+        ...Object.fromEntries(
+          (['phone', 'email', 'address', 'city', 'postalCode', 'country', 'wifiName', 'wifiPassword'] as const)
+            .filter((field) => row?.[field])
+            .map((field) => [field, row![field]]),
+        ),
+        ...(Object.keys(socials).length > 0 ? { socials } : {}),
+      },
+      reviewsEnabled: cafeId ? row?.reviewsEnabled ?? true : false,
+    };
+  }
+
+  /** Скрытые в кабинете категории и блюда убираются, остальное — в порядке из кабинета. */
+  async applyToMenu<C extends { id: string }, D extends { id: string; categoryId: string }>(
+    categories: C[],
+    dishes: D[],
+  ) {
+    const flags = await this.menuFlags();
+    const shownCategories = sortForQr(categories, flags.categories)
+      .filter((category) => flags.categories.get(category.id)?.qrVisible ?? true);
+    const shownIds = new Set(shownCategories.map((category) => category.id));
+    return {
+      categories: shownCategories,
+      dishes: sortForQr(dishes, flags.dishes)
+        .filter((dish) => shownIds.has(dish.categoryId) && (flags.dishes.get(dish.id)?.qrVisible ?? true)),
+    };
+  }
+
+  /** Просмотр меню. Частые повторы с одного устройства за просмотр не считаются. */
+  async recordVisit(cafeId: string | null, tableId: string, guestKey?: string) {
+    const visitorKey = guestKey?.trim();
+    if (!cafeId || !visitorKey) return { ok: true };
+    const recent = await this.prisma.qrMenuVisit.findFirst({
+      where: { cafeId, tableId, visitorKey, createdAt: { gte: new Date(Date.now() - VISIT_DEDUPE_MS) } },
+      select: { id: true },
+    });
+    if (!recent) {
+      await this.prisma.qrMenuVisit.create({ data: { cafeId, tableId, visitorKey } });
+    }
+    return { ok: true };
+  }
+
+  async addReview(table: { id: string; number: number; cafeId: string | null }, dto: QrReviewDto) {
+    const cafeId = table.cafeId;
+    if (!cafeId) throw new ForbiddenException('Отзывы недоступны');
+    const settings = await this.prisma.qrMenuSettings.findUnique({
+      where: { cafeId },
+      select: { reviewsEnabled: true },
+    });
+    if (settings && !settings.reviewsEnabled) throw new ForbiddenException('Заведение не собирает отзывы');
+
+    const guestKey = dto.guestKey.trim();
+    if (!guestKey) throw new BadRequestException('Откройте меню заново и попробуйте ещё раз');
+    const since = new Date(Date.now() - DAY_MS);
+    const [byGuest, byTable] = await Promise.all([
+      this.prisma.qrReview.count({ where: { cafeId, guestKey, createdAt: { gte: since } } }),
+      this.prisma.qrReview.count({ where: { cafeId, tableId: table.id, createdAt: { gte: since } } }),
+    ]);
+    if (byGuest >= REVIEWS_PER_GUEST_PER_DAY || byTable >= REVIEWS_PER_TABLE_PER_DAY) {
+      throw new HttpException('Вы уже оставили отзыв. Спасибо!', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    await this.prisma.qrReview.create({
+      data: {
+        cafeId,
+        tableId: table.id,
+        tableNumber: table.number,
+        guestKey,
+        rating: dto.rating,
+        text: blankToNull(dto.text),
+        authorName: blankToNull(dto.authorName),
+      },
+    });
+    return { ok: true };
+  }
+
+  /** Логотип по непрозрачному ID настроек: картинку запрашивает <img>, без JWT и контекста кафе. */
+  async logoImage(ref: string) {
+    const row = await this.prisma.qrMenuSettings.findUnique({ where: { id: ref }, select: { logoData: true } });
+    return decodeDishImage(row?.logoData ?? null);
+  }
+
+  async slideImage(id: string) {
+    const row = await this.prisma.qrMenuSlide.findUnique({ where: { id }, select: { imageData: true } });
+    return decodeDishImage(row?.imageData ?? null);
+  }
+
+  // ---- helpers ----
+
+  private async loadState(cafeId: string) {
+    const [row, logos, slides] = await Promise.all([
+      this.prisma.qrMenuSettings.findUnique({ where: { cafeId }, select: settingsSelect }),
+      this.prisma.qrMenuSettings.count({ where: { cafeId, logoData: { not: null } } }),
+      this.prisma.qrMenuSlide.findMany({
+        where: { cafeId },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        select: { id: true },
+      }),
+    ]);
+    return {
+      row,
+      hasLogo: logos > 0,
+      // Картинка слайда не меняется после загрузки — ссылка кэшируется навсегда.
+      slides: slides.map((slide) => ({ id: slide.id, imageUrl: `/public/qr-menu/slides/${slide.id}` })),
+    };
+  }
+
+  private logoRef(state: { row: SettingsRow | null; hasLogo: boolean }) {
+    if (!state.row || !state.hasLogo) return null;
+    return `/public/qr-menu/logo/${state.row.id}?v=${state.row.updatedAt.getTime()}`;
+  }
+
+  private async menuFlags(): Promise<{ categories: QrFlags; dishes: QrFlags }> {
+    const select = { id: true, qrVisible: true, qrSortOrder: true } as const;
+    const [categories, dishes] = await Promise.all([
+      this.prisma.category.findMany({ where: visibleMenuCategory, select }),
+      this.prisma.dish.findMany({ where: visibleMenuDish, select }),
+    ]);
+    return {
+      categories: new Map(categories.map((row) => [row.id, row])),
+      dishes: new Map(dishes.map((row) => [row.id, row])),
+    };
+  }
+}
+
+/** Заданный в кабинете порядок идёт первым; остальное остаётся в обычном порядке меню. */
+function sortForQr<T extends { id: string }>(items: T[], flags: QrFlags): T[] {
+  const position = (item: T) => flags.get(item.id)?.qrSortOrder ?? Number.POSITIVE_INFINITY;
+  return [...items].sort((a, b) => {
+    const left = position(a);
+    const right = position(b);
+    return left === right ? 0 : left < right ? -1 : 1;
+  });
+}
+
+function blankToNull(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
+function unique(ids: string[]): string[] {
+  return [...new Set(ids)];
+}
+
+function normalizeImage(input: string, maxChars: number, label: string): string {
+  const trimmed = input.trim();
+  if (!IMAGE_DATA_URL_RE.test(trimmed)) {
+    throw new BadRequestException(`${label}: загрузите картинку PNG, JPG или WEBP`);
+  }
+  if (trimmed.length > maxChars) {
+    throw new BadRequestException(`${label}: картинка слишком большая — уменьшите её`);
+  }
+  return trimmed;
+}
+
+/** Календарный день заведения (UTC+6) в формате YYYY-MM-DD. */
+function cafeDay(date: Date): string {
+  return new Date(date.getTime() + CAFE_UTC_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** Момент времени как UTC-строка для сравнения с колонкой timestamp без часового пояса. */
+function sqlTimestamp(ms: number): string {
+  return new Date(ms).toISOString().replace('T', ' ').replace('Z', '');
+}

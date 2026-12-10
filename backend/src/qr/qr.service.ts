@@ -10,14 +10,16 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { DishesService } from '../dishes/dishes.service';
 import { CategoriesService } from '../categories/categories.service';
-import { visibleMenuDish } from '../categories/menu-visibility';
+import { visibleMenuCategory, visibleMenuDish } from '../categories/menu-visibility';
 import { OrdersService } from '../orders/orders.service';
 import { round2, unitPricing } from '../orders/order.helpers';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
 import { setCafeId } from '../tenant/tenant-context';
 import { assertCafeActive } from '../platform/cafe-status';
+import { QrMenuService } from './qr-menu.service';
 import type { AddItemDto, UpdateItemDto } from './dto';
+import type { QrReviewDto } from './qr-menu.dto';
 
 const sessionInclude = {
   guests: { orderBy: { createdAt: 'asc' as const } },
@@ -46,6 +48,7 @@ export class QrService {
     private categories: CategoriesService,
     private orders: OrdersService,
     private events: EventsGateway,
+    private qrMenu: QrMenuService,
   ) {}
 
   /** Стол по неугадываемому токену из QR-ссылки. */
@@ -73,6 +76,11 @@ export class QrService {
       this.categories.findAll(),
       this.dishes.findAll({}),
     ]);
+    // Оформление из кабинета «QR-меню» и то, что владелец оставил видимым гостю.
+    const [view, shown] = await Promise.all([
+      this.qrMenu.guestView(table.cafeId, settings.cafeName),
+      this.qrMenu.applyToMenu(categories, dishes),
+    ]);
     return {
       cafe: {
         name: settings.cafeName,
@@ -82,9 +90,22 @@ export class QrService {
       table: { id: table.id, number: table.number, hall: table.hall?.name ?? null },
       // Нужна ли гостю отправка координат и в каком радиусе (без раскрытия координат кафе).
       geo: { required: geo.enabled, radius: geo.radius },
-      categories,
-      dishes,
+      ...view,
+      categories: shown.categories,
+      dishes: shown.dishes,
     };
+  }
+
+  /** Открытие меню гостем — для статистики кабинета. */
+  async recordVisit(tableToken: string, guestKey?: string) {
+    const table = await this.resolveTable(tableToken);
+    return this.qrMenu.recordVisit(table.cafeId, table.id, guestKey);
+  }
+
+  /** Отзыв гостя со страницы меню. */
+  async addReview(tableToken: string, dto: QrReviewDto) {
+    const table = await this.resolveTable(tableToken);
+    return this.qrMenu.addReview(table, dto);
   }
 
   /** Активная (draft) сессия стола с гостями и позициями — или null, если её нет. */
@@ -196,7 +217,8 @@ export class QrService {
     const { session, guest } = ensured;
 
     const dish = await this.prisma.dish.findFirst({
-      where: { id: dto.dishId, ...visibleMenuDish },
+      // Скрытое в кабинете «QR-меню» блюдо гость заказать не может.
+      where: { id: dto.dishId, ...visibleMenuDish, qrVisible: true, category: { ...visibleMenuCategory, qrVisible: true } },
       select: { id: true, name: true, price: true, _count: { select: { variants: true } } },
     });
     if (!dish) throw new NotFoundException('Блюдо не найдено');
@@ -259,7 +281,7 @@ export class QrService {
   }
 
   /** Отправка общего заказа стола в POS (создаёт реальный заказ source=qr). */
-  async submit(tableToken: string, guestKey: string, coords?: { lat?: number; lng?: number }) {
+  async submit(tableToken: string, guestKey: string, coords?: { lat?: number; lng?: number }, comment?: string) {
     const table = await this.resolveTable(tableToken);
     await this.assertWithinGeofence(coords?.lat, coords?.lng);
     const { session } = await this.requireGuest(table.id, guestKey);
@@ -288,6 +310,7 @@ export class QrService {
     const order = await this.orders.createFromQr({
       tableId: table.id,
       items,
+      comment: comment?.trim() || undefined,
       idempotencyKey,
     });
 
@@ -526,12 +549,12 @@ export class QrService {
     let total = 0;
     let count = 0;
     const items = visibleItems.map((i) => {
-      const price = rounding && i.dish
+      // Скидка блюда применяется всегда — так же считает заказ при отправке в POS.
+      const price = i.dish
         ? unitPricing(i.snapshotPrice, i.dish.discountType, i.dish.discountValue).unitFinal
         : Number(i.snapshotPrice);
-      const line = price * i.quantity;
-      const lineTotal = round2(line);
-      total += rounding ? lineTotal : line;
+      const lineTotal = round2(price * i.quantity);
+      total += lineTotal;
       count += i.quantity;
       return {
         id: i.id,

@@ -172,6 +172,14 @@ export const IconQr = (p: P) => (
     <path d="M14 14h3v3M21 14v.01M14 21h3M21 17v4" />
   </S>
 );
+export const IconApps = (p: P) => (
+  <S {...p}>
+    <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+  </S>
+);
 export const IconCash = (p: P) => (
   <S {...p}>
     <rect x="2" y="6" width="20" height="12" rx="2" />

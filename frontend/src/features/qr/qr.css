@@ -1,0 +1,194 @@
+/* Гостевое QR-меню. Палитра не зависит от темы кабинета: гость сам выбирает
+   светлую или тёмную тему, а акцент основных кнопок задаёт кафе. */
+
+/* Заголовки экранов — Oswald Bold (лицензия OFL, см. fonts/Oswald-LICENSE.txt). */
+@font-face {
+  font-family: 'QR Display';
+  src: url('./fonts/Oswald-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+.qr-root {
+  --qr-bg: #f5f4f2;
+  --qr-surface: #ffffff;
+  --qr-soft: #f1f1ef;
+  --qr-pill: #f5f4f2;
+  --qr-ink: #111318;
+  --qr-ink-soft: #3f4652;
+  --qr-muted: #8a9099;
+  --qr-dim: #999999;
+  --qr-line: #e7e7e3;
+  --qr-rule: #d4d6da;
+  --qr-sale: #258b5f;
+  --qr-offer: #169b62;
+  --qr-offer-soft: #e9f7f0;
+  --qr-knob: #ffffff;
+  --qr-accent: #2664d8;
+  --qr-accent-ink: #ffffff;
+  --qr-float-shadow: 0 6px 20px rgb(0 0 0 / 0.16);
+  --qr-knob-shadow: 0 2px 8px rgb(0 0 0 / 0.14);
+  --qr-bar-shadow: 0 8px 16px -10px rgb(0 0 0 / 0.22);
+  color-scheme: light;
+  background: var(--qr-bg);
+  color: var(--qr-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.qr-root[data-qr-theme='dark'] {
+  --qr-bg: #050505;
+  --qr-surface: #111111;
+  --qr-soft: #1d1d1d;
+  --qr-pill: #1d1d1d;
+  --qr-ink: #ffffff;
+  --qr-ink-soft: #d6d6d6;
+  --qr-muted: #b0b0b0;
+  --qr-dim: #b0b0b0;
+  --qr-line: #353535;
+  --qr-rule: #353535;
+  --qr-sale: #69c89b;
+  --qr-offer: #69c89b;
+  --qr-offer-soft: #14261d;
+  --qr-knob: #1d1d1d;
+  --qr-float-shadow: 0 6px 22px rgb(0 0 0 / 0.5);
+  --qr-knob-shadow: 0 2px 8px rgb(0 0 0 / 0.4);
+  --qr-bar-shadow: 0 8px 16px -10px rgb(0 0 0 / 0.7);
+  color-scheme: dark;
+}
+
+.qr-display {
+  font-family: 'QR Display', 'Inter', system-ui, sans-serif;
+  font-weight: 700;
+}
+
+.qr-press {
+  transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 140ms ease;
+}
+
+.qr-press:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.qr-press:disabled {
+  opacity: 0.5;
+}
+
+.qr-root :focus-visible {
+  outline: 2px solid var(--qr-accent);
+  outline-offset: 2px;
+}
+
+/* Поле без собственной рамки: фокус показывает подложка вокруг него. */
+.qr-root .qr-bare:focus-visible {
+  outline: none;
+}
+
+.qr-scroll {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.qr-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.qr-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.45);
+}
+
+/* Ручка шторки: поверх фото блюда — светлая, на обычных шторках — серая. */
+.qr-handle > button > span {
+  width: 34px;
+  height: 4px;
+  border-radius: 3px;
+  background: var(--qr-line);
+}
+
+.qr-handle[data-over-photo='true'] > button > span {
+  background: rgb(255 255 255 / 0.7);
+}
+
+/* Поле с линией в цвет акцента — комментарий к заказу и к блюду. */
+.qr-line-field {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  border-bottom: 2px solid var(--qr-accent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--qr-ink);
+  padding: 10px 0 13px;
+  font-size: 16px;
+  line-height: 22px;
+  outline: none;
+}
+
+.qr-line-field::placeholder {
+  color: var(--qr-muted);
+}
+
+.qr-line-field:focus-visible {
+  outline: none;
+}
+
+.qr-field {
+  width: 100%;
+  border: 0;
+  border-radius: 16px;
+  background: var(--qr-soft);
+  color: var(--qr-ink);
+  padding: 13px 14px;
+  font-size: 16px;
+  line-height: 22px;
+  outline: none;
+}
+
+.qr-field::placeholder {
+  color: var(--qr-muted);
+}
+
+.qr-field:focus-visible {
+  outline: 2px solid var(--qr-accent);
+  outline-offset: 0;
+}
+
+.qr-sticky-enter {
+  animation: qr-sticky-in 160ms ease-out;
+}
+
+@keyframes qr-sticky-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.qr-pop {
+  animation: qr-pop-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@keyframes qr-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qr-press,
+  .qr-sticky-enter,
+  .qr-pop {
+    animation: none;
+    transition: none;
+  }
+}

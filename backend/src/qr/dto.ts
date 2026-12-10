@@ -47,4 +47,8 @@ export class UpdateItemDto {
 export class SubmitDto extends GuestCoords {
   @IsString() @MaxLength(100)
   guestKey!: string;
+
+  /** Общий комментарий к заказу стола («принесите приборы на троих»). */
+  @IsOptional() @IsString() @MaxLength(300)
+  comment?: string;
 }

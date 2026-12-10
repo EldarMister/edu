@@ -31,6 +31,7 @@ import {
   IconJournal,
   IconWarehouse,
   IconMoney,
+  IconApps,
 } from './components/icons';
 import { StatisticsPage } from './pages/StatisticsPage';
 import { StatisticsAbcPage } from './pages/StatisticsAbcPage';
@@ -55,6 +56,9 @@ import { useWarehousePolicy } from './pages/warehouse/settings-api';
 import { useWarehouseLocations } from './pages/warehouse/api';
 import { useWorkspaceScroll } from './pages/warehouse/workspace-route';
 import { StationsPage } from './pages/StationsPage';
+import { QR_NAV, type QrAdminView } from './pages/qr/api';
+import { APPS_NAV, AppsPage, type AppsView } from './pages/apps/AppsPage';
+import { QrMenuSection } from './pages/qr/QrMenuSection';
 import { WorkspaceHeaderProvider, WorkspaceTitleSlot, WorkspaceActionsSlot } from './pages/WorkspaceHeader';
 import { GeneralSettingsPage } from '../settings/GeneralSettingsPage';
 import { PaymentSettingsPage } from '../settings/PaymentSettingsPage';
@@ -156,6 +160,7 @@ type Section =
   | 'finance'
   | 'staff'
   | 'audit'
+  | 'apps'
   | 'settings';
 
 const NEXT_SIDEBAR_MODE = { expanded: 'compact', compact: 'hidden', hidden: 'expanded' } as const;
@@ -182,6 +187,8 @@ const SECTIONS: {
   { key: 'staff', label: 'Персонал', icon: IconStaff, perm: 'staff' },
   { key: 'finance', label: 'Финансы', icon: IconMoney },
   { key: 'audit', label: 'Журнал', icon: IconJournal, perm: 'journal' },
+  // «Приложения» с QR-меню внутри открыты тем же правом, что и «Меню».
+  { key: 'apps', label: 'Приложения', icon: IconApps, perm: 'menu' },
   { key: 'settings', label: 'Настройки', icon: IconSettings, perm: 'settings' },
 ];
 
@@ -243,7 +250,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const warehouseLocations = useWarehouseLocations(canSection('warehouse'));
   function setSection(next: Section) {
     const defaults: Partial<Record<Section, string>> = {
-      stats: 'overview', menu: 'goods', warehouse: 'balances', finance: financeNav[0]?.key, staff: 'employees', settings: 'general',
+      stats: 'overview', menu: 'goods', apps: 'all', warehouse: 'balances', finance: financeNav[0]?.key, staff: 'employees', settings: 'general',
       requests: requestsNav[0]?.key,
     };
     const view = defaults[next];
@@ -289,7 +296,10 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
   const settingsTab = settingsNav.find(({ key }) => key === requestedSettings) ?? settingsNav[0];
   const settingsView = settingsTab.key;
-  const posterWorkspace = !statsReceipts && ['stats', 'menu', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
+  const appsView: AppsView = route.get('view') === 'qr' ? 'qr' : 'all';
+  const qrTab = QR_NAV.find(({ key }) => key === route.get('tab')) ?? QR_NAV[0];
+  const qrView: QrAdminView = qrTab.key;
+  const posterWorkspace = !statsReceipts && ['stats', 'menu', 'apps', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
     if (section === 'stats') {
@@ -482,6 +492,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
           : section === 'staff' ? personnelNav.find(({ key }) => key === staffView)?.label
             : section === 'requests' ? requestsView?.label
             : section === 'tables' && route.get('view') !== 'list' ? 'Редактор столов'
+              : section === 'apps' ? appsView === 'qr' ? qrTab.title : APPS_NAV[0].label
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
   const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(categoryNav?.label ?? currentViewLabel ?? current.label) : '';
@@ -554,11 +565,11 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
                 : s.key === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav
-                    : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : [];
+                    : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : s.key === 'apps' ? APPS_NAV : [];
           const children = s.key === 'menu' ? [...sectionChildren, ...workshopNav] : sectionChildren;
           const currentView = s.key === 'warehouse' ? warehouseView
             : s.key === 'menu' ? categoryNav?.key ?? menuView : s.key === 'stats' ? statsView
-              : s.key === 'finance' ? financeView : s.key === 'settings' ? settingsView : s.key === 'requests' ? requestsView?.key : staffView;
+              : s.key === 'finance' ? financeView : s.key === 'settings' ? settingsView : s.key === 'requests' ? requestsView?.key : s.key === 'apps' ? appsView : staffView;
           const hasChildren = children.length > 0;
           const expanded = hasChildren && active && collapsedSection !== s.key;
           const selectedSection = active && !hasChildren;
@@ -732,6 +743,9 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               {section === 'menu' && canSection('menu') && <>
                 {menuView === 'categories' ? <MenuCategoryWorkspace /> : <MenuPage view={menuView} />}
               </>}
+              {section === 'apps' && canSection('menu') && (appsView === 'qr'
+                ? <QrMenuSection view={qrView} onView={(tab) => setRoute({ section: 'apps', view: 'qr', tab })} />
+                : <AppsPage onOpen={(view) => setRoute({ section: 'apps', view })} />)}
               {section === 'warehouse' && canSection('warehouse') && (
                 <WarehouseSection
                   view={warehouseView}
