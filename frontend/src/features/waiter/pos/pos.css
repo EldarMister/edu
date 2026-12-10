@@ -365,7 +365,10 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
 
 .pos-keyboard { display: flex; flex-direction: column; flex-shrink: 0; gap: 6px; }
 .pos-keyboard-row { display: flex; justify-content: center; gap: 6px; }
-.pos-key { flex: 1 1 0; min-height: 46px; padding: 0; font-size: 14px; }
+/* Large keys for a finger; on a low screen they give the height back to the dishes above. */
+.pos-key { flex: 1 1 0; min-height: clamp(48px, 8.5vh, 76px); padding: 0; font-size: 22px; }
+/* Locked capitals: a bar under the arrow, as on a phone keyboard. */
+.pos-key--lock { box-shadow: inset 0 -5px 0 #fff; }
 .pos-key--wide { flex-grow: 1.6; }
 .pos-key--space { flex-grow: 7; }
 .pos-keyboard-row--inset { padding: 0 4%; }
@@ -609,4 +612,50 @@ button.pos-line[aria-pressed='true']:hover { background: #fff; color: #000; }
   :root[data-pos] .receipt-modal .input { min-height: 48px; border-radius: 6px; font-size: 16px; }
   :root[data-pos] .receipt-modal :is(.btn-primary, .btn-secondary) { flex: 1 1 0; }
   :root[data-pos] .receipt-modal .rounded-xl { border-radius: 6px; }
+}
+@media screen {
+  /* Splitting the bill on the terminal: the menu of ways, the split by dishes and the payment of the parts. */
+  :root[data-pos] .split-choice { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--pos-gap); }
+  :root[data-pos] .split-choice > .pos-tile { min-height: 132px; padding: 0 12px; border-radius: 6px; font-size: 19px; line-height: 1.2; }
+
+  :root[data-pos] .split-list { display: grid; gap: 2px; border: 0; border-radius: 6px; overflow: hidden; background: #000; }
+  :root[data-pos] .split-list > li { min-height: 64px; border: 0; background: var(--pos-tile); padding: 8px 14px; }
+  :root[data-pos] .split-list > li:has(.split-check:checked) { box-shadow: inset 0 0 0 2px var(--pos-accent); }
+  :root[data-pos] .split-list > li span.font-medium { font-size: 16px; color: #fff; }
+  :root[data-pos] .split-check { width: 24px; height: 24px; accent-color: var(--pos-accent); }
+
+  :root[data-pos] .split-part { border: 0; border-radius: 6px; background: var(--pos-tile); padding: 12px; }
+  :root[data-pos] .split-part.bg-success\/5 { box-shadow: inset 0 0 0 2px var(--pos-green); }
+  :root[data-pos] .split-modal .split-part :is(button[role='combobox'], button[aria-haspopup='listbox']) {
+    height: var(--pos-bar);
+    border: 0;
+    border-radius: 6px;
+    background: var(--pos-dark);
+    font-size: 16px;
+  }
+  :root[data-pos] .split-modal .split-part input[type='text'] { height: 44px; border-radius: 6px; font-size: 16px; }
+  :root[data-pos] .split-count {
+    width: 52px;
+    height: 52px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--pos-tile);
+    color: #fff;
+    font-size: 26px;
+  }
+  :root[data-pos] .split-count:disabled { color: #6c6c6c; opacity: 1; }
+}
+
+/* Tables that fit one page grow to fill the screen, and their text grows with them. */
+.pos-grid[data-fit] .pos-order-tile { padding: calc(8px * var(--pos-fit)) calc(10px * var(--pos-fit)); gap: calc(2px * var(--pos-fit)); }
+.pos-grid[data-fit] .pos-order-number { font-size: calc(26px * var(--pos-fit)); }
+.pos-grid[data-fit] .pos-order-total { font-size: calc(14px * min(var(--pos-fit), 1.8)); }
+.pos-grid[data-fit] .pos-order-meta { font-size: calc(14px * min(var(--pos-fit), 1.6)); }
+/* The step button of an order («Вынес гостям») while it waits or counts down. */
+button.pos-tile--accent.pos-tile--grow:disabled { background: #173a7a; color: #9db8e8; }
+@media screen {
+  /* Taking the money is the one green button of the payment screens. */
+  :root[data-pos] .payment-accept.btn-primary,
+  :root[data-pos] .payment-accept.btn-primary:hover:not(:disabled) { background: var(--pos-green); color: #fff; }
+  :root[data-pos] .payment-accept.btn-primary:disabled { background: #14502f; color: #8fbfa3; opacity: 1; }
 }

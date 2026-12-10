@@ -200,7 +200,7 @@ export function SplitBillSheet({
         ref={panel}
         tabIndex={wideLayout ? -1 : undefined}
         className={wideLayout
-          ? 'relative flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl bg-white shadow-soft outline-none'
+          ? 'receipt-modal split-modal relative flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl bg-white shadow-soft outline-none'
           : 'terminal-dialog absolute inset-x-0 bottom-0 mx-auto flex max-h-[88vh] w-full max-w-md flex-col rounded-t-2xl bg-white shadow-soft sm:bottom-4 sm:rounded-2xl md:max-w-xl [--terminal-dialog-closed-offset:110%]'}
         data-visible={open}
         data-modal-panel={open || undefined}
@@ -250,7 +250,7 @@ export function SplitBillSheet({
               return (
               <div
                 key={i}
-                className={`rounded-xl border p-3 transition-colors ${
+                className={`split-part rounded-xl border p-3 transition-colors ${
                   p.paid ? 'border-success/40 bg-success/5' : 'border-border'
                 }`}
               >
@@ -342,7 +342,7 @@ function CounterBtn({ label, onClick, disabled }: { label: string; onClick: () =
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex h-9 w-9 items-center justify-center rounded-full border border-border text-lg font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-40"
+      className="split-count flex h-9 w-9 items-center justify-center rounded-full border border-border text-lg font-semibold text-text-secondary transition-colors hover:border-primary/40 disabled:opacity-40"
     >
       {label}
     </button>

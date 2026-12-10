@@ -53,7 +53,7 @@ export function SplitOrderModal({ order, onClose, onSplit }: {
     }
   }
 
-  return <Modal open title={t('Разделить по позициям')} onClose={close} panelClassName="max-w-xl"
+  return <Modal open title={t('Разделить по позициям')} onClose={close} panelClassName="receipt-modal split-modal max-w-xl"
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={split.isPending} onClick={close}>{t('Отмена')}</button>
       <button type="submit" form="split-order-form" className="btn-primary btn-md" disabled={split.isPending || !lines}>
@@ -64,13 +64,13 @@ export function SplitOrderModal({ order, onClose, onSplit }: {
       <p className="text-sm text-text-secondary">
         {displayOrderNumber(order.orderNumber)}. {t('Отметьте позиции и количество для нового чека.')}
       </p>
-      <ul className="divide-y divide-border rounded-xl border border-border">
+      <ul className="split-list divide-y divide-border rounded-xl border border-border">
         {items.map((item) => {
           const name = orderItemDisplayName(item);
           const quantity = selected[item.id];
           return <li key={item.id} className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5">
             <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-              <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" disabled={split.isPending}
+              <input type="checkbox" className="split-check h-5 w-5 shrink-0 accent-primary" disabled={split.isPending}
                 checked={quantity !== undefined} onChange={(event) => change(item.id, event.target.checked ? String(item.quantity) : undefined)} />
               <span className="min-w-0">
                 <span className="block break-words font-medium text-text-primary">{name}</span>
