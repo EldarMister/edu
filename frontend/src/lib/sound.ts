@@ -1,5 +1,5 @@
 // Короткий звуковой сигнал. Если есть файл в public/sounds, используем его.
-import { AudioPlayer, resumeAudioContext } from './audio';
+import { AudioPlayer, getAudioContext, resumeAudioContext } from './audio';
 
 const player = new AudioPlayer();
 
@@ -15,6 +15,44 @@ export function beep(kind: SoundKind = 'notify') {
           ? '/sounds/accept.mp3'
           : '/sounds/notify.mp3';
   void player.play(file).catch(() => playGeneratedBeep(kind));
+}
+
+let tick: { context: AudioContext; buffer: AudioBuffer } | null = null;
+let lastTickAt = 0;
+
+/** The click of a picker wheel passing a row, as in a phone's alarm clock. It is made here, not loaded: it must sound at once. */
+export function wheelTick() {
+  try {
+    const ctx = getAudioContext();
+    // A context that is not running would keep the clicks and play them together on the next touch.
+    if (ctx.state !== 'running') return;
+    // A fast spin passes rows quicker than separate clicks can be told apart.
+    const now = performance.now();
+    if (now - lastTickAt < 28) return;
+    lastTickAt = now;
+    if (tick?.context !== ctx) {
+      const length = Math.round(ctx.sampleRate * 0.016);
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+      const samples = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        const t = i / ctx.sampleRate;
+        // A dry wooden click: two tones that die out within a few milliseconds, with a soft start.
+        const tone = Math.sin(2 * Math.PI * 1500 * t) + 0.45 * Math.sin(2 * Math.PI * 3400 * t);
+        samples[i] = (tone / 1.45) * Math.min(1, t / 0.0006) * Math.exp(-t * 420);
+      }
+      tick = { context: ctx, buffer };
+    }
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    gain.gain.value = 0.3;
+    source.buffer = tick.buffer;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    source.onended = () => { source.disconnect(); gain.disconnect(); };
+    source.start();
+  } catch {
+    /* звук не критичен */
+  }
 }
 
 async function playGeneratedBeep(kind: SoundKind = 'notify') {
