@@ -63,6 +63,8 @@ export interface EmployeePermissions {
   office?: OfficeAccess;
   terminalAccess?: boolean;
   adminAccess?: boolean;
+  /** A cashier's position: its employees open a locked register with a PIN. */
+  cashier?: boolean;
   workShiftRequired?: boolean;
   ownerOperations?: OwnerOperations;
 }
@@ -240,7 +242,7 @@ export function resolvePermissions(role: Role, stored: unknown, def = getDefault
   }
   if (!stored || typeof stored !== 'object') return def;
   const s = stored as { sections?: unknown; actions?: unknown; readOnlySections?: unknown; terminalAccess?: unknown; adminAccess?: unknown;
-    workShiftRequired?: unknown; office?: unknown };
+    workShiftRequired?: unknown; office?: unknown; cashier?: unknown };
   const permissions: EmployeePermissions = {
     sections: pick(SECTION_KEYS, s.sections, def.sections),
     actions: pick(ACTION_KEYS, s.actions, def.actions),
@@ -252,6 +254,8 @@ export function resolvePermissions(role: Role, stored: unknown, def = getDefault
   if (fixedWorkspace === 'production' || fixedWorkspace === 'admin') permissions.terminalAccess = false;
   const workShiftRequired = typeof s.workShiftRequired === 'boolean' ? s.workShiftRequired : def.workShiftRequired;
   if (workShiftRequired !== undefined) permissions.workShiftRequired = workShiftRequired;
+  // A cashier works at the register: without the terminal the mark means nothing.
+  if (permissions.terminalAccess && (typeof s.cashier === 'boolean' ? s.cashier : def.cashier) === true) permissions.cashier = true;
   // The back office belongs to the cash desk: without the terminal there is nowhere to open it from.
   const office = pickOffice(s.office === undefined ? def.office : s.office);
   if (permissions.terminalAccess && Object.keys(office).length) permissions.office = office;

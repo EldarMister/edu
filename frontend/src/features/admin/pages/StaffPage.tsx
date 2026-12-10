@@ -1155,7 +1155,7 @@ function StaffEditor({
               placeholder={member?.hasPin ? 'Задан. Введите новый, чтобы сменить' : '4 цифры'}
             />
             <p className="mt-2 text-xs text-text-muted">
-              По нему сотрудник открывает заблокированную кассу под своим именем.
+              По нему кассир открывает заблокированную кассу под своим именем. Работает у должностей с отметкой «Должность кассира».
             </p>
             {member?.hasPin && <label className="mt-2 flex items-center gap-2.5 text-sm text-text-secondary">
               <input type="checkbox" checked={removePin} onChange={(e) => { setRemovePin(e.target.checked); if (e.target.checked) setPin(''); }} />

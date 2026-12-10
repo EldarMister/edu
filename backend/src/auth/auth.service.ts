@@ -1,6 +1,6 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Prisma } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCafeActive } from '../platform/cafe-status';
@@ -130,7 +130,7 @@ export class AuthService {
     const user = await this.prisma.user.findFirst({
       where: { id: dto.userId, cafeId, isActive: true, deletedAt: null }, include: { position: true },
     });
-    const allowed = !!user?.pinHash && workspaceAccess(user.role, resolveUserPermissions(user)).terminal;
+    const allowed = !!user?.pinHash && this.isCashier(user);
     if (!user || !allowed || !await bcrypt.compare(dto.pin, user.pinHash!)) {
       const count = (failure?.count ?? 0) + 1;
       this.pinFailures.set(dto.userId, count >= PIN_ATTEMPTS ? { count: 0, until: Date.now() + PIN_PAUSE_MS } : { count, until: 0 });
@@ -147,9 +147,15 @@ export class AuthService {
       include: { position: true },
       orderBy: { name: 'asc' },
     });
-    return users.filter((user) => workspaceAccess(user.role, resolveUserPermissions(user)).terminal).map((user) => ({
+    return users.filter((user) => this.isCashier(user)).map((user) => ({
       id: user.id, name: user.name, positionName: user.position?.role === user.role ? user.position.name : null,
     }));
+  }
+
+  /** The lock screen is the cashiers': the owner and those whose position is marked as a cashier's. */
+  private isCashier(user: SessionUser) {
+    const permissions = resolveUserPermissions(user);
+    return workspaceAccess(user.role, permissions).terminal && (user.role === Role.OWNER || permissions.cashier === true);
   }
 
   private issueDeviceToken(cafeId: string) {
