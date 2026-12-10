@@ -1500,16 +1500,22 @@ export class OrdersService {
    * активным позициям, поэтому заказ «готов» только когда готовы обе станции.
    * С `itemIds` в работу уходят только названные блюда: повар начинает их по одному.
    */
-  async stationAccept(orderId: string, kitchenUserId: string, station: PrepStation, stationName?: string, itemIds: string[] = []) {
+  /**
+   * acceptOnly — «Принять»: новые блюда станции становятся принятыми, готовку каждого повар начинает отдельно.
+   * Иначе блюда (все или названные) уходят в готовку, и по каждому пишется событие — от него идёт таймер блюда.
+   */
+  async stationAccept(orderId: string, kitchenUserId: string, station: PrepStation, stationName?: string, itemIds: string[] = [], acceptOnly = false) {
     const order = await this.getMutableOrder(orderId);
     this.ensureStationDecision(order, station);
 
-    const only = itemIds.length > 0 ? new Set(itemIds) : null;
+    const only = !acceptOnly && itemIds.length > 0 ? new Set(itemIds) : null;
+    const from: OrderItemStatus[] = acceptOnly ? [OrderItemStatus.new] : [OrderItemStatus.new, OrderItemStatus.accepted];
+    const to = acceptOnly ? OrderItemStatus.accepted : OrderItemStatus.cooking;
     const targetIds = order.items
-      .filter((it) => it.prepStation === station && it.status === OrderItemStatus.new && (!only || only.has(it.id)))
+      .filter((it) => it.prepStation === station && from.includes(it.status) && (!only || only.has(it.id)))
       .map((it) => it.id);
-    // Официант слышит «приняла ваш заказ» один раз: когда станция берёт первое блюдо.
-    const alreadyStarted = !!only && order.items.some((it) => it.prepStation === station
+    // Официант слышит «приняла ваш заказ» один раз: когда станция впервые берёт заказ.
+    const alreadyStarted = order.items.some((it) => it.prepStation === station
       && ([OrderItemStatus.accepted, OrderItemStatus.cooking, OrderItemStatus.ready, OrderItemStatus.served] as OrderItemStatus[]).includes(it.status));
 
     let applied = false;
@@ -1521,17 +1527,27 @@ export class OrdersService {
       applied = true;
       await tx.orderItem.updateMany({
         where: { id: { in: targetIds }, orderId },
-        data: { status: OrderItemStatus.cooking },
+        data: { status: to },
       });
-      // Состав сетов этой станции тоже уходит в работу, чтобы кухня могла
+      // Состав сетов этой станции идёт вместе с сетом, чтобы кухня могла
       // отмечать каждое блюдо внутри сета по отдельности.
       await tx.orderItemSetComponent.updateMany({
-        where: { status: OrderItemStatus.new, orderItem: { orderId, prepStation: station, ...(only ? { id: { in: targetIds } } : {}) } },
-        data: { status: OrderItemStatus.cooking },
+        where: { status: { in: from }, orderItem: { orderId, prepStation: station, id: { in: targetIds } } },
+        data: { status: to },
       });
-      await tx.kitchenEvent.create({
-        data: { orderId, prepStation: station, type: KitchenEventType.accept, createdById: kitchenUserId },
-      });
+      // Первое событие без блюда — момент принятия заказа станцией (статистика берёт самое раннее).
+      if (!alreadyStarted) {
+        await tx.kitchenEvent.create({
+          data: { orderId, prepStation: station, type: KitchenEventType.accept, createdById: kitchenUserId },
+        });
+      }
+      if (!acceptOnly) {
+        await tx.kitchenEvent.createMany({
+          data: targetIds.map((orderItemId) => ({
+            cafeId: order.cafeId, orderId, orderItemId, prepStation: station, type: KitchenEventType.accept, createdById: kitchenUserId,
+          })),
+        });
+      }
       await this.recalcSetParents(tx, orderId);
       const nextStatus = await this.statusFromActiveItems(tx, orderId);
       if (nextStatus !== order.status) {

@@ -408,6 +408,20 @@ test('PostgreSQL: waiter policies, cooking races and retained history', { skip: 
         assert.ok(eventLog.slice(before).every(e => !e.args.some(a => a && typeof a === 'object' && (a.message || a.voice?.waiterText))));
       });
 
+      await t.test('a cook accepts the order first and starts dishes later, each with its own start time', async () => {
+        const order = await newOrder([{ dishId: dishes[0].id, quantity: 1 }, { dishId: dishes[1].id, quantity: 1 }]);
+        const [first, second] = order.items;
+        const board = new KitchenService(db, events, audit);
+        const accepted = await orders.stationAccept(order.id, cooks[0].id, 'kitchen', undefined, [], true);
+        assert.ok(accepted.items.every(i => i.status === 'accepted'));
+        const started = await orders.stationAccept(order.id, cooks[0].id, 'kitchen', undefined, [first.id]);
+        assert.equal(started.items.find(i => i.id === first.id).status, 'cooking');
+        assert.equal(started.items.find(i => i.id === second.id).status, 'accepted');
+        const shown = (await board.findByTab('in_work', 'kitchen')).find(o => o.id === order.id);
+        assert.ok(shown.items.find(i => i.id === first.id).cookingStartedAt);
+        assert.equal(shown.items.find(i => i.id === second.id).cookingStartedAt, null);
+      });
+
       await t.test('partial cancellation stays explicit; full cancellation checks every affected item', async () => {
         await setPolicy({});
         const order = await newOrder([{ dishId: dishes[0].id, quantity: 1 }, { dishId: dishes[1].id, quantity: 1 }]);

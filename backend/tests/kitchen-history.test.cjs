@@ -17,6 +17,9 @@ function fixture(rows) {
   const requests = [];
   const service = new KitchenService({
     order: { findMany: async (query) => { requests.push(query); return rows; } },
+    // The active tabs also look up when each dish arrived and when its cooking started.
+    orderItem: { findMany: async () => [] },
+    kitchenEvent: { findMany: async () => [] },
   }, {}, {});
   return { service, requests };
 }

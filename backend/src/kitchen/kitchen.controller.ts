@@ -65,7 +65,7 @@ export class KitchenController {
   @RequirePermission('sections.orders')
   async accept(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: AcceptItemsDto, @Query('station') station?: string) {
     const selected = await resolveStation(this.prisma, user, station);
-    return this.orders.stationAccept(id, user.id, selected.id, selected.name, dto?.itemIds ?? []);
+    return this.orders.stationAccept(id, user.id, selected.id, selected.name, dto?.itemIds ?? [], dto?.acceptOnly === true);
   }
 
   @Post('orders/:id/ready')

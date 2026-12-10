@@ -104,9 +104,10 @@ function invalidateKitchen(qc: ReturnType<typeof useQueryClient>) {
 export function useAccept(station: PrepStation = 'kitchen') {
   const qc = useQueryClient();
   return useMutation({
-    // With itemIds only those dishes go into work («Начать» on a dish); without them, the whole order.
+    // Without itemIds the station accepts the whole order («Принять»): its dishes wait for their own start.
+    // With itemIds those dishes start cooking («Начать»), and the server records the time for the dish timer.
     mutationFn: async (p: { orderId: string; itemIds?: string[] }) =>
-      (await api.post<Order>(`/kitchen/orders/${p.orderId}/accept?station=${station}`, p.itemIds?.length ? { itemIds: p.itemIds } : undefined)).data,
+      (await api.post<Order>(`/kitchen/orders/${p.orderId}/accept?station=${station}`, p.itemIds?.length ? { itemIds: p.itemIds } : { acceptOnly: true })).data,
     retry: networkRetry,
     onSettled: () => invalidateKitchen(qc),
   });

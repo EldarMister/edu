@@ -52,6 +52,16 @@ function kitchenOrderComment(comment: string | null, qrOrder: boolean) {
   return value;
 }
 
+/** Accepted by the station, but nobody cooks it yet: the dish waits for «Начать». */
+function waiting(status: OrderItemStatus | undefined) {
+  return status === 'new' || status === 'accepted';
+}
+
+/** How long the dish has been cooking; empty when the start was not recorded (an order accepted before this screen). */
+function cookingTime(startedAt: string | null | undefined, now: number) {
+  return startedAt ? elapsed(startedAt, now) : '';
+}
+
 /** Русское склонение: 1 позиция, 2 позиции, 5 позиций. */
 function pluralPositions(n: number): string {
   const a = Math.abs(n) % 100;
@@ -152,7 +162,7 @@ export function KitchenOrderCard({
   }, [order.items]);
 
   // Nothing of the picked dishes is being cooked yet: the green button would skip the cooking, so the blue one starts it.
-  const selectedAllNew = selectionMode && [...selected].every((id) => statusById.get(id) === 'new');
+  const selectedAllNew = tab === 'in_work' && selectionMode && [...selected].every((id) => waiting(statusById.get(id)));
 
   // Позицию можно выбрать, если она ещё «живая» и по ней нет отложенного действия.
   const isSelectable = (status: OrderItemStatus, id: string) =>
@@ -247,9 +257,10 @@ export function KitchenOrderCard({
     clearSelection();
   }
 
-  const allActive = collectAllActive();
-  // One dish in the order: the buttons under the list already act on it, a second button on the dish would repeat them.
-  const quickActions = canSelect && !selectionMode && allActive.itemIds.length + allActive.setComponentIds.length > 1;
+  // A new order is only accepted, as a whole. Once it is in work every dish has its own button: start, then ready.
+  const quickActions = canSelect && !selectionMode && tab === 'in_work';
+  // Dishes of the order that are accepted but not being cooked yet («Готовить все» starts them).
+  const waitingIds = order.items.filter((it) => waiting(it.status) && isSelectable(it.status, it.id)).map((it) => it.id);
 
   /**
    * Подпись блюда состава сета для кухни (с вариантом, например «Coca-Cola 1 л»).
@@ -422,7 +433,10 @@ export function KitchenOrderCard({
             const actionQty = actionQtys[it.id] ?? it.quantity;
             return (
               <li key={it.id} className={`rounded-xl border ${selected.has(it.id) ? 'border-primary' : 'border-border'}`}>
-                <div className="flex px-3 py-2.5">{renderLine(it.id, it.status, details, it.quantity)}</div>
+                <div className="flex items-start gap-2 px-3 py-2.5">
+                  {renderLine(it.id, it.status, details, it.quantity)}
+                  {active && it.createdAt && <span className="shrink-0 pt-0.5 text-[12px] tabular-nums text-text-muted">{timeHM(it.createdAt)}</span>}
+                </div>
                 {historyReason && <p className="px-3 pb-2 text-sm text-text-muted">Причина: {historyReason}</p>}
                 {showStepper && (
                   <div className="flex items-center gap-2.5 px-3 pb-2.5 text-[14px] text-text-secondary">
@@ -436,14 +450,16 @@ export function KitchenOrderCard({
                     <span className="text-text-muted">из {it.quantity}</span>
                   </div>
                 )}
-                {quickActions && selectable && (it.status === 'new' ? (
+                {quickActions && selectable && (waiting(it.status) ? (
                   <button type="button" aria-label={`Начать: ${itemName}`} disabled={submitting}
                     className={`${START} h-12 w-full rounded-b-[11px] text-[16px]`} onClick={() => onAccept([it.id])}>
                     Начать
                   </button>
                 ) : (
-                  <button type="button" aria-label={`Готово: ${itemName}`}
-                    className={`${DONE} h-12 w-full rounded-b-[11px] text-[16px]`}
+                  // The running time is drawn by CSS from the attribute: the button's own text must not change
+                  // every second, or gesture control would take it for a new button.
+                  <button type="button" aria-label={`Готово: ${itemName}`} data-timer={cookingTime(it.cookingStartedAt, now)}
+                    className={`kitchen-timer ${DONE} h-12 w-full rounded-b-[11px] text-[16px]`}
                     onClick={() => onBatch('ready', { itemIds: [it.id], setComponentIds: [] })}>
                     Готово
                   </button>
@@ -461,7 +477,7 @@ export function KitchenOrderCard({
           const setAllSelected = setSelectableIds.length > 0 && setSelectableIds.every((id) => selected.has(id));
           const setSomeSelected = setSelectableIds.some((id) => selected.has(id));
           const isCollapsed = collapsed.has(it.id);
-          const setStartable = quickActions && it.status === 'new' && !pendingTypes.has(it.id) && setSelectableIds.length > 0;
+          const setStartable = quickActions && waiting(it.status) && !pendingTypes.has(it.id) && setSelectableIds.length > 0;
           const setHeader = (
             <>
               <span className="w-7 shrink-0 text-[19px] font-bold leading-6 tabular-nums text-text-primary">{it.quantity}</span>
@@ -521,7 +537,7 @@ export function KitchenOrderCard({
                       <li key={sc.id} className="px-3 py-2">
                         <div className="flex items-center gap-2">
                           {renderLine(sc.id, sc.status, componentLabel(sc))}
-                          {quickActions && sc.status !== 'new' && isSelectable(sc.status, sc.id) && (
+                          {quickActions && !waiting(sc.status) && isSelectable(sc.status, sc.id) && (
                             <button type="button" aria-label={`Готово: ${sc.finalNameSnapshot ?? sc.originalNameSnapshot}`}
                               className={`${DONE} h-10 shrink-0 rounded-lg px-3.5 text-[14px]`}
                               onClick={() => onBatch('ready', { itemIds: [], setComponentIds: [sc.id] })}>
@@ -588,7 +604,7 @@ export function KitchenOrderCard({
                 <button type="button" onClick={() => runBatch('reject')} className={`${REFUSE} h-12 min-w-0 flex-1 rounded-xl px-2 text-[15px]`}>
                   Отказать
                 </button>
-                {tab === 'new' || selectedAllNew ? (
+                {tab === 'new' ? null : selectedAllNew ? (
                   <button type="button" disabled={submitting} onClick={startSelected} className={`${START} h-12 min-w-0 flex-1 rounded-xl px-2 text-[15px]`}>
                     Начать
                   </button>
@@ -607,11 +623,15 @@ export function KitchenOrderCard({
               </button>
               {tab === 'new' ? (
                 <button type="button" disabled={submitting} onClick={() => onAccept()} className={`${START} h-12 min-w-0 flex-1 rounded-xl px-2 text-[16px]`}>
-                  {submitting ? <Spinner /> : quickActions ? 'Готовить все' : 'Начать'}
+                  {submitting ? <Spinner /> : 'Принять'}
+                </button>
+              ) : waitingIds.length > 0 ? (
+                <button type="button" disabled={submitting} onClick={() => onAccept(waitingIds)} className={`${START} h-12 min-w-0 flex-1 rounded-xl px-2 text-[16px]`}>
+                  {submitting ? <Spinner /> : 'Готовить все'}
                 </button>
               ) : (
                 <button type="button" onClick={() => runWhole('ready')} disabled={submitting} className={`${DONE} h-12 min-w-0 flex-1 rounded-xl px-2 text-[16px]`}>
-                  {quickActions ? 'Всё готово' : 'Готово'}
+                  Всё готово
                 </button>
               )}
             </div>

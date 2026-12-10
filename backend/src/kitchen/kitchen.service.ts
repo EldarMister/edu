@@ -155,9 +155,26 @@ export class KitchenService {
       include: orderInclude,
     });
 
-    return orders
+    const shown = orders
       .map((o) => ({ ...o, items: o.items.filter((i) => i.prepStation === station) }))
       .filter((o) => stationTabOf(o.items) === tab);
+    // Таймеры блюд: когда блюдо поступило и когда повар начал его готовить (последнее событие «Начать»).
+    const itemIds = shown.flatMap((o) => o.items.map((i) => i.id));
+    if (!itemIds.length) return shown;
+    const [created, started] = await Promise.all([
+      this.prisma.orderItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, createdAt: true } }),
+      this.prisma.kitchenEvent.findMany({
+        where: { type: KitchenEventType.accept, orderItemId: { in: itemIds } },
+        select: { orderItemId: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
+    const createdAt = new Map(created.map((row) => [row.id, row.createdAt]));
+    const startedAt = new Map(started.map((row) => [row.orderItemId!, row.createdAt]));
+    return shown.map((o) => ({
+      ...o,
+      items: o.items.map((i) => ({ ...i, createdAt: createdAt.get(i.id) ?? null, cookingStartedAt: startedAt.get(i.id) ?? null })),
+    }));
   }
 
   private async stationHistory(tab: keyof typeof HISTORY_ITEM_STATUS, station: PrepStation, from?: string, to?: string) {
