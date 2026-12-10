@@ -1,15 +1,17 @@
 import { useEffect, useRef } from 'react';
 import { Modal } from '@/components/Modal';
-import { IconCash, IconCart, IconJournal, IconLogout, IconMenu, IconMoney, IconOrders, IconPrinter, IconStaff, IconStats, IconTables,
+import { IconCash, IconCart, IconClock, IconJournal, IconLogout, IconMenu, IconMoney, IconOrders, IconPrinter, IconStaff, IconStats, IconTables,
   IconWarehouse } from '@/features/admin/components/icons';
 import { WAREHOUSE_NAV, warehouseViewAllowed } from '@/features/admin/pages/warehouse/navigation';
 import { useCashShiftAccess, useCashShiftState, type CashShiftEditor } from '@/features/settings/CashShiftControls';
 import { useT } from '@/lib/i18n';
 import { hasPermission, OFFICE_KEYS, OFFICE_LABELS } from '@/lib/permissions';
-import { disconnectSocket } from '@/lib/socket';
 import { canOpenWorkspace, OFFICE_PATH, workspacePermissions } from '@/lib/workspaces';
 import type { OfficeKey } from '@/types';
 import { useAuth } from '@/store/auth';
+import { useTerminalLock } from '@/store/terminalLock';
+import { autoLockLabel } from './AutoLockDialog';
+import { leaveTerminal } from './lockTerminal';
 
 export function TerminalFunctionsButton({ open, onOpen }: { open: boolean; onOpen: () => void }) {
   const t = useT();
@@ -50,7 +52,7 @@ const OFFICE_PAGES: Record<OfficeKey, { icon: typeof IconPrinter; query: string 
   journal: { icon: IconJournal, query: 'section=audit' },
 };
 
-export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders, onPrintQueue, onReport, canWork, onCashShift, onDelivery, onProfile }: {
+export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders, onPrintQueue, onReport, onAutoLock, canWork, onCashShift, onDelivery, onProfile }: {
   /** The cash desk on a wide screen: the functions are tiles. */
   pos?: boolean;
   onClose: () => void;
@@ -59,13 +61,16 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
   onPrintQueue?: () => void;
   /** The cashier's report for a period. */
   onReport?: () => void;
+  /** The register's own lock after a time without a touch. */
+  onAutoLock?: () => void;
   canWork: boolean;
   onCashShift: (editor: CashShiftEditor) => void;
   onDelivery?: () => void;
   onProfile: () => void;
 }) {
   const t = useT();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const autoLockMinutes = useTerminalLock((s) => s.autoLockMinutes);
   const { canManage } = useCashShiftAccess();
   const { data: cashShift } = useCashShiftState(canManage);
   const menu = useRef<HTMLDivElement>(null);
@@ -94,6 +99,8 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
     });
     if (current) cash.push({ label: 'Операция с наличными', icon: IconCash, onClick: () => onCashShift('operation') });
   }
+
+  if (onAutoLock) cash.push({ label: 'Автоблокировка: ' + autoLockLabel(autoLockMinutes), icon: IconClock, onClick: onAutoLock });
 
   const warehouse: FunctionAction[] = [];
   if (user && canOpenWorkspace(user, 'admin')) {
@@ -128,7 +135,7 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
   if (onDelivery) workspace.push({ label: 'Новая доставка', icon: IconCart, onClick: onDelivery, disabled: !canWork });
   workspace.push(
     { label: 'Профиль', icon: IconStaff, onClick: onProfile },
-    { label: 'Выйти', icon: IconLogout, onClick: () => { disconnectSocket(); logout(); } },
+    { label: 'Выйти', icon: IconLogout, onClick: leaveTerminal },
   );
 
   const groups = [
