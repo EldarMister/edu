@@ -3,7 +3,7 @@ import { SlidingTabs } from '@/components/SlidingTabs';
 import { SwipeSwitch } from '@/components/SwipeSwitch';
 import { swipeTarget } from '@/lib/swipe';
 import type { Hall, TableStatus } from '@/types';
-import { TABLE_STATUS, isForeignTable, waiterTableStatus } from '@/lib/status';
+import { TABLE_STATUS, TABLE_TONE, isForeignTable, waiterTableStatus } from '@/lib/status';
 import { useAuth } from '@/store/auth';
 import { useT } from '@/lib/i18n';
 import { tableLabel } from '@/lib/format';
@@ -166,14 +166,15 @@ export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId, fil
   if (!tables.size) return <p className="p-3 text-sm text-text-muted">{t('В этом зале пока нет столов')}</p>;
   return <FloorPlan fit={fill ? 'fill' : true} placements={layoutFloorTables(hall.tables, hall.floorPlan)} renderTable={(placement, style) => {
     const table = tables.get(placement.tableId)!;
-    const status = TABLE_STATUS[waiterTableStatus(table, viewerId)];
+    const shown = waiterTableStatus(table, viewerId);
+    const status = TABLE_STATUS[shown];
     const foreign = isForeignTable(table, viewerId);
     const selected = table.id === selectedTableId;
     const name = placement.label?.trim() || tableLabel(table, t('Стол'));
     const description = [name, t(status.label), table.occupiedBy?.name].filter(Boolean).join(' · ');
     return <button key={table.id} type="button" style={style}
       className={`floor-plan-table flex-col gap-0.5 overflow-hidden px-1${foreign && !selected ? ' text-danger' : ''}`}
-      data-shape={placement.shape} data-selected={selected} aria-pressed={selected}
+      data-shape={placement.shape} data-selected={selected} data-tone={TABLE_TONE[shown]} aria-pressed={selected}
       aria-label={description} title={description} onClick={() => onSelect(table.id)}>
       {!selected && <span className={`floor-plan-table-dot absolute right-[15%] top-[15%] shrink-0 rounded-full ${status.dot}`} />}
       <span className="floor-plan-table-number max-w-full truncate font-semibold">{placement.label?.trim() || table.name || table.number}</span>

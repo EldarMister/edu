@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { Hall, Order } from '@/types';
 import { displayOrderNumber, money, orderItemDisplayName, timeHM } from '@/lib/format';
 import { useT } from '@/lib/i18n';
-import { ORDER_STATUS, TABLE_STATUS, isForeignTable, waiterTableStatus } from '@/lib/status';
+import { ORDER_STATUS, ORDER_TONE, TABLE_STATUS, TABLE_TONE, isForeignTable, waiterTableStatus } from '@/lib/status';
 import { swipeTarget } from '@/lib/swipe';
 import { ORDER_TYPES, orderType, orderTypeLabel, type OrderType } from '../OrderFulfillmentFields';
 import { WaiterFloorPlan } from '../TablesGrid';
@@ -105,8 +105,7 @@ export function PosBoard({
     const flags = !closed && needsAttention(order) || order.status === 'waiting_payment' || closed || order.comment || qr;
     return (
       <button key={order.id} type="button" className="pos-tile pos-order-tile"
-        data-tone={closed ? 'dim' : order.requiresWaiterDecision || order.status === 'rejected' ? 'red'
-          : order.status === 'ready' || qr ? 'green' : undefined}
+        data-tone={closed ? 'dim' : order.requiresWaiterDecision ? 'red' : qr ? 'green' : ORDER_TONE[order.status]}
         onClick={() => closed ? onOpenClosed(order) : qr ? onClaimQr(order) : onOpenOrder(order)}>
         <span className="pos-order-top">
           <span className="pos-order-number">{placeNumber(order)}</span>
@@ -124,8 +123,8 @@ export function PosBoard({
         </span>}
         {flags && <span className="pos-order-flags">
           {(order.status === 'waiting_payment' || closed) && <IconReceipt />}
-          {!closed && needsAttention(order) && <span className="font-bold text-[#ff2a1a]" aria-label={t('Требует внимания')}>!</span>}
-          {order.comment && <span className="text-[#a99cf0]"><IconPencil /></span>}
+          {!closed && needsAttention(order) && <span className="pos-order-alert" aria-label={t('Требует внимания')}>!</span>}
+          {order.comment && <span className="pos-order-note"><IconPencil /></span>}
           {qr && <span className="text-xs font-semibold">QR · {t('Взять')}</span>}
         </span>}
       </button>
@@ -142,7 +141,7 @@ export function PosBoard({
     return (
       <button key={table.id} type="button" aria-pressed={table.id === selectedTableId}
         className={`pos-tile pos-order-tile${status === 'free' ? ' pos-tile--dark' : ''}`}
-        data-tone={foreign ? 'red' : status === 'ready' ? 'green' : undefined} onClick={() => onSelectTable(table.id)}>
+        data-tone={TABLE_TONE[status]} onClick={() => onSelectTable(table.id)}>
         <span className="pos-order-top">
           <span className="pos-order-number">{table.name || table.number}</span>
           {order && !foreign && <span className="pos-order-total">{money(order.finalAmount)}</span>}
@@ -151,7 +150,7 @@ export function PosBoard({
         <span className="pos-order-meta">{t(TABLE_STATUS[status].label)} • {table.seats} {t('мест')}</span>
         <span className="pos-order-flags">
           {status === 'waiting_payment' && !foreign && <IconReceipt />}
-          {status === 'ready' && !foreign && <span className="font-bold text-[#ff2a1a]">!</span>}
+          {status === 'ready' && !foreign && <span className="pos-order-alert">!</span>}
         </span>
       </button>
     );
