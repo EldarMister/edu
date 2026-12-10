@@ -66,8 +66,9 @@ export function PagedGrid({ cells, columns, minRow = 92, pairedArrows = false, f
     let best = 0;
     const maxRows = rows;
     const maxColumns = columns;
-    for (let c = 1; c <= maxColumns; c++) {
-      const r = Math.ceil(cells.length / c);
+    // Never fewer than three columns and two rows: a hall with one table must not turn it into the whole screen.
+    for (let c = Math.min(3, maxColumns); c <= maxColumns; c++) {
+      const r = Math.max(Math.min(2, maxRows), Math.ceil(cells.length / c));
       if (r > maxRows) continue;
       const size = Math.min((width - gap * (c - 1)) / c / 1.5, (height - gap * (r - 1)) / r);
       if (size > best) { best = size; columns = c; rows = r; }
