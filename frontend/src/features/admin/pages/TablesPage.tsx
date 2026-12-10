@@ -1,4 +1,4 @@
-import { WorkspaceHeaderActions } from './WorkspaceHeader';
+import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { useEffect, useState } from 'react';
 import { Modal } from '@/components/Modal';
 import { Select } from '@/components/Select';
@@ -33,7 +33,8 @@ export function TablesPage() {
   const hallsQ = useAdminHalls();
   const settings = usePublicSettings();
   const { setMode } = useFloorPlanMutations();
-  const [view, setView] = usePageFilter('view');
+  // The two pages of the section are chosen in the sidebar.
+  const [view] = usePageFilter('view');
   const { remove: removeHall } = useHallMutations();
   const { remove: removeTable } = useTableMutations();
   const push = useNotifications((s) => s.push);
@@ -106,47 +107,14 @@ export function TablesPage() {
   }
 
   return (
-    <div className="workspace-stagger space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Раздел столов" className="inline-flex gap-1 rounded-xl border border-border bg-white p-1">
-          <button type="button" aria-pressed={!mapView} className={`rounded-lg px-3 py-2 text-sm ${!mapView ? 'bg-primary text-white' : 'text-text-secondary'}`}
-            onClick={() => setView('list')}>Список столов</button>
-          <button type="button" aria-pressed={mapView} className={`rounded-lg px-3 py-2 text-sm ${mapView ? 'bg-primary text-white' : 'text-text-secondary'}`}
-            onClick={() => setView('map')}>Редактор столов</button>
-        </div>
-        {!mapView && <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-text-muted">На кассе по умолчанию</span>
-          <div role="group" aria-label="Режим залов на кассе по умолчанию" className="inline-flex gap-1 rounded-xl border border-border bg-white p-1">
-            <button type="button" aria-pressed={settings.isSuccess && !settings.data?.useFloorPlan} disabled={!editable || !settings.isSuccess || setMode.isPending}
-              className="rounded-lg px-3 py-2 text-sm text-text-secondary aria-pressed:bg-primary aria-pressed:text-white disabled:opacity-70"
-              onClick={() => { if (settings.data?.useFloorPlan) void changeMode(false); }}>Обычные кнопки</button>
-            <button type="button" aria-pressed={settings.data?.useFloorPlan === true} disabled={!editable || !settings.isSuccess || setMode.isPending}
-              className="rounded-lg px-3 py-2 text-sm text-text-secondary aria-pressed:bg-primary aria-pressed:text-white disabled:opacity-70"
-              onClick={() => { if (!settings.data?.useFloorPlan) void changeMode(true); }}>Карта зала</button>
-          </div>
-        </div>}
-      </div>
-      {editable && !mapView && <WorkspaceHeaderActions>
-        <button type="button" className="btn-primary btn-md" onClick={() => setHallModal('new')}>
-          <IconPlus className="h-4 w-4" /> {tr('Добавить зал')}
-        </button>
-      </WorkspaceHeaderActions>}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-secondary">
-          <Sum label={tr('Залов')} value={o?.hallsCount ?? '—'} />
-          <Sep />
-          <Sum label={tr('Столов')} value={o?.tablesCount ?? '—'} />
-          <Sep />
-          <Sum label={tr('Активных')} value={o?.activeTablesCount ?? '—'} />
-          <Sep />
-          <Sum label={tr('Занятых')} value={o?.occupiedCount ?? '—'} />
-        </div>
-      </div>
-
+    <>
+      <WorkspaceHeaderCount count={o?.tablesCount} />
       {hallsQ.isLoading ? (
-        <WorkspacePending />
+        <section className="poster-register-surface"><WorkspacePending /></section>
       ) : hallsQ.isError ? (
-        <p role="alert" className="text-sm text-danger">{apiError(hallsQ.error)}</p>
+        <section className="poster-register-surface">
+          <p role="alert" className="p-4 text-sm text-danger">{apiError(hallsQ.error)}</p>
+        </section>
       ) : mapView ? (
         <HallFloorPlanEditor halls={halls} editable={editable} useMap={settings.data?.useFloorPlan}
           onAddHall={() => setHallModal('new')}
@@ -157,24 +125,40 @@ export function TablesPage() {
           onCopy={(hall, copy) => setTableModal({ hall, table: null, copy })}
           onRemove={requestTableDelete} />
       ) : (
-        <div className="space-y-3">
+        <section className="hall-register poster-register-surface" aria-label="Список столов">
+          {editable && <WorkspaceHeaderActions>
+            <button type="button" className="btn-primary btn-md" onClick={() => setHallModal('new')}>{tr('Добавить зал')}</button>
+          </WorkspaceHeaderActions>}
+          <div className="poster-toolbar">
+            <p className="hall-register-summary">
+              <span>{tr('Залов')}: <b>{o?.hallsCount ?? '—'}</b></span>
+              <span>{tr('Столов')}: <b>{o?.tablesCount ?? '—'}</b></span>
+              <span>{tr('Активных')}: <b>{o?.activeTablesCount ?? '—'}</b></span>
+              <span>{tr('Занятых')}: <b>{o?.occupiedCount ?? '—'}</b></span>
+            </p>
+            <div className="hall-register-mode">
+              <span>На кассе по умолчанию</span>
+              <Select ariaLabel="Режим залов на кассе по умолчанию" placeholder="—"
+                value={!settings.isSuccess ? '' : settings.data.useFloorPlan ? 'map' : 'buttons'}
+                disabled={!editable || !settings.isSuccess || setMode.isPending}
+                onChange={(value) => { if ((value === 'map') !== !!settings.data?.useFloorPlan) void changeMode(value === 'map'); }}
+                options={[{ value: 'buttons', label: 'Обычные кнопки' }, { value: 'map', label: 'Карта зала' }]} />
+            </div>
+          </div>
+          {!halls.length && <p className="hall-register-note">Залов пока нет</p>}
           {halls.map((hall) => {
             const collapsed = collapsedHalls.has(hall.id);
             return (
-              <div key={hall.id} className="overflow-hidden rounded-xl border border-border bg-white">
-                <div
-                  className={`flex items-center justify-between gap-3 px-4 py-3 ${
-                    collapsed ? '' : 'border-b border-border'
-                  }`}
-                >
+              <div key={hall.id}>
+                <div className="hall-register-head">
                   <button
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    className="flex min-w-0 flex-1 items-center gap-3 self-stretch text-left"
                     onClick={() => toggleHall(hall.id)}
                     aria-expanded={!collapsed}
                   >
                     <Chevron expanded={!collapsed} />
                     <span className="min-w-0">
-                      <span className="block truncate font-semibold text-text-primary">{hall.name}</span>
+                      <span className="block truncate text-[15px] font-semibold text-text-primary">{hall.name}</span>
                       <span className="block text-xs text-text-muted">
                         {hall.tables.length} {tr('столов')}
                         {hall.useFloorPlan != null && <> · {hall.useFloorPlan ? 'Карта зала' : 'Обычные кнопки'}</>}
@@ -182,45 +166,39 @@ export function TablesPage() {
                     </span>
                   </button>
                   {!hall.isActive && (
-                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs text-text-muted">{tr('отключён')}</span>
+                    <span className="document-status">{tr('отключён')}</span>
                   )}
-                  <div className="flex shrink-0 items-center gap-1">
-                    {editable && <><button
-                      className="btn-secondary btn-md h-9 px-3"
-                      onClick={() => setTableModal({ hall, table: null })}
-                    >
-                      <IconPlus className="h-4 w-4" /> {tr('Стол')}
+                  {editable && <div className="flex shrink-0 items-center gap-1">
+                    <button type="button" className="workspace-tool" onClick={() => setTableModal({ hall, table: null })}>
+                      <IconPlus aria-hidden="true" /> {tr('Стол')}
                     </button>
                     <IconBtn onClick={() => setHallModal(hall)} title="Изменить зал">
                       <IconEdit className="h-4 w-4" />
                     </IconBtn>
                     <IconBtn onClick={() => setHallToDelete({ hall, confirmation: '' })} title="Удалить зал" danger>
                       <IconTrash className="h-4 w-4" />
-                    </IconBtn></>}
-                    <IconBtn onClick={() => toggleHall(hall.id)} title={collapsed ? 'Развернуть' : 'Свернуть'}>
-                      <Chevron expanded={!collapsed} />
                     </IconBtn>
-                  </div>
+                  </div>}
                 </div>
 
                 {!collapsed && (
                   hall.tables.length === 0 ? (
-                    <p className="px-4 py-5 text-center text-sm text-text-muted">{tr('В зале пока нет столов')}</p>
+                    <p className="hall-register-note">{tr('В зале пока нет столов')}</p>
                   ) : (
-                    <ul className="divide-y divide-border">
+                    <ul className="hall-register-rows">
                       {hall.tables.map((t) => (
-                        <li key={t.id} id={`hall-table-${t.id}`} className="flex items-center justify-between gap-3 px-6 py-3">
+                        <li key={t.id} id={`hall-table-${t.id}`}>
                           <div className="flex min-w-0 items-center gap-3">
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border text-[15px] font-medium text-text-primary">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border font-medium text-text-primary">
                               {t.number}
                             </span>
                             <div className="min-w-0">
-                              <p className="truncate text-[15px] font-medium text-text-primary">{tableLabel(t, tr('Стол'))}</p>
+                              <p className="truncate font-medium text-text-primary">{tableLabel(t, tr('Стол'))}</p>
                               <p className="text-xs text-text-muted">{t.seats} {tr('мест')}</p>
                             </div>
                           </div>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <AdminTableBadge status={t.status} />
+                          <div className="flex shrink-0 items-center gap-1">
+                            <span className="mr-2"><AdminTableBadge status={t.status} /></span>
                             <IconBtn onClick={() => setQrModal({ table: t, hallName: hall.name })} title="QR-код меню">
                               <IconQr className="h-4 w-4" />
                             </IconBtn>
@@ -239,7 +217,7 @@ export function TablesPage() {
               </div>
             );
           })}
-        </div>
+        </section>
       )}
 
       {editable && hallModal !== null && (
@@ -292,20 +270,8 @@ export function TablesPage() {
       {qrModal && (
         <TableQrModal table={qrModal.table} hallName={qrModal.hallName} onClose={() => setQrModal(null)} />
       )}
-    </div>
+    </>
   );
-}
-
-function Sum({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <span>
-      {label}: <span className="font-medium text-text-primary">{value}</span>
-    </span>
-  );
-}
-
-function Sep() {
-  return <span className="text-text-light">|</span>;
 }
 
 function Chevron({ expanded }: { expanded: boolean }) {
@@ -439,13 +405,7 @@ function IconBtn({
   danger?: boolean;
 }) {
   return (
-    <button
-      onClick={onClick}
-      title={title}
-      className={`rounded-lg p-2 transition-colors hover:bg-background ${
-        danger ? 'text-danger hover:bg-danger/5' : 'text-text-muted hover:text-text-primary'
-      }`}
-    >
+    <button type="button" onClick={onClick} title={title} aria-label={title} className="row-action-icon" data-danger={danger || undefined}>
       {children}
     </button>
   );

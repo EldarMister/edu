@@ -150,6 +150,12 @@ const SETTINGS_NAV: { key: string; label: string; title?: string }[] = [
   { key: 'warehouse', label: 'Склад', title: 'Складской учёт' },
 ];
 
+// «Столы» has two pages, opened from the sidebar like the pages of the warehouse and the finances.
+const TABLES_NAV = [
+  { key: 'map', label: 'Редактор столов' },
+  { key: 'list', label: 'Список столов' },
+];
+
 type Section =
   | 'stats'
   | 'orders'
@@ -250,7 +256,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const warehouseLocations = useWarehouseLocations(canSection('warehouse'));
   function setSection(next: Section) {
     const defaults: Partial<Record<Section, string>> = {
-      stats: 'overview', menu: 'goods', apps: 'all', warehouse: 'balances', finance: financeNav[0]?.key, staff: 'employees', settings: 'general',
+      stats: 'overview', tables: 'map', menu: 'goods', apps: 'all', warehouse: 'balances', finance: financeNav[0]?.key, staff: 'employees', settings: 'general',
       requests: requestsNav[0]?.key,
     };
     const view = defaults[next];
@@ -289,6 +295,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const menuView = menuNav.find((item) => item.key === requestedMenuView)?.key ?? 'goods';
   const financeView = financeNav.find(({ key }) => key === route.get('view'))?.key ?? financeNav[0]?.key;
   const staffView = personnelNav.find(({ key }) => key === route.get('view'))?.key ?? 'employees';
+  const tablesView = route.get('view') === 'list' ? 'list' : 'map';
   const staffTab = route.get('view') === 'waiter-report' ? 'waiter-orders' : 'employees';
   const settingsNav = SETTINGS_NAV.filter(({ key }) => key !== 'warehouse'
     || (can('sections.warehouse') && can('actions.warehouseSettings')));
@@ -299,7 +306,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const appsView: AppsView = route.get('view') === 'qr' ? 'qr' : 'all';
   const qrTab = QR_NAV.find(({ key }) => key === route.get('tab')) ?? QR_NAV[0];
   const qrView: QrAdminView = qrTab.key;
-  const posterWorkspace = !statsReceipts && ['stats', 'menu', 'apps', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
+  const posterWorkspace = !statsReceipts && ['stats', 'tables', 'menu', 'apps', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
     if (section === 'stats') {
@@ -491,7 +498,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
         : section === 'finance' ? financeNav.find(({ key }) => key === financeView)?.label
           : section === 'staff' ? personnelNav.find(({ key }) => key === staffView)?.label
             : section === 'requests' ? requestsView?.label
-            : section === 'tables' && route.get('view') !== 'list' ? 'Редактор столов'
+            : section === 'tables' ? TABLES_NAV.find(({ key }) => key === tablesView)?.label
               : section === 'apps' ? appsView === 'qr' ? qrTab.title : APPS_NAV[0].label
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
@@ -510,9 +517,9 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
       && warehouseViewInUse(item.key, warehouseLocations.data?.locations.length ?? 0, warehousePolicy.data)))
     : section === 'menu' ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
       : section === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
-        : section === 'finance' ? financeNav : section === 'staff' ? personnelNav : [];
+        : section === 'finance' ? financeNav : section === 'staff' ? personnelNav : section === 'tables' ? TABLES_NAV : [];
   const officeView = section === 'warehouse' ? warehouseView : section === 'menu' ? menuView
-    : section === 'stats' ? statsView : section === 'finance' ? financeView : staffView;
+    : section === 'stats' ? statsView : section === 'finance' ? financeView : section === 'tables' ? tablesView : staffView;
   function openOfficeView(view: string) {
     if (section === 'warehouse') setWarehouseView(view as WarehouseView);
     else if (section === 'menu') setMenuView(view as MenuWorkspaceView);
@@ -565,11 +572,13 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
                 : s.key === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav
-                    : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : s.key === 'apps' ? APPS_NAV : [];
+                    : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : s.key === 'apps' ? APPS_NAV
+                      : s.key === 'tables' ? TABLES_NAV : [];
           const children = s.key === 'menu' ? [...sectionChildren, ...workshopNav] : sectionChildren;
           const currentView = s.key === 'warehouse' ? warehouseView
             : s.key === 'menu' ? categoryNav?.key ?? menuView : s.key === 'stats' ? statsView
-              : s.key === 'finance' ? financeView : s.key === 'settings' ? settingsView : s.key === 'requests' ? requestsView?.key : s.key === 'apps' ? appsView : staffView;
+              : s.key === 'finance' ? financeView : s.key === 'settings' ? settingsView : s.key === 'requests' ? requestsView?.key : s.key === 'apps' ? appsView
+                : s.key === 'tables' ? tablesView : staffView;
           const hasChildren = children.length > 0;
           const expanded = hasChildren && active && collapsedSection !== s.key;
           const selectedSection = active && !hasChildren;

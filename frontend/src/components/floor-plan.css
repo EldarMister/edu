@@ -26,7 +26,30 @@
   container-type: inline-size;
 }
 
+/* The register on a tablet or a PC: the whole hall at once. The frame is the one a phone shows, drawn as large as
+   the area allows by width and by height, so the tables stay where the editor put them. Tables keep a size a
+   finger can hit (a cell of 11px, as in the editor): only a hall too tall for that scrolls. */
+.floor-plan-scroll[data-fit='contain'] {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+}
+
+.floor-plan-scroll[data-fit='contain'] .floor-plan-canvas {
+  flex: none;
+  /* Half a pixel is left free, so rounding on a scaled display never brings up a scrollbar. */
+  width: max(264px, min(100cqw, (100cqh - 0.5px) * var(--floor-plan-ratio)));
+  margin-inline: auto;
+}
+
 .floor-plan-table-number { font-size: clamp(15px, 5cqw, 30px); }
+.floor-plan-table-note { font-size: 10px; }
+.floor-plan-table-dot { width: 8px; height: 8px; }
+
+/* On the larger plan of the register the number, the waiter's name and the status dot grow with the tables. */
+.floor-plan-scroll[data-fit='contain'] .floor-plan-table-number { font-size: clamp(15px, 5cqw, 40px); }
+.floor-plan-scroll[data-fit='contain'] .floor-plan-table-note { font-size: clamp(10px, 1.7cqw, 16px); }
+.floor-plan-scroll[data-fit='contain'] .floor-plan-table-dot { width: clamp(8px, 1.3cqw, 14px); height: clamp(8px, 1.3cqw, 14px); }
 
 .floor-plan-table {
   position: absolute;

@@ -8,6 +8,7 @@ export const FLOOR_MIN_SIZE = 4;
 
 type FloorBounds = { x: number; y: number; columns: number; rows: number };
 type FloorTableStyle = CSSProperties & { '--floor-plan-table-scale'?: number };
+type FloorFrameStyle = CSSProperties & { '--floor-plan-ratio'?: number };
 
 export function layoutFloorTables(tables: { id: string }[], saved: FloorPlanTable[] | null | undefined) {
   const savedByTable = new Map(saved?.map((table) => [table.tableId, table]));
@@ -72,7 +73,11 @@ export function FloorPlan({ placements, renderTable, canvasRef, editing, fit = f
   renderTable: (table: FloorPlanTable, style: CSSProperties) => ReactNode;
   canvasRef?: Ref<HTMLDivElement>;
   editing?: boolean;
-  fit?: boolean;
+  /**
+   * true: the plan takes the width it is given and grows down, as on a waiter's phone.
+   * 'contain': the same frame drawn whole inside the area it is given, by width and by height (the register).
+   */
+  fit?: boolean | 'contain';
   /** Editor only: rows the frame shows at least, so the grid fills the visible area. */
   minRows?: number;
 }) {
@@ -84,11 +89,12 @@ export function FloorPlan({ placements, renderTable, canvasRef, editing, fit = f
     : floorPlanRows(placements, minRows);
   const bounds = { x: 0, y: 0, columns: FLOOR_COLUMNS, rows };
   const { columns } = bounds;
-  return <div className="floor-plan-scroll" data-fit={fit || undefined}>
+  const frame: FloorFrameStyle | undefined = fit === 'contain' ? { '--floor-plan-ratio': columns / rows } : undefined;
+  return <div className="floor-plan-scroll" data-fit={fit || undefined} style={frame}>
     <div ref={canvasRef} className="floor-plan-canvas" data-editing={editing || undefined}
       style={{ aspectRatio: `${columns} / ${rows}`, backgroundSize: `${100 / columns}% ${100 / rows}%` }}>
       {placements.map((table) => {
-        const style = floorTableStyle(table, bounds, fit);
+        const style = floorTableStyle(table, bounds, !!fit);
         if (fit) style['--floor-plan-table-scale'] = floorTableScale(table, placements, bounds);
         return renderTable(table, style);
       })}
