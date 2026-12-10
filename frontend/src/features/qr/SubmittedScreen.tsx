@@ -11,7 +11,7 @@ import { useQrT } from './i18n';
 import { IconBack, IconCheck } from './icons';
 import { AccentButton, DishPhoto, IconButton } from './ui';
 
-const STEPS = ['Принят', 'Готовится', 'Готов', 'Подан'] as const;
+const STEPS = ['Принят', 'Готовится', 'Готов', 'Подан', 'Оплачен'] as const;
 
 /** Индекс текущего шага по статусу заказа из POS. */
 function stepIndex(status: string): number {
@@ -22,8 +22,12 @@ function stepIndex(status: string): number {
       return 2;
     case 'served':
     case 'picked_up':
-    case 'paid':
       return 3;
+    case 'waiting_payment':
+      return 4;
+    // Оплаченный заказ завершён: отмечены все шаги, пульсирующей точки нет.
+    case 'paid':
+      return STEPS.length;
     default:
       return 0;
   }
@@ -82,6 +86,7 @@ export function SubmittedScreen({
   const currentTotal = live?.totalAmount ?? totalAmount;
   const currentCount = live?.itemCount ?? itemCount;
   const current = stepIndex(live?.status ?? status);
+  const paid = current === STEPS.length;
 
   const imageByDish = useMemo(() => new Map(menu.dishes.map((dish) => [dish.id, dish.imageUrl])), [menu.dishes]);
 
@@ -103,8 +108,8 @@ export function SubmittedScreen({
             <span className="qr-pop flex h-16 w-16 items-center justify-center rounded-full bg-qr-offer-soft text-qr-offer">
               <IconCheck size={32} strokeWidth={2.4} />
             </span>
-            <h2 className="qr-display mt-3 text-[31px] leading-10 tracking-[-0.6px]">{t('Заказ отправлен')}</h2>
-            <p className="mt-1 text-[15px] leading-[22px] text-qr-muted">{t('Ваш общий заказ принят')}</p>
+            <h2 className="qr-display mt-3 text-[31px] leading-10 tracking-[-0.6px]">{t(paid ? 'Заказ оплачен' : 'Заказ отправлен')}</h2>
+            <p className="mt-1 text-[15px] leading-[22px] text-qr-muted">{t(paid ? 'Спасибо! Ждём вас снова' : 'Ваш общий заказ принят')}</p>
             <p className="mt-4 text-[12px] leading-[17px] text-qr-muted">{t('Номер заказа')}</p>
             <p className="text-[32px] font-bold leading-10">{displayOrderNumber(live?.orderNumber ?? orderNumber)}</p>
           </div>

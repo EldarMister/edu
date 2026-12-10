@@ -110,7 +110,7 @@ export function KitchenApp({
   const pushNotifications = usePushNotifications(user?.role === 'KITCHEN' || user?.role === 'BAR');
 
   const [tab, setTab] = useState<KitchenTab>('new');
-  const board = useBoardLayout();
+  const wide = useBoardLayout();
   const [showStats, setShowStats] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const sideTabs = useRef<HTMLDivElement>(null);
@@ -124,6 +124,8 @@ export function KitchenApp({
   const nextPendingId = useRef(0);
   const historyPeriod = useListPeriod('kitchenHistory', 'today');
   const historyTab = tab === 'ready' || tab === 'rejected';
+  // Колонками стоят только текущие заказы; завершённые и отказанные — списком сверху вниз, как раньше.
+  const board = wide && !historyTab;
 
   const newOrdersQ = useKitchenOrders('new', station);
   const inWorkOrdersQ = useKitchenOrders('in_work', station);
@@ -263,8 +265,8 @@ export function KitchenApp({
           {availableStations[0]?.name ?? (assignedStation === 'bar' ? 'Бар' : assignedStation === 'kitchen' ? 'Кухня' : 'Станция приготовления')}
         </span>}
 
-        {/* On a phone the statuses take their own row under the bar. */}
-        <div className="no-scrollbar order-last w-full min-w-0 overflow-x-auto sm:order-none sm:w-auto sm:max-w-full">
+        {/* On a phone the statuses take their own row under the bar; wider screens keep them apart from the clock and station. */}
+        <div className="no-scrollbar order-last w-full min-w-0 overflow-x-auto sm:order-none sm:ml-8 sm:w-auto sm:max-w-full">
           <SlidingTabs
             label="Статусы заказов"
             items={TABS.map((item) => {
@@ -344,7 +346,7 @@ export function KitchenApp({
       /* Лента заказов. On a tablet the orders stand side by side, the oldest on the left, and the feed scrolls
          sideways; a long order scrolls inside its own column. On a phone the feed stays vertical, and a long swipe
          across it switches the tab, as in the app: left to right goes to the next one. */
-      <SwipeSwitch className="flex min-h-0 flex-1 flex-col" enabled={!board} onSwipe={(direction) => {
+      <SwipeSwitch className="flex min-h-0 flex-1 flex-col" enabled={!wide} onSwipe={(direction) => {
         const next = swipeTarget(TABS.map((item) => item.key), tab, direction);
         if (next) setTab(next);
       }}>

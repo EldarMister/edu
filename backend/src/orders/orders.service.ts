@@ -946,7 +946,8 @@ export class OrdersService {
       throw new BadRequestException('QR-заказ уже недоступен');
     }
 
-    this.events.emitToWaiters(SERVER_EVENTS.ORDER_STATUS_CHANGED, updated);
+    // Взять заказ — не новость для озвучки: официант не должен слышать уже прошедшие статусы кухни.
+    this.events.emitToWaiters(SERVER_EVENTS.ORDER_STATUS_CHANGED, { ...updated, voice: { suppressWaiter: true } });
     this.events.emitToAdmin(SERVER_EVENTS.ORDER_STATUS_CHANGED, updated);
     this.events.emitBroadcast(SERVER_EVENTS.TABLES_UPDATED, {
       tableId: updated.table.id,
