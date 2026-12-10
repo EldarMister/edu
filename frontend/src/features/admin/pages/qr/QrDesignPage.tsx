@@ -7,7 +7,7 @@ import { CafeLogo } from '@/features/qr/ui';
 import { SettingsForm, SettingsGate, SettingsRow, SettingsSection } from '@/features/settings/SettingsLayout';
 import { downscaleToDataUrl, resolveApiImage } from '@/lib/image';
 import { useT } from '@/lib/i18n';
-import { useQrMenuContent, useQrSlideMutations, type QrAdminSettings, type QrSettingsInput } from './api';
+import { qrPreviewMenu, useQrMenuContent, useQrSlideMutations, type QrAdminSettings, type QrSettingsInput } from './api';
 import { useQrNotify, useQrSettingsDraft } from './useQrSettingsDraft';
 import '@/features/qr/qr.css';
 import './qr-admin.css';
@@ -75,27 +75,10 @@ export function QrDesignPage() {
   }
 
   // Предпросмотр: настоящий экран гостя на текущем меню и несохранённом черновике.
-  const previewMenu = useMemo<QrMenu | null>(() => {
-    if (!data || !form) return null;
-    const categories = (content.data?.categories ?? []).filter((category) => category.qrVisible);
-    const shown = new Set(categories.map((category) => category.id));
-    return {
-      cafe: { name: data.cafeName, address: data.address, phone: data.phone },
-      table: { id: 'preview', number: 1, hall: null },
-      geo: { required: false, radius: 0 },
-      categories: categories.map((category, index) => ({ ...category, sortOrder: index })),
-      dishes: (content.data?.dishes ?? []).filter((dish) => dish.qrVisible && shown.has(dish.categoryId)),
-      design: {
-        name: form.displayName.trim() || data.cafeName,
-        logoUrl: form.logo,
-        accentColor: form.accentColor,
-        language: data.language,
-        slides: data.slides,
-      },
-      info: { address: data.address, phone: data.phone },
-      reviewsEnabled: data.reviewsEnabled,
-    };
-  }, [data, form, content.data]);
+  const previewMenu = useMemo<QrMenu | null>(
+    () => (data && form ? qrPreviewMenu(data, content.data, { name: form.displayName, logoUrl: form.logo, accentColor: form.accentColor }) : null),
+    [data, form, content.data],
+  );
 
   return (
     <SettingsGate query={draft.query}>
@@ -116,7 +99,7 @@ export function QrDesignPage() {
                 <SettingsRow label="Логотип" hint={t('Квадратная картинка PNG, JPG или WebP. Без логотипа показывается первая буква названия.')}>
                   <div className="flex flex-wrap items-center gap-3">
                     <div className="qr-root rounded-full bg-transparent" style={accentStyle(form.accentColor)}>
-                      <CafeLogo src={form.logo} name={form.displayName || data.cafeName} size={56} />
+                      <CafeLogo src={form.logo} size={56} />
                     </div>
                     <button type="button" className="btn-secondary btn-md" onClick={() => logoInput.current?.click()}>
                       {t(form.logo ? 'Заменить' : 'Загрузить')}

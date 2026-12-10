@@ -192,3 +192,21 @@
     transition: none;
   }
 }
+
+/* Значок темы «Classic» (toggles.dev): лучи сжимаются, круг растёт, вырез превращает его в луну. */
+.qr-theme-toggle { --qr-toggle: 400ms; overflow: visible; }
+.qr-theme-toggle clipPath path { transition: d var(--qr-toggle), translate var(--qr-toggle); }
+.qr-theme-toggle circle { transform-origin: center; transition: transform var(--qr-toggle); }
+.qr-theme-toggle g > path {
+  transform-box: view-box; transform-origin: center;
+  transition: transform var(--qr-toggle), opacity var(--qr-toggle); transition-delay: calc(var(--qr-toggle) * 0.15);
+}
+.qr-theme-toggle[data-dark='true'] clipPath path { d: path('M0 2h13a1 1 0 0010 10v14H0Z'); transition-delay: calc(var(--qr-toggle) * 0.15); }
+@supports not (d: path('M0 0')) {
+  .qr-theme-toggle[data-dark='true'] clipPath path { translate: -13px 2px; }
+}
+.qr-theme-toggle[data-dark='true'] circle { transform: scale(1.7); }
+.qr-theme-toggle[data-dark='true'] g > path { transform: scale(0); opacity: 0; transition-delay: 0s; }
+@media (prefers-reduced-motion: reduce) {
+  .qr-theme-toggle clipPath path, .qr-theme-toggle circle, .qr-theme-toggle g > path { transition: none; }
+}

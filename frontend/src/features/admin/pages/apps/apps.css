@@ -2,93 +2,100 @@
 .apps-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 1100px) { .apps-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
-.apps-card { position: relative; display: block; min-height: 324px; overflow: hidden; border-radius: 20px; text-align: left; }
-.apps-card:focus-visible { outline: 2px solid rgb(var(--edu-primary)); outline-offset: 3px; }
+.apps-card {
+  position: relative; display: block; min-height: 324px; overflow: hidden; border-radius: 20px; text-align: left;
+  container-type: inline-size;
+}
+
+/* Телефон: рамка и экран. Снимки экрана уже со своей строкой состояния. */
+.apps-phone {
+  position: absolute; overflow: hidden; border: 6px solid #111114; border-radius: 30px; background: #111114;
+  box-shadow: 0 18px 34px rgb(36 20 82 / 0.28);
+}
+.apps-phone > img { display: block; width: 100%; border-radius: 24px; }
 
 /* --- Мобильное приложение --- */
 .apps-card--hero { display: flex; background: #e6dff7; color: #1d1d22; }
 @media (min-width: 1100px) { .apps-card--hero { grid-column: span 2; } }
-.apps-hero-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; justify-content: center; padding: 32px 24px 32px 40px; }
-.apps-hero-copy h2 { font-size: 38px; font-weight: 700; line-height: 44px; letter-spacing: -0.02em; }
-.apps-hero-copy ul { display: grid; gap: 12px; margin-top: 22px; font-size: 16px; line-height: 22px; }
+.apps-hero-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; justify-content: center; padding: 30px 16px 30px 40px; }
+.apps-logo { display: block; width: auto; height: 26px; align-self: flex-start; }
+.apps-hero-copy h2 {
+  margin-top: 16px; font-size: clamp(28px, 4.6cqw, 38px); font-weight: 700; line-height: 1.16; letter-spacing: -0.02em;
+}
+.apps-hero-copy ul { display: grid; gap: 10px; margin-top: 18px; font-size: 16px; line-height: 22px; }
 .apps-hero-copy li { display: flex; align-items: center; gap: 10px; }
 .apps-hero-copy li svg { flex: none; }
-.apps-stores { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+.apps-stores { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 .apps-store {
-  display: inline-flex; min-width: 146px; height: 48px; flex-direction: column; justify-content: center; padding: 0 18px;
-  border-radius: 10px; background: #111114; color: #fff; font-size: 17px; font-weight: 600; line-height: 21px;
-  transition: transform 150ms ease, background-color 150ms ease;
+  display: inline-flex; min-width: 150px; height: 48px; align-items: center; gap: 10px; padding: 0 16px 0 12px;
+  border-radius: 10px; background: #111114; color: #fff; font-size: 17px; font-weight: 600; line-height: 20px;
+  white-space: nowrap; transition: transform 150ms ease, background-color 150ms ease;
 }
-.apps-store small { font-size: 11px; font-weight: 400; line-height: 13px; opacity: 0.8; }
+.apps-store svg { flex: none; }
+.apps-store > span { display: flex; flex-direction: column; }
+.apps-store small { font-size: 10.5px; font-weight: 400; line-height: 13px; opacity: 0.85; }
 a.apps-store:hover { background: #2a2a31; }
 a.apps-store:active { transform: scale(0.97); }
 a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
-.apps-store--soon { background: transparent; color: #55516a; box-shadow: inset 0 0 0 1.5px #b9b1d6; cursor: default; }
+.apps-store--soon { background: rgb(255 255 255 / 0.6); color: #55516a; box-shadow: inset 0 0 0 1.5px #b9b1d6; cursor: default; }
 
-.apps-hero-art { position: relative; display: none; width: 330px; flex: none; }
+.apps-hero-art { position: relative; display: none; width: 300px; flex: none; }
 @media (min-width: 720px) { .apps-hero-art { display: block; } }
-.apps-phone {
-  position: absolute; overflow: hidden; border: 6px solid #111114; border-radius: 30px; background: #fff;
-  box-shadow: 0 18px 34px rgb(36 20 82 / 0.28);
-}
-.apps-phone--splash { right: 150px; top: 78px; display: grid; width: 150px; height: 300px; place-items: center; background: #090a0c; }
-.apps-phone--splash img { width: 62px; height: 62px; border-radius: 14px; }
-.apps-phone--hall { right: 28px; top: 44px; width: 172px; height: 340px; padding: 26px 14px 0; color: #111318; }
-.apps-phone--hall b { display: block; font-size: 15px; font-weight: 700; line-height: 20px; }
-.apps-hall { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 12px; }
-.apps-hall span {
-  display: grid; aspect-ratio: 1; place-items: center; border-radius: 10px; background: #eef0f4; color: #6b7280;
-  font-size: 13px; font-weight: 600;
-}
-.apps-hall span[data-state='busy'] { background: #2664d8; color: #fff; }
-.apps-hall span[data-state='bill'] { background: #16a34a; color: #fff; }
-.apps-phone--hall i { display: block; height: 34px; margin-top: 14px; border-radius: 10px; background: #2664d8; }
+.apps-phone--back { left: 0; top: 84px; width: 158px; }
+.apps-phone--front { left: 124px; top: 40px; width: 164px; }
 
-/* --- QR-меню --- */
-/* Кнопка по умолчанию ставит содержимое по центру высоты — заголовок держим у верхнего края. */
-.apps-card--qr {
-  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; background: #5a22d6; color: #fff;
-  transition: background-color 150ms ease;
-}
+/* --- QR-меню: заголовок, стрелка, табличка с кодом и телефон с меню гостя --- */
+.apps-card--qr { background: #5a22d6; color: #fff; transition: background-color 150ms ease; }
 .apps-card--qr:hover { background: #6229e0; }
 .apps-qr-title {
-  display: block; max-width: 330px; padding: 28px 76px 0 30px; font-size: 28px; font-weight: 700; line-height: 43px;
+  padding: 22px 70px 0 24px; font-size: clamp(22px, 6.6cqw, 27px); font-weight: 700; line-height: 1.6;
   letter-spacing: -0.01em;
 }
 .apps-arrow {
-  position: absolute; right: 24px; top: 24px; display: grid; width: 34px; height: 34px; place-items: center;
+  position: absolute; right: 24px; top: 24px; display: grid; width: 32px; height: 32px; place-items: center;
   border-radius: 999px; background: #fff; color: #b3b3c2; transition: color 150ms ease, transform 150ms ease;
 }
 .apps-card--qr:hover .apps-arrow { color: #5a22d6; transform: translateX(2px); }
-.apps-qr-art { position: absolute; inset: auto 0 0 0; display: block; height: 190px; }
+/* Вся карточка — одна кнопка поверх рисунка. */
+.apps-card-hit { position: absolute; inset: 0; z-index: 3; border-radius: inherit; }
+.apps-card-hit:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
+
+.apps-qr-art { position: absolute; inset: 0; pointer-events: none; }
 .apps-tent {
-  position: absolute; left: calc(50% - 124px); bottom: 34px; display: flex; width: 92px; flex-direction: column; align-items: center;
-  gap: 6px; padding: 10px 8px 9px; border-radius: 8px; background: #fff; color: #111318; transform: rotate(-4deg);
+  position: absolute; left: calc(50% - 124px); top: 164px; display: flex; width: 104px; flex-direction: column; align-items: center;
+  gap: 7px; padding: 11px 10px 10px; border-radius: 8px; background: #fff; color: #111318; transform: rotate(-5deg);
   box-shadow: 0 10px 22px rgb(20 8 60 / 0.3);
 }
 .apps-tent b { font-size: 9px; font-weight: 700; line-height: 12px; letter-spacing: 0.04em; }
-.apps-tent img, .apps-tent-blank { display: block; width: 62px; height: 62px; }
-.apps-tent-blank { border-radius: 4px; background: #eef0f4; }
-.apps-tent small { font-size: 9px; font-weight: 600; line-height: 11px; }
-.apps-phone--menu {
-  left: calc(50% - 46px); top: 0; display: block; width: 176px; height: 260px; padding: 30px 10px 0;
-  border-radius: 30px 30px 0 0; color: #111318; box-shadow: 0 18px 34px rgb(20 8 60 / 0.4);
-}
-.apps-phone--menu::before {
-  content: ''; position: absolute; left: 50%; top: 8px; width: 58px; height: 14px; border-radius: 999px; background: #111114;
-  transform: translateX(-50%);
-}
-.apps-dish { display: flex; align-items: flex-start; gap: 6px; }
-.apps-dish > span { display: block; min-width: 0; flex: 1; }
-.apps-dish b { display: block; font-size: 11px; font-weight: 600; line-height: 14px; }
-.apps-dish em { display: block; font-size: 9px; font-style: normal; font-weight: 600; line-height: 13px; }
-.apps-dish small { display: block; color: #8a9099; font-size: 8px; line-height: 10px; }
-.apps-dish i { width: 44px; height: 44px; flex: none; border-radius: 999px; }
-.apps-dish i[data-tone='warm'] { background: radial-gradient(circle at 35% 35%, #ffd9a8, #f08a3c 62%, #c9571c); }
-.apps-dish i[data-tone='berry'] { background: radial-gradient(circle at 35% 35%, #fff1d6, #f3b25c 55%, #d6483f); }
-.apps-menu-banner { display: block; margin: 9px -10px; padding: 6px 10px; background: #f5f4f2; font-size: 10px; font-weight: 600; line-height: 14px; }
+.apps-tent-code { display: block; width: 62px; height: 62px; border-radius: 3px; background: #eef0f4; }
+.apps-tent-brand { display: block; width: auto; height: 9px; }
 
-@media (max-width: 640px) {
-  .apps-hero-copy { padding: 28px 22px; }
-  .apps-hero-copy h2 { font-size: 30px; line-height: 36px; }
+.apps-phone--menu {
+  left: calc(50% - 55px); top: 145px; width: 174px; height: 400px; background: #fff;
+  box-shadow: 0 18px 34px rgb(20 8 60 / 0.4);
+}
+.apps-status {
+  position: relative; display: flex; height: 24px; align-items: center; justify-content: space-between; padding: 3px 14px 0 18px;
+  background: #fff; color: #111318; font-size: 9px; font-weight: 600; line-height: 12px;
+}
+.apps-island { position: absolute; left: 50%; top: 6px; width: 46px; height: 13px; border-radius: 999px; background: #111114; transform: translateX(-50%); }
+.apps-battery { width: 17px; height: 8px; border-radius: 2.5px; background: #111318; }
+
+/* Экран гостя нарисован в настоящую ширину телефона и уменьшен до рамки. */
+.apps-screen-clip { width: 162px; height: 364px; overflow: hidden; background: #f5f4f2; }
+.apps-screen { width: 393px; height: 883px; transform: scale(0.4122); transform-origin: 0 0; }
+
+.apps-stub { display: grid; align-content: start; gap: 22px; height: 100%; padding: 26px 16px; background: #fff; }
+.apps-stub i { display: block; border-radius: 22px; background: #eeedeb; }
+.apps-stub-title { width: 62%; height: 38px; }
+.apps-stub-tabs { width: 86%; height: 22px; }
+.apps-stub > div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.apps-stub > div i { aspect-ratio: 1; border-radius: 26px; }
+
+@media (max-width: 719px) {
+  .apps-card--hero { flex-direction: column; }
+  .apps-hero-copy { padding: 28px 22px 22px; }
+  .apps-hero-art { display: block; width: 100%; height: 230px; }
+  .apps-phone--back { left: calc(50% - 150px); top: 44px; }
+  .apps-phone--front { left: calc(50% - 26px); top: 0; }
 }
