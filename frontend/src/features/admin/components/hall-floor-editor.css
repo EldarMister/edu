@@ -9,9 +9,9 @@
 }
 
 .hall-editor-workarea {
-  flex: 1;
-  min-height: 18rem;
-  max-height: min(56rem, max(23rem, calc(100dvh - 19rem)));
+  /* Up to the bottom of the screen; the map is sized from this height, so the whole hall is visible without scrolling. */
+  flex: 1 0 auto;
+  height: max(18rem, calc(100dvh - 22rem));
   overflow: auto;
   padding: .75rem;
   background: rgb(var(--edu-background));
@@ -19,8 +19,9 @@
 
 .hall-editor-map {
   position: relative;
-  width: min(100%, 46rem);
+  width: 100%;
   min-width: 19rem;
+  margin-inline: auto;
 }
 
 .hall-editor-map .floor-plan-scroll {
@@ -145,11 +146,11 @@
   transform-origin: 0 0;
 }
 
-/* With the preview beside it, the map column takes the preview's height instead of leaving a gap under the footer. */
+/* With the preview beside it, the editor reaches the bottom of the screen and the map fills what the bars leave. */
 @media (min-width: 1280px) {
-  .hall-editor-main { position: relative; min-height: 34rem; }
+  .hall-editor-main { position: relative; min-height: max(34rem, calc(100dvh - 12.5rem)); }
   .hall-editor-main-inner { position: absolute; inset: 0; }
-  .hall-editor-main .hall-editor-workarea { min-height: 0; max-height: none; }
+  .hall-editor-main .hall-editor-workarea { flex: 1 1 0; height: auto; min-height: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
