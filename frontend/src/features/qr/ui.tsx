@@ -1,6 +1,6 @@
 import { SheetHandle } from '@/components/SheetHandle';
 import { NumberTicker } from '@/components/NumberTicker';
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { resolveApiImage } from '@/lib/image';
 import { useQrT } from './i18n';
 import { IconCheck, IconMinus, IconPlus } from './icons';
@@ -11,7 +11,8 @@ const SHEET_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const plainNumber = (n: number) => String(n);
 
 /** Логотип заведения: загруженная картинка или буква на акцентном круге. */
-export function CafeLogo({ src, name, size = 40 }: { src: string | null; name: string; size?: number }) {
+/** Логотип заведения; пока кафе не загрузило свой — знак EDU POS. */
+export function CafeLogo({ src, size = 40 }: { src: string | null; size?: number }) {
   const [failed, setFailed] = useState(false);
   const resolved = resolveApiImage(src);
   useEffect(() => setFailed(false), [resolved]);
@@ -26,14 +27,31 @@ export function CafeLogo({ src, name, size = 40 }: { src: string | null; name: s
       />
     );
   }
+  return <img src="/brand/edupos-app-icon.svg" alt="" className="shrink-0 rounded-full" style={{ width: size, height: size }} />;
+}
+
+const SUN_RAYS = ['M12 1.4v2.4', 'm20.3 3.7-2.5 2.5', 'M22.6 12h-2.4', 'M12 22.6v-2.4', 'M1.4 12h2.4', 'm20.3 20.3-2.5-2.5', 'm3.7 20.3 2.5-2.5', 'm3.7 3.7 2.5 2.5'];
+
+/**
+ * Анимированный значок темы «Classic» (toggles.dev): солнце в светлой теме, луна в тёмной.
+ * Сама анимация — в qr.css, блок .qr-theme-toggle.
+ */
+export function ThemeToggleIcon({ dark, size = 26 }: { dark: boolean; size?: number }) {
+  const clip = `qr-theme-clip-${useId()}`;
   return (
-    <span
-      aria-hidden
-      className="flex shrink-0 items-center justify-center rounded-full bg-qr-accent font-bold text-qr-accent-ink"
-      style={{ width: size, height: size, fontSize: size * 0.44 }}
-    >
-      {(name.trim()[0] ?? 'E').toUpperCase()}
-    </span>
+    <svg className="qr-theme-toggle" data-dark={dark} width={size} height={size} viewBox="0 0 24 24" aria-hidden>
+      <defs>
+        <clipPath id={clip}>
+          <path d="M0 0h25a1 1 0 0010 10v14H0Z" />
+        </clipPath>
+      </defs>
+      <g stroke="currentColor" strokeLinecap="round">
+        <circle cx={12} cy={12} r={5} fill="currentColor" clipPath={`url(#${clip})`} />
+        {SUN_RAYS.map((d) => (
+          <path key={d} d={d} fill="none" strokeWidth={2} />
+        ))}
+      </g>
+    </svg>
   );
 }
 

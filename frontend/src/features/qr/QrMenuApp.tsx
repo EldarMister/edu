@@ -378,7 +378,7 @@ function NotFound() {
   const { t } = useQrT();
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 bg-qr-surface px-8 text-center">
-      <CafeLogo src={null} name="EDU" size={56} />
+      <CafeLogo src={null} size={56} />
       <p className="text-[16px] font-semibold leading-6">{t('Стол не найден или ссылка устарела.')}</p>
       <p className="text-[14px] leading-5 text-qr-muted">{t('Отсканируйте QR-код на столе ещё раз.')}</p>
     </div>

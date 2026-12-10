@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { QrDish } from '@/features/qr/api';
+import type { QrDish, QrMenu } from '@/features/qr/api';
 import type { QrLanguage } from '@/features/qr/i18n';
 import type { AdminTableItem } from '../../api';
 
@@ -221,6 +221,36 @@ export function useDeleteQrReview() {
     mutationFn: async (id: string) => (await api.delete(`${BASE}/reviews/${id}`)).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: reviewsKey }),
   });
+}
+
+/** Меню глазами гостя, собранное из данных кабинета: предпросмотр в «Дизайне» и телефон на «Все приложения». */
+export function qrPreviewMenu(
+  settings: QrAdminSettings,
+  content: QrMenuContent | undefined,
+  design: { name: string; logoUrl: string | null; accentColor: string } = {
+    name: settings.displayName,
+    logoUrl: settings.logoUrl,
+    accentColor: settings.accentColor,
+  },
+): QrMenu {
+  const categories = (content?.categories ?? []).filter((category) => category.qrVisible);
+  const shown = new Set(categories.map((category) => category.id));
+  return {
+    cafe: { name: settings.cafeName, address: settings.address, phone: settings.phone },
+    table: { id: 'preview', number: 1, hall: null },
+    geo: { required: false, radius: 0 },
+    categories: categories.map((category, index) => ({ ...category, sortOrder: index })),
+    dishes: (content?.dishes ?? []).filter((dish) => dish.qrVisible && shown.has(dish.categoryId)),
+    design: {
+      name: design.name.trim() || settings.cafeName,
+      logoUrl: design.logoUrl,
+      accentColor: design.accentColor,
+      language: settings.language,
+      slides: settings.slides,
+    },
+    info: { address: settings.address, phone: settings.phone },
+    reviewsEnabled: settings.reviewsEnabled,
+  };
 }
 
 /** Ссылка на меню первого стола с кодом — для «Моё меню» и картинки в «Приложениях». */

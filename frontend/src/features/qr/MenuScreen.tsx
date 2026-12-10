@@ -11,14 +11,12 @@ import {
   IconClose,
   IconDining,
   IconDots,
-  IconMoon,
   IconReceipt,
   IconSearch,
   IconStar,
-  IconSun,
 } from './icons';
 import type { QrTheme } from './theme';
-import { CafeLogo, IconButton } from './ui';
+import { CafeLogo, IconButton, ThemeToggleIcon } from './ui';
 
 /** Закреплённая шапка: строка с названием (52) + вкладки (45) + отступ (8). */
 const STICKY_H = 105;
@@ -160,7 +158,7 @@ export function MenuScreen({
       </IconButton>
       {onToggleTheme && (
         <IconButton label={t(theme === 'dark' ? 'Светлая тема' : 'Тёмная тема')} onClick={onToggleTheme}>
-          {theme === 'dark' ? <IconSun size={26} /> : <IconMoon size={25} />}
+          <ThemeToggleIcon dark={theme === 'dark'} size={26} />
         </IconButton>
       )}
     </div>
@@ -168,7 +166,7 @@ export function MenuScreen({
 
   const logo = (
     <span className="flex h-11 w-11 shrink-0 items-center justify-center">
-      <CafeLogo src={design.logoUrl} name={design.name} size={36} />
+      <CafeLogo src={design.logoUrl} size={36} />
     </span>
   );
 

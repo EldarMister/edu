@@ -51,7 +51,7 @@ export function InfoSheet({ open, menu, onClose }: { open: boolean; menu: QrMenu
     <BottomSheet open={open} onClose={onClose}>
       <div className="qr-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="flex items-center gap-3 rounded-b-[24px] bg-qr-surface px-4 pb-5 pt-[31px]">
-          <CafeLogo src={design.logoUrl} name={design.name} size={52} />
+          <CafeLogo src={design.logoUrl} size={52} />
           <div className="min-w-0">
             <h2 className="qr-display break-words text-[24px] leading-[30px] tracking-[-0.4px]">{design.name}</h2>
             <p className="text-[13px] leading-5 text-qr-muted">
