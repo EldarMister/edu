@@ -430,7 +430,7 @@ export function PaymentModal({
   }
 
   const printOption = canPrint && <label className="flex items-center gap-2 py-2 text-sm">
-    <input type="checkbox" checked={printOnClose} disabled={pay.isPending} onChange={event => setPrintChoice(event.target.checked)} />
+    <input type="checkbox" className="split-check accent-primary" checked={printOnClose} disabled={pay.isPending} onChange={event => setPrintChoice(event.target.checked)} />
     {t('Напечатать товарный чек')}
   </label>;
   const splitBill = <SplitBillSheet
@@ -552,7 +552,7 @@ export function PaymentModal({
 
         <footer className="mobile-payment-footer">
           {printOption}
-          <button type="button" className="btn-primary btn-lg w-full font-semibold"
+          <button type="button" className="payment-accept btn-primary btn-lg w-full font-semibold"
             disabled={!readyToConfirm} onClick={onConfirm}>
             {pay.isPending ? <Spinner /> : (qrSelected || mixedSelected ? t('Оплачено') : t('Принять оплату')) + ' · ' + money(order.finalAmount)}
           </button>

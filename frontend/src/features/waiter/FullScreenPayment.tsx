@@ -204,7 +204,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
             {splitAnchor && !busy && !splitOpen && <SplitBillMenu anchor={splitAnchor} modes={['amount', 'items', 'equal']}
               availableModes={availableSplitModes} onClose={() => setSplitAnchor(null)}
               onSelect={(mode) => { if (mode === 'items') onSplitItems?.(); else onSplitAmount(mode); }} />}
-            <button type="button" className="payment-button btn-primary btn-lg grow font-semibold"
+            <button type="button" className="payment-button payment-accept btn-primary btn-lg grow font-semibold"
               disabled={!canConfirm} onClick={() => { if (canConfirm) onConfirm(amounts, selected); }}>
               {busy ? <Spinner /> : t('Принять оплату')}
             </button>

@@ -17,16 +17,17 @@ export function PosKeyboard({ onKey, onBackspace, initial = 'ru' }: {
 }) {
   const [layout, setLayout] = useState<Layout>(initial);
   const [letters, setLetters] = useState<'ru' | 'en'>(initial === 'en' ? 'en' : 'ru');
-  const [shift, setShift] = useState(false);
+  // One tap: the next letter is a capital. A second tap locks capitals until the key is tapped again.
+  const [shift, setShift] = useState<'off' | 'once' | 'lock'>('off');
   const rows = LAYOUTS[layout];
   const alphabetic = layout === 'ru' || layout === 'en';
   const type = (key: string) => {
-    onKey(shift && alphabetic ? key.toUpperCase() : key);
-    setShift(false);
+    onKey(shift !== 'off' && alphabetic ? key.toUpperCase() : key);
+    if (shift === 'once') setShift('off');
   };
   const key = (value: string) => (
     <button key={value} type="button" className="pos-tile pos-key" onClick={() => type(value)}>
-      {alphabetic ? value.toUpperCase() : value}
+      {alphabetic && shift !== 'off' ? value.toUpperCase() : value}
     </button>
   );
   const switchLetters = () => {
@@ -40,8 +41,9 @@ export function PosKeyboard({ onKey, onBackspace, initial = 'ru' }: {
       <div className="pos-keyboard-row">{[...rows[0]].map(key)}</div>
       <div className="pos-keyboard-row pos-keyboard-row--inset">{[...rows[1]].map(key)}</div>
       <div className="pos-keyboard-row">
-        <button type="button" className={`pos-tile pos-key pos-key--wide${shift ? ' pos-tile--accent' : ''}`}
-          aria-label="Верхний регистр" aria-pressed={shift} disabled={!alphabetic} onClick={() => setShift(!shift)}>
+        <button type="button" className={`pos-tile pos-key pos-key--wide${shift !== 'off' ? ' pos-tile--accent' : ''}${shift === 'lock' ? ' pos-key--lock' : ''}`}
+          aria-label={shift === 'lock' ? 'Заглавные буквы закреплены' : 'Верхний регистр'} aria-pressed={shift !== 'off'} disabled={!alphabetic}
+          onClick={() => setShift(shift === 'off' ? 'once' : shift === 'once' ? 'lock' : 'off')}>
           <IconShift />
         </button>
         {[...rows[2]].map(key)}

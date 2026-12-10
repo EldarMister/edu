@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useAuth } from '@/store/auth';
 import { apiError } from '@/lib/api';
-import { displayOrderNumber } from '@/lib/format';
+import { orderItemDisplayName } from '@/lib/format';
 import { useNotifications } from '@/store/notifications';
 import { ConnectionStatus, OfflineBanner } from '@/components/ConnectionStatus';
 import { Spinner } from '@/components/Spinner';
@@ -15,7 +15,7 @@ import { WorkspaceLinks } from '@/components/WorkspaceLinks';
 import { disconnectSocket } from '@/lib/socket';
 import { usePushNotifications } from '@/lib/push';
 import { useKitchenRealtime } from './useKitchenRealtime';
-import type { PrepStation } from '@/types';
+import type { Order, PrepStation } from '@/types';
 import { useKitchenOrders, useAccept, useReadyItems, useRejectItems, type KitchenTab } from './api';
 import { KitchenOrderCard } from './KitchenOrderCard';
 import { StopListDrawer } from './StopListDrawer';
@@ -39,6 +39,21 @@ const TABS: { key: KitchenTab; label: string }[] = [
 /** Сколько секунд показывается блок отмены, прежде чем действие уйдёт официанту. */
 // The time to take an action back before the waiter hears of it: a refusal is costlier to send by mistake.
 const UNDO_SECONDS = { ready: 5, reject: 8 };
+
+/** What the cook has just marked ready, for the confirmation: «Плов ×2, Лагман». */
+function readyDishNames(order: Order, action: { itemIds: string[]; setComponentIds: string[]; partial?: { itemId: string; quantity: number }[] }) {
+  const partial = new Map((action.partial ?? []).map((entry) => [entry.itemId, entry.quantity]));
+  const names: string[] = [];
+  const add = (name: string, quantity: number) => names.push(quantity > 1 ? `${name} ×${quantity}` : name);
+  for (const item of order.items) {
+    if (action.itemIds.includes(item.id)) add(orderItemDisplayName(item), partial.get(item.id) ?? item.quantity);
+    for (const part of item.setComponents ?? []) {
+      if (action.setComponentIds.includes(part.id)) add(part.finalNameSnapshot || part.originalNameSnapshot, part.quantity);
+    }
+  }
+  // The names of a long list would not fit the notification: the first three, then the count of the rest.
+  return names.length > 3 ? `${names.slice(0, 3).join(', ')} и ещё ${names.length - 3}` : names.join(', ');
+}
 
 const BOARD = '(min-width: 640px)';
 
@@ -153,11 +168,7 @@ export function KitchenApp({
     void run.then((order) => {
       const message = p.type === 'reject'
         ? 'Отказ по блюдам сохранён'
-        : order.status === 'ready'
-          ? `Заказ ${displayOrderNumber(order.orderNumber)} готов`
-          : p.itemIds.length + p.setComponentIds.length + (p.partial?.length ?? 0) === 1
-            ? 'Блюдо готово'
-            : 'Блюда готовы';
+        : `${readyDishNames(order, p) || 'Блюдо'} — готово`;
       push({ message, type: p.type === 'reject' ? 'danger' : 'success', at: new Date().toISOString() });
     }).catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() }));
   }

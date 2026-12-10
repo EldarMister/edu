@@ -889,7 +889,8 @@ function ActionButton({
   const activeItems = order.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled');
   const allActiveItemsServed = activeItems.length > 0 && activeItems.every((item) => item.status === 'served');
   const cooldownActive = actionCooldown > 0;
-  const action = tile ? 'pos-tile pos-tile--grow pos-tile--green' : 'btn-primary btn-lg w-full font-semibold';
+  // The next step of an order is blue on the cash desk: green is kept for taking the money.
+  const action = tile ? 'pos-tile pos-tile--grow pos-tile--accent' : 'btn-primary btn-lg w-full font-semibold';
   const state = (text: string) => <div className="pos-tile pos-tile--grow" role="status">{text}</div>;
 
   useEffect(() => {

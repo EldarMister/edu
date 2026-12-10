@@ -197,7 +197,7 @@ export function PosBoard({
       {banner}
       {gate ? <div className="pos-panel pos-panel--gate">{gate}</div> : showMap && view === 'tables'
         ? <div className="pos-panel"><WaiterFloorPlan hall={hall} selectedTableId={selectedTableId} onSelect={onSelectTable} viewerId={tableViewerId} /></div>
-        : cells.length ? <PagedGrid free pairedArrows cells={cells} columns={5} minRow={104}
+        : cells.length ? <PagedGrid free pairedArrows fit={view === 'tables'} cells={cells} columns={5} minRow={104}
           resetKey={`${view}:${hall?.id}:${waiter?.id}:${sort}:${attentionOnly}:${query}`}
           label={t(view === 'orders' ? 'Заказы' : 'Столы')} />
           : <p className="pos-empty">{t(view === 'orders' ? 'Активных заказов нет' : query ? 'Ничего не найдено' : 'В этом зале пока нет столов')}</p>}

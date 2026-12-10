@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 const GRID_GAP = 2;
 
@@ -20,7 +20,7 @@ export function gridPages(count: number, capacity: number, pairedArrows: boolean
  * A grid of tiles that never scrolls: it shows as many rows as fit and pages the rest with arrow tiles,
  * as the terminal does for orders, categories and dishes.
  */
-export function PagedGrid({ cells, columns, minRow = 92, pairedArrows = false, free = false, resetKey, label }: {
+export function PagedGrid({ cells, columns, minRow = 92, pairedArrows = false, free = false, fit = false, resetKey, label }: {
   cells: ReactNode[];
   columns: number;
   minRow?: number;
@@ -28,12 +28,15 @@ export function PagedGrid({ cells, columns, minRow = 92, pairedArrows = false, f
   pairedArrows?: boolean;
   /** Separate rounded tiles with wide gaps instead of one joined block. */
   free?: boolean;
+  /** When everything fits one page, use fewer columns and rows so the tiles grow to fill the screen (the tables). */
+  fit?: boolean;
   /** Returns to the first page when this changes. */
   resetKey?: unknown;
   label?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
+  const [width, setWidth] = useState(0);
   const [page, setPage] = useState(0);
   const shownKey = useRef(resetKey);
   if (shownKey.current !== resetKey) {
@@ -45,14 +48,32 @@ export function PagedGrid({ cells, columns, minRow = 92, pairedArrows = false, f
     const element = box.current;
     if (!element) return;
     setHeight(element.clientHeight);
+    setWidth(element.clientWidth);
     if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => setHeight(Math.floor(entry.contentRect.height)));
+    const observer = new ResizeObserver(([entry]) => {
+      setHeight(Math.floor(entry.contentRect.height));
+      setWidth(Math.floor(entry.contentRect.width));
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
 
   const gap = free ? 10 : GRID_GAP;
-  const rows = Math.max(1, Math.floor((height + gap) / (minRow + gap)));
+  let rows = Math.max(1, Math.floor((height + gap) / (minRow + gap)));
+  let scale = 1;
+  if (fit && cells.length > 0 && cells.length <= rows * columns && width > 0) {
+    // The largest tile that still looks like a tile: a wide strip or a tall column counts by its short side.
+    let best = 0;
+    const maxRows = rows;
+    const maxColumns = columns;
+    for (let c = 1; c <= maxColumns; c++) {
+      const r = Math.ceil(cells.length / c);
+      if (r > maxRows) continue;
+      const size = Math.min((width - gap * (c - 1)) / c / 1.5, (height - gap * (r - 1)) / r);
+      if (size > best) { best = size; columns = c; rows = r; }
+    }
+    scale = Math.min(2.4, Math.max(1, best / minRow));
+  }
   const pages = gridPages(cells.length, rows * columns, pairedArrows);
   const current = Math.min(page, pages.length - 1);
   const [start, end] = pages[current];
@@ -61,8 +82,8 @@ export function PagedGrid({ cells, columns, minRow = 92, pairedArrows = false, f
   const down = paged && (pairedArrows || current < pages.length - 1);
 
   return (
-    <div ref={box} role="group" aria-label={label} className={`pos-grid${free ? ' pos-grid--free' : ''}`}
-      style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
+    <div ref={box} role="group" aria-label={label} className={`pos-grid${free ? ' pos-grid--free' : ''}`} data-fit={scale > 1 ? '' : undefined}
+      style={{ '--pos-fit': scale, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` } as CSSProperties}>
       {height > 0 && cells.slice(start, end)}
       {up && <button type="button" className="pos-tile pos-tile--dark" aria-label="Предыдущая страница"
         disabled={current === 0} style={{ gridRow: rows, gridColumn: down ? columns - 1 : columns }}
