@@ -261,3 +261,14 @@
 @media (prefers-reduced-motion: reduce) {
   .hall-editor-selection { animation: none; }
 }
+
+/* The plan being drawn: the phone's or the register's. */
+.hall-editor-modes { display: flex; flex-shrink: 0; margin-left: auto; overflow: hidden; border: 1px solid rgb(var(--edu-border)); border-radius: 8px; }
+.hall-editor-modes > button { min-height: 32px; padding: 0 12px; color: rgb(var(--edu-text-secondary)); font-size: 13px; font-weight: 500; }
+.hall-editor-modes > button + button { border-left: 1px solid rgb(var(--edu-border)); }
+.hall-editor-modes > button[aria-pressed='true'] { background: rgb(var(--edu-primary)); color: #fff; }
+/* The register's plan is wide: the phone preview gives its column to the canvas. */
+@media (min-width: 1280px) {
+  .hall-editor[data-plan='wide'] { grid-template-columns: 16rem minmax(0, 1fr); }
+  .hall-editor[data-plan='wide'] > .hall-phone-preview { display: none; }
+}

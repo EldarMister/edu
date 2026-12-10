@@ -7,7 +7,7 @@ import { TABLE_STATUS, TABLE_TONE, isForeignTable, waiterTableStatus } from '@/l
 import { useAuth } from '@/store/auth';
 import { useT } from '@/lib/i18n';
 import { tableLabel } from '@/lib/format';
-import { FloorPlan, layoutFloorTables } from '@/components/FloorPlan';
+import { FloorPlan, hasWidePlan, layoutFloorTables, wideFloorTables, WIDE_COLUMNS, WIDE_ROWS } from '@/components/FloorPlan';
 
 const LEGEND: TableStatus[] = ['free', 'occupied', 'accepted', 'ready', 'waiting_payment'];
 const TABLE_GAP = 12;
@@ -164,7 +164,11 @@ export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId, fil
   const t = useT();
   const tables = new Map(hall.tables.map((table) => [table.id, table]));
   if (!tables.size) return <p className="p-3 text-sm text-text-muted">{t('В этом зале пока нет столов')}</p>;
-  return <FloorPlan fit={fill ? 'fill' : true} placements={layoutFloorTables(hall.tables, hall.floorPlan)} renderTable={(placement, style) => {
+  // The register shows its own plan when one was drawn; otherwise the phone plan, stretched.
+  const wide = fill && hasWidePlan(hall.floorPlan);
+  const placements = layoutFloorTables(hall.tables, hall.floorPlan);
+  return <FloorPlan fit={fill ? 'fill' : true} placements={wide ? wideFloorTables(placements) : placements}
+    columns={wide ? WIDE_COLUMNS : undefined} fixedRows={wide ? WIDE_ROWS : undefined} renderTable={(placement, style) => {
     const table = tables.get(placement.tableId)!;
     const shown = waiterTableStatus(table, viewerId);
     const status = TABLE_STATUS[shown];
