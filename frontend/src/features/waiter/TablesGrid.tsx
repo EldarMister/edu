@@ -153,18 +153,18 @@ export function useTableViewer() {
   return useAuth((s) => (s.user?.role === 'WAITER' ? s.user.id : null));
 }
 
-export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId, contain = false }: {
+export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId, fill = false }: {
   hall: Hall;
   selectedTableId: string | null;
   onSelect: (id: string) => void;
   viewerId: string | null;
-  /** The register: the whole hall is drawn inside the area, without scrolling. */
-  contain?: boolean;
+  /** The register: the hall covers the whole area, without scrolling. */
+  fill?: boolean;
 }) {
   const t = useT();
   const tables = new Map(hall.tables.map((table) => [table.id, table]));
   if (!tables.size) return <p className="p-3 text-sm text-text-muted">{t('В этом зале пока нет столов')}</p>;
-  return <FloorPlan fit={contain ? 'contain' : true} placements={layoutFloorTables(hall.tables, hall.floorPlan)} renderTable={(placement, style) => {
+  return <FloorPlan fit={fill ? 'fill' : true} placements={layoutFloorTables(hall.tables, hall.floorPlan)} renderTable={(placement, style) => {
     const table = tables.get(placement.tableId)!;
     const status = TABLE_STATUS[waiterTableStatus(table, viewerId)];
     const foreign = isForeignTable(table, viewerId);
