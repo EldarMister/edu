@@ -547,3 +547,10 @@
     padding: 5px 7px !important;
   }
 }
+
+/* Kitchen: the cooking time of a dish on its «Готово» button. It is drawn from an attribute, so the button's
+   own text stays the same while the clock runs. */
+.kitchen-timer[data-timer]:not([data-timer=''])::after {
+  content: attr(data-timer);
+  font-variant-numeric: tabular-nums;
+}

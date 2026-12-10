@@ -248,6 +248,9 @@ export interface WaiterShift {
 }
 
 export interface OrderItem {
+  /** Only in the station feed: when the dish arrived and when its cooking started. */
+  createdAt?: string | null;
+  cookingStartedAt?: string | null;
   modifierSelections?: MenuModifierSelection[];
   excludedIngredientIds?: string[];
   excludedIngredientNames?: string[];

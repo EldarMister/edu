@@ -22,6 +22,7 @@ import { StopListDrawer } from './StopListDrawer';
 import { KitchenHandControl } from './hand-control/KitchenHandControl';
 import { KitchenStats } from './KitchenStats';
 import { KitchenTapFeedback, KitchenTapFeedbackSetting } from './KitchenTapFeedback';
+import { KitchenLogoutButton } from './KitchenVoiceSettings';
 import { useListPeriod } from '@/features/admin/pages/warehouse/ListPeriodFilter';
 import { calendarDate, warehouseDay } from '@/features/admin/pages/warehouse/warehouse-period';
 import { usePreparationStations, usePreparationStationUpdates } from './stations';
@@ -36,7 +37,8 @@ const TABS: { key: KitchenTab; label: string }[] = [
 ];
 
 /** Сколько секунд показывается блок отмены, прежде чем действие уйдёт официанту. */
-const UNDO_SECONDS = 10;
+// The time to take an action back before the waiter hears of it: a refusal is costlier to send by mistake.
+const UNDO_SECONDS = { ready: 5, reject: 8 };
 
 const BOARD = '(min-width: 640px)';
 
@@ -180,7 +182,7 @@ export function KitchenApp({
     const startedAt = Date.now();
     setNow(startedAt);
     const action = { id: ++nextPendingId.current, orderId: order.id, orderNumber: order.orderNumber,
-      type, ...ids, deadline: startedAt + UNDO_SECONDS * 1000 };
+      type, ...ids, deadline: startedAt + UNDO_SECONDS[type] * 1000 };
     setPending((current) => [...current, action]);
   }
 
@@ -199,7 +201,7 @@ export function KitchenApp({
     }
   }
 
-  /** Takes the order into work, or only the named dishes: started one by one, the rest stay new. */
+  /** Without dishes: accepts the whole order. With dishes: starts cooking them, the rest keep waiting. */
   function acceptOrder(id: string, itemIds?: string[]) {
     if (!canChangeOrders) return;
     const isOnlyNewOrder = tab === 'new' && orders.length === 1;
@@ -300,9 +302,10 @@ export function KitchenApp({
               Уведомления
             </button>
             )}
-          <button onClick={onLogout} className="text-text-muted hover:text-text-primary">
+          {/* Without access to the settings there is nowhere else to leave from. */}
+          {!canOpenSettings && <button onClick={onLogout} className="text-text-muted hover:text-text-primary">
             Выйти
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -318,6 +321,7 @@ export function KitchenApp({
           <WorkShiftSettingsCard />
           <section aria-label="Внешний вид" className="card p-4"><ThemeSwitch /></section>
           <KitchenTapFeedbackSetting />
+          <KitchenLogoutButton />
         </div>
       </main>}
 

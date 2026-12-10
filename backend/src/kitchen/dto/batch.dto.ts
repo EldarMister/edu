@@ -1,4 +1,4 @@
-import { IsArray, IsInt, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsInt, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 /** Частичное действие по количеству над позицией заказа. */
@@ -17,6 +17,11 @@ export class AcceptItemsDto {
   @IsArray()
   @IsString({ each: true })
   itemIds?: string[];
+
+  /** «Принять»: блюда приняты, но готовку каждого повар начинает сам. Без флага заказ сразу уходит в готовку. */
+  @IsOptional()
+  @IsBoolean()
+  acceptOnly?: boolean;
 }
 
 export class ReadyItemsDto {

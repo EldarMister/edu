@@ -19,6 +19,23 @@ import {
 import { KITCHEN_VOICE_TEST_SCENARIOS, WAITER_VOICE_TEST_SCENARIOS } from '@/services/kitchenVoiceScenarios';
 import { WorkShiftSettingsCard } from '@/features/settings/WorkShiftBanner';
 import { KitchenTapFeedbackSetting } from './KitchenTapFeedback';
+import { useAuth } from '@/store/auth';
+import { disconnectSocket } from '@/lib/socket';
+
+/** Leaving the station is in its settings: on the bar of the screen it is too easy to touch while cooking. */
+export function KitchenLogoutButton() {
+  const logout = useAuth((state) => state.logout);
+  return (
+    <button type="button" className="btn-secondary btn-lg w-full gap-2 text-danger hover:bg-danger/5"
+      onClick={() => { disconnectSocket(); logout(); }}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+        <path d="M16 17l5-5-5-5M21 12H9" />
+      </svg>
+      Выйти
+    </button>
+  );
+}
 
 export function KitchenVoiceSettings({ handControl }: { handControl?: ReactNode }) {
   return <VoiceSettings handControl={handControl} />;
@@ -135,12 +152,13 @@ function VoiceSettings({ handControl, waiterId }: { handControl?: ReactNode; wai
   );
 
   if (!waiterId) {
-    return <div className="mx-auto grid w-full max-w-6xl items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-6">
+    return <div className="mx-auto grid w-full max-w-6xl items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-6">
       <div className="min-w-0 space-y-4">
         <WorkShiftSettingsCard />
         {handControl && <section aria-label="Управление рукой" className="card px-4 py-3 sm:px-6">{handControl}</section>}
         <section aria-label="Внешний вид" className="card px-4 py-3 sm:px-6"><ThemeSwitch /></section>
         <KitchenTapFeedbackSetting />
+        <KitchenLogoutButton />
       </div>
       <section aria-label="Озвучка" className="card min-w-0 px-4 py-4 sm:px-6">
         <h2 className="text-base font-semibold">Озвучка</h2>
