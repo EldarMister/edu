@@ -7,7 +7,9 @@ import { kindLabel, reportPayments, stationLabel, type TerminalReportData } from
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /** Opens the print dialog with the cashier's report laid out for a 58–80 mm receipt printer. */
-export function printTerminalReport(report: TerminalReportData, { cashier }: { cashier: string }) {
+export function printTerminalReport(
+  report: TerminalReportData, { cashier, stations }: { cashier: string; stations?: { id: string; name: string }[] },
+) {
   const locale = useLocale.getState().locale;
   const t = (label: string) => escapeHtml(translate(locale, label));
   const pair = (label: string, value: string, strong = false) =>
@@ -15,7 +17,7 @@ export function printTerminalReport(report: TerminalReportData, { cashier }: { c
   const { totals, open } = report;
 
   const waiters = report.waiters.map((row) =>
-    `<tr><td class="name">${t(row.name)}</td><td>${row.checks}</td><td>${money(row.amount)}</td><td>${money(row.service)}</td></tr>`).join('');
+    `<tr><td class="name">${t(row.name)}</td><td>${row.checks}</td><td>${money(row.amount)}</td><td>${money(row.salary)}</td></tr>`).join('');
 
   const html = `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -59,15 +61,15 @@ export function printTerminalReport(report: TerminalReportData, { cashier }: { c
       : `<div class="muted">${t('Открытых заказов нет')}</div>`}
     <div class="dash"></div>
     <h2>${t('По официантам')}</h2>
-    ${waiters ? `<table><thead><tr><th>${t('Официант')}</th><th>${t('Чеков')}</th><th>${t('Сумма')}</th><th>${t('Обсл.')}</th></tr></thead>
+    ${waiters ? `<table><thead><tr><th>${t('Официант')}</th><th>${t('Чеков')}</th><th>${t('Сумма')}</th><th>${t('ЗП')}</th></tr></thead>
       <tbody>${waiters}</tbody>
-      <tfoot><tr><td class="name">${t('Итого')}</td><td>${totals.checks}</td><td>${money(totals.revenue)}</td><td>${money(totals.service)}</td></tr></tfoot></table>`
+      <tfoot><tr><td class="name">${t('Итого')}</td><td>${totals.checks}</td><td>${money(totals.revenue)}</td><td>${money(totals.salary)}</td></tr></tfoot></table>`
       : `<div class="muted">${t('За период нет закрытых чеков')}</div>`}
     <div class="dash"></div>
     <h2>${t('По типам заказов')}</h2>
     ${report.kinds.map((row) => pair(`${t(kindLabel(row.kind))} · ${row.checks}`, money(row.amount))).join('')}
-    ${report.stations.length ? `<div class="dash"></div><h2>${t('По разделам')}</h2>
-      ${report.stations.map((row) => pair(t(stationLabel(row.station)), money(row.amount))).join('')}` : ''}
+    ${report.stations.length ? `<div class="dash"></div><h2>${t('По цехам')}</h2>
+      ${report.stations.map((row) => pair(t(stationLabel(row.station, stations)), money(row.amount))).join('')}` : ''}
   </body></html>`;
 
   const target = window.open('', '_blank', 'width=380,height=640');

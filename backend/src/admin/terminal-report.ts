@@ -35,13 +35,16 @@ const waiterKey = (order: { waiterId: string | null; waiter: { name: string } | 
   ({ id: order.waiterId ?? 'qr', name: order.waiter?.name ?? 'QR-меню' });
 const byAmount = (left: { amount: number }, right: { amount: number }) => right.amount - left.amount;
 
+/** What an employee earned from the orders of the period by the percent rates of the payroll. */
+export type TerminalReportSalary = { userId: string; name: string; amount: number };
+
 /**
  * The cashier's report for a period: money by payment method, checks by waiter, by kind of order and by station,
  * and what is still open. All sums are net of refunds, as in the statistics.
  */
-export function buildTerminalReport(orders: PaidOrder[], open: OpenOrder[]) {
+export function buildTerminalReport(orders: PaidOrder[], open: OpenOrder[], salaries: TerminalReportSalary[] = []) {
   const methods: Record<PaymentMethod, number> = { cash: 0, card: 0, qr: 0, mixed: 0 };
-  const waiters = new Map<string, { id: string; name: string; checks: number; amount: number; service: number }>();
+  const waiters = new Map<string, { id: string; name: string; checks: number; amount: number; salary: number }>();
   const kinds: Record<OrderKind, { checks: number; amount: number }> = {
     dine_in: { checks: 0, amount: 0 }, delivery: { checks: 0, amount: 0 }, pickup: { checks: 0, amount: 0 },
   };
@@ -65,10 +68,9 @@ export function buildTerminalReport(orders: PaidOrder[], open: OpenOrder[]) {
     for (const payment of payments) methods[payment.method] += Number(netPaymentAmount(payment));
 
     const { id, name } = waiterKey(order);
-    const waiter = waiters.get(id) ?? { id, name, checks: 0, amount: 0, service: 0 };
+    const waiter = waiters.get(id) ?? { id, name, checks: 0, amount: 0, salary: 0 };
     waiter.checks += counted;
     waiter.amount += amount;
-    waiter.service += Number(order.serviceChargeAmount ?? 0);
     waiters.set(id, waiter);
 
     const kind = kinds[orderKind(order.source)];
@@ -81,6 +83,14 @@ export function buildTerminalReport(orders: PaidOrder[], open: OpenOrder[]) {
     for (const [index, item] of order.items.entries()) {
       stations.set(item.prepStation, (stations.get(item.prepStation) ?? 0) + Number(netItemAmount(item, shares[index] / 100)));
     }
+  }
+
+  // The payroll credits an order to the one who opened it: that employee may have no check of their own here.
+  for (const { userId, name, amount } of salaries) {
+    if (!amount) continue;
+    const waiter = waiters.get(userId) ?? { id: userId, name, checks: 0, amount: 0, salary: 0 };
+    waiter.salary += amount;
+    waiters.set(userId, waiter);
   }
 
   const openWaiters = new Map<string, { id: string; name: string; orders: number; amount: number }>();
@@ -97,9 +107,9 @@ export function buildTerminalReport(orders: PaidOrder[], open: OpenOrder[]) {
     totals: {
       revenue: money(revenue), checks, cash: money(methods.cash), card: money(methods.card), qr: money(methods.qr),
       other: money(methods.mixed), discount: money(discount), service: money(service), refunded: money(refunded),
-      deliveryFee: money(deliveryFee),
+      deliveryFee: money(deliveryFee), salary: money([...waiters.values()].reduce((sum, row) => sum + row.salary, 0)),
     },
-    waiters: [...waiters.values()].map((row) => ({ ...row, amount: money(row.amount), service: money(row.service) })).sort(byAmount),
+    waiters: [...waiters.values()].map((row) => ({ ...row, amount: money(row.amount), salary: money(row.salary) })).sort(byAmount),
     kinds: (Object.keys(kinds) as OrderKind[]).map((kind) => ({ kind, checks: kinds[kind].checks, amount: money(kinds[kind].amount) })),
     stations: [...stations].map(([station, amount]) => ({ station, amount: money(amount) })).sort(byAmount),
     open: { orders: open.length, amount: money(openRows.reduce((sum, row) => sum + row.amount, 0)), waiters: openRows },
