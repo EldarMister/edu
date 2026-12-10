@@ -6,6 +6,7 @@ import { StaffService } from './staff.service';
 import { EmployeeSalaryController } from './employee-salary.controller';
 import { PositionsController } from './positions.controller';
 import { TerminalOrdersController } from './terminal-orders.controller';
+import { TerminalReportController } from './terminal-report.controller';
 import { AdminOrdersController } from './admin-orders.controller';
 import { AdminOrdersService } from './admin-orders.service';
 import { StatisticsController } from './statistics.controller';
@@ -26,6 +27,7 @@ import { MenuEntryService } from './menu-entry.service';
     PositionsController,
     AdminOrdersController,
     TerminalOrdersController,
+    TerminalReportController,
     StatisticsController,
     AdminWarehouseController,
   ],

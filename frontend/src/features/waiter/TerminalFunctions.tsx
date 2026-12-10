@@ -50,13 +50,15 @@ const OFFICE_PAGES: Record<OfficeKey, { icon: typeof IconPrinter; query: string 
   journal: { icon: IconJournal, query: 'section=audit' },
 };
 
-export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders, onPrintQueue, canWork, onCashShift, onDelivery, onProfile }: {
+export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders, onPrintQueue, onReport, canWork, onCashShift, onDelivery, onProfile }: {
   /** The cash desk on a wide screen: the functions are tiles. */
   pos?: boolean;
   onClose: () => void;
   onArchive?: () => void;
   onAllOrders?: () => void;
   onPrintQueue?: () => void;
+  /** The cashier's report for a period. */
+  onReport?: () => void;
   canWork: boolean;
   onCashShift: (editor: CashShiftEditor) => void;
   onDelivery?: () => void;
@@ -82,6 +84,7 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
   if (onPrintQueue) receipts.push({ label: 'Печать чека', icon: IconPrinter, onClick: onPrintQueue, disabled: !canWork });
 
   const cash: FunctionAction[] = [];
+  if (onReport) cash.push({ label: 'Отчёт за период', icon: IconStats, onClick: onReport });
   if (canManage && cashShift?.enabled) {
     const current = cashShift.current;
     cash.push({

@@ -1,0 +1,68 @@
+/* The cashier's report: a period on top, then two columns of sums. Colours come from the theme, so it is black on
+   the cash desk and follows the app's theme on a phone. */
+.terminal-report { display: flex; flex-direction: column; gap: 14px; padding-block: 4px; font-variant-numeric: tabular-nums; }
+
+.terminal-report-period { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.terminal-report-presets { display: flex; gap: 6px; margin-right: auto; }
+.terminal-report-date { display: flex; align-items: center; gap: 8px; color: rgb(var(--edu-text-muted)); font-size: 14px; }
+.terminal-report-date > .input { width: auto; min-width: 0; }
+
+.terminal-report-note { padding: 28px 12px; color: rgb(var(--edu-text-muted)); text-align: center; }
+.terminal-report-note[role='alert'] { color: rgb(var(--edu-danger)); }
+.terminal-report-empty { padding: 8px 0; color: rgb(var(--edu-text-muted)); font-size: 14px; }
+
+.terminal-report-grid { display: grid; gap: 4px 28px; transition: opacity .15s; }
+.terminal-report-grid[aria-busy='true'] { opacity: .55; }
+@media (min-width: 768px) {
+  .terminal-report-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+}
+
+.terminal-report h4 {
+  margin: 10px 0 4px;
+  color: rgb(var(--edu-text-muted));
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+}
+.terminal-report section > h4:first-child { margin-top: 0; }
+
+.terminal-report-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgb(var(--edu-border) / .6);
+  font-size: 15px;
+}
+.terminal-report-row > dt { min-width: 0; overflow: hidden; color: rgb(var(--edu-text-secondary)); text-overflow: ellipsis; white-space: nowrap; }
+.terminal-report-row > dd { flex-shrink: 0; margin: 0; color: rgb(var(--edu-text)); font-weight: 500; }
+.terminal-report-row[data-total] { border-bottom-color: rgb(var(--edu-border)); font-size: 17px; }
+.terminal-report-row[data-total] > dt,
+.terminal-report-row[data-total] > dd { color: rgb(var(--edu-text)); font-weight: 700; }
+
+.terminal-report table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.terminal-report th {
+  padding: 0 0 6px;
+  border-bottom: 1px solid rgb(var(--edu-border));
+  color: rgb(var(--edu-text-muted));
+  font-size: 12px;
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+}
+.terminal-report td { padding: 7px 0; border-bottom: 1px solid rgb(var(--edu-border) / .6); color: rgb(var(--edu-text)); text-align: right; white-space: nowrap; }
+.terminal-report th:first-child,
+.terminal-report td:first-child { max-width: 0; width: 46%; overflow: hidden; text-align: left; text-overflow: ellipsis; }
+.terminal-report td:first-child { color: rgb(var(--edu-text-secondary)); }
+.terminal-report th + th,
+.terminal-report td + td { padding-left: 12px; }
+.terminal-report tfoot td { border-bottom: 0; color: rgb(var(--edu-text)); font-weight: 700; }
+
+@media (max-width: 767px) {
+  .terminal-report-presets { flex: 1 1 100%; }
+  .terminal-report-date { flex: 1 1 100%; }
+  .terminal-report-date > span { width: 1.5rem; }
+  .terminal-report-date > .input { flex: 1 1 0; }
+}
