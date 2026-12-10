@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Modal } from '@/components/Modal';
-import { IconCash, IconCart, IconClock, IconJournal, IconLogout, IconMenu, IconMoney, IconOrders, IconPrinter, IconStaff, IconStats, IconTables,
+import { IconCash, IconCart, IconClock, IconJournal, IconLogout, IconMenu, IconMoney, IconOrders, IconPrinter, IconSettings, IconStaff, IconStats, IconTables,
   IconWarehouse } from '@/features/admin/components/icons';
 import { WAREHOUSE_NAV, warehouseViewAllowed } from '@/features/admin/pages/warehouse/navigation';
 import { useCashShiftAccess, useCashShiftState, type CashShiftEditor } from '@/features/settings/CashShiftControls';
@@ -71,6 +71,8 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
   const t = useT();
   const { user } = useAuth();
   const autoLockMinutes = useTerminalLock((s) => s.autoLockMinutes);
+  const lightTheme = useTerminalLock((s) => s.lightTheme);
+  const setLightTheme = useTerminalLock((s) => s.setLightTheme);
   const { canManage } = useCashShiftAccess();
   const { data: cashShift } = useCashShiftState(canManage);
   const menu = useRef<HTMLDivElement>(null);
@@ -101,6 +103,7 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
   }
 
   if (onAutoLock) cash.push({ label: 'Автоблокировка: ' + autoLockLabel(autoLockMinutes), icon: IconClock, onClick: onAutoLock });
+  if (onAutoLock) cash.push({ label: lightTheme ? 'Тема: светлая' : 'Тема: тёмная', icon: IconSettings, onClick: () => setLightTheme(!lightTheme) });
 
   const warehouse: FunctionAction[] = [];
   if (user && canOpenWorkspace(user, 'admin')) {
