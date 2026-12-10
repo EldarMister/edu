@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { displayOrderNumber, money } from '@/lib/format';
+import { displayOrderNumber } from '@/lib/format';
 import {
   useQrSubmittedOrder,
   type QrMenu,
@@ -7,17 +7,15 @@ import {
   type QrSessionItem,
   type QrSubmittedOrderItem,
 } from './api';
-import { EduMenuLogo, DishPhoto } from './ui';
-import { pluralItems } from './plural';
+import { useQrT } from './i18n';
+import { IconBack, IconCheck } from './icons';
+import { AccentButton, DishPhoto, IconButton } from './ui';
 
 const STEPS = ['Принят', 'Готовится', 'Готов', 'Подан'] as const;
 
 /** Индекс текущего шага по статусу заказа из POS. */
 function stepIndex(status: string): number {
   switch (status) {
-    case 'sent_to_kitchen':
-    case 'accepted_by_kitchen':
-      return 0;
     case 'cooking':
       return 1;
     case 'ready':
@@ -36,178 +34,158 @@ type DisplayItem = (QrSessionItem | QrSubmittedOrderItem) & { status?: QrOrderIt
 function itemStatusBadge(status?: QrOrderItemStatus) {
   switch (status) {
     case 'new':
-      return { label: 'Отправлен на кухню', cls: 'bg-primary/10 text-primary' };
+      return { label: 'Отправлен на кухню', cls: 'bg-qr-pill text-qr-ink' };
     case 'accepted':
     case 'cooking':
-      return { label: 'Готовится', cls: 'bg-warning/10 text-warning' };
+      return { label: 'Готовится', cls: 'bg-[#f5a524]/15 text-[#b46b00]' };
     case 'ready':
-      return { label: 'Готов', cls: 'bg-success/10 text-success' };
+      return { label: 'Готов', cls: 'bg-qr-offer-soft text-qr-offer' };
     case 'served':
-      return { label: 'Подан', cls: 'bg-background text-text-muted' };
+      return { label: 'Подан', cls: 'bg-qr-pill text-qr-muted' };
     case 'rejected':
-      return { label: 'Отказано', cls: 'bg-danger/10 text-danger' };
+      return { label: 'Отказано', cls: 'bg-[#e5484d]/15 text-[#e5484d]' };
     case 'cancelled':
-      return { label: 'Отменено', cls: 'bg-danger/10 text-danger' };
+      return { label: 'Отменено', cls: 'bg-[#e5484d]/15 text-[#e5484d]' };
     default:
       return null;
   }
 }
 
+/** «Мои заказы»: отправленный заказ стола, его статус и состав. */
 export function SubmittedScreen({
   token,
   orderId,
   orderNumber,
-  tableNumber,
   status,
   items,
   totalAmount,
   itemCount,
   menu,
   onBackToMenu,
+  onReview,
 }: {
   token: string;
   orderId: string;
   orderNumber: string;
-  tableNumber: number;
   status: string;
   items: QrSessionItem[];
   totalAmount: string;
   itemCount: number;
   menu: QrMenu;
   onBackToMenu: () => void;
+  onReview?: () => void;
 }) {
+  const { t, items: countItems, money } = useQrT();
   const submittedQ = useQrSubmittedOrder(token, orderId);
   const live = submittedQ.data;
-  const currentStatus = live?.status ?? status;
-  const currentOrderNumber = live?.orderNumber ?? orderNumber;
   const currentItems: DisplayItem[] = live?.items ?? items;
-  const currentTotalAmount = live?.totalAmount ?? totalAmount;
-  const currentItemCount = live?.itemCount ?? itemCount;
-  const current = stepIndex(currentStatus);
+  const currentTotal = live?.totalAmount ?? totalAmount;
+  const currentCount = live?.itemCount ?? itemCount;
+  const current = stepIndex(live?.status ?? status);
 
-  const imageByDish = useMemo(() => {
-    const m = new Map<string, string | null>();
-    for (const d of menu.dishes) m.set(d.id, d.imageUrl);
-    return m;
-  }, [menu.dishes]);
+  const imageByDish = useMemo(() => new Map(menu.dishes.map((dish) => [dish.id, dish.imageUrl])), [menu.dishes]);
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex shrink-0 items-center justify-between border-b border-border bg-card px-4 py-3">
-        <EduMenuLogo />
-        <span className="rounded-full bg-background px-3 py-1 text-[13px] font-semibold text-text-secondary">
-          Стол {tableNumber}
-        </span>
+    <div className="flex h-full min-h-0 flex-col bg-qr-bg">
+      <header className="relative flex min-h-[52px] shrink-0 items-center bg-qr-surface px-2">
+        <IconButton label={t('Вернуться в меню')} onClick={onBackToMenu}>
+          <IconBack size={24} />
+        </IconButton>
+        <div className="pointer-events-none absolute inset-x-[98px] text-center">
+          <h1 className="truncate text-[16px] font-normal leading-[21px]">{t('Мои заказы')}</h1>
+          <p className="truncate text-[11px] leading-4 text-qr-muted">{`${t('Стол')} ${menu.table.number} · ${countItems(currentCount)}`}</p>
+        </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto app-scrollbar-subtle px-4 pb-4">
-        <h1 className="pt-4 text-[19px] font-bold text-text-primary">Мои заказы</h1>
-
-        {/* Подтверждение + номер */}
-        <div className="mt-3 flex flex-col items-center text-center">
-          <div className="animate-check-pop flex h-16 w-16 items-center justify-center rounded-full bg-success/10 text-success">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20 6 9 17l-5-5" />
-            </svg>
+      <div className="qr-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="flex min-h-full flex-col">
+          <div className="flex flex-col items-center rounded-b-[24px] bg-qr-surface px-6 pb-6 pt-2 text-center">
+            <span className="qr-pop flex h-16 w-16 items-center justify-center rounded-full bg-qr-offer-soft text-qr-offer">
+              <IconCheck size={32} strokeWidth={2.4} />
+            </span>
+            <h2 className="qr-display mt-3 text-[31px] leading-10 tracking-[-0.6px]">{t('Заказ отправлен')}</h2>
+            <p className="mt-1 text-[15px] leading-[22px] text-qr-muted">{t('Ваш общий заказ принят')}</p>
+            <p className="mt-4 text-[12px] leading-[17px] text-qr-muted">{t('Номер заказа')}</p>
+            <p className="text-[32px] font-bold leading-10">{displayOrderNumber(live?.orderNumber ?? orderNumber)}</p>
           </div>
-          <h2 className="mt-3 text-[18px] font-bold text-text-primary">Заказ отправлен</h2>
-          <p className="text-[14px] text-text-secondary">Ваш общий заказ принят</p>
-          <p className="mt-3 text-[13px] text-text-muted">Номер заказа</p>
-          <p className="text-[26px] font-bold text-primary">{displayOrderNumber(currentOrderNumber)}</p>
-        </div>
 
-        {/* Статус заказа */}
-        <div className="mt-5 rounded-2xl border border-border bg-card p-4">
-          <p className="mb-3 text-[13px] font-semibold text-text-muted">Статус заказа</p>
-          <div className="space-y-3">
-            {STEPS.map((label, i) => {
-              const done = i < current;
-              const active = i === current;
-              return (
-                <div key={label} className="flex items-center gap-3">
-                  <span
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                      done
-                        ? 'bg-success text-white'
-                        : active
-                          ? 'bg-primary text-white'
-                          : 'bg-background text-text-light'
-                    }`}
-                  >
-                    {done ? (
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M20 6 9 17l-5-5" />
-                      </svg>
-                    ) : (
-                      <span className="text-[12px] font-semibold">{i + 1}</span>
-                    )}
-                  </span>
-                  <span
-                    className={`text-[15px] ${
-                      active ? 'font-semibold text-text-primary' : done ? 'text-text-secondary' : 'text-text-muted'
-                    }`}
-                  >
-                    {label}
-                  </span>
-                  {active && <span className="ml-auto inline-block h-2 w-2 animate-pulse rounded-full bg-primary" />}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Состав заказа */}
-        {currentItems.length > 0 && (
-          <div className="mt-4 overflow-hidden rounded-2xl border border-border bg-card">
-            <p className="px-4 pt-4 text-[13px] font-semibold text-text-muted">Состав заказа</p>
-            <div className="mt-2">
-              {currentItems.map((it) => {
-                const badge = itemStatusBadge(it.status);
+          <div className="mt-1 rounded-[24px] bg-qr-surface px-4 pb-4 pt-3">
+            <h3 className="qr-display text-[25px] leading-[31px] tracking-[-0.5px]">{t('Статус заказа')}</h3>
+            <ol className="mt-3 space-y-3">
+              {STEPS.map((label, index) => {
+                const done = index < current;
+                const active = index === current;
                 return (
-                  <div key={it.id} className="flex items-center gap-3 border-t border-border px-4 py-3 first:border-t-0">
-                    <DishPhoto
-                      src={it.dishId ? imageByDish.get(it.dishId) ?? null : null}
-                      name={it.name}
-                      className="h-12 w-12 shrink-0 rounded-lg"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="text-[14px] font-bold leading-tight text-text-primary">{it.name}</p>
-                        {badge && (
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
-                            {badge.label}
-                          </span>
-                        )}
-                      </div>
-                      {it.variantName && <p className="mt-0.5 text-[12px] text-text-muted">Размер: {it.variantName}</p>}
-                      <p className="mt-0.5 text-[13px] text-text-secondary">
-                        {it.quantity} × {money(it.price)}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-[15px] font-bold text-text-primary">{money(it.lineTotal)}</span>
-                  </div>
+                  <li key={label} className="flex items-center gap-3.5">
+                    <span
+                      className={`flex h-[25px] w-[25px] shrink-0 items-center justify-center rounded-full text-[12px] font-semibold ${
+                        done ? 'bg-[#009b59] text-white' : active ? 'bg-qr-accent text-qr-accent-ink' : 'bg-qr-soft text-qr-muted'
+                      }`}
+                    >
+                      {done ? <IconCheck size={14} strokeWidth={3} /> : index + 1}
+                    </span>
+                    <span className={`text-[14px] leading-5 ${active ? 'font-semibold' : done ? '' : 'text-qr-muted'}`}>{t(label)}</span>
+                    {active && <span className="ml-auto inline-block h-2 w-2 animate-pulse rounded-full bg-qr-accent" />}
+                  </li>
                 );
               })}
-            </div>
+            </ol>
           </div>
-        )}
+
+          <div className="mt-1 flex-1 rounded-t-[24px] bg-qr-surface px-4 pb-6 pt-3">
+            {currentItems.length > 0 && (
+              <>
+                <h3 className="qr-display text-[25px] leading-[31px] tracking-[-0.5px]">{t('Состав заказа')}</h3>
+                <div className="mt-1">
+                  {currentItems.map((item) => {
+                    const badge = itemStatusBadge(item.status);
+                    return (
+                      <div key={item.id} className="flex min-h-[82px] items-center gap-2 py-2">
+                        <DishPhoto
+                          src={item.dishId ? imageByDish.get(item.dishId) ?? null : null}
+                          name={item.name}
+                          className="h-[66px] w-[66px] shrink-0 rounded-[15px]"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="line-clamp-2 text-[13px] leading-[17px]">{item.name}</p>
+                          <p className="truncate text-[11px] leading-4 text-qr-muted">
+                            {[item.variantName, `${item.quantity} × ${money(item.price)}`].filter(Boolean).join(' · ')}
+                          </p>
+                          {badge && (
+                            <span className={`inline-block rounded-[5px] px-[5px] py-0.5 text-[10px] font-semibold leading-[14px] ${badge.cls}`}>
+                              {t(badge.label)}
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0 text-[12px] font-semibold leading-[17px]">{money(item.lineTotal)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       </div>
 
-      {/* Низ: итог + возврат в меню */}
-      <div className="shrink-0 border-t border-border bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <footer className="shrink-0 rounded-t-[24px] bg-qr-surface px-3 pb-[max(14px,env(safe-area-inset-bottom))] pt-[9px] shadow-[0_-6px_18px_-12px_rgb(0_0_0/0.25)]">
         {currentItems.length > 0 && (
-          <div className="mb-2.5 flex items-end justify-between">
-            <div>
-              <p className="text-[12px] text-text-muted">Итого к оплате</p>
-              <p className="text-[22px] font-bold text-text-primary">{money(currentTotalAmount)}</p>
-            </div>
-            <span className="pb-1 text-[13px] text-text-muted">{pluralItems(currentItemCount)}</span>
+          <div className="mb-[9px] flex items-center justify-between px-1">
+            <span className="qr-display text-[25px] leading-8 tracking-[-0.4px]">{t('Итого')}</span>
+            <span className="text-[21px] font-bold tracking-[-0.6px]">{money(currentTotal)}</span>
           </div>
         )}
-        <button type="button" onClick={onBackToMenu} className="btn-primary btn-lg w-full rounded-lg font-bold">
-          Вернуться в меню
-        </button>
-      </div>
+        <div className="flex gap-[5px]">
+          {onReview && (
+            <button type="button" onClick={onReview} className="qr-press min-h-[54px] flex-1 rounded-[17px] bg-qr-pill px-3 text-[16px] font-medium leading-[22px]">
+              {t('Оставить отзыв')}
+            </button>
+          )}
+          <AccentButton onClick={onBackToMenu} className={onReview ? 'flex-1 whitespace-nowrap !px-3' : 'flex-1'}>
+            {t(onReview ? 'В меню' : 'Вернуться в меню')}
+          </AccentButton>
+        </div>
+      </footer>
     </div>
   );
 }

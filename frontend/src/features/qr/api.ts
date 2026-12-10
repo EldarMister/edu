@@ -28,7 +28,48 @@ export interface QrDish {
   imageUrl: string | null;
   isAvailable: boolean;
   isSet: boolean;
+  discountType?: 'none' | 'percent' | 'fixed';
+  discountValue?: string | number;
   variants: QrDishVariant[];
+}
+
+/** Цена единицы с учётом скидки блюда — так же считает сервер при создании заказа. */
+export function dishUnitPrice(dish: Pick<QrDish, 'discountType' | 'discountValue'>, price: string | number) {
+  const unit = Number(price);
+  const value = Number(dish.discountValue ?? 0);
+  const discount = dish.discountType === 'percent' ? (unit * value) / 100 : dish.discountType === 'fixed' ? value : 0;
+  const final = Math.max(0, unit - Math.max(0, Math.min(discount, unit)));
+  return { unit, final: round2(final), percent: unit > 0 && final < unit ? Math.round((1 - final / unit) * 100) : 0 };
+}
+
+/** Минимальная цена блюда (по вариантам) — для карточки «от 120 с». */
+export function dishFromPrice(dish: QrDish) {
+  const base = dish.variants.length > 0 ? Math.min(...dish.variants.map((variant) => Number(variant.price))) : Number(dish.price);
+  return dishUnitPrice(dish, base);
+}
+
+export type QrSocialKey = 'instagram' | 'facebook' | 'tiktok' | 'telegram' | 'twitter' | 'youtube';
+
+/** Оформление гостевой страницы из кабинета «QR-меню». */
+export interface QrDesign {
+  name: string;
+  logoUrl: string | null;
+  accentColor: string;
+  language: string;
+  slides: { id: string; imageUrl: string }[];
+}
+
+/** Контакты, Wi-Fi и соцсети заведения; пустые поля не приходят. */
+export interface QrInfo {
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  postalCode?: string | null;
+  country?: string | null;
+  wifiName?: string | null;
+  wifiPassword?: string | null;
+  socials?: Partial<Record<QrSocialKey, string | null>>;
 }
 
 export interface QrCategory {
@@ -47,6 +88,29 @@ export interface QrMenu {
   geo: { required: boolean; radius: number };
   categories: QrCategory[];
   dishes: QrDish[];
+  design?: QrDesign;
+  info?: QrInfo;
+  reviewsEnabled?: boolean;
+}
+
+/** Оформление с запасными значениями: меню работает и без настроек дизайна. */
+export function menuDesign(menu: QrMenu): QrDesign {
+  return {
+    name: menu.design?.name?.trim() || menu.cafe.name,
+    logoUrl: menu.design?.logoUrl ?? null,
+    accentColor: menu.design?.accentColor ?? '',
+    language: menu.design?.language ?? 'ru',
+    slides: menu.design?.slides ?? [],
+  };
+}
+
+/** Контакты для гостя: настройки QR-меню, иначе реквизиты заведения. */
+export function menuInfo(menu: QrMenu): QrInfo {
+  return {
+    ...menu.info,
+    phone: menu.info?.phone || menu.cafe.phone || null,
+    address: menu.info?.address || menu.cafe.address || null,
+  };
 }
 
 export interface GuestCoords {
@@ -54,14 +118,24 @@ export interface GuestCoords {
   lng: number;
 }
 
-/** Координаты гостя для гео-проверки. Отказ/недоступность → null (мягкий пропуск). */
+const POSITION_TTL_MS = 2 * 60_000;
+let lastPosition: { at: number; coords: GuestCoords } | null = null;
+
+/** Координаты гостя для гео-проверки. Отказ/недоступность → null (мягкий пропуск).
+ *  Свежие координаты переиспользуются, чтобы «+» на карточке не ждал GPS каждый раз. */
 export function getGuestPosition(): Promise<GuestCoords | null> {
   if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
     return Promise.resolve(null);
   }
+  if (lastPosition && Date.now() - lastPosition.at < POSITION_TTL_MS) {
+    return Promise.resolve(lastPosition.coords);
+  }
   return new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (pos) => {
+        lastPosition = { at: Date.now(), coords: { lat: pos.coords.latitude, lng: pos.coords.longitude } };
+        resolve(lastPosition.coords);
+      },
       () => resolve(null),
       { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
     );
@@ -189,6 +263,24 @@ export function useAddItem(token: string) {
   });
 }
 
+/** Просмотр меню — для статистики «гостей» и «просмотров» в кабинете. Сбой не мешает гостю. */
+export function trackMenuVisit(token: string) {
+  void publicApi.post(`/menu/${token}/visit`, { guestKey: getGuestKey() }).catch(() => undefined);
+}
+
+export interface ReviewBody {
+  rating: number;
+  text?: string;
+  authorName?: string;
+}
+
+export function useSendReview(token: string) {
+  return useMutation({
+    mutationFn: async (body: ReviewBody) =>
+      (await publicApi.post<{ ok: true }>(`/menu/${token}/reviews`, { guestKey: getGuestKey(), ...body })).data,
+  });
+}
+
 export function useUpdateItem(token: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -222,10 +314,11 @@ export function useRemoveItem(token: string) {
 
 export function useSubmitOrder(token: string) {
   return useMutation({
-    mutationFn: async (coords?: GuestCoords | null) =>
+    mutationFn: async ({ coords, comment }: { coords?: GuestCoords | null; comment?: string }) =>
       (await publicApi.post<QrSubmitResult>(`/qr-session/${token}/submit`, {
         guestKey: getGuestKey(),
         ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+        ...(comment?.trim() ? { comment: comment.trim() } : {}),
       })).data,
   });
 }
@@ -235,10 +328,10 @@ function recalcSessionTotals(session: QrSession): QrSession {
   let itemCount = 0;
   let totalAmount = 0;
   const items = session.items.map((item) => {
-    const line = Number(item.price) * item.quantity;
-    const lineTotal = round2(line);
+    // Как на сервере: строка округляется до копеек, итог — сумма строк.
+    const lineTotal = round2(Number(item.price) * item.quantity);
     itemCount += item.quantity;
-    totalAmount += rounding ? lineTotal : line;
+    totalAmount += lineTotal;
     return { ...item, lineTotal: String(lineTotal) };
   });
   const activeGuestCount = Math.max(session.activeGuestCount, new Set(items.map((item) => item.guestId)).size);

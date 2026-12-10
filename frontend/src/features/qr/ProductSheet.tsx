@@ -1,114 +1,205 @@
-import { useMemo, useState } from 'react';
-import { money } from '@/lib/format';
-import { apiError } from '@/lib/api';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NumberTicker } from '@/components/NumberTicker';
-import { getGuestPosition, useAddItem, type QrDish } from './api';
-import { BottomSheet, DishPhoto, QtyStepper } from './ui';
+import { apiError } from '@/lib/api';
+import { dishUnitPrice, getGuestPosition, useAddItem, type QrDish, type QrMenu } from './api';
+import { CartDishCard, orderableDishes } from './cart';
+import { useQrT } from './i18n';
+import { IconChevron, IconClose, IconComment } from './icons';
+import { BottomSheet, CommentSheet, DiscountBadge, DishPhoto, RadioMark, Stepper } from './ui';
 
+const RECOMMENDATIONS = 12;
+
+/** Шторка блюда: фото, описание, выбор варианта, подборка и добавление в общий заказ. */
 export function ProductSheet({
   token,
   dish,
-  geoRequired = false,
+  menu,
   onClose,
 }: {
   token: string;
   dish: QrDish | null;
-  geoRequired?: boolean;
+  menu: QrMenu;
   onClose: () => void;
 }) {
+  // Пока шторка уезжает вниз, в ней остаётся последнее открытое блюдо.
+  const [shown, setShown] = useState(dish);
+  const [comment, setComment] = useState('');
+  const [commentOpen, setCommentOpen] = useState(false);
+  const { t } = useQrT();
+
+  useEffect(() => {
+    if (dish) setShown(dish);
+  }, [dish]);
+
+  // У каждого блюда свой комментарий: новое блюдо — пустое поле.
+  const dishId = dish?.id ?? null;
+  useEffect(() => {
+    setComment('');
+    setCommentOpen(false);
+  }, [dishId]);
+
+  const current = dish ?? shown;
   return (
-    <BottomSheet open={!!dish} onClose={onClose}>
-      {dish && <ProductSheetBody token={token} dish={dish} geoRequired={geoRequired} onClose={onClose} />}
-    </BottomSheet>
+    <>
+      <BottomSheet open={!!dish} onClose={onClose} tall overPhoto>
+        {current && (
+          <ProductBody
+            key={current.id}
+            token={token}
+            dish={current}
+            menu={menu}
+            comment={comment}
+            onEditComment={() => setCommentOpen(true)}
+            onClose={onClose}
+          />
+        )}
+      </BottomSheet>
+      <CommentSheet
+        open={commentOpen && !!dish}
+        label={t('Комментарий к блюду')}
+        value={comment}
+        onSave={setComment}
+        onClose={() => setCommentOpen(false)}
+      />
+    </>
   );
 }
 
-function ProductSheetBody({
+function ProductBody({
   token,
   dish,
-  geoRequired,
+  menu,
+  comment,
+  onEditComment,
   onClose,
 }: {
   token: string;
   dish: QrDish;
-  geoRequired: boolean;
+  menu: QrMenu;
+  comment: string;
+  onEditComment: () => void;
   onClose: () => void;
 }) {
+  const { t, money } = useQrT();
+  const add = useAddItem(token);
   const hasVariants = dish.variants.length > 0;
   const [variantId, setVariantId] = useState<string | null>(hasVariants ? dish.variants[0].id : null);
-  const [qty, setQty] = useState(1);
-  const [err, setErr] = useState<string | null>(null);
-  const add = useAddItem(token);
+  const [quantity, setQuantity] = useState(1);
+  const [expanded, setExpanded] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const text = useRef<HTMLParagraphElement>(null);
 
-  const unitPrice = useMemo(() => {
-    if (hasVariants) {
-      const v = dish.variants.find((x) => x.id === variantId) ?? dish.variants[0];
-      return Number(v.price);
-    }
-    return Number(dish.price);
-  }, [dish, hasVariants, variantId]);
+  const variant = hasVariants ? dish.variants.find((item) => item.id === variantId) ?? dish.variants[0] : null;
+  const price = dishUnitPrice(dish, variant?.price ?? dish.price);
+  const sale = price.percent > 0;
+  const description = dish.description?.trim() ?? '';
+  // Варианты показываем как доплату к самому дешёвому: «+0 сом», «+100 сом».
+  const variantPrices = dish.variants.map((item) => dishUnitPrice(dish, item.price).final);
+  const cheapest = variantPrices.length > 0 ? Math.min(...variantPrices) : 0;
 
-  const fromPrice = hasVariants
-    ? Math.min(...dish.variants.map((v) => Number(v.price)))
-    : Number(dish.price);
+  // «Всё описание» нужно только когда текст не помещается в три строки.
+  useLayoutEffect(() => {
+    const node = text.current;
+    if (node && !expanded) setClamped(node.scrollHeight > node.clientHeight + 1);
+  }, [description, expanded]);
+
+  const recommendations = useMemo(() => {
+    const others = orderableDishes(menu.dishes).filter((item) => item.id !== dish.id);
+    const sameCategory = others.filter((item) => item.categoryId === dish.categoryId);
+    const rest = others.filter((item) => item.categoryId !== dish.categoryId);
+    return [...sameCategory, ...rest].slice(0, RECOMMENDATIONS);
+  }, [menu.dishes, dish.id, dish.categoryId]);
 
   const submit = async () => {
-    setErr(null);
+    setError(null);
     try {
-      const coords = geoRequired ? await getGuestPosition() : null;
+      const coords = menu.geo.required ? await getGuestPosition() : null;
       await add.mutateAsync({
         dishId: dish.id,
-        variantId: variantId ?? undefined,
-        quantity: qty,
+        variantId: variant?.id,
+        quantity,
+        ...(comment.trim() ? { comment: comment.trim() } : {}),
         ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
       });
       onClose();
-    } catch (e) {
-      setErr(apiError(e));
+    } catch (cause) {
+      setError(apiError(cause));
     }
   };
 
   return (
-    <div className="flex max-h-[88vh] flex-col rounded-t-3xl bg-card">
-      <div className="min-h-0 flex-1 overflow-y-auto app-scrollbar-subtle px-5 pt-3">
-        <div className="flex gap-4">
-          <DishPhoto src={dish.imageUrl} name={dish.name} className="h-28 w-28 shrink-0 rounded-2xl" />
-          <div className="min-w-0 flex-1 pt-1">
-            <h2 className="text-[18px] font-bold leading-tight text-text-primary">{dish.name}</h2>
-            {dish.description && (
-              <p className="mt-2 text-[13px] leading-5 text-text-secondary line-clamp-3">{dish.description}</p>
-            )}
-            <p className="mt-3 text-[14px] font-bold text-text-primary">от {money(fromPrice)}</p>
-          </div>
+    <>
+      <button
+        type="button"
+        aria-label={t('Закрыть')}
+        onClick={onClose}
+        className="qr-press absolute right-3 top-3 z-10 flex h-[42px] w-[42px] items-center justify-center rounded-full bg-qr-knob text-qr-ink"
+      >
+        <IconClose size={24} />
+      </button>
+
+      <div className="qr-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
+        <div className="overflow-hidden rounded-b-[26px] bg-qr-surface">
+          <DishPhoto
+            src={dish.imageUrl}
+            name={dish.name}
+            eager
+            className={`w-full ${!dish.imageUrl ? 'aspect-[100/46]' : hasVariants ? 'aspect-[100/64]' : 'aspect-[100/78]'}`}
+          />
+          {(sale || description) && (
+            <div className="flex flex-col items-start gap-3 px-4 pb-[18px] pt-3.5">
+              <DiscountBadge percent={price.percent} size="tag" />
+              {description && (
+                <div className="relative w-full">
+                  <p ref={text} className={`whitespace-pre-line text-[15px] leading-5 ${expanded ? '' : 'line-clamp-3'}`}>
+                    {description}
+                  </p>
+                  {clamped && !expanded && (
+                    <button
+                      type="button"
+                      onClick={() => setExpanded(true)}
+                      className="absolute bottom-0 right-0 pl-12 text-[14px] leading-5 text-qr-dim"
+                      style={{ background: 'linear-gradient(90deg, transparent, var(--qr-surface) 40px)' }}
+                    >
+                      {t('Всё описание')}
+                    </button>
+                  )}
+                  {expanded && (
+                    <button type="button" onClick={() => setExpanded(false)} className="ml-auto block pb-1 pt-0.5 text-[14px] leading-5 text-qr-dim">
+                      {t('Свернуть')}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Размер / вариант */}
         {hasVariants && (
-          <div className="mt-4">
-            <p className="mb-2 text-[13px] font-bold text-text-primary">Размер</p>
-            <div className="space-y-2">
-              {dish.variants.map((v) => {
-                const active = v.id === variantId;
+          <div className="mt-1.5 rounded-[26px] bg-qr-surface px-4 pb-2.5 pt-5">
+            <h3 className="mb-1 text-[13px] font-normal leading-5 text-qr-dim">{t('Выберите вариант')}</h3>
+            <div role="radiogroup" aria-label={t('Выберите вариант')}>
+              {dish.variants.map((item, index) => {
+                const checked = item.id === variant?.id;
                 return (
                   <button
-                    key={v.id}
+                    key={item.id}
                     type="button"
-                    onClick={() => setVariantId(v.id)}
-                    className={`flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-left transition-colors ${
-                      active ? 'border-primary bg-white shadow-[0_0_0_1px_rgba(37,99,235,0.18)]' : 'border-border bg-white hover:bg-background'
-                    }`}
+                    role="radio"
+                    aria-checked={checked}
+                    onClick={() => setVariantId(item.id)}
+                    className="flex min-h-[59px] w-full items-center gap-3.5 text-left"
                   >
-                    <span className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-                          active ? 'border-primary' : 'border-border'
-                        }`}
-                      >
-                        {active && <span className="h-2 w-2 rounded-full bg-primary" />}
-                      </span>
-                      <span className="truncate text-[13px] font-medium text-text-primary">{v.name}</span>
+                    <RadioMark checked={checked} />
+                    <span
+                      className={`flex min-h-[59px] min-w-0 flex-1 flex-wrap content-center items-baseline gap-x-2.5 py-3 ${
+                        index > 0 ? 'border-t border-qr-line' : ''
+                      }`}
+                    >
+                      <span className="text-[14px] leading-5">{item.name}</span>
+                      <span className="text-[14px] leading-5 text-qr-dim">+{money(variantPrices[index] - cheapest)}</span>
                     </span>
-                    <span className="shrink-0 text-[13px] font-medium text-text-primary">{money(v.price)}</span>
                   </button>
                 );
               })}
@@ -116,28 +207,64 @@ function ProductSheetBody({
           </div>
         )}
 
-        {/* Количество */}
-        <div className="mt-5 flex items-center justify-between">
-          <span className="text-[13px] font-bold text-text-primary">Количество</span>
-          <QtyStepper value={qty} onChange={setQty} />
+        <div className="mt-1.5 rounded-[24px] bg-qr-surface px-4 py-[15px]">
+          <button
+            type="button"
+            onClick={onEditComment}
+            className="qr-press flex min-h-[48px] w-full items-center gap-[7px] rounded-[17px] bg-qr-pill px-2.5 text-left"
+          >
+            <IconComment size={21} className="shrink-0" />
+            <span className="h-[25px] w-px shrink-0 bg-qr-line" />
+            <span className={`min-w-0 flex-1 pl-1 text-[12px] font-medium leading-[15px] line-clamp-2 ${comment ? '' : 'text-qr-muted'}`}>
+              {comment || t('Комментарий к блюду')}
+            </span>
+            <IconChevron size={18} className="shrink-0" />
+          </button>
         </div>
 
-        {err && <p className="mt-3 text-sm text-danger">{err}</p>}
+        {recommendations.length > 0 && (
+          <div className="mt-1.5 rounded-[26px] bg-qr-surface px-4 pb-[18px] pt-4">
+            <h3 className="qr-display mb-4 text-[25px] leading-8 tracking-[-0.4px]">{t('Вам может понравиться')}</h3>
+            <div className="grid grid-cols-2 gap-x-2.5 gap-y-3 min-[360px]:grid-cols-3">
+              {recommendations.map((item) => (
+                <CartDishCard key={item.id} dish={item} compact tall />
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Кнопка добавить */}
-      <div className="shrink-0 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-        <button type="button" onClick={submit} disabled={add.isPending} className="btn-primary btn-lg w-full rounded-lg font-bold">
-          {add.isPending ? (
-            'Добавляем…'
-          ) : (
-            <>
-              <span>Добавить · </span>
-              <NumberTicker value={unitPrice * qty} />
-            </>
-          )}
-        </button>
+      <div className="shrink-0 bg-qr-surface px-2 pb-[max(14px,env(safe-area-inset-bottom))] pt-2.5">
+        {error && <p className="mb-2 px-2 text-center text-[13px] leading-[19px] text-[#c74747]">{error}</p>}
+        <div className="flex min-h-[24px] items-center justify-between gap-2.5 px-2">
+          <p className="line-clamp-2 min-w-0 flex-1 text-[14px] leading-5">
+            {dish.name}
+            {variant && <span className="text-[12px] text-[#b2b2b2]"> {variant.name}</span>}
+          </p>
+          <span className="flex max-w-[48%] flex-wrap items-end justify-end gap-x-1">
+            {sale && <span className="text-[11px] leading-[18px] text-qr-dim line-through">{money(price.unit * quantity)}</span>}
+            <NumberTicker value={price.final * quantity} format={money} className={`h-[22px] items-center text-[15px] font-semibold ${sale ? 'text-qr-sale' : ''}`} />
+          </span>
+        </div>
+        <div className="mt-2.5 flex items-center gap-[5px]">
+          <Stepper
+            variant="footer"
+            value={quantity}
+            onChange={setQuantity}
+            disabled={add.isPending}
+            name={dish.name}
+            style={{ width: 'clamp(108px, 29%, 126px)' }}
+          />
+          <button
+            type="button"
+            onClick={submit}
+            disabled={add.isPending}
+            className="qr-press h-14 min-w-0 flex-1 rounded-[17px] bg-qr-accent px-2.5 text-center text-[16px] font-medium leading-5 text-qr-accent-ink"
+          >
+            {t(add.isPending ? 'Добавляем…' : 'Добавить')}
+          </button>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

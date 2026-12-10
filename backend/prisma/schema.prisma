@@ -247,6 +247,10 @@ model Cafe {
   lastIngredientCategoryNumber Int @default(0) @map("last_ingredient_category_number")
   writeoffReasons WriteoffReason[]
   processingDocuments ProcessingDocument[]
+  qrMenuSettings QrMenuSettings?
+  qrMenuSlides QrMenuSlide[]
+  qrMenuVisits QrMenuVisit[]
+  qrReviews QrReview[]
   id              String     @id @default(uuid())
   name            String
   isActive        Boolean    @default(true) @map("is_active")
@@ -616,6 +620,9 @@ model Category {
   inheritTax Boolean   @default(false) @map("inherit_tax")
   imageUrl   String?   @map("image_url")
   imageKey   String?   @map("image_key")
+  // Гостевое QR-меню: показывать ли категорию и её место (null — обычный порядок меню).
+  qrVisible   Boolean  @default(true) @map("qr_visible")
+  qrSortOrder Int?     @map("qr_sort_order")
 
   @@unique([cafeId, id])
   @@index([cafeId, parentId])
@@ -679,6 +686,9 @@ model Dish {
   voiceName         String?      @map("voice_name")
   popularityScore   Float        @default(0) @map("popularity_score")
   scoreUpdatedAt    DateTime?    @map("score_updated_at")
+  // Гостевое QR-меню: показывать ли блюдо и его место в категории (null — обычный порядок).
+  qrVisible         Boolean      @default(true) @map("qr_visible")
+  qrSortOrder       Int?         @map("qr_sort_order")
   createdAt         DateTime     @default(now()) @map("created_at")
   updatedAt         DateTime     @updatedAt @map("updated_at")
 
@@ -1491,6 +1501,80 @@ model QrTableSession {
 
   @@index([tableId, status])
   @@map("qr_table_sessions")
+}
+
+/// Оформление и реквизиты гостевого QR-меню — одна строка на кафе.
+model QrMenuSettings {
+  id             String   @id @default(uuid())
+  cafeId         String   @unique @map("cafe_id")
+  // Название в шапке меню; пусто — берётся название из общих настроек.
+  displayName    String?  @map("display_name")
+  logoData       String?  @map("logo_data") // data URL, как фото блюда
+  accentColor    String   @default("#2664d8") @map("accent_color")
+  language       String   @default("ru") // ru | ky | en
+  reviewsEnabled Boolean  @default(true) @map("reviews_enabled")
+  phone          String?
+  email          String?
+  address        String?
+  city           String?
+  postalCode     String?  @map("postal_code")
+  country        String?
+  wifiName       String?  @map("wifi_name")
+  wifiPassword   String?  @map("wifi_password")
+  instagram      String?
+  facebook       String?
+  tiktok         String?
+  telegram       String?
+  twitter        String?
+  youtube        String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  cafe           Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@map("qr_menu_settings")
+}
+
+/// Слайд баннера над меню гостя.
+model QrMenuSlide {
+  id        String   @id @default(uuid())
+  cafeId    String   @map("cafe_id")
+  imageData String   @map("image_data") // data URL
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  cafe      Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, sortOrder])
+  @@map("qr_menu_slides")
+}
+
+/// Открытие меню гостем: строка — просмотр, разные visitorKey за период — гости.
+model QrMenuVisit {
+  id         String   @id @default(uuid())
+  cafeId     String   @map("cafe_id")
+  tableId    String?  @map("table_id")
+  visitorKey String   @map("visitor_key")
+  createdAt  DateTime @default(now()) @map("created_at")
+  cafe       Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, createdAt])
+  @@map("qr_menu_visits")
+}
+
+/// Отзыв гостя со страницы меню. Виден только в кабинете.
+model QrReview {
+  id          String   @id @default(uuid())
+  cafeId      String   @map("cafe_id")
+  tableId     String?  @map("table_id")
+  tableNumber Int?     @map("table_number") // снимок: стол могут удалить
+  guestKey    String   @map("guest_key")
+  authorName  String?  @map("author_name")
+  rating      Int      @db.SmallInt // 1…5
+  text        String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  cafe        Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, createdAt])
+  @@map("qr_reviews")
 }
 
 model QrGuest {
