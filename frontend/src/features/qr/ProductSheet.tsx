@@ -22,7 +22,7 @@ export function ProductSheet({
   menu: QrMenu;
   onClose: () => void;
   /** Предпросмотр в кабинете: «Добавить» не идёт на сервер, а отдаёт блюдо сюда. */
-  onAdd?: (dish: QrDish, quantity: number) => void;
+  onAdd?: (dish: QrDish, quantity: number, variantId: string | null) => void;
 }) {
   // Пока шторка уезжает вниз, в ней остаётся последнее открытое блюдо.
   const [shown, setShown] = useState(dish);
@@ -84,7 +84,7 @@ function ProductBody({
   comment: string;
   onEditComment: () => void;
   onClose: () => void;
-  onAdd?: (dish: QrDish, quantity: number) => void;
+  onAdd?: (dish: QrDish, quantity: number, variantId: string | null) => void;
 }) {
   const { t, money } = useQrT();
   const add = useAddItem(token);
@@ -120,7 +120,7 @@ function ProductBody({
   const submit = async () => {
     setError(null);
     if (onAdd) {
-      onAdd(dish, quantity);
+      onAdd(dish, quantity, variant?.id ?? null);
       onClose();
       return;
     }
