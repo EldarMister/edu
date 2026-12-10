@@ -6,6 +6,7 @@ import { tableLabel } from '@/lib/format';
 import type { FloorPlanTable, Hall } from '@/types';
 import { useFloorPlanMutations, type AdminHall, type AdminTableItem } from '../api';
 import { HALL_PREVIEW_PATH, HALL_PREVIEW_VIEWPORT, postHallPreview, readHallPreview, type HallPreviewState } from '../hall-preview/protocol';
+import { WorkspaceHeaderActions } from '../pages/WorkspaceHeader';
 import { IconEdit, IconPlus, IconTrash } from './icons';
 import './hall-floor-editor.css';
 
@@ -48,12 +49,14 @@ function HallPhonePreview({ state, onSelect, onSelectHall }: {
   }, []);
 
   const { width, height } = HALL_PREVIEW_VIEWPORT;
-  return <aside className="hall-phone-preview hidden min-w-0 flex-col items-center gap-3 border-l border-border p-4 xl:flex" aria-label="Предпросмотр на телефоне">
-    <p className="self-start text-sm font-semibold">Предпросмотр на телефоне</p>
-    <div className="hall-phone-frame">
-      <div className="hall-phone-screen" style={{ width: width * PREVIEW_SCALE, height: height * PREVIEW_SCALE }}>
-        <iframe ref={frame} src={HALL_PREVIEW_PATH} title="Экран официанта на телефоне" tabIndex={-1}
-          style={{ width, height, transform: `scale(${PREVIEW_SCALE})` }} />
+  return <aside className="hall-phone-preview" aria-label="Предпросмотр на телефоне">
+    <h2 className="hall-editor-heading">Предпросмотр на телефоне</h2>
+    <div className="hall-phone-stage">
+      <div className="hall-phone-frame">
+        <div className="hall-phone-screen" style={{ width: width * PREVIEW_SCALE, height: height * PREVIEW_SCALE }}>
+          <iframe ref={frame} src={HALL_PREVIEW_PATH} title="Экран официанта на телефоне" tabIndex={-1}
+            style={{ width, height, transform: `scale(${PREVIEW_SCALE})` }} />
+        </div>
       </div>
     </div>
   </aside>;
@@ -209,47 +212,44 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
     }
   }
 
-  const hallActions = (entry: AdminHall, className = '') => <>
-    <button type="button" className={`hall-editor-icon ${className}`} aria-label={`Изменить зал · ${entry.name}`}
+  const hallActions = (entry: AdminHall) => <>
+    <button type="button" className="row-action-icon" aria-label={`Изменить зал · ${entry.name}`}
       title="Изменить зал" disabled={!canChangeRecords} onClick={() => void afterSave(() => onEditHall(entry))}><IconEdit className="h-4 w-4" /></button>
-    <button type="button" className={`hall-editor-icon hover:text-danger ${className}`} aria-label={`Удалить зал · ${entry.name}`}
+    <button type="button" className="row-action-icon" data-danger aria-label={`Удалить зал · ${entry.name}`}
       title="Удалить зал" disabled={!canChangeRecords} onClick={() => void afterSave(() => onRemoveHall(entry))}><IconTrash className="h-4 w-4" /></button>
   </>;
 
-  return <section aria-label="Редактор столов" className="hall-editor grid overflow-hidden rounded-xl border border-border bg-card md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_20rem]">
-    <aside className="min-w-0 border-b border-border md:border-b-0 md:border-r">
-      <div className="hall-editor-bar">
-        <h2 className="font-semibold">Залы</h2>
-        {editable && <button type="button" className="btn-secondary btn-md" disabled={!canChangeRecords} onClick={() => void afterSave(onAddHall)}>
-          <IconPlus className="h-4 w-4" /> Добавить зал
-        </button>}
-      </div>
-      {/* Phones: a swipeable row of hall chips. Wider screens: a vertical list. */}
-      <ul className="no-scrollbar flex gap-2 overflow-x-auto p-2 md:block md:max-h-[65dvh] md:space-y-1 md:overflow-y-auto">
+  return <section aria-label="Редактор столов" className="hall-editor poster-register-surface">
+    {/* Adding is in the page header, as on the warehouse and finance pages. */}
+    {editable && <WorkspaceHeaderActions>
+      <button type="button" className="workspace-tool" disabled={!canChangeRecords} onClick={() => void afterSave(onAddHall)}>
+        <IconPlus aria-hidden="true" /> Добавить зал
+      </button>
+      {hall && <button type="button" className="btn-primary btn-md" disabled={!canChangeRecords} onClick={() => void afterSave(() => onAdd(hall))}>
+        Добавить стол
+      </button>}
+    </WorkspaceHeaderActions>}
+    <aside className="hall-editor-halls">
+      <h2 className="hall-editor-heading">Залы</h2>
+      <ul className="no-scrollbar">
         {halls.map((entry) => (
-          <li key={entry.id} className={`flex shrink-0 items-center gap-1 rounded-lg border pr-1 ${entry.id === hall?.id
-            ? 'border-primary/25 bg-primary/10' : 'border-border hover:bg-background md:border-transparent'}`}>
-            <button type="button" aria-current={entry.id === hall?.id ? 'true' : undefined} disabled={!!draft}
-              className="min-w-0 flex-1 px-3 py-2 text-left md:px-2.5 md:py-2.5" onClick={() => chooseHall(entry.id)}>
-              <span className={`block truncate text-sm font-semibold ${entry.isActive ? '' : 'text-text-muted'}`}>{entry.name}</span>
-              <span className="text-xs text-text-muted">Столов: {entry.tables.length}{!entry.isActive && ' · отключён'}</span>
+          <li key={entry.id} data-current={entry.id === hall?.id || undefined}>
+            <button type="button" aria-current={entry.id === hall?.id ? 'true' : undefined} disabled={!!draft} onClick={() => chooseHall(entry.id)}>
+              <span className={`block truncate font-medium ${entry.isActive ? '' : 'text-text-muted'}`}>{entry.name}</span>
+              <span className="block text-xs text-text-muted">Столов: {entry.tables.length}{!entry.isActive && ' · отключён'}</span>
             </button>
-            {editable && hallActions(entry, 'hidden md:grid')}
+            {editable && <span className="hall-editor-hall-actions">{hallActions(entry)}</span>}
           </li>
         ))}
-        {!halls.length && <li className="px-2 py-3 text-sm text-text-muted">Залов пока нет</li>}
+        {!halls.length && <li className="hall-editor-empty">Залов пока нет</li>}
       </ul>
     </aside>
     <div className="hall-editor-main min-w-0">
     <div className="hall-editor-main-inner flex h-full min-w-0 flex-col">
-      <div className="hall-editor-bar flex-wrap">
-        <div className="flex min-w-0 items-center gap-1">
-          <h2 className="min-w-0 break-words font-semibold">{hall ? hall.name : 'План зала'}</h2>
-          {editable && hall && <span className="flex md:hidden">{hallActions(hall)}</span>}
-        </div>
-        {editable && hall && <button type="button" className="btn-primary btn-md" disabled={!canChangeRecords} onClick={() => void afterSave(() => onAdd(hall))}>
-          <IconPlus className="h-4 w-4" /> Добавить стол
-        </button>}
+      <div className="hall-editor-heading">
+        <h2 className="min-w-0 truncate text-[15px] text-text-primary">{hall ? hall.name : 'План зала'}</h2>
+        {hall && <span className="shrink-0 font-normal">Столов: {hall.tables.length}</span>}
+        {editable && hall && <span className="ml-auto flex shrink-0 md:hidden">{hallActions(hall)}</span>}
       </div>
       {hall ? <>
         <div ref={workarea} className="hall-editor-workarea">
@@ -286,7 +286,7 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
                       title="Удалить стол" disabled={!canChangeRecords} onClick={() => void afterSave(() => onRemove(item))}><IconTrash className="h-4 w-4" /></button>
                   </div>
                   <button type="button" aria-label={`Изменить размер · ${title}`} disabled={!canEdit}
-                    className="floor-plan-resize absolute bottom-0 right-0 grid h-6 w-6 place-items-center rounded-lg border border-primary/30 bg-card text-link md:h-7 md:w-7"
+                    className="floor-plan-resize absolute bottom-0 right-0 grid h-6 w-6 place-items-center rounded-md border border-primary/30 bg-card text-link md:h-7 md:w-7"
                     onPointerDown={(event) => start(event, table, true)} onKeyDown={(event) => keyboard(event, table, true)} {...pointer}>
                     <span aria-hidden="true">↘</span>
                   </button>
@@ -305,29 +305,30 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
           <button type="button" className="hall-editor-selection-action text-danger" aria-label={`Удалить стол · ${selectedTitle}`} disabled={!canChangeRecords}
             onClick={() => void afterSave(() => onRemove(selectedTable))}><IconTrash className="h-4 w-4" /></button>
         </div>}
-        {editable && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3">
-          <p role="status" className="text-sm text-text-muted">{draft ? 'Есть несохранённые изменения' : hall.floorPlanVersion ? 'Карта сохранена' : 'Автоматическая раскладка'}</p>
-          {draft && <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary btn-md" disabled={!canDiscard}
-              onClick={() => { setDraft(null); setError(''); }}>Отменить правки</button>
+        {/* Buttons on the left and the main one first, as in the footers of the warehouse documents. */}
+        {editable && <div className="hall-editor-footer">
+          {draft && <>
             <button type="button" className="btn-primary btn-md" disabled={!activeDraft || !canEdit} onClick={() => void submit()}>
               {save.isPending ? 'Сохранение…' : 'Сохранить карту'}
             </button>
-          </div>}
-          {error && <p role="alert" className="basis-full text-sm text-danger">{error}</p>}
+            <button type="button" className="btn-secondary btn-md" disabled={!canDiscard}
+              onClick={() => { setDraft(null); setError(''); }}>Отменить правки</button>
+          </>}
+          <p role="status">{draft ? 'Не сохранено' : hall.floorPlanVersion ? 'Карта сохранена' : 'Автоматическая раскладка'}</p>
+          {error && <p role="alert" className="basis-full text-danger">{error}</p>}
         </div>}
       </> : <p className="grid min-h-64 flex-1 place-items-center px-4 text-center text-sm text-text-muted">
         Добавьте зал, чтобы составить карту
       </p>}
-      {!hall && draft && <div className="flex items-center justify-between gap-2 border-t border-border p-3">
-        <p role="status" className="text-sm text-text-muted">Зал больше недоступен</p>
+      {!hall && draft && <div className="hall-editor-footer">
         <button type="button" className="btn-secondary btn-md" disabled={!canDiscard}
           onClick={() => { setDraft(null); setError(''); }}>Отменить правки</button>
+        <p role="status">Зал больше недоступен</p>
       </div>}
     </div>
     </div>
     {previewState ? <HallPhonePreview state={previewState} onSelect={setSelectedId}
       onSelectHall={(id) => { if (!draft) chooseHall(id); }} />
-      : <div className="hidden border-l border-border xl:block" />}
+      : <div className="hall-phone-preview" />}
   </section>;
 }

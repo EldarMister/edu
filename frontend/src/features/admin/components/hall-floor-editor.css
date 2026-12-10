@@ -1,26 +1,58 @@
-.hall-editor-bar {
-  min-height: 64px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .5rem;
-  padding: .75rem 1rem;
-  border-bottom: 1px solid rgb(var(--edu-border));
+/* «Столы» follows the warehouse and finance pages: one white surface on the grey page, flat panes divided
+   by lines, pane headings like the headings of a register table, 36px controls. */
+.hall-editor {
+  display: grid;
+  overflow: hidden;
+  font-size: 14px;
 }
 
+.hall-editor-heading {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid light-dark(#e5e7eb, rgb(var(--edu-border)));
+  color: rgb(var(--edu-text-muted));
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Phones: a swipeable row of hall chips. Wider screens: a list of rows, as in a register. */
+.hall-editor-halls { min-width: 0; border-bottom: 1px solid rgb(var(--edu-border)); }
+.hall-editor-halls > .hall-editor-heading { display: none; }
+.hall-editor-halls > ul { display: flex; gap: 8px; overflow-x: auto; padding: 10px 12px; }
+.hall-editor-halls li {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  border: 1px solid light-dark(#d8dee6, rgb(var(--edu-border)));
+  border-radius: 8px;
+}
+.hall-editor-halls li > button { min-width: 0; flex: 1; padding: 6px 12px; text-align: left; }
+.hall-editor-halls li[data-current] {
+  border-color: rgb(var(--edu-focus) / .45);
+  background: light-dark(#edf3ff, var(--edu-selected));
+}
+.hall-editor-halls li[data-current] > button > span:first-child { color: rgb(var(--edu-link)); }
+.hall-editor-halls .hall-editor-empty { border: 0; padding: 8px 4px; color: rgb(var(--edu-text-muted)); }
+.hall-editor-hall-actions { display: none; }
+
+.row-action-icon[data-danger]:hover:not(:disabled) { color: rgb(var(--edu-danger)); }
+
 .hall-editor-workarea {
-  /* Up to the bottom of the screen; the map is sized from this height, so the whole hall is visible without scrolling. */
+  /* The map is sized from this area, so the whole hall is visible without scrolling. */
   flex: 1 0 auto;
-  height: max(18rem, calc(100dvh - 22rem));
+  height: max(18rem, calc(100dvh - 21.5rem));
   overflow: auto;
-  padding: .75rem;
+  padding: 12px;
   background: rgb(var(--edu-background));
 }
 
 .hall-editor-map {
   position: relative;
   width: 100%;
-  min-width: 19rem;
+  min-width: 17rem;
   margin-inline: auto;
 }
 
@@ -77,7 +109,7 @@
   gap: 1px;
   padding: 2px;
   border: 1px solid rgb(var(--edu-border));
-  border-radius: 9px;
+  border-radius: 8px;
   background: rgb(var(--edu-card));
   box-shadow: var(--edu-shadow-card);
 }
@@ -100,14 +132,34 @@
   min-width: 40px;
   min-height: 40px;
   padding: 0 .625rem;
-  border: 1px solid rgb(var(--edu-border));
-  border-radius: 10px;
+  border: 1px solid light-dark(#d8dee6, rgb(var(--edu-border)));
+  border-radius: 8px;
   font-size: .8125rem;
   font-weight: 500;
 }
 
 .hall-editor-selection-action:active { background: rgb(var(--edu-primary) / .08); }
 .hall-editor-selection-action:disabled { opacity: .4; }
+
+/* As tall with the buttons as without them: the map must not be resized when the first table is moved. */
+.hall-editor-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 64px;
+  padding: 12px 16px;
+  border-top: 1px solid rgb(var(--edu-border));
+}
+/* The note takes what the buttons leave and is cut short before it would move to a second line. */
+.hall-editor-footer > [role='status'] {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: rgb(var(--edu-text-muted));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 @keyframes hall-editor-selection-in {
   from { opacity: 0; transform: translateY(6px); }
@@ -116,9 +168,7 @@
 
 /* Phones: actions for the selected table live in the bar under the map, not on the small table itself. */
 @media (max-width: 767px) {
-  .hall-editor-bar { min-height: 52px; padding: .5rem .75rem; }
-  .hall-editor-workarea { min-height: 16rem; max-height: max(20rem, calc(100dvh - 22rem)); padding: .5rem; }
-  .hall-editor-map { width: 100%; min-width: 17rem; }
+  .hall-editor-workarea { padding: 8px; }
   .hall-editor-table-tools { display: none; }
   .hall-editor-map .floor-plan-resize { width: 20px; height: 20px; right: -6px; bottom: -6px; font-size: 11px; }
   .hall-editor-map .floor-plan-drag { gap: 0; padding-inline: 2px; }
@@ -126,7 +176,34 @@
   .hall-editor-map .floor-plan-drag span:last-child { font-size: 12px; }
 }
 
+/* From a tablet up the editor reaches the bottom of the screen and the map fills what the bars leave. */
+@media (min-width: 768px) {
+  .hall-editor { grid-template-columns: 15rem minmax(0, 1fr); min-height: max(30rem, 100%); }
+  .hall-editor-halls { border-bottom: 0; border-right: 1px solid rgb(var(--edu-border)); }
+  .hall-editor-halls > .hall-editor-heading { display: flex; }
+  .hall-editor-halls > ul { display: block; max-height: 65dvh; overflow: hidden auto; padding: 0; }
+  .hall-editor-halls li {
+    min-height: 52px;
+    padding-right: 8px;
+    border: 0;
+    border-bottom: 1px solid light-dark(#f0f1f3, rgb(var(--edu-border)));
+    border-radius: 0;
+  }
+  .hall-editor-halls li:hover { background: light-dark(#fafbfc, rgb(var(--edu-background))); }
+  .hall-editor-halls li[data-current] { background: light-dark(#edf3ff, var(--edu-selected)); }
+  .hall-editor-halls li > button { padding: 8px 8px 8px 16px; }
+  .hall-editor-halls .hall-editor-empty { min-height: 0; padding: 16px; }
+  .hall-editor-hall-actions { display: flex; flex-shrink: 0; }
+  .hall-editor-main { position: relative; }
+  .hall-editor-main-inner { position: absolute; inset: 0; }
+  .hall-editor-main .hall-editor-workarea { flex: 1 1 0; height: auto; min-height: 0; }
+  .hall-editor-map { min-width: 19rem; }
+}
+
 /* Phone preview: an iframe at a real phone viewport, scaled down to fit the column. */
+.hall-phone-preview { display: none; min-width: 0; border-left: 1px solid rgb(var(--edu-border)); }
+.hall-phone-stage { display: flex; justify-content: center; padding: 16px; }
+
 .hall-phone-frame {
   padding: 9px;
   border-radius: 40px;
@@ -146,11 +223,39 @@
   transform-origin: 0 0;
 }
 
-/* With the preview beside it, the editor reaches the bottom of the screen and the map fills what the bars leave. */
 @media (min-width: 1280px) {
-  .hall-editor-main { position: relative; min-height: max(34rem, calc(100dvh - 12.5rem)); }
-  .hall-editor-main-inner { position: absolute; inset: 0; }
-  .hall-editor-main .hall-editor-workarea { flex: 1 1 0; height: auto; min-height: 0; }
+  .hall-editor { grid-template-columns: 16rem minmax(0, 1fr) 20rem; }
+  .hall-phone-preview { display: block; }
+}
+
+/* «Список столов»: halls as groups of rows on the same surface. */
+.hall-register { font-size: 14px; }
+.hall-register-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; color: rgb(var(--edu-text-muted)); }
+.hall-register-summary b { color: rgb(var(--edu-text)); font-weight: 600; }
+.hall-register-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; color: rgb(var(--edu-text-muted)); }
+.hall-register-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 12px 6px 16px;
+  border-top: 1px solid light-dark(#e5e7eb, rgb(var(--edu-border)));
+}
+.hall-register-rows > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 12px 6px 44px;
+  border-top: 1px solid light-dark(#f0f1f3, rgb(var(--edu-border)));
+}
+.hall-register-rows > li:hover { background: light-dark(#fafbfc, rgb(var(--edu-background))); }
+.hall-register-note { padding: 20px 16px; border-top: 1px solid light-dark(#f0f1f3, rgb(var(--edu-border))); color: rgb(var(--edu-text-muted)); text-align: center; }
+
+@media (max-width: 639px) {
+  .hall-register-rows > li { padding-left: 16px; }
+  .hall-register-mode { margin-left: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
