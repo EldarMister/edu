@@ -109,6 +109,29 @@ export function useAccept(station: PrepStation = 'kitchen') {
     mutationFn: async (p: { orderId: string; itemIds?: string[] }) =>
       (await api.post<Order>(`/kitchen/orders/${p.orderId}/accept?station=${station}`, p.itemIds?.length ? { itemIds: p.itemIds } : { acceptOnly: true })).data,
     retry: networkRetry,
+    // Блюдо переходит в «Готовится» сразу по нажатию, не дожидаясь ответа сервера и перезагрузки списка.
+    onMutate: async (p) => {
+      const key = ['kitchen', station];
+      await qc.cancelQueries({ queryKey: key });
+      const snapshot = qc.getQueriesData<Order[]>({ queryKey: key });
+      const now = new Date().toISOString();
+      const only = p.itemIds?.length ? new Set(p.itemIds) : null;
+      qc.setQueriesData<Order[]>({ queryKey: key }, (orders) => orders?.map((order) => order.id !== p.orderId ? order : {
+        ...order,
+        items: order.items.map((item) => {
+          if (only) {
+            return only.has(item.id) && (item.status === 'new' || item.status === 'accepted')
+              ? { ...item, status: 'cooking' as const, cookingStartedAt: item.cookingStartedAt ?? now }
+              : item;
+          }
+          return item.prepStation === station && item.status === 'new' ? { ...item, status: 'accepted' as const } : item;
+        }),
+      }));
+      return { snapshot };
+    },
+    onError: (_error, _p, context) => {
+      for (const [queryKey, data] of context?.snapshot ?? []) qc.setQueryData(queryKey, data);
+    },
     onSettled: () => invalidateKitchen(qc),
   });
 }
