@@ -62,19 +62,26 @@ function floorTableStyle(table: FloorPlanTable, { x, y, columns, rows }: FloorBo
   };
 }
 
-export function FloorPlan({ placements, renderTable, canvasRef, editing, fit = false }: {
+/** Rows of the editor frame: the tables plus two spare rows, never fewer than minRows. */
+export function floorPlanRows(placements: FloorPlanTable[], minRows = 32) {
+  return placements.reduce((max, table) => Math.max(max, table.y + table.height + 2), minRows);
+}
+
+export function FloorPlan({ placements, renderTable, canvasRef, editing, fit = false, minRows }: {
   placements: FloorPlanTable[];
   renderTable: (table: FloorPlanTable, style: CSSProperties) => ReactNode;
   canvasRef?: Ref<HTMLDivElement>;
   editing?: boolean;
   fit?: boolean;
+  /** Editor only: rows the frame shows at least, so the grid fills the visible area. */
+  minRows?: number;
 }) {
   // Fit uses the editor's own frame too (full width, from the top), only without the editor's spare rows,
   // so every move in the editor shows up exactly. Cropping to the tables' bounding box made an edge table look
   // frozen: moving it outward only grew the box and shifted the other tables instead.
   const rows = fit
     ? placements.reduce((max, table) => Math.max(max, table.y + table.height + 1), 6)
-    : placements.reduce((max, table) => Math.max(max, table.y + table.height + 2), 32);
+    : floorPlanRows(placements, minRows);
   const bounds = { x: 0, y: 0, columns: FLOOR_COLUMNS, rows };
   const { columns } = bounds;
   return <div className="floor-plan-scroll" data-fit={fit || undefined}>

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
-import { FloorPlan, FLOOR_COLUMNS, FLOOR_MAX_ROWS, FLOOR_MIN_SIZE, layoutFloorTables } from '@/components/FloorPlan';
+import { FloorPlan, FLOOR_COLUMNS, FLOOR_MAX_ROWS, FLOOR_MIN_SIZE, floorPlanRows, layoutFloorTables } from '@/components/FloorPlan';
 import { apiError } from '@/lib/api';
 import { tableLabel } from '@/lib/format';
 import type { FloorPlanTable, Hall } from '@/types';
@@ -87,6 +87,8 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
   const activeDraft = draft?.hallId === hall?.id ? draft : null;
   const { markSaved } = useEditorDirty(!!draft);
   const canvas = useRef<HTMLDivElement>(null);
+  const workarea = useRef<HTMLDivElement>(null);
+  const [area, setArea] = useState<{ width: number; height: number } | null>(null);
   const drag = useRef<Drag | null>(null);
   const placements = hall ? layoutFloorTables(hall.tables, activeDraft?.tables ?? hall.floorPlan) : [];
   const tablesById = new Map(hall?.tables.map((table) => [table.id, table]));
@@ -94,6 +96,25 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
   const canEdit = canDiscard && (!draft || !!activeDraft);
   // Record actions stay available with unsaved layout changes: the layout is saved first.
   const canChangeRecords = canEdit;
+  // The whole hall fits the visible area, as on Poster: the grid fills its height, and a plan taller than
+  // the area is drawn smaller instead of scrolling.
+  const cell = area ? area.width / FLOOR_COLUMNS : 0;
+  const visibleRows = cell ? Math.max(FLOOR_MIN_SIZE + 2, Math.floor(area!.height / cell)) : undefined;
+  const rows = floorPlanRows(placements, visibleRows);
+  const mapWidth = area && cell ? Math.min(area.width, (area.height * FLOOR_COLUMNS) / rows) : undefined;
+  const hasHall = !!hall;
+
+  useLayoutEffect(() => {
+    const element = workarea.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setArea((current) => (current?.width === width && current.height === height ? current : { width, height }));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasHall]);
+
   const selectedPlacement = placements.find(({ tableId }) => tableId === selectedId);
   const selectedTable = selectedPlacement && tablesById.get(selectedPlacement.tableId);
   const selectedTitle = selectedPlacement && selectedTable ? selectedPlacement.label?.trim() || tableLabel(selectedTable) : '';
@@ -231,11 +252,11 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
         </button>}
       </div>
       {hall ? <>
-        <div className="hall-editor-workarea">
-          <div className="hall-editor-map" onClick={(event) => {
+        <div ref={workarea} className="hall-editor-workarea">
+          <div className="hall-editor-map" style={mapWidth ? { width: mapWidth } : undefined} onClick={(event) => {
             if (!(event.target as HTMLElement).closest('.floor-plan-table')) setSelectedId('');
           }}>
-            <FloorPlan placements={placements} canvasRef={canvas} editing={editable} renderTable={(table, style) => {
+            <FloorPlan placements={placements} canvasRef={canvas} editing={editable} minRows={visibleRows} renderTable={(table, style) => {
               const item = tablesById.get(table.tableId)!;
               const title = table.label?.trim() || tableLabel(item);
               const selected = table.tableId === selectedId;
