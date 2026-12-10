@@ -28,7 +28,9 @@
 .qr-preview-stage { display: flex; width: 100%; justify-content: center; }
 .qr-preview-phone {
   flex: none; overflow: hidden;
-  border: 9px solid #17181c; border-radius: 52px; background: #17181c; box-shadow: 0 18px 40px rgb(15 23 42 / 0.18);
+  border: 9px solid #17181c; border-radius: 52px; background: #17181c;
+  /* Шторки гостя (position: fixed) открываются внутри телефона, а не по центру окна кабинета. */
+  contain: layout paint;
 }
 .qr-preview-phone > .qr-root { position: relative; border-radius: 43px; overflow: hidden; }
 /* Шторки гостя меряются от экрана телефона, а не от окна кабинета. */

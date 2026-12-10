@@ -29,6 +29,7 @@ export function OrderScreen({
   onCommentChange,
   onBack,
   onSubmitted,
+  preview,
 }: {
   token: string;
   menu: QrMenu;
@@ -38,6 +39,8 @@ export function OrderScreen({
   onCommentChange: (value: string) => void;
   onBack: () => void;
   onSubmitted: (result: QrSubmitResult) => void;
+  /** Предпросмотр в кабинете: корзина живёт локально, на сервер ничего не уходит. */
+  preview?: { setQuantity: (itemId: string, quantity: number) => void; remove: (itemId: string) => void };
 }) {
   const { t, items: countItems, guests: countGuests, money } = useQrT();
   const updateItem = useUpdateItem(token);
@@ -84,6 +87,11 @@ export function OrderScreen({
 
   const send = async () => {
     setError(null);
+    if (preview) {
+      setConfirm(null);
+      setError(t('Это предпросмотр: заказ не отправляется.'));
+      return;
+    }
     try {
       // Если владелец включил гео-проверку — берём координаты гостя (отказ → мягкий пропуск).
       const coords = menu.geo.required ? await getGuestPosition() : null;
@@ -100,7 +108,10 @@ export function OrderScreen({
     setClearing(true);
     setError(null);
     try {
-      for (const item of mine) await removeItem.mutateAsync(item.id);
+      for (const item of mine) {
+        if (preview) preview.remove(item.id);
+        else await removeItem.mutateAsync(item.id);
+      }
     } catch (cause) {
       fail(cause);
     } finally {
@@ -136,8 +147,8 @@ export function OrderScreen({
           <Stepper
             value={item.quantity}
             name={item.name}
-            onChange={(quantity) => updateItem.mutate({ itemId: item.id, quantity }, { onError: fail })}
-            onRemove={() => removeItem.mutate(item.id, { onError: fail })}
+            onChange={(quantity) => (preview ? preview.setQuantity(item.id, quantity) : updateItem.mutate({ itemId: item.id, quantity }, { onError: fail }))}
+            onRemove={() => (preview ? preview.remove(item.id) : removeItem.mutate(item.id, { onError: fail }))}
           />
         ) : (
           <span className="shrink-0 px-2 text-[13px] font-semibold text-qr-muted">× {item.quantity}</span>

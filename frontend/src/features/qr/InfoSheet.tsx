@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { menuDesign, menuInfo, type QrMenu, type QrSocialKey } from './api';
 import { useQrT } from './i18n';
-import { IconCheck, IconCopy, IconMail, IconPhone, IconPin, IconWifi, SOCIAL_ICONS } from './icons';
+import { IconCheck, IconCopy, IconLock, IconMail, IconPhone, IconPin, IconWifi, SOCIAL_ICONS } from './icons';
 import { BottomSheet, CafeLogo } from './ui';
 
 export const QR_SOCIALS: { key: QrSocialKey; label: string; base: string }[] = [
@@ -75,7 +75,9 @@ export function InfoSheet({ open, menu, onClose }: { open: boolean; menu: QrMenu
             <InfoRow icon={<IconWifi size={20} />} label={`Wi-Fi · ${t('Сеть')}`} value={info.wifiName} />
             {info.wifiPassword && (
               <div className="flex items-center gap-3 border-t border-qr-line py-3">
-                <span className="w-10 shrink-0" />
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-qr-soft">
+                  <IconLock size={20} />
+                </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-[12px] leading-4 text-qr-muted">{t('Пароль')}</p>
                   <p className="break-all text-[15px] leading-5">{info.wifiPassword}</p>

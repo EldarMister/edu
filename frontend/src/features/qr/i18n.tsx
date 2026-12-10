@@ -81,6 +81,7 @@ const DICTIONARY: Record<string, { ky: string; en: string }> = {
   'Готов': { ky: 'Даяр', en: 'Ready' },
   'Подан': { ky: 'Берилди', en: 'Served' },
   'Оплачен': { ky: 'Төлөндү', en: 'Paid' },
+  'Это предпросмотр: заказ не отправляется.': { ky: 'Бул алдын ала көрүү: буйрутма жөнөтүлбөйт.', en: 'This is a preview: the order is not sent.' },
   'Заказ оплачен': { ky: 'Буйрутма төлөндү', en: 'Order paid' },
   'Спасибо! Ждём вас снова': { ky: 'Рахмат! Дагы күтөбүз', en: 'Thank you! Come again' },
   'Отправлен на кухню': { ky: 'Ашканага жөнөтүлдү', en: 'Sent to the kitchen' },
