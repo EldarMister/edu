@@ -81,6 +81,7 @@ import { WaiterOrderArchive } from './WaiterOrderArchive';
 import { TerminalFunctions, TerminalFunctionsButton } from './TerminalFunctions';
 import { useRefundUpdates } from '@/features/refunds/api';
 import { useItemCancellationUpdates, useRequestItemCancellation } from '@/features/requests/item-cancellations';
+import { TerminalReport } from './TerminalReport';
 import { CashShiftBanner, useCashShiftAccess, useCashShiftState, type CashShiftEditor } from '@/features/settings/CashShiftControls';
 import { WorkspaceLinks } from '@/components/WorkspaceLinks';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
@@ -168,6 +169,7 @@ export function WaiterApp() {
   const beginPrint = useReceiptPrint((s) => s.begin);
   const printOrderReceipt = useOrderReceiptPrinter();
   const [printQueueOpen, setPrintQueueOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [functionsOpen, setFunctionsOpen] = useState(false);
   const [cashShiftEditor, setCashShiftEditor] = useState<CashShiftEditor | null>(null);
   const [printingReceipt, setPrintingReceipt] = useState(false);
@@ -1573,6 +1575,7 @@ export function WaiterApp() {
           setShowAllOrders(true);
         } : undefined}
         onPrintQueue={canHandlePrintQueue ? () => setPrintQueueOpen(true) : undefined}
+        onReport={canViewAllOrders && canTakePayment ? () => setReportOpen(true) : undefined}
         canWork={canWork}
         onCashShift={(editor) => {
           setOrderArchiveOpen(false);
@@ -1588,6 +1591,7 @@ export function WaiterApp() {
         }}
       />}
 
+      {reportOpen && <TerminalReport onClose={() => setReportOpen(false)} />}
       {canHandlePrintQueue && canWork && printQueueOpen && (
         <Modal open title={t('Печать чека')} onClose={() => setPrintQueueOpen(false)} panelClassName="max-w-5xl max-h-[90dvh]">
           <ReceiptPrintsPage terminal />

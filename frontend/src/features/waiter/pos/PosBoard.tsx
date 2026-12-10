@@ -1,10 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { Hall, Order } from '@/types';
-import { displayOrderNumber, money, timeHM } from '@/lib/format';
+import { displayOrderNumber, money, orderItemDisplayName, timeHM } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { ORDER_STATUS, TABLE_STATUS, isForeignTable, waiterTableStatus } from '@/lib/status';
 import { swipeTarget } from '@/lib/swipe';
-import { orderType, orderTypeLabel } from '../OrderFulfillmentFields';
+import { ORDER_TYPES, orderType, orderTypeLabel, type OrderType } from '../OrderFulfillmentFields';
 import { WaiterFloorPlan } from '../TablesGrid';
 import { PosKeyboard } from './PosKeyboard';
 import { Chevron, IconBars, IconBell, IconClose, IconLock, IconPencil, IconPlus, IconReceipt, IconSearch, PagedGrid } from './PosParts';
@@ -16,6 +16,9 @@ const SORTS = [
   { key: 'waiter', label: 'По официантам' },
 ] as const;
 type Sort = (typeof SORTS)[number]['key'];
+/** The sections of the orders board: every open order, or the orders of one kind. */
+const SECTIONS = [{ value: 'all', label: 'Все заказы' }, ...ORDER_TYPES] as const;
+type Section = 'all' | OrderType;
 
 const needsAttention = (order: Order) => order.requiresWaiterDecision || ['ready', 'rejected'].includes(order.status);
 const unclaimedQr = (order: Order) => order.source === 'qr' && !order.waiter;
@@ -56,6 +59,7 @@ export function PosBoard({
   const [waiterId, setWaiterId] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort>('time');
   const [attentionOnly, setAttentionOnly] = useState(false);
+  const [section, setSection] = useState<Section>('all');
   const [search, setSearch] = useState<string | null>(null);
   const [hallId, setHallId] = useState(() => halls.find((hall) =>
     hall.tables.some(({ id }) => id === selectedTableId))?.id ?? halls[0]?.id ?? '');
@@ -77,19 +81,28 @@ export function PosBoard({
     if (next) setHallId(next);
   };
 
+  const sectionCounts = useMemo(() => {
+    const counts: Record<Section, number> = { all: orders.length, dine_in: 0, delivery: 0, pickup: 0 };
+    for (const order of orders) counts[orderType(order.source)]++;
+    return counts;
+  }, [orders]);
+
   const shownOrders = useMemo(() => orders.filter((order) =>
-    (!waiter || order.waiter?.id === waiter.id) && (!attentionOnly || needsAttention(order) || unclaimedQr(order))
+    (section === 'all' || orderType(order.source) === section)
+    && (!waiter || order.waiter?.id === waiter.id) && (!attentionOnly || needsAttention(order) || unclaimedQr(order))
     && (!query || [placeNumber(order), displayOrderNumber(order.orderNumber), order.waiter?.name ?? '', order.table.hall?.name ?? '']
       .some((text) => text.toLowerCase().includes(query)))).sort((a, b) => {
     if (sort === 'table') return orderType(a.source).localeCompare(orderType(b.source)) || a.table.number - b.table.number;
     if (sort === 'waiter') return (a.waiter?.name ?? '').localeCompare(b.waiter?.name ?? '', 'ru') || a.table.number - b.table.number;
     return Number(needsAttention(b)) - Number(needsAttention(a)) || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-  }), [orders, waiter, attentionOnly, query, sort]);
+  }), [orders, section, waiter, attentionOnly, query, sort]);
 
   const orderTile = (order: Order, closed = false) => {
     const type = orderType(order.source);
     const qr = unclaimedQr(order);
     const place = type === 'dine_in' ? order.table.hall?.name : t(orderTypeLabel(type));
+    const items = order.items.filter(({ status }) => status !== 'cancelled' && status !== 'rejected');
+    const flags = !closed && needsAttention(order) || order.status === 'waiting_payment' || closed || order.comment || qr;
     return (
       <button key={order.id} type="button" className="pos-tile pos-order-tile"
         data-tone={closed ? 'dim' : order.requiresWaiterDecision || order.status === 'rejected' ? 'red'
@@ -103,12 +116,18 @@ export function PosBoard({
         <span className="pos-order-meta">
           {[timeHM(order.createdAt), place, t(ORDER_STATUS[order.status].label)].filter(Boolean).join(' • ')}
         </span>
-        <span className="pos-order-flags">
+        {/* The dishes of the order: as many lines as the tile has room for. */}
+        {items.length > 0 && <span className="pos-order-items">
+          {items.map((item) => <span key={item.id}>
+            {item.quantity > 1 && <b>{item.quantity} × </b>}{orderItemDisplayName(item)}
+          </span>)}
+        </span>}
+        {flags && <span className="pos-order-flags">
           {(order.status === 'waiting_payment' || closed) && <IconReceipt />}
           {!closed && needsAttention(order) && <span className="font-bold text-[#ff2a1a]" aria-label={t('Требует внимания')}>!</span>}
           {order.comment && <span className="text-[#a99cf0]"><IconPencil /></span>}
           {qr && <span className="text-xs font-semibold">QR · {t('Взять')}</span>}
-        </span>
+        </span>}
       </button>
     );
   };
@@ -139,16 +158,16 @@ export function PosBoard({
   };
 
   const newTiles = view === 'orders' && !query ? [
-    <button key="new" type="button" className="pos-tile pos-tile--green pos-new-tile" disabled={!canWork} onClick={() => onView('tables')}>
+    ...(section === 'all' || section === 'dine_in' ? [<button key="new" type="button" className="pos-tile pos-tile--green pos-new-tile" disabled={!canWork} onClick={() => onView('tables')}>
       <IconPlus size={30} />{t('Новый заказ')}
-    </button>,
-    ...(onQuickCheck ? [<button key="quick" type="button" className="pos-tile pos-tile--green pos-new-tile" disabled={!canWork} onClick={onQuickCheck}>
+    </button>] : []),
+    ...(onQuickCheck && section !== 'dine_in' ? [<button key="quick" type="button" className="pos-tile pos-tile--green pos-new-tile" disabled={!canWork} onClick={onQuickCheck}>
       <IconPlus size={30} />{t('Быстрый чек')}
     </button>] : []),
   ] : [];
   const cells = view === 'orders'
     ? [...newTiles, ...shownOrders.map((order) => orderTile(order)),
-      ...(lastClosed && !query && !attentionOnly && (!waiter || lastClosed.waiter?.id === waiter.id) ? [orderTile(lastClosed, true)] : [])]
+      ...(lastClosed && !query && !attentionOnly && (section === 'all' || orderType(lastClosed.source) === section) && (!waiter || lastClosed.waiter?.id === waiter.id) ? [orderTile(lastClosed, true)] : [])]
     : tables.map(tableTile);
 
   return (
@@ -194,11 +213,22 @@ export function PosBoard({
         </div>
       )}
 
+      {view === 'orders' && search === null && !gate && <div className="pos-row pos-sections">
+        <div className="pos-joined" style={{ flex: '1 1 0' }} role="group" aria-label={t('Раздел заказов')}>
+          {SECTIONS.map(({ value, label }) => (
+            <button key={value} type="button" aria-pressed={section === value}
+              className={`pos-tile pos-tile--grow${section === value ? ' pos-tile--accent' : ''}`} onClick={() => setSection(value)}>
+              {t(label)}<span className="pos-section-count">{sectionCounts[value]}</span>
+            </button>
+          ))}
+        </div>
+      </div>}
+
       {banner}
       {gate ? <div className="pos-panel pos-panel--gate">{gate}</div> : showMap && view === 'tables'
         ? <div className="pos-panel"><WaiterFloorPlan fill hall={hall} selectedTableId={selectedTableId} onSelect={onSelectTable} viewerId={tableViewerId} /></div>
-        : cells.length ? <PagedGrid free pairedArrows fit={view === 'tables'} cells={cells} columns={5} minRow={104}
-          resetKey={`${view}:${hall?.id}:${waiter?.id}:${sort}:${attentionOnly}:${query}`}
+        : cells.length ? <PagedGrid free pairedArrows fit={view === 'tables'} cells={cells} columns={5} minRow={view === 'orders' ? 150 : 104}
+          resetKey={`${view}:${hall?.id}:${section}:${waiter?.id}:${sort}:${attentionOnly}:${query}`}
           label={t(view === 'orders' ? 'Заказы' : 'Столы')} />
           : <p className="pos-empty">{t(view === 'orders' ? 'Активных заказов нет' : query ? 'Ничего не найдено' : 'В этом зале пока нет столов')}</p>}
 
