@@ -26,30 +26,45 @@
   container-type: inline-size;
 }
 
-/* The register on a tablet or a PC: the whole hall at once. The frame is the one a phone shows, drawn as large as
-   the area allows by width and by height, so the tables stay where the editor put them. Tables keep a size a
-   finger can hit (a cell of 11px, as in the editor): only a hall too tall for that scrolls. */
-.floor-plan-scroll[data-fit='contain'] {
+/* The register on a tablet or a PC: the whole hall at once, over the whole area. The frame is the one a phone shows,
+   its columns stretched over the width and its rows over the height, so the tables keep their places and take the
+   screen instead of standing as a narrow strip in it. A row keeps a height a finger can hit (11px, as in the
+   editor): only a hall too tall for that scrolls. */
+.floor-plan-scroll[data-fit='fill'] {
   flex: 1;
   min-height: 0;
   container-type: size;
 }
 
-.floor-plan-scroll[data-fit='contain'] .floor-plan-canvas {
+.floor-plan-scroll[data-fit='fill'] .floor-plan-canvas {
   flex: none;
   /* Half a pixel is left free, so rounding on a scaled display never brings up a scrollbar. */
-  width: max(264px, min(100cqw, (100cqh - 0.5px) * var(--floor-plan-ratio)));
-  margin-inline: auto;
+  height: max(100cqh - 0.5px, var(--floor-plan-rows) * 11px);
 }
 
 .floor-plan-table-number { font-size: clamp(15px, 5cqw, 30px); }
 .floor-plan-table-note { font-size: 10px; }
 .floor-plan-table-dot { width: 8px; height: 8px; }
 
-/* On the larger plan of the register the number, the waiter's name and the status dot grow with the tables. */
-.floor-plan-scroll[data-fit='contain'] .floor-plan-table-number { font-size: clamp(15px, 5cqw, 40px); }
-.floor-plan-scroll[data-fit='contain'] .floor-plan-table-note { font-size: clamp(10px, 1.7cqw, 16px); }
-.floor-plan-scroll[data-fit='contain'] .floor-plan-table-dot { width: clamp(8px, 1.3cqw, 14px); height: clamp(8px, 1.3cqw, 14px); }
+/* On the register the number, the waiter's name and the status dot grow with the tables. A table is wide and low
+   there, so its height (its share of the area's height) limits the text. */
+.floor-plan-scroll[data-fit='fill'] .floor-plan-table { padding-inline: 6px; }
+.floor-plan-scroll[data-fit='fill'] .floor-plan-table-number {
+  font-size: clamp(15px, min(3cqw, var(--floor-plan-table-share) * 42cqh), 40px);
+  line-height: 1.15;
+}
+.floor-plan-scroll[data-fit='fill'] .floor-plan-table-note {
+  font-size: clamp(10px, min(1.2cqw, var(--floor-plan-table-share) * 18cqh), 16px);
+  line-height: 1.2;
+}
+.floor-plan-scroll[data-fit='fill'] .floor-plan-table:not([data-shape='round']) > .floor-plan-table-dot {
+  top: min(15%, 14px);
+  right: min(15%, 14px);
+}
+.floor-plan-scroll[data-fit='fill'] .floor-plan-table-dot {
+  width: clamp(8px, 1cqw, 14px);
+  height: clamp(8px, 1cqw, 14px);
+}
 
 .floor-plan-table {
   position: absolute;

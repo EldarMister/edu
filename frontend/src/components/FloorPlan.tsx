@@ -7,8 +7,8 @@ export const FLOOR_MAX_ROWS = 600;
 export const FLOOR_MIN_SIZE = 4;
 
 type FloorBounds = { x: number; y: number; columns: number; rows: number };
-type FloorTableStyle = CSSProperties & { '--floor-plan-table-scale'?: number };
-type FloorFrameStyle = CSSProperties & { '--floor-plan-ratio'?: number };
+type FloorTableStyle = CSSProperties & { '--floor-plan-table-scale'?: number; '--floor-plan-table-share'?: number };
+type FloorFrameStyle = CSSProperties & { '--floor-plan-rows'?: number };
 
 export function layoutFloorTables(tables: { id: string }[], saved: FloorPlanTable[] | null | undefined) {
   const savedByTable = new Map(saved?.map((table) => [table.tableId, table]));
@@ -52,9 +52,9 @@ function floorTableScale(table: FloorPlanTable, tables: FloorPlanTable[], bounds
   return Math.max(1, scale);
 }
 
-function floorTableStyle(table: FloorPlanTable, { x, y, columns, rows }: FloorBounds, fit: boolean): FloorTableStyle {
-  // Fit: square cells sized from the width, so the plan is the editor's grid scaled down, never stretched.
-  const cells = (count: number) => fit ? `${100 * count / columns}cqw` : `${100 * count / rows}%`;
+function floorTableStyle(table: FloorPlanTable, { x, y, columns, rows }: FloorBounds, square: boolean): FloorTableStyle {
+  // Square cells are sized from the width, so the plan is the editor's grid scaled down, never stretched.
+  const cells = (count: number) => square ? `${100 * count / columns}cqw` : `${100 * count / rows}%`;
   return {
     left: `${100 * (table.x - x) / columns}%`,
     top: cells(table.y - y),
@@ -75,9 +75,10 @@ export function FloorPlan({ placements, renderTable, canvasRef, editing, fit = f
   editing?: boolean;
   /**
    * true: the plan takes the width it is given and grows down, as on a waiter's phone.
-   * 'contain': the same frame drawn whole inside the area it is given, by width and by height (the register).
+   * 'fill': the same frame stretched over the whole area it is given, columns by its width and rows by its height
+   * (the register). A hall drawn tall for a phone then covers a wide screen instead of standing as a strip in it.
    */
-  fit?: boolean | 'contain';
+  fit?: boolean | 'fill';
   /** Editor only: rows the frame shows at least, so the grid fills the visible area. */
   minRows?: number;
 }) {
@@ -89,12 +90,14 @@ export function FloorPlan({ placements, renderTable, canvasRef, editing, fit = f
     : floorPlanRows(placements, minRows);
   const bounds = { x: 0, y: 0, columns: FLOOR_COLUMNS, rows };
   const { columns } = bounds;
-  const frame: FloorFrameStyle | undefined = fit === 'contain' ? { '--floor-plan-ratio': columns / rows } : undefined;
+  const fill = fit === 'fill';
+  const frame: FloorFrameStyle | undefined = fill ? { '--floor-plan-rows': rows } : undefined;
   return <div className="floor-plan-scroll" data-fit={fit || undefined} style={frame}>
     <div ref={canvasRef} className="floor-plan-canvas" data-editing={editing || undefined}
-      style={{ aspectRatio: `${columns} / ${rows}`, backgroundSize: `${100 / columns}% ${100 / rows}%` }}>
+      style={{ aspectRatio: fill ? undefined : `${columns} / ${rows}`, backgroundSize: `${100 / columns}% ${100 / rows}%` }}>
       {placements.map((table) => {
-        const style = floorTableStyle(table, bounds, !!fit);
+        const style = floorTableStyle(table, bounds, !!fit && !fill);
+        if (fill) style['--floor-plan-table-share'] = table.height / rows;
         if (fit) style['--floor-plan-table-scale'] = floorTableScale(table, placements, bounds);
         return renderTable(table, style);
       })}
