@@ -16,13 +16,14 @@ import { financeDay, parseMoney } from '@/features/finance/format';
 import { useCategories } from '@/services/api/waiter';
 import { parseIsoDate } from '@/utils/calendarDate';
 import { useAuth } from '@/store/auth';
-import { ACTION_KEYS, ACTION_LABELS, getDefaultPermissionsByRole, READ_ONLY_SECTION_KEYS, resolvePermissions, SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
+import { ACTION_KEYS, ACTION_LABELS, getDefaultPermissionsByRole, OFFICE_KEYS, OFFICE_LABELS, OFFICE_VIEW_ONLY, READ_ONLY_SECTION_KEYS, resolvePermissions,
+  SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
 import { useStaffPositionMutations, useStaffPositions, type PositionRole, type PositionSalary, type StaffPosition } from '@/services/api/positions';
 import { colors, spacing } from '@/theme';
 import { WarehouseDirectorySearch, WarehouseDirectorySort } from './WarehouseDirectoryTable';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { POSITION_SECTIONS, positionAccessParts, SECTION_ACTIONS } from './position-permissions';
-import type { ActionKey, EmployeePermissions, OwnerOperations, Role, SectionKey } from '@/types';
+import type { ActionKey, EmployeePermissions, OfficeKey, OwnerOperations, Role, SectionKey } from '@/types';
 
 const SECTIONS = POSITION_SECTIONS;
 const TERMINAL_ACTIONS: ActionKey[] = ['acceptOrderPayments', 'printReceipts', 'requestReceiptPrints', 'createDeliveryOrders', 'viewAllOrders', 'financeCashShifts'];
@@ -49,6 +50,14 @@ const SCREENS: { value: PositionRole; label: string }[] = [
   { value: 'KITCHEN', label: 'Кухня' },
   { value: 'BAR', label: 'Бар' },
 ];
+/** What each part of the register's back office gives, as the PWA explains it under the name. */
+const OFFICE_NOTES: Partial<Record<OfficeKey, string>> = {
+  cashShifts: 'История кассовых смен и их операции. Полный доступ — ещё и исправление операций и пересчёта.',
+  transactions: 'Свои доходы и расходы в категориях, которые открыты должности в «Финансы → Категории». Отчёты и счета не видны.',
+  supplies: 'Приход товара от поставщиков. Просмотр — только список поставок.',
+  warehouse: 'Остатки, списания, перемещения, инвентаризации и техкарты. Утверждение и настройки склада остаются у администратора.',
+  staff: 'Список сотрудников. Должности и права меняет только владелец.',
+};
 type Level = (typeof LEVELS)[number]['key'];
 type EditorTab = (typeof TABS)[number]['key'];
 
@@ -288,6 +297,15 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
       return { ...current, actions, sections: { ...current.sections, [section]: value !== 'none' }, readOnlySections };
     });
   }
+  function changeOffice(key: OfficeKey, value: Level) {
+    setPermissions((current) => {
+      const { office: before, ...rest } = current;
+      const office = { ...before };
+      if (value === 'none') delete office[key];
+      else office[key] = value;
+      return Object.keys(office).length ? { ...rest, office } : rest;
+    });
+  }
   function changeAction(key: ActionKey, checked: boolean) {
     setPermissions((current) => ({ ...current, actions: { ...current.actions, [key]: checked } }));
   }
@@ -300,7 +318,10 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
     if (!canSave || saving.current) return false;
     saving.current = true;
     try {
-      await save.mutateAsync({ id: position?.id, name: name.trim(), role, permissions, ...(changesSalary ? {
+      // The office rights are always sent whole: a missing block would keep what the position had before.
+      const office = adminEnabled || !terminalEnabled ? {} : permissions.office ?? {};
+      const sent = { ...permissions, office, cashier: terminalEnabled && !adminEnabled && permissions.cashier === true };
+      await save.mutateAsync({ id: position?.id, name: name.trim(), role, permissions: sent, ...(changesSalary ? {
         salary: Object.fromEntries(parsedRates) as PositionSalary, salaryEffectiveDay: effectiveDay,
         categoryRates: parsedCategories.map(({ categoryId, personalPercent, shiftPercent }) =>
           ({ categoryId, personalPercent: personalPercent ?? undefined, shiftPercent: shiftPercent ?? undefined })),
@@ -338,9 +359,15 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
         {canChangeWorkspaces ? <View style={styles.field}>
           <Text style={styles.heading} translate>Рабочие места</Text>
           <PermissionToggle label="Вход в админ-панель" checked={adminEnabled}
-            onChange={(adminAccess) => setPermissions((current) => ({ ...current, adminAccess }))} />
+            onChange={(adminAccess) => setPermissions((current) => ({ ...current, adminAccess, cashier: adminAccess ? false : current.cashier }))} />
           <PermissionToggle label="Открывать кассу и оформлять заказы гостей" checked={terminalEnabled}
             onChange={(terminalAccess) => setPermissions((current) => ({ ...current, terminalAccess }))} />
+        </View> : null}
+        {terminalEnabled && !adminEnabled ? <View style={styles.field}>
+          <Text style={styles.heading} translate>Кассир</Text>
+          <PermissionToggle label="Должность кассира" checked={permissions.cashier === true} disabled={save.isPending}
+            onChange={(cashier) => setPermissions((current) => ({ ...current, cashier }))} />
+          <Text style={styles.hint} translate>Только кассиры видны на экране блокировки кассы и открывают её своим ПИН-кодом. ПИН-код задаётся в карточке сотрудника. У должности с входом в админ-панель этой отметки нет.</Text>
         </View> : null}
         {position?.fixedWorkspace === 'admin' ? <View style={styles.field}>
           <Text style={styles.heading} translate>Рабочее место</Text>
@@ -412,9 +439,20 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
           </> : null}
         </View>
       </> : null}
-      {tab === 'terminal' && terminalEnabled ? TERMINAL_ACTIONS.map((key) => <AccessRow key={key}
-        label={ACTION_LABELS[key]} options={ACTION_OPTIONS} value={permissions.actions[key] ? 'allowed' : 'denied'}
-        onChange={(value) => changeAction(key, value === 'allowed')} />) : null}
+      {tab === 'terminal' && terminalEnabled ? <>
+        {TERMINAL_ACTIONS.map((key) => <AccessRow key={key}
+          label={ACTION_LABELS[key]} options={ACTION_OPTIONS} value={permissions.actions[key] ? 'allowed' : 'denied'}
+          onChange={(value) => changeAction(key, value === 'allowed')} />)}
+        <View style={styles.officeHead}>
+          <Text style={styles.heading} translate>Разделы админ-панели в кассе</Text>
+          <Text style={styles.hint} translate>{adminEnabled
+            ? 'У должности есть сама админ-панель: её разделы настраиваются на вкладке «Админ-панель».'
+            : 'Кассир открывает их из меню «Функции» кассы. Доступ даётся только к выбранному здесь.'}</Text>
+        </View>
+        {adminEnabled ? null : OFFICE_KEYS.map((key) => <AccessRow key={key} label={OFFICE_LABELS[key]} hint={OFFICE_NOTES[key]}
+          options={OFFICE_VIEW_ONLY.includes(key) ? LEVELS.slice(0, 2) : LEVELS} value={permissions.office?.[key] ?? 'none'}
+          onChange={(value) => changeOffice(key, value)} />)}
+      </> : null}
     </View>
   </BottomSheet>;
 }
@@ -473,6 +511,7 @@ const styles = StyleSheet.create({
   footer: { gap: spacing.sm },
   buttons: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
   error: { color: colors.danger, fontSize: 13 },
+  officeHead: { marginTop: spacing.sm, gap: 4 },
   detailsBlock: { marginTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: spacing.sm, gap: spacing.xs },
   detailsToggle: { paddingVertical: spacing.sm },
   detailsSummary: { color: colors.primary, fontSize: 14, fontWeight: '500' },

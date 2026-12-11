@@ -155,6 +155,8 @@ export interface StaffMember {
   createdAt: string;
   onShift: boolean;
   canManage?: boolean;
+  /** Whether the employee has a PIN for a locked register; the PIN itself never leaves the server. */
+  hasPin?: boolean;
   permissions?: EmployeePermissions;
 }
 export interface FiscalResult {
@@ -266,6 +268,8 @@ export interface StaffInput {
   name: string;
   phone: string;
   password?: string;
+  /** Four digits; an empty string takes the PIN away. */
+  pin?: string;
   isActive?: boolean;
 }
 export function useStaffMutations() {

@@ -53,11 +53,20 @@ export type ActionKey =
 
 export type OwnerOperations = Record<'refunds' | 'cancelOrders' | 'cancelItems' | 'printRequests', boolean>;
 
+/** Parts of the administration panel a cashier may open from the register, each at its own level (mirror of the backend). */
+export type OfficeKey = 'cashShifts' | 'transactions' | 'supplies' | 'warehouse' | 'menu' | 'tables' | 'staff' | 'statistics' | 'journal';
+export type OfficeLevel = 'view' | 'full';
+export type OfficeAccess = Partial<Record<OfficeKey, OfficeLevel>>;
+
 export interface EmployeePermissions {
   ownerOperations?: OwnerOperations;
   terminalAccess?: boolean;
   adminAccess?: boolean;
   workShiftRequired?: boolean;
+  /** What the position may open in the register's back office. */
+  office?: OfficeAccess;
+  /** A cashier's position: its employees open a locked register with a PIN. */
+  cashier?: boolean;
   readOnlySections?: SectionKey[];
   sections: Record<SectionKey, boolean>;
   actions: Record<ActionKey, boolean>;

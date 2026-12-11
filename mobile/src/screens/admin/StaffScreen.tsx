@@ -820,17 +820,21 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
   const { stations } = usePrepStations();
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [pin, setPin] = useState('');
+  const [removePin, setRemovePin] = useState(false);
   const [isActive, setIsActive] = useState(member?.isActive ?? true);
   const [error, setError] = useState('');
   const saving = React.useRef(false);
   const dirty = name !== (member?.name ?? '') || phone !== (member?.phone ?? '') || prepStation !== (member?.prepStation ?? '')
-    || positionId !== (member?.positionId ?? '') || !!password || isActive !== (member?.isActive ?? true);
+    || positionId !== (member?.positionId ?? '') || !!password || !!pin || removePin || isActive !== (member?.isActive ?? true);
   const pending = create.isPending || update.isPending;
   const guarded = useGuardedEditorClose(dirty, onClose);
   const close = () => { if (!saving.current) guarded.close(); };
   const assignedPosition = positions.data?.find((position) => position.id === positionId);
   const role = assignedPosition?.role ?? member?.role;
   const hasStation = role === 'KITCHEN' || role === 'BAR';
+  // The PIN opens a locked register, so only an employee of a cashier's position has one.
+  const cashier = member?.role !== 'OWNER' && assignedPosition?.permissions.cashier === true;
   const positionOptions = (positions.data ?? []).map(({ id, name: label }) => ({ value: id, label, translate: false }));
   if (member?.positionId && !positionOptions.some(({ value }) => value === member.positionId)) {
     positionOptions.push({ value: member.positionId, label: member.positionName ?? ROLE_LABEL[member.role], translate: !member.positionName });
@@ -858,6 +862,10 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
       setError('Укажите пароль');
       return false;
     }
+    if (cashier && pin && pin.length !== 4) {
+      setError('ПИН-код — 4 цифры');
+      return false;
+    }
     saving.current = true;
     setError('');
     const assignmentPatch = canAssignPosition ? { positionId } : {};
@@ -871,10 +879,11 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
           isActive,
           ...assignmentPatch,
           ...(password ? { password } : {}),
+          ...(!cashier ? {} : pin ? { pin } : removePin ? { pin: '' } : {}),
         });
         push({ message: 'Сотрудник обновлён', type: 'success', at: new Date().toISOString() });
       } else {
-        await create.mutateAsync({ name, phone, password, positionId, ...(hasStation ? { prepStation: prepStation || null } : {}) });
+        await create.mutateAsync({ name, phone, password, positionId, ...(cashier && pin ? { pin } : {}), ...(hasStation ? { prepStation: prepStation || null } : {}) });
         push({ message: 'Сотрудник добавлен', type: 'success', at: new Date().toISOString() });
       }
       guarded.markSaved();
@@ -978,6 +987,27 @@ function StaffEditor({ member, onClose }: { member: StaffMember | null; onClose:
             <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={18} color={colors.textMuted} />
           </FastPressable>}
         />
+        {cashier ? <View>
+          <InputField
+            label="ПИН-код для кассы"
+            accessibilityLabel="ПИН-код для кассы"
+            value={pin}
+            onChangeText={(value) => setPin(value.replace(/\D/g, '').slice(0, 4))}
+            keyboardType="number-pad"
+            autoComplete="off"
+            autoCorrect={false}
+            maxLength={4}
+            editable={!removePin && !pending}
+            placeholder={member?.hasPin ? 'Задан. Введите новый, чтобы сменить' : '4 цифры'}
+            style={styles.compactInput}
+          />
+          <Text style={styles.hint} translate>По нему кассир открывает заблокированную кассу под своим именем. Поле есть только у должностей с отметкой «Должность кассира».</Text>
+          {member?.hasPin ? <View style={[styles.checkRow, styles.pinRemove]}>
+            <Text style={styles.checkLabel} translate>Убрать ПИН-код</Text>
+            <Toggle checked={removePin} disabled={pending} accessibilityLabel="Убрать ПИН-код"
+              onChange={(checked) => { setRemovePin(checked); if (checked) setPin(''); }} />
+          </View> : null}
+        </View> : null}
         {isEdit ? <EditorField label="Статус">
           <View style={styles.checkRow}>
             <Text style={styles.checkLabel} translate>Может входить в систему</Text>
@@ -1127,6 +1157,7 @@ const styles = StyleSheet.create({
   accessText: { marginTop: 4, fontSize: fontSize.xs, color: colors.textSecondary },
   fieldLabel: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textSecondary },
   checkRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, minHeight: 36 },
+  pinRemove: { marginTop: 8 },
   checkLabel: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary },
   error: { fontSize: fontSize.sm, color: colors.danger },
 });
