@@ -182,6 +182,11 @@ function Wheel({ label, unit, count, step, value, onChange, onTyping }: {
   // Where the wheel starts. A new offset at every row would pull the list out from under the finger on iOS.
   const start = useRef({ x: 0, y: row * WHEEL_ROW }).current;
   const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // A finger is on the wheel; and the wheel is still moving by that finger or its fling.
+  const held = useRef(false);
+  const byFinger = useRef(false);
+  const latestRow = useRef(row);
+  latestRow.current = row;
   // The row standing in the middle right now: the rows fade by their distance from it.
   const [middle, setMiddle] = useState(row);
   const [typing, setTyping] = useState<string | null>(null);
@@ -205,10 +210,19 @@ function Wheel({ label, unit, count, step, value, onChange, onTyping }: {
     settleTimer.current = setTimeout(() => {
       heading.current = null;
       report();
+      if (held.current) return;
+      // The finger's scroll is over. If it ran past an outside change of the value, what the wheel stands on wins.
+      if (byFinger.current && latestRow.current !== shown.current) change.current(shown.current * step);
+      byFinger.current = false;
+      // Android keeps the snap interval in whole pixels (44 points are 115.5 px on many phones, cut to 115),
+      // so a wheel let go by the finger rests a little off its row. Bring it onto the row.
+      const rest = shown.current * WHEEL_ROW;
+      if (Math.abs(offset.current - rest) >= 0.5) scroll.current?.scrollTo({ y: rest, animated: !reduceMotion });
     }, ms);
   }
 
   function scrollToRow(next: number) {
+    byFinger.current = false;
     shown.current = next;
     if (Math.abs(offset.current - next * WHEEL_ROW) < 1) {
       heading.current = null;
@@ -248,6 +262,9 @@ function Wheel({ label, unit, count, step, value, onChange, onTyping }: {
 
   // A value set from outside (the step buttons, the other wheel's carry, a typed number) rolls the wheel to it.
   useEffect(() => {
+    // While the finger or its fling moves the wheel, a value that differs is the echo of a row it has already
+    // left (the render came late): scrolling back to it would jerk the wheel. The wheel settles the value itself.
+    if (byFinger.current) return;
     if (row !== shown.current) scrollToRow(row);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row]);
@@ -299,8 +316,14 @@ function Wheel({ label, unit, count, step, value, onChange, onTyping }: {
           onScroll={onScroll}
           // A finger takes the wheel over from a scroll that was still running.
           onScrollBeginDrag={() => {
+            held.current = true;
+            byFinger.current = true;
             heading.current = null;
             Keyboard.dismiss();
+          }}
+          onScrollEndDrag={() => {
+            held.current = false;
+            settleAfter(120);
           }}
           onMomentumScrollEnd={() => settleAfter(0)}
           // Android may ignore the first offset of a list that is not laid out yet.
