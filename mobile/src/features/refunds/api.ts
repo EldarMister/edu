@@ -33,7 +33,7 @@ export type OrderRefund = Omit<RefundQuote, 'version'> & {
   restockedGoods: boolean;
 };
 type RefundInput = RefundSelection & { requestId: string; reason: string; quoteVersion: string; approval?: RefundApproval };
-export type RefundEvent = { orderNumber: string; status: RefundStatus };
+export type RefundEvent = { orderId?: string; orderNumber: string; status: RefundStatus; source?: string | null; tableNumber?: number | null; requestedByName?: string | null };
 
 const key = ['order-refunds'] as const;
 const orderPath = (orderId: string) => '/order-refunds/orders/' + encodeURIComponent(orderId);

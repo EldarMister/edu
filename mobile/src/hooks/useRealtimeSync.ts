@@ -17,6 +17,9 @@ import { displayOrderNumber } from '@/utils/format';
 import { applyOrderStatusToCache } from '@/utils/orderCache';
 import { invalidateItemCancellation, itemCancellationKey, type ItemCancellationEvent } from '@/features/requests/itemCancellations';
 import { workspacePermissions } from '@/lib/workspaces';
+import { translate } from '@/lib/i18n';
+import { useLocale } from '@/store/locale';
+import { REQUEST_TOAST_MS, requestToastMessage } from '@/features/requests/requestToast';
 import type { NotificationType } from '@/store/notifications';
 import type { Order, ReceiptPrintRequest } from '@/types';
 
@@ -192,12 +195,18 @@ export function useRealtimeSync() {
       if ((workspace === 'admin') !== (event.status === 'pending')) return;
       const permissions = workspacePermissions(user, workspace);
       if (workspace === 'admin' && (!permissions.sections.orders || permissions.readOnlySections?.includes('orders'))) return;
+      // PWA canManageCancellations: владелец, запретивший себе отмену блюд, заявок не получает.
+      if (workspace === 'admin' && user.role === 'OWNER' && user.permissions?.ownerOperations?.cancelItems === false) return;
       const status = event.kind === 'status';
       const message = event.status === 'pending' ? (status ? 'Новая заявка на смену статуса' : 'Новая заявка на отмену блюда')
         : event.status === 'approved' ? (status ? 'Смена статуса подтверждена' : 'Блюдо отменено')
           : (status ? 'Заявка на смену статуса отклонена' : 'Заявка на отмену блюда отклонена');
       if (workspace === 'terminal') orderChanged(event.orderId);
-      push({ message: message + ' · ' + displayOrderNumber(event.orderNumber), orderId: event.orderId,
+      // Новая заявка администратору: со столом и именем официанта, как в PWA.
+      const pending = event.status === 'pending';
+      const t = (text: string) => translate(text, useLocale.getState().locale);
+      push({ message: pending ? requestToastMessage(message, event, t) : message + ' · ' + displayOrderNumber(event.orderNumber),
+        orderId: event.orderId, durationMs: pending ? REQUEST_TOAST_MS : undefined,
         type: 'info', at: new Date().toISOString() });
     };
     const handlers: Array<[string, () => void]> = [

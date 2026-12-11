@@ -2,7 +2,10 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { api, networkRetry } from '@/lib/api';
 
 export type ItemCancellationStatus = 'pending' | 'approved' | 'rejected' | 'closed';
-export type ItemCancellationEvent = { orderId: string; orderNumber: string; status: ItemCancellationStatus; kind?: 'cancel' | 'status' };
+export type ItemCancellationEvent = {
+  orderId: string; orderNumber: string; status: ItemCancellationStatus; kind?: 'cancel' | 'status';
+  source?: string | null; tableNumber?: number | null; requestedByName?: string | null;
+};
 export type ItemCancellationRequest = {
   id: string;
   orderId: string;
@@ -20,9 +23,10 @@ export type ItemCancellationRequest = {
 export const itemCancellationKey = ['item-cancellations'] as const;
 const orderPath = (orderId: string) => '/orders/' + encodeURIComponent(orderId);
 
-export function useItemCancellationQueue() {
+export function useItemCancellationQueue(enabled = true) {
   return useQuery({
     queryKey: [...itemCancellationKey, 'queue'],
+    enabled,
     queryFn: async ({ signal }) => (await api.get<ItemCancellationRequest[]>('/orders/item-cancellation-requests', { signal })).data,
     refetchInterval: 30_000,
   });

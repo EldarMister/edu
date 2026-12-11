@@ -268,6 +268,7 @@ test('printed realtime updates and the visible receipt sheet play exactly one ac
     '@/utils/format': { displayOrderNumber: String }, '@/utils/orderCache': {},
     '@/features/requests/itemCancellations': { itemCancellationKey: ['item-cancellations'], invalidateItemCancellation: noop },
     '@/lib/workspaces': {},
+    '@/lib/i18n': {}, '@/store/locale': {}, '@/features/requests/requestToast': {},
   });
   useRealtimeSync(); listeners.get(events.RECEIPT_PRINT_REQUEST_PRINTED)(request);
   const refs = [];
