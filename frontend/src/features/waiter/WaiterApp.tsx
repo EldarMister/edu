@@ -824,10 +824,10 @@ export function WaiterApp() {
     push({ message: `${set.name} добавлен`, type: 'info', at: new Date().toISOString(), durationMs: 1800 });
   }
 
-  /** The lock button: the PIN screen, or the plain exit while nobody in the cafe has a PIN. */
+  /** The lock button: always the PIN screen. The plain exit is offered only when the register cannot be locked. */
   async function lockRegister() {
     try {
-      if (await lockTerminal()) return;
+      if (await lockTerminal(true)) return;
     } catch {
       // Offline, or a server without PIN entry yet: the plain exit still works.
     }
