@@ -152,10 +152,10 @@ export class AuthService {
     }));
   }
 
-  /** The lock screen is the cashiers': the owner and those whose position is marked as a cashier's. */
+  /** The lock screen is the cashiers' alone: the owner, administrators and waiters enter with their phone and password. */
   private isCashier(user: SessionUser) {
     const permissions = resolveUserPermissions(user);
-    return workspaceAccess(user.role, permissions).terminal && (user.role === Role.OWNER || permissions.cashier === true);
+    return user.role !== Role.OWNER && workspaceAccess(user.role, permissions).terminal && permissions.cashier === true;
   }
 
   private issueDeviceToken(cafeId: string) {

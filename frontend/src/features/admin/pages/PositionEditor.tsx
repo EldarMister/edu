@@ -182,7 +182,7 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
     if (!valid || save.isPending) return;
     // The office rights are always sent whole: a missing block would keep what the position had before.
     const office = adminEnabled || !terminalEnabled ? {} : permissions.office ?? {};
-    save.mutate({ id: position?.id, name: name.trim(), role, permissions: { ...permissions, office, cashier: terminalEnabled && permissions.cashier === true },
+    save.mutate({ id: position?.id, name: name.trim(), role, permissions: { ...permissions, office, cashier: terminalEnabled && !adminEnabled && permissions.cashier === true },
       ...(changesSalary ? { salary: Object.fromEntries(parsed) as PositionSalary, salaryEffectiveDay: effectiveDay,
         categoryRates: parsedCategories.map((row) => ({ categoryId: row.categoryId,
           personalPercent: row.personalPercent ?? undefined, shiftPercent: row.shiftPercent ?? undefined })) } : {}),
@@ -229,15 +229,15 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
         {canChangeWorkspaces && <div>
           <h4 className="text-base font-semibold">Рабочие места</h4>
           <Check label="Вход в админ-панель" checked={adminEnabled}
-            onChange={(checked) => setPermissions((current) => ({ ...current, adminAccess: checked }))} />
+            onChange={(checked) => setPermissions((current) => ({ ...current, adminAccess: checked, cashier: checked ? false : current.cashier }))} />
           <Check label="Открывать кассу и оформлять заказы гостей" checked={terminalEnabled}
             onChange={(checked) => setPermissions((current) => ({ ...current, terminalAccess: checked }))} />
         </div>}
-        {terminalEnabled && <div>
+        {terminalEnabled && !adminEnabled && <div>
           <h4 className="text-base font-semibold">Кассир</h4>
           <Check label="Должность кассира" checked={permissions.cashier === true}
             onChange={(checked) => setPermissions((current) => ({ ...current, cashier: checked }))} />
-          <p className="text-sm text-text-muted">Кассиры видны на экране блокировки кассы и открывают её своим ПИН-кодом. ПИН-код задаётся в карточке сотрудника.</p>
+          <p className="text-sm text-text-muted">Только кассиры видны на экране блокировки кассы и открывают её своим ПИН-кодом. ПИН-код задаётся в карточке сотрудника. У должности с входом в админ-панель этой отметки нет.</p>
         </div>}
         {position?.fixedWorkspace === 'admin' && <DocumentField label="Рабочее место">Админ-панель</DocumentField>}
         <div>

@@ -202,7 +202,7 @@ export function resolvePermissions(role: Role, stored: unknown): EmployeePermiss
     actions: pick(ACTION_KEYS, s.actions, def.actions),
   };
   if (typeof s.workShiftRequired === 'boolean') permissions.workShiftRequired = s.workShiftRequired;
-  if (permissions.terminalAccess && s.cashier === true) permissions.cashier = true;
+  if (permissions.terminalAccess && !permissions.adminAccess && s.cashier === true) permissions.cashier = true;
   const office = pickOffice(s.office);
   if (permissions.terminalAccess && Object.keys(office).length) permissions.office = office;
   if (Array.isArray(s.readOnlySections)) {
