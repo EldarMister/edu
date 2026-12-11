@@ -17,10 +17,11 @@ import { beep } from '@/lib/sound';
 import { adminVoice } from '@/services/adminVoice';
 import { useNotifications } from '@/store/notifications';
 import type { AdministratorCall, Order, ReceiptPrintRequest } from '@/types';
-import { useCanManageOrderRefunds, useRefundUpdates } from '@/features/refunds/api';
+import { useCanManageOrderRefunds, usePendingRefunds, useRefundUpdates } from '@/features/refunds/api';
 import { RefundQueuePage } from '@/features/refunds/OrderRefunds';
 import { ItemCancellationQueuePage } from '@/features/requests/ItemCancellationQueuePage';
-import { useItemCancellationUpdates } from '@/features/requests/item-cancellations';
+import { useItemCancellationQueue, useItemCancellationUpdates } from '@/features/requests/item-cancellations';
+import { REQUEST_TOAST_MS, requestToastMessage } from '@/features/requests/request-toast';
 import {
   IconStats,
   IconOrders,
@@ -46,6 +47,7 @@ import { WorkShiftsPage } from './pages/WorkShiftsPage';
 import { WorkspaceLinks } from '@/components/WorkspaceLinks';
 import { PositionsPage } from './pages/PositionsPage';
 import { FinancePage } from './pages/finance/FinancePage';
+import { useReceiptPrintRequests } from './api';
 import { cashShiftKey, financeKey, useFinanceAccess } from './pages/finance/api';
 import { FINANCE_NAV, PERSONNEL_NAV } from './pages/finance/navigation';
 import { AuditPage } from './pages/AuditPage';
@@ -198,6 +200,20 @@ const SECTIONS: {
   { key: 'settings', label: 'Настройки', icon: IconSettings, perm: 'settings' },
 ];
 
+/** Метка с числом ожидающих заявок у пункта меню; без заявок её нет. */
+function NavBadge({ count, label, onPrimary = false, corner = false }: { count: number; label: string; onPrimary?: boolean; corner?: boolean }) {
+  if (count <= 0) return null;
+  return (
+    <span
+      className={`workspace-nav-badge grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 text-[11px] font-semibold leading-none tabular-nums ${onPrimary ? 'bg-[#fff] text-[#2664d8]' : 'bg-danger text-white'} ${corner ? 'pointer-events-none absolute -right-1 -top-1' : ''}`}
+      aria-label={`${label}: ${count}`}
+      title={`${label}: ${count}`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
 const MOBILE_NAV_EDGE_ZONE = 68;
 const MOBILE_NAV_OPEN_DISTANCE = 72;
 const MOBILE_NAV_CLOSE_DISTANCE = 40;
@@ -227,6 +243,17 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   ];
   useRefundUpdates('admin', canManageRefunds);
   useItemCancellationUpdates('admin', canManageCancellations);
+  // Счётчики ожидающих заявок у пунктов меню: те же списки, что на страницах, поэтому обновляются вместе с ними.
+  const pendingRefunds = usePendingRefunds(canManageRefunds);
+  const cancellationQueue = useItemCancellationQueue(canManageCancellations);
+  const receiptRequests = useReceiptPrintRequests(canHandlePrintRequests);
+  const requestCounts: Record<string, number> = {
+    refunds: canManageRefunds ? pendingRefunds.data?.length ?? 0 : 0,
+    cancellations: canManageCancellations ? cancellationQueue.data?.length ?? 0 : 0,
+    receipts: canHandlePrintRequests
+      ? receiptRequests.data?.filter((request) => request.source !== 'order' && request.status === 'pending').length ?? 0 : 0,
+  };
+  const requestsTotal = requestCounts.refunds + requestCounts.cancellations + requestCounts.receipts;
   const financeAccess = useFinanceAccess(isAdmin);
   const mayPostFinances = isOwner || financeAccess.data?.allowed === true;
   const mayViewFinances = isOwner || financeAccess.data?.canViewAll === true;
@@ -398,6 +425,15 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     if (!canHandlePrintRequests) return;
     invalidateReceipts();
     beep('notify');
+    pushNotification({
+      message: requestToastMessage(t(request.type === 'preliminary' ? 'Новая заявка на печать счёта' : 'Новая заявка на печать чека'),
+        { orderNumber: request.orderNumber, source: request.orderSource, tableNumber: request.tableNumber, requestedByName: request.waiterName }, t),
+      type: 'info',
+      orderId: request.orderId,
+      orderNumber: request.orderNumber,
+      at: request.createdAt,
+      durationMs: REQUEST_TOAST_MS,
+    });
     adminVoice.enqueue(receiptRequestVoice(request));
   });
   useSocketEvent<AdministratorCall>('administrator:called', (call) => {
@@ -584,6 +620,9 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
           const selectedSection = active && !hasChildren;
           const childrenId = `workspace-${variant}-${s.key}-children`;
           const flyout = compact && sidebarFlyout?.section === s.key ? sidebarFlyout : null;
+          const sectionBadge = s.key === 'requests' ? requestsTotal : 0;
+          const childBadge = (view: string) => s.key === 'requests' ? requestCounts[view] ?? 0 : 0;
+          const badgeLabel = t('Ожидающих заявок');
           const navChildren = children.flatMap<{ key: string; label: string }>((item) => {
             if (s.key !== 'menu' || item.key !== 'categories') return [item];
             return canSection('warehouse') ? [productCategoriesNav, ingredientCategoriesNav] : [productCategoriesNav];
@@ -607,7 +646,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 aria-expanded={hasChildren ? !!flyout : undefined}
                 aria-controls={flyout ? childrenId : undefined}
                 aria-current={active ? 'page' : undefined}
-                className={`workspace-nav-section grid h-10 w-full place-items-center rounded-xl transition-colors ${active ? 'bg-primary text-white' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
+                className={`workspace-nav-section relative grid h-10 w-full place-items-center rounded-xl transition-colors ${active ? 'bg-primary text-white' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
                 onPointerEnter={(event) => {
                   if (!hasChildren || event.pointerType !== 'mouse') return;
                   clearTimeout(flyoutTimer.current);
@@ -623,6 +662,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                   else go(s.key);
                 }}>
                 <span className="workspace-nav-label"><Icon /></span>
+                <NavBadge count={sectionBadge} label={badgeLabel} corner />
               </button>
               {flyout && <SidebarFlyout id={childrenId} label={t(s.label)} anchor={flyout.anchor}
                 focusOnOpen={flyout.pinned} onClose={() => setSidebarFlyout(null)}
@@ -631,9 +671,10 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 {navChildren.map((item) => {
                   const selected = active && currentView === item.key;
                   return <button key={item.key} type="button" aria-current={selected ? 'page' : undefined}
-                    className={`workspace-nav-child block w-full rounded-lg px-3 py-2.5 text-left text-sm leading-5 ${selected ? 'bg-primary/10 font-medium text-primary' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
+                    className={`workspace-nav-child flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm leading-5 ${selected ? 'bg-primary/10 font-medium text-primary' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
                     onClick={() => openView(item.key)}>
                     <span className="workspace-nav-label">{t(item.label)}</span>
+                    <NavBadge count={childBadge(item.key)} label={badgeLabel} />
                   </button>;
                 })}
               </SidebarFlyout>}
@@ -656,12 +697,13 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 aria-expanded={hasChildren ? expanded : undefined}
                 aria-controls={hasChildren ? childrenId : undefined}
                 aria-current={selectedSection ? 'page' : undefined}
-                className={`workspace-nav-section flex w-full items-center rounded-xl px-3 py-2.5 text-[15px] font-medium transition-colors ${selectedSection ? 'bg-primary text-white' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
+                className={`workspace-nav-section flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-[15px] font-medium transition-colors ${selectedSection ? 'bg-primary text-white' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
               >
                 <span className="workspace-nav-label items-center gap-3">
                   <Icon />
                   {t(s.label)}
                 </span>
+                <NavBadge count={sectionBadge} label={badgeLabel} onPrimary={selectedSection} />
               </button>
               {hasChildren && (
                 <div
@@ -681,9 +723,10 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                             tabIndex={expanded ? undefined : -1}
                             aria-current={selected ? 'page' : undefined}
                             onClick={() => openView(item.key)}
-                            className={`workspace-nav-child block w-full rounded-lg py-2 pl-[34px] pr-2 text-left text-sm leading-[21px] transition-colors ${selected ? 'bg-primary font-medium text-white' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
+                            className={`workspace-nav-child flex w-full items-center justify-between gap-2 rounded-lg py-2 pl-[34px] pr-2 text-left text-sm leading-[21px] transition-colors ${selected ? 'bg-primary font-medium text-white' : 'text-text-secondary hover:bg-background hover:text-text-primary'}`}
                           >
                             <span className="workspace-nav-label">{t(item.label)}</span>
+                            <NavBadge count={childBadge(item.key)} label={badgeLabel} onPrimary={selected} />
                           </button>
                         );
                       })}
@@ -705,10 +748,11 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     <header className={`workspace-header flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-4 py-3 lg:px-6 ${scrollOrdersHeader ? 'sticky left-0' : ''}`}>
       <div className="flex min-w-0 flex-1 items-center gap-3 sm:min-w-40">
         {!office && <button
-          className="-ml-1 shrink-0 rounded-lg p-1.5 text-text-secondary hover:bg-background lg:hidden"
+          className="relative -ml-1 shrink-0 rounded-lg p-1.5 text-text-secondary hover:bg-background lg:hidden"
           onClick={() => setMobileNav(true)}
           aria-label="Меню"
         >
+          <NavBadge count={requestsTotal} label={t('Ожидающих заявок')} corner />
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M4 6h16M4 12h16M4 18h16" />
           </svg>
