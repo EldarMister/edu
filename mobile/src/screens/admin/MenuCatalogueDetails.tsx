@@ -8,6 +8,7 @@ import { Select } from '@/components/Select';
 import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { colors, spacing } from '@/theme';
+import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
 import { balanceMoney as money, balanceQuantity as qty } from '@/utils/warehouseBalance';
 import { normalizeUnitLabel, unitLabel } from '@/services/api/warehouseUnits';
 import { usePreparationRecipe } from '@/services/api/warehouse';
@@ -30,9 +31,22 @@ function CatalogueState({ pending, error, onRetry, children }: { pending: boolea
 type Column = { label: string; width: number; right?: boolean };
 function Table({ columns, rows, footer }: { columns: Column[]; rows: ReactNode[][]; footer?: ReactNode[] }) {
   const width = columns.reduce((sum, column) => sum + column.width, 0);
+  // Phones: blocks instead of the table scrolled sideways.
+  const cards = useRecordCards();
   const cell = (content: ReactNode, column: Column, key: number, strong = false) => <View key={key} style={[styles.cell, { width: column.width }]}>
     {typeof content === 'string' || typeof content === 'number'
       ? <Text style={[styles.cellText, column.right && styles.right, strong && styles.strong]}>{content}</Text> : content}
+  </View>;
+  const value = (content: ReactNode, strong = false) => typeof content === 'string' || typeof content === 'number'
+    ? <Text style={[styles.cellText, strong && styles.strong]}>{content}</Text> : content;
+  if (cards && columns.length > 1) return <View>
+    {rows.map((row, index) => <RecordCard key={index} first={index === 0} title={value(row[0], true)}>
+      {row.slice(1).map((content, position) => <RecordMetric key={position} label={columns[position + 1].label}>{value(content)}</RecordMetric>)}
+    </RecordCard>)}
+    {footer ? <RecordCard title={value(footer[0], true)}>
+      {footer.slice(1).map((content, position) => content === '' || content == null ? null
+        : <RecordMetric key={position} label={columns[position + 1].label}>{value(content, true)}</RecordMetric>)}
+    </RecordCard> : null}
   </View>;
   return <ScrollView horizontal showsHorizontalScrollIndicator={false}>
     <View style={{ width: Math.max(width, 280) }}>

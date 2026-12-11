@@ -21,6 +21,7 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { balanceMoney, balanceQuantity, balanceValue } from '@/utils/warehouseBalance';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { useRecordCards } from './RecordCards';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
 import { AdminLoadingSkeleton } from './AdminLoadingSkeleton';
@@ -136,6 +137,8 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   const showTotal = !preparedCatalogue && costs && rows.length > 0 && selectedIngredientColumns.includes('total');
   const totalLabel = unknown ? 'Известная стоимость' : 'Итого';
   const showGuide = preparedCatalogue && query.isSuccess && catalogueRows.length === 0 && !guideHidden;
+  // Phones: every entry is a block — the name on top, the columns under it as labelled values.
+  const cards = useRecordCards();
   const tableWidth = preparedCatalogue ? prepColumns.reduce((sum, key) => sum + prepWidths[key], 200)
     : selectedIngredientColumns.reduce((sum, key) => sum + spec(key).width, manageIngredients ? 130 : 96);
   function toggle(id: string, kind: 'usage' | 'composition') {
@@ -248,41 +251,46 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
         </View> : null}
         {query.isPending ? <AdminLoadingSkeleton /> : query.isError ? <View style={listStyles.inset}>
           <ListLoadError error={query.error} onRetry={() => void query.refetch()} pending={query.isFetching} /></View> : <>
-          <ScrollView horizontal showsHorizontalScrollIndicator>
-            <View style={{ width: tableWidth }}>
+          <ScrollView horizontal={!cards} scrollEnabled={!cards} showsHorizontalScrollIndicator>
+            <View style={cards ? undefined : { width: tableWidth }}>
               <View style={listStyles.headRow}>
                 <FastPressable accessibilityRole="button" onPress={() => setSort(sort === 'desc' ? 'asc' : 'desc')}
                   style={{ width: preparedCatalogue ? prepWidths.name : spec('name').width }}>
                   <Text style={listStyles.heading}>{t('Название')} {sort === 'desc' ? '↓' : '↑'}</Text></FastPressable>
-                {preparedCatalogue ? prepColumns.slice(1).map((key) => <Text key={key} style={[listStyles.heading, listStyles.right, { width: prepWidths[key] }]} translate>{prepLabels[key]}</Text>)
+                {cards ? null : preparedCatalogue ? prepColumns.slice(1).map((key) => <Text key={key} style={[listStyles.heading, listStyles.right, { width: prepWidths[key] }]} translate>{prepLabels[key]}</Text>)
                   : ingredientDataColumns.map((key) => <Text key={key} style={[listStyles.heading, { width: spec(key).width },
                     spec(key).numeric && listStyles.right]} translate>{spec(key).label}</Text>)}
               </View>
               {rows.map((item) => <React.Fragment key={item.id}>
-                <View style={[listStyles.row, details.has(item.id) && listStyles.rowExpanded]}>
+                <View style={[listStyles.row, cards && listStyles.recordCard, details.has(item.id) && listStyles.rowExpanded]}>
                   <FastPressable accessibilityRole="button" accessibilityState={{ expanded: details.get(item.id) === 'usage' }}
                     accessibilityHint={t(preparedCatalogue ? 'Где используется полуфабрикат' : 'Остатки и использование ингредиента')}
-                    onPress={() => toggle(item.id, 'usage')} style={{ width: preparedCatalogue ? prepWidths.name : spec('name').width }}>
+                    onPress={() => toggle(item.id, 'usage')} style={cards ? listStyles.cardName : { width: preparedCatalogue ? prepWidths.name : spec('name').width }}>
                     <Text style={preparedCatalogue ? listStyles.link : listStyles.name} numberOfLines={2}>{item.name}</Text>
                   </FastPressable>
-                  {preparedCatalogue ? prepColumns.slice(1).map((key) => <View key={key} style={{ width: prepWidths[key] }}>
-                    {key === 'output' ? <Text style={[listStyles.cell, listStyles.right]}>{output(item)}</Text>
-                      : <PreparationCost value={listCost(item)} known={item.knownRecipeTotalCost} style={[listStyles.cell, listStyles.right]} />}
-                  </View>) : ingredientDataColumns.map((key) => <View key={key} style={{ width: spec(key).width }}>
+                  {preparedCatalogue ? prepColumns.slice(1).map((key) => <View key={key} style={cards ? listStyles.cardCell : { width: prepWidths[key] }}>
+                    {cards ? <Text style={listStyles.cardLabel} translate>{prepLabels[key]}</Text> : null}
+                    {key === 'output' ? <Text style={[listStyles.cell, !cards && listStyles.right]}>{output(item)}</Text>
+                      : <PreparationCost value={listCost(item)} known={item.knownRecipeTotalCost} style={[listStyles.cell, !cards && listStyles.right]} />}
+                  </View>) : ingredientDataColumns.map((key) => <View key={key} style={cards ? listStyles.cardCell : { width: spec(key).width }}>
+                    {cards ? <Text style={listStyles.cardLabel} translate>{spec(key).label}</Text> : null}
                     {key === 'losses' && item.unitType === 'mass' ? <View style={listStyles.losses}>
                       {PROCESSING_METHODS.map((method) => { const loss = item.processingLosses?.[method.value] ?? 0;
                         return <Text key={method.value} style={listStyles.loss} accessibilityLabel={`${method.label}: ${loss}%`}>{loss}%</Text>; })}
-                    </View> : <Text style={[listStyles.cell, spec(key).numeric && listStyles.right]} numberOfLines={2}
+                    </View> : <Text style={[listStyles.cell, spec(key).numeric && !cards && listStyles.right]} numberOfLines={2}
                       translate={key === 'category' && !item.category}>{ingredientText(item, key)}</Text>}
                   </View>)}
-                  <View style={listStyles.flex}>{actions(item)}</View>
+                  <View style={cards ? listStyles.cardActions : listStyles.flex}>{actions(item)}</View>
                 </View>
                 {details.has(item.id) ? <View style={listStyles.detail}>
                   {details.get(item.id) === 'composition' ? <PreparationComposition id={item.id} />
                     : <CatalogueUsage id={item.id} prepared={preparedCatalogue} onOpen={(target) => setEditor({ type: 'usage', target })} />}
                 </View> : null}
               </React.Fragment>)}
-              {showTotal ? <View style={[listStyles.row, listStyles.totalRow]}>
+              {showTotal && cards ? <View style={[listStyles.row, listStyles.totalRow, listStyles.cardTotal]}>
+                <Text style={listStyles.strong} translate>{totalLabel}</Text>
+                <Text style={listStyles.strong}>{balanceMoney(total)}</Text>
+              </View> : showTotal ? <View style={[listStyles.row, listStyles.totalRow]}>
                 <Text style={[listStyles.strong, { width: spec('name').width }]} translate>{totalLabel}</Text>
                 {ingredientDataColumns.map((key) => <Text key={key} style={[listStyles.strong, listStyles.right, { width: spec(key).width }]}>
                   {key === 'total' ? balanceMoney(total) : ''}</Text>)}
@@ -340,6 +348,12 @@ const listStyles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 16, paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   rowExpanded: { backgroundColor: colors.background },
+  recordCard: { flexWrap: 'wrap', alignItems: 'flex-start', rowGap: 8, paddingVertical: 12 },
+  cardName: { width: '100%' },
+  cardCell: { width: '50%', alignItems: 'flex-start' },
+  cardLabel: { fontSize: 11, lineHeight: 16, color: colors.textMuted },
+  cardActions: { width: '100%' },
+  cardTotal: { justifyContent: 'space-between' },
   totalRow: { borderBottomWidth: 0 },
   name: { fontSize: 14, color: colors.textPrimary, paddingRight: 8 },
   cell: { fontSize: 14, color: colors.textSecondary, paddingRight: 8 },

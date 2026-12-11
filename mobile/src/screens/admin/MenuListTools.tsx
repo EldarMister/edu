@@ -13,6 +13,7 @@ import { Select } from '@/components/Select';
 import { useNotifications } from '@/store/notifications';
 import { shareRecipeExport, submitMenuImport, type MenuImportKind, type MenuImportPreview } from '@/services/api/menuWorkspace';
 import { colors, spacing } from '@/theme';
+import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
 import { shareCsv } from './print';
 import { DialogButtons, MenuDialog, ToolIconButton, ToolTextButton } from './MenuWorkspaceUi';
 
@@ -35,6 +36,8 @@ type PickedFile = { uri: string; name: string; mimeType?: string | null };
 function MenuImportDialog({ kind, close }: { kind: MenuImportKind; close: () => void }) {
   const [file, setFile] = useState<PickedFile>();
   const [preview, setPreview] = useState<MenuImportPreview>();
+  // Phones: blocks instead of the table scrolled sideways.
+  const cards = useRecordCards();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const notify = useNotifications((state) => state.push);
@@ -85,7 +88,14 @@ function MenuImportDialog({ kind, close }: { kind: MenuImportKind; close: () => 
       {preview.errors.length ? <View accessibilityRole="alert" style={styles.errors}>
         {preview.errors.map(({ row, message }) => <Text key={row} style={styles.error}>Строка {row}. {message}</Text>)}
       </View> : null}
-      <ScrollView horizontal>
+      {cards ? <View>
+        {preview.rows.map((row, index) => <RecordCard key={row.row} first={index === 0} title={row.name}>
+          <RecordMetric label="Категория" value={row.category} />
+          <RecordMetric label="Цена" value={row.price} />
+          {kind === 'recipe' ? <RecordMetric label="Компонентов" value={row.components} /> : null}
+          <RecordMetric label="Статус" value={row.exists ? 'Уже есть' : 'Новая позиция'} translateValue />
+        </RecordCard>)}
+      </View> : <ScrollView horizontal>
         <View>
           <View style={[styles.row, styles.head]}>
             {['Название', 'Категория', 'Цена', ...(kind === 'recipe' ? ['Компонентов'] : []), 'Статус'].map((label) =>
@@ -98,7 +108,7 @@ function MenuImportDialog({ kind, close }: { kind: MenuImportKind; close: () => 
             <Text style={styles.cell} translate>{row.exists ? 'Уже есть' : 'Новая позиция'}</Text>
           </View>)}
         </View>
-      </ScrollView>
+      </ScrollView>}
     </> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </MenuDialog>;
