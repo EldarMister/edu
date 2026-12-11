@@ -254,13 +254,17 @@ export function resolvePermissions(role: Role, stored: unknown, def = getDefault
   if (fixedWorkspace === 'production' || fixedWorkspace === 'admin') permissions.terminalAccess = false;
   const workShiftRequired = typeof s.workShiftRequired === 'boolean' ? s.workShiftRequired : def.workShiftRequired;
   if (workShiftRequired !== undefined) permissions.workShiftRequired = workShiftRequired;
-  // A cashier works at the register and nowhere else: the mark needs the terminal and does not go with the admin panel.
-  if (permissions.terminalAccess && !permissions.adminAccess && (typeof s.cashier === 'boolean' ? s.cashier : def.cashier) === true) {
-    permissions.cashier = true;
-  }
   // The back office belongs to the cash desk: without the terminal there is nowhere to open it from.
   const office = pickOffice(s.office === undefined ? def.office : s.office);
   if (permissions.terminalAccess && Object.keys(office).length) permissions.office = office;
+  // A cashier works at the register and nowhere else: the mark needs the terminal and does not go with the admin panel.
+  // A position that was never asked is a cashier's when it has the cash desk's back office, as a waiter's has none;
+  // an answer, yes or no, is kept as given.
+  if (permissions.terminalAccess && !permissions.adminAccess) {
+    const answer = typeof s.cashier === 'boolean' ? s.cashier : def.cashier;
+    if (typeof answer === 'boolean') permissions.cashier = answer;
+    else if (permissions.office) permissions.cashier = true;
+  }
   const selected = Array.isArray(s.readOnlySections) ? s.readOnlySections : def.readOnlySections;
   if (selected) {
     permissions.readOnlySections = READ_ONLY_SECTION_KEYS.filter((key) => permissions.sections[key] && selected.includes(key));
