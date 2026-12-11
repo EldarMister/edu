@@ -49,8 +49,8 @@ export class StaffController {
   }
 
   @Get('waiter-orders-report')
-  waiterOrdersReport(@Query() query: WaiterOrdersReportQueryDto) {
-    return this.staff.waiterOrdersReport(query);
+  waiterOrdersReport(@Query() query: WaiterOrdersReportQueryDto, @CurrentUser() actor: AuthUser) {
+    return this.staff.waiterOrdersReport(query, actor);
   }
 
   @Patch('shift-history/:id')
