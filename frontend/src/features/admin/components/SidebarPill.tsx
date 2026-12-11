@@ -1,23 +1,33 @@
 import { useEffect, useRef } from 'react';
 
-type Row = { el: HTMLElement; x: number; y: number; w: number; h: number };
-type Drag = { pointer: number; start: number; origin: number; moved: boolean };
+/** `fold`: the heading of the section that is open now; a drop on it changes nothing. */
+type Row = { el: HTMLElement; x: number; y: number; w: number; h: number; fold: boolean };
+/** `y` is the pointer's last position; `scroll` is the list's scroll position when the press began. */
+type Drag = { pointer: number; start: number; y: number; scroll: number; origin: number; moved: boolean };
+type Preview = (section: string | null) => void;
 
 const ROWS = '.workspace-nav-section, .workspace-nav-child';
 // The spring of SlidingTabs (the terminal's bottom navigation), so both highlights feel alike.
 const STIFFNESS = 330;
 const DAMPING = 27;
 const DRAG_START = 6;
+// Holding the pill this close to the list's edge scrolls the list, faster the closer it gets.
+const SCROLL_EDGE = 56;
+const SCROLL_SPEED = 520;
+// Holding the pill this long over a closed section opens its pages.
+const PREVIEW_DELAY = 350;
 
 /**
  * The sidebar's selection highlight as one moving pill, in the manner of the iOS tab bar:
  * pressing it lifts it, dragging carries it over the rows and stretches it towards the pointer,
  * letting go opens the row under it (the same click the row gets from a tap).
+ * Held near the edge, it scrolls the list; held over a closed section, it opens the section's pages
+ * (`preview`) so that the drag can go on to one of them.
  *
  * Works on the rendered navigation: it reads the rows and the selected one from the DOM,
  * so the sidebar's own markup and handlers stay as they are.
  */
-function attachSidebarPill(nav: HTMLElement, pill: HTMLElement) {
+function attachSidebarPill(nav: HTMLElement, pill: HTMLElement, preview: Preview) {
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let rows: Row[] = [];
   let current: HTMLElement | null = null;
@@ -36,6 +46,8 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement) {
   let last = 0;
   let settle: ReturnType<typeof setTimeout> | undefined;
   let clickTimer: ReturnType<typeof setTimeout> | undefined;
+  let dwell: ReturnType<typeof setTimeout> | undefined;
+  let previewEnd: ReturnType<typeof setTimeout> | undefined;
 
   function topOf(el: HTMLElement) {
     let y = 0;
@@ -56,19 +68,17 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement) {
     return x;
   }
 
-  /** Rows the pill can rest on: section headings and the pages of the open section. */
+  /** Rows the pill can rest on: section headings and the pages of every open submenu. */
   function collect() {
     const list: Row[] = [];
     nav.querySelectorAll<HTMLElement>(ROWS).forEach((el) => {
-      if (el.classList.contains('workspace-nav-child')) {
-        if (el.closest('.workspace-nav-collapse')?.getAttribute('data-expanded') !== 'true') return;
-      } else if (el.parentElement?.querySelector('.workspace-nav-child[aria-current="page"]')) {
-        // The open section's own heading only folds its submenu.
-        return;
-      }
+      const child = el.classList.contains('workspace-nav-child');
+      if (child && el.closest('.workspace-nav-collapse')?.getAttribute('data-expanded') !== 'true') return;
       const y = topOf(el);
       if (y == null || !el.offsetHeight) return;
-      list.push({ el, x: leftOf(el), y, w: el.offsetWidth, h: el.offsetHeight });
+      // A click on the open section's own heading would only fold its submenu.
+      const fold = !child && !!el.parentElement?.querySelector('.workspace-nav-child[aria-current="page"]');
+      list.push({ el, x: leftOf(el), y, w: el.offsetWidth, h: el.offsetHeight, fold });
     });
     rows = list.sort((a, b) => a.y - b.y);
   }
@@ -102,6 +112,15 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement) {
       pos += velocity * dt;
       lift += (liftTarget - lift) * Math.min(1, dt * 18);
     }
+    if (drag?.moved) {
+      const box = nav.getBoundingClientRect();
+      const depth = Math.max(drag.y - (box.bottom - SCROLL_EDGE), 0) - Math.max(box.top + SCROLL_EDGE - drag.y, 0);
+      if (depth) {
+        const before = nav.scrollTop;
+        nav.scrollTop = before + Math.max(-1, Math.min(1, depth / SCROLL_EDGE)) * SCROLL_SPEED * dt;
+        if (nav.scrollTop !== before) follow();
+      }
+    }
     const still = Math.abs(target - pos) < 0.3 && Math.abs(velocity) < 4 && Math.abs(liftTarget - lift) < 0.01;
     if (still && !drag?.moved) {
       pos = target; velocity = 0; lift = liftTarget; loop = 0; afterDrop = false;
@@ -127,7 +146,8 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement) {
     frame = 0;
     if (!nav.clientHeight) { hide(); return; }
     collect();
-    if (drag?.moved) return;
+    // Rows move under a held pill when a submenu opens: the row under it is looked up again.
+    if (drag?.moved) { follow(); return; }
     const el = nav.querySelector<HTMLElement>(':is(.workspace-nav-section, .workspace-nav-child)[aria-current="page"]');
     const row = el ? rows.find((item) => item.el === el) : undefined;
     if (!row) {
@@ -160,33 +180,15 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement) {
     over = next;
     next?.el.setAttribute('data-pill-over', '');
     if (next) shape(next);
+    clearTimeout(dwell);
+    const section = next?.el.getAttribute('aria-expanded') === 'false' ? next.el.dataset.navSection : undefined;
+    if (section) dwell = setTimeout(() => { clearTimeout(previewEnd); preview(section); }, PREVIEW_DELAY);
   }
 
-  function down(event: PointerEvent) {
-    suppressClick = false;
-    if (!event.isPrimary || event.button !== 0 || !current || drag) return;
-    const row = (event.target as Element | null)?.closest?.(ROWS);
-    if (row !== current) return;
-    clearTimeout(settle);
-    afterDrop = false;
-    drag = { pointer: event.pointerId, start: event.clientY, origin: pos, moved: false };
-    liftTarget = 1;
-    run();
-  }
-
-  function move(event: PointerEvent) {
-    if (!drag || drag.pointer !== event.pointerId) return;
-    const distance = event.clientY - drag.start;
-    if (!drag.moved) {
-      if (Math.abs(distance) < DRAG_START) return;
-      drag.moved = true;
-      collect();
-      // Keeps the drag alive when the pointer leaves the sidebar; a pointer that cannot be captured still drags inside it.
-      try { nav.setPointerCapture(event.pointerId); } catch { /* not an active pointer */ }
-      nav.setAttribute('data-pill-dragging', '');
-    }
-    if (!rows.length) return;
-    event.preventDefault();
+  /** Puts the pill under the pointer (the list may have scrolled since the press) and finds the row there. */
+  function follow() {
+    if (!drag?.moved || !rows.length) return;
+    const distance = drag.y - drag.start + nav.scrollTop - drag.scroll;
     const next = Math.min(rows[rows.length - 1].y, Math.max(rows[0].y, drag.origin + distance));
     target = next;
     const middle = next + size.h / 2;
@@ -196,6 +198,33 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement) {
     }
     setOver(nearest);
     run();
+  }
+
+  function down(event: PointerEvent) {
+    suppressClick = false;
+    if (!event.isPrimary || event.button !== 0 || !current || drag) return;
+    const row = (event.target as Element | null)?.closest?.(ROWS);
+    if (row !== current) return;
+    clearTimeout(settle);
+    afterDrop = false;
+    drag = { pointer: event.pointerId, start: event.clientY, y: event.clientY, scroll: nav.scrollTop, origin: pos, moved: false };
+    liftTarget = 1;
+    run();
+  }
+
+  function move(event: PointerEvent) {
+    if (!drag || drag.pointer !== event.pointerId) return;
+    drag.y = event.clientY;
+    if (!drag.moved) {
+      if (Math.abs(drag.y - drag.start) < DRAG_START) return;
+      drag.moved = true;
+      collect();
+      // Keeps the drag alive when the pointer leaves the sidebar; a pointer that cannot be captured still drags inside it.
+      try { nav.setPointerCapture(event.pointerId); } catch { /* not an active pointer */ }
+      nav.setAttribute('data-pill-dragging', '');
+    }
+    event.preventDefault();
+    follow();
   }
 
   function finish(event: PointerEvent) {
@@ -209,11 +238,14 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement) {
     nav.removeAttribute('data-pill-dragging');
     const chosen = event.type === 'pointerup' ? over : null;
     setOver(null);
+    // The opened pages fold back once the choice has had time to make their section the current one.
+    clearTimeout(previewEnd);
+    previewEnd = setTimeout(() => preview(null), 120);
     // The browser may still send the click that ends this press; it must not land on a row.
     suppressClick = true;
     clearTimeout(clickTimer);
     clickTimer = setTimeout(() => { suppressClick = false; }, 350);
-    if (chosen && chosen.el !== current) {
+    if (chosen && chosen.el !== current && !chosen.fold) {
       afterDrop = true;
       target = chosen.y;
       shape(chosen);
@@ -249,6 +281,7 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement) {
   nav.addEventListener('pointerup', finish);
   nav.addEventListener('pointercancel', finish);
   nav.addEventListener('click', click, true);
+  nav.addEventListener('scroll', follow, { passive: true });
   sync();
 
   return () => {
@@ -259,6 +292,9 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement) {
     nav.removeEventListener('pointerup', finish);
     nav.removeEventListener('pointercancel', finish);
     nav.removeEventListener('click', click, true);
+    nav.removeEventListener('scroll', follow);
+    clearTimeout(dwell);
+    clearTimeout(previewEnd);
     cancelAnimationFrame(frame);
     cancelAnimationFrame(loop);
     clearTimeout(settle);
@@ -269,14 +305,19 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement) {
   };
 }
 
-/** Put it inside the expanded sidebar's `<nav class="workspace-nav">`, after the sections. */
-export function SidebarPill() {
+/**
+ * Put it inside the expanded sidebar's `<nav class="workspace-nav">`, after the sections.
+ * `onPreview` gets the `data-nav-section` of a closed section the pill is held over, and null when the drag ends.
+ */
+export function SidebarPill({ onPreview }: { onPreview: Preview }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const preview = useRef(onPreview);
+  preview.current = onPreview;
   useEffect(() => {
     const pill = ref.current;
     const nav = pill?.parentElement;
     if (!pill || !nav) return;
-    return attachSidebarPill(nav, pill);
+    return attachSidebarPill(nav, pill, (section) => preview.current(section));
   }, []);
   return <span ref={ref} aria-hidden="true" className="workspace-nav-pill bg-primary" />;
 }
