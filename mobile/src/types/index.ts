@@ -112,6 +112,11 @@ export interface FloorPlanTable {
   height: number;
   shape: 'rectangle' | 'round';
   label?: string;
+  /**
+   * The table on the register's own, landscape plan (48 × 27 cells). The phone draws the hall by x/y above and
+   * only carries this record through, so saving a plan from the phone does not lose the register's layout.
+   */
+  wide?: { x: number; y: number; width: number; height: number };
 }
 
 export interface Hall {
@@ -258,6 +263,9 @@ export interface DishModifierSelection {
 
 export interface OrderItem {
   id: string;
+  /** Only in the station feed: when the dish arrived and when its cooking started. */
+  createdAt?: string | null;
+  cookingStartedAt?: string | null;
   dishId: string | null;
   dishVariantId: string | null;
   dishNameSnapshot: string;

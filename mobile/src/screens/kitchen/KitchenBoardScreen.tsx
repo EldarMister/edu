@@ -1,6 +1,7 @@
 import { ActivityIndicator, RefreshControl, ScrollView, View, SafeAreaView } from '@/components/themed';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, Image, Platform, StyleSheet, useWindowDimensions, Vibration } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, BackHandler, Platform, StyleSheet, useWindowDimensions, Vibration } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { Text } from '@/components/typography';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
@@ -12,10 +13,7 @@ import { Select } from '@/components/Select';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { SwipeSwitch } from '@/components/SwipeSwitch';
 import { swipeTarget } from '@/lib/swipe';
-import { colors, fontSize, spacing } from '@/theme';
-
-/** Кастомная PNG-иконка отмены действия (красный круг) — как на PWA. */
-const UNDO_ACTION_ICON = require('../../../assets/undo-action-icon.png');
+import { colors, fontSize, spacing, useThemeColor } from '@/theme';
 import {
   useKitchenOrders,
   useAccept,
@@ -35,9 +33,8 @@ import { getKitchenVoiceSettings } from '@/services/kitchenVoiceSettings';
 import { stationVoice, type StationVoicedOrder } from '@/services/realtimeVoice';
 import { isPttBackgroundRuntimeActive } from '@/features/ptt/backgroundFlag';
 import { beep } from '@/lib/sound';
-import { displayOrderNumber } from '@/utils/format';
+import { displayOrderNumber, orderItemDisplayName } from '@/utils/format';
 import { apiError } from '@/lib/api';
-import { useT } from '@/lib/i18n';
 import { usePermissions } from '@/hooks/usePermissions';
 import { accessForUser } from '@/lib/workspaces';
 import { StopListSheet } from './StopListSheet';
@@ -46,9 +43,9 @@ import { KitchenStatsSheet } from './KitchenStatsSheet';
 import { KitchenOrderCard, type KitchenBatchIds } from './KitchenOrderCard';
 import { KitchenTapFeedbackScope } from './KitchenTapFeedback';
 import { useKitchenHistoryPeriod } from './KitchenHistoryPeriod';
-import type { PrepStation } from '@/types';
+import type { Order, PrepStation } from '@/types';
 import { KitchenHandControlProvider } from '@/features/hand-control/KitchenHandControl';
-import { HandTargetClip, HandTargetEnabled, HandTargetLayer } from '@/features/hand-control/targets';
+import { HandTargetClip, HandTargetLayer } from '@/features/hand-control/targets';
 
 const TABS: { key: KitchenTab; label: string }[] = [
   { key: 'new', label: 'Новые' },
@@ -58,7 +55,12 @@ const TABS: { key: KitchenTab; label: string }[] = [
 ];
 
 /** Сколько секунд показывается блок отмены, прежде чем действие уйдёт официанту. */
-const UNDO_SECONDS = 10;
+// The time to take an action back before the waiter hears of it: a refusal is costlier to send by mistake.
+const UNDO_SECONDS = { ready: 5, reject: 8 };
+
+/** A tablet or wider: the orders stand side by side and the feed scrolls sideways. A phone keeps the vertical feed. */
+const BOARD_WIDTH = 640;
+const BOARD_GAP = 12;
 
 /** Каждое действие держит свой таймер отмены (PWA bf102fd). */
 type PendingAction = KitchenBatchIds & {
@@ -70,20 +72,31 @@ type PendingAction = KitchenBatchIds & {
   deadline: number;
 };
 
-type SideTab = 'stats' | 'settings' | 'stopList';
-
 function backgroundRuntimeHandlesAudio() {
   return Platform.OS === 'android' && AppState.currentState !== 'active' && isPttBackgroundRuntimeActive();
 }
 
-/** Русское склонение: 1 позиция, 2 позиции, 5 позиций. */
-function pluralPositions(n: number): string {
-  const a = Math.abs(n) % 100;
-  const b = a % 10;
-  if (a > 10 && a < 20) return 'позиций';
-  if (b > 1 && b < 5) return 'позиции';
-  if (b === 1) return 'позиция';
-  return 'позиций';
+/** What the cook has just marked ready, for the confirmation: «Плов ×2, Лагман». */
+export function readyDishNames(order: Pick<Order, 'items'>, action: KitchenBatchIds) {
+  const partial = new Map((action.partial ?? []).map((entry) => [entry.itemId, entry.quantity]));
+  const names: string[] = [];
+  const add = (name: string, quantity: number) => names.push(quantity > 1 ? `${name} ×${quantity}` : name);
+  for (const item of order.items) {
+    if (action.itemIds.includes(item.id)) add(orderItemDisplayName(item), partial.get(item.id) ?? item.quantity);
+    for (const part of item.setComponents ?? []) {
+      if (action.setComponentIds.includes(part.id)) add(part.finalNameSnapshot || part.originalNameSnapshot, part.quantity);
+    }
+  }
+  // The names of a long list would not fit the notification: the first three, then the count of the rest.
+  return names.length > 3 ? `${names.slice(0, 3).join(', ')} и ещё ${names.length - 3}` : names.join(', ');
+}
+
+/**
+ * Width of a board column — PWA `w-[clamp(17rem,31vw,21.5rem)]`. Three columns fit a small tablet; a wider
+ * screen shows the edge of the next one, so the row reads as scrollable.
+ */
+export function kitchenColumnWidth(screenWidth: number) {
+  return Math.min(344, Math.max(272, screenWidth * 0.31));
 }
 
 /** Экран кухни/бара — порт PWA features/kitchen/KitchenApp (бар — та же логика со station='bar'). */
@@ -92,7 +105,6 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
   /** PWA «Склад и техкарты»: opens the stock-keeper workplace. */
   onOpenWarehouse?: () => void;
 }) {
-  const t = useT();
   const user = useAuth((state) => state.user);
   const logout = useAuth((s) => s.logout);
   const setWorkspace = useAuth((s) => s.setWorkspace);
@@ -162,7 +174,7 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
     return () => subscription.remove();
   }, [showSettings, showStats]);
 
-  // Тикающий таймер (ожидание заказов + обратный отсчёт блока отмены).
+  // Тикающий таймер (ожидание заказов, таймеры блюд и обратный отсчёт отмены).
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
@@ -227,11 +239,7 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
     void run.then((order) => {
       const message = p.type === 'reject'
         ? 'Отказ по блюдам сохранён'
-        : order.status === 'ready'
-          ? `Заказ ${displayOrderNumber(order.orderNumber)} готов`
-          : p.itemIds.length + p.setComponentIds.length + (p.partial?.length ?? 0) === 1
-            ? 'Блюдо готово'
-            : 'Блюда готовы';
+        : `${readyDishNames(order, p) || 'Блюдо'} — готово`;
       push({ message, type: p.type === 'reject' ? 'danger' : 'success', at: new Date().toISOString() });
     }).catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() }));
   }, [canChangeOrders, push, readyItems, rejectItems]);
@@ -260,7 +268,7 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
     setNow(startedAt);
     const action: PendingAction = {
       id: ++nextPendingId.current, orderId: order.id, orderNumber: order.orderNumber, station,
-      type, ...ids, deadline: startedAt + UNDO_SECONDS * 1000,
+      type, ...ids, deadline: startedAt + UNDO_SECONDS[type] * 1000,
     };
     setPending((current) => [...current, action]);
   };
@@ -276,11 +284,12 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
     }
   };
 
-  const acceptOrder = (id: string) => {
+  /** Without dishes: accepts the whole order. With dishes: starts cooking them, the rest keep waiting. */
+  const acceptOrder = (id: string, itemIds?: string[]) => {
     if (!canChangeOrders) return;
     const isOnlyNewOrder = tab === 'new' && orders.length === 1;
     void act(id, async () => {
-      await accept.mutateAsync(id);
+      await accept.mutateAsync({ orderId: id, itemIds });
       if (isOnlyNewOrder) setTab('in_work');
     });
   };
@@ -296,27 +305,25 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
     void AsyncStorage.setItem(stationKey, value).catch(() => undefined);
   };
 
-  // PWA column-fill: balance keeps consecutive orders together in each column.
   const { width: winWidth } = useWindowDimensions();
-  const sm = winWidth >= 640;
-  const colGap = spacing.lg;
-  // PWA KitchenApp: main p-4 sm:p-5, columns-1 sm:columns-2 lg:columns-3 xl:columns-4.
-  const contentPadding = sm ? 20 : 16;
-  const columns = winWidth >= 1280 ? 4 : winWidth >= 1024 ? 3 : sm ? 2 : 1;
+  const wide = winWidth >= BOARD_WIDTH;
+  // Колонками стоят только текущие заказы; завершённые и отказанные — списком сверху вниз, как раньше.
+  const board = wide && !historyTab;
+  const columnWidth = kitchenColumnWidth(winWidth);
+  const [boardHeight, setBoardHeight] = useState(0);
+  const columnHeight = boardHeight > BOARD_GAP * 2 ? boardHeight - BOARD_GAP * 2 : undefined;
   const access = user ? accessForUser(user) : null;
   // PWA WorkspaceLinks current=production: «Админ-панель ↗». Opened from the admin workspace it leads back there.
   const showAdminLink = workspace === 'admin' || (workspace === 'production' && !!access?.admin);
   const stationLabel = availableStations[0]?.name ?? (assignedStation === 'bar' ? 'Бар' : assignedStation === 'kitchen' ? 'Кухня' : 'Станция приготовления');
-  const sideItems: { key: SideTab; label: string }[] = [
-    { key: 'stats', label: 'Статистика' },
-    ...(canOpenSettings ? [{ key: 'settings' as const, label: 'Настройки' }] : []),
-    ...(canChangeStopList ? [{ key: 'stopList' as const, label: 'Стоп-лист' }] : []),
-  ];
+  // Below 1100 px only the icons of the section buttons are left.
+  const sideLabels = winWidth >= 1100;
 
   const orderTabs = (
     <SlidingTabs
       label="Статусы заказов"
-      scroll={{ style: sm ? styles.tabsScroll : styles.tabsScrollFull, contentContainerStyle: styles.tabsContent, keyboardShouldPersistTaps: 'handled' }}
+      gap={6}
+      scroll={{ style: wide ? styles.tabsScroll : styles.tabsScrollFull, contentContainerStyle: styles.tabsContent, keyboardShouldPersistTaps: 'handled' }}
       items={TABS.map((item) => {
         const selected = !showSettings && !showStats && tab === item.key;
         const count = item.key === 'new' || item.key === 'in_work' ? activeOrderCounts[item.key] : selected ? orders.length : 0;
@@ -343,28 +350,39 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
     />
   );
 
-  const sideTabs = (
-    <SlidingTabs
-      label="Разделы кухни"
-      scroll={{ style: styles.sideScroll, contentContainerStyle: styles.tabsContent }}
-      items={sideItems}
-      value={showStats ? 'stats' : showSettings ? 'settings' : stopListOpen ? 'stopList' : null}
-      onChange={(key) => {
-        if (key === 'stopList') {
-          setStopListOpen(true);
-          return;
-        }
-        const opening = key === 'stats' ? !showStats : !showSettings;
-        setShowStats(key === 'stats' && opening);
-        setSettingsOpen(key === 'settings' && opening);
-      }}
-      pressed
-      draggable
-      pillStyle={styles.tabPill}
-      itemStyle={() => styles.sideTab}
-      textStyle={(active) => [styles.sideTabText, { color: active ? colors.white : colors.primary }]}
-    />
-  );
+  const cards = orders.map((o) => {
+    const actions = pending.filter((action) => action.orderId === o.id && action.station === station);
+    const pendingTypes = new Map<string, PendingAction['type']>();
+    for (const action of actions) {
+      for (const id of [...action.itemIds, ...action.setComponentIds]) pendingTypes.set(id, action.type);
+    }
+    const card = (
+      <KitchenOrderCard
+        key={`${station}:${tab}:${o.id}`}
+        order={o}
+        tab={tab}
+        now={now}
+        board={board}
+        maxHeight={columnHeight}
+        submitting={actingId === o.id}
+        readOnly={!canChangeOrders}
+        pendingTypes={pendingTypes}
+        pendingPartial={actions.flatMap((action) => action.partial ?? [])}
+        pendingActions={actions.map((action) => ({
+          id: action.id,
+          type: action.type,
+          count: action.itemIds.length + action.setComponentIds.length,
+          secondsLeft: Math.max(0, Math.ceil((action.deadline - now) / 1000)),
+        }))}
+        onUndo={removePending}
+        onAccept={(itemIds) => acceptOrder(o.id, itemIds)}
+        onBatch={(type, ids) => onBatch(o, type, ids)}
+      />
+    );
+    return board
+      ? <View key={`${station}:${tab}:${o.id}`} style={{ width: columnWidth, height: columnHeight }}>{card}</View>
+      : card;
+  });
 
   return (
     <KitchenHandControlProvider activeLayer={stopListOpen ? 'stop-list' : 'board'}>
@@ -372,72 +390,87 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
     <KitchenTapFeedbackScope>
       <OfflineBanner />
 
-      {/* Шапка */}
+      {/* One compact bar: on a small tablet every row above the orders costs a dish on the screen. */}
       <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Text style={styles.clock}>
-            {new Date(now).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
-          </Text>
-          <Text style={styles.separator}>|</Text>
-          {canAccessBoth ? (
-            <Select
-              title="Станция приготовления"
-              value={station}
-              options={availableStations.map((item) => ({
-                value: item.id,
-                label: item.isActive ? item.name : `${item.name} (архив)`,
-                translate: item.isBuiltIn,
-              }))}
-              onChange={changeStation}
-              disabled={pending.length > 0 || actingId !== null || stopListOpen}
-              style={{ height: 40, maxWidth: winWidth * 0.45, minWidth: 120 }}
-            />
-          ) : (
-            <Text style={styles.stationName} translate>{stationLabel}</Text>
-          )}
-        </View>
-        <View style={styles.headerRight}>
+        <Text style={styles.clock}>
+          {new Date(now).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
+        </Text>
+        {canAccessBoth ? (
+          <Select
+            title="Станция приготовления"
+            value={station}
+            options={availableStations.map((item) => ({
+              value: item.id,
+              label: item.isActive ? item.name : `${item.name} (архив)`,
+              translate: item.isBuiltIn,
+            }))}
+            onChange={changeStation}
+            disabled={pending.length > 0 || actingId !== null || stopListOpen}
+            style={styles.stationSelect}
+          />
+        ) : (
+          <Text style={styles.stationName} translate>{stationLabel}</Text>
+        )}
+
+        {/* On a phone the statuses take their own row under the bar; wider screens keep them apart from the clock and station. */}
+        {wide ? <View style={styles.tabsInline}>{orderTabs}</View> : null}
+
+        <View style={styles.side}>
+          {/* Statistics and settings toggle; the stop list opens its sheet. */}
+          <SideButton label="Статистика" active={showStats} showLabel={sideLabels}
+            onPress={() => { setShowStats(!showStats); setSettingsOpen(false); }}>
+            {(stroke) => <Path d="M5 20V10M12 20V4M19 20v-7" {...stroke} />}
+          </SideButton>
+          {canOpenSettings ? (
+            <SideButton label="Настройки" active={showSettings} showLabel={sideLabels}
+              onPress={() => { setSettingsOpen(!showSettings); setShowStats(false); }}>
+              {(stroke) => <><Path d="M4 7h10M18 7h2M4 17h2M10 17h10" {...stroke} /><Circle cx={16} cy={7} r={2} {...stroke} /><Circle cx={8} cy={17} r={2} {...stroke} /></>}
+            </SideButton>
+          ) : null}
+          {canChangeStopList ? (
+            <SideButton label="Стоп-лист" active={stopListOpen} showLabel={sideLabels} onPress={() => setStopListOpen(true)}>
+              {(stroke) => <><Circle cx={12} cy={12} r={8.5} {...stroke} /><Path d="m6 6 12 12" {...stroke} /></>}
+            </SideButton>
+          ) : null}
           {onOpenWarehouse && canSection('warehouse') ? <FastPressable onPress={onOpenWarehouse} hitSlop={8} accessibilityRole="link">
             <Text style={[styles.headerLink, { color: colors.primary }]} translate>Склад и техкарты</Text>
           </FastPressable> : null}
+          {showAdminLink ? (
+            <Button title="Админ-панель ↗" variant="secondary" size="md" onPress={() => {
+              if (workspace === 'admin') navigation.navigate('Admin' as never);
+              else setWorkspace('admin');
+            }} />
+          ) : null}
           <ConnectionStatus />
           {pushNotifications.status !== 'subscribed' && pushNotifications.status !== 'unsupported' && pushNotifications.status !== 'checking' ? (
             <FastPressable onPress={() => void pushNotifications.enable()} hitSlop={8}>
               <Text style={styles.headerLink} translate>Уведомления</Text>
             </FastPressable>
           ) : null}
-          <FastPressable onPress={onLogout} hitSlop={8}>
-            <Text style={styles.headerLink} translate>Выйти</Text>
-          </FastPressable>
+          {/* Without access to the settings there is nowhere else to leave from. */}
+          {!canOpenSettings ? (
+            <FastPressable onPress={onLogout} hitSlop={8}>
+              <Text style={styles.headerLink} translate>Выйти</Text>
+            </FastPressable>
+          ) : null}
         </View>
-      </View>
-      {showAdminLink ? (
-        <View style={styles.workspaceLinks}>
-          <Button title="Админ-панель ↗" variant="secondary" size="md" onPress={() => {
-            if (workspace === 'admin') navigation.navigate('Admin' as never);
-            else setWorkspace('admin');
-          }} />
-        </View>
-      ) : null}
 
-      {/* Вкладки + разделы кухни */}
-      <View style={[styles.tabsBar, !sm && styles.tabsBarStacked, { paddingHorizontal: sm ? 20 : 12 }]}>
-        {orderTabs}
-        <View style={styles.sideGroup}>
-          {!showSettings && !showStats && historyTab ? historyPeriod.filter : null}
-          {sideTabs}
-        </View>
+        {wide ? null : <View style={styles.tabsRow}>{orderTabs}</View>}
       </View>
+
+      {!showSettings && !showStats && historyTab ? <View style={styles.historyBar}>{historyPeriod.filter}</View> : null}
 
       {!canChangeOrders ? <Text style={styles.readOnly} translate>Заказы доступны только для просмотра.</Text> : null}
 
       {showSettings ? (
-        <KitchenSettingsPanel voice={canChangeOrders} />
+        <KitchenSettingsPanel voice={canChangeOrders} onLogout={onLogout} />
       ) : showStats ? (
         <KitchenStatsSheet inline visible station={station} onClose={() => setShowStats(false)} />
       ) : (
-        // A long swipe across the board: left to right is the next section, right to left the previous one.
-        <SwipeSwitch onSwipe={swipeTab}>
+        /* Лента заказов. On a tablet the orders stand side by side, the oldest on the left, and the feed scrolls
+           sideways; a long order scrolls inside its own column. On a phone the feed stays vertical, and a long swipe
+           across it switches the tab: left to right goes to the next one. */
+        <SwipeSwitch enabled={!wide} onSwipe={swipeTab}>
         {ordersQ.isLoading ? (
         <View style={styles.boardLoading}><ActivityIndicator color={colors.primary} style={styles.boardSpinner} /></View>
       ) : ordersQ.isError && !ordersQ.data ? (
@@ -457,77 +490,34 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
                   : 'Отказанных заказов нет'}
           </Text>
         </View>
+      ) : board ? (
+        <ScrollView
+          key="board"
+          ref={scrollRef}
+          horizontal
+          style={styles.flex}
+          contentContainerStyle={styles.feedContent}
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          onLayout={(event) => setBoardHeight(event.nativeEvent.layout.height)}
+        >
+          <HandTargetClip viewRef={scrollRef}>{cards}</HandTargetClip>
+        </ScrollView>
       ) : (
         <ScrollView
+          key="feed"
           ref={scrollRef}
           style={styles.flex}
-          contentContainerStyle={{ padding: contentPadding }}
+          contentContainerStyle={styles.feedContent}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={ordersQ.isRefetching} onRefresh={() => void ordersQ.refetch()} />}
         >
-          <HandTargetClip viewRef={scrollRef}><BalancedKitchenOrders columns={columns} gap={colGap} initialWidth={winWidth - contentPadding * 2}>
-            {orders.map((o) => {
-              const actions = pending.filter((action) => action.orderId === o.id && action.station === station);
-              const pendingTypes = new Map<string, PendingAction['type']>();
-              for (const action of actions) {
-                for (const id of [...action.itemIds, ...action.setComponentIds]) pendingTypes.set(id, action.type);
-              }
-              return (
-                <KitchenOrderCard
-                  key={`${station}:${tab}:${o.id}`}
-                  order={o}
-                  tab={tab}
-                  now={now}
-                  submitting={actingId === o.id}
-                  readOnly={!canChangeOrders}
-                  pendingTypes={pendingTypes}
-                  pendingPartial={actions.flatMap((action) => action.partial ?? [])}
-                  onAccept={() => acceptOrder(o.id)}
-                  onBatch={(type, ids) => onBatch(o, type, ids)}
-                />
-              );
-            })}
-          </BalancedKitchenOrders></HandTargetClip>
+          <HandTargetClip viewRef={scrollRef}>{cards}</HandTargetClip>
         </ScrollView>
       )}
         </SwipeSwitch>
       )}
-
-      {/* Действия с возможностью отмены — у каждого свой обратный отсчёт. */}
-      {pending.length > 0 ? (
-        <ScrollView accessibilityLabel={t('Действия с возможностью отмены')} style={styles.undoList}
-          contentContainerStyle={[styles.undoContent, { paddingHorizontal: sm ? 20 : 16, paddingBottom: sm ? 20 : 16 }]}>
-          {pending.map((action) => {
-            const count = action.itemIds.length + action.setComponentIds.length;
-            const secondsLeft = Math.max(0, Math.ceil((action.deadline - now) / 1000));
-            const orderNumber = displayOrderNumber(action.orderNumber);
-            return (
-              <View key={action.id} style={[styles.undoCard, { paddingHorizontal: sm ? 20 : 12 }]}>
-                <Image source={UNDO_ACTION_ICON} style={styles.undoIcon} resizeMode="contain" />
-                <View style={styles.undoBody}>
-                  <Text style={styles.undoTitle}>
-                    {orderNumber} · {count} {t(pluralPositions(count))}{' '}
-                    {t(action.type === 'reject' ? 'помечены как отказ' : 'помечены как готовые')}
-                  </Text>
-                  <Text style={styles.undoSub}>
-                    {t('Отправка официанту через')}{' '}
-                    <Text style={styles.undoSeconds}>{String(secondsLeft).padStart(2, '0')} {t('сек')}</Text>
-                  </Text>
-                </View>
-                <FastPressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${t('Отменить действие по заказу')} ${orderNumber}`}
-                  onPress={() => removePending(action.id)}
-                  style={({ pressed }) => [styles.undoBtn, pressed && { backgroundColor: colors.primaryFaint }]}
-                  handTargetKey={`undo:${action.id}`}
-                >
-                  <Text style={styles.undoBtnText} translate>Отменить</Text>
-                </FastPressable>
-              </View>
-            );
-          })}
-        </ScrollView>
-      ) : null}
 
       {canChangeStopList ? (
         <HandTargetLayer name="stop-list"><StopListSheet visible={stopListOpen} station={station} onClose={() => setStopListOpen(false)} /></HandTargetLayer>
@@ -538,162 +528,80 @@ export function KitchenBoardScreen({ defaultStation, onOpenWarehouse }: {
   );
 }
 
-/** Minimax partition of consecutive, indivisible cards, as CSS balanced columns. */
-export function balanceKitchenColumns(heights: readonly number[], columnCount: number, gap: number): { placements: { column: number; top: number }[]; height: number } {
-  const count = heights.length;
-  if (!count) return { placements: [], height: 0 };
-  const columns = Math.min(count, Math.max(1, Math.floor(columnCount) || 1));
-  const spacing = Math.max(0, Number.isFinite(gap) ? gap : 0);
-  const prefix = [0];
-  for (const height of heights) prefix.push(prefix[prefix.length - 1] + Math.max(0, Number.isFinite(height) ? height : 0) + spacing);
-  const groupHeight = (start: number, end: number) => prefix[end] - prefix[start] - spacing;
-  const costs = Array.from({ length: columns + 1 }, () => Array<number>(count + 1).fill(Infinity));
-  const cuts = Array.from({ length: columns + 1 }, () => Array<number>(count + 1).fill(0));
-  costs[0][0] = 0;
-  for (let column = 1; column <= columns; column++) {
-    for (let end = column; end <= count; end++) {
-      for (let start = column - 1; start < end; start++) {
-        const cost = Math.max(costs[column - 1][start], groupHeight(start, end));
-        // Fill the earlier column first when equally balanced partitions exist.
-        if (cost <= costs[column][end]) {
-          costs[column][end] = cost;
-          cuts[column][end] = start;
-        }
-      }
-    }
-  }
-  const placements = Array.from({ length: count }, () => ({ column: 0, top: 0 }));
-  let end = count;
-  for (let column = columns; column > 0; column--) {
-    const start = cuts[column][end];
-    for (let index = start; index < end; index++) placements[index] = { column: column - 1, top: prefix[index] - prefix[start] };
-    end = start;
-  }
-  return { placements, height: costs[columns][count] };
-}
+type IconStroke = { stroke: string; strokeWidth: number; strokeLinecap: 'round'; strokeLinejoin: 'round' };
 
-function BalancedKitchenOrders({ columns, gap, initialWidth, children }: { columns: number; gap: number; initialWidth: number; children: React.ReactNode }) {
-  const [width, setWidth] = useState(initialWidth);
-  const [measurements, setMeasurements] = useState<Record<string, { width: number; height: number }>>({});
-  const cards = React.Children.toArray(children);
-  const keys = cards.map((card, index) => React.isValidElement(card) ? String(card.key ?? index) : String(index));
-  const keySignature = keys.join('\u0000');
-  const cardWidth = Math.max(1, (width - gap * (columns - 1)) / columns);
-  const layout = useMemo(() => balanceKitchenColumns(keys.map(key => measurements[key]?.height ?? 240), columns, gap), [keySignature, measurements, columns, gap]);
-  useEffect(() => {
-    const live = new Set(keys);
-    setMeasurements(current => {
-      if (Object.keys(current).every(key => live.has(key))) return current;
-      return Object.fromEntries(Object.entries(current).filter(([key]) => live.has(key)));
-    });
-  }, [keySignature]);
-  const recordHeight = useCallback((key: string, measuredWidth: number, height: number) => {
-    if (height <= 0 || measuredWidth <= 0) return;
-    setMeasurements(current => {
-      const previous = current[key];
-      if (previous && Math.abs(previous.width - measuredWidth) < 0.1 && Math.abs(previous.height - height) < 0.1) return current;
-      return { ...current, [key]: { width: measuredWidth, height } };
-    });
-  }, []);
-  return <View onLayout={event => { const next = event.nativeEvent.layout.width; if (next > 0) setWidth(next); }} style={columns === 1 ? { gap, paddingBottom: cards.length ? gap : 0 } : { height: layout.height + (cards.length ? gap : 0) }}>
-    {cards.map((card, index) => {
-      const key = keys[index];
-      const placement = layout.placements[index];
-      const measured = measurements[key];
-      const ready = columns === 1 || (measured && Math.abs(measured.width - cardWidth) < 0.5);
-      return <View key={key} onLayout={event => recordHeight(key, event.nativeEvent.layout.width, event.nativeEvent.layout.height)} pointerEvents={ready ? 'auto' : 'none'} accessibilityElementsHidden={!ready} importantForAccessibility={ready ? 'auto' : 'no-hide-descendants'} style={columns === 1 ? { width: '100%' } : { position: 'absolute', left: placement.column * (cardWidth + gap), top: placement.top, width: cardWidth, opacity: ready ? 1 : 0 }}><HandTargetEnabled enabled={!!ready}>{card}</HandTargetEnabled></View>;
-    })}
-  </View>;
+/** A section button of the bar: an icon, with its name beside it once the screen is wide enough. */
+function SideButton({ label, active, showLabel, onPress, children }: {
+  label: string;
+  active: boolean;
+  showLabel: boolean;
+  onPress: () => void;
+  children: (stroke: IconStroke) => React.ReactNode;
+}) {
+  const tone = useThemeColor();
+  const color = active ? colors.white : tone(colors.primary);
+  return (
+    <FastPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }} onPress={onPress}
+      style={({ pressed }) => [styles.sideButton, active ? styles.sideButtonActive : pressed && styles.sideButtonPressed]}>
+      <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+        {children({ stroke: color, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })}
+      </Svg>
+      {showLabel ? <Text style={[styles.sideButtonText, { color: active ? colors.white : colors.primary }]} translate>{label}</Text> : null}
+    </FastPressable>
+  );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
+  // PWA header: flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-white px-3 py-2.
   header: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
+    columnGap: spacing.md,
+    rowGap: spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     backgroundColor: colors.white,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0, flexShrink: 1 },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
-  clock: { fontSize: 26, fontWeight: '500', letterSpacing: -0.65, color: colors.textPrimary },
-  boardLoading: { alignItems: 'center', paddingVertical: 64 },
-  boardSpinner: { transform: [{ scale: 1.4 }] },
-  separator: { color: colors.textMuted },
-  stationName: { fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
-  headerLink: { fontSize: fontSize.sm, color: colors.textMuted },
-  workspaceLinks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  tabsBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-    backgroundColor: colors.white,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    paddingVertical: 10,
-  },
-  tabsBarStacked: { flexDirection: 'column', alignItems: 'stretch' },
-  tabsScroll: { flex: 1, minWidth: 0, flexGrow: 1 },
+  clock: { flexShrink: 0, fontSize: fontSize.xl, lineHeight: 28, fontWeight: '600', letterSpacing: -0.5, fontVariant: ['tabular-nums'], color: colors.textPrimary },
+  stationSelect: { height: 40, maxWidth: 176, minWidth: 120 },
+  stationName: { flexShrink: 0, fontSize: fontSize.sm, fontWeight: '500', color: colors.textPrimary },
+  tabsInline: { marginLeft: 32, minWidth: 0, flexShrink: 1, maxWidth: '100%' },
+  tabsRow: { width: '100%', minWidth: 0 },
+  tabsScroll: { flexGrow: 0, flexShrink: 1 },
   tabsScrollFull: { width: '100%', flexGrow: 0 },
   tabsContent: { flexGrow: 0 },
-  sideGroup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, flexShrink: 0, maxWidth: '100%' },
-  sideScroll: { flexGrow: 0, maxWidth: '100%' },
+  side: { marginLeft: 'auto', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm, flexShrink: 0, maxWidth: '100%' },
+  sideButton: {
+    height: 40, flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: 8,
+    borderWidth: 1, borderColor: colors.primary, paddingHorizontal: 10,
+  },
+  sideButtonActive: { backgroundColor: colors.primary },
+  sideButtonPressed: { backgroundColor: colors.primaryFaint },
+  sideButtonText: { fontSize: fontSize.sm, lineHeight: 20, fontWeight: '500' },
+  headerLink: { fontSize: fontSize.sm, color: colors.textMuted },
   tabPill: { borderRadius: 8, backgroundColor: colors.primary },
-  orderTab: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: 8, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  orderTab: { height: 40, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: 8, paddingHorizontal: spacing.md },
   orderTabText: { fontSize: 15, lineHeight: 21, fontWeight: '500' },
-  sideTab: { borderRadius: 8, borderWidth: 1, borderColor: colors.primary, paddingHorizontal: 14, paddingVertical: spacing.sm },
-  sideTabText: { fontSize: fontSize.sm, lineHeight: 20, fontWeight: '500' },
   count: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
   countActive: { backgroundColor: 'rgba(255,255,255,0.25)' },
   countIdle: { backgroundColor: colors.primarySoft },
   countText: { fontSize: fontSize.xs, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  historyBar: {
+    flexDirection: 'row', justifyContent: 'flex-end', borderBottomWidth: 1, borderBottomColor: colors.border,
+    backgroundColor: colors.white, paddingHorizontal: spacing.md, paddingVertical: 6,
+  },
   readOnly: { borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.card, paddingHorizontal: 20, paddingVertical: spacing.sm, fontSize: fontSize.sm, color: colors.textMuted },
+  boardLoading: { alignItems: 'center', paddingVertical: 64 },
+  boardSpinner: { transform: [{ scale: 1.4 }] },
   errorBox: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: spacing.lg, gap: spacing.md },
   errorText: { color: colors.danger, textAlign: 'center' },
   empty: { flex: 1, alignItems: 'center', paddingVertical: 64 },
   emptyText: { color: colors.textMuted, textAlign: 'center' },
-  undoList: { flexGrow: 0, flexShrink: 0, maxHeight: '38%' },
-  undoContent: { paddingTop: 4, gap: spacing.sm },
-  undoCard: {
-    width: '100%',
-    maxWidth: 1024,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 16,
-    backgroundColor: colors.white,
-    paddingVertical: spacing.sm,
-    shadowColor: '#0f172a',
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
-  },
-  undoIcon: { width: 48, height: 48 },
-  undoBody: { flex: 1, minWidth: 0 },
-  undoTitle: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
-  undoSub: { fontSize: 13, color: colors.textMuted },
-  undoSeconds: { fontWeight: '600', color: colors.danger },
-  undoBtn: {
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    backgroundColor: colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  undoBtnText: { color: colors.primary, fontSize: fontSize.sm, fontWeight: '600' },
+  // PWA main: gap-3 p-3 as a board, space-y-3 p-3 as a feed.
+  feedContent: { gap: BOARD_GAP, padding: BOARD_GAP },
 });

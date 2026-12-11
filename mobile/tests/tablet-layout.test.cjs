@@ -22,16 +22,6 @@ test('order cards remain readable through rotation and narrow split-screen', () 
   }
 });
 
-test('compact 8.7 inch kitchen uses readable columns through rotation',()=>{
- for(const width of [534,600,640,800,960,1005,1340]){
-  const padding=width>=600?20:16;
-  const grid=gridLayout(width,padding,16,264,4);
-  assert.ok(grid.itemWidth>=264);
-  assert.ok(grid.itemWidth*grid.columns+16*(grid.columns-1)+padding*2<=width+.001);
-  if(width===600)assert.equal(grid.columns,2);
- }
-});
-
 test('9 and 14 tables keep the same squares on the reference phone layouts', () => {
   const gap = 12;
   for (const [width, height] of [[368, 580], [384, 620], [414, 650]]) {

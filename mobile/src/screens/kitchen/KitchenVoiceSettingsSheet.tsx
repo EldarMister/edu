@@ -75,12 +75,14 @@ export function WaiterVoiceSettingsSheet({ visible, onClose, userId }: {
 
 /**
  * Раздел «Настройки» кухни/бара — как PWA KitchenVoiceSettings без waiterId:
- * слева смена, управление рукой, тема и «Показывать нажатия», справа карточка «Озвучка».
+ * слева смена, управление рукой, тема, «Показывать нажатия» и «Выйти», справа карточка «Озвучка».
+ * Two columns from a small tablet (PWA md 2fr:3fr), the voice card grows on a wide one (lg 1fr:2fr).
  * Без права менять заказы озвучка и рука не показываются (PWA `!canChangeOrders`).
  */
-export function KitchenSettingsPanel({ voice }: { voice: boolean }) {
+export function KitchenSettingsPanel({ voice, onLogout }: { voice: boolean; onLogout: () => void }) {
   const { width } = useWindowDimensions();
-  const wide = width >= 1024;
+  const wide = width >= 768;
+  const large = width >= 1024;
   const settings = useKitchenVoiceSettings();
   const test = useVoiceTest(getKitchenVoiceSettings, false);
   const left = (
@@ -89,14 +91,16 @@ export function KitchenSettingsPanel({ voice }: { voice: boolean }) {
       {voice ? <KitchenHandControlCard /> : null}
       <Card style={StyleSheet.flatten([styles.settingCard, { paddingHorizontal: width >= 640 ? 24 : 16 }])}><ThemeSwitch /></Card>
       <KitchenTapFeedbackSetting />
+      {/* PWA KitchenLogoutButton: the bar above has no room for it. */}
+      <Button title="Выйти" variant="secondary" danger icon="logout" onPress={onLogout} />
     </View>
   );
   return (
     <ScrollView style={styles.flex} contentContainerStyle={[styles.panel, { padding: width >= 640 ? 24 : 16 }]}>
       {voice ? (
-        <View style={[styles.panelInner, wide && styles.panelWide]}>
-          <View style={wide ? { flex: 1 } : undefined}>{left}</View>
-          <Card style={StyleSheet.flatten([styles.voiceCard, { paddingHorizontal: width >= 640 ? 24 : 16 }, wide && { flex: 2 }])}>
+        <View style={[styles.panelInner, wide && styles.panelWide, large && styles.panelLarge]}>
+          <View style={wide ? { flex: large ? 1 : 2, minWidth: 0 } : undefined}>{left}</View>
+          <Card style={StyleSheet.flatten([styles.voiceCard, { paddingHorizontal: width >= 640 ? 24 : 16 }, wide && { flex: large ? 2 : 3, minWidth: 0 }])}>
             <Text style={styles.voiceTitle} translate>Озвучка</Text>
             <VoiceControls settings={settings} patch={(next) => {
               settings.patch(next);
@@ -401,7 +405,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   panel: { flexGrow: 1 },
   panelInner: { width: '100%', maxWidth: 1152, alignSelf: 'center', gap: spacing.lg },
-  panelWide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xl },
+  panelWide: { flexDirection: 'row', alignItems: 'flex-start' },
+  panelLarge: { gap: spacing.xl },
   column: { gap: spacing.lg },
   settingCard: { paddingVertical: spacing.md },
   voiceCard: { paddingVertical: spacing.lg },
