@@ -33,6 +33,7 @@ export function RecipeCostSummary({ preview, showCosts, showPriceMetrics = true,
   const partial = match?.partialFoodCost ?? null;
   const incomplete = match?.foodCost == null && partial != null;
   const metrics = match && (showPriceMetrics || incomplete) ? [
+    { key: 'food', label: 'Фудкост', value: match.foodCostPercent, format: taxRateLabel },
     { key: 'markup', label: 'Наценка', value: match.markupPercent, format: taxRateLabel },
     { key: 'margin', label: 'Маржа', value: match.marginAmount, format: money },
   ].filter(({ key, value }) => incomplete ? key !== 'margin' : value != null && Number.isFinite(value)) : [];
