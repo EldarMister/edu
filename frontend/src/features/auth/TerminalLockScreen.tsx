@@ -117,7 +117,7 @@ export function TerminalLockScreen({ deviceToken, onPassword }: { deviceToken: s
           ))}
         </div>
       ) : (
-        <div className="terminal-lock-note"><p>{t('Ни у одного сотрудника нет ПИН-кода')}</p></div>
+        <div className="terminal-lock-note"><p>{t('Ни у одного кассира нет ПИН-кода. Задайте его в карточке сотрудника')}</p></div>
       )}
 
       <button type="button" className="terminal-lock-link" onClick={onPassword}>{t('Войти по телефону и паролю')}</button>

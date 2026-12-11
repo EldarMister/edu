@@ -6,12 +6,13 @@ import { useTerminalLock } from '@/store/terminalLock';
 export interface PinStaff { id: string; name: string; positionName: string | null }
 
 /**
- * Locks the register: the employee leaves it and the PIN screen takes its place. Answers false when nobody in the
- * cafe has a PIN yet, so there would be no one to let back in: the caller then offers the plain exit.
+ * Locks the register: the employee leaves it and the PIN screen takes its place. The lock button always locks, even
+ * when no cashier has a PIN yet: the PIN screen then says so and offers the phone and the password. The auto-lock
+ * (always = false) leaves the register open in that case and answers false.
  */
-export async function lockTerminal() {
+export async function lockTerminal(always = false) {
   const { data } = await api.post<{ deviceToken: string; staff: PinStaff[] }>('/auth/terminal/lock');
-  if (!data.staff.length) return false;
+  if (!always && !data.staff.length) return false;
   useTerminalLock.getState().setDevice(data.deviceToken);
   disconnectSocket();
   useAuth.getState().logout();
