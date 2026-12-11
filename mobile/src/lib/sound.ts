@@ -12,6 +12,10 @@ const SOURCES: Record<SoundKind, number> = {
   accept: require('../../assets/sounds/accept.mp3'),
 };
 
+const WHEEL_TICK = require('../../assets/sounds/wheel_tick.wav');
+/** A wheel passes rows quicker than one player starts over, so a few take turns. */
+const TICK_PLAYERS = 4;
+
 const activeSounds = new Set<Sound>();
 const loadedAssets: Partial<Record<SoundKind, Asset>> = {};
 let recording = false;
@@ -78,5 +82,53 @@ export async function beep(kind: SoundKind = 'notify', signal?: AbortSignal): Pr
       console.warn('[sound] Не удалось воспроизвести звук:', fallbackErr);
       return false;
     }
+  }
+}
+
+let tickPlayers: Promise<Sound[]> | null = null;
+let tickReady: Sound[] = [];
+let tickTurn = 0;
+let lastTickAt = 0;
+
+async function loadTickPlayers(): Promise<Sound[]> {
+  await configureAudioPlayback();
+  try {
+    return await Promise.all(Array.from({ length: TICK_PLAYERS }, () => createSound(WHEEL_TICK)));
+  } catch {
+    const asset = Asset.fromModule(WHEEL_TICK);
+    if (!asset.localUri) await asset.downloadAsync();
+    return Promise.all(Array.from({ length: TICK_PLAYERS }, () => createSound({ uri: asset.localUri ?? asset.uri })));
+  }
+}
+
+/** Loads the click of the picker wheels ahead of the first row, so the first click is not late. */
+export function prepareWheelTick() {
+  tickPlayers ??= loadTickPlayers().then((players) => {
+    tickReady = players;
+    return players;
+  }).catch((error) => {
+    // Звук не должен ломать основной сценарий; the next picker tries again.
+    console.warn('[sound] Не удалось загрузить щелчок колеса:', error);
+    tickPlayers = null;
+    return [];
+  });
+}
+
+/** The click of a picker wheel passing a row, as in a phone's alarm clock (PWA lib/sound wheelTick). */
+export function wheelTick() {
+  // The microphone of the radio is open: a click would cut into the talk.
+  if (recording) return;
+  // A fast spin passes rows quicker than separate clicks can be told apart.
+  const now = Date.now();
+  if (now - lastTickAt < 28) return;
+  lastTickAt = now;
+  if (!tickReady.length) {
+    prepareWheelTick();
+    return;
+  }
+  try {
+    tickReady[tickTurn++ % tickReady.length].restart();
+  } catch {
+    /* звук не критичен */
   }
 }

@@ -3,6 +3,8 @@ import { createAudioPlayer, type AudioSource, type AudioStatus } from 'expo-audi
 export type Sound = {
   setStatusListener(listener: ((status: AudioStatus) => void) | null): void;
   play(): void;
+  /** Plays from the start again, also after the sound has ended. */
+  restart(): void;
   pause(): void;
   release(): void;
 };
@@ -35,7 +37,11 @@ export async function createSound(source: AudioSource, rate = 1): Promise<Sound>
     }).finally(() => clearTimeout(timeout));
     setStatusListener(null);
     if (rate !== 1) player.setPlaybackRate(rate, 'medium');
-    return { setStatusListener, play: () => player.play(), pause: () => player.pause(), release };
+    const restart = () => {
+      void player.seekTo(0).catch(() => undefined);
+      player.play();
+    };
+    return { setStatusListener, play: () => player.play(), restart, pause: () => player.pause(), release };
   } catch (error) {
     release();
     throw error;
