@@ -254,8 +254,10 @@ export function resolvePermissions(role: Role, stored: unknown, def = getDefault
   if (fixedWorkspace === 'production' || fixedWorkspace === 'admin') permissions.terminalAccess = false;
   const workShiftRequired = typeof s.workShiftRequired === 'boolean' ? s.workShiftRequired : def.workShiftRequired;
   if (workShiftRequired !== undefined) permissions.workShiftRequired = workShiftRequired;
-  // A cashier works at the register: without the terminal the mark means nothing.
-  if (permissions.terminalAccess && (typeof s.cashier === 'boolean' ? s.cashier : def.cashier) === true) permissions.cashier = true;
+  // A cashier works at the register and nowhere else: the mark needs the terminal and does not go with the admin panel.
+  if (permissions.terminalAccess && !permissions.adminAccess && (typeof s.cashier === 'boolean' ? s.cashier : def.cashier) === true) {
+    permissions.cashier = true;
+  }
   // The back office belongs to the cash desk: without the terminal there is nowhere to open it from.
   const office = pickOffice(s.office === undefined ? def.office : s.office);
   if (permissions.terminalAccess && Object.keys(office).length) permissions.office = office;
