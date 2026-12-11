@@ -998,6 +998,8 @@ function StaffEditor({
   const assignedPosition = positions.data?.find((position) => position.id === positionId);
   const role = assignedPosition?.role ?? member?.role;
   const hasStation = role === 'KITCHEN' || role === 'BAR';
+  // The PIN opens a locked register, so only an employee of a cashier's position has one.
+  const cashier = member?.role !== 'OWNER' && assignedPosition?.permissions.cashier === true;
   const positionOptions = (positions.data ?? []).map(({ id, name }) => ({ value: id, label: name }));
   if (member?.positionId && !positionOptions.some(({ value }) => value === member.positionId)) {
     positionOptions.push({ value: member.positionId, label: member.positionName ?? ROLE_LABEL[member.role] });
@@ -1025,7 +1027,7 @@ function StaffEditor({
       setError('Укажите пароль');
       return;
     }
-    if (pin && pin.length !== 4) {
+    if (cashier && pin && pin.length !== 4) {
       setError('ПИН-код — 4 цифры');
       return;
     }
@@ -1042,11 +1044,11 @@ function StaffEditor({
           isActive,
           ...assignmentPatch,
           ...(password ? { password } : {}),
-          ...(pin ? { pin } : removePin ? { pin: '' } : {}),
+          ...(!cashier ? {} : pin ? { pin } : removePin ? { pin: '' } : {}),
         });
         push({ message: 'Сотрудник обновлён', type: 'success', at: new Date().toISOString() });
       } else {
-        await create.mutateAsync({ name, phone, password, positionId, ...(pin ? { pin } : {}), ...(hasStation ? { prepStation: prepStation || null } : {}) });
+        await create.mutateAsync({ name, phone, password, positionId, ...(cashier && pin ? { pin } : {}), ...(hasStation ? { prepStation: prepStation || null } : {}) });
         push({ message: 'Сотрудник добавлен', type: 'success', at: new Date().toISOString() });
       }
       markSaved();
@@ -1141,7 +1143,7 @@ function StaffEditor({
               </button>
             </div>
           </DocumentField>
-          <DocumentField label="ПИН-код для кассы">
+          {cashier && <DocumentField label="ПИН-код для кассы">
             <input
               className="input h-9 w-full !rounded-md text-sm"
               aria-label="ПИН-код для кассы"
@@ -1155,13 +1157,13 @@ function StaffEditor({
               placeholder={member?.hasPin ? 'Задан. Введите новый, чтобы сменить' : '4 цифры'}
             />
             <p className="mt-2 text-xs text-text-muted">
-              По нему кассир открывает заблокированную кассу под своим именем. Работает у должностей с отметкой «Должность кассира».
+              По нему кассир открывает заблокированную кассу под своим именем. Поле есть только у должностей с отметкой «Должность кассира».
             </p>
             {member?.hasPin && <label className="mt-2 flex items-center gap-2.5 text-sm text-text-secondary">
               <input type="checkbox" checked={removePin} onChange={(e) => { setRemovePin(e.target.checked); if (e.target.checked) setPin(''); }} />
               Убрать ПИН-код
             </label>}
-          </DocumentField>
+          </DocumentField>}
           {isEdit && (
             <DocumentField label="Статус">
               <label className="flex items-center gap-2.5 pt-2.5 text-sm text-text-secondary">

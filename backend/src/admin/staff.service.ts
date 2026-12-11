@@ -34,6 +34,13 @@ import {
   SECTION_KEYS,
 } from '../common/permissions';
 
+const PIN_FOR_CASHIERS = 'ПИН-код для кассы задаётся только кассирам';
+
+/** The PIN opens a locked register, and only an employee of a cashier's position may do that. */
+function isCashierPosition(role: Role, position: { role: Role; permissions: unknown; isStarter?: boolean } | null | undefined) {
+  return role !== Role.OWNER && !!position && position.role === role && resolvePositionPermissions(position).cashier === true;
+}
+
 const staffPositionSelect = { id: true, name: true, role: true, isStarter: true, permissions: true } satisfies Prisma.StaffPositionSelect;
 type StaffPosition = Prisma.StaffPositionGetPayload<{ select: typeof staffPositionSelect }>;
 
@@ -233,6 +240,7 @@ export class StaffService {
       this.assertCanManagePositionAccount(actor, { role, positionId: position?.id ?? null, position });
       const prepStation = await staffStation(tx, role, dto.prepStation);
       const positionId = position?.id ?? null;
+      if (dto.pin && !isCashierPosition(role, position)) throw new BadRequestException(PIN_FOR_CASHIERS);
       const created = await tx.user.create({
         data: { name: dto.name, phone, role, prepStation, passwordHash, positionId, pinHash: dto.pin ? await bcrypt.hash(dto.pin, 10) : null },
         select: STAFF_SELECT,
@@ -325,6 +333,11 @@ export class StaffService {
       }
       if (dto.prepStation !== undefined || role !== current.role) {
         data.prepStation = await staffStation(tx, role, dto.prepStation);
+      }
+      // The PIN belongs to a cashier: nobody else gets one, and it does not follow an employee to another position.
+      if (!isCashierPosition(role, position)) {
+        if (dto.pin) throw new BadRequestException(PIN_FOR_CASHIERS);
+        if (current.pinHash) data.pinHash = null;
       }
       const updated = await tx.user.update({ where: { id }, data, select: STAFF_SELECT });
       if (dto.isActive === false || role !== current.role || positionChanged) {
