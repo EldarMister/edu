@@ -213,7 +213,7 @@ export function SetEditorPage({ set, stations, onClose }: {
             {editable && <div className="mt-2">{addPosition}</div>}
           </div>
         </div> : <div className="recipe-panel recipe-editor-panel recipe-composition-panel set-editor-composition">
-          <table className="recipe-composition set-editor-table w-full table-fixed text-sm" role="table">
+          <table data-record-cards="off" className="recipe-composition set-editor-table w-full table-fixed text-sm" role="table">
             <thead className="max-md:sr-only" role="rowgroup"><tr role="row">
               <th scope="col">Позиция</th>
               <th scope="col" className="set-editor-quantity">Количество</th>
