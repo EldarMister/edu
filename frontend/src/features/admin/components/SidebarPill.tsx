@@ -48,6 +48,8 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement, preview: Preview
   let clickTimer: ReturnType<typeof setTimeout> | undefined;
   let dwell: ReturnType<typeof setTimeout> | undefined;
   let previewEnd: ReturnType<typeof setTimeout> | undefined;
+  /** The section whose pages this drag has opened. */
+  let previewed: string | undefined;
 
   function topOf(el: HTMLElement) {
     let y = 0;
@@ -181,8 +183,18 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement, preview: Preview
     next?.el.setAttribute('data-pill-over', '');
     if (next) shape(next);
     clearTimeout(dwell);
-    const section = next?.el.getAttribute('aria-expanded') === 'false' ? next.el.dataset.navSection : undefined;
-    if (section) dwell = setTimeout(() => { clearTimeout(previewEnd); preview(section); }, PREVIEW_DELAY);
+    if (!next) return;
+    const child = next.el.classList.contains('workspace-nav-child');
+    const heading = child
+      ? next.el.closest('.workspace-nav-collapse')?.parentElement?.querySelector<HTMLElement>(':scope > .workspace-nav-section')
+      : next.el;
+    // The opened pages fold as soon as the pill leaves their section (its heading and its pages).
+    if (previewed && heading?.dataset.navSection !== previewed) {
+      previewed = undefined;
+      preview(null);
+    }
+    const section = !child && next.el.getAttribute('aria-expanded') === 'false' ? next.el.dataset.navSection : undefined;
+    if (section) dwell = setTimeout(() => { clearTimeout(previewEnd); previewed = section; preview(section); }, PREVIEW_DELAY);
   }
 
   /** Puts the pill under the pointer (the list may have scrolled since the press) and finds the row there. */
@@ -240,6 +252,7 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement, preview: Preview
     setOver(null);
     // The opened pages fold back once the choice has had time to make their section the current one.
     clearTimeout(previewEnd);
+    previewed = undefined;
     previewEnd = setTimeout(() => preview(null), 120);
     // The browser may still send the click that ends this press; it must not land on a row.
     suppressClick = true;
