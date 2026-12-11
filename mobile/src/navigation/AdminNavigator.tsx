@@ -7,6 +7,7 @@ import Animated, {
   cancelAnimation, Easing, LinearTransition, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming,
 } from 'react-native-reanimated';
 import { sheetTiming } from '@/components/motion';
+import { NavPillView, useNavPill, type NavPillRow } from './AdminNavPill';
 import Constants from 'expo-constants';
 import { Text } from '@/components/typography';
 import { useNavigation, useRoute, type NavigationProp, type RouteProp } from '@react-navigation/native';
@@ -682,6 +683,27 @@ function AdminDrawer({
   }, [offset, permanent, visible]);
 
   const drawerSurface = useThemedStyle(styles.drawer);
+  // The rows the highlight can be dragged over: section headings and the open section's pages.
+  // The open section's own heading is left out: it only folds the submenu.
+  const pillRows: NavPillRow[] = [];
+  const pillActions = new Map<string, () => void>();
+  let pillActive: string | null = null;
+  if (!compact) for (const s of sections) {
+    const entries = workspaces[s.key as Group] ?? [];
+    const active = s.key === current;
+    if (!active || !entries.length) {
+      const id = `s:${s.key}`;
+      pillRows.push({ id, section: s.key, radius: radius.md });
+      pillActions.set(id, () => onSelect(s.key));
+      if (active) pillActive = id;
+    } else if (collapsedGroup !== s.key) for (const entry of entries) {
+      const id = `c:${s.key}:${entry.key}`;
+      pillRows.push({ id, section: s.key, child: true, radius: radius.sm });
+      pillActions.set(id, () => onSelectWorkspace(entry));
+      if (activeWorkspace?.section === entry.section && activeWorkspace.key === entry.key) pillActive = id;
+    }
+  }
+  const pill = useNavPill({ rows: pillRows, activeId: pillActive, onCommit: (id) => pillActions.get(id)?.() });
   if (!visible && !render) return null;
 
   return (
@@ -696,7 +718,11 @@ function AdminDrawer({
             {!compact ? <BrandLogo /> : null}
             {toggle}
           </View>
-          <ScrollView style={styles.drawerNav} contentContainerStyle={[styles.drawerNavContent, compact && styles.compactNav]} accessibilityLabel="Разделы">
+          <ScrollView style={styles.drawerNav} contentContainerStyle={[styles.drawerNavContent, compact && styles.compactNav]}
+            scrollEnabled={!pill.held} accessibilityLabel="Разделы">
+            <GestureDetector gesture={pill.gesture}>
+            <View style={styles.navList}>
+            {!compact ? <NavPillView pill={pill} /> : null}
             {sections.map((s) => {
               const active = s.key === current;
               const entries = workspaces[s.key as Group] ?? [];
@@ -727,36 +753,45 @@ function AdminDrawer({
                   accessibilityLabel={t(s.label)} accessibilityState={{ selected: active }} onPress={() => onSelect(s.key)}>{icon}</FastPressable>;
               }
               const selected = active && !entries.length;
-              const tint = selected ? colors.white : colors.textSecondary;
+              // While the highlight is dragged, the row under it is the one drawn as chosen.
+              const rowId = `s:${s.key}`;
+              const lit = pill.over ? pill.over === rowId : selected;
+              const tint = lit ? colors.white : colors.textSecondary;
               return (
-                <Animated.View key={s.key} layout={submenuLayout}>
+                <Animated.View key={s.key} layout={submenuLayout} onLayout={pill.onWrap(s.key)}>
                   <FastPressable
                     accessibilityRole="button"
                     accessibilityState={entries.length ? { expanded } : { selected }}
-                    onPress={() => onSelect(s.key)}
-                    style={[styles.navItem, selected && styles.navItemActive]}
+                    onLayout={pill.onHead(s.key)}
+                    {...pill.press(() => onSelect(s.key))}
+                    style={[styles.navItem, selected && pill.pillId !== rowId && styles.navItemActive]}
                   >
-                    <NavLabel selected={selected} icon={<SectionGlyph icon={s.icon} color={tint} />}>
-                      <Text style={[styles.navLabel, selected && styles.navLabelActive]} translate>{s.label}</Text>
+                    <NavLabel selected={lit} icon={<SectionGlyph icon={s.icon} color={tint} />}>
+                      <Text style={[styles.navLabel, lit && styles.navLabelActive]} translate>{s.label}</Text>
                     </NavLabel>
-                    <NavBadge count={sectionBadge} onPrimary={selected} />
+                    <NavBadge count={sectionBadge} onPrimary={lit} />
                   </FastPressable>
-                  {expanded && <View style={styles.navChildren}>
+                  {expanded && <View style={styles.navChildren} onLayout={pill.onKids(s.key)}>
                     {entries.map((entry) => {
                       const currentPage = activeWorkspace?.section === entry.section && activeWorkspace.key === entry.key;
+                      const childId = `c:${s.key}:${entry.key}`;
+                      const litChild = pill.over ? pill.over === childId : currentPage;
                       return <FastPressable key={entry.key} accessibilityRole="button" accessibilityState={{ selected: currentPage }}
-                        onPress={() => onSelectWorkspace(entry)}
-                        style={[styles.navChild, currentPage && styles.navItemActive]}>
-                        <NavLabel selected={currentPage}>
-                          <Text style={[styles.navChildLabel, currentPage && styles.navChildLabelActive]} translate>{entry.label}</Text>
+                        onLayout={pill.onKid(childId)}
+                        {...pill.press(() => onSelectWorkspace(entry))}
+                        style={[styles.navChild, currentPage && pill.pillId !== childId && styles.navItemActive]}>
+                        <NavLabel selected={litChild}>
+                          <Text style={[styles.navChildLabel, litChild && styles.navChildLabelActive]} translate>{entry.label}</Text>
                         </NavLabel>
-                        <NavBadge count={childBadge(entry.key)} onPrimary={currentPage} />
+                        <NavBadge count={childBadge(entry.key)} onPrimary={litChild} />
                       </FastPressable>;
                     })}
                   </View>}
                 </Animated.View>
               );
             })}
+            </View>
+            </GestureDetector>
           </ScrollView>
           {!compact ? <View style={styles.links}><WorkspaceSwitcher beforeSwitch={onSwitchWorkspace} /></View> : null}
           <SidebarProfile key={compact ? 'compact' : 'expanded'} name={profileName} compact={compact}
@@ -880,7 +915,9 @@ const styles = StyleSheet.create({
   flyoutLabel: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
   flyoutLabelActive: { color: colors.primary, fontWeight: '500' },
   drawerNav: { flex: 1 },
-  drawerNavContent: { paddingHorizontal: spacing.md, gap: 4, paddingVertical: spacing.sm },
+  drawerNavContent: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  // The rows and, under them, the highlight pill that is positioned against this box.
+  navList: { gap: 4 },
   navItem: {
     flexDirection: 'row',
     alignItems: 'center',
