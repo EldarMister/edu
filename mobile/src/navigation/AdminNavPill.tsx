@@ -77,6 +77,8 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
   const scrollBox = React.useRef({ offset: 0, view: 0, content: 0 });
   const edgeTimer = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const dwell = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The section whose pages this drag has opened. */
+  const previewed = React.useRef<string | null>(null);
 
   const placed = React.useRef<string | null>(null);
   const dropped = React.useRef(false);
@@ -189,7 +191,16 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
     setOver(id);
     if (dwell.current) { clearTimeout(dwell.current); dwell.current = null; }
     const row = latest.current.rows.find((item) => item.id === id);
-    if (row?.expandable) dwell.current = setTimeout(() => { dwell.current = null; latest.current.onPreview(row.section); }, PREVIEW_DELAY);
+    // The opened pages fold as soon as the pill leaves their section (its heading and its pages).
+    if (previewed.current && row?.section !== previewed.current) {
+      previewed.current = null;
+      latest.current.onPreview(null);
+    }
+    if (row?.expandable) dwell.current = setTimeout(() => {
+      dwell.current = null;
+      previewed.current = row.section;
+      latest.current.onPreview(row.section);
+    }, PREVIEW_DELAY);
   }, []);
   const beginDrag = React.useCallback(() => {
     scrollRef.current?.measureInWindow((_x, y, _width, viewHeight) => {
@@ -209,6 +220,7 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
     setOver(null);
     setEdge(0);
     if (dwell.current) { clearTimeout(dwell.current); dwell.current = null; }
+    previewed.current = null;
     if (!dragged) return;
     dragActive.current = false;
     if (pressTimer.current) clearTimeout(pressTimer.current);
