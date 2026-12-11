@@ -42,12 +42,14 @@ export function TerminalFunctionsButton({ open, onOpen }: { open: boolean; onOpe
 type FunctionAction = { label: string; icon: PwaIconName; disabled?: boolean; onPress: () => void };
 
 /** Меню терминала с переходами в складские разделы админки. */
-export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, onPrintQueue, canWork, onCashShift, onWarehouse, onDelivery, onProfile }: {
+export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, onPrintQueue, onReport, canWork, onCashShift, onWarehouse, onDelivery, onProfile }: {
   visible: boolean;
   onClose: () => void;
   onArchive?: () => void;
   onAllOrders?: () => void;
   onPrintQueue?: () => void;
+  /** The cashier's report for a period. */
+  onReport?: () => void;
   canWork: boolean;
   onCashShift: (editor: CashShiftEditor) => void;
   onWarehouse: (view: TerminalWarehouseView) => void;
@@ -67,6 +69,7 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   if (onPrintQueue) receipts.push({ label: 'Печать чека', icon: 'adminPrinter', onPress: onPrintQueue, disabled: !canWork });
 
   const cash: FunctionAction[] = [];
+  if (onReport) cash.push({ label: 'Отчёт за период', icon: 'adminStats', onPress: onReport });
   if (canManageCash && cashShift.data?.enabled) {
     const current = cashShift.data.current;
     cash.push({ label: current ? 'Закрыть кассовую смену' : 'Открыть кассовую смену', icon: 'cash',

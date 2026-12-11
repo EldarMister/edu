@@ -18,6 +18,7 @@ import { SheetPortalHost, SheetPortalProvider } from '@/components/SheetPortal';
 import { TablesScreen } from '@/screens/waiter/TablesScreen';
 import { MenuScreen } from '@/screens/waiter/MenuScreen';
 import { TerminalFunctions, TerminalFunctionsButton, type CashShiftEditor } from '@/screens/waiter/TerminalFunctions';
+import { TerminalReport } from '@/screens/waiter/TerminalReport';
 import { useOrderReceiptRequest } from '@/screens/waiter/useOrderReceiptRequest';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { OrdersNavigator } from './OrdersNavigator';
@@ -74,6 +75,7 @@ export function WaiterNavigator() {
   const [functionsOpen, setFunctionsOpen] = React.useState(false);
   const [archiveOpen, setArchiveOpen] = React.useState(false);
   const [printQueueOpen, setPrintQueueOpen] = React.useState(false);
+  const [reportOpen, setReportOpen] = React.useState(false);
   const [cashEditor, setCashEditor] = React.useState<CashShiftEditor | null>(null);
   // PWA keeps one banner per terminal visit; here it moves between the phone header and the
   // tablet top bar, so the dismissed entry prompt lives in the navigator.
@@ -183,6 +185,7 @@ export function WaiterNavigator() {
         tabNavigation.current?.navigate('Orders', { screen: 'OrdersList' });
       } : undefined}
       onPrintQueue={canHandlePrintQueue ? () => setPrintQueueOpen(true) : undefined}
+      onReport={canViewAllOrders && canAction('acceptOrderPayments') ? () => setReportOpen(true) : undefined}
       canWork={canWork}
       onCashShift={(editor) => {
         setArchiveOpen(false);
@@ -212,6 +215,8 @@ export function WaiterNavigator() {
         <ReceiptPrintsScreen terminal />
       </BottomSheet>
     ) : null}
+
+    {reportOpen ? <TerminalReport onClose={() => setReportOpen(false)} /> : null}
 
     </SheetPortalProvider>
   );
