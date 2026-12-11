@@ -87,7 +87,7 @@ export function WaiterTablesGrid({
 
   const wide = useWindowDimensions().width >= 640;
   const named = (table: TableItem) => !!table.name;
-  const renderTable = (table: TableItem, placement?: ViewStyle, customLabel?: string, wideEnough = false, unit = 0) => {
+  const renderTable = (table: TableItem, placement?: ViewStyle, customLabel?: string, unit = 0) => {
     const meta = TABLE_STATUS[waiterTableStatus(table, viewerId)];
     const foreign = isForeignTable(table, viewerId);
     const selected = table.id === selectedTableId;
@@ -183,7 +183,7 @@ export function WaiterTablesGrid({
             {showFloorPlan && hall ? (
               tables.length ? <FloorPlanCanvas placements={placements} fit renderTable={(placement, style, unit) => {
                 const table = tablesById.get(placement.tableId);
-                return table ? <React.Fragment key={table.id}>{renderTable(table, style, placement.label?.trim(), placement.width >= 6, unit)}</React.Fragment> : null;
+                return table ? <React.Fragment key={table.id}>{renderTable(table, style, placement.label?.trim(), unit)}</React.Fragment> : null;
               }} /> : <Text style={styles.empty} translate>В этом зале пока нет столов</Text>
             ) : <View style={[styles.tableGrid, { width: tableLayout.gridWidth, gap: tableLayout.gap }]}>
               {Array.from({ length: Math.ceil(tables.length / tableLayout.columns) }, (_, rowIndex) => {

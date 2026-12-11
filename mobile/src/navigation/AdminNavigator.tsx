@@ -239,7 +239,7 @@ function AdminWorkspace() {
   const cancellationQueue = useItemCancellationQueue(canManageCancellations);
   const receiptRequests = useReceiptPrintRequests(canHandlePrintRequests);
   const canManageShifts = isAdmin && canSection('staff') && canAction('closeShift');
-  const shiftRegister = useWorkShiftRegister(canManageShifts);
+  const shiftRegister = useWorkShiftRegister(canManageShifts, 60_000);
   const navBadges = React.useMemo<NavBadges>(() => ({
     requests: {
       refunds: canManageRefunds ? pendingRefunds.data?.length ?? 0 : 0,
@@ -253,7 +253,9 @@ function AdminWorkspace() {
   const badgeTotal = Object.values(navBadges).reduce((sum, group) => sum + Object.values(group ?? {}).reduce((a, b) => a + b, 0), 0);
   useSocketEvent<{ requestedByName?: string }>('staff:shift_request_updated', (event) => {
     if (!canManageShifts || !event?.requestedByName) return;
-    if (AppState.currentState !== 'active' && (isRemotePushRegistered() || isPttBackgroundRuntimeActive())) return;
+    // With push registered the server's push about the same request becomes this toast (services/push); the event
+    // carries no request id to dedupe the two, so the socket speaks only when there is no push.
+    if (isRemotePushRegistered() || (AppState.currentState !== 'active' && isPttBackgroundRuntimeActive())) return;
     push({ message: `${t('Заявка на начало смены')} · ${event.requestedByName}`, type: 'info', at: new Date().toISOString(), durationMs: REQUEST_TOAST_MS });
     void beep('notify');
   }, [canManageShifts, push, t]);
@@ -873,15 +875,16 @@ const styles = StyleSheet.create({
   navLabelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexShrink: 1 },
   badgedLabel: { flex: 1 },
   badge: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.danger },
-  badgeOnPrimary: { backgroundColor: '#FFFFFF' },
+  // Not #FFFFFF: the dark theme turns white surfaces into cards, and the pill must stay white on the blue item.
+  badgeOnPrimary: { backgroundColor: '#FFFFFE' },
   badgeCorner: { position: 'absolute', top: -4, right: -4 },
   badgeText: { fontSize: 11, lineHeight: 14, fontWeight: '600', color: '#FFFFFF', fontVariant: ['tabular-nums'] },
   badgeTextOnPrimary: { color: '#2664D8' },
   navItemActive: { backgroundColor: colors.primary },
-  navLabel: { fontSize: fontSize.base, fontWeight: '500', color: colors.textSecondary },
+  navLabel: { fontSize: fontSize.base, fontWeight: '500', color: colors.textSecondary, flexShrink: 1 },
   navChildren: { gap: 2, marginTop: 6, marginBottom: 8 },
   navChild: { borderRadius: radius.sm, minHeight: 37, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingLeft: 34, paddingRight: spacing.sm, paddingVertical: spacing.sm },
-  navChildLabel: { fontSize: fontSize.sm, lineHeight: 21, color: colors.textSecondary },
+  navChildLabel: { fontSize: fontSize.sm, lineHeight: 21, color: colors.textSecondary, flexShrink: 1 },
   navChildLabelActive: { color: colors.white, fontWeight: '500' },
   navLabelActive: { color: colors.white },
   links: { paddingHorizontal: spacing.md, paddingVertical: spacing.md },

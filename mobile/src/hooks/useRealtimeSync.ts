@@ -195,6 +195,8 @@ export function useRealtimeSync() {
       if ((workspace === 'admin') !== (event.status === 'pending')) return;
       const permissions = workspacePermissions(user, workspace);
       if (workspace === 'admin' && (!permissions.sections.orders || permissions.readOnlySections?.includes('orders'))) return;
+      // PWA canManageCancellations: владелец, запретивший себе отмену блюд, заявок не получает.
+      if (workspace === 'admin' && user.role === 'OWNER' && user.permissions?.ownerOperations?.cancelItems === false) return;
       const status = event.kind === 'status';
       const message = event.status === 'pending' ? (status ? 'Новая заявка на смену статуса' : 'Новая заявка на отмену блюда')
         : event.status === 'approved' ? (status ? 'Смена статуса подтверждена' : 'Блюдо отменено')
