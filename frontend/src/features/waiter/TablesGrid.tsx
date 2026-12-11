@@ -115,8 +115,8 @@ export function TablesGrid({
                 key={table.id}
                 type="button"
                 onClick={() => onSelect(table.id)}
-                title={tableLabel(table, t('Стол'))}
-                className={`relative flex aspect-square w-full min-w-0 items-center justify-center rounded-[18px] border font-medium transition-colors ${
+                title={[tableLabel(table, t('Стол')), table.occupiedBy?.name].filter(Boolean).join(' · ')}
+                className={`relative flex aspect-square w-full min-w-0 flex-col items-center justify-center gap-0.5 overflow-hidden rounded-[18px] border font-medium transition-colors ${
                   selected
                     ? 'border-primary/90 bg-primary/90 text-white shadow-soft'
                     : foreign
@@ -125,6 +125,8 @@ export function TablesGrid({
                 }`}
               >
                 {table.name ? <span className="line-clamp-2 break-words px-2 text-sm leading-tight sm:text-base">{table.name}</span> : <span>{table.number}</span>}
+                {/* Кем занят стол: имя официанта под номером. */}
+                {table.occupiedBy && <span className="max-w-full truncate px-1.5 text-[10px] font-normal leading-tight opacity-80">{table.occupiedBy.name}</span>}
                 {!selected && (
                   <span className={`absolute rounded-full ${dotClass} ${meta.dot}`} />
                 )}
@@ -182,7 +184,7 @@ export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId, fil
       aria-label={description} title={description} onClick={() => onSelect(table.id)}>
       {!selected && <span className={`floor-plan-table-dot absolute right-[15%] top-[15%] shrink-0 rounded-full ${status.dot}`} />}
       <span className="floor-plan-table-number max-w-full truncate font-semibold">{placement.label?.trim() || table.name || table.number}</span>
-      {table.occupiedBy && placement.width >= 6 &&
+      {table.occupiedBy &&
         <span className="floor-plan-table-note max-w-full truncate opacity-80">{table.occupiedBy.name}</span>}
     </button>;
   }} />;

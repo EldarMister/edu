@@ -43,7 +43,7 @@ import { TablesPage } from './pages/TablesPage';
 import { MenuPage } from './pages/MenuPage';
 import { ingredientCategoriesNav, MenuCategoryWorkspace, productCategoriesNav, selectedCategoryNav } from './pages/MenuCategoryWorkspace';
 import { StaffPage } from './pages/StaffPage';
-import { WorkShiftsPage } from './pages/WorkShiftsPage';
+import { WorkShiftsPage, useWorkShiftRegister } from './pages/WorkShiftsPage';
 import { WorkspaceLinks } from '@/components/WorkspaceLinks';
 import { PositionsPage } from './pages/PositionsPage';
 import { FinancePage } from './pages/finance/FinancePage';
@@ -254,6 +254,21 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
       ? receiptRequests.data?.filter((request) => request.source !== 'order' && request.status === 'pending').length ?? 0 : 0,
   };
   const requestsTotal = requestCounts.refunds + requestCounts.cancellations + requestCounts.receipts;
+  // Заявки на начало смены: «Персонал» → «Смены».
+  const canManageShifts = (isAdmin || isOwner) && canSection('staff') && can('actions.closeShift');
+  const shiftRequests = useWorkShiftRegister(canManageShifts).data?.filter((employee) => employee.request).length ?? 0;
+  const navBadges: Partial<Record<Section, Record<string, number>>> = {
+    requests: requestCounts,
+    staff: { shifts: canManageShifts ? shiftRequests : 0 },
+  };
+  useSocketEvent<{ requestedByName?: string }>('staff:shift_request_updated', (event) => {
+    if (!canManageShifts || !event?.requestedByName) return;
+    beep('notify');
+    pushNotification({
+      message: `${t('Заявка на начало смены')} · ${event.requestedByName}`, type: 'info',
+      at: new Date().toISOString(), durationMs: REQUEST_TOAST_MS,
+    });
+  }, [canManageShifts, pushNotification, t]);
   const financeAccess = useFinanceAccess(isAdmin);
   const mayPostFinances = isOwner || financeAccess.data?.allowed === true;
   const mayViewFinances = isOwner || financeAccess.data?.canViewAll === true;
@@ -620,8 +635,8 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
           const selectedSection = active && !hasChildren;
           const childrenId = `workspace-${variant}-${s.key}-children`;
           const flyout = compact && sidebarFlyout?.section === s.key ? sidebarFlyout : null;
-          const sectionBadge = s.key === 'requests' ? requestsTotal : 0;
-          const childBadge = (view: string) => s.key === 'requests' ? requestCounts[view] ?? 0 : 0;
+          const childBadge = (view: string) => navBadges[s.key]?.[view] ?? 0;
+          const sectionBadge = children.reduce((sum, item) => sum + childBadge(item.key), 0);
           const badgeLabel = t('Ожидающих заявок');
           const navChildren = children.flatMap<{ key: string; label: string }>((item) => {
             if (s.key !== 'menu' || item.key !== 'categories') return [item];
@@ -752,7 +767,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
           onClick={() => setMobileNav(true)}
           aria-label="Меню"
         >
-          <NavBadge count={requestsTotal} label={t('Ожидающих заявок')} corner />
+          <NavBadge count={requestsTotal + (canManageShifts ? shiftRequests : 0)} label={t('Ожидающих заявок')} corner />
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M4 6h16M4 12h16M4 18h16" />
           </svg>

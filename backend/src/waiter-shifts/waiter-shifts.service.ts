@@ -195,7 +195,7 @@ export class WaiterShiftsService {
     });
 
     if (!shift) {
-      this.emitRequestUpdate(waiterId, employee.cafeId!);
+      this.emitRequestUpdate(waiterId, employee.cafeId!, (requested as { name: string } | null)?.name);
       if (requested) void this.notifyApprovers(employee.cafeId!, requested);
       if (!options.allowPending) throw new ConflictException('Запрос отправлен. Ожидайте подтверждения начала смены.');
       return null;
@@ -236,10 +236,11 @@ export class WaiterShiftsService {
     }
   }
 
-  private emitRequestUpdate(userId: string, cafeId: string) {
+  /** `requestedByName` — только у новой заявки: по нему администратор получает уведомление. */
+  private emitRequestUpdate(userId: string, cafeId: string, requestedByName?: string) {
     const payload = { cafeId, userId };
     this.events.emitToWaiter(userId, SERVER_EVENTS.WORK_SHIFT_REQUEST_UPDATED, payload);
-    this.events.emitToAdmin(SERVER_EVENTS.WORK_SHIFT_REQUEST_UPDATED, payload);
+    this.events.emitToAdmin(SERVER_EVENTS.WORK_SHIFT_REQUEST_UPDATED, { ...payload, requestedByName });
   }
 
   private auditStart(tx: Prisma.TransactionClient, actor: AuthUser, cafeId: string, id: string, employeeId: string, description: string) {
