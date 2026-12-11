@@ -394,7 +394,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
         <fieldset disabled={!editable || save.isPending} className="poster-recipe-panel poster-preparation-panel">
           <h3>Состав</h3>
           <div className="overflow-x-auto">
-            <table className="poster-table poster-recipe-table preparation-composition w-full min-w-[840px]">
+            <table data-record-cards="off" className="poster-table poster-recipe-table preparation-composition w-full min-w-[840px]">
               <thead>
                 <tr>
                   <th scope="col" className="poster-preparation-product-column">Продукты</th>

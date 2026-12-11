@@ -6,6 +6,7 @@ import { queryClient } from '@/lib/queryClient';
 import { App } from './App';
 import { EditorNavigationGuard } from '@/components/EditorNavigationGuard';
 import { installAudioUnlock } from '@/lib/audio';
+import { watchRecordTables } from '@/lib/recordTables';
 import { APP_RELOAD_PARAM } from '@/lib/app-update';
 import { RouteErrorScreen, SplashReadiness, StartupErrorBoundary } from '@/features/splash/SplashGate';
 import './index.css';
@@ -14,6 +15,7 @@ import './features/waiter/pos/pos.css';
 import './features/admin/components/workspace-tool.css';
 
 installAudioUnlock();
+watchRecordTables();
 
 const loadedUrl = new URL(window.location.href);
 if (loadedUrl.searchParams.has(APP_RELOAD_PARAM)) {

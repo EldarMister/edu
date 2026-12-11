@@ -554,3 +554,49 @@
   content: attr(data-timer);
   font-variant-numeric: tabular-nums;
 }
+
+/* Phones: a table that does not fit the screen is shown as blocks, like warehouse balances — the record's name on
+   top and every other column under it as a labelled value, two in a row. lib/recordTables.ts picks the tables and
+   gives the cells their column headings. Screens only: a narrow receipt printer keeps the table. */
+@media screen and (max-width: 639px) {
+  [data-record-frame] { min-width: 0 !important; width: auto !important; }
+  table.record-cards:not(.hidden, [hidden]),
+  table.record-cards > :is(tbody, tfoot):not(.hidden, [hidden]) { display: block; width: 100% !important; min-width: 0 !important; }
+  table.record-cards > colgroup,
+  table.record-cards > thead,
+  table.record-cards > thead > tr > th { display: none; }
+  /* Sortable headings stay above the blocks, as chips. */
+  table.record-cards > thead:has(button) { display: block; }
+  table.record-cards > thead:has(button) > tr { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
+  table.record-cards > thead > tr > th:has(button) {
+    display: block; position: static !important; width: auto !important; min-width: 0 !important;
+    padding: 3px 10px !important; border: 1px solid rgb(var(--edu-border)) !important; border-radius: 999px;
+    background: transparent !important; font-size: 12px; line-height: 18px; text-align: left !important;
+  }
+  table.record-cards > :is(tbody, tfoot) > tr:not(.hidden, [hidden]) {
+    display: flex; flex-wrap: wrap; align-items: flex-start; row-gap: 8px; height: auto !important;
+    padding: 14px 12px; border-top: 1px solid rgb(var(--edu-border));
+  }
+  table.record-cards > thead:not(:has(button)) + tbody > tr:first-child { border-top: 0; }
+  table.record-cards > :is(tbody, tfoot) > tr > :is(td, th):not(.hidden) {
+    display: block; flex: 0 0 50%; max-width: 50%; width: auto !important; min-width: 0 !important;
+    height: auto !important; padding: 0 8px 0 0 !important; border: 0 !important; position: static !important;
+    text-align: left !important; white-space: normal !important; overflow-wrap: anywhere;
+  }
+  table.record-cards > :is(tbody, tfoot) > tr > :is(td, th):is(:empty, [data-record='blank']) { display: none; }
+  table.record-cards > :is(tbody, tfoot) > tr > [data-label]::before {
+    content: attr(data-label); display: block; font-size: 11px; line-height: 16px; font-weight: 400;
+    color: rgb(var(--edu-text-muted));
+  }
+  table.record-cards > :is(tbody, tfoot) > tr > [data-record='title']:not(.hidden) {
+    flex: 1 1 60%; max-width: 100%; font-size: 15px; line-height: 21px; font-weight: 600; color: rgb(var(--edu-text));
+  }
+  table.record-cards > :is(tbody, tfoot) > tr > [data-record='lead']:not(.hidden) { flex: 0 0 auto; max-width: none; }
+  table.record-cards > :is(tbody, tfoot) > tr > [data-record='tail']:not(.hidden) {
+    display: flex; flex: 1 1 100%; max-width: 100%; align-items: center; justify-content: flex-end; gap: 6px;
+    padding-right: 0 !important;
+  }
+  table.record-cards > :is(tbody, tfoot) > tr > [data-record='wide']:not(.hidden) {
+    flex: 1 1 100%; max-width: 100%; padding-right: 0 !important;
+  }
+}
