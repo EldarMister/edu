@@ -16,6 +16,7 @@ import { api, apiError } from '@/lib/api';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, spacing } from '@/theme';
+import { RecordCard, RecordMetric, useRecordCards } from '@/screens/admin/RecordCards';
 import { cashShiftKey, financeKey, shiftEndpoint, useCashShifts, type CashShift, type EntryKind, type FinanceCategory } from './api';
 import { FinanceForm, FinanceLine, FinanceQueryError, FinanceSegmented, MoneyField, SelectField, SwitchField, financeStyles } from './components';
 import { FinancePeriod } from './FinancePeriod';
@@ -74,6 +75,8 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
   const openDay = current ? financeDay(new Date(current.openedAt)) : '';
   const rows = current && openDay >= from && openDay <= to ? [current, ...history] : history;
   const row = current?.id === selection ? current : history.find(({ id }) => id === selection);
+  // Phones: blocks instead of the table scrolled sideways.
+  const cards = useRecordCards();
 
   async function print() {
     setPrinting(true);
@@ -123,7 +126,31 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
                  </FastPressable> : null}
               </View>
             ) : null}
-            {rows.length ? (
+            {rows.length && cards ? <View style={[financeStyles.card, styles.tableCard]} accessibilityLabel="Таблица отчёта">
+              {rows.map((shift, index) => {
+                const difference = shift.difference ?? 0;
+                const status = !shift.closedAt || difference > 0 ? styles.warningRow : difference < 0 ? styles.shortRow : null;
+                return <View key={shift.id} style={status}>
+                  <RecordCard first={index === 0} title={'№' + shift.number} accessibilityLabel={'Открыть кассовую смену №' + shift.number}
+                    onPress={() => setSelection(shift.id)}>
+                    <RecordMetric label={shiftColumns[1].label} value={journalTime.format(new Date(shift.openedAt))} />
+                    <RecordMetric label={shiftColumns[2].label} value={shift.closedAt ? journalTime.format(new Date(shift.closedAt)) : 'Не закрыта'}
+                      translateValue={!shift.closedAt} />
+                    <RecordMetric label={shiftColumns[3].label}>
+                      <View style={styles.cardOpening}>
+                        <Text style={styles.value}>{financeMoney(shift.openingAmount)}</Text>
+                        {shift.openingDifference !== 0 ? <Text style={styles.badge}>{signedCashAmount(shift.openingDifference)}</Text> : null}
+                      </View>
+                    </RecordMetric>
+                    <RecordMetric label={shiftColumns[4].label} value={financeMoney(shift.collectionAmount)} />
+                    <RecordMetric label={shiftColumns[5].label} value={financeMoney(shift.actualAmount)} />
+                    <RecordMetric label={shiftColumns[6].label}>
+                      <Text style={[styles.value, difference !== 0 && styles.strong, difference < 0 && styles.negative]}>{signedCashAmount(shift.difference)}</Text>
+                    </RecordMetric>
+                  </RecordCard>
+                </View>;
+              })}
+            </View> : rows.length ? (
               <View style={[financeStyles.card, styles.tableCard]}>
                 <SheetScrollView horizontal accessibilityLabel="Таблица отчёта">
                   <View>
@@ -474,6 +501,7 @@ const styles = StyleSheet.create({
   strong: { fontWeight: '600' },
   numeric: { textAlign: 'right', fontVariant: ['tabular-nums'] },
   negative: { color: colors.danger },
+  cardOpening: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   positive: { color: colors.success },
   warningRow: { backgroundColor: 'rgba(245, 158, 11, 0.13)' },
   shortRow: { backgroundColor: 'rgba(239, 68, 68, 0.16)' },

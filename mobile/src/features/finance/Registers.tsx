@@ -13,6 +13,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, spacing } from '@/theme';
+import { RecordCard, RecordMetric, RecordSort, useRecordCards } from '@/screens/admin/RecordCards';
 import { shareCsv } from '@/screens/admin/print';
 import { WarehouseMultiSelect } from '@/screens/admin/WarehouseMultiSelect';
 import { WarehouseRowMenu } from '@/screens/admin/WarehouseUiKit';
@@ -114,6 +115,8 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
   }).sort((left, right) => (sortAsc ? 1 : -1) * (left.occurredAt.localeCompare(right.occurredAt)
     || (left.createdAt ?? '').localeCompare(right.createdAt ?? '') || left.id.localeCompare(right.id)));
   const entry = data.entries.find(({ id }) => selected === id);
+  // Phones: blocks instead of the table scrolled sideways.
+  const cards = useRecordCards();
   // PWA `mayPost`: a limited view adds its own transactions unless the server says the view is read-only.
   const mayPost = !data.canViewAll && data.canPost !== false;
   const canCreate = data.accounts.length > 0 && (data.canManage || (mayPost && data.categories.length > 0));
@@ -192,7 +195,44 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
         {allowExport ? <Button icon="adminPrinter" title="Печать" size="md" variant="secondary" disabled={!rows.length || !!exporting} loading={exporting === 'print'} onPress={() => void output('print')} /> : null}
         {canCreate ? <Button title="Добавить транзакцию" size="md" onPress={() => { setSelected(''); setEditing('create'); }} /> : null}
       </View>
-      {rows.length ? (
+      {rows.length && cards ? <View style={[financeStyles.card, styles.tableCard]}>
+        <RecordSort columns={[{ key: 'date', label: 'Дата' }]} active="date" descending={!sortAsc} onSort={() => setSortAsc((value) => !value)} />
+        {rows.map((row) => {
+          const values = cells(row);
+          const amount = shownAmount(row);
+          const available = row.kind === 'income' ? incomeCategories : expenseCategories;
+          const currentCategory = row.categoryId;
+          const editOptions = currentCategory && !available.some(({ value }) => value === currentCategory)
+            ? [...available, { value: currentCategory, label: values.category, translate: false }] : available;
+          const shown = visibleColumns.filter(({ key }) => key !== 'date' && key !== 'time' && key !== 'amount');
+          return <RecordCard key={row.id} onPress={() => open(row.id)}
+            title={<View style={styles.cardTitle}>
+              <Text style={styles.cardDate}>{values.date}</Text>
+              {visibleColumns.some(({ key }) => key === 'amount')
+                ? <Text style={[styles.cardDate, amount < 0 && styles.negative]}>{values.amount}</Text> : null}
+            </View>}
+            trailing={<>
+              {row.detailsEditable || row.editable
+                ? <RowIcon icon="pencil" label={'Редактировать транзакцию ' + financeDateTime(row.occurredAt)} onPress={() => open(row.id, 'edit')} />
+                : null}
+              {row.reversible ? <WarehouseRowMenu label={row.note || financeDateTime(row.occurredAt)}
+                actions={[{ label: 'Удалить', danger: true, onAction: () => open(row.id, 'reverse') }]} /> : null}
+            </>}>
+            {shown.map(({ key, label }) => <RecordMetric key={key} label={label} wide={key === 'note'}>
+              {row.editable && (key === 'category' || key === 'note')
+                ? <TransactionCell field={key} value={key === 'category' ? row.categoryId ?? '' : row.note ?? ''}
+                  display={values[key]} options={key === 'category' ? editOptions : undefined}
+                  onSave={(value) => editTransaction.mutateAsync(key === 'category'
+                    ? { id: row.id, categoryId: value || null } : { id: row.id, note: value })} />
+                : <Text style={[key === 'note' && row.reversedAt ? styles.muted : styles.value,
+                  key === 'balance' && (row.balanceAfter ?? 0) < 0 && styles.negative]}>
+                  {key === 'note' && row.reversedAt ? values.note + ' · Удалена' : values[key]}
+                </Text>}
+            </RecordMetric>)}
+          </RecordCard>;
+        })}
+        {!showDeleted ? <View style={styles.totals}><FinanceLine label="Итого" value={financeMoney(total)} /></View> : null}
+      </View> : rows.length ? (
         <View style={[financeStyles.card, styles.tableCard]}>
           <SheetScrollView horizontal>
             <View>
@@ -519,6 +559,8 @@ const styles = StyleSheet.create({
   value: { color: colors.textPrimary, fontSize: fontSize.sm },
   muted: { color: colors.textMuted, fontSize: fontSize.sm },
   negative: { color: colors.danger },
+  cardTitle: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing.md },
+  cardDate: { color: colors.textPrimary, fontSize: 15, lineHeight: 21, fontWeight: '600' },
   numeric: { textAlign: 'right', fontVariant: ['tabular-nums'] },
   actionsCell: { width: 76 },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.xs },

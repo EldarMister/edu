@@ -14,7 +14,7 @@ function load(name, dependencies = {}) {
 }
 
 const permissions = load('lib/permissions.ts');
-const { homeWorkspace, activeWorkspace, workspacePermissions, workspaceRole } = load('lib/workspaces.ts', { './permissions': permissions });
+const { accessForUser, canOpenWorkspace, homeWorkspace, activeWorkspace, workspacePermissions, workspaceRole } = load('lib/workspaces.ts', { './permissions': permissions });
 const { normalizeAmount, quickCashAmounts, tenderTotals } = load('screens/waiter/paymentAmounts.ts');
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
@@ -23,6 +23,20 @@ test('built-in workplace access routes stockkeepers and cashiers independently o
   assert.equal(homeWorkspace({ role: 'WAITER', access: { admin: true, terminal: false, production: null } }), 'admin');
   assert.equal(activeWorkspace({ role: 'KITCHEN' }, 'admin'), 'production');
   assert.equal(homeWorkspace({ role: 'WAITER', access: { admin: false, terminal: false, production: null } }), null);
+});
+
+test('the administration panel and the cash desk stay apart, as in the PWA', () => {
+  for (const role of ['ADMIN', 'OWNER', 'WAITER']) {
+    const both = { role, access: { admin: true, terminal: true, production: null } };
+    assert.equal(accessForUser(both).terminal, false);
+    assert.equal(canOpenWorkspace(both, 'terminal'), false);
+    // A cash desk saved before the rule falls back to the panel.
+    assert.equal(activeWorkspace(both, 'terminal'), 'admin');
+    assert.equal(homeWorkspace(both), 'admin');
+  }
+  assert.equal(accessForUser({ role: 'OWNER' }).terminal, false);
+  const cashier = { role: 'ADMIN', access: { admin: false, terminal: true, production: null } };
+  assert.equal(activeWorkspace(cashier, 'terminal'), 'terminal');
 });
 
 test('terminal permissions keep enabled payments and delivery without inheriting admin powers', () => {

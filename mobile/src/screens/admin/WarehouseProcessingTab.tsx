@@ -18,6 +18,7 @@ import {
 import { unitTypeOf, unitsForType } from '@/services/api/warehouseUnits';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
 import { allocatedProcessingShare, changeProcessingUnit, processingDraftRow, processingFormInput, type ProcessingDraftRow } from '@/utils/warehouseProcessingForm';
 import { warehouseDateTimeIso, warehouseTimeDisplay,
   warehouseTimingError, warehouseTimingFor, warehouseTimingValue } from '@/utils/warehouseTiming';
@@ -63,6 +64,8 @@ export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter
   const pageCount = Math.max(1, Math.ceil(documents.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const filtered = !!(search || period.changed || warehouseId);
+  // Phones: blocks instead of the table scrolled sideways.
+  const cards = useRecordCards();
   const cell = (document: ProcessingDocument, column: ProcessingColumn) => column === 'date'
     ? <View key={column} style={styles.dateColumn}>
       <FastPressable accessibilityRole="button" onPress={() => setEditor({ id: document.id })}>
@@ -96,7 +99,23 @@ export function WarehouseProcessingTab({ warehouseId, locations, warehouseFilter
       }} />}
       {query.isPending && <ActivityIndicator color={colors.primary} />}
       {query.isError && <QueryError error={query.error} retry={() => void query.refetch()} />}
-      {query.isSuccess && (documents.length ? (
+      {query.isSuccess && (documents.length && cards ? <View>
+        {documents.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((document, index) => <RecordCard key={document.id} first={index === 0}
+          title={<View style={styles.cardTitle}>
+            <FastPressable accessibilityRole="button" onPress={() => setEditor({ id: document.id })}>
+              <Text style={styles.link}>{formatDocumentListDate(document.date)}</Text>
+            </FastPressable>
+            {document.status !== 'posted' && <WarehouseStatusChip status={document.status}>{statuses[document.status]}</WarehouseStatusChip>}
+          </View>}
+          trailing={<>
+            {document.status === 'draft' ? <WarehouseRowIconButton icon="edit" label="Редактировать переработку" onPress={() => setEditor({ id: document.id })} />
+              : <InlineProcessingAction label="Открыть" onPress={() => setEditor({ id: document.id })} />}
+            {canProduce && <InlineProcessingAction label="Копировать" onPress={() => setEditor({ copy: document })} />}
+          </>}>
+          {columns.filter((column) => column !== 'date').map((column) => <RecordMetric key={column} label={processingColumns[column]} wide
+            value={column === 'note' ? document.note || '—' : rowSummary(document[column])} />)}
+        </RecordCard>)}
+      </View> : documents.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled">
           <View style={styles.register}>
             <View style={styles.registerRow}>
@@ -443,6 +462,7 @@ const styles = StyleSheet.create({
   registrySurface: { padding: 12, gap: spacing.sm },
   headerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
   rowActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  cardTitle: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   registryToolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   searchContainer: { flexBasis: '100%' },
   search: { height: 36, borderRadius: 20 },

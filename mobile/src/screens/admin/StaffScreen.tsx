@@ -19,6 +19,7 @@ import { ACCOUNT_PHONE_ERROR, isAccountPhone, PhoneInput } from '@/components/Ph
 import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import { useGuardedEditorClose } from '@/components/useGuardedEditorClose';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { RecordMetric, useRecordCards } from './RecordCards';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { usePrepStations } from '@/services/api/prepStations';
@@ -161,6 +162,8 @@ export function StaffScreen({ initialTab = 'current' }: {
     ...(showTurnover ? [{ key: 'turnover', label: 'Оборот', width: STAFF_WIDTHS.turnover, right: true }] : []),
     { key: 'actions', label: 'Действия', width: 96, right: true }];
   const tableWidth = Math.max(columns.reduce((total, column) => total + column.width, 0), width - 2 * spacing.lg - 2);
+  // Phones: every employee is a block — the name on top, the shift and the turnover under it.
+  const cards = useRecordCards();
   const editorMember = editor?.id ? memberById.get(editor.id) : undefined;
   const openLabel = t('в смене');
 
@@ -252,17 +255,17 @@ export function StaffScreen({ initialTab = 'current' }: {
             {reportQ.isError ? <Text style={styles.tableError} accessibilityRole="alert">{t('Отчёт по смене не загрузился.')} {apiError(reportQ.error)}</Text> : null}
             {!staffQ.data && !reportQ.data && (staffQ.isLoading || reportQ.isLoading) ? <AdminLoadingSkeleton />
               : rows.length === 0 ? <Text style={styles.empty} translate>Сотрудники не найдены</Text>
-              : <SheetScrollView horizontal showsHorizontalScrollIndicator><View style={{ width: tableWidth }}>
-                <View style={styles.staffTableHead}>{columns.map((column, index) => <Text key={column.key}
+              : <SheetScrollView horizontal={!cards} scrollEnabled={!cards} showsHorizontalScrollIndicator><View style={cards ? styles.staffCards : { width: tableWidth }}>
+                {cards ? null : <View style={styles.staffTableHead}>{columns.map((column, index) => <Text key={column.key}
                   style={[styles.staffTableHeading, { width: column.width + (index === 1 ? tableWidth - columns.reduce((total, item) => total + item.width, 0) : 0),
-                    textAlign: column.right ? 'right' : 'left' }]} translate>{column.label}</Text>)}</View>
+                    textAlign: column.right ? 'right' : 'left' }]} translate>{column.label}</Text>)}</View>}
                 {rows.map(({ id, name, role }) => {
                   const member = memberById.get(id);
                   const report = reportById.get(id);
                   const canEdit = !!member && canEditMember(member);
                   return <ShiftRow key={id} rowRef={(view) => particles.register(id, view)} name={name}
                     nameWidth={STAFF_WIDTHS.name + tableWidth - columns.reduce((total, item) => total + item.width, 0)}
-                    report={report} positionName={positionName(member, role)} inactive={member?.isActive === false}
+                    card={cards} report={report} positionName={positionName(member, role)} inactive={member?.isActive === false}
                     showShift={showShift} showTurnover={showTurnover} openLabel={openLabel}
                     open={expanded === id} onToggle={() => setExpanded((current) => (current === id ? null : id))}
                     onEdit={canEdit ? () => setEditor({ id }) : undefined}
@@ -663,6 +666,7 @@ function ShiftRow({
   rowRef,
   name,
   nameWidth,
+  card,
   report,
   positionName,
   inactive,
@@ -677,6 +681,8 @@ function ShiftRow({
   rowRef: (view: NativeView | null) => void;
   name: string;
   nameWidth: number;
+  /** A block on a phone instead of a table row. */
+  card: boolean;
   report?: ShiftReportRow;
   positionName: string;
   inactive: boolean;
@@ -692,20 +698,20 @@ function ShiftRow({
   const waiterReport = report?.isWaiter ? report : undefined;
   return (
     <View ref={rowRef} collapsable={false}>
-      <FastPressable onPress={waiterReport ? onToggle : undefined} disabled={!waiterReport} style={styles.staffTableRow}
+      <FastPressable onPress={waiterReport ? onToggle : undefined} disabled={!waiterReport} style={[styles.staffTableRow, card && styles.staffCard]}
         accessibilityState={waiterReport ? { expanded: open } : undefined}>
         <View style={[styles.staffCell, { width: 36, paddingHorizontal: 8 }]}>
           {waiterReport ? <Chevron open={open} /> : null}
         </View>
-        <View style={[styles.staffCell, { width: nameWidth }]}>
-          <Text style={styles.staffName} numberOfLines={1}>{name}</Text>
-          <Text style={styles.staffRole} numberOfLines={1}>{positionName}{inactive ? ` · ${t('Неактивен')}` : ''}</Text>
+        <View style={[styles.staffCell, card ? styles.staffCardName : { width: nameWidth }]}>
+          <Text style={styles.staffName} numberOfLines={card ? undefined : 1}>{name}</Text>
+          <Text style={styles.staffRole} numberOfLines={card ? undefined : 1}>{positionName}{inactive ? ` · ${t('Неактивен')}` : ''}</Text>
         </View>
-        {showShift ? <Text style={[styles.staffCellText, { width: STAFF_WIDTHS.shift }]}>{report ? shiftLabel(report, openLabel) : '—'}</Text> : null}
-        {showTurnover ? <Text style={[styles.staffCellText, styles.staffCellStrong, { width: STAFF_WIDTHS.turnover, textAlign: 'right' }]}>
+        {card ? null : showShift ? <Text style={[styles.staffCellText, { width: STAFF_WIDTHS.shift }]}>{report ? shiftLabel(report, openLabel) : '—'}</Text> : null}
+        {card ? null : showTurnover ? <Text style={[styles.staffCellText, styles.staffCellStrong, { width: STAFF_WIDTHS.turnover, textAlign: 'right' }]}>
           {waiterReport ? money(waiterReport.turnover) : '—'}
         </Text> : null}
-        <View style={[styles.actions, { width: 96, justifyContent: 'flex-end', paddingHorizontal: 12 }]}>
+        <View style={[styles.actions, { width: card ? undefined : 96, justifyContent: 'flex-end', paddingHorizontal: 12 }]}>
           {onEdit ? <FastPressable onPress={onEdit} hitSlop={6} style={styles.iconBtn} accessibilityLabel="Изменить">
             <AdminIcon name="edit" size={16} color={colors.textMuted} />
           </FastPressable> : null}
@@ -713,6 +719,10 @@ function ShiftRow({
             <AdminIcon name="trash" size={16} color={colors.danger} />
           </FastPressable> : null}
         </View>
+        {card && (showShift || showTurnover) ? <View style={styles.staffCardMetrics}>
+          {showShift ? <RecordMetric label="Смена" value={report ? shiftLabel(report, openLabel) : '—'} /> : null}
+          {showTurnover ? <RecordMetric label="Оборот" value={waiterReport ? money(waiterReport.turnover) : '—'} /> : null}
+        </View> : null}
       </FastPressable>
       {waiterReport && open ? <View style={styles.staffExpanded}><ShiftDetails row={waiterReport} onEdit={onEdit} /></View> : null}
     </View>
@@ -1035,6 +1045,10 @@ function EditorField({ label, children }: { label: string; children: React.React
 const STAFF_WIDTHS = { name: 160, shift: 160, turnover: 110 };
 
 const styles = StyleSheet.create({
+  staffCards: { width: '100%' },
+  staffCard: { flexWrap: 'wrap', paddingVertical: 6 },
+  staffCardName: { flex: 1, minWidth: 0 },
+  staffCardMetrics: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', paddingLeft: 36, paddingBottom: 6 },
   particleFrame: { flex: 1 },
   tableError: { paddingHorizontal: spacing.lg, paddingVertical: 10, fontSize: fontSize.sm, color: colors.danger },
   deleteText: { fontSize: fontSize.sm, color: colors.textSecondary },

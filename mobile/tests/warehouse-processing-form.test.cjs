@@ -114,6 +114,7 @@ function editorHarness() {
     './WarehouseFilters': { WarehouseColumnButton: 'Columns', WarehouseFilters: 'Filters', visibleWarehouseColumns: (_saved, defaults) => defaults },
     './WarehouseListPeriod': { useWarehouseListPeriod: () => ({ range: {}, filter: null, reset() {}, changed: false }) },
     './WarehouseUiKit': { WarehouseRowIconButton: 'RowIcon', WarehouseConfirmDialog: 'Confirm', WarehouseStatusChip: 'Status' },
+    './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', useRecordCards: () => false },
     './WarehouseWorkbook': { WarehouseWorkbook: 'Workbook' },
   });
   function render() {

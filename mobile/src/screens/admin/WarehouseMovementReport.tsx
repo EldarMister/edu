@@ -11,6 +11,7 @@ import { apiError } from '@/lib/api';
 import { movementWorkbookUrl, useIngredients, useWarehouseReport, type WarehouseItemKind, type WarehouseLocation, type WarehouseMovementSummaryRow, type WarehouseReportFilter, type WarehouseReportMovementRow } from '@/services/api/warehouse';
 import { usePermissions } from '@/hooks/usePermissions';
 import { colors, radius, spacing } from '@/theme';
+import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
 import { isAllowedDate } from '@/utils/calendarDate';
 import { balanceMoney, balanceQuantity } from '@/utils/warehouseBalance';
 import { warehouseLocalTime, warehouseReportRange, warehouseTimeDisplay, type WarehousePeriod } from '@/utils/warehouseTiming';
@@ -137,6 +138,8 @@ function Detail({ row, warehouseId, warehouseIds, from, to, onOpenJournal, onOpe
 }) {
   const [open, setOpen] = useState({ incoming: true, outgoing: true });
   const [documents, setDocuments] = useState(false);
+  // Phones: blocks instead of the table scrolled sideways.
+  const cards = useRecordCards();
   const report = useWarehouseReport({ view: 'movements', warehouseId, warehouseIds, ingredientId: row.ingredientId, from, to, page: 1, pageSize: detailPageSize });
   if (report.isPending) return <View style={styles.detail} accessibilityLabel="Загрузка движений"><ActivityIndicator /></View>;
   if (report.isError) return <View style={styles.detail} accessibilityRole="alert">
@@ -191,7 +194,14 @@ function Detail({ row, warehouseId, warehouseIds, from, to, onOpenJournal, onOpe
       </FastPressable>
     </View>
     {(documents || !groupsKnown) && <>
-      {report.data.rows.length > 0 ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
+      {report.data.rows.length > 0 && cards ? <View accessibilityLabel={`Документы движения: ${row.name}`}>
+        {report.data.rows.map((movement, index) => <RecordCard key={movement.id} first={index === 0}
+          title={<MovementSourceLink movement={movement} fallback="" onOpen={() => onOpenSource(movement)} />}>
+          <RecordMetric label="Дата" value={movement.createdAt ? warehouseTimeDisplay(movement.createdAt) : '—'} wide />
+          <RecordMetric label="Количество" value={qty(movement.quantity, movement.unit)} />
+          <RecordMetric label="Сумма" value={price(movement.totalCost)} />
+        </RecordCard>)}
+      </View> : report.data.rows.length > 0 ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
         <View style={styles.documentTable} accessibilityLabel={`Документы движения: ${row.name}`}>
           <View style={styles.detailRow}>
             <Text style={[styles.tableHeading, styles.documentDate]} translate>Дата</Text>

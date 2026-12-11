@@ -10,6 +10,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { Select } from '@/components/Select';
 import { Button } from '@/components/ui';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { useRecordCards } from './RecordCards';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -138,6 +139,8 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
     ? columns.reduce((sum, column) => sum + menuGoodsColumns[column].width, 0) + 120
     : recipeColumns.reduce((sum, column) => sum + recipeWidths[column], 0) + (warehouse ? 150 : 110);
 
+  // Phones: every position is a block — the name on top, the columns under it as labelled values.
+  const cards = useRecordCards();
   function priceCell(dish: AdminDish, display: string) {
     if (!(editable && !dish.isSet && !dish.isWeighted && !dish.variants.length)) return <Text style={[styles.cellText, styles.priceText]}>{display}</Text>;
     return <InlineMenuPrice name={dish.name} price={Number(dish.price)} display={display} onSave={async (price) => {
@@ -248,21 +251,24 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
           {listQ.isPending ? <AdminLoadingSkeleton /> : listQ.isError ? (
             <View style={styles.inset}><ListLoadError error={listQ.error} onRetry={() => void listQ.refetch()} pending={listQ.isFetching} /></View>
           ) : <>
-            <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ width: tableWidth }}>
-              <View style={{ width: tableWidth }}>
-                <View style={styles.tableHead}>
+            <ScrollView horizontal={!cards} scrollEnabled={!cards} showsHorizontalScrollIndicator contentContainerStyle={cards ? undefined : { width: tableWidth }}>
+              <View style={cards ? undefined : { width: tableWidth }}>
+                {cards ? <View style={styles.tableHead}>
+                  <View style={styles.headCell}>{nameHeader}</View>
+                  {(isGoods ? dataColumns : recipeDataColumns).some((column) => column === 'tax') ? <View style={styles.headCell}>{taxHeader}</View> : null}
+                </View> : <View style={styles.tableHead}>
                   <View style={[styles.headCell, { width: isGoods ? menuGoodsColumns.name.width : recipeWidths.name }]}>{nameHeader}</View>
                   {isGoods ? dataColumns.map((column) => <View key={column} style={[styles.headCell, { width: menuGoodsColumns[column].width }]}>
                     {column === 'tax' ? taxHeader : <Text style={[styles.heading, column === 'price' && styles.right]} translate>{menuGoodsColumns[column].label}</Text>}
                   </View>) : recipeDataColumns.map((column) => <View key={column} style={[styles.headCell, { width: recipeWidths[column] }]}>
                     {column === 'tax' ? taxHeader : <Text style={[styles.heading, column !== 'category' && styles.right]} translate>{recipeColumnLabels[column]}</Text>}
                   </View>)}
-                </View>
+                </View>}
                 {visibleRows.map((dish) => <React.Fragment key={dish.id}>
                   <View ref={(row: NativeView | null) => particles.register(dish.id, row)} collapsable={false}
-                    style={[styles.dishRow, compositionId === dish.id && styles.dishRowExpanded]}>
+                    style={[styles.dishRow, cards && styles.dishCard, compositionId === dish.id && styles.dishRowExpanded]}>
                     <FastPressable accessibilityRole="button" onPress={() => openDish(dish)}
-                      style={[styles.nameCell, { width: isGoods ? menuGoodsColumns.name.width : recipeWidths.name }]}>
+                      style={[styles.nameCell, cards ? styles.cardName : { width: isGoods ? menuGoodsColumns.name.width : recipeWidths.name }]}>
                       <View style={styles.thumb}>{dish.imageUrl ? <Image source={{ uri: resolveApiImage(dish.imageUrl) ?? undefined }} style={styles.thumbImage} /> : null}</View>
                       <View style={styles.nameText}>
                         <Text style={styles.dishName} numberOfLines={2}>
@@ -273,20 +279,22 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                         {dish.variants.length > 0 ? <Text style={styles.variants} numberOfLines={1}>{variantNamesLine(dish.variants)}</Text> : null}
                       </View>
                     </FastPressable>
-                    {isGoods ? dataColumns.map((column) => <View key={column} style={[styles.cell, { width: menuGoodsColumns[column].width }]}>
+                    {isGoods ? dataColumns.map((column) => <View key={column} style={cards ? styles.cardCell : [styles.cell, { width: menuGoodsColumns[column].width }]}>
+                      {cards ? <Text style={styles.cardLabel} translate>{menuGoodsColumns[column].label}</Text> : null}
                       {column === 'price' ? priceCell(dish, goodsText(dish as AdminGood, column))
                         : <Text style={styles.cellText} numberOfLines={2} translate={column === 'weighted' || column === 'availability'}>{goodsText(dish as AdminGood, column)}</Text>}
                     </View>) : recipeDataColumns.map((column) => {
                       const cell = recipeText(dish, column);
                       const left = column === 'category' || column === 'tax';
-                      return <View key={column} style={[styles.cell, { width: recipeWidths[column] }]}>
+                      return <View key={column} style={cards ? styles.cardCell : [styles.cell, { width: recipeWidths[column] }]}>
+                        {cards ? <Text style={styles.cardLabel} translate>{recipeColumnLabels[column]}</Text> : null}
                         {column === 'price' ? priceCell(dish, cell.text)
-                          : cell.partial ? <PartialCostText style={[styles.cellText, styles.right, styles.strongCell]} missing={cell.partial}>{cell.text}</PartialCostText>
-                          : <Text style={[styles.cellText, !left && styles.right, !left && styles.strongCell]} numberOfLines={2}
+                          : cell.partial ? <PartialCostText style={[styles.cellText, !cards && styles.right, styles.strongCell]} missing={cell.partial}>{cell.text}</PartialCostText>
+                          : <Text style={[styles.cellText, !left && !cards && styles.right, !left && styles.strongCell]} numberOfLines={2}
                             translate={cell.text === 'По вариантам'}>{cell.text}</Text>}
                       </View>;
                     })}
-                    <View style={styles.actions}>
+                    <View style={[styles.actions, cards && styles.cardActions]}>
                       {!isGoods && warehouse ? <FastPressable accessibilityRole="button" accessibilityState={{ expanded: compositionId === dish.id }}
                         hitSlop={6} onPress={() => setCompositionId(compositionId === dish.id ? null : dish.id)}>
                         <Text style={styles.compositionLink} translate>Состав</Text>
@@ -616,6 +624,11 @@ const styles = StyleSheet.create({
   right: { textAlign: 'right' },
   dishRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   dishRowExpanded: { backgroundColor: colors.background },
+  dishCard: { flexWrap: 'wrap', alignItems: 'flex-start', paddingBottom: 6 },
+  cardName: { width: '100%' },
+  cardCell: { width: '50%', paddingHorizontal: 16, paddingBottom: 8, alignItems: 'flex-start' },
+  cardLabel: { fontSize: 11, lineHeight: 16, color: colors.textMuted },
+  cardActions: { flex: 0, width: '100%', minHeight: 36 },
   nameCell: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16, paddingRight: 12, paddingVertical: 12 },
   thumb: { width: 48, height: 36 },
   thumbImage: { width: 48, height: 36, borderRadius: 4 },

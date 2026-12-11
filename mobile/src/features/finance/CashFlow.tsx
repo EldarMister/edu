@@ -14,6 +14,7 @@ import { shareCsv } from '@/screens/admin/print';
 import { ColumnCheckbox, ColumnMenu } from '@/screens/admin/ColumnPopover';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, spacing } from '@/theme';
+import { RecordCard, RecordMetric, useRecordCards } from '@/screens/admin/RecordCards';
 import type { AccountType, CashFlow, FinanceAccount, FinanceData } from './api';
 import { buildCashFlowTable, flowCell, moveCashFlowMonth, orderCashFlowMonths, type FlowColumn, type FlowLine, type FlowMovement } from './cash-flow-table';
 import { FinanceTable, financeStyles } from './components';
@@ -54,6 +55,8 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, a
 }) {
   const [expanded, setExpanded] = useState<string[]>([]);
   const [detail, setDetail] = useState<{ title: string; rows: FlowMovement[] }>();
+  // Phones: every line is a block with its months under it.
+  const cards = useRecordCards();
   const [columns, saveColumns] = useColumnPreference<CashFlowColumn>('finance-cash-flow', defaults);
   const [monthOrder, saveMonthOrder] = useColumnPreference('finance-cash-flow-periods', defaultMonthOrder);
   const [exporting, setExporting] = useState(false);
@@ -164,7 +167,30 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, a
         {allowExport ? <Button icon="export" title="Экспорт CSV" size="md" variant="secondary" loading={exporting} onPress={() => void exportFlow()} /> : null}
         <Button icon="adminPrinter" title="Печать" size="md" variant="secondary" loading={printing} onPress={() => void printFlow()} />
       </View>
-      <View style={financeStyles.card}>
+      {cards ? <View style={[financeStyles.card, styles.cards]} accessibilityLabel="Движение денег по месяцам">
+        {visibleLines(tableLines, expanded).map(({ line, id, depth }, index) => (
+          <View key={id} style={line === netLine && styles.netRow}>
+            <RecordCard first={index === 0} title={<FastPressable accessibilityRole="button" accessibilityState={{ expanded: expanded.includes(id) }}
+              disabled={!line.children?.length} style={[styles.cardTitle, { paddingLeft: depth * spacing.md }]}
+              onPress={() => setExpanded((items) => items.includes(id) ? items.filter((item) => item !== id) : [...items, id])}>
+              {line.children?.length ? <PwaIcon name={expanded.includes(id) ? 'chevronDown' : 'chevronRight'} size={14} color={colors.textMuted} /> : null}
+              <Text style={[styles.title, depth === 0 && financeStyles.label]} translate={depth === 0}>{line.label}</Text>
+            </FastPressable>}>
+              {sheetColumns.map((column) => {
+                const cell = flowCell(line, column, byAccount);
+                const value = display(line, column, cell.cents);
+                return <RecordMetric key={column.id} label={column.label}>
+                  <FastPressable accessibilityRole="button" disabled={!cell.movements.length || column.percent}
+                    accessibilityLabel={line.label + ', ' + column.label + ', ' + value}
+                    onPress={() => setDetail({ title: line.label + ' · ' + column.label, rows: cell.movements })}>
+                    <Text style={[styles.cardAmount, cell.movements.length > 0 && !column.percent && styles.drilldown]}>{value}</Text>
+                  </FastPressable>
+                </RecordMetric>;
+              })}
+            </RecordCard>
+          </View>
+        ))}
+      </View> : <View style={financeStyles.card}>
         <SheetScrollView horizontal accessibilityLabel="Движение денег по месяцам">
           <View>
             <View style={styles.row}>
@@ -192,7 +218,7 @@ export function CashFlowRegister({ data, flow, from, to, accounts, onAccounts, a
             ))}
           </View>
         </SheetScrollView>
-      </View>
+      </View>}
       <BottomSheet visible={!!detail} title={detail?.title} onClose={() => setDetail(undefined)} maxHeight="92%"
         footer={<Button title="Закрыть" accessibilityLabel="Закрыть операции" variant="secondary" onPress={() => setDetail(undefined)} />}>
         <SheetScrollView contentContainerStyle={financeStyles.body}>
@@ -288,6 +314,9 @@ const styles = StyleSheet.create({
   cell: { width: 116, textAlign: 'right', padding: spacing.sm },
   amount: { textAlign: 'right', color: colors.textSecondary, fontSize: fontSize.sm },
   drilldown: { color: colors.primary },
+  cards: { padding: 0, overflow: 'hidden' },
+  cardTitle: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 28 },
+  cardAmount: { color: colors.textSecondary, fontSize: fontSize.sm, fontVariant: ['tabular-nums'] },
   monthOrder: { borderTopWidth: 1, borderTopColor: colors.border, padding: spacing.xs, gap: spacing.xs },
   monthRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border, paddingVertical: spacing.xs },

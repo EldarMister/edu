@@ -9,6 +9,7 @@ import { ActivityIndicator } from '@/components/themed';
 import { Button } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { colors, radius, spacing } from '@/theme';
+import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
 
 export function WarehouseDirectorySearch({ label, value, onChange, placeholder = 'Поиск...' }: {
   label: string;
@@ -41,6 +42,24 @@ export function WarehouseDirectoryTable<T extends { id: string }>({ columns, row
   columns: DirectoryColumn<T>[]; rows: T[];
 }) {
   const width = columns.reduce((sum, column) => sum + column.width, 0);
+  // Phones: every record is a block — the first column names it, the rest follow as labelled values.
+  const cards = useRecordCards();
+  if (cards && columns.length > 1) {
+    const [name, ...rest] = columns;
+    const footed = rows.length > 0 && columns.some(({ footer }) => footer !== undefined);
+    const footerValue = (footer: ReactNode) => typeof footer === 'string' ? <Text style={styles.footerText}>{footer}</Text> : footer;
+    return <View>
+      {typeof name.title === 'string' || name.title == null ? null : <View style={styles.cardSort}>{name.title}</View>}
+      {rows.map((item, index) => <RecordCard key={item.id} first={index === 0} title={name.cell(item)}>
+        {rest.map(({ key, title, cell }) => <RecordMetric key={key} label={title}>{cell(item)}</RecordMetric>)}
+      </RecordCard>)}
+      {footed ? <RecordCard title={name.footer !== undefined ? footerValue(name.footer) : <Text style={styles.footerText} translate>Итого</Text>}>
+        {rest.filter(({ footer }) => footer !== undefined).map(({ key, title, footer }) => (
+          <RecordMetric key={key} label={title}>{footerValue(footer)}</RecordMetric>
+        ))}
+      </RecordCard> : null}
+    </View>;
+  }
   return <ScrollView horizontal keyboardShouldPersistTaps="handled">
     <View style={{ minWidth: width }}>
       <View style={[styles.tableRow, styles.tableHead]}>
@@ -129,6 +148,7 @@ const styles = StyleSheet.create({
   tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 47, borderBottomWidth: 1, borderBottomColor: colors.border },
   tableHead: { backgroundColor: colors.card },
   tableFoot: { borderTopWidth: 1 },
+  cardSort: { paddingHorizontal: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
   footerText: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   cell: { paddingHorizontal: spacing.md, minHeight: 44, justifyContent: 'center' },
   cellValue: { color: colors.textPrimary, fontSize: 14, fontVariant: ['tabular-nums'] },

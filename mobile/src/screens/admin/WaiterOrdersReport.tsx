@@ -13,6 +13,7 @@ import { useNotifications } from '@/store/notifications';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { colors, spacing } from '@/theme';
+import { RecordCard, RecordMetric, RecordSort, useRecordCards } from './RecordCards';
 import { displayOrderNumber, money } from '@/utils/format';
 import { warehouseLocalTime } from '@/utils/warehouseTiming';
 import { WarehouseDirectorySearch } from './WarehouseDirectoryTable';
@@ -77,6 +78,8 @@ export function WaiterOrdersReport({ staff, staffLoading = false }: { staff: Pic
     const difference = typeof a === 'number' && typeof b === 'number' ? a - b : sorter.compare(String(a ?? ''), String(b ?? ''));
     return activeSort.desc ? -difference : difference;
   });
+  // Phones: blocks instead of the table scrolled sideways.
+  const cards = useRecordCards();
   const quantity = visibleRows.reduce((sum, row) => sum + row.quantity, 0);
   const amount = visibleRows.reduce((sum, row) => sum + row.amount, 0);
   const categories = useMemo(() => waiterReportCategories(rows), [rows]);
@@ -146,6 +149,17 @@ export function WaiterOrdersReport({ staff, staffLoading = false }: { staff: Pic
         : !visibleRows.length ? <Text style={styles.emptyText} translate>
           {rows.length ? 'По вашему запросу ничего не найдено' : 'За выбранный период оплаченных заказов нет'}
         </Text>
+        : cards ? <View accessibilityLabel="Позиции оплаченных заказов">
+          <RecordSort columns={columnKeys.map((key) => ({ key, label: WAITER_REPORT_LABELS[key] }))} active={activeSort.key}
+            descending={activeSort.desc} onSort={(key) => setSort({ key, desc: activeSort.key === key && !activeSort.desc })} />
+          {visibleRows.map((row) => <RecordCard key={row.id} title={String(waiterReportValue(row, columnKeys[0]))}>
+            {columnKeys.slice(1).map((key) => <RecordMetric key={key} label={WAITER_REPORT_LABELS[key]} value={waiterReportValue(row, key)} />)}
+          </RecordCard>)}
+          <RecordCard title={t('Итого')}>
+            {columnKeys.includes('quantity') ? <RecordMetric label={WAITER_REPORT_LABELS.quantity} value={quantity} /> : null}
+            {columnKeys.includes('amount') ? <RecordMetric label={WAITER_REPORT_LABELS.amount} value={money(amount)} /> : null}
+          </RecordCard>
+        </View>
         : <ScrollView horizontal showsHorizontalScrollIndicator accessibilityLabel="Позиции оплаченных заказов"><View>
           <View style={[styles.tableRow, styles.tableHeader]}>{columnKeys.map((key) => (
             <FastPressable key={key} style={{ width: WIDTHS[key] }} accessibilityRole="button"

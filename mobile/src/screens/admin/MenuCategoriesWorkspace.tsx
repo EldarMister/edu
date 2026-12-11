@@ -16,6 +16,7 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { RecordCard, RecordMetric, RecordSort, useRecordCards } from './RecordCards';
 import { prepStationOptions, usePrepStations } from '@/services/api/prepStations';
 import { useAdminCategories, useCategoryMutations, type AdminCategory, type MenuCategoryInput } from '@/services/api/admin';
 import { useCategoryTrash, useIngredientCategories, useIngredientCategoryMutations, type IngredientCategory } from '@/services/api/menuWorkspace';
@@ -425,6 +426,8 @@ export function IngredientCategoriesPage({ search, toolbar, onOpenCategory }: {
   const totalText = (column: IngredientColumn) => column === 'name' ? 'Итого' : column === 'count' ? String(totalCount)
     : column === 'stock' ? '—' : moneyText(totalValue);
   const tableWidth = columns.reduce((sum, column) => sum + ingredientWidths[column], canManage ? 90 : 0);
+  // Phones: blocks instead of the table scrolled sideways.
+  const cards = useRecordCards();
   async function report(print: boolean) {
     const title = 'Категории ингредиентов';
     const headings = columns.map((column) => ingredientLabels[column]);
@@ -474,6 +477,25 @@ export function IngredientCategoriesPage({ search, toolbar, onOpenCategory }: {
         </View>
         {query.isPending ? <AdminLoadingSkeleton /> : query.isError ? <View style={styles.inset}>
           <ListLoadError error={query.error} onRetry={() => void query.refetch()} pending={query.isFetching} /></View>
+          : cards ? <View>
+            {rows.length ? <RecordSort columns={columns.filter((column) => column !== 'stock').map((key) => ({ key, label: ingredientLabels[key] }))}
+              active={sortColumn} descending={direction !== 1}
+              onSort={(column) => { setSortBy(column); setSort(column === sortColumn && direction === 1 ? 'desc' : 'asc'); }} /> : null}
+            {rows.map((row) => <RecordCard key={row.name}
+              title={<FastPressable accessibilityRole="button" onPress={() => onOpenCategory?.(row.name)} disabled={!onOpenCategory}>
+                <Text style={styles.link}>{row.name}</Text></FastPressable>}
+              trailing={canManage ? <>
+                <RowIconButton label={`${t('Редактировать категорию')}: ${row.name}`} onPress={() => { rename.reset(); setName(row.name); setEditing(row.name); }} />
+                <RowActionMenu label={`${t('Другие действия')}: ${row.name}`} title={row.name} actions={[{ value: 'delete', label: 'Удалить' }]}
+                  onAction={() => { remove.reset(); setRemoveIngredients(false); setRemoving(row); }} />
+              </> : undefined}>
+              {columns.filter((column) => column !== 'name').map((column) => <RecordMetric key={column} label={ingredientLabels[column]} value={cellText(row, column)} />)}
+            </RecordCard>)}
+            {!rows.length ? <Text style={[styles.emptyText, styles.emptyPad]} translate>{search ? 'Категории не найдены' : 'Категории пока не добавлены.'}</Text> : null}
+            {rows.length ? <RecordCard title={totalText('name')}>
+              {columns.filter((column) => column !== 'name' && totalText(column)).map((column) => <RecordMetric key={column} label={ingredientLabels[column]} value={totalText(column)} />)}
+            </RecordCard> : null}
+          </View>
           : <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <View style={{ width: Math.max(tableWidth, 320) }}>
               <View style={styles.headRow}>
