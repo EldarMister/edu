@@ -73,6 +73,13 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
   /** Bumped when the rows are measured again, so that a held pill looks up the row under it. */
   const measured = useSharedValue(0);
   const measureCount = React.useRef(0);
+  /**
+   * How far the row under a held pill has moved since the press (a submenu folded above it).
+   * The pill moves by as much, so it stays on its row and does not jump to the row that arrives under the finger.
+   */
+  const rowShift = useSharedValue(0);
+  const rowShiftTotal = React.useRef(0);
+  const overRow = React.useRef<string | null>(null);
   const scrollRef = React.useRef<ScrollView>(null);
   const scrollBox = React.useRef({ offset: 0, view: 0, content: 0 });
   const edgeTimer = React.useRef<ReturnType<typeof setInterval> | null>(null);
@@ -111,6 +118,14 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
         const head = p.head[row.section];
         if (head == null) continue;
         list.push({ id: row.id, y: wrap, h: head, r: row.radius });
+      }
+    }
+    if (dragActive.current && overRow.current) {
+      const before = rectList.current.find((item) => item.id === overRow.current);
+      const after = list.find((item) => item.id === overRow.current);
+      if (before && after && after.y !== before.y) {
+        rowShiftTotal.current += after.y - before.y;
+        rowShift.value = rowShiftTotal.current;
       }
     }
     rectList.current = list;
@@ -153,7 +168,7 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
     }
     height.value = withTiming(rect.h, SHAPE);
     corner.value = withTiming(rect.r, SHAPE);
-  }, [corner, height, measured, pop, rects, reduceMotion, shown, target, top]);
+  }, [corner, height, measured, pop, rects, reduceMotion, rowShift, shown, target, top]);
 
   const schedule = React.useCallback(() => {
     if (frame.current != null) return;
@@ -189,6 +204,7 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
   const hold = React.useCallback((value: boolean) => setHeld(value), []);
   const hover = React.useCallback((id: string) => {
     setOver(id);
+    overRow.current = id;
     if (dwell.current) { clearTimeout(dwell.current); dwell.current = null; }
     const row = latest.current.rows.find((item) => item.id === id);
     // The opened pages fold as soon as the pill leaves their section (its heading and its pages).
@@ -221,6 +237,9 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
     setEdge(0);
     if (dwell.current) { clearTimeout(dwell.current); dwell.current = null; }
     previewed.current = null;
+    overRow.current = null;
+    rowShiftTotal.current = 0;
+    rowShift.value = 0;
     if (!dragged) return;
     dragActive.current = false;
     if (pressTimer.current) clearTimeout(pressTimer.current);
@@ -242,12 +261,12 @@ export function useNavPill({ rows, activeId, onCommit, onPreview }: {
     latest.current.onPreview(null);
     // If the choice did not go through (unsaved-changes dialog), the pill returns to the open page.
     settle.current = setTimeout(() => { settle.current = null; dropped.current = false; place('spring'); }, 500);
-  }, [corner, height, place, setEdge, target, top]);
+  }, [corner, height, place, rowShift, setEdge, target, top]);
 
   // The pill sits under the finger: by the finger's travel plus what the list has scrolled since the press.
   useAnimatedReaction(
     () => (dragging.value
-      ? { distance: lastTouch.value - touchStart.value + scrollY.value - scrollStart.value, measured: measured.value }
+      ? { distance: lastTouch.value - touchStart.value + scrollY.value - scrollStart.value + rowShift.value, measured: measured.value }
       : null),
     (state) => {
       if (!state) return;
