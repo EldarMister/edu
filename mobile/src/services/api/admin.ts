@@ -549,8 +549,8 @@ export function useCancelOrderItem() {
   });
 }
 
-export function useReceiptPrintRequests() {
-  return useQuery({ queryKey: ['admin', 'receipt-prints'], queryFn: () => get<ReceiptPrintRequest[]>('/receipt-prints'), refetchInterval: 60_000 });
+export function useReceiptPrintRequests(enabled = true) {
+  return useQuery({ queryKey: ['admin', 'receipt-prints'], enabled, queryFn: () => get<ReceiptPrintRequest[]>('/receipt-prints'), refetchInterval: 60_000 });
 }
 
 export function useReceiptPrintActions() {

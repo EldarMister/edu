@@ -31,7 +31,9 @@ import { isPttBackgroundRuntimeActive } from '@/features/ptt/backgroundFlag';
 import { useRadioOverlayBlocker } from '@/features/ptt/radioVisibility';
 import { CashShiftBanner } from '@/features/cash-shifts/CashShiftControls';
 import { RefundQueuePage } from '@/features/refunds/OrderRefunds';
-import { useCanManageOrderRefunds } from '@/features/refunds/api';
+import { useCanManageOrderRefunds, usePendingRefunds } from '@/features/refunds/api';
+import { useItemCancellationQueue } from '@/features/requests/itemCancellations';
+import { REQUEST_TOAST_MS, requestToastMessage } from '@/features/requests/requestToast';
 import { ItemCancellationQueuePage } from '@/features/requests/ItemCancellationQueuePage';
 import { useNotifications } from '@/store/notifications';
 import { ScreenTransition } from '@/components/ScreenTransition';
@@ -41,7 +43,8 @@ import { OrdersScreen } from '@/screens/admin/OrdersScreen';
 import { TablesScreen, type TablesView } from '@/screens/admin/TablesScreen';
 import { MenuScreen } from '@/screens/admin/MenuScreen';
 import { StaffScreen } from '@/screens/admin/StaffScreen';
-import { WorkShiftsScreen } from '@/screens/admin/WorkShiftsScreen';
+import { useWorkShiftRegister, WorkShiftsScreen } from '@/screens/admin/WorkShiftsScreen';
+import { useReceiptPrintRequests } from '@/services/api/admin';
 import { PositionsPanel } from '@/screens/admin/PositionsPanel';
 import { PrepStationsPage } from '@/screens/admin/PrepStationsPage';
 import { AuditScreen } from '@/screens/admin/AuditScreen';
@@ -231,19 +234,43 @@ function AdminWorkspace() {
   }, [route.params?.section, route.params?.view, route.params?.orderId, route.params?.ordersFilter, route.params?.editor, route.params?.action,
     route.params?.id, sections, workspaces, clearWorkspaceTarget]);
 
+  // PWA AdminApp: счётчики ожидающих заявок у пунктов меню — те же списки, что на страницах.
+  const pendingRefunds = usePendingRefunds(canManageRefunds);
+  const cancellationQueue = useItemCancellationQueue(canManageCancellations);
+  const receiptRequests = useReceiptPrintRequests(canHandlePrintRequests);
+  const canManageShifts = isAdmin && canSection('staff') && canAction('closeShift');
+  const shiftRegister = useWorkShiftRegister(canManageShifts);
+  const navBadges = React.useMemo<NavBadges>(() => ({
+    requests: {
+      refunds: canManageRefunds ? pendingRefunds.data?.length ?? 0 : 0,
+      cancellations: canManageCancellations ? cancellationQueue.data?.length ?? 0 : 0,
+      receipts: canHandlePrintRequests
+        ? receiptRequests.data?.filter((request) => request.source !== 'order' && request.status === 'pending').length ?? 0 : 0,
+    },
+    staff: { shifts: canManageShifts ? shiftRegister.data?.filter((employee) => employee.request).length ?? 0 : 0 },
+  }), [canManageRefunds, pendingRefunds.data, canManageCancellations, cancellationQueue.data, canHandlePrintRequests,
+    receiptRequests.data, canManageShifts, shiftRegister.data]);
+  const badgeTotal = Object.values(navBadges).reduce((sum, group) => sum + Object.values(group ?? {}).reduce((a, b) => a + b, 0), 0);
+  useSocketEvent<{ requestedByName?: string }>('staff:shift_request_updated', (event) => {
+    if (!canManageShifts || !event?.requestedByName) return;
+    if (AppState.currentState !== 'active' && (isRemotePushRegistered() || isPttBackgroundRuntimeActive())) return;
+    push({ message: `${t('Заявка на начало смены')} · ${event.requestedByName}`, type: 'info', at: new Date().toISOString(), durationMs: REQUEST_TOAST_MS });
+    void beep('notify');
+  }, [canManageShifts, push, t]);
+
   const invalidateReceipts = () => { void qc.invalidateQueries({ queryKey: ['admin', 'receipt-prints'] }); };
   useSocketEvent<ReceiptPrintRequest>('receipt_print_request_created', (request) => {
     if (!canHandlePrintRequests) return;
     invalidateReceipts();
     if (AppState.currentState !== 'active' && (isRemotePushRegistered() || isPttBackgroundRuntimeActive())) return;
-    const label = request.type === 'preliminary' ? 'счёта' : 'чека';
-    const message = `Официант ${request.waiterName} отправил заявку на печать ${label}. Стол ${request.tableNumber}.`;
+    const message = requestToastMessage(t(request.type === 'preliminary' ? 'Новая заявка на печать счёта' : 'Новая заявка на печать чека'),
+      { orderNumber: request.orderNumber, source: request.orderSource, tableNumber: request.tableNumber, requestedByName: request.waiterName }, t);
     if (notificationDeduper.claim({ notificationId: `receipt:${request.id}:created`, type: 'info', orderId: request.orderId }, message)) {
-      push({ message, type: 'info', orderId: request.orderId, at: request.createdAt });
+      push({ message, type: 'info', orderId: request.orderId, at: request.createdAt, durationMs: REQUEST_TOAST_MS });
       void beep('notify');
     }
     announceReceiptRequest(request);
-  }, [qc, push, canHandlePrintRequests]);
+  }, [qc, push, canHandlePrintRequests, t]);
   useSocketEvent('receipt_print_request_approved', invalidateReceipts, [qc]);
   useSocketEvent('receipt_print_request_printed', invalidateReceipts, [qc]);
   useSocketEvent('receipt_print_request_rejected', invalidateReceipts, [qc]);
@@ -432,6 +459,7 @@ function AdminWorkspace() {
           {permanentMenu && sidebarMode === 'hidden' ? sidebarToggle : null}
           <FastPressable onPress={() => setDrawerOpen(true)} hitSlop={8} style={[styles.burger, permanentMenu && { display: 'none' }]} accessibilityLabel="Меню">
             <PwaIcon name="menu" size={22} color={colors.textSecondary} strokeWidth={2} />
+            <NavBadge count={badgeTotal} corner />
           </FastPressable>
           <HeaderTitle title={t(pageTitle)} large={permanentMenu} />
         </View>
@@ -456,6 +484,7 @@ function AdminWorkspace() {
         activeWorkspace={activeWorkspace}
         collapsedGroup={collapsedGroup}
         workspaces={workspaces}
+        badges={navBadges}
         onSwitchWorkspace={guardNavigation}
         profileName={user?.name}
         onSelect={go}
@@ -482,6 +511,17 @@ function NoAccessScreen() {
     <View style={styles.noAccessIcon}><AdminIcon name="lock" size={28} color={colors.textLight} /></View>
     <Text style={styles.noAccessTitle} translate>У вас нет доступа к этому разделу</Text>
     <Text style={styles.noAccessText} translate>Обратитесь к владельцу или администратору, чтобы открыть доступ.</Text>
+  </View>;
+}
+
+type NavBadges = Partial<Record<Group, Record<string, number>>>;
+
+/** PWA NavBadge: метка с числом ожидающих заявок у пункта меню; без заявок её нет. */
+function NavBadge({ count, onPrimary = false, corner = false }: { count: number; onPrimary?: boolean; corner?: boolean }) {
+  if (count <= 0) return null;
+  return <View pointerEvents="none" style={[styles.badge, onPrimary && styles.badgeOnPrimary, corner && styles.badgeCorner]}
+    accessibilityLabel={`Ожидающих заявок: ${count}`}>
+    <Text style={[styles.badgeText, onPrimary && styles.badgeTextOnPrimary]}>{count > 99 ? '99+' : count}</Text>
   </View>;
 }
 
@@ -536,6 +576,7 @@ function AdminDrawer({
   activeWorkspace,
   collapsedGroup,
   workspaces,
+  badges,
   onSwitchWorkspace,
   profileName,
   onSelect,
@@ -552,6 +593,7 @@ function AdminDrawer({
   activeWorkspace?: WorkspaceEntry;
   collapsedGroup: Group | null;
   workspaces: Record<Group, WorkspaceEntry[]>;
+  badges: NavBadges;
   onSwitchWorkspace: SettingsNavigationGuard;
   profileName?: string;
   onSelect: (s: Section) => void;
@@ -639,8 +681,13 @@ function AdminDrawer({
               const active = s.key === current;
               const entries = workspaces[s.key as Group] ?? [];
               const expanded = !!entries.length && active && collapsedGroup !== s.key;
+              const childBadge = (view: string) => badges[s.key as Group]?.[view] ?? 0;
+              const sectionBadge = entries.reduce((sum, entry) => sum + childBadge(entry.key), 0);
               if (compact) {
-                const icon = <SectionGlyph icon={s.icon} color={active ? colors.white : colors.textSecondary} />;
+                const icon = <>
+                  <SectionGlyph icon={s.icon} color={active ? colors.white : colors.textSecondary} />
+                  <NavBadge count={sectionBadge} corner />
+                </>;
                 const buttonStyle = [styles.compactItem, active && styles.navItemActive];
                 // PWA SidebarFlyout: w-56 p-1.5 with the section's pages only (the icon's label names the section).
                 return entries.length ? <AnchoredDropdown key={s.key} label={t(s.label)} placement="right"
@@ -651,7 +698,8 @@ function AdminDrawer({
                       return <FastPressable key={entry.key} accessibilityRole="button" accessibilityState={{ selected }}
                         style={[styles.flyoutItem, selected && styles.flyoutItemActive]}
                         onPress={() => { close(); onSelectWorkspace(entry); }}>
-                        <Text style={[styles.flyoutLabel, selected && styles.flyoutLabelActive]} numberOfLines={1} translate>{entry.label}</Text>
+                        <Text style={[styles.flyoutLabel, styles.badgedLabel, selected && styles.flyoutLabelActive]} numberOfLines={1} translate>{entry.label}</Text>
+                        <NavBadge count={childBadge(entry.key)} />
                       </FastPressable>;
                     })}
                   </ScrollView>}
@@ -671,6 +719,7 @@ function AdminDrawer({
                     <NavLabel selected={selected} icon={<SectionGlyph icon={s.icon} color={tint} />}>
                       <Text style={[styles.navLabel, selected && styles.navLabelActive]} translate>{s.label}</Text>
                     </NavLabel>
+                    <NavBadge count={sectionBadge} onPrimary={selected} />
                   </FastPressable>
                   {expanded && <View style={styles.navChildren}>
                     {entries.map((entry) => {
@@ -681,6 +730,7 @@ function AdminDrawer({
                         <NavLabel selected={currentPage}>
                           <Text style={[styles.navChildLabel, currentPage && styles.navChildLabelActive]} translate>{entry.label}</Text>
                         </NavLabel>
+                        <NavBadge count={childBadge(entry.key)} onPrimary={currentPage} />
                       </FastPressable>;
                     })}
                   </View>}
@@ -805,7 +855,7 @@ const styles = StyleSheet.create({
   profileFlyout: { padding: 2 },
   profileScroll: { flexGrow: 0, flexShrink: 1 },
   flyoutLinks: { paddingHorizontal: spacing.md, paddingVertical: spacing.md },
-  flyoutItem: { minHeight: FLYOUT_ITEM, justifyContent: 'center', borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
+  flyoutItem: { minHeight: FLYOUT_ITEM, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
   flyoutItemActive: { backgroundColor: colors.primarySoft },
   flyoutLabel: { fontSize: fontSize.sm, lineHeight: 20, color: colors.textSecondary },
   flyoutLabelActive: { color: colors.primary, fontWeight: '500' },
@@ -814,15 +864,23 @@ const styles = StyleSheet.create({
   navItem: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
   },
-  navLabelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  navLabelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexShrink: 1 },
+  badgedLabel: { flex: 1 },
+  badge: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.danger },
+  badgeOnPrimary: { backgroundColor: '#FFFFFF' },
+  badgeCorner: { position: 'absolute', top: -4, right: -4 },
+  badgeText: { fontSize: 11, lineHeight: 14, fontWeight: '600', color: '#FFFFFF', fontVariant: ['tabular-nums'] },
+  badgeTextOnPrimary: { color: '#2664D8' },
   navItemActive: { backgroundColor: colors.primary },
   navLabel: { fontSize: fontSize.base, fontWeight: '500', color: colors.textSecondary },
   navChildren: { gap: 2, marginTop: 6, marginBottom: 8 },
-  navChild: { borderRadius: radius.sm, minHeight: 37, justifyContent: 'center', paddingLeft: 34, paddingRight: spacing.sm, paddingVertical: spacing.sm },
+  navChild: { borderRadius: radius.sm, minHeight: 37, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingLeft: 34, paddingRight: spacing.sm, paddingVertical: spacing.sm },
   navChildLabel: { fontSize: fontSize.sm, lineHeight: 21, color: colors.textSecondary },
   navChildLabelActive: { color: colors.white, fontWeight: '500' },
   navLabelActive: { color: colors.white },

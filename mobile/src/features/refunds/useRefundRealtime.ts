@@ -4,6 +4,7 @@ import { useSocketEvent } from '@/services/socket';
 import { useNotifications } from '@/store/notifications';
 import { displayOrderNumber } from '@/utils/format';
 import { invalidateRefunds, type RefundEvent } from './api';
+import { REQUEST_TOAST_MS, requestToastMessage } from '@/features/requests/requestToast';
 
 export function useRefundRealtime(workspace: 'admin' | 'terminal' | null) {
   const cache = useQueryClient();
@@ -17,7 +18,9 @@ export function useRefundRealtime(workspace: 'admin' | 'terminal' | null) {
       ? event.status === 'pending' ? 'Новая заявка на возврат' : null
       : event.status === 'approved' ? 'Возврат оформлен'
         : event.status === 'rejected' ? 'Заявка на возврат отклонена' : null;
-    if (notice) {
+    if (notice && event.status === 'pending') {
+      push({ message: requestToastMessage(t(notice), event, t), orderId: event.orderId, at: new Date().toISOString(), durationMs: REQUEST_TOAST_MS });
+    } else if (notice) {
       push({ message: t(notice) + ' · ' + displayOrderNumber(event.orderNumber), at: new Date().toISOString() });
     }
   }, [workspace, cache, push, t]);

@@ -131,8 +131,9 @@ export function WaiterTablesGrid({
         >
           {customLabel || table.name || table.number}
         </Text>
-        {placement && table.occupiedBy && wideEnough ? (
-          <Text style={[styles.occupiedBy, selected && { color: colors.white }]} numberOfLines={1}>{table.occupiedBy.name}</Text>
+        {/* PWA: кем занят стол — на каждом столе, и в сетке, и на плане. */}
+        {table.occupiedBy ? (
+          <Text style={[styles.occupiedBy, foreign && { color: colors.danger }, selected && { color: colors.white }]} numberOfLines={1}>{table.occupiedBy.name}</Text>
         ) : null}
       </FastPressable>
     );

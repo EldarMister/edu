@@ -39,6 +39,18 @@ const ACTIONS: Record<ShiftKind, { label: string; icon: PwaIconName | 'x'; borde
 };
 const ROLE_LABEL: Record<Role, string> = { OWNER: 'Владелец', ADMIN: 'Администратор', WAITER: 'Официант', KITCHEN: 'Кухня', BAR: 'Бар' };
 
+/** PWA useWorkShiftRegister: сотрудники со сменами и заявками на начало смены; обновляется по событиям сервера. */
+export function useWorkShiftRegister(enabled: boolean) {
+  const qc = useQueryClient();
+  const refresh = () => { if (enabled) void qc.invalidateQueries({ queryKey: registerKey }); };
+  useSocketEvent('staff:shift_request_updated', refresh, [qc, enabled]);
+  useSocketEvent('waiter:shift_started', refresh, [qc, enabled]);
+  useSocketEvent('waiter:shift_ended', refresh, [qc, enabled]);
+  useSocketEvent('waiter:shift_updated', refresh, [qc, enabled]);
+  return useQuery({ queryKey: registerKey, enabled, refetchInterval: 15_000,
+    queryFn: async () => (await api.get<EmployeeShift[]>('/admin/work-shifts')).data });
+}
+
 /** Port of PWA pages/WorkShiftsPage.tsx: current shifts register with the shift history tab in the header. */
 export function WorkShiftsScreen() {
   const t = useT();
@@ -49,13 +61,7 @@ export function WorkShiftsScreen() {
   const { canEditSection } = usePermissions();
   const ownId = useAuth((state) => state.user?.id);
   const qc = useQueryClient();
-  const query = useQuery({ queryKey: registerKey, enabled: tab === 'active', refetchInterval: 15_000,
-    queryFn: async () => (await api.get<EmployeeShift[]>('/admin/work-shifts')).data });
-  const refresh = () => void qc.invalidateQueries({ queryKey: registerKey });
-  useSocketEvent('staff:shift_request_updated', refresh, [qc]);
-  useSocketEvent('waiter:shift_started', refresh, [qc]);
-  useSocketEvent('waiter:shift_ended', refresh, [qc]);
-  useSocketEvent('waiter:shift_updated', refresh, [qc]);
+  const query = useWorkShiftRegister(tab === 'active');
   const change = useMutation({
     mutationFn: ({ employee, kind }: ShiftAction) => {
       if (kind === 'close') return api.post(`/admin/staff/shift-history/${employee.active!.id}/close`);
