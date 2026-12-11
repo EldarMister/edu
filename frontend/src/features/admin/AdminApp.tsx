@@ -11,6 +11,7 @@ import { BrandLogo } from '@/components/BrandLogo';
 import { SidebarProfile } from './components/SidebarProfile';
 import { AdminProfilePage } from './pages/AdminProfilePage';
 import { SidebarFlyout } from './components/SidebarFlyout';
+import { SidebarPill } from './components/SidebarPill';
 import { disconnectSocket, useSocketEvent } from '@/lib/socket';
 import { applyOrderStatusToCache } from '@/lib/order-cache';
 import { beep } from '@/lib/sound';
@@ -752,6 +753,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
             </div>
           );
         })}
+        {!compact && <SidebarPill />}
       </nav>
       {!compact && <WorkspaceLinks current="admin" />}
       <SidebarProfile key={variant === 'desktop' ? sidebarMode : 'mobile'} name={user?.name}
