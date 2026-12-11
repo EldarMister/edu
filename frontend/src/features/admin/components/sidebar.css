@@ -160,6 +160,8 @@
 }
 
 .workspace-nav[data-pill-dragging] {
+  /* The pill keeps its row in place itself; the browser's own scroll anchoring would do it twice. */
+  overflow-anchor: none;
   cursor: grabbing;
   user-select: none;
   -webkit-user-select: none;

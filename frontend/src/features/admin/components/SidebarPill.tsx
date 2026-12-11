@@ -147,9 +147,24 @@ function attachSidebarPill(nav: HTMLElement, pill: HTMLElement, preview: Preview
   function sync(mode: 'follow' | 'spring' = 'follow') {
     frame = 0;
     if (!nav.clientHeight) { hide(); return; }
+    // Rows move under a held pill when a submenu opens or folds. The pill stays on its row: the list is
+    // scrolled back by the shift where it can be (the row then stays under the pointer), and the rest
+    // of the shift moves the pill together with the row.
+    const anchor = drag?.moved ? over : null;
     collect();
-    // Rows move under a held pill when a submenu opens: the row under it is looked up again.
-    if (drag?.moved) { follow(); return; }
+    if (drag?.moved) {
+      const moved = anchor ? rows.find((row) => row.el === anchor.el) : undefined;
+      if (anchor && moved && moved.y !== anchor.y) {
+        const shift = moved.y - anchor.y;
+        if (shift < 0) nav.scrollTop = Math.max(0, nav.scrollTop + shift);
+        // Whatever the list has scrolled by now (the browser also clamps it when it gets shorter),
+        // the pill is to stand as far from its row as it stood before.
+        drag.origin = target + shift - (drag.y - drag.start) - (nav.scrollTop - drag.scroll);
+        over = moved;
+      }
+      follow();
+      return;
+    }
     const el = nav.querySelector<HTMLElement>(':is(.workspace-nav-section, .workspace-nav-child)[aria-current="page"]');
     const row = el ? rows.find((item) => item.el === el) : undefined;
     if (!row) {
