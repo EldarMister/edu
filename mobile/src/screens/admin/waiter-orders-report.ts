@@ -232,6 +232,32 @@ export function waiterReportCategories(rows: readonly WaiterOrdersReportItem[], 
 /** The share of a dish or a category in everything the «По блюдам» view shows. */
 export const dishShare = (amount: number, whole: number) => whole > 0 ? formatReportValue('percent', 100 * amount / whole) : '—';
 
+/** The columns of «По блюдам»; the first one names the row and always stays. */
+export const DISH_COLUMNS = [
+  { key: 'name', label: 'Категория и блюдо' }, { key: 'quantity', label: 'Кол-во' },
+  { key: 'amount', label: 'Сумма' }, { key: 'share', label: 'Доля' },
+] as const;
+export type DishColumn = typeof DISH_COLUMNS[number]['key'];
+export const dishColumnLabel = (key: DishColumn) => DISH_COLUMNS.find((column) => column.key === key)!.label;
+export const dishCell = (key: DishColumn, row: DishTotal, whole: number, csv = false) => key === 'quantity' ? formatReportValue('count', row.quantity)
+  : key === 'amount' ? formatReportValue('money', row.amount, csv) : key === 'share' ? dishShare(row.amount, whole) : row.name;
+export const dishTotalCell = (key: DishColumn, quantity: number, amount: number, csv = false) => key === 'quantity' ? formatReportValue('count', quantity)
+  : key === 'amount' ? formatReportValue('money', amount, csv) : '';
+
+/** Every table keeps its own choice of columns; the order lines keep the key they had before the others got one. */
+export type ReportColumnView = Exclude<ReportView, 'summary'>;
+export const REPORT_COLUMN_PREFERENCES: Record<ReportColumnView, string> = {
+  waiters: 'waiter-orders-report:waiters', checks: 'waiter-orders-report:checks', items: 'waiter-orders-report',
+  dishes: 'waiter-orders-report:dishes', days: 'waiter-orders-report:days', hours: 'waiter-orders-report:hours',
+};
+/** The columns the user left in a table, in their order: the first one always stays, unknown keys are dropped. */
+export function shownColumnKeys<Key extends string>(saved: readonly string[], all: readonly Key[]): Key[] {
+  const [first, ...rest] = all;
+  return [first, ...[...new Set(saved)].filter((key): key is Key => rest.includes(key as Key))];
+}
+export const shownColumns = <Row,>(saved: readonly string[], columns: ReportColumn<Row>[]) =>
+  shownColumnKeys(saved, columns.map(({ key }) => key)).flatMap((key) => columns.find((column) => column.key === key) ?? []);
+
 /** The money of the period in the blocks of the cashier's report: payments, figures, kinds of orders, stations, open orders. */
 export function summarySections(data: WaiterOrdersReportResponse, t: Translate, stations?: { id: string; name: string }[], csv = false): ReportSection[] {
   // A file for a spreadsheet takes plain numbers, the screen and the print take sums as they are read.
@@ -296,16 +322,18 @@ export function summaryReportOutput(data: WaiterOrdersReportResponse, t: Transla
   };
 }
 
-export function dishesReportOutput(categories: readonly CategoryTotal[], csv: boolean, t: Translate): ReportOutput {
+export function dishesReportOutput(categories: readonly CategoryTotal[], csv: boolean, t: Translate,
+  columns: readonly DishColumn[] = DISH_COLUMNS.map(({ key }) => key)): ReportOutput {
   const quantity = reportSum(categories, (row) => row.quantity);
   const amount = reportSum(categories, (row) => row.amount);
+  const extra = columns.filter((key) => key !== 'name');
   return {
-    headings: [t('Категория'), t('Блюдо'), t('Кол-во'), t('Сумма'), t('Доля')],
+    headings: [t('Категория'), t('Блюдо'), ...extra.map((key) => t(dishColumnLabel(key)))],
     rows: [
       ...categories.flatMap((category) => category.dishes.map((dish) => [
-        category.name, dish.name, formatReportValue('count', dish.quantity), formatReportValue('money', dish.amount, csv), dishShare(dish.amount, amount),
+        category.name, dish.name, ...extra.map((key) => dishCell(key, dish, amount, csv)),
       ])),
-      [t('Итого'), '', formatReportValue('count', quantity), formatReportValue('money', amount, csv), ''],
+      [t('Итого'), '', ...extra.map((key) => dishTotalCell(key, quantity, amount, csv))],
     ],
   };
 }

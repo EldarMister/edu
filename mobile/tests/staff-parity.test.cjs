@@ -90,6 +90,14 @@ test('staff report views, columns, totals and CSV follow the PWA report', () => 
   const categories = report.waiterReportCategories(rows);
   assert.equal(JSON.stringify(categories.map(({ name, quantity }) => [name, quantity])), JSON.stringify([['Горячее', 2], ['Напитки', 3]]));
   assert.deepEqual([...report.waiterReportCategories(rows, 'чай').map(({ name }) => name)], ['Напитки']);
+  // Every table keeps its own choice of columns: the first one stays, the order is the user's, unknown keys go.
+  assert.deepEqual([...report.shownColumnKeys(['share', 'name', 'gone', 'quantity'], ['name', 'quantity', 'amount', 'share'])], ['name', 'share', 'quantity']);
+  assert.deepEqual([...report.shownColumnKeys([], ['name', 'quantity'])], ['name']);
+  assert.deepEqual([...report.shownColumns(['amount', 'checks'], report.tallyColumns('День', 100)).map(({ key }) => key)], ['label', 'amount', 'checks']);
+  assert.deepEqual([...report.dishesReportOutput(categories, false, t, ['name', 'amount']).headings], ['Категория', 'Блюдо', 'Сумма']);
+  assert.equal(report.dishesReportOutput(categories, false, t).headings.length, 5);
+  assert.equal(new Set(Object.values(report.REPORT_COLUMN_PREFERENCES)).size, 6);
+  assert.equal(report.REPORT_COLUMN_PREFERENCES.items, 'waiter-orders-report');
   const csv = report.tableReportOutput(report.itemColumns(['dishName', 'orderNumber', 'paidAt', 'quantity', 'unitPrice', 'amount']), rows,
     report.DEFAULT_REPORT_SORT.items, true, t);
   assert.deepEqual([...csv.headings], ['Блюдо', '№ заказа', 'Время оплаты', 'Кол-во', 'Цена', 'Сумма']);
