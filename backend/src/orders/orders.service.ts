@@ -2602,7 +2602,7 @@ export class OrdersService {
       if (!created.length) throw new BadRequestException('Статус уже такой или заявка уже отправлена');
       return { order, created };
     });
-    for (const request of created) this.emitItemCancellationRequest(request, order.orderNumber);
+    for (const request of created) this.emitItemCancellationRequest(request, order.orderNumber, order);
     return created;
   }
 
@@ -2687,7 +2687,7 @@ export class OrdersService {
       } });
       return { order, request, created: true };
     });
-    if (created) this.emitItemCancellationRequest(request, order.orderNumber);
+    if (created) this.emitItemCancellationRequest(request, order.orderNumber, order);
     return request;
   }
 
@@ -2744,8 +2744,12 @@ export class OrdersService {
     if (order.waiterId) this.events.emitToWaiter(order.waiterId, SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, event);
   }
 
-  private emitItemCancellationRequest(request: OrderItemCancellationRequest, orderNumber: string) {
-    const event = { cafeId: request.cafeId, orderId: request.orderId, orderNumber, status: request.status, kind: request.kind };
+  private emitItemCancellationRequest(request: OrderItemCancellationRequest, orderNumber: string, order?: { source: string; table: { number: number } }) {
+    const event = {
+      cafeId: request.cafeId, orderId: request.orderId, orderNumber, status: request.status, kind: request.kind,
+      // Для уведомления администратору: кто и с какого стола.
+      requestedByName: request.requestedByName, source: order?.source, tableNumber: order?.table.number,
+    };
     this.events.emitToAdmin(SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, event);
     this.events.emitToWaiter(request.requestedById, SERVER_EVENTS.ORDER_ITEM_CANCELLATION_UPDATED, event);
   }

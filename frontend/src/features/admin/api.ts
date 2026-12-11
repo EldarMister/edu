@@ -1019,9 +1019,10 @@ export function useStaffMutations() {
 }
 
 // ========== ПЕЧАТЬ ЧЕКА ==========
-export function useReceiptPrintRequests() {
+export function useReceiptPrintRequests(enabled = true) {
   return useQuery({
     queryKey: ['admin', 'receipt-prints'],
+    enabled,
     queryFn: () => get<ReceiptPrintRequest[]>('/receipt-prints'),
     refetchInterval: 60_000,
   });
