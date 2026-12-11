@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, type LayoutChangeEvent, type ScrollViewProps, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { PixelRatio, StyleSheet, type LayoutChangeEvent, type ScrollViewProps, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -17,6 +17,7 @@ import { ScrollView, View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { FastPressable } from '@/components/FastPressable';
 import { useThemedStyle } from '@/theme';
+import { PILL_STRIP, pillStrip } from './slidingPill';
 
 const iconMoves = {
   hop: {
@@ -333,14 +334,19 @@ export function SlidingTabs<T extends string>({
 
   // The pill is drawn by transforms only. Its layout size never animates: on Android (old architecture)
   // Reanimated applies width/height through the native modules queue, frames after the transforms, so a busy
-  // queue (cards re-rendering after an action) showed the pill squashed. Two caps and a 1 px middle that
-  // stretches keep the corners round at any width.
+  // queue (cards re-rendering after an action) showed the pill squashed. Two caps and a strip between them
+  // that stretches keep the corners round at any width.
   const pillHeightValue = useSharedValue(0);
   const pillShape = StyleSheet.flatten(useThemedStyle(pillStyle)) ?? {};
   const radius = typeof pillShape.borderRadius === 'number' ? pillShape.borderRadius : 0;
-  const cap = Math.max(0, Math.min(radius, pillHeight / 2));
+  // A cap is as wide as two radii; in whole device pixels too, so its width does not depend on where the row is.
+  const cap = PixelRatio.roundToNearestPixel(2 * Math.max(0, Math.min(radius, pillHeight / 2))) / 2;
   const capValue = useSharedValue(0);
   React.useEffect(() => { capValue.value = cap; pillHeightValue.value = pillHeight; }, [cap, capValue, pillHeight, pillHeightValue]);
+  // The strip is asked for in whole device pixels and its scale is counted from the width it really got
+  // (see slidingPill.ts): a size Yoga had to round made the pill wider or narrower than its tab on tablets.
+  const stripWidth = PixelRatio.roundToNearestPixel(PILL_STRIP);
+  const strip = useSharedValue(stripWidth);
 
   // Every shared value is read right here: Reanimated subscribes a derived value or style only to the shared
   // values in its own closure, not to those a helper function reads (a helper left the pill frozen mid-move).
@@ -360,13 +366,13 @@ export function SlidingTabs<T extends string>({
   });
   const middleStyle = useAnimatedStyle(() => {
     const g = geometry.value;
-    const c = capValue.value;
+    const middle = pillStrip(g.painted, capValue.value, strip.value);
     return {
       opacity: visible.value ? 1 : 0,
       transform: [
-        { translateX: g.left + g.painted / 2 - 0.5 },
+        { translateX: g.left + middle.offset },
         { translateY: g.translateY },
-        { scaleX: Math.max(0, g.painted - 2 * c) + (c > 0 ? 0.5 : 0) },
+        { scaleX: middle.scaleX },
         { scaleY: g.scaleY },
       ],
     };
@@ -396,7 +402,8 @@ export function SlidingTabs<T extends string>({
         }}
       >
         {pillHeight > 0 ? <>
-          <Animated.View pointerEvents="none" style={[styles.pill, pillShape, { width: 1, height: pillHeight, borderRadius: 0 }, middleStyle]} />
+          <Animated.View pointerEvents="none" onLayout={(event) => { strip.value = event.nativeEvent.layout.width; }}
+            style={[styles.pill, pillShape, { width: stripWidth, height: pillHeight, borderRadius: 0 }, middleStyle]} />
           {cap > 0 ? <>
             <Animated.View pointerEvents="none" style={[styles.pill, pillShape, { width: 2 * cap, height: pillHeight, borderRadius: cap }, leftCapStyle]} />
             <Animated.View pointerEvents="none" style={[styles.pill, pillShape, { width: 2 * cap, height: pillHeight, borderRadius: cap }, rightCapStyle]} />
