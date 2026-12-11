@@ -48,6 +48,9 @@ import { useReceiptPrintRequests } from '@/services/api/admin';
 import { PositionsPanel } from '@/screens/admin/PositionsPanel';
 import { PrepStationsPage } from '@/screens/admin/PrepStationsPage';
 import { AuditScreen } from '@/screens/admin/AuditScreen';
+import { AppsScreen } from '@/screens/admin/apps/AppsScreen';
+import { QrMenuSection } from '@/screens/admin/qr/QrMenuSection';
+import { QR_NAV, type AppsView, type QrAdminView } from '@/services/api/qrMenu';
 import { SettingsScreen, type SettingsNavigationGuard } from '@/screens/admin/SettingsScreen';
 import { WarehouseScreen } from '@/screens/admin/WarehouseScreen';
 import { TaxReportScreen } from '@/screens/admin/TaxReportScreen';
@@ -62,7 +65,7 @@ import { useWarehouseLocations, useWarehousePolicy } from '@/services/api/wareho
 import type { ReceiptPrintRequest, SectionKey } from '@/types';
 import type { RootStackParamList, WarehouseEditorTarget } from './types';
 import {
-  financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, resolveSettingsView, settingsEntries, staffNavigation,
+  appsNavigation, financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, resolveSettingsView, settingsEntries, staffNavigation,
   statisticsGroup, statisticsNavigation, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
   type MenuView, type RequestView, type StaffView, type StatisticsView, type WarehouseView, type WorkspaceEntry,
 } from './adminWorkspaceNavigation';
@@ -95,6 +98,8 @@ const SECTIONS: {
   { key: 'staff', label: 'Персонал', icon: { pwa: 'adminStaff' }, perm: 'staff' },
   { key: 'finance', label: 'Финансы', icon: { admin: 'money' } },
   { key: 'audit', label: 'Журнал', icon: { pwa: 'adminJournal' }, perm: 'journal' },
+  // PWA: «Приложения» с QR-меню внутри открыты тем же правом, что и «Меню».
+  { key: 'apps', label: 'Приложения', icon: { pwa: 'adminApps' }, perm: 'menu' },
   { key: 'settings', label: 'Настройки', icon: { pwa: 'adminSettings' }, perm: 'settings' },
 ];
 
@@ -158,6 +163,8 @@ function AdminWorkspace() {
   const [financeView, setFinanceView] = React.useState<FinanceView>('transactions');
   const [cashHandover, setCashHandover] = React.useState<{ date: string; employeeId: string }>();
   const [settingsView, setSettingsView] = React.useState<SettingsView>('general');
+  const [appsView, setAppsView] = React.useState<AppsView>('all');
+  const [qrView, setQrView] = React.useState<QrAdminView>('stats');
   const [focusCashShiftSettings, setFocusCashShiftSettings] = React.useState(false);
   const [warehouseView, setWarehouseView] = React.useState<WarehouseView>('balances');
   const [initialPurchaseId, setInitialPurchaseId] = React.useState<string>();
@@ -192,6 +199,7 @@ function AdminWorkspace() {
     menu: menuEntries,
     warehouse: warehouseEntries,
     staff: staffEntries,
+    apps: canSection('menu') ? appsNavigation : [],
   }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries]);
   const statsGroup = statisticsGroup(statisticsView);
   const currentRequest = requestEntries.find((entry) => entry.key === requestView) ?? requestEntries[0];
@@ -200,7 +208,8 @@ function AdminWorkspace() {
   const currentSettingsView = currentSettings?.key ?? 'general';
   const view = section === 'stats' ? statsGroup.key : section === 'finance' ? financeView
     : section === 'requests' ? currentRequest?.key : section === 'settings' ? currentSettingsView
-    : section === 'warehouse' ? currentWarehouse?.key : section === 'staff' ? currentStaff?.key : currentMenu?.key;
+    : section === 'warehouse' ? currentWarehouse?.key : section === 'staff' ? currentStaff?.key
+    : section === 'apps' ? appsView : currentMenu?.key;
   const activeWorkspace = workspaces[section as Group]?.find((entry) => entry.key === view);
   const currentFinanceView = financeEntries.find(({ key }) => key === financeView)?.key ?? financeEntries[0]?.key;
 
@@ -227,6 +236,7 @@ function AdminWorkspace() {
     }
     if (entry?.section === 'settings') setSettingsView(entry.key);
     if (entry?.section === 'finance') setFinanceView(entry.key);
+    if (requested === 'apps') setAppsView(entry?.section === 'apps' ? entry.key : 'all');
     if (requested === 'stats') {
       const report = Object.keys(STATISTICS_LABELS).find((key): key is StatisticsView => key === requestedView);
       setStatisticsView(report ?? 'overview');
@@ -317,6 +327,7 @@ function AdminWorkspace() {
       setCollapsedGroup(null);
       if (s === 'stats') setStatisticsView('overview');
       if (s === 'requests' && requestEntries[0]) setRequestView(requestEntries[0].key);
+      if (s === 'apps') setAppsView('all');
       if (!hasChildren) setDrawerOpen(false);
     });
   };
@@ -340,6 +351,7 @@ function AdminWorkspace() {
         setFinanceView(entry.key);
       }
       if (entry.section === 'settings') setSettingsView(entry.key);
+      if (entry.section === 'apps') setAppsView(entry.key);
       setCollapsedGroup(null);
       setDrawerOpen(false);
     };
@@ -428,6 +440,10 @@ function AdminWorkspace() {
         : <StaffScreen key={staffTab} initialTab={staffTab} onOpenCashHandover={openCashHandover} />
     ) : section === 'audit' ? (
       <AuditScreen />
+    ) : section === 'apps' ? (
+      !canSection('menu') ? <NoAccessScreen /> : appsView === 'qr'
+        ? <QrMenuSection view={qrView} onView={(tab) => confirmEditorNavigation(() => setQrView(tab))} />
+        : <AppsScreen onOpen={(next) => confirmEditorNavigation(() => setAppsView(next))} />
     ) : section === 'finance' ? (
       currentFinanceView ? <FinanceScreen view={currentFinanceView} handover={cashHandover} initialAccountId={initialAccountId}
         onOpenPurchase={canOpenPurchase ? openPurchase : undefined}
@@ -442,12 +458,14 @@ function AdminWorkspace() {
   ), [menuScreenView, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
     statsGroup, currentFinanceView, currentRequest?.key, currentSettingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
     initialPurchaseId, warehouseEditor, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
-    openCashShiftSettings, focusCashShiftSettings]);
+    openCashShiftSettings, focusCashShiftSettings, appsView, qrView]);
 
   // PWA currentViewLabel: the open workspace names the page.
   const viewLabel = section === 'stats' ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
     : section === 'tables' ? tablesView !== 'list' ? 'Редактор столов' : undefined
     : section === 'settings' ? currentSettings?.title ?? currentSettings?.label
+    // PWA: the open QR tab names the page.
+    : section === 'apps' && appsView === 'qr' ? QR_NAV.find(({ key }) => key === qrView)?.title
     : activeWorkspace?.label;
   const pageTitle = section === 'profile' ? 'Личный кабинет' : current ? viewLabel ?? current.label : '';
   const actions = <WorkspaceActionsSlot style={inlineActions ? styles.headerActions : styles.headerActionsRow} />;

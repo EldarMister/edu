@@ -1,6 +1,7 @@
 import type { ActionKey } from '@/types';
+import type { AppsView } from '@/services/api/qrMenu';
 
-export type AdminSection = 'stats' | 'orders' | 'requests' | 'receipts' | 'tables' | 'menu' | 'warehouse' | 'staff' | 'audit' | 'finance' | 'settings' | 'profile';
+export type AdminSection = 'stats' | 'orders' | 'requests' | 'receipts' | 'tables' | 'menu' | 'warehouse' | 'staff' | 'audit' | 'apps' | 'finance' | 'settings' | 'profile';
 export type WarehouseView =
   | 'balances' | 'supplies' | 'processing' | 'transfers' | 'writeoffs' | 'movement'
   | 'inventory' | 'suppliers' | 'locations' | 'packages' | 'production';
@@ -27,7 +28,8 @@ export type WorkspaceEntry =
   | { section: 'warehouse'; key: WarehouseView; label: string }
   | { section: 'menu'; key: MenuView; label: string }
   | { section: 'stats'; key: StatisticsView; label: string }
-  | { section: 'staff'; key: StaffView; label: string };
+  | { section: 'staff'; key: StaffView; label: string }
+  | { section: 'apps'; key: AppsView; label: string };
 
 /** PWA statisticsViews.ts: report titles and the four sidebar groups with their report tabs. */
 export const STATISTICS_LABELS: Record<StatisticsView, string> = {
@@ -88,6 +90,11 @@ export const financeNavigation: Array<Extract<WorkspaceEntry, { section: 'financ
   { section: 'finance', key: 'payroll', label: 'Зарплата' },
   { section: 'finance', key: 'accounts', label: 'Счета' },
   { section: 'finance', key: 'categories', label: 'Категории' },
+];
+/** PWA APPS_NAV: пункты раздела «Приложения» в боковом меню. */
+export const appsNavigation: Array<Extract<WorkspaceEntry, { section: 'apps' }>> = [
+  { section: 'apps', key: 'all', label: 'Все приложения' },
+  { section: 'apps', key: 'qr', label: 'QR-меню' },
 ];
 /** PWA SETTINGS_NAV: the Poster settings sections; title names the page when it differs from the menu label. */
 export const settingsNavigation: Array<Extract<WorkspaceEntry, { section: 'settings' }>> = [
