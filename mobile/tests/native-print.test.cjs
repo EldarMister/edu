@@ -218,6 +218,8 @@ function receiptScreen(printNativeReceipt) {
     '@/utils/format': { displayOrderNumber: String, money: String, timeHM: String },
     ...nativeThemeModules(native),
     './OrderDetailsModal': { OrderDetailsModal: 'OrderDetailsModal' },
+    // The table and the phone blocks share their actions; the table keeps them among its children.
+    './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', useRecordCards: () => false },
     '@/screens/waiter/useReceiptPrinter': { useReceiptPrinter: () => (_orderId, options) => printNativeReceipt({ finalAmount: 420 }, options.preliminary, null, options.signal) },
     '@/hooks/usePermissions': { usePermissions: () => ({ canAction: () => true, canEditSection: () => true, canSection: () => true }) },
     '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: () => {} }) },

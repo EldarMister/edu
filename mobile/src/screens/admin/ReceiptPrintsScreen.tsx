@@ -8,6 +8,7 @@ import { FastPressable } from '@/components/FastPressable';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { useAdminOrderDetails, useReceiptPrintActions, useReceiptPrintRequests } from '@/services/api/admin';
+import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
 import { usePublicSettings } from '@/services/api/settings';
 import { displayOrderNumber, money, timeHM } from '@/utils/format';
 import { colors, spacing } from '@/theme';
@@ -82,10 +83,37 @@ export function ReceiptPrintsScreen({ initialOrderId, terminal = false }: { init
     { label: 'Сумма', fraction: 0.14 }, { label: 'Время', fraction: 0.14 },
     { label: 'Действия', fraction: 0.16 },
   ];
+  const cards = useRecordCards();
   const columnWidths = columns.map(({ fraction }) => tableWidth * fraction);
+  const rowActions = (row: ReceiptPrintRequest) => {
+    const pending = row.source !== 'order' && row.status !== 'approved';
+    return <>
+      <FastPressable accessibilityRole="button" accessibilityLabel={pending ? 'Принять' : 'Печать'} disabled={!editable || !!busy} onPress={() => void print(row)}
+        style={[styles.action, styles.accept, (!editable || !!busy) && styles.disabled]}>
+        {busy === row.id ? <ActivityIndicator color={colors.success} size="small" /> :
+          <PwaIcon name={pending ? 'check' : 'adminPrinter'} size={18} color={colors.success} />}
+      </FastPressable>
+      {pending ? <FastPressable accessibilityRole="button" accessibilityLabel="Отклонить" disabled={!editable || !!busy}
+        onPress={() => void rejectRequest(row)} style={[styles.action, styles.reject, (!editable || !!busy) && styles.disabled]}>
+        <PwaIcon name="close" size={18} color={colors.danger} />
+      </FastPressable> : null}
+    </>;
+  };
   const section = (title: string, rows: ReceiptPrintRequest[], empty: string) => <View style={styles.section}>
     <Text style={styles.title} translate>{title}</Text>
-    {rows.length === 0 ? <Text style={styles.empty} translate>{empty}</Text> : <ScrollView horizontal>
+    {rows.length === 0 ? <Text style={styles.empty} translate>{empty}</Text>
+      // Phones: blocks instead of the table scrolled sideways.
+      : cards ? <View>
+        {rows.map((row, index) => <RecordCard key={row.id} first={index === 0}
+          title={`${displayOrderNumber(row.orderNumber)} · ${money(row.amount)}`} trailing={rowActions(row)}
+          onPress={canOpenOrder ? () => setOrderId(row.orderId) : undefined}>
+          <RecordMetric label="Тип"><Text style={[styles.badge, row.type === 'preliminary' ? styles.invoice : styles.receipt]} translate>
+            {row.type === 'preliminary' ? 'Счёт' : 'Чек'}</Text></RecordMetric>
+          <RecordMetric label="Стол" value={row.orderSource === 'delivery' ? 'Доставка' : row.tableNumber} translateValue />
+          <RecordMetric label="Официант" value={row.waiterName} />
+          <RecordMetric label="Время" value={timeHM(row.createdAt)} />
+        </RecordCard>)}
+      </View> : <ScrollView horizontal>
       <View style={{ width: tableWidth }}>
         <View style={[styles.row, styles.head]}>
           {columns.map(({ label }, index) => <Text key={label}

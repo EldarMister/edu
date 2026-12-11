@@ -12,6 +12,7 @@ import { Button, Field, Toggle } from '@/components/ui';
 import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { RecordCard, RecordMetric, useRecordCards } from '@/screens/admin/RecordCards';
 
 const transactionCorners = {
   borderTopLeftRadius: 6,
@@ -123,6 +124,19 @@ export function FinanceTable({ label = 'Таблица отчёта', headers, r
   widths?: number[];
 }) {
   const width = (index: number) => widths[index] ?? 140;
+  // Phones: every record is a block — the first column names it, the rest follow as labelled values.
+  const cards = useRecordCards();
+  if (cards && headers.length > 1) {
+    const value = (cell: ReactNode, deleted?: boolean, struck = true) => typeof cell === 'string' || typeof cell === 'number'
+      ? <Text style={[tableStyles.value, deleted && struck && tableStyles.struck]}>{cell}</Text> : cell;
+    return <View style={[financeStyles.card, tableStyles.card]} accessibilityLabel={label}>
+      {rows.length ? rows.map(({ key, cells, deleted }, index) => <RecordCard key={key} first={index === 0} title={value(cells[0], deleted)}>
+        {cells.slice(1).map((cell, cellIndex) => <RecordMetric key={cellIndex} label={headers[cellIndex + 1]}>
+          {value(cell, deleted, cellIndex + 1 < cells.length - 1)}
+        </RecordMetric>)}
+      </RecordCard>) : <Text style={tableStyles.empty} translate>{empty}</Text>}
+    </View>;
+  }
   const total = headers.reduce((sum, _header, index) => sum + width(index), 0);
   return (
     <View style={[financeStyles.card, tableStyles.card]}>

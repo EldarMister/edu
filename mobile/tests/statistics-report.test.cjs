@@ -48,6 +48,8 @@ function setup(canExport = true, showCosts = true) {
     '@react-navigation/native': { useNavigation: () => ({ navigate: () => {} }) },
     '@/navigation/adminWorkspaceNavigation': { STATISTICS_LABELS: { products: 'Товары', categories: 'Категории', payments: 'Оплаты', sales: 'Продажи', staff: 'Сотрудники' } },
     './ColumnPopover': { ColumnMenu: 'Columns', ColumnCheckbox: 'Checkbox' },
+    // The tests read the table; the phone blocks are the same cells laid out differently.
+    './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', RecordSort: 'RecordSort', recordText: {}, useRecordCards: () => false },
     './WorkspaceHeader': { ToolButton: 'Tool', WorkspaceHeaderActions: 'Actions', WorkspaceHeaderCount: 'Count' },
     './productSalesReport': loadProductSales(),
     '@/hooks/useColumnPreference': { useColumnPreference: (_key, defaults) => [defaults, () => {}] },

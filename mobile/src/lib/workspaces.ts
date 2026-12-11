@@ -4,12 +4,17 @@ import { getDefaultPermissionsByRole, resolvePermissions } from './permissions';
 export type Workspace = 'terminal' | 'admin' | 'production';
 export type WorkspaceDestination = 'terminal' | 'admin' | 'kitchen' | 'bar' | 'warehouse';
 
+/**
+ * Workspaces the app opens for the account. Anyone with the administration panel (owners included) works there
+ * and never in the cash desk, as in the PWA: only staff without the panel, such as waiters and cashiers, use it.
+ */
 export function accessForUser(user: AuthUser) {
   const permissions = resolvePermissions(user.role, user.permissions);
-  return user.access ?? {
+  const access = user.access ?? {
     terminal: permissions.terminalAccess === true, admin: permissions.adminAccess === true,
     production: user.role === 'KITCHEN' ? 'kitchen' as const : user.role === 'BAR' ? 'bar' as const : null,
   };
+  return access.admin ? { ...access, terminal: false } : access;
 }
 
 export function canOpenWorkspace(user: AuthUser, target: WorkspaceDestination) {

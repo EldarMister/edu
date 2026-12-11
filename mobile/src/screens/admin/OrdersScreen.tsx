@@ -37,6 +37,7 @@ import { AdminIcon } from './adminIcons';
 import { ColumnCheckbox, ColumnMenu, ReorderableColumnMenu } from './ColumnPopover';
 import { ReportPeriodFilter, reportPeriodRange, type ReportPeriodPreset } from './ReportPeriodFilter';
 import { ToolButton, WorkspaceHeaderActions } from './WorkspaceHeader';
+import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
 import { shareWarehouseWorkbook } from './WarehouseWorkbook';
 
 /** Заказ можно отменить, пока он не оплачен/не отменён/не отклонён. */
@@ -267,7 +268,9 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
     const target = source === 'header' ? rowsScroll : headerScroll;
     target.current?.scrollTo({ x: event.nativeEvent.contentOffset.x, animated: false });
   };
-  const showColumns = !ordersQ.isLoading && !ordersError && items.length > 0;
+  // Phones: blocks instead of the table scrolled sideways.
+  const cards = useRecordCards();
+  const showColumns = !cards && !ordersQ.isLoading && !ordersError && items.length > 0;
   const gridWidth = tableWidth * scale;
 
   return (
@@ -347,6 +350,14 @@ export function OrdersScreen({ initialOrderId, initialFilter, scope = 'admin' }:
             </View>
           ) : items.length === 0 ? (
             <Text style={styles.empty} translate>Заказы не найдены</Text>
+          ) : cards ? (
+            <View accessibilityLabel={t('Заказы')}>
+              {items.map((order, index) => <OrderCard key={order.id} order={order} columns={visibleColumns} byClose={byClose}
+                first={index === 0}
+                onOpen={() => { setDetailsOrder(order); setDetailId(order.id); }}
+                onEdit={canEditOrders && order.status !== 'paid' ? () => openStatusEditor(order) : undefined}
+                onCancel={canCancelOrders && CANCELLABLE.has(order.status) ? () => setCancelTarget(order) : undefined} />)}
+            </View>
           ) : (
             <SheetScrollView ref={rowsScroll} horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false}
               scrollEventThrottle={16} onScrollBeginDrag={() => { horizontalDriver.current = 'rows'; }}
@@ -438,6 +449,42 @@ function OrderRow({ order, columns, scale, byClose, last, onOpen, onEdit, onCanc
       })}
     </FastPressable>
   );
+}
+
+/** The order as a block on a phone: the number and the amount on top, the chosen columns under them. */
+function OrderCard({ order, columns, byClose, first, onOpen, onEdit, onCancel }: {
+  order: Order;
+  columns: OrderColumn[];
+  byClose: boolean;
+  first: boolean;
+  onOpen: () => void;
+  onEdit?: () => void;
+  onCancel?: () => void;
+}) {
+  const t = useT();
+  const date = byClose ? order.closedAt : order.createdAt;
+  const number = displayOrderNumber(order.orderNumber);
+  const actions = columns.includes('actions') && (onEdit || onCancel) ? <>
+    {onEdit ? <FastPressable onPress={onEdit} hitSlop={4} style={styles.rowEdit} accessibilityLabel="Изменить статус">
+      <AdminIcon name="edit" size={16} color={colors.textMuted} />
+    </FastPressable> : null}
+    {onCancel ? <FastPressable onPress={onCancel} hitSlop={4} style={styles.rowAction} accessibilityLabel="Отменить">
+      <AdminIcon name="x" size={16} color="#62789C" />
+    </FastPressable> : null}
+  </> : null;
+  return <RecordCard first={first} onPress={onOpen} accessibilityLabel={`${t('Заказ')} ${number}`}
+    title={columns.includes('amount') ? `${number} · ${money(order.finalAmount)}` : number} trailing={actions}>
+    {columns.map((key) => {
+      const label = key === 'date' && byClose ? 'Дата закрытия' : ORDER_COLUMNS[key].label;
+      if (key === 'number' || key === 'amount' || key === 'actions') return null;
+      if (key === 'date') return <RecordMetric key={key} label={label} value={date ? businessDateTime(date) : '—'} />;
+      if (key === 'table') return <RecordMetric key={key} label={label} value={orderPlaceLabel(order, t)} />;
+      if (key === 'waiter') return <RecordMetric key={key} label={label} value={order.waiter?.name ?? (order.source === 'delivery' ? t('Онлайн-заказ') : 'QR menu')} />;
+      if (key === 'payment') return <RecordMetric key={key} label={label} value={paymentCell(order, t)} />;
+      if (key === 'comment') return <RecordMetric key={key} label={label} value={order.comment || '—'} wide />;
+      return <RecordMetric key={key} label={label}><OrderStatusBadges order={order} size="table" align="start" /></RecordMetric>;
+    })}
+  </RecordCard>;
 }
 
 /** PWA OrdersExportButton dialog: XLSX of every filtered check, optionally with its lines. */

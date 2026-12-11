@@ -9,6 +9,7 @@ import { apiError } from '@/lib/api';
 import { useStaff } from '@/services/api/admin';
 import { getMovementCsv, useWarehouseReport, type StockMovementType, type WarehouseLocation, type WarehouseReportFilter, type WarehouseReportMovementRow } from '@/services/api/warehouse';
 import { colors, spacing } from '@/theme';
+import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
 import { isAllowedDate } from '@/utils/calendarDate';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import { warehouseLocalTime, warehouseReportRange, warehouseTimeDisplay, type WarehousePeriod } from '@/utils/warehouseTiming';
@@ -89,6 +90,8 @@ export function WarehouseMovementJournal({
   const warehouseLabel = selectedWarehouses.length
     ? 'Склады: ' + selectedWarehouses.map(({ name }) => name).join(', ')
     : 'Все склады';
+  // Phones: blocks instead of the table scrolled sideways.
+  const cards = useRecordCards();
   const cellWidth = (index: number) => width < 1024 ? Math.round(columns[index].width * 0.87) : columns[index].width;
 
   async function runOutput(action: 'csv' | 'print') {
@@ -154,7 +157,19 @@ export function WarehouseMovementJournal({
                 Корректировка оценки: {balanceMoney(report.data.totalValuationAdjustment)}
               </Text>}
             </View>
-            {report.data.rows.length ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
+            {report.data.rows.length && cards ? <View>
+              {report.data.rows.map((row) => {
+                const cells = journalMovementValues(row);
+                return <RecordCard key={row.id} title={cells[0]}>
+                  {row.createdAt ? <RecordMetric label="Время" value={warehouseTimeDisplay(row.createdAt)} /> : null}
+                  {cells.slice(1).map((value, index) => <RecordMetric key={columns[index + 1].label} label={columns[index + 1].label} value={value} />)}
+                  <RecordMetric label={columns[6].label} wide>
+                    <MovementSourceLink movement={row} fallback="Текущий остаток" linkFallback="Открыть источник" onOpen={() => setSource(row)} />
+                    {row.employeeName ? <Text style={styles.muted}>{row.employeeName}</Text> : null}
+                  </RecordMetric>
+                </RecordCard>;
+              })}
+            </View> : report.data.rows.length ? <ScrollView horizontal keyboardShouldPersistTaps="handled">
               <View>
                 <View style={[styles.row, styles.header]}>
                   {columns.map(({ label }, index) => <Text key={label} style={[styles.heading, styles.cell, { width: cellWidth(index) }]} translate>{label}</Text>)}

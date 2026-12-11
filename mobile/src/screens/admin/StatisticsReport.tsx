@@ -14,6 +14,7 @@ import { useT } from '@/lib/i18n';
 import { STATISTICS_LABELS, type StatisticsView } from '@/navigation/adminWorkspaceNavigation';
 import type { StatisticsReports } from '@/services/api/admin';
 import { colors, radius, spacing } from '@/theme';
+import { RecordCard, RecordMetric, RecordSort, recordText, useRecordCards } from './RecordCards';
 import { waitForNativePrintReturn } from './nativePrintLifecycle';
 import { shareCsvText } from './print';
 import { ColumnCheckbox, ColumnMenu } from './ColumnPopover';
@@ -172,6 +173,8 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
   const cellWidth = (column: Column, index: number) => column.width +
     (view === 'sales' ? stretch * column.width / tableWidth : index === 0 ? stretch : 0);
   const filtersActive = !!(search || category || employee || payment);
+  // Phones: blocks instead of the table scrolled sideways.
+  const cards = useRecordCards();
 
   async function exportReport(action: 'csv' | 'print') {
     if (outputController.current) return;
@@ -218,10 +221,11 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
     } });
   }
 
-  function cell(row: Row, column: Column, index: number) {
+  function cell(row: Row, column: Column, index: number, card = false) {
     const value = formatReportValue(row[column.key], column.format);
     const numberAlign = typeof row[column.key] === 'number' || (column.format && column.format !== 'date');
-    const style = [styles.cell, { width: cellWidth(column, index) }, numberAlign && styles.numeric];
+    const style = card ? index === 0 ? recordText.title : recordText.value
+      : [styles.cell, { width: cellWidth(column, index) }, numberAlign && styles.numeric];
     const methodKey = column.key === 'date' ? payment : column.key;
     const method = methods.find((entry) => entry.key === methodKey && entry.key !== 'other');
     const link = linkPaidChecks && typeof row.date === 'string' && (column.key === 'date' || (view === 'payments' && !!row[column.key]))
@@ -231,8 +235,8 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
     if (method) label.push(t(method.label));
     if (column.key !== 'date') label.push(value);
     return <FastPressable key={column.key} accessibilityRole="link" accessibilityLabel={label.join(' · ')}
-      onPress={() => openChecks(row, column.key)} style={{ width: cellWidth(column, index) }}>
-      <Text style={[styles.cell, numberAlign && styles.numeric, styles.link]}>{value}</Text>
+      onPress={() => openChecks(row, column.key)} style={card ? undefined : { width: cellWidth(column, index) }}>
+      <Text style={card ? [style, styles.link] : [styles.cell, numberAlign && styles.numeric, styles.link]}>{value}</Text>
     </FastPressable>;
   }
 
@@ -281,7 +285,22 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
           <Text style={styles.resetText} translate>Сбросить всё</Text>
         </FastPressable> : null}
       </View> : null}
-      <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled" accessibilityLabel={title}>
+      {cards ? <View accessibilityLabel={title}>
+        {rows.length ? <RecordSort columns={columns} active={effectiveSort.key} descending={!effectiveSort.ascending}
+          onSort={(key) => setSort({ key, ascending: effectiveSort.key === key ? !effectiveSort.ascending : true })} /> : null}
+        {rows.map((row, index) => <RecordCard key={String(row.date ?? row.id) + ':' + index} title={cell(row, columns[0], 0, true)}>
+          {columns.slice(1).map((column, columnIndex) => <RecordMetric key={column.key} label={column.label}>
+            {cell(row, column, columnIndex + 1, true)}
+          </RecordMetric>)}
+        </RecordCard>)}
+        {rows.length ? <RecordCard title={totals[0]}>
+          {columns.slice(1).map((column, columnIndex) => {
+            const value = totals[columnIndex + 1];
+            return value === '—' && !['money', 'percent'].includes(column.format ?? '') ? null
+              : <RecordMetric key={column.key} label={column.label}><Text style={[recordText.value, styles.strong]}>{value}</Text></RecordMetric>;
+          })}
+        </RecordCard> : null}
+      </View> : <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled" accessibilityLabel={title}>
         <View>
           <View style={[styles.row, styles.head]}>
             {columns.map((column, index) => {
@@ -307,7 +326,7 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
             </Text>)}
           </View> : null}
         </View>
-      </ScrollView>
+      </ScrollView>}
       {!rows.length ? <Text style={styles.empty} translate>Нет данных за период</Text> : null}
     </View>
   </>;
