@@ -114,7 +114,9 @@ export function TransactionRegister({ data, allowExport, filtered = false, onRes
   }).sort((left, right) => (sortAsc ? 1 : -1) * (left.occurredAt.localeCompare(right.occurredAt)
     || (left.createdAt ?? '').localeCompare(right.createdAt ?? '') || left.id.localeCompare(right.id)));
   const entry = data.entries.find(({ id }) => selected === id);
-  const canCreate = data.accounts.length > 0 && (data.canManage || (!data.canViewAll && data.categories.length > 0));
+  // PWA `mayPost`: a limited view adds its own transactions unless the server says the view is read-only.
+  const mayPost = !data.canViewAll && data.canPost !== false;
+  const canCreate = data.accounts.length > 0 && (data.canManage || (mayPost && data.categories.length > 0));
   const total = rows.reduce((sum, row) => sum + (!accountId && row.kind === 'transfer' ? 0 : Math.round(row.amount * 100)), 0) / 100;
   const anyFilter = !!(accountId || kind || categoryId || search || filtered);
 

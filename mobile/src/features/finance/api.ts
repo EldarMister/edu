@@ -87,6 +87,8 @@ export interface FinanceData {
   positions: Choice[];
   canManage: boolean;
   canViewAll: boolean;
+  /** May add transactions and correct their own. Absent from an older server, where a limited view always could. */
+  canPost?: boolean;
   canEditPermissions: boolean;
 }
 export interface CashShift {
