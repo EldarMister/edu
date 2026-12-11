@@ -202,9 +202,13 @@ export function resolvePermissions(role: Role, stored: unknown): EmployeePermiss
     actions: pick(ACTION_KEYS, s.actions, def.actions),
   };
   if (typeof s.workShiftRequired === 'boolean') permissions.workShiftRequired = s.workShiftRequired;
-  if (permissions.terminalAccess && !permissions.adminAccess && s.cashier === true) permissions.cashier = true;
   const office = pickOffice(s.office);
   if (permissions.terminalAccess && Object.keys(office).length) permissions.office = office;
+  // A cashier's position (mirror of the backend): the stored answer, or the cash desk's back office when never asked.
+  if (permissions.terminalAccess && !permissions.adminAccess) {
+    if (typeof s.cashier === 'boolean') permissions.cashier = s.cashier;
+    else if (permissions.office) permissions.cashier = true;
+  }
   if (Array.isArray(s.readOnlySections)) {
     const selected = s.readOnlySections;
     permissions.readOnlySections = READ_ONLY_SECTION_KEYS.filter((key) => permissions.sections[key] && selected.includes(key));
