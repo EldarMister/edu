@@ -11,8 +11,10 @@ import { ACCOUNT_PHONE_ERROR, accountPhoneAliases, normalizeAccountPhone } from 
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { assertNoActiveWorkShifts, assertStaffWorkspaceChange, canManagePosition, disablesWorkTracking, losesOperationalAccess } from './staff-access';
 import { syncEmployeeSalary } from '../finance/employee-salary';
-import { payrollWorkTime } from '../finance/payroll';
+import { payrollMonth, payrollReport, payrollWorkTime } from '../finance/payroll';
 import { warehouseDateRange, warehouseDay } from '../warehouse/report-range';
+import { buildStaffSalesReport, staffSalesReportOpenSelect, staffSalesReportOrderSelect } from './staff-sales-report';
+import { TERMINAL_REPORT_OPEN_STATUSES } from './terminal-report';
 import { CLOSED_ORDER_STATUSES, MAX_WORK_SHIFT_MS, WORK_SHIFT_ROLES } from '../waiter-shifts/waiter-shifts.service';
 import { recordWorkShiftChange, type WorkShiftChange } from '../waiter-shifts/work-shift-history';
 import { EventsGateway } from '../realtime/events.gateway';
@@ -915,7 +917,12 @@ export class StaffService {
   }
 
   /** Позиции оплаченных заказов по назначенным сотрудникам. */
-  async waiterOrdersReport(params: WaiterOrdersReportQueryDto) {
+  /**
+   * The detailed report on the staff for a period: the money as in the cashier's report, every employee, every check
+   * and every sold line. «Все сотрудники» is the whole cafe, the QR menu and the owner included, so its totals are
+   * those of the register and of the statistics.
+   */
+  async waiterOrdersReport(params: WaiterOrdersReportQueryDto, actor?: Pick<AuthUser, 'cafeId'>) {
     const range = warehouseDateRange(params.from, params.to)!;
     const from = range.gte!;
     const toInclusive = range.lte!;
@@ -923,95 +930,33 @@ export class StaffService {
 
     const all = params.waiterId === 'all';
     const waiter = all ? { id: 'all', name: 'Все сотрудники' } : await this.prisma.user.findFirst({
-      where: {
-        id: params.waiterId,
-        role: { not: Role.OWNER },
-      },
+      where: { id: params.waiterId, role: { not: Role.OWNER } },
       select: { id: true, name: true },
     });
     if (!waiter) throw new NotFoundException('Сотрудник не найден');
+    const scope = all ? {} : { waiterId: waiter.id };
 
-    const orders = await this.prisma.order.findMany({
-      where: {
-        ...(all ? { waiter: { role: { not: Role.OWNER } } } : { waiterId: waiter.id }),
-        status: OrderStatus.paid,
-        paymentStatus: { not: PaymentStatus.refunded },
-        closedAt: { gte: from, lt: to },
-      },
-      orderBy: [{ closedAt: 'asc' }, { id: 'asc' }],
-      select: {
-        id: true,
-        orderNumber: true,
-        createdAt: true,
-        closedAt: true,
-        finalAmount: true,
-        deliveryFee: true,
-        waiter: { select: { name: true } },
-        table: { select: { number: true } },
-        items: {
-          where: { status: { notIn: [OrderItemStatus.rejected, OrderItemStatus.cancelled] } },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: {
-            id: true,
-            dishNameSnapshot: true,
-            dishVariantNameSnapshot: true,
-            quantity: true,
-            refundedQuantity: true,
-            finalPrice: true,
-            updatedAt: true,
-            dish: { select: { category: { select: { name: true } } } },
-          },
-        },
-      },
-    });
-
-    let totalServingSeconds = 0;
-    let totalPaymentSeconds = 0;
-    const rows = orders.flatMap((order) => {
-      const paidAt = order.closedAt ?? order.createdAt;
-      const servedAt = order.items.length
-        ? new Date(Math.max(...order.items.map((item) => item.updatedAt.getTime())))
-        : order.createdAt;
-      totalServingSeconds += Math.max(0, Math.round((servedAt.getTime() - order.createdAt.getTime()) / 1000));
-      totalPaymentSeconds += Math.max(0, (paidAt.getTime() - order.createdAt.getTime()) / 1000);
-
-      const allocations = allocateOrderItemCents(amountWithoutDelivery(order), order.items);
-      return order.items.flatMap((item, index) => {
-        const quantity = netItemQuantity(item);
-        if (quantity <= 0) return [];
-        const amount = Number(netItemAmount(item, allocations[index] / 100));
-        return {
-          id: item.id,
-          orderId: order.id,
-          orderedAt: order.createdAt.toISOString(),
-          servedAt: servedAt.toISOString(),
-          paidAt: paidAt.toISOString(),
-          waiterName: order.waiter?.name ?? waiter.name,
-          orderNumber: order.orderNumber,
-          tableNumber: order.table.number,
-          dishName: item.dishVariantNameSnapshot
-            ? `${item.dishNameSnapshot} · ${item.dishVariantNameSnapshot}`
-            : item.dishNameSnapshot,
-          categoryName: item.dish?.category.name ?? 'Прочее',
-          quantity,
-          unitPrice: amount / quantity,
-          amount,
-        };
+    return this.prisma.$transaction(async (db) => {
+      const orders = await db.order.findMany({
+        where: { ...scope, status: OrderStatus.paid, closedAt: { gte: from, lt: to } },
+        orderBy: [{ closedAt: 'asc' }, { id: 'asc' }],
+        select: staffSalesReportOrderSelect,
       });
-    });
-
-    return {
-      waiter,
-      range: { from: from.toISOString(), to: toInclusive.toISOString() },
-      items: rows,
-      summary: {
-        ordersCount: orders.length,
-        dishesCount: rows.reduce((sum, row) => sum + row.quantity, 0),
-        amount: Math.round(rows.reduce((sum, row) => sum + row.amount, 0) * 100) / 100,
-        averageServingSeconds: orders.length ? Math.round(totalServingSeconds / orders.length) : 0,
-        averagePaymentSeconds: orders.length ? Math.round(totalPaymentSeconds / orders.length) : 0,
-      },
-    };
+      const open = await db.order.findMany({
+        where: { ...scope, status: { in: TERMINAL_REPORT_OPEN_STATUSES } },
+        select: staffSalesReportOpenSelect,
+      });
+      // The percent of their own orders by the rules and rates of the payroll, as in the cashier's report.
+      const month = warehouseDay(new Date(to.getTime() - 1)).slice(0, 7);
+      const salaries = actor?.cafeId ? (await payrollReport(db, actor.cafeId, month, all ? undefined : waiter.id,
+        { ...payrollMonth(month), start: from.getTime(), end: to.getTime() })).staff
+        .map(({ userId, name, personalCommission }) => ({ userId, name, amount: personalCommission })) : [];
+      return {
+        waiter,
+        range: { from: from.toISOString(), to: toInclusive.toISOString() },
+        ...buildStaffSalesReport(orders, open, salaries),
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 });
   }
 
   async updateShiftHistory(id: string, dto: UpdateShiftHistoryDto, actor: AuditActor & Partial<Pick<AuthUser, 'permissions'>>) {

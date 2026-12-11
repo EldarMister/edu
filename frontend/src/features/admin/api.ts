@@ -131,14 +131,60 @@ export interface WaiterOrdersReportItem {
   orderId: string;
   orderedAt: string;
   paidAt: string;
+  waiterId: string;
   waiterName: string;
   orderNumber: string;
   tableNumber: number;
   dishName: string;
   categoryName: string;
+  station: string;
   quantity: number;
   unitPrice: number;
   amount: number;
+}
+/** A number of checks with their money, as the detailed staff report counts it by day, hour and kind of order. */
+export interface StaffReportTally { checks: number; amount: number; dishes: number; averageCheck: number }
+/** An employee in the detailed staff report. Orders of the QR menu that no waiter took are the row with id «qr». */
+export interface StaffReportWaiter {
+  id: string;
+  name: string;
+  checks: number;
+  amount: number;
+  share: number;
+  averageCheck: number;
+  dishes: number;
+  discount: number;
+  service: number;
+  refunded: number;
+  cash: number;
+  card: number;
+  qr: number;
+  other: number;
+  averagePaymentSeconds: number;
+  openOrders: number;
+  openAmount: number;
+  /** What the employee earned from the orders by the percent rates of the payroll. */
+  salary: number;
+}
+export type StaffReportOrderKind = 'dine_in' | 'delivery' | 'pickup';
+/** A paid check of the period. All sums are net of refunds. */
+export interface StaffReportCheck {
+  id: string;
+  orderNumber: string;
+  waiterId: string;
+  waiterName: string;
+  tableNumber: number;
+  kind: StaffReportOrderKind;
+  openedAt: string;
+  paidAt: string;
+  seconds: number;
+  dishes: number;
+  discount: number;
+  service: number;
+  deliveryFee: number;
+  refunded: number;
+  amount: number;
+  method: 'cash' | 'card' | 'qr' | 'mixed' | null;
 }
 export interface WaiterOrdersReportResponse {
   waiter: { id: string; name: string };
@@ -150,6 +196,19 @@ export interface WaiterOrdersReportResponse {
     amount: number;
     averagePaymentSeconds: number;
   };
+  /** The money of the period as the cashier's report of the register shows it. */
+  totals: {
+    revenue: number; checks: number; averageCheck: number; dishes: number; cash: number; card: number; qr: number; other: number;
+    discount: number; service: number; refunded: number; deliveryFee: number; salary: number; averagePaymentSeconds: number;
+  };
+  waiters: StaffReportWaiter[];
+  orders: StaffReportCheck[];
+  kinds: ({ kind: StaffReportOrderKind } & StaffReportTally)[];
+  stations: { station: string; amount: number }[];
+  /** By business day (YYYY-MM-DD) and by hour of the day in the cafe's time. */
+  days: ({ day: string } & StaffReportTally)[];
+  hours: ({ hour: number } & StaffReportTally)[];
+  open: { orders: number; amount: number; waiters: { id: string; name: string; orders: number; amount: number }[] };
 }
 export interface OrdersPage {
   items: Order[];
