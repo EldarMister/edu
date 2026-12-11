@@ -5,6 +5,7 @@ import { useNotifications } from '@/store/notifications';
 import { useT } from '@/lib/i18n';
 import { usePermissions } from '@/hooks/usePermissions';
 import { displayOrderNumber } from '@/lib/format';
+import { REQUEST_TOAST_MS, requestToastMessage, type RequestOrigin } from '@/features/requests/request-toast';
 import type { Order, PaymentMethod } from '@/types';
 
 export type RefundStatus = 'pending' | 'approved' | 'rejected';
@@ -37,7 +38,7 @@ export type OrderRefund = Omit<RefundQuote, 'version'> & {
   restockedGoods: boolean;
 };
 type RefundInput = RefundSelection & { requestId: string; reason: string; quoteVersion: string; approval?: RefundApproval };
-type RefundEvent = { orderNumber: string; status: RefundStatus };
+type RefundEvent = RequestOrigin & { orderId?: string; status: RefundStatus };
 
 const key = ['order-refunds'] as const;
 const orderPath = (orderId: string) => '/order-refunds/orders/' + encodeURIComponent(orderId);
@@ -110,7 +111,10 @@ export function useRefundUpdates(workspace: 'admin' | 'terminal', enabled = true
     if (!enabled) return;
     void invalidateRefunds(cache, event.status);
     if (workspace === 'admin' && event.status === 'pending') {
-      push({ message: t('Новая заявка на возврат') + ' · ' + displayOrderNumber(event.orderNumber), at: new Date().toISOString() });
+      push({
+        message: requestToastMessage(t('Новая заявка на возврат'), event, t), orderId: event.orderId, orderNumber: event.orderNumber,
+        at: new Date().toISOString(), durationMs: REQUEST_TOAST_MS,
+      });
     }
     if (workspace === 'terminal' && event.status !== 'pending') {
       push({ message: t(event.status === 'approved' ? 'Возврат оформлен' : 'Заявка на возврат отклонена')

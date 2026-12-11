@@ -37,6 +37,18 @@ const actions = {
 };
 const roleLabel: Record<Role, string> = { OWNER: 'Владелец', ADMIN: 'Администратор', WAITER: 'Официант', KITCHEN: 'Кухня', BAR: 'Бар' };
 
+/** Сотрудники со сменами и заявками на начало смены; обновляется по событиям сервера. */
+export function useWorkShiftRegister(enabled: boolean) {
+  const qc = useQueryClient();
+  const refresh = () => { if (enabled) void qc.invalidateQueries({ queryKey: registerKey }); };
+  useSocketEvent('staff:shift_request_updated', refresh, [enabled, qc]);
+  useSocketEvent('waiter:shift_started', refresh, [enabled, qc]);
+  useSocketEvent('waiter:shift_ended', refresh, [enabled, qc]);
+  useSocketEvent('waiter:shift_updated', refresh, [enabled, qc]);
+  return useQuery({ queryKey: registerKey, enabled, refetchInterval: 15_000,
+    queryFn: async () => (await api.get<EmployeeShift[]>('/admin/work-shifts')).data });
+}
+
 export function WorkShiftsPage() {
   const [tab, setTab] = useState<'active' | 'history'>('active');
   const [search, setSearch] = useState('');
@@ -44,13 +56,7 @@ export function WorkShiftsPage() {
   const { canEditSection } = usePermissions();
   const ownId = useAuth((state) => state.user?.id);
   const qc = useQueryClient();
-  const query = useQuery({ queryKey: registerKey, enabled: tab === 'active', refetchInterval: 15_000,
-    queryFn: async () => (await api.get<EmployeeShift[]>('/admin/work-shifts')).data });
-  const refresh = () => void qc.invalidateQueries({ queryKey: registerKey });
-  useSocketEvent('staff:shift_request_updated', refresh);
-  useSocketEvent('waiter:shift_started', refresh);
-  useSocketEvent('waiter:shift_ended', refresh);
-  useSocketEvent('waiter:shift_updated', refresh);
+  const query = useWorkShiftRegister(tab === 'active');
   const change = useMutation({
     mutationFn: ({ employee, kind }: ShiftAction) => {
       if (kind === 'close') return api.post(`/admin/staff/shift-history/${employee.active!.id}/close`);

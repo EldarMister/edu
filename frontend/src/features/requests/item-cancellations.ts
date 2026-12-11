@@ -4,6 +4,7 @@ import { displayOrderNumber } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { useSocketEvent } from '@/lib/socket';
 import { useNotifications } from '@/store/notifications';
+import { REQUEST_TOAST_MS, requestToastMessage, type RequestOrigin } from './request-toast';
 
 type CancellationStatus = 'pending' | 'approved' | 'rejected' | 'closed';
 export type ItemCancellationRequest = {
@@ -24,9 +25,10 @@ const key = ['item-cancellations'] as const;
 const queuePath = '/orders/item-cancellation-requests';
 const orderPath = (id: string) => '/orders/' + encodeURIComponent(id);
 
-export function useItemCancellationQueue() {
+export function useItemCancellationQueue(enabled = true) {
   return useQuery({
     queryKey: [...key, 'queue'],
+    enabled,
     queryFn: async ({ signal }) => (await api.get<ItemCancellationRequest[]>(queuePath, { signal })).data,
     refetchInterval: 30_000,
   });
@@ -66,7 +68,7 @@ export function useItemCancellationUpdates(workspace: 'admin' | 'terminal', enab
   const cache = useQueryClient();
   const push = useNotifications((state) => state.push);
   const t = useT();
-  useSocketEvent<{ orderNumber: string; status: CancellationStatus; kind?: 'cancel' | 'status' }>('order:item_cancellation_updated', (event) => {
+  useSocketEvent<RequestOrigin & { orderId?: string; status: CancellationStatus; kind?: 'cancel' | 'status' }>('order:item_cancellation_updated', (event) => {
     if (!enabled) return;
     void cache.invalidateQueries({ queryKey: key });
     void cache.invalidateQueries({ queryKey: ['waiter', 'requests'] });
@@ -77,6 +79,13 @@ export function useItemCancellationUpdates(workspace: 'admin' | 'terminal', enab
     const message = event.status === 'pending' ? t(status ? 'Новая заявка на смену статуса' : 'Новая заявка на отмену блюда')
       : event.status === 'approved' ? t(status ? 'Смена статуса подтверждена' : 'Блюдо отменено')
         : t(status ? 'Заявка на смену статуса отклонена' : 'Заявка на отмену блюда отклонена');
+    if (event.status === 'pending') {
+      push({
+        message: requestToastMessage(message, event, t), orderId: event.orderId, orderNumber: event.orderNumber,
+        at: new Date().toISOString(), durationMs: REQUEST_TOAST_MS,
+      });
+      return;
+    }
     push({ message: message + ' · ' + displayOrderNumber(event.orderNumber), at: new Date().toISOString() });
   }, [enabled, workspace, cache, push, t]);
 }

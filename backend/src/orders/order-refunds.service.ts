@@ -213,6 +213,7 @@ export class OrderRefundsService {
   private async notify(actor: AuthUser, refund: RefundWithOrder, waiterId: string | null) {
     const event = {
       cafeId: refund.cafeId, orderId: refund.orderId, orderNumber: refund.order.orderNumber, status: refund.status, refundId: refund.id,
+      requestedByName: refund.requestedByName, source: refund.order.source, tableNumber: refund.order.table.number,
     };
     this.events.emitToAdmin(SERVER_EVENTS.ORDER_REFUND_UPDATED, event);
     if (refund.status === 'approved') {
