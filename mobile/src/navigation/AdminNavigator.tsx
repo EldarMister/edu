@@ -683,27 +683,33 @@ function AdminDrawer({
   }, [offset, permanent, visible]);
 
   const drawerSurface = useThemedStyle(styles.drawer);
-  // The rows the highlight can be dragged over: section headings and the open section's pages.
-  // The open section's own heading is left out: it only folds the submenu.
+  // A closed section whose pages are shown while the highlight is dragged over it.
+  const [preview, setPreview] = React.useState<Group | null>(null);
+  const isOpen = (key: Section, active: boolean, pages: number) => !!pages && ((active && collapsedGroup !== key) || preview === key);
+  // The rows the highlight can be dragged over: section headings and the pages of every open submenu.
   const pillRows: NavPillRow[] = [];
   const pillActions = new Map<string, () => void>();
   let pillActive: string | null = null;
   if (!compact) for (const s of sections) {
     const entries = workspaces[s.key as Group] ?? [];
     const active = s.key === current;
-    if (!active || !entries.length) {
-      const id = `s:${s.key}`;
-      pillRows.push({ id, section: s.key, radius: radius.md });
-      pillActions.set(id, () => onSelect(s.key));
-      if (active) pillActive = id;
-    } else if (collapsedGroup !== s.key) for (const entry of entries) {
+    const open = isOpen(s.key, active, entries.length);
+    const headId = `s:${s.key}`;
+    // A tap on the open section's own heading only folds its submenu, so a drop there does nothing.
+    pillRows.push({ id: headId, section: s.key, radius: radius.md, fold: active && !!entries.length, expandable: !active && !!entries.length && !open });
+    pillActions.set(headId, () => onSelect(s.key));
+    if (active && !entries.length) pillActive = headId;
+    if (open) for (const entry of entries) {
       const id = `c:${s.key}:${entry.key}`;
       pillRows.push({ id, section: s.key, child: true, radius: radius.sm });
       pillActions.set(id, () => onSelectWorkspace(entry));
       if (activeWorkspace?.section === entry.section && activeWorkspace.key === entry.key) pillActive = id;
     }
   }
-  const pill = useNavPill({ rows: pillRows, activeId: pillActive, onCommit: (id) => pillActions.get(id)?.() });
+  const pill = useNavPill({
+    rows: pillRows, activeId: pillActive, onCommit: (id) => pillActions.get(id)?.(),
+    onPreview: (key) => setPreview(key as Group | null),
+  });
   if (!visible && !render) return null;
 
   return (
@@ -719,14 +725,14 @@ function AdminDrawer({
             {toggle}
           </View>
           <ScrollView style={styles.drawerNav} contentContainerStyle={[styles.drawerNavContent, compact && styles.compactNav]}
-            scrollEnabled={!pill.held} accessibilityLabel="Разделы">
+            {...pill.scroll} accessibilityLabel="Разделы">
             <GestureDetector gesture={pill.gesture}>
             <View style={styles.navList}>
             {!compact ? <NavPillView pill={pill} /> : null}
             {sections.map((s) => {
               const active = s.key === current;
               const entries = workspaces[s.key as Group] ?? [];
-              const expanded = !!entries.length && active && collapsedGroup !== s.key;
+              const expanded = isOpen(s.key, active, entries.length);
               const childBadge = (view: string) => badges[s.key as Group]?.[view] ?? 0;
               const sectionBadge = entries.reduce((sum, entry) => sum + childBadge(entry.key), 0);
               if (compact) {

@@ -1,13 +1,19 @@
 import React from 'react';
-import { StyleSheet, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 import Animated, {
-  cancelAnimation, Easing, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withSpring, withTiming,
+  cancelAnimation, Easing, runOnJS, useAnimatedReaction, useAnimatedStyle, useReducedMotion, useSharedValue,
+  withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
+import type { ScrollView } from '@/components/themed';
 import { colors, useThemedStyle } from '@/theme';
 
-/** A row the highlight can rest on: a section heading or a page of the open section. */
-export type NavPillRow = { id: string; section: string; child?: boolean; radius: number };
+/**
+ * A row the highlight can rest on: a section heading or a page of an open section.
+ * `fold`: the heading of the section that is open now — a drop on it changes nothing.
+ * `expandable`: a closed section with pages — the pill held over it opens them.
+ */
+export type NavPillRow = { id: string; section: string; child?: boolean; radius: number; fold?: boolean; expandable?: boolean };
 type Rect = { id: string; y: number; h: number; r: number };
 
 // The same spring as the terminal's bottom tabs (WaiterTabBar), so both highlights feel alike.
@@ -16,25 +22,33 @@ const SPRING = { stiffness: 330, damping: 27, mass: 1 };
 const LAYOUT = { duration: 180, easing: Easing.linear };
 const SHAPE = { duration: 140 };
 const DRAG_START = 6;
+// Holding the pill this close to the list's edge scrolls the list, faster in the outer half.
+const SCROLL_EDGE = 56;
+const SCROLL_STEP = [0, 4, 9];
+// Holding the pill this long over a closed section opens its pages.
+const PREVIEW_DELAY = 350;
 
 /**
  * The drawer's selection highlight as one moving pill, in the manner of the iOS tab bar:
  * touching it lifts it, dragging carries it over the rows and stretches it towards the finger,
  * letting go selects the row under it. A tap on a row works as before.
+ * Held near the edge, it scrolls the list; held over a closed section, it asks to open that section's pages.
  */
-export function useNavPill({ rows, activeId, onCommit }: {
+export function useNavPill({ rows, activeId, onCommit, onPreview }: {
   rows: NavPillRow[];
   /** The highlighted row, or null when none is on screen (compact sidebar, collapsed section). */
   activeId: string | null;
   onCommit: (id: string) => void;
+  /** The closed section the pill is held over; null when the drag ends. */
+  onPreview: (section: string | null) => void;
 }) {
   const reduceMotion = useReducedMotion();
   const parts = React.useRef({
     wrap: {} as Record<string, number>, head: {} as Record<string, number>,
     kids: {} as Record<string, number>, kid: {} as Record<string, { y: number; h: number }>,
   });
-  const latest = React.useRef({ rows, activeId, onCommit });
-  latest.current = { rows, activeId, onCommit };
+  const latest = React.useRef({ rows, activeId, onCommit, onPreview });
+  latest.current = { rows, activeId, onCommit, onPreview };
 
   const rects = useSharedValue<Rect[]>([]);
   const rectList = React.useRef<Rect[]>([]);
@@ -47,9 +61,22 @@ export function useNavPill({ rows, activeId, onCommit }: {
   const pop = useSharedValue(0);
   const armed = useSharedValue(false);
   const dragging = useSharedValue(false);
+  // Window coordinates of the finger: the list may scroll under it while the pill is held.
   const touchStart = useSharedValue(0);
+  const lastTouch = useSharedValue(0);
   const origin = useSharedValue(0);
-  const overIndex = useSharedValue(-1);
+  const overId = useSharedValue('');
+  const scrollY = useSharedValue(0);
+  const scrollStart = useSharedValue(0);
+  const viewTop = useSharedValue(-1e6);
+  const viewBottom = useSharedValue(1e6);
+  /** Bumped when the rows are measured again, so that a held pill looks up the row under it. */
+  const measured = useSharedValue(0);
+  const measureCount = React.useRef(0);
+  const scrollRef = React.useRef<ScrollView>(null);
+  const scrollBox = React.useRef({ offset: 0, view: 0, content: 0 });
+  const edgeTimer = React.useRef<ReturnType<typeof setInterval> | null>(null);
+  const dwell = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const placed = React.useRef<string | null>(null);
   const dropped = React.useRef(false);
@@ -86,6 +113,8 @@ export function useNavPill({ rows, activeId, onCommit }: {
     }
     rectList.current = list;
     rects.value = list;
+    measureCount.current += 1;
+    measured.value = measureCount.current;
     if (dragActive.current) return;
 
     const id = latest.current.activeId;
@@ -122,7 +151,7 @@ export function useNavPill({ rows, activeId, onCommit }: {
     }
     height.value = withTiming(rect.h, SHAPE);
     corner.value = withTiming(rect.r, SHAPE);
-  }, [corner, height, pop, rects, reduceMotion, shown, target, top]);
+  }, [corner, height, measured, pop, rects, reduceMotion, shown, target, top]);
 
   const schedule = React.useCallback(() => {
     if (frame.current != null) return;
@@ -136,11 +165,37 @@ export function useNavPill({ rows, activeId, onCommit }: {
     if (settle.current) clearTimeout(settle.current);
     if (pressTimer.current) clearTimeout(pressTimer.current);
     if (ownTimer.current) clearTimeout(ownTimer.current);
+    if (edgeTimer.current) clearInterval(edgeTimer.current);
+    if (dwell.current) clearTimeout(dwell.current);
   }, []);
 
+  /** Scrolls the list while the pill is held at its edge: -2…2, the sign is the direction. */
+  const setEdge = React.useCallback((speed: number) => {
+    if (edgeTimer.current) { clearInterval(edgeTimer.current); edgeTimer.current = null; }
+    if (!speed) return;
+    const step = SCROLL_STEP[Math.min(2, Math.abs(speed))] * Math.sign(speed);
+    edgeTimer.current = setInterval(() => {
+      const box = scrollBox.current;
+      const y = Math.min(Math.max(0, box.content - box.view), Math.max(0, box.offset + step));
+      if (y === box.offset) return;
+      box.offset = y;
+      scrollRef.current?.scrollTo({ y, animated: false });
+      scrollY.value = y;
+    }, 16);
+  }, [scrollY]);
+
   const hold = React.useCallback((value: boolean) => setHeld(value), []);
-  const hover = React.useCallback((id: string) => setOver(id), []);
+  const hover = React.useCallback((id: string) => {
+    setOver(id);
+    if (dwell.current) { clearTimeout(dwell.current); dwell.current = null; }
+    const row = latest.current.rows.find((item) => item.id === id);
+    if (row?.expandable) dwell.current = setTimeout(() => { dwell.current = null; latest.current.onPreview(row.section); }, PREVIEW_DELAY);
+  }, []);
   const beginDrag = React.useCallback(() => {
+    scrollRef.current?.measureInWindow((_x, y, _width, viewHeight) => {
+      viewTop.value = y;
+      viewBottom.value = y + viewHeight;
+    });
     dragActive.current = true;
     suppressPress.current = true;
     dropped.current = false;
@@ -148,25 +203,74 @@ export function useNavPill({ rows, activeId, onCommit }: {
     // From here on the pill alone is the highlight.
     if (ownTimer.current) { clearTimeout(ownTimer.current); ownTimer.current = null; }
     setPillId(placed.current);
-  }, []);
-  const release = React.useCallback((index: number, dragged: boolean) => {
+  }, [viewBottom, viewTop]);
+  const release = React.useCallback((id: string, dragged: boolean) => {
     setHeld(false);
     setOver(null);
+    setEdge(0);
+    if (dwell.current) { clearTimeout(dwell.current); dwell.current = null; }
     if (!dragged) return;
     dragActive.current = false;
     if (pressTimer.current) clearTimeout(pressTimer.current);
     pressTimer.current = setTimeout(() => { suppressPress.current = false; }, 350);
-    const rect = index >= 0 ? rectList.current[index] : undefined;
-    if (!rect || rect.id === latest.current.activeId) { place('spring'); return; }
+    const rect = id ? rectList.current.find((item) => item.id === id) : undefined;
+    const row = id ? latest.current.rows.find((item) => item.id === id) : undefined;
+    if (!rect || !row || row.fold || rect.id === latest.current.activeId) {
+      latest.current.onPreview(null);
+      place('spring');
+      return;
+    }
     dropped.current = true;
     target.value = rect.y;
     top.value = withSpring(rect.y, SPRING);
     height.value = withTiming(rect.h, SHAPE);
     corner.value = withTiming(rect.r, SHAPE);
+    // The choice first, then the preview: its section is the current one by the time its pages would fold.
     latest.current.onCommit(rect.id);
+    latest.current.onPreview(null);
     // If the choice did not go through (unsaved-changes dialog), the pill returns to the open page.
     settle.current = setTimeout(() => { settle.current = null; dropped.current = false; place('spring'); }, 500);
-  }, [corner, height, place, target, top]);
+  }, [corner, height, place, setEdge, target, top]);
+
+  // The pill sits under the finger: by the finger's travel plus what the list has scrolled since the press.
+  useAnimatedReaction(
+    () => (dragging.value
+      ? { distance: lastTouch.value - touchStart.value + scrollY.value - scrollStart.value, measured: measured.value }
+      : null),
+    (state) => {
+      if (!state) return;
+      const list = rects.value;
+      if (!list.length) return;
+      const next = Math.min(list[list.length - 1].y, Math.max(list[0].y, origin.value + state.distance));
+      target.value = next;
+      top.value = withSpring(next, SPRING);
+      const middle = next + height.value / 2;
+      let nearest = 0;
+      for (let index = 1; index < list.length; index++) {
+        if (Math.abs(list[index].y + list[index].h / 2 - middle) < Math.abs(list[nearest].y + list[nearest].h / 2 - middle)) nearest = index;
+      }
+      if (list[nearest].id !== overId.value) {
+        overId.value = list[nearest].id;
+        height.value = withTiming(list[nearest].h, SHAPE);
+        corner.value = withTiming(list[nearest].r, SHAPE);
+        runOnJS(hover)(list[nearest].id);
+      }
+    },
+  );
+  // How deep the finger is in the list's top or bottom edge zone.
+  useAnimatedReaction(
+    () => {
+      if (!dragging.value) return 0;
+      const below = lastTouch.value - (viewBottom.value - SCROLL_EDGE);
+      const above = viewTop.value + SCROLL_EDGE - lastTouch.value;
+      if (below > 0) return below > SCROLL_EDGE / 2 ? 2 : 1;
+      if (above > 0) return above > SCROLL_EDGE / 2 ? -2 : -1;
+      return 0;
+    },
+    (speed, previous) => {
+      if (speed !== previous) runOnJS(setEdge)(speed);
+    },
+  );
 
   const gesture = React.useMemo(() => Gesture.Pan()
     .enabled(activeId != null)
@@ -179,9 +283,11 @@ export function useNavPill({ rows, activeId, onCommit }: {
         return;
       }
       armed.value = true;
-      touchStart.value = touch.y;
+      touchStart.value = touch.absoluteY;
+      lastTouch.value = touch.absoluteY;
+      scrollStart.value = scrollY.value;
       origin.value = top.value;
-      overIndex.value = -1;
+      overId.value = '';
       lift.value = withSpring(1, SPRING);
       // The list must not scroll under a finger that holds the pill.
       runOnJS(hold)(true);
@@ -190,29 +296,14 @@ export function useNavPill({ rows, activeId, onCommit }: {
       'worklet';
       const touch = event.allTouches[0];
       if (!touch || !armed.value) return;
-      const distance = touch.y - touchStart.value;
       if (!dragging.value) {
-        if (Math.abs(distance) < DRAG_START) return;
+        if (Math.abs(touch.absoluteY - touchStart.value) < DRAG_START) return;
         dragging.value = true;
         manager.activate();
         runOnJS(beginDrag)();
       }
-      const list = rects.value;
-      if (!list.length) return;
-      const next = Math.min(list[list.length - 1].y, Math.max(list[0].y, origin.value + distance));
-      target.value = next;
-      top.value = withSpring(next, SPRING);
-      const middle = next + height.value / 2;
-      let nearest = 0;
-      for (let index = 1; index < list.length; index++) {
-        if (Math.abs(list[index].y + list[index].h / 2 - middle) < Math.abs(list[nearest].y + list[nearest].h / 2 - middle)) nearest = index;
-      }
-      if (nearest !== overIndex.value) {
-        overIndex.value = nearest;
-        height.value = withTiming(list[nearest].h, SHAPE);
-        corner.value = withTiming(list[nearest].r, SHAPE);
-        runOnJS(hover)(list[nearest].id);
-      }
+      // The reaction above moves the pill.
+      lastTouch.value = touch.absoluteY;
     })
     .onTouchesUp((_event, manager) => {
       'worklet';
@@ -226,10 +317,20 @@ export function useNavPill({ rows, activeId, onCommit }: {
       lift.value = withSpring(0, SPRING);
       const dragged = dragging.value;
       dragging.value = false;
-      const index = overIndex.value;
-      overIndex.value = -1;
-      runOnJS(release)(dragged && success ? index : -1, dragged);
-    }), [activeId, armed, beginDrag, corner, dragging, height, hold, hover, lift, origin, overIndex, rects, release, shown, target, top, touchStart]);
+      // The rows may have moved since the last touch (a submenu opened): the row under the pill is looked up now.
+      const list = rects.value;
+      let id = '';
+      if (dragged && success && list.length) {
+        const middle = target.value + height.value / 2;
+        let nearest = 0;
+        for (let index = 1; index < list.length; index++) {
+          if (Math.abs(list[index].y + list[index].h / 2 - middle) < Math.abs(list[nearest].y + list[nearest].h / 2 - middle)) nearest = index;
+        }
+        id = list[nearest].id;
+      }
+      overId.value = '';
+      runOnJS(release)(id, dragged);
+    }), [activeId, armed, beginDrag, dragging, height, hold, lastTouch, lift, origin, overId, rects, release, scrollStart, scrollY, shown, target, top, touchStart]);
 
   const pillStyle = useAnimatedStyle(() => {
     const base = Math.max(1, height.value);
@@ -260,6 +361,20 @@ export function useNavPill({ rows, activeId, onCommit }: {
 
   return {
     gesture, pillStyle, sheenStyle, pillId, over, held,
+    /** For the list's ScrollView: its position is followed, and it is scrolled while the pill is held at an edge. */
+    scroll: {
+      ref: scrollRef,
+      scrollEnabled: !held,
+      scrollEventThrottle: 16,
+      onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+        // While the pill scrolls the list, the positions it set are newer than the events that report them.
+        if (edgeTimer.current) return;
+        scrollBox.current.offset = event.nativeEvent.contentOffset.y;
+        scrollY.value = event.nativeEvent.contentOffset.y;
+      },
+      onLayout: (event: LayoutChangeEvent) => { scrollBox.current.view = event.nativeEvent.layout.height; },
+      onContentSizeChange: (_width: number, contentHeight: number) => { scrollBox.current.content = contentHeight; },
+    },
     onWrap: (section: string) => measure(parts.current.wrap, section, 'y'),
     onHead: (section: string) => measure(parts.current.head, section, 'height'),
     onKids: (section: string) => measure(parts.current.kids, section, 'y'),
