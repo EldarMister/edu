@@ -5,6 +5,8 @@ export interface InvoicePackaging { type: string; size: number; unit: UnitCode }
 export interface InvoiceStock { unit: 'g' | 'ml' | 'pcs'; quantity: number }
 /** A pack of the invoice that is not in the directory yet: created only when the user asks for it. */
 export interface InvoicePackOffer { name: string; unit: UnitCode; quantity: number; count: number }
+/** Row unit «the pack printed on the invoice»: counted in packs while the pack is not in the directory. */
+export const INVOICE_PACK_UNIT = 'invoice-pack';
 
 export type PurchaseFormLine = {
   key: string;
@@ -43,6 +45,9 @@ export const purchaseQuantity = (value: number) => Math.round((value + Number.EP
 const unitFactor = (unit: string) => ALL_UNITS.find(({ code }) => code === unit)?.factor ?? 1;
 const packageIdFor = (unit: string) => unit.startsWith('package:') ? unit.slice(8) : undefined;
 const customUnitIndex = (unit: string) => unit.startsWith('custom:') ? Number(unit.slice(7)) : undefined;
+/** Base units (g, ml, pcs) in one pack of the invoice. */
+export const invoicePackBase = (offer: Pick<InvoicePackOffer, 'unit' | 'quantity'>) =>
+  offer.quantity * (ALL_UNITS.find(({ code }) => code === offer.unit)?.factor ?? 0);
 
 export function purchaseCustomUnits(ingredient?: Ingredient) {
   if (ingredient?.purchaseUnits?.length) return ingredient.purchaseUnits;
@@ -74,6 +79,8 @@ export function purchaseLineFactor(line: PurchaseFormLine, ingredient: Ingredien
 }
 
 function factorFor(line: PurchaseFormLine, ingredient: Ingredient | undefined, packages: WarehousePackage[]) {
+  // The pack of the invoice is known from the row itself.
+  if (line.unit === INVOICE_PACK_UNIT) return line.packOffer ? invoicePackBase(line.packOffer) || undefined : undefined;
   const packageId = packageIdFor(line.unit);
   if (packageId) {
     return line.saved?.packageId === packageId && line.saved.packageFactor
@@ -126,6 +133,11 @@ export function purchaseLineInput(line: PurchaseFormLine, ingredient?: Ingredien
   if (packageId) {
     return { ingredientId: line.ingredientId, quantity, packageId, ...priceOrTotal,
       ...(line.saved?.packageId === packageId && line.saved.ingredientId === line.ingredientId ? { purchaseItemId: line.saved.id } : {}) };
+  }
+  if (line.unit === INVOICE_PACK_UNIT) {
+    // The pack of the invoice is not in the directory: the line is received in its plain unit, for the same amount.
+    return line.packOffer ? { ingredientId: line.ingredientId, quantity: purchaseQuantity(quantity * line.packOffer.quantity),
+      unit: line.packOffer.unit, total: purchaseMoney(gross), taxId: line.taxId ?? null, ...source } : null;
   }
   const customIndex = customUnitIndex(line.unit);
   if (customIndex !== undefined) {
@@ -284,13 +296,40 @@ export function applyCreatedPack(line: PurchaseFormLine, packageId: string, ingr
 }
 
 const wireNumber = (value: string) => Number.isFinite(purchaseNumber(value)) ? value.trim().replace(',', '.') : value;
+const scaledPrice = (price: string, by: number) => {
+  const value = purchaseNumber(price) * by;
+  return price.trim() && Number.isFinite(value) && value >= 0 ? String(Number(value.toFixed(8))) : '';
+};
+type PackRow = { unit: string; quantity: string; price: string; packOffer?: InvoicePackOffer };
+/**
+ * A row counted in the pack of the invoice is stored in plain units, so every client that reads drafts understands it;
+ * `invoicePack` lets the editors show the pack again.
+ */
+function invoicePackWireRow<T extends PackRow>(row: T): T & { invoicePack?: true } {
+  const offer = row.packOffer;
+  if (row.unit !== INVOICE_PACK_UNIT || !offer || !(offer.quantity > 0)) return row;
+  const count = purchaseNumber(row.quantity);
+  return { ...row, unit: offer.unit, invoicePack: true,
+    quantity: Number.isFinite(count) ? String(purchaseQuantity(count * offer.quantity)) : row.quantity,
+    price: scaledPrice(row.price, 1 / offer.quantity) };
+}
+/** The reverse; a row whose unit or quantity no longer fits the pack stays in plain units. */
+function invoicePackEditorRow<T extends PackRow>(row: T): T {
+  const offer = row.packOffer;
+  if (!offer || typeof offer !== 'object' || row.unit !== offer.unit || !(offer.quantity > 0)) return row;
+  const count = purchaseNumber(row.quantity) / offer.quantity;
+  const whole = Number.isFinite(count) && Math.abs(count - purchaseQuantity(count)) <= 1e-6 * Math.max(1, Math.abs(count));
+  if (row.quantity.trim() && !whole) return row;
+  return { ...row, unit: INVOICE_PACK_UNIT, quantity: row.quantity.trim() ? String(purchaseQuantity(count)) : row.quantity,
+    price: scaledPrice(row.price, offer.quantity) };
+}
 
 /**
  * Editor rows of a draft in the format shared with the PWA: the same draft opens in both clients.
  * The PWA names a row amount `total` and a product's own pack `pack:N`.
  */
 export function purchaseDraftRows(lines: PurchaseFormLine[]): Record<string, unknown>[] {
-  return lines.filter(purchaseLineEntered).map(({ saved: _saved, gross, unit, quantity, price, ...rest }) => ({
+  return lines.filter(purchaseLineEntered).map(invoicePackWireRow).map(({ saved: _saved, gross, unit, quantity, price, ...rest }) => ({
     ...rest, quantity: wireNumber(quantity), price: wireNumber(price),
     unit: unit.startsWith('custom:') ? 'pack:' + unit.slice(7) : unit,
     ...(gross === undefined ? {} : { total: wireNumber(gross) }),
@@ -304,11 +343,12 @@ export function purchaseDraftLines(draft: unknown, newKey: () => string): Purcha
   const text = (value: unknown) => typeof value === 'string' ? value : '';
   const lines = rows.flatMap((raw): PurchaseFormLine[] => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
-    const { total, saved: _saved, gross: _gross, ...row } = raw as Partial<PurchaseFormLine> & { total?: unknown };
+    const { total, saved: _saved, gross: _gross, invoicePack, ...row } = raw as Partial<PurchaseFormLine> & { total?: unknown; invoicePack?: unknown };
     const unit = text(row.unit);
-    return [{ ...row, key: text(row.key) || newKey(), ingredientId: text(row.ingredientId), quantity: text(row.quantity),
+    const line: PurchaseFormLine = { ...row, key: text(row.key) || newKey(), ingredientId: text(row.ingredientId), quantity: text(row.quantity),
       unit: unit.startsWith('pack:') ? 'custom:' + unit.slice(5) : unit, price: text(row.price),
-      ...(typeof total === 'string' ? { gross: total } : {}) }];
+      ...(typeof total === 'string' ? { gross: total } : {}) };
+    return [invoicePack === true ? invoicePackEditorRow(line) : line];
   });
   return lines.length ? lines : undefined;
 }

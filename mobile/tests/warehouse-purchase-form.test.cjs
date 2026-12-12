@@ -161,8 +161,8 @@ test('recognized invoice lines keep the invoice amounts while packs become stock
       { code: 'unit_unclear', severity: 'warning', line: 2, message: 'Уточните единицу.' }]));
   assert.deepEqual(rows.map((row) => [row.ingredientId, row.unit, row.quantity, row.price, row.gross]), [
     ['salt', 'kg', '2', '30', '60'],
-    // No «Бутылка 1 л» pack in the directory: five litres, and an offer to create the pack.
-    ['oil', 'l', '5', '175', '875'],
+    // No «Бутылка 1 л» pack in the directory: five bottles as on the paper, and an offer to create the pack.
+    ['oil', 'invoice-pack', '5', '175', '875'],
     ['', '', '10', '25', '250'],
     ['flour', 'package:bag30', '1', '1050', '1050'],
   ]);
@@ -175,6 +175,7 @@ test('recognized invoice lines keep the invoice amounts while packs become stock
   assert.equal(invoice.invoicePackHint(rows[2]), '10 × 20 г = 200 г');
   assert.equal(invoice.invoicePackHint(rows[3]), '1 × 30 кг = 30 кг');
   assert.equal(invoice.invoicePackHint(rows[0]), '');
+  assert.equal(invoice.invoicePackHint(rows[1]), '5 × 1 л = 5 л');
   const total = rows.reduce((sum, row) => sum + Number(row.gross), 0);
   assert.equal(total, 2235);
 });
@@ -194,15 +195,16 @@ test('choosing a product for an invoice line converts the pack and never changes
   const plain = { ...yeast, purchaseUnits: [] };
   const grams = form.matchInvoiceLine(yeastRow, 'yeast', invoice.invoiceUnitChoice({ unit: 'шт', quantity: 10,
     packaging: yeastRow.packaging, stock: yeastRow.stock }, plain, []));
-  assert.deepEqual([grams.unit, grams.quantity, grams.price, grams.gross], ['g', '200', '1.25', '250']);
+  assert.deepEqual([grams.unit, grams.quantity, grams.price, grams.gross], ['invoice-pack', '10', '25', '250']);
   assert.deepEqual(json(grams.packOffer), { name: 'Упаковка 20 г', unit: 'g', quantity: 20, count: 10 });
   // The pack is created only on the user's request; then the row is counted in it and still costs 250.
   const created = { id: 'pack20', name: 'Упаковка 20 г', unit: 'g', unitType: 'mass', quantity: 20, quantityBase: 20, unitLabel: 'г', isActive: true };
   const packed = form.applyCreatedPack(grams, created.id, plain, [created]);
   assert.deepEqual([packed.unit, packed.quantity, packed.price, packed.gross, packed.packOffer], ['package:pack20', '10', '25', '250', undefined]);
   // Half a pack is still an exact amount of stock; a quantity that would have to be rounded is refused.
-  assert.equal(form.applyCreatedPack({ ...grams, quantity: '210' }, created.id, plain, [created]).quantity, '10.5');
-  assert.equal(form.applyCreatedPack({ ...grams, quantity: '200.01' }, created.id, plain, [created]), null);
+  assert.equal(form.applyCreatedPack({ ...grams, quantity: '10.5' }, created.id, plain, [created]).quantity, '10.5');
+  assert.equal(form.applyCreatedPack({ ...grams, unit: 'g', quantity: '210' }, created.id, plain, [created]).quantity, '10.5');
+  assert.equal(form.applyCreatedPack({ ...grams, unit: 'g', quantity: '200.01' }, created.id, plain, [created]), null);
   // A different unit type is not converted by guesswork.
   assert.deepEqual(json(invoice.invoiceUnitChoice({ unit: 'шт', quantity: 10, packaging: yeastRow.packaging, stock: yeastRow.stock }, catalogue[1], [])),
     { unit: '', quantity: 10 });
@@ -233,7 +235,8 @@ test('a draft keeps unmatched and unfinished rows in the format shared with the 
   const wire = json(form.purchaseDraftRows(edited));
   assert.equal(wire.length, 4, 'an untouched empty row is not saved');
   assert.deepEqual([wire[0].quantity, wire[0].total, 'saved' in wire[0], 'gross' in wire[0]], ['2.5', undefined, false, false]);
-  assert.deepEqual([wire[1].total, wire[1].unit], ['875', 'l']);
+  // A row counted in the pack of the invoice is stored in plain units and marked.
+  assert.deepEqual([wire[1].total, wire[1].unit, wire[1].quantity, wire[1].price, wire[1].invoicePack], ['875', 'l', '5', '175', true]);
   // The product's own pack is «pack:N» for the PWA; the unmatched row is kept with what the invoice said.
   assert.deepEqual([wire[2].ingredientId, wire[2].unit, wire[2].sourceName, wire[2].total],
     ['', 'pack:0', 'Дрожжи сухие хлебопекарные, упаковка 20 г', '250']);
@@ -254,4 +257,88 @@ test('a draft keeps unmatched and unfinished rows in the format shared with the 
   assert.equal(form.purchaseDraftLines(undefined, nextKey), undefined);
   assert.equal(form.purchaseDraftLines({ rows: [] }, nextKey), undefined);
   assert.equal(form.purchaseDraftLines({ rows: 'x' }, nextKey), undefined);
+});
+
+// The control invoice with an empty packages directory: salt 2 kg, oil 5 × bottle 1 l, yeast 10 × pack 20 g, flour 1 × bag 30 kg.
+const plainCatalogue = catalogue.map((item) => item.id === 'yeast' ? { ...item, purchaseUnits: [] } : item);
+const controlInvoice = recognized.map((line) => line.match.ingredientId ? line : { ...line, match: serverMatch('yeast') });
+const controlRows = () => invoice.invoiceRows(controlInvoice, plainCatalogue, [], nextKey, []);
+const baseFactor = { g: 1, kg: 1000, ml: 1, l: 1000, pcs: 1 };
+
+test('a pack that is not in the directory is the unit of the row, as printed on the invoice', () => {
+  const rows = controlRows();
+  assert.deepEqual(json(rows.map((row) => [row.ingredientId, row.unit, row.quantity, row.price, row.gross, row.packOffer?.name])), [
+    ['salt', 'kg', '2', '30', '60', null],
+    ['oil', 'invoice-pack', '5', '175', '875', 'Бутылка 1 л'],
+    ['yeast', 'invoice-pack', '10', '25', '250', 'Упаковка 20 г'],
+    ['flour', 'invoice-pack', '1', '1050', '1050', 'Мешок 30 кг'],
+  ]);
+  assert.equal(form.purchaseFormIssues(rows).size, 0);
+  assert.deepEqual(rows.map((row) => invoice.invoicePackHint(row)), ['', '5 × 1 л = 5 л', '10 × 20 г = 200 г', '1 × 30 кг = 30 кг']);
+  assert.deepEqual(rows.map((row) => form.purchaseLineFactor(row, undefined, [])), [1000, 1000, 20, 30000]);
+
+  // The note follows the quantity the user typed; the price stays per pack.
+  const flour = rows[3];
+  const two = { ...flour, quantity: '2', gross: undefined };
+  assert.equal(invoice.invoicePackHint(two), '2 × 30 кг = 60 кг');
+  assert.equal(form.purchaseLineGross(two), 2100);
+  assert.equal(invoice.invoicePackHint({ ...flour, quantity: '0,5' }), '0,5 × 30 кг = 15 кг');
+  assert.equal(invoice.invoicePackHint({ ...rows[2], quantity: '3' }), '3 × 20 г = 60 г');
+  assert.equal(invoice.invoicePackHint({ ...flour, quantity: '' }), '');
+  assert.equal(invoice.invoicePackHint({ ...flour, quantity: 'x' }), '');
+
+  // Another unit is the same stock for the same amount, and the pack can be chosen again.
+  const kilograms = form.changeInvoiceLineUnit(flour, 'kg', plainCatalogue[3], []);
+  assert.deepEqual([kilograms.unit, kilograms.quantity, kilograms.price, kilograms.gross], ['kg', '30', '35', '1050']);
+  const again = form.changeInvoiceLineUnit(kilograms, 'invoice-pack', plainCatalogue[3], []);
+  assert.deepEqual([again.unit, again.quantity, again.price, again.gross], ['invoice-pack', '1', '1050', '1050']);
+  assert.equal(form.changeInvoiceLineUnit({ ...kilograms, quantity: '10' }, 'invoice-pack', plainCatalogue[3], []), null);
+});
+
+test('posting a pack row sends plain units: quantity × pack size for the same total', () => {
+  const rows = controlRows();
+  const sent = json(rows.map((row) => form.purchaseLineInput(row, plainCatalogue.find(({ id }) => id === row.ingredientId))));
+  assert.deepEqual(sent.map((line) => [line.ingredientId, line.quantity, line.unit, line.total, line.packageId]), [
+    ['salt', 2, 'kg', 60, undefined], ['oil', 5, 'l', 875, undefined], ['yeast', 200, 'g', 250, undefined], ['flour', 30, 'kg', 1050, undefined],
+  ]);
+  assert.deepEqual(sent.map((line) => line.quantity * baseFactor[line.unit]), [2000, 5000, 200, 30000]);
+  assert.equal(sent.reduce((sum, line) => sum + line.total, 0), 2235);
+  assert.equal(sent[3].sourceName, 'Мука пшеничная 1-го сорта, мешок 30 кг');
+  // Two bags typed by the user: 60 kg for 2 × 1050.
+  const two = json(form.purchaseLineInput({ ...rows[3], quantity: '2', gross: undefined }, plainCatalogue[3]));
+  assert.deepEqual([two.quantity, two.unit, two.total], [60, 'kg', 2100]);
+  // A row that lost its pack description cannot be posted by guesswork.
+  assert.equal(form.purchaseLineInput({ ...rows[3], packOffer: undefined }, plainCatalogue[3]), null);
+});
+
+test('a pack row is stored in a draft in plain units and opens as the pack in both clients', () => {
+  const rows = controlRows();
+  const wire = json(form.purchaseDraftRows(rows));
+  assert.deepEqual(wire.map((row) => [row.unit, row.quantity, row.price, row.total, row.invoicePack]), [
+    ['kg', '2', '30', '60', undefined], ['l', '5', '175', '875', true], ['g', '200', '1.25', '250', true], ['kg', '30', '35', '1050', true],
+  ]);
+  assert.deepEqual(wire[3].packOffer, { name: 'Мешок 30 кг', unit: 'kg', quantity: 30, count: 1 });
+  const restored = form.purchaseDraftLines({ version: 1, rows: wire }, nextKey);
+  assert.deepEqual(json(restored.map((row) => [row.key, row.unit, row.quantity, row.price, row.gross])),
+    json(rows.map((row) => [row.key, row.unit, row.quantity, row.price, row.gross])));
+  assert.equal(restored.some((row) => 'invoicePack' in row), false);
+  // Saved again without changes, the draft is the same; posted, it brings the same stock.
+  assert.deepEqual(json(form.purchaseDraftRows(restored)), wire);
+  assert.deepEqual(json(restored.map((row) => form.purchaseLineInput(row, plainCatalogue.find(({ id }) => id === row.ingredientId))))
+    .map((line) => line.quantity * baseFactor[line.unit]), [2000, 5000, 200, 30000]);
+
+  // The same row written by the PWA, with a quantity typed there: 45 kg are one and a half bags.
+  const pwaRow = { key: 'p', ingredientId: 'flour', unit: 'kg', quantity: '45', price: '35', invoicePack: true, sourceName: 'Мука, мешок 30 кг',
+    packOffer: { name: 'Мешок 30 кг', unit: 'kg', quantity: 30, count: 1 } };
+  const open = (row) => form.purchaseDraftLines({ rows: [row] }, nextKey)[0];
+  assert.deepEqual([open(pwaRow).unit, open(pwaRow).quantity, open(pwaRow).price], ['invoice-pack', '1.5', '1050']);
+  // A unit or quantity that no longer fits the pack stays in plain units, and so does a draft of an older app.
+  assert.deepEqual([open({ ...pwaRow, quantity: '10' }).unit, open({ ...pwaRow, quantity: '10' }).quantity], ['kg', '10']);
+  assert.deepEqual([open({ ...pwaRow, unit: 'g', quantity: '30000' }).unit, open({ ...pwaRow, unit: 'g', quantity: '30000' }).price], ['g', '35']);
+  assert.equal(open({ ...pwaRow, invoicePack: undefined }).unit, 'kg');
+  assert.equal(open({ ...pwaRow, packOffer: undefined }).unit, 'kg');
+  // An unfinished pack row keeps its empty quantity.
+  const empty = json(form.purchaseDraftRows([{ ...rows[3], quantity: '', price: '', gross: undefined }]))[0];
+  assert.deepEqual([empty.unit, empty.quantity, empty.price, empty.invoicePack], ['kg', '', '', true]);
+  assert.deepEqual([open(empty).unit, open(empty).quantity], ['invoice-pack', '']);
 });
