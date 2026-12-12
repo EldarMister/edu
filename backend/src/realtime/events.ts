@@ -38,6 +38,8 @@ export const SERVER_EVENTS = {
   RECEIPT_PRINT_REQUEST_APPROVED: 'receipt_print_request_approved',
   RECEIPT_PRINT_REQUEST_REJECTED: 'receipt_print_request_rejected',
   RECEIPT_PRINT_REQUEST_PRINTED: 'receipt_print_request_printed',
+  // Приложение «Atlas»: пришёл или изменился заказ доставки, изменилось состояние связи.
+  ATLAS_UPDATED: 'atlas:updated',
   // ККМ: фискальный чек по заказу пробит или вернул ошибку.
   FISCAL_RECEIPT_UPDATED: 'fiscal_receipt_updated',
   // QR-меню стола: realtime для гостей одного стола.

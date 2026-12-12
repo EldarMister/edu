@@ -17,6 +17,7 @@ import { ReceiptPrintsModule } from './receipt-prints/receipt-prints.module';
 import { FiscalModule } from './fiscal/fiscal.module';
 import { QrModule } from './qr/qr.module';
 import { QueueModule } from './queue/queue.module';
+import { AtlasModule } from './atlas/atlas.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { WaiterShiftsModule } from './waiter-shifts/waiter-shifts.module';
 import { CashShiftsModule } from './cash-shifts/cash-shifts.module';
@@ -58,6 +59,7 @@ import { FinanceModule } from './finance/finance.module';
     FiscalModule,
     QrModule,
     QueueModule,
+    AtlasModule,
     AdminModule,
     WarehouseModule,
     PreparationProductionModule,

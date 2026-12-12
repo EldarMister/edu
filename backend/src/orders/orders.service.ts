@@ -760,24 +760,27 @@ export class OrdersService {
     deliveryAddress?: string;
     comment?: string;
     items: CreateOrderItemDto[];
+    /** Подключённое приложение доставки (Atlas): свой источник заказов, работает без ключа API доставки. */
+    channel?: { label: string; source?: 'delivery' | 'pickup'; orderSourceId?: string | null; orderSourceName?: string | null };
   }) {
     const cafeId = getCafeId();
     if (!cafeId) throw new BadRequestException('Не удалось определить кафе');
 
     const settings = await this.settings.ensure();
-    if (!settings.deliveryEnabled) {
+    if (!params.channel && !settings.deliveryEnabled) {
       throw new ForbiddenException('Интеграция доставки выключена');
     }
 
+    const channelSource = params.channel?.orderSourceId ?? null;
     const existing = await this.prisma.order.findFirst({
-      where: { source: 'delivery', externalOrderId: params.externalOrderId },
+      where: { externalOrderId: params.externalOrderId },
       include: orderInclude,
     });
     if (existing) return existing;
 
     const table = await this.ensureDeliveryTable(settings.id, settings.deliveryTableId, cafeId);
     const deliveryItems = params.items.map((item) => ({ ...item, takeaway: true }));
-    const { itemsData } = await this.buildItemsData(deliveryItems);
+    const { itemsData } = await this.buildItemsData(deliveryItems, this.prisma, channelSource);
     const hasPrep = itemsData.some((item) => item.prepStation !== PrepStation.none);
     const initialStatus = hasPrep ? OrderStatus.sent_to_kitchen : OrderStatus.ready;
 
@@ -785,7 +788,7 @@ export class OrdersService {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         order = await this.prisma.$transaction(async (tx) => {
-          const { itemsData } = await this.buildItemsData(deliveryItems, tx);
+          const { itemsData } = await this.buildItemsData(deliveryItems, tx, channelSource);
           const hasPrep = itemsData.some((item) => item.prepStation !== PrepStation.none);
           const initialStatus = hasPrep ? OrderStatus.sent_to_kitchen : OrderStatus.ready;
           await this.ensureOrderStations(tx, itemsData);
@@ -801,7 +804,9 @@ export class OrdersService {
               tableId: table.id,
               waiterId: null,
               waiterShiftId: null,
-              source: 'delivery',
+              source: params.channel?.source ?? 'delivery',
+              orderSourceId: channelSource ?? undefined,
+              orderSourceNameSnapshot: channelSource ? params.channel?.orderSourceName ?? undefined : undefined,
               externalOrderId: params.externalOrderId,
               deliveryCustomerName: params.customerName,
               deliveryCustomerPhone: params.customerPhone,
@@ -829,7 +834,7 @@ export class OrdersService {
       } catch (err) {
         if (!this.isUniqueConstraintError(err)) throw err;
         const duplicate = await this.prisma.order.findFirst({
-          where: { source: 'delivery', externalOrderId: params.externalOrderId },
+          where: { externalOrderId: params.externalOrderId },
           include: orderInclude,
         });
         if (duplicate) return duplicate;
@@ -857,17 +862,25 @@ export class OrdersService {
       entityId: order.id,
       orderId: order.id,
       tableId: order.tableId,
-      description: `API доставки: создан заказ ${order.orderNumber}, сумма ${this.money(order.finalAmount)}`,
+      description: `${params.channel?.label ?? 'API доставки'}: создан заказ ${order.orderNumber}, сумма ${this.money(order.finalAmount)}`,
       newValue: {
         orderNumber: order.orderNumber,
         externalOrderId: params.externalOrderId,
         finalAmount: Number(order.finalAmount),
-        source: 'delivery',
+        source: order.source,
       },
-      metadata: { itemsCount: order.items.length, source: 'delivery' },
+      metadata: { itemsCount: order.items.length, source: order.source },
     });
 
     return order;
+  }
+
+  /**
+   * Проверка состава заказа доставки до его создания: те же правила, что при создании
+   * (блюдо в меню и не в стоп-листе, вариант, добавки, вес). Ничего не записывает.
+   */
+  async checkDeliveryItems(items: CreateOrderItemDto[], orderSourceId?: string | null) {
+    await this.buildItemsData(items.map((item) => ({ ...item, takeaway: true })), this.prisma, orderSourceId ?? null);
   }
 
   /** Создаёт невидимый служебный стол один раз для совместимости старого Order.tableId. */
