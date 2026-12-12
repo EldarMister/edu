@@ -6,6 +6,7 @@ import { RecipesService } from './recipes.service';
 import { PurchasesController } from './purchases.controller';
 import { InvoiceImportController } from './invoice-import.controller';
 import { PurchasesService } from './purchases.service';
+import { InvoiceMatchingService } from './invoice-matching.service';
 import { PurchaseSettlementService } from './purchase-settlement';
 import { MovementsController } from './movements.controller';
 import { MovementsService } from './movements.service';
@@ -53,6 +54,7 @@ import { DirectoryExportController } from './directory-export.controller';
     IngredientsService,
     RecipesService,
     PurchasesService,
+    InvoiceMatchingService,
     PurchaseSettlementService,
     MovementsService,
     OrderSaleReturnService,

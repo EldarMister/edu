@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, ForbiddenException, HttpCode, HttpException, Post, Req, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Controller, ForbiddenException, HttpCode, HttpException, Post, Query, Req, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
 import { Request } from 'express';
@@ -9,6 +9,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { getCafeId } from '../tenant/tenant-context';
 import type { InvoicePreview } from './invoice-lines';
 import type { InvoiceFile } from './invoice-recognition.worker';
+import { InvoiceMatchingService } from './invoice-matching.service';
 
 const importFiles = () => FilesInterceptor('files', 2, { limits: { files: 2, fileSize: 12 * 1024 * 1024, fields: 0, parts: 3 } });
 
@@ -17,12 +18,15 @@ const importFiles = () => FilesInterceptor('files', 2, { limits: { files: 2, fil
 @RequirePermission('sections.warehouse')
 export class InvoiceImportController {
   private busy = false;
+  constructor(private readonly matching: InvoiceMatchingService) {}
 
   @Post('purchases/import/preview') @HttpCode(200)
   @RequirePermission('actions.warehouseReceive', 'actions.warehouseCosts')
   @UseInterceptors(importFiles())
-  async preview(@UploadedFiles() files: InvoiceFile[], @CurrentUser() user: AuthUser, @Req() request: Request): Promise<InvoicePreview> {
-    return this.recognize(files, user, request, false);
+  async preview(@UploadedFiles() files: InvoiceFile[], @CurrentUser() user: AuthUser, @Req() request: Request,
+    @Query('supplierId') supplierId?: string): Promise<InvoicePreview> {
+    // The document is read first; matching to the catalogue is a separate, programmatic step.
+    return this.matching.enrich(await this.recognize(files, user, request, false), typeof supplierId === 'string' ? supplierId : undefined);
   }
 
   @Post('documents/writeoff-import/preview') @HttpCode(200)

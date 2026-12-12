@@ -39,7 +39,7 @@ const TENANT_MODELS = new Set<string>([
   'Purchase', 'PurchaseItem', 'StockMovement', 'StockInputVatConfirmation', 'PreparationStation',
   'FinanceAccount', 'FinanceCategory', 'FinanceEntry', 'SalaryAccrual',
   'Warehouse', 'WarehouseStock', 'StationWarehouse', 'PreparationRecipe', 'PreparationRecipeItem', 'PreparationRecipeRevision',
-  'WarehouseDocument', 'WarehouseDocumentItem', 'WriteoffReason', 'PreparationBatch', 'RecipeRevision', 'WarehouseSupplier', 'WarehousePackage', 'ProcessingDocument', 'ProcessingLine', 'MenuModifierGroup', 'MenuModifierGroupDish', 'MenuModifierOption',
+  'WarehouseDocument', 'WarehouseDocumentItem', 'WriteoffReason', 'PreparationBatch', 'RecipeRevision', 'WarehouseSupplier', 'WarehousePackage', 'InvoiceProductAlias', 'ProcessingDocument', 'ProcessingLine', 'MenuModifierGroup', 'MenuModifierGroupDish', 'MenuModifierOption',
 ]);
 
 /** Ключи вложенных операций записи Prisma — по ним отличаем relation-write от Json-поля. */

@@ -7,6 +7,9 @@ const XLSX = require('xlsx');
 const { recognizeInvoice } = require('../src/warehouse/invoice-recognition.worker');
 const { addInvoicePage, addInvoiceText, checkInvoiceAmounts, newInvoicePreview } = require('../src/warehouse/invoice-lines');
 
+// What was printed on the invoice line, without the derived packaging, stock and confidence.
+const printed = ({ name, unit, quantity, price, total, tax }) => ({ name, unit, quantity, price, total, ...(tax ? { tax } : {}) });
+
 function invoicePdf() {
   const stream = 'BT /F1 18 Tf 28 250 Td (Supplier: Market) Tj 0 -42 Td (Milk l 3 14.00 42.00) Tj 0 -42 Td (Total 42.00) Tj ET';
   const objects = [
@@ -35,7 +38,7 @@ test('CSV, Excel and legacy XLS map labeled columns, retain unknown values and t
   for (const ext of ['csv', 'xlsx', 'xls']) {
     const buf = ext === 'csv' ? Buffer.from(sheet.map(row => row.join(';')).join('\r\n')) : XLSX.write(book, { type: 'buffer', bookType: ext });
     const data = await recognizeInvoice([{ originalname: 'поставка.' + ext, buffer: buf }]);
-    assert.deepEqual(data.lines, [{ name: 'Молоко', unit: 'л', price: 14.5, quantity: 2, total: 29 },
+    assert.deepEqual(data.lines.map(printed), [{ name: 'Молоко', unit: 'л', price: 14.5, quantity: 2, total: 29 },
       { name: 'Неизвестный сыр', unit: '', price: 0, quantity: 1, total: 0 }]);
     assert.equal(data.supplier, 'Ферма');
     assert.equal(data.invoiceDate, '2026-11-23');
@@ -70,7 +73,7 @@ test('spreadsheets keep VAT-exclusive cost, VAT and payable distinct across reor
   for (const ext of ['csv', 'xlsx', 'xls']) {
     const bytes = ext === 'csv' ? Buffer.from(data.map(row => row.join(';')).join('\n')) : XLSX.write(book, { type: 'buffer', bookType: ext });
     const result = await recognizeInvoice([{ originalname: 'налоги.' + ext, buffer: bytes }]);
-    assert.deepEqual(result.lines[0], { name: 'Мука', unit: 'кг', quantity: 2, price: 100, total: 200,
+    assert.deepEqual(printed(result.lines[0]), { name: 'Мука', unit: 'кг', quantity: 2, price: 100, total: 200,
       tax: { rate: 3, amount: 6, totalWithTax: 206, needsReview: false } });
     assert.equal(result.total, 206);
   }
@@ -91,7 +94,7 @@ test('printed multiword VAT column headings retain their meaning in OCR coordina
   const tsv = rows.flatMap((row, y) => row.map(([word, x], i) => ['5',1,1,1,y,i,x,20+y*40,word.length*9,16,95,word].join('\t'))).join('\n');
   const result = newInvoicePreview();
   addInvoicePage(result, '', tsv);
-  assert.deepEqual(result.lines[0], { name: 'Мука', quantity: 2, unit: '', price: 100, total: 200,
+  assert.deepEqual(printed(result.lines[0]), { name: 'Мука', quantity: 2, unit: '', price: 100, total: 200,
     tax: { rate: 3, amount: 6, totalWithTax: 206, needsReview: false } });
 });
 
@@ -124,7 +127,7 @@ test('OCR table headings map reordered columns and preserve thousands separators
   const tsv = table.flatMap((row, y) => row.map(([word, x], i) => ['5',1,1,1,y,i,x,20+y*40,word.length*9,16,95,word].join('\t'))).join('\n');
   const preview = newInvoicePreview();
   addInvoicePage(preview, '', tsv);
-  assert.deepEqual(preview.lines, [{ name: 'Мука', unit: 'кг', quantity: 3, total: 7500, price: 2500 }]);
+  assert.deepEqual(preview.lines.map(printed), [{ name: 'Мука', unit: 'кг', quantity: 3, total: 7500, price: 2500 }]);
   assert.equal(preview.total, 7500);
 });
 

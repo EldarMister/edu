@@ -212,6 +212,8 @@ export interface Purchase {
   returnableItems?: { ingredientId: string; name: string; unit: string; unitCode: UnitCode; receivedQuantity: number; returnedQuantity: number; remainingQuantity: number; receivedQuantityBase: number; returnedQuantityBase: number; remainingQuantityBase: number; remainingBase: number }[];
   corrections?: { id: string; createdAt: string; actorName: string | null; reason: string; before: { totalAmount: number }; after: { totalAmount: number } }[];
   productNames?: string[];
+  /** Состояние редактора черновика: все строки формы и сведения о накладной. Есть только у черновика. */
+  draft?: { version?: number; rows?: unknown[]; invoice?: unknown; discount?: unknown } | null;
   fundingAccounts?: string[];
   supplierId?: string | null;
   note?: string | null;
