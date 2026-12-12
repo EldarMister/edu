@@ -1,22 +1,48 @@
 import type { Ingredient } from './api';
-import { purchasePriceFromTotal } from './purchase-form-values';
-import { unitTypeOf, type UnitCode } from './units';
+import { purchasePriceFromTotal, roundPurchaseQuantity } from './purchase-form-values';
+import { ALL_UNITS, unitLabel, unitTypeOf, type UnitCode } from './units';
 
+export interface InvoicePackaging { type: string; size: number; unit: UnitCode }
+export interface InvoiceStock { unit: 'g' | 'ml' | 'pcs'; quantity: number }
+export interface InvoiceLineMatch {
+  ingredientId: string | null;
+  confidence: number;
+  source: 'confirmed' | 'exact' | 'name' | null;
+  candidates: { ingredientId: string; name: string; score: number }[];
+}
 export interface InvoiceLine {
   name: string;
+  normalizedName?: string;
   unit: string;
   quantity: number | null;
   price: number | null;
   total: number | null;
+  discount?: number | null;
+  rowNumber?: number;
+  packaging?: InvoicePackaging | null;
+  stock?: InvoiceStock | null;
+  confidence?: number;
+  match?: InvoiceLineMatch;
   tax?: { rate: number | null; amount: number | null; totalWithTax: number | null; needsReview: boolean };
 }
+export interface InvoiceIssue { code: string; severity: 'critical' | 'warning'; line?: number; message: string }
 export interface InvoicePreview {
   lines: InvoiceLine[];
   supplier: string;
+  supplierId?: string | null;
   invoiceDate: string;
+  number?: string;
+  currency?: string;
   total: number | null;
+  lineCount?: number | null;
+  discount?: number | null;
   warnings: string[];
+  issues?: InvoiceIssue[];
+  method?: 'table' | 'pdf-text' | 'ocr';
+  attempts?: number;
 }
+/** Фасовка из накладной, которой ещё нет в справочнике: создаётся только по нажатию пользователя. */
+export interface InvoicePackOffer { name: string; unit: UnitCode; quantity: number; count: number }
 
 export async function invoiceFileIds(files: readonly File[]) {
   return Promise.all(files.map(async (file) => {
@@ -26,7 +52,10 @@ export async function invoiceFileIds(files: readonly File[]) {
   }));
 }
 
-type CatalogEntry = Pick<Ingredient, 'id' | 'name' | 'unitType' | 'isActive' | 'preparationMode'>;
+type CatalogEntry = Pick<Ingredient, 'id' | 'name' | 'unitType' | 'isActive' | 'preparationMode'> &
+  Partial<Pick<Ingredient, 'displayUnit' | 'purchaseUnits' | 'purchaseUnit' | 'purchaseFactor'>>;
+type PackageEntry = { id: string; name: string; unit: UnitCode; quantity: number; isActive: boolean };
+
 function words(value: string) {
   return value.toLowerCase().normalize('NFKC').replace(/ё/g, 'е').replace(/[^\p{L}\d]+/gu, ' ').trim();
 }
@@ -57,21 +86,89 @@ export function invoiceUnit(unit: string, item?: CatalogEntry) {
   return item && code && unitTypeOf(code) === item.unitType ? code : '';
 }
 
-export function invoiceRows(lines: InvoiceLine[], catalog: CatalogEntry[], taxes: { id: string; rate: number | string }[] = []) {
+const factorOf = (unit: UnitCode) => ALL_UNITS.find(entry => entry.code === unit)?.factor ?? 0;
+const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+const sizeText = (value: number) => String(Number(value.toFixed(3))).replace('.', ',');
+
+/** «Мешок 30 кг» — название фасовки так, как она названа в накладной. */
+export function invoicePackName(packaging: InvoicePackaging) {
+  const type = packaging.type.trim() || 'Упаковка';
+  return `${type[0].toUpperCase()}${type.slice(1)} ${sizeText(packaging.size)} ${unitLabel(packaging.unit)}`;
+}
+
+export interface InvoiceUnitChoice { unit: string; quantity: number | null; packOffer?: InvoicePackOffer }
+/**
+ * Единица и количество строки формы по распознанной фасовке. Количество на складе не меняется:
+ * 10 упаковок по 20 г — это 10 × существующая фасовка «20 г» либо 200 г, если такой фасовки ещё нет.
+ */
+export function invoiceUnitChoice(line: Pick<InvoiceLine, 'unit' | 'quantity' | 'packaging' | 'stock'>, item: CatalogEntry | undefined,
+  packages: readonly PackageEntry[] = []): InvoiceUnitChoice {
+  const { packaging, stock, quantity } = line;
+  if (!item) return { unit: '', quantity };
+  if (!packaging || !stock || quantity == null || unitTypeOf(stock.unit) !== item.unitType) return { unit: invoiceUnit(line.unit, item), quantity };
+  const packBase = packaging.size * factorOf(packaging.unit);
+  // The unit column is a weight, a volume or pieces: nothing to convert.
+  if (!packaging.type && near(packaging.size, 1)) return { unit: packaging.unit, quantity };
+  const known = packages.filter(pack => pack.isActive && unitTypeOf(pack.unit) === item.unitType && near(pack.quantity * factorOf(pack.unit), packBase));
+  const type = words(packaging.type).slice(0, 4);
+  const pack = known.find(entry => type && words(entry.name).includes(type)) ?? known[0];
+  if (pack) return { unit: `package:${pack.id}`, quantity };
+  const own = item.purchaseUnits?.length ? item.purchaseUnits
+    : item.purchaseUnit && item.purchaseFactor ? [{ name: item.purchaseUnit, factor: item.purchaseFactor }] : [];
+  const ownIndex = item.displayUnit ? own.findIndex(entry => near(entry.factor * factorOf(item.displayUnit!), packBase)) : -1;
+  if (ownIndex >= 0) return { unit: `pack:${ownIndex}`, quantity };
+  // No such pack in the directory: take the goods in plain units and offer to create the pack.
+  const exact = stock.quantity / factorOf(packaging.unit);
+  const plain = near(exact, roundPurchaseQuantity(exact)) ? { unit: packaging.unit, quantity: roundPurchaseQuantity(exact) }
+    : { unit: stock.unit, quantity: stock.quantity };
+  return { ...plain, packOffer: { name: invoicePackName(packaging), unit: packaging.unit, quantity: packaging.size, count: quantity } };
+}
+
+export function invoiceRows(lines: InvoiceLine[], catalog: CatalogEntry[], taxes: { id: string; rate: number | string }[] = [],
+  packages: readonly PackageEntry[] = [], issues: readonly InvoiceIssue[] = []) {
   const items = catalog.filter(item => item.isActive && item.preparationMode !== 'virtual');
-  return lines.map(line => {
-    const item = matchName(line.name, items);
-    const quantity = line.quantity == null ? '' : String(line.quantity);
+  const byId = new Map(items.map(item => [item.id, item]));
+  return lines.map((line, index) => {
+    // The server matches by synonyms and confirmed names; an older server sends no match at all.
+    const item = line.match ? byId.get(line.match.ingredientId ?? '') : matchName(line.name, items);
+    const choice = invoiceUnitChoice(line, item, packages);
+    const quantity = choice.quantity == null ? '' : String(choice.quantity);
     const net = line.total == null ? undefined : String(line.total);
     const computedPrice = net === undefined ? '' : purchasePriceFromTotal(quantity, net);
+    // Without a line sum the printed price is for the invoice unit: recalculate it for the chosen one, the amount stays.
+    const printedPrice = line.price == null ? '' : line.quantity != null && choice.quantity != null && choice.quantity > 0 && choice.quantity !== line.quantity
+      ? String(Number((line.price * line.quantity / choice.quantity).toFixed(8))) : String(line.price);
     const disagreement = line.price !== null && line.total !== null && line.quantity !== null &&
-      Math.abs(line.price * line.quantity - line.total) > 0.011;
+      Math.abs(line.price * line.quantity - line.total - (line.discount ?? 0)) > 0.011;
     const sourceTax = line.tax;
     const matches = sourceTax?.rate == null || sourceTax.needsReview ? [] : taxes.filter(t => Number(t.rate) === sourceTax.rate);
     const taxId = matches.length === 1 ? matches[0].id : null;
     const taxReview = !!sourceTax && (sourceTax.needsReview || (!taxId && sourceTax.rate !== 0));
-    return { key: crypto.randomUUID(), ingredientId: item?.id ?? '', quantity, unit: invoiceUnit(line.unit, item),
-      price: net !== undefined ? computedPrice : line.price == null ? '' : String(line.price), total: net,
-      sourceName: line.name, sourceUnit: line.unit, sourcePrice: disagreement ? line.price : null, sourceTax, taxId, taxReview };
+    const review = issues.filter(issue => issue.line === index && issue.severity === 'critical').map(issue => issue.message);
+    const notes = issues.filter(issue => issue.line === index && issue.severity !== 'critical').map(issue => issue.message);
+    return { key: crypto.randomUUID(), ingredientId: item?.id ?? '', quantity, unit: choice.unit,
+      price: net !== undefined ? computedPrice : printedPrice, total: net,
+      sourceName: line.name, normalizedName: line.normalizedName ?? line.name, sourceUnit: line.unit, sourcePrice: disagreement ? line.price : null, sourceTax, taxId, taxReview,
+      sourceQuantity: line.quantity, packaging: line.packaging ?? null, stock: line.stock ?? null, packOffer: choice.packOffer,
+      confidence: line.confidence, matchSource: line.match?.source ?? null,
+      candidates: (line.match?.candidates ?? []).filter(entry => byId.has(entry.ingredientId)).map(entry => entry.ingredientId),
+      ...(review.length ? { review } : {}), ...(notes.length ? { notes } : {}) };
   });
+}
+
+/** «10 × 20 г = 200 г» — как фасовка из накладной пересчитана в складские единицы. */
+export function invoicePackHint(row: { sourceQuantity?: number | null; packaging?: InvoicePackaging | null; stock?: InvoiceStock | null }) {
+  const { packaging, stock, sourceQuantity } = row;
+  if (!packaging || !stock || sourceQuantity == null || (!packaging.type && near(packaging.size, 1))) return '';
+  const large = stock.unit !== 'pcs' && stock.quantity >= 1000;
+  const total = large ? `${sizeText(stock.quantity / 1000)} ${stock.unit === 'g' ? 'кг' : 'л'}` : `${sizeText(stock.quantity)} ${unitLabel(stock.unit)}`;
+  return `${sizeText(sourceQuantity)} × ${sizeText(packaging.size)} ${unitLabel(packaging.unit)} = ${total}`;
+}
+
+/** Critical findings about the whole document (missing rows, wrong total) that the form itself cannot disprove. */
+export function invoiceOpenIssues(preview: Pick<InvoicePreview, 'issues' | 'total'> | undefined, formTotal: number, entireInvoice: boolean) {
+  const documentIssues = (preview?.issues ?? []).filter(issue => issue.severity === 'critical' && issue.line === undefined);
+  // The form adds up to the total printed on the invoice: nothing was lost or doubled.
+  const agrees = entireInvoice && preview?.total != null && Math.abs(formTotal - preview.total) < 0.009;
+  return agrees ? [] : documentIssues;
 }

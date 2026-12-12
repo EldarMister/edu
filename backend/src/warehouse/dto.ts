@@ -1,7 +1,6 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
-  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -188,9 +187,19 @@ export class PurchaseItemInputDto {
   // выводится из неё (total / quantity), и она идёт в расчёт себестоимости.
   @IsOptional() @IsNumber() @Min(0)
   total?: number;
+
+  // Название строки в накладной, из которой заполнена позиция. При проведении
+  // запоминается как подтверждённое соответствие этому товару.
+  @IsOptional() @IsString() @MaxLength(240)
+  sourceName?: string;
 }
 
 export class PurchaseMetadataDto {
+  // Состояние редактора черновика: строки формы (в том числе несопоставленные и неполные)
+  // и данные распознанной накладной. Сохраняется только у черновика.
+  @IsOptional() @IsObject()
+  draft?: Record<string, unknown> | null;
+
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true })
   @Type(() => PurchasePaymentLineDto)
   payments?: PurchasePaymentLineDto[];
@@ -220,7 +229,8 @@ export class CreatePurchaseDto extends PurchaseMetadataDto {
   @IsOptional() @IsString() @MaxLength(160)
   supplier?: string;
 
-  @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true })
+  // Черновик с данными редактора может не содержать ни одной готовой позиции.
+  @IsArray() @ValidateNested({ each: true })
   @Type(() => PurchaseItemInputDto)
   items: PurchaseItemInputDto[];
 

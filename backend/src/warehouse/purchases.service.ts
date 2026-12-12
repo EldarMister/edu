@@ -17,6 +17,7 @@ import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { addInputVat, emptyInputVat, inputVatSnapshot, invoiceInputVat, scaleInputVat, type InputVatValue } from './input-vat-evidence';
 import { postStockMovement } from './stock-posting';
 import { historicalPurchaseCorrectionReason, postPurchaseCorrection, purchaseCorrectionEligibility } from './purchase-correction';
+import { invoiceNameKey } from './invoice-matching';
 import { getCafeId } from '../tenant/tenant-context';
 import { lockIngredients } from './stock-lock';
 import { getWarehouseBalance, resolveWarehouse, warehouseDocumentFilter } from './warehouse-location';
@@ -81,6 +82,30 @@ function matchesPurchaseSupplier(saved: { supplier: string; supplierId: string |
 }
 
 // Нормализованная позиция закупки: введённые (display) + базовые значения.
+type DraftRow = { ingredientId?: unknown; sourceName?: unknown };
+/** Rows of the draft editor, or undefined when the draft was saved without the editor state. */
+function draftRows(data: unknown): DraftRow[] | undefined {
+  const rows = data && typeof data === 'object' && !Array.isArray(data) ? (data as { rows?: unknown }).rows : undefined;
+  return Array.isArray(rows) ? rows.filter((row): row is DraftRow => !!row && typeof row === 'object' && !Array.isArray(row)) : undefined;
+}
+function draftTotal(data: unknown): number | undefined {
+  const total = draftRows(data) ? (data as { total?: unknown }).total : undefined;
+  return typeof total === 'number' && Number.isFinite(total) && total >= 0 ? total : undefined;
+}
+function invoiceNamesOf(data: unknown) {
+  return (draftRows(data) ?? []).flatMap((row) => typeof row.ingredientId === 'string' && typeof row.sourceName === 'string'
+    ? [{ ingredientId: row.ingredientId, sourceName: row.sourceName }] : []);
+}
+/** The draft editor state is stored as the client sent it; only its shape and size are limited. */
+function draftPayload(draft: Record<string, unknown> | null | undefined): Prisma.InputJsonObject | undefined {
+  if (draft == null) return undefined;
+  const rows = draftRows(draft);
+  if (!rows || rows.length > 300 || rows.length !== (draft.rows as unknown[]).length) throw new BadRequestException('Некорректные данные черновика');
+  const text = JSON.stringify(draft);
+  if (text.length > 600_000) throw new BadRequestException('Черновик слишком большой. Разделите поставку на несколько документов.');
+  return JSON.parse(text) as Prisma.InputJsonObject;
+}
+
 type NormalizedItem = {
   inputVatKnown: boolean;
   taxId: string | null;
@@ -157,9 +182,10 @@ export class PurchasesService {
       postedAt: p.stockPostedAt,
       supplier: p.supplier, supplierId: p.supplierId,
       warehouseId: p.warehouseId,
-      totalAmount: Number(p.totalAmount), note: p.note, attachments: p.attachments ?? [], discount: Number(p.discount ?? 0),
+      // A draft shows the total of its editor, with the rows that are not receipt lines yet.
+      totalAmount: (p.status === PurchaseStatus.draft ? draftTotal(p.draftData) : undefined) ?? Number(p.totalAmount), note: p.note, attachments: p.attachments ?? [], discount: Number(p.discount ?? 0),
       status: p.status as PurchaseStatus,
-      itemsCount: p._count?.items ?? p.items?.length ?? 0,
+      itemsCount: (p.status === PurchaseStatus.draft ? draftRows(p.draftData)?.length : undefined) ?? p._count?.items ?? p.items?.length ?? 0,
       items: p.items ? p.items.map((i: any) => this.serializeItem(i)) : undefined,
       createdAt: p.createdAt,
       updatedAt: p.updatedAt,
@@ -214,7 +240,9 @@ export class PurchasesService {
       const totals = await purchaseSettlementTotals(tx, purchases);
       const rows = this.sortByOperationDate(purchases, params.dateSort).map(({ items, ...purchase }) => ({
         ...this.serialize(purchase), ...purchaseSettlement(purchase, totals.get(purchase.id)),
-        productNames: [...new Set(items.map((item) => item.ingredient.name))],
+        productNames: [...new Set([...items.map((item) => item.ingredient.name),
+          ...(purchase.status === PurchaseStatus.draft ? draftRows(purchase.draftData) ?? [] : [])
+            .flatMap((row) => !row.ingredientId && typeof row.sourceName === 'string' && row.sourceName ? [row.sourceName] : [])])].slice(0, 3),
       })).filter((purchase) => !params.paymentStatus || purchase.paymentStatus === params.paymentStatus);
       if (!includeFundingAccounts) return rows;
       const accounts = await purchaseFundingAccounts(tx, purchases);
@@ -306,7 +334,8 @@ export class PurchasesService {
     const postedAt = purchase.stockPostedAt ?? eligibility.stockPostedAt;
     const totals = await purchaseSettlementTotals(tx, [purchase]);
     const settlementHistory = includeSettlement ? await purchaseSettlementHistory(tx, purchase) : undefined;
-    return { ...this.serialize(purchase), ...purchaseSettlement(purchase, totals.get(purchase.id)), ...settlementHistory,
+    return { ...this.serialize(purchase), draft: purchase.status === PurchaseStatus.draft ? purchase.draftData ?? null : null,
+      ...purchaseSettlement(purchase, totals.get(purchase.id)), ...settlementHistory,
       canCorrectStock: eligibility.canCorrectStock, historicalStockCorrection: eligibility.historicalAt !== null,
       correctionBlockedReason: eligibility.correctionBlockedReason, stockPostedAt: postedAt, postedAt, returnableItems, corrections };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
@@ -369,6 +398,11 @@ export class PurchasesService {
       await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${`purchase-request:${cafeId}:${dto.requestKey}`}))) AS request_lock`;
       const previous = await tx.purchase.findUnique({ where: { cafeId_requestKey: { cafeId, requestKey: dto.requestKey } }, include: { items: true } });
       if (previous) {
+        // Saving the same open form as a draft again updates that draft: no duplicate and no conflict.
+        if (previous.status === PurchaseStatus.draft && !dto.complete && dto.draft && !settlement) {
+          await this.updateDraft(tx, previous, dto as UpdatePurchaseDto, effectiveAt, warehouse);
+          return previous.id;
+        }
         const lineKey = (item: { ingredientId: string; quantityBase: Prisma.Decimal; grossTotal: Prisma.Decimal; taxId?: string | null }) =>
           JSON.stringify([item.ingredientId, item.quantityBase, item.grossTotal, item.taxId ?? null]);
         if (previous.warehouseId !== (warehouse?.id ?? null) || !previous.discount.eq(discount)
@@ -386,7 +420,9 @@ export class PurchasesService {
         return previous.id;
       }
     }
-    const items = this.discountItems(await this.normalizeItems(dto.items, tx), discount);
+    // A draft keeps the whole editor: it may have no finished line yet, and its discount is not final.
+    const draft = dto.complete ? undefined : draftPayload(dto.draft);
+    const items = dto.items?.length || !draft ? this.discountItems(await this.normalizeItems(dto.items, tx), discount, !!draft) : [];
     const total = items.reduce((acc, item) => acc.add(item.total).add(item.taxAmount), new Prisma.Decimal(0));
     const supplier = await resolvePurchaseSupplier(tx, dto);
     if (dto.complete) await lockIngredients(tx, items.map((item) => item.ingredientId));
@@ -395,6 +431,7 @@ export class PurchasesService {
         date: dto.date ? new Date(dto.date) : new Date(),
         effectiveAt,
         ...supplier, requestKey: dto.requestKey, note: dto.note?.trim() || null, attachments: dto.attachments ?? [], discount,
+        draftData: draft,
         warehouseId: warehouse?.id ?? null,
         totalAmount: new Prisma.Decimal(total),
         items: { create: items.map((item) => this.itemCreateData(item)) },
@@ -404,6 +441,7 @@ export class PurchasesService {
     if (dto.complete) {
       const completed = await this.completePurchase(tx, purchase, actor);
       if (settlement && batch) await postPurchasePayments(tx, cafeId, settlement.actor, completed, batch);
+      await this.rememberInvoiceNames(tx, completed.supplierId, dto.items);
     }
     return purchase.id;
   }
@@ -492,11 +530,12 @@ export class PurchasesService {
     dto: UpdatePurchaseDto, effectiveAt: Date | null | undefined,
     warehouse: Awaited<ReturnType<typeof resolveWarehouse>> | undefined, actor?: AuthUser) {
     const id = purchase.id;
-    const rawItems = dto.items ? await this.normalizeItems(dto.items, tx, purchase.items) : undefined;
+    const draft = dto.complete ? undefined : draftPayload(dto.draft);
+    const rawItems = dto.items ? dto.items.length || !draft ? await this.normalizeItems(dto.items, tx, purchase.items) : [] : undefined;
     if (dto.discount !== undefined && !rawItems) throw new BadRequestException('Для изменения скидки передайте позиции прихода');
     const supplier = dto.supplier !== undefined || dto.supplierId !== undefined ? await resolvePurchaseSupplier(tx, dto) : undefined;
     const discount = new Prisma.Decimal(dto.discount ?? purchase.discount).toDecimalPlaces(2);
-    const items = rawItems ? this.discountItems(rawItems, discount) : undefined;
+    const items = rawItems ? this.discountItems(rawItems, discount, !!draft) : undefined;
     const total = items?.reduce((sum, item) => sum.add(item.total).add(item.taxAmount), new Prisma.Decimal(0));
     if (items) {
       await tx.purchaseItem.deleteMany({ where: { purchaseId: id } });
@@ -511,12 +550,17 @@ export class PurchasesService {
         effectiveAt,
         ...supplier, note: dto.note === undefined ? undefined : dto.note?.trim() || null,
         attachments: dto.attachments, discount,
+        // The editor state follows the saved lines: a save without it (another client) drops the stale copy.
+        draftData: draft ?? (dto.complete || dto.items ? Prisma.DbNull : undefined),
         warehouseId: warehouse !== undefined ? warehouse?.id ?? null : undefined,
         totalAmount: total !== undefined ? new Prisma.Decimal(total) : undefined,
       },
       include: { items: true },
     });
-    return dto.complete ? this.completePurchase(tx, updated, actor) : updated;
+    if (!dto.complete) return updated;
+    const completed = await this.completePurchase(tx, updated, actor);
+    await this.rememberInvoiceNames(tx, completed.supplierId, dto.items ?? invoiceNamesOf(purchase.draftData));
+    return completed;
   }
 
   private async correctCompleted(tx: Prisma.TransactionClient,
@@ -641,9 +685,29 @@ export class PurchasesService {
       await this.lockPurchase(tx, id);
       const purchase = await tx.purchase.findUnique({ where: { id }, include: { items: true } });
       if (!purchase) throw new NotFoundException('Закупка не найдена');
-      await this.completePurchase(tx, purchase, actor);
+      const completed = await this.completePurchase(tx, purchase, actor);
+      await this.rememberInvoiceNames(tx, completed.supplierId, invoiceNamesOf(purchase.draftData));
     });
     return this.findOne(id);
+  }
+
+  /** Remembers «name on the invoice → product» for the supplier once the receipt is posted. */
+  private async rememberInvoiceNames(tx: Prisma.TransactionClient, supplierId: string | null,
+    items: { ingredientId?: string; sourceName?: string }[] = []) {
+    const cafeId = getCafeId();
+    if (!cafeId) return;
+    const names = new Map<string, { ingredientId: string; sourceName: string }>();
+    for (const item of items) {
+      const sourceName = item.sourceName?.trim().slice(0, 240);
+      const nameKey = sourceName ? invoiceNameKey(sourceName) : '';
+      if (sourceName && nameKey && item.ingredientId) names.set(nameKey, { ingredientId: item.ingredientId, sourceName });
+    }
+    const supplierKey = supplierId ?? '';
+    for (const [nameKey, { ingredientId, sourceName }] of names) {
+      await tx.invoiceProductAlias.upsert({ where: { cafeId_supplierKey_nameKey: { cafeId, supplierKey, nameKey } },
+        create: { cafeId, supplierKey, nameKey, sourceName, ingredientId },
+        update: { ingredientId, sourceName, hits: { increment: 1 } } });
+    }
   }
 
   async cancel(id: string) {
@@ -666,6 +730,9 @@ export class PurchasesService {
   private async completePurchase(tx: Prisma.TransactionClient, purchase: Prisma.PurchaseGetPayload<{ include: { items: true } }>, actor?: Pick<AuthUser, 'id' | 'name' | 'role'>) {
     if (purchase.status === PurchaseStatus.completed) throw new ConflictException('Закупка уже проведена');
     if (purchase.status === PurchaseStatus.cancelled) throw new BadRequestException('Отменённую закупку нельзя провести');
+    if ((draftRows(purchase.draftData)?.length ?? 0) > purchase.items.length) {
+      throw new BadRequestException('В черновике есть несопоставленные или неполные позиции. Откройте поставку, заполните их и проведите её из формы.');
+    }
     if (!purchase.items.length) throw new BadRequestException('В закупке нет позиций');
     this.validateDate(purchase.date.toISOString(), true);
 
@@ -706,7 +773,7 @@ export class PurchasesService {
     }
     return tx.purchase.update({
       where: { id: purchase.id },
-      data: { status: PurchaseStatus.completed, totalAmount: total, warehouseId: warehouse?.id ?? null, stockPostedAt, settlementKnownAt: postedAt,
+      data: { status: PurchaseStatus.completed, draftData: Prisma.DbNull, totalAmount: total, warehouseId: warehouse?.id ?? null, stockPostedAt, settlementKnownAt: postedAt,
         updatedAt: new Date(Math.max(Date.now(), purchase.updatedAt.getTime() + 1)) },
     });
   }
@@ -816,9 +883,11 @@ export class PurchasesService {
     });
   }
 
-  private discountItems(items: NormalizedItem[], discount: Prisma.Decimal) {
+  private discountItems(items: NormalizedItem[], requested: Prisma.Decimal, unfinished = false) {
     const gross = items.reduce((sum, item) => sum.add(item.total), new Prisma.Decimal(0));
-    if (discount.lt(0) || discount.gt(gross)) throw new BadRequestException('Скидка не может превышать сумму прихода');
+    if (requested.lt(0) || (!unfinished && requested.gt(gross))) throw new BadRequestException('Скидка не может превышать сумму прихода');
+    // An unfinished draft may hold a discount for lines that are not matched yet.
+    const discount = Prisma.Decimal.min(requested, gross);
     let cumulativeGross = new Prisma.Decimal(0);
     let allocated = new Prisma.Decimal(0);
     return items.map((item) => {

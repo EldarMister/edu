@@ -3,8 +3,10 @@ import { api, apiError } from '@/lib/api';
 import { IconImport } from '../../components/icons';
 import { invoiceFileIds, type InvoicePreview } from './invoice-import-values';
 
-export function PurchaseInvoiceImport({ focusOnOpen, disabled, appliedFiles, onBusy, onRead }: {
+export function PurchaseInvoiceImport({ focusOnOpen, disabled, appliedFiles, supplierId, onBusy, onRead }: {
   focusOnOpen: boolean;
+  /** Выбранный поставщик: для него сервер вспоминает подтверждённые ранее названия товаров. */
+  supplierId?: string;
   disabled: boolean;
   appliedFiles: ReadonlySet<string>;
   onBusy: (busy: boolean) => void;
@@ -48,7 +50,7 @@ export function PurchaseInvoiceImport({ focusOnOpen, disabled, appliedFiles, onB
       }
       const body = new FormData();
       files.forEach(file => body.append('files', file));
-      const result = await api.post<InvoicePreview>('/admin/warehouse/purchases/import/preview', body, { signal: controller.signal });
+      const result = await api.post<InvoicePreview>('/admin/warehouse/purchases/import/preview', body, { signal: controller.signal, params: supplierId ? { supplierId } : undefined });
       if (!controller.signal.aborted) {
         onRead(result.data, files.map(file => file.name).join(', '), fileIds);
       }
@@ -70,7 +72,7 @@ export function PurchaseInvoiceImport({ focusOnOpen, disabled, appliedFiles, onB
       <IconImport aria-hidden="true" />
       <span>
         <strong>Импорт поставки</strong>
-        <span>{reading ? 'Распознаём накладную…' : 'Нажмите для выбора файла или перетащите таблицу CSV, XLS, XLSX, PDF или фото накладной.'}</span>
+        <span>{reading ? 'Распознаём накладную и сверяем суммы…' : 'Нажмите для выбора файла или перетащите таблицу CSV, XLS, XLSX, PDF или фото накладной.'}</span>
       </span>
     </button>
     {reading && <button type="button" className="mt-2 text-sm text-primary" onClick={() => request.current?.abort()}>Отменить распознавание</button>}

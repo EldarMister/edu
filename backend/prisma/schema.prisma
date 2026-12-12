@@ -241,6 +241,7 @@ model Cafe {
   workShiftRequests WorkShiftRequest[]
   warehouseSuppliers WarehouseSupplier[]
   warehousePackages WarehousePackage[]
+  invoiceProductAliases InvoiceProductAlias[]
   lastSupplierNumber Int @default(0) @map("last_supplier_number")
   lastPackageNumber Int @default(0) @map("last_package_number")
   ingredientCategories IngredientCategory[]
@@ -1673,6 +1674,7 @@ model Ingredient {
   isPrepared    Boolean @default(false) @map("is_prepared")
   recipeItems   RecipeItem[]
   purchaseItems PurchaseItem[]
+  invoiceAliases InvoiceProductAlias[]
   movements     StockMovement[]
   warehouseStock WarehouseStock[]
   preparationRecipe PreparationRecipe? @relation("PreparedIngredient")
@@ -1918,6 +1920,9 @@ model Purchase {
   requestKey String? @map("request_key")
   note String?
   attachments Json?
+  // Состояние редактора черновика: все строки формы, включая несопоставленные и неполные,
+  // и данные распознанной накладной. В учёте не участвует и очищается при проведении.
+  draftData Json? @map("draft_data")
   discount Decimal @default(0) @db.Decimal(12, 2)
   totalAmount Decimal        @default(0) @map("total_amount") @db.Decimal(12, 2)
   status      PurchaseStatus @default(draft)
@@ -2123,6 +2128,25 @@ model WarehousePackage {
   @@unique([cafeId,number])
   @@index([cafeId,unitType,isActive])
   @@map("warehouse_packages")
+}
+
+/// Подтверждённое пользователем соответствие «название в накладной → товар».
+/// supplierKey — id поставщика или пустая строка для любого поставщика заведения.
+model InvoiceProductAlias {
+  id String @id @default(uuid())
+  cafeId String @map("cafe_id")
+  supplierKey String @default("") @map("supplier_key")
+  nameKey String @map("name_key")
+  sourceName String @map("source_name")
+  ingredientId String @map("ingredient_id")
+  hits Int @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  cafe Cafe @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  @@unique([cafeId, supplierKey, nameKey])
+  @@index([ingredientId])
+  @@map("invoice_product_aliases")
 }
 
 model ProcessingDocument {
