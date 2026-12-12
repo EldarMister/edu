@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 import { money } from '@/lib/format';
 import { MenuEntryPhoto } from '../MenuEntryPhoto';
 import { useIngredients, type Ingredient } from './api';
-import { unitConversionFactor, unitLabel, unitsForType, type UnitCode } from './units';
+import { unitConversionFactor, unitLabel, unitLabelOptions, unitsForType, type UnitCode } from './units';
 import { isSingleChoice, modifierDraftError, modifierPayload, selectionLabel,
   type GroupSettings, type ModifierDraft, type ModifierDraftGroup, type ModifierDraftOption } from './modifier-draft';
 import './modifier-poster-layout.css';
@@ -21,6 +21,7 @@ export interface PortionDraft {
   key: string;
   name: string;
   price: string;
+  unit: string;
 }
 export type PortionRecipeMode = 'common' | 'own' | 'stock';
 export interface PortionSet {
@@ -30,13 +31,22 @@ export interface PortionSet {
   canAdd: boolean;
   onName: (name: string) => void;
   onAdd: (count?: number) => void;
-  onChange: (key: string, value: Partial<Pick<PortionDraft, 'name' | 'price'>>) => void;
+  onChange: (key: string, value: Partial<Pick<PortionDraft, 'name' | 'price' | 'unit'>>) => void;
   onRemove: (key: string) => void;
   onRemoveAll: () => void;
   onMove: (from: number, to: number) => void;
   recipeMode: (key: string) => PortionRecipeMode;
+  /** Opens the settings of a portion whose composition is not edited on the page: a stock binding. */
   onRecipe: (key: string) => void;
+  /** Switches a portion between the common composition and its own tech card, right in the row. */
+  onRecipeMode?: (key: string, mode: 'common' | 'own') => void;
+  recipeOpen?: (key: string) => boolean;
+  onRecipeToggle?: (key: string) => void;
+  /** The own tech card of a portion; it is shown under the list while the portion is unfolded. */
+  recipePanel?: (key: string) => ReactNode;
 }
+
+export const portionRecipeId = (key: string) => 'portion-recipe-' + key;
 
 type LibraryGroup = ModifierDraftGroup & { id: string; version: number };
 type GroupDialog = { mode: 'new' } | { mode: 'group'; index: number } | { mode: 'portions' };
@@ -498,6 +508,7 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
         <th scope="col" className="w-20"><span className="sr-only">Порядок</span></th>
         <th scope="col">Наименование</th>
         <th scope="col" className="w-36">Цена порции</th>
+        <th scope="col" className="w-24">Ед. учёта</th>
         <th scope="col" className="w-44">Состав порции</th>
         <th scope="col" className="w-12"><span className="sr-only">Удалить</span></th>
       </tr></thead>
@@ -509,6 +520,7 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
           const mode = set.recipeMode(row.key);
           const status = mode === 'own' ? 'Своя техкарта' : mode === 'stock' ? 'Складская привязка' : 'Общий состав';
           const action = mode === 'own' ? 'Изменить техкарту' : mode === 'stock' ? 'Изменить параметры' : 'Настроить порцию';
+          const open = mode === 'own' && !!set.recipeOpen?.(row.key);
           return <tr key={row.key} {...order.row} className={order.over ? 'modifier-row-drag-over' : undefined}>
             <td><RowOrder index={index} count={set.rows.length} label={label} disabled={disabled} drag={order} onMove={set.onMove} /></td>
             <td>
@@ -520,10 +532,24 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
                 invalid={!(Number(price) > 0)} onChange={(value) => set.onChange(row.key, { price: value == null ? '' : String(value) })} />
             </td>
             <td>
-              <p>{status}</p>
-              <button type="button" className="recipe-link !text-[13px]" disabled={disabled} onClick={() => set.onRecipe(row.key)}>
-                {action}<span className="sr-only"> «{label}»</span>
-              </button>
+              <Select ariaLabel={'Единица учёта: ' + label} className="h-9 w-full" value={row.unit} disabled={disabled}
+                onChange={(unit) => set.onChange(row.key, { unit })} options={unitLabelOptions(row.unit)} />
+            </td>
+            <td>
+              {mode === 'stock' || !set.onRecipeMode ? <>
+                <p>{status}</p>
+                <button type="button" className="recipe-link !text-[13px]" disabled={disabled} onClick={() => set.onRecipe(row.key)}>
+                  {action}<span className="sr-only"> «{label}»</span>
+                </button>
+              </> : <>
+                <Select ariaLabel={'Состав порции: ' + label} className="h-9 w-full" value={mode} disabled={disabled}
+                  onChange={(next) => set.onRecipeMode?.(row.key, next === 'own' ? 'own' : 'common')}
+                  options={[{ value: 'common', label: 'Общий состав' }, { value: 'own', label: 'Своя техкарта' }]} />
+                {mode === 'own' && <button type="button" className="recipe-link poster-portion-recipe-toggle" disabled={disabled}
+                  aria-expanded={open} aria-controls={portionRecipeId(row.key)} onClick={() => set.onRecipeToggle?.(row.key)}>
+                  {open ? 'Скрыть состав' : 'Показать состав'}<span className="sr-only"> порции «{label}»</span>
+                </button>}
+              </>}
             </td>
             <td className="text-right">
               <button type="button" className="recipe-remove" disabled={disabled} aria-label={'Удалить ' + label}
@@ -538,6 +564,9 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
       aria-label={`Добавить вариант в набор «${name}»`} onClick={() => set.onAdd()}>
       <span aria-hidden="true">+</span>Добавить порцию
     </button>}
+    {set.rows.map((row) => set.recipeMode(row.key) === 'own' && set.recipeOpen?.(row.key)
+      ? <div key={row.key} id={portionRecipeId(row.key)} className="poster-portion-recipe">{set.recipePanel?.(row.key)}</div>
+      : null)}
   </section>;
 }
 

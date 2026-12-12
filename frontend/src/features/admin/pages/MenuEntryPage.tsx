@@ -26,7 +26,7 @@ import {
 import { RecipeCostSummary } from './warehouse/RecipeCostSummary';
 import { RecipeBatchPanel } from './warehouse/RecipeBatchPreview';
 import { useRecipePreview, type RecipePreview, type RecipePreviewInput } from './warehouse/recipe-preview-api';
-import { DEFAULT_PORTION_SET_NAME, ModifierDraftFields, modifierDraftError, modifierPayload,
+import { DEFAULT_PORTION_SET_NAME, ModifierDraftFields, modifierDraftError, modifierPayload, portionRecipeId,
   type ModifierDraft, type PortionRecipeMode } from './warehouse/ModifierDraftFields';
 import { normalizeUnitLabel, unitLabel, unitLabelOptions } from './warehouse/units';
 import { useWarehousePolicy } from './warehouse/settings-api';
@@ -208,6 +208,10 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const categorySaving = createCategory.isPending;
   const [batchOpen, setBatchOpen] = useState(false);
   const [variantEditor, setVariantEditor] = useState<VariantDraft>();
+  // Own tech cards of portions are edited on the page, under the list of portions; saved ones start folded.
+  const [openPortionRecipes, setOpenPortionRecipes] = useState<readonly string[]>([]);
+  const [savedOwnRecipes] = useState(() => new Set(variants.flatMap(({ key, ownRecipe }) => ownRecipe ? [key] : [])));
+  const shelvedRecipes = useRef(new Map<string, VariantRecipeDraft>());
   const submission = useRef(false);
   const snapshot = JSON.stringify([
     form, minutes, seconds, tax, activeVariants, withVariants, scaleRecipeDraftRows(rows, inputPortions, 1), metadata, modifiers, recipePortions, producedStockId,
@@ -361,7 +365,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     const invalidVariant = filledVariants.find(({ ownRecipe }) => ownRecipe &&
       (!ownRecipe.rows.length || !validRecipeRows(ownRecipe.rows)));
     if (canRecipe && invalidVariant) {
-      setVariantEditor(invalidVariant);
+      showPortionRecipe(invalidVariant.key);
       setError('Проверьте состав варианта «' + invalidVariant.name + '».');
       return;
     }
@@ -444,12 +448,35 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     });
   }
 
-  function saveRecipeVariant(variant: VariantDraft) {
-    setVariants((current) => current.some(({ key }) => key === variant.key)
-      ? current.map((value) => value.key === variant.key ? variant : value)
-      : [...current, variant]);
-    if (variant.ownRecipe) setCostVariantKey(variant.key);
+  function saveVariantSettings(variant: VariantDraft) {
+    changeVariant(variant.key, { name: variant.name, price: variant.price, unit: variant.unit });
     setVariantEditor(undefined);
+  }
+
+  /** «Общий состав» ⇄ «Своя техкарта». The rows typed for a portion come back if the choice is switched again. */
+  function setPortionRecipeMode(key: string, mode: 'common' | 'own') {
+    const variant = variants.find((item) => item.key === key);
+    if (!variant || !!variant.ownRecipe === (mode === 'own')) return;
+    if (mode === 'own') {
+      changeVariant(key, { ownRecipe: shelvedRecipes.current.get(key) ?? { rows: [], metadata: {} } });
+      setOpenPortionRecipes((current) => current.includes(key) ? current : [...current, key]);
+    } else {
+      if (variant.ownRecipe) shelvedRecipes.current.set(key, variant.ownRecipe);
+      // null deletes the saved tech card of the portion; a portion that never had one sends nothing.
+      changeVariant(key, { ownRecipe: savedOwnRecipes.has(key) ? null : undefined });
+    }
+  }
+
+  function changePortionRecipe(key: string, update: (recipe: VariantRecipeDraft) => VariantRecipeDraft) {
+    setVariants((current) => current.map((variant) => variant.key === key && variant.ownRecipe
+      ? { ...variant, ownRecipe: update(variant.ownRecipe) } : variant));
+  }
+
+  /** Unfolds the own tech card of a portion under the list of portions and brings it into view. */
+  function showPortionRecipe(key: string) {
+    setPortionRecipeMode(key, 'own');
+    setOpenPortionRecipes((current) => current.includes(key) ? current : [...current, key]);
+    requestAnimationFrame(() => scrollToStart(document.getElementById(portionRecipeId(key))));
   }
 
   function printRecipe() {
@@ -511,7 +538,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           recipeScopePickerRef.current?.querySelector('button')?.focus({ preventScroll: true });
         }}>Перейти к общему составу</button>}
       <button type="button" className="recipe-link min-h-8"
-        onClick={() => setVariantEditor(selectedScope.variant)}>
+        onClick={() => showPortionRecipe(selectedScope.variant.key)}>
         {selectedScope.mode === 'own' ? 'Изменить' : 'Настроить'} техкарту порции «{selectedScope.name}»
       </button>
     </div>}
@@ -811,6 +838,22 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
                 const variant = activeVariants.find((item) => item.key === key);
                 if (variant) setVariantEditor({ ...variant });
               },
+              onRecipeMode: canRecipe ? setPortionRecipeMode : undefined,
+              recipeOpen: (key) => openPortionRecipes.includes(key),
+              onRecipeToggle: (key) => setOpenPortionRecipes((current) => current.includes(key)
+                ? current.filter((item) => item !== key) : [...current, key]),
+              recipePanel: (key) => {
+                const scope = variantScopes.find(({ variant }) => variant.key === key);
+                const recipe = scope?.variant.ownRecipe;
+                return scope && recipe ? <PortionRecipePanel variant={scope.variant} name={scope.name} recipe={recipe}
+                  disabled={!canEdit || busy} allowCreateIngredient={canEditSection('warehouse') && can('actions.warehouseReceive')}
+                  showCosts={canCosts} previewContext={previewContext}
+                  copyBaseRecipe={rows.length ? () => ({
+                    rows: scaleRecipeDraftRows(rows, inputPortions, 1).map((row) => ({ ...row, variantAmounts: undefined })),
+                    metadata: { ...metadata, recipePortions: undefined },
+                  }) : undefined}
+                  onRecipe={(update) => changePortionRecipe(key, update)} /> : null;
+              },
             }} />
         </fieldset>}
       </form>
@@ -825,15 +868,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
           setBasisOpen(false);
           scrollToStart(recipeRef.current);
         }} />}
-      {variantEditor && <RecipeVariantDialog initial={variantEditor} editing={variants.some(({ key }) => key === variantEditor.key)}
-        allowOwnRecipe={canRecipe && !hasStockBinding && !(variantEditor.id && boundVariantIds.has(variantEditor.id))}
-        allowCreateIngredient={canEditSection('warehouse') && can('actions.warehouseReceive')}
-        showCosts={canCosts} previewContext={previewContext}
-        copyBaseRecipe={rows.length ? () => ({
-          rows: scaleRecipeDraftRows(rows, inputPortions, 1).map((row) => ({ ...row, variantAmounts: undefined })),
-          metadata: { ...metadata, recipePortions: undefined },
-        }) : undefined}
-        onSave={saveRecipeVariant} onClose={() => setVariantEditor(undefined)} />}
+      {variantEditor && <VariantSettingsDialog initial={variantEditor}
+        onSave={saveVariantSettings} onClose={() => setVariantEditor(undefined)} />}
     </EditorPage>
   );
 }
@@ -867,88 +903,72 @@ function RecipeBasisDialog({ initial, onApply, onClose }: {
   </Modal>, document.body);
 }
 
-function RecipeVariantDialog({ initial, editing, allowOwnRecipe, allowCreateIngredient, showCosts, previewContext, copyBaseRecipe,
-  onSave, onClose }: {
+/** Name, price and unit of a portion whose composition is not edited here: it is bound to a stock item. */
+function VariantSettingsDialog({ initial, onSave, onClose }: {
   initial: VariantDraft;
-  editing: boolean;
-  allowOwnRecipe: boolean;
+  onSave: (variant: VariantDraft) => void;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState(initial);
+  const canSave = !!value.name.trim() && (salePrice(value.price) ?? 0) > 0;
+  return createPortal(<Modal open manageFocus title="Вариант порции" onClose={onClose} panelClassName="max-w-lg"
+    footer={<div className="flex justify-end gap-2">
+      <button type="button" className="btn-secondary btn-md" onClick={onClose}>Отмена</button>
+      <button type="button" className="btn-primary btn-md" disabled={!canSave} onClick={() => onSave(value)}>Применить</button>
+    </div>}>
+    <div className="grid gap-3">
+      <label className="grid gap-1.5 text-sm font-medium text-text-secondary">Название варианта
+        <input className="input" data-dialog-initial-focus maxLength={80} value={value.name}
+          onChange={(event) => setValue({ ...value, name: event.target.value })} />
+      </label>
+      <Field label="Цена продажи"><PriceInput label="Цена варианта" value={value.price}
+        onChange={(price) => setValue({ ...value, price })} /></Field>
+      <Field label="Единица учёта"><Select ariaLabel="Единица учёта варианта" className="h-11 w-full" value={value.unit}
+        onChange={(unit) => setValue({ ...value, unit })} options={unitLabelOptions(value.unit)} /></Field>
+    </div>
+  </Modal>, document.body);
+}
+
+/** The own tech card of a portion, edited under the list of portions instead of a separate window. */
+function PortionRecipePanel({ variant, name, recipe, disabled, allowCreateIngredient, showCosts, previewContext, copyBaseRecipe,
+  onRecipe }: {
+  variant: VariantDraft;
+  name: string;
+  recipe: VariantRecipeDraft;
+  disabled: boolean;
   allowCreateIngredient: boolean;
   showCosts: boolean;
   previewContext: Pick<RecipePreviewInput, 'dishId' | 'categoryId' | 'prepStation' | 'taxId' | 'taxExempt'> | null;
   copyBaseRecipe?: () => VariantRecipeDraft;
-  onSave: (variant: VariantDraft) => void;
-  onClose: () => void;
+  onRecipe: (update: (recipe: VariantRecipeDraft) => VariantRecipeDraft) => void;
 }) {
-  const modeId = useId();
-  const [value, setValue] = useState(initial);
-  const [useOwnRecipe, setUseOwnRecipe] = useState(!!initial.ownRecipe);
-  const [recipe, setRecipe] = useState<VariantRecipeDraft>(initial.ownRecipe ?? { rows: [], metadata: {} });
-  const separate = allowOwnRecipe && useOwnRecipe;
-  const price = salePrice(value.price) ?? 0;
   const validRecipe = recipe.rows.length > 0 && validRecipeRows(recipe.rows);
-  const canSave = !!value.name.trim() && price > 0 && (!separate || validRecipe);
-  const preview = useRecipePreview(separate && validRecipe && previewContext ? {
-    ...previewContext, variantId: initial.id, price, ownRecipe: true,
+  const preview = useRecipePreview(validRecipe && previewContext ? {
+    ...previewContext, variantId: variant.id, price: salePrice(variant.price) ?? 0, ownRecipe: true,
     metadata: { outputQuantity: recipe.metadata.outputQuantity, outputUnit: recipe.metadata.outputUnit },
     items: recipeDraftPayload(recipe.rows),
   } : null);
-  function save() {
-    onSave({
-      ...value,
-      ...(allowOwnRecipe && { ownRecipe: separate ? recipe : initial.ownRecipe === undefined ? undefined : null }),
-    });
-  }
-  const title = editing ? initial.name.trim() ? `Техкарта порции «${initial.name.trim()}»` : 'Вариант порции'
-    : 'Добавление варианта порции';
-  return createPortal(<Modal open manageFocus title={title} onClose={onClose}
-    panelClassName={separate ? 'poster-techcard max-w-6xl' : 'max-w-lg'}
-    footer={<div className="flex justify-end gap-2">
-      <button type="button" className="btn-secondary btn-md" onClick={onClose}>Отмена</button>
-      <button type="button" className="btn-primary btn-md" disabled={!canSave} onClick={save}>Применить</button>
-    </div>}>
-    <div className="space-y-4">
-      <div className={'grid gap-3' + (separate ? ' sm:grid-cols-3' : '')}>
-        <label className="grid gap-1.5 text-sm font-medium text-text-secondary">Название варианта
-          <input className="input" data-dialog-initial-focus maxLength={80} value={value.name}
-            onChange={(event) => setValue({ ...value, name: event.target.value })} />
-        </label>
-        <Field label="Цена продажи"><PriceInput label="Цена варианта" value={value.price}
-          onChange={(price) => setValue({ ...value, price })} /></Field>
-        <Field label="Единица учёта"><Select ariaLabel="Единица учёта варианта" className="h-11 w-full" value={value.unit}
-          onChange={(unit) => setValue({ ...value, unit })} options={unitLabelOptions(value.unit)} /></Field>
-      </div>
-      {allowOwnRecipe && <fieldset aria-label="Техкарта варианта"
-        className={'grid rounded-xl border border-border' + (separate ? ' sm:grid-cols-2' : ' divide-y divide-border')}>
-        <ModeOption name={modeId} checked={!useOwnRecipe} label="Общий состав" description="Эта порция использует общий список ингредиентов."
-          onSelect={() => setUseOwnRecipe(false)} />
-        <ModeOption name={modeId} checked={useOwnRecipe} label="Своя техкарта" description="Ингредиенты, нормы и выход задаются для этой порции."
-          onSelect={() => setUseOwnRecipe(true)} />
-      </fieldset>}
-      {allowOwnRecipe && initial.ownRecipe && !useOwnRecipe && <p role="status" className="text-sm text-danger">
-        При сохранении отдельный состав этой порции удалится. Порция перейдёт на общий состав.
-      </p>}
-      {separate && <>
-        {showCosts && validRecipe && <RecipeCostSummary preview={preview} showCosts showError={false} />}
-        {!recipe.rows.length && copyBaseRecipe && <button type="button" className="btn-secondary btn-md"
-          onClick={() => setRecipe(copyBaseRecipe())}>Скопировать общий состав</button>}
-        <RecipeDraftFields posterLayout heading={initial.name.trim() ? `Состав порции «${initial.name.trim()}»` : 'Состав порции'}
-          rows={recipe.rows} onChange={(rows) => setRecipe((current) => ({ ...current, rows }))}
-          preview={preview} showCosts={showCosts} allowCreate={allowCreateIngredient}
-          outputDetails={recipe.rows.length ? <RecipeOutput preview={preview.data} pending={preview.pending} metadata={recipe.metadata}
-            manualApplies editable onChange={(outputQuantity, outputUnit) => setRecipe((current) => ({
-              ...current, metadata: { ...current.metadata, outputQuantity, outputUnit },
-            }))} /> : undefined} />
-        <label className="grid gap-1.5 text-sm font-medium text-text-secondary">
-          Процесс приготовления варианта
-          <textarea className="input min-h-20 py-2" maxLength={12000} value={recipe.metadata.instructions ?? ''}
-            onChange={(event) => {
-              const instructions = event.target.value;
-              setRecipe((current) => ({ ...current, metadata: { ...current.metadata, instructions } }));
-            }} />
-        </label>
-      </>}
-    </div>
-  </Modal>, document.body);
+  const summary = showCosts && validRecipe && <RecipeCostSummary preview={preview} showCosts showError={false} />;
+  const copy = !recipe.rows.length && copyBaseRecipe && <button type="button" className="btn-secondary btn-md" disabled={disabled}
+    onClick={() => onRecipe(() => copyBaseRecipe())}>Скопировать общий состав</button>;
+  return <div className="space-y-4">
+    <RecipeDraftFields posterLayout heading={`Состав порции «${name}»`}
+      rows={recipe.rows} onChange={(rows) => onRecipe((current) => ({ ...current, rows }))}
+      scopeControls={(summary || copy) && <div className="mt-3 space-y-3">{summary}{copy}</div>}
+      preview={preview} showCosts={showCosts} allowCreate={allowCreateIngredient} disabled={disabled}
+      outputDetails={recipe.rows.length ? <RecipeOutput preview={preview.data} pending={preview.pending} metadata={recipe.metadata}
+        manualApplies editable={!disabled} onChange={(outputQuantity, outputUnit) => onRecipe((current) => ({
+          ...current, metadata: { ...current.metadata, outputQuantity, outputUnit },
+        }))} /> : undefined} />
+    <label className="grid gap-1.5 text-sm font-medium text-text-secondary">
+      Процесс приготовления порции
+      <textarea className="input min-h-11 py-2" maxLength={12000} value={recipe.metadata.instructions ?? ''} disabled={disabled}
+        onChange={(event) => {
+          const instructions = event.target.value;
+          onRecipe((current) => ({ ...current, metadata: { ...current.metadata, instructions } }));
+        }} />
+    </label>
+  </div>;
 }
 
 function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onChange }: {
