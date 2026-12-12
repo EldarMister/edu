@@ -36,6 +36,8 @@ export class IngredientMetadataDto {
   processingLosses?: Record<string, number>;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(99999999999.999)
   pieceWeightGrams?: number | null;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(99999999999.999)
+  pieceVolumeMl?: number | null;
   @IsOptional() @IsBoolean()
   roundPieceWriteoff?: boolean;
   @IsOptional() @IsBoolean()

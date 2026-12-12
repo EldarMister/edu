@@ -25,16 +25,26 @@ export function pieceStockWeight(pieces: number, gramsPerPiece?: number | null):
     : `${grams.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} г`;
 }
 
+/** Volume of a stock counted in pieces: 7 bottles of 500 ml → «3,5 л», 1 → «500 мл». */
+export function pieceStockVolume(pieces: number, mlPerPiece?: number | null): string | null {
+  if (mlPerPiece == null || !Number.isFinite(mlPerPiece) || mlPerPiece <= 0 || !Number.isFinite(pieces)) return null;
+  const ml = Number((pieces * mlPerPiece).toFixed(3));
+  if (ml === 0) return null;
+  return Math.abs(ml) >= 1000
+    ? `${(ml / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 3 })} л`
+    : `${ml.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} мл`;
+}
+
 /**
  * Stock as the warehouse sees it. Pieces drop the padding zeros (2,5 шт, not 2,50) and add their weight
- * when the card knows one piece's weight: «2,5 шт (1 кг)». Weights and volumes keep balanceQuantity.
+ * or volume when the card knows them for one piece: «2,5 шт (1 кг)», «7 шт (3,5 л)». Weights and volumes keep balanceQuantity.
  */
-export function stockQuantity(value: number, item: { unit: string; unitType?: UnitType; pieceWeightGrams?: number | null },
+export function stockQuantity(value: number, item: { unit: string; unitType?: UnitType; pieceWeightGrams?: number | null; pieceVolumeMl?: number | null },
   includeUnit = true): string {
   if (item.unitType !== 'count') return balanceQuantity(value, item.unit, item.unitType, includeUnit);
   const pieces = value.toLocaleString('ru-RU', { maximumFractionDigits: 3 });
-  const weight = pieceStockWeight(value, item.pieceWeightGrams);
-  return (includeUnit ? `${pieces} ${item.unit}` : pieces) + (weight ? ` (${weight})` : '');
+  const size = [pieceStockWeight(value, item.pieceWeightGrams), pieceStockVolume(value, item.pieceVolumeMl)].filter(Boolean).join(', ');
+  return (includeUnit ? `${pieces} ${item.unit}` : pieces) + (size ? ` (${size})` : '');
 }
 
 export function balanceMoney(value: number): string {

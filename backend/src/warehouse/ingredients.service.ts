@@ -97,6 +97,7 @@ export class IngredientsService {
       preparationMode: i.preparationMode,
       processingLosses: i.unitType === 'mass' ? i.processingLosses : null,
       pieceWeightGrams: i.pieceWeightGrams == null ? null : Number(i.pieceWeightGrams),
+      pieceVolumeMl: i.pieceVolumeMl == null ? null : Number(i.pieceVolumeMl),
       roundPieceWriteoff: i.roundPieceWriteoff,
       leftoverPacking: i.leftoverPacking,
       orderPacking: i.orderPacking,
@@ -657,6 +658,14 @@ export class IngredientsService {
       pieceWeightGrams = new Prisma.Decimal(dto.pieceWeightGrams);
       if (pieceWeightGrams.decimalPlaces() > 3 || pieceWeightGrams.gte('100000000000')) throw new BadRequestException('Недопустимый вес штуки');
     }
+    let pieceVolumeMl: Prisma.Decimal | null | undefined;
+    if (dto.pieceVolumeMl === null) pieceVolumeMl = null;
+    else if (dto.pieceVolumeMl !== undefined) {
+      if (type !== 'count') throw new BadRequestException('Объём штуки задаётся только для штучных ингредиентов');
+      if (!Number.isFinite(dto.pieceVolumeMl) || dto.pieceVolumeMl <= 0) throw new BadRequestException('Укажите объём штуки больше нуля');
+      pieceVolumeMl = new Prisma.Decimal(dto.pieceVolumeMl);
+      if (pieceVolumeMl.decimalPlaces() > 3 || pieceVolumeMl.gte('100000000000')) throw new BadRequestException('Недопустимый объём штуки');
+    }
     let processingLosses: typeof dto.processingLosses;
     if (dto.processingLosses !== undefined) {
       if (!dto.processingLosses || Array.isArray(dto.processingLosses) || Object.entries(dto.processingLosses).some(([method, percent]) =>
@@ -674,7 +683,7 @@ export class IngredientsService {
     }
     return {
       kind, isPrepared: prepared, preparationMode: mode,
-      processingLosses, pieceWeightGrams,
+      processingLosses, pieceWeightGrams, pieceVolumeMl,
       roundPieceWriteoff: canRoundPieces ? dto.roundPieceWriteoff ?? undefined : false,
       leftoverPacking: kind === 'packaging' ? dto.leftoverPacking ?? undefined : undefined,
       orderPacking: kind === 'packaging' ? dto.orderPacking ?? undefined : 0,

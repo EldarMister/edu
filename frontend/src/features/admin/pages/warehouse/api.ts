@@ -43,6 +43,7 @@ export interface Ingredient {
   valuationKnown?: boolean;
   processingLosses?: Partial<Record<ProcessingMethod, number>>;
   pieceWeightGrams?: number | null;
+  pieceVolumeMl?: number | null;
   roundPieceWriteoff?: boolean;
   leftoverPacking?: boolean;
   orderPacking?: number;
@@ -93,6 +94,7 @@ export interface RecipeItem extends RecipeProcessing {
   netAmount?: number | null;
   measuredNetWeightGrams?: number | null;
   pieceWeightGrams?: number | null;
+  pieceVolumeMl?: number | null;
   roundPieceWriteoff?: boolean;
   stockWriteoffAmount?: number;
   netWeightGrams?: number | null;
@@ -479,6 +481,7 @@ export interface IngredientInput {
   chargePrice?: number | null;
   processingLosses?: Partial<Record<ProcessingMethod, number>>;
   pieceWeightGrams?: number | null;
+  pieceVolumeMl?: number | null;
   kind?: ItemKind;
   category?: string | null;
   categoryId?: string | null;

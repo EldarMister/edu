@@ -1,5 +1,5 @@
 import type { Ingredient, PreparationRecipe } from './api';
-import { displayedProcessingStages, netFromLoss, preparationYieldBase, processingQuantities, processingRetention,
+import { displayedProcessingStages, netFromLoss, pieceNetWeight, preparationYieldBase, processingQuantities, processingRetention,
   recipeDraftPayload, stockWriteoffQuantity, supportsProcessing, type RecipeDraftRow } from './recipe-draft-values';
 import type { RecipePreview } from './recipe-preview-api';
 import { ALL_UNITS, unitTypeOf, type UnitCode, type UnitType } from './units';
@@ -8,7 +8,7 @@ import { ALL_UNITS, unitTypeOf, type UnitCode, type UnitType } from './units';
 // This file turns the saved preparation into those rows and back, and prices them without a server round trip.
 
 type SavedItem = PreparationRecipe['items'][number];
-type StockItem = Pick<Ingredient, 'name' | 'kind' | 'avgCostBase' | 'isPrepared' | 'preparationMode' | 'pieceWeightGrams' | 'roundPieceWriteoff'>;
+type StockItem = Pick<Ingredient, 'name' | 'kind' | 'avgCostBase' | 'isPrepared' | 'preparationMode' | 'pieceWeightGrams' | 'pieceVolumeMl' | 'roundPieceWriteoff'>;
 type VirtualCost = Pick<RecipePreview['items'][number], 'lineCost' | 'lineCostForScaling' | 'knownLineCost'>;
 
 export function unitBaseFactor(unit: UnitCode) {
@@ -49,18 +49,23 @@ export function draftNetAmount(row: RecipeDraftRow) {
 
 /**
  * Sum of the nets in the output's base unit (g or ml), or null when the rows cannot be added up.
- * Consumables and packaging do not go into the yield. A liquid without a weighed net counts 1 ml as 1 g, as in Poster.
+ * Consumables and packaging do not go into the yield. A liquid without a weighed net counts 1 ml as 1 g, as in Poster;
+ * so does a piece that has a volume but no weight (a bottle, a pack).
  */
 export function preparationYield(outputType: UnitType, rows: readonly RecipeDraftRow[],
-  ingredients: ReadonlyMap<string, Pick<Ingredient, 'kind' | 'pieceWeightGrams'>>,
+  ingredients: ReadonlyMap<string, Pick<Ingredient, 'kind' | 'pieceWeightGrams' | 'pieceVolumeMl'>>,
   savedWeights?: ReadonlyMap<string, number | null | undefined>) {
   return preparationYieldBase(outputType, rows.flatMap((row) => {
     const ingredient = ingredients.get(row.ingredientId);
     if (ingredient?.kind === 'consumable' || ingredient?.kind === 'packaging') return [];
     const netAmount = draftNetAmount(row);
     const factor = unitBaseFactor(row.unit);
-    const liquid = row.unitType === 'volume' && netAmount != null ? Number((netAmount * factor).toFixed(3)) : undefined;
+    const pieceMl = row.unitType === 'count' && !(ingredient?.pieceWeightGrams != null && ingredient.pieceWeightGrams > 0)
+      ? pieceNetWeight(netAmount, ingredient?.pieceVolumeMl) : null;
+    const liquid = row.unitType === 'volume' && netAmount != null ? Number((netAmount * factor).toFixed(3))
+      : pieceMl != null ? Number(pieceMl.toFixed(3)) : undefined;
     return [{ unitType: row.unitType, unitFactor: factor, netAmount, pieceWeightGrams: ingredient?.pieceWeightGrams,
+      pieceVolumeMl: ingredient?.pieceVolumeMl,
       measuredNetWeightGrams: row.measuredNetWeightGrams ?? savedWeights?.get(row.ingredientId) ?? liquid }];
   }));
 }
@@ -130,6 +135,7 @@ export function preparationPreview(rows: readonly RecipeDraftRow[], ingredients:
       stockWriteoffAmount: stockWriteoffQuantity(row.amount, row.unit, ingredient?.roundPieceWriteoff ?? prior?.roundPieceWriteoff),
       netAmount: draftNetAmount(row),
       pieceWeightGrams: ingredient?.pieceWeightGrams,
+      pieceVolumeMl: ingredient?.pieceVolumeMl,
       avgCost: null,
       lineCost: lineCost == null ? null : cents(lineCost),
     };
