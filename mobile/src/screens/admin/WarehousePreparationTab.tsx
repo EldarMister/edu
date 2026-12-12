@@ -29,7 +29,7 @@ import { PreparationCost, PreparationComposition } from './MenuCatalogueDetails'
 import { QuantityInput, RecipeProcessingFields } from './MenuRecipeComposition';
 import { MenuDialog, printTableReport, ToolTextButton } from './MenuWorkspaceUi';
 import { WarehouseDirectoryField, WarehouseDirectorySection } from './WarehouseDirectoryTable';
-import { displayedProcessingStages, lossFromAmounts, pieceNetWeight, preparationYieldBase, processingQuantities,
+import { displayedProcessingStages, lossFromAmounts, pieceGrossGrams, pieceNetWeight, piecesFromGrams, preparationYieldBase, processingQuantities,
   processingRetention, recipeProcessingLabel, recipeQuantity, stockWriteoffQuantity, validRecipeRows,
   type ProcessingBasis, type ProcessingMethod, type ProcessingStage } from './menuRecipeDraft';
 
@@ -169,6 +169,7 @@ function PreparationCardForm({ recipe, copy = false, warehouseId, onClose }: {
   const netBase = preparationYieldBase(unitTypeOf(outputUnit), yieldLines.map((row) => ({
     unitType: row.unit ? unitTypeOf(row.unit) : null, unitFactor: row.unit ? unitFactor(row.unit) : 1,
     netAmount: row.net === '' ? null : amount(row.net), pieceWeightGrams: ingredients.get(row.ingredientId)?.pieceWeightGrams,
+    pieceVolumeMl: ingredients.get(row.ingredientId)?.pieceVolumeMl,
     measuredNetWeightGrams: row.measuredNetWeightGrams,
   })));
   const requiresMeasuredYield = netBase === null && yieldLines.every((row) => !!row.unit && row.net !== '');
@@ -366,6 +367,8 @@ function PreparationLine({ line, index, ingredient, previous, options, allNames,
 }) {
   const t = useT();
   const [processing, setProcessing] = useState(false);
+  // Grams and millilitres are only a way to type a piece's gross: the line keeps, costs and writes off the pieces.
+  const [grossMeasure, setGrossMeasure] = useState<'g' | 'ml'>();
   const unitType = line.unit ? unitTypeOf(line.unit) : undefined;
   const mass = unitType === 'mass';
   const pieces = unitType === 'count';
@@ -382,6 +385,9 @@ function PreparationLine({ line, index, ingredient, previous, options, allNames,
   if (line.ingredientId && !ingredient) choices.unshift({ value: line.ingredientId, label: itemName, translate: false });
   const unitOptions = unitType ? unitsForType(unitType) : [];
   const rowLocked = locked || !line.ingredientId;
+  const gramsPerPiece = pieces && ingredient?.pieceWeightGrams != null && ingredient.pieceWeightGrams > 0 ? ingredient.pieceWeightGrams : null;
+  const mlPerPiece = pieces && ingredient?.pieceVolumeMl != null && ingredient.pieceVolumeMl > 0 ? ingredient.pieceVolumeMl : null;
+  const perPiece = grossMeasure === 'g' ? gramsPerPiece : grossMeasure === 'ml' ? mlPerPiece : null;
 
   function changeProcessing(nextBasis: ProcessingBasis, nextStages?: ProcessingStage[]) {
     const nextRetention = nextStages === undefined ? retention : processingRetention(nextStages);
@@ -436,14 +442,24 @@ function PreparationLine({ line, index, ingredient, previous, options, allNames,
       <View style={styles.grow}>
         <Text style={styles.muted} translate>Брутто</Text>
         <View style={styles.row}>
-          <QuantityInput key={line.ingredientId} label={t('Брутто') + ' ' + index} value={line.gross ? amount(line.gross) : null}
-            autoFocus={focusGross} disabled={rowLocked} readOnly={mass && basis === 'net'} onChange={changeGross} />
-          {line.unit && unitOptions.length > 1 ? <Select title={t('Единица') + ' ' + index}
+          {perPiece != null ? <QuantityInput key={line.ingredientId + grossMeasure} precision={3}
+            label={t('Брутто') + ' ' + index + ', ' + (grossMeasure === 'ml' ? 'мл' : 'г')}
+            value={line.gross ? pieceGrossGrams(amount(line.gross), perPiece) || null : null} disabled={rowLocked}
+            onChange={(value) => changeGross(piecesFromGrams(value, perPiece))} />
+            : <QuantityInput key={line.ingredientId} label={t('Брутто') + ' ' + index} value={line.gross ? amount(line.gross) : null}
+              autoFocus={focusGross} disabled={rowLocked} readOnly={mass && basis === 'net'} onChange={changeGross} />}
+          {gramsPerPiece != null || mlPerPiece != null ? <Select title={t('Единица') + ' ' + index} style={styles.compactUnit} disabled={rowLocked}
+            value={perPiece != null && grossMeasure ? grossMeasure : 'pcs'}
+            options={[{ value: 'pcs', label: unit }, ...(gramsPerPiece != null ? [{ value: 'g', label: 'г' }] : []),
+              ...(mlPerPiece != null ? [{ value: 'ml', label: 'мл' }] : [])]}
+            onChange={(value) => setGrossMeasure(value === 'g' || value === 'ml' ? value : undefined)} />
+          : line.unit && unitOptions.length > 1 ? <Select title={t('Единица') + ' ' + index}
             value={line.unit} options={unitOptions} style={styles.compactUnit} disabled={rowLocked} onChange={(next) => {
               const ratio = line.unit ? unitFactor(line.unit) / unitFactor(next) : 1;
               onPatch({ unit: next, gross: convert(line.gross, ratio), net: convert(line.net, ratio) });
             }} /> : <Text style={styles.muted}>{unit}</Text>}
         </View>
+        {perPiece != null && amount(line.gross) > 0 ? <Text style={styles.muted}>{'= ' + recipeQuantity(amount(line.gross), unit)}</Text> : null}
         {line.unit && Number.isFinite(writeoff) && writeoff !== amount(line.gross)
           ? <Text style={styles.muted}>{t('Спишется') + ' ' + recipeQuantity(writeoff, unit)}</Text> : null}
       </View>

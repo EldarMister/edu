@@ -101,3 +101,36 @@ test('preparation writeoff only rounds configured piece amounts and ignores floa
   assert.equal(draft.stockWriteoffQuantity(1.2, 'pcs', false), 1.2);
   assert.equal(draft.stockWriteoffQuantity(1.2, 'kg', true), 1.2);
 });
+
+test('one size per piece on the card: the unit decides between weight and volume', () => {
+  assert.deepEqual(plain(draft.parsePieceSize('500', 'ml')), { pieceWeightGrams: null, pieceVolumeMl: 500 });
+  assert.deepEqual(plain(draft.parsePieceSize('1,5', 'l')), { pieceWeightGrams: null, pieceVolumeMl: 1500 });
+  assert.deepEqual(plain(draft.parsePieceSize('0,33', 'kg')), { pieceWeightGrams: 330, pieceVolumeMl: null });
+  assert.deepEqual(plain(draft.parsePieceSize('54,3', 'g')), { pieceWeightGrams: 54.3, pieceVolumeMl: null });
+  assert.deepEqual(plain(draft.parsePieceSize(' ', 'l')), { pieceWeightGrams: null, pieceVolumeMl: null });
+  for (const [text, unit] of [['0', 'ml'], ['abc', 'l'], ['1,2345', 'g'], ['0,0000001', 'kg'], ['100000000', 'kg']]) {
+    assert.equal(draft.parsePieceSize(text, unit), undefined);
+  }
+  assert.deepEqual(plain(draft.pieceSizeField({ pieceVolumeMl: 1500 })), { text: '1,5', unit: 'l' });
+  assert.deepEqual(plain(draft.pieceSizeField({ pieceVolumeMl: 500 })), { text: '500', unit: 'ml' });
+  assert.deepEqual(plain(draft.pieceSizeField({ pieceWeightGrams: 650, pieceVolumeMl: 500 })), { text: '650', unit: 'g' });
+  assert.deepEqual(plain(draft.pieceSizeField(null)), { text: '', unit: 'g' });
+});
+
+test('gross of a piece typed in grams or millilitres is kept in pieces', () => {
+  assert.equal(draft.piecesFromGrams(200, 400), 0.5);
+  assert.equal(draft.piecesFromGrams(50, 500), 0.1);
+  assert.equal(draft.piecesFromGrams(133, 400), 0.333);
+  assert.equal(draft.pieceGrossGrams(0.333, 400), 133.2);
+  assert.equal(draft.pieceGrossGrams(0.1, 500), 50);
+  assert.equal(draft.piecesFromGrams(200, null), null);
+  assert.equal(draft.pieceGrossGrams(null, 400), null);
+});
+
+test('pieces with a volume add their millilitres to a liquid preparation', () => {
+  const water = { unitType: 'volume', unitFactor: 1, netAmount: 200 };
+  const bottle = { unitType: 'count', unitFactor: 1, netAmount: 0.1, pieceVolumeMl: 500 };
+  assert.equal(draft.preparationYieldBase('volume', [water, bottle]), 250);
+  assert.equal(draft.preparationYieldBase('volume', [water, { ...bottle, pieceVolumeMl: null }]), null);
+  assert.equal(draft.preparationYieldBase('mass', [{ unitType: 'mass', unitFactor: 1, netAmount: 100 }, bottle]), null);
+});

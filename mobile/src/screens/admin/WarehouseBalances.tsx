@@ -13,7 +13,7 @@ import { useIngredientSupplies, useWarehousePolicy, type Ingredient, type Wareho
 import { useBalances } from '@/services/api/warehousePurchasing';
 import { UNIT_OPTIONS } from '@/services/api/warehouseUnits';
 import { colors, radius, spacing, useThemeColors } from '@/theme';
-import { balanceMoney, balanceQuantity, balanceValue } from '@/utils/warehouseBalance';
+import { balanceMoney, balanceQuantity, balanceValue, stockQuantity } from '@/utils/warehouseBalance';
 import { warehouseTimeDisplay } from '@/utils/warehouseTiming';
 import { PurchaseEditor } from './WarehousePurchaseEditor';
 import { CatalogueIngredientEditor } from './MenuStockCatalogue';
@@ -129,7 +129,7 @@ export function WarehouseBalances({ warehouseId, warehouseFilter, locations, onR
       const type = KINDS.find((option) => option.value === itemKind(item))?.label ?? '';
       const virtual = item.isPrepared && item.preparationMode === 'virtual';
       const separateUnit = visibleColumns.some(({ value }) => value === 'unit');
-      const stock = virtual ? 'По рецепту' : separateUnit ? balanceQuantity(item.stock, '', item.unitType).trim() : balanceQuantity(item.stock, item.unit, item.unitType);
+      const stock = virtual ? 'По рецепту' : stockQuantity(item.stock, item, !separateUnit);
       const threshold = virtual ? '—' : balanceQuantity(item.lowStockThreshold, separateUnit ? '' : item.unit, 'mass').trim();
       const value = virtual ? null : balanceValue(item);
       const unitCost = (virtual ? item.recipeUnitCost : item.avgCost) ?? (!virtual && item.stock === 0 ? 0 : null);

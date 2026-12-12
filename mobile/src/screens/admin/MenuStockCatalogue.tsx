@@ -19,7 +19,7 @@ import { useIngredientCategories } from '@/services/api/menuWorkspace';
 import { UNIT_OPTIONS, unitConversionFactor, type UnitCode } from '@/services/api/warehouseUnits';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
-import { balanceMoney, balanceQuantity, balanceValue } from '@/utils/warehouseBalance';
+import { balanceMoney, balanceQuantity, balanceValue, stockQuantity } from '@/utils/warehouseBalance';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { useRecordCards } from './RecordCards';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -51,7 +51,7 @@ const ingredientColumns = {
   name: { label: 'Название', width: 180 },
   category: { label: 'Категория', width: 130 },
   unit: { label: 'Ед. измерения', width: 110 },
-  pieceWeight: { label: 'Вес штуки', width: 120, numeric: true, optional: true },
+  pieceWeight: { label: 'Вес / объём штуки', width: 140, numeric: true, optional: true },
   losses: { label: 'Потери', width: 170 },
   stock: { label: 'Остатки на складах', width: 150, numeric: true },
   cost: { label: 'Себестоимость', width: 125, numeric: true, costs: true },
@@ -123,7 +123,7 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
   const virtual = (item: Ingredient) => !!item.isPrepared && item.preparationMode === 'virtual';
   const unitCost = (item: Ingredient) => virtual(item) ? item.recipeUnitCost ?? null : item.avgCost;
   const listCost = (item: Ingredient) => preparedCatalogue ? item.recipeTotalCost ?? null : unitCost(item);
-  const stock = (item: Ingredient) => virtual(item) ? 'По рецепту' : balanceQuantity(item.stock, item.unit, item.unitType);
+  const stock = (item: Ingredient) => virtual(item) ? 'По рецепту' : stockQuantity(item.stock, item);
   const output = (item: Ingredient) => item.recipeOutputQuantity != null && item.recipeOutputUnit
     ? balanceQuantity(item.recipeOutputQuantity * (unitConversionFactor(item.recipeOutputUnit, item.displayUnit) ?? 1), item.unit, item.unitType) : 'Не задан';
   const itemValue = (item: CatalogueItem) => item.stockValue !== undefined ? item.stockValue : balanceValue(item);
@@ -153,7 +153,8 @@ export function MenuStockCatalogue({ view = 'ingredients', initialCategory = '' 
       case 'name': return item.name;
       case 'category': return item.category || 'Без категории';
       case 'unit': return item.unit;
-      case 'pieceWeight': return item.unitType === 'count' && item.pieceWeightGrams != null ? qty(item.pieceWeightGrams, 'г') : '—';
+      case 'pieceWeight': return item.unitType !== 'count' ? '—' : [item.pieceWeightGrams != null && qty(item.pieceWeightGrams, 'г'),
+        item.pieceVolumeMl != null && qty(item.pieceVolumeMl, 'мл')].filter(Boolean).join(' · ') || '—';
       case 'losses': return item.unitType === 'mass'
         ? PROCESSING_METHODS.map(({ value, label }) => `${label} ${item.processingLosses?.[value] ?? 0}%`).join(', ') : '—';
       case 'stock': return stock(item);

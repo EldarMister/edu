@@ -59,6 +59,7 @@ export interface Ingredient {
   processingLosses?: Partial<Record<PreparationProcessingMethod, number>> | null;
   valuationKnown?: boolean;
   pieceWeightGrams?: number | null;
+  pieceVolumeMl?: number | null;
   roundPieceWriteoff?: boolean;
   supplier?: string | null;
   supplierId?: string | null;
@@ -564,6 +565,7 @@ export interface IngredientInput {
   category?: string | null;
   preparationMode?: Ingredient['preparationMode'];
   pieceWeightGrams?: number | null;
+  pieceVolumeMl?: number | null;
   roundPieceWriteoff?: boolean;
   supplier?: string | null;
   supplierId?: string | null;
