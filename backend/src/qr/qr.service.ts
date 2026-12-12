@@ -106,6 +106,12 @@ export class QrService {
     return this.qrMenu.recordVisit(table.cafeId, table.id, guestKey);
   }
 
+  /** Оценка заведения и отзывы гостей — экран «Отзывы» в меню стола. */
+  async getReviews(tableToken: string) {
+    const table = await this.resolveTable(tableToken);
+    return this.qrMenu.guestReviews(table.cafeId);
+  }
+
   /** Отзыв гостя со страницы меню. */
   async addReview(tableToken: string, dto: QrReviewDto) {
     const table = await this.resolveTable(tableToken);

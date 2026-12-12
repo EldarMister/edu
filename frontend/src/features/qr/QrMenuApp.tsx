@@ -29,6 +29,7 @@ import { MenuScreen } from './MenuScreen';
 import { OrderScreen } from './OrderScreen';
 import { ProductSheet } from './ProductSheet';
 import { ReviewSheet } from './ReviewSheet';
+import { ReviewsSheet } from './ReviewsSheet';
 import { useQrRealtime } from './socket';
 import { SubmittedScreen } from './SubmittedScreen';
 import { accentStyle, useQrTheme } from './theme';
@@ -95,6 +96,7 @@ export function QrMenuApp() {
   const [dish, setDish] = useState<QrDish | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewsOpen, setReviewsOpen] = useState(false);
   const [orderComment, setOrderComment] = useState('');
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [toast, setToast] = useState<string | null>(null);
@@ -270,6 +272,13 @@ export function QrMenuApp() {
   const hasSubmittedOrder = !!submitted?.orderId && submitted.itemCount > 0;
   const isClosed = closed || join?.status === 'closed' || session?.status === 'closed';
   const openReview = menu.reviewsEnabled ? () => setReviewOpen(true) : undefined;
+  // Отзыв оставляют после заказа: с экрана заказа, после закрытия стола и из экрана «Отзывы».
+  const leaveReview = openReview && (hasSubmittedOrder || isClosed)
+    ? () => {
+        setReviewsOpen(false);
+        setReviewOpen(true);
+      }
+    : undefined;
 
   // «Сделать новый заказ» — явно открываем новый визит после закрытия стола.
   const startNewOrder = () => {
@@ -352,7 +361,7 @@ export function QrMenuApp() {
                 onOpenOrder={() => setScreen('order')}
                 onOpenSubmittedOrder={() => hasSubmittedOrder && setScreen('submitted')}
                 onOpenInfo={() => setInfoOpen(true)}
-                onOpenReview={openReview}
+                onOpenReviews={() => setReviewsOpen(true)}
               />
             )}
 
@@ -367,6 +376,13 @@ export function QrMenuApp() {
 
           <ProductSheet token={tableToken} dish={isClosed ? null : dish} menu={menu} onClose={() => setDish(null)} />
           <InfoSheet open={infoOpen} menu={menu} onClose={() => setInfoOpen(false)} />
+          <ReviewsSheet
+            open={reviewsOpen}
+            source={{ token: tableToken }}
+            summary={menu.reviews}
+            onClose={() => setReviewsOpen(false)}
+            onLeave={leaveReview}
+          />
           <ReviewSheet token={tableToken} open={reviewOpen} onClose={() => setReviewOpen(false)} />
         </div>
       </QrCartProvider>

@@ -27,6 +27,12 @@ export class QrController {
     return this.qr.recordVisit(tableToken, dto.guestKey);
   }
 
+  /** Оценка заведения и опубликованные отзывы гостей. */
+  @Get('menu/:tableToken/reviews')
+  reviews(@Param('tableToken') tableToken: string) {
+    return this.qr.getReviews(tableToken);
+  }
+
   /** Отзыв гостя: оценка, текст и имя по желанию. */
   @Post('menu/:tableToken/reviews')
   review(@Param('tableToken') tableToken: string, @Body() dto: QrReviewDto) {

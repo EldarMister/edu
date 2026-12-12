@@ -301,6 +301,8 @@ export function qrPreviewMenu(
     },
     info: { address: settings.address, phone: settings.phone },
     reviewsEnabled: channel === 'qr' && settings.reviewsEnabled,
+    // В предпросмотре оценки нет — показывается сама ячейка «Отзывы».
+    reviews: channel !== 'qr' || settings.reviewsEnabled ? { average: 0, ratings: 0 } : null,
   };
 }
 
