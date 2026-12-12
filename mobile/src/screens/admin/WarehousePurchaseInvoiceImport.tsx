@@ -30,9 +30,11 @@ async function invoiceFileIds(files: PickedFile[]) {
 }
 
 /** PWA PurchaseInvoiceImport: recognized lines are added to the supply for checking. */
-export function WarehousePurchaseInvoiceImport({ initialOpen, disabled, appliedFiles, onBusy, onRead }: {
+export function WarehousePurchaseInvoiceImport({ initialOpen, disabled, supplierId, appliedFiles, onBusy, onRead }: {
   initialOpen: boolean;
   disabled: boolean;
+  /** The supplier chosen in the supply: its confirmed product names are tried first. */
+  supplierId?: string;
   appliedFiles: ReadonlySet<string>;
   onBusy: (busy: boolean) => void;
   onRead: (preview: InvoicePreview, filename: string, fileIds: string[]) => void;
@@ -77,7 +79,7 @@ export function WarehousePurchaseInvoiceImport({ initialOpen, disabled, appliedF
         setError('Этот файл накладной уже выбран или добавлен в текущую поставку.');
         return;
       }
-      const preview = await previewPurchaseInvoice(files, controller.signal);
+      const preview = await previewPurchaseInvoice(files, controller.signal, supplierId === 'legacy-supplier' ? undefined : supplierId);
       if (!controller.signal.aborted) {
         onRead(preview, files.map((file) => file.name).join(', '), fileIds);
         setOpen(false);
@@ -106,7 +108,7 @@ export function WarehousePurchaseInvoiceImport({ initialOpen, disabled, appliedF
       <Text style={styles.text} translate>Выберите фото, PDF или таблицу накладной. Распознанные позиции появятся в поставке для проверки.</Text>
       <Text style={styles.muted} translate>До двух фото JPEG или PNG, либо один PDF, CSV, XLS или XLSX. До 12 МБ на файл.</Text>
       <View style={styles.row}>
-        <Button title={reading ? 'Распознаём накладную…' : 'Выбрать файл'} size="md" variant="secondary" disabled={disabled || reading} onPress={() => void read()} />
+        <Button title={reading ? 'Распознаём и сверяем суммы…' : 'Выбрать файл'} size="md" variant="secondary" disabled={disabled || reading} onPress={() => void read()} />
         {reading ? <FastPressable accessibilityRole="button" style={styles.cancel} onPress={() => request.current?.abort()}>
           <Text style={styles.link} translate>Отменить распознавание</Text>
         </FastPressable> : null}

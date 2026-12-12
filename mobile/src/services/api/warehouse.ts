@@ -184,6 +184,8 @@ export interface Purchase {
     reversedAt: string | null; reversalReason: string | null; reversible: boolean;
   }[];
   reconciliation?: { paidAmount: number; userName: string | null; description: string; createdAt: string } | null;
+  /** Editor state of a draft: every row, also unmatched and unfinished ones, and the invoice it was read from. */
+  draft?: { version?: number; rows?: unknown[]; invoice?: unknown; discount?: unknown; total?: unknown } | null;
 }
 
 export interface PurchasesOverview {
@@ -687,6 +689,8 @@ export interface PurchaseLineInput {
   /** A saved linked package line on PATCH, including archived packages. */
   purchaseItemId?: string;
   taxId?: string | null;
+  /** Name of the line on the invoice; remembered for the product once the supply is posted. */
+  sourceName?: string;
 }
 
 interface PurchaseMetadata {
@@ -699,6 +703,8 @@ interface PurchaseMetadata {
   attachments?: string[];
   discount?: number;
   complete?: boolean;
+  /** Sent with a draft only: the rows of the editor as they are. */
+  draft?: { version: 1; rows: unknown[]; invoice?: unknown; discount?: string; total?: number };
 }
 
 export interface CreatePurchaseInput extends PurchaseMetadata {

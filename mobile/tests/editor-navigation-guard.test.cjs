@@ -84,9 +84,9 @@ function harness() {
     return flatten(tree);
   }
   const button = (title) => dialogElements().find((node) => node.type === 'Button' && node.props.title === title);
-  const register = (dirty, save) => {
+  const register = (dirty, save, prompt) => {
     const editor = host();
-    return { ...run(editor, () => guard.useEditorDirty(dirty, save)), dispose: () => editor.dispose.forEach((stop) => stop()) };
+    return { ...run(editor, () => guard.useEditorDirty(dirty, save, prompt)), dispose: () => editor.dispose.forEach((stop) => stop()) };
   };
   return { ...guard, button, register, dialogElements, logout: () => { user = null; } };
 }
@@ -143,4 +143,55 @@ test('a rejected save keeps the dirty editor and shows an error before a retry',
   assert.equal(navigated, false);
   app.button('Продолжить редактирование').props.onPress();
   assert.equal(app.hasUnsavedEditors(), true);
+});
+
+test('a supply is left through its own dialog: save the draft, leave without saving or keep editing', async () => {
+  const prompt = { title: 'Сохранить поставку?', question: 'В поставке есть несохранённые изменения.', save: 'Сохранить черновик и выйти' };
+  const app = harness();
+  let saved = 0, closed = 0, online = false;
+  const supply = app.register(true, async () => {
+    if (!online) return false;
+    saved++;
+    supply.markSaved();
+    return true;
+  }, prompt);
+  supply.confirmClose(() => { closed++; });
+  const sheet = () => app.dialogElements().find((node) => node.type === 'BottomSheet');
+  assert.equal(sheet().props.title, 'Сохранить поставку?');
+  assert.ok(app.button('Сохранить черновик и выйти') && app.button('Выйти без сохранения') && app.button('Продолжить редактирование'));
+  assert.equal(app.button('Сохранить и выйти'), undefined);
+
+  // Keep editing: nothing is closed and nothing is lost.
+  app.button('Продолжить редактирование').props.onPress();
+  assert.deepEqual(app.dialogElements(), []);
+  assert.equal(closed, 0);
+  assert.equal(app.hasUnsavedEditors(), true);
+
+  // A failed save keeps the editor open with its data.
+  supply.confirmClose(() => { closed++; });
+  app.button('Сохранить черновик и выйти').props.onPress();
+  await nextTick();
+  assert.equal(closed, 0);
+  assert.equal(app.hasUnsavedEditors(), true);
+  assert.ok(sheet(), 'the dialog stays to retry');
+
+  online = true;
+  app.button('Сохранить черновик и выйти').props.onPress();
+  await nextTick();
+  assert.deepEqual([saved, closed], [1, 1]);
+  assert.equal(app.hasUnsavedEditors(), false);
+
+  // Saved: the next close leaves at once, without a second question.
+  supply.confirmClose(() => { closed++; });
+  assert.equal(closed, 2);
+  assert.deepEqual(app.dialogElements(), []);
+});
+
+test('leaving several unsaved editors at once keeps the common wording', () => {
+  const app = harness();
+  app.register(true, async () => true, { title: 'Сохранить поставку?', question: '…', save: 'Сохранить черновик и выйти' });
+  app.register(true, async () => true);
+  app.confirmEditorNavigation(() => {});
+  assert.ok(app.button('Сохранить и выйти'));
+  assert.equal(app.button('Сохранить черновик и выйти'), undefined);
 });

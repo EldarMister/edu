@@ -1,6 +1,11 @@
 import type { Ingredient, LastPurchasePrice, PurchaseItem, PurchaseLineInput, WarehousePackage } from '@/services/api/warehouse';
 import { ALL_UNITS, type UnitCode } from '@/services/api/warehouseUnits';
 
+export interface InvoicePackaging { type: string; size: number; unit: UnitCode }
+export interface InvoiceStock { unit: 'g' | 'ml' | 'pcs'; quantity: number }
+/** A pack of the invoice that is not in the directory yet: created only when the user asks for it. */
+export interface InvoicePackOffer { name: string; unit: UnitCode; quantity: number; count: number }
+
 export type PurchaseFormLine = {
   key: string;
   ingredientId: string;
@@ -17,6 +22,19 @@ export type PurchaseFormLine = {
   sourceTax?: { rate: number | null; amount: number | null; totalWithTax: number | null; needsReview: boolean };
   taxReview?: boolean;
   invoiceFiles?: string[];
+  /** What was read on the invoice: quantity, pack and the same amount in stock units. */
+  normalizedName?: string;
+  sourceQuantity?: number | null;
+  packaging?: InvoicePackaging | null;
+  stock?: InvoiceStock | null;
+  packOffer?: InvoicePackOffer;
+  confidence?: number;
+  matchSource?: 'confirmed' | 'exact' | 'name' | null;
+  /** Catalogue products the server found similar, best first. */
+  candidates?: string[];
+  /** Critical findings of the invoice check: answered by correcting a number or by the user's confirmation. */
+  review?: string[];
+  notes?: string[];
 };
 
 export const purchaseNumber = (value: string) => value.trim() ? Number(value.trim().replace(',', '.')) : NaN;
@@ -48,6 +66,11 @@ export function savedPurchaseLine(item: PurchaseItem): PurchaseFormLine {
 export function purchaseLineGross(line: PurchaseFormLine): number {
   return line.gross !== undefined ? purchaseNumber(line.gross)
     : purchaseMoney(purchaseQuantity(purchaseNumber(line.quantity)) * purchaseNumber(line.price));
+}
+
+/** Base units (g, ml, pcs) in one unit of the row. */
+export function purchaseLineFactor(line: PurchaseFormLine, ingredient: Ingredient | undefined, packages: WarehousePackage[]) {
+  return factorFor(line, ingredient, packages);
 }
 
 function factorFor(line: PurchaseFormLine, ingredient: Ingredient | undefined, packages: WarehousePackage[]) {
@@ -96,7 +119,9 @@ export function purchaseLineInput(line: PurchaseFormLine, ingredient?: Ingredien
   const price = purchaseNumber(line.price);
   const gross = purchaseLineGross(line);
   if (!line.ingredientId || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(gross) || gross < 0) return null;
-  const priceOrTotal = { ...(line.gross === undefined ? { purchasePrice: price } : { total: purchaseMoney(gross) }), taxId: line.taxId ?? null };
+  // The server remembers «name on the invoice → product» once the supply is posted.
+  const source = line.sourceName?.trim() ? { sourceName: line.sourceName.trim().slice(0, 240) } : {};
+  const priceOrTotal = { ...(line.gross === undefined ? { purchasePrice: price } : { total: purchaseMoney(gross) }), taxId: line.taxId ?? null, ...source };
   const packageId = packageIdFor(line.unit);
   if (packageId) {
     return { ingredientId: line.ingredientId, quantity, packageId, ...priceOrTotal,
@@ -107,7 +132,7 @@ export function purchaseLineInput(line: PurchaseFormLine, ingredient?: Ingredien
     const pack = purchaseCustomUnits(ingredient)[customIndex];
     return pack && ingredient
       ? { ingredientId: line.ingredientId, quantity: purchaseQuantity(quantity * pack.factor), unit: ingredient.displayUnit,
-        total: purchaseMoney(gross), taxId: line.taxId ?? null }
+        total: purchaseMoney(gross), taxId: line.taxId ?? null, ...source }
       : null;
   }
   return { ingredientId: line.ingredientId, quantity, unit: line.unit as UnitCode, ...priceOrTotal,
@@ -219,4 +244,71 @@ export function changeInvoiceLineUnit(line: PurchaseFormLine, unit: string, ingr
     ? Number.isFinite(oldPrice) ? String(Math.round(oldPrice / fromFactor * toFactor * 1e8) / 1e8) : ''
     : purchasePriceFromTotal(quantity, amount);
   return { ...next, quantity, price, gross: amount };
+}
+
+/** Correcting a number of the row answers the invoice finding about that row. */
+export function answerInvoiceReview(before: PurchaseFormLine, after: PurchaseFormLine): PurchaseFormLine {
+  if (!before.review?.length || after.review !== before.review) return after;
+  const changed = (a?: string, b?: string) => !Object.is(purchaseNumber(a ?? ''), purchaseNumber(b ?? ''));
+  return changed(before.quantity, after.quantity) || changed(before.price, after.price) || changed(before.gross, after.gross)
+    ? { ...after, review: undefined } : after;
+}
+
+/**
+ * A recognized line gets its product: the amount of the invoice stays, the product decides only the unit and the pack.
+ * `choice` is the unit found for the pack of the invoice (invoiceUnitChoice).
+ */
+export function matchInvoiceLine(line: PurchaseFormLine, ingredientId: string,
+  choice: { unit: string; quantity: number | null; packOffer?: InvoicePackOffer }): PurchaseFormLine {
+  const quantity = choice.quantity == null ? line.quantity : String(choice.quantity);
+  const amount = purchaseRowTotalText(line);
+  return { ...line, ingredientId, matchSource: null, unit: choice.unit, packOffer: choice.packOffer, quantity, saved: undefined,
+    ...(amount ? { price: purchasePriceFromTotal(quantity, amount), gross: line.gross === undefined ? undefined : amount } : {}) };
+}
+
+/**
+ * The pack named on the invoice was created: the row is counted in it. Stock and the line amount stay the same.
+ * Returns null when the quantity is not a whole number of such packs.
+ */
+export function applyCreatedPack(line: PurchaseFormLine, packageId: string, ingredient: Ingredient | undefined,
+  packages: WarehousePackage[]): PurchaseFormLine | null {
+  const offer = line.packOffer;
+  if (!offer) return null;
+  const packBase = offer.quantity * unitFactor(offer.unit);
+  const count = purchaseNumber(line.quantity) * (factorFor(line, ingredient, packages) ?? 0) / packBase;
+  if (!(packBase > 0) || !(count > 0) || Math.abs(count - purchaseQuantity(count)) > 1e-9) return null;
+  const amount = purchaseRowTotalText(line);
+  const quantity = String(purchaseQuantity(count));
+  return { ...line, unit: `package:${packageId}`, quantity, packOffer: undefined, saved: undefined,
+    ...(amount ? { price: purchasePriceFromTotal(quantity, amount), gross: amount } : {}) };
+}
+
+const wireNumber = (value: string) => Number.isFinite(purchaseNumber(value)) ? value.trim().replace(',', '.') : value;
+
+/**
+ * Editor rows of a draft in the format shared with the PWA: the same draft opens in both clients.
+ * The PWA names a row amount `total` and a product's own pack `pack:N`.
+ */
+export function purchaseDraftRows(lines: PurchaseFormLine[]): Record<string, unknown>[] {
+  return lines.filter(purchaseLineEntered).map(({ saved: _saved, gross, unit, quantity, price, ...rest }) => ({
+    ...rest, quantity: wireNumber(quantity), price: wireNumber(price),
+    unit: unit.startsWith('custom:') ? 'pack:' + unit.slice(7) : unit,
+    ...(gross === undefined ? {} : { total: wireNumber(gross) }),
+  }));
+}
+
+/** Rows of a saved draft, including the ones that could not become receipt lines yet. */
+export function purchaseDraftLines(draft: unknown, newKey: () => string): PurchaseFormLine[] | undefined {
+  const rows = draft && typeof draft === 'object' ? (draft as { rows?: unknown }).rows : undefined;
+  if (!Array.isArray(rows)) return undefined;
+  const text = (value: unknown) => typeof value === 'string' ? value : '';
+  const lines = rows.flatMap((raw): PurchaseFormLine[] => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+    const { total, saved: _saved, gross: _gross, ...row } = raw as Partial<PurchaseFormLine> & { total?: unknown };
+    const unit = text(row.unit);
+    return [{ ...row, key: text(row.key) || newKey(), ingredientId: text(row.ingredientId), quantity: text(row.quantity),
+      unit: unit.startsWith('pack:') ? 'custom:' + unit.slice(5) : unit, price: text(row.price),
+      ...(typeof total === 'string' ? { gross: total } : {}) }];
+  });
+  return lines.length ? lines : undefined;
 }
