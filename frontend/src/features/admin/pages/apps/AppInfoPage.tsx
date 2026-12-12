@@ -4,8 +4,9 @@ import { useT } from '@/lib/i18n';
 import { onlineMenuLink, useOnlineMenuMutations, useOnlineMenuStatus, useQrMenuMutations, useQrMenuStatus } from '../qr/api';
 import { useQrEditable, useQrNotify } from '../qr/useQrSettingsDraft';
 import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
-import { AppIcon, OnlineMenuArt, QrMenuArt } from './AppArt';
+import { AppIcon, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
 import type { AppKey } from './AppsPage';
+import { queueDisplayLink, useQueueDisplayMutations, useQueueDisplayStatus } from './queue-api';
 import './apps.css';
 
 interface AppCopy {
@@ -15,6 +16,11 @@ interface AppCopy {
   about: string[];
   features: { title: string; text: string }[];
   steps: { title: string; text: string }[];
+  /** Сообщения о подключении и отключении и текст подтверждения отключения. */
+  connected: string;
+  disconnected: string;
+  offTitle: string;
+  offText: string;
 }
 
 const COPY: Record<AppKey, AppCopy> = {
@@ -39,6 +45,10 @@ const COPY: Record<AppKey, AppCopy> = {
       { title: 'Принимайте заказы', text: 'Гость сканирует код и отправляет заказ — он появляется у официанта, на кухне и в баре, как обычный заказ стола.' },
       { title: 'Читайте отзывы', text: 'Оценки и отзывы гостей собираются на вкладке «Отзывы».' },
     ],
+    connected: 'QR-меню подключено',
+    disconnected: 'QR-меню отключено',
+    offTitle: 'Отключить QR-меню?',
+    offText: 'QR-коды на столах перестанут открывать меню, гости не смогут отправлять заказы. Настройки, меню и отзывы сохранятся — приложение можно подключить снова.',
   },
   online: {
     name: 'Онлайн-меню',
@@ -61,6 +71,35 @@ const COPY: Record<AppKey, AppCopy> = {
       { title: 'Разместите в соцсетях', text: 'Вставьте ссылку в шапку профиля Instagram или TikTok, в описание Telegram-канала, в 2ГИС и на карты.' },
       { title: 'Следите за статистикой', text: 'На вкладке «Статистика» видно, сколько гостей открывают меню.' },
     ],
+    connected: 'Онлайн-меню подключено',
+    disconnected: 'Онлайн-меню отключено',
+    offTitle: 'Отключить онлайн-меню?',
+    offText: 'Ссылка перестанет открываться у гостей. Настройки, меню и адрес страницы сохранятся — приложение можно подключить снова.',
+  },
+  queue: {
+    name: 'Табло заказов',
+    category: 'Зал и обслуживание',
+    about: [
+      '**Табло заказов** — экран «Готовятся / Готовы» для монитора или ТВ в зале. Гость видит, что его заказ приняли и когда его можно забирать, — и не подходит к кассе с вопросом «скоро ли?».',
+      'Подходит для фастфуда, кофеен, фудкортов и самовывоза. Подключение — **бесплатно**.',
+    ],
+    features: [
+      { title: 'Работает само', text: 'Заказ попадает на табло, как только его отправили на кухню, переходит в «Готовы», когда кухня и бар всё приготовили, и исчезает, когда заказ забрали, подали или оплатили.' },
+      { title: 'Нужен только браузер', text: 'Табло открывается по короткой ссылке на любом мониторе, ТВ или планшете. Вход и установка приложений не нужны.' },
+      { title: 'Номера столов или заказов', text: 'Покажите номера столов, если гости сидят в зале, или номера заказов из чека — для самовывоза.' },
+      { title: 'Голосовое объявление', text: 'Табло может объявить готовый заказ голосом: «Заказ номер 12 готов».' },
+    ],
+    steps: [
+      { title: 'Подключите приложение', text: 'Нажмите «Подключить» — это бесплатно. В боковом меню появится раздел «Табло заказов», а табло получит свою ссылку.' },
+      { title: 'Выберите, что показывать', text: 'Номера столов или номера заказов — переключается в кабинете приложения в любой момент.' },
+      { title: 'Откройте ссылку на мониторе', text: 'Наберите короткий адрес в браузере ТВ или монитора в зале и разверните страницу на весь экран.' },
+      { title: 'Включите звук', text: 'Чтобы табло объявляло готовые заказы, нажмите на значок динамика на экране табло.' },
+      { title: 'Работайте как обычно', text: 'Официант и кухня ничего не делают дополнительно: табло следит за статусами заказов само.' },
+    ],
+    connected: 'Табло заказов подключено',
+    disconnected: 'Табло заказов отключено',
+    offTitle: 'Отключить табло заказов?',
+    offText: 'Экран в зале перестанет показывать заказы. Ссылка и настройки сохранятся — приложение можно подключить снова.',
   },
 };
 
@@ -80,7 +119,7 @@ function Spark() {
 /**
  * Страница приложения, как в каталоге Poster: значок, кнопка «Открыть» или «Подключить», цена,
  * вкладки «О приложении» и «Инструкция» и рисунок с экраном гостя.
- * Оба приложения по умолчанию не подключены: их подключает и отключает владелец.
+ * Приложения по умолчанию не подключены: их подключает и отключает владелец.
  */
 export function AppInfoPage({ app, onBack, onOpen }: {
   app: AppKey;
@@ -94,21 +133,25 @@ export function AppInfoPage({ app, onBack, onOpen }: {
   const notify = useQrNotify();
   const onlineStatus = useOnlineMenuStatus(app === 'online');
   const qrStatus = useQrMenuStatus(app === 'qr');
+  const queueStatus = useQueueDisplayStatus(app === 'queue');
   const online = useOnlineMenuMutations();
   const qr = useQrMenuMutations();
-  const status = app === 'qr' ? qrStatus : onlineStatus;
-  const { connect, disconnect } = app === 'qr' ? qr : online;
+  const queue = useQueueDisplayMutations();
+  const status = app === 'qr' ? qrStatus : app === 'online' ? onlineStatus : queueStatus;
+  const { connect, disconnect } = app === 'qr' ? qr : app === 'online' ? online : queue;
   const [tab, setTab] = useState<'about' | 'guide'>('about');
   const [confirmOff, setConfirmOff] = useState(false);
 
   const connected = !!status.data?.connected;
   const pending = status.isPending;
-  const link = app === 'online' && connected ? onlineMenuLink(onlineStatus.data?.slug) : null;
+  const onlineLink = app === 'online' && connected ? onlineMenuLink(onlineStatus.data?.slug) : null;
+  const queueLink = app === 'queue' && connected ? queueDisplayLink(queueStatus.data?.code) : null;
+  const link = onlineLink ? { href: `${onlineLink}?preview=1`, text: onlineLink } : queueLink ? { href: queueLink, text: queueLink } : null;
 
   function connectApp() {
     connect.mutate(undefined, {
       onSuccess: () => {
-        notify.success(t(app === 'qr' ? 'QR-меню подключено' : 'Онлайн-меню подключено'));
+        notify.success(t(copy.connected));
         onOpen(app, true);
       },
       onError: notify.error,
@@ -119,7 +162,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
     disconnect.mutate(undefined, {
       onSuccess: () => {
         setConfirmOff(false);
-        notify.success(t(app === 'qr' ? 'QR-меню отключено' : 'Онлайн-меню отключено'));
+        notify.success(t(copy.disconnected));
       },
       onError: notify.error,
     });
@@ -168,7 +211,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
           {link && (
             <>
               <dt>{t('Ссылка')}</dt>
-              <dd><a href={`${link}?preview=1`} target="_blank" rel="noopener noreferrer">{link.replace(/^https?:\/\//, '')}</a></dd>
+              <dd><a href={link.href} target="_blank" rel="noopener noreferrer">{link.text.replace(/^https?:\/\//, '')}</a></dd>
             </>
           )}
         </dl>
@@ -208,7 +251,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
         <section className="app-info-card">
           <h2 className="app-info-card-title">{t('Как это выглядит')}</h2>
           <div className={`app-info-shot app-info-shot--${app}`}>
-            {app === 'qr' ? <QrMenuArt /> : <OnlineMenuArt />}
+            {app === 'qr' ? <QrMenuArt /> : app === 'online' ? <OnlineMenuArt /> : <QueueBoardArt />}
           </div>
         </section>
       </div>
@@ -217,7 +260,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
         <Modal
           open
           onClose={() => setConfirmOff(false)}
-          title={t(app === 'qr' ? 'Отключить QR-меню?' : 'Отключить онлайн-меню?')}
+          title={t(copy.offTitle)}
           manageFocus
           footer={
             <div className="flex justify-end gap-2">
@@ -229,9 +272,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
           }
         >
           <p className="text-sm leading-6 text-text-secondary">
-            {t(app === 'qr'
-              ? 'QR-коды на столах перестанут открывать меню, гости не смогут отправлять заказы. Настройки, меню и отзывы сохранятся — приложение можно подключить снова.'
-              : 'Ссылка перестанет открываться у гостей. Настройки, меню и адрес страницы сохранятся — приложение можно подключить снова.')}
+            {t(copy.offText)}
           </p>
         </Modal>
       )}

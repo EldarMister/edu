@@ -14,8 +14,6 @@ import { SettingsForm, SettingsGate, SettingsRow, SettingsSection, useSettingsDr
 
 function orderForm(data: Settings) {
   return {
-    queueDisplayEnabled: data.queueDisplayEnabled,
-    queueDisplayMode: data.queueDisplayMode,
     qrGeoEnabled: data.qrGeoEnabled,
     qrGeoLat: data.qrGeoLat,
     qrGeoLng: data.qrGeoLng,
@@ -24,12 +22,7 @@ function orderForm(data: Settings) {
   };
 }
 
-const queueModes = [
-  { value: 'table', label: 'Номера столов' },
-  { value: 'number', label: 'Номера заказов' },
-] as const;
-
-/** «Заказы»: экран очереди в зале, гео-проверка QR-меню и права официантов. */
+/** «Заказы»: источники заказов, гео-проверка QR-меню и права официантов. Табло заказов — в «Приложениях». */
 export function OrderSettingsPage() {
   const { editor, openEditor, closeEditor } = useEditorRoute();
   const t = useT();
@@ -58,45 +51,14 @@ export function OrderSettingsPage() {
   if (editor?.type === 'order-source') return <OrderSourceEditor id={editor.id} editable={draft.editable} close={closeEditor}/>;
   return <SettingsGate query={draft.settings}>{() => {
     if (!form || !data) return null;
-    const queueUrl = data.queueDisplayCode ? `${window.location.origin}/q/${data.queueDisplayCode}` : '';
     const located = form.qrGeoLat != null && form.qrGeoLng != null;
     return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
       canSave={draft.valid} onSave={draft.save}>
       <OrderSourceSettings editable={draft.editable} open={id => openEditor({ type: 'order-source', id })}/>
-      <SettingsSection title="Экран очереди заказов">
-        <SettingsRow label="Показывать экран очереди" toggle
-          hint={t('Табло «Готовятся / Готовы» для монитора в зале. Откройте /queue на отдельном экране.')}>
-          <Toggle ariaLabel={t('Показывать экран очереди')} checked={form.queueDisplayEnabled}
-            onChange={(value) => set('queueDisplayEnabled', value)} />
-        </SettingsRow>
-        {form.queueDisplayEnabled && <>
-          <SettingsRow label="Что показывать">
-            <div className="flex max-w-sm rounded-lg bg-background p-1" role="radiogroup" aria-label={t('Что показывать')}>
-              {queueModes.map((mode) => <button key={mode.value} type="button" role="radio"
-                aria-checked={form.queueDisplayMode === mode.value}
-                onClick={() => set('queueDisplayMode', mode.value)}
-                className={`flex-1 rounded-md py-1.5 text-sm font-medium transition-colors ${form.queueDisplayMode === mode.value
-                  ? 'bg-card text-primary shadow-sm' : 'text-text-muted hover:text-text-secondary'}`}>
-                {t(mode.label)}
-              </button>)}
-            </div>
-          </SettingsRow>
-          <SettingsRow label="Ссылка для монитора"
-            hint={data.queueDisplayCode ? t('Откройте эту ссылку на мониторе или ТВ в зале.') : t('Сохраните изменения — появится ссылка для монитора.')}>
-            {data.queueDisplayCode && <div className="space-y-2">
-              <div className="settings-inline">
-                <code className="settings-code min-w-0 flex-1 truncate">{queueUrl}</code>
-                <button type="button" className="btn-secondary btn-md" onClick={() => {
-                  void navigator.clipboard?.writeText(queueUrl);
-                  push({ message: t('Ссылка скопирована'), type: 'success', at: new Date().toISOString() });
-                }}>{t('Копировать')}</button>
-              </div>
-              <a href={`/q/${data.queueDisplayCode}`} target="_blank" rel="noopener noreferrer" className="settings-link inline-block text-sm">
-                {t('Открыть экран очереди')} ↗
-              </a>
-            </div>}
-          </SettingsRow>
-        </>}
+      <SettingsSection title="Табло заказов"
+        intro={<>{t('Экран очереди «Готовятся / Готовы» подключается и настраивается в разделе «Приложения».')}{' '}
+          <Link to="?section=apps&view=all&app=queue" className="settings-link">{t('Открыть «Табло заказов»')}</Link></>}>
+        {null}
       </SettingsSection>
 
       <SettingsSection title="QR-меню">

@@ -1,26 +1,28 @@
 import { useT } from '@/lib/i18n';
-import { OnlineMenuArt, QrMenuArt } from './AppArt';
+import { OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
 import menuShot from './app-menu.webp';
 import tablesShot from './app-tables.webp';
 import './apps.css';
 
-export type AppsView = 'all' | 'qr' | 'online';
+export type AppsView = 'all' | 'qr' | 'online' | 'queue';
 /** Приложения со своей страницей «О приложении» и кабинетом. */
-export type AppKey = 'qr' | 'online';
+export type AppKey = 'qr' | 'online' | 'queue';
 
 export function asAppKey(value: string | null): AppKey | null {
-  return value === 'qr' || value === 'online' ? value : null;
+  return value === 'qr' || value === 'online' || value === 'queue' ? value : null;
 }
 
-/** Пункты раздела «Приложения» в боковом меню. QR-меню и онлайн-меню появляются после подключения. */
+/** Пункты раздела «Приложения» в боковом меню. Приложения появляются в нём после подключения. */
 export const APPS_NAV: { key: AppsView; label: string }[] = [
   { key: 'all', label: 'Все приложения' },
 ];
 const QR_NAV_ITEM: { key: AppsView; label: string } = { key: 'qr', label: 'QR-меню' };
 const ONLINE_NAV_ITEM: { key: AppsView; label: string } = { key: 'online', label: 'Онлайн-меню' };
+const QUEUE_NAV_ITEM: { key: AppsView; label: string } = { key: 'queue', label: 'Табло заказов' };
 
-export function appsNav(qrConnected: boolean | undefined, onlineConnected: boolean | undefined) {
-  return [...APPS_NAV, ...(qrConnected ? [QR_NAV_ITEM] : []), ...(onlineConnected ? [ONLINE_NAV_ITEM] : [])];
+export function appsNav(qrConnected: boolean | undefined, onlineConnected: boolean | undefined, queueConnected: boolean | undefined) {
+  return [...APPS_NAV, ...(qrConnected ? [QR_NAV_ITEM] : []), ...(onlineConnected ? [ONLINE_NAV_ITEM] : []),
+    ...(queueConnected ? [QUEUE_NAV_ITEM] : [])];
 }
 
 const APP_STORE_URL = 'https://apps.apple.com/kg/app/edu-pos/id6843497085';
@@ -70,7 +72,7 @@ function Arrow() {
 }
 
 /**
- * «Все приложения»: мобильное приложение, QR-меню и онлайн-меню — карточками, как каталог приложений в Poster.
+ * «Все приложения»: мобильное приложение, QR-меню, онлайн-меню и табло заказов — карточками, как каталог приложений в Poster.
  * Карточка открывает страницу «О приложении».
  */
 export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
@@ -116,6 +118,13 @@ export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
         <Arrow />
         <OnlineMenuArt />
         <button type="button" className="apps-card-hit" aria-labelledby="apps-online-title" onClick={() => onInfo('online')} />
+      </section>
+
+      <section className="apps-card apps-card--link apps-card--queue">
+        <h2 className="apps-card-title" id="apps-queue-title">{t('Табло заказов для зала')}</h2>
+        <Arrow />
+        <QueueBoardArt />
+        <button type="button" className="apps-card-hit" aria-labelledby="apps-queue-title" onClick={() => onInfo('queue')} />
       </section>
     </div>
   );

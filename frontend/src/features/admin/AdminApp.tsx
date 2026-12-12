@@ -62,6 +62,8 @@ import { StationsPage } from './pages/StationsPage';
 import { ONLINE_NAV, QR_NAV, useOnlineMenuStatus, useQrMenuStatus, type QrAdminView } from './pages/qr/api';
 import { APPS_NAV, AppsPage, appsNav, asAppKey, type AppKey, type AppsView } from './pages/apps/AppsPage';
 import { AppInfoPage } from './pages/apps/AppInfoPage';
+import { QueueDisplaySection } from './pages/apps/QueueDisplaySection';
+import { useQueueDisplayStatus } from './pages/apps/queue-api';
 import { OnlineMenuSection } from './pages/qr/OnlineMenuSection';
 import { QrMenuSection } from './pages/qr/QrMenuSection';
 import { WorkspaceHeaderProvider, WorkspaceTitleSlot, WorkspaceActionsSlot } from './pages/WorkspaceHeader';
@@ -350,8 +352,9 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
   const settingsTab = settingsNav.find(({ key }) => key === requestedSettings) ?? settingsNav[0];
   const settingsView = settingsTab.key;
-  const appsView: AppsView = route.get('view') === 'qr' ? 'qr' : route.get('view') === 'online' ? 'online' : 'all';
-  // Страница «О приложении» открывается из каталога: ?view=all&app=qr|online.
+  const appsView: AppsView = route.get('view') === 'qr' ? 'qr' : route.get('view') === 'online' ? 'online'
+    : route.get('view') === 'queue' ? 'queue' : 'all';
+  // Страница «О приложении» открывается из каталога: ?view=all&app=qr|online|queue.
   const appInfo = section === 'apps' && appsView === 'all' ? asAppKey(route.get('app')) : null;
   const qrTab = QR_NAV.find(({ key }) => key === route.get('tab')) ?? QR_NAV[0];
   const qrView: QrAdminView = qrTab.key;
@@ -359,7 +362,8 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   // Онлайн-меню появляется в боковом меню после подключения.
   const onlineMenu = useOnlineMenuStatus(canSection('menu'));
   const qrMenu = useQrMenuStatus(canSection('menu'));
-  const appsNavItems = appsNav(qrMenu.data?.connected, onlineMenu.data?.connected);
+  const queueDisplay = useQueueDisplayStatus(canSection('menu'));
+  const appsNavItems = appsNav(qrMenu.data?.connected, onlineMenu.data?.connected, queueDisplay.data?.connected);
   function openApp(app: AppKey, justConnected = false) {
     setRoute(app === 'online' && justConnected ? { section: 'apps', view: 'online', tab: 'link' } : { section: 'apps', view: app });
   }
@@ -567,7 +571,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
             : section === 'tables' ? TABLES_NAV.find(({ key }) => key === tablesView)?.label
               : section === 'apps'
                 ? appsView === 'qr' ? qrTab.title : appsView === 'online' ? onlineTab.title
-                  : appInfo ? appsNav(true, true).find(({ key }) => key === appInfo)?.label : APPS_NAV[0].label
+                  : appsNav(true, true, true).find(({ key }) => key === (appsView === 'queue' ? 'queue' : appInfo))?.label ?? APPS_NAV[0].label
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
   const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(categoryNav?.label ?? currentViewLabel ?? current.label) : '';
@@ -844,6 +848,8 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                       onApps={() => setRoute({ section: 'apps', view: 'all' })}
                       onOpenApp={openApp}
                     />
+                  : appsView === 'queue'
+                    ? <QueueDisplaySection onApps={() => setRoute({ section: 'apps', view: 'all' })} onOpenApp={openApp} />
                   : appInfo
                     ? <AppInfoPage key={appInfo} app={appInfo} onBack={() => setRoute({ section: 'apps', view: 'all' })} onOpen={openApp} />
                     : <AppsPage onInfo={(app) => setRoute({ section: 'apps', view: 'all', app })} />)}

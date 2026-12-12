@@ -161,8 +161,52 @@ export function OnlineMenuArt() {
   );
 }
 
+const BOARD_PREPARING = [['4 мин', 'Готовится', '12'], ['2 мин', 'Принят', '07'], ['сейчас', 'Новый', '15']] as const;
+const BOARD_READY = [['сейчас', '09'], ['1 мин', '04']] as const;
+
+/** Рисунок приложения «Табло заказов»: монитор в зале с колонками «Готовятся» и «Готовы». */
+export function QueueBoardArt() {
+  return (
+    <div className="apps-art" aria-hidden>
+      <div className="apps-tv">
+        <div className="apps-tv-screen">
+          <div className="apps-tv-head"><b>Готовятся</b><span>12:45</span><b>Готовы</b></div>
+          <div className="apps-tv-cols">
+            <div>
+              {BOARD_PREPARING.map(([time, status, number]) => <p key={number}><i>{time}</i><span>{status}</span><b>{number}</b></p>)}
+            </div>
+            <div>
+              {BOARD_READY.map(([time, number], index) => (
+                <p key={number} className={index === 0 ? 'apps-tv-new' : undefined}><i>{time}</i><span>Готов</span><b>{number}</b></p>
+              ))}
+            </div>
+          </div>
+          <div className="apps-tv-foot">Очередь заказов</div>
+        </div>
+        <i className="apps-tv-stand" />
+      </div>
+    </div>
+  );
+}
+
 /** Значки приложений — плитки, как в каталоге приложений. */
-export function AppIcon({ app, size = 96 }: { app: 'qr' | 'online'; size?: number }) {
+export function AppIcon({ app, size = 96 }: { app: 'qr' | 'online' | 'queue'; size?: number }) {
+  if (app === 'queue') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 96 96" aria-hidden>
+        <rect width="96" height="96" rx="22" fill="#12a15a" />
+        <g fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="20" y="24" width="56" height="38" rx="6" />
+          <path d="M48 62v10M36 72h24M48 24v38" />
+        </g>
+        <g fill="#fff">
+          <rect x="27" y="33" width="14" height="5" rx="2.5" />
+          <rect x="27" y="44" width="14" height="5" rx="2.5" />
+          <rect x="55" y="33" width="14" height="5" rx="2.5" />
+        </g>
+      </svg>
+    );
+  }
   return app === 'qr' ? (
     <svg width={size} height={size} viewBox="0 0 96 96" aria-hidden>
       <rect width="96" height="96" rx="22" fill="#111114" />
