@@ -214,6 +214,32 @@ test('PostgreSQL: unified stock covers direct sales, recipes, production, stages
         assert.equal(Number((await db.stockMovement.findUniqueOrThrow({ where: { id: debit.id } })).change), -0.5);
       });
 
+      await t.test('volume per piece is stored on the card, goes into the output and leaves cost and debit in pieces', async () => {
+        const syrup = await ingredients.create({ name: 'Сироп в бутылке', unit: 'pcs', pieceVolumeMl: 500, stock: 10, avgCost: 300 });
+        assert.deepEqual([syrup.unitType, syrup.pieceVolumeMl, syrup.pieceWeightGrams], ['count', 500, null]);
+        assert.equal((await ingredients.findOne(syrup.id)).pieceVolumeMl, 500);
+        await assert.rejects(ingredients.create({ name: 'Объём штуки для литра', unit: 'l', pieceVolumeMl: 500 }), /штучных/);
+        await assert.rejects(ingredients.update(syrup.id, { pieceVolumeMl: 0 }), /больше нуля/);
+        const water = await ingredients.create({ name: 'Вода для лимонада', unit: 'ml', stock: 5000, avgCost: 0.01 });
+        const menu = await dish('Лимонад с сиропом');
+        const items = [{ ingredientId: syrup.id, amount: 0.1, unit: 'pcs' }, { ingredientId: water.id, amount: 200, unit: 'ml' }];
+        const preview = await recipes.preview({ dishId: menu.id, items });
+        assert.deepEqual([preview.items[0].amount, preview.items[0].pieceVolumeMl, preview.items[0].netWeightGrams, preview.items[0].lineCost],
+          [0.1, 500, null, 30]);
+        assert.deepEqual(preview.output, { amount: 250, unit: 'ml' });
+        await recipes.saveDraft(menu.id, { expectedVersion: 1, items });
+        const ticket = await order([{ dishId: menu.id, quantity: 1 }]);
+        const debit = await db.stockMovement.findFirstOrThrow({ where: { sourceId: ticket.id, ingredientId: syrup.id, type: 'sale' } });
+        assert.equal(Number(debit.change), -0.1);
+        assert.equal(await balance(syrup.id), 9.9);
+        // A weight on the card wins for the output; clearing the volume brings back the piece-only behaviour.
+        await ingredients.update(syrup.id, { pieceWeightGrams: 650 });
+        assert.equal((await recipes.preview({ dishId: menu.id, items })).items[0].netWeightGrams, 65);
+        const cleared = await ingredients.update(syrup.id, { pieceWeightGrams: null, pieceVolumeMl: null });
+        assert.equal(cleared.pieceVolumeMl, null);
+        assert.equal((await recipes.preview({ dishId: menu.id, items })).output, null);
+      });
+
       await t.test('measured gram yield for liquid uses explicit measurements and keeps stock and cost in ml', async () => {
         const milk = await ingredients.create({ name: 'Молоко с измеренным выходом', unit: 'l', stock: 2, avgCost: 200 });
         const coffee = await ingredients.create({ name: 'Кофе для измеренного выхода', unit: 'g', stock: 1000, avgCost: 1 });

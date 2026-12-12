@@ -62,7 +62,7 @@ const ingredientColumns = {
   name: { label: 'Название', width: 160 },
   category: { label: 'Категория', width: 110 },
   unit: { label: 'Ед. измерения', width: 105 },
-  pieceWeight: { label: 'Вес штуки', width: 125, numeric: true, optional: true },
+  pieceWeight: { label: 'Вес / объём штуки', width: 140, numeric: true, optional: true },
   losses: { label: 'Потери', width: 145 },
   stock: { label: 'Остатки на складах', width: 150, numeric: true },
   cost: { label: 'Себестоимость', width: 115, numeric: true, costs: true },
@@ -380,8 +380,8 @@ export function IngredientsTab({
       case 'name': return item.name;
       case 'category': return categoryLabel(item) || 'Без категории';
       case 'unit': return item.unit;
-      case 'pieceWeight': return item.unitType === 'count' && item.pieceWeightGrams != null
-        ? qty(item.pieceWeightGrams, 'г') : '—';
+      case 'pieceWeight': return item.unitType !== 'count' ? '—' : [item.pieceWeightGrams != null && qty(item.pieceWeightGrams, 'г'),
+        item.pieceVolumeMl != null && qty(item.pieceVolumeMl, 'мл')].filter(Boolean).join(' · ') || '—';
       case 'losses': {
         // Only the methods that lose weight, named: four bare «0%» said nothing about which loss is which.
         const text = lossText(item);

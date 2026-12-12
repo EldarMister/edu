@@ -189,8 +189,11 @@ export class RecipeCalculator {
       const manualWeight = ingredient.unitType === 'mass' ? null : row.measuredNetWeightGrams;
       const measured = measuredNetWeightForGross(manualWeight, row.amount, amount);
       const netWeight = measured ?? pieceWeight?.mul(yieldAmount) ?? null;
-      const outputUnit = netWeight == null ? baseUnit : 'g';
-      const outputAmount = netWeight ?? yieldAmount;
+      // A bottle or a pack without a weight still has a volume: 0,1 of a 500 ml bottle goes into the output as 50 ml.
+      const pieceVolume = ingredient.unitType === 'count' ? ingredient.pieceVolumeMl : null;
+      const netVolume = netWeight == null ? pieceVolume?.mul(yieldAmount) ?? null : null;
+      const outputUnit = netWeight != null ? 'g' : netVolume != null ? 'ml' : baseUnit;
+      const outputAmount = netWeight ?? netVolume ?? yieldAmount;
       if (ingredient.kind !== 'consumable' && ingredient.kind !== 'packaging' && measured != null && amount.gt(0)) hasMeasuredWeight = true;
       if (outputAmount.gt(0) && ingredient.kind !== 'consumable' && ingredient.kind !== 'packaging') {
         totalsByUnit.set(outputUnit, (totalsByUnit.get(outputUnit) ?? zero).add(outputAmount));
@@ -211,6 +214,7 @@ export class RecipeCalculator {
         amountUnit: unit, unitType: ingredient.unitType, ingredientDisplayUnit: ingredient.displayUnit, amount: quantity(amount, unit),
         baseAmount: quantity(row.amount, unit), netAmount: net == null ? null : quantity(net, unit), lossPercent: Number(row.lossPercent),
         pieceWeightGrams: pieceWeight == null ? null : Number(pieceWeight),
+        pieceVolumeMl: pieceVolume == null ? null : Number(pieceVolume),
         roundPieceWriteoff: ingredient.roundPieceWriteoff, stockWriteoffAmount: quantity(stockAmount, unit),
         measuredNetWeightGrams: manualWeight == null ? null : quantity(manualWeight, 'g'),
         netWeightGrams: netWeight == null ? null : quantity(netWeight, 'g'),

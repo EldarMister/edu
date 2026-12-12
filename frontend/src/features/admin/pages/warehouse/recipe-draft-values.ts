@@ -61,6 +61,37 @@ export function parsePieceWeightGrams(input: string) {
   return grams >= 0.001 && grams <= 99_999_999_999.999 ? grams : undefined;
 }
 
+export const PIECE_SIZE_UNITS = [
+  { value: 'g', label: 'г', factor: 1, volume: false },
+  { value: 'kg', label: 'кг', factor: 1000, volume: false },
+  { value: 'ml', label: 'мл', factor: 1, volume: true },
+  { value: 'l', label: 'л', factor: 1000, volume: true },
+] as const;
+export type PieceSizeUnit = typeof PIECE_SIZE_UNITS[number]['value'];
+
+/** How the card shows one piece's saved size: 500 мл, 1,5 л, 400 г, 2 кг. A weight wins when both are stored. */
+export function pieceSizeField(item?: { pieceWeightGrams?: number | null; pieceVolumeMl?: number | null } | null) {
+  const volume = item?.pieceWeightGrams == null && item?.pieceVolumeMl != null;
+  const base = volume ? item!.pieceVolumeMl! : item?.pieceWeightGrams ?? null;
+  const large = base != null && base >= 1000;
+  const unit: PieceSizeUnit = volume ? (large ? 'l' : 'ml') : large ? 'kg' : 'g';
+  return { text: base == null ? '' : String(large ? Number((base / 1000).toFixed(6)) : base).replace('.', ','), unit };
+}
+
+/**
+ * One piece's size typed in the chosen unit, as the two fields the server keeps (grams or millilitres, the other cleared).
+ * Empty clears both; undefined means the text is not a valid size.
+ */
+export function parsePieceSize(input: string, unit: PieceSizeUnit) {
+  const { factor, volume } = PIECE_SIZE_UNITS.find(({ value }) => value === unit)!;
+  const typed = input.trim().replace(',', '.');
+  if (!typed) return { pieceWeightGrams: null, pieceVolumeMl: null };
+  if (!/^(?:\d{1,11}(?:\.\d{1,6})?|\.\d{1,6})$/.test(typed)) return undefined;
+  const base = Number((Number(typed) * factor).toFixed(6));
+  if (Number(base.toFixed(3)) !== base || base < 0.001 || base > 99_999_999_999.999) return undefined;
+  return volume ? { pieceWeightGrams: null, pieceVolumeMl: base } : { pieceWeightGrams: base, pieceVolumeMl: null };
+}
+
 export function pieceNetWeight(pieces: number | null | undefined, gramsPerPiece: number | null | undefined) {
   if (pieces == null || !Number.isFinite(pieces) || pieces < 0 || gramsPerPiece == null ||
       !Number.isFinite(gramsPerPiece) || gramsPerPiece <= 0) return null;
@@ -69,6 +100,7 @@ export function pieceNetWeight(pieces: number | null | undefined, gramsPerPiece:
 
 /**
  * Gross of a piece ingredient typed in grams: 200 г of a 400 g sausage is 0,5 шт.
+ * The same goes for millilitres of a bottle or a pack: 50 мл of a 500 ml bottle is 0,1 шт.
  * The recipe stores, costs and writes off the pieces, to the 0,001 шт the server keeps (half up).
  */
 export function piecesFromGrams(grams: number | null | undefined, gramsPerPiece: number | null | undefined) {
@@ -102,6 +134,7 @@ type YieldRow = {
   unitFactor: number;
   netAmount: number | null;
   pieceWeightGrams?: number | null;
+  pieceVolumeMl?: number | null;
   measuredNetWeightGrams?: number | null;
 };
 
@@ -120,6 +153,11 @@ export function preparationYieldBase(outputType: UnitType, rows: readonly YieldR
       const grams = pieceNetWeight(row.netAmount, row.pieceWeightGrams);
       if (grams == null) return null;
       total += grams;
+    } else if (outputType === 'volume' && row.unitType === 'count') {
+      // Pieces with a known volume (bottles, packs) add their millilitres to a liquid preparation.
+      const millilitres = pieceNetWeight(row.netAmount, row.pieceVolumeMl);
+      if (millilitres == null) return null;
+      total += millilitres;
     } else return null;
   }
   return total;
