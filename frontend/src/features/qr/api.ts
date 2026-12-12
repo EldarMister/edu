@@ -83,7 +83,8 @@ export interface QrCategory {
 
 export interface QrMenu {
   cafe: { name: string; address: string; phone: string };
-  table: { id: string; number: number; hall: string | null };
+  /** Стол из QR-кода. У онлайн-меню (ссылка для соцсетей) стола нет — null: только просмотр. */
+  table: { id: string; number: number; hall: string | null } | null;
   /** Нужна ли отправка координат гостя (включена владельцем гео-проверка). */
   geo: { required: boolean; radius: number };
   categories: QrCategory[];
@@ -219,6 +220,21 @@ export function useQrMenu(token: string) {
     staleTime: 60_000,
     retry: 1,
   });
+}
+
+/** Онлайн-меню по адресу страницы /m/<slug>: то же меню без стола и заказа. */
+export function useOnlineMenu(slug: string) {
+  return useQuery({
+    queryKey: ['online-menu', slug] as const,
+    queryFn: async () => (await publicApi.get<QrMenu>(`/online-menu/${encodeURIComponent(slug)}`)).data,
+    staleTime: 60_000,
+    retry: 1,
+  });
+}
+
+/** Открытие онлайн-меню — для статистики в кабинете. Сбой не мешает гостю. */
+export function trackOnlineMenuVisit(slug: string) {
+  void publicApi.post(`/online-menu/${encodeURIComponent(slug)}/visit`, { guestKey: getGuestKey() }).catch(() => undefined);
 }
 
 export function useQrSession(token: string, enabled: boolean) {

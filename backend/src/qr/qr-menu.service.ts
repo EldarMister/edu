@@ -65,8 +65,22 @@ type SettingsRow = Prisma.QrMenuSettingsGetPayload<{ select: typeof settingsSele
 type QrFlags = Map<string, { qrVisible: boolean; qrSortOrder: number | null }>;
 
 /**
- * Кабинет «QR-меню»: оформление гостевой страницы, слайдер, видимость и порядок меню,
- * статистика открытий и отзывы. Те же данные отдаются гостю через QrService.
+ * Канал гостевого меню: qr — меню стола по QR-коду (с заказом), online — онлайн-меню
+ * по ссылке для соцсетей (только просмотр). У каждого канала свои оформление, слайды,
+ * видимость и порядок блюд и своя статистика.
+ */
+export type MenuChannel = 'qr' | 'online';
+
+/** Колонки видимости и порядка блюд и категорий для канала. */
+const FLAG_FIELDS = {
+  qr: { visible: 'qrVisible', sortOrder: 'qrSortOrder' },
+  online: { visible: 'onlineVisible', sortOrder: 'onlineSortOrder' },
+} as const;
+
+/**
+ * Кабинеты «QR-меню» и «Онлайн-меню»: оформление гостевой страницы, слайдер, видимость
+ * и порядок меню, статистика открытий и отзывы. Те же данные отдаются гостю через
+ * QrService и OnlineMenuService. В ответах флаг видимости называется qrVisible для обоих каналов.
  */
 @Injectable()
 export class QrMenuService {
@@ -78,9 +92,9 @@ export class QrMenuService {
 
   // ---- Настройки и оформление ----
 
-  async adminSettings(cafeId: string) {
+  async adminSettings(cafeId: string, channel: MenuChannel = 'qr') {
     const [state, cafe] = await Promise.all([
-      this.loadState(cafeId),
+      this.loadState(cafeId, channel),
       this.prisma.settings.findFirst({ where: { cafeId }, select: { cafeName: true } }),
     ]);
     const { row } = state;
@@ -99,7 +113,7 @@ export class QrMenuService {
     };
   }
 
-  async updateSettings(cafeId: string, dto: UpdateQrMenuSettingsDto) {
+  async updateSettings(cafeId: string, dto: UpdateQrMenuSettingsDto, channel: MenuChannel = 'qr') {
     const data: {
       displayName?: string | null;
       accentColor?: string;
@@ -123,17 +137,17 @@ export class QrMenuService {
     }
 
     await this.prisma.qrMenuSettings.upsert({
-      where: { cafeId },
-      create: { cafeId, ...data },
+      where: { cafeId_channel: { cafeId, channel } },
+      create: { cafeId, channel, ...data },
       update: { ...data },
     });
-    return this.adminSettings(cafeId);
+    return this.adminSettings(cafeId, channel);
   }
 
-  async addSlide(cafeId: string, image: string) {
+  async addSlide(cafeId: string, image: string, channel: MenuChannel = 'qr') {
     const imageData = normalizeImage(image, MAX_SLIDE_CHARS, 'Слайд');
     const current = await this.prisma.qrMenuSlide.aggregate({
-      where: { cafeId },
+      where: { cafeId, channel },
       _count: true,
       _max: { sortOrder: true },
     });
@@ -141,33 +155,33 @@ export class QrMenuService {
       throw new BadRequestException(`В слайдере может быть не больше ${MAX_SLIDES} картинок`);
     }
     await this.prisma.qrMenuSlide.create({
-      data: { cafeId, imageData, sortOrder: (current._max.sortOrder ?? -1) + 1 },
+      data: { cafeId, channel, imageData, sortOrder: (current._max.sortOrder ?? -1) + 1 },
     });
-    return this.adminSettings(cafeId);
+    return this.adminSettings(cafeId, channel);
   }
 
-  async removeSlide(cafeId: string, id: string) {
-    const removed = await this.prisma.qrMenuSlide.deleteMany({ where: { id, cafeId } });
+  async removeSlide(cafeId: string, id: string, channel: MenuChannel = 'qr') {
+    const removed = await this.prisma.qrMenuSlide.deleteMany({ where: { id, cafeId, channel } });
     if (removed.count === 0) throw new NotFoundException('Слайд не найден');
-    return this.adminSettings(cafeId);
+    return this.adminSettings(cafeId, channel);
   }
 
-  async orderSlides(cafeId: string, ids: string[]) {
+  async orderSlides(cafeId: string, ids: string[], channel: MenuChannel = 'qr') {
     await this.prisma.$transaction(
       unique(ids).map((id, index) =>
-        this.prisma.qrMenuSlide.updateMany({ where: { id, cafeId }, data: { sortOrder: index } }),
+        this.prisma.qrMenuSlide.updateMany({ where: { id, cafeId, channel }, data: { sortOrder: index } }),
       ),
     );
-    return this.adminSettings(cafeId);
+    return this.adminSettings(cafeId, channel);
   }
 
   // ---- Меню для гостей: что показывать и в каком порядке ----
 
-  async content() {
+  async content(channel: MenuChannel = 'qr') {
     const [categories, dishes, flags] = await Promise.all([
       this.categories.findAll(),
       this.dishes.findAll({}),
-      this.menuFlags(),
+      this.menuFlags(channel),
     ]);
     return {
       categories: sortForQr(categories, flags.categories)
@@ -177,25 +191,26 @@ export class QrMenuService {
     };
   }
 
-  async showCategory(id: string, visible: boolean) {
+  async showCategory(id: string, visible: boolean, channel: MenuChannel = 'qr') {
     const updated = await this.prisma.category.updateMany({
       where: { id, ...visibleMenuCategory },
-      data: { qrVisible: visible },
+      data: { [FLAG_FIELDS[channel].visible]: visible },
     });
     if (updated.count === 0) throw new NotFoundException('Категория не найдена');
     return { id, qrVisible: visible };
   }
 
-  async showDish(id: string, visible: boolean) {
+  async showDish(id: string, visible: boolean, channel: MenuChannel = 'qr') {
     const updated = await this.prisma.dish.updateMany({
       where: { id, ...visibleMenuDish },
-      data: { qrVisible: visible },
+      data: { [FLAG_FIELDS[channel].visible]: visible },
     });
     if (updated.count === 0) throw new NotFoundException('Блюдо не найдено');
     return { id, qrVisible: visible };
   }
 
-  async orderMenu(dto: OrderQrMenuDto) {
+  async orderMenu(dto: OrderQrMenuDto, channel: MenuChannel = 'qr') {
+    const { sortOrder } = FLAG_FIELDS[channel];
     const categoryIds = unique(dto.categoryIds ?? []);
     const dishIds = unique(dto.dishIds ?? []);
     if (categoryIds.length === 0 && dishIds.length === 0) {
@@ -203,10 +218,10 @@ export class QrMenuService {
     }
     await this.prisma.$transaction([
       ...categoryIds.map((id, index) =>
-        this.prisma.category.updateMany({ where: { id }, data: { qrSortOrder: index } }),
+        this.prisma.category.updateMany({ where: { id }, data: { [sortOrder]: index } }),
       ),
       ...dishIds.map((id, index) =>
-        this.prisma.dish.updateMany({ where: { id }, data: { qrSortOrder: index } }),
+        this.prisma.dish.updateMany({ where: { id }, data: { [sortOrder]: index } }),
       ),
     ]);
     return { ok: true };
@@ -215,7 +230,7 @@ export class QrMenuService {
   // ---- Статистика ----
 
   /** Гости (разные устройства) и просмотры меню за период, с рядом по дням и прошлым периодом. */
-  async stats(cafeId: string, requestedDays?: number) {
+  async stats(cafeId: string, requestedDays?: number, channel: MenuChannel = 'qr') {
     const days = STATS_PERIODS.includes(Number(requestedDays)) ? Number(requestedDays) : 30;
     const today = cafeDay(new Date());
     // Конец периода — начало завтрашнего дня заведения (не включая).
@@ -230,6 +245,7 @@ export class QrMenuService {
                count(DISTINCT visitor_key)::int AS guests
         FROM qr_menu_visits
         WHERE cafe_id = ${cafeId}
+          AND channel = ${channel}
           AND created_at >= ${sqlTimestamp(start)}::timestamp
           AND created_at < ${sqlTimestamp(end)}::timestamp
         GROUP BY 1`,
@@ -239,6 +255,7 @@ export class QrMenuService {
                count(DISTINCT visitor_key)::int AS guests
         FROM qr_menu_visits
         WHERE cafe_id = ${cafeId}
+          AND channel = ${channel}
           AND created_at >= ${sqlTimestamp(previousStart)}::timestamp
           AND created_at < ${sqlTimestamp(end)}::timestamp
         GROUP BY 1`,
@@ -316,8 +333,12 @@ export class QrMenuService {
   // ---- Гостевая страница (вызывается из QrService после определения кафе по столу) ----
 
   /** Оформление, контакты и флаг отзывов для гостя. Без настроек — значения по умолчанию. */
-  async guestView(cafeId: string | null, cafeName: string) {
-    const state = cafeId ? await this.loadState(cafeId) : { row: null, hasLogo: false, slides: [] };
+  async guestView(cafeId: string | null, cafeName: string, channel: MenuChannel = 'qr') {
+    const state = cafeId ? await this.loadState(cafeId, channel) : { row: null, hasLogo: false, slides: [] };
+    // Онлайн-меню открыто всем по ссылке: пароль Wi-Fi и отзывы — только в меню стола.
+    const infoFields = channel === 'qr'
+      ? (['phone', 'email', 'address', 'city', 'postalCode', 'country', 'wifiName', 'wifiPassword'] as const)
+      : (['phone', 'email', 'address', 'city', 'postalCode', 'country'] as const);
     const { row } = state;
     const socials = Object.fromEntries(
       SOCIAL_FIELDS.filter((field) => row?.[field]).map((field) => [field, row![field]]),
@@ -333,13 +354,13 @@ export class QrMenuService {
       // Пустые поля не отдаём: гость видит только заполненное.
       info: {
         ...Object.fromEntries(
-          (['phone', 'email', 'address', 'city', 'postalCode', 'country', 'wifiName', 'wifiPassword'] as const)
+          infoFields
             .filter((field) => row?.[field])
             .map((field) => [field, row![field]]),
         ),
         ...(Object.keys(socials).length > 0 ? { socials } : {}),
       },
-      reviewsEnabled: cafeId ? row?.reviewsEnabled ?? true : false,
+      reviewsEnabled: cafeId && channel === 'qr' ? row?.reviewsEnabled ?? true : false,
     };
   }
 
@@ -347,8 +368,9 @@ export class QrMenuService {
   async applyToMenu<C extends { id: string }, D extends { id: string; categoryId: string }>(
     categories: C[],
     dishes: D[],
+    channel: MenuChannel = 'qr',
   ) {
-    const flags = await this.menuFlags();
+    const flags = await this.menuFlags(channel);
     const shownCategories = sortForQr(categories, flags.categories)
       .filter((category) => flags.categories.get(category.id)?.qrVisible ?? true);
     const shownIds = new Set(shownCategories.map((category) => category.id));
@@ -360,15 +382,15 @@ export class QrMenuService {
   }
 
   /** Просмотр меню. Частые повторы с одного устройства за просмотр не считаются. */
-  async recordVisit(cafeId: string | null, tableId: string, guestKey?: string) {
+  async recordVisit(cafeId: string | null, tableId: string | null, guestKey?: string, channel: MenuChannel = 'qr') {
     const visitorKey = guestKey?.trim();
     if (!cafeId || !visitorKey) return { ok: true };
     const recent = await this.prisma.qrMenuVisit.findFirst({
-      where: { cafeId, tableId, visitorKey, createdAt: { gte: new Date(Date.now() - VISIT_DEDUPE_MS) } },
+      where: { cafeId, channel, tableId, visitorKey, createdAt: { gte: new Date(Date.now() - VISIT_DEDUPE_MS) } },
       select: { id: true },
     });
     if (!recent) {
-      await this.prisma.qrMenuVisit.create({ data: { cafeId, tableId, visitorKey } });
+      await this.prisma.qrMenuVisit.create({ data: { cafeId, channel, tableId, visitorKey } });
     }
     return { ok: true };
   }
@@ -377,7 +399,7 @@ export class QrMenuService {
     const cafeId = table.cafeId;
     if (!cafeId) throw new ForbiddenException('Отзывы недоступны');
     const settings = await this.prisma.qrMenuSettings.findUnique({
-      where: { cafeId },
+      where: { cafeId_channel: { cafeId, channel: 'qr' } },
       select: { reviewsEnabled: true },
     });
     if (settings && !settings.reviewsEnabled) throw new ForbiddenException('Заведение не собирает отзывы');
@@ -420,12 +442,12 @@ export class QrMenuService {
 
   // ---- helpers ----
 
-  private async loadState(cafeId: string) {
+  private async loadState(cafeId: string, channel: MenuChannel) {
     const [row, logos, slides] = await Promise.all([
-      this.prisma.qrMenuSettings.findUnique({ where: { cafeId }, select: settingsSelect }),
-      this.prisma.qrMenuSettings.count({ where: { cafeId, logoData: { not: null } } }),
+      this.prisma.qrMenuSettings.findUnique({ where: { cafeId_channel: { cafeId, channel } }, select: settingsSelect }),
+      this.prisma.qrMenuSettings.count({ where: { cafeId, channel, logoData: { not: null } } }),
       this.prisma.qrMenuSlide.findMany({
-        where: { cafeId },
+        where: { cafeId, channel },
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         select: { id: true },
       }),
@@ -443,16 +465,17 @@ export class QrMenuService {
     return `/public/qr-menu/logo/${state.row.id}?v=${state.row.updatedAt.getTime()}`;
   }
 
-  private async menuFlags(): Promise<{ categories: QrFlags; dishes: QrFlags }> {
-    const select = { id: true, qrVisible: true, qrSortOrder: true } as const;
+  /** Видимость и порядок для канала — под общими именами qrVisible / qrSortOrder. */
+  private async menuFlags(channel: MenuChannel): Promise<{ categories: QrFlags; dishes: QrFlags }> {
+    const select = { id: true, qrVisible: true, qrSortOrder: true, onlineVisible: true, onlineSortOrder: true } as const;
     const [categories, dishes] = await Promise.all([
       this.prisma.category.findMany({ where: visibleMenuCategory, select }),
       this.prisma.dish.findMany({ where: visibleMenuDish, select }),
     ]);
-    return {
-      categories: new Map(categories.map((row) => [row.id, row])),
-      dishes: new Map(dishes.map((row) => [row.id, row])),
-    };
+    const fields = FLAG_FIELDS[channel];
+    const byId = (rows: typeof categories): QrFlags =>
+      new Map(rows.map((row) => [row.id, { qrVisible: row[fields.visible], qrSortOrder: row[fields.sortOrder] }]));
+    return { categories: byId(categories), dishes: byId(dishes) };
   }
 }
 

@@ -10,6 +10,8 @@ export interface QrCart {
   open: (dish: QrDish) => void;
   increase: (dish: QrDish) => void;
   decrease: (dish: QrDish) => void;
+  /** Онлайн-меню: блюда только смотрят — без «+» и счётчика на карточке. */
+  viewOnly?: boolean;
 }
 
 const noop = () => undefined;
@@ -33,6 +35,7 @@ export const CartDishCard = memo(function CartDishCard({ dish, compact = false, 
       tall={tall}
       quantity={cart.quantityOf(dish.id)}
       disabled={cart.isBusy(dish.id)}
+      viewOnly={cart.viewOnly}
       onOpen={() => cart.open(dish)}
       onIncrease={() => cart.increase(dish)}
       onDecrease={() => cart.decrease(dish)}

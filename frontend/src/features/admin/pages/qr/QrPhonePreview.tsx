@@ -18,6 +18,7 @@ const PHONE_H = SCREEN_H + BEZEL * 2;
 const RESERVED_H = 190;
 const MIN_SCALE = 0.45;
 const GUEST = { id: 'preview-guest', guestLabel: 'Гость 1', isOnline: true };
+const PREVIEW_TABLE = { id: 'preview', number: 1, hall: null };
 
 /** Строка корзины предпросмотра: блюдо, его вариант и количество. */
 interface Line {
@@ -30,6 +31,7 @@ interface Line {
 /**
  * Предпросмотр меню гостя: настоящие экраны QR-меню в размере телефона 393×852, уменьшенные под место в кабинете.
  * Листается, ищет, открывает блюда, «О заведении» и корзину; корзина живёт только здесь — заказ не отправляется.
+ * Меню без стола (онлайн-меню) показывается как у гостя по ссылке: только просмотр, без корзины.
  */
 export function QrPhonePreview({ menu, theme, onToggleTheme }: { menu: QrMenu; theme: QrTheme; onToggleTheme: () => void }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -69,8 +71,10 @@ export function QrPhonePreview({ menu, theme, onToggleTheme }: { menu: QrMenu; t
     setLines((current) => current.flatMap((line) => (line.id !== id ? [line] : quantity > 0 ? [{ ...line, quantity }] : [])));
   }, []);
 
+  const viewOnly = menu.table === null;
   const cart = useMemo<QrCart>(
     () => ({
+      viewOnly,
       quantityOf: (dishId) => lines.filter((line) => line.dishId === dishId).reduce((sum, line) => sum + line.quantity, 0),
       isBusy: () => false,
       open: setDish,
@@ -81,7 +85,7 @@ export function QrPhonePreview({ menu, theme, onToggleTheme }: { menu: QrMenu; t
         if (line) setQuantity(line.id, line.quantity - 1);
       },
     }),
-    [lines, add, setQuantity],
+    [lines, add, setQuantity, viewOnly],
   );
 
   // Общий заказ стола из локальной корзины — в том же виде, что присылает сервер.
@@ -99,7 +103,7 @@ export function QrPhonePreview({ menu, theme, onToggleTheme }: { menu: QrMenu; t
       }];
     });
     return {
-      sessionId: 'preview', status: 'draft', table: menu.table, guests: [GUEST], items,
+      sessionId: 'preview', status: 'draft', table: menu.table ?? PREVIEW_TABLE, guests: [GUEST], items,
       itemCount: items.reduce((sum, item) => sum + item.quantity, 0), activeGuestCount: 1,
       totalAmount: String(items.reduce((sum, item) => sum + Number(item.lineTotal), 0)), submittedOrderId: null,
     };
@@ -129,12 +133,12 @@ export function QrPhonePreview({ menu, theme, onToggleTheme }: { menu: QrMenu; t
               ) : (
               <MenuScreen
                 menu={menu}
-                session={session}
+                session={viewOnly ? undefined : session}
                 theme={theme}
                 onOpenOrder={() => setCartOpen(true)}
                 onToggleTheme={onToggleTheme}
                 onOpenInfo={() => setInfoOpen(true)}
-                onOpenReview={() => undefined}
+                onOpenReview={viewOnly ? undefined : () => undefined}
               />
               )}
               <ProductSheet
@@ -143,6 +147,7 @@ export function QrPhonePreview({ menu, theme, onToggleTheme }: { menu: QrMenu; t
                 menu={menu}
                 onClose={() => setDish(null)}
                 onAdd={add}
+                viewOnly={viewOnly}
               />
               <InfoSheet open={infoOpen} menu={menu} onClose={() => setInfoOpen(false)} />
             </div>

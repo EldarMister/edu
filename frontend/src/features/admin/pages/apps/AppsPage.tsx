@@ -1,22 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import QRCode from 'qrcode';
-import { QrLanguageProvider } from '@/features/qr/i18n';
-import { MenuScreen } from '@/features/qr/MenuScreen';
-import { accentStyle } from '@/features/qr/theme';
 import { useT } from '@/lib/i18n';
-import { firstMenuLink, qrPreviewMenu, useQrAdminSettings, useQrCodeTables, useQrMenuContent } from '../qr/api';
+import { OnlineMenuArt, QrMenuArt } from './AppArt';
 import menuShot from './app-menu.webp';
 import tablesShot from './app-tables.webp';
-import '@/features/qr/qr.css';
 import './apps.css';
 
-export type AppsView = 'all' | 'qr';
+export type AppsView = 'all' | 'qr' | 'online';
+/** Приложения со своей страницей «О приложении» и кабинетом. */
+export type AppKey = 'qr' | 'online';
 
-/** Пункты раздела «Приложения» в боковом меню. */
+export function asAppKey(value: string | null): AppKey | null {
+  return value === 'qr' || value === 'online' ? value : null;
+}
+
+/** Пункты раздела «Приложения» в боковом меню. Онлайн-меню появляется после подключения. */
 export const APPS_NAV: { key: AppsView; label: string }[] = [
   { key: 'all', label: 'Все приложения' },
   { key: 'qr', label: 'QR-меню' },
 ];
+const ONLINE_NAV_ITEM: { key: AppsView; label: string } = { key: 'online', label: 'Онлайн-меню' };
+
+export function appsNav(onlineConnected: boolean | undefined) {
+  return onlineConnected ? [...APPS_NAV, ONLINE_NAV_ITEM] : APPS_NAV;
+}
 
 const APP_STORE_URL = 'https://apps.apple.com/kg/app/edu-pos/id6843497085';
 
@@ -25,11 +30,6 @@ const APP_FEATURES = [
   'Кухня и бар видят заказы сразу',
   'Уведомления приходят на телефон',
 ];
-
-/** В телефоне на карточке хватает нескольких блюд из каждой категории. */
-const DISHES_PER_CATEGORY = 4;
-/** Высота липкой шапки гостевого меню с отступом: первый раздел встаёт сразу под ней. */
-const STICKY_OFFSET = 111;
 
 function Check() {
   return (
@@ -69,89 +69,11 @@ function Arrow() {
   );
 }
 
-/** Код на табличке настоящий: ведёт в меню первого стола, если столы уже заведены. */
-function TentCode() {
-  const tables = useQrCodeTables();
-  const link = firstMenuLink(tables.data) ?? window.location.origin;
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    QRCode.toDataURL(link, { width: 192, margin: 0, errorCorrectionLevel: 'M' }).then(
-      (data) => { if (alive) setSrc(data); },
-      () => { if (alive) setSrc(null); },
-    );
-    return () => { alive = false; };
-  }, [link]);
-  return src ? <img className="apps-tent-code" src={src} alt="" /> : <span className="apps-tent-code" />;
-}
-
 /**
- * Экран телефона на карточке QR-меню — настоящий экран гостя с меню и оформлением этого заведения,
- * прокрученный до блюд. Только картинка: нажатия и фокус внутрь не проходят.
+ * «Все приложения»: мобильное приложение, QR-меню и онлайн-меню — карточками, как каталог приложений в Poster.
+ * Карточка открывает страницу «О приложении».
  */
-function GuestScreen() {
-  const settings = useQrAdminSettings();
-  const content = useQrMenuContent();
-  const host = useRef<HTMLDivElement | null>(null);
-
-  const menu = useMemo(() => {
-    if (!settings.data || !content.data) return null;
-    const full = qrPreviewMenu(settings.data, content.data);
-    const taken = new Map<string, number>();
-    const dishes = full.dishes.filter((dish) => {
-      if (dish.isSet || !dish.isAvailable) return false;
-      const count = taken.get(dish.categoryId) ?? 0;
-      taken.set(dish.categoryId, count + 1);
-      return count < DISHES_PER_CATEGORY;
-    });
-    return dishes.length > 0 ? { ...full, dishes } : null;
-  }, [settings.data, content.data]);
-  const look = settings.data;
-
-  useEffect(() => {
-    const scroller = host.current?.querySelector<HTMLElement>('.qr-scroll');
-    const intro = scroller?.querySelector('header');
-    if (!scroller || !intro) return;
-    const place = () => {
-      const first = scroller.querySelector<HTMLElement>('section');
-      if (first) scroller.scrollTop = Math.max(0, first.offsetTop - STICKY_OFFSET);
-    };
-    place();
-    // Шапка меняет высоту, когда догружаются шрифт и слайды, — блюда остаются на месте.
-    const observer = new ResizeObserver(place);
-    observer.observe(intro);
-    return () => observer.disconnect();
-  }, [menu]);
-
-  return (
-    <div
-      className="apps-screen"
-      ref={(node) => {
-        host.current = node;
-        if (node) node.inert = true;
-      }}
-    >
-      {menu && look ? (
-        <QrLanguageProvider language={look.language}>
-          <div className="qr-root h-full" data-qr-theme="light" style={accentStyle(look.accentColor)}>
-            <MenuScreen menu={menu} theme="light" />
-          </div>
-        </QrLanguageProvider>
-      ) : (
-        // Меню ещё грузится или в нём пока нет блюд — показываем контур экрана.
-        <div className="apps-stub">
-          <i className="apps-stub-title" />
-          <i className="apps-stub-tabs" />
-          <div><i /><i /></div>
-          <div><i /><i /></div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** «Все приложения»: мобильное приложение и QR-меню — карточками, как каталог приложений в Poster. */
-export function AppsPage({ onOpen }: { onOpen: (view: AppsView) => void }) {
+export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
   const t = useT();
   return (
     <div className="apps-grid">
@@ -182,27 +104,18 @@ export function AppsPage({ onOpen }: { onOpen: (view: AppsView) => void }) {
         </div>
       </section>
 
-      <section className="apps-card apps-card--qr">
-        <h2 className="apps-qr-title" id="apps-qr-title">{t('QR-меню, заказы, отзывы')}</h2>
+      <section className="apps-card apps-card--link apps-card--qr">
+        <h2 className="apps-card-title" id="apps-qr-title">{t('QR-меню, заказы, отзывы')}</h2>
         <Arrow />
-        <div className="apps-qr-art" aria-hidden>
-          <div className="apps-tent">
-            <b>QR-МЕНЮ</b>
-            <TentCode />
-            <img className="apps-tent-brand" src="/brand/edupos-wordmark-light.svg" alt="" />
-          </div>
-          <div className="apps-phone apps-phone--menu">
-            <div className="apps-status">
-              <span>9:41</span>
-              <i className="apps-island" />
-              <i className="apps-battery" />
-            </div>
-            <div className="apps-screen-clip">
-              <GuestScreen />
-            </div>
-          </div>
-        </div>
-        <button type="button" className="apps-card-hit" aria-labelledby="apps-qr-title" onClick={() => onOpen('qr')} />
+        <QrMenuArt />
+        <button type="button" className="apps-card-hit" aria-labelledby="apps-qr-title" onClick={() => onInfo('qr')} />
+      </section>
+
+      <section className="apps-card apps-card--link apps-card--online">
+        <h2 className="apps-card-title" id="apps-online-title">{t('Онлайн-меню для соцсетей')}</h2>
+        <Arrow />
+        <OnlineMenuArt />
+        <button type="button" className="apps-card-hit" aria-labelledby="apps-online-title" onClick={() => onInfo('online')} />
       </section>
     </div>
   );

@@ -59,8 +59,10 @@ import { useWarehousePolicy } from './pages/warehouse/settings-api';
 import { useWarehouseLocations } from './pages/warehouse/api';
 import { useWorkspaceScroll } from './pages/warehouse/workspace-route';
 import { StationsPage } from './pages/StationsPage';
-import { QR_NAV, type QrAdminView } from './pages/qr/api';
-import { APPS_NAV, AppsPage, type AppsView } from './pages/apps/AppsPage';
+import { ONLINE_NAV, QR_NAV, useOnlineMenuStatus, type QrAdminView } from './pages/qr/api';
+import { APPS_NAV, AppsPage, appsNav, asAppKey, type AppKey, type AppsView } from './pages/apps/AppsPage';
+import { AppInfoPage } from './pages/apps/AppInfoPage';
+import { OnlineMenuSection } from './pages/qr/OnlineMenuSection';
 import { QrMenuSection } from './pages/qr/QrMenuSection';
 import { WorkspaceHeaderProvider, WorkspaceTitleSlot, WorkspaceActionsSlot } from './pages/WorkspaceHeader';
 import { GeneralSettingsPage } from '../settings/GeneralSettingsPage';
@@ -348,9 +350,18 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
   const settingsTab = settingsNav.find(({ key }) => key === requestedSettings) ?? settingsNav[0];
   const settingsView = settingsTab.key;
-  const appsView: AppsView = route.get('view') === 'qr' ? 'qr' : 'all';
+  const appsView: AppsView = route.get('view') === 'qr' ? 'qr' : route.get('view') === 'online' ? 'online' : 'all';
+  // Страница «О приложении» открывается из каталога: ?view=all&app=qr|online.
+  const appInfo = section === 'apps' && appsView === 'all' ? asAppKey(route.get('app')) : null;
   const qrTab = QR_NAV.find(({ key }) => key === route.get('tab')) ?? QR_NAV[0];
   const qrView: QrAdminView = qrTab.key;
+  const onlineTab = ONLINE_NAV.find(({ key }) => key === route.get('tab')) ?? ONLINE_NAV[0];
+  // Онлайн-меню появляется в боковом меню после подключения.
+  const onlineMenu = useOnlineMenuStatus(canSection('menu'));
+  const appsNavItems = appsNav(onlineMenu.data?.connected);
+  function openApp(app: AppKey, justConnected = false) {
+    setRoute(app === 'online' && justConnected ? { section: 'apps', view: 'online', tab: 'link' } : { section: 'apps', view: app });
+  }
   const posterWorkspace = !statsReceipts && ['stats', 'tables', 'menu', 'apps', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
@@ -553,7 +564,9 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
           : section === 'staff' ? personnelNav.find(({ key }) => key === staffView)?.label
             : section === 'requests' ? requestsView?.label
             : section === 'tables' ? TABLES_NAV.find(({ key }) => key === tablesView)?.label
-              : section === 'apps' ? appsView === 'qr' ? qrTab.title : APPS_NAV[0].label
+              : section === 'apps'
+                ? appsView === 'qr' ? qrTab.title : appsView === 'online' ? onlineTab.title
+                  : appInfo ? appsNav(true).find(({ key }) => key === appInfo)?.label : APPS_NAV[0].label
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
   const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(categoryNav?.label ?? currentViewLabel ?? current.label) : '';
@@ -626,7 +639,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
                 : s.key === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
                   : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav
-                    : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : s.key === 'apps' ? APPS_NAV
+                    : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : s.key === 'apps' ? appsNavItems
                       : s.key === 'tables' ? TABLES_NAV : [];
           const children = s.key === 'menu' ? [...sectionChildren, ...workshopNav] : sectionChildren;
           const currentView = s.key === 'warehouse' ? warehouseView
@@ -818,7 +831,16 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               </>}
               {section === 'apps' && canSection('menu') && (appsView === 'qr'
                 ? <QrMenuSection view={qrView} onView={(tab) => setRoute({ section: 'apps', view: 'qr', tab })} />
-                : <AppsPage onOpen={(view) => setRoute({ section: 'apps', view })} />)}
+                : appsView === 'online'
+                  ? <OnlineMenuSection
+                      view={onlineTab.key}
+                      onView={(tab) => setRoute({ section: 'apps', view: 'online', tab })}
+                      onApps={() => setRoute({ section: 'apps', view: 'all' })}
+                      onOpenApp={openApp}
+                    />
+                  : appInfo
+                    ? <AppInfoPage key={appInfo} app={appInfo} onBack={() => setRoute({ section: 'apps', view: 'all' })} onOpen={openApp} />
+                    : <AppsPage onInfo={(app) => setRoute({ section: 'apps', view: 'all', app })} />)}
               {section === 'warehouse' && canSection('warehouse') && (
                 <WarehouseSection
                   view={warehouseView}

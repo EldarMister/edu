@@ -2,7 +2,7 @@ import { QR_LANGUAGES, type QrLanguage } from '@/features/qr/i18n';
 import { QR_SOCIALS } from '@/features/qr/InfoSheet';
 import { SettingsForm, SettingsGate, SettingsRow, SettingsSection } from '@/features/settings/SettingsLayout';
 import { useT } from '@/lib/i18n';
-import { QR_TEXT_FIELDS, type QrAdminSettings, type QrTextField } from './api';
+import { QR_TEXT_FIELDS, useMenuChannel, type QrAdminSettings, type QrTextField } from './api';
 import { useQrSettingsDraft } from './useQrSettingsDraft';
 
 type Form = Record<QrTextField, string> & { language: QrLanguage };
@@ -25,6 +25,7 @@ const SOCIAL_PLACEHOLDERS: Record<string, string> = {
 /** «Настройки»: язык гостевой страницы, контакты, Wi-Fi и соцсети заведения. */
 export function QrSettingsPage() {
   const t = useT();
+  const online = useMenuChannel() === 'online';
   const draft = useQrSettingsDraft(settingsForm);
   const { form, set } = draft;
   const text = (field: QrTextField, placeholder: string, extra?: { inputMode?: 'tel' | 'email'; maxLength?: number }) => (
@@ -59,10 +60,13 @@ export function QrSettingsPage() {
               <SettingsRow label="Город">{text('city', 'Бишкек', { maxLength: 80 })}</SettingsRow>
             </SettingsSection>
 
-            <SettingsSection title="Wi-Fi" intro={t('Гость увидит название сети и сможет скопировать пароль.')}>
-              <SettingsRow label="Название сети">{text('wifiName', 'EDU_CAFE', { maxLength: 64 })}</SettingsRow>
-              <SettingsRow label="Пароль">{text('wifiPassword', '', { maxLength: 64 })}</SettingsRow>
-            </SettingsSection>
+            {/* Онлайн-меню открыто всем по ссылке — пароль Wi-Fi показывается только в меню стола. */}
+            {!online && (
+              <SettingsSection title="Wi-Fi" intro={t('Гость увидит название сети и сможет скопировать пароль.')}>
+                <SettingsRow label="Название сети">{text('wifiName', 'EDU_CAFE', { maxLength: 64 })}</SettingsRow>
+                <SettingsRow label="Пароль">{text('wifiPassword', '', { maxLength: 64 })}</SettingsRow>
+              </SettingsSection>
+            )}
 
             <SettingsSection title="Социальные сети" intro={t('Можно вписать имя профиля или полную ссылку.')}>
               {QR_SOCIALS.map(({ key, label }) => (

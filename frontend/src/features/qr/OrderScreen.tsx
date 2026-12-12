@@ -172,7 +172,7 @@ export function OrderScreen({
           <h1 className="truncate text-[16px] font-normal leading-[21px]">{t(shared ? 'Общий заказ' : 'Корзина')}</h1>
           {!empty && (
             <p className="truncate text-[11px] leading-4 text-qr-muted">
-              {`${t('Стол')} ${menu.table.number} · ${countItems(session.itemCount)}`}
+              {`${t('Стол')} ${menu.table?.number ?? ''} · ${countItems(session.itemCount)}`}
               {shared ? ` · ${countGuests(groups.length)}` : ''}
             </p>
           )}
@@ -269,7 +269,7 @@ export function OrderScreen({
                 </span>
               </div>
               <p className="px-1 text-[12px] leading-[17px] text-qr-muted">
-                {`${t('Стол')} ${menu.table.number} · ${countItems(session.itemCount)}`}
+                {`${t('Стол')} ${menu.table?.number ?? ''} · ${countItems(session.itemCount)}`}
                 {session.rounding && session.rounding.amount > 0 ? ` · ${t('Округление')} −${money(session.rounding.amount)}` : ''}
               </p>
             </footer>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { WorkspacePending } from '../../components/WorkspacePending';
-import { useQrStats, type QrStats, type QrStatsPoint } from './api';
+import { useMenuChannel, useQrStats, type QrStats, type QrStatsPoint } from './api';
 
 const PERIODS = [7, 30, 90] as const;
 const SERIES = [
@@ -20,6 +20,7 @@ function dayLabel(date: string, long = false) {
 /** «Статистика»: сколько гостей открыли меню и сколько раз — за 7, 30 или 90 дней. */
 export function QrStatsPage() {
   const t = useT();
+  const online = useMenuChannel() === 'online';
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const query = useQrStats(days);
   const data = query.data;
@@ -48,7 +49,9 @@ export function QrStatsPage() {
           {data.views === 0 ? (
             <p className="qr-empty">
               <b>{t('За этот период меню не открывали')}</b>
-              {t('Распечатайте QR-коды столов на вкладке «QR-код» — данные появятся после первого сканирования.')}
+              {t(online
+                ? 'Разместите ссылку из вкладки «Ссылка» в соцсетях — данные появятся после первого открытия.'
+                : 'Распечатайте QR-коды столов на вкладке «QR-код» — данные появятся после первого сканирования.')}
             </p>
           ) : (
             <>

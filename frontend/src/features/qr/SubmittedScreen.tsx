@@ -98,7 +98,7 @@ export function SubmittedScreen({
         </IconButton>
         <div className="pointer-events-none absolute inset-x-[98px] text-center">
           <h1 className="truncate text-[16px] font-normal leading-[21px]">{t('Мои заказы')}</h1>
-          <p className="truncate text-[11px] leading-4 text-qr-muted">{`${t('Стол')} ${menu.table.number} · ${countItems(currentCount)}`}</p>
+          <p className="truncate text-[11px] leading-4 text-qr-muted">{`${t('Стол')} ${menu.table?.number ?? ''} · ${countItems(currentCount)}`}</p>
         </div>
       </header>
 

@@ -230,3 +230,24 @@ html.qr-row-dragging, html.qr-row-dragging * { cursor: grabbing !important; user
 
 .qr-empty { max-width: 903px; padding: 48px 16px; color: rgb(var(--edu-text-muted)); font-size: 14px; line-height: 21px; text-align: center; }
 .qr-empty b { display: block; margin-bottom: 4px; color: rgb(var(--edu-text)); font-size: 16px; font-weight: 600; }
+
+/* --- Онлайн-меню: вкладка «Ссылка» --- */
+.online-link { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.online-link a {
+  min-width: 0; max-width: 100%; overflow: hidden; padding: 9px 14px; border-radius: 10px; background: rgb(var(--edu-background));
+  color: rgb(var(--edu-link)); font-size: 15px; font-weight: 500; line-height: 22px; text-overflow: ellipsis; white-space: nowrap;
+}
+.online-link a:hover { text-decoration: underline; }
+.online-slug { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.online-slug-field { display: flex; min-width: 0; flex: 1 1 260px; max-width: 460px; align-items: center; gap: 6px; }
+.online-slug-field > span { flex: none; max-width: 55%; overflow: hidden; color: rgb(var(--edu-text-muted)); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.online-slug-field .input { min-width: 0; flex: 1; }
+.online-code { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
+.online-code img, .online-code > span {
+  display: block; width: 168px; height: 168px; border: 1px solid rgb(var(--edu-border)); border-radius: 12px; background: #fff;
+}
+.online-places { display: grid; max-width: 903px; gap: 10px; padding-top: 4px; }
+.online-places li { display: grid; gap: 2px 16px; font-size: 14px; line-height: 21px; }
+.online-places b { font-weight: 600; }
+.online-places span { color: rgb(var(--edu-text-secondary)); }
+@media (min-width: 720px) { .online-places li { grid-template-columns: 190px minmax(0, 1fr); } }
