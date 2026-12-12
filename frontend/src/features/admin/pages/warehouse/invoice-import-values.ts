@@ -1,5 +1,5 @@
 import type { Ingredient } from './api';
-import { purchasePriceFromTotal, roundPurchaseQuantity } from './purchase-form-values';
+import { convertPurchasePrice, purchasePriceFromTotal, roundPurchaseQuantity } from './purchase-form-values';
 import { ALL_UNITS, unitLabel, unitTypeOf, type UnitCode } from './units';
 
 export interface InvoicePackaging { type: string; size: number; unit: UnitCode }
@@ -96,6 +96,11 @@ export function invoicePackName(packaging: InvoicePackaging) {
   return `${type[0].toUpperCase()}${type.slice(1)} ${sizeText(packaging.size)} ${unitLabel(packaging.unit)}`;
 }
 
+/** Row unit «the pack printed on the invoice»: counted in packs while the pack is not in the directory. */
+export const INVOICE_PACK_UNIT = 'invoice-pack';
+/** Base units (g, ml, pcs) in one pack of the invoice. */
+export const invoicePackBase = (offer: Pick<InvoicePackOffer, 'unit' | 'quantity'>) => offer.quantity * factorOf(offer.unit);
+
 export interface InvoiceUnitChoice { unit: string; quantity: number | null; packOffer?: InvoicePackOffer }
 /**
  * Единица и количество строки формы по распознанной фасовке. Количество на складе не меняется:
@@ -117,11 +122,9 @@ export function invoiceUnitChoice(line: Pick<InvoiceLine, 'unit' | 'quantity' | 
     : item.purchaseUnit && item.purchaseFactor ? [{ name: item.purchaseUnit, factor: item.purchaseFactor }] : [];
   const ownIndex = item.displayUnit ? own.findIndex(entry => near(entry.factor * factorOf(item.displayUnit!), packBase)) : -1;
   if (ownIndex >= 0) return { unit: `pack:${ownIndex}`, quantity };
-  // No such pack in the directory: take the goods in plain units and offer to create the pack.
-  const exact = stock.quantity / factorOf(packaging.unit);
-  const plain = near(exact, roundPurchaseQuantity(exact)) ? { unit: packaging.unit, quantity: roundPurchaseQuantity(exact) }
-    : { unit: stock.unit, quantity: stock.quantity };
-  return { ...plain, packOffer: { name: invoicePackName(packaging), unit: packaging.unit, quantity: packaging.size, count: quantity } };
+  // No such pack in the directory: the row is counted in the pack of the invoice, as the paper says.
+  // Nothing is added to the directory until the user asks for it.
+  return { unit: INVOICE_PACK_UNIT, quantity, packOffer: { name: invoicePackName(packaging), unit: packaging.unit, quantity: packaging.size, count: quantity } };
 }
 
 export function invoiceRows(lines: InvoiceLine[], catalog: CatalogEntry[], taxes: { id: string; rate: number | string }[] = [],
@@ -157,12 +160,45 @@ export function invoiceRows(lines: InvoiceLine[], catalog: CatalogEntry[], taxes
 }
 
 /** «10 × 20 г = 200 г» — как фасовка из накладной пересчитана в складские единицы. */
-export function invoicePackHint(row: { sourceQuantity?: number | null; packaging?: InvoicePackaging | null; stock?: InvoiceStock | null }) {
+export function invoicePackHint(row: { sourceQuantity?: number | null; packaging?: InvoicePackaging | null; stock?: InvoiceStock | null;
+  unit?: string; quantity?: string; packOffer?: InvoicePackOffer }) {
+  if (row.unit === INVOICE_PACK_UNIT && row.packOffer) {
+    // The row is counted in packs: the note follows the quantity the user sees.
+    const count = Number(row.quantity);
+    if (!row.quantity?.trim() || !(count > 0)) return '';
+    const base = count * invoicePackBase(row.packOffer);
+    const type = unitTypeOf(row.packOffer.unit);
+    const large = type !== 'count' && base >= 1000;
+    const total = large ? `${sizeText(base / 1000)} ${type === 'mass' ? 'кг' : 'л'}` : `${sizeText(base)} ${type === 'mass' ? 'г' : type === 'count' ? 'шт' : 'мл'}`;
+    return `${sizeText(count)} × ${sizeText(row.packOffer.quantity)} ${unitLabel(row.packOffer.unit)} = ${total}`;
+  }
   const { packaging, stock, sourceQuantity } = row;
   if (!packaging || !stock || sourceQuantity == null || (!packaging.type && near(packaging.size, 1))) return '';
   const large = stock.unit !== 'pcs' && stock.quantity >= 1000;
   const total = large ? `${sizeText(stock.quantity / 1000)} ${stock.unit === 'g' ? 'кг' : 'л'}` : `${sizeText(stock.quantity)} ${unitLabel(stock.unit)}`;
   return `${sizeText(sourceQuantity)} × ${sizeText(packaging.size)} ${unitLabel(packaging.unit)} = ${total}`;
+}
+
+type PackRow = { unit: string; quantity: string; price: string; packOffer?: InvoicePackOffer; invoicePack?: boolean };
+/**
+ * A draft row as it is stored: a row counted in the pack of the invoice is written in plain units,
+ * so every client that reads drafts understands it; `invoicePack` lets this editor show the pack again.
+ */
+export function invoicePackWireRow<T extends PackRow>(row: T): T {
+  if (row.unit !== INVOICE_PACK_UNIT || !row.packOffer) return row;
+  const count = Number(row.quantity);
+  return { ...row, unit: row.packOffer.unit, invoicePack: true,
+    quantity: row.quantity.trim() && Number.isFinite(count) ? String(roundPurchaseQuantity(count * row.packOffer.quantity)) : row.quantity,
+    price: convertPurchasePrice(row.price, row.packOffer.quantity, 1) };
+}
+/** The reverse of {@link invoicePackWireRow}; a quantity that is no longer a whole number of thousandths of a pack stays in plain units. */
+export function invoicePackEditorRow<T extends PackRow>(row: T): T {
+  const offer = row.packOffer;
+  if (!row.invoicePack || !offer || row.unit !== offer.unit || !(offer.quantity > 0)) return row;
+  const count = Number(row.quantity) / offer.quantity;
+  if (row.quantity.trim() && !(Number.isFinite(count) && near(count, roundPurchaseQuantity(count)))) return row;
+  return { ...row, unit: INVOICE_PACK_UNIT, quantity: row.quantity.trim() ? String(roundPurchaseQuantity(count)) : row.quantity,
+    price: convertPurchasePrice(row.price, 1, offer.quantity) };
 }
 
 /** Critical findings about the whole document (missing rows, wrong total) that the form itself cannot disprove. */
