@@ -127,3 +127,131 @@ test('an invoice line keeps its stock amount when the unit changes, or refuses t
   assert.equal(unmatched.unit, 'kg');
   assert.equal(unmatched.quantity, '1500');
 });
+
+const invoice = load('utils/warehouseInvoiceImport.ts', {
+  '@/services/api/warehouseUnits': load('services/api/warehouseUnits.ts'),
+  './warehousePurchaseForm': form,
+});
+const catalogue = [
+  { id: 'salt', name: 'Соль', unitType: 'mass', displayUnit: 'kg', isActive: true, preparationMode: 'stocked' },
+  { id: 'oil', name: 'Масло растительное', unitType: 'volume', displayUnit: 'l', isActive: true, preparationMode: 'stocked' },
+  { id: 'yeast', name: 'Дрожжи', unitType: 'mass', displayUnit: 'g', isActive: true, preparationMode: 'stocked',
+    purchaseUnits: [{ name: 'Пачка', factor: 20 }] },
+  { id: 'flour', name: 'Мука', unitType: 'mass', displayUnit: 'kg', isActive: true, preparationMode: 'stocked' },
+];
+const bag = { id: 'bag30', name: 'Мешок 30 кг', unit: 'kg', unitType: 'mass', quantity: 30, quantityBase: 30000, unitLabel: 'кг', isActive: true };
+const serverMatch = (ingredientId, candidates = []) => ({ ingredientId, confidence: ingredientId ? 0.9 : 0, source: ingredientId ? 'name' : null, candidates });
+const recognized = [
+  { name: 'Соль пищевая йодированная', unit: 'кг', quantity: 2, price: 30, total: 60,
+    packaging: { type: '', size: 1, unit: 'kg' }, stock: { unit: 'g', quantity: 2000 }, match: serverMatch('salt') },
+  { name: 'Масло подсолнечное рафинированное, бутылка 1 л', unit: 'шт', quantity: 5, price: 175, total: 875,
+    packaging: { type: 'бутылка', size: 1, unit: 'l' }, stock: { unit: 'ml', quantity: 5000 }, match: serverMatch('oil') },
+  { name: 'Дрожжи сухие хлебопекарные, упаковка 20 г', unit: 'шт', quantity: 10, price: 25, total: 250,
+    packaging: { type: 'упаковка', size: 20, unit: 'g' }, stock: { unit: 'g', quantity: 200 },
+    match: serverMatch(null, [{ ingredientId: 'yeast', name: 'Дрожжи', score: 0.6 }, { ingredientId: 'gone', name: 'Удалённый', score: 0.5 }]) },
+  { name: 'Мука пшеничная 1-го сорта, мешок 30 кг', unit: 'мешок', quantity: 1, price: 1050, total: 1050,
+    packaging: { type: 'мешок', size: 30, unit: 'kg' }, stock: { unit: 'g', quantity: 30000 }, match: serverMatch('flour') },
+];
+let keySequence = 0;
+const nextKey = () => `row-${++keySequence}`;
+
+test('recognized invoice lines keep the invoice amounts while packs become stock units', () => {
+  const rows = json(invoice.invoiceRows(recognized, catalogue, [], nextKey, [bag],
+    [{ code: 'line_sum_mismatch', severity: 'critical', line: 1, message: 'Сумма строки не сходится.' },
+      { code: 'unit_unclear', severity: 'warning', line: 2, message: 'Уточните единицу.' }]));
+  assert.deepEqual(rows.map((row) => [row.ingredientId, row.unit, row.quantity, row.price, row.gross]), [
+    ['salt', 'kg', '2', '30', '60'],
+    // No «Бутылка 1 л» pack in the directory: five litres, and an offer to create the pack.
+    ['oil', 'l', '5', '175', '875'],
+    ['', '', '10', '25', '250'],
+    ['flour', 'package:bag30', '1', '1050', '1050'],
+  ]);
+  assert.deepEqual(rows[1].packOffer, { name: 'Бутылка 1 л', unit: 'l', quantity: 1, count: 5 });
+  assert.equal(rows[3].packOffer, undefined);
+  assert.deepEqual(rows[1].review, ['Сумма строки не сходится.']);
+  assert.deepEqual(rows[2].notes, ['Уточните единицу.']);
+  // Only products that still exist are offered; nothing is chosen for a doubtful match.
+  assert.deepEqual(rows[2].candidates, ['yeast']);
+  assert.equal(invoice.invoicePackHint(rows[2]), '10 × 20 г = 200 г');
+  assert.equal(invoice.invoicePackHint(rows[3]), '1 × 30 кг = 30 кг');
+  assert.equal(invoice.invoicePackHint(rows[0]), '');
+  const total = rows.reduce((sum, row) => sum + Number(row.gross), 0);
+  assert.equal(total, 2235);
+});
+
+test('choosing a product for an invoice line converts the pack and never changes the line amount', () => {
+  const [, , yeastRow] = invoice.invoiceRows(recognized, catalogue, [], nextKey, [bag]);
+  const yeast = catalogue[2];
+  const choice = invoice.invoiceUnitChoice({ unit: yeastRow.sourceUnit, quantity: yeastRow.sourceQuantity, packaging: yeastRow.packaging, stock: yeastRow.stock },
+    yeast, [bag]);
+  // The product has its own «Пачка» of 20 g: ten of them.
+  assert.deepEqual(json(choice), { unit: 'custom:0', quantity: 10 });
+  const matched = form.matchInvoiceLine(yeastRow, 'yeast', choice);
+  assert.deepEqual([matched.ingredientId, matched.unit, matched.quantity, matched.price, matched.gross], ['yeast', 'custom:0', '10', '25', '250']);
+  assert.deepEqual(json(form.purchaseLineInput(matched, yeast)), { ingredientId: 'yeast', quantity: 200, unit: 'g', total: 250, taxId: null,
+    sourceName: 'Дрожжи сухие хлебопекарные, упаковка 20 г' });
+
+  const plain = { ...yeast, purchaseUnits: [] };
+  const grams = form.matchInvoiceLine(yeastRow, 'yeast', invoice.invoiceUnitChoice({ unit: 'шт', quantity: 10,
+    packaging: yeastRow.packaging, stock: yeastRow.stock }, plain, []));
+  assert.deepEqual([grams.unit, grams.quantity, grams.price, grams.gross], ['g', '200', '1.25', '250']);
+  assert.deepEqual(json(grams.packOffer), { name: 'Упаковка 20 г', unit: 'g', quantity: 20, count: 10 });
+  // The pack is created only on the user's request; then the row is counted in it and still costs 250.
+  const created = { id: 'pack20', name: 'Упаковка 20 г', unit: 'g', unitType: 'mass', quantity: 20, quantityBase: 20, unitLabel: 'г', isActive: true };
+  const packed = form.applyCreatedPack(grams, created.id, plain, [created]);
+  assert.deepEqual([packed.unit, packed.quantity, packed.price, packed.gross, packed.packOffer], ['package:pack20', '10', '25', '250', undefined]);
+  // Half a pack is still an exact amount of stock; a quantity that would have to be rounded is refused.
+  assert.equal(form.applyCreatedPack({ ...grams, quantity: '210' }, created.id, plain, [created]).quantity, '10.5');
+  assert.equal(form.applyCreatedPack({ ...grams, quantity: '200.01' }, created.id, plain, [created]), null);
+  // A different unit type is not converted by guesswork.
+  assert.deepEqual(json(invoice.invoiceUnitChoice({ unit: 'шт', quantity: 10, packaging: yeastRow.packaging, stock: yeastRow.stock }, catalogue[1], [])),
+    { unit: '', quantity: 10 });
+});
+
+test('a finding about a line is answered by correcting its numbers, not by other edits', () => {
+  const line = { key: 'a', ingredientId: 'flour', quantity: '50', unit: 'kg', price: '1', gross: '1050', review: ['50 × 1 ≠ 1050'] };
+  assert.deepEqual(form.answerInvoiceReview(line, { ...line, taxId: 'vat' }).review, ['50 × 1 ≠ 1050']);
+  assert.deepEqual(form.answerInvoiceReview(line, { ...line, quantity: '50,0' }).review, ['50 × 1 ≠ 1050']);
+  assert.equal(form.answerInvoiceReview(line, { ...line, quantity: '1', price: '1050' }).review, undefined);
+  assert.equal(form.answerInvoiceReview(line, { ...line, review: undefined }).review, undefined);
+});
+
+test('document findings stay open until the form adds up to the invoice total', () => {
+  const found = { total: 2235, issues: [{ code: 'total_mismatch', severity: 'critical', message: 'Итог не сходится.' },
+    { code: 'line_sum_mismatch', severity: 'critical', line: 0, message: 'Строка.' }, { code: 'total_missing', severity: 'warning', message: 'Нет итога.' }] };
+  assert.equal(invoice.invoiceOpenIssues(found, 1110, true).length, 1);
+  assert.equal(invoice.invoiceOpenIssues(found, 2235, true).length, 0);
+  // Lines were added to rows typed earlier: the form total says nothing about the document.
+  assert.equal(invoice.invoiceOpenIssues(found, 2235, false).length, 1);
+  assert.equal(invoice.invoiceOpenIssues(undefined, 0, true).length, 0);
+});
+
+test('a draft keeps unmatched and unfinished rows in the format shared with the PWA', () => {
+  const rows = invoice.invoiceRows(recognized, catalogue, [], nextKey, [bag]);
+  const edited = [{ ...rows[0], saved: receiptLine, quantity: '2,5', gross: undefined }, rows[1],
+    { ...rows[2], unit: 'custom:0' }, rows[3], form.newPurchaseLine('empty')];
+  const wire = json(form.purchaseDraftRows(edited));
+  assert.equal(wire.length, 4, 'an untouched empty row is not saved');
+  assert.deepEqual([wire[0].quantity, wire[0].total, 'saved' in wire[0], 'gross' in wire[0]], ['2.5', undefined, false, false]);
+  assert.deepEqual([wire[1].total, wire[1].unit], ['875', 'l']);
+  // The product's own pack is «pack:N» for the PWA; the unmatched row is kept with what the invoice said.
+  assert.deepEqual([wire[2].ingredientId, wire[2].unit, wire[2].sourceName, wire[2].total],
+    ['', 'pack:0', 'Дрожжи сухие хлебопекарные, упаковка 20 г', '250']);
+
+  const restored = form.purchaseDraftLines({ version: 1, rows: wire }, nextKey);
+  assert.deepEqual(json(restored.map((row) => [row.key, row.ingredientId, row.unit, row.quantity, row.price, row.gross])),
+    json(edited.slice(0, 4).map((row, index) => [row.key, row.ingredientId, row.unit, index ? row.quantity : '2.5', row.price, row.gross])));
+  assert.deepEqual(json(restored[2].packaging), { type: 'упаковка', size: 20, unit: 'g' });
+  assert.deepEqual(json(restored[2].candidates), ['yeast']);
+  // Only the finished rows can become receipt lines; the unmatched one waits in the draft.
+  assert.deepEqual([...form.purchaseFormIssues(restored).keys()], [restored[2].key]);
+
+  // A draft written by the PWA, and damaged or absent editor state.
+  const pwa = form.purchaseDraftLines({ rows: [{ key: 'p1', ingredientId: 'yeast', quantity: '3', unit: 'pack:0', price: '25', total: '75' },
+    null, 'text', { ingredientId: 7, quantity: 2 }] }, () => 'generated');
+  assert.deepEqual(json(pwa), [{ key: 'p1', ingredientId: 'yeast', quantity: '3', unit: 'custom:0', price: '25', gross: '75' },
+    { key: 'generated', ingredientId: '', quantity: '', unit: '', price: '' }]);
+  assert.equal(form.purchaseDraftLines(undefined, nextKey), undefined);
+  assert.equal(form.purchaseDraftLines({ rows: [] }, nextKey), undefined);
+  assert.equal(form.purchaseDraftLines({ rows: 'x' }, nextKey), undefined);
+});

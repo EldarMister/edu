@@ -15,7 +15,9 @@ import { colors, fontSize, spacing } from '@/theme';
  * has unsaved changes the shared «Есть несохранённые изменения» dialog is shown.
  */
 type SaveEditor = () => Promise<boolean>;
-type Entry = { dirty: boolean; saved: boolean; save?: SaveEditor };
+/** Wording of the dialog for an editor that saves in its own way (a supply is kept as a draft). */
+export type LeavePrompt = { title: string; question: string; save: string };
+type Entry = { dirty: boolean; saved: boolean; save?: SaveEditor; prompt?: LeavePrompt };
 
 const editors = new Set<Entry>();
 const dirtyEditors = () => [...editors].filter((editor) => editor.dirty);
@@ -38,7 +40,7 @@ function requestNavigation(next: () => void, entries: Entry[]) {
 }
 
 /** Register a form independently of where its header/footer are rendered. */
-export function useEditorDirty(dirty: boolean, save?: SaveEditor) {
+export function useEditorDirty(dirty: boolean, save?: SaveEditor, prompt?: LeavePrompt) {
   const entry = React.useRef<Entry>({ dirty: false, saved: false });
   React.useLayoutEffect(() => {
     const current = entry.current;
@@ -49,6 +51,7 @@ export function useEditorDirty(dirty: boolean, save?: SaveEditor) {
     if (!dirty) entry.current.saved = false;
     entry.current.dirty = dirty && !entry.current.saved;
     entry.current.save = save;
+    entry.current.prompt = prompt;
   });
   const markSaved = React.useCallback(() => { entry.current.saved = true; entry.current.dirty = false; }, []);
   const confirmClose = React.useCallback((next: () => void) => {
@@ -75,6 +78,8 @@ export function EditorNavigationGuard() {
 
 function UnsavedChangesDialog({ pending }: { pending: PendingNavigation }) {
   const [canSave] = React.useState(() => pending.entries.every((entry) => entry.save !== undefined));
+  // The editor's own wording is used only when it is the single document being left.
+  const [prompt] = React.useState(() => canSave && pending.entries.length === 1 ? pending.entries[0].prompt : undefined);
   const [saving, setSaving] = React.useState(false);
   const [saveFailed, setSaveFailed] = React.useState(false);
   const inFlight = React.useRef(false);
@@ -115,22 +120,26 @@ function UnsavedChangesDialog({ pending }: { pending: PendingNavigation }) {
 
   const stay = () => { if (!inFlight.current) reset(); };
 
-  return <BottomSheet visible title="Есть несохранённые изменения" presentation="center" hideHandle onClose={stay}
+  return <BottomSheet visible title={prompt?.title ?? 'Есть несохранённые изменения'} presentation="center" hideHandle onClose={stay}
     dismissible={!saving} footer={<View style={canSave ? styles.footerStack : undefined}>
-      {canSave ? <Button title={saving ? 'Сохраняем…' : 'Сохранить и выйти'} size="lg" disabled={saving}
+      {canSave ? <Button title={saving ? 'Сохраняем…' : prompt?.save ?? 'Сохранить и выйти'} size="lg" disabled={saving}
         onPress={() => void saveAndLeave()} /> : null}
-      <View style={styles.row}>
+      {prompt ? <>
+        {/* Three full-width actions: the long labels do not fit side by side on a 320 pt screen. */}
+        <Button title="Выйти без сохранения" variant="danger" size="lg" disabled={saving} onPress={leave} />
+        <Button title="Продолжить редактирование" variant="secondary" size="lg" disabled={saving} onPress={stay} />
+      </> : <View style={styles.row}>
         <View style={styles.cell}>
           <Button title="Продолжить редактирование" variant="secondary" size="lg" disabled={saving} onPress={stay} />
         </View>
         <View style={styles.cell}>
           <Button title="Выйти без сохранения" variant="danger" size="lg" disabled={saving} onPress={leave} />
         </View>
-      </View>
+      </View>}
     </View>}>
     <SheetScrollView contentContainerStyle={styles.body}>
-      <Text style={styles.text} translate>{canSave ? 'Сохранить изменения перед переходом на другую страницу?'
-        : 'Изменения в документе ещё не сохранены. Остаться на странице и закончить работу?'}</Text>
+      <Text style={styles.text} translate>{prompt?.question ?? (canSave ? 'Сохранить изменения перед переходом на другую страницу?'
+        : 'Изменения в документе ещё не сохранены. Остаться на странице и закончить работу?')}</Text>
       {saveFailed ? <Text accessibilityRole="alert" style={styles.error} translate>
         Не удалось сохранить изменения. Проверьте поля и повторите попытку.</Text> : null}
     </SheetScrollView>

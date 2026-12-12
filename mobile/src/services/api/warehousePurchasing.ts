@@ -57,11 +57,11 @@ export function usePurchaseTaxOptions(enabled: boolean) {
 }
 
 /** Sends one PDF/table or up to two photos of an invoice for recognition. */
-export async function previewPurchaseInvoice(files: { uri: string; name: string; mimeType?: string | null }[], signal?: AbortSignal) {
+export async function previewPurchaseInvoice(files: { uri: string; name: string; mimeType?: string | null }[], signal?: AbortSignal, supplierId?: string) {
   const body = new FormData();
   files.forEach((file) => body.append('files', { uri: file.uri, name: file.name, type: file.mimeType || 'application/octet-stream' } as unknown as Blob));
   return (await api.post<InvoicePreview>(`${purchases}/import/preview`, body, {
-    signal, timeout: 125_000, headers: { 'Content-Type': 'multipart/form-data' },
+    signal, params: supplierId ? { supplierId } : undefined, timeout: 125_000, headers: { 'Content-Type': 'multipart/form-data' },
   })).data;
 }
 
