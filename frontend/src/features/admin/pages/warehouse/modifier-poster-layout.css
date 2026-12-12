@@ -3,7 +3,7 @@
   padding: 0 16px;
 }
 .poster-modifier-panel > * + * { border-top: 1px solid var(--pt-border); }
-.poster-modifier-set { min-width: 0; padding: 11px 0 9px; }
+.poster-modifier-set { min-width: 0; padding: 14px 0 10px; }
 .poster-modifier-set-heading {
   display: flex;
   align-items: baseline;
@@ -33,27 +33,53 @@
 .poster-modifier-table[data-costs="true"] { min-width: 712px; }
 .poster-modifier-table[data-net-price="true"] { min-width: 736px; }
 .poster-modifier-table[data-costs="true"][data-net-price="true"] { min-width: 812px; }
-.poster-modifier-portions-table { min-width: 680px; }
-.poster-portion-recipe-toggle { display: block; min-height: 24px; margin-top: 2px; font-size: 13px; text-align: left; }
-/* The own tech card of a portion opens under the list of portions, inside the same panel. */
+.poster-modifier-portions-table { min-width: 700px; }
+.portion-col-price { width: 13%; }
+.portion-col-unit { width: 96px; }
+.portion-col-recipe { width: 248px; }
+.portion-recipe-cell { display: flex; align-items: center; gap: 10px; }
+.portion-recipe-cell > :first-child { flex: none; width: 164px; }
+.portion-recipe-toggle { display: inline-flex; flex: none; align-items: center; gap: 3px; min-height: 30px; }
+.portion-recipe-toggle svg { transition: transform .15s ease; }
+.portion-recipe-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.portion-recipe-link { display: inline-flex; align-items: center; min-height: 38px; text-align: left; }
+/* The own tech card of a portion: a card under the list of portions, inside the same panel.
+   Its table has the metrics of the main composition, so the two read as one kind of block. */
 .poster-portion-recipe {
   min-width: 0;
-  margin-top: 8px;
-  padding: 14px 0 12px;
-  border-top: 1px solid var(--pt-border);
+  margin: 6px 0 8px;
+  padding: 10px 16px 12px;
+  border: 1px solid var(--pt-border);
+  border-radius: 8px;
+  background: var(--pt-canvas);
   scroll-margin-top: 16px;
 }
-.poster-techcard .poster-portion-recipe .recipe-section-title { font-size: 16px; line-height: 20px; }
-.poster-techcard .poster-portion-recipe .recipe-composition-panel { margin-top: 8px; padding-inline: 0; }
-.poster-techcard .poster-portion-recipe .recipe-composition-empty { margin-top: 10px; background: var(--pt-bg, transparent); }
+.poster-portion-recipe + .poster-portion-recipe { margin-top: 10px; }
+.poster-techcard .poster-portion-recipe .recipe-composition-panel { margin-top: 2px; padding: 0; border-radius: 0; background: transparent; }
+.portion-recipe-summary { margin-top: 10px; }
+.portion-recipe-process { display: grid; gap: 5px; margin-top: 10px; font-size: 12px; color: var(--pt-muted); }
+.poster-workspace .poster-techcard .portion-recipe-process textarea {
+  min-height: 56px;
+  padding: 8px 10px;
+  border-color: var(--pt-control-border);
+  border-radius: 4px;
+  background: var(--pt-control);
+  font-size: 13px;
+  color: var(--pt-text);
+}
+.portion-recipe-process-add { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; margin-top: 6px; }
 .poster-modifier-panel .poster-modifier-table thead { background: transparent; }
+/* Same rhythm as the composition table: 38px controls, 9px above and below, 12px between columns.
+   Cells are aligned to the top, so a note under a field does not push its neighbours off the line. */
 .poster-modifier-panel .poster-modifier-table :is(th, td) {
-  padding: 7px 10px 7px 0;
+  padding: 9px 12px 9px 0;
   border-bottom: 0;
-  vertical-align: middle;
+  vertical-align: top;
 }
 .poster-modifier-panel .poster-modifier-table th {
-  height: 32px;
+  height: 35px;
+  padding-block: 8px;
+  vertical-align: middle;
   text-align: left;
   font-size: 12px;
   font-weight: 400;
@@ -61,7 +87,7 @@
 }
 .poster-modifier-panel .poster-modifier-table tr { border-bottom: 0; }
 .poster-modifier-panel .poster-modifier-table tbody tr { border-top: 1px solid var(--pt-border); }
-.poster-modifier-panel .poster-modifier-table tbody tr:hover { background: transparent; }
+.poster-modifier-panel .poster-modifier-table tbody tr:is(:hover, :focus-within) { background: transparent; }
 .poster-modifier-panel .poster-modifier-table tbody .modifier-row-drag-over { background: color-mix(in srgb, var(--pt-link) 8%, var(--pt-panel)); }
 .modifier-col-grip { width: 17px; }
 .modifier-col-product { width: 24%; }
@@ -75,12 +101,13 @@
 .poster-modifier-table[data-net-price="true"] .modifier-col-gross { width: 13%; }
 .poster-modifier-table[data-net-price="true"] .modifier-col-price { width: 10.5%; }
 .poster-modifier-panel .poster-modifier-table .modifier-grip-cell { padding-right: 0; }
-.modifier-grip { font-size: 14px; line-height: 1; color: var(--pt-muted); cursor: grab; user-select: none; }
+.modifier-grip { display: inline-flex; align-items: center; height: 38px; font-size: 14px; line-height: 1; color: var(--pt-muted); cursor: grab; user-select: none; }
+.modifier-row-note { margin-top: 3px; font-size: 12px; line-height: 15px; color: var(--pt-muted); }
 .modifier-grip:active { cursor: grabbing; }
 .poster-workspace .poster-techcard .poster-modifier-table :is(input.input, button[aria-haspopup]) {
-  height: 34px;
-  min-height: 34px;
-  padding-inline: 9px;
+  height: 38px;
+  min-height: 38px;
+  padding-inline: 10px;
   border-color: var(--pt-control-border);
   border-radius: 4px;
   background: var(--pt-control);
@@ -88,12 +115,13 @@
   color: var(--pt-text);
 }
 .poster-workspace .poster-techcard .poster-modifier-table :is(input.input, button[aria-haspopup]):focus-visible { border-color: var(--pt-link); }
+.poster-workspace .poster-techcard .poster-modifier-table input.input:disabled { opacity: .5; }
 .poster-modifier-table .modifier-amount { width: clamp(48px, 5.3vw, 77px); }
 .modifier-net-price {
   display: inline-flex;
   min-width: min(77px, 100%);
-  min-height: 32px;
-  padding: 5px 8px;
+  min-height: 38px;
+  padding: 5px 10px;
   align-items: center;
   border: 1px solid var(--pt-control-border);
   border-radius: 4px;
@@ -101,6 +129,7 @@
   font-variant-numeric: tabular-nums;
 }
 .poster-modifier-panel .poster-modifier-table .modifier-cost { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.poster-modifier-panel .poster-modifier-table td.modifier-cost { line-height: 38px; }
 .modifier-cost abbr { text-decoration: none; }
 .modifier-cost-hint {
   display: inline-grid;
@@ -116,7 +145,7 @@
 .poster-modifier-table .modifier-photo > button {
   position: relative;
   width: min(46px, 100%);
-  height: 32px;
+  height: 38px;
   border-style: solid;
   border-color: var(--pt-control-border);
   border-radius: 4px;
@@ -141,7 +170,7 @@
   border-radius: 50%;
 }
 .modifier-photo > button:hover:enabled { border-color: var(--pt-link); }
-.modifier-row-buttons { display: flex; justify-content: end; align-items: center; }
+.modifier-row-buttons { display: flex; justify-content: end; align-items: center; min-height: 38px; }
 .modifier-row-reorder { display: inline-flex; }
 .modifier-move-button,
 .modifier-row-settings,
@@ -171,6 +200,10 @@
   .modifier-col-cost { width: 82px; }
   .modifier-col-actions { width: 108px; }
   .modifier-row-buttons :is(.modifier-move-button, .modifier-row-settings, .recipe-remove) { width: 24px; height: 36px; }
+  /* On a phone the rows are blocks: no dragging there, the arrows move a row. */
+  .poster-modifier-table.record-cards .modifier-grip-cell { display: none; }
+  .portion-recipe-cell > :first-child { flex: 1 1 0; width: auto; min-width: 0; }
+  .poster-portion-recipe { padding-inline: 12px; }
 }
 
 .modal-backdrop:has(> .poster-modifier-dialog) { background-color: rgb(0 0 0 / .62); }

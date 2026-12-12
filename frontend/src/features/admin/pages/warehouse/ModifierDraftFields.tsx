@@ -312,9 +312,11 @@ function OptionSettingsDialog({ option, multiple, targets, onClose, onSave }: {
   </Modal>;
 }
 
-function OptionRow({ option, index, count, groupName, multiple, ingredients, ingredientsById, dishes, dishesById,
+function OptionRow({ option, index, count, groupName, multiple, defaultMaxQuantity, ingredients, ingredientsById, dishes, dishesById,
   showCosts, vatRate, disabled, onChange, onRemove, onSettings, onMove, drag }: {
   option: ModifierDraftOption; index: number; count: number; groupName: string; multiple: boolean;
+  /** How many times a modifier of this set can be taken by default; only another limit is spelled out in the row. */
+  defaultMaxQuantity: number;
   ingredients: readonly Ingredient[]; ingredientsById: Map<string, Ingredient>;
   dishes: readonly ModifierDishTarget[]; dishesById: Map<string, ModifierDishTarget>;
   showCosts: boolean; vatRate?: number; disabled: boolean;
@@ -342,7 +344,9 @@ function OptionRow({ option, index, count, groupName, multiple, ingredients, ing
     ...(option.ingredientId && !ingredient ? [{ value: option.ingredientId, label: 'Складская позиция недоступна' }] : []),
     ...(option.targetDishId && !dish ? [{ value: catalogOption(option.targetDishId), label: 'Позиция меню недоступна' }] : []),
   ];
-  const extras = [option.replacesIngredientId && 'замена', multiple && (option.maxQuantity ?? 1) > 1 && 'до ' + option.maxQuantity + ' раз']
+  const maxQuantity = option.maxQuantity ?? 1;
+  const extras = [option.replacesIngredientId && 'замена',
+    multiple && !option.replacesIngredientId && maxQuantity !== defaultMaxQuantity && (maxQuantity > 1 ? 'до ' + maxQuantity + ' раз' : 'один раз')]
     .filter(Boolean).join(' · ');
 
   function choose(id: string) {
@@ -376,34 +380,33 @@ function OptionRow({ option, index, count, groupName, multiple, ingredients, ing
     <td>
       <input aria-label={'Наименование: ' + label} className="input h-9 w-full" maxLength={120} disabled={disabled}
         value={option.name} onChange={(event) => onChange({ name: event.target.value })} />
-      {extras && <p className="mt-0.5 text-xs text-text-muted">{extras}</p>}
+      {extras && <p className="modifier-row-note">{extras}</p>}
     </td>
     <td className="modifier-photo">
-      {configured ? <MenuEntryPhoto thumb disabled={disabled} name={option.name}
+      <MenuEntryPhoto thumb disabled={disabled || !configured} name={option.name}
         imageUrl={option.imageUrl ?? ''} loading={photoBusy} onBusy={setPhotoBusy}
-        onImage={(imageUrl) => onChange({ imageUrl: imageUrl || null })} /> : null}
+        onImage={(imageUrl) => onChange({ imageUrl: imageUrl || null })} />
     </td>
     <td>
-      {writesOff ? <div className="flex items-center gap-1">
-        <NumberCell label={'Брутто: ' + label} value={option.amount} disabled={disabled} className="modifier-amount"
-          invalid={!(Number(option.amount) > 0)} onChange={(amount) => onChange({ amount })} />
-        {units.length > 1 ? <select aria-label={'Единица: ' + label} value={unit} disabled={disabled}
+      <div className="flex items-center gap-1">
+        <NumberCell label={'Брутто: ' + label} value={writesOff ? option.amount : undefined} disabled={disabled || !writesOff}
+          className="modifier-amount" invalid={writesOff && !(Number(option.amount) > 0)} onChange={(amount) => onChange({ amount })} />
+        {writesOff && units.length > 1 ? <select aria-label={'Единица: ' + label} value={unit} disabled={disabled}
           className="w-10 shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[13px] text-text-secondary"
           onChange={(event) => onChange({ unit: event.target.value })}>
           {units.map(({ value, label: text }) => <option key={value} value={value}>{text}</option>)}
-        </select> : <span className="w-10 shrink-0 text-[13px] text-text-secondary">{unitLabel(unit)}</span>}
-      </div> : null}
+        </select> : <span className="w-10 shrink-0 text-[13px] text-text-secondary">{writesOff ? unitLabel(unit) : ''}</span>}
+      </div>
     </td>
     {vatRate != null && <td>
       {configured && <span className="modifier-net-price">{money(option.price * 100 / (100 + vatRate))}</span>}
     </td>}
     <td>
-      {configured
-        ? <NumberCell label={'Цена: ' + label} value={option.price} disabled={disabled} className="modifier-amount" suffix="с"
-          onChange={(price) => onChange({ price: price ?? 0 })} /> : null}
+      <NumberCell label={'Цена: ' + label} value={configured ? option.price : undefined} disabled={disabled || !configured}
+        className="modifier-amount" suffix="с" onChange={(price) => onChange({ price: price ?? 0 })} />
     </td>
     {showCosts && <td className="modifier-cost">
-      {writesOff ? cost == null ? <span className="text-xs text-text-muted">—</span> : money(cost) : null}
+      {writesOff && cost != null ? money(cost) : <span className="text-text-muted">—</span>}
     </td>}
     <td>
       <div className="modifier-row-buttons">
@@ -462,17 +465,6 @@ function useRowDrag(onMove: (from: number, to: number) => void, disabled: boolea
   });
 }
 
-function RowOrder({ index, count, label, disabled, drag, onMove }: {
-  index: number; count: number; label: string; disabled: boolean; drag: DragProps; onMove: (from: number, to: number) => void;
-}) {
-  if (count < 2) return null;
-  return <div className="flex items-center">
-    <span {...drag.handle} aria-hidden="true" title="Перетащите, чтобы изменить порядок"
-      className={`hidden w-4 select-none text-text-light md:inline-block ${disabled ? '' : 'cursor-grab'}`}>⠿</span>
-    <RowMoveButtons index={index} count={count} label={label} disabled={disabled} onMove={onMove} />
-  </div>;
-}
-
 function RowMoveButtons({ index, count, label, disabled, onMove }: {
   index: number; count: number; label: string; disabled: boolean; onMove: (from: number, to: number) => void;
 }) {
@@ -504,13 +496,21 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
       onEdit={onEdit} disabled={disabled} />
     <div role="region" aria-label={`Варианты порций «${name}»`} tabIndex={0} className={tableScroll}>
     <table className="poster-modifier-table poster-modifier-portions-table">
+      <colgroup>
+        <col className="modifier-col-grip" />
+        <col />
+        <col className="portion-col-price" />
+        <col className="portion-col-unit" />
+        <col className="portion-col-recipe" />
+        <col className="modifier-col-actions" />
+      </colgroup>
       <thead><tr>
-        <th scope="col" className="w-20"><span className="sr-only">Порядок</span></th>
+        <th scope="col" className="modifier-grip-cell"><span className="sr-only">Порядок</span></th>
         <th scope="col">Наименование</th>
-        <th scope="col" className="w-36">Цена порции</th>
-        <th scope="col" className="w-24">Ед. учёта</th>
-        <th scope="col" className="w-44">Состав порции</th>
-        <th scope="col" className="w-12"><span className="sr-only">Удалить</span></th>
+        <th scope="col">Цена порции</th>
+        <th scope="col">Ед. учёта</th>
+        <th scope="col">Состав порции</th>
+        <th scope="col"><span className="sr-only">Действия</span></th>
       </tr></thead>
       <tbody>
         {set.rows.map((row, index) => {
@@ -522,38 +522,47 @@ function PortionRows({ set, disabled, onEdit }: { set: PortionSet; disabled: boo
           const action = mode === 'own' ? 'Изменить техкарту' : mode === 'stock' ? 'Изменить параметры' : 'Настроить порцию';
           const open = mode === 'own' && !!set.recipeOpen?.(row.key);
           return <tr key={row.key} {...order.row} className={order.over ? 'modifier-row-drag-over' : undefined}>
-            <td><RowOrder index={index} count={set.rows.length} label={label} disabled={disabled} drag={order} onMove={set.onMove} /></td>
+            <td className="modifier-grip-cell">{!disabled && set.rows.length > 1 && <span {...order.handle} aria-hidden="true"
+              className="modifier-grip" title="Перетащите, чтобы изменить порядок">⠿</span>}</td>
             <td>
               <input aria-label={'Наименование варианта ' + (index + 1)} className="input h-9 w-full" maxLength={80} disabled={disabled}
                 placeholder="Например, 0,3 л" value={row.name} onChange={(event) => set.onChange(row.key, { name: event.target.value })} />
             </td>
             <td>
-              <NumberCell label={'Цена: ' + label} value={price} disabled={disabled} className="w-24" suffix="с"
+              <NumberCell label={'Цена: ' + label} value={price} disabled={disabled} className="modifier-amount" suffix="с"
                 invalid={!(Number(price) > 0)} onChange={(value) => set.onChange(row.key, { price: value == null ? '' : String(value) })} />
             </td>
             <td>
               <Select ariaLabel={'Единица учёта: ' + label} className="h-9 w-full" value={row.unit} disabled={disabled}
                 onChange={(unit) => set.onChange(row.key, { unit })} options={unitLabelOptions(row.unit)} />
             </td>
-            <td>
-              {mode === 'stock' || !set.onRecipeMode ? <>
-                <p>{status}</p>
-                <button type="button" className="recipe-link !text-[13px]" disabled={disabled} onClick={() => set.onRecipe(row.key)}>
-                  {action}<span className="sr-only"> «{label}»</span>
+            <td data-record="wide" data-label="Состав порции">
+              {mode === 'stock' || !set.onRecipeMode
+                ? <button type="button" className="recipe-link portion-recipe-link" disabled={disabled}
+                  title={action} onClick={() => set.onRecipe(row.key)}>
+                  {status}<span className="sr-only">: {action} «{label}»</span>
                 </button>
-              </> : <>
-                <Select ariaLabel={'Состав порции: ' + label} className="h-9 w-full" value={mode} disabled={disabled}
-                  onChange={(next) => set.onRecipeMode?.(row.key, next === 'own' ? 'own' : 'common')}
-                  options={[{ value: 'common', label: 'Общий состав' }, { value: 'own', label: 'Своя техкарта' }]} />
-                {mode === 'own' && <button type="button" className="recipe-link poster-portion-recipe-toggle" disabled={disabled}
-                  aria-expanded={open} aria-controls={portionRecipeId(row.key)} onClick={() => set.onRecipeToggle?.(row.key)}>
-                  {open ? 'Скрыть состав' : 'Показать состав'}<span className="sr-only"> порции «{label}»</span>
-                </button>}
-              </>}
+                : <div className="portion-recipe-cell">
+                  <Select ariaLabel={'Состав порции: ' + label} className="h-9 w-full" value={mode} disabled={disabled}
+                    onChange={(next) => set.onRecipeMode?.(row.key, next === 'own' ? 'own' : 'common')}
+                    options={[{ value: 'common', label: 'Общий состав' }, { value: 'own', label: 'Своя техкарта' }]} />
+                  {mode === 'own' && <button type="button" className="recipe-link portion-recipe-toggle" disabled={disabled}
+                    aria-expanded={open} aria-controls={portionRecipeId(row.key)}
+                    title={open ? 'Скрыть состав порции' : 'Показать состав порции'} onClick={() => set.onRecipeToggle?.(row.key)}>
+                    Состав<span className="sr-only"> порции «{label}»: {open ? 'скрыть' : 'показать'}</span>
+                    <svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12"><path d="m2.5 4.5 3.5 3.5 3.5-3.5" fill="none"
+                      stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  </button>}
+                </div>}
             </td>
-            <td className="text-right">
-              <button type="button" className="recipe-remove" disabled={disabled} aria-label={'Удалить ' + label}
-                title="Удалить вариант" onClick={() => set.onRemove(row.key)}>×</button>
+            <td>
+              <div className="modifier-row-buttons">
+                {set.rows.length > 1 && <span className="modifier-row-reorder">
+                  <RowMoveButtons index={index} count={set.rows.length} label={label} disabled={disabled} onMove={set.onMove} />
+                </span>}
+                <button type="button" className="recipe-remove" disabled={disabled} aria-label={'Удалить ' + label}
+                  title="Удалить вариант" onClick={() => set.onRemove(row.key)}>×</button>
+              </div>
             </td>
           </tr>;
         })}
@@ -623,6 +632,7 @@ function GroupRows({ group, index, dishId, ingredients, ingredientsById, dishes,
         <tbody>
           {group.options.map((option, optionIndex) => <OptionRow key={option.id ?? option.key ?? optionIndex}
             option={option} index={optionIndex} count={group.options.length} groupName={group.name} multiple={multiple}
+            defaultMaxQuantity={multiple ? Math.min(100, group.maxSelections ?? 100) : 1}
             ingredients={ingredients} ingredientsById={ingredientsById} dishes={dishes} dishesById={dishesById}
             showCosts={showCosts} vatRate={vatRate} disabled={locked}
             drag={drag(optionIndex)} onMove={move} onSettings={() => onSettings(optionIndex)}
