@@ -1,15 +1,15 @@
 import { useT } from '@/lib/i18n';
-import { OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
 import menuShot from './app-menu.webp';
 import tablesShot from './app-tables.webp';
 import './apps.css';
 
-export type AppsView = 'all' | 'qr' | 'online' | 'queue';
+export type AppsView = 'all' | 'qr' | 'online' | 'queue' | 'atlas';
 /** Приложения со своей страницей «О приложении» и кабинетом. */
-export type AppKey = 'qr' | 'online' | 'queue';
+export type AppKey = 'qr' | 'online' | 'queue' | 'atlas';
 
 export function asAppKey(value: string | null): AppKey | null {
-  return value === 'qr' || value === 'online' || value === 'queue' ? value : null;
+  return value === 'qr' || value === 'online' || value === 'queue' || value === 'atlas' ? value : null;
 }
 
 /** Пункты раздела «Приложения» в боковом меню. Приложения появляются в нём после подключения. */
@@ -19,10 +19,12 @@ export const APPS_NAV: { key: AppsView; label: string }[] = [
 const QR_NAV_ITEM: { key: AppsView; label: string } = { key: 'qr', label: 'QR-меню' };
 const ONLINE_NAV_ITEM: { key: AppsView; label: string } = { key: 'online', label: 'Онлайн-меню' };
 const QUEUE_NAV_ITEM: { key: AppsView; label: string } = { key: 'queue', label: 'Табло заказов' };
+export const ATLAS_NAV_ITEM: { key: AppsView; label: string } = { key: 'atlas', label: 'Atlas' };
 
-export function appsNav(qrConnected: boolean | undefined, onlineConnected: boolean | undefined, queueConnected: boolean | undefined) {
+export function appsNav(qrConnected: boolean | undefined, onlineConnected: boolean | undefined, queueConnected: boolean | undefined,
+  atlasConnected?: boolean) {
   return [...APPS_NAV, ...(qrConnected ? [QR_NAV_ITEM] : []), ...(onlineConnected ? [ONLINE_NAV_ITEM] : []),
-    ...(queueConnected ? [QUEUE_NAV_ITEM] : [])];
+    ...(queueConnected ? [QUEUE_NAV_ITEM] : []), ...(atlasConnected ? [ATLAS_NAV_ITEM] : [])];
 }
 
 const APP_STORE_URL = 'https://apps.apple.com/kg/app/edu-pos/id6843497085';
@@ -72,7 +74,7 @@ function Arrow() {
 }
 
 /**
- * «Все приложения»: мобильное приложение, QR-меню, онлайн-меню и табло заказов — карточками, как каталог приложений в Poster.
+ * «Все приложения»: мобильное приложение, QR-меню, онлайн-меню, табло заказов и доставка Atlas — карточками, как каталог приложений в Poster.
  * Карточка открывает страницу «О приложении».
  */
 export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
@@ -125,6 +127,13 @@ export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
         <Arrow />
         <QueueBoardArt />
         <button type="button" className="apps-card-hit" aria-labelledby="apps-queue-title" onClick={() => onInfo('queue')} />
+      </section>
+
+      <section className="apps-card apps-card--link apps-card--atlas">
+        <h2 className="apps-card-title" id="apps-atlas-title">{t('Atlas — доставка еды')}</h2>
+        <Arrow />
+        <AtlasArt />
+        <button type="button" className="apps-card-hit" aria-labelledby="apps-atlas-title" onClick={() => onInfo('atlas')} />
       </section>
     </div>
   );

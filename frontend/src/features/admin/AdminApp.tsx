@@ -15,6 +15,7 @@ import { SidebarPill } from './components/SidebarPill';
 import { disconnectSocket, useSocketEvent } from '@/lib/socket';
 import { applyOrderStatusToCache } from '@/lib/order-cache';
 import { beep } from '@/lib/sound';
+import { money } from '@/lib/format';
 import { adminVoice } from '@/services/adminVoice';
 import { useNotifications } from '@/store/notifications';
 import type { AdministratorCall, Order, ReceiptPrintRequest } from '@/types';
@@ -60,8 +61,10 @@ import { useWarehouseLocations } from './pages/warehouse/api';
 import { useWorkspaceScroll } from './pages/warehouse/workspace-route';
 import { StationsPage } from './pages/StationsPage';
 import { ONLINE_NAV, QR_NAV, useOnlineMenuStatus, useQrMenuStatus, type QrAdminView } from './pages/qr/api';
-import { APPS_NAV, AppsPage, appsNav, asAppKey, type AppKey, type AppsView } from './pages/apps/AppsPage';
+import { APPS_NAV, ATLAS_NAV_ITEM, AppsPage, appsNav, asAppKey, type AppKey, type AppsView } from './pages/apps/AppsPage';
 import { AppInfoPage } from './pages/apps/AppInfoPage';
+import { AtlasSection, atlasTabs } from './pages/apps/AtlasSection';
+import { atlasKey, useAtlasStatus } from './pages/apps/atlas-api';
 import { QueueDisplaySection } from './pages/apps/QueueDisplaySection';
 import { useQueueDisplayStatus } from './pages/apps/queue-api';
 import { OnlineMenuSection } from './pages/qr/OnlineMenuSection';
@@ -262,10 +265,24 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   // Заявки на начало смены: «Персонал» → «Смены».
   const canManageShifts = (isAdmin || isOwner) && canSection('staff') && can('actions.closeShift');
   const shiftRequests = useWorkShiftRegister(canManageShifts).data?.filter((employee) => employee.request).length ?? 0;
+  // Atlas: заказы доставки принимает менеджер с доступом к «Заказам», даже без доступа к «Меню».
+  const atlasLink = useAtlasStatus(canSection('menu') || canSection('orders'));
+  const atlasConnected = !!atlasLink.data?.connected;
+  const atlasInbox = atlasConnected && canSection('orders');
   const navBadges: Partial<Record<Section, Record<string, number>>> = {
     requests: requestCounts,
     staff: { shifts: canManageShifts ? shiftRequests : 0 },
+    apps: { atlas: atlasInbox ? atlasLink.data?.newOrders ?? 0 : 0 },
   };
+  useSocketEvent<{ kind?: string; number?: string; total?: number }>('atlas:updated', (event) => {
+    void qc.invalidateQueries({ queryKey: atlasKey });
+    if (event?.kind !== 'new' || !canSection('orders')) return;
+    beep('notify');
+    pushNotification({
+      message: `${t('Новый заказ Atlas')} ${event.number ?? ''}${typeof event.total === 'number' ? ` · ${money(event.total)}` : ''}`,
+      type: 'info', at: new Date().toISOString(), durationMs: REQUEST_TOAST_MS,
+    });
+  }, [canSection('orders'), pushNotification, t]);
   useSocketEvent<{ requestedByName?: string }>('staff:shift_request_updated', (event) => {
     if (!canManageShifts || !event?.requestedByName) return;
     beep('notify');
@@ -287,6 +304,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const sections = SECTIONS.filter((s) => {
     if (s.key === 'finance') return financeNav.length > 0;
     if (s.key === 'requests') return requestsNav.length > 0;
+    if (s.key === 'apps') return canSection('menu') || atlasInbox;
     return !!s.perm && canSection(s.perm);
   });
   const [route, setRoute] = useSearchParams();
@@ -352,20 +370,27 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
   const settingsTab = settingsNav.find(({ key }) => key === requestedSettings) ?? settingsNav[0];
   const settingsView = settingsTab.key;
-  const appsView: AppsView = route.get('view') === 'qr' ? 'qr' : route.get('view') === 'online' ? 'online'
-    : route.get('view') === 'queue' ? 'queue' : 'all';
+  // Без доступа к «Меню» в «Приложениях» открыт только кабинет Atlas — его входящие заказы.
+  const appsView: AppsView = !canSection('menu') ? 'atlas' : route.get('view') === 'qr' ? 'qr' : route.get('view') === 'online' ? 'online'
+    : route.get('view') === 'queue' ? 'queue' : route.get('view') === 'atlas' ? 'atlas' : 'all';
   // Страница «О приложении» открывается из каталога: ?view=all&app=qr|online|queue.
   const appInfo = section === 'apps' && appsView === 'all' ? asAppKey(route.get('app')) : null;
   const qrTab = QR_NAV.find(({ key }) => key === route.get('tab')) ?? QR_NAV[0];
   const qrView: QrAdminView = qrTab.key;
   const onlineTab = ONLINE_NAV.find(({ key }) => key === route.get('tab')) ?? ONLINE_NAV[0];
+  const atlasNav = atlasTabs(canSection('menu'), canSection('orders'));
+  const atlasTab = atlasNav.find(({ key }) => key === route.get('tab')) ?? atlasNav[0];
   // Онлайн-меню появляется в боковом меню после подключения.
   const onlineMenu = useOnlineMenuStatus(canSection('menu'));
   const qrMenu = useQrMenuStatus(canSection('menu'));
   const queueDisplay = useQueueDisplayStatus(canSection('menu'));
-  const appsNavItems = appsNav(qrMenu.data?.connected, onlineMenu.data?.connected, queueDisplay.data?.connected);
+  const appsNavItems = canSection('menu')
+    ? appsNav(qrMenu.data?.connected, onlineMenu.data?.connected, queueDisplay.data?.connected, atlasConnected)
+    : atlasInbox ? [ATLAS_NAV_ITEM] : [];
   function openApp(app: AppKey, justConnected = false) {
-    setRoute(app === 'online' && justConnected ? { section: 'apps', view: 'online', tab: 'link' } : { section: 'apps', view: app });
+    // Сразу после подключения — туда, где видно результат: ссылка онлайн-меню, отправленное в Atlas меню.
+    setRoute(app === 'online' && justConnected ? { section: 'apps', view: 'online', tab: 'link' }
+      : app === 'atlas' && justConnected ? { section: 'apps', view: 'atlas', tab: 'menu' } : { section: 'apps', view: app });
   }
   const posterWorkspace = !statsReceipts && ['stats', 'tables', 'menu', 'apps', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
@@ -570,7 +595,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
             : section === 'requests' ? requestsView?.label
             : section === 'tables' ? TABLES_NAV.find(({ key }) => key === tablesView)?.label
               : section === 'apps'
-                ? appsView === 'qr' ? qrTab.title : appsView === 'online' ? onlineTab.title
+                ? appsView === 'qr' ? qrTab.title : appsView === 'online' ? onlineTab.title : appsView === 'atlas' ? atlasTab?.title ?? 'Atlas'
                   : appsNav(true, true, true).find(({ key }) => key === (appsView === 'queue' ? 'queue' : appInfo))?.label ?? APPS_NAV[0].label
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
@@ -658,7 +683,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
           const flyout = compact && sidebarFlyout?.section === s.key ? sidebarFlyout : null;
           const childBadge = (view: string) => navBadges[s.key]?.[view] ?? 0;
           const sectionBadge = children.reduce((sum, item) => sum + childBadge(item.key), 0);
-          const badgeLabel = t('Ожидающих заявок');
+          const badgeLabel = t(s.key === 'apps' ? 'Новых заказов Atlas' : 'Ожидающих заявок');
           const navChildren = children.flatMap<{ key: string; label: string }>((item) => {
             if (s.key !== 'menu' || item.key !== 'categories') return [item];
             return canSection('warehouse') ? [productCategoriesNav, ingredientCategoriesNav] : [productCategoriesNav];
@@ -834,7 +859,16 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               {section === 'menu' && canSection('menu') && <>
                 {menuView === 'categories' ? <MenuCategoryWorkspace /> : <MenuPage view={menuView} />}
               </>}
-              {section === 'apps' && canSection('menu') && (appsView === 'qr'
+              {section === 'apps' && appsView === 'atlas' && (canSection('menu') || canSection('orders')) && (
+                <AtlasSection
+                  view={atlasTab?.key ?? 'orders'}
+                  onView={(tab) => setRoute({ section: 'apps', view: 'atlas', tab })}
+                  onApps={() => setRoute({ section: 'apps', view: 'all' })}
+                  onOpenApp={openApp}
+                  onInfo={() => setRoute({ section: 'apps', view: 'all', app: 'atlas' })}
+                />
+              )}
+              {section === 'apps' && appsView !== 'atlas' && canSection('menu') && (appsView === 'qr'
                 ? <QrMenuSection
                     view={qrView}
                     onView={(tab) => setRoute({ section: 'apps', view: 'qr', tab })}
