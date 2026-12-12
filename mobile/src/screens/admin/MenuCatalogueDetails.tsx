@@ -9,7 +9,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { apiError } from '@/lib/api';
 import { colors, spacing } from '@/theme';
 import { RecordCard, RecordMetric, useRecordCards } from './RecordCards';
-import { balanceMoney as money, balanceQuantity as qty } from '@/utils/warehouseBalance';
+import { balanceMoney as money, balanceQuantity as qty, stockQuantity } from '@/utils/warehouseBalance';
 import { normalizeUnitLabel, unitLabel } from '@/services/api/warehouseUnits';
 import { usePreparationRecipe } from '@/services/api/warehouse';
 import { useIngredientDetails, useMenuRecipe, type IngredientDetails, type IngredientUsage, type MenuRecipe } from '@/services/api/menuWorkspace';
@@ -157,7 +157,7 @@ export function CatalogueUsage({ id, prepared, onOpen }: { id: string; prepared:
         </FastPressable>
         {balancesOpen ? <Table columns={[{ label: 'Склад', width: 170 }, { label: 'Остатки', width: 120, right: true },
           ...(costs ? [{ label: 'Себестоимость', width: 130, right: true }] : [])]}
-          rows={item.balances.length ? item.balances.map((balance) => [balance.warehouseName, qty(balance.stock, item.unit, item.unitType),
+          rows={item.balances.length ? item.balances.map((balance) => [balance.warehouseName, stockQuantity(balance.stock, item),
             ...(costs ? [balance.avgCost == null ? '—' : money(balance.avgCost)] : [])]) : [['Остатков по складам пока нет.', '', ...(costs ? [''] : [])]]} /> : null}
       </> : null}
     </View> : null}

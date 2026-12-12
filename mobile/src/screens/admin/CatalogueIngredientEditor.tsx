@@ -14,7 +14,7 @@ import { qty, useIngredientMutations, useWarehouseLocations, useWarehouseSupplie
   type IngredientInput, type PreparationProcessingMethod, type WarehouseItemKind, type WarehouseLocation } from '@/services/api/warehouse';
 import { useIngredientCategories, useIngredientDetails, type IngredientDetails } from '@/services/api/menuWorkspace';
 import { UNIT_OPTIONS, unitConversionFactor, unitLabel, unitsForType, unitTypeOf, type UnitCode } from '@/services/api/warehouseUnits';
-import { balanceMoney } from '@/utils/warehouseBalance';
+import { balanceMoney, stockQuantity } from '@/utils/warehouseBalance';
 import { colors, spacing } from '@/theme';
 import { IngredientUsageTable, type UsageTarget } from './MenuCatalogueDetails';
 import { CatalogueUsageEditor } from './CatalogueUsageEditor';
@@ -22,7 +22,7 @@ import { NewIngredientCategory } from './MenuCategoriesWorkspace';
 import { ListLoadError, MenuDialog } from './MenuWorkspaceUi';
 import { WarehouseDirectoryField, WarehouseDirectorySection } from './WarehouseDirectoryTable';
 import { WarehouseWorkspace } from './WarehouseWorkspace';
-import { parsePieceWeightGrams } from './menuRecipeDraft';
+import { PIECE_SIZE_UNITS, parsePieceSize, pieceSizeField, type PieceSizeUnit } from './menuRecipeDraft';
 
 type Props = {
   item: Ingredient | null;
@@ -73,8 +73,10 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const [supplier, setSupplier] = useState(item?.supplier ?? '');
   const [mode, setMode] = useState(item?.preparationMode ?? 'stocked');
   const [threshold, setThreshold] = useState(String(item?.lowStockThreshold ?? 0));
-  const [pieceWeight, setPieceWeight] = useState(item?.pieceWeightGrams?.toString() ?? '');
-  const [roundPieceWriteoff, setRoundPieceWriteoff] = useState(item ? item.roundPieceWriteoff === true : true);
+  const [pieceWeight, setPieceWeight] = useState(() => pieceSizeField(item).text);
+  const [pieceUnit, setPieceUnit] = useState<PieceSizeUnit>(() => pieceSizeField(item).unit);
+  // A bottle used by the glass must not write off whole: new piece ingredients are exact unless rounding is chosen.
+  const [roundPieceWriteoff, setRoundPieceWriteoff] = useState(item?.roundPieceWriteoff === true);
   const [losses, setLosses] = useState(() => Object.fromEntries(lossFields.map(([method]) =>
     [method, String(item?.processingLosses?.[method] ?? 0)])));
   const [packages, setPackages] = useState(() => {
@@ -93,7 +95,8 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const mass = unitTypeOf(unit) === 'mass';
   const pieces = unitTypeOf(unit) === 'count';
   const roundable = pieces && ingredientKind;
-  const pieceWeightGrams = parsePieceWeightGrams(pieceWeight);
+  // A bottle or a pack is sized by volume, a sausage or a loaf by weight: one field, the unit says which.
+  const pieceSize = parsePieceSize(pieceWeight, pieceUnit);
   const unitOptions = item ? unitsForType(item.unitType) : UNIT_OPTIONS;
   const catalogue = useIngredientCategories();
   const categories = [...new Set([...(catalogue.data ?? []).map(({ name }) => name), ...(category ? [category] : [])])]
@@ -110,7 +113,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const [openingNotice, setOpeningNotice] = useState('');
   const [openingOpen, setOpeningOpen] = useState(true);
   const [requestKey] = useState(randomUUID);
-  const signature = JSON.stringify([name, kind, unit, category, supplier, threshold, mode, losses, pieceWeight,
+  const signature = JSON.stringify([name, kind, unit, category, supplier, threshold, mode, losses, pieceWeight, pieceUnit,
     roundable && roundPieceWriteoff, packages, warehouseId, openingQuantity, openingPrice]);
   const initial = useRef(signature);
   const dirty = editable && signature !== initial.current;
@@ -153,7 +156,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
       setError('Проверьте название и минимальный остаток.');
       return false;
     }
-    if (pieces && pieceWeightGrams === undefined) return false;
+    if (pieces && pieceSize === undefined) return false;
     const processingLosses = Object.fromEntries(lossFields.map(([method]) => [method, amount(losses[method])]));
     if (mass && Object.values(processingLosses).some((value) =>
       !Number.isFinite(value) || value < -999.99 || value > 99.99 || value !== Number(value.toFixed(2)))) {
@@ -192,7 +195,9 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
           : suppliers.data?.find((entry) => entry.name === supplier.trim())?.id ?? null,
         preparationMode: mode, lowStockThreshold: minimum,
         ...(mass && { processingLosses }),
-        ...(pieces && { pieceWeightGrams }),
+        // The volume is sent only when there is one to set or clear: a server without the field rejects unknown properties.
+        ...(pieces && pieceSize && { pieceWeightGrams: pieceSize.pieceWeightGrams,
+          ...((pieceSize.pieceVolumeMl != null || item?.pieceVolumeMl != null) && { pieceVolumeMl: pieceSize.pieceVolumeMl }) }),
         ...(roundable && { roundPieceWriteoff }),
         ...(purchaseUnitsEdited.current && { purchaseUnits }),
       };
@@ -238,10 +243,18 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
     </>) : null}
     {row('Ед. измерения', unitOptions.length > 1 ? <Select title="Единица измерения" value={unit} options={unitOptions}
       onChange={changeUnit} disabled={locked} style={styles.unit} /> : <Text style={styles.value}>{unitLabel(unit)}</Text>)}
-    {pieces ? row('Вес одной штуки', <>
-      {numeric('Вес одной штуки, г', pieceWeight, setPieceWeight, 'г', 15)}
-      {pieceWeightGrams === undefined ? <Text style={styles.error} accessibilityRole="alert" translate>
-        Укажите положительный вес с точностью до трёх знаков после запятой.
+    {pieces ? row('Вес или объём одной штуки', <>
+      <View style={styles.pieceRow}>
+        <Field accessibilityLabel="Вес или объём одной штуки" value={pieceWeight} onChangeText={setPieceWeight}
+          keyboardType="decimal-pad" editable={!locked} maxLength={15} containerStyle={styles.flex} />
+        <Select title="Единица веса или объёма штуки" value={pieceUnit} onChange={setPieceUnit} disabled={locked} style={styles.pieceUnit}
+          options={PIECE_SIZE_UNITS.map(({ value, label }) => ({ value, label }))} />
+      </View>
+      <Text style={styles.muted} translate>
+        Для колбасы или батона укажите вес, для бутылки, пакета или банки — объём.
+      </Text>
+      {pieceSize === undefined ? <Text style={styles.error} accessibilityRole="alert" translate>
+        Укажите положительное число: до трёх знаков после запятой в граммах или миллилитрах.
       </Text> : null}
     </>) : null}
     {roundable ? row('Списание со склада', <Select title="Списание со склада" disabled={locked}
@@ -311,7 +324,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
           </View>
           {item.balances?.length ? item.balances.map((balance) => <View key={balance.warehouseId} style={styles.balanceRow}>
             <Text style={styles.flex}>{balance.warehouseName}</Text>
-            <Text style={styles.balanceValue}>{qty(balance.stock, item.unit)}</Text>
+            <Text style={styles.balanceValue}>{stockQuantity(balance.stock, item)}</Text>
             {costs ? <Text style={styles.balanceValue}>{(balance.avgCost == null ? t('Неизвестно') : balanceMoney(balance.avgCost)) + ' / ' + item.unit}</Text> : null}
           </View>) : <Text style={styles.muted} translate>Остатков по складам пока нет.</Text>}
         </View>
@@ -329,7 +342,7 @@ function IngredientForm({ title, details: item, warehouse, initialName, defaultK
   const footer = <View style={styles.actions}>
     <Button title={editable ? 'Отмена' : 'Закрыть'} size="md" variant="secondary" disabled={pending} onPress={requestClose} />
     {editable ? <Button title={pending ? 'Сохранение…' : 'Сохранить'} size="md"
-      disabled={!name.trim() || (pieces && pieceWeightGrams === undefined)} loading={pending} onPress={() => void submit()} /> : null}
+      disabled={!name.trim() || (pieces && pieceSize === undefined)} loading={pending} onPress={() => void submit()} /> : null}
   </View>;
 
   return <>
@@ -363,6 +376,8 @@ const styles = StyleSheet.create({
   number: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, width: 136, maxWidth: '100%' },
   packageFactor: { maxWidth: 108 },
   unit: { width: 136, maxWidth: '100%' },
+  pieceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, width: 232, maxWidth: '100%' },
+  pieceUnit: { width: 88 },
   value: { paddingVertical: spacing.sm, color: colors.textPrimary },
   disclosure: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingTop: spacing.md, gap: spacing.md },
   balance: { maxWidth: 720, gap: spacing.sm },

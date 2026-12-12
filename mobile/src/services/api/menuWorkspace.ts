@@ -152,6 +152,7 @@ export interface RecipePreview {
     netAmount: number | null;
     measuredNetWeightGrams?: number | null;
     pieceWeightGrams?: number | null;
+    pieceVolumeMl?: number | null;
     netWeightGrams?: number | null;
     amountUnit: UnitCode;
     avgCost: number | null;
