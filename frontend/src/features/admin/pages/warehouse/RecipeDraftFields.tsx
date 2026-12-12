@@ -8,7 +8,7 @@ import { IconEllipsis, IconMenu } from '../../components/icons';
 import { ItemCard } from './ItemCard';
 import { DocumentProductPicker, type ProductChoice } from './DocumentProductPicker';
 import { PROCESSING_METHODS, useIngredients, useWarehouseLocations, type Ingredient, type ProcessingStage } from './api';
-import type { RecipePreview, useRecipePreview } from './recipe-preview-api';
+import type { RecipePreview, RecipePreviewInput } from './recipe-preview-api';
 import { displayedProcessingStages, lossFromAmounts, netFromLoss, pieceGrossGrams, pieceNetWeight, piecesFromGrams, processingQuantities,
   PIECE_ROUNDING_HINT, processingRetention, recipeQuantity, supportsProcessing, type RecipeDraftRow } from './recipe-draft-values';
 import { RecipeProcessingChoices, RecipeProcessingFields } from './RecipeProcessingFields';
@@ -22,8 +22,27 @@ type NamedVariant = { id: string; name: string };
 type PreviewRow = RecipePreview['items'][number];
 type WarehouseOptions = { id: string; name: string }[];
 type RowDialog = 'processing' | 'net';
+/** Costs of the draft: the server preview of a tech card, or the same shape computed in place. */
+export type CompositionPreview = {
+  input: RecipePreviewInput | null;
+  data?: RecipePreview;
+  pending: boolean;
+  error: unknown;
+  retry: () => unknown;
+};
+/** The words of the section when the composition is not a dish's tech card. */
+export type CompositionTexts = { label: string; subtitle: string; emptyTitle: string; emptyHint: string };
+const TECH_CARD_TEXTS: CompositionTexts = {
+  label: 'Состав техкарты',
+  subtitle: 'Ингредиенты и полуфабрикаты, из которых состоит техкарта',
+  emptyTitle: 'Заполните составляющие тех. карты для расчёта её себестоимости',
+  emptyHint: 'Выберите ингредиенты и полуфабрикаты для рецепта. Упаковку и расходные материалы можно добавить в состав.',
+};
 
 const compositionRowClass = 'relative max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:gap-y-2 max-md:rounded-lg max-md:!border-0 max-md:bg-background max-md:p-2.5';
+
+// Half a row leaves the gross input two digits wide on the narrowest phones, so there each weight takes the whole row.
+const narrowWeightCell = 'max-[379px]:col-span-2';
 
 function unitFactor(unit: UnitCode) {
   return ALL_UNITS.find((value) => value.code === unit)!.factor;
@@ -82,14 +101,15 @@ function scaleAmount(amount: number | null | undefined, factor: number) {
 
 export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = true, allowCreate = true,
   disabled = false, preview, previewVariant, outputDetails, showBatchPreview = true, batchAction, inputPortions = 1,
-  heading = 'Состав', posterLayout = false, scopeControls }: {
+  heading = 'Состав', posterLayout = false, scopeControls, texts = TECH_CARD_TEXTS, warehouseId, excludeIngredientId,
+  wideOutput = false }: {
   rows: RecipeDraftRow[];
   onChange: (rows: RecipeDraftRow[]) => void;
   variants?: { id?: string; name: string }[];
   showCosts?: boolean;
   allowCreate?: boolean;
   disabled?: boolean;
-  preview: ReturnType<typeof useRecipePreview>;
+  preview: CompositionPreview;
   previewVariant?: string;
   outputDetails?: ReactNode;
   showBatchPreview?: boolean;
@@ -98,16 +118,23 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   heading?: string;
   posterLayout?: boolean;
   scopeControls?: ReactNode;
+  texts?: CompositionTexts;
+  /** Warehouse whose ingredient list (and average costs) the caller already works with. */
+  warehouseId?: string;
+  /** The item being edited: a preparation cannot contain itself. */
+  excludeIngredientId?: string;
+  /** Give «Выход» two columns when it holds an input instead of a number. */
+  wideOutput?: boolean;
 }) {
   const costLabel = useVatEnabled() ? 'Учётная себестоимость' : 'Себестоимость';
-  const ingredients = useIngredients('');
+  const ingredients = useIngredients('', warehouseId);
   const warehouses = useWarehouseLocations(rows.length > 0);
   const [addingProduct, setAddingProduct] = useState(false);
   const [newIngredientName, setNewIngredientName] = useState<string>();
   const [focusGrossId, setFocusGrossId] = useState<string>();
   const addProductButton = useRef<HTMLButtonElement>(null);
   const existing = new Set(rows.map((row) => row.ingredientId));
-  const options = (ingredients.data ?? []).filter((item) => item.isActive)
+  const options = (ingredients.data ?? []).filter((item) => item.isActive && item.id !== excludeIngredientId)
     .map((item) => ({ ...ingredientOption(item), disabled: existing.has(item.id) }));
   const hasAvailable = options.some((option) => !option.disabled);
   const ingredientsById = new Map(ingredients.data?.map((item) => [item.id, item]));
@@ -144,16 +171,16 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   </button>;
   const cancelProduct = <button type="button" className="recipe-remove"
     aria-label="Отменить добавление продукта" title="Отменить добавление продукта" disabled={disabled} onClick={cancelAdd}>×</button>;
-  return <section className="recipe-composition-section w-full min-w-0" aria-label="Состав техкарты">
+  return <section className="recipe-composition-section w-full min-w-0" aria-label={texts.label}>
     <h3 className="recipe-section-title">{heading}</h3>
-    <p className="recipe-section-subtitle">Ингредиенты и полуфабрикаты, из которых состоит техкарта
+    <p className="recipe-section-subtitle">{texts.subtitle}
       {inputPortions > 1 && ` · нормы на ${inputPortions.toLocaleString('ru-RU')} порций`}</p>
     {scopeControls}
     {emptySheet ? <div className="recipe-panel recipe-editor-panel recipe-composition-empty">
       <IconMenu aria-hidden="true" className="recipe-empty-art" />
       <div>
-        <p className="font-semibold">Заполните составляющие тех. карты для расчёта её себестоимости</p>
-        <p>Выберите ингредиенты и полуфабрикаты для рецепта. Упаковку и расходные материалы можно добавить в состав.</p>
+        <p className="font-semibold">{texts.emptyTitle}</p>
+        <p>{texts.emptyHint}</p>
         {(addProduct || batchAction) && <div className="mt-2 flex flex-wrap items-center gap-3">{addProduct}{batchAction}</div>}
       </div>
     </div> : <div className="recipe-panel recipe-editor-panel recipe-composition-panel">
@@ -211,12 +238,12 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
           </tbody>
           <tfoot className="max-md:block">
             <tr className="max-md:flex max-md:flex-wrap max-md:items-baseline max-md:justify-between max-md:gap-x-4 max-md:gap-y-1 max-md:pb-2">
-              <td colSpan={3} className="max-md:w-full max-md:!p-0">
+              <td colSpan={wideOutput ? 2 : 3} className="max-md:w-full max-md:!p-0">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                   {addProduct || (!rows.length && !showAddRow && <span className="text-sm text-text-muted">Состав не задан</span>)}{batchAction}
                 </div>
               </td>
-              <td className="whitespace-nowrap font-semibold max-md:!p-0">
+              <td colSpan={wideOutput ? 2 : 1} className="whitespace-nowrap font-semibold max-md:!p-0">
                 {outputDetails ?? <>Выход: <span className="tabular-nums">{output ?? '—'}</span></>}
               </td>
               {showCosts && <td className="whitespace-nowrap font-semibold max-md:!p-0 md:text-right">
@@ -235,7 +262,7 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
     </div>}
     {!showAddRow && ingredients.error && <p role="alert" className="mt-2 text-sm text-danger">{apiError(ingredients.error)}{' '}
       <button type="button" className="underline" onClick={() => void ingredients.refetch()}>Повторить</button></p>}
-    {preview.error && <p role="alert" className="mt-2 text-sm text-danger">{apiError(preview.error)}{' '}
+    {!!preview.error && <p role="alert" className="mt-2 text-sm text-danger">{apiError(preview.error)}{' '}
       <button type="button" className="underline" onClick={() => void preview.retry()}>Повторить расчёт</button></p>}
     {newIngredientName !== undefined && <ItemCard compact defaultKind="raw" initialName={newIngredientName}
       onClose={() => setNewIngredientName(undefined)} onSaved={add} />}
@@ -439,7 +466,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
       </div> : <span className="text-text-muted">{stages.length ? processingSummary(stages, fallbackLoss) : '—'}</span>}
       {missingDefaults && <p className="text-xs text-warning">Потери не настроены в карточке</p>}
     </DraftCell>
-    <DraftCell label="Брутто">
+    <DraftCell label="Брутто" className={narrowWeightCell}>
       <div className="recipe-gross-cell flex min-w-0 items-center gap-1.5">
         <div className="recipe-weight-input flex min-w-0 flex-1 items-center gap-1.5 md:max-w-[8.5rem]">
         {gramInput ? <QuantityInput key="grams" label={grossLabel + ', г'} value={pieceGrossGrams(row.amount, gramsPerPiece) || null}
@@ -465,7 +492,7 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
       {pieces && stockWriteoff != null && grossForComparison != null && stockWriteoff !== grossForComparison &&
         <p className="mt-1 text-xs text-text-muted" title={PIECE_ROUNDING_HINT}>Спишется {recipeQuantity(stockWriteoff, unit)} — округление в карточке</p>}
     </DraftCell>
-    <DraftCell label="Нетто">
+    <DraftCell label="Нетто" className={narrowWeightCell}>
       {processing ? <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]"
         title={!manualNet ? 'Нетто рассчитывается автоматически. Для ручного ввода нажмите на скрепку.' : undefined}>
         <QuantityInput key={manualNet ? 'manual' : 'automatic'} label={netLabel} value={netAmount} invalid={invalidNet}
