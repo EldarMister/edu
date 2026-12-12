@@ -22,7 +22,7 @@ import { colors, radius, spacing } from '@/theme';
 import { useNotifications } from '@/store/notifications';
 import { balanceMoney } from '@/utils/warehouseBalance';
 import {
-  answerInvoiceReview, applyCreatedPack, changeInvoiceLineUnit, formatPurchaseUnitPrice, matchInvoiceLine, newPurchaseLine, purchaseCustomUnits,
+  answerInvoiceReview, applyCreatedPack, INVOICE_PACK_UNIT, changeInvoiceLineUnit, formatPurchaseUnitPrice, matchInvoiceLine, newPurchaseLine, purchaseCustomUnits,
   purchaseDraftLines, purchaseDraftRows, purchaseFormIssues, purchaseLastPrice, purchaseLineEntered,
   purchaseLineGross, purchaseLineInput, purchaseMoney, purchaseNumber, purchasePriceFromTotal, purchaseQuantity, purchaseRowTotalText,
   purchaseTaxTotal, purchaseUnitRoundingError, savedPurchaseLine, type PurchaseFormLine,
@@ -338,7 +338,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
       const pack = availablePackages.find(({ id }) => line.unit === `package:${id}`);
       const customIndex = line.unit.startsWith('custom:') ? Number(line.unit.slice(7)) : undefined;
       const customPack = customIndex !== undefined ? purchaseCustomUnits(ingredient)[customIndex]?.name : undefined;
-      const unit = line.saved?.packageName || pack?.name || customPack || (line.unit ? unitLabel(line.unit as UnitCode) : '—');
+      const invoicePack = line.unit === INVOICE_PACK_UNIT ? line.packOffer?.name : undefined;
+      const unit = line.saved?.packageName || pack?.name || customPack || invoicePack || (line.unit ? unitLabel(line.unit as UnitCode) : '—');
       const amount = !stockEditable && line.saved ? line.saved.total : purchaseLineGross(line);
       const rate = rateFor(line);
       const tax = !stockEditable && line.saved ? line.saved.taxAmount ?? 0 : purchaseMoney(amount * rate / 100);
@@ -588,6 +589,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
           const choice = unitOptions.find((option) => option.value === line.unit);
           if (choice) { choice.label = savedUnit; }
         }
+        // The pack printed on the invoice: the row is counted in it without adding it to the directory.
+        if (line.packOffer && ingredient) unitOptions.push({ value: INVOICE_PACK_UNIT, label: line.packOffer.name, translate: false });
         if (line.unit && !unitOptions.some(({ value }) => value === line.unit)) {
           unitOptions.push({ value: line.unit, label: line.saved ? savedUnit : unitLabel(line.unit as UnitCode), translate: false });
         }
@@ -653,6 +656,8 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
                 onChange={(unit) => changeUnit(line, unit)} />
                 : <Text style={styles.readValue}>{savedUnit}</Text>}
               {issues?.unit ? <Text style={styles.fieldError} translate>{issues.unit}</Text> : null}
+              {compositionEditable && line.sourceName && ingredient && !line.unit && line.sourceUnit
+                ? <Text style={styles.warning}>В накладной — «{line.sourceUnit}», а «{ingredient.name}» учитывается в «{ingredient.unit}». Выберите единицу и проверьте количество.</Text> : null}
             </View>
             <View style={[styles.cell, wide && styles.cellWide]}>
               <Text style={styles.smallLabel} translate>Количество</Text>
@@ -668,11 +673,13 @@ function PurchaseForm({ title, warehouse, warehouseLabel, onClose, inline, purch
                 : <Text style={styles.readValue}>{line.quantity ? purchaseNumber(line.quantity).toLocaleString('ru-RU') : '—'}</Text>}
               {issues?.quantity ? <Text style={styles.fieldError} translate>{issues.quantity}</Text> : null}
             </View>
-            {compositionEditable && (packHint || (line.packOffer && line.ingredientId)) ? <View style={styles.cellFull}>
-              {packHint ? <Text style={styles.muted} accessibilityLabel={`В накладной: ${packHint}`}>{packHint}</Text> : null}
-              {line.packOffer && line.ingredientId ? <FastPressable style={[styles.chip, styles.chipDashed]} accessibilityRole="button" disabled={busy}
+            {compositionEditable && packHint ? <View style={[styles.cellFull, styles.packNote]}>
+              <Text style={styles.muted} accessibilityLabel={`В накладной: ${packHint}`}>{packHint}</Text>
+              {line.packOffer && ingredient ? <FastPressable accessibilityRole="button" disabled={busy} hitSlop={10}
+                accessibilityLabel={`Добавить фасовку «${line.packOffer.name}» в справочник`}
+                accessibilityHint="Фасовку можно будет выбирать в следующих поставках"
                 onPress={() => void createPack(line)}>
-                <Text style={styles.chipText}>+ Создать фасовку «{line.packOffer.name}»</Text>
+                <Text style={[styles.quietLink, busy && styles.muted]} translate>в справочник</Text>
               </FastPressable> : null}
             </View> : null}
             {costs && <>
@@ -875,6 +882,8 @@ const styles = StyleSheet.create({
   readValueRight: { color: colors.textPrimary, fontSize: 14, flexShrink: 1, textAlign: 'right' },
   inlineAction: { minHeight: 32, justifyContent: 'center' },
   link: { color: colors.primary, fontSize: 13 },
+  packNote: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 },
+  quietLink: { color: colors.primary, fontSize: 13, textDecorationLine: 'underline', textDecorationStyle: 'dotted' },
   status: { color: colors.textMuted, fontWeight: '600', alignSelf: 'center' },
   muted: { color: colors.textMuted, fontSize: 13 },
   error: { color: colors.danger },
