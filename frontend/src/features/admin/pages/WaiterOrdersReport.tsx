@@ -34,6 +34,7 @@ const VIEWS = [
 type View = (typeof VIEWS)[number]['key'];
 /** The views that are one sortable table with a totals row. */
 type TableView = Exclude<View, 'summary' | 'dishes'>;
+type ColumnView = Exclude<View, 'summary'>;
 
 type Kind = 'text' | 'money' | 'count' | 'percent' | 'duration' | 'time';
 interface Column<Row> {
@@ -55,7 +56,6 @@ type Section = { title: string; headings: string[]; rows: string[][]; footer?: s
 
 const ITEM_COLUMN_KEYS = ['dishName', 'orderNumber', 'waiterName', 'orderedAt', 'paidAt', 'tableNumber', 'categoryName', 'quantity', 'unitPrice', 'amount'] as const;
 type ItemColumnKey = (typeof ITEM_COLUMN_KEYS)[number];
-const defaultItemColumns = [...ITEM_COLUMN_KEYS];
 const itemColumnLabels: Record<ItemColumnKey, string> = {
   dishName: 'Блюдо', orderNumber: '№ заказа', waiterName: 'Сотрудник', orderedAt: 'Время заказа', paidAt: 'Время оплаты',
   tableNumber: 'Стол', categoryName: 'Категория', quantity: 'Кол-во', unitPrice: 'Цена', amount: 'Сумма',
@@ -63,6 +63,16 @@ const itemColumnLabels: Record<ItemColumnKey, string> = {
 const itemColumnKinds: Record<ItemColumnKey, Kind> = {
   dishName: 'text', orderNumber: 'text', waiterName: 'text', orderedAt: 'time', paidAt: 'time',
   tableNumber: 'text', categoryName: 'text', quantity: 'count', unitPrice: 'money', amount: 'money',
+};
+const DISH_COLUMNS = [
+  { key: 'name', label: 'Категория и блюдо' }, { key: 'quantity', label: 'Кол-во' },
+  { key: 'amount', label: 'Сумма' }, { key: 'share', label: 'Доля' },
+] as const;
+type DishColumnKey = (typeof DISH_COLUMNS)[number]['key'];
+/** Every table keeps its own choice of columns; the order lines keep the key they had before the others got one. */
+const COLUMN_PREFERENCES: Record<ColumnView, string> = {
+  waiters: 'waiter-orders-report:waiters', checks: 'waiter-orders-report:checks', items: 'waiter-orders-report',
+  dishes: 'waiter-orders-report:dishes', days: 'waiter-orders-report:days', hours: 'waiter-orders-report:hours',
 };
 
 const DEFAULT_SORT: Record<TableView, Sort> = {
@@ -153,11 +163,19 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
   const [payment, setPayment] = useState('');
   const [sorts, setSorts] = useState(DEFAULT_SORT);
   const [closedCategories, setClosedCategories] = useState<string[]>([]);
-  const [columnPreference, saveColumns] = useColumnPreference('waiter-orders-report');
+  const preferences: Record<ColumnView, [string, (value: string) => void]> = {
+    waiters: useColumnPreference(COLUMN_PREFERENCES.waiters), checks: useColumnPreference(COLUMN_PREFERENCES.checks),
+    items: useColumnPreference(COLUMN_PREFERENCES.items), dishes: useColumnPreference(COLUMN_PREFERENCES.dishes),
+    days: useColumnPreference(COLUMN_PREFERENCES.days), hours: useColumnPreference(COLUMN_PREFERENCES.hours),
+  };
   const [columnsOpen, setColumnsOpen] = useState<HTMLButtonElement | null>(null);
   const [printError, setPrintError] = useState(false);
-  const resolvedPreference = columnPreference.split(',').map((key) => key === 'servedAt' ? 'paidAt' : key).join(',');
-  const itemColumnKeys = visibleWarehouseColumns(resolvedPreference, defaultItemColumns);
+  // «Время подачи» became «Время оплаты»: an old choice of the lines' columns keeps its place.
+  const chosen = (name: ColumnView) => name === 'items'
+    ? preferences.items[0].split(',').map((key) => key === 'servedAt' ? 'paidAt' : key).join(',') : preferences[name][0];
+  /** The columns the user left in a table, in their order; the first one always stays. */
+  const shown = <Row,>(name: ColumnView, columns: Column<Row>[]) =>
+    visibleWarehouseColumns(chosen(name), columns.map(({ key }) => key)).flatMap((key) => columns.find((column) => column.key === key) ?? []);
   const waiterOptions = useMemo(
     () => [
       { value: 'all', label: 'Все сотрудники' },
@@ -221,7 +239,7 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
     { key: 'method', label: 'Оплата', kind: 'text', get: (row) => row.method ? t(PAYMENT_LABELS[row.method]) : '—' },
   ], [t]);
 
-  const itemColumns = itemColumnKeys.map((key): Column<WaiterOrdersReportItem> => ({
+  const itemColumns = ITEM_COLUMN_KEYS.map((key): Column<WaiterOrdersReportItem> => ({
     key, label: itemColumnLabels[key], kind: itemColumnKinds[key],
     get: (row) => key === 'orderNumber' ? displayOrderNumber(row.orderNumber) : key === 'tableNumber' ? String(row.tableNumber) : row[key],
     total: key === 'unitPrice' ? () => null : undefined,
@@ -234,17 +252,20 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
     label: row.day ? dayLabel(row.day) : hourLabel(row.hour ?? 0), share: revenue > 0 ? 100 * row.amount / revenue : 0,
   }));
 
+  const columns: Record<TableView, { key: string; label: string }[]> = {
+    waiters: waiterColumns, checks: checkColumns, items: itemColumns, days: tallyColumns('День', revenue), hours: tallyColumns('Час', revenue),
+  };
   // One table per view: its columns and the rows that pass the search and the filters.
   const tables = {
-    waiters: { columns: waiterColumns, rows: (data?.waiters ?? []).filter((row) => matches(row.name)), id: (row: StaffReportWaiter) => row.id,
+    waiters: { columns: shown('waiters', waiterColumns), rows: (data?.waiters ?? []).filter((row) => matches(row.name)), id: (row: StaffReportWaiter) => row.id,
       empty: 'За выбранный период оплаченных заказов нет' },
-    checks: { columns: checkColumns, id: (row: StaffReportCheck) => row.id, empty: 'За выбранный период оплаченных заказов нет',
+    checks: { columns: shown('checks', checkColumns), id: (row: StaffReportCheck) => row.id, empty: 'За выбранный период оплаченных заказов нет',
       rows: (data?.orders ?? []).filter((row) => (!payment || row.method === payment)
         && matches(displayOrderNumber(row.orderNumber), row.waiterName, row.tableNumber)) },
-    items: { columns: itemColumns, id: (row: WaiterOrdersReportItem) => row.id, empty: 'За выбранный период оплаченных заказов нет',
+    items: { columns: shown('items', itemColumns), id: (row: WaiterOrdersReportItem) => row.id, empty: 'За выбранный период оплаченных заказов нет',
       rows: (data?.items ?? []).filter((row) => matches(row.dishName, row.categoryName, row.waiterName, displayOrderNumber(row.orderNumber), row.tableNumber)) },
-    days: { columns: tallyColumns('День', revenue), rows: timeRows(data?.days ?? []), id: (row: TimeRow) => row.id, empty: 'Нет данных за период' },
-    hours: { columns: tallyColumns('Час', revenue), rows: timeRows(data?.hours ?? []), id: (row: TimeRow) => row.id, empty: 'Нет данных за период' },
+    days: { columns: shown('days', tallyColumns('День', revenue)), rows: timeRows(data?.days ?? []), id: (row: TimeRow) => row.id, empty: 'Нет данных за период' },
+    hours: { columns: shown('hours', tallyColumns('Час', revenue)), rows: timeRows(data?.hours ?? []), id: (row: TimeRow) => row.id, empty: 'Нет данных за период' },
   };
 
   const categoryTotals = useMemo<CategoryTotal[]>(() => {
@@ -270,6 +291,16 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
   const dishesQuantity = sum(categoryTotals, (row) => row.quantity);
   const dishesAmount = sum(categoryTotals, (row) => row.amount);
   const dishShare = (amount: number) => dishesAmount > 0 ? format('percent', 100 * amount / dishesAmount) : '—';
+  const dishKeys = visibleWarehouseColumns<DishColumnKey>(chosen('dishes'), DISH_COLUMNS.map(({ key }) => key));
+  const dishLabel = (key: DishColumnKey) => DISH_COLUMNS.find((column) => column.key === key)!.label;
+  const dishValue = (key: DishColumnKey, row: DishTotal, csv = false) => key === 'quantity' ? format('count', row.quantity)
+    : key === 'amount' ? format('money', row.amount, csv) : dishShare(row.amount);
+  const dishTotal = (key: DishColumnKey, csv = false) => key === 'quantity' ? format('count', dishesQuantity)
+    : key === 'amount' ? format('money', dishesAmount, csv) : '';
+  // What the columns button edits on the open tab: every column of its table and the ones left on screen.
+  const columnChoice = view === 'summary' ? null : view === 'dishes'
+    ? { all: DISH_COLUMNS.map(({ key, label }): { key: string; label: string } => ({ key, label })), shown: dishKeys as string[] }
+    : { all: columns[view].map(({ key, label }) => ({ key, label })), shown: tables[view].columns.map(({ key }) => key) };
 
   const sections = data ? summarySections(data, t, stations) : [];
   const table = view === 'summary' || view === 'dishes' ? null : tables[view];
@@ -291,7 +322,6 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
   function outputReport(target: 'print' | 'csv') {
     if (!data || !hasOutput) return;
     const csv = target === 'csv';
-    const amount = (value: number) => format('money', value, csv);
     let output: { headings: string[]; rows: string[][] };
     if (view === 'summary') {
       const sections = summarySections(data, t, stations, csv);
@@ -304,13 +334,14 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
         ]),
       };
     } else if (view === 'dishes') {
+      const extra = dishKeys.slice(1);
       output = {
-        headings: [t('Категория'), t('Блюдо'), t('Кол-во'), t('Сумма'), t('Доля')],
+        headings: [t('Категория'), t('Блюдо'), ...extra.map((key) => t(dishLabel(key)))],
         rows: [
           ...categoryTotals.flatMap((category) => category.dishes.map((dish) => [
-            category.name, dish.name, format('count', dish.quantity), amount(dish.amount), dishShare(dish.amount),
+            category.name, dish.name, ...extra.map((key) => dishValue(key, dish, csv)),
           ])),
-          [t('Итого'), '', format('count', dishesQuantity), amount(dishesAmount), ''],
+          [t('Итого'), '', ...extra.map((key) => dishTotal(key, csv))],
         ],
       };
     } else if (view === 'waiters') output = tableOutput(tables.waiters.columns, tables.waiters.rows, sorts.waiters, csv);
@@ -333,7 +364,7 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
     <section className="waiter-orders-report min-w-0">
       <h2 className="sr-only">{t('Отчёт по сотрудникам')}</h2>
       <WorkspaceHeaderActions>
-        {view === 'items' && <ColumnButton expanded={!!columnsOpen} onClick={(event) => setColumnsOpen(columnsOpen ? null : event.currentTarget)} />}
+        {view !== 'summary' && <ColumnButton expanded={!!columnsOpen} onClick={(event) => setColumnsOpen(columnsOpen ? null : event.currentTarget)} />}
         {canAction('exportReports') && <ToolButton icon={<IconExport aria-hidden="true" />} label={t('Экспорт CSV')} onClick={() => outputReport('csv')} disabled={!hasOutput} />}
         <ToolButton icon={<IconPrinter aria-hidden="true" />} label={t('Печать')} onClick={() => outputReport('print')} disabled={!hasOutput} />
         <ReportPeriodFilter label={t('Период отчёта')} includeAll={false}
@@ -358,7 +389,7 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
 
         <div role="group" aria-label={t('Раздел отчёта')} className="no-print no-scrollbar flex gap-1 overflow-x-auto px-3 pt-3">
           {VIEWS.map(({ key, label }) => (
-            <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
+            <button key={key} type="button" aria-pressed={view === key} onClick={() => { setView(key); setColumnsOpen(null); }}
               className="btn-ghost btn-md shrink-0 whitespace-nowrap aria-pressed:bg-primary/10 aria-pressed:text-primary">{t(label)}</button>
           ))}
         </div>
@@ -399,10 +430,7 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
           <div className="overflow-x-auto" role="region" aria-label={viewLabel} tabIndex={0}>
             <table className="poster-table poster-register-table w-full whitespace-nowrap text-sm">
               <thead><tr>
-                <th scope="col" className="text-left">{t('Категория и блюдо')}</th>
-                <th scope="col" className="text-right">{t('Кол-во')}</th>
-                <th scope="col" className="text-right">{t('Сумма')}</th>
-                <th scope="col" className="text-right">{t('Доля')}</th>
+                {dishKeys.map((key, index) => <th key={key} scope="col" className={index ? 'text-right' : 'text-left'}>{t(dishLabel(key))}</th>)}
               </tr></thead>
               <tbody>
                 {categoryTotals.map((category) => {
@@ -416,29 +444,23 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
                           {category.name}
                         </button>
                       </th>
-                      <td className="text-right font-semibold tabular-nums">{format('count', category.quantity)}</td>
-                      <td className="text-right font-semibold tabular-nums">{money(category.amount)}</td>
-                      <td className="text-right font-semibold tabular-nums">{dishShare(category.amount)}</td>
+                      {dishKeys.slice(1).map((key) => <td key={key} className="text-right font-semibold tabular-nums">{dishValue(key, category)}</td>)}
                     </tr>,
                     ...(open ? category.dishes.map((dish) => (
                       <tr key={category.name + '\n' + dish.name} className="hover:bg-background">
                         <td className="!pl-10 text-left text-text-secondary">{dish.name}</td>
-                        <td className="text-right tabular-nums">{format('count', dish.quantity)}</td>
-                        <td className="text-right tabular-nums">{money(dish.amount)}</td>
-                        <td className="text-right tabular-nums">{dishShare(dish.amount)}</td>
+                        {dishKeys.slice(1).map((key) => <td key={key} className="text-right tabular-nums">{dishValue(key, dish)}</td>)}
                       </tr>
                     )) : []),
                   ];
                 })}
-                {!categoryTotals.length && <tr><td colSpan={4} className="p-8 text-center text-text-muted">
+                {!categoryTotals.length && <tr><td colSpan={dishKeys.length} className="p-8 text-center text-text-muted">
                   {t(query ? 'Ничего не найдено' : 'За выбранный период оплаченных заказов нет')}
                 </td></tr>}
               </tbody>
               {!!categoryTotals.length && <tfoot className="font-semibold text-text-primary"><tr>
                 <td className="px-4 text-left">{t('Итого')}</td>
-                <td className="px-4 text-right tabular-nums">{format('count', dishesQuantity)}</td>
-                <td className="px-4 text-right tabular-nums">{money(dishesAmount)}</td>
-                <td />
+                {dishKeys.slice(1).map((key) => <td key={key} className="px-4 text-right tabular-nums">{dishTotal(key)}</td>)}
               </tr></tfoot>}
             </table>
           </div>
@@ -453,9 +475,11 @@ export function WaiterOrdersReport({ staff, staffLoading }: {
         )}
       </div>
 
-      {columnsOpen && <WarehouseColumnSettings anchor={columnsOpen} columns={itemColumnKeys} defaults={defaultItemColumns} label={(key) => itemColumnLabels[key]}
+      {columnsOpen && columnChoice && <WarehouseColumnSettings key={view} anchor={columnsOpen} columns={columnChoice.shown}
+        defaults={columnChoice.all.map(({ key }) => key)} label={(key) => columnChoice.all.find((column) => column.key === key)?.label ?? key}
         onClose={() => setColumnsOpen(null)} onChange={(selected, reset) => {
-          saveColumns(reset && selected.join(',') === defaultItemColumns.join(',') ? '' : selected.join(','));
+          const everything = columnChoice.all.map(({ key }) => key).join(',');
+          preferences[view as ColumnView][1](reset && selected.join(',') === everything ? '' : selected.join(','));
         }} />}
     </section>
   );

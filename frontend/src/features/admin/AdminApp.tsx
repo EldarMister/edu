@@ -11,6 +11,7 @@ import { BrandLogo } from '@/components/BrandLogo';
 import { SidebarProfile } from './components/SidebarProfile';
 import { AdminProfilePage } from './pages/AdminProfilePage';
 import { SidebarFlyout } from './components/SidebarFlyout';
+import { SidebarPill } from './components/SidebarPill';
 import { disconnectSocket, useSocketEvent } from '@/lib/socket';
 import { applyOrderStatusToCache } from '@/lib/order-cache';
 import { beep } from '@/lib/sound';
@@ -324,6 +325,8 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     }, 220);
   }
   const [collapsedSection, setCollapsedSection] = useState<Section | null>(null);
+  // A closed section whose pages are shown while the sidebar highlight is dragged over it.
+  const [previewSection, setPreviewSection] = useState<Section | null>(null);
   const statsView = statisticsView(section === 'stats' ? route.get('view') : null);
   const statsReceipts = statsView === 'receipts';
   const canViewStatsReceipts = canSection('statistics') && canSection('orders');
@@ -631,7 +634,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               : s.key === 'finance' ? financeView : s.key === 'settings' ? settingsView : s.key === 'requests' ? requestsView?.key : s.key === 'apps' ? appsView
                 : s.key === 'tables' ? tablesView : staffView;
           const hasChildren = children.length > 0;
-          const expanded = hasChildren && active && collapsedSection !== s.key;
+          const expanded = hasChildren && ((active && collapsedSection !== s.key) || previewSection === s.key);
           const selectedSection = active && !hasChildren;
           const childrenId = `workspace-${variant}-${s.key}-children`;
           const flyout = compact && sidebarFlyout?.section === s.key ? sidebarFlyout : null;
@@ -709,6 +712,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                     setCollapsedSection(expanded ? s.key : null);
                   }
                 }}
+                data-nav-section={s.key}
                 aria-expanded={hasChildren ? expanded : undefined}
                 aria-controls={hasChildren ? childrenId : undefined}
                 aria-current={selectedSection ? 'page' : undefined}
@@ -752,6 +756,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
             </div>
           );
         })}
+        {!compact && <SidebarPill onPreview={(key) => setPreviewSection(key as Section | null)} />}
       </nav>
       {!compact && <WorkspaceLinks current="admin" />}
       <SidebarProfile key={variant === 'desktop' ? sidebarMode : 'mobile'} name={user?.name}

@@ -1,46 +1,37 @@
-import { IconEllipsis, IconPrinter } from '@/features/admin/components/icons';
+import { IconPrinter } from '@/features/admin/components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { EditorPage, useEditorDirty } from './EditorPage';
-import { ItemCard } from './ItemCard';
-import { DocumentProductPicker } from './DocumentProductPicker';
 import { useEditorRoute } from './workspace-route';
 import { useWarehousePolicy } from './settings-api';
 import { useSavePreparationCard, type PreparationCard } from './preparation-card-api';
 import { Select } from '@/components/Select';
-import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
 import { apiError } from '@/lib/api';
 import { costLabel } from './cost-format';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
 import {
-  PROCESSING_METHODS,
   qty,
-  type ProcessingBasis,
-  type ProcessingMethod,
-  type ProcessingStage,
-  type RecipeProcessing,
   useIngredients,
   usePreparationMutations,
   usePreparationRecipe,
   useProductionBatches,
   useProductionBatch,
-  type Ingredient,
   type PreparationRecipe,
   type WarehouseLocation,
 } from './api';
 import { DocumentField, DocumentFooter, QueryState } from './WarehouseUi';
-import { UNIT_OPTIONS, unitLabel, unitTypeOf, unitsForType, type UnitCode } from './units';
+import { unitLabel, unitTypeOf, unitsForType, type UnitCode } from './units';
 import { inventoryTimeDisplay, inventoryTimeIso } from './inventory-time';
-import { displayedProcessingStages, lossFromAmounts, pieceNetWeight, preparationYieldBase, preparationWeights, recipeWeight,
-  PIECE_ROUNDING_HINT, processingRetention, recipeQuantity, stockWriteoffQuantity, supportsProcessing, validRecipeRows } from './recipe-draft-values';
+import { recipeQuantity, recipeWeight, stockWriteoffQuantity, validRecipeRows } from './recipe-draft-values';
+import { followLinkedVolume, preparationDraftRows, preparationPayloadItems, preparationPreview, preparationYield,
+  unitBaseFactor } from './preparation-composition';
 import { useRecipePreview } from './recipe-preview-api';
-import { RecipeProcessingChoices, RecipeProcessingFields, recipeProcessingLabel } from './RecipeProcessingFields';
-import { QuantityInput, RecipeWeightLinkIcon, VolumeNetFields } from './RecipeQuantityInput';
+import { RecipeDraftFields, type CompositionPreview, type CompositionTexts } from './RecipeDraftFields';
+import { QuantityInput } from './RecipeQuantityInput';
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { PreparationPrintButton } from './PreparationPrintButton';
-import { PreparationCost } from './PreparationCost';
 import './preparation-poster.css';
 
 type PreparationAction = {
@@ -163,34 +154,16 @@ function ProductionPage({
   );
 }
 
-interface RecipeDraft extends RecipeProcessing {
-  key: string;
-  ingredientId: string;
-  quantity: string;
-  unit: UnitCode | '';
-  netAmount: string;
-  measuredNetWeightGrams?: number | null;
-  volumeNetEdited?: boolean;
-  linkVolumeGrams?: boolean;
-  followWeightInput?: boolean;
-  lossPercent: string;
-  processingMethod: ProcessingMethod | '';
-}
-const blankRow = (): RecipeDraft => ({
-  key: crypto.randomUUID(),
-  followWeightInput: true,
-  ingredientId: '',
-  quantity: '',
-  unit: '',
-  netAmount: '',
-  lossPercent: '0',
-  processingMethod: '',
-});
-const unitFactor = (unit: UnitCode) => (unit === 'kg' || unit === 'l' ? 1000 : 1);
+const PREPARATION_TEXTS: CompositionTexts = {
+  label: 'Состав полуфабриката',
+  subtitle: 'Ингредиенты и полуфабрикаты, из которых готовится полуфабрикат',
+  emptyTitle: 'Заполните состав полуфабриката для расчёта его себестоимости и выхода',
+  emptyHint: 'Выберите ингредиенты и другие полуфабрикаты. Упаковку и расходные материалы тоже можно добавить в состав.',
+};
+const unitSelectClass = 'w-11 shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[13px] text-text-secondary';
 
 function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: PreparationCard; copy?: boolean; warehouseId?: string; onClose: () => void }) {
   const formId = useId();
-  const focusNewRow = useRef<string | null>(null);
   const submitting = useRef(false);
   const ingredients = useIngredients('', warehouseId);
   const save = useSavePreparationCard();
@@ -210,118 +183,57 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
   const [enteredOutput, setEnteredOutput] = useState<string | null | undefined>();
   const [outputUnit, setOutputUnit] = useState(recipe.outputUnit);
   const [requestKey] = useState(() => crypto.randomUUID());
-  const [quickIngredient, setQuickIngredient] = useState<{ key: string; name: string } | null>(null);
-  const [replacingIngredient, setReplacingIngredient] = useState<string | null>(null);
-  const [processingRow, setProcessingRow] = useState<string | null>(null);
-  const [rows, setRows] = useState<RecipeDraft[]>(() =>
-    recipe.items.length
-      ? recipe.items.map((item) => ({
-          key: item.ingredientId,
-          ingredientId: item.ingredientId,
-          quantity: String(item.quantity),
-          unit: item.unit,
-          netAmount: recipeWeight(item.netAmount ?? item.quantity * (1 - (item.lossPercent ?? 0) / 100)),
-          measuredNetWeightGrams: item.measuredNetWeightGrams,
-          linkVolumeGrams: unitTypeOf(item.unit) === 'volume' && item.measuredNetWeightGrams === Number((item.quantity * unitFactor(item.unit)).toFixed(3)),
-          lossPercent: String(item.lossPercent ?? 0),
-          processingMethod: item.processingMethod ?? '',
-          processingBasis: item.processingBasis,
-          processingStages: item.processingStages?.length ? item.processingStages : undefined,
-        }))
-      : [],
-  );
+  const [savedRows] = useState(() => preparationDraftRows(recipe.items));
+  const [rows, setRows] = useState(savedRows);
   const [error, setError] = useState('');
   const snapshot = JSON.stringify([name, kind, category, mode, instructions, enteredOutput, outputUnit, rows]);
   const [initialSnapshot] = useState(snapshot);
   const { markSaved } = useEditorDirty(editable && (snapshot !== initialSnapshot || save.isPending));
-  const options = ingredients.data?.filter((item) => item.id !== recipe.id) ?? [];
-  const byId = new Map(options.map((item) => [item.id, item]));
+  const byId = new Map(ingredients.data?.map((item) => [item.id, item]));
   const savedItems = new Map(recipe.items.map((item) => [item.ingredientId, item]));
+  const outputType = unitTypeOf(outputUnit);
   // A saved measured yield can differ from the sum of its ingredients.
-  const originalNet = preparationYieldBase(recipe.unitType, recipe.items
-    .filter((item) => !['consumable', 'packaging'].includes(byId.get(item.ingredientId)?.kind ?? ''))
-    .map((item) => ({ unitType: unitTypeOf(item.unit), unitFactor: unitFactor(item.unit),
-      netAmount: item.netAmount ?? item.quantity * (1 - (item.lossPercent ?? 0) / 100),
-      measuredNetWeightGrams: item.netWeightGrams })));
-  const savedManualOutput = recipe.id && (originalNet === null || Math.abs(originalNet - recipe.outputQuantity * unitFactor(recipe.outputUnit)) > 0.0005)
-    ? recipeWeight(recipe.outputQuantity * unitFactor(recipe.outputUnit) / unitFactor(outputUnit)) : null;
-  const selected = new Set(rows.map((row) => row.ingredientId));
-  const yieldRows = rows.filter((row) => !['consumable', 'packaging'].includes(byId.get(row.ingredientId)?.kind ?? ''));
-  const netBase = preparationYieldBase(unitTypeOf(outputUnit), yieldRows.map((row) => ({
-    unitType: row.unit ? unitTypeOf(row.unit) : null,
-    unitFactor: row.unit ? unitFactor(row.unit) : 1,
-    netAmount: row.netAmount === '' ? null : Number(row.netAmount),
-    pieceWeightGrams: byId.get(row.ingredientId)?.pieceWeightGrams,
-    measuredNetWeightGrams: row.measuredNetWeightGrams,
-  })));
-  const requiresMeasuredYield = netBase === null && yieldRows.every(({ unit, netAmount }) => !!unit && netAmount !== '');
+  const originalNet = preparationYield(recipe.unitType, savedRows, byId,
+    new Map(recipe.items.map((item) => [item.ingredientId, item.netWeightGrams])));
+  const savedManualOutput = recipe.id && (originalNet === null || Math.abs(originalNet - recipe.outputQuantity * unitBaseFactor(recipe.outputUnit)) > 0.0005)
+    ? recipeWeight(recipe.outputQuantity * unitBaseFactor(recipe.outputUnit) / unitBaseFactor(outputUnit)) : null;
+  const netBase = preparationYield(outputType, rows, byId);
+  const compositionOutput = netBase != null && netBase > 0 ? recipeWeight(netBase / unitBaseFactor(outputUnit)) : '';
+  const requiresMeasuredYield = netBase === null && rows.length > 0 && rows.every(({ amount }) => amount > 0);
   const fixedOutput = enteredOutput === undefined ? savedManualOutput : enteredOutput;
-  const outputQuantity = fixedOutput ?? (netBase != null && netBase > 0 ? recipeWeight(netBase / unitFactor(outputUnit)) : '');
-  const canSave =
-    name.trim() &&
-    isPositive(outputQuantity) &&
-    rows.length > 0 &&
-    rows.every(
-      (row) =>
-        row.ingredientId &&
-        row.unit &&
-        isPositive(row.quantity) &&
-        row.netAmount !== '' && validRecipeRows([{
-          ingredientId: row.ingredientId, unit: row.unit, unitType: unitTypeOf(row.unit), name: '',
-          amount: Number(row.quantity), netAmount: Number(row.netAmount), lossPercent: Number(row.lossPercent),
-          measuredNetWeightGrams: row.measuredNetWeightGrams,
-          processingStages: row.processingStages, processingBasis: row.processingBasis,
-        }]),
-    );
+  const outputQuantity = fixedOutput ?? compositionOutput;
+  const emptyGross = rows.filter(({ amount }) => !(amount > 0));
+  const validRows = rows.length > 0 && !emptyGross.length && validRecipeRows(rows);
+  const canSave = name.trim() && isPositive(outputQuantity) && validRows;
   const virtualRows = rows.flatMap((row) => {
     const item = byId.get(row.ingredientId);
-    return item?.isActive && item.isPrepared && item.preparationMode === 'virtual' && row.unit && isPositive(row.quantity)
-      ? [{ ingredientId: item.id, unit: row.unit, amount: Number(row.quantity), warehouseId }] : [];
+    return item?.isActive && item.isPrepared && item.preparationMode === 'virtual' && row.amount > 0
+      ? [{ ingredientId: item.id, unit: row.unit, amount: row.amount, warehouseId }] : [];
   });
   const virtualPreview = useRecipePreview(costs && virtualRows.length ? { categoryId: '__main_screen__', items: virtualRows } : null);
-  const virtualById = new Map(virtualPreview.data?.items.map((item) => [item.ingredientId, item]));
-  function savedCost(row: RecipeDraft) {
-    const saved = savedItems.get(row.ingredientId);
-    return saved && row.unit && saved.quantity * unitFactor(saved.unit) === Number(row.quantity) * unitFactor(row.unit)
-      ? saved : undefined;
-  }
-  function rowCost(row: RecipeDraft) {
-    const ingredient = byId.get(row.ingredientId);
-    if (!ingredient || !row.unit || !isPositive(row.quantity)) return null;
-    if (ingredient.preparationMode === 'virtual' && ingredient.isPrepared) {
-      const calculated = virtualById.get(ingredient.id);
-      return calculated ? calculated.lineCostForScaling ?? calculated.lineCost : savedCost(row)?.lineCost ?? null;
-    }
-    return ingredient.avgCostBase == null
-      ? null
-      // As in Poster the cost follows the norm; piece rounding changes only what the warehouse writes off.
-      : ingredient.avgCostBase * Number(row.quantity) * unitFactor(row.unit);
-  }
-  const rowCosts = rows.map(rowCost);
-  const knownCosts = rows.map((row, index) => {
-    if (rowCosts[index] != null) return rowCosts[index]!;
-    return virtualById.get(row.ingredientId)?.knownLineCost ?? savedCost(row)?.knownLineCost ?? 0;
-  });
-  const totalCost =
-    rowCosts.length > 0 && rowCosts.every((cost) => cost != null)
-      ? rowCosts.reduce<number>((sum, cost) => sum + (cost ?? 0), 0)
-      : null;
-  function update(key: string, patch: Partial<RecipeDraft>) {
-    setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
-  }
+  const preview: CompositionPreview = {
+    input: null,
+    data: preparationPreview(rows, byId, new Map(virtualPreview.data?.items.map((item) => [item.ingredientId, item])), savedItems),
+    pending: ingredients.isPending || virtualPreview.pending,
+    error: virtualPreview.error,
+    retry: virtualPreview.retry,
+  };
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (save.isPending || submitting.current || !editable) return;
     if (!canSave) {
       const issues: string[] = [];
       if (!name.trim()) issues.push('Поле «Название» обязательно для заполнения.');
-      if (!isPositive(outputQuantity)) issues.push('Убедитесь, что выход полуфабриката больше нуля.');
-      if (!issues.length) issues.push('Проверьте состав и количество ингредиентов.');
+      if (!rows.length) issues.push('Добавьте в состав хотя бы один ингредиент.');
+      else if (emptyGross.length) issues.push(`Укажите брутто: ${emptyGross.map((row) => row.name).join(', ')}.`);
+      else if (!validRows) issues.push('Проверьте нетто и потери в составе.');
+      else if (!isPositive(outputQuantity)) issues.push(requiresMeasuredYield
+        ? 'Укажите выход полуфабриката: по составу в разных единицах он не считается.'
+        : 'Убедитесь, что выход полуфабриката больше нуля.');
       setError(issues.join(' '));
       if (!name.trim()) (event.currentTarget.elements.namedItem('name') as HTMLInputElement).focus();
       return;
     }
-    if (!event.currentTarget.reportValidity()) return;
     submitting.current = true;
     setError('');
     try {
@@ -337,20 +249,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
         outputUnit,
         mode,
         instructions,
-        items: rows.map(({ ingredientId, quantity, unit: rowUnit, netAmount, measuredNetWeightGrams, volumeNetEdited,
-          lossPercent, processingMethod, processingStages, processingBasis }) => {
-          const unit = rowUnit as UnitCode;
-          const prior = savedItems.get(ingredientId);
-          const unitType = unitTypeOf(unit);
-          const pieces = unitType === 'count';
-          const preserveSavedNet = pieces && (!prior || prior.netAmount == null || Number(quantity) !== prior.quantity);
-          const implicitVolume = unitType === 'volume' && prior?.netAmount == null && !volumeNetEdited;
-          return { ingredientId, quantity: Number(quantity), unit, processingStages, processingBasis,
-            netAmount: preserveSavedNet || implicitVolume || processingBasis === 'gross' ? undefined : Number(netAmount),
-            ...(unitType !== 'mass' && { measuredNetWeightGrams }),
-            lossPercent: processingStages?.length ? undefined : Number(lossPercent),
-            processingMethod: processingStages?.length ? undefined : processingMethod || null };
-        }),
+        items: preparationPayloadItems(rows),
       });
       push({ message: kind === 'prepared_dish' ? 'Готовое блюдо сохранено' : 'Полуфабрикат сохранён', type: 'success', at: new Date().toISOString() });
       markSaved();
@@ -361,398 +260,118 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
       submitting.current = false;
     }
   }
+  const outputDetails = <div className="preparation-output">
+    <div className="flex items-center gap-2 md:justify-end">
+      <span>Выход:</span>
+      <div className="recipe-weight-input flex w-[7.5rem] items-center gap-1.5">
+        <QuantityInput label="Выход полуфабриката" value={outputQuantity === '' ? null : Number(outputQuantity)}
+          invalid={!!error && !isPositive(outputQuantity)} disabled={!editable || save.isPending}
+          placeholder={requiresMeasuredYield ? 'Факт' : '0'}
+          onChange={(value) => setEnteredOutput(value == null ? null : String(value))} />
+        {unitsForType(recipe.unitType).length > 1 ? <select aria-label="Единица выхода" className={unitSelectClass}
+          value={outputUnit} disabled={!editable || save.isPending}
+          onChange={(e) => {
+            const next = e.target.value as UnitCode;
+            if (fixedOutput !== null)
+              setEnteredOutput(recipeWeight((Number(fixedOutput) * unitBaseFactor(outputUnit)) / unitBaseFactor(next)));
+            setOutputUnit(next);
+          }}>
+          {unitsForType(recipe.unitType).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select> : <span className="w-11 shrink-0 text-[13px] font-normal text-text-secondary">{unitLabel(outputUnit)}</span>}
+      </div>
+    </div>
+    {requiresMeasuredYield && fixedOutput === null && <p className="mt-1 whitespace-normal text-xs font-normal text-text-muted md:text-right">
+      Состав в разных единицах — укажите фактический выход</p>}
+    {fixedOutput !== null && compositionOutput !== '' && Number(fixedOutput) !== Number(compositionOutput) &&
+      <p className="mt-1 text-xs font-normal text-text-muted md:text-right">
+        вручную{editable && <>{' · '}<button type="button" className="recipe-link !text-xs" title="Считать выход по сумме нетто"
+          onClick={() => setEnteredOutput(null)}>по составу {recipeQuantity(Number(compositionOutput), unitLabel(outputUnit))}</button></>}
+      </p>}
+  </div>;
   return (
-    <>
-      <form id={formId} className="poster-form poster-form--preparation" onSubmit={submit} noValidate>
-        <fieldset disabled={!editable || save.isPending} className="poster-preparation-fields">
-          {!recipe.id && production && <DocumentField label="Тип">
-            <Select ariaLabel="Тип продукции" value={kind} onChange={(value) => {
-              setKind(value as typeof kind);
-              if (value === 'prepared_dish') setMode('stocked');
-            }} options={[{ value: 'preparation', label: 'Полуфабрикат' }, { value: 'prepared_dish', label: 'Готовое блюдо' }]} />
-          </DocumentField>}
-          <DocumentField label="Название">
-            <input
-              name="name"
-              aria-label="Название"
-              className="input w-full"
-              value={name}
-              maxLength={120}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-          </DocumentField>
-          <DocumentField label="Процесс приготовления">
-            <textarea
-              aria-label="Процесс приготовления"
-              className="input h-12 w-full resize-y"
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-            />
-          </DocumentField>
-        </fieldset>
-        <fieldset disabled={!editable || save.isPending} className="poster-recipe-panel poster-preparation-panel">
-          <h3>Состав</h3>
-          <div className="overflow-x-auto">
-            <table data-record-cards="off" className="poster-table poster-recipe-table preparation-composition w-full min-w-[840px]">
-              <thead>
-                <tr>
-                  <th scope="col" className="poster-preparation-product-column">Продукты</th>
-                  <th scope="col" className="poster-preparation-method-column">Метод приготовления</th>
-                  <th scope="col" className="poster-preparation-gross-column">Брутто</th>
-                  <th scope="col">Нетто</th>
-                  {costs && <th scope="col" className="text-right">Себестоимость</th>}
-                  <th scope="col" className="w-9"><span className="sr-only">Действия</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, index) => {
-                  const ingredient = byId.get(row.ingredientId);
-                  const unitType = ingredient?.unitType ?? (row.unit ? unitTypeOf(row.unit) : null);
-                  const processing = unitType != null && supportsProcessing(unitType);
-                  const pieces = unitType === 'count';
-                  const volume = unitType === 'volume';
-                  const pieceNet = pieces && row.netAmount !== '' ? Number(row.netAmount) : null;
-                  const netGrams = row.measuredNetWeightGrams ?? pieceNetWeight(pieceNet, ingredient?.pieceWeightGrams);
-                  const saved = savedItems.get(row.ingredientId);
-                  const stockWriteoff = row.unit && stockWriteoffQuantity(Number(row.quantity), row.unit,
-                    ingredient?.roundPieceWriteoff ?? saved?.roundPieceWriteoff);
-                  const processingConfig = { processingStages: row.processingStages, lossPercent: Number(row.lossPercent),
-                    processingMethod: row.processingMethod || null };
-                  const stages = displayedProcessingStages(processingConfig);
-                  const ingredientName = ingredient?.name ?? saved?.name ?? 'Недоступный ингредиент';
-                  const methods = PROCESSING_METHODS.filter(({ value }) =>
-                    ingredient?.processingLosses?.[value] != null || stages.some(({ method }) => method === value)).slice(0, 3);
-                  const basis = row.processingBasis ?? (saved?.netAmount != null ? 'manual' : 'gross');
-                  const retention = processingRetention(stages, Number(row.lossPercent));
-                  const fixedBasis = row.followWeightInput ? undefined : basis;
-                  function updateProcessing(nextBasis: ProcessingBasis, nextStages?: ProcessingStage[]) {
-                    const nextRetention = nextStages === undefined ? retention : processingRetention(nextStages);
-                    const weights = preparationWeights(row.quantity, row.netAmount, nextRetention, 'stages',
-                      nextStages === undefined ? nextBasis : fixedBasis);
-                    update(row.key, { ...weights, ...(nextStages === undefined ? { followWeightInput: false }
-                      : { processingStages: nextStages, processingMethod: '', lossPercent: '0' }) });
-                  }
-                  const choices = options.filter(({ id }) => id === row.ingredientId || !selected.has(id));
-                  return (
-                    <tr key={row.key} ref={(element) => {
-                      if (element && focusNewRow.current === row.key) {
-                        element.querySelector<HTMLInputElement>('input')?.focus();
-                        focusNewRow.current = null;
-                      }
-                    }}>
-                      <td data-label="Продукт">
-                        {row.ingredientId && replacingIngredient !== row.key ? (
-                          <button type="button" className="poster-preparation-product text-left"
-                            title="Заменить ингредиент" disabled={!editable}
-                            onClick={() => setReplacingIngredient(row.key)}>
-                            <span>{ingredientName}{row.unit && <span className="text-text-muted">, {unitLabel(row.unit)}</span>}</span>
-                            {editable && <span className="poster-preparation-chevron" aria-hidden="true" />}
-                          </button>
-                        ) : <div onKeyDown={(event) => {
-                          if (event.key !== 'Escape' || replacingIngredient !== row.key) return;
-                          event.preventDefault();
-                          event.stopPropagation();
-                          const cell = event.currentTarget.parentElement;
-                          setReplacingIngredient(null);
-                          window.requestAnimationFrame(() => cell?.querySelector<HTMLButtonElement>('button')?.focus());
-                        }}><DocumentProductPicker
-                          label={`Ингредиент ${index + 1}`}
-                          placeholder="Выберите ингредиент"
-                          autoFocus={replacingIngredient === row.key}
-                          value={row.ingredientId}
-                          options={choices.map((item) => ({ ...item, unit: unitLabel(item.baseUnit ?? item.displayUnit) }))}
-                          onCreate={can('actions.warehouseReceive') ? (name) => setQuickIngredient({ key: row.key, name }) : undefined}
-                          createLabel={(name) => !name ? '+ Создать ингредиент' : options.some((item) => item.name.toLocaleLowerCase() === name.toLocaleLowerCase()) ? undefined : `Создать ингредиент «${name}»`}
-                          fallbackName={
-                            savedItems.get(row.ingredientId)?.name ??
-                            (row.ingredientId ? 'Недоступный ингредиент' : undefined)
-                          }
-                          disabled={!editable || ingredients.isPending}
-                          onChange={(ingredientId) => {
-                            setReplacingIngredient(null);
-                            if (ingredientId === row.ingredientId) return;
-                            const selectedItem = byId.get(ingredientId);
-                            update(row.key, {
-                              ingredientId,
-                              unit: selectedItem?.baseUnit ?? selectedItem?.displayUnit ?? '',
-                              processingMethod: '',
-                              processingStages: undefined,
-                              processingBasis: undefined,
-                              followWeightInput: true,
-                              measuredNetWeightGrams: selectedItem?.unitType === 'volume' && row.quantity ? Number(row.quantity) : undefined,
-                              linkVolumeGrams: selectedItem?.unitType === 'volume',
-                              volumeNetEdited: undefined,
-                              lossPercent: '0',
-                              netAmount: row.quantity,
-                            });
-                          }}
-                        /></div>}
-                      </td>
-                      <td data-label="Метод приготовления" className={processing ? undefined : 'poster-preparation-no-method'}>
-                        {processing ? <><div className="poster-preparation-methods">
-                          <RecipeProcessingChoices methods={methods} rowName={ingredientName} stages={stages}
-                            defaults={ingredient?.processingLosses} disabled={!editable || save.isPending}
-                            onChange={(nextStages) => updateProcessing(basis, nextStages)} />
-                          {editable ? <button type="button" className="poster-preparation-method-button" aria-label={`Метод приготовления ${index + 1}`}
-                            title="Настроить этапы и потери" onClick={() => setProcessingRow(row.key)}>
-                            {methods.length ? <IconEllipsis aria-hidden="true" className="size-4" /> : recipeProcessingLabel(processingConfig) || 'Выбрать'}
-                          </button> : methods.length === 0 && <span className="text-text-muted">—</span>}
-                        </div>
-                        {processingRow === row.key && <Modal open manageFocus title={`Обработка · ${ingredient?.name ?? saved?.name ?? ''}`}
-                          onClose={() => setProcessingRow(null)} footer={<button type="button" className="btn-primary btn-md" onClick={() => setProcessingRow(null)}>Готово</button>}>
-                          <RecipeProcessingFields label={`Обработка ${index + 1}`} basis={basis} automatic={row.followWeightInput} stages={stages}
-                          gross={Number(row.quantity)} unit={row.unit ? unitLabel(row.unit) : ''} defaults={ingredient?.processingLosses}
-                          disabled={!row.ingredientId || !editable || save.isPending} onBasis={(nextBasis) => updateProcessing(nextBasis)}
-                          onStages={(nextStages) => updateProcessing(basis, nextStages)} /></Modal>}</>
-                        : <span className="text-text-muted">{recipeProcessingLabel(processingConfig) || '—'}</span>}
-                      </td>
-                      <td data-label="Брутто">
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            aria-label={`Брутто ${index + 1}`}
-                            className="input h-9 w-[88px]"
-                            type="number"
-                            min="0.000001"
-                            step="any"
-                            value={row.quantity}
-                            disabled={!row.ingredientId}
-                            readOnly={processing && fixedBasis === 'net'}
-                            required
-                            onChange={(e) => {
-                              const quantity = e.target.value;
-                              if (processing) {
-                                update(row.key, preparationWeights(quantity, row.netAmount, retention, 'gross', fixedBasis));
-                                return;
-                              }
-                              let netAmount = quantity;
-                              if (quantity && pieces && saved?.netAmount != null && saved.quantity > 0) {
-                                netAmount = recipeWeight(Number(quantity) * saved.netAmount / saved.quantity);
-                              }
-                              if (unitType === 'volume' && row.netAmount !== row.quantity && row.netAmount !== '') netAmount = row.netAmount;
-                              update(row.key, { quantity, netAmount,
-                                ...(volume && row.linkVolumeGrams && { measuredNetWeightGrams: quantity && row.unit ? Number(quantity) * unitFactor(row.unit) : null }) });
-                            }}
-                          />
-                          <select
-                            aria-label={`Единица ${index + 1}`}
-                            className="poster-unit-select"
-                            value={row.unit}
-                            disabled={!row.ingredientId}
-                            onChange={(e) => {
-                              const next = e.target.value as UnitCode,
-                                factor = row.unit ? unitFactor(row.unit) / unitFactor(next) : 1;
-                              update(row.key, {
-                                unit: next,
-                                quantity: row.quantity ? String(Number(row.quantity) * factor) : '',
-                                netAmount: row.netAmount ? String(Number(row.netAmount) * factor) : '',
-                              });
-                            }}
-                          >
-                            {ingredientUnits(ingredient, row.unit).map((option) => (
-                              <option key={option.value} value={option.value}>
-                                {option.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        {row.unit && stockWriteoff !== '' && stockWriteoff !== Number(row.quantity) &&
-                          <p className="mt-1 text-xs text-text-muted" title={PIECE_ROUNDING_HINT}>Спишется {recipeQuantity(stockWriteoff, unitLabel(row.unit))} — округление в карточке</p>}
-                      </td>
-                      <td data-label="Нетто">
-                        <div className="poster-preparation-net flex items-center gap-1.5">
-                          {processing && <button type="button" aria-label={`Указать нетто вручную ${index + 1}`}
-                            aria-pressed={basis === 'manual'} title="Связать брутто и нетто или указать их вручную"
-                            className="prep-quantity-link" onClick={() => updateProcessing(basis === 'manual' ? 'gross' : 'manual')}>
-                            <RecipeWeightLinkIcon />
-                          </button>}
-                          {pieces ? <div className="flex w-32 items-center gap-1">
-                            <QuantityInput label={`Нетто ${index + 1}, г`} precision={3} value={netGrams} placeholder="—"
-                              disabled={!editable} onChange={(value) => update(row.key, { measuredNetWeightGrams: value })} />
-                            <span className="text-xs">г</span>
-                          </div> : volume ? <VolumeNetFields label={`Нетто ${index + 1}`}
-                            unit={row.unit ? unitLabel(row.unit) : ''} grams={row.measuredNetWeightGrams ?? null}
-                            volume={row.netAmount === '' ? null : Number(row.netAmount)}
-                            invalidVolume={Number(row.netAmount) > Number(row.quantity)} disabled={!row.ingredientId || !editable}
-                            onGrams={(measuredNetWeightGrams) => update(row.key, { measuredNetWeightGrams, linkVolumeGrams: false })}
-                            onVolume={(value) => {
-                              const netAmount = value ?? Number(row.quantity);
-                              update(row.key, { netAmount: String(netAmount), volumeNetEdited: true,
-                                lossPercent: String(lossFromAmounts(Number(row.quantity), netAmount)) });
-                            }} /> : <input
-                            aria-label={`Нетто ${index + 1}`}
-                            className="input h-9 w-[88px]"
-                            type="number"
-                            min="0"
-                            max={processing ? undefined : row.quantity || undefined}
-                            step="any"
-                            value={row.netAmount}
-                            disabled={!row.ingredientId}
-                            readOnly={processing && fixedBasis === 'gross'}
-                            aria-invalid={processing && basis === 'net' && retention <= 0 || undefined}
-                            required
-                            onChange={(e) => {
-                              const netAmount = e.target.value;
-                              if (processing) {
-                                update(row.key, preparationWeights(row.quantity, netAmount, retention, 'net', fixedBasis));
-                              } else {
-                                update(row.key, { netAmount, lossPercent: String(lossFromAmounts(Number(row.quantity), Number(netAmount))) });
-                              }
-                            }}
-                          />}
-                          {!pieces && !volume && <span className="text-xs">{row.unit ? unitLabel(row.unit) : ''}</span>}
-                        </div>
-                      </td>
-                      {costs && (
-                        <td data-label="Себестоимость" className="text-right whitespace-nowrap">
-                          {virtualPreview.pending && ingredient?.preparationMode === 'virtual' && rowCosts[index] == null ? 'Расчёт…'
-                            : <PreparationCost value={rowCosts[index]} known={knownCosts[index]} />}</td>
-                      )}
-                      <td className="poster-preparation-remove-cell">
-                        <button
-                          type="button"
-                          aria-label={`Удалить ингредиент ${index + 1}`}
-                          className="poster-remove"
-                          onClick={() => setRows((current) => current.filter(({ key }) => key !== row.key))}
-                        >
-                          ×
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={2}>
-                    {editable && (
-                      <div className="poster-row-actions flex-wrap">
-                        <button
-                          type="button"
-                          disabled={ingredients.isPending}
-                          onClick={() => {
-                            const row = blankRow();
-                            focusNewRow.current = row.key;
-                            setRows((current) => [...current, row]);
-                          }}
-                        >
-                          + Добавить ингредиент
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                  <td colSpan={2}>
-                    <div className="flex items-center justify-end gap-2 whitespace-nowrap">
-                      <span>Выход:</span>
-                      <input
-                        aria-label="Выход полуфабриката"
-                        className="input h-9 w-[88px]"
-                        type="number"
-                        min="0.000001"
-                        step="any"
-                        value={outputQuantity}
-                        placeholder={requiresMeasuredYield ? 'Факт' : undefined}
-                        title={requiresMeasuredYield ? 'Укажите измеренный выход при разных единицах состава' : undefined}
-                        onChange={(e) => setEnteredOutput(e.target.value || null)}
-                        required
-                      />
-                      <select
-                        aria-label="Единица выхода"
-                        className="poster-unit-select"
-                        value={outputUnit}
-                        onChange={(e) => {
-                          const next = e.target.value as UnitCode;
-                          if (fixedOutput !== null)
-                            setEnteredOutput(
-                              recipeWeight((Number(fixedOutput) * unitFactor(outputUnit)) / unitFactor(next)),
-                            );
-                          setOutputUnit(next);
-                        }}
-                      >
-                        {unitsForType(recipe.unitType).map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </td>
-                  {costs && (
-                    <td className="text-right font-medium whitespace-nowrap">{virtualPreview.pending && totalCost == null ? 'Расчёт…'
-                      : <PreparationCost value={totalCost} known={knownCosts.reduce((sum, cost) => sum + cost, 0)} />}</td>
-                  )}
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-          {virtualPreview.error && <p role="alert" className="text-sm text-danger">{apiError(virtualPreview.error)}{' '}
-            <button type="button" className="underline" onClick={() => void virtualPreview.retry()}>Повторить расчёт</button></p>}
-        </fieldset>
-        <fieldset disabled={!editable || save.isPending}>
-          <details className="poster-advanced mt-5">
-            <summary>Дополнительно</summary>
-            <div className="space-y-4 pt-5">
-              <DocumentField label="Категория">
-                <input
-                  aria-label="Категория"
-                  className="input w-full"
-                  value={category}
-                  maxLength={120}
-                  onChange={(e) => setCategory(e.target.value)}
+    <form id={formId} className="poster-form poster-form--preparation" onSubmit={submit} noValidate>
+      <fieldset disabled={!editable || save.isPending} className="poster-preparation-fields">
+        {!recipe.id && production && <DocumentField label="Тип">
+          <Select ariaLabel="Тип продукции" value={kind} onChange={(value) => {
+            setKind(value as typeof kind);
+            if (value === 'prepared_dish') setMode('stocked');
+          }} options={[{ value: 'preparation', label: 'Полуфабрикат' }, { value: 'prepared_dish', label: 'Готовое блюдо' }]} />
+        </DocumentField>}
+        <DocumentField label="Название">
+          <input
+            name="name"
+            aria-label="Название"
+            className="input w-full"
+            value={name}
+            maxLength={120}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
+        </DocumentField>
+        <DocumentField label="Процесс приготовления">
+          <textarea
+            aria-label="Процесс приготовления"
+            className="input h-12 w-full resize-y"
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+          />
+        </DocumentField>
+      </fieldset>
+      <div className="poster-techcard preparation-composition-sheet">
+        <RecipeDraftFields posterLayout wideOutput rows={rows} texts={PREPARATION_TEXTS}
+          onChange={(next) => setRows((current) => followLinkedVolume(current, next))}
+          preview={preview} showCosts={costs} showBatchPreview={false} disabled={!editable || save.isPending}
+          allowCreate={can('actions.warehouseReceive')} warehouseId={warehouseId} excludeIngredientId={recipe.id || undefined}
+          outputDetails={outputDetails} />
+      </div>
+      <fieldset disabled={!editable || save.isPending} className="poster-preparation-fields">
+        <details className="poster-advanced mt-5">
+          <summary>Дополнительно</summary>
+          <div className="space-y-4 pt-5">
+            <DocumentField label="Категория">
+              <input
+                aria-label="Категория"
+                className="input w-full"
+                value={category}
+                maxLength={120}
+                onChange={(e) => setCategory(e.target.value)}
+              />
+            </DocumentField>
+            {production && kind !== 'prepared_dish' && (
+              <DocumentField label="Использование">
+                <Select
+                  ariaLabel="Использование полуфабриката"
+                  className="h-10 w-full"
+                  value={mode}
+                  onChange={(value) => setMode(value as typeof mode)}
+                  options={[
+                    { value: 'virtual', label: 'Списывать состав при продаже' },
+                    { value: 'stocked', label: 'Производить и хранить на складе' },
+                  ]}
                 />
               </DocumentField>
-              {production && kind !== 'prepared_dish' && (
-                <DocumentField label="Использование">
-                  <Select
-                    ariaLabel="Использование полуфабриката"
-                    className="h-10 w-full"
-                    value={mode}
-                    onChange={(value) => setMode(value as typeof mode)}
-                    options={[
-                      { value: 'virtual', label: 'Списывать состав при продаже' },
-                      { value: 'stocked', label: 'Производить и хранить на складе' },
-                    ]}
-                  />
-                </DocumentField>
-              )}
-            </div>
-          </details>
-        </fieldset>
-        {(error || ingredients.isError) && (
-          <p role="alert" className="mt-4 text-sm text-danger">
-            {error || apiError(ingredients.error)}
-          </p>
-        )}
-        {editable && (
-          <DocumentFooter>
-            <button
-              type="submit"
-              form={formId}
-              className="btn-primary btn-md poster-preparation-save"
-              disabled={save.isPending}
-            >
-              {save.isPending ? 'Сохранение…' : 'Сохранить'}
-            </button>
-          </DocumentFooter>
-        )}
-      </form>
-      {quickIngredient && (
-        <ItemCard
-          compact
-          defaultKind="raw"
-          initialName={quickIngredient.name}
-          onClose={() => setQuickIngredient(null)}
-          onSaved={(item) =>
-            setRows((current) => {
-              return current.map((row) => row.key === quickIngredient.key
-                ? { ...blankRow(), key: row.key, ingredientId: item.id, unit: item.baseUnit ?? item.displayUnit, linkVolumeGrams: item.unitType === 'volume' }
-                : row);
-            })
-          }
-        />
+            )}
+          </div>
+        </details>
+      </fieldset>
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-danger">
+          {error}
+        </p>
       )}
-    </>
+      {editable && (
+        <DocumentFooter>
+          <button
+            type="submit"
+            form={formId}
+            className="btn-primary btn-md poster-preparation-save"
+            disabled={save.isPending}
+          >
+            {save.isPending ? 'Сохранение…' : 'Сохранить'}
+          </button>
+        </DocumentFooter>
+      )}
+    </form>
   );
 }
 
@@ -865,7 +484,7 @@ function BatchForm({
             value={unit}
             onChange={(v) => {
               const next = v as UnitCode,
-                factor = unitFactor(unit) / unitFactor(next);
+                factor = unitBaseFactor(unit) / unitBaseFactor(next);
               setQuantity(quantity ? String(Number(quantity) * factor) : '');
               setPlanned(planned ? String(Number(planned) * factor) : '');
               setUnit(next);
@@ -1067,12 +686,6 @@ export function ProductionBatchModal({ id, onClose }: { id: string; onClose: () 
 function isPositive(value: string) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0;
-}
-
-function ingredientUnits(ingredient: Ingredient | undefined, unit: UnitCode | '') {
-  return ingredient
-    ? unitsForType(ingredient.unitType)
-    : UNIT_OPTIONS.filter((option) => option.value === unit);
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
