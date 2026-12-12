@@ -293,8 +293,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   const costLabel = vat ? 'Учётная себестоимость' : 'Себестоимость';
   const [dialog, setDialog] = useState<RowDialog>();
   const [replacing, setReplacing] = useState(false);
-  // Grams are only a way to type a piece's gross: the row keeps, costs and writes off the pieces.
-  const [grossInGrams, setGrossInGrams] = useState(false);
+  // Grams and millilitres are only a way to type a piece's gross: the row keeps, costs and writes off the pieces.
+  const [grossMeasure, setGrossMeasure] = useState<'g' | 'ml'>();
   const productButton = useRef<HTMLButtonElement>(null);
   const processing = supportsProcessing(row.unitType);
   const volume = row.unitType === 'volume';
@@ -315,7 +315,12 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
       ? null : row.netAmount ?? calculatedBaseNet ?? netFromLoss(row.amount, fallbackLoss);
   const pieceGrams = ingredient ? ingredient.pieceWeightGrams : calculated?.pieceWeightGrams;
   const gramsPerPiece = pieces && pieceGrams != null && pieceGrams > 0 ? pieceGrams : null;
-  const gramInput = grossInGrams && gramsPerPiece != null;
+  const pieceMl = ingredient ? ingredient.pieceVolumeMl : calculated?.pieceVolumeMl;
+  const mlPerPiece = pieces && pieceMl != null && pieceMl > 0 ? pieceMl : null;
+  // What one piece holds in the measure the gross is typed in; null while the gross is typed in pieces.
+  const perPiece = grossMeasure === 'g' ? gramsPerPiece : grossMeasure === 'ml' ? mlPerPiece : null;
+  const measureLabel = grossMeasure === 'ml' ? 'мл' : 'г';
+  const netMl = pieces ? pieceNetWeight(netAmount, mlPerPiece) : null;
   const measuredGrams = row.measuredNetWeightGrams ?? null;
   const netGrams = measuredGrams ?? calculatedBaseWeight ?? (pieces ? pieceNetWeight(netAmount, pieceGrams) : null);
   const invalidNet = processing ? (basis === 'net' ? retention <= 0 || !netAmount : netAmount == null || netAmount < 0)
@@ -340,7 +345,9 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   const productUnit = ingredient ? unitLabel(ingredient.baseUnit ?? ingredient.displayUnit) : unit;
   const grossLabel = 'Брутто ' + row.name;
   const netLabel = 'Нетто ' + row.name;
-  const pieceWeightLabel = pieceGrams == null ? 'Вес штуки не задан в карточке ингредиента' : 'Вес одной штуки: ' + recipeQuantity(pieceGrams, 'г');
+  const pieceWeightLabel = [pieceGrams != null && 'Вес одной штуки: ' + recipeQuantity(pieceGrams, 'г'),
+    mlPerPiece != null && 'Объём одной штуки: ' + recipeQuantity(mlPerPiece, 'мл')].filter(Boolean).join(' · ')
+    || 'Вес штуки не задан в карточке ингредиента';
 
   function patch(next: Partial<RecipeDraftRow>) {
     onChange({ ...row, ...next });
@@ -469,26 +476,29 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     <DraftCell label="Брутто" className={narrowWeightCell}>
       <div className="recipe-gross-cell flex min-w-0 items-center gap-1.5">
         <div className="recipe-weight-input flex min-w-0 flex-1 items-center gap-1.5 md:max-w-[8.5rem]">
-        {gramInput ? <QuantityInput key="grams" label={grossLabel + ', г'} value={pieceGrossGrams(row.amount, gramsPerPiece) || null}
+        {perPiece != null ? <QuantityInput key={grossMeasure} label={grossLabel + ', ' + measureLabel}
+          value={pieceGrossGrams(row.amount, perPiece) || null}
           invalid={row.amount <= 0} disabled={disabled} precision={3}
-          onChange={(grams) => changeGross(piecesFromGrams(grams, gramsPerPiece))} />
+          onChange={(value) => changeGross(piecesFromGrams(value, perPiece))} />
           : <QuantityInput key="amount" label={grossLabel} value={row.amount || null} invalid={row.amount <= 0} disabled={disabled}
             autoFocus={autoFocusGross} onChange={changeGross} />}
-        {gramsPerPiece != null ? <select aria-label={'Единица ' + row.name}
+        {gramsPerPiece != null || mlPerPiece != null ? <select aria-label={'Единица ' + row.name}
           className="w-11 shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[13px] text-text-secondary"
-          value={gramInput ? 'g' : row.unit} disabled={disabled} onChange={(event) => setGrossInGrams(event.target.value === 'g')}>
+          value={perPiece != null ? grossMeasure : row.unit} disabled={disabled}
+          onChange={({ target: { value } }) => setGrossMeasure(value === 'g' || value === 'ml' ? value : undefined)}>
           <option value={row.unit}>{unit}</option>
-          <option value="g">г</option>
+          {gramsPerPiece != null && <option value="g">г</option>}
+          {mlPerPiece != null && <option value="ml">мл</option>}
         </select> : unitsForType(row.unitType).length > 1 ? <select aria-label={'Единица ' + row.name}
           className="w-11 shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[13px] text-text-secondary" value={row.unit} disabled={disabled}
           onChange={(event) => changeUnit(event.target.value as UnitCode)}>
           {unitsForType(row.unitType).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </select> : <span className="w-11 shrink-0 text-[13px] text-text-secondary"
-          title={pieces ? 'Чтобы вводить брутто в граммах, укажите вес одной штуки в карточке ингредиента' : undefined}>{unit}</span>}
+          title={pieces ? 'Чтобы вводить брутто в граммах или миллилитрах, укажите вес или объём одной штуки в карточке ингредиента' : undefined}>{unit}</span>}
         </div>
         {weightMode}
       </div>
-      {gramInput && row.amount > 0 && <p className="mt-1 text-xs text-text-muted">= {recipeQuantity(row.amount, unit)}</p>}
+      {perPiece != null && row.amount > 0 && <p className="mt-1 text-xs text-text-muted">= {recipeQuantity(row.amount, unit)}</p>}
       {pieces && stockWriteoff != null && grossForComparison != null && stockWriteoff !== grossForComparison &&
         <p className="mt-1 text-xs text-text-muted" title={PIECE_ROUNDING_HINT}>Спишется {recipeQuantity(stockWriteoff, unit)} — округление в карточке</p>}
     </DraftCell>
@@ -503,7 +513,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
         <span className="w-6 shrink-0 text-[13px] text-text-secondary">{unit}</span>
       </div> : <span className={'inline-flex min-h-9 items-center ' + (invalidNet ? 'text-danger' : 'text-text-secondary')}
         title={pieces ? pieceWeightLabel : undefined}>
-        {netGrams == null ? inlineAmount(netAmount, row.unit) : recipeQuantity(netGrams, 'г')}
+        {netGrams != null ? recipeQuantity(netGrams, 'г') : netMl != null ? recipeQuantity(Number(netMl.toFixed(3)), 'мл')
+          : inlineAmount(netAmount, row.unit)}
       </span>}
     </DraftCell>
     {showCosts && <DraftCell label={costLabel} className="max-md:col-span-2 max-md:flex max-md:items-baseline max-md:justify-between md:text-right">

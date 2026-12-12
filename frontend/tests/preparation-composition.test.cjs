@@ -63,6 +63,17 @@ test('the default yield is the sum of nets: packaging is left out, pieces use th
   assert.equal(preparationYield('volume', rows, stock), null);
 });
 
+test('a bottle counted in pieces goes into the yield by its volume, like a liquid', () => {
+  const rows = preparationDraftRows([saved[1], { ingredientId: 'syrup', name: 'Сироп', quantity: 0.1, unit: 'pcs', netAmount: null, lossPercent: 0 }]);
+  const bottle = new Map([...stock, ['syrup', { name: 'Сироп', kind: 'raw', avgCostBase: 300, pieceVolumeMl: 500 }]]);
+  assert.equal(preparationYield('volume', rows, bottle), 100 + 50);
+  // No weight on the card: 1 ml counts as 1 g, as for the oil. A weight on the card wins.
+  assert.equal(preparationYield('mass', rows, bottle), 100 + 50);
+  const weighed = new Map([...bottle, ['syrup', { ...bottle.get('syrup'), pieceWeightGrams: 650 }]]);
+  assert.equal(preparationYield('mass', rows, weighed), 100 + 65);
+  assert.equal(preparationYield('volume', rows, weighed), 100 + 50);
+});
+
 test('a liquid saved as 1 ml = 1 g keeps the link when gross changes, a weighed one does not', () => {
   const rows = preparationDraftRows(saved);
   const next = rows.map((row) => row.ingredientId === 'oil' ? { ...row, amount: 150 } : row);

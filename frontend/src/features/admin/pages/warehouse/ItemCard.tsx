@@ -27,7 +27,7 @@ import { DocumentField } from './WarehouseUi';
 import { UNIT_OPTIONS, unitConversionFactor, unitLabel, unitTypeOf, unitsForType, type UnitCode } from './units';
 import { IngredientUsageTable } from './CatalogueDetails';
 import { EditorPage } from './EditorPage';
-import { parsePieceWeightGrams } from './recipe-draft-values';
+import { PIECE_SIZE_UNITS, parsePieceSize, pieceSizeField, type PieceSizeUnit } from './recipe-draft-values';
 import { stockQuantity } from './balance-format';
 
 export function ItemCard({
@@ -150,8 +150,9 @@ function ItemForm({
   const [losses, setLosses] = useState<Partial<Record<ProcessingMethod, number>>>(
     item?.processingLosses ?? {},
   );
-  const [pieceWeight, setPieceWeight] = useState(item?.pieceWeightGrams == null ? '' : String(item.pieceWeightGrams));
-  const [roundPieceWriteoff, setRoundPieceWriteoff] = useState(item ? item.roundPieceWriteoff === true : true);
+  const [pieceWeight, setPieceWeight] = useState(() => pieceSizeField(item).text);
+  const [pieceUnit, setPieceUnit] = useState<PieceSizeUnit>(() => pieceSizeField(item).unit);
+  const [roundPieceWriteoff, setRoundPieceWriteoff] = useState(item?.roundPieceWriteoff === true);
   const [leftoverPacking, setLeftoverPacking] = useState(item?.leftoverPacking ?? true);
   const [orderPacking, setOrderPacking] = useState(String(item?.orderPacking ?? 0));
   const [charged, setCharged] = useState(item?.chargePrice != null);
@@ -175,12 +176,13 @@ function ItemForm({
   const pieces = unitTypeOf(unit) === 'count';
   // Упаковка — только штуки и всегда целыми: без веса штуки и без выбора округления.
   const canRoundPieces = pieces && (kind === 'raw' || kind === 'consumable');
-  const pieceWeightGrams = parsePieceWeightGrams(pieceWeight);
+  // A bottle or a pack is sized by volume, a sausage or a loaf by weight: one field, the unit says which.
+  const pieceSize = parsePieceSize(pieceWeight, pieceUnit);
   const unitOptions = packagingKind ? UNIT_OPTIONS.filter((option) => option.value === 'pcs')
     : item ? unitsForType(item.unitType) : UNIT_OPTIONS;
-  const values = JSON.stringify([name, unit, category, categoryId, supplier, threshold, mode, losses, pieceWeight,
+  const values = JSON.stringify([name, unit, category, categoryId, supplier, threshold, mode, losses, pieceWeight, pieceUnit,
     canRoundPieces && roundPieceWriteoff, packagingKind && leftoverPacking, packagingKind && orderPacking, packagingKind && charged && chargePrice, kind, warehouseId, openingQuantity, openingPrice]);
-  const saveBlocked = pending || (pieces && !packagingKind && pieceWeightGrams === undefined)
+  const saveBlocked = pending || (pieces && !packagingKind && pieceSize === undefined)
     || (packagingKind && orderPackingCount === undefined) || chargeInvalid;
   const initialValues = useRef(values);
   const dirty = editable && initialValues.current !== values;
@@ -226,7 +228,7 @@ function ItemForm({
       setError('Укажите минимальный остаток больше или равный нулю.');
       return;
     }
-    if (pieces && !packagingKind && pieceWeightGrams === undefined) return;
+    if (pieces && !packagingKind && pieceSize === undefined) return;
     if (packagingKind && orderPackingCount === undefined) return;
     if (chargeInvalid) return;
     const hasOpening = showOpening && (openingQuantity !== '' || openingPrice !== '');
@@ -255,7 +257,7 @@ function ItemForm({
         lowStockThreshold: Number(threshold),
         preparationMode: mode,
         ...(mass ? { processingLosses: losses } : {}),
-        ...(pieces && !packagingKind ? { pieceWeightGrams } : {}),
+        ...(pieces && !packagingKind ? pieceSize : {}),
         ...(canRoundPieces ? { roundPieceWriteoff } : {}),
         ...(packagingKind ? { leftoverPacking, orderPacking: orderPackingCount ?? 0, chargePrice: charged ? chargeValue ?? null : null } : {}),
       };
@@ -378,16 +380,22 @@ function ItemForm({
             <span className="text-sm text-text-secondary">{consumable ? 'Не входит в вес блюда' : 'Входит в вес блюда'}</span>
           </div>
         </DocumentField>}
-        {pieces && !packagingKind && <DocumentField label="Вес одной штуки">
-          <div className="poster-number-unit w-[136px]">
-            <input aria-label="Вес одной штуки, г" aria-invalid={pieceWeightGrams === undefined || undefined}
-              aria-describedby={pieceWeightGrams === undefined ? pieceWeightErrorId : undefined}
-              className="input min-w-0 w-full" inputMode="decimal" maxLength={15} placeholder="—"
+        {pieces && !packagingKind && <DocumentField label="Вес или объём одной штуки"
+          hint="Для колбасы или батона укажите вес, для бутылки, пакета или банки — объём. В составе техкарты брутто можно будет вводить в граммах или миллилитрах, а склад считает штуки.">
+          <div className="poster-number-unit">
+            <input aria-label="Вес или объём одной штуки" aria-invalid={pieceSize === undefined || undefined}
+              aria-describedby={pieceSize === undefined ? pieceWeightErrorId : undefined}
+              className="input min-w-0" inputMode="decimal" maxLength={15} placeholder="—"
               value={pieceWeight} onChange={(event) => setPieceWeight(event.target.value)} />
-            <span>г</span>
+            <span>
+              <select aria-label="Единица веса или объёма штуки" className="h-full cursor-pointer border-0 bg-transparent px-2 text-sm"
+                value={pieceUnit} onChange={(event) => setPieceUnit(event.target.value as PieceSizeUnit)}>
+                {PIECE_SIZE_UNITS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </span>
           </div>
-          {pieceWeightGrams === undefined && <span id={pieceWeightErrorId} className="mt-1 block text-xs text-danger">
-            Укажите положительный вес с точностью до трёх знаков после запятой.
+          {pieceSize === undefined && <span id={pieceWeightErrorId} className="mt-1 block text-xs text-danger">
+            Укажите положительное число: до трёх знаков после запятой в граммах или миллилитрах.
           </span>}
         </DocumentField>}
         {canRoundPieces && <DocumentField label="Списание со склада">
