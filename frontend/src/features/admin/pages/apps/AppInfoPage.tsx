@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Modal } from '@/components/Modal';
 import { useT } from '@/lib/i18n';
-import { onlineMenuLink, useOnlineMenuMutations, useOnlineMenuStatus } from '../qr/api';
+import { onlineMenuLink, useOnlineMenuMutations, useOnlineMenuStatus, useQrMenuMutations, useQrMenuStatus } from '../qr/api';
 import { useQrEditable, useQrNotify } from '../qr/useQrSettingsDraft';
 import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { AppIcon, OnlineMenuArt, QrMenuArt } from './AppArt';
@@ -23,7 +23,7 @@ const COPY: Record<AppKey, AppCopy> = {
     category: 'Меню и заказы',
     about: [
       '**QR-меню** — меню вашего заведения в телефоне гостя. Гость сканирует QR-код на столе, смотрит блюда с фото и ценами и отправляет заказ сам, не дожидаясь официанта.',
-      'Подключено для всех заведений EDU POS — **бесплатно**.',
+      'Подключение — **бесплатно**.',
     ],
     features: [
       { title: 'Заказ со стола', text: 'Гости одного стола собирают общий заказ со своих телефонов. Заказ сразу приходит на кассу, кухню и бар.' },
@@ -32,6 +32,7 @@ const COPY: Record<AppKey, AppCopy> = {
       { title: 'Отзывы и статистика', text: 'Гости оставляют оценку и отзыв прямо из меню, а вы видите, сколько человек его открывали.' },
     ],
     steps: [
+      { title: 'Подключите приложение', text: 'Нажмите «Подключить» — это бесплатно. В боковом меню появится раздел «QR-меню».' },
       { title: 'Проверьте меню', text: 'На вкладке «Меню» отметьте, какие категории и блюда видит гость, расставьте их по порядку, добавьте фото и описания.' },
       { title: 'Настройте оформление', text: 'На вкладке «Дизайн» загрузите логотип, выберите цвет и добавьте слайды. Справа — предпросмотр на телефоне.' },
       { title: 'Распечатайте QR-коды', text: 'На вкладке «QR-код» у каждого стола свой код. Распечатайте их и поставьте на столы.' },
@@ -79,7 +80,7 @@ function Spark() {
 /**
  * Страница приложения, как в каталоге Poster: значок, кнопка «Открыть» или «Подключить», цена,
  * вкладки «О приложении» и «Инструкция» и рисунок с экраном гостя.
- * QR-меню подключено всем; онлайн-меню подключает и отключает владелец.
+ * Оба приложения по умолчанию не подключены: их подключает и отключает владелец.
  */
 export function AppInfoPage({ app, onBack, onOpen }: {
   app: AppKey;
@@ -91,20 +92,24 @@ export function AppInfoPage({ app, onBack, onOpen }: {
   const copy = COPY[app];
   const editable = useQrEditable();
   const notify = useQrNotify();
-  const status = useOnlineMenuStatus(app === 'online');
-  const { connect, disconnect } = useOnlineMenuMutations();
+  const onlineStatus = useOnlineMenuStatus(app === 'online');
+  const qrStatus = useQrMenuStatus(app === 'qr');
+  const online = useOnlineMenuMutations();
+  const qr = useQrMenuMutations();
+  const status = app === 'qr' ? qrStatus : onlineStatus;
+  const { connect, disconnect } = app === 'qr' ? qr : online;
   const [tab, setTab] = useState<'about' | 'guide'>('about');
   const [confirmOff, setConfirmOff] = useState(false);
 
-  const connected = app === 'qr' || !!status.data?.connected;
-  const pending = app === 'online' && status.isPending;
-  const link = app === 'online' && connected ? onlineMenuLink(status.data?.slug) : null;
+  const connected = !!status.data?.connected;
+  const pending = status.isPending;
+  const link = app === 'online' && connected ? onlineMenuLink(onlineStatus.data?.slug) : null;
 
   function connectApp() {
     connect.mutate(undefined, {
       onSuccess: () => {
-        notify.success(t('Онлайн-меню подключено'));
-        onOpen('online', true);
+        notify.success(t(app === 'qr' ? 'QR-меню подключено' : 'Онлайн-меню подключено'));
+        onOpen(app, true);
       },
       onError: notify.error,
     });
@@ -114,7 +119,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
     disconnect.mutate(undefined, {
       onSuccess: () => {
         setConfirmOff(false);
-        notify.success(t('Онлайн-меню отключено'));
+        notify.success(t(app === 'qr' ? 'QR-меню отключено' : 'Онлайн-меню отключено'));
       },
       onError: notify.error,
     });
@@ -147,10 +152,10 @@ export function AppInfoPage({ app, onBack, onOpen }: {
             {t(connect.isPending ? 'Подключаем…' : 'Подключить')}
           </button>
         )}
-        {app === 'online' && connected && editable && (
+        {connected && editable && (
           <button type="button" className="app-info-off" onClick={() => setConfirmOff(true)}>{t('Отключить')}</button>
         )}
-        {app === 'online' && !connected && !pending && !editable && (
+        {!connected && !pending && !editable && (
           <p className="app-info-note">{t('Подключить приложение может сотрудник с правом изменять раздел «Меню».')}</p>
         )}
 
@@ -212,7 +217,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
         <Modal
           open
           onClose={() => setConfirmOff(false)}
-          title={t('Отключить онлайн-меню?')}
+          title={t(app === 'qr' ? 'Отключить QR-меню?' : 'Отключить онлайн-меню?')}
           manageFocus
           footer={
             <div className="flex justify-end gap-2">
@@ -224,7 +229,9 @@ export function AppInfoPage({ app, onBack, onOpen }: {
           }
         >
           <p className="text-sm leading-6 text-text-secondary">
-            {t('Ссылка перестанет открываться у гостей. Настройки, меню и адрес страницы сохранятся — приложение можно подключить снова.')}
+            {t(app === 'qr'
+              ? 'QR-коды на столах перестанут открывать меню, гости не смогут отправлять заказы. Настройки, меню и отзывы сохранятся — приложение можно подключить снова.'
+              : 'Ссылка перестанет открываться у гостей. Настройки, меню и адрес страницы сохранятся — приложение можно подключить снова.')}
           </p>
         </Modal>
       )}

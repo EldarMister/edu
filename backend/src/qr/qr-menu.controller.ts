@@ -22,70 +22,96 @@ import {
 export class QrMenuController {
   constructor(private readonly qrMenu: QrMenuService) {}
 
+  @Get('status')
+  status(@CurrentUser() user: AuthUser) {
+    return this.qrMenu.status(cafeOf(user));
+  }
+
+  @Post('connect')
+  connect(@CurrentUser() user: AuthUser) {
+    return this.qrMenu.connect(cafeOf(user));
+  }
+
+  @Post('disconnect')
+  disconnect(@CurrentUser() user: AuthUser) {
+    return this.qrMenu.disconnect(cafeOf(user));
+  }
+
+  // Чтение настроек, меню и столов открыто и до подключения — ими рисуется страница приложения.
   @Get('settings')
   settings(@CurrentUser() user: AuthUser) {
     return this.qrMenu.adminSettings(cafeOf(user));
   }
 
   @Patch('settings')
-  updateSettings(@Body() dto: UpdateQrMenuSettingsDto, @CurrentUser() user: AuthUser) {
-    return this.qrMenu.updateSettings(cafeOf(user), dto);
+  async updateSettings(@Body() dto: UpdateQrMenuSettingsDto, @CurrentUser() user: AuthUser) {
+    return this.qrMenu.updateSettings(await this.cafe(user), dto);
   }
 
   @Post('slides')
-  addSlide(@Body() dto: AddQrSlideDto, @CurrentUser() user: AuthUser) {
-    return this.qrMenu.addSlide(cafeOf(user), dto.image);
+  async addSlide(@Body() dto: AddQrSlideDto, @CurrentUser() user: AuthUser) {
+    return this.qrMenu.addSlide(await this.cafe(user), dto.image);
   }
 
-  // Объявлен раньше slides/:id — иначе «order» читался бы как id слайда.
+  // Статический путь объявлен раньше параметрического.
   @Patch('slides/order')
-  orderSlides(@Body() dto: OrderQrSlidesDto, @CurrentUser() user: AuthUser) {
-    return this.qrMenu.orderSlides(cafeOf(user), dto.ids);
+  async orderSlides(@Body() dto: OrderQrSlidesDto, @CurrentUser() user: AuthUser) {
+    return this.qrMenu.orderSlides(await this.cafe(user), dto.ids);
   }
 
   @Delete('slides/:id')
-  removeSlide(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.qrMenu.removeSlide(cafeOf(user), id);
+  async removeSlide(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.qrMenu.removeSlide(await this.cafe(user), id);
   }
 
   @Get('stats')
-  stats(@CurrentUser() user: AuthUser, @Query('days') days?: string) {
-    return this.qrMenu.stats(cafeOf(user), Number(days));
+  async stats(@Query('days') days: string | undefined, @CurrentUser() user: AuthUser) {
+    return this.qrMenu.stats(await this.cafe(user), Number(days));
   }
 
   @Get('menu')
-  content() {
+  menu() {
     return this.qrMenu.content();
   }
 
   @Patch('menu/order')
-  orderMenu(@Body() dto: OrderQrMenuDto) {
+  async orderMenu(@Body() dto: OrderQrMenuDto, @CurrentUser() user: AuthUser) {
+    await this.cafe(user);
     return this.qrMenu.orderMenu(dto);
   }
 
   @Patch('menu/categories/:id')
-  showCategory(@Param('id') id: string, @Body() dto: QrVisibleDto) {
+  async showCategory(@Param('id') id: string, @Body() dto: QrVisibleDto, @CurrentUser() user: AuthUser) {
+    await this.cafe(user);
     return this.qrMenu.showCategory(id, dto.visible);
   }
 
   @Patch('menu/dishes/:id')
-  showDish(@Param('id') id: string, @Body() dto: QrVisibleDto) {
+  async showDish(@Param('id') id: string, @Body() dto: QrVisibleDto, @CurrentUser() user: AuthUser) {
+    await this.cafe(user);
     return this.qrMenu.showDish(id, dto.visible);
   }
 
   @Get('reviews')
-  reviews(@CurrentUser() user: AuthUser) {
-    return this.qrMenu.reviews(cafeOf(user));
+  async reviews(@CurrentUser() user: AuthUser) {
+    return this.qrMenu.reviews(await this.cafe(user));
   }
 
   @Delete('reviews/:id')
-  removeReview(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.qrMenu.removeReview(cafeOf(user), id);
+  async removeReview(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.qrMenu.removeReview(await this.cafe(user), id);
   }
 
   @Get('tables')
   tables() {
     return this.qrMenu.tables();
+  }
+
+  /** Кафе пользователя, у которого QR-меню подключено. */
+  private async cafe(user: AuthUser): Promise<string> {
+    const cafeId = cafeOf(user);
+    await this.qrMenu.assertConnected(cafeId);
+    return cafeId;
   }
 }
 

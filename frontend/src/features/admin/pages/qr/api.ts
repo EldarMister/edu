@@ -320,6 +320,38 @@ export function useQrCodeTables() {
   });
 }
 
+// ---------- QR-меню: подключение ----------
+
+export interface QrMenuStatus {
+  connected: boolean;
+}
+
+const qrStatusKey = ['admin', 'qr-menu', 'status'] as const;
+
+export function useQrMenuStatus(enabled = true) {
+  return useQuery({
+    queryKey: qrStatusKey,
+    enabled,
+    queryFn: async () => (await api.get<QrMenuStatus>(`${BASE}/status`)).data,
+  });
+}
+
+/** Подключить и отключить QR-меню. */
+export function useQrMenuMutations() {
+  const qc = useQueryClient();
+  const onSuccess = (data: QrMenuStatus) => qc.setQueryData(qrStatusKey, data);
+  return {
+    connect: useMutation({
+      mutationFn: async () => (await api.post<QrMenuStatus>(`${BASE}/connect`)).data,
+      onSuccess,
+    }),
+    disconnect: useMutation({
+      mutationFn: async () => (await api.post<QrMenuStatus>(`${BASE}/disconnect`)).data,
+      onSuccess,
+    }),
+  };
+}
+
 // ---------- Онлайн-меню: подключение и ссылка ----------
 
 export interface OnlineMenuStatus {

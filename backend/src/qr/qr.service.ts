@@ -64,6 +64,10 @@ export class QrService {
     await assertCafeActive(this.prisma, table.cafeId);
     // QR-меню без логина: кафе берём из стола → дальнейшие запросы скоупятся по нему.
     setCafeId(table.cafeId);
+    // Приложение «QR-меню» не подключено — коды столов меню не открывают.
+    if (table.cafeId && !(await this.qrMenu.isConnected(table.cafeId))) {
+      throw new NotFoundException('QR-меню не подключено');
+    }
     return table;
   }
 

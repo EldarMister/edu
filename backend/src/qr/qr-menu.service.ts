@@ -90,6 +90,42 @@ export class QrMenuService {
     private categories: CategoriesService,
   ) {}
 
+  // ---- Подключение приложения «QR-меню» ----
+
+  /** QR-меню подключено, если у кафе есть строка настроек канала qr и она включена. */
+  async isConnected(cafeId: string): Promise<boolean> {
+    const row = await this.prisma.qrMenuSettings.findUnique({
+      where: { cafeId_channel: { cafeId, channel: 'qr' } },
+      select: { enabled: true },
+    });
+    return !!row?.enabled;
+  }
+
+  async status(cafeId: string) {
+    return { connected: await this.isConnected(cafeId) };
+  }
+
+  /** Кабинет QR-меню открыт только подключившему его заведению. */
+  async assertConnected(cafeId: string) {
+    if (!(await this.isConnected(cafeId))) throw new ForbiddenException('QR-меню не подключено');
+  }
+
+  /** Подключение; повторное возвращает прежние настройки. */
+  async connect(cafeId: string) {
+    await this.prisma.qrMenuSettings.upsert({
+      where: { cafeId_channel: { cafeId, channel: 'qr' } },
+      create: { cafeId, channel: 'qr', enabled: true },
+      update: { enabled: true },
+    });
+    return { connected: true };
+  }
+
+  /** Отключение: коды столов перестают открывать меню, настройки сохраняются. */
+  async disconnect(cafeId: string) {
+    await this.prisma.qrMenuSettings.updateMany({ where: { cafeId, channel: 'qr' }, data: { enabled: false } });
+    return { connected: false };
+  }
+
   // ---- Настройки и оформление ----
 
   async adminSettings(cafeId: string, channel: MenuChannel = 'qr') {

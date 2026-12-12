@@ -59,7 +59,7 @@ import { useWarehousePolicy } from './pages/warehouse/settings-api';
 import { useWarehouseLocations } from './pages/warehouse/api';
 import { useWorkspaceScroll } from './pages/warehouse/workspace-route';
 import { StationsPage } from './pages/StationsPage';
-import { ONLINE_NAV, QR_NAV, useOnlineMenuStatus, type QrAdminView } from './pages/qr/api';
+import { ONLINE_NAV, QR_NAV, useOnlineMenuStatus, useQrMenuStatus, type QrAdminView } from './pages/qr/api';
 import { APPS_NAV, AppsPage, appsNav, asAppKey, type AppKey, type AppsView } from './pages/apps/AppsPage';
 import { AppInfoPage } from './pages/apps/AppInfoPage';
 import { OnlineMenuSection } from './pages/qr/OnlineMenuSection';
@@ -358,7 +358,8 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const onlineTab = ONLINE_NAV.find(({ key }) => key === route.get('tab')) ?? ONLINE_NAV[0];
   // Онлайн-меню появляется в боковом меню после подключения.
   const onlineMenu = useOnlineMenuStatus(canSection('menu'));
-  const appsNavItems = appsNav(onlineMenu.data?.connected);
+  const qrMenu = useQrMenuStatus(canSection('menu'));
+  const appsNavItems = appsNav(qrMenu.data?.connected, onlineMenu.data?.connected);
   function openApp(app: AppKey, justConnected = false) {
     setRoute(app === 'online' && justConnected ? { section: 'apps', view: 'online', tab: 'link' } : { section: 'apps', view: app });
   }
@@ -566,7 +567,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
             : section === 'tables' ? TABLES_NAV.find(({ key }) => key === tablesView)?.label
               : section === 'apps'
                 ? appsView === 'qr' ? qrTab.title : appsView === 'online' ? onlineTab.title
-                  : appInfo ? appsNav(true).find(({ key }) => key === appInfo)?.label : APPS_NAV[0].label
+                  : appInfo ? appsNav(true, true).find(({ key }) => key === appInfo)?.label : APPS_NAV[0].label
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
   const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(categoryNav?.label ?? currentViewLabel ?? current.label) : '';
@@ -830,7 +831,12 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 {menuView === 'categories' ? <MenuCategoryWorkspace /> : <MenuPage view={menuView} />}
               </>}
               {section === 'apps' && canSection('menu') && (appsView === 'qr'
-                ? <QrMenuSection view={qrView} onView={(tab) => setRoute({ section: 'apps', view: 'qr', tab })} />
+                ? <QrMenuSection
+                    view={qrView}
+                    onView={(tab) => setRoute({ section: 'apps', view: 'qr', tab })}
+                    onApps={() => setRoute({ section: 'apps', view: 'all' })}
+                    onOpenApp={openApp}
+                  />
                 : appsView === 'online'
                   ? <OnlineMenuSection
                       view={onlineTab.key}
