@@ -122,6 +122,11 @@ export class OnlineMenuPublicController {
     return this.online.publicMenu(slug);
   }
 
+  @Get(':slug/reviews')
+  reviews(@Param('slug') slug: string) {
+    return this.online.publicReviews(slug);
+  }
+
   /** Открытие меню — строка статистики «Посетители / Просмотры». */
   @Post(':slug/visit')
   visit(@Param('slug') slug: string, @Body() dto: QrVisitDto) {

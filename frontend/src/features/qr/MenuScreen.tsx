@@ -48,7 +48,7 @@ export function MenuScreen({
   onOpenOrder,
   onOpenSubmittedOrder,
   onOpenInfo,
-  onOpenReview,
+  onOpenReviews,
 }: {
   menu: QrMenu;
   session?: QrSession;
@@ -58,7 +58,8 @@ export function MenuScreen({
   onOpenOrder?: () => void;
   onOpenSubmittedOrder?: () => void;
   onOpenInfo?: () => void;
-  onOpenReview?: () => void;
+  /** Открыть экран «Отзывы» — оценка в шапке меню. */
+  onOpenReviews?: () => void;
 }) {
   const { t, guests, money } = useQrT();
   const design = menuDesign(menu);
@@ -151,7 +152,7 @@ export function MenuScreen({
   const itemCount = session?.itemCount ?? 0;
   const guestCount = Math.max(1, session?.activeGuestCount ?? 1);
   const showInfo = !!onOpenInfo && hasCafeInfo(menu);
-  const showReview = !!onOpenReview && !!menu.reviewsEnabled;
+  const rating = onOpenReviews ? menu.reviews ?? null : null;
   // Онлайн-меню: стола нет — под названием адрес заведения, внизу кнопка звонка.
   const table = menu.table;
   const info = menuInfo(menu);
@@ -207,25 +208,23 @@ export function MenuScreen({
           </div>
           <h1 className="qr-display mx-4 mb-3.5 mt-1.5 break-words text-[34px] leading-[42px] tracking-[-0.6px]">{design.name}</h1>
 
-          {(table || showInfo) && <div className="mx-4 flex min-h-[38px] items-center gap-2.5">
-            {showReview && (
-              <>
-                <MetaCell
-                  icon={<IconStar size={28} className="text-[#ffbe12]" />}
-                  text={t('Отзыв')}
-                  caption={t('Оставить')}
-                  onClick={onOpenReview}
-                />
-                <span className="h-[25px] w-px shrink-0 bg-qr-rule" />
-              </>
+          {(table || showInfo || rating) && <div className="mx-4 flex min-h-[38px] items-center gap-2.5">
+            {rating && (
+              <MetaCell
+                icon={<IconStar size={26} />}
+                text={rating.ratings > 0 ? `${rating.average.toFixed(1)} (${rating.ratings})` : t('Отзывы')}
+                caption={t('Смотреть')}
+                onClick={onOpenReviews}
+              />
             )}
+            {rating && (table || showInfo) && <span className="h-[25px] w-px shrink-0 bg-qr-rule" />}
             {table ? (
               <MetaCell
                 icon={<IconDining size={28} />}
                 text={`${t('Стол')} ${table.number}${guestCount > 1 ? ` · ${guests(guestCount)}` : ''}`}
                 caption={table.hall ?? t('Ваш стол')}
               />
-            ) : (
+            ) : showInfo ? (
               <MetaCell
                 icon={<IconPin size={28} />}
                 text={place || info.phone || t('О заведении')}
@@ -233,7 +232,7 @@ export function MenuScreen({
                 onClick={onOpenInfo}
                 grow
               />
-            )}
+            ) : null}
             {table && showInfo && (
               <>
                 <span className="h-[25px] w-px shrink-0 bg-qr-rule" />

@@ -91,7 +91,10 @@ export interface QrMenu {
   dishes: QrDish[];
   design?: QrDesign;
   info?: QrInfo;
+  /** Можно ли оставить отзыв: только в меню стола. */
   reviewsEnabled?: boolean;
+  /** Оценка заведения для шапки меню; null — заведение не показывает отзывы. */
+  reviews?: { average: number; ratings: number } | null;
 }
 
 /** Оформление с запасными значениями: меню работает и без настроек дизайна. */
@@ -291,9 +294,45 @@ export interface ReviewBody {
 }
 
 export function useSendReview(token: string) {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: async (body: ReviewBody) =>
       (await publicApi.post<{ ok: true }>(`/menu/${token}/reviews`, { guestKey: getGuestKey(), ...body })).data,
+    // Новый отзыв меняет оценку в шапке меню и список на экране «Отзывы».
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['qr', 'reviews'] });
+      void qc.invalidateQueries({ queryKey: qrMenuKey(token) });
+    },
+  });
+}
+
+/** Чьи отзывы читаем: меню стола (токен из QR-кода) или онлайн-меню (адрес страницы). */
+export type ReviewsSource = { token: string } | { slug: string };
+
+export interface GuestReview {
+  id: string;
+  rating: number;
+  text: string;
+  authorName: string | null;
+  createdAt: string;
+}
+
+export interface GuestReviews {
+  average: number;
+  /** Сколько всего оценок; отзывов с текстом — items.length. */
+  ratings: number;
+  items: GuestReview[];
+}
+
+/** Экран «Отзывы» гостя. Запрос идёт, только пока экран открыт. */
+export function useGuestReviews(source: ReviewsSource, enabled: boolean) {
+  const path = 'token' in source ? `/menu/${source.token}/reviews` : `/online-menu/${encodeURIComponent(source.slug)}/reviews`;
+  return useQuery({
+    queryKey: ['qr', 'reviews', path] as const,
+    enabled,
+    queryFn: async () => (await publicApi.get<GuestReviews>(path)).data,
+    staleTime: 30_000,
+    retry: 1,
   });
 }
 

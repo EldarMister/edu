@@ -1,6 +1,9 @@
 import { useT } from '@/lib/i18n';
+import { SettingsGate } from '@/features/settings/SettingsLayout';
+import { AppInfoPage } from '../apps/AppInfoPage';
+import type { AppKey } from '../apps/AppsPage';
 import { WorkspaceHeaderActions, WorkspaceHeaderTitle } from '../WorkspaceHeader';
-import { firstMenuLink, QR_NAV, useQrCodeTables, type QrAdminView } from './api';
+import { firstMenuLink, QR_NAV, useQrCodeTables, useQrMenuStatus, type QrAdminView } from './api';
 import { QrCodesPage } from './QrCodesPage';
 import { QrDesignPage } from './QrDesignPage';
 import { QrMenuContentPage } from './QrMenuContentPage';
@@ -9,10 +12,21 @@ import { QrSettingsPage } from './QrSettingsPage';
 import { QrStatsPage } from './QrStatsPage';
 import './qr-admin.css';
 
-/** Приложение «QR-меню»: шесть вкладок в шапке и ссылка «Моё меню», как в Poster QR. */
-export function QrMenuSection({ view, onView }: { view: QrAdminView; onView: (view: QrAdminView) => void }) {
+/**
+ * Приложение «QR-меню»: шесть вкладок в шапке и ссылка «Моё меню», как в Poster QR.
+ * Пока приложение не подключено, вместо кабинета открывается его страница с кнопкой «Подключить».
+ */
+export function QrMenuSection({ view, onView, onApps, onOpenApp }: {
+  view: QrAdminView;
+  onView: (view: QrAdminView) => void;
+  onApps: () => void;
+  onOpenApp: (app: AppKey, justConnected?: boolean) => void;
+}) {
   const t = useT();
+  const status = useQrMenuStatus();
   const tables = useQrCodeTables();
+  if (status.data && !status.data.connected) return <AppInfoPage app="qr" onBack={onApps} onOpen={onOpenApp} />;
+
   const menuLink = firstMenuLink(tables.data);
   return (
     <div className="qr-admin">
@@ -38,12 +52,18 @@ export function QrMenuSection({ view, onView }: { view: QrAdminView; onView: (vi
           </a>
         </WorkspaceHeaderActions>
       )}
-      {view === 'stats' && <QrStatsPage />}
-      {view === 'menu' && <QrMenuContentPage />}
-      {view === 'design' && <QrDesignPage />}
-      {view === 'codes' && <QrCodesPage />}
-      {view === 'reviews' && <QrReviewsPage />}
-      {view === 'settings' && <QrSettingsPage />}
+      <SettingsGate query={status}>
+        {() => (
+          <>
+            {view === 'stats' && <QrStatsPage />}
+            {view === 'menu' && <QrMenuContentPage />}
+            {view === 'design' && <QrDesignPage />}
+            {view === 'codes' && <QrCodesPage />}
+            {view === 'reviews' && <QrReviewsPage />}
+            {view === 'settings' && <QrSettingsPage />}
+          </>
+        )}
+      </SettingsGate>
     </div>
   );
 }

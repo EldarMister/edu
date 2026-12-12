@@ -150,6 +150,11 @@ export class OnlineMenuService {
     };
   }
 
+  /** Оценка заведения и отзывы гостей — только просмотр: отзыв оставляют в меню стола. */
+  async publicReviews(slug: string) {
+    return this.qrMenu.guestReviews(await this.resolveCafe(slug));
+  }
+
   async recordVisit(slug: string, guestKey?: string) {
     const cafeId = await this.resolveCafe(slug);
     return this.qrMenu.recordVisit(cafeId, null, guestKey, CHANNEL);

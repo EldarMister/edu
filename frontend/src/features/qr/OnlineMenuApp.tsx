@@ -8,6 +8,7 @@ import { QrLanguageProvider, useQrT } from './i18n';
 import { InfoSheet } from './InfoSheet';
 import { MenuScreen } from './MenuScreen';
 import { ProductSheet } from './ProductSheet';
+import { ReviewsSheet } from './ReviewsSheet';
 import { accentStyle, useQrTheme } from './theme';
 import { CafeLogo } from './ui';
 import './qr.css';
@@ -24,6 +25,7 @@ export function OnlineMenuApp() {
   const menuQ = useOnlineMenu(slug);
   const [dish, setDish] = useState<QrDish | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [reviewsOpen, setReviewsOpen] = useState(false);
   const visitRef = useRef(false);
 
   const menu = menuQ.data;
@@ -78,10 +80,12 @@ export function OnlineMenuApp() {
       <QrCartProvider value={cart}>
         <div className="qr-root h-full" data-qr-theme={theme} style={accentStyle(design.accentColor)}>
           <div className="relative mx-auto flex h-full max-w-md flex-col overflow-hidden">
-            <MenuScreen menu={menu} theme={theme} onToggleTheme={toggleTheme} onOpenInfo={() => setInfoOpen(true)} />
+            <MenuScreen menu={menu} theme={theme} onToggleTheme={toggleTheme} onOpenInfo={() => setInfoOpen(true)} onOpenReviews={() => setReviewsOpen(true)} />
           </div>
           <ProductSheet token="" dish={dish} menu={menu} onClose={() => setDish(null)} viewOnly />
           <InfoSheet open={infoOpen} menu={menu} onClose={() => setInfoOpen(false)} />
+          {/* Только просмотр: отзыв оставляют в меню стола после заказа. */}
+          <ReviewsSheet open={reviewsOpen} source={{ slug }} summary={menu.reviews} onClose={() => setReviewsOpen(false)} />
         </div>
       </QrCartProvider>
     </QrLanguageProvider>

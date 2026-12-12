@@ -1585,6 +1585,8 @@ model QrReview {
   authorName  String?  @map("author_name")
   rating      Int      @db.SmallInt // 1…5
   text        String?
+  // Виден ли отзыв гостям в меню. Оставленные до публикации отзывов — скрыты.
+  isPublic    Boolean  @default(true) @map("is_public")
   createdAt   DateTime @default(now()) @map("created_at")
   cafe        Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
 

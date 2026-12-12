@@ -5,7 +5,7 @@ import { useQrT } from './i18n';
 import { IconCheck, IconStar } from './icons';
 import { AccentButton, BottomSheet } from './ui';
 
-/** Шторка отзыва: оценка звёздами, текст и имя по желанию. Отзыв видит только заведение. */
+/** Шторка отзыва: оценка звёздами, текст и имя по желанию. Отзыв с текстом виден гостям на экране «Отзывы». */
 export function ReviewSheet({ token, open, onClose }: { token: string; open: boolean; onClose: () => void }) {
   const { t } = useQrT();
   const send = useSendReview(token);
@@ -89,7 +89,7 @@ export function ReviewSheet({ token, open, onClose }: { token: string; open: boo
                 placeholder={t('Ваше имя (необязательно)')}
                 autoComplete="given-name"
               />
-              <p className="mt-3 text-[12px] leading-[18px] text-qr-muted">{t('Отзыв увидит только заведение.')}</p>
+              <p className="mt-3 text-[12px] leading-[18px] text-qr-muted">{t('Отзыв увидят другие гости.')}</p>
             </div>
           </div>
           <div className="shrink-0 bg-qr-surface px-3 pb-[max(14px,env(safe-area-inset-bottom))] pt-2.5">

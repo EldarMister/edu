@@ -301,6 +301,8 @@ export function qrPreviewMenu(
     },
     info: { address: settings.address, phone: settings.phone },
     reviewsEnabled: channel === 'qr' && settings.reviewsEnabled,
+    // В предпросмотре оценки нет — показывается сама ячейка «Отзывы».
+    reviews: channel !== 'qr' || settings.reviewsEnabled ? { average: 0, ratings: 0 } : null,
   };
 }
 
@@ -318,6 +320,38 @@ export function useQrCodeTables() {
     queryKey: ['admin', 'qr-menu', 'tables'],
     queryFn: async () => (await api.get<QrCodeHall[]>(`${BASE}/tables`)).data,
   });
+}
+
+// ---------- QR-меню: подключение ----------
+
+export interface QrMenuStatus {
+  connected: boolean;
+}
+
+const qrStatusKey = ['admin', 'qr-menu', 'status'] as const;
+
+export function useQrMenuStatus(enabled = true) {
+  return useQuery({
+    queryKey: qrStatusKey,
+    enabled,
+    queryFn: async () => (await api.get<QrMenuStatus>(`${BASE}/status`)).data,
+  });
+}
+
+/** Подключить и отключить QR-меню. */
+export function useQrMenuMutations() {
+  const qc = useQueryClient();
+  const onSuccess = (data: QrMenuStatus) => qc.setQueryData(qrStatusKey, data);
+  return {
+    connect: useMutation({
+      mutationFn: async () => (await api.post<QrMenuStatus>(`${BASE}/connect`)).data,
+      onSuccess,
+    }),
+    disconnect: useMutation({
+      mutationFn: async () => (await api.post<QrMenuStatus>(`${BASE}/disconnect`)).data,
+      onSuccess,
+    }),
+  };
 }
 
 // ---------- Онлайн-меню: подключение и ссылка ----------

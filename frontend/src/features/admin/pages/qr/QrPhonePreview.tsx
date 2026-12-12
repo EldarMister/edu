@@ -138,7 +138,7 @@ export function QrPhonePreview({ menu, theme, onToggleTheme }: { menu: QrMenu; t
                 onOpenOrder={() => setCartOpen(true)}
                 onToggleTheme={onToggleTheme}
                 onOpenInfo={() => setInfoOpen(true)}
-                onOpenReview={viewOnly ? undefined : () => undefined}
+                onOpenReviews={() => undefined}
               />
               )}
               <ProductSheet

@@ -36,6 +36,8 @@ const VISIT_DEDUPE_MS = 30 * 1000;
 const REVIEWS_PER_GUEST_PER_DAY = 3;
 const REVIEWS_PER_TABLE_PER_DAY = 40;
 const REVIEWS_LIST_LIMIT = 300;
+/** Сколько отзывов с текстом отдаётся гостю на экран «Отзывы». */
+const GUEST_REVIEWS_LIMIT = 200;
 
 /** Всё, кроме тяжёлого logoData: логотип отдаётся отдельной картинкой. */
 const settingsSelect = {
@@ -89,6 +91,42 @@ export class QrMenuService {
     private dishes: DishesService,
     private categories: CategoriesService,
   ) {}
+
+  // ---- Подключение приложения «QR-меню» ----
+
+  /** QR-меню подключено, если у кафе есть строка настроек канала qr и она включена. */
+  async isConnected(cafeId: string): Promise<boolean> {
+    const row = await this.prisma.qrMenuSettings.findUnique({
+      where: { cafeId_channel: { cafeId, channel: 'qr' } },
+      select: { enabled: true },
+    });
+    return !!row?.enabled;
+  }
+
+  async status(cafeId: string) {
+    return { connected: await this.isConnected(cafeId) };
+  }
+
+  /** Кабинет QR-меню открыт только подключившему его заведению. */
+  async assertConnected(cafeId: string) {
+    if (!(await this.isConnected(cafeId))) throw new ForbiddenException('QR-меню не подключено');
+  }
+
+  /** Подключение; повторное возвращает прежние настройки. */
+  async connect(cafeId: string) {
+    await this.prisma.qrMenuSettings.upsert({
+      where: { cafeId_channel: { cafeId, channel: 'qr' } },
+      create: { cafeId, channel: 'qr', enabled: true },
+      update: { enabled: true },
+    });
+    return { connected: true };
+  }
+
+  /** Отключение: коды столов перестают открывать меню, настройки сохраняются. */
+  async disconnect(cafeId: string) {
+    await this.prisma.qrMenuSettings.updateMany({ where: { cafeId, channel: 'qr' }, data: { enabled: false } });
+    return { connected: false };
+  }
 
   // ---- Настройки и оформление ----
 
@@ -287,7 +325,7 @@ export class QrMenuService {
         where: { cafeId },
         orderBy: { createdAt: 'desc' },
         take: REVIEWS_LIST_LIMIT,
-        select: { id: true, rating: true, text: true, authorName: true, tableNumber: true, createdAt: true },
+        select: { id: true, rating: true, text: true, authorName: true, tableNumber: true, isPublic: true, createdAt: true },
       }),
       this.prisma.qrReview.groupBy({ by: ['rating'], where: { cafeId }, _count: { _all: true } }),
     ]);
@@ -301,6 +339,46 @@ export class QrMenuService {
       sum += group.rating * group._count._all;
     }
     return { total, average: total ? Math.round((sum / total) * 10) / 10 : 0, counts, items };
+  }
+
+  /** Собирает ли заведение отзывы: выключатель один на оба меню и лежит в настройках QR-меню. */
+  private async reviewsOn(cafeId: string): Promise<boolean> {
+    const row = await this.prisma.qrMenuSettings.findUnique({
+      where: { cafeId_channel: { cafeId, channel: 'qr' } },
+      select: { reviewsEnabled: true },
+    });
+    return row?.reviewsEnabled ?? true;
+  }
+
+  /** Оценка заведения по всем отзывам: среднее и число оценок. */
+  private async rating(cafeId: string) {
+    const groups = await this.prisma.qrReview.groupBy({ by: ['rating'], where: { cafeId }, _count: { _all: true } });
+    let ratings = 0;
+    let sum = 0;
+    for (const group of groups) {
+      if (group.rating < 1 || group.rating > 5) continue;
+      ratings += group._count._all;
+      sum += group.rating * group._count._all;
+    }
+    return { average: ratings ? Math.round((sum / ratings) * 10) / 10 : 0, ratings };
+  }
+
+  /**
+   * Экран «Отзывы» гостя — в меню стола и в онлайн-меню. В оценку идут все отзывы,
+   * в список — только опубликованные и с текстом; стол и ключ гостя не отдаются.
+   */
+  async guestReviews(cafeId: string | null) {
+    if (!cafeId || !(await this.reviewsOn(cafeId))) throw new NotFoundException('Заведение не показывает отзывы');
+    const [rating, items] = await Promise.all([
+      this.rating(cafeId),
+      this.prisma.qrReview.findMany({
+        where: { cafeId, isPublic: true, text: { not: null } },
+        orderBy: { createdAt: 'desc' },
+        take: GUEST_REVIEWS_LIMIT,
+        select: { id: true, rating: true, text: true, authorName: true, createdAt: true },
+      }),
+    ]);
+    return { ...rating, items };
   }
 
   async removeReview(cafeId: string, id: string) {
@@ -335,11 +413,12 @@ export class QrMenuService {
   /** Оформление, контакты и флаг отзывов для гостя. Без настроек — значения по умолчанию. */
   async guestView(cafeId: string | null, cafeName: string, channel: MenuChannel = 'qr') {
     const state = cafeId ? await this.loadState(cafeId, channel) : { row: null, hasLogo: false, slides: [] };
-    // Онлайн-меню открыто всем по ссылке: пароль Wi-Fi и отзывы — только в меню стола.
+    // Онлайн-меню открыто всем по ссылке: пароль Wi-Fi — только в меню стола.
     const infoFields = channel === 'qr'
       ? (['phone', 'email', 'address', 'city', 'postalCode', 'country', 'wifiName', 'wifiPassword'] as const)
       : (['phone', 'email', 'address', 'city', 'postalCode', 'country'] as const);
     const { row } = state;
+    const reviewsOn = cafeId ? (channel === 'qr' ? row?.reviewsEnabled ?? true : await this.reviewsOn(cafeId)) : false;
     const socials = Object.fromEntries(
       SOCIAL_FIELDS.filter((field) => row?.[field]).map((field) => [field, row![field]]),
     );
@@ -360,7 +439,9 @@ export class QrMenuService {
         ),
         ...(Object.keys(socials).length > 0 ? { socials } : {}),
       },
-      reviewsEnabled: cafeId && channel === 'qr' ? row?.reviewsEnabled ?? true : false,
+      // Оставить отзыв можно только в меню стола; смотреть оценку и отзывы — в обоих.
+      reviewsEnabled: channel === 'qr' && reviewsOn,
+      reviews: cafeId && reviewsOn ? await this.rating(cafeId) : null,
     };
   }
 

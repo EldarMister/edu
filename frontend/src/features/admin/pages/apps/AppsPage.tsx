@@ -12,15 +12,15 @@ export function asAppKey(value: string | null): AppKey | null {
   return value === 'qr' || value === 'online' ? value : null;
 }
 
-/** Пункты раздела «Приложения» в боковом меню. Онлайн-меню появляется после подключения. */
+/** Пункты раздела «Приложения» в боковом меню. QR-меню и онлайн-меню появляются после подключения. */
 export const APPS_NAV: { key: AppsView; label: string }[] = [
   { key: 'all', label: 'Все приложения' },
-  { key: 'qr', label: 'QR-меню' },
 ];
+const QR_NAV_ITEM: { key: AppsView; label: string } = { key: 'qr', label: 'QR-меню' };
 const ONLINE_NAV_ITEM: { key: AppsView; label: string } = { key: 'online', label: 'Онлайн-меню' };
 
-export function appsNav(onlineConnected: boolean | undefined) {
-  return onlineConnected ? [...APPS_NAV, ONLINE_NAV_ITEM] : APPS_NAV;
+export function appsNav(qrConnected: boolean | undefined, onlineConnected: boolean | undefined) {
+  return [...APPS_NAV, ...(qrConnected ? [QR_NAV_ITEM] : []), ...(onlineConnected ? [ONLINE_NAV_ITEM] : [])];
 }
 
 const APP_STORE_URL = 'https://apps.apple.com/kg/app/edu-pos/id6843497085';
