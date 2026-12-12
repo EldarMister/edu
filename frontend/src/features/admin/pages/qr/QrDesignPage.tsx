@@ -5,7 +5,7 @@ import { CafeLogo } from '@/features/qr/ui';
 import { SettingsForm, SettingsGate, SettingsRow, SettingsSection } from '@/features/settings/SettingsLayout';
 import { downscaleToDataUrl, resolveApiImage } from '@/lib/image';
 import { useT } from '@/lib/i18n';
-import { qrPreviewMenu, useQrMenuContent, useQrSlideMutations, type QrAdminSettings, type QrSettingsInput } from './api';
+import { qrPreviewMenu, useMenuChannel, useQrMenuContent, useQrSlideMutations, type QrAdminSettings, type QrSettingsInput } from './api';
 import { QrPhonePreview } from './QrPhonePreview';
 import { useQrNotify, useQrSettingsDraft } from './useQrSettingsDraft';
 import '@/features/qr/qr.css';
@@ -32,6 +32,7 @@ function designInput({ logo, ...rest }: Partial<Form>): QrSettingsInput {
 /** «Дизайн»: название, логотип, акцентный цвет и слайдер — с живым предпросмотром в рамке телефона. */
 export function QrDesignPage() {
   const t = useT();
+  const channel = useMenuChannel();
   const draft = useQrSettingsDraft(designForm, designInput);
   const { form, set, data } = draft;
   const content = useQrMenuContent();
@@ -75,8 +76,8 @@ export function QrDesignPage() {
 
   // Предпросмотр: настоящий экран гостя на текущем меню и несохранённом черновике.
   const previewMenu = useMemo<QrMenu | null>(
-    () => (data && form ? qrPreviewMenu(data, content.data, { name: form.displayName, logoUrl: form.logo, accentColor: form.accentColor }) : null),
-    [data, form, content.data],
+    () => (data && form ? qrPreviewMenu(data, content.data, { name: form.displayName, logoUrl: form.logo, accentColor: form.accentColor }, channel) : null),
+    [data, form, content.data, channel],
   );
 
   return (
@@ -114,7 +115,7 @@ export function QrDesignPage() {
               </SettingsSection>
 
               <SettingsSection title="Цвет">
-                <SettingsRow label="Акцентный цвет" hint={t('Цвет основных кнопок, корзины и активной категории на странице гостя.')}>
+                <SettingsRow label="Акцентный цвет" hint={t(channel === 'online' ? 'Цвет скидок и акцентов на странице гостя.' : 'Цвет основных кнопок, корзины и активной категории на странице гостя.')}>
                   <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t('Акцентный цвет')}>
                     {QR_ACCENT_PRESETS.map((color) => (
                       <button
@@ -223,7 +224,9 @@ export function QrDesignPage() {
                   onToggleTheme={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
                 />
               )}
-              <p className="qr-preview-note">{t('Так меню увидит гость на телефоне. Заказ из предпросмотра не отправляется.')}</p>
+              <p className="qr-preview-note">
+                {t(channel === 'online' ? 'Так меню увидит гость, открыв ссылку на телефоне.' : 'Так меню увидит гость на телефоне. Заказ из предпросмотра не отправляется.')}
+              </p>
             </aside>
           </div>
         )

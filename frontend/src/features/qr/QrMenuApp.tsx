@@ -162,7 +162,7 @@ export function QrMenuApp() {
   }, [toast]);
 
   // Realtime: обновления общего заказа и статуса для всех гостей стола.
-  useQrRealtime(menu?.table.id, tableToken, {
+  useQrRealtime(menu?.table?.id, tableToken, {
     onCartUpdated: (payload) => qc.setQueryData(qrSessionKey(tableToken), payload as QrSession),
     onGuestChanged: () => qc.invalidateQueries({ queryKey: qrSessionKey(tableToken) }),
     onOrderSubmitted: (p) => {

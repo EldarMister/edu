@@ -18,6 +18,13 @@ const DICTIONARY: Record<string, { ky: string; en: string }> = {
   'Оставить': { ky: 'Калтыруу', en: 'Leave one' },
   'Оставить отзыв': { ky: 'Пикир калтыруу', en: 'Leave a review' },
   'О заведении': { ky: 'Жай жөнүндө', en: 'About' },
+  'Позвонить': { ky: 'Чалуу', en: 'Call' },
+  'Варианты': { ky: 'Варианттар', en: 'Options' },
+  'Меню не найдено или отключено.': { ky: 'Меню табылган жок же өчүрүлгөн.', en: 'This menu was not found or is turned off.' },
+  'Проверьте ссылку или спросите её у заведения.': {
+    ky: 'Шилтемени текшериңиз же жайдан сураңыз.',
+    en: 'Check the link or ask the venue for it.',
+  },
   'Поиск по меню': { ky: 'Менюдан издөө', en: 'Search the menu' },
   'Очистить поиск': { ky: 'Издөөнү тазалоо', en: 'Clear search' },
   'Тёмная тема': { ky: 'Караңгы тема', en: 'Dark theme' },

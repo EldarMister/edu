@@ -11,6 +11,8 @@ import {
   IconClose,
   IconDining,
   IconDots,
+  IconPhone,
+  IconPin,
   IconReceipt,
   IconSearch,
   IconStar,
@@ -150,6 +152,11 @@ export function MenuScreen({
   const guestCount = Math.max(1, session?.activeGuestCount ?? 1);
   const showInfo = !!onOpenInfo && hasCafeInfo(menu);
   const showReview = !!onOpenReview && !!menu.reviewsEnabled;
+  // Онлайн-меню: стола нет — под названием адрес заведения, внизу кнопка звонка.
+  const table = menu.table;
+  const info = menuInfo(menu);
+  const place = [info.address, info.city].filter(Boolean).join(', ');
+  const callHref = !table && info.phone ? `tel:${info.phone.replace(/[^\d+]/g, '')}` : null;
 
   const actions = (
     <div className="flex shrink-0 gap-[3px]">
@@ -200,7 +207,7 @@ export function MenuScreen({
           </div>
           <h1 className="qr-display mx-4 mb-3.5 mt-1.5 break-words text-[34px] leading-[42px] tracking-[-0.6px]">{design.name}</h1>
 
-          <div className="mx-4 flex min-h-[38px] items-center gap-2.5">
+          {(table || showInfo) && <div className="mx-4 flex min-h-[38px] items-center gap-2.5">
             {showReview && (
               <>
                 <MetaCell
@@ -212,12 +219,22 @@ export function MenuScreen({
                 <span className="h-[25px] w-px shrink-0 bg-qr-rule" />
               </>
             )}
-            <MetaCell
-              icon={<IconDining size={28} />}
-              text={`${t('Стол')} ${menu.table.number}${guestCount > 1 ? ` · ${guests(guestCount)}` : ''}`}
-              caption={menu.table.hall ?? t('Ваш стол')}
-            />
-            {showInfo && (
+            {table ? (
+              <MetaCell
+                icon={<IconDining size={28} />}
+                text={`${t('Стол')} ${table.number}${guestCount > 1 ? ` · ${guests(guestCount)}` : ''}`}
+                caption={table.hall ?? t('Ваш стол')}
+              />
+            ) : (
+              <MetaCell
+                icon={<IconPin size={28} />}
+                text={place || info.phone || t('О заведении')}
+                caption={t('О заведении')}
+                onClick={onOpenInfo}
+                grow
+              />
+            )}
+            {table && showInfo && (
               <>
                 <span className="h-[25px] w-px shrink-0 bg-qr-rule" />
                 <button
@@ -231,7 +248,7 @@ export function MenuScreen({
                 </button>
               </>
             )}
-          </div>
+          </div>}
 
           {searching && (
             <label className="mx-4 mt-4 flex min-h-[48px] items-center gap-[9px] rounded-2xl bg-qr-soft px-3">
@@ -328,6 +345,18 @@ export function MenuScreen({
         </div>
       )}
 
+      {callHref && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-end px-2 pb-[max(12px,env(safe-area-inset-bottom))]">
+          <a
+            href={callHref}
+            className="qr-press pointer-events-auto flex min-h-[54px] items-center gap-[9px] rounded-[30px] bg-qr-accent px-[22px] text-[16px] font-semibold leading-5 text-qr-accent-ink shadow-[var(--qr-float-shadow)]"
+          >
+            <IconPhone size={22} />
+            {t('Позвонить')}
+          </a>
+        </div>
+      )}
+
       {(itemCount > 0 || hasSubmittedOrder) && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-end justify-between gap-3 px-2 pb-[max(12px,env(safe-area-inset-bottom))]">
           {hasSubmittedOrder ? (
@@ -360,7 +389,7 @@ export function MenuScreen({
 }
 
 /** Ячейка под названием: крупный значок, строка и серая подпись (как «4.6 · Смотреть»). */
-function MetaCell({ icon, text, caption, onClick }: { icon: ReactNode; text: string; caption: string; onClick?: () => void }) {
+function MetaCell({ icon, text, caption, onClick, grow = false }: { icon: ReactNode; text: string; caption: string; onClick?: () => void; grow?: boolean }) {
   const body = (
     <>
       <span className="shrink-0">{icon}</span>
@@ -375,7 +404,7 @@ function MetaCell({ icon, text, caption, onClick }: { icon: ReactNode; text: str
   );
   const frame = 'flex min-w-0 items-center gap-[5px] text-left';
   return onClick ? (
-    <button type="button" onClick={onClick} className={`qr-press shrink-0 ${frame}`}>
+    <button type="button" onClick={onClick} className={`qr-press ${grow ? 'shrink' : 'shrink-0'} ${frame}`}>
       {body}
     </button>
   ) : (

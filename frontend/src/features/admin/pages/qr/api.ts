@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { QrDish, QrMenu } from '@/features/qr/api';
@@ -14,6 +15,17 @@ export const QR_NAV: { key: QrAdminView; label: string; title: string }[] = [
   { key: 'codes', label: 'QR-код', title: 'QR-коды столов' },
   { key: 'reviews', label: 'Отзывы', title: 'Отзывы гостей' },
   { key: 'settings', label: 'Настройки', title: 'Настройки QR-меню' },
+];
+
+export type OnlineAdminView = 'stats' | 'menu' | 'design' | 'link' | 'settings';
+
+/** Вкладки приложения «Онлайн-меню»: те же, что у QR-меню, но вместо кодов столов — одна ссылка. */
+export const ONLINE_NAV: { key: OnlineAdminView; label: string; title: string }[] = [
+  { key: 'stats', label: 'Статистика', title: 'Статистика онлайн-меню' },
+  { key: 'menu', label: 'Меню', title: 'Меню для гостей' },
+  { key: 'design', label: 'Дизайн', title: 'Дизайн онлайн-меню' },
+  { key: 'link', label: 'Ссылка', title: 'Ссылка на онлайн-меню' },
+  { key: 'settings', label: 'Настройки', title: 'Настройки онлайн-меню' },
 ];
 
 /** Текстовые поля настроек QR-меню: контакты, Wi-Fi и соцсети. */
@@ -103,19 +115,52 @@ export interface QrCodeHall {
   tables: AdminTableItem[];
 }
 
-const BASE = '/admin/qr-menu';
-const settingsKey = ['admin', 'qr-menu', 'settings'] as const;
-const contentKey = ['admin', 'qr-menu', 'content'] as const;
-/** Ключ списка «Меню для гостей» — редакторы блюда и категории обновляют его после сохранения. */
-export const QR_CONTENT_KEY = contentKey;
+/**
+ * Канал гостевого меню: qr — меню стола по QR-коду, online — онлайн-меню по ссылке для соцсетей.
+ * Страницы кабинета общие; канал задаёт раздел-обёртка, а хуки ходят в свой адрес API.
+ */
+export type MenuChannel = 'qr' | 'online';
+
+const MenuChannelContext = createContext<MenuChannel>('qr');
+export const MenuChannelProvider = MenuChannelContext.Provider;
+
+export function useMenuChannel(): MenuChannel {
+  return useContext(MenuChannelContext);
+}
+
+const API_NAME: Record<MenuChannel, string> = { qr: 'qr-menu', online: 'online-menu' };
+const QR_BASE = '/admin/qr-menu';
+const ONLINE_BASE = '/admin/online-menu';
+
+function useChannelApi() {
+  const name = API_NAME[useMenuChannel()];
+  return {
+    BASE: `/admin/${name}`,
+    settingsKey: ['admin', name, 'settings'] as const,
+    contentKey: ['admin', name, 'content'] as const,
+    statsKey: ['admin', name, 'stats'] as const,
+  };
+}
+
+/** Фото, название и описание блюда общие для обоих меню — после правки обновляются оба списка. */
+export function useRefreshMenuContent() {
+  const qc = useQueryClient();
+  return () => Promise.all(
+    Object.values(API_NAME).map((name) => qc.invalidateQueries({ queryKey: ['admin', name, 'content'] })),
+  );
+}
+
+const BASE = QR_BASE;
 const reviewsKey = ['admin', 'qr-menu', 'reviews'] as const;
 
-export function useQrAdminSettings() {
-  return useQuery({ queryKey: settingsKey, queryFn: async () => (await api.get<QrAdminSettings>(`${BASE}/settings`)).data });
+export function useQrAdminSettings(enabled = true) {
+  const { BASE, settingsKey } = useChannelApi();
+  return useQuery({ queryKey: settingsKey, enabled, queryFn: async () => (await api.get<QrAdminSettings>(`${BASE}/settings`)).data });
 }
 
 export function useUpdateQrSettings() {
   const qc = useQueryClient();
+  const { BASE, settingsKey } = useChannelApi();
   return useMutation({
     mutationFn: async (body: QrSettingsInput) => (await api.patch<QrAdminSettings>(`${BASE}/settings`, body)).data,
     onSuccess: (data) => qc.setQueryData(settingsKey, data),
@@ -124,6 +169,7 @@ export function useUpdateQrSettings() {
 
 export function useQrSlideMutations() {
   const qc = useQueryClient();
+  const { BASE, settingsKey } = useChannelApi();
   const onSuccess = (data: QrAdminSettings) => qc.setQueryData(settingsKey, data);
   return {
     add: useMutation({
@@ -142,14 +188,16 @@ export function useQrSlideMutations() {
 }
 
 export function useQrStats(days: number) {
+  const { BASE, statsKey } = useChannelApi();
   return useQuery({
-    queryKey: ['admin', 'qr-menu', 'stats', days],
+    queryKey: [...statsKey, days],
     queryFn: async () => (await api.get<QrStats>(`${BASE}/stats`, { params: { days } })).data,
   });
 }
 
-export function useQrMenuContent() {
-  return useQuery({ queryKey: contentKey, queryFn: async () => (await api.get<QrMenuContent>(`${BASE}/menu`)).data });
+export function useQrMenuContent(enabled = true) {
+  const { BASE, contentKey } = useChannelApi();
+  return useQuery({ queryKey: contentKey, enabled, queryFn: async () => (await api.get<QrMenuContent>(`${BASE}/menu`)).data });
 }
 
 function move<T extends { id: string }>(list: T[], ids: string[]): T[] {
@@ -163,6 +211,7 @@ function move<T extends { id: string }>(list: T[], ids: string[]): T[] {
 /** Видимость и порядок сохраняются сразу; экран обновляется, не дожидаясь ответа. */
 export function useQrMenuContentMutations() {
   const qc = useQueryClient();
+  const { BASE, contentKey } = useChannelApi();
   const optimistic = async (change: (current: QrMenuContent) => QrMenuContent) => {
     await qc.cancelQueries({ queryKey: contentKey });
     const previous = qc.getQueryData<QrMenuContent>(contentKey);
@@ -232,12 +281,14 @@ export function qrPreviewMenu(
     logoUrl: settings.logoUrl,
     accentColor: settings.accentColor,
   },
+  channel: MenuChannel = 'qr',
 ): QrMenu {
   const categories = (content?.categories ?? []).filter((category) => category.qrVisible);
   const shown = new Set(categories.map((category) => category.id));
   return {
     cafe: { name: settings.cafeName, address: settings.address, phone: settings.phone },
-    table: { id: 'preview', number: 1, hall: null },
+    // У онлайн-меню стола нет: гость только смотрит.
+    table: channel === 'online' ? null : { id: 'preview', number: 1, hall: null },
     geo: { required: false, radius: 0 },
     categories: categories.map((category, index) => ({ ...category, sortOrder: index })),
     dishes: (content?.dishes ?? []).filter((dish) => dish.qrVisible && shown.has(dish.categoryId)),
@@ -249,7 +300,7 @@ export function qrPreviewMenu(
       slides: settings.slides,
     },
     info: { address: settings.address, phone: settings.phone },
-    reviewsEnabled: settings.reviewsEnabled,
+    reviewsEnabled: channel === 'qr' && settings.reviewsEnabled,
   };
 }
 
@@ -267,4 +318,51 @@ export function useQrCodeTables() {
     queryKey: ['admin', 'qr-menu', 'tables'],
     queryFn: async () => (await api.get<QrCodeHall[]>(`${BASE}/tables`)).data,
   });
+}
+
+// ---------- Онлайн-меню: подключение и ссылка ----------
+
+export interface OnlineMenuStatus {
+  connected: boolean;
+  /** Адрес страницы: /m/<slug>. Сохраняется и после отключения. */
+  slug: string | null;
+}
+
+const onlineStatusKey = ['admin', 'online-menu', 'status'] as const;
+
+export function useOnlineMenuStatus(enabled = true) {
+  return useQuery({
+    queryKey: onlineStatusKey,
+    enabled,
+    queryFn: async () => (await api.get<OnlineMenuStatus>(`${ONLINE_BASE}/status`)).data,
+  });
+}
+
+/** Подключить, отключить онлайн-меню и сменить адрес страницы. */
+export function useOnlineMenuMutations() {
+  const qc = useQueryClient();
+  const onSuccess = (data: OnlineMenuStatus) => {
+    qc.setQueryData(onlineStatusKey, data);
+    // При первом подключении настройки копируются из QR-меню — кабинет онлайн-меню читает их заново.
+    void qc.invalidateQueries({ queryKey: ['admin', 'online-menu'], predicate: (query) => query.queryKey[2] !== 'status' });
+  };
+  return {
+    connect: useMutation({
+      mutationFn: async () => (await api.post<OnlineMenuStatus>(`${ONLINE_BASE}/connect`)).data,
+      onSuccess,
+    }),
+    disconnect: useMutation({
+      mutationFn: async () => (await api.post<OnlineMenuStatus>(`${ONLINE_BASE}/disconnect`)).data,
+      onSuccess,
+    }),
+    setSlug: useMutation({
+      mutationFn: async (slug: string) => (await api.patch<OnlineMenuStatus>(`${ONLINE_BASE}/link`, { slug })).data,
+      onSuccess: (data: OnlineMenuStatus) => qc.setQueryData(onlineStatusKey, data),
+    }),
+  };
+}
+
+/** Публичная ссылка онлайн-меню — её ставят в профиль соцсети. */
+export function onlineMenuLink(slug: string | null | undefined): string | null {
+  return slug ? `${window.location.origin}/m/${slug}` : null;
 }
