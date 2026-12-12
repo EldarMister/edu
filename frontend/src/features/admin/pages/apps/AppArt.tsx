@@ -1,0 +1,189 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import QRCode from 'qrcode';
+import { QrCartProvider, type QrCart } from '@/features/qr/cart';
+import { QrLanguageProvider } from '@/features/qr/i18n';
+import { SOCIAL_ICONS } from '@/features/qr/icons';
+import { MenuScreen } from '@/features/qr/MenuScreen';
+import { accentStyle } from '@/features/qr/theme';
+import {
+  firstMenuLink, MenuChannelProvider, onlineMenuLink, qrPreviewMenu, useOnlineMenuStatus, useQrAdminSettings,
+  useQrCodeTables, useQrMenuContent, type MenuChannel,
+} from '../qr/api';
+import '@/features/qr/qr.css';
+
+/** В телефоне на карточке хватает нескольких блюд из каждой категории. */
+const DISHES_PER_CATEGORY = 4;
+/** Высота липкой шапки гостевого меню с отступом: первый раздел встаёт сразу под ней. */
+const STICKY_OFFSET = 111;
+const noop = () => undefined;
+const VIEW_ONLY_CART: QrCart = { quantityOf: () => 0, isBusy: () => false, open: noop, increase: noop, decrease: noop, viewOnly: true };
+
+/** Код на табличке настоящий: ведёт в меню первого стола, если столы уже заведены. */
+function TentCode() {
+  const tables = useQrCodeTables();
+  const link = firstMenuLink(tables.data) ?? window.location.origin;
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    QRCode.toDataURL(link, { width: 192, margin: 0, errorCorrectionLevel: 'M' }).then(
+      (data) => { if (alive) setSrc(data); },
+      () => { if (alive) setSrc(null); },
+    );
+    return () => { alive = false; };
+  }, [link]);
+  return src ? <img className="apps-tent-code" src={src} alt="" /> : <span className="apps-tent-code" />;
+}
+
+/**
+ * Экран телефона на карточке приложения — настоящий экран гостя с меню и оформлением этого заведения,
+ * прокрученный до блюд. Только картинка: нажатия и фокус внутрь не проходят.
+ * mode — как меню видит гость: со столом и «+» (qr) или только просмотр (online).
+ */
+function GuestScreenView({ mode }: { mode: MenuChannel }) {
+  const settings = useQrAdminSettings();
+  const content = useQrMenuContent();
+  const host = useRef<HTMLDivElement | null>(null);
+
+  const menu = useMemo(() => {
+    if (!settings.data || !content.data) return null;
+    const full = qrPreviewMenu(settings.data, content.data, undefined, mode);
+    const taken = new Map<string, number>();
+    const dishes = full.dishes.filter((dish) => {
+      if (dish.isSet || !dish.isAvailable) return false;
+      const count = taken.get(dish.categoryId) ?? 0;
+      taken.set(dish.categoryId, count + 1);
+      return count < DISHES_PER_CATEGORY;
+    });
+    return dishes.length > 0 ? { ...full, dishes } : null;
+  }, [settings.data, content.data, mode]);
+  const look = settings.data;
+
+  useEffect(() => {
+    const scroller = host.current?.querySelector<HTMLElement>('.qr-scroll');
+    const intro = scroller?.querySelector('header');
+    if (!scroller || !intro) return;
+    const place = () => {
+      const first = scroller.querySelector<HTMLElement>('section');
+      if (first) scroller.scrollTop = Math.max(0, first.offsetTop - STICKY_OFFSET);
+    };
+    place();
+    // Шапка меняет высоту, когда догружаются шрифт и слайды, — блюда остаются на месте.
+    const observer = new ResizeObserver(place);
+    observer.observe(intro);
+    return () => observer.disconnect();
+  }, [menu]);
+
+  const screen = menu && look ? (
+    <QrLanguageProvider language={look.language}>
+      <div className="qr-root h-full" data-qr-theme="light" style={accentStyle(look.accentColor)}>
+        <MenuScreen menu={menu} theme="light" />
+      </div>
+    </QrLanguageProvider>
+  ) : (
+    // Меню ещё грузится или в нём пока нет блюд — показываем контур экрана.
+    <div className="apps-stub">
+      <i className="apps-stub-title" />
+      <i className="apps-stub-tabs" />
+      <div><i /><i /></div>
+      <div><i /><i /></div>
+    </div>
+  );
+
+  return (
+    <div
+      className="apps-screen"
+      ref={(node) => {
+        host.current = node;
+        if (node) node.inert = true;
+      }}
+    >
+      {mode === 'online' ? <QrCartProvider value={VIEW_ONLY_CART}>{screen}</QrCartProvider> : screen}
+    </div>
+  );
+}
+
+/** Телефон с гостевым меню. source — из какого кабинета брать меню и оформление. */
+function MenuPhone({ source, mode }: { source: MenuChannel; mode: MenuChannel }) {
+  return (
+    <div className="apps-phone apps-phone--menu">
+      <div className="apps-status">
+        <span>9:41</span>
+        <i className="apps-island" />
+        <i className="apps-battery" />
+      </div>
+      <div className="apps-screen-clip">
+        <MenuChannelProvider value={source}>
+          <GuestScreenView mode={mode} />
+        </MenuChannelProvider>
+      </div>
+    </div>
+  );
+}
+
+/** Рисунок приложения «QR-меню»: табличка с кодом стола и телефон с меню гостя. */
+export function QrMenuArt() {
+  return (
+    <div className="apps-art" aria-hidden>
+      <div className="apps-tent">
+        <b>QR-МЕНЮ</b>
+        <TentCode />
+        <img className="apps-tent-brand" src="/brand/edupos-wordmark-light.svg" alt="" />
+      </div>
+      <MenuPhone source="qr" mode="qr" />
+    </div>
+  );
+}
+
+const ART_SOCIALS = ['instagram', 'tiktok', 'telegram'] as const;
+
+/**
+ * Рисунок приложения «Онлайн-меню»: карточка со ссылкой для соцсетей и телефон с меню.
+ * Пока приложение не подключено, в телефоне меню из QR-меню — именно оно скопируется при подключении.
+ */
+export function OnlineMenuArt() {
+  const status = useOnlineMenuStatus();
+  const connected = !!status.data?.connected;
+  const link = (onlineMenuLink(connected ? status.data?.slug : null) ?? `${window.location.origin}/m/vashe-kafe`).replace(/^https?:\/\//, '');
+  return (
+    <div className="apps-art" aria-hidden>
+      <div className="apps-linkcard">
+        <b>ОНЛАЙН-МЕНЮ</b>
+        <span className="apps-linkcard-url">{link}</span>
+        <span className="apps-linkcard-socials">
+          {ART_SOCIALS.map((key) => {
+            const Icon = SOCIAL_ICONS[key];
+            return <i key={key}><Icon size={15} /></i>;
+          })}
+        </span>
+      </div>
+      <MenuPhone source={connected ? 'online' : 'qr'} mode="online" />
+    </div>
+  );
+}
+
+/** Значки приложений — плитки, как в каталоге приложений. */
+export function AppIcon({ app, size = 96 }: { app: 'qr' | 'online'; size?: number }) {
+  return app === 'qr' ? (
+    <svg width={size} height={size} viewBox="0 0 96 96" aria-hidden>
+      <rect width="96" height="96" rx="22" fill="#111114" />
+      <g fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M24 38V30a6 6 0 0 1 6-6h8M58 24h8a6 6 0 0 1 6 6v8M72 58v8a6 6 0 0 1-6 6h-8M38 72h-8a6 6 0 0 1-6-6v-8" />
+      </g>
+      <g fill="#fff">
+        <rect x="35" y="35" width="11" height="11" rx="2.5" />
+        <rect x="50" y="35" width="11" height="11" rx="2.5" />
+        <rect x="35" y="50" width="11" height="11" rx="2.5" />
+        <rect x="50" y="50" width="4.5" height="4.5" rx="1" />
+        <rect x="56.5" y="56.5" width="4.5" height="4.5" rx="1" />
+      </g>
+    </svg>
+  ) : (
+    <svg width={size} height={size} viewBox="0 0 96 96" aria-hidden>
+      <rect width="96" height="96" rx="22" fill="#ff7a2f" />
+      <g fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="48" cy="48" r="24" />
+        <path d="M24 48h48M48 24c7 6.5 10.5 14.5 10.5 24S55 65.5 48 72c-7-6.5-10.5-14.5-10.5-24S41 30.5 48 24Z" />
+      </g>
+    </svg>
+  );
+}

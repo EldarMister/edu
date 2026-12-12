@@ -55,10 +55,12 @@ export function InfoSheet({ open, menu, onClose }: { open: boolean; menu: QrMenu
           <CafeLogo src={design.logoUrl} size={52} />
           <div className="min-w-0">
             <h2 className="qr-display break-words text-[24px] leading-[30px] tracking-[-0.4px]">{design.name}</h2>
-            <p className="text-[13px] leading-5 text-qr-muted">
-              {`${t('Стол')} ${menu.table.number}`}
-              {menu.table.hall ? ` · ${menu.table.hall}` : ''}
-            </p>
+            {menu.table && (
+              <p className="text-[13px] leading-5 text-qr-muted">
+                {`${t('Стол')} ${menu.table.number}`}
+                {menu.table.hall ? ` · ${menu.table.hall}` : ''}
+              </p>
+            )}
           </div>
         </div>
 

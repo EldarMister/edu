@@ -16,6 +16,7 @@ export function ProductSheet({
   menu,
   onClose,
   onAdd,
+  viewOnly = false,
 }: {
   token: string;
   dish: QrDish | null;
@@ -23,6 +24,8 @@ export function ProductSheet({
   onClose: () => void;
   /** Предпросмотр в кабинете: «Добавить» не идёт на сервер, а отдаёт блюдо сюда. */
   onAdd?: (dish: QrDish, quantity: number, variantId: string | null) => void;
+  /** Онлайн-меню: блюдо только смотрят — цены вариантов списком, без комментария и «Добавить». */
+  viewOnly?: boolean;
 }) {
   // Пока шторка уезжает вниз, в ней остаётся последнее открытое блюдо.
   const [shown, setShown] = useState(dish);
@@ -55,6 +58,7 @@ export function ProductSheet({
             onEditComment={() => setCommentOpen(true)}
             onClose={onClose}
             onAdd={onAdd}
+            viewOnly={viewOnly}
           />
         )}
       </BottomSheet>
@@ -77,6 +81,7 @@ function ProductBody({
   onEditComment,
   onClose,
   onAdd,
+  viewOnly,
 }: {
   token: string;
   dish: QrDish;
@@ -85,8 +90,9 @@ function ProductBody({
   onEditComment: () => void;
   onClose: () => void;
   onAdd?: (dish: QrDish, quantity: number, variantId: string | null) => void;
+  viewOnly: boolean;
 }) {
-  const { t, money } = useQrT();
+  const { t, money, from } = useQrT();
   const add = useAddItem(token);
   const hasVariants = dish.variants.length > 0;
   const [variantId, setVariantId] = useState<string | null>(hasVariants ? dish.variants[0].id : null);
@@ -187,7 +193,24 @@ function ProductBody({
           )}
         </div>
 
-        {hasVariants && (
+        {hasVariants && viewOnly && (
+          <div className="mt-1.5 rounded-[26px] bg-qr-surface px-4 pb-2.5 pt-5">
+            <h3 className="mb-1 text-[13px] font-normal leading-5 text-qr-dim">{t('Варианты')}</h3>
+            <ul>
+              {dish.variants.map((item, index) => (
+                <li
+                  key={item.id}
+                  className={`flex min-h-[52px] items-center justify-between gap-3 py-3 ${index > 0 ? 'border-t border-qr-line' : ''}`}
+                >
+                  <span className="min-w-0 text-[14px] leading-5">{item.name}</span>
+                  <span className={`shrink-0 text-[14px] font-semibold leading-5 ${sale ? 'text-qr-sale' : ''}`}>{money(variantPrices[index])}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {hasVariants && !viewOnly && (
           <div className="mt-1.5 rounded-[26px] bg-qr-surface px-4 pb-2.5 pt-5">
             <h3 className="mb-1 text-[13px] font-normal leading-5 text-qr-dim">{t('Выберите вариант')}</h3>
             <div role="radiogroup" aria-label={t('Выберите вариант')}>
@@ -218,7 +241,7 @@ function ProductBody({
           </div>
         )}
 
-        <div className="mt-1.5 rounded-[24px] bg-qr-surface px-4 py-[15px]">
+        {!viewOnly && <div className="mt-1.5 rounded-[24px] bg-qr-surface px-4 py-[15px]">
           <button
             type="button"
             onClick={onEditComment}
@@ -231,7 +254,7 @@ function ProductBody({
             </span>
             <IconChevron size={18} className="shrink-0" />
           </button>
-        </div>
+        </div>}
 
         {recommendations.length > 0 && (
           <div className="mt-1.5 rounded-[26px] bg-qr-surface px-4 pb-[18px] pt-4">
@@ -248,16 +271,25 @@ function ProductBody({
       <div className="shrink-0 bg-qr-surface px-2 pb-[max(14px,env(safe-area-inset-bottom))] pt-2.5">
         {error && <p className="mb-2 px-2 text-center text-[13px] leading-[19px] text-[#c74747]">{error}</p>}
         <div className="flex min-h-[24px] items-center justify-between gap-2.5 px-2">
-          <p className="line-clamp-2 min-w-0 flex-1 text-[14px] leading-5">
+          <p className={`line-clamp-2 min-w-0 flex-1 leading-5 ${viewOnly ? 'text-[16px] font-medium' : 'text-[14px]'}`}>
             {dish.name}
-            {variant && <span className="text-[12px] text-[#b2b2b2]"> {variant.name}</span>}
+            {variant && !viewOnly && <span className="text-[12px] text-[#b2b2b2]"> {variant.name}</span>}
           </p>
+          {viewOnly ? (
+            <span className="flex max-w-[48%] flex-wrap items-baseline justify-end gap-x-1.5">
+              {sale && !hasVariants && <span className="text-[12px] leading-[18px] text-qr-dim line-through">{money(price.unit)}</span>}
+              <span className={`text-[17px] font-semibold leading-[22px] ${sale ? 'text-qr-sale' : ''}`}>
+                {hasVariants ? from(money(cheapest)) : money(price.final)}
+              </span>
+            </span>
+          ) : (
           <span className="flex max-w-[48%] flex-wrap items-end justify-end gap-x-1">
             {sale && <span className="text-[11px] leading-[18px] text-qr-dim line-through">{money(price.unit * quantity)}</span>}
             <NumberTicker value={price.final * quantity} format={money} className={`h-[22px] items-center text-[15px] font-semibold ${sale ? 'text-qr-sale' : ''}`} />
           </span>
+          )}
         </div>
-        <div className="mt-2.5 flex items-center gap-[5px]">
+        {!viewOnly && <div className="mt-2.5 flex items-center gap-[5px]">
           <Stepper
             variant="footer"
             value={quantity}
@@ -274,7 +306,7 @@ function ProductBody({
           >
             {t(add.isPending ? 'Добавляем…' : 'Добавить')}
           </button>
-        </div>
+        </div>}
       </div>
     </>
   );

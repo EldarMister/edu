@@ -23,6 +23,7 @@ import { KitchenApp } from '@/features/kitchen/KitchenApp';
 import { BarApp } from '@/features/bar/BarApp';
 import { WarehouseStaffApp } from '@/features/admin/pages/warehouse/WarehouseStaffApp';
 import { AdminApp } from '@/features/admin/AdminApp';
+import { OnlineMenuApp } from '@/features/qr/OnlineMenuApp';
 import { QrMenuApp } from '@/features/qr/QrMenuApp';
 import { QueueApp } from '@/features/queue/QueueApp';
 import { PlatformApp } from '@/features/platform/PlatformApp';
@@ -39,7 +40,7 @@ export function App() {
   useNativePushAppBridge(user?.id, !!accessToken);
   const theme = useTheme((state) => state.theme);
   const home = user ? homeForUser(user) : '/login';
-  const publicPage = /^\/(menu|queue|q)(\/|$)/.test(location.pathname);
+  const publicPage = /^\/(menu|m|queue|q)(\/|$)/.test(location.pathname);
   const waiterButtonVisible = useRadioVisibility((s) => s.waiterButtonVisible);
   const onWaiter = location.pathname.startsWith('/waiter');
   // The floor editor's phone preview frame: only the waiter screen, no app-wide overlays.
@@ -113,6 +114,8 @@ export function App() {
       <Routes key={workspaceForPath(location.pathname, user)}>
         {/* Публичное QR-меню стола (EDU MENU) — без авторизации. */}
         <Route path="/menu/:tableToken" element={<QrMenuApp />} />
+        {/* Публичное онлайн-меню заведения — ссылка для соцсетей, только просмотр. */}
+        <Route path="/m/:slug" element={<OnlineMenuApp />} />
 
         {/* Публичное табло очереди заказов (монитор в зале) — без авторизации.
             /q/:code — короткая ссылка для ввода на ТВ. */}

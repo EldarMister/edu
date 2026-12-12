@@ -11,6 +11,7 @@ export const DishCard = memo(function DishCard({
   compact = false,
   tall = false,
   disabled = false,
+  viewOnly = false,
   onOpen,
   onIncrease,
   onDecrease,
@@ -22,6 +23,8 @@ export const DishCard = memo(function DishCard({
   /** Вытянутое фото (1 : 1,14) — в подборках; в сетке меню фото квадратное. */
   tall?: boolean;
   disabled?: boolean;
+  /** Только просмотр (онлайн-меню): карточка открывает блюдо, добавить его нельзя. */
+  viewOnly?: boolean;
   onOpen: () => void;
   onIncrease: () => void;
   onDecrease: () => void;
@@ -56,7 +59,7 @@ export const DishCard = memo(function DishCard({
         </span>
       </button>
       {/* Кнопки лежат поверх фото отдельно от ссылки на блюдо: нажатия не пересекаются. */}
-      <div className={`pointer-events-none absolute inset-x-0 top-0 ${tall ? 'aspect-[100/114]' : 'aspect-square'}`}>
+      {!viewOnly && <div className={`pointer-events-none absolute inset-x-0 top-0 ${tall ? 'aspect-[100/114]' : 'aspect-square'}`}>
         <div className="absolute inset-x-2 bottom-2 flex h-[38px] items-center justify-end">
           {quantity > 0 ? (
             <div className="pointer-events-auto w-full">
@@ -82,7 +85,7 @@ export const DishCard = memo(function DishCard({
             </button>
           )}
         </div>
-      </div>
+      </div>}
     </div>
   );
 });

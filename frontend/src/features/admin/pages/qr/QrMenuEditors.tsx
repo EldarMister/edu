@@ -1,10 +1,9 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/Modal';
 import { downscaleToDataUrl, resolveApiImage } from '@/lib/image';
 import { useT } from '@/lib/i18n';
 import { useCategoryMutations, useDishMutations } from '../../api';
-import { QR_CONTENT_KEY, type QrAdminCategory, type QrAdminDish } from './api';
+import { useMenuChannel, useRefreshMenuContent, type QrAdminCategory, type QrAdminDish } from './api';
 import { useQrNotify } from './useQrSettingsDraft';
 
 const DESCRIPTION_MAX = 300;
@@ -19,10 +18,16 @@ function EditorFooter({ saving, canSave, onClose }: { saving: boolean; canSave: 
   );
 }
 
-/** Карточка блюда для QR-меню: фото, название и описание, которые видит гость. */
+/** Название приложения в подписях редакторов: блюдо общее, а окно открыто из своего кабинета. */
+function useMenuName() {
+  return useMenuChannel() === 'online' ? 'онлайн-меню' : 'QR-меню';
+}
+
+/** Карточка блюда для гостевого меню: фото, название и описание, которые видит гость. */
 export function QrDishEditor({ dish, editable, onClose }: { dish: QrAdminDish; editable: boolean; onClose: () => void }) {
   const t = useT();
-  const qc = useQueryClient();
+  const refreshContent = useRefreshMenuContent();
+  const menuName = useMenuName();
   const notify = useQrNotify();
   const { update } = useDishMutations();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -54,7 +59,7 @@ export function QrDishEditor({ dish, editable, onClose }: { dish: QrAdminDish; e
     if (!editable || !dirty || !name.trim() || update.isPending) return;
     try {
       await update.mutateAsync({ id: dish.id, ...changes });
-      await qc.invalidateQueries({ queryKey: QR_CONTENT_KEY });
+      await refreshContent();
       notify.success(t('Блюдо сохранено'));
       onClose();
     } catch (failure) {
@@ -63,7 +68,7 @@ export function QrDishEditor({ dish, editable, onClose }: { dish: QrAdminDish; e
   }
 
   return (
-    <Modal open onClose={onClose} title={t('Блюдо в QR-меню')} panelClassName="max-w-lg" manageFocus>
+    <Modal open onClose={onClose} title={`${t('Блюдо в')} ${t(menuName)}`} panelClassName="max-w-lg" manageFocus>
       <form className="flex min-h-0 flex-col" noValidate onSubmit={save}>
         <div className="space-y-4 overflow-y-auto px-5 py-4">
           <div className="flex items-center gap-4">
@@ -87,7 +92,7 @@ export function QrDishEditor({ dish, editable, onClose }: { dish: QrAdminDish; e
             <span className="qr-editor-label">{t('Название')}</span>
             <input className="input w-full" data-dialog-initial-focus value={name} maxLength={120} disabled={!editable}
               onChange={(event) => setName(event.target.value)} />
-            <span className="qr-editor-hint">{t('Название общее для кассы, кухни и QR-меню.')}</span>
+            <span className="qr-editor-hint">{t('Название общее для кассы, кухни и гостевых меню.')}</span>
           </label>
           <label className="block">
             <span className="qr-editor-label">{t('Описание')}</span>
@@ -105,7 +110,8 @@ export function QrDishEditor({ dish, editable, onClose }: { dish: QrAdminDish; e
 /** Название категории — то же, что в кассе и в общем меню. */
 export function QrCategoryEditor({ category, editable, onClose }: { category: QrAdminCategory; editable: boolean; onClose: () => void }) {
   const t = useT();
-  const qc = useQueryClient();
+  const refreshContent = useRefreshMenuContent();
+  const menuName = useMenuName();
   const notify = useQrNotify();
   const { update } = useCategoryMutations();
   const [name, setName] = useState(category.name);
@@ -116,7 +122,7 @@ export function QrCategoryEditor({ category, editable, onClose }: { category: Qr
     if (!editable || !dirty || update.isPending) return;
     try {
       await update.mutateAsync({ id: category.id, name: name.trim() });
-      await qc.invalidateQueries({ queryKey: QR_CONTENT_KEY });
+      await refreshContent();
       notify.success(t('Категория сохранена'));
       onClose();
     } catch (failure) {
@@ -125,14 +131,14 @@ export function QrCategoryEditor({ category, editable, onClose }: { category: Qr
   }
 
   return (
-    <Modal open onClose={onClose} title={t('Категория в QR-меню')} manageFocus>
+    <Modal open onClose={onClose} title={`${t('Категория в')} ${t(menuName)}`} manageFocus>
       <form className="flex min-h-0 flex-col" noValidate onSubmit={save}>
         <div className="px-5 py-4">
           <label className="block">
             <span className="qr-editor-label">{t('Название')}</span>
             <input className="input w-full" data-dialog-initial-focus value={name} maxLength={60} disabled={!editable}
               onChange={(event) => setName(event.target.value)} />
-            <span className="qr-editor-hint">{t('Название общее для кассы, кухни и QR-меню.')}</span>
+            <span className="qr-editor-hint">{t('Название общее для кассы, кухни и гостевых меню.')}</span>
           </label>
         </div>
         {editable && <EditorFooter saving={update.isPending} canSave={dirty} onClose={onClose} />}

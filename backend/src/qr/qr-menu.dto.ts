@@ -11,6 +11,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 
 /** Языки подписей гостевой страницы. */
 export const QR_MENU_LANGUAGES = ['ru', 'ky', 'en'] as const;
@@ -126,4 +127,14 @@ export class QrReviewDto {
 
   @IsOptional() @IsString() @MaxLength(60)
   authorName?: string;
+}
+
+/** Адрес страницы онлайн-меню: /m/<slug>. Латиница, цифры и дефис, 3–40 знаков. */
+export const ONLINE_MENU_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$/;
+
+export class UpdateOnlineMenuLinkDto {
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @Matches(ONLINE_MENU_SLUG_RE, { message: 'Адрес: 3–40 знаков — латинские буквы, цифры и дефис' })
+  slug!: string;
 }

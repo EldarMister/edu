@@ -45,10 +45,13 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-phone--back { left: 0; top: 84px; width: 158px; }
 .apps-phone--front { left: 124px; top: 40px; width: 164px; }
 
-/* --- QR-меню: заголовок, стрелка, табличка с кодом и телефон с меню гостя --- */
-.apps-card--qr { background: #5a22d6; color: #fff; transition: background-color 150ms ease; }
+/* --- Карточка приложения: заголовок, стрелка и рисунок с телефоном гостя --- */
+.apps-card--link { transition: background-color 150ms ease; }
+.apps-card--qr { --apps-ink: #5a22d6; background: #5a22d6; color: #fff; }
 .apps-card--qr:hover { background: #6229e0; }
-.apps-qr-title {
+.apps-card--online { --apps-ink: #c2500f; background: #ffcfae; color: #2a1608; }
+.apps-card--online:hover { background: #ffc69f; }
+.apps-card-title {
   padding: 22px 70px 0 24px; font-size: clamp(22px, 6.6cqw, 27px); font-weight: 700; line-height: 1.6;
   letter-spacing: -0.01em;
 }
@@ -56,12 +59,13 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
   position: absolute; right: 24px; top: 24px; display: grid; width: 32px; height: 32px; place-items: center;
   border-radius: 999px; background: #fff; color: #b3b3c2; transition: color 150ms ease, transform 150ms ease;
 }
-.apps-card--qr:hover .apps-arrow { color: #5a22d6; transform: translateX(2px); }
+.apps-card--link:hover .apps-arrow { color: var(--apps-ink); transform: translateX(2px); }
 /* Вся карточка — одна кнопка поверх рисунка. */
 .apps-card-hit { position: absolute; inset: 0; z-index: 3; border-radius: inherit; }
 .apps-card-hit:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
+.apps-card--online .apps-card-hit:focus-visible { outline-color: #2a1608; }
 
-.apps-qr-art { position: absolute; inset: 0; pointer-events: none; }
+.apps-art { position: absolute; inset: 0; pointer-events: none; }
 .apps-tent {
   position: absolute; left: calc(50% - 124px); top: 164px; display: flex; width: 104px; flex-direction: column; align-items: center;
   gap: 7px; padding: 11px 10px 10px; border-radius: 8px; background: #fff; color: #111318; transform: rotate(-5deg);
@@ -71,10 +75,25 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-tent-code { display: block; width: 62px; height: 62px; border-radius: 3px; background: #eef0f4; }
 .apps-tent-brand { display: block; width: auto; height: 9px; }
 
+/* Онлайн-меню: карточка со ссылкой для профиля соцсети вместо таблички стола. */
+.apps-linkcard {
+  position: absolute; left: calc(50% - 172px); top: 176px; display: flex; width: 128px; flex-direction: column; align-items: flex-start;
+  gap: 7px; padding: 11px 10px 10px; border-radius: 12px; background: #fff; color: #111318; transform: rotate(-5deg);
+  box-shadow: 0 10px 22px rgb(120 52 8 / 0.24);
+}
+.apps-linkcard b { font-size: 9px; font-weight: 700; line-height: 12px; letter-spacing: 0.04em; }
+.apps-linkcard-url {
+  display: block; max-width: 100%; overflow: hidden; padding: 4px 7px; border-radius: 6px; background: #f1f2f5; color: #2664d8;
+  font-size: 8.5px; font-weight: 600; line-height: 12px; text-overflow: ellipsis; white-space: nowrap;
+}
+.apps-linkcard-socials { display: flex; gap: 5px; }
+.apps-linkcard-socials i { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 999px; background: #111318; color: #fff; }
+
 .apps-phone--menu {
   left: calc(50% - 55px); top: 145px; width: 174px; height: 400px; background: #fff;
   box-shadow: 0 18px 34px rgb(20 8 60 / 0.4);
 }
+.apps-card--online .apps-phone--menu, .app-info-shot--online .apps-phone--menu { box-shadow: 0 18px 34px rgb(120 52 8 / 0.32); }
 .apps-status {
   position: relative; display: flex; height: 24px; align-items: center; justify-content: space-between; padding: 3px 14px 0 18px;
   background: #fff; color: #111318; font-size: 9px; font-weight: 600; line-height: 12px;
@@ -100,3 +119,69 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
   .apps-phone--back { left: calc(50% - 150px); top: 44px; }
   .apps-phone--front { left: calc(50% - 26px); top: 0; }
 }
+
+/* --- Страница приложения: карточка со значком слева, описание и рисунок справа (как в каталоге Poster) --- */
+.app-info { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); align-items: start; color: rgb(var(--edu-text)); }
+@media (min-width: 1000px) { .app-info { grid-template-columns: 340px minmax(0, 1fr); } }
+
+.app-info-head { display: flex; min-width: 0; align-items: center; gap: 6px; }
+.app-info-head button {
+  display: grid; width: 36px; height: 36px; flex: none; place-items: center; margin-left: -8px; border-radius: 8px;
+  color: rgb(var(--edu-link)); transition: background-color 120ms ease;
+}
+.app-info-head button:hover { background: rgb(var(--edu-background)); }
+.app-info-head button:focus-visible { outline: 2px solid rgb(var(--edu-primary)); outline-offset: -2px; }
+.workspace-title-slot .app-info-head h1 { min-width: 0; overflow: hidden; font-size: 20px; font-weight: 600; line-height: 28px; text-overflow: ellipsis; white-space: nowrap; }
+
+.app-info-side, .app-info-card {
+  border: 1px solid rgb(var(--edu-border)); border-radius: 12px; background: rgb(var(--edu-card));
+}
+.app-info-side { display: flex; flex-direction: column; padding: 20px; }
+.app-info-icon { display: flex; justify-content: center; padding: 4px 0 20px; }
+.app-info-icon svg { border-radius: 30px; box-shadow: 0 10px 24px rgb(15 23 42 / 0.16); }
+.app-info-main { width: 100%; height: 44px; font-size: 15px; }
+.app-info-off {
+  width: 100%; height: 44px; margin-top: 10px; border: 1px solid rgb(var(--edu-danger) / 0.45); border-radius: 12px;
+  color: rgb(var(--edu-danger)); font-size: 15px; font-weight: 500; transition: background-color 120ms ease;
+}
+.app-info-off:hover { background: rgb(var(--edu-danger) / 0.08); }
+.app-info-off:focus-visible { outline: 2px solid rgb(var(--edu-danger)); outline-offset: 2px; }
+.app-info-note { margin-top: 10px; color: rgb(var(--edu-text-muted)); font-size: 13px; line-height: 19px; }
+.app-info-price { margin-top: 22px; color: rgb(var(--edu-success)); font-size: 16px; font-weight: 500; line-height: 22px; }
+.app-info-meta { margin-top: 18px; padding-top: 18px; border-top: 1px solid rgb(var(--edu-border)); }
+.app-info-meta dt { color: rgb(var(--edu-text-muted)); font-size: 12px; font-weight: 500; line-height: 16px; letter-spacing: 0.04em; text-transform: uppercase; }
+.app-info-meta dd { margin: 2px 0 16px; font-size: 15px; line-height: 22px; overflow-wrap: anywhere; }
+.app-info-meta dd:last-child { margin-bottom: 0; }
+.app-info-meta a { color: rgb(var(--edu-link)); }
+.app-info-meta a:hover { text-decoration: underline; }
+
+.app-info-main-col { display: grid; min-width: 0; gap: 20px; }
+.app-info-card { padding: 8px 24px 24px; }
+.app-info-tabs { display: flex; gap: 22px; border-bottom: 1px solid rgb(var(--edu-border)); margin: 0 -24px; padding: 0 24px; }
+.app-info-tabs button {
+  height: 48px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: rgb(var(--edu-link)); font-size: 16px; line-height: 22px;
+}
+.app-info-tabs button[aria-selected='true'] { border-bottom-color: rgb(var(--edu-text)); color: rgb(var(--edu-text)); font-weight: 600; }
+.app-info-tabs button:focus-visible { outline: 2px solid rgb(var(--edu-primary)); outline-offset: -2px; }
+.app-info-text { max-width: 860px; padding-top: 20px; font-size: 15px; line-height: 24px; }
+.app-info-text > p { margin-bottom: 14px; }
+.app-info-text b { font-weight: 600; }
+.app-info-text h2 { display: flex; align-items: center; gap: 8px; margin: 22px 0 6px; font-size: 19px; font-weight: 700; line-height: 26px; }
+.app-info-text h2 svg { flex: none; }
+.app-info-text div p { color: rgb(var(--edu-text-secondary)); }
+.app-info-steps { display: grid; max-width: 860px; gap: 18px; padding-top: 22px; }
+.app-info-steps li { display: flex; gap: 14px; }
+.app-info-steps li > span {
+  display: grid; width: 30px; height: 30px; flex: none; place-items: center; border-radius: 999px;
+  background: rgb(var(--edu-primary) / 0.12); color: rgb(var(--edu-link)); font-size: 14px; font-weight: 600;
+}
+.app-info-steps h2 { font-size: 16px; font-weight: 600; line-height: 24px; }
+.app-info-steps p { margin-top: 2px; color: rgb(var(--edu-text-secondary)); font-size: 15px; line-height: 23px; }
+.app-info-card-title { padding: 14px 0 16px; font-size: 19px; font-weight: 700; line-height: 26px; }
+/* Тот же рисунок, что на карточке каталога: телефон гостя на цвете приложения. */
+.app-info-shot { position: relative; height: 380px; max-width: 560px; overflow: hidden; border-radius: 16px; container-type: inline-size; }
+.app-info-shot--qr { background: #5a22d6; }
+.app-info-shot--online { background: #ffcfae; }
+.app-info-shot .apps-tent { top: 76px; }
+.app-info-shot .apps-linkcard { top: 88px; }
+.app-info-shot .apps-phone--menu { top: 44px; }

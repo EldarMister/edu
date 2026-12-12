@@ -248,7 +248,7 @@ model Cafe {
   lastIngredientCategoryNumber Int @default(0) @map("last_ingredient_category_number")
   writeoffReasons WriteoffReason[]
   processingDocuments ProcessingDocument[]
-  qrMenuSettings QrMenuSettings?
+  qrMenuSettings QrMenuSettings[]
   qrMenuSlides QrMenuSlide[]
   qrMenuVisits QrMenuVisit[]
   qrReviews QrReview[]
@@ -624,6 +624,9 @@ model Category {
   // Гостевое QR-меню: показывать ли категорию и её место (null — обычный порядок меню).
   qrVisible   Boolean  @default(true) @map("qr_visible")
   qrSortOrder Int?     @map("qr_sort_order")
+  // Онлайн-меню (ссылка для соцсетей): своя видимость и свой порядок.
+  onlineVisible   Boolean @default(true) @map("online_visible")
+  onlineSortOrder Int?    @map("online_sort_order")
 
   @@unique([cafeId, id])
   @@index([cafeId, parentId])
@@ -690,6 +693,9 @@ model Dish {
   // Гостевое QR-меню: показывать ли блюдо и его место в категории (null — обычный порядок).
   qrVisible         Boolean      @default(true) @map("qr_visible")
   qrSortOrder       Int?         @map("qr_sort_order")
+  // Онлайн-меню (ссылка для соцсетей): своя видимость и своё место в категории.
+  onlineVisible     Boolean      @default(true) @map("online_visible")
+  onlineSortOrder   Int?         @map("online_sort_order")
   createdAt         DateTime     @default(now()) @map("created_at")
   updatedAt         DateTime     @updatedAt @map("updated_at")
 
@@ -1504,10 +1510,15 @@ model QrTableSession {
   @@map("qr_table_sessions")
 }
 
-/// Оформление и реквизиты гостевого QR-меню — одна строка на кафе.
+/// Оформление и реквизиты гостевого меню — по строке на кафе и канал:
+/// qr — меню стола по QR-коду, online — онлайн-меню по ссылке для соцсетей.
 model QrMenuSettings {
   id             String   @id @default(uuid())
-  cafeId         String   @unique @map("cafe_id")
+  cafeId         String   @map("cafe_id")
+  channel        String   @default("qr") // qr | online
+  // Только онлайн-меню: подключено ли приложение и адрес страницы /m/<slug>.
+  enabled        Boolean  @default(true)
+  slug           String?  @unique
   // Название в шапке меню; пусто — берётся название из общих настроек.
   displayName    String?  @map("display_name")
   logoData       String?  @map("logo_data") // data URL, как фото блюда
@@ -1532,6 +1543,7 @@ model QrMenuSettings {
   updatedAt      DateTime @updatedAt @map("updated_at")
   cafe           Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
 
+  @@unique([cafeId, channel])
   @@map("qr_menu_settings")
 }
 
@@ -1539,6 +1551,7 @@ model QrMenuSettings {
 model QrMenuSlide {
   id        String   @id @default(uuid())
   cafeId    String   @map("cafe_id")
+  channel   String   @default("qr") // qr | online
   imageData String   @map("image_data") // data URL
   sortOrder Int      @default(0) @map("sort_order")
   createdAt DateTime @default(now()) @map("created_at")
@@ -1552,6 +1565,7 @@ model QrMenuSlide {
 model QrMenuVisit {
   id         String   @id @default(uuid())
   cafeId     String   @map("cafe_id")
+  channel    String   @default("qr") // qr | online; у онлайн-меню стола нет
   tableId    String?  @map("table_id")
   visitorKey String   @map("visitor_key")
   createdAt  DateTime @default(now()) @map("created_at")
