@@ -101,7 +101,7 @@ function scaleAmount(amount: number | null | undefined, factor: number) {
 
 export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = true, allowCreate = true,
   disabled = false, preview, previewVariant, outputDetails, showBatchPreview = true, batchAction, inputPortions = 1,
-  heading = 'Состав', posterLayout = false, scopeControls, texts = TECH_CARD_TEXTS, warehouseId, excludeIngredientId,
+  heading = 'Состав', posterLayout = false, compact = false, scopeControls, texts = TECH_CARD_TEXTS, warehouseId, excludeIngredientId,
   wideOutput = false }: {
   rows: RecipeDraftRow[];
   onChange: (rows: RecipeDraftRow[]) => void;
@@ -117,6 +117,8 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   inputPortions?: number;
   heading?: string;
   posterLayout?: boolean;
+  /** A composition nested in another block (a portion's own tech card): one heading line, no subtitle. */
+  compact?: boolean;
   scopeControls?: ReactNode;
   texts?: CompositionTexts;
   /** Warehouse whose ingredient list (and average costs) the caller already works with. */
@@ -172,10 +174,12 @@ export function RecipeDraftFields({ rows, onChange, variants = [], showCosts = t
   const cancelProduct = <button type="button" className="recipe-remove"
     aria-label="Отменить добавление продукта" title="Отменить добавление продукта" disabled={disabled} onClick={cancelAdd}>×</button>;
   return <section className="recipe-composition-section w-full min-w-0" aria-label={texts.label}>
-    <h3 className="recipe-section-title">{heading}</h3>
-    <p className="recipe-section-subtitle">{texts.subtitle}
-      {inputPortions > 1 && ` · нормы на ${inputPortions.toLocaleString('ru-RU')} порций`}</p>
-    {scopeControls}
+    {compact ? <div className="recipe-compact-heading"><h4>{heading}</h4>{scopeControls}</div> : <>
+      <h3 className="recipe-section-title">{heading}</h3>
+      <p className="recipe-section-subtitle">{texts.subtitle}
+        {inputPortions > 1 && ` · нормы на ${inputPortions.toLocaleString('ru-RU')} порций`}</p>
+      {scopeControls}
+    </>}
     {emptySheet ? <div className="recipe-panel recipe-editor-panel recipe-composition-empty">
       <IconMenu aria-hidden="true" className="recipe-empty-art" />
       <div>

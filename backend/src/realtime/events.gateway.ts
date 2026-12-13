@@ -234,8 +234,30 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect, 
     return typeof explicitCafe === 'string' || explicitCafe === null ? explicitCafe : getCafeId();
   }
 
+  /**
+   * Наблюдатели за событиями заведения внутри сервера (например, приложение «Atlas» следит
+   * за изменениями меню и статусов заказов). Получают только имя события и кафе.
+   */
+  private readonly observers: Array<(event: string, cafeId: string | null | undefined) => void> = [];
+
+  observe(listener: (event: string, cafeId: string | null | undefined) => void) {
+    this.observers.push(listener);
+  }
+
+  private notifyObservers(event: string, cafeId: string | null | undefined) {
+    for (const listener of this.observers) {
+      try {
+        listener(event, cafeId);
+      } catch {
+        // Наблюдатель не должен мешать доставке события клиентам.
+      }
+    }
+  }
+
   emitToKitchen(event: string, payload: unknown) {
-    this.server.to(ROOMS.cafeKitchen(this.cafeFor(payload))).emit(event, payload);
+    const cafeId = this.cafeFor(payload);
+    this.server.to(ROOMS.cafeKitchen(cafeId)).emit(event, payload);
+    this.notifyObservers(event, cafeId);
   }
 
   emitToWaiter(waiterId: string | null | undefined, event: string, payload: unknown) {
@@ -249,7 +271,9 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect, 
   }
 
   emitToAdmin(event: string, payload: unknown) {
-    this.server.to(ROOMS.cafeManagement(this.cafeFor(payload))).emit(event, payload);
+    const cafeId = this.cafeFor(payload);
+    this.server.to(ROOMS.cafeManagement(cafeId)).emit(event, payload);
+    this.notifyObservers(event, cafeId);
   }
 
   emitToReceiptPrinters(event: string, payload: unknown) {
@@ -263,7 +287,9 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect, 
 
   /** События стола, меню и настроек получают только сотрудники кафе. */
   emitBroadcast(event: string, payload: unknown) {
-    this.server.to(ROOMS.cafeStaff(this.cafeFor(payload))).emit(event, payload);
+    const cafeId = this.cafeFor(payload);
+    this.server.to(ROOMS.cafeStaff(cafeId)).emit(event, payload);
+    this.notifyObservers(event, cafeId);
   }
 
   /** Плановое обновление рейтинга затрагивает меню всех заведений. */

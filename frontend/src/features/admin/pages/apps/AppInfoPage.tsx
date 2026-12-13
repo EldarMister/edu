@@ -1,20 +1,30 @@
 import { useState, type ReactNode } from 'react';
 import { Modal } from '@/components/Modal';
+import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { onlineMenuLink, useOnlineMenuMutations, useOnlineMenuStatus, useQrMenuMutations, useQrMenuStatus } from '../qr/api';
 import { useQrEditable, useQrNotify } from '../qr/useQrSettingsDraft';
 import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
-import { AppIcon, OnlineMenuArt, QrMenuArt } from './AppArt';
+import { AppIcon, AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
 import type { AppKey } from './AppsPage';
+import { useAtlasMutations, useAtlasStatus } from './atlas-api';
+import { queueDisplayLink, useQueueDisplayMutations, useQueueDisplayStatus } from './queue-api';
 import './apps.css';
 
 interface AppCopy {
   name: string;
   category: string;
+  /** Чьё приложение; без значения — EDU POS. */
+  developer?: string;
   /** Абзацы вступления; **так** выделяется главное. */
   about: string[];
   features: { title: string; text: string }[];
   steps: { title: string; text: string }[];
+  /** Сообщения о подключении и отключении и текст подтверждения отключения. */
+  connected: string;
+  disconnected: string;
+  offTitle: string;
+  offText: string;
 }
 
 const COPY: Record<AppKey, AppCopy> = {
@@ -39,6 +49,10 @@ const COPY: Record<AppKey, AppCopy> = {
       { title: 'Принимайте заказы', text: 'Гость сканирует код и отправляет заказ — он появляется у официанта, на кухне и в баре, как обычный заказ стола.' },
       { title: 'Читайте отзывы', text: 'Оценки и отзывы гостей собираются на вкладке «Отзывы».' },
     ],
+    connected: 'QR-меню подключено',
+    disconnected: 'QR-меню отключено',
+    offTitle: 'Отключить QR-меню?',
+    offText: 'QR-коды на столах перестанут открывать меню, гости не смогут отправлять заказы. Настройки, меню и отзывы сохранятся — приложение можно подключить снова.',
   },
   online: {
     name: 'Онлайн-меню',
@@ -61,6 +75,64 @@ const COPY: Record<AppKey, AppCopy> = {
       { title: 'Разместите в соцсетях', text: 'Вставьте ссылку в шапку профиля Instagram или TikTok, в описание Telegram-канала, в 2ГИС и на карты.' },
       { title: 'Следите за статистикой', text: 'На вкладке «Статистика» видно, сколько гостей открывают меню.' },
     ],
+    connected: 'Онлайн-меню подключено',
+    disconnected: 'Онлайн-меню отключено',
+    offTitle: 'Отключить онлайн-меню?',
+    offText: 'Ссылка перестанет открываться у гостей. Настройки, меню и адрес страницы сохранятся — приложение можно подключить снова.',
+  },
+  queue: {
+    name: 'Табло заказов',
+    category: 'Зал и обслуживание',
+    about: [
+      '**Табло заказов** — экран «Готовятся / Готовы» для монитора или ТВ в зале. Гость видит, что его заказ приняли и когда его можно забирать, — и не подходит к кассе с вопросом «скоро ли?».',
+      'Подходит для фастфуда, кофеен, фудкортов и самовывоза. Подключение — **бесплатно**.',
+    ],
+    features: [
+      { title: 'Работает само', text: 'Заказ попадает на табло, как только его отправили на кухню, переходит в «Готовы», когда кухня и бар всё приготовили, и исчезает, когда заказ забрали, подали или оплатили.' },
+      { title: 'Нужен только браузер', text: 'Табло открывается по короткой ссылке на любом мониторе, ТВ или планшете. Вход и установка приложений не нужны.' },
+      { title: 'Номера столов или заказов', text: 'Покажите номера столов, если гости сидят в зале, или номера заказов из чека — для самовывоза.' },
+      { title: 'Голосовое объявление', text: 'Табло может объявить готовый заказ голосом: «Заказ номер 12 готов».' },
+    ],
+    steps: [
+      { title: 'Подключите приложение', text: 'Нажмите «Подключить» — это бесплатно. В боковом меню появится раздел «Табло заказов», а табло получит свою ссылку.' },
+      { title: 'Выберите, что показывать', text: 'Номера столов или номера заказов — переключается в кабинете приложения в любой момент.' },
+      { title: 'Откройте ссылку на мониторе', text: 'Наберите короткий адрес в браузере ТВ или монитора в зале и разверните страницу на весь экран.' },
+      { title: 'Включите звук', text: 'Чтобы табло объявляло готовые заказы, нажмите на значок динамика на экране табло.' },
+      { title: 'Работайте как обычно', text: 'Официант и кухня ничего не делают дополнительно: табло следит за статусами заказов само.' },
+    ],
+    connected: 'Табло заказов подключено',
+    disconnected: 'Табло заказов отключено',
+    offTitle: 'Отключить табло заказов?',
+    offText: 'Экран в зале перестанет показывать заказы. Ссылка и настройки сохранятся — приложение можно подключить снова.',
+  },
+  atlas: {
+    name: 'Atlas',
+    category: 'Доставка еды',
+    developer: 'Atlas',
+    about: [
+      '**Atlas** — сервис доставки еды. После подключения ваше кафе в приложении Atlas работает прямо из EDU POS: меню и наличие блюд берутся из вашего меню, а заказы доставки приходят сюда и уходят на вашу кухню.',
+      'Подключение в EDU POS — **бесплатно**. Условия работы с Atlas — по вашему договору с сервисом.',
+    ],
+    features: [
+      { title: 'Меню ведётся в одном месте', text: 'Блюда, цены, порции, модификаторы и фото транслируются из EDU POS в Atlas. Изменили цену или добавили блюдо — в Atlas оно обновится само.' },
+      { title: 'Остатки и стоп-лист', text: 'Блюдо поставили на стоп или оно закончилось на складе — в Atlas оно сразу показывается как недоступное. Вернулось в продажу — снова доступно.' },
+      { title: 'Заказы приходят в EDU POS', text: 'Менеджер видит новый заказ доставки, принимает его и указывает время приготовления — или отказывает с причиной. Можно включить автоприём.' },
+      { title: 'Обычная кухня', text: 'Принятый заказ уходит на кухню и в бар как обычный заказ доставки, с пометкой «Atlas». Поварам ничего нового осваивать не нужно.' },
+      { title: 'Курьер Atlas', text: 'Кухня отметила заказ готовым — Atlas узнаёт об этом и вызывает курьера. Имя, телефон и статус курьера видны в заказе.' },
+      { title: 'Аналитика', text: 'Выручка, средний чек, время приёма и приготовления, доставка и самовывоз, популярные блюда, часы пик и причины отмен.' },
+    ],
+    steps: [
+      { title: 'Получите ключ в Atlas', text: 'В кабинете кафе Atlas откройте «Настройки» → «EDU POS» и нажмите «Создать ключ». Ключ показывается один раз — скопируйте его.' },
+      { title: 'Подключите приложение', text: 'Нажмите «Подключить» и вставьте ключ. Меню из EDU POS сразу отправится в Atlas и заменит меню, которое было там раньше.' },
+      { title: 'Проверьте меню', text: 'На вкладке «Меню» видно, сколько блюд ушло в Atlas и когда. Дальше меню и наличие блюд обновляются сами.' },
+      { title: 'Принимайте заказы', text: 'Новые заказы появляются на вкладке «Заказы» со звуком. Примите заказ — он уйдёт на кухню.' },
+      { title: 'Отдавайте заказ', text: 'Когда кухня отметит заказ готовым, Atlas вызовет курьера. Самовывоз отметьте кнопкой «Выдан клиенту».' },
+      { title: 'Смотрите аналитику', text: 'Вкладка «Аналитика» показывает продажи через Atlas за день, неделю и месяц.' },
+    ],
+    connected: 'Atlas подключён',
+    disconnected: 'Atlas отключён',
+    offTitle: 'Отключить Atlas?',
+    offText: 'Меню перестанет обновляться в Atlas, новые заказы доставки перестанут приходить в EDU POS. Меню в Atlas останется таким, каким было в момент отключения, — дальше его ведут в кабинете кафе Atlas. История заказов и аналитика сохранятся.',
   },
 };
 
@@ -80,7 +152,7 @@ function Spark() {
 /**
  * Страница приложения, как в каталоге Poster: значок, кнопка «Открыть» или «Подключить», цена,
  * вкладки «О приложении» и «Инструкция» и рисунок с экраном гостя.
- * Оба приложения по умолчанию не подключены: их подключает и отключает владелец.
+ * Приложения по умолчанию не подключены: их подключает и отключает владелец.
  */
 export function AppInfoPage({ app, onBack, onOpen }: {
   app: AppKey;
@@ -94,35 +166,68 @@ export function AppInfoPage({ app, onBack, onOpen }: {
   const notify = useQrNotify();
   const onlineStatus = useOnlineMenuStatus(app === 'online');
   const qrStatus = useQrMenuStatus(app === 'qr');
+  const queueStatus = useQueueDisplayStatus(app === 'queue');
+  const atlasStatus = useAtlasStatus(app === 'atlas');
   const online = useOnlineMenuMutations();
   const qr = useQrMenuMutations();
-  const status = app === 'qr' ? qrStatus : onlineStatus;
-  const { connect, disconnect } = app === 'qr' ? qr : online;
+  const queue = useQueueDisplayMutations();
+  const atlas = useAtlasMutations();
+  const status = app === 'qr' ? qrStatus : app === 'online' ? onlineStatus : app === 'queue' ? queueStatus : atlasStatus;
+  const { connect, disconnect } = app === 'qr' ? qr : app === 'online' ? online : queue;
   const [tab, setTab] = useState<'about' | 'guide'>('about');
   const [confirmOff, setConfirmOff] = useState(false);
+  // Atlas подключается ключом кафе из его кабинета.
+  const [keyOpen, setKeyOpen] = useState(false);
+  const [key, setKey] = useState('');
+  // Ошибка ключа остаётся в окне: по всплывающему сообщению её не успеть прочитать.
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const connecting = app === 'atlas' ? atlas.connect.isPending : connect.isPending;
+  const disconnecting = app === 'atlas' ? atlas.disconnect.isPending : disconnect.isPending;
 
   const connected = !!status.data?.connected;
   const pending = status.isPending;
-  const link = app === 'online' && connected ? onlineMenuLink(onlineStatus.data?.slug) : null;
+  const onlineLink = app === 'online' && connected ? onlineMenuLink(onlineStatus.data?.slug) : null;
+  const queueLink = app === 'queue' && connected ? queueDisplayLink(queueStatus.data?.code) : null;
+  const link = onlineLink ? { href: `${onlineLink}?preview=1`, text: onlineLink } : queueLink ? { href: queueLink, text: queueLink } : null;
 
   function connectApp() {
+    if (app === 'atlas') {
+      setKeyError(null);
+      setKeyOpen(true);
+      return;
+    }
     connect.mutate(undefined, {
       onSuccess: () => {
-        notify.success(t(app === 'qr' ? 'QR-меню подключено' : 'Онлайн-меню подключено'));
+        notify.success(t(copy.connected));
         onOpen(app, true);
       },
       onError: notify.error,
     });
   }
 
+  function connectAtlas() {
+    setKeyError(null);
+    atlas.connect.mutate(key.trim(), {
+      onSuccess: () => {
+        setKeyOpen(false);
+        setKey('');
+        notify.success(t(copy.connected));
+        onOpen(app, true);
+      },
+      onError: (error) => setKeyError(apiError(error)),
+    });
+  }
+
   function disconnectApp() {
-    disconnect.mutate(undefined, {
+    const done = {
       onSuccess: () => {
         setConfirmOff(false);
-        notify.success(t(app === 'qr' ? 'QR-меню отключено' : 'Онлайн-меню отключено'));
+        notify.success(t(copy.disconnected));
       },
       onError: notify.error,
-    });
+    };
+    if (app === 'atlas') atlas.disconnect.mutate(undefined, done);
+    else disconnect.mutate(undefined, done);
   }
 
   return (
@@ -148,8 +253,8 @@ export function AppInfoPage({ app, onBack, onOpen }: {
             {t('Открыть')}
           </button>
         ) : (
-          <button type="button" className="btn-primary btn-md app-info-main" disabled={pending || !editable || connect.isPending} onClick={connectApp}>
-            {t(connect.isPending ? 'Подключаем…' : 'Подключить')}
+          <button type="button" className="btn-primary btn-md app-info-main" disabled={pending || !editable || connecting} onClick={connectApp}>
+            {t(connecting ? 'Подключаем…' : 'Подключить')}
           </button>
         )}
         {connected && editable && (
@@ -164,11 +269,17 @@ export function AppInfoPage({ app, onBack, onOpen }: {
           <dt>{t('Категория')}</dt>
           <dd>{t(copy.category)}</dd>
           <dt>{t('Разработчик')}</dt>
-          <dd>EDU POS</dd>
+          <dd>{copy.developer ?? 'EDU POS'}</dd>
+          {app === 'atlas' && connected && atlasStatus.data?.restaurant && (
+            <>
+              <dt>{t('Кафе в Atlas')}</dt>
+              <dd>{atlasStatus.data.restaurant.name}</dd>
+            </>
+          )}
           {link && (
             <>
               <dt>{t('Ссылка')}</dt>
-              <dd><a href={`${link}?preview=1`} target="_blank" rel="noopener noreferrer">{link.replace(/^https?:\/\//, '')}</a></dd>
+              <dd><a href={link.href} target="_blank" rel="noopener noreferrer">{link.text.replace(/^https?:\/\//, '')}</a></dd>
             </>
           )}
         </dl>
@@ -208,7 +319,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
         <section className="app-info-card">
           <h2 className="app-info-card-title">{t('Как это выглядит')}</h2>
           <div className={`app-info-shot app-info-shot--${app}`}>
-            {app === 'qr' ? <QrMenuArt /> : <OnlineMenuArt />}
+            {app === 'qr' ? <QrMenuArt /> : app === 'online' ? <OnlineMenuArt /> : app === 'queue' ? <QueueBoardArt /> : <AtlasArt />}
           </div>
         </section>
       </div>
@@ -217,22 +328,54 @@ export function AppInfoPage({ app, onBack, onOpen }: {
         <Modal
           open
           onClose={() => setConfirmOff(false)}
-          title={t(app === 'qr' ? 'Отключить QR-меню?' : 'Отключить онлайн-меню?')}
+          title={t(copy.offTitle)}
           manageFocus
           footer={
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-secondary btn-md" onClick={() => setConfirmOff(false)}>{t('Отмена')}</button>
-              <button type="button" className="btn-danger btn-md" disabled={disconnect.isPending} onClick={disconnectApp}>
-                {t(disconnect.isPending ? 'Отключаем…' : 'Отключить')}
+              <button type="button" className="btn-danger btn-md" disabled={disconnecting} onClick={disconnectApp}>
+                {t(disconnecting ? 'Отключаем…' : 'Отключить')}
               </button>
             </div>
           }
         >
           <p className="text-sm leading-6 text-text-secondary">
-            {t(app === 'qr'
-              ? 'QR-коды на столах перестанут открывать меню, гости не смогут отправлять заказы. Настройки, меню и отзывы сохранятся — приложение можно подключить снова.'
-              : 'Ссылка перестанет открываться у гостей. Настройки, меню и адрес страницы сохранятся — приложение можно подключить снова.')}
+            {t(copy.offText)}
           </p>
+        </Modal>
+      )}
+
+      {keyOpen && (
+        <Modal
+          open
+          onClose={() => setKeyOpen(false)}
+          title={t('Подключить Atlas')}
+          manageFocus
+          footer={
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-secondary btn-md" onClick={() => setKeyOpen(false)}>{t('Отмена')}</button>
+              <button type="submit" form="atlas-connect" className="btn-primary btn-md" disabled={key.trim().length < 20 || connecting}>
+                {t(connecting ? 'Подключаем…' : 'Подключить')}
+              </button>
+            </div>
+          }
+        >
+          <form id="atlas-connect" className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (key.trim().length >= 20 && !connecting) connectAtlas(); }}>
+            <p className="text-sm leading-6 text-text-secondary">
+              {t('В кабинете кафе Atlas откройте «Настройки» → «EDU POS», нажмите «Создать ключ» и вставьте его сюда.')}
+            </p>
+            <label className="block text-sm font-medium" htmlFor="atlas-key">{t('Ключ кафе Atlas')}</label>
+            <input
+              id="atlas-key" className="input font-mono" value={key}
+              onChange={(event) => { setKey(event.target.value); setKeyError(null); }}
+              placeholder="atlaspos_…" autoComplete="off" spellCheck={false} autoFocus
+              aria-invalid={keyError ? true : undefined} aria-describedby={keyError ? 'atlas-key-error' : undefined}
+            />
+            {keyError && <p id="atlas-key-error" role="alert" className="text-sm leading-6 text-danger">{keyError}</p>}
+            <p className="text-sm leading-6 text-text-muted">
+              {t('Меню из EDU POS сразу отправится в Atlas и заменит меню, которое там было. Пока приложение подключено, меню в Atlas меняется только через EDU POS.')}
+            </p>
+          </form>
         </Modal>
       )}
     </div>

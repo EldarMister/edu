@@ -102,7 +102,7 @@ export function QueueApp() {
       <div className="flex h-full flex-col items-center justify-center gap-2 bg-white px-6 text-center">
         <p className="text-2xl font-semibold text-text-primary">Экран очереди отключён</p>
         <p className="text-base text-text-muted">
-          Включите его в настройках кафе (раздел «Экран очереди заказов»).
+          Подключите приложение «Табло заказов» в разделе «Приложения» кабинета.
         </p>
       </div>
     );

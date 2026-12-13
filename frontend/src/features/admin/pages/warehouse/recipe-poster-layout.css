@@ -16,6 +16,8 @@
 .poster-techcard .recipe-section-title { font-size: 18px; line-height: 22px; color: var(--pt-text); }
 .poster-techcard .recipe-section-subtitle { margin-top: 1px; font-size: 12px; line-height: 17px; color: var(--pt-muted); }
 .poster-techcard .recipe-link { color: var(--pt-link); }
+.recipe-compact-heading { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; min-height: 28px; }
+.recipe-compact-heading h4 { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
 .poster-techcard .recipe-editor-panel { margin-top: 12px; padding: 0 16px; border-radius: 12px; background: var(--pt-panel); }
 .poster-techcard .recipe-panel-divided > * + * { border-top-color: var(--pt-border); }
 

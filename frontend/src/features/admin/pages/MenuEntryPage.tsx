@@ -948,27 +948,32 @@ function PortionRecipePanel({ variant, name, recipe, disabled, allowCreateIngred
     metadata: { outputQuantity: recipe.metadata.outputQuantity, outputUnit: recipe.metadata.outputUnit },
     items: recipeDraftPayload(recipe.rows),
   } : null);
+  const [processOpen, setProcessOpen] = useState(!!recipe.metadata.instructions);
   const summary = showCosts && validRecipe && <RecipeCostSummary preview={preview} showCosts showError={false} />;
-  const copy = !recipe.rows.length && copyBaseRecipe && <button type="button" className="btn-secondary btn-md" disabled={disabled}
+  const copy = !recipe.rows.length && copyBaseRecipe && <button type="button" className="recipe-link" disabled={disabled}
     onClick={() => onRecipe(() => copyBaseRecipe())}>Скопировать общий состав</button>;
-  return <div className="space-y-4">
-    <RecipeDraftFields posterLayout heading={`Состав порции «${name}»`}
+  return <>
+    <RecipeDraftFields compact showBatchPreview={false} heading={`Состав порции «${name}»`}
       rows={recipe.rows} onChange={(rows) => onRecipe((current) => ({ ...current, rows }))}
-      scopeControls={(summary || copy) && <div className="mt-3 space-y-3">{summary}{copy}</div>}
+      scopeControls={copy}
       preview={preview} showCosts={showCosts} allowCreate={allowCreateIngredient} disabled={disabled}
       outputDetails={recipe.rows.length ? <RecipeOutput preview={preview.data} pending={preview.pending} metadata={recipe.metadata}
         manualApplies editable={!disabled} onChange={(outputQuantity, outputUnit) => onRecipe((current) => ({
           ...current, metadata: { ...current.metadata, outputQuantity, outputUnit },
         }))} /> : undefined} />
-    <label className="grid gap-1.5 text-sm font-medium text-text-secondary">
+    {summary && <div className="portion-recipe-summary">{summary}</div>}
+    {processOpen || recipe.metadata.instructions ? <label className="portion-recipe-process">
       Процесс приготовления порции
-      <textarea className="input min-h-11 py-2" maxLength={12000} value={recipe.metadata.instructions ?? ''} disabled={disabled}
+      <textarea className="input" maxLength={12000} rows={2} value={recipe.metadata.instructions ?? ''} disabled={disabled}
+        autoFocus={processOpen && !recipe.metadata.instructions}
         onChange={(event) => {
           const instructions = event.target.value;
           onRecipe((current) => ({ ...current, metadata: { ...current.metadata, instructions } }));
         }} />
-    </label>
-  </div>;
+    </label> : !disabled && <button type="button" className="recipe-link portion-recipe-process-add" onClick={() => setProcessOpen(true)}>
+      <span aria-hidden="true">+</span> Процесс приготовления порции
+    </button>}
+  </>;
 }
 
 function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onChange }: {

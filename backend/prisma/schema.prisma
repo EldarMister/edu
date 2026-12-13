@@ -252,6 +252,8 @@ model Cafe {
   qrMenuSlides QrMenuSlide[]
   qrMenuVisits QrMenuVisit[]
   qrReviews QrReview[]
+  atlasLink AtlasLink?
+  atlasOrders AtlasOrder[]
   id              String     @id @default(uuid())
   name            String
   isActive        Boolean    @default(true) @map("is_active")
@@ -2276,4 +2278,75 @@ model MenuModifierOption {
   @@index([cafeId,groupId])
   @@index([targetDishId])
   @@map("menu_modifier_options")
+}
+
+// Приложение «Atlas»: связь заведения с его кафе в доставке еды Atlas.
+// Строка есть — приложение подключено. Ключ кафе Atlas хранится зашифрованным.
+model AtlasLink {
+  id                 String    @id @default(uuid())
+  cafeId             String    @unique @map("cafe_id")
+  apiUrl             String    @map("api_url")
+  keyCipher          String    @map("key_cipher")
+  keyPrefix          String    @map("key_prefix")
+  restaurantId       String    @map("restaurant_id")
+  restaurantName     String    @map("restaurant_name")
+  // Источник заказов «Atlas»: свои цены и видимость блюд, отчёты по источнику.
+  orderSourceId      String?   @map("order_source_id")
+  // Принимать заказы без менеджера: сразу на кухню.
+  autoAccept         Boolean   @default(false) @map("auto_accept")
+  defaultPrepMinutes Int       @default(20) @map("default_prep_minutes")
+  // Трансляция меню: отпечаток последней отправленной выгрузки, время и итог.
+  menuHash           String?   @map("menu_hash")
+  menuSyncedAt       DateTime? @map("menu_synced_at")
+  menuError          String?   @map("menu_error")
+  menuStats          Json?     @map("menu_stats")
+  ordersSyncedAt     DateTime? @map("orders_synced_at")
+  ordersError        String?   @map("orders_error")
+  connectedAt        DateTime  @default(now()) @map("connected_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  cafe               Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@map("atlas_links")
+}
+
+// Заказ доставки из Atlas. До принятия живёт только здесь; после принятия получает
+// обычный заказ EDU POS (orderId), который уходит на кухню.
+model AtlasOrder {
+  id             String    @id @default(uuid())
+  cafeId         String    @map("cafe_id")
+  atlasOrderId   String    @map("atlas_order_id")
+  number         String
+  // PLACED | CONFIRMED | PREPARING | READY | DELIVERING | COMPLETED | CANCELLED
+  status         String
+  fulfillment    String // DELIVERY | PICKUP
+  paymentMethod  String    @map("payment_method") // CASH | CARD | ONLINE (перевод по QR кафе)
+  subtotal       Int
+  deliveryFee    Int       @map("delivery_fee")
+  total          Int
+  customerName   String?   @map("customer_name")
+  customerPhone  String?   @map("customer_phone")
+  address        String?
+  comment        String?
+  // Последний снимок заказа из Atlas: позиции, курьер, оплата, история.
+  payload        Json
+  orderId        String?   @unique @map("order_id")
+  kitchenError   String?   @map("kitchen_error")
+  // Клиент сообщил об оплате по QR — менеджеру пора проверить поступление.
+  paymentClaimed Boolean   @default(false) @map("payment_claimed")
+  placedAt       DateTime  @map("placed_at")
+  acceptedAt     DateTime? @map("accepted_at")
+  acceptedById   String?   @map("accepted_by_id")
+  acceptedByName String?   @map("accepted_by_name")
+  readyAt        DateTime? @map("ready_at")
+  completedAt    DateTime? @map("completed_at")
+  cancelledAt    DateTime? @map("cancelled_at")
+  cancelReason   String?   @map("cancel_reason")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  cafe           Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@unique([cafeId, atlasOrderId])
+  @@index([cafeId, status])
+  @@index([cafeId, placedAt])
+  @@map("atlas_orders")
 }
