@@ -8,7 +8,7 @@ import { useT } from '@/lib/i18n';
 import { WorkspacePending } from '../../components/WorkspacePending';
 import { useQrNotify } from '../qr/useQrSettingsDraft';
 import {
-  useAtlasMutations, useAtlasOrderAction, useAtlasOrders, useAtlasRestaurant,
+  atlasOpensLabel, useAtlasMutations, useAtlasOrderAction, useAtlasOrders, useAtlasRestaurant,
   type AtlasOrder, type AtlasOrderStatus, type AtlasPeriod, type AtlasStatus,
 } from './atlas-api';
 
@@ -137,6 +137,13 @@ export function AtlasOrders({ status }: { status: AtlasStatus }) {
       {restaurant.data && !restaurant.data.published && (
         <p className="atlas-note" data-tone="warning" role="status">
           {t('Кафе пока не показано клиентам в приложении Atlas. Публикацию включает оператор Atlas.')}
+        </p>
+      )}
+      {restaurant.data?.isOpen && restaurant.data.hours && !restaurant.data.hours.openNow && (
+        <p className="atlas-note" data-tone="warning" role="status">
+          {t('Сейчас кафе закрыто по времени работы — заказы из Atlas не приходят.')}
+          {restaurant.data.hours.opensAt && ` ${t('Откроется')} ${atlasOpensLabel(restaurant.data.hours.opensAt, t)}.`}
+          {` ${t('Время работы меняется в кабинете кафе Atlas: «Настройки» → «Время работы».')}`}
         </p>
       )}
       {status.orders?.error && (

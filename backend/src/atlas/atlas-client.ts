@@ -70,6 +70,15 @@ export interface AtlasRestaurant {
   paymentQr: boolean;
   /** Способы оплаты, которые кафе включило в кабинете Atlas. Прежние серверы Atlas поля не присылают. */
   payments?: { cash: boolean; qr: boolean };
+  /**
+   * Время работы кафе в Atlas (время Бишкека, дни 1–7 с понедельника). Вне его заказы не приходят,
+   * даже когда приём включён. days = null — расписания нет. Прежние серверы Atlas поля не присылают.
+   */
+  hours?: {
+    days: ({ day: number; closed: true } | { day: number; closed: false; open: string; close: string })[] | null;
+    openNow: boolean;
+    opensAt: string | null;
+  };
 }
 
 export interface AtlasOrderLine {

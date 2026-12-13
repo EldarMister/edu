@@ -51,6 +51,15 @@ export interface AtlasRestaurant {
   paymentQr: boolean;
   /** Способы оплаты, которые кафе включило в кабинете Atlas. Прежние серверы Atlas поля не присылают. */
   payments?: { cash: boolean; qr: boolean };
+  /**
+   * Время работы кафе в Atlas (время Бишкека, дни 1–7 с понедельника). Вне его заказы не приходят,
+   * даже когда приём включён. days = null — расписания нет. Прежние серверы Atlas поля не присылают.
+   */
+  hours?: {
+    days: ({ day: number; closed: true } | { day: number; closed: false; open: string; close: string })[] | null;
+    openNow: boolean;
+    opensAt: string | null;
+  };
 }
 
 export interface AtlasOrder {
@@ -117,6 +126,8 @@ export function useAtlasRestaurant(enabled = true) {
     queryKey: [...atlasKey, 'restaurant'],
     enabled,
     retry: false,
+    // Открыто ли кафе по времени работы, меняется само — без действий в кассе.
+    refetchInterval: 60_000,
     queryFn: async () => (await api.get<AtlasRestaurant>(`${BASE}/restaurant`)).data,
   });
 }
@@ -202,4 +213,32 @@ export async function downloadAtlasMenu() {
   link.download = `edu-pos-menu-${new Date().toISOString().slice(0, 10)}.json`;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+/** Когда закрытое по времени работы кафе откроется: «сегодня в 09:00», «завтра в 09:00», «в Пн в 09:00». */
+export function atlasOpensLabel(opensAt: string, t: (text: string) => string, now = new Date()) {
+  // Время работы задано по Бишкеку (UTC+6) — так же его видит клиент Atlas.
+  const local = (date: Date) => new Date(date.getTime() + 6 * 3_600_000);
+  const at = local(new Date(opensAt));
+  const days = Math.round((Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate())
+    - Date.UTC(local(now).getUTCFullYear(), local(now).getUTCMonth(), local(now).getUTCDate())) / 86_400_000);
+  const time = `${String(at.getUTCHours()).padStart(2, '0')}:${String(at.getUTCMinutes()).padStart(2, '0')}`;
+  const day = days <= 0 ? t('сегодня') : days === 1 ? t('завтра') : `${t('в')} ${t(WEEKDAYS[(at.getUTCDay() + 6) % 7])}`;
+  return `${day} ${t('в')} ${time}`;
+}
+
+/** Время работы строками: соседние дни с одинаковыми часами — одной строкой, «Пн–Пт 09:00–22:00». */
+export function atlasHoursLines(days: NonNullable<NonNullable<AtlasRestaurant['hours']>['days']>, t: (text: string) => string) {
+  const text = (day: number) => {
+    const entry = days.find((item) => item.day === day);
+    return !entry || entry.closed ? t('выходной') : `${entry.open}–${entry.close}`;
+  };
+  const lines: { from: number; to: number; text: string }[] = [];
+  for (let day = 1; day <= 7; day += 1) {
+    const last = lines[lines.length - 1];
+    if (last && last.text === text(day)) last.to = day; else lines.push({ from: day, to: day, text: text(day) });
+  }
+  return lines.map((line) => `${t(WEEKDAYS[line.from - 1])}${line.to > line.from ? `–${t(WEEKDAYS[line.to - 1])}` : ''} ${line.text}`);
 }

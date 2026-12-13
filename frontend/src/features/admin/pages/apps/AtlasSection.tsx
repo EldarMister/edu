@@ -8,7 +8,7 @@ import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import { AppInfoPage } from './AppInfoPage';
 import type { AppKey } from './AppsPage';
 import {
-  ATLAS_NAV, downloadAtlasMenu, useAtlasMutations, useAtlasRestaurant, useAtlasStatus,
+  ATLAS_NAV, atlasHoursLines, downloadAtlasMenu, useAtlasMutations, useAtlasRestaurant, useAtlasStatus,
   type AtlasMenuStats, type AtlasRestaurant, type AtlasStatus, type AtlasView,
 } from './atlas-api';
 import { AtlasAnalytics } from './AtlasAnalytics';
@@ -254,6 +254,15 @@ function AtlasSettings({ status, onInfo }: { status: AtlasStatus; onInfo: () => 
       <SettingsSection title="Курьер">
         <SettingsRow label="Вызов курьера Atlas" hint={t('Меняется в кабинете кафе Atlas: «Настройки» → «Доставка».')}>
           <p className="atlas-state">{restaurant.data ? t(DISPATCH_LABEL[restaurant.data.courierDispatch] ?? restaurant.data.courierDispatch) : '—'}</p>
+        </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection title="Время работы">
+        <SettingsRow label="Время работы в Atlas" hint={t('Вне этого времени кафе в Atlas закрыто и заказы не приходят. Меняется в кабинете кафе Atlas: «Настройки» → «Время работы».')}>
+          <p className="atlas-state">
+            {!restaurant.data ? '—' : !restaurant.data.hours?.days ? t('Заказы принимаются в любое время')
+              : atlasHoursLines(restaurant.data.hours.days, t).map((line) => <span key={line} className="block">{line}</span>)}
+          </p>
         </SettingsRow>
       </SettingsSection>
 
