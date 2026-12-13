@@ -54,8 +54,15 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-card--queue { --apps-ink: #0c7a44; background: #c9efd9; color: #0b2417; }
 .apps-card--queue:hover { background: #bbe9cf; }
 /* Чёрная карточка на тёмной теме кабинета сливается с фоном — её держит тонкая обводка. */
-.apps-card--atlas { --apps-ink: #087fff; background: #101216; color: #fff; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
-.apps-card--atlas:hover { background: #181b21; }
+.apps-card--atlas {
+  --apps-ink: #087fff; display: flex; flex-direction: column; padding: 22px 24px; background: #1c1f24; color: #fff;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+.apps-atlas-name { margin-top: 18px; font-size: 22px; font-weight: 700; line-height: 30px; }
+.apps-atlas-text { margin-top: 6px; color: rgb(255 255 255 / 0.78); font-size: 15px; line-height: 23px; }
+.apps-atlas-price { margin-top: 14px; color: #3ddc84; font-size: 16px; font-weight: 600; line-height: 24px; }
+.apps-atlas-terms { margin-top: auto; padding-top: 14px; color: rgb(255 255 255 / 0.6); font-size: 14px; line-height: 20px; }
+.apps-card--atlas:hover { background: #23272d; }
 .apps-card-title {
   padding: 22px 70px 0 24px; font-size: clamp(22px, 6.6cqw, 27px); font-weight: 700; line-height: 1.6;
   letter-spacing: -0.01em;

@@ -1,5 +1,5 @@
 import { useT } from '@/lib/i18n';
-import { AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { AppIcon, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
 import menuShot from './app-menu.webp';
 import tablesShot from './app-tables.webp';
 import './apps.css';
@@ -130,9 +130,12 @@ export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
       </section>
 
       <section className="apps-card apps-card--link apps-card--atlas">
-        <h2 className="apps-card-title" id="apps-atlas-title">{t('Atlas — доставка еды')}</h2>
-        <Arrow />
-        <AtlasArt />
+        {/* Чужое приложение — как в магазине приложений: знак, название, что даёт и цена. */}
+        <AppIcon app="atlas" size={104} />
+        <h2 className="apps-atlas-name" id="apps-atlas-title">Atlas</h2>
+        <p className="apps-atlas-text">{t('Интеграция с доставкой еды Atlas: меню и остатки из EDU POS, заказы доставки — сразу на кухню, курьеры Atlas')}</p>
+        <p className="apps-atlas-price">{t('Бесплатно')}</p>
+        <p className="apps-atlas-terms">{t('Условия Atlas — по договору с сервисом')}</p>
         <button type="button" className="apps-card-hit" aria-labelledby="apps-atlas-title" onClick={() => onInfo('atlas')} />
       </section>
     </div>
