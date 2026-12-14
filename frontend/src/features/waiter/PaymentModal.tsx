@@ -525,7 +525,7 @@ export function PaymentModal({
                   {mixedRows.map(({ value, label }) => <label key={value} className="flex items-center justify-between gap-3">
                     {nonCashSwitch && value !== 'cash'
                       ? <span role="radiogroup" aria-label={t('Безналичная часть')} className="inline-flex rounded-lg bg-card p-0.5 ring-1 ring-border">
-                        {(['card', 'qr'] as const).map((option) => <button key={option} type="button" role="radio"
+                        {(['qr', 'card'] as const).map((option) => <button key={option} type="button" role="radio"
                           aria-checked={nonCash === option} onClick={(event) => { event.preventDefault(); switchNonCash(option); }}
                           className={'h-8 rounded-md px-3 text-sm font-medium transition-colors ' + (nonCash === option
                             ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary')}>
