@@ -67,7 +67,8 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
   if (allItemsServed && canSplitAmount) availableSplitModes.push('amount', 'equal');
   if (allItemsServed && onSplitItems) availableSplitModes.push('items');
   const cashDue = amounts.cash + remaining;
-  const cashPresets = enabled.includes('cash') ? quickCashAmounts(cashDue) : [];
+  // Shown from the order total when nothing is left for cash, so the row keeps its place.
+  const cashPresets = enabled.includes('cash') ? quickCashAmounts(cashDue > 0 ? cashDue : total) : [];
   const canConfirm = selected && allItemsServed && !busy && !remaining && !over && !qrMissing;
 
   useEffect(() => {
@@ -130,18 +131,19 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
   return (
     <Modal open={open} fullScreen title={`${t('Оплата заказа')} · ${displayOrderNumber(order.orderNumber)}`}
       onClose={() => { if (!busy && !splitOpen) onClose(); }}>
-      <div className="grid min-h-full grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" onClickCapture={animatePaymentButton}>
-        <aside className="flex justify-center border-r border-border bg-background p-4 min-[900px]:p-7 xl:p-10">
+      <div className="grid h-full min-h-[36rem] grid-cols-[minmax(0,9fr)_minmax(0,11fr)]" onClickCapture={animatePaymentButton}>
+        <aside className="flex justify-center border-r border-border bg-background p-4 min-[900px]:p-6 xl:p-8">
           <PaymentKeypad disabled={busy || !selected} onKey={pressKey} onExact={exactAmount}
-            cashPresets={cashPresets} cashPresetsDisabled={busy || (selected !== undefined && selected !== 'cash')}
+            showCashPresets={enabled.includes('cash')} cashPresets={cashPresets}
+            cashPresetsDisabled={busy || cashDue <= 0 || (selected !== undefined && selected !== 'cash')}
             onCashPreset={applyCashPreset} />
         </aside>
-        <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-5 p-5 min-[900px]:p-8 xl:p-10">
+        <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-6 p-5 min-[900px]:p-8 xl:px-12 xl:py-10">
           <div>
-            <p className="text-sm text-text-muted">{orderPlaceLabel(order, t)}</p>
+            <p className="text-base text-text-muted">{orderPlaceLabel(order, t)}</p>
             <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h3 className="text-lg font-medium text-text-secondary">{t('К оплате')}</h3>
-              <p className="text-3xl font-semibold tabular-nums text-text-primary xl:text-4xl">{money(total)}</p>
+              <h3 className="text-xl font-medium text-text-secondary xl:text-2xl">{t('К оплате')}</h3>
+              <p className="text-4xl font-semibold tabular-nums text-text-primary xl:text-5xl">{money(total)}</p>
             </div>
           </div>
 
@@ -150,11 +152,11 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
           </p>}
 
           {methods.length > 0 ? <fieldset disabled={busy} className="min-w-0">
-            <legend className="mb-2 text-sm font-medium text-text-secondary">{t('Способ оплаты')}</legend>
-            <div className="grid gap-2">
+            <legend className="mb-3 text-base font-medium text-text-secondary">{t('Способ оплаты')}</legend>
+            <div className="grid gap-3">
               {methods.map(({ value, label, Icon }) => (
                 <label key={value}
-                  className={`grid min-h-14 cursor-text grid-cols-[minmax(0,1fr)_minmax(5.5rem,40%)] items-center gap-x-3 rounded-xl border px-3 py-2 transition-colors min-[900px]:px-4 ${
+                  className={`grid min-h-16 cursor-text grid-cols-[minmax(0,1fr)_minmax(5.5rem,40%)] items-center gap-x-3 rounded-xl border px-3 py-2 text-lg transition-colors min-[900px]:px-5 xl:min-h-20 xl:text-xl ${
                     selected === value ? 'border-primary bg-primary/5 ring-1 ring-inset ring-primary/30' : 'border-border hover:bg-background'
                   }`}>
                   <span className="flex min-w-0 items-center gap-3 font-medium text-text-primary">
@@ -163,7 +165,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
                   </span>
                   <span className="flex min-w-0 items-baseline gap-1.5">
                     <input aria-label={t(label)} type="text" inputMode="none"
-                      className="w-full min-w-0 bg-transparent py-1 text-right text-xl font-semibold tabular-nums text-text-primary outline-none placeholder:text-text-light lg:text-2xl"
+                      className="w-full min-w-0 bg-transparent py-1 text-right text-2xl font-semibold tabular-nums text-text-primary outline-none placeholder:text-text-light lg:text-3xl"
                       value={draft[value]} placeholder="0" onFocus={() => focusTender(value)}
                       onClick={() => activate(value)}
                       onKeyDown={(event) => { if (event.key === 'Enter') activate(value); }}
@@ -184,7 +186,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
           {qrImageUrl && (selected === 'qr' || entered.qr > 0) && <PaymentQrPreview url={qrImageUrl} modal
             amount={entered.qr > 0 ? entered.qr : total} />}
 
-          <div className="space-y-2 border-t border-border pt-4 text-sm" aria-live="polite">
+          <div className="space-y-3 border-t border-border pt-4 text-base" aria-live="polite">
             {over ? <p className="text-danger">{t('Сумма превышает итог заказа')}</p> : (
               <div className="flex justify-between gap-3">
                 <span className="text-text-muted">{t('Осталось к оплате')}</span>
@@ -196,7 +198,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
           </div>
 
           <div className="mt-auto flex flex-wrap items-center gap-3 border-t border-border pt-4">
-            <button ref={splitTrigger} type="button" className="payment-button btn-secondary btn-lg grow whitespace-nowrap"
+            <button ref={splitTrigger} type="button" className="payment-button btn-secondary btn-lg h-16 grow whitespace-nowrap text-lg xl:h-20 xl:text-xl"
               disabled={busy || splitOpen || !availableSplitModes.length}
               aria-haspopup="dialog" aria-expanded={!!splitAnchor}
               onClick={(event) => setSplitAnchor(splitAnchor ? null : event.currentTarget)}>
@@ -205,7 +207,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
             {splitAnchor && !busy && !splitOpen && <SplitBillMenu anchor={splitAnchor} modes={['amount', 'items', 'equal']}
               availableModes={availableSplitModes} onClose={() => setSplitAnchor(null)}
               onSelect={(mode) => { if (mode === 'items') onSplitItems?.(); else onSplitAmount(mode); }} />}
-            <button type="button" className="payment-button payment-accept btn-primary btn-lg grow font-semibold"
+            <button type="button" className="payment-button payment-accept btn-primary btn-lg h-16 grow text-lg font-semibold xl:h-20 xl:text-xl"
               disabled={!canConfirm} onClick={() => { if (canConfirm) onConfirm(amounts, selected); }}>
               {busy ? <Spinner /> : t('Принять оплату')}
             </button>
