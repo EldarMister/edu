@@ -22,7 +22,7 @@ import { paymentDraft, PurchasePaymentFields, recordedPaymentRows } from './Purc
 import { usePurchaseSettlementAccounts } from './purchase-settlement-api';
 import { SupplierForm } from './SupplierForm';
 import { PurchaseInvoiceImport } from './PurchaseInvoiceImport';
-import { invoiceOpenIssues, invoicePackHint, invoiceRows, invoiceSupplierMatch, invoiceUnit, invoiceUnitChoice, type InvoiceIssue, type InvoiceLine,
+import { INVOICE_PACK_UNIT, invoicePackBase, invoicePackEditorRow, invoicePackWireRow, invoiceOpenIssues, invoicePackHint, invoiceRows, invoiceSupplierMatch, invoiceUnit, invoiceUnitChoice, type InvoiceIssue, type InvoiceLine,
   type InvoicePackOffer, type InvoicePackaging, type InvoicePreview, type InvoiceStock } from './invoice-import-values';
 import { ItemCard } from './ItemCard';
 import { inventoryLocalTime, inventoryTimeDisplay, inventoryTimingError, inventoryTimingFor, inventoryTimingValue } from './inventory-time';
@@ -132,6 +132,8 @@ type Row = PurchaseRowValues & { key: string; ingredientId: string; unit: string
   normalizedName?: string; sourceQuantity?: number | null; packaging?: InvoicePackaging | null; stock?: InvoiceStock | null;
   /** Фасовки из накладной нет в справочнике: создаётся только по нажатию пользователя. */
   packOffer?: InvoicePackOffer;
+  /** В черновике строка записана в обычных единицах, а в редакторе считается фасовкой из накладной. */
+  invoicePack?: boolean;
   confidence?: number; matchSource?: 'confirmed' | 'exact' | 'name' | null; candidates?: string[];
   /** Критические замечания распознавания: снимаются правкой чисел в строке или подтверждением пользователя. */
   review?: string[]; notes?: string[] };
@@ -148,8 +150,8 @@ function savedDraft(purchase?: Purchase): { rows: Row[]; invoice?: ImportedInvoi
   const rows = draft.rows.flatMap((raw): Row[] => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
     const row = raw as Partial<Row>;
-    return [{ ...row, key: text(row.key) || crypto.randomUUID(), ingredientId: text(row.ingredientId), quantity: text(row.quantity),
-      unit: text(row.unit), price: text(row.price), total: typeof row.total === 'string' ? row.total : undefined }];
+    return [invoicePackEditorRow({ ...row, key: text(row.key) || crypto.randomUUID(), ingredientId: text(row.ingredientId), quantity: text(row.quantity),
+      unit: text(row.unit), price: text(row.price), total: typeof row.total === 'string' ? row.total : undefined })];
   });
   const invoice = draft.invoice as Partial<ImportedInvoice> | undefined;
   return rows.length ? { rows, discount: typeof draft.discount === 'string' ? draft.discount : undefined,
@@ -327,6 +329,11 @@ function PurchaseForm({
     if (validationAttempt)
       formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"] button')?.focus();
   }, [validationAttempt]);
+  /** Base units in one unit of the row; the pack of the invoice is known from the row itself. */
+  function rowUnitFactor(row: Row, unit: string, item?: Ingredient, original?: { packageId?: string | null; packageFactor?: number | null }) {
+    return unit === INVOICE_PACK_UNIT ? (row.packOffer ? invoicePackBase(row.packOffer) : undefined)
+      : purchaseUnitFactor(unit, item, packages.data, original);
+  }
   /** A recognized line keeps its invoice amount: the product decides only the unit and the pack. */
   function matchedRow(source: Row, item: Ingredient): Row {
     const manual = { ...source, ingredientId: item.id, matchSource: null };
@@ -368,7 +375,7 @@ function PurchaseForm({
     const item = byId.get(row.ingredientId);
     if (!offer || !item || packMutations.save.isPending) return;
     const packBase = offer.quantity * (ALL_UNITS.find((unit) => unit.code === offer.unit)?.factor ?? 0);
-    const count = Number(row.quantity) * (purchaseUnitFactor(row.unit, item, packages.data) ?? 0) / packBase;
+    const count = Number(row.quantity) * (rowUnitFactor(row, row.unit, item) ?? 0) / packBase;
     if (!(packBase > 0) || !(count > 0) || Math.abs(count - roundPurchaseQuantity(count)) > 1e-9) {
       setError('Количество в строке не делится на эту фасовку без остатка. Проверьте количество.');
       return;
@@ -401,8 +408,8 @@ function PurchaseForm({
     }
     const item = byId.get(row.ingredientId);
     const original = purchase?.items?.find((entry) => entry.id === row.key && entry.ingredientId === row.ingredientId);
-    const fromFactor = purchaseUnitFactor(row.unit, item, packages.data, original);
-    const toFactor = purchaseUnitFactor(unit, item, packages.data, original);
+    const fromFactor = rowUnitFactor(row, row.unit, item, original);
+    const toFactor = rowUnitFactor(row, unit, item, original);
     const price = convertPurchasePrice(row.price, fromFactor, toFactor);
     const count = Number(row.quantity);
     if (row.sourceName && fromFactor && toFactor && Number.isFinite(count) && count > 0) {
@@ -453,7 +460,8 @@ function PurchaseForm({
       const pack = packages.data?.find((entry) => row.unit === `package:${entry.id}`);
       const customPack = row.unit.startsWith('pack:') ? item?.purchaseUnits?.[Number(row.unit.slice(5))]?.name ?? item?.purchaseUnit : undefined;
       const savedPack = original?.packageId && row.unit === `package:${original.packageId}` ? original.packageName : undefined;
-      const unit = savedPack || pack?.name || customPack || (row.unit ? unitLabel(row.unit as UnitCode) : '—');
+      const invoicePack = row.unit === INVOICE_PACK_UNIT ? row.packOffer?.name : undefined;
+      const unit = savedPack || pack?.name || customPack || invoicePack || (row.unit ? unitLabel(row.unit as UnitCode) : '—');
       const amount = !stockEditable && original ? original.total : purchaseRowTotal(row);
       const rate = rateFor(row);
       const tax = !stockEditable && original ? original.taxAmount ?? 0 : roundPurchaseMoney(amount * rate / 100);
@@ -502,6 +510,16 @@ function PurchaseForm({
         taxId: row.taxId ?? null,
         ...(original ? { purchaseItemId: original.id } : {}),
         ...lineValue,
+        ...source,
+      };
+    if (row.unit === INVOICE_PACK_UNIT && row.packOffer)
+      // The pack of the invoice is not in the directory: the line is received in its plain unit, for the same amount.
+      return {
+        ingredientId: row.ingredientId,
+        quantity: roundPurchaseQuantity(quantity * row.packOffer.quantity),
+        taxId: row.taxId ?? null,
+        unit: row.packOffer.unit,
+        total: purchaseRowTotal(row),
         ...source,
       };
     const pack = row.unit.startsWith('pack:');
@@ -573,7 +591,7 @@ function PurchaseForm({
         discount: asDraft && discountError ? 0 : discountAmount,
         // Only finished rows become receipt lines of a draft; the rest waits in the editor state.
         items: (asDraft ? enteredRows.filter((row) => !rowErrors.has(row.key)) : enteredRows).map(itemBody),
-        ...(asDraft ? { draft: { version: 1, rows: enteredRows, invoice: imported, discount,
+        ...(asDraft ? { draft: { version: 1, rows: enteredRows.map(invoicePackWireRow), invoice: imported, discount,
           ...(Number.isFinite(total) && total >= 0 ? { total } : {}) } } : {}),
       };
       if (purchase) {
@@ -704,10 +722,10 @@ function PurchaseForm({
         {imported && compositionEditable && <section ref={issuesRef} tabIndex={-1} className="supply-invoice-check" aria-label="Проверка накладной"
           data-state={invoiceBlocked ? 'blocked' : 'ok'}>
           <p className="supply-invoice-check__title">{invoiceBlocked ? 'Накладная требует проверки' : 'Накладная распознана — сверьте позиции'}</p>
-          <p>Файл «{imported.filename}»{imported.number ? ` · № ${imported.number}` : ''}. Распознано позиций — {imported.lines}
-            {imported.total != null ? <> · итого в накладной {balanceMoney(imported.total)}</> : null}.</p>
-          {imported.supplier && <p>Поставщик в накладной — {imported.supplier}.
-            {!supplier.id && ' Выберите поставщика или оставьте поставку без него.'}</p>}
+          <p className="text-text-secondary">«{imported.filename}»{imported.number ? ` · № ${imported.number}` : ''} · позиций — {imported.lines}
+            {imported.total != null ? <> · итого {balanceMoney(imported.total)}</> : null}
+            {imported.supplier ? <> · {imported.supplier}</> : null}</p>
+          {imported.supplier && !supplier.id && <p className="text-text-muted">Поставщика нет в справочнике: выберите его или оставьте поставку без поставщика.</p>}
           {imported.entireInvoice && imported.total != null && Math.abs(total - imported.total) >= 0.009 &&
             <p className="text-warning">Разница с итогом поставки — {balanceMoney(Math.abs(total - imported.total))}. Проверьте строки, скидку и налог.</p>}
           {documentIssues.length > 0 && <ul className="supply-invoice-check__issues">
@@ -781,7 +799,7 @@ function PurchaseForm({
                 const previousConverted = previousPrice ? convertPurchasePrice(
                   String(previousPrice.unitPrice),
                   purchaseUnitFactor(previousPrice.unitCode, item, packages.data),
-                  purchaseUnitFactor(row.unit, item, packages.data, original),
+                  rowUnitFactor(row, row.unit, item, original),
                 ) : '';
                 const previousPriceDelta = purchasePriceChange(row.price, previousConverted);
                 const previousPriceAmount = formatPurchaseUnitPrice(previousConverted);
@@ -797,6 +815,7 @@ function PurchaseForm({
                       : ''}`;
                   }
                 }
+                if (row.packOffer && item) options.push({ value: INVOICE_PACK_UNIT, label: row.packOffer.name });
                 if (row.unit && !options.some((o) => o.value === row.unit))
                   options.push({
                     value: row.unit,
@@ -880,9 +899,14 @@ function PurchaseForm({
                         </span>
                       )}
                       {issues?.unit && <p className="mt-1 text-xs text-danger">{issues.unit}</p>}
-                      {invoicePackHint(row) && <p className="supply-line-note text-text-muted" title="Пересчёт фасовки из накладной в складские единицы">{invoicePackHint(row)}</p>}
-                      {compositionEditable && row.packOffer && item && canCreateSupplier && <button type="button" className="supply-chip supply-chip--new mt-1"
-                        disabled={busy || packMutations.save.isPending} onClick={() => void createPack(row)}>+ Создать фасовку «{row.packOffer.name}»</button>}
+                      {compositionEditable && row.sourceName && item && !row.unit && row.sourceUnit && <p className="supply-line-note text-warning">
+                        В накладной — «{row.sourceUnit}», а «{item.name}» учитывается в «{item.unit}». Выберите единицу и проверьте количество.</p>}
+                      {invoicePackHint(row) && <p className="supply-line-note flex flex-wrap gap-x-2 text-text-muted" title="Пересчёт фасовки из накладной в складские единицы">
+                        <span>{invoicePackHint(row)}</span>
+                        {compositionEditable && row.packOffer && item && canCreateSupplier && <><button type="button" className="supply-quiet-link"
+                          title={`Добавить фасовку «${row.packOffer.name}» в справочник, чтобы выбирать её в следующих поставках`}
+                          disabled={busy || packMutations.save.isPending} onClick={() => void createPack(row)}>в справочник</button></>}
+                      </p>}
                     </td>
                     <td className="px-2 py-2" data-cell="quantity">
                       <span className="supply-cell-label" aria-hidden="true">Количество</span>

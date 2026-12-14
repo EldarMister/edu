@@ -184,18 +184,38 @@ const product = (id, name, unitType, displayUnit, more = {}) => ({ id, name, uni
 const controlCatalog = [product('salt', 'Соль', 'mass', 'kg'), product('oil', 'Масло растительное', 'volume', 'l'),
   product('yeast', 'Дрожжи', 'mass', 'g'), product('flour', 'Мука', 'mass', 'kg')];
 const stockOf = (row, catalog, packages = []) => values.roundPurchaseQuantity(Number(row.quantity) *
-  values.purchaseUnitFactor(row.unit, catalog.find((item) => item.id === row.ingredientId), packages));
+  (row.unit === invoices.INVOICE_PACK_UNIT ? invoices.invoicePackBase(row.packOffer)
+    : values.purchaseUnitFactor(row.unit, catalog.find((item) => item.id === row.ingredientId), packages)));
 
 test('recognized invoice fills four rows with the stock amounts and the exact invoice total', () => {
   const rows = invoices.invoiceRows(controlInvoice, controlCatalog);
   assert.deepEqual(rows.map((row) => [row.ingredientId, row.quantity, row.unit, row.price, row.total]), [
-    ['salt', '2', 'kg', '30', '60'], ['oil', '5', 'l', '175', '875'], ['yeast', '200', 'g', '1.25', '250'], ['flour', '30', 'kg', '35', '1050']]);
+    // Rows read as the paper does: 1 bag for 1 050, not 30 kg at 35.
+    ['salt', '2', 'kg', '30', '60'], ['oil', '5', 'invoice-pack', '175', '875'], ['yeast', '10', 'invoice-pack', '25', '250'],
+    ['flour', '1', 'invoice-pack', '1050', '1050']]);
   assert.deepEqual(rows.map((row) => stockOf(row, controlCatalog)), [2000, 5000, 200, 30000]);
   assert.equal(values.roundPurchaseMoney(rows.reduce((sum, row) => sum + values.purchaseRowTotal(row), 0)), 2235);
   assert.deepEqual(rows.map((row) => row.sourceName), controlInvoice.map((line) => line.name), 'the printed names stay with the rows');
   assert.deepEqual(rows.map((row) => row.packOffer?.name), [undefined, 'Бутылка 1 л', 'Упаковка 20 г', 'Мешок 30 кг'],
     'missing packs are only offered, never created');
   assert.deepEqual(rows.map((row) => invoices.invoicePackHint(row)), ['', '5 × 1 л = 5 л', '10 × 20 г = 200 г', '1 × 30 кг = 30 кг']);
+});
+
+test('a row counted in the pack of the invoice is stored in plain units and comes back as the pack', () => {
+  const rows = invoices.invoiceRows(controlInvoice, controlCatalog);
+  const wire = rows.map(invoices.invoicePackWireRow);
+  assert.deepEqual(wire.map((row) => [row.quantity, row.unit, row.price, row.total, row.invoicePack]), [
+    ['2', 'kg', '30', '60', undefined], ['5', 'l', '175', '875', true], ['200', 'g', '1.25', '250', true], ['30', 'kg', '35', '1050', true]],
+    'the stored draft has no unit that another client would not know');
+  assert.deepEqual(wire.map(invoices.invoicePackEditorRow).map((row) => [row.quantity, row.unit, row.price, row.total]),
+    rows.map((row) => [row.quantity, row.unit, row.price, row.total]));
+  const flour = wire[3];
+  assert.deepEqual([invoices.invoicePackEditorRow({ ...flour, quantity: '60' }).quantity, invoices.invoicePackEditorRow({ ...flour, quantity: '60' }).unit],
+    ['2', 'invoice-pack'], 'a quantity changed elsewhere is still a number of bags');
+  assert.equal(invoices.invoicePackEditorRow({ ...flour, quantity: '10.0004' }).unit, 'kg', 'a quantity that is not a count of bags stays in kilograms');
+  assert.equal(invoices.invoicePackEditorRow({ ...flour, unit: 'g' }).unit, 'g', 'a unit changed elsewhere is kept');
+  assert.equal(invoices.invoicePackHint({ ...rows[3], quantity: '2' }), '2 × 30 кг = 60 кг', 'the note follows the entered quantity');
+  assert.equal(invoices.invoicePackHint({ ...rows[2], quantity: '' }), '');
 });
 
 test('an existing pack of the same size is selected and the line amount does not change', () => {
@@ -215,9 +235,11 @@ test('pack conversions: boxes of pieces, half-kilo packs and units that do not f
   const eggs = product('eggs', 'Яйцо', 'count', 'pcs');
   const cheese = product('cheese', 'Творог', 'mass', 'kg');
   assert.deepEqual(choice({ type: 'коробка', size: 12, unit: 'pcs' }, { unit: 'pcs', quantity: 36 }, 3, eggs),
-    { unit: 'pcs', quantity: 36, packOffer: { name: 'Коробка 12 шт', unit: 'pcs', quantity: 12, count: 3 } });
+    { unit: 'invoice-pack', quantity: 3, packOffer: { name: 'Коробка 12 шт', unit: 'pcs', quantity: 12, count: 3 } });
+  assert.equal(invoices.invoicePackBase({ unit: 'pcs', quantity: 12 }) * 3, 36);
   assert.deepEqual(choice({ type: 'упаковка', size: 500, unit: 'g' }, { unit: 'g', quantity: 1000 }, 2, cheese),
-    { unit: 'g', quantity: 1000, packOffer: { name: 'Упаковка 500 г', unit: 'g', quantity: 500, count: 2 } });
+    { unit: 'invoice-pack', quantity: 2, packOffer: { name: 'Упаковка 500 г', unit: 'g', quantity: 500, count: 2 } });
+  assert.equal(invoices.invoicePackBase({ unit: 'kg', quantity: 30 }), 30000);
   assert.deepEqual(choice({ type: 'упаковка', size: 0.5, unit: 'kg' }, { unit: 'g', quantity: 1000 }, 2, cheese,
     [{ id: 'half', name: 'Пачка', unit: 'g', quantity: 500, isActive: true }]), { unit: 'package:half', quantity: 2 },
     'a pack is the same whether it is entered in grams or kilograms');
