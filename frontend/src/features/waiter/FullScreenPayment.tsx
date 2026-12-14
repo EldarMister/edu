@@ -181,7 +181,8 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
           {showQrWarning && <p role="alert" className="text-sm text-warning">
             {t('QR-код не загружен. Добавьте его в настройках или выберите другой способ оплаты.')}
           </p>}
-          {qrImageUrl && (selected === 'qr' || entered.qr > 0) && <PaymentQrPreview url={qrImageUrl} />}
+          {qrImageUrl && (selected === 'qr' || entered.qr > 0) && <PaymentQrPreview url={qrImageUrl} modal
+            amount={entered.qr > 0 ? entered.qr : total} />}
 
           <div className="space-y-2 border-t border-border pt-4 text-sm" aria-live="polite">
             {over ? <p className="text-danger">{t('Сумма превышает итог заказа')}</p> : (
