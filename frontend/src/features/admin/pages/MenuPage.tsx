@@ -341,7 +341,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
         categoryId={selectedCategories.length === 1 ? selectedCategories[0] : ''}
         initialTab={editor.action === 'recipe' ? 'recipe' : 'main'}
         initialVariantId={editor.itemId}
-        copy={editor.action === 'copy' && !isGoods && editable && can('actions.warehouseRecipes')}
+        copy={editor.action === 'copy' && editable && (isGoods || can('actions.warehouseRecipes'))}
         onClose={closeEditor}
       />
     </Suspense>;
@@ -495,13 +495,11 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                         <RowActionButton kind="view" label={`Открыть: ${dish.name}`}
                           onClick={() => openEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id })} />
                       )}
-                      {editable && !isGoods && !dish.isSet && can('actions.warehouseRecipes') && (
-                        <RowActionButton kind="copy" label={`Копировать техкарту: ${dish.name}`}
-                          onClick={() => openEditor({ type: 'entry', id: dish.id, action: 'copy' })} />
-                      )}
                       <RowActionsMenu label={dish.name} disabled={remove.isPending} actions={[
                         ...(!editable && !isGoods && can('sections.warehouse')
                           ? [{ label: 'Открыть', onAction: () => openEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id }) }] : []),
+                        ...(editable && !dish.isSet && (isGoods || can('actions.warehouseRecipes'))
+                          ? [{ label: 'Копировать', onAction: () => openEditor({ type: 'entry', id: dish.id, action: 'copy' }) }] : []),
                         ...(editable ? [{ label: 'Удалить', danger: true, onAction: () => setPendingDelete(dish) }] : []),
                       ]} />
                     </RowActions>

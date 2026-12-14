@@ -174,7 +174,7 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
   const production =
     policy.data?.warehouseProductionEnabled || policy.data?.productionInUse || recipe.mode === 'stocked';
   const [expectedUpdatedAt] = useState(recipe.updatedAt);
-  const [name, setName] = useState(copy ? `${recipe.name} (копия)` : recipe.name);
+  const [name, setName] = useState(recipe.name);
   const [kind, setKind] = useState(recipe.kind ?? 'preparation');
   const [category, setCategory] = useState(recipe.category ?? '');
   const [mode, setMode] = useState(recipe.mode ?? 'virtual');
@@ -232,6 +232,11 @@ function RecipeForm({ recipe, copy = false, warehouseId, onClose }: { recipe: Pr
         : 'Убедитесь, что выход полуфабриката больше нуля.');
       setError(issues.join(' '));
       if (!name.trim()) (event.currentTarget.elements.namedItem('name') as HTMLInputElement).focus();
+      return;
+    }
+    if (copy && name.trim().toLocaleLowerCase('ru') === recipe.name.trim().toLocaleLowerCase('ru')) {
+      setError(`Полуфабрикат с названием «${recipe.name}» уже существует. Чтобы полуфабрикаты не дублировались, измените название.`);
+      (event.currentTarget.elements.namedItem('name') as HTMLInputElement | null)?.focus();
       return;
     }
     submitting.current = true;

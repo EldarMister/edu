@@ -272,6 +272,7 @@ export function IngredientsTab({
     const detail = preparedCatalogue ? 'composition' : catalogue ? 'usage' : null;
     const menu = [
       ...(!canEditItem && detail ? [{ label: 'Открыть', onAction: () => onOpen(item) }] : []),
+      ...(preparedCatalogue && canCreate && onCopyPreparation ? [{ label: 'Копировать', onAction: () => onCopyPreparation(item) }] : []),
       ...(!catalogue && can('actions.warehouseReports') && costs ? [{ label: 'История', onAction: () => onHistory(item.id) }] : []),
       ...(canProduce ? [{ label: 'Приготовить', onAction: () => onProduce(item) }] : []),
       ...(manageIngredients ? [{ label: 'Удалить', danger: true, onAction: () => { remove.reset(); setRemoving(item); } }] : []),
@@ -282,8 +283,6 @@ export function IngredientsTab({
           expanded={catalogueDetailsOpen.get(item.id) === detail} onClick={() => toggleCatalogue(item.id, detail)} />}
         {canEditItem ? <RowActionButton kind="edit" label={`Редактировать: ${item.name}`} onClick={() => onOpen(item)} />
           : !detail && <RowActionButton kind="view" label={`Открыть: ${item.name}`} onClick={() => onOpen(item)} />}
-        {preparedCatalogue && canCreate && onCopyPreparation && <RowActionButton kind="copy" label={`Копировать: ${item.name}`}
-          onClick={() => onCopyPreparation(item)} />}
         <RowActionsMenu label={item.name} actions={menu} />
       </RowActions>
     );

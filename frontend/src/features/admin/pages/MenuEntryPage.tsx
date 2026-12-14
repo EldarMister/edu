@@ -122,7 +122,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const dish = copy ? undefined : source;
   const catalogKind = source?.catalogKind ?? kind;
   const isGoods = catalogKind === 'goods';
-  const title = copy ? 'Копирование тех. карты' : dish ? (isGoods ? 'Редактирование товара' : 'Редактирование тех. карты')
+  const title = copy ? (isGoods ? 'Копирование товара' : 'Копирование тех. карты') : dish ? (isGoods ? 'Редактирование товара' : 'Редактирование тех. карты')
     : (isGoods ? 'Добавление товара' : 'Добавление тех. карты');
   const categories = useAdminCategories().data ?? [];
   const menuTaxes = useMenuTaxOptions();
@@ -152,7 +152,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const [minutes, setMinutes] = useState(() => source?.cookingTime == null ? '' : String(source.cookingTime));
   const [seconds, setSeconds] = useState(() => source?.cookingTimeSeconds ? String(source.cookingTimeSeconds) : '');
   const [form, setForm] = useState(() => ({
-    name: copy && source ? `${source.name.slice(0, 112).trimEnd()} (копия)` : source?.name ?? '',
+    name: source?.name ?? '',
     categoryId: (source?.categoryId ?? categoryId) || mainScreen.value,
     price: source ? String(Number(source.price)) : '0',
     description: source?.description ?? '',
@@ -318,6 +318,15 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     if (!form.name.trim() || !form.categoryId) {
       focusMain();
       setError(!form.name.trim() ? 'Поле «Название» обязательно для заполнения.' : 'Выберите категорию.');
+      return;
+    }
+    // A copy keeps the original name; it is saved only once the name is changed, so cards are not duplicated.
+    if (copy && source && form.name.trim().toLocaleLowerCase('ru') === source.name.trim().toLocaleLowerCase('ru')) {
+      focusMain();
+      nameRef.current?.focus();
+      setError(isGoods
+        ? `Товар с названием «${source.name}» уже существует. Чтобы товары не дублировались, измените название.`
+        : `Тех. карта с названием «${source.name}» уже существует. Чтобы тех. карты не дублировались, измените название.`);
       return;
     }
     if (isGoods && withVariants && !activeVariants.length) {
