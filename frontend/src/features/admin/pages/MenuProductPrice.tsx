@@ -105,9 +105,7 @@ export function ProductPriceDetails({ preview, showCosts, bindingPending, vatEna
       </div>
     </div>
     {markupError && <p id={errorId} role="alert" className="text-sm text-danger">{markupError}</p>}
-    {showCosts && (margin != null || vatEnabled && quote?.accountingConfigured) && <details className="text-sm">
-      <summary className="recipe-link w-fit cursor-pointer">Детали расчёта</summary>
-      <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+    {showCosts && (margin != null || vatEnabled && quote?.accountingConfigured) && <dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
         {vatEnabled && quote?.accountingConfigured && <div>
           <dt className="text-text-muted">Себестоимость без НДС</dt>
           <dd className="tabular-nums">{quote.foodCostExcludingVat == null ? '—' : money(quote.foodCostExcludingVat)}</dd>
@@ -115,8 +113,7 @@ export function ProductPriceDetails({ preview, showCosts, bindingPending, vatEna
         {margin != null && <div>
           <dt className="text-text-muted">Маржа</dt><dd className="tabular-nums">{money(margin)}</dd>
         </div>}
-      </dl>
-    </details>}
+    </dl>}
     {bindingPending ? <p className="text-sm text-text-secondary">Складская привязка появится после сохранения.</p>
       : quote?.stockItem && <RecipeStockBasis stockItem={quote.stockItem} />}
     {showCosts && !!missing.length && <p role="status" className="text-sm text-text-secondary">

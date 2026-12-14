@@ -569,16 +569,11 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
   const currentTaxId = effectiveMenuTaxId({ ...dishTaxInput(tax), category: { taxId: categoryTaxId } });
   const vatRate = vatEnabled ? menuTaxes.data?.find((tax) => tax.id === currentTaxId && tax.type === 'vat')?.rate : undefined;
   const productVariants = isGoods && withVariants && <div className="space-y-3">
-    {canWarehouse && canCosts && variantScopes.length > 1 && <Field label="Расчёт для модификации">
-      <Select ariaLabel="Модификация для расчёта себестоимости" className="h-11 w-full"
-        value={costVariant?.key ?? ''} onChange={setCostVariantKey}
-        options={variantScopes.map(({ variant, name }) => ({ value: variant.key, label: name }))} />
-    </Field>}
     {activeVariants.map((variant, index) => <VariantCard key={variant.key} value={variant} index={index}
       count={activeVariants.length} disabled={!canEdit || busy} unitLocked={!!variant.id}
-      priceDetails={canWarehouse && costVariant?.key === variant.key ? (total) => <ProductPriceDetails
-        preview={preview} showCosts={canCosts} bindingPending={goodsBindingPending} vatEnabled={vatEnabled}
-        editable={canEdit && !busy} total={total} displayLabel="Итого"
+      priceDetails={canWarehouse && previewContext ? (total) => <GoodsVariantPrice context={previewContext} variant={variant}
+        weightedPriceBase={form.isWeighted ? form.weightedPriceBase : undefined}
+        showCosts={canCosts} vatEnabled={vatEnabled} editable={canEdit && !busy} total={total}
         onPriceChange={(price) => changeVariant(variant.key, { price })} /> : undefined}
       onChange={(value) => changeVariant(variant.key, value)}
       onMove={(direction) => moveVariant(index, index + direction)}
@@ -1193,4 +1188,23 @@ function VariantCard({ value, index, count, disabled, unitLocked, priceDetails, 
     </div>
     {priceDetails && <div className="mt-3 grid gap-2">{priceDetails(total)}</div>}
   </div>;
+}
+
+/** Cost, markup and margin of one product modification: each one is priced from its own stock item. */
+function GoodsVariantPrice({ context, variant, weightedPriceBase, showCosts, vatEnabled, editable, total, onPriceChange }: {
+  context: Omit<RecipePreviewInput, 'price' | 'items'>;
+  variant: VariantDraft;
+  weightedPriceBase?: number;
+  showCosts: boolean;
+  vatEnabled: boolean;
+  editable: boolean;
+  total: ReactNode;
+  onPriceChange: (price: string) => void;
+}) {
+  const pending = !variant.id;
+  const preview = useRecipePreview(pending ? null : {
+    ...context, variantId: variant.id, price: salePrice(variant.price) ?? 0, weightedPriceBase, items: [],
+  });
+  return <ProductPriceDetails preview={preview} showCosts={showCosts} bindingPending={pending} vatEnabled={vatEnabled}
+    editable={editable} total={total} displayLabel="Итого" onPriceChange={onPriceChange} />;
 }
