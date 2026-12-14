@@ -75,6 +75,7 @@ export function PaymentModal({
   const mayOpenCashShift = canAction('financeCashShifts');
   const cashShift = useCashShiftState(open && Number(order.finalAmount) > 0 && mayOpenCashShift);
   const [method, setMethod] = useState<PaymentMethod | null>(null);
+  const [nonCash, setNonCash] = useState<'card' | 'qr'>('card');
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [paymentAccepted, setPaymentAccepted] = useState(false);
@@ -110,20 +111,31 @@ export function PaymentModal({
   const activeItems = order.items.filter((item) => item.status !== 'rejected' && item.status !== 'cancelled');
   const allActiveItemsServed = activeItems.length > 0 && activeItems.every((item) => item.status === 'served');
   const mixedSelected = selected === 'mixed';
+  // With cash, card and QR all on, mixed payment is cash plus one non-cash part: card or QR, switched on its row.
+  const nonCashSwitch = (['cash', 'card', 'qr'] as const).every((value) => available.some((option) => option.value === value));
+  const mixedRows = nonCashSwitch
+    ? (['cash', nonCash] as const).map((value) => available.find((option) => option.value === value)!)
+    : available;
   const entered: TenderAmounts = { cash: 0, card: 0, qr: 0 };
-  for (const { value } of available) entered[value] = Number(draft[value]) || 0;
+  for (const { value } of mixedRows) entered[value] = Number(draft[value]) || 0;
   const { amounts, remaining, change, over } = tenderTotals(total, entered);
   const mixedValid = mixedSelected && remaining === 0 && !over && Object.values(amounts).filter((amount) => amount > 0).length >= 2;
 
   function changeAmount(field: TenderMethod, value: string) {
     const next = normalizeAmount(value);
     if (next === null) return;
-    const other = available.length === 2 ? available.find(({ value }) => value !== field)?.value : undefined;
+    const other = mixedRows.length === 2 ? mixedRows.find(({ value }) => value !== field)?.value : undefined;
     setDraft((current) => ({
       ...current,
       [field]: next,
       ...(other && { [other]: next === '' ? '' : String(Math.max(0, Math.round(total * 100) - Math.round(Number(next) * 100)) / 100) }),
     }));
+  }
+
+  function switchNonCash(next: 'card' | 'qr') {
+    if (next === nonCash) return;
+    setDraft((current) => ({ ...current, [next]: current[nonCash], [nonCash]: '' }));
+    setNonCash(next);
   }
 
   async function loadReceipt() {
@@ -510,8 +522,17 @@ export function PaymentModal({
             {mixedSelected && (
               <div>
                 <div className="space-y-2 rounded-xl border border-border bg-background p-3">
-                  {available.map(({ value, label }) => <label key={value} className="flex items-center justify-between gap-3">
-                    <span className="text-[15px] text-text-secondary">{t(label)}</span>
+                  {mixedRows.map(({ value, label }) => <label key={value} className="flex items-center justify-between gap-3">
+                    {nonCashSwitch && value !== 'cash'
+                      ? <span role="radiogroup" aria-label={t('Безналичная часть')} className="inline-flex rounded-lg bg-card p-0.5 ring-1 ring-border">
+                        {(['card', 'qr'] as const).map((option) => <button key={option} type="button" role="radio"
+                          aria-checked={nonCash === option} onClick={(event) => { event.preventDefault(); switchNonCash(option); }}
+                          className={'h-8 rounded-md px-3 text-sm font-medium transition-colors ' + (nonCash === option
+                            ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary')}>
+                          {t(option === 'card' ? 'Карта' : 'QR')}
+                        </button>)}
+                      </span>
+                      : <span className="text-[15px] text-text-secondary">{t(label)}</span>}
                     <input
                       inputMode="decimal"
                       aria-label={t(label)} className="input h-10 w-32 text-right"
