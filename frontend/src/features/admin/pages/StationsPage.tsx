@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react';
 import { Select } from '@/components/Select';
-import { IconEdit, IconTrash } from '../components/icons';
+import { RowActionButton, RowActions, RowActionsMenu } from '../components/RowActions';
 import { DeleteNameField } from '../components/DeleteNameField';
 import { Modal } from '@/components/Modal';
 import { usePreparationStations, usePreparationStationUpdates, useRemovePreparationStation, useSavePreparationStation, type PreparationStation } from '@/features/kitchen/stations';
@@ -75,20 +75,12 @@ export function StationsPage() {
             onClick={() => openEditor({ type: 'station', id: station.id })}>{station.name}</button>
             : <span className="block truncate" title={station.name}>{station.name}</span>}</td>
           <td className={station.isActive ? '' : 'text-text-muted'}>{station.isActive ? 'Активна' : 'В архиве'}</td>
-          <td>{owner && <div className="poster-row-actions">
-            <button type="button" title="Редактировать"
-              aria-label={`Редактировать станцию: ${station.name}`}
-              className="row-action-icon"
-              onClick={() => openEditor({ type: 'station', id: station.id })}>
-              <IconEdit className="h-4 w-4" />
-            </button>
-            {!station.isBuiltIn && <button type="button" title="Удалить"
-              aria-label={`Удалить станцию: ${station.name}`}
-              className="group inline-flex items-center rounded-lg p-1.5 transition-colors hover:bg-danger/10"
-              onClick={() => setRemoveStation(station)}>
-              <IconTrash className="h-4 w-4 text-text-muted group-hover:text-danger" />
-            </button>}
-          </div>}</td>
+          <td>{owner && <RowActions>
+            <RowActionButton kind="edit" label={`Редактировать станцию: ${station.name}`}
+              onClick={() => openEditor({ type: 'station', id: station.id })} />
+            {!station.isBuiltIn && <RowActionsMenu label={`станция ${station.name}`}
+              actions={[{ label: 'Удалить', danger: true, onAction: () => setRemoveStation(station) }]} />}
+          </RowActions>}</td>
         </tr>)}
         {!rows.length && <tr><td colSpan={3} className="poster-directory-empty text-center text-text-muted">Станции не найдены</td></tr>}
         </tbody>

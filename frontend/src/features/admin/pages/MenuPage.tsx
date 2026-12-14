@@ -1,6 +1,5 @@
-import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { createPortal } from 'react-dom';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useVatEnabled } from '@/features/settings/api';
 import { Modal } from '@/components/Modal';
@@ -28,7 +27,8 @@ import {
   usePreparationStationUpdates,
   type PreparationStation,
 } from '@/features/kitchen/stations';
-import { IconEdit, IconEllipsis, IconPrinter, IconTrash } from '../components/icons';
+import { IconPrinter, IconTrash } from '../components/icons';
+import { RowActionButton, RowActions, RowActionsMenu } from '../components/RowActions';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import type { MenuWorkspaceView as MenuView } from './warehouse/navigation';
 import { StationsPage } from './StationsPage';
@@ -375,11 +375,7 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
             {!isGoods && editable && <button type="button" className="workspace-tool" title="Корзина"
               onClick={() => openEditor({ type: 'recipeTrash' })}><IconTrash aria-hidden="true" /><span className="catalogue-action-label">Корзина</span></button>}
             {!isGoods && editable && (
-              <MenuActions
-                ariaLabel="Другие действия"
-                onChange={() => openEditor({ type: 'set' })}
-                options={[{ value: 'set', label: 'Добавить сет' }]}
-              />
+              <RowActionsMenu label="меню" actions={[{ label: 'Добавить сет', onAction: () => openEditor({ type: 'set' }) }]} />
             )}
             {editable && <button type="button" className="catalogue-add" aria-label={t(isGoods ? 'Добавить товар' : 'Добавить блюдо')}
               onClick={() => openEditor({ type: 'entry' })}>
@@ -486,43 +482,29 @@ function MenuDishList({ view }: { view: 'goods' | 'recipes' }) {
                     {recipeCell(dish, column)}
                   </td>)}
                   <td className="w-px px-3 py-3 text-right">
-                    <div className="poster-row-actions">
+                    <RowActions>
                       {!isGoods && can('sections.warehouse') && (
-                        <button
-                          type="button"
-                          className="text-xs text-primary hover:underline"
-                          aria-expanded={compositionId === dish.id}
-                          aria-controls={compositionId === dish.id ? `${compositionPanelId}-${dish.id}` : undefined}
-                          onClick={() => setCompositionId(compositionId === dish.id ? null : dish.id)}
-                        >
-                          Состав
-                        </button>
+                        <RowActionButton kind="view" label={`Состав: ${dish.name}`}
+                          expanded={compositionId === dish.id}
+                          onClick={() => setCompositionId(compositionId === dish.id ? null : dish.id)} />
                       )}
-                      <button
-                        type="button"
-                        className="text-xs text-primary hover:underline"
-                        aria-label={editable ? `${t('Редактировать')}: ${dish.name}` : undefined}
-                        onClick={() =>
-                          openEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id })
-                        }
-                      >
-                        {editable ? 'Ред.' : 'Открыть'}
-                      </button>
-                      {editable && (
-                        <MenuActions
-                          ariaLabel={`Действия: ${dish.name}`}
-                          disabled={remove.isPending}
-                          onChange={(action) => {
-                            if (action === 'delete') setPendingDelete(dish);
-                            if (action === 'copy') openEditor({ type: 'entry', id: dish.id, action: 'copy' });
-                          }}
-                          options={[
-                            ...(!isGoods && !dish.isSet && can('actions.warehouseRecipes') ? [{ value: 'copy', label: 'Копировать техкарту' }] : []),
-                            { value: 'delete', label: 'Удалить' },
-                          ]}
-                        />
+                      {editable ? (
+                        <RowActionButton kind="edit" label={`${t('Редактировать')}: ${dish.name}`}
+                          onClick={() => openEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id })} />
+                      ) : !(!isGoods && can('sections.warehouse')) && (
+                        <RowActionButton kind="view" label={`Открыть: ${dish.name}`}
+                          onClick={() => openEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id })} />
                       )}
-                    </div>
+                      {editable && !isGoods && !dish.isSet && can('actions.warehouseRecipes') && (
+                        <RowActionButton kind="copy" label={`Копировать техкарту: ${dish.name}`}
+                          onClick={() => openEditor({ type: 'entry', id: dish.id, action: 'copy' })} />
+                      )}
+                      <RowActionsMenu label={dish.name} disabled={remove.isPending} actions={[
+                        ...(!editable && !isGoods && can('sections.warehouse')
+                          ? [{ label: 'Открыть', onAction: () => openEditor({ type: dish.isSet ? 'set' : 'entry', id: dish.id }) }] : []),
+                        ...(editable ? [{ label: 'Удалить', danger: true, onAction: () => setPendingDelete(dish) }] : []),
+                      ]} />
+                    </RowActions>
                   </td>
                 </tr>
                 {compositionId === dish.id && (
@@ -857,37 +839,18 @@ export function MenuCategoriesPage({ search, clearSearch }: { search: string; cl
                     {stationNames.get(category.prepStation) ?? category.prepStation}
                   </td> : <td key={key} className="text-right tabular-nums">{category._count.dishes}</td>)}
                   <td className="w-px text-right">
-                    <div className="poster-row-actions">
-                      {editable && <button type="button" title="Изменить" aria-label={`Изменить категорию ${category.name}`}
-                        className="row-action-icon"
-                        onClick={() => openEditor({ type: 'category', id: category.id })}>
-                        <IconEdit className="h-4 w-4" />
-                      </button>}
-                      {editable && (
-                        <MenuActions
-                          ariaLabel={`Действия категории ${category.name}`}
-                          disabled={reorder.isPending || update.isPending}
-                          onChange={(action) => {
-                            if (action === 'delete') setDeleteTarget(category);
-                            else if (action === 'up') void move(category.id, -1);
-                            else if (action === 'down') void move(category.id, 1);
-                            else if (action === 'visibility') update.mutate({ id: category.id, isActive: !category.isActive }, {
-                              onError: (error) => push({ message: apiError(error), type: 'error', at: new Date().toISOString() }),
-                            });
-                          }}
-                          options={[
-                            ...(sorted[0]?.id === category.id
-                              ? []
-                              : [{ value: 'up', label: 'Поднять выше' }]),
-                            ...(sorted.at(-1)?.id === category.id
-                              ? []
-                              : [{ value: 'down', label: 'Опустить ниже' }]),
-                            { value: 'visibility', label: category.isActive ? 'Скрыть с кассы' : 'Показать на кассе' },
-                            { value: 'delete', label: 'Удалить' },
-                          ]}
-                        />
-                      )}
-                    </div>
+                    {editable && <RowActions>
+                      <RowActionButton kind="edit" label={`Изменить категорию ${category.name}`}
+                        onClick={() => openEditor({ type: 'category', id: category.id })} />
+                      <RowActionsMenu label={`категория ${category.name}`} disabled={reorder.isPending || update.isPending} actions={[
+                        ...(sorted[0]?.id === category.id ? [] : [{ label: 'Поднять выше', onAction: () => void move(category.id, -1) }]),
+                        ...(sorted.at(-1)?.id === category.id ? [] : [{ label: 'Опустить ниже', onAction: () => void move(category.id, 1) }]),
+                        { label: category.isActive ? 'Скрыть с кассы' : 'Показать на кассе', onAction: () => update.mutate({ id: category.id, isActive: !category.isActive }, {
+                          onError: (error) => push({ message: apiError(error), type: 'error', at: new Date().toISOString() }),
+                        }) },
+                        { label: 'Удалить', danger: true, onAction: () => setDeleteTarget(category) },
+                      ]} />
+                    </RowActions>}
                   </td>
                 </tr>
               ))}
@@ -1138,148 +1101,5 @@ function DeleteCategorySheet({
       </>}
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
     </Modal>
-  );
-}
-
-function MenuActions({
-  ariaLabel,
-  options,
-  onChange,
-  disabled = false,
-}: {
-  ariaLabel: string;
-  options: { value: string; label: string }[];
-  onChange: (action: string) => void;
-  disabled?: boolean;
-}) {
-  const trigger = useRef<HTMLButtonElement>(null),
-    menu = useRef<HTMLDivElement>(null);
-  const menuId = useId();
-  const focusLast = useRef(false);
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
-  function openMenu(last = false) {
-    const rect = trigger.current!.getBoundingClientRect(),
-      height = options.length * 40 + 8;
-    focusLast.current = last;
-    setPosition({
-      left: Math.max(8, Math.min(rect.right - 192, window.innerWidth - 200)),
-      top:
-        rect.bottom + height + 8 > window.innerHeight
-          ? Math.max(8, rect.top - height - 4)
-          : rect.bottom + 4,
-    });
-  }
-  function closeMenu() {
-    setPosition(null);
-    trigger.current?.focus();
-  }
-  useEffect(() => {
-    if (!position) return;
-    const buttons = menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
-    buttons?.[focusLast.current ? buttons.length - 1 : 0]?.focus();
-    const outside = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (!trigger.current?.contains(target) && !menu.current?.contains(target)) setPosition(null);
-    };
-    const close = (event: Event) => {
-      if (!menu.current?.contains(event.target as Node)) setPosition(null);
-    };
-    document.addEventListener('mousedown', outside);
-    window.addEventListener('resize', close);
-    document.addEventListener('scroll', close, true);
-    return () => {
-      document.removeEventListener('mousedown', outside);
-      window.removeEventListener('resize', close);
-      document.removeEventListener('scroll', close, true);
-    };
-  }, [position]);
-  return (
-    <>
-      <button
-        ref={trigger}
-        type="button"
-        aria-label={ariaLabel}
-        aria-haspopup="menu"
-        aria-expanded={!!position}
-        aria-controls={position ? menuId : undefined}
-        disabled={disabled}
-        className="row-action-icon"
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault();
-            openMenu(event.key === 'ArrowUp');
-          }
-        }}
-        onClick={() => {
-          if (position) {
-            setPosition(null);
-            return;
-          }
-          openMenu();
-        }}
-      >
-        <IconEllipsis className="h-4 w-4" aria-hidden="true" />
-      </button>
-      {position &&
-        createPortal(
-          <div
-            ref={menu}
-            id={menuId}
-            role="menu"
-            aria-label={ariaLabel}
-            className="fixed z-[80] w-48 border border-border bg-white py-1 shadow-lg"
-            style={position}
-            onBlur={(event) => {
-              if (
-                event.relatedTarget !== trigger.current &&
-                !event.currentTarget.contains(event.relatedTarget as Node | null)
-              )
-                setPosition(null);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                closeMenu();
-              } else if (event.key === 'Tab') {
-                closeMenu();
-              } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-                event.preventDefault();
-                const buttons = Array.from(
-                  event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-                );
-                const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-                const next =
-                  event.key === 'Home'
-                    ? 0
-                    : event.key === 'End'
-                      ? buttons.length - 1
-                      : (current + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) %
-                        buttons.length;
-                buttons[next]?.focus();
-              }
-            }}
-          >
-            {options
-              .filter((option) => option.value)
-              .map((option) => (
-                <button
-                  key={option.value}
-                  role="menuitem"
-                  type="button"
-                  tabIndex={-1}
-                  className={`block w-full px-4 py-2.5 text-left text-sm hover:bg-background focus:bg-background focus:outline-none ${option.value === 'delete' ? 'text-danger' : 'text-text-secondary'}`}
-                  onClick={() => {
-                    closeMenu();
-                    onChange(option.value);
-                  }}
-                >
-                  {option.label}
-                </button>
-              ))}
-          </div>,
-          document.body,
-        )}
-    </>
   );
 }

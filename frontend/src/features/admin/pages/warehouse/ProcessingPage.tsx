@@ -3,7 +3,7 @@ import { IconExport } from '@/features/admin/components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
-import { RowIconButton } from '../../components/RowIconButton';
+import { RowActionButton, RowActions } from '../../components/RowActions';
 import { EditorPage, useEditorDirty } from './EditorPage';
 import { DocumentProductPicker } from './DocumentProductPicker';
 import { ItemCard } from './ItemCard';
@@ -145,11 +145,11 @@ export function ProcessingPage({
                     ? <td key={column} className="whitespace-pre-wrap">{d.note || '—'}</td>
                     : <td key={column}>{productSummary(d[column])}</td>)}
                   <td>
-                    <div className="poster-row-actions">
-                      {d.status === 'draft' ? <RowIconButton icon="edit" label="Редактировать переработку" onClick={() => onOpen(d.id)} />
-                        : <button type="button" onClick={() => onOpen(d.id)}>Открыть</button>}
-                      {canProduce && <button type="button" onClick={() => onCopy(d.id)}>Копировать</button>}
-                    </div>
+                    <RowActions>
+                      {d.status === 'draft' ? <RowActionButton kind="edit" label="Редактировать переработку" onClick={() => onOpen(d.id)} />
+                        : <RowActionButton kind="view" label="Открыть переработку" onClick={() => onOpen(d.id)} />}
+                      {canProduce && <RowActionButton kind="copy" label="Копировать переработку" onClick={() => onCopy(d.id)} />}
+                    </RowActions>
                   </td>
                 </tr>
               ))}

@@ -30,7 +30,8 @@ import { useAuth } from '@/store/auth';
 import { usePreparationStations, usePreparationStationUpdates } from '@/features/kitchen/stations';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
-import { IconPlus, IconEdit, IconTrash, IconEye, IconEyeOff, IconExport } from '../components/icons';
+import { IconPlus, IconEye, IconEyeOff, IconExport } from '../components/icons';
+import { RowActionButton, RowActions, RowActionsMenu } from '../components/RowActions';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { WaiterOrdersReport } from './WaiterOrdersReport';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
@@ -358,14 +359,11 @@ export function StaffPage({ initialTab = 'employees' }: { initialTab?: StaffTab 
                           {waiterReport ? money(waiterReport.turnover) : '—'}
                         </td>}
                         <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
-                          {canEdit && <div className="flex items-center justify-end gap-1">
-                            <IconBtn title={tr('Изменить')} onClick={openEdit}>
-                              <IconEdit className="h-4 w-4" />
-                            </IconBtn>
-                            {id !== currentUser?.id && <IconBtn title={tr('Удалить')} danger onClick={() => setPendingDelete({ id, name, confirmation: '' })}>
-                              <IconTrash className="h-4 w-4" />
-                            </IconBtn>}
-                          </div>}
+                          {canEdit && <RowActions>
+                            <RowActionButton kind="edit" label={`${tr('Изменить')}: ${name}`} hint={tr('Редактировать')} onClick={openEdit} />
+                            {id !== currentUser?.id && <RowActionsMenu label={name}
+                              actions={[{ label: tr('Удалить'), danger: true, onAction: () => setPendingDelete({ id, name, confirmation: '' }) }]} />}
+                          </RowActions>}
                         </td>
                       </tr>
                       {open && waiterReport && (
@@ -620,15 +618,13 @@ function ShiftHistoryTable({
 }) {
   const rows = data?.items ?? [];
   function rowActions(row: ShiftHistoryRow) {
-    return <div className="flex items-center justify-end gap-1">
-      {onEdit && <IconBtn title="Редактировать время смены" onClick={() => onEdit(row)}>
-        <IconEdit className="h-4 w-4" />
-      </IconBtn>}
+    return <RowActions>
+      {onEdit && <RowActionButton kind="edit" label="Редактировать время смены" onClick={() => onEdit(row)} />}
       {row.status !== 'closed' && onClose && <button type="button" onClick={() => onClose(row)}
         className="btn-primary btn-sm">
         Завершить смену
       </button>}
-    </div>;
+    </RowActions>;
   }
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-white">
@@ -1187,28 +1183,5 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <label className="mb-1.5 block text-sm font-medium text-text-secondary">{label}</label>
       {children}
     </div>
-  );
-}
-
-function IconBtn({
-  children,
-  onClick,
-  title,
-  danger,
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-  title: string;
-  danger?: boolean;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      title={title}
-      aria-label={title}
-      className={danger ? 'rounded-lg p-1.5 text-text-muted transition-colors hover:bg-danger/10 hover:text-danger' : 'row-action-icon'}
-    >
-      {children}
-    </button>
   );
 }

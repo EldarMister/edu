@@ -2,8 +2,7 @@ import { IconExport } from '@/features/admin/components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { Fragment, useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
-import { RowIconButton } from '../../components/RowIconButton';
-import { RowActionMenu } from '../../components/RowActionMenu';
+import { RowActionButton, RowActions, RowActionsMenu, type RowMenuAction } from '../../components/RowActions';
 import { Modal } from '@/components/Modal';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
@@ -124,18 +123,30 @@ export function DocumentList({
   const maxAmount = !inventory && costs ? parseDocumentAmount(conditions[kind + 'MaxAmount']) : null;
   const canCreate = can(`actions.${kind === 'inventory' ? 'warehouseCount' : kind === 'writeoff' ? 'warehouseWriteoff' : 'warehouseTransfer'}`);
   const canApprove = can('actions.warehouseApprove');
-  function writeoffMenu(document: StockDocument) {
-    if (!writeoff) return null;
+  function writeoffMenu(document: StockDocument): RowMenuAction[] {
+    if (!writeoff) return [];
     const canManage = document.status === 'draft' || document.status === 'submitted' ? canCreate : canApprove;
-    const label = `списание от ${formatDocumentListDate(operationDate(document))}`;
-    if (document.deletedAt) return canManage ? <RowActionMenu label={label} actions={[{ label: 'Восстановить',
-      onAction: () => { restore.reset(); setRestoring(document); } }]} /> : null;
-    const actions = [
-      ...(canManage ? [{ label: 'Удалить', danger: true, onAction: () => { remove.reset(); setRemoving(document); } }] : []),
+    if (!canManage) return [];
+    if (document.deletedAt) return [{ label: 'Восстановить', onAction: () => { restore.reset(); setRestoring(document); } }];
+    return [{ label: 'Удалить', danger: true, onAction: () => { remove.reset(); setRemoving(document); } }];
+  }
+  function rowActions(document: StockDocument) {
+    const label = `${writeoff ? 'списание' : transfer ? 'перемещение' : 'инвентаризация'} от ${formatDocumentListDate(operationDate(document))}`;
+    const editable = !document.deletedAt && (document.status === 'draft' || (writeoff && document.status === 'posted' && canCreate && canApprove));
+    const composition = writeoff && dateColumn < 0;
+    const menu: RowMenuAction[] = [
+      ...(composition && !editable ? [{ label: expanded === document.id ? 'Скрыть состав' : 'Состав', onAction: () => toggle(document.id) }] : []),
+      ...writeoffMenu(document),
     ];
-    return actions.length > 0
-      ? <RowActionMenu label={label} actions={actions} />
-      : null;
+    return <RowActions>
+      {document.deletedAt && dateColumn < 0 && statusCell(document)}
+      {composition && editable
+        ? <RowActionButton kind="view" label={`Состав: ${label}`} expanded={expanded === document.id} onClick={() => toggle(document.id)} />
+        : !editable && <RowActionButton kind="view" label={`${inventory ? 'Посмотреть' : 'Открыть'}: ${label}`} onClick={() => onOpen(document.id)} />}
+      {editable && <RowActionButton kind="edit" label={`Редактировать: ${label}`} onClick={() => onOpen(document.id)} />}
+      {transfer && canCreate && onCopy && <RowActionButton kind="copy" label={`Копировать: ${label}`} onClick={() => onCopy(document.id)} />}
+      <RowActionsMenu label={label} actions={menu} />
+    </RowActions>;
   }
   const statuses: StockDocumentDisplayStatus[] = inventory
     ? ['draft', 'submitted', 'posted', 'reopened', 'reversed']
@@ -298,15 +309,7 @@ export function DocumentList({
                   {costs && <td className="whitespace-nowrap text-right tabular-nums">{amount(document)}</td>}
                   <td>{statusCell(document)}</td>
                 </> : selectedColumns.map((key) => registerCell(key, document))}
-                <td><div className="poster-row-actions">
-                  {document.deletedAt && dateColumn < 0 && statusCell(document)}
-                  {writeoff && dateColumn < 0 && <button type="button" aria-expanded={expanded === document.id} onClick={() => toggle(document.id)}>Состав</button>}
-                  {!document.deletedAt && (document.status === 'draft' || (writeoff && document.status === 'posted' && canCreate && canApprove))
-                    ? <RowIconButton icon="edit" label="Редактировать документ" onClick={() => onOpen(document.id)} />
-                    : <button type="button" onClick={() => onOpen(document.id)}>{inventory ? 'Посмотреть' : 'Открыть'}</button>}
-                  {transfer && canCreate && onCopy && <button type="button" onClick={() => onCopy(document.id)}>Копировать</button>}
-                  {writeoffMenu(document)}
-                </div></td>
+                <td>{rowActions(document)}</td>
               </tr>
               {writeoff && expanded === document.id && <tr><td colSpan={columns.length} className="!bg-background !p-3">
                 <WriteoffRegisterDetails id={document.id} costs={costs} />
@@ -339,7 +342,7 @@ export function DocumentList({
             <div className="flex items-center justify-between gap-2">
               <button type="button" className="text-sm text-primary" aria-expanded={expanded === document.id}
                 onClick={() => toggle(document.id)}>Позиции списания</button>
-              {writeoffMenu(document)}
+              <RowActionsMenu label={`списание от ${formatDocumentListDate(operationDate(document))}`} actions={writeoffMenu(document)} />
             </div>
             {expanded === document.id && <div className="mt-2 bg-background"><WriteoffRegisterDetails id={document.id} costs={costs} /></div>}
           </div>}</div>)}

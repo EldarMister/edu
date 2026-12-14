@@ -1,6 +1,6 @@
 import { REPORT_PERIODS, ReportPeriodFilter } from '@/features/admin/pages/warehouse/ReportPeriodFilter';
 import { calendarDate, warehouseDay, warehousePeriodRange } from '@/features/admin/pages/warehouse/warehouse-period';
-import { RowIconButton } from '@/features/admin/components/RowIconButton';
+import { RowActionButton } from '@/features/admin/components/RowActions';
 import { useMemo, useState } from 'react';
 import type { PrepStation } from '@/types';
 import { Spinner } from '@/components/Spinner';
@@ -152,7 +152,7 @@ export function KitchenStats({ station = 'kitchen' }: { station?: PrepStation })
           <section className="rounded-xl border border-border bg-white p-4">
             <div className="mb-3 flex items-center justify-between gap-3">
               <h3 className="text-base font-semibold text-text-primary">Приготовлено по часам</h3>
-              <RowIconButton icon="details" label="Посмотреть детали по часам" onClick={() => setHourlyOpen(true)} />
+              <RowActionButton kind="view" label="Посмотреть детали по часам" onClick={() => setHourlyOpen(true)} />
             </div>
             <HourlyChart data={d.hourly} height={200} />
           </section>

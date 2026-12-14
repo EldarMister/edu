@@ -6,7 +6,7 @@ import { Select } from '@/components/Select';
 import { usePermissions } from '@/hooks/usePermissions';
 import { resolvePermissions } from '@/lib/permissions';
 import { apiError } from '@/lib/api';
-import { IconEdit, IconTrash } from '../components/icons';
+import { RowActionButton, RowActions, RowActionsMenu } from '../components/RowActions';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { WorkspaceHeaderCount } from './WorkspaceHeader';
 import { QueryState } from './warehouse/WarehouseUi';
@@ -76,26 +76,17 @@ export function PositionsPage() {
             </div> },
           access: { value: access },
           employees: { value: position?.employees ?? null, display: position?.employees ?? '—' },
-        }, action: position ? <div className="flex items-center justify-end gap-1">
-              <button type="button" title="Редактировать" aria-label={`Редактировать должность ${name}`}
-                className="row-action-icon"
-                onClick={() => openEditor({ type: 'position', id })}>
-                <IconEdit className="h-4 w-4" />
-              </button>
-              <button type="button" title="Удалить" aria-label={`Удалить должность ${name}`}
-                className="rounded-lg p-1.5 text-text-muted transition-colors hover:bg-danger/10 hover:text-danger"
-                onClick={() => {
-                  remove.reset();
-                  setReplacementId('');
-                  setRemovePosition(position);
-                }}>
-                <IconTrash className="h-4 w-4" />
-              </button>
-            </div> : <div className="flex justify-end">
-              <button type="button" title="Редактировать" aria-label="Редактировать права владельца"
-                className="row-action-icon"
-                onClick={() => setOwnerEditorOpen(true)}><IconEdit className="h-4 w-4" /></button>
-            </div> }))}
+        }, action: position ? <RowActions>
+              <RowActionButton kind="edit" label={`Редактировать должность ${name}`}
+                onClick={() => openEditor({ type: 'position', id })} />
+              <RowActionsMenu label={`должность ${name}`} actions={[{ label: 'Удалить', danger: true, onAction: () => {
+                remove.reset();
+                setReplacementId('');
+                setRemovePosition(position);
+              } }]} />
+            </RowActions> : <RowActions>
+              <RowActionButton kind="edit" label="Редактировать права владельца" onClick={() => setOwnerEditorOpen(true)} />
+            </RowActions> }))}
         empty="Должности не найдены" />
     </QueryState>
     {ownerEditorOpen && <OwnerOperationsEditor onClose={() => setOwnerEditorOpen(false)} />}

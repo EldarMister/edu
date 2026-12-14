@@ -1,10 +1,8 @@
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { IconEllipsis } from '../../components/icons';
-import { RowIconButton } from '../../components/RowIconButton';
+import { useId, useState, type ReactNode } from 'react';
+import { RowActionButton, RowActions, RowActionsMenu } from '../../components/RowActions';
 import { DirectoryRegisterTable } from './DirectoryRegisterTable';
 import { useDirectoryConditions as usePackageConditions } from './DirectoryConditions';
-import { createPortal } from 'react-dom';
 import { usePageFilter, useEditorRoute } from './workspace-route';
 import { EditorPage, useEditorDirty } from './EditorPage';
 import { Modal } from '@/components/Modal';
@@ -47,93 +45,15 @@ function DirectoryActions({
   pending?: boolean;
   label: string;
 }) {
-  const menuId = useId();
   const permissions = usePermissions();
   const editable = permissions.canEditSection('warehouse') && permissions.canAction('warehouseSettings');
-  const trigger = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
-  useEffect(() => {
-    if (!position) return;
-    popup.current?.querySelector<HTMLButtonElement>('button')?.focus();
-    const close = () => setPosition(null);
-    const outside = (event: MouseEvent) => {
-      if (!trigger.current?.contains(event.target as Node) && !popup.current?.contains(event.target as Node))
-        close();
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        close();
-        trigger.current?.focus();
-      }
-    };
-    document.addEventListener('mousedown', outside);
-    document.addEventListener('keydown', escape);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    return () => {
-      document.removeEventListener('mousedown', outside);
-      document.removeEventListener('keydown', escape);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
-    };
-  }, [position]);
   return (
-    <div className="poster-row-actions justify-end">
-      {editable ? <RowIconButton icon="edit" label={`Редактировать: ${label}`} onClick={onEdit} />
-        : <button type="button" aria-label={`Открыть: ${label}`} onClick={onEdit}>Открыть</button>}
-      {editable && onArchive && (
-        <>
-          <button
-            type="button"
-            ref={trigger}
-            className="row-action-icon"
-            aria-label={`Другие действия: ${label}`}
-            aria-haspopup="menu"
-            aria-expanded={!!position}
-            aria-controls={position ? menuId : undefined}
-            onClick={() => {
-              const rect = trigger.current?.getBoundingClientRect();
-              if (!rect || position) {
-                setPosition(null);
-                return;
-              }
-              setPosition({
-                top: rect.bottom + 52 > window.innerHeight ? Math.max(8, rect.top - 48) : rect.bottom + 4,
-                left: Math.max(8, Math.min(window.innerWidth - 168, rect.right - 160)),
-              });
-            }}
-          >
-            <IconEllipsis className="h-4 w-4" aria-hidden="true" />
-          </button>
-          {position &&
-            createPortal(
-              <div
-                ref={popup}
-                id={menuId}
-                role="menu"
-                aria-label={`Действия: ${label}`}
-                style={position}
-                className="fixed z-[70] w-40 border border-border bg-white p-1 text-sm shadow-md"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="w-full px-3 py-2 text-left text-text-primary hover:bg-background"
-                  disabled={pending}
-                  onClick={() => {
-                    setPosition(null);
-                    onArchive();
-                  }}
-                >
-                  В архив
-                </button>
-              </div>,
-              document.body,
-            )}
-        </>
-      )}
-    </div>
+    <RowActions>
+      {editable ? <RowActionButton kind="edit" label={`Редактировать: ${label}`} onClick={onEdit} />
+        : <RowActionButton kind="view" label={`Открыть: ${label}`} onClick={onEdit} />}
+      {editable && onArchive && <RowActionsMenu label={label} disabled={pending}
+        actions={[{ label: 'Архивировать', danger: true, onAction: onArchive }]} />}
+    </RowActions>
   );
 }
 function MissingDirectoryItem({

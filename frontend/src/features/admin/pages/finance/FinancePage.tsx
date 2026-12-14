@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ChoiceFilter } from '../../components/FilterDropdown';
-import { RowIconButton } from '../../components/RowIconButton';
+import { RowActionButton, RowActions, RowActionsMenu } from '../../components/RowActions';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Select } from '@/components/Select';
@@ -23,7 +23,6 @@ import { FinanceRegister, type RegisterColumn } from './FinanceRegister';
 import { transactionDay, transactionReport } from './transaction-report';
 import { downloadWarehouseWorkbook } from '../warehouse/stock-documents-api';
 import { ProfitLossPage } from './ProfitLossPage';
-import { RowActionMenu } from '../../components/RowActionMenu';
 import { CategoryDirectory } from './CategoryDirectory';
 import { TransactionCell } from './TransactionCell';
 import { categoryAccepts, categoryOptions } from './category-options';
@@ -213,13 +212,13 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
           type: { value: accountTypeLabels[account.type] },
           balance: { value: account.balance, display: <span className={account.balance == null || account.balance === 0 ? 'text-text-muted'
             : account.balance < 0 ? 'text-danger' : undefined}>{financeMoney(account.balance)}</span> },
-        }, action: data.canViewAll && <div className="flex justify-end gap-3">
+        }, action: data.canViewAll && <RowActions>
           {data.canManage && <EditButton name={account.name} onClick={() => openEditor({ type: 'financeAccount', id: account.id })} />}
           <Link className="text-primary text-base" title="Движение денег" aria-label={'Движение денег: ' + account.name}
             to={{ search: new URLSearchParams({ section: 'finance', view: 'cashFlow', financeScope: account.id }).toString() }}>→</Link>
-          {data.canManage && !account.isDefault && !account.isCollection && <RowActionMenu label={account.name} action="Удалить"
-            onAction={() => setArchivingAccount(account)} />}
-        </div> }))}
+          {data.canManage && !account.isDefault && !account.isCollection && <RowActionsMenu label={account.name}
+            actions={[{ label: 'Удалить', danger: true, onAction: () => setArchivingAccount(account) }]} />}
+        </RowActions> }))}
         empty="Счета не найдены" />
       {archivingAccount && <ArchiveAccountDialog account={archivingAccount} onClose={() => setArchivingAccount(null)} />}
     </>;
@@ -333,17 +332,17 @@ function FinanceReport({ view }: { view: Exclude<FinanceView, 'cashShifts' | 'ca
             account: { value: display.account },
             type: { value: display.type }, actor: { value: display.actor },
           },
-          action: <div className="flex items-center justify-end gap-2">
+          action: <RowActions>
             {entry.detailsEditable || entry.editable ? (
-              <RowIconButton icon="edit" label={'Редактировать транзакцию ' + financeDateTime(entry.occurredAt)}
+              <RowActionButton kind="edit" label={'Редактировать транзакцию ' + financeDateTime(entry.occurredAt)}
                 onClick={() => openEditor({ type: 'financeTransaction', id: entry.id })} />
             ) : (
-              <button type="button" className="text-primary hover:underline" aria-label={'Открыть транзакцию ' + financeDateTime(entry.occurredAt)}
-                onClick={() => openEditor({ type: 'financeTransaction', id: entry.id })}>Открыть</button>
+              <RowActionButton kind="view" label={'Открыть транзакцию ' + financeDateTime(entry.occurredAt)}
+                onClick={() => openEditor({ type: 'financeTransaction', id: entry.id })} />
             )}
-            {entry.reversible && <RowActionMenu label={entry.note || financeDateTime(entry.occurredAt)}
-              action="Удалить" onAction={() => setReversingEntryId(entry.id)} />}
-          </div>,
+            {entry.reversible && <RowActionsMenu label={entry.note || financeDateTime(entry.occurredAt)}
+              actions={[{ label: 'Удалить', danger: true, onAction: () => setReversingEntryId(entry.id) }]} />}
+          </RowActions>,
         };
       })} empty="За этот период нет транзакций по выбранным условиям" />
     {transactionEditor && (selectedEntry ? selectedEntry.detailsEditable
@@ -369,7 +368,7 @@ function wholeMonth(from: string, to: string, today: string) {
 }
 
 function EditButton({ name, onClick }: { name: string; onClick: () => void }) {
-  return <RowIconButton icon="edit" label={'Редактировать ' + name} onClick={onClick} />;
+  return <RowActionButton kind="edit" label={'Редактировать ' + name} onClick={onClick} />;
 }
 
 function RegisterFilter({ active, children }: { active: boolean; children: ReactNode }) {

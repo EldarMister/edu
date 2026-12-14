@@ -226,12 +226,12 @@ div.poster-select-menu { border-radius: 8px; padding: 3px; box-shadow: 0 3px 10p
 .poster-workspace :is(.poster-balance-supplies, .poster-movement-detail-table) { background: rgb(var(--edu-card)); border-radius: 10px; overflow: hidden; }
 .poster-workspace :is(.poster-balance-detail, .poster-movement-details) table th { height: 48px; padding: 12px; font-size: 13px; font-weight: 500; }
 .poster-workspace :is(.poster-balance-detail, .poster-movement-details) table td { height: 52px; padding: 12px; }
-.poster-workspace .poster-balance-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 16px; }
+.poster-workspace .poster-balance-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .poster-workspace .poster-balance-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
 .poster-workspace .poster-balance-detail-heading .poster-balance-actions { opacity: .65; }
 .poster-workspace .poster-balance-detail-heading:focus-within .poster-balance-actions,
 .poster-workspace .poster-balance-detail-heading:hover .poster-balance-actions { opacity: 1; }
-.poster-workspace .poster-balance-actions button { min-height: 32px; color: rgb(var(--edu-link)); font-size: 13px; }
+.poster-workspace .poster-balance-actions button:not(.row-action-icon) { min-height: 32px; color: rgb(var(--edu-link)); font-size: 13px; }
 .poster-workspace .poster-register-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 16px; background: light-dark(#f3f5f7, rgb(var(--edu-background))); color: rgb(var(--edu-text-muted)); font-size: 13px; border-top: 1px solid light-dark(#edf0f3, rgb(var(--edu-border))); }
 .poster-workspace :is(.poster-list-empty, .poster-directory-empty) { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 210px; padding: 32px 16px; text-align: center; }
 .poster-workspace :is(.poster-list-empty, .poster-directory-empty) > svg { width: 56px; height: 56px; padding: 10px; margin-bottom: 16px; border-radius: 10px; background: light-dark(#f1f4f7, var(--edu-raised)); color: rgb(var(--edu-text-light)); }

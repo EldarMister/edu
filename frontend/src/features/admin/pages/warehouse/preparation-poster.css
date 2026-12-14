@@ -74,10 +74,6 @@
 
 .poster-preparation-sort[data-descending] { transform: rotate(180deg); }
 
-.poster-workspace .poster-preparation-row-actions .row-action-icon {
-  color: rgb(var(--edu-link));
-}
-
 @media (min-width: 861px) {
   .poster-workspace .poster-preparation-editor > .editor-content {
     flex: none;

@@ -1,6 +1,6 @@
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { RowIconButton } from '../../components/RowIconButton';
+import { RowActionButton, RowActions, RowActionsMenu } from '../../components/RowActions';
 import { Modal } from '@/components/Modal';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -235,7 +235,7 @@ function CashShiftDetails({ shift, canManage }: { shift: CashShift; canManage: b
               <span className={'whitespace-nowrap' + (difference && amount ? ' text-danger' : '')}>
                 {difference ? signedCashAmount(amount) : financeMoney(amount)}
               </span>
-              {canManage && key && amount != null && <RowIconButton icon="edit"
+              {canManage && key && amount != null && <RowActionButton kind="edit"
                 label={'Изменить ' + label.toLowerCase()} onClick={() => setEditCount(key)} />}
             </dd>
           </div>)}
@@ -261,12 +261,12 @@ function CashShiftDetails({ shift, canManage }: { shift: CashShift; canManage: b
           entry.deletedAt ? <div className="text-xs text-text-muted">
             <p>{entry.deletedByName ? 'Удалена · ' + entry.deletedByName : 'Удалена'}</p>
             <time dateTime={entry.deletedAt}>{financeDateTime(entry.deletedAt)}</time>
-          </div> : canManage && entry.editable && <div className="flex gap-3">
-            <RowIconButton icon="edit" label="Редактировать транзакцию"
+          </div> : canManage && entry.editable && <RowActions>
+            <RowActionButton kind="edit" label="Редактировать транзакцию"
               onClick={() => setOperation({ ...entry, kind: entry.kind === 'transfer' ? 'collection' : entry.kind as 'income' | 'expense' })} />
-            <button type="button" className="text-text-muted hover:text-danger" aria-label="Удалить транзакцию"
-              onClick={() => { remove.reset(); setDeleteOperation(entry); }}>×</button>
-          </div>,
+            <RowActionsMenu label="транзакция" actions={[{ label: 'Удалить', danger: true,
+              onAction: () => { remove.reset(); setDeleteOperation(entry); } }]} />
+          </RowActions>,
         ] }))} empty="По этой смене нет операций" />
         </div>
       </div>

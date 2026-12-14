@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-type Tip = { text: string; x: number; top: number; bottom: number };
+type Tip = { text: string; x: number; top: number; bottom: number; dark: boolean };
 const GAP = 8;
 const EDGE = 8;
 
@@ -28,7 +28,8 @@ export function TooltipLayer() {
       // An open menu sits where the hint would go.
       if (!element.isConnected || element.getAttribute('aria-expanded') === 'true' || element.matches('details[open] > summary')) return;
       const rect = element.getBoundingClientRect();
-      setTip({ text: element.dataset.tooltip!, x: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom });
+      setTip({ text: element.dataset.tooltip!, x: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom,
+        dark: element.dataset.tooltipTone === 'dark' });
     };
     const over = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return;
@@ -70,13 +71,16 @@ export function TooltipLayer() {
     if (!tip || !bubble.current) { setPlace(null); return; }
     const { width, height } = bubble.current.getBoundingClientRect();
     const left = Math.min(Math.max(EDGE, tip.x - width / 2), window.innerWidth - width - EDGE);
-    const above = tip.bottom + GAP + height > window.innerHeight - EDGE && tip.top - GAP - height > EDGE;
+    // Dark row-action hints sit above the icon, like the table references; the rest go below.
+    const fitsAbove = tip.top - GAP - height > EDGE;
+    const above = tip.dark ? fitsAbove || tip.bottom + GAP + height > window.innerHeight - EDGE
+      : tip.bottom + GAP + height > window.innerHeight - EDGE && fitsAbove;
     setPlace({ left, top: above ? tip.top - GAP - height : tip.bottom + GAP, arrow: tip.x - left, above });
   }, [tip]);
 
   if (!tip) return null;
   return createPortal(
-    <div ref={bubble} role="tooltip" className={`edu-tooltip${place?.above ? ' is-above' : ''}`}
+    <div ref={bubble} role="tooltip" className={`edu-tooltip${tip.dark ? ' edu-tooltip--dark' : ''}${place?.above ? ' is-above' : ''}`}
       style={{ left: place?.left ?? -9999, top: place?.top ?? 0, visibility: place ? 'visible' : 'hidden',
         ['--edu-tooltip-arrow' as string]: `${place?.arrow ?? 0}px` }}>
       {tip.text}

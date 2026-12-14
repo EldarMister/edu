@@ -26,8 +26,7 @@ import { PreparationCost } from './PreparationCost';
 import { IconExport, IconPrinter } from '../../components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { ColumnButton } from '../../components/ColumnControl';
-import { RowIconButton } from '../../components/RowIconButton';
-import { RowActionMenu } from '../../components/RowActionMenu';
+import { RowActionButton, RowActions, RowActionsMenu } from '../../components/RowActions';
 import { balanceCategoryKey, ingredientCategoryOptions, unpackBalanceCategoryKeys } from './ingredient-category-options';
 import { NewIngredientCategory } from './NewIngredientCategory';
 import { RemoveDirectoryEntry } from './RemoveDirectoryEntry';
@@ -270,44 +269,23 @@ export function IngredientsTab({
   const manageIngredients = ingredientCatalogue && canEditItem && canEditSection('warehouse') && canEditSection('menu');
   const actions = (item: Ingredient) => {
     const canProduce = production && item.isPrepared && item.preparationMode !== 'virtual' && can('actions.warehouseProduce');
-    if (preparedCatalogue) {
-      const menu = [
-        ...(canCreate && onCopyPreparation ? [{ label: 'Копировать', onAction: () => onCopyPreparation(item) }] : []),
-        ...(canProduce ? [{ label: 'Приготовить', onAction: () => onProduce(item) }] : []),
-      ];
-      return <div className="poster-row-actions poster-preparation-row-actions">
-        <button type="button" aria-label={`Состав: ${item.name}`}
-          aria-expanded={catalogueDetailsOpen.get(item.id) === 'composition'}
-          onClick={() => toggleCatalogue(item.id, 'composition')}>Состав</button>
-        <button type="button" aria-label={`${canEditItem ? 'Редактировать' : 'Открыть'}: ${item.name}`}
-          onClick={() => onOpen(item)}>{canEditItem ? 'Ред.' : 'Открыть'}</button>
-        {menu.length > 0 && <RowActionMenu label={item.name} actions={menu} />}
-      </div>;
-    }
+    const detail = preparedCatalogue ? 'composition' : catalogue ? 'usage' : null;
+    const menu = [
+      ...(!canEditItem && detail ? [{ label: 'Открыть', onAction: () => onOpen(item) }] : []),
+      ...(!catalogue && can('actions.warehouseReports') && costs ? [{ label: 'История', onAction: () => onHistory(item.id) }] : []),
+      ...(canProduce ? [{ label: 'Приготовить', onAction: () => onProduce(item) }] : []),
+      ...(manageIngredients ? [{ label: 'Удалить', danger: true, onAction: () => { remove.reset(); setRemoving(item); } }] : []),
+    ];
     return (
-    <div className={`poster-row-actions ${catalogue ? 'justify-end' : 'poster-balance-actions'}`}>
-      {catalogue && (
-        <RowIconButton icon="details" label={`Детали: ${item.name}`}
-          expanded={catalogueDetailsOpen.get(item.id) === 'usage'} onClick={() => toggleCatalogue(item.id, 'usage')} />
-      )}
-      {!catalogue && can('actions.warehouseReports') && costs && (
-        <button type="button" onClick={() => onHistory(item.id)}>
-          История
-        </button>
-      )}
-      {catalogue && canEditItem ? (
-        <RowIconButton icon="edit" label={`Редактировать: ${item.name}`} onClick={() => onOpen(item)} />
-      ) : (
-        <button type="button" onClick={() => onOpen(item)}>{canEditItem ? 'Изменить' : 'Открыть'}</button>
-      )}
-      {manageIngredients && <RowActionMenu label={item.name} action="Удалить"
-        onAction={() => { remove.reset(); setRemoving(item); }} />}
-      {canProduce && (
-          <button type="button" onClick={() => onProduce(item)}>
-            Приготовить
-          </button>
-        )}
-    </div>
+      <RowActions className={catalogue ? '' : 'poster-balance-actions'}>
+        {detail && <RowActionButton kind="view" label={`${detail === 'composition' ? 'Состав' : 'Детали'}: ${item.name}`}
+          expanded={catalogueDetailsOpen.get(item.id) === detail} onClick={() => toggleCatalogue(item.id, detail)} />}
+        {canEditItem ? <RowActionButton kind="edit" label={`Редактировать: ${item.name}`} onClick={() => onOpen(item)} />
+          : !detail && <RowActionButton kind="view" label={`Открыть: ${item.name}`} onClick={() => onOpen(item)} />}
+        {preparedCatalogue && canCreate && onCopyPreparation && <RowActionButton kind="copy" label={`Копировать: ${item.name}`}
+          onClick={() => onCopyPreparation(item)} />}
+        <RowActionsMenu label={item.name} actions={menu} />
+      </RowActions>
     );
   };
   const details = (item: Ingredient, id: string) => (

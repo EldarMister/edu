@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import Decimal from 'decimal.js-light';
 import { ColumnButton } from '@/features/admin/components/ColumnControl';
-import { RowIconButton } from '@/features/admin/components/RowIconButton';
+import { RowActionButton, RowActions, RowActionsMenu } from '@/features/admin/components/RowActions';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
 import { Modal } from '@/components/Modal';
 import { Select } from '@/components/Select';
@@ -11,7 +11,7 @@ import { apiError } from '@/lib/api';
 import { taxRateLabel } from '@/lib/format';
 import { printReport } from '@/lib/report-output';
 import type { MenuTax, MenuTaxType } from '@/types';
-import { IconTrash, IconExport, IconPrinter } from '../admin/components/icons';
+import { IconExport, IconPrinter } from '../admin/components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../admin/pages/WorkspaceHeader';
 import { WorkspaceSearch } from '../admin/pages/WorkspaceSearch';
@@ -137,11 +137,10 @@ function TaxDirectory({ onEdit }: { onEdit: (id?: string) => void }) {
             const values = text(tax);
             return <tr key={tax.id}>
               {columns.map((key) => <td key={key}>{values[key]}</td>)}
-              {editable && <td className="w-24"><div className="flex justify-end gap-2">
-                <RowIconButton icon="edit" label={`Редактировать налог «${tax.name}»`} onClick={() => onEdit(tax.id)} />
-                <button type="button" className="rounded-lg p-2 text-text-muted hover:bg-background hover:text-danger"
-                  aria-label={`Удалить налог «${tax.name}»`} onClick={() => { remove.reset(); setToDelete(tax); }}><IconTrash className="h-4 w-4" /></button>
-              </div></td>}
+              {editable && <td className="w-24"><RowActions>
+                <RowActionButton kind="edit" label={`Редактировать налог «${tax.name}»`} onClick={() => onEdit(tax.id)} />
+                <RowActionsMenu label={`налог «${tax.name}»`} actions={[{ label: 'Удалить', danger: true, onAction: () => { remove.reset(); setToDelete(tax); } }]} />
+              </RowActions></td>}
             </tr>;
           })}</tbody>
         </table>

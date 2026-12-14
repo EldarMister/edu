@@ -4,8 +4,7 @@ import { ingredientCategoryOptions } from './warehouse/ingredient-category-optio
 import { ColumnButton } from '../components/ColumnControl';
 import { IconExport, IconPrinter } from '../components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
-import { RowIconButton } from '../components/RowIconButton';
-import { RowActionMenu } from '../components/RowActionMenu';
+import { RowActionButton, RowActions, RowActionsMenu } from '../components/RowActions';
 import { useSearchParams } from 'react-router-dom';
 import { EditorPage } from './warehouse/EditorPage';
 import { DocumentField } from './warehouse/WarehouseUi';
@@ -166,14 +165,14 @@ export function IngredientCategoriesPage({ search }: { search: string }) {
                 title={cellText(row, 'name')} onClick={() => setRoute({ section: 'menu', view: 'ingredients', ...(row.id ? { categoryId: row.id } : { category: row.name }) })}>{cellText(row, 'name')}</button>
                 : cellText(row, column)}
             </td>)}
-            {canManage && <td><div className="poster-row-actions"><RowIconButton icon="edit"
+            {canManage && <td><RowActions><RowActionButton kind="edit"
               label={`Редактировать категорию: ${cellText(row, 'name')}`} onClick={() => { rename.reset(); openEditor({ type: 'ingredientCategory', id: row.id ?? row.name, action: row.id ? 'byId' : undefined }); }} />
-              <RowActionMenu label={cellText(row, 'name')} action="Удалить" onAction={() => {
+              <RowActionsMenu label={cellText(row, 'name')} actions={[{ label: 'Удалить', danger: true, onAction: () => {
                 remove.reset();
                 setRemoveIngredients(false);
                 setRemoving(row);
-              }} />
-            </div></td>}
+              } }]} />
+            </RowActions></td>}
           </tr>)}
           {!rows.length && <tr><td colSpan={columns.length + Number(canManage)} className="poster-directory-empty text-center text-text-muted">
             {search ? 'Категории не найдены' : 'Категории пока не добавлены.'}

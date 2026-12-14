@@ -243,7 +243,6 @@
 .supply-register-table .supply-actions { flex-wrap: nowrap; }
 .supply-actions button:not(.row-action-icon) { min-height: 32px; color: rgb(var(--edu-link)); font-size: 13px; }
 .supply-actions button[aria-expanded='true'] { font-weight: 600; }
-.supply-actions .row-action-icon { color: rgb(var(--edu-link)); }
 .supply-lines-table { background: rgb(var(--edu-card)); table-layout: fixed; }
 .supply-lines-table th:first-child { width: 78%; }
 .supply-lines-table th:not(:first-child) { width: 11%; }

@@ -217,31 +217,6 @@ main.orders-workspace .orders-summary {
   font-size: 11px;
   font-weight: 600;
 }
-.orders-row-action {
-  display: grid;
-  width: 29px;
-  height: 29px;
-  place-items: center;
-  border: 1px solid light-dark(#e4eaf4, rgb(var(--edu-border)));
-  border-radius: 8px;
-  color: light-dark(#62789c, rgb(var(--edu-text-muted)));
-  background: rgb(var(--edu-card));
-  transition: border-color .15s, background .15s, color .15s;
-}
-.orders-row-action:hover,
-.orders-row-action:focus-visible {
-  border-color: light-dark(#a8c7ff, rgb(var(--edu-link)));
-  background: light-dark(#edf4ff, var(--edu-selected));
-  color: rgb(var(--edu-link));
-  outline: none;
-}
-.orders-row-action-danger:hover,
-.orders-row-action-danger:focus-visible {
-  border-color: light-dark(#ffc4c4, #a95562);
-  background: light-dark(#fff1f1, #311d24);
-  color: light-dark(#e53d3d, rgb(var(--edu-danger)));
-}
-
 @media (max-width: 1280px) {
   .orders-search-wrap { max-width: none; }
 }

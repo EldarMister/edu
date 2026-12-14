@@ -2,7 +2,7 @@ import { IconExport, IconImport, IconPrinter } from '@/features/admin/components
 import { ToolButton } from '@/features/admin/components/ToolButton';
 import { Fragment, useState, type ReactNode } from 'react';
 import { ColumnButton } from '../../components/ColumnControl';
-import { RowActionMenu } from '../../components/RowActionMenu';
+import { RowActionButton, RowActions, RowActionsMenu } from '../../components/RowActions';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useColumnPreference } from '@/hooks/useColumnPreference';
 import { api, apiError } from '@/lib/api';
@@ -189,17 +189,17 @@ export function SupplyList({ warehouseId, filters, onOpen, onCreate, onPayment }
       { title: 'Итого', text: totalsLabel.join('\n') })) setExportError('Разрешите открытие окна печати в браузере.');
   }
   function rowActions(purchase: Purchase) {
-    return <div className="supply-actions">
-      <button type="button" aria-label={`Детали поставки ${purchase.number}`}
-        aria-expanded={expanded.has(purchase.id)} onClick={() => toggle(purchase.id)}>Детали</button>
-      {canEdit && purchase.status !== 'cancelled' && <button type="button" aria-label={`Редактировать поставку ${purchase.number}`}
-        onClick={() => onOpen(purchase.id, purchase.status === 'completed')}>Ред.</button>}
-      <RowActionMenu label={`поставка ${purchase.number}`} actions={[
+    return <RowActions>
+      <RowActionButton kind="view" label={`Детали поставки ${purchase.number}`}
+        expanded={expanded.has(purchase.id)} onClick={() => toggle(purchase.id)} />
+      {canEdit && purchase.status !== 'cancelled' && <RowActionButton kind="edit" label={`Редактировать поставку ${purchase.number}`}
+        onClick={() => onOpen(purchase.id, purchase.status === 'completed')} />}
+      <RowActionsMenu label={`поставка ${purchase.number}`} actions={[
         { label: 'Открыть поставку', onAction: () => onOpen(purchase.id) },
         ...(canPay && purchase.status === 'completed' && Number(purchase.debtAmount) > 0
           ? [{ label: 'Добавить платёж', onAction: () => onPayment(purchase.id) }] : []),
       ]} />
-    </div>;
+    </RowActions>;
   }
   async function exportWorkbook() {
     if (!canExport) return;

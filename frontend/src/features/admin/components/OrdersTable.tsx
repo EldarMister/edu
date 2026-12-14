@@ -6,7 +6,7 @@ import { WorkspacePending } from './WorkspacePending';
 import { usePermissions } from '@/hooks/usePermissions';
 import { displayOrderNumber, money, orderPlaceLabel, paymentCell } from '@/lib/format';
 import { useT } from '@/lib/i18n';
-import { IconEdit, IconX } from './icons';
+import { RowActionButton, RowActions, RowActionsMenu } from './RowActions';
 
 /** Заказ можно отменить, пока он не оплачен/не отменён/не отклонён. */
 const CANCELLABLE = new Set([
@@ -27,7 +27,7 @@ const orderColumns = {
   status: { label: 'Статус заказа', width: 198, className: 'order-status-cell pl-4' },
   payment: { label: 'Способ оплаты', width: 164 },
   comment: { label: 'Комментарий', width: 220 },
-  actions: { label: 'Действия', width: 100, className: 'px-1 text-center' },
+  actions: { label: 'Действия', width: 124, className: 'px-1' },
 } satisfies Record<string, { label: string; width: number; className?: string }>;
 
 type OrderColumn = keyof typeof orderColumns;
@@ -82,10 +82,13 @@ export function OrdersTable({ items, byClose = false, receipts = false, isLoadin
       status: <OrderStatusBadges order={order} size="sm" className="flex flex-wrap items-center gap-1" />,
       payment: paymentCell(order, tr),
       comment: order.comment ? <span className="block truncate" title={order.comment}>{order.comment}</span> : '—',
-      actions: <div className="flex items-center justify-center gap-1">
-        {editable && onEdit && order.status !== 'paid' && <OrderRowAction label={tr('Изменить статус')} onClick={() => onEdit(order)}><IconEdit className="h-4 w-4" /></OrderRowAction>}
-        {editable && onCancel && canOwnerOperation('cancelOrders') && CANCELLABLE.has(order.status) && <OrderRowAction label={tr('Отменить')} danger onClick={() => onCancel(order)}><IconX className="h-4 w-4" /></OrderRowAction>}
-      </div>,
+      actions: <RowActions className="justify-center">
+        <RowActionButton kind="view" label={`${tr('Просмотр')}: ${displayOrderNumber(order.orderNumber)}`} hint={tr('Просмотр')} onClick={() => onOpen(order)} />
+        {editable && onEdit && order.status !== 'paid' && <RowActionButton kind="edit" label={tr('Изменить статус')} hint={tr('Изменить статус')} onClick={() => onEdit(order)} />}
+        <RowActionsMenu label={displayOrderNumber(order.orderNumber)} actions={
+          editable && onCancel && canOwnerOperation('cancelOrders') && CANCELLABLE.has(order.status)
+            ? [{ label: tr('Отменить'), danger: true, onAction: () => onCancel(order) }] : []} />
+      </RowActions>,
     };
     return (
       <tr key={order.id} className="orders-table-row" onClick={() => onOpen(order)}>
@@ -128,20 +131,6 @@ export function OrdersTable({ items, byClose = false, receipts = false, isLoadin
 function orderColumnClass(key: OrderColumn) {
   const column = orderColumns[key];
   return 'className' in column ? column.className : '';
-}
-
-function OrderRowAction({ label, danger = false, onClick, children }: { label: string; danger?: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      className={danger ? 'orders-row-action orders-row-action-danger' : 'row-action-icon'}
-      title={label}
-      aria-label={label}
-      onClick={(event) => { event.stopPropagation(); onClick(); }}
-    >
-      {children}
-    </button>
-  );
 }
 
 function Th({ children, className = '' }: { children: React.ReactNode; className?: string }) {

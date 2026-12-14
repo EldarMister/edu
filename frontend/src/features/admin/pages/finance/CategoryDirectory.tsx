@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { RowIconButton } from '../../components/RowIconButton';
+import { RowActionButton, RowActions, RowActionsMenu } from '../../components/RowActions';
 import { Modal } from '@/components/Modal';
 import { Select } from '@/components/Select';
 import { apiError } from '@/lib/api';
 import { WorkspaceHeaderCount } from '../WorkspaceHeader';
 import { QueryState } from '../warehouse/WarehouseUi';
 import { FinanceRegister } from './FinanceRegister';
-import { RowActionMenu } from '../../components/RowActionMenu';
 import { useFinanceCategoryRemoval, useFinanceWrites, type FinanceCategory } from './api';
 import { categoryAccepts, categoryAncestors, categoryOptions } from './category-options';
 
@@ -84,10 +83,10 @@ export function CategoryDirectory({ categories, employees, positions, search, ki
             disabled={setCategoryVisibility.isPending} className="finance-category-switch"
             onClick={() => setCategoryVisibility.mutate({ id: category.id, showOnPos: !category.showOnPos })}><span /></button> },
           access: { value: access, display: <span className="text-text-secondary">{access}</span> },
-        }, action: edit && <div className="flex items-center justify-end gap-2">
-          <RowIconButton icon="edit" label={'Редактировать ' + category.name} onClick={() => edit(category.id)} />
-          {!automaticFee && <RowActionMenu label={category.name} action="Удалить" onAction={() => setRemoving(category)} />}
-        </div> };
+        }, action: edit && <RowActions>
+          <RowActionButton kind="edit" label={'Редактировать ' + category.name} onClick={() => edit(category.id)} />
+          {!automaticFee && <RowActionsMenu label={category.name} actions={[{ label: 'Удалить', danger: true, onAction: () => setRemoving(category) }]} />}
+        </RowActions> };
       })} empty="Категории транзакций не найдены" />
     {removing && <CategoryRemovalDialog key={removing.id} category={removing} categories={categories} onClose={() => setRemoving(null)} />}
   </>;

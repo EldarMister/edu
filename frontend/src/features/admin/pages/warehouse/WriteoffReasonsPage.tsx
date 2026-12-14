@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { usePermissions } from '@/hooks/usePermissions';
-import { RowIconButton } from '../../components/RowIconButton';
-import { RowActionMenu } from '../../components/RowActionMenu';
+import { RowActionButton, RowActions, RowActionsMenu } from '../../components/RowActions';
 import { WorkspaceHeaderActions } from '../WorkspaceHeader';
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { useListPeriod } from './ListPeriodFilter';
@@ -67,10 +66,10 @@ export function WriteoffReasonsPage({ onSelect, navigation }: {
               <td>{reason.expense ? 'Расходы' : 'Себестоимость'}</td>
               <td className="text-right tabular-nums">{summary.count}</td>
               {showCost && <td className="text-right tabular-nums">{cost(summary)}</td>}
-              <td>{editable && <div className="poster-row-actions">
-                {reason.custom && <RowIconButton icon="edit" label={`Редактировать причину «${reason.label}»`} onClick={() => setEditor(reason)} />}
-                <RowActionMenu label={reason.label} action="Удалить" onAction={() => { remove.reset(); setRemoving(reason); }} />
-              </div>}</td>
+              <td>{editable && <RowActions>
+                {reason.custom && <RowActionButton kind="edit" label={`Редактировать причину «${reason.label}»`} onClick={() => setEditor(reason)} />}
+                <RowActionsMenu label={reason.label} actions={[{ label: 'Удалить', danger: true, onAction: () => { remove.reset(); setRemoving(reason); } }]} />
+              </RowActions>}</td>
             </tr>;
           })}</tbody>
           <tfoot><tr className="border-t border-border font-medium"><td colSpan={2}>Итого</td><td className="text-right tabular-nums">{total.count}</td>

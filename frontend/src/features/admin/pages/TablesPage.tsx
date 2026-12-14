@@ -11,7 +11,8 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { tableLabel } from '@/lib/format';
 import { useNotifications } from '@/store/notifications';
-import { IconEdit, IconTrash, IconPlus, IconQr } from '../components/icons';
+import { IconPlus, IconQr } from '../components/icons';
+import { RowActionButton, RowActions, RowActionsMenu } from '../components/RowActions';
 import { TableQrModal } from '../components/TableQrModal';
 import { HallFloorPlanEditor } from '../components/HallFloorPlanEditor';
 import { TableEditor } from '../components/TableEditor';
@@ -172,12 +173,11 @@ export function TablesPage() {
                     <button type="button" className="workspace-tool" onClick={() => setTableModal({ hall, table: null })}>
                       <IconPlus aria-hidden="true" /> {tr('Стол')}
                     </button>
-                    <IconBtn onClick={() => setHallModal(hall)} title="Изменить зал">
-                      <IconEdit className="h-4 w-4" />
-                    </IconBtn>
-                    <IconBtn onClick={() => setHallToDelete({ hall, confirmation: '' })} title="Удалить зал" danger>
-                      <IconTrash className="h-4 w-4" />
-                    </IconBtn>
+                    <RowActions>
+                      <RowActionButton kind="edit" label={`Изменить зал ${hall.name}`} onClick={() => setHallModal(hall)} />
+                      <RowActionsMenu label={`зал ${hall.name}`}
+                        actions={[{ label: 'Удалить', danger: true, onAction: () => setHallToDelete({ hall, confirmation: '' }) }]} />
+                    </RowActions>
                   </div>}
                 </div>
 
@@ -197,18 +197,15 @@ export function TablesPage() {
                               <p className="text-xs text-text-muted">{t.seats} {tr('мест')}</p>
                             </div>
                           </div>
-                          <div className="flex shrink-0 items-center gap-1">
+                          <RowActions className="shrink-0">
                             <span className="mr-2"><AdminTableBadge status={t.status} /></span>
                             <IconBtn onClick={() => setQrModal({ table: t, hallName: hall.name })} title="QR-код меню">
-                              <IconQr className="h-4 w-4" />
+                              <IconQr className="h-5 w-5" />
                             </IconBtn>
-                            {editable && <><IconBtn onClick={() => setTableModal({ hall, table: t })} title="Изменить">
-                              <IconEdit className="h-4 w-4" />
-                            </IconBtn>
-                            <IconBtn onClick={() => requestTableDelete(t)} title="Удалить" danger>
-                              <IconTrash className="h-4 w-4" />
-                            </IconBtn></>}
-                          </div>
+                            {editable && <RowActionButton kind="edit" label={`Изменить: ${tableLabel(t, tr('Стол'))}`} onClick={() => setTableModal({ hall, table: t })} />}
+                            {editable && <RowActionsMenu label={tableLabel(t, tr('Стол'))}
+                              actions={[{ label: 'Удалить', danger: true, onAction: () => requestTableDelete(t) }]} />}
+                          </RowActions>
                         </li>
                       ))}
                     </ul>
@@ -397,15 +394,13 @@ function IconBtn({
   children,
   onClick,
   title,
-  danger,
 }: {
   children: React.ReactNode;
   onClick: () => void;
   title: string;
-  danger?: boolean;
 }) {
   return (
-    <button type="button" onClick={onClick} title={title} aria-label={title} className="row-action-icon" data-danger={danger || undefined}>
+    <button type="button" onClick={onClick} aria-label={title} className="row-action-icon" data-tooltip={title} data-tooltip-tone="dark">
       {children}
     </button>
   );

@@ -38,7 +38,6 @@
 .hall-editor-halls .hall-editor-empty { border: 0; padding: 8px 4px; color: rgb(var(--edu-text-muted)); }
 .hall-editor-hall-actions { display: none; }
 
-.row-action-icon[data-danger]:hover:not(:disabled) { color: rgb(var(--edu-danger)); }
 
 .hall-editor-workarea {
   /* The map is sized from this area, so the whole hall is visible without scrolling. */

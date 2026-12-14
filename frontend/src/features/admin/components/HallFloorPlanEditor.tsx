@@ -9,6 +9,7 @@ import { useFloorPlanMutations, type AdminHall, type AdminTableItem } from '../a
 import { HALL_PREVIEW_PATH, HALL_PREVIEW_VIEWPORT, postHallPreview, readHallPreview, type HallPreviewState } from '../hall-preview/protocol';
 import { WorkspaceHeaderActions } from '../pages/WorkspaceHeader';
 import { IconEdit, IconPlus, IconTrash } from './icons';
+import { RowActionButton, RowActions, RowActionsMenu } from './RowActions';
 import './hall-floor-editor.css';
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -243,12 +244,12 @@ export function HallFloorPlanEditor({ halls, editable, useMap, onAddHall, onEdit
     }
   }
 
-  const hallActions = (entry: AdminHall) => <>
-    <button type="button" className="row-action-icon" aria-label={`Изменить зал · ${entry.name}`}
-      title="Изменить зал" disabled={!canChangeRecords} onClick={() => void afterSave(() => onEditHall(entry))}><IconEdit className="h-4 w-4" /></button>
-    <button type="button" className="row-action-icon" data-danger aria-label={`Удалить зал · ${entry.name}`}
-      title="Удалить зал" disabled={!canChangeRecords} onClick={() => void afterSave(() => onRemoveHall(entry))}><IconTrash className="h-4 w-4" /></button>
-  </>;
+  const hallActions = (entry: AdminHall) => <RowActions>
+    <RowActionButton kind="edit" label={`Изменить зал · ${entry.name}`} disabled={!canChangeRecords}
+      onClick={() => void afterSave(() => onEditHall(entry))} />
+    <RowActionsMenu label={`зал ${entry.name}`} disabled={!canChangeRecords}
+      actions={[{ label: 'Удалить', danger: true, onAction: () => void afterSave(() => onRemoveHall(entry)) }]} />
+  </RowActions>;
 
   return <section aria-label="Редактор столов" className="hall-editor poster-register-surface" data-plan={mode}>
     {/* Adding is in the page header, as on the warehouse and finance pages. */}
