@@ -53,11 +53,12 @@ export function CategoryDirectory({ categories, employees, positions, search, ki
     <WorkspaceHeaderCount count={matching.length} />
     {setCategoryVisibility.error && <p role="alert" className="mb-2 text-sm text-danger">{apiError(setCategoryVisibility.error)}</p>}
     <FinanceRegister title="Категории" columns={[
-      { key: 'name', label: 'Название', width: '37%', sort: { ascending, toggle: toggleSort } },
-      { key: 'type', label: 'Допустимые транзакции', width: '22%' },
-      { key: 'pos', label: 'Показывать на кассе', width: '19%' },
-      { key: 'pnl', label: 'Отображать в P&L' },
-      { key: 'access', label: 'Дополнительный доступ' },
+      // Widths in pixels, as in the other registers: every heading fits, a narrow screen scrolls the table.
+      { key: 'name', label: 'Название', width: 260, sort: { ascending, toggle: toggleSort } },
+      { key: 'type', label: 'Допустимые транзакции', width: 210 },
+      { key: 'pos', label: 'Показывать на кассе', width: 190 },
+      { key: 'pnl', label: 'Отображать в P&L', width: 170 },
+      { key: 'access', label: 'Дополнительный доступ', width: 220 },
     ]} reportActions={false} filters={filters} tools={add}
       rows={flatten(null, 0).map(({ category, depth, hasChildren, open }) => {
         const automaticFee = category.systemKey === 'payment-processing-fees';
