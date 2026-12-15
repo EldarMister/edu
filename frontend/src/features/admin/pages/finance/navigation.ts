@@ -14,6 +14,7 @@ export const PERSONNEL_NAV = [
   { key: 'shifts', label: 'Смены' },
   { key: 'positions', label: 'Должности' },
   { key: 'stations', label: 'Станции' },
+  { key: 'registers', label: 'Кассы' },
 ] as const;
 
 export type FinanceView = typeof FINANCE_NAV[number]['key'];

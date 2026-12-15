@@ -136,7 +136,10 @@ export async function postPurchasePayments(db: Db, cafeId: string, actor: AuthUs
     const account = await findAccount(db, cafeId, line.accountId);
     const occurredAt = line.occurredAt ?? new Date();
     const cashShiftId = await shiftForEntry(db, cafeId, account.id, occurredAt, line.amount);
-    if (account.type === 'cash' && account.isDefault && settings?.cashShiftsEnabled && !cashShiftId) {
+    // Paying out of a till's drawer (the main one or a till of its own) needs that till's shift open.
+    const drawer = account.type === 'cash' && (account.isDefault
+      || !!await db.cashRegister.findFirst({ where: { cafeId, cashAccountId: account.id, archivedAt: null }, select: { id: true } }));
+    if (drawer && settings?.cashShiftsEnabled && !cashShiftId) {
       throw new ConflictException('Откройте кассовую смену перед оплатой из кассы');
     }
     const entry = await db.financeEntry.create({ data: { ...line, occurredAt, cafeId, purchaseId: id, actorId: actor.id,

@@ -385,6 +385,9 @@ export class FinanceService {
       }
       if (input.isDefault && collectionAccount) throw new BadRequestException('Счёт инкассации нельзя использовать как основную кассу');
       if (input.isDefault === false && account.isDefault) throw new BadRequestException('Назначьте другой счёт этого типа основным');
+      if (input.isDefault && !account.isDefault && await db.cashRegister.findFirst({ where: { cafeId, cashAccountId: id, archivedAt: null } })) {
+        throw new BadRequestException('Это денежный ящик отдельной кассы: основной кассой его сделать нельзя');
+      }
       if (input.isDefault && !account.isDefault) await this.clearDefault(db, cafeId, type);
       const openingBalance = input.openingBalance == null ? account.openingBalance : money(input.openingBalance);
       const openingDelta = openingBalance.sub(account.openingBalance);
@@ -442,6 +445,8 @@ export class FinanceService {
       if (account.isDefault || account.isCollection) {
         throw new ConflictException('Счёт используется для оплат или инкассации');
       }
+      const register = await db.cashRegister.findFirst({ where: { cafeId, cashAccountId: id, archivedAt: null }, select: { name: true } });
+      if (register) throw new ConflictException(`Это денежный ящик кассы «${register.name}». Сначала удалите кассу в «Персонал → Кассы»`);
       if (account.type === 'noncash' && await isSettlementAccountSelected(db, cafeId, id)) {
         throw new ConflictException('Счёт выбран для безналичных оплат или используется в открытой кассовой смене');
       }

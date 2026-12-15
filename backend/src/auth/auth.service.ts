@@ -2,6 +2,7 @@ import { ForbiddenException, HttpException, HttpStatus, Injectable, Unauthorized
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, Role } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCafeActive } from '../platform/cafe-status';
 import { resolveUserPermissions } from '../common/permissions';
@@ -9,7 +10,7 @@ import { workspaceAccess } from '../common/workspace-access';
 import { accountPhoneAliases, normalizeAccountPhone } from '../common/account-phone';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { LoginDto } from './dto/login.dto';
-import { TerminalPinDto } from './dto/terminal.dto';
+import { TerminalPinDto, TerminalRegisterLoginDto } from './dto/terminal.dto';
 import { JwtPayload } from './strategies/jwt.strategy';
 import { getJwtAccessSecret, getJwtRefreshSecret } from './jwt.config';
 
@@ -20,6 +21,12 @@ const PIN_ATTEMPTS = 5;
 const PIN_PAUSE_MS = 60_000;
 
 type SessionUser = Prisma.UserGetPayload<{ include: { position: true } }>;
+
+/** Compares a till's password without telling by the time how much of it matched. */
+function samePassword(stored: string, given: string) {
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  return timingSafeEqual(digest(stored), digest(given));
+}
 
 @Injectable()
 export class AuthService {
@@ -119,6 +126,28 @@ export class AuthService {
     const cafeId = await this.deviceCafe(deviceToken);
     await assertCafeActive(this.prisma, cafeId);
     return this.pinStaff(cafeId);
+  }
+
+  /** A device signs in as a till: it gets the PIN screen of the till's cafe and remembers the till for its payments. */
+  async registerLogin(dto: TerminalRegisterLoginDto) {
+    const login = dto.login.trim().toLowerCase();
+    const key = 'register:' + login;
+    const failure = this.pinFailures.get(key);
+    if (failure && failure.until > Date.now()) {
+      throw new HttpException('Слишком много попыток. Подождите минуту', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    const register = await this.prisma.cashRegister.findUnique({ where: { login } });
+    if (!register || register.archivedAt || !register.password || !samePassword(register.password, dto.password)) {
+      const count = (failure?.count ?? 0) + 1;
+      this.pinFailures.set(key, count >= PIN_ATTEMPTS ? { count: 0, until: Date.now() + PIN_PAUSE_MS } : { count, until: 0 });
+      throw new UnauthorizedException('Неверный логин или пароль кассы');
+    }
+    this.pinFailures.delete(key);
+    await assertCafeActive(this.prisma, register.cafeId);
+    return {
+      deviceToken: await this.issueDeviceToken(register.cafeId),
+      register: { id: register.id, number: register.number, name: register.name },
+    };
   }
 
   async pinLogin(dto: TerminalPinDto) {

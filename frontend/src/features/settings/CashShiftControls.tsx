@@ -9,14 +9,22 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { api, apiError } from '@/lib/api';
 import { money } from '@/lib/format';
 import { useNotifications } from '@/store/notifications';
-import { cashShiftKey, financeKey, useCashHandover, useCashHandoverWrites, type CashShift } from '@/features/admin/pages/finance/api';
+import { cashShiftKey, financeKey, useCashHandover, useCashHandoverWrites, type CashRegisterRef, type CashShift } from '@/features/admin/pages/finance/api';
 import { financeDay } from '@/features/admin/pages/finance/finance-format';
 import { CashOperationDialog } from '@/features/admin/pages/finance/CashOperationDialog';
 import { useCashCollectionAccounts } from './api';
 import { SettingsRow, SettingsSection } from './SettingsLayout';
 
 type CurrentShift = Pick<CashShift, 'id' | 'expectedAmount' | 'collectionAccountName' | 'openedById' | 'openedByName'>;
-type CashShiftState = { enabled: boolean; requireClosedOrders: boolean; current: CurrentShift | null };
+type CashShiftState = {
+  enabled: boolean; requireClosedOrders: boolean; current: CurrentShift | null;
+  /** The till of this device; `registers` are all the cafe's tills. */
+  register?: CashRegisterRef; registers?: CashRegisterRef[];
+};
+/** The till's name, when the cafe has more than one: with a single till nothing changes on screen. */
+export function cashRegisterName(state: Pick<CashShiftState, 'register' | 'registers'> | undefined) {
+  return state?.register && (state.registers?.length ?? 0) > 1 ? state.register.name : null;
+}
 const key = cashShiftKey;
 export function useCashShiftAccess() {
   const { canSection, canEditSection, canAction, officeLevel } = usePermissions();
@@ -98,7 +106,8 @@ export function CashShiftBanner({ promptOnEntry = false, bar = true, editor, set
   }
   return <>
     {bar && <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2 text-sm">
-      <span>{current ? <>В кассе по расчёту <strong>{money(current.expectedAmount)}</strong></> : 'Кассовая смена не открыта'}</span>
+      <span>{cashRegisterName(query.data) && <strong className="mr-2">{cashRegisterName(query.data)}</strong>}
+        {current ? <>В кассе по расчёту <strong>{money(current.expectedAmount)}</strong></> : 'Кассовая смена не открыта'}</span>
       {canManage && <div className="flex flex-wrap gap-2">
         {current && <button type="button" className="btn-secondary btn-md" onClick={() => setEditor('operation')}>Операция с наличными</button>}
         <button type="button" className="btn-secondary btn-md" onClick={() => setEditor(current ? 'close' : 'open')}>
@@ -113,11 +122,13 @@ export function CashShiftBanner({ promptOnEntry = false, bar = true, editor, set
   </>;
 }
 
-export function CashShiftForm({ current, onClose, endpoint = '/cash-shifts', onComplete }: {
+export function CashShiftForm({ current, onClose, endpoint = '/cash-shifts', onComplete, register }: {
   current: CurrentShift | null;
   onClose: () => void;
   endpoint?: string;
   onComplete?: () => void;
+  /** The till whose shift opens or closes, when it is not this device's own (the back office picks it). */
+  register?: CashRegisterRef | null;
 }) {
   const form = useId();
   const [amount, setAmount] = useState('');
@@ -132,7 +143,9 @@ export function CashShiftForm({ current, onClose, endpoint = '/cash-shifts', onC
   const notify = useNotifications((state) => state.push);
   const qc = useQueryClient();
   const close = !!current;
-  const title = close ? 'Закрытие кассовой смены' : 'Открытие кассовой смены';
+  const state = useCashShiftState();
+  const registerName = (state.data?.registers?.length ?? 0) > 1 ? register?.name ?? cashRegisterName(state.data) : null;
+  const title = (close ? 'Закрытие кассовой смены' : 'Открытие кассовой смены') + (registerName ? ' · ' + registerName : '');
   const amountLabel = close ? 'Остаток наличных после инкассации' : 'Остаток в кассе';
   const mutate = useMutation({
     mutationFn: async (value: number) => (await api.post<CashShift>(endpoint + (close ? '/close' : '/open'),
@@ -140,7 +153,7 @@ export function CashShiftForm({ current, onClose, endpoint = '/cash-shifts', onC
         amount: value, shiftId: current.id, expectedAmount: current.expectedAmount,
         closingComment: closingComment.trim() || undefined,
         closeEmployeeShifts: mayCloseEmployeeShifts && closeEmployeeShifts ? true : undefined,
-      } : { amount: value })).data,
+      } : { amount: value, ...(register ? { registerId: register.id } : {}) })).data,
     onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: key }),

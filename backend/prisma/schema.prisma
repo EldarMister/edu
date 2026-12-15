@@ -254,6 +254,7 @@ model Cafe {
   qrReviews QrReview[]
   atlasLink AtlasLink?
   atlasOrders AtlasOrder[]
+  cashRegisters CashRegister[]
   id              String     @id @default(uuid())
   name            String
   isActive        Boolean    @default(true) @map("is_active")
@@ -339,6 +340,7 @@ model FinanceAccount {
   cafe           Cafe               @relation(fields: [cafeId], references: [id], onDelete: Cascade)
   entries        FinanceEntry[]     @relation("FinanceAccountEntries")
   counterEntries FinanceEntry[]    @relation("FinanceCounterAccount")
+  cashRegisters  CashRegister[]
 
   @@unique([cafeId, id])
   @@unique([cafeId, name])
@@ -983,9 +985,37 @@ model OrderUntaxedSale {
   @@map("order_untaxed_sales")
 }
 
+/// A till of the cafe, like Poster's «Кассы»: its own login opens the PIN screen on a device, and it keeps its own
+/// drawer and cash shifts. Every cafe has at least one; a cafe with one till works as before.
+model CashRegister {
+  id            String    @id @default(uuid())
+  cafeId        String    @map("cafe_id")
+  number        Int
+  name          String
+  /// Login of the device, unique across cafes: the cafe is found by it. Empty until the owner sets it.
+  login         String?   @unique
+  /// Shown to the owner like in Poster: it only opens the PIN screen, the employees still enter their PINs.
+  password      String?
+  /// The drawer. Empty means the cafe's default cash account (the first till of every cafe).
+  cashAccountId String?   @map("cash_account_id")
+  archivedAt    DateTime? @map("archived_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  cafe        Cafe            @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  cashAccount FinanceAccount? @relation(fields: [cashAccountId], references: [id], onDelete: Restrict)
+  shifts      CashShift[]
+
+  @@unique([cafeId, id])
+  @@unique([cafeId, number])
+  @@index([cafeId, archivedAt])
+  @@map("cash_registers")
+}
+
 model CashShift {
   id             String    @id @default(uuid())
   cafeId         String    @map("cafe_id")
+  registerId     String?   @map("register_id")
   accountId      String    @map("account_id")
   openedById     String    @map("opened_by_id")
   closedById     String?   @map("closed_by_id")
@@ -1004,8 +1034,10 @@ model CashShift {
   collectionAccountId     String? @map("collection_account_id")
 
   deletedOperations CashShiftDeletedOperation[]
+  register       CashRegister? @relation(fields: [registerId], references: [id], onDelete: Restrict)
 
   @@index([cafeId, openedAt])
+  @@index([registerId, closedAt])
   @@map("cash_shifts")
 }
 

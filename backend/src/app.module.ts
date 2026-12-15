@@ -21,6 +21,7 @@ import { AtlasModule } from './atlas/atlas.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { WaiterShiftsModule } from './waiter-shifts/waiter-shifts.module';
 import { CashShiftsModule } from './cash-shifts/cash-shifts.module';
+import { CashRegistersModule } from './cash-registers/cash-registers.module';
 import { AdminModule } from './admin/admin.module';
 import { WarehouseModule } from './warehouse/warehouse.module';
 import { PreparationProductionModule } from './warehouse/preparation-production';
@@ -53,6 +54,7 @@ import { FinanceModule } from './finance/finance.module';
     OrdersModule,
     WaiterShiftsModule,
     CashShiftsModule,
+    CashRegistersModule,
     KitchenModule,
     PaymentsModule,
     ReceiptPrintsModule,

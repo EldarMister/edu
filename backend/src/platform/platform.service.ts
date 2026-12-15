@@ -89,6 +89,8 @@ export class PlatformService {
         data: { cafeId: cafe.id, name: dto.ownerName.trim(), phone, role: Role.OWNER, passwordHash },
       });
       await tx.settings.create({ data: { cafeId: cafe.id, cafeName: dto.cafeName.trim() } });
+      // The first till works on the cafe's default cash account; more are added in «Персонал → Кассы».
+      await tx.cashRegister.create({ data: { cafeId: cafe.id, number: 1, name: 'Касса 1' } });
       return { id: cafe.id, name: cafe.name, ownerPhone: phone };
     });
   }

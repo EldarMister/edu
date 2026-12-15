@@ -4,11 +4,16 @@ import { persist } from 'zustand/middleware';
 /** Minutes without a touch after which the register locks itself; 0 turns it off. */
 export const AUTO_LOCK_MINUTES = [0, 1, 3, 5, 10, 30] as const;
 
+/** The till («Персонал → Кассы») this device signed in as: its payments and cash shift belong to it. */
+export interface TerminalRegister { id: string; number: number; name: string }
+
 interface TerminalLockState {
   /** The token of a register that was locked: with it the login page shows the PIN screen of its cafe. */
   deviceToken: string | null;
   /** Who opened the register with a PIN. Cashiers who take turns each keep a cash shift of their own. */
   pinUserId: string | null;
+  /** Stays through locks and exits until another till signs in here or the till is unbound on the login page. */
+  register: TerminalRegister | null;
   autoLockMinutes: number;
   /** The register is black unless this device was switched to the light theme. */
   lightTheme: boolean;
@@ -16,6 +21,7 @@ interface TerminalLockState {
   /** A full exit: the device goes back to the phone and the password. */
   clearDevice: () => void;
   setPinUser: (pinUserId: string | null) => void;
+  setRegister: (register: TerminalRegister | null) => void;
   setAutoLock: (minutes: number) => void;
   setLightTheme: (lightTheme: boolean) => void;
 }
@@ -26,11 +32,13 @@ export const useTerminalLock = create<TerminalLockState>()(
     (set) => ({
       deviceToken: null,
       pinUserId: null,
+      register: null,
       autoLockMinutes: 0,
       lightTheme: false,
       setDevice: (deviceToken) => set({ deviceToken }),
       clearDevice: () => set({ deviceToken: null, pinUserId: null }),
       setPinUser: (pinUserId) => set({ pinUserId }),
+      setRegister: (register) => set({ register }),
       setAutoLock: (autoLockMinutes) => set({ autoLockMinutes }),
       setLightTheme: (lightTheme) => set({ lightTheme }),
     }),

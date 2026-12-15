@@ -14,6 +14,13 @@ export interface JwtPayload {
   role: string;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A device bound to a till names it on every request; whether it belongs to the cafe is checked where it is used. */
+function registerHeader(value: unknown) {
+  return typeof value === 'string' && UUID.test(value) ? value : null;
+}
+
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(private prisma: PrismaService) {
@@ -46,6 +53,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       prepStation: user.prepStation,
       positionId: user.position?.role === user.role ? user.positionId : null,
       permissions,
+      registerId: registerHeader(request.headers?.['x-edu-register']),
     };
     // Account refresh must still work after the currently open workspace is revoked.
     const path = (request.originalUrl ?? request.url ?? '').split('?')[0].replace(/\/$/, '');

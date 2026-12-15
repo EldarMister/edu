@@ -10,10 +10,11 @@ import { api, apiError } from '@/lib/api';
 import { useAuth } from '@/store/auth';
 import { IconPrinter } from '../../components/icons';
 import { ToolButton } from '@/features/admin/components/ToolButton';
+import { Select } from '@/components/Select';
 import { QueryState } from '../warehouse/WarehouseUi';
 import { EditorPage } from '../warehouse/EditorPage';
 import { useEditorRoute, usePageFilters } from '../warehouse/workspace-route';
-import { cashShiftKey, financeKey, type CashShift, type EntryKind, useCashShifts } from './api';
+import { cashShiftKey, financeKey, type CashRegisterRef, type CashShift, type EntryKind, useCashShifts } from './api';
 import { financeDateTime, financeDay, financeMoney, parseMoney } from './finance-format';
 import { FinancePeriod } from './FinancePeriod';
 import { printRegister } from './FinanceRegister';
@@ -74,15 +75,26 @@ export function CashShiftsPage() {
   const rangeValid = !!from && !!to && from <= to;
   const shifts = useCashShifts(rangeValid, '/admin/cash-shifts', { from, to });
   const { editor, openEditor, closeEditor } = useEditorRoute();
-  const [editing, setEditing] = useState<'open' | 'close' | null>(null);
+  // Each till keeps its own shift: the one opened or closed here is picked with its till.
+  const [editing, setEditing] = useState<{ mode: 'open' | 'close'; register?: CashRegisterRef; shift?: CashShift } | null>(null);
   const [printBlocked, setPrintBlocked] = useState(false);
-  const current = shifts.data?.current;
-  const history = (shifts.data?.history ?? []).filter((shift) => shift.id !== current?.id);
-  const openDay = current && financeDay(new Date(current.openedAt));
-  const rows = current && openDay && openDay >= from && openDay <= to ? [current, ...history] : history;
-  const columns = ['#', 'Смена открыта', 'Смена закрыта', 'Начало смены', 'Инкассация', 'В кассе', 'Разница'];
+  const data = shifts.data;
+  const registers = data?.registers ?? [];
+  const several = registers.length > 1;
+  const open = data?.open ?? (data?.current ? [data.current] : []);
+  const openIds = new Set(open.map(({ id }) => id));
+  const closedTills = registers.filter(({ id }) => !open.some(({ registerId }) => registerId === id));
+  const history = (data?.history ?? []).filter((shift) => !openIds.has(shift.id));
+  const shownOpen = open.filter((shift) => {
+    const openDay = financeDay(new Date(shift.openedAt));
+    return openDay >= from && openDay <= to;
+  });
+  const rows = [...shownOpen, ...history];
+  const columns = ['#', ...(several ? ['Касса'] : []), 'Смена открыта', 'Смена закрыта', 'Начало смены', 'Инкассация', 'В кассе', 'Разница'];
+  const tillOf = (shift: CashShift) => registers.find(({ id }) => id === shift.registerId)
+    ?? (shift.registerId ? { id: shift.registerId, number: 0, name: shift.registerName ?? 'Касса' } : undefined);
   if (editor?.type === 'cashShiftHistory' && editor.id) {
-    const shift = (current?.id === editor.id ? current : history.find(({ id }) => id === editor.id));
+    const shift = open.find(({ id }) => id === editor.id) ?? history.find(({ id }) => id === editor.id);
     return <EditorPage title={shift ? 'Кассовая смена №' + shift.number : 'Кассовая смена'} onClose={closeEditor}>
       <QueryState pending={shifts.isPending && rangeValid} error={shifts.error}>
         {shift ? <CashShiftDetails shift={shift} canManage={canManage} /> : <p>Смена не найдена в выбранном периоде.</p>}
@@ -98,33 +110,40 @@ export function CashShiftsPage() {
         <WorkspaceHeaderActions>
           <ToolButton icon={<IconPrinter aria-hidden="true" />} label="Печать" disabled={!rows.length}
             onClick={() => setPrintBlocked(!printRegister('Кассовые смены', [
-              [...columns.slice(0, 4), 'Книжный остаток при открытии', 'Разница при открытии', ...columns.slice(4)], ...rows.map((shift) => [
-              String(shift.number), financeDateTime(shift.openedAt), shift.closedAt ? financeDateTime(shift.closedAt) : 'Не закрыта',
+              [...columns.slice(0, several ? 5 : 4), 'Книжный остаток при открытии', 'Разница при открытии', ...columns.slice(several ? 5 : 4)], ...rows.map((shift) => [
+              String(shift.number), ...(several ? [shift.registerName ?? ''] : []),
+              financeDateTime(shift.openedAt), shift.closedAt ? financeDateTime(shift.closedAt) : 'Не закрыта',
               shift.openingAmount, shift.openingExpectedAmount, shift.openingDifference, shift.collectionAmount, shift.actualAmount, shift.difference,
             ])]))} />
-          {canManage && !current && shifts.data.enabled && <button type="button" className="btn-primary btn-md"
-            onClick={() => setEditing('open')}>Открыть смену</button>}
+          {canManage && shifts.data.enabled && closedTills.length > 0 && (several
+            ? <Select ariaLabel="Открыть смену кассы" className="w-48" value="" placeholder="Открыть смену"
+              options={closedTills.map(({ id, name }) => ({ value: id, label: name }))}
+              onChange={(id) => setEditing({ mode: 'open', register: closedTills.find((till) => till.id === id) })} />
+            : <button type="button" className="btn-primary btn-md"
+              onClick={() => setEditing({ mode: 'open', register: closedTills[0] })}>Открыть смену</button>)}
           {period}
         </WorkspaceHeaderActions>
-        {current && <div className="cash-shift-history-notice print:hidden">
+        {open.map((shift) => <div key={shift.id} className="cash-shift-history-notice print:hidden">
           <div>
-            <p className="font-semibold">Кассовая смена открыта</p>
+            <p className="font-semibold">{several ? `Смена открыта: ${tillOf(shift)?.name ?? 'Касса'}` : 'Кассовая смена открыта'}</p>
             <p className="mt-1 text-sm text-text-secondary">В конце работы пересчитайте наличные и закройте смену.</p>
           </div>
-          {canManage && <button type="button" className="btn-secondary btn-md" onClick={() => setEditing('close')}>Закрыть смену</button>}
-        </div>}
-        {!current && !shifts.data.enabled && <div className="cash-shift-history-notice print:hidden">
+          {canManage && <button type="button" className="btn-secondary btn-md"
+            onClick={() => setEditing({ mode: 'close', shift, register: tillOf(shift) })}>Закрыть смену</button>}
+        </div>)}
+        {!open.length && !shifts.data.enabled && <div className="cash-shift-history-notice print:hidden">
           <p className="text-sm text-text-secondary">Кассовые смены выключены. Продажи доступны без открытия смены.</p>
           {isOwner && <Link className="text-sm text-primary hover:underline" to="?section=settings&view=payments#cash-shift-settings">Включить в настройках</Link>}
         </div>}
         {printBlocked && <p role="alert" className="text-danger">Разрешите всплывающие окна и повторите печать.</p>}
-        <FinanceTable headers={columns} amounts={[0, 3, 4, 5, 6]}
+        <FinanceTable headers={columns} amounts={several ? [0, 4, 5, 6, 7] : [0, 3, 4, 5, 6]}
           rows={rows.map((shift) => {
             const difference = shift.difference ?? 0;
             const status = !shift.closedAt || difference > 0 ? 'warning' : difference < 0 ? 'short' : '';
             return { key: shift.id, className: 'cash-shift-history-row ' + (status ? 'cash-shift-history-row--' + status : ''),
               onClick: () => openEditor({ type: 'cashShiftHistory', id: shift.id }), cells: [
                 shift.number,
+                ...(several ? [<span className="block max-w-40 truncate" title={shift.registerName ?? undefined}>{shift.registerName ?? '—'}</span>] : []),
                 <button type="button" className="text-left hover:underline" aria-label={'Открыть кассовую смену №' + shift.number}>
                   <ShiftJournalTime time={shift.openedAt} />
                 </button>,
@@ -138,7 +157,8 @@ export function CashShiftsPage() {
               ] };
           })} empty="За этот период кассовых смен нет" />
       </section>
-      {canManage && editing && (editing === 'open' || current) && <CashShiftForm current={editing === 'close' ? current! : null}
+      {canManage && editing && (editing.mode === 'open' || editing.shift) && <CashShiftForm
+        current={editing.mode === 'close' ? editing.shift! : null} register={editing.register}
         onClose={() => setEditing(null)} endpoint="/admin/cash-shifts" />}
     </>}
   </QueryState>;

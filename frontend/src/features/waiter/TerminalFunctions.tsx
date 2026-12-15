@@ -3,7 +3,7 @@ import { Modal } from '@/components/Modal';
 import { IconCash, IconCart, IconClock, IconJournal, IconLogout, IconMenu, IconMoney, IconOrders, IconPrinter, IconSettings, IconStaff, IconStats, IconTables,
   IconWarehouse } from '@/features/admin/components/icons';
 import { WAREHOUSE_NAV, warehouseViewAllowed } from '@/features/admin/pages/warehouse/navigation';
-import { useCashShiftAccess, useCashShiftState, type CashShiftEditor } from '@/features/settings/CashShiftControls';
+import { cashRegisterName, useCashShiftAccess, useCashShiftState, type CashShiftEditor } from '@/features/settings/CashShiftControls';
 import { useT } from '@/lib/i18n';
 import { hasPermission, OFFICE_KEYS, OFFICE_LABELS } from '@/lib/permissions';
 import { canOpenWorkspace, OFFICE_PATH, workspacePermissions } from '@/lib/workspaces';
@@ -144,7 +144,8 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
 
   const groups = [
     { label: 'Чеки', actions: receipts },
-    { label: 'Касса', actions: cash },
+    // With several tills the group names the one this device works at.
+    { label: 'Касса', actions: cash, suffix: cashRegisterName(cashShift) },
     { label: 'Склад', actions: warehouse },
     { label: 'Бэк-офис', actions: office },
     { label: 'Рабочее место', actions: workspace },
@@ -154,9 +155,9 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
     return (
       <Modal open title={t('Функции')} onClose={onClose} panelClassName="max-w-3xl">
         <div ref={menu} className="space-y-4 py-2">
-          {groups.map(({ label, actions }) => (
+          {groups.map(({ label, actions, suffix }) => (
             <section key={label} className="space-y-2">
-              <h4 className="pos-menu-group">{t(label)}</h4>
+              <h4 className="pos-menu-group">{t(label)}{suffix && ' · ' + suffix}</h4>
               <div className="pos-menu-grid">
                 {actions.map(({ label, icon: Icon, disabled, ...action }) => 'href' in action
                   ? <a key={label} href={action.href} className="pos-tile" {...(action.here ? {} : { target: '_blank', rel: 'noopener' })}
@@ -174,9 +175,9 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
   return (
     <Modal open title={t('Функции')} onClose={onClose} panelClassName="max-w-3xl">
       <div ref={menu} className="space-y-5 py-2">
-        {groups.map(({ label, actions }) => (
+        {groups.map(({ label, actions, suffix }) => (
           <section key={label} className="space-y-2.5">
-            <h4 className="px-1 text-sm font-semibold text-text-secondary">{t(label)}</h4>
+            <h4 className="px-1 text-sm font-semibold text-text-secondary">{t(label)}{suffix && ' · ' + suffix}</h4>
             <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {actions.map(({ label, icon: Icon, disabled, ...action }) => {
                 const style = 'flex min-h-14 w-full items-center gap-3 rounded-xl border border-border bg-background p-2.5 text-left text-sm font-medium hover:border-primary/30 hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50';

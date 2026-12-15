@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
-import { TerminalDeviceDto, TerminalPinDto } from './dto/terminal.dto';
+import { TerminalDeviceDto, TerminalPinDto, TerminalRegisterLoginDto } from './dto/terminal.dto';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 
@@ -36,6 +36,14 @@ export class AuthController {
   @HttpCode(200)
   terminalStaff(@Body() dto: TerminalDeviceDto) {
     return this.auth.terminalStaff(dto.deviceToken);
+  }
+
+  /** A device signs in as a till («Персонал → Кассы»): the PIN screen of its cafe opens. */
+  @Public()
+  @Post('terminal/register')
+  @HttpCode(200)
+  registerLogin(@Body() dto: TerminalRegisterLoginDto) {
+    return this.auth.registerLogin(dto);
   }
 
   @Public()

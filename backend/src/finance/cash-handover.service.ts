@@ -8,8 +8,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { warehouseDateRange, warehouseDay } from '../warehouse/report-range';
 import { canManageFinance, financeTenant } from './finance-access';
 import type { CashHandoverQueryDto, CashHandoverSaveDto } from './finance.dto';
-import { assertDrawerBalance, ensureFinanceAccounts, lockFinance } from './finance-ledger';
+import { assertDrawerBalance, lockFinance } from './finance-ledger';
 import { cashCustodyDate, cashHandoverKey } from './cash-custody';
+import { registerAccount, resolveRegister } from '../cash-registers/cash-registers';
 
 const zero = new Prisma.Decimal(0);
 
@@ -116,13 +117,15 @@ export class CashHandoverService {
       const receivedAt = new Date(Math.max(+currentTime, (previous?.cashReceivedAt?.getTime() ?? 0) + 1));
       const delta = amount.sub(previousReceived ?? zero);
       if (!delta.isZero()) {
+        // The cash goes into the drawer of the till where it is received.
+        const register = await resolveRegister(db, cafeId, user.registerId);
         const [settings, shift] = await Promise.all([
           db.settings.findFirst({ where: { cafeId }, select: { cashShiftsEnabled: true } }),
-          db.cashShift.findFirst({ where: { cafeId, closedAt: null } }),
+          db.cashShift.findFirst({ where: { cafeId, registerId: register.id, closedAt: null } }),
         ]);
         if (settings?.cashShiftsEnabled && !shift) throw new ConflictException('Откройте кассовую смену перед приёмом наличных');
         if (shift) await assertDrawerBalance(db, shift, delta);
-        const accountId = shift?.accountId ?? (await ensureFinanceAccounts(db, cafeId)).cash.id;
+        const accountId = shift?.accountId ?? (await registerAccount(db, cafeId, register)).id;
         await db.financeEntry.create({ data: {
           cafeId, accountId, actorId: user.id, cashShiftId: shift?.id,
           amount: delta, kind: previousReceived === null ? 'income' : 'adjustment',

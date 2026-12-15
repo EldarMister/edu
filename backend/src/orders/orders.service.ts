@@ -3089,7 +3089,7 @@ export class OrdersService {
         });
       }
       const closedAt = new Date();
-      if (latest.cafeId) await recordOrderReceipts(tx, latest.cafeId, orderId, cashierId, closedAt);
+      if (latest.cafeId) await recordOrderReceipts(tx, latest.cafeId, orderId, cashierId, closedAt, actor.registerId);
       const roundedPayable = latest.roundingAmount?.gt(0) ? amountWithoutDelivery(latest) : undefined;
       const taxItems = roundedPayable === undefined ? latest.items : await tx.orderItem.findMany({
         where: { orderId },

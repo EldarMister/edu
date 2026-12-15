@@ -15,17 +15,25 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SERVER_EVENTS } from '../realtime/events';
 import { EventsGateway } from '../realtime/events.gateway';
 import { CLOSED_ORDER_STATUSES } from '../waiter-shifts/waiter-shifts.service';
+import { registerAccount, resolveRegister } from '../cash-registers/cash-registers';
 import { recordWorkShiftChange } from '../waiter-shifts/work-shift-history';
 import { warehouseDateRange } from '../warehouse/report-range';
 
-class OpenCashShiftDto {
+class CashCountAmountDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(9999999999.99)
   amount!: number;
 }
 
-class CloseCashShiftDto extends OpenCashShiftDto {
+class OpenCashShiftDto extends CashCountAmountDto {
+  /** The till to open; without it, the till of the device (or the cafe's main one). */
+  @IsOptional()
+  @IsUUID()
+  registerId?: string;
+}
+
+class CloseCashShiftDto extends CashCountAmountDto {
   @IsUUID()
   shiftId!: string;
 
@@ -272,17 +280,20 @@ async function storeOperation(db: Db, shift: CashShift, actorId: string, input: 
 export class CashShiftsService {
   constructor(private readonly db: PrismaService, private readonly audit: AuditService, private readonly events: EventsGateway) {}
 
-  async list(cafeId: string, includeHistory: boolean, period: CashShiftHistoryDto = {}) {
+  async list(cafeId: string, includeHistory: boolean, period: CashShiftHistoryDto = {}, registerId?: string | null) {
     const openedAt = includeHistory ? warehouseDateRange(period.from, period.to) : undefined;
     return this.db.$transaction(async (tx) => {
       const settings = await cashShiftEnabled(tx, cafeId);
-      const [current, history] = await Promise.all([
-        tx.cashShift.findFirst({ where: { cafeId, closedAt: null } }),
+      const register = await resolveRegister(tx, cafeId, registerId);
+      const [open, history, registers] = await Promise.all([
+        tx.cashShift.findMany({ where: { cafeId, closedAt: null }, orderBy: [{ openedAt: 'asc' }, { id: 'asc' }] }),
         includeHistory ? tx.cashShift.findMany({
           where: { cafeId, closedAt: { not: null }, openedAt }, orderBy: [{ openedAt: 'desc' }, { id: 'desc' }], take: 366,
         }) : [],
+        tx.cashRegister.findMany({ where: { cafeId }, orderBy: { number: 'asc' }, select: { id: true, number: true, name: true, archivedAt: true } }),
       ]);
-      const shifts = [...(current ? [current] : []), ...history];
+      const current = open.find((shift) => shift.registerId === register.id) ?? null;
+      const shifts = [...open, ...history];
       const [staff, collectionAccounts] = await Promise.all([
         tx.user.findMany({ where: { cafeId, id: { in: [...new Set(shifts.flatMap((shift) =>
           [shift.openedById, ...(shift.closedById ? [shift.closedById] : [])]))] } }, select: { id: true, name: true } }),
@@ -315,23 +326,31 @@ export class CashShiftsService {
           collected.set(cashShiftId, (collected.get(cashShiftId) ?? new Prisma.Decimal(0)).sub(amount));
         }
       }
-      const [total, earlier] = includeHistory ? await Promise.all([
-        tx.cashShift.count({ where: { cafeId } }),
-        history.length ? tx.cashShift.count({ where: { cafeId, openedAt: { lt: history[history.length - 1].openedAt } } }) : 0,
-      ]) : [0, 0];
-      const named = (shift: ReturnType<typeof serialize>, number: number) => ({
+      // Shifts of all tills share one numbering, in the order they were opened.
+      const numbers = new Map(includeHistory ? (await tx.cashShift.findMany({
+        where: { cafeId }, select: { id: true }, orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
+      })).map(({ id }, index) => [id, index + 1]) : []);
+      const registerNames = new Map(registers.map(({ id, number, name }) => [id, name.trim() || 'Касса ' + number]));
+      const named = (shift: ReturnType<typeof serialize>) => ({
         ...shift, openedByName: names.get(shift.openedById) ?? null,
         closedByName: shift.closedById ? names.get(shift.closedById) ?? null : null,
         collectionAmount: collected.get(shift.id)?.toNumber() ?? 0,
         collectionAccountName: collectionNames.get(shiftsById.get(shift.id)?.collectionAccountId ?? '') ?? legacyCollectionName,
         ...openingReconciliation(shift.openingAmount, openings.get(shift.id)),
-        number,
+        number: numbers.get(shift.id) ?? 0,
+        registerName: shift.registerId ? registerNames.get(shift.registerId) ?? null : null,
       });
+      const live = await Promise.all(open.map(async (shift) => named(serialize(shift, shift.openingAmount.add(await drawerDelta(tx, shift))))));
       return {
         enabled: settings?.cashShiftsEnabled ?? false,
         requireClosedOrders: settings?.cashShiftRequireClosedOrders ?? false,
-        current: current ? named(serialize(current, current.openingAmount.add(await drawerDelta(tx, current))), total) : null,
-        history: history.map((shift, index) => named(serialize(shift), earlier + history.length - index)),
+        /** The till of this device and its open shift. */
+        register: { id: register.id, number: register.number, name: registerNames.get(register.id) ?? register.name },
+        current: current ? live.find(({ id }) => id === current.id) ?? null : null,
+        /** Open shifts of every till. */
+        open: live,
+        registers: registers.filter(({ archivedAt }) => !archivedAt).map(({ id, number }) => ({ id, number, name: registerNames.get(id)! })),
+        history: history.map((shift) => named(serialize(shift))),
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
@@ -553,7 +572,7 @@ export class CashShiftsService {
     });
   }
 
-  async open(cafeId: string, actorId: string, amount: number, workspace?: Workspace) {
+  async open(cafeId: string, actorId: string, amount: number, workspace?: Workspace, registerId?: string | null) {
     return this.db.$transaction(async (tx) => {
       await lockFinance(tx, cafeId);
       const actor = await tx.user.findFirst({ where: { cafeId, id: actorId },
@@ -569,10 +588,15 @@ export class CashShiftsService {
       }
       const policy = await cashShiftEnabled(tx, cafeId);
       if (!policy?.cashShiftsEnabled) throw new BadRequestException('Кассовые смены выключены');
-      if (await tx.cashShift.findFirst({ where: { cafeId, closedAt: null } })) {
+      const register = await resolveRegister(tx, cafeId, registerId);
+      if (await tx.cashShift.findFirst({ where: { cafeId, registerId: register.id, closedAt: null } })) {
         throw new ConflictException('Кассовая смена уже открыта');
       }
-      const { cash, noncash } = await ensureFinanceAccounts(tx, cafeId);
+      const { noncash } = await ensureFinanceAccounts(tx, cafeId);
+      const cash = await registerAccount(tx, cafeId, register);
+      if (await tx.cashShift.findFirst({ where: { cafeId, accountId: cash.id, closedAt: null } })) {
+        throw new ConflictException('Денежный ящик этой кассы уже в открытой смене другой кассы');
+      }
       const configuredCollection = policy.cashCollectionAccountId ? await tx.financeAccount.findFirst({
         where: { cafeId, id: policy.cashCollectionAccountId, type: 'cash', isDefault: false, archivedAt: null },
         select: { id: true },
@@ -585,7 +609,7 @@ export class CashShiftsService {
       const bookBalance = cash.openingBalance.add(movement._sum.amount ?? 0);
       const openingAmount = new Prisma.Decimal(amount);
       const shift = await tx.cashShift.create({ data: {
-        cafeId, accountId: cash.id, openedById: actorId, openingAmount, openedAt: new Date(),
+        cafeId, registerId: register.id, accountId: cash.id, openedById: actorId, openingAmount, openedAt: new Date(),
         cardProcessingFeeRate: policy.cardProcessingFeeRate, qrProcessingFeeRate: policy.qrProcessingFeeRate,
         cardSettlementAccountId: policy.cardSettlementAccountId ?? noncash.id,
         qrSettlementAccountId: policy.qrSettlementAccountId ?? noncash.id,
@@ -662,7 +686,7 @@ class CashShiftsController {
 
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() query: CashShiftHistoryDto) {
-    return this.shifts.list(this.access(user), user.role !== Role.WAITER, query);
+    return this.shifts.list(this.access(user), user.role !== Role.WAITER, query, user.registerId);
   }
 
   @Get(':id/movements')
@@ -720,7 +744,7 @@ class CashShiftsController {
 
   @Post('open')
   open(@CurrentUser() user: AuthUser, @Body() body: OpenCashShiftDto) {
-    return this.shifts.open(this.access(user, true), user.id, body.amount, user.workspace);
+    return this.shifts.open(this.access(user, true), user.id, body.amount, user.workspace, body.registerId ?? user.registerId);
   }
 
   @Post('close')

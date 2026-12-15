@@ -9,6 +9,8 @@ const AUDIT_LOG_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Кто совершил действие. name/role можно не передавать — подтянутся по userId. */
 export interface AuditActor {
   id: string;
+  /** The till of the request, for payments taken at it. */
+  registerId?: string | null;
   name?: string | null;
   role?: string | null;
   identityRole?: string | null;

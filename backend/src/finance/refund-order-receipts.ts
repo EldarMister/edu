@@ -3,10 +3,11 @@ import { Prisma } from '@prisma/client';
 import type { RefundPart } from '../orders/order-refund-plan';
 import { refundCashCustody } from './cash-custody';
 import { assertDrawerBalance, ensureFinanceAccounts, lockFinance } from './finance-ledger';
+import { openShiftAt } from '../cash-registers/cash-registers';
 
 export async function recordRefundReceipts(
   tx: Prisma.TransactionClient, cafeId: string, actorId: string, refundId: string,
-  orderNumber: string, parts: RefundPart[], now: Date,
+  orderNumber: string, parts: RefundPart[], now: Date, registerId?: string | null,
 ) {
   if (!parts.length) return;
   await lockFinance(tx, cafeId);
@@ -17,7 +18,7 @@ export async function recordRefundReceipts(
       select: { cafeId: true, sourceKey: true, accountId: true, cashCustodianId: true, cashCustodyDay: true },
     }),
     tx.settings.findFirst({ where: { cafeId }, select: { cashShiftsEnabled: true } }),
-    tx.cashShift.findFirst({ where: { cafeId, closedAt: null } }),
+    openShiftAt(tx, cafeId, registerId),
   ]);
   const saleByKey = new Map(sales.map((sale) => [sale.sourceKey, sale]));
   const remainingByDay = new Map<string, Prisma.Decimal>();
@@ -38,7 +39,8 @@ export async function recordRefundReceipts(
         throw new ConflictException('Для возврата наличных откройте кассовую смену');
       }
       const originalAccountId = sale?.cashCustodianId ? undefined : sale?.accountId;
-      let accountId = originalAccountId ?? (cash ? shift?.accountId : undefined);
+      // Cash goes back out of the drawer of the till where the refund is made, whichever till took it.
+      let accountId = cash && shift ? shift.accountId : originalAccountId ?? (cash ? shift?.accountId : undefined);
       if (!accountId) {
         const accounts = await ensureFinanceAccounts(tx, cafeId);
         accountId = cash ? accounts.cash.id : accounts.noncash.id;

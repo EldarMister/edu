@@ -15,6 +15,8 @@ export interface AuthUser {
   positionId?: string | null;
   /** Итоговые права доступа (дефолты по роли + сохранённые). */
   permissions: EmployeePermissions;
+  /** The till the device works at (header X-EDU-Register); empty means the cafe's main till. Checked where it is used. */
+  registerId?: string | null;
 }
 
 /** Достаёт пользователя, положенного в request JwtStrategy. */

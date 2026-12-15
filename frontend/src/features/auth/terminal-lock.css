@@ -36,6 +36,9 @@
 .terminal-lock-head { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: auto; text-align: center; }
 .terminal-lock-head h1 { font-size: 24px; font-weight: 600; }
 .terminal-lock-head p { color: var(--lock-muted); font-size: 15px; }
+.terminal-lock-head .terminal-lock-register {
+  padding: 2px 12px; border: 1px solid currentColor; border-radius: 999px; font-size: 13px; font-weight: 600; opacity: .8;
+}
 
 .terminal-lock-staff {
   display: grid;

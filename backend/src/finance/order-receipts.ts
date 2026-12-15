@@ -3,9 +3,11 @@ import { PaymentMethod, PaymentStatus, Prisma, Role } from '@prisma/client';
 import { warehouseDay } from '../warehouse/report-range';
 import { cashCustodyDate, refundCashCustody } from './cash-custody';
 import { ensureFinanceAccounts, lockFinance } from './finance-ledger';
+import { openShiftAt, registerAccount, resolveRegister } from '../cash-registers/cash-registers';
 
+/** Payments of an order reach the drawer of the till where they were taken (`registerId`, or the cafe's main till). */
 export async function recordOrderReceipts(
-  tx: Prisma.TransactionClient, cafeId: string, orderId: string, actorId: string, now: Date,
+  tx: Prisma.TransactionClient, cafeId: string, orderId: string, actorId: string, now: Date, registerId?: string | null,
 ) {
   await lockFinance(tx, cafeId);
   const payments = await tx.payment.findMany({
@@ -15,7 +17,9 @@ export async function recordOrderReceipts(
   const received = payments.filter(({ amount }) => amount.gt(0));
   if (!received.length) return;
   const accounts = await ensureFinanceAccounts(tx, cafeId);
-  const shift = await tx.cashShift.findFirst({ where: { cafeId, closedAt: null } });
+  const register = await resolveRegister(tx, cafeId, registerId);
+  const shift = await tx.cashShift.findFirst({ where: { cafeId, registerId: register.id, closedAt: null } });
+  const drawerId = shift?.accountId ?? (await registerAccount(tx, cafeId, register)).id;
   const settings = await tx.settings.findFirst({
     where: { cafeId }, select: {
       cashShiftsEnabled: true, cashHandoverEnabled: true, cardSettlementAccountId: true, qrSettlementAccountId: true,
@@ -36,7 +40,7 @@ export async function recordOrderReceipts(
       : method === PaymentMethod.qr ? routing?.qrSettlementAccountId : undefined;
     return {
       cafeId, actorId, amount, kind: 'sale' as const, sourceKey: 'sale:' + id, paymentMethod: method,
-      accountId: cash ? shift?.accountId ?? accounts.cash.id : bankAccountId ?? accounts.noncash.id,
+      accountId: cash ? drawerId : bankAccountId ?? accounts.noncash.id,
       cashShiftId: shift?.id, pendingCashShift: !!shift, occurredAt: shift && now < shift.openedAt ? shift.openedAt : now, note: 'Оплата заказа',
     };
   });
@@ -44,7 +48,7 @@ export async function recordOrderReceipts(
 }
 
 export async function reverseOrderReceipts(
-  tx: Prisma.TransactionClient, cafeId: string, orderId: string, actorId: string,
+  tx: Prisma.TransactionClient, cafeId: string, orderId: string, actorId: string, registerId?: string | null,
 ) {
   await lockFinance(tx, cafeId);
   const payments = await tx.payment.findMany({
@@ -58,10 +62,10 @@ export async function reverseOrderReceipts(
   if (!sales.length) return;
   const methodBySource = new Map(payments.map(({ id, method }) => ['sale:' + id, method]));
   const settings = await tx.settings.findFirst({ where: { cafeId }, select: { cashShiftsEnabled: true } });
-  const shift = await tx.cashShift.findFirst({ where: { cafeId, closedAt: null } });
+  const shift = await openShiftAt(tx, cafeId, registerId);
   const drawerSales = sales.filter(({ cashCustodianId }) => !cashCustodianId);
-  if (drawerSales.some((sale) => sale.account.type === 'cash' && settings?.cashShiftsEnabled && shift?.accountId !== sale.accountId)) {
-    throw new ConflictException('Для возврата наличных откройте смену на исходном кассовом счёте');
+  if (drawerSales.some((sale) => sale.account.type === 'cash' && settings?.cashShiftsEnabled && !shift)) {
+    throw new ConflictException('Для возврата наличных откройте кассовую смену');
   }
   const occurredAt = new Date();
   const data: Prisma.FinanceEntryCreateManyInput[] = [];
@@ -78,7 +82,8 @@ export async function reverseOrderReceipts(
         throw new ConflictException('Для возврата наличных откройте кассовую смену');
       }
       data.push({
-        ...refund, sourceKey, accountId: sale.cashCustodianId ? shift?.accountId ?? sale.accountId : sale.accountId,
+        // Cash goes back out of the drawer of the till where the refund is made.
+        ...refund, sourceKey, accountId: shift && sale.account.type === 'cash' ? shift.accountId : sale.accountId,
         amount: drawerAmount.negated(), cashShiftId: shift?.id, pendingCashShift: !!shift,
       });
     }

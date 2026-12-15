@@ -178,7 +178,7 @@ export class OrderRefundsService {
         item: order.items.find((item) => item.id === itemId)!, quantity,
       })), refund.reason, restockIngredients)
       : false;
-    if (order.cafeId) await recordRefundReceipts(tx, order.cafeId, actor.id, refund.id, order.orderNumber, plan.paymentParts, now);
+    if (order.cafeId) await recordRefundReceipts(tx, order.cafeId, actor.id, refund.id, order.orderNumber, plan.paymentParts, now, actor.registerId);
 
     for (const { paymentId, amount } of plan.paymentParts) {
       if (paymentId) await tx.payment.update({ where: { id: paymentId }, data: { refundedAmount: { increment: amount } } });

@@ -60,6 +60,7 @@ import { useWarehousePolicy } from './pages/warehouse/settings-api';
 import { useWarehouseLocations } from './pages/warehouse/api';
 import { useWorkspaceScroll } from './pages/warehouse/workspace-route';
 import { StationsPage } from './pages/StationsPage';
+import { CashRegistersPage } from './pages/CashRegistersPage';
 import { ONLINE_NAV, QR_NAV, useOnlineMenuStatus, useQrMenuStatus, type QrAdminView } from './pages/qr/api';
 import { APPS_NAV, ATLAS_NAV_ITEM, AppsPage, appsNav, asAppKey, type AppKey, type AppsView } from './pages/apps/AppsPage';
 import { AppInfoPage } from './pages/apps/AppInfoPage';
@@ -301,7 +302,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   // In the cash desk's back office the shifts right alone opens only «Смены», not the employee list or stations.
   const officeStaffList = !office || !!permissions.permissions?.office?.staff;
   const personnelNav = PERSONNEL_NAV.filter(({ key }) =>
-    (key !== 'positions' || isOwner) && (key !== 'shifts' || can('actions.closeShift')) && (key === 'shifts' || officeStaffList));
+    (key !== 'positions' && key !== 'registers' || isOwner) && (key !== 'shifts' || can('actions.closeShift')) && (key === 'shifts' || officeStaffList));
 
   const sections = SECTIONS.filter((s) => {
     if (s.key === 'finance') return financeNav.length > 0;
@@ -901,6 +902,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               {section === 'finance' && financeView && <FinancePage key={financeView} view={financeView} />}
               {section === 'staff' && canSection('staff') && <>
                 {staffView === 'stations' && <StationsPage />}
+                {staffView === 'registers' && <CashRegistersPage />}
                 {staffView === 'positions' && <PositionsPage />}
                 {staffView === 'employees' && <StaffPage key={staffTab} initialTab={staffTab} />}
                 {staffView === 'shifts' && <WorkShiftsPage />}

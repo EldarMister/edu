@@ -116,10 +116,18 @@ export interface CashShift {
   collectionAccountName?: string | null;
   openingDifference: number;
   number: number;
+  registerId?: string | null;
+  registerName?: string | null;
 }
+export interface CashRegisterRef { id: string; number: number; name: string }
 interface CashShifts {
   enabled: boolean;
+  /** The till of this device and its open shift. */
+  register?: CashRegisterRef;
   current: CashShift | null;
+  /** Open shifts of every till. */
+  open?: CashShift[];
+  registers?: CashRegisterRef[];
   history: CashShift[];
 }
 

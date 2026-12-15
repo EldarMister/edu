@@ -26,6 +26,7 @@ export function TerminalLockScreen({ deviceToken, onPassword }: { deviceToken: s
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
   const lightTheme = useTerminalLock((s) => s.lightTheme);
+  const register = useTerminalLock((s) => s.register);
 
   const staff = useQuery({
     queryKey: ['terminal-lock-staff', deviceToken], retry: false,
@@ -82,6 +83,7 @@ export function TerminalLockScreen({ deviceToken, onPassword }: { deviceToken: s
     <div className="terminal-lock" data-light={lightTheme || undefined}>
       <header className="terminal-lock-head">
         <LockIcon />
+        {register && <span className="terminal-lock-register">{register.name}</span>}
         <h1>{t('Касса заблокирована')}</h1>
         <p>{selected ? t('Введите ПИН-код') : t('Выберите себя')}</p>
       </header>
