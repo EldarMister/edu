@@ -1,5 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import './report-period-filter.css';
 
 export const REPORT_PERIODS = [
@@ -23,6 +24,8 @@ const months = Array.from({ length: 12 }, (_, index) =>
 const fullDay = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' });
 const shortDay = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 const keyboardOffsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+/** Long enough to see the preset's pill arrive before the panel closes. */
+const presetCloseDelay = 260;
 
 function asDate(day: string) {
   return new Date(`${day}T00:00:00Z`);
@@ -60,6 +63,9 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
   const [month, setMonth] = useState(() => today);
   const [start, setStart] = useState('');
   const [hover, setHover] = useState('');
+  // A press on a day: dragging from it to another day and letting go picks the whole period at once.
+  const press = useRef<{ day: string; hadStart: boolean; moved: boolean } | null>(null);
+  const closing = useRef(0);
   const todayKey = today.toISOString().slice(0, 10);
   const { dateFrom, dateTo } = range;
   const label = preset === 'all' ? allCaption
@@ -76,6 +82,8 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
   const yearStart = Math.min(2012, yearNumber, dateFrom ? Number(dateFrom.slice(0, 4)) || 2012 : 2012);
 
   function closeAndFocus() {
+    window.clearTimeout(closing.current);
+    press.current = null;
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
   }
@@ -99,9 +107,45 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
       setHover('');
       return;
     }
-    const [from, to] = day < start ? [day, start] : [start, day];
+    commit(start, day);
+  }
+
+  function commit(first: string, last: string) {
+    const [from, to] = last < first ? [last, first] : [first, last];
     onRange(from, to);
     closeAndFocus();
+  }
+
+  // The window's release listener lives as long as the panel: it reads the current state from here.
+  const latest = useRef({ start, hover, commit });
+  latest.current = { start, hover, commit };
+
+  function pressDay(day: string, event: ReactPointerEvent<HTMLButtonElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    // A finger keeps its first button captured; released, the days under it report the drag as a mouse does.
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    press.current = { day, hadStart: !!start, moved: false };
+    if (start) setHover(day);
+    else {
+      setStart(day);
+      setHover('');
+    }
+  }
+
+  function enterDay(day: string) {
+    if (day > todayKey) return;
+    const gesture = press.current;
+    if (gesture && day !== gesture.day) gesture.moved = true;
+    if (gesture || start) setHover(day);
+  }
+
+  function releaseDay(day: string) {
+    const gesture = press.current;
+    press.current = null;
+    if (!gesture) return;
+    // The second tap ends the period; a drag ends it where it is let go, back on its first day for that day alone.
+    // A single tap only marks the start.
+    if (gesture.hadStart || gesture.moved || day !== gesture.day) commit(gesture.hadStart ? start : gesture.day, day);
   }
 
   useLayoutEffect(() => {
@@ -145,7 +189,17 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', escape, true);
     window.addEventListener('scroll', scroll, true);
+    // Let go outside the days: a drag still ends on the last day it reached.
+    function release() {
+      const gesture = press.current;
+      press.current = null;
+      const { start: first, hover: last, commit: end } = latest.current;
+      if (gesture?.moved && last) end(gesture.hadStart ? first : gesture.day, last);
+    }
+    window.addEventListener('pointerup', release);
     return () => {
+      window.removeEventListener('pointerup', release);
+      window.clearTimeout(closing.current);
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', escape, true);
       window.removeEventListener('scroll', scroll, true);
@@ -156,7 +210,7 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
     const firstDay = new Date(Date.UTC(year, index, 1));
     const leading = (firstDay.getUTCDay() + 6) % 7;
     const normalizedMonth = firstDay.getUTCMonth();
-    return <div className="report-period-grid" onPointerLeave={() => setHover('')} onKeyDown={(event) => {
+    return <div className="report-period-grid" onPointerLeave={() => { if (!press.current) setHover(''); }} onKeyDown={(event) => {
       const delta = keyboardOffsets[event.key];
       if (delta === undefined) return;
       const days = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
@@ -174,8 +228,12 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
         const inRange = Boolean(rangeStart && rangeEnd && key >= rangeStart && key <= rangeEnd);
         return <button type="button" key={key} aria-label={fullDay.format(date)} aria-pressed={inRange}
           aria-current={key === todayKey ? 'date' : undefined} disabled={key > todayKey}
-          data-edge={key === rangeStart || key === rangeEnd} onClick={() => chooseDay(key)}
-          onPointerEnter={() => { if (start && key <= todayKey) setHover(key); }}
+          data-edge={key === rangeStart || key === rangeEnd}
+          // Pointers choose on press and release; a click with no pointer (Enter, Space) still picks the day.
+          onClick={(event) => { if (event.detail === 0) chooseDay(key); }}
+          onPointerDown={(event) => pressDay(key, event)}
+          onPointerEnter={() => enterDay(key)}
+          onPointerUp={() => releaseDay(key)}
           onFocus={() => { if (start) setHover(key); }}>
           {date.getUTCDate()}
         </button>;
@@ -213,18 +271,25 @@ export function ReportPeriodFilter({ preset, today, range, label: dialogLabel = 
           </div>
           {calendarDays(yearNumber, monthIndex)}
           <p className="report-period-hint" aria-live="polite">
-            {start ? 'Выберите конец периода' : 'Выберите начало и конец периода'}
+            {start ? 'Выберите конец периода' : 'Выберите начало и конец или протяните по датам'}
           </p>
         </div>
-        <div className="report-period-presets">
-          {presets.filter(({ value }) => includeAll || value !== 'all').map(({ value, label: caption }) =>
-            <button type="button" key={value} aria-pressed={!start && preset === value} onClick={() => {
-              onPreset(value);
-              closeAndFocus();
-            }}>{value === 'all' ? allCaption
+        <SlidingTabs label="Готовые периоды" className="report-period-presets" pillClassName="report-period-pill"
+          vertical draggable pressed itemClassName={() => ''}
+          items={presets.filter(({ value }) => includeAll || value !== 'all').map(({ value, label: caption }) => ({
+            key: value,
+            label: value === 'all' ? allCaption
               : value === 'currentMonth' ? monthName(today.getUTCMonth())
-                : value === 'lastMonth' ? monthName(today.getUTCMonth() - 1) : caption}</button>)}
-        </div>
+                : value === 'lastMonth' ? monthName(today.getUTCMonth() - 1) : caption,
+          }))}
+          value={!start && presets.some(({ value }) => value === preset) ? preset as PeriodOption['value'] : null}
+          onChange={(value) => {
+            setStart('');
+            setHover('');
+            onPreset(value);
+            window.clearTimeout(closing.current);
+            closing.current = window.setTimeout(closeAndFocus, presetCloseDelay);
+          }} />
       </div>, document.body)}
   </>;
 }

@@ -44,7 +44,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 
 export function SlidingTabs<T extends string>({
   items, value, onChange, label, className, itemClassName, pillClassName, iconPill = false,
-  draggable = false, pressed = false,
+  draggable = false, pressed = false, vertical = false,
 }: {
   items: readonly TabItem<T>[];
   value: T | null;
@@ -56,6 +56,8 @@ export function SlidingTabs<T extends string>({
   iconPill?: boolean;
   draggable?: boolean;
   pressed?: boolean;
+  /** A column of tabs: the pill springs up and down, and is dragged up and down. */
+  vertical?: boolean;
 }) {
   const root = useRef<HTMLElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
@@ -104,16 +106,19 @@ export function SlidingTabs<T extends string>({
     const width = Math.min(trackWidth.current, state.width * state.compression + stretch);
     const left = clamp(state.center + Math.sign(state.velocity) * stretch * 0.18 - width / 2, 0, trackWidth.current - width);
     const heightScale = state.compression - stretch / state.width * 0.17;
-    const layoutWidth = `${target.width}px`;
-    const layoutHeight = `${target.height}px`;
+    // Along the row: "width"; across it: "height". A column swaps them on screen.
+    const layoutWidth = `${vertical ? target.height : target.width}px`;
+    const layoutHeight = `${vertical ? target.width : target.height}px`;
     if (node.style.width !== layoutWidth) node.style.width = layoutWidth;
     if (node.style.height !== layoutHeight) node.style.height = layoutHeight;
     // Keep the pill's layout size fixed during drag; only transform the painted shape.
     const translate = left + (width - target.width) / 2;
-    node.style.transform = `translate3d(${translate}px, ${target.top}px, 0) scale(${width / target.width}, ${heightScale})`;
+    node.style.transform = vertical
+      ? `translate3d(${target.top}px, ${translate}px, 0) scale(${heightScale}, ${width / target.width})`
+      : `translate3d(${translate}px, ${target.top}px, 0) scale(${width / target.width}, ${heightScale})`;
     node.style.visibility = 'visible';
     if (!settled) raf.current = requestAnimationFrame(update);
-  }, []);
+  }, [vertical]);
 
   const moveTo = useCallback((target?: Slot) => {
     goal.current = target;
@@ -136,15 +141,20 @@ export function SlidingTabs<T extends string>({
   const measure = useCallback(() => {
     const node = root.current;
     if (!node) return;
-    trackWidth.current = node.clientWidth;
-    slots.current = Array.from(node.querySelectorAll<HTMLButtonElement>(':scope > [data-slide-tab]'), (button) => ({
+    trackWidth.current = vertical ? node.clientHeight : node.clientWidth;
+    slots.current = Array.from(node.querySelectorAll<HTMLButtonElement>(':scope > [data-slide-tab]'), (button) => vertical ? {
+      center: button.offsetTop + button.offsetHeight / 2,
+      width: button.offsetHeight,
+      top: button.offsetLeft,
+      height: button.offsetWidth,
+    } : {
       center: button.offsetLeft + button.offsetWidth / 2,
       width: iconPill ? Math.min(button.offsetWidth * 0.8, 60) : button.offsetWidth,
       top: button.offsetTop + (iconPill ? 5 : 0),
       height: iconPill ? 33 : button.offsetHeight,
-    }));
+    });
     if (!drag.current) moveTo(slots.current[selection.current]);
-  }, [iconPill, moveTo]);
+  }, [iconPill, moveTo, vertical]);
 
   useLayoutEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -175,12 +185,12 @@ export function SlidingTabs<T extends string>({
     selection.current = activeIndex;
     drag.current = undefined;
     measure();
-    if (changed) revealActive(root.current, activeIndex, reduce.current);
+    if (changed && !vertical) revealActive(root.current, activeIndex, reduce.current);
     if (!changed || !iconMotion || reduce.current) return;
     const icon = root.current?.querySelector('[aria-current="page"] [data-slide-icon] svg');
     const animation = icon?.animate?.(moves[iconMotion], { duration: 570, easing: 'cubic-bezier(.26,.75,.32,1)' });
     return () => animation?.cancel();
-  }, [activeIndex, iconMotion, measure]);
+  }, [activeIndex, iconMotion, measure, vertical]);
 
   function start(event: PointerEvent<HTMLButtonElement>) {
     suppressClick.current = false;
@@ -190,7 +200,7 @@ export function SlidingTabs<T extends string>({
     const bounds = pill.current.getBoundingClientRect();
     if (event.clientX < bounds.left || event.clientX > bounds.right ||
         event.clientY < bounds.top || event.clientY > bounds.bottom) return;
-    drag.current = { pointer: event.pointerId, start: event.clientX, origin: frame.current.center, moved: false };
+    drag.current = { pointer: event.pointerId, start: vertical ? event.clientY : event.clientX, origin: frame.current.center, moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
     moveTo({ ...slot, center: frame.current.center });
   }
@@ -199,7 +209,7 @@ export function SlidingTabs<T extends string>({
     const gesture = drag.current;
     const currentSlot = slots.current[selection.current];
     if (!gesture || gesture.pointer !== event.pointerId || !currentSlot) return;
-    const distance = event.clientX - gesture.start;
+    const distance = (vertical ? event.clientY : event.clientX) - gesture.start;
     if (!gesture.moved && Math.abs(distance) < 6) return;
     gesture.moved = true;
     const center = clamp(gesture.origin + distance, slots.current[0].center, slots.current.at(-1)!.center);
@@ -214,7 +224,7 @@ export function SlidingTabs<T extends string>({
     let nearest = previous;
     if (gesture.moved && event.type === 'pointerup') {
       suppressClick.current = true;
-      const center = gesture.origin + event.clientX - gesture.start;
+      const center = gesture.origin + (vertical ? event.clientY : event.clientX) - gesture.start;
       slots.current.forEach((slot, index) => {
         if (Math.abs(slot.center - center) < Math.abs(slots.current[nearest].center - center)) nearest = index;
       });
@@ -235,7 +245,7 @@ export function SlidingTabs<T extends string>({
             type="button"
             aria-pressed={pressed ? active : undefined}
             aria-current={!pressed && active ? 'page' : undefined}
-            className={`relative ${itemClassName(active)} ${draggable ? 'touch-pan-y select-none' : ''} ${draggable && active ? 'cursor-grab active:cursor-grabbing' : ''}`}
+            className={`relative ${itemClassName(active)} ${draggable ? `${vertical ? 'touch-pan-x' : 'touch-pan-y'} select-none` : ''} ${draggable && active ? 'cursor-grab active:cursor-grabbing' : ''}`}
             onPointerDown={start}
             onPointerMove={move}
             onPointerUp={finish}

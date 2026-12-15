@@ -40,10 +40,12 @@
   padding-left: 10px;
   border-left: 1px solid rgb(var(--edu-border));
 }
-.report-period-presets button { min-height: 34px; padding: 6px 8px; border-radius: 4px; text-align: left; }
-.report-period-presets button:hover,
-.report-period-grid button:hover:not(:disabled) { background: var(--edu-raised); }
-.report-period-presets [aria-pressed='true'] { background: var(--edu-selected); color: rgb(var(--edu-link)); }
+.report-period-presets button { min-height: 34px; padding: 6px 8px; border-radius: 6px; text-align: left; transition: color .2s, background-color .15s; }
+/* The chosen preset's highlight is one pill that springs between them, as the kitchen's tabs do. */
+.report-period-pill { border-radius: 6px; background: var(--edu-selected); }
+.report-period-presets button:hover:not([aria-pressed='true']),
+.report-period-grid button:hover:not(:disabled):not([aria-pressed='true']) { background: var(--edu-raised); }
+.report-period-presets [aria-pressed='true'] { color: rgb(var(--edu-link)); }
 
 .report-period-month {
   display: grid;
@@ -61,10 +63,38 @@
 
 .report-period-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; text-align: center; }
 .report-period-grid span { padding: 4px 0; font-size: 12px; color: rgb(var(--edu-text-muted)); }
-.report-period-grid button { min-height: 34px; border-radius: 4px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* Days are picked by pressing and dragging: the page must not scroll or select text under the finger. */
+.report-period-grid { touch-action: none; user-select: none; -webkit-user-select: none; }
+.report-period-grid button {
+  min-height: 34px;
+  border-radius: 4px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition: background-color .18s ease-out, color .18s ease-out, border-radius .18s ease-out;
+}
 .report-period-grid [aria-current='date'] { font-weight: 700; }
-.report-period-grid button[aria-pressed='true'] { border-radius: 0; background: rgb(var(--edu-primary) / .86); color: white; }
-.report-period-grid button[data-edge='true'] { border-radius: 5px; background: rgb(var(--edu-primary)); color: white; }
+.report-period-grid button[aria-pressed='true'] {
+  border-radius: 0;
+  background: rgb(var(--edu-primary) / .86);
+  color: white;
+  animation: report-period-fill .22s cubic-bezier(.2, .8, .3, 1);
+}
+.report-period-grid button[data-edge='true'] {
+  position: relative;
+  z-index: 1;
+  border-radius: 7px;
+  background: rgb(var(--edu-primary));
+  color: white;
+  box-shadow: 0 2px 8px rgb(var(--edu-primary) / .35);
+  animation: report-period-edge .32s cubic-bezier(.3, 1.5, .5, 1);
+}
+.report-period-panel { animation: report-period-open .16s cubic-bezier(.2, .8, .3, 1); transform-origin: top left; }
+@keyframes report-period-fill { from { background-color: rgb(var(--edu-primary) / .25); transform: scale(.9); } }
+@keyframes report-period-edge { from { transform: scale(.72); } 60% { transform: scale(1.1); } }
+@keyframes report-period-open { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .report-period-panel, .report-period-grid button { animation: none !important; transition: none; }
+}
 .report-period-hint { padding-top: 8px; color: rgb(var(--edu-text-muted)); font-size: 12px; }
 
 @media (max-width: 479px) {
