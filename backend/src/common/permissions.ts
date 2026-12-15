@@ -49,12 +49,14 @@ export type ActionKey = (typeof ACTION_KEYS)[number];
  * Parts of the administration panel a cashier may open from the terminal («бэк-офис кассы»), each at its own level.
  * They are separate from `sections`: a terminal position keeps operational section defaults that grant nothing there.
  */
-export const OFFICE_KEYS = ['cashShifts', 'transactions', 'supplies', 'warehouse', 'menu', 'tables', 'staff', 'statistics', 'journal'] as const;
+export const OFFICE_KEYS = ['cashShifts', 'transactions', 'supplies', 'warehouse', 'menu', 'tables', 'staff', 'shifts', 'statistics', 'journal'] as const;
 export type OfficeKey = (typeof OFFICE_KEYS)[number];
 export type OfficeLevel = 'view' | 'full';
 export type OfficeAccess = Partial<Record<OfficeKey, OfficeLevel>>;
 /** Reports have nothing to change: their level is always «view». */
 export const OFFICE_VIEW_ONLY: readonly OfficeKey[] = ['statistics', 'journal'];
+/** A right to act with nothing to look at alone: its level is always «full». */
+export const OFFICE_FULL_ONLY: readonly OfficeKey[] = ['shifts'];
 
 export interface EmployeePermissions {
   sections: Record<SectionKey, boolean>;
@@ -180,7 +182,7 @@ function pickOffice(src: unknown): OfficeAccess {
   if (!src || typeof src !== 'object') return out;
   for (const key of OFFICE_KEYS) {
     const level = (src as Record<string, unknown>)[key];
-    if (level === 'view' || level === 'full') out[key] = OFFICE_VIEW_ONLY.includes(key) ? 'view' : level;
+    if (level === 'view' || level === 'full') out[key] = OFFICE_VIEW_ONLY.includes(key) ? 'view' : OFFICE_FULL_ONLY.includes(key) ? 'full' : level;
   }
   return out;
 }
@@ -204,6 +206,12 @@ export function officePermissions(source: EmployeePermissions): EmployeePermissi
   open('tables', office.tables);
   open('staff', office.staff, ['manageStaff']);
   open('statistics', office.statistics);
+  // Employees' work shifts: start, end and approve them; the employee list itself stays as `staff` sets it.
+  if (office.shifts) {
+    sections.staff = true;
+    actions.closeShift = true;
+    if (readOnlySections.includes('staff')) readOnlySections.splice(readOnlySections.indexOf('staff'), 1);
+  }
   open('journal', office.journal);
   // Supplies live in the warehouse section: alone they add receiving, the whole warehouse adds the daily operations.
   const warehouse = office.warehouse === 'full' || office.supplies === 'full' ? 'full' : office.warehouse ?? office.supplies;

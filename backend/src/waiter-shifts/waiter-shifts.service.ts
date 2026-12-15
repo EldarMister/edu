@@ -211,25 +211,29 @@ export class WaiterShiftsService {
 
   /**
    * A new request to start a shift reaches, as a push, everyone who may approve it: the owner and the
-   * administrators with the staff section and the right to manage work shifts. A repeated tap while the
+   * administrators with the staff section and the right to manage work shifts, and cashiers whose back office
+   * holds employees' shifts. A repeated tap while the
    * request is still pending sends nothing.
    */
   private async notifyApprovers(cafeId: string, request: { requestId: string; name: string }) {
     try {
       const people = await this.prisma.user.findMany({
-        where: { cafeId, isActive: true, role: { in: [Role.OWNER, Role.ADMIN] } },
+        where: { cafeId, isActive: true, role: { notIn: [Role.KITCHEN, Role.BAR] } },
         include: { position: true },
       });
-      const approvers = people.filter((person) => {
-        if (person.role === Role.OWNER) return true;
+      const approvers = people.flatMap((person) => {
+        if (person.role === Role.OWNER) return [{ person, url: '/owner' }];
         const permissions = resolveUserPermissions(person);
-        return permissions.adminAccess === true && permissions.sections.staff && permissions.actions.closeShift;
+        if (permissions.adminAccess === true) {
+          return permissions.sections.staff && permissions.actions.closeShift ? [{ person, url: '/admin' }] : [];
+        }
+        return permissions.terminalAccess === true && permissions.office?.shifts ? [{ person, url: '/office' }] : [];
       });
-      await Promise.all(approvers.map((person) => this.push.notifyUser(person.id, {
+      await Promise.all(approvers.map(({ person, url }) => this.push.notifyUser(person.id, {
         title: 'Заявка на начало смены',
         body: request.name + ' хочет начать смену',
         notificationId: 'shift-request:' + request.requestId,
-        url: (person.role === Role.OWNER ? '/owner' : '/admin') + '?section=staff&view=shifts',
+        url: url + '?section=staff&view=shifts',
       })));
     } catch (error) {
       this.logger.warn('Shift request push failed: ' + (error instanceof Error ? error.message : String(error)));

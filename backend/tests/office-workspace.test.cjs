@@ -87,3 +87,18 @@ test('only the owner assigns positions that open parts of the panel to a cashier
   assert.equal(canManagePosition(manager, { role: 'WAITER', permissions: { terminalAccess: true, office: { menu: 'view' } } }), false);
   assert.equal(canManagePosition({ ...manager, role: 'OWNER' }, { role: 'WAITER', permissions: { terminalAccess: true, office: { menu: 'view' } } }), true);
 });
+
+test('employees\' shifts in the office: start and end them, nothing else of the staff section', () => {
+  assert.deepEqual(cashier({ shifts: 'view' }).permissions.office, { shifts: 'full' });
+  assert.equal(workspaceAccess('WAITER', cashier({ shifts: 'full' }).permissions).office, true);
+  const { sections, actions, readOnlySections } = projectWorkspaceUser(cashier({ shifts: 'full' }), 'office').permissions;
+  assert.deepEqual(Object.keys(sections).filter((key) => sections[key]), ['staff']);
+  assert.deepEqual(Object.keys(actions).filter((key) => actions[key]), ['closeShift']);
+  assert.deepEqual(readOnlySections, []);
+  // With the list on view the shifts stay writable, the employees themselves do not.
+  const both = projectWorkspaceUser(cashier({ staff: 'view', shifts: 'full' }), 'office').permissions;
+  assert.equal(both.readOnlySections.includes('staff'), false);
+  assert.equal(both.actions.manageStaff, false);
+  assert.equal(both.actions.closeShift, true);
+  assert.equal(officePermissions(cashier({ staff: 'full' }).permissions).actions.closeShift, false);
+});

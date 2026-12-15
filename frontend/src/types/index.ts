@@ -42,7 +42,7 @@ export type ActionKey =
 export type OwnerOperations = Record<'refunds' | 'cancelOrders' | 'cancelItems' | 'printRequests', boolean>;
 
 /** Parts of the administration panel a cashier may open from the terminal, each at its own level (mirror of the backend). */
-export type OfficeKey = 'cashShifts' | 'transactions' | 'supplies' | 'warehouse' | 'menu' | 'tables' | 'staff' | 'statistics' | 'journal';
+export type OfficeKey = 'cashShifts' | 'transactions' | 'supplies' | 'warehouse' | 'menu' | 'tables' | 'staff' | 'shifts' | 'statistics' | 'journal';
 export type OfficeLevel = 'view' | 'full';
 export type OfficeAccess = Partial<Record<OfficeKey, OfficeLevel>>;
 

@@ -298,8 +298,10 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const financeNav = FINANCE_NAV.filter(({ key }) => key === 'cashShifts' ? mayUseCashShifts
     : key === 'profitLoss' ? mayViewFinances && canSection('warehouse') && can('actions.warehouseCosts')
     : key === 'transactions' ? mayPostFinances : mayViewFinances);
+  // In the cash desk's back office the shifts right alone opens only «Смены», not the employee list or stations.
+  const officeStaffList = !office || !!permissions.permissions?.office?.staff;
   const personnelNav = PERSONNEL_NAV.filter(({ key }) =>
-    (key !== 'positions' || isOwner) && (key !== 'shifts' || can('actions.closeShift')));
+    (key !== 'positions' || isOwner) && (key !== 'shifts' || can('actions.closeShift')) && (key === 'shifts' || officeStaffList));
 
   const sections = SECTIONS.filter((s) => {
     if (s.key === 'finance') return financeNav.length > 0;
@@ -361,7 +363,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const menuNav = [...MENU_NAV, ...workshopNav];
   const menuView = menuNav.find((item) => item.key === requestedMenuView)?.key ?? 'goods';
   const financeView = financeNav.find(({ key }) => key === route.get('view'))?.key ?? financeNav[0]?.key;
-  const staffView = personnelNav.find(({ key }) => key === route.get('view'))?.key ?? 'employees';
+  const staffView = personnelNav.find(({ key }) => key === route.get('view'))?.key ?? personnelNav[0]?.key ?? 'employees';
   const tablesView = route.get('view') === 'list' ? 'list' : 'map';
   const staffTab = route.get('view') === 'waiter-report' ? 'waiter-orders' : 'employees';
   const settingsNav = SETTINGS_NAV.filter(({ key }) => key !== 'warehouse'

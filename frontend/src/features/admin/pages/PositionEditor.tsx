@@ -3,7 +3,7 @@ import { Modal } from '@/components/Modal';
 import { Select } from '@/components/Select';
 import { DatePicker } from '@/components/DatePicker';
 import { apiError } from '@/lib/api';
-import { ACTION_LABELS, ACTION_KEYS, getDefaultPermissionsByRole, OFFICE_KEYS, OFFICE_LABELS, OFFICE_VIEW_ONLY, READ_ONLY_SECTION_KEYS,
+import { ACTION_LABELS, ACTION_KEYS, getDefaultPermissionsByRole, OFFICE_FULL_ONLY, OFFICE_KEYS, OFFICE_LABELS, OFFICE_VIEW_ONLY, READ_ONLY_SECTION_KEYS,
   resolvePermissions, SECTION_KEYS, SECTION_LABELS, SECTION_WRITE_ACTIONS } from '@/lib/permissions';
 import type { ActionKey, EmployeePermissions, OfficeKey, SectionKey } from '@/types';
 import { useEditorDirty } from '@/components/EditorNavigationGuard';
@@ -37,6 +37,7 @@ const OFFICE_NOTES: Partial<Record<OfficeKey, string>> = {
   supplies: 'Приход товара от поставщиков. Просмотр — только список поставок.',
   warehouse: 'Остатки, списания, перемещения, инвентаризации и техкарты. Утверждение и настройки склада остаются у администратора.',
   staff: 'Список сотрудников. Должности и права меняет только владелец.',
+  shifts: 'Начинать и завершать рабочие смены сотрудников, принимать и отклонять заявки на начало смены.',
 };
 const sectionLevels = [
   { value: 'none', label: 'Нет доступа' },
@@ -44,6 +45,11 @@ const sectionLevels = [
   { value: 'full', label: 'Полный доступ' },
 ] as const;
 type SectionLevel = (typeof sectionLevels)[number]['value'];
+/** A back-office right that only acts: no or yes, stored as «full». */
+const officeGrantLevels = [
+  { value: 'none', label: 'Запрещено' },
+  { value: 'full', label: 'Разрешено' },
+] as const;
 const actionLevels = [
   { value: 'denied', label: 'Запрещено' },
   { value: 'allowed', label: 'Разрешено' },
@@ -319,7 +325,8 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
           : <>
             <p className="mt-1 text-sm text-text-muted">Кассир открывает их из меню «Функции» кассы. Доступ даётся только к выбранному здесь.</p>
             {OFFICE_KEYS.map((key) => <AccessRow<SectionLevel> key={key} name={`${formId}-office-${key}`} label={OFFICE_LABELS[key]} note={OFFICE_NOTES[key]}
-              options={OFFICE_VIEW_ONLY.includes(key) ? sectionLevels.filter(({ value }) => value !== 'full') : sectionLevels}
+              options={OFFICE_VIEW_ONLY.includes(key) ? sectionLevels.filter(({ value }) => value !== 'full')
+                : OFFICE_FULL_ONLY.includes(key) ? officeGrantLevels : sectionLevels}
               selected={permissions.office?.[key] ?? 'none'}
               onChange={(value) => setPermissions((current) => {
                 const { office: before, ...rest } = current;

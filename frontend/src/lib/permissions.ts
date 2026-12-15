@@ -129,12 +129,14 @@ export function getDefaultPermissionsByRole(role: Role): EmployeePermissions {
 }
 
 /** Parts of the administration panel a cashier may open from the terminal («бэк-офис кассы»). */
-export const OFFICE_KEYS: OfficeKey[] = ['cashShifts', 'transactions', 'supplies', 'warehouse', 'menu', 'tables', 'staff', 'statistics', 'journal'];
+export const OFFICE_KEYS: OfficeKey[] = ['cashShifts', 'transactions', 'supplies', 'warehouse', 'menu', 'tables', 'staff', 'shifts', 'statistics', 'journal'];
 /** Reports have nothing to change: their level is always «view». */
 export const OFFICE_VIEW_ONLY: OfficeKey[] = ['statistics', 'journal'];
+/** A right to act with nothing to look at alone: its level is always «full». */
+export const OFFICE_FULL_ONLY: OfficeKey[] = ['shifts'];
 export const OFFICE_LABELS: Record<OfficeKey, string> = {
   cashShifts: 'Кассовые смены', transactions: 'Транзакции', supplies: 'Поставки', warehouse: 'Склад целиком', menu: 'Меню',
-  tables: 'Столы и залы', staff: 'Сотрудники', statistics: 'Статистика', journal: 'Журнал действий',
+  tables: 'Столы и залы', staff: 'Сотрудники', shifts: 'Смены сотрудников', statistics: 'Статистика', journal: 'Журнал действий',
 };
 
 function pickOffice(src: unknown): OfficeAccess {
@@ -142,7 +144,7 @@ function pickOffice(src: unknown): OfficeAccess {
   if (!src || typeof src !== 'object') return out;
   for (const key of OFFICE_KEYS) {
     const level = (src as Record<string, unknown>)[key];
-    if (level === 'view' || level === 'full') out[key] = OFFICE_VIEW_ONLY.includes(key) ? 'view' : level;
+    if (level === 'view' || level === 'full') out[key] = OFFICE_VIEW_ONLY.includes(key) ? 'view' : OFFICE_FULL_ONLY.includes(key) ? 'full' : level;
   }
   return out;
 }
@@ -163,6 +165,12 @@ export function officePermissions(source: EmployeePermissions): EmployeePermissi
   open('tables', office.tables);
   open('staff', office.staff, ['manageStaff']);
   open('statistics', office.statistics);
+  // Employees' work shifts: start, end and approve them; the employee list itself stays as `staff` sets it.
+  if (office.shifts) {
+    sections.staff = true;
+    actions.closeShift = true;
+    if (readOnlySections.includes('staff')) readOnlySections.splice(readOnlySections.indexOf('staff'), 1);
+  }
   open('journal', office.journal);
   const warehouse = office.warehouse === 'full' || office.supplies === 'full' ? 'full' : office.warehouse ?? office.supplies;
   open('warehouse', warehouse);

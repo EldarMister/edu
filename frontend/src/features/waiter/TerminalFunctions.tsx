@@ -48,6 +48,7 @@ const OFFICE_PAGES: Record<OfficeKey, { icon: typeof IconPrinter; query: string 
   menu: { icon: IconMenu, query: 'section=menu&view=goods' },
   tables: { icon: IconTables, query: 'section=tables' },
   staff: { icon: IconStaff, query: 'section=staff&view=employees' },
+  shifts: { icon: IconClock, query: 'section=staff&view=shifts' },
   statistics: { icon: IconStats, query: 'section=stats&view=overview' },
   journal: { icon: IconJournal, query: 'section=audit' },
 };
