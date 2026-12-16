@@ -207,7 +207,8 @@ export function ReceiptPrintsPage({ terminal = false }: { terminal?: boolean }) 
         <p role="status" className="rounded-xl border border-border bg-white px-4 py-3 text-sm text-text-secondary">
           {autoPrintHere
             ? t('Автопечать включена: заявки официантов печатаются на этом компьютере сами.')
-            : `${t('Автопечать включена: заявки официантов печатает')} ${autoPrintRegister.name}.`}
+            : `${t('Автопечать включена: заявки официантов печатает')} ${autoPrintRegister.name}.${terminal
+              ? ` ${t('Если принтер чеков стоит здесь, выберите эту кассу: «Функции» → «Эта касса».')}` : ''}`}
         </p>
       )}
       {q.isLoading ? (
