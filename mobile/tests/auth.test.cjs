@@ -15,11 +15,12 @@ function setup() {
   const client = async config => { retried.push(config); return { data: 'retried' }; };
   client.interceptors = { request: { use: handler => request = handler }, response: { use: (_success, handler) => failure = handler } };
   const state = { user: { id: 'first' }, accessToken: 'old-access', refreshToken: 'old-refresh', setTokens: (access, token) => { state.accessToken = access; state.refreshToken = token; }, logout: () => { state.user = null; state.accessToken = null; state.refreshToken = null; } };
+  const lock = { register: null };
   const axios = { create: () => client, post: () => { refreshCalls++; return refresh; }, isAxiosError: () => true };
   const output = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/api.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
   const module = { exports: {} };
-  vm.runInNewContext(output, { module, exports: module.exports, require: name => ({ axios, '@/store/auth': { useAuth: { getState: () => state } }, '@/config/env': { API_URL: 'https://test.invalid', API_BASE: 'https://test.invalid/api' } })[name] });
-  return { state, request: () => request({ headers: new AxiosHeaders() }), failure: config => failure({ response: { status: 401 }, config }), resolveRefresh, rejectRefresh, retried, refreshCalls: () => refreshCalls };
+  vm.runInNewContext(output, { module, exports: module.exports, require: name => ({ axios, '@/store/auth': { useAuth: { getState: () => state } }, '@/store/terminalLock': { useTerminalLock: { getState: () => lock } }, '@/config/env': { API_URL: 'https://test.invalid', API_BASE: 'https://test.invalid/api' } })[name] });
+  return { state, lock, request: () => request({ headers: new AxiosHeaders() }), failure: config => failure({ response: { status: 401 }, config }), resolveRefresh, rejectRefresh, retried, refreshCalls: () => refreshCalls };
 }
 test('concurrent expired requests share one refresh and retry with renewed token', async () => {
   const env = setup();
@@ -89,4 +90,26 @@ test('authenticated requests use the current workspace and skip retries after sw
   await assert.rejects(env.failure(original));
   assert.equal(env.refreshCalls(), 0);
   assert.equal(env.request().headers.get('X-EDU-Workspace'), 'admin');
+});
+
+test('a device bound to a till names it on authenticated requests only', () => {
+  const env = setup();
+  assert.equal(env.request().headers.get('X-EDU-Register'), undefined);
+  env.lock.register = { id: 'register-2', number: 2, name: 'Бар' };
+  assert.equal(env.request().headers.get('X-EDU-Register'), 'register-2');
+  env.state.accessToken = null;
+  assert.equal(env.request().headers.get('X-EDU-Register'), undefined);
+});
+
+test('a 401 to a request sent without a session neither refreshes nor ends a session', async () => {
+  const env = setup();
+  let logouts = 0;
+  const logout = env.state.logout;
+  env.state.logout = () => { logouts++; logout(); };
+  logout();
+  const config = env.request();
+  await assert.rejects(env.failure(config));
+  assert.equal(env.refreshCalls(), 0);
+  assert.equal(logouts, 0);
+  assert.equal(env.retried.length, 0);
 });

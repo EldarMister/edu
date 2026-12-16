@@ -12,6 +12,8 @@ import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { Button, EmptyState, Field, Loading } from '@/components/ui';
 import { usePermissions } from '@/hooks/usePermissions';
+import { cashRegisterName, useCashShift } from '@/features/cash-shifts/state';
+import { useT } from '@/lib/i18n';
 import { api, apiError } from '@/lib/api';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
@@ -218,9 +220,13 @@ export function CashShiftForm({ current, onClose, endpoint = shiftEndpoint, onCo
   const { canAction } = usePermissions();
   const canCloseStaff = canAction('closeShift');
   const refresh = useCashShiftRefresh();
+  const t = useT();
+  // With several tills the dialog names the one whose shift opens or closes: this device's.
+  const registerName = cashRegisterName(useCashShift().data);
+  const title = t(current ? 'Закрытие кассовой смены' : 'Открытие кассовой смены') + (registerName ? ' · ' + registerName : '');
   const valid = /^\d+(?:[,.]\d{1,2})?$/.test(amount.trim()) && Number(amount.replace(',', '.')) <= 9999999999.99;
   return (
-    <FinanceForm modal={448} title={current ? 'Закрытие кассовой смены' : 'Открытие кассовой смены'} onClose={onClose} onComplete={onComplete}
+    <FinanceForm modal={448} title={title} onClose={onClose} onComplete={onComplete}
       changed={!!(amount || comment || closeStaff)} closeConfirm="confirm" cancelLabel="Отмена"
       disabled={!valid || stale} submitLabel={current ? 'Закончить' : 'Открыть'}
       successMessage={current ? 'Кассовая смена закрыта' : 'Кассовая смена открыта'}

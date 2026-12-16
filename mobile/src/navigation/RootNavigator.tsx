@@ -16,6 +16,7 @@ import { useTheme } from '@/store/theme';
 import { darkPalette } from '@/theme/palette';
 import { useAuth } from '@/store/auth';
 import { useTerminalUi } from '@/store/terminal';
+import { useTerminalLock } from '@/store/terminalLock';
 import { accessForUser, canOpenWorkspace, workspaceRole } from '@/lib/workspaces';
 import { useRefundRealtime } from '@/features/refunds/useRefundRealtime';
 import { useRealtimeSync } from '@/hooks/useRealtimeSync';
@@ -74,7 +75,10 @@ function AuthRuntime() {
 }
 
 export function RootNavigator() {
-  const hydrated = useAuth((s) => s.hydrated);
+  const authHydrated = useAuth((s) => s.hydrated);
+  // The till of this device is read before any request, so its payments go to its own drawer from the first one.
+  const lockHydrated = useTerminalLock((s) => s.hydrated);
+  const hydrated = authHydrated && lockHydrated;
   const user = useAuth((s) => s.user);
   const token = useAuth((s) => s.accessToken);
   const workspace = useAuth((s) => s.workspace);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Select } from '@/components/Select';
 import { View } from '@/components/themed';
@@ -8,6 +8,7 @@ import { Text } from '@/components/typography';
 import { Button, Toggle } from '@/components/ui';
 import { CashOperationForm, CashShiftForm } from '@/features/finance/CashShifts';
 import { cashShiftKey, useCashHandover, useCashHandoverWrites } from '@/features/finance/api';
+import { cashRegisterName, cashShiftEndpoint as endpoint, useCashShift, type CashShiftState } from './state';
 import { financeDay } from '@/features/finance/format';
 import { usePermissions } from '@/hooks/usePermissions';
 import { api, apiError } from '@/lib/api';
@@ -17,18 +18,7 @@ import { useAuth } from '@/store/auth';
 import { colors, fontSize, spacing } from '@/theme';
 import { money } from '@/utils/format';
 
-type CashShift = { id: string; openingAmount: number; expectedAmount: number; collectionAccountName?: string | null };
-type CashShiftState = { enabled: boolean; requireClosedOrders?: boolean; current: CashShift | null };
-const endpoint = '/cash-shifts';
-
-export function useCashShift(enabled = true) {
-  const userId = useAuth((state) => state.user?.id);
-  const workspace = useAuth((state) => state.workspace);
-  return useQuery({
-    queryKey: [...cashShiftKey, 'state', userId, workspace], enabled: enabled && !!userId, retry: false, refetchInterval: 15_000,
-    queryFn: async () => (await api.get<CashShiftState>(endpoint)).data,
-  });
-}
+export { cashRegisterName, useCashShift };
 
 /** PWA CashShiftSettings: «Кассовые смены» — кассовые смены, закрытие заказов и счёт для инкассации (владелец). */
 export function CashShiftSettings({ collectionAccountId, onCollectionAccountChange, disabled = false }: {
@@ -115,6 +105,8 @@ export function CashShiftBanner({ promptOnEntry = false, editor: controlledEdito
   const setEditor = setControlledEditor ?? setOwnEditor;
   if (!allowed || !query.data?.enabled) return null;
   const current = query.data.current;
+  // With several tills the banner names the one this device works at.
+  const registerName = cashRegisterName(query.data);
   const showOpening = canManage && !current && (editor === 'open' || (editor === null && promptOnEntry && !dismissed));
   const close = () => {
     setDismissed();
@@ -122,8 +114,11 @@ export function CashShiftBanner({ promptOnEntry = false, editor: controlledEdito
   };
   return <>
     <View style={styles.banner}>
-      {current ? <Text style={styles.hint}><Text translate>В кассе по расчёту</Text> <Text style={styles.strong}>{money(current.expectedAmount)}</Text></Text>
-        : <Text style={styles.hint} translate>Кассовая смена не открыта</Text>}
+      <Text style={styles.hint}>
+        {registerName ? <Text style={styles.strong}>{registerName}  </Text> : null}
+        {current ? <><Text translate>В кассе по расчёту</Text> <Text style={styles.strong}>{money(current.expectedAmount)}</Text></>
+          : <Text translate>Кассовая смена не открыта</Text>}
+      </Text>
       {canManage ? <View style={styles.actions}>
         {current ? <Button title="Операция с наличными" variant="secondary" size="md" onPress={() => setEditor('operation')} /> : null}
         <Button title={current ? 'Закрыть кассовую смену' : 'Открыть кассовую смену'} variant="secondary" size="md"

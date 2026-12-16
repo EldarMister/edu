@@ -5,11 +5,12 @@ import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
-import { useCashShift } from '@/features/cash-shifts/CashShiftControls';
+import { cashRegisterName, useCashShift } from '@/features/cash-shifts/CashShiftControls';
 import { usePermissions } from '@/hooks/usePermissions';
 import { disconnectSocket } from '@/services/socket';
 import { unregisterPushDevice } from '@/services/push';
 import { useAuth } from '@/store/auth';
+import { useTerminalLock } from '@/store/terminalLock';
 import type { TerminalWarehouseView } from '@/store/terminal';
 import { canOpenWorkspace, workspacePermissions } from '@/lib/workspaces';
 import { warehouseNavigation } from '@/navigation/adminWorkspaceNavigation';
@@ -84,12 +85,17 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   if (onDelivery) workspace.push({ label: 'Новая доставка', icon: 'cart', onPress: onDelivery, disabled: !canWork });
   workspace.push(
     { label: 'Профиль', icon: 'adminStaff', onPress: onProfile },
-    { label: 'Выйти', icon: 'logout', onPress: () => { void unregisterPushDevice(); disconnectSocket(); logout(); } },
+    // PWA leaveTerminal: the plain exit, the next entry is by phone and password (the till stays bound).
+    { label: 'Выйти', icon: 'logout', onPress: () => {
+      useTerminalLock.getState().clearDevice();
+      void unregisterPushDevice(); disconnectSocket(); logout();
+    } },
   );
 
   const groups = [
     { label: 'Чеки', actions: receipts },
-    { label: 'Касса', actions: cash },
+    // With several tills the group names the one this device works at.
+    { label: 'Касса', actions: cash, suffix: cashRegisterName(cashShift.data) },
     { label: 'Склад', actions: warehouse },
     { label: 'Рабочее место', actions: workspace },
   ].filter(({ actions }) => actions.length > 0);
@@ -99,9 +105,9 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
     <BottomSheet visible={visible} onClose={onClose} title="Функции" presentation={width >= 768 ? 'dialog' : 'bottom'}
       hideHandle={width >= 768} panelStyle={width >= 768 ? { maxWidth: 768 } : undefined}>
       <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {groups.map(({ label, actions }) => (
+        {groups.map(({ label, actions, suffix }) => (
           <View key={label} style={styles.group}>
-            <Text style={styles.groupTitle} translate>{label}</Text>
+            <Text style={styles.groupTitle}><Text translate>{label}</Text>{suffix ? ' · ' + suffix : ''}</Text>
             <View style={styles.grid}>
               {actions.map((action) => (
                 <FastPressable key={action.label} accessibilityRole="button" disabled={action.disabled}

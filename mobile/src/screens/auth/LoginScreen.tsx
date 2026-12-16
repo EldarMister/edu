@@ -23,12 +23,15 @@ import { colors } from '@/theme';
 import { useThemeMode } from '@/theme/runtime';
 import { useLogin } from '@/services/api/auth';
 import { useAuth } from '@/store/auth';
+import { useTerminalLock, type TerminalRegister } from '@/store/terminalLock';
 import { useLocale, type Locale } from '@/store/locale';
-import { apiError } from '@/lib/api';
+import { api, apiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 import {
   LOGIN_COUNTRIES, formatLoginPhone, loginCountry, loginPhoneValue, parseLoginPhone, type LoginCountry,
 } from '@/lib/loginPhone';
 import { reconnectSocket } from '@/services/socket';
+import { TerminalLockScreen } from './TerminalLockScreen';
 
 // Each language in its own name, as the picker shows it.
 const LANGUAGES: { key: Locale; label: string }[] = [
@@ -53,17 +56,41 @@ type Anchor = { x: number; y: number; width: number };
 const POPOVER_WIDTH = 220;
 
 /**
- * Sign-in: the phone with its country (Kyrgyzstan or Russia) and the password on a card at the top, the
- * consent line and the language at the bottom, the button above the keyboard. The button rises and falls with
- * the keyboard frame by frame instead of jumping when the window resizes.
+ * PWA LoginPage: a device signed in as a till, or a register that was locked, asks for a PIN first; the phone and the
+ * password stay a tap away.
  */
 export function LoginScreen() {
+  const deviceToken = useTerminalLock((s) => s.deviceToken);
+  const [byPassword, setByPassword] = useState(false);
+  const toPassword = useCallback(() => setByPassword(true), []);
+  const toPin = useCallback(() => setByPassword(false), []);
+  if (deviceToken && !byPassword) return <TerminalLockScreen deviceToken={deviceToken} onPassword={toPassword} />;
+  return <PasswordLogin onPin={deviceToken ? toPin : undefined} onDevice={toPin} />;
+}
+
+/**
+ * Sign-in: the phone with its country (Kyrgyzstan or Russia) and the password on a card at the top, the
+ * consent line and the language at the bottom, the button above the keyboard. The button rises and falls with
+ * the keyboard frame by frame instead of jumping when the window resizes. «Вход для кассы» swaps the phone for the
+ * till's login («Персонал → Кассы»): the device remembers the till and the PIN screen of its cafe opens.
+ */
+function PasswordLogin({ onPin, onDevice }: {
+  /** Back to the PIN screen of the till this device signed in as. */
+  onPin?: () => void;
+  /** The till's login went through: the PIN screen takes over. */
+  onDevice: () => void;
+}) {
+  const t = useT();
   const [country, setCountry] = useState<LoginCountry>(LOGIN_COUNTRIES[0]);
   const [digits, setDigits] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [focused, setFocused] = useState<'phone' | 'password' | null>(null);
+  const [focused, setFocused] = useState<'phone' | 'login' | 'password' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [byRegister, setByRegister] = useState(false);
+  const [registerLogin, setRegisterLogin] = useState('');
+  const [registerPending, setRegisterPending] = useState(false);
+  const register = useTerminalLock((s) => s.register);
   const [keyboard, setKeyboard] = useState(false);
   const [root, setRoot] = useState({ width: 0, height: 0 });
   const [languageAnchor, setLanguageAnchor] = useState<Anchor | null>(null);
@@ -143,6 +170,8 @@ export function LoginScreen() {
       { phone: loginPhoneValue(digits, country), password },
       {
         onSuccess: (data) => {
+          // Entered with the password: the PIN of a till is for those who take turns at it.
+          useTerminalLock.getState().setPinUser(null);
           setSession(data);
           reconnectSocket();
         },
@@ -150,6 +179,54 @@ export function LoginScreen() {
       },
     );
   };
+
+  const onRegisterSubmit = async () => {
+    if (registerPending) return;
+    setError(null);
+    const value = registerLogin.trim().toLowerCase();
+    if (!value) {
+      setError('Укажите логин кассы');
+      return;
+    }
+    if (password.length < 1) {
+      setError('Введите пароль');
+      passwordRef.current?.focus();
+      return;
+    }
+    setRegisterPending(true);
+    try {
+      const { data } = await api.post<{ deviceToken: string; register: TerminalRegister }>(
+        '/auth/terminal/register', { login: value, password });
+      const lock = useTerminalLock.getState();
+      lock.setRegister(data.register);
+      lock.setDevice(data.deviceToken);
+      Keyboard.dismiss();
+      onDevice();
+    } catch (e) {
+      setError(apiError(e));
+    } finally {
+      setRegisterPending(false);
+    }
+  };
+  const pending = login.isPending || registerPending;
+  const submit = byRegister ? () => void onRegisterSubmit() : onSubmit;
+
+  const switchMode = useCallback((next: boolean) => {
+    setByRegister(next);
+    setError(null);
+    setPassword('');
+    setShowPassword(false);
+  }, []);
+  // Android's back key returns from the till's login to the phone, and from the password to the PIN screen.
+  useEffect(() => {
+    if (!byRegister && !onPin) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (byRegister) switchMode(false);
+      else onPin?.();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [byRegister, onPin, switchMode]);
 
   const onPhone = (text: string) => {
     const next = parseLoginPhone(text, country);
@@ -208,9 +285,34 @@ export function LoginScreen() {
           <View style={[styles.card, { backgroundColor: surface.card }]}>
             <View style={styles.column}>
               <View style={styles.logo}><BrandLogo size="login" height={36} /></View>
-              <Text style={styles.title} translate>Введите номер телефона и пароль</Text>
+              <View style={styles.heading}>
+                <Text style={styles.title} translate>{byRegister ? 'Вход для кассы' : 'Введите номер телефона и пароль'}</Text>
+                {byRegister ? <Text style={styles.lead} translate>Логин и пароль кассы задаёт владелец в «Персонал → Кассы»</Text> : null}
+              </View>
 
-              <View style={[styles.field, { backgroundColor: surface.field, borderColor: focused === 'phone' ? colors.primary : surface.field }]}>
+              {byRegister ? (
+                <View style={[styles.field, { backgroundColor: surface.field, borderColor: focused === 'login' ? colors.primary : surface.field }]}>
+                  <TextInput
+                    key="register-login"
+                    accessibilityLabel="Логин кассы"
+                    style={[styles.input, styles.password]}
+                    value={registerLogin}
+                    onChangeText={setRegisterLogin}
+                    placeholder="Логин кассы"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    spellCheck={false}
+                    autoComplete="off"
+                    textContentType="none"
+                    importantForAutofill="no"
+                    editable={!pending}
+                    returnKeyType="next"
+                    onSubmitEditing={() => passwordRef.current?.focus()}
+                    onFocus={() => setFocused('login')}
+                    onBlur={() => setFocused((current) => (current === 'login' ? null : current))}
+                  />
+                </View>
+              ) : <View style={[styles.field, { backgroundColor: surface.field, borderColor: focused === 'phone' ? colors.primary : surface.field }]}>
                 <FastPressable
                   style={styles.country}
                   onPress={openCountries}
@@ -236,23 +338,23 @@ export function LoginScreen() {
                   onFocus={() => setFocused('phone')}
                   onBlur={() => setFocused((current) => (current === 'phone' ? null : current))}
                 />
-              </View>
+              </View>}
 
               <View style={[styles.field, { backgroundColor: surface.field, borderColor: focused === 'password' ? colors.primary : surface.field }]}>
                 <TextInput
                   ref={passwordRef}
-                  accessibilityLabel="Пароль"
+                  accessibilityLabel={byRegister ? 'Пароль кассы' : 'Пароль'}
                   style={[styles.input, styles.password]}
                   value={password}
                   onChangeText={setPassword}
-                  placeholder="Пароль"
+                  placeholder={byRegister ? 'Пароль кассы' : 'Пароль'}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  textContentType="password"
-                  autoComplete="current-password"
+                  textContentType={byRegister ? 'none' : 'password'}
+                  autoComplete={byRegister ? 'off' : 'current-password'}
                   returnKeyType="go"
-                  onSubmitEditing={onSubmit}
+                  onSubmitEditing={submit}
                   onFocus={() => setFocused('password')}
                   onBlur={() => setFocused((current) => (current === 'password' ? null : current))}
                 />
@@ -267,6 +369,22 @@ export function LoginScreen() {
               </View>
 
               {error ? <Text accessibilityRole="alert" style={styles.error} translate>{error}</Text> : null}
+
+              <View style={styles.alternatives}>
+                {byRegister
+                  ? <AlternativeButton title="Войти по телефону" surface={surface} disabled={pending} onPress={() => switchMode(false)} />
+                  : <>
+                    {onPin ? <AlternativeButton title="Войти по ПИН-коду" surface={surface} disabled={pending} onPress={onPin} /> : null}
+                    <AlternativeButton title="Вход для кассы" surface={surface} disabled={pending} onPress={() => switchMode(true)} />
+                  </>}
+                {register ? (
+                  <Text style={styles.bound}>
+                    {t('Это устройство')} — «{register.name}».{' '}
+                    <Text style={styles.boundLink} accessibilityRole="button"
+                      onPress={() => useTerminalLock.getState().setRegister(null)} translate>Отвязать</Text>
+                  </Text>
+                ) : null}
+              </View>
             </View>
           </View>
 
@@ -297,13 +415,13 @@ export function LoginScreen() {
 
         <Reanimated.View style={[styles.bar, { backgroundColor: surface.card }, barMotion]}>
           <FastPressable
-            style={[styles.submit, login.isPending && styles.submitBusy]}
+            style={[styles.submit, pending && styles.submitBusy]}
             accessibilityRole="button"
             accessibilityLabel="Войти"
-            accessibilityState={{ busy: login.isPending }}
-            onPress={onSubmit}
+            accessibilityState={{ busy: pending }}
+            onPress={submit}
           >
-            {login.isPending
+            {pending
               ? <ActivityIndicator color="#FFFFFF" />
               : <Text style={styles.submitText} translate>Войти</Text>}
           </FastPressable>
@@ -339,6 +457,26 @@ export function LoginScreen() {
         </View>
       </BottomSheet>
     </View>
+  );
+}
+
+/** PWA btn-secondary btn-lg: another way in, under the fields. */
+function AlternativeButton({ title, surface, disabled, onPress }: {
+  title: string;
+  surface: Surface;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <FastPressable
+      style={[styles.alternative, { backgroundColor: surface.field }, disabled && styles.alternativeDisabled]}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+    >
+      <Text style={styles.alternativeText} translate>{title}</Text>
+    </FastPressable>
   );
 }
 
@@ -419,6 +557,7 @@ const styles = StyleSheet.create({
   },
   column: { width: '100%', maxWidth: 440, gap: 14 },
   logo: { alignItems: 'center', marginBottom: 10 },
+  heading: { gap: 6, marginBottom: 14 },
   title: {
     fontSize: 27,
     lineHeight: 34,
@@ -426,9 +565,9 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
     color: colors.textPrimary,
     textAlign: 'center',
-    marginBottom: 14,
     paddingHorizontal: 8,
   },
+  lead: { fontSize: 15, lineHeight: 21, color: colors.textMuted, textAlign: 'center', paddingHorizontal: 8 },
   field: { height: 62, borderRadius: 16, borderWidth: 2, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
   country: { height: '100%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 12 },
   code: { fontSize: 17, fontWeight: '500', color: colors.textPrimary },
@@ -437,6 +576,12 @@ const styles = StyleSheet.create({
   password: { paddingLeft: 18 },
   eye: { height: '100%', justifyContent: 'center', paddingHorizontal: 16 },
   error: { color: colors.danger, fontSize: 14, lineHeight: 19, paddingHorizontal: 4 },
+  alternatives: { gap: 10, marginTop: 2 },
+  alternative: { height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
+  alternativeDisabled: { opacity: 0.6 },
+  alternativeText: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
+  bound: { fontSize: 13, lineHeight: 19, color: colors.textMuted, textAlign: 'center', paddingHorizontal: 8 },
+  boundLink: { color: colors.primary, fontWeight: '500' },
   footer: {
     flexGrow: 1,
     justifyContent: 'flex-end',
