@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/Modal';
 import { IconCash, IconCart, IconClock, IconJournal, IconLogout, IconMenu, IconMoney, IconOrders, IconPrinter, IconSettings, IconStaff, IconStats, IconTables,
   IconWarehouse } from '@/features/admin/components/icons';
@@ -74,6 +75,8 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
   const autoLockMinutes = useTerminalLock((s) => s.autoLockMinutes);
   const lightTheme = useTerminalLock((s) => s.lightTheme);
   const setLightTheme = useTerminalLock((s) => s.setLightTheme);
+  const setRegister = useTerminalLock((s) => s.setRegister);
+  const queryClient = useQueryClient();
   const { canManage } = useCashShiftAccess();
   const { data: cashShift } = useCashShiftState(canManage);
   const menu = useRef<HTMLDivElement>(null);
@@ -105,6 +108,17 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
 
   if (onAutoLock) cash.push({ label: 'Автоблокировка: ' + autoLockLabel(autoLockMinutes), icon: IconClock, onClick: onAutoLock });
   if (onAutoLock) cash.push({ label: lightTheme ? 'Тема: светлая' : 'Тема: тёмная', icon: IconSettings, onClick: () => setLightTheme(!lightTheme) });
+
+  // With several tills the device picks the one it stands at: its sales, refunds and cash shift go there from now on.
+  const registers = cashShift?.registers ?? [];
+  const tills: FunctionAction[] = registers.length > 1 ? registers.map(({ id, number, name }) => ({
+    label: (id === cashShift?.register?.id ? '✓ ' : '') + name,
+    icon: IconCash,
+    onClick: () => {
+      setRegister({ id, number, name });
+      void queryClient.invalidateQueries();
+    },
+  })) : [];
 
   const warehouse: FunctionAction[] = [];
   if (user && canOpenWorkspace(user, 'admin')) {
@@ -146,6 +160,7 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
     { label: 'Чеки', actions: receipts },
     // With several tills the group names the one this device works at.
     { label: 'Касса', actions: cash, suffix: cashRegisterName(cashShift) },
+    { label: 'Эта касса', actions: tills },
     { label: 'Склад', actions: warehouse },
     { label: 'Бэк-офис', actions: office },
     { label: 'Рабочее место', actions: workspace },

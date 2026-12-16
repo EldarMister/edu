@@ -39,21 +39,26 @@ test('PostgreSQL: two tills keep their own drawers and cash shifts at the same t
     assert.equal(main.number, 1);
     assert.equal(main.accountName, 'Касса');
 
-    const login = 'till-' + randomUUID().slice(0, 8);
-    await assert.rejects(registers.create(ownerUser, cafeId, { name: 'Бар', login }), { status: 400 });
-    const { id: barId } = await registers.create(ownerUser, cafeId, { name: 'Бар', login, password: 'secret12' });
-    await assert.rejects(registers.create(ownerUser, cafeId, { name: 'Ещё', login: login.toUpperCase(), password: 'secret12' }), { status: 409 });
+    const { id: barId } = await registers.create(ownerUser, cafeId, { name: 'Бар' });
     const listed = await registers.list(cafeId);
-    assert.deepEqual(listed.map(({ number, name, login: value }) => [number, name, value]), [[1, main.name, null], [2, 'Бар', login]]);
+    assert.deepEqual(listed.map(({ number, name }) => [number, name]), [[1, main.name], [2, 'Бар']]);
+    assert.equal('login' in listed[1], false);
     const bar = await db.cashRegister.findUniqueOrThrow({ where: { id: barId } });
     const barAccount = await db.financeAccount.findUniqueOrThrow({ where: { id: bar.cashAccountId } });
     assert.deepEqual([barAccount.type, barAccount.isDefault, barAccount.name], ['cash', false, 'Бар']);
 
-    // The till's login opens the PIN screen of its cafe and names the till.
-    await assert.rejects(auth.registerLogin({ login, password: 'wrong' }), { status: 401 });
-    const signedIn = await auth.registerLogin({ login: ' ' + login.toUpperCase() + ' ', password: 'secret12' });
-    assert.deepEqual(signedIn.register, { id: barId, number: 2, name: 'Бар' });
-    assert.ok(signedIn.deviceToken);
+    // Everyone who opens the till is on its lock screen with a PIN, a «cashier» position or not; the owner never is.
+    const waiterPosition = await db.staffPosition.create({ data: { cafeId, name: 'PIN waiter', role: 'WAITER',
+      permissions: { terminalAccess: true, adminAccess: false, cashier: false } } });
+    const adminPosition = await db.staffPosition.create({ data: { cafeId, name: 'PIN admin', role: 'ADMIN',
+      permissions: { terminalAccess: true, adminAccess: true } } });
+    const kitchenPosition = await db.staffPosition.create({ data: { cafeId, name: 'PIN cook', role: 'KITCHEN',
+      permissions: { terminalAccess: false, adminAccess: false } } });
+    const [waiter, admin] = await Promise.all([['WAITER', waiterPosition], ['ADMIN', adminPosition], ['KITCHEN', kitchenPosition]]
+      .map(([role, position]) => db.user.create({ data: { cafeId, name: role + ' PIN', phone: randomUUID(), passwordHash: 'fixture',
+        role, positionId: position.id, pinHash: 'fixture' } })));
+    await db.user.update({ where: { id: owner.id }, data: { pinHash: 'fixture' } });
+    assert.deepEqual((await auth['pinStaff'](cafeId)).map(({ id }) => id).sort(), [waiter.id, admin.id].sort());
 
     // Each till opens its own shift; both stay open at once.
     await shifts.setting(cafeId, true);
@@ -89,7 +94,6 @@ test('PostgreSQL: two tills keep their own drawers and cash shifts at the same t
     await shifts.close(cafeId, cashier.id, { shiftId: open.id, amount: open.expectedAmount, expectedAmount: open.expectedAmount });
     await registers.remove(ownerUser, cafeId, barId);
     assert.equal((await db.$transaction((tx) => resolveRegister(tx, cafeId, barId))).id, main.id);
-    await assert.rejects(auth.registerLogin({ login, password: 'secret12' }), { status: 401 });
     await assert.rejects(registers.remove(ownerUser, cafeId, main.id), { status: 409 });
   } finally {
     await db.auditLog.deleteMany({ where: { cafeId } });
@@ -100,6 +104,7 @@ test('PostgreSQL: two tills keep their own drawers and cash shifts at the same t
     await db.order.deleteMany({ where: { cafeId } });
     await db.hall.deleteMany({ where: { cafeId } });
     await db.user.deleteMany({ where: { cafeId } });
+    await db.staffPosition.deleteMany({ where: { cafeId } });
     await db.settings.deleteMany({ where: { cafeId } });
     await db.cafe.delete({ where: { id: cafeId } });
     await db.$disconnect();

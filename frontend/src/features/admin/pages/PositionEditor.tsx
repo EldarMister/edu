@@ -239,12 +239,6 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
           <Check label="Открывать кассу и оформлять заказы гостей" checked={terminalEnabled}
             onChange={(checked) => setPermissions((current) => ({ ...current, terminalAccess: checked }))} />
         </div>}
-        {terminalEnabled && !adminEnabled && <div>
-          <h4 className="text-base font-semibold">Кассир</h4>
-          <Check label="Должность кассира" checked={permissions.cashier === true}
-            onChange={(checked) => setPermissions((current) => ({ ...current, cashier: checked }))} />
-          <p className="text-sm text-text-muted">Только кассиры видны на экране блокировки кассы и открывают её своим ПИН-кодом. ПИН-код задаётся в карточке сотрудника. У должности с входом в админ-панель этой отметки нет.</p>
-        </div>}
         {position?.fixedWorkspace === 'admin' && <DocumentField label="Рабочее место">Админ-панель</DocumentField>}
         <div>
           <h4 className="mb-2 text-base font-semibold">Экран приготовления</h4>

@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useId, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, apiError } from '@/lib/api';
 import { useAuth } from '@/store/auth';
-import { useTerminalLock, type TerminalRegister } from '@/store/terminalLock';
+import { useTerminalLock } from '@/store/terminalLock';
 import { homeForUser } from '@/lib/workspaces';
 import { Spinner } from '@/components/Spinner';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -22,12 +22,8 @@ export function LoginPage() {
   const [loading, setLoading] = useState(false);
   // A register that was locked asks for a PIN first; the password stays a tap away.
   const deviceToken = useTerminalLock((s) => s.deviceToken);
-  const register = useTerminalLock((s) => s.register);
   const [byPassword, setByPassword] = useState(false);
   const usePassword = useCallback(() => setByPassword(true), []);
-  // A device signs in as a till with the till's login («Персонал → Кассы»), and the PIN screen of its cafe opens.
-  const [byRegister, setByRegister] = useState(false);
-  const [registerLogin, setRegisterLogin] = useState('');
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -52,99 +48,7 @@ export function LoginPage() {
     }
   }
 
-  async function onRegisterSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (loading) return;
-    const login = registerLogin.trim().toLowerCase();
-    if (!login) {
-      setError('Укажите логин кассы');
-      return;
-    }
-    setError('');
-    setLoading(true);
-    try {
-      const { data } = await api.post<{ deviceToken: string; register: TerminalRegister }>(
-        '/auth/terminal/register', { login, password });
-      const lock = useTerminalLock.getState();
-      lock.setRegister(data.register);
-      lock.setDevice(data.deviceToken);
-      setPassword('');
-      setByRegister(false);
-      setByPassword(false);
-    } catch (err) {
-      setError(apiError(err));
-    } finally {
-      setLoading(false);
-    }
-  }
-
   if (deviceToken && !byPassword) return <TerminalLockScreen deviceToken={deviceToken} onPassword={usePassword} />;
-
-  const switchMode = (next: boolean) => {
-    setByRegister(next);
-    setError('');
-    setPassword('');
-  };
-  const passwordField = <div>
-    <label className="mb-1.5 block text-sm font-medium text-text-secondary">{byRegister ? 'Пароль кассы' : 'Пароль'}</label>
-    <div className="relative">
-      <input
-        className="input pr-11"
-        type={showPassword ? 'text' : 'password'}
-        autoComplete={byRegister ? 'off' : 'current-password'}
-        placeholder="Введите пароль"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        required
-      />
-      <button
-        type="button"
-        onClick={() => setShowPassword((v) => !v)}
-        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-text-light hover:text-text-secondary"
-        tabIndex={-1}
-        aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
-      >
-        {showPassword ? <EyeOff /> : <Eye />}
-      </button>
-    </div>
-  </div>;
-  const boundRegister = register && <p className="text-center text-xs leading-5 text-text-muted">
-    Это устройство — «{register.name}».{' '}
-    <button type="button" className="font-medium text-primary hover:underline"
-      onClick={() => useTerminalLock.getState().setRegister(null)}>Отвязать</button>
-  </p>;
-
-  if (byRegister) return (
-    <div className="flex min-h-full flex-col items-center justify-center bg-background px-4">
-      <div className="mb-8 text-center">
-        <BrandLogo size="login" className="mx-auto" />
-        <p className="mt-1 text-sm text-text-muted">Система управления рестораном</p>
-      </div>
-      <div className="card w-full max-w-[400px] p-7 sm:p-8">
-        <div className="mb-6 text-center">
-          <h2 className="text-xl font-semibold text-text-primary">Вход для кассы</h2>
-          <p className="mt-1 text-sm text-text-muted">Логин и пароль кассы задаёт владелец в «Персонал → Кассы»</p>
-        </div>
-        <form onSubmit={onRegisterSubmit} className="space-y-4">
-          <div>
-            <label htmlFor={phoneId} className="mb-1.5 block text-sm font-medium text-text-secondary">Логин кассы</label>
-            <input id={phoneId} name="register-login" className="input" autoComplete="off" autoCapitalize="none" spellCheck={false}
-              value={registerLogin} onChange={(e) => setRegisterLogin(e.target.value)} disabled={loading} required />
-          </div>
-          {passwordField}
-          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-          <button type="submit" className="btn-primary btn-lg w-full font-semibold" disabled={loading}>
-            {loading ? <Spinner /> : 'Войти'}
-          </button>
-          <button type="button" className="btn-secondary btn-lg w-full" disabled={loading} onClick={() => switchMode(false)}>
-            Войти по телефону
-          </button>
-          {boundRegister}
-        </form>
-      </div>
-      <AppVersion className="mt-6" />
-    </div>
-  );
 
   return (
     <div className="flex min-h-full flex-col items-center justify-center bg-background px-4">
@@ -178,7 +82,29 @@ export function LoginPage() {
             />
           </div>
 
-          {passwordField}
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-text-secondary">Пароль</label>
+            <div className="relative">
+              <input
+                className="input pr-11"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                placeholder="Введите пароль"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-text-light hover:text-text-secondary"
+                tabIndex={-1}
+                aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+              >
+                {showPassword ? <EyeOff /> : <Eye />}
+              </button>
+            </div>
+          </div>
 
           {error && <p role="alert" className="text-sm text-danger">{error}</p>}
 
@@ -189,10 +115,6 @@ export function LoginPage() {
           {deviceToken && <button type="button" className="btn-secondary btn-lg w-full" onClick={() => setByPassword(false)}>
             Войти по ПИН-коду
           </button>}
-          <button type="button" className="btn-secondary btn-lg w-full" disabled={loading} onClick={() => switchMode(true)}>
-            Вход для кассы
-          </button>
-          {boundRegister}
 
           <p className="text-center text-xs leading-5 text-text-muted">
             Нажимая «Войти», вы соглашаетесь с{' '}
