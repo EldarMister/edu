@@ -25,6 +25,7 @@ import { Modal } from '@/components/Modal';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { ReceiptPrintsPage } from '@/features/admin/pages/ReceiptPrintsPage';
 import { useOrderReceiptPrinter } from './useOrderReceiptPrinter';
+import { useAutoReceiptPrinter } from './useAutoReceiptPrinter';
 import { NumberTicker } from '@/components/NumberTicker';
 import { useCart, cartLineKey, cartLineKeyFromParts, cartLineName, cartTotals } from './cart';
 import { useWaiterRealtime } from './useWaiterRealtime';
@@ -137,6 +138,7 @@ export function WaiterApp() {
   const canTakePayment = canAction('acceptOrderPayments') && (!waiterRole || settings.data?.paymentTaker !== 'register');
   const canPrintReceipts = canAction('printReceipts');
   const canHandlePrintQueue = canPrintReceipts && canOwnerOperation('printRequests');
+  useAutoReceiptPrinter(canHandlePrintQueue);
   const canRequestPrint = canAction('requestReceiptPrints');
   const pushNotifications = useWaiterPushNotifications(!!user);
 

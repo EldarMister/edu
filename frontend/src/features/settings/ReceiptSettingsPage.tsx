@@ -10,6 +10,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { useNotifications } from '@/store/notifications';
 import type { ReceiptPrintSettings } from '@/types';
 import { WorkspacePending } from '../admin/components/WorkspacePending';
+import { useCashRegisters } from '../admin/pages/CashRegistersPage';
 import { useAdminSettings, useTestFiscalConnection, useUpdateSettings, type Settings } from './api';
 import { SettingsCheck, SettingsChecks, SettingsForm, SettingsRow, SettingsSection } from './SettingsLayout';
 
@@ -26,6 +27,7 @@ function receiptForm(settings: Settings) {
     receiptText: settings.receiptText ?? DEFAULT_RECEIPT_TEXT,
     receiptLogoData: settings.receiptLogoData ?? '',
     receiptPrintRequestsOnly: settings.receiptPrintRequestsOnly ?? false,
+    receiptPrintRegisterId: settings.receiptPrintRegisterId ?? '',
     fiscalProvider: settings.fiscalProvider ?? '',
   };
 }
@@ -41,6 +43,7 @@ export function ReceiptSettingsPage() {
   const { data, isPending, error } = useAdminSettings();
   const update = useUpdateSettings();
   const test = useTestFiscalConnection();
+  const registers = useCashRegisters(isOwner);
   const push = useNotifications((state) => state.push);
   const [changes, setChanges] = useState<Partial<ReceiptForm>>({});
   const [saveError, setSaveError] = useState('');
@@ -108,7 +111,8 @@ export function ReceiptSettingsPage() {
     if (!editable || busy || !dirty) return false;
     setSaveError('');
     try {
-      await update.mutateAsync(changes);
+      const { receiptPrintRegisterId, ...rest } = changes;
+      await update.mutateAsync(receiptPrintRegisterId === undefined ? rest : { ...rest, receiptPrintRegisterId: receiptPrintRegisterId || null });
       markSaved();
       setChanges({});
       push({ message: t('Настройки сохранены'), type: 'success', at: new Date().toISOString() });
@@ -180,6 +184,19 @@ export function ReceiptSettingsPage() {
                 { value: 'requests', label: t('Только по заявкам официантов') },
               ]}
               onChange={(value) => set('receiptPrintRequestsOnly', value === 'requests')} />
+          </SettingsRow>}
+
+          {isOwner && <SettingsRow label="Автопечать заявок официантов"
+            hint={form.receiptPrintRegisterId
+              ? t('Чек и счёт по заявке официанта сразу печатаются на компьютере этой кассы, нажимать ничего не нужно. Войдите на нём логином кассы из «Персонал → Кассы», сделайте принтер чеков принтером по умолчанию и запускайте Chrome с параметром --kiosk-printing, чтобы не появлялось окно печати.')
+              : t('Заявки официантов ждут, пока на кассе нажмут «Печать».')}>
+            <Select className="w-full" value={form.receiptPrintRegisterId}
+              ariaLabel={t('Автопечать заявок официантов')} disabled={!editable || busy || registers.isPending}
+              options={[
+                { value: '', label: t('Выключена') },
+                ...(registers.data ?? []).map((register) => ({ value: register.id, label: register.name })),
+              ]}
+              onChange={(value) => set('receiptPrintRegisterId', value)} />
           </SettingsRow>}
         </SettingsSection>
 
