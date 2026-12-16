@@ -8,6 +8,7 @@ import { useSocketEvent } from '@/lib/socket';
 import { displayOrderNumber, money, timeHM } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
+import { useIsAutoPrintRegister } from '@/features/waiter/useAutoReceiptPrinter';
 import type { ReceiptPrintRequest } from '@/types';
 import { useOrderReceiptPrinter } from '@/features/waiter/useOrderReceiptPrinter';
 import { usePublicSettings } from '@/features/settings/api';
@@ -33,6 +34,8 @@ export function ReceiptPrintsPage({ terminal = false }: { terminal?: boolean }) 
   const [printing, setPrinting] = useState(false);
   const [detailsOrderId, setDetailsOrderId] = useState<string | null>(null);
   const detailsQ = useAdminOrderDetails(detailsOrderId);
+  const autoPrintHere = useIsAutoPrintRegister();
+  const autoPrintRegister = settings.data?.receiptPrintRegister;
 
   const items = q.data ?? [];
   const requestedItems = items.filter((item) => (item.source ?? 'request') === 'request');
@@ -200,6 +203,13 @@ export function ReceiptPrintsPage({ terminal = false }: { terminal?: boolean }) 
 
   return (
     <div className="workspace-stagger space-y-4">
+      {autoPrintRegister && (
+        <p role="status" className="rounded-xl border border-border bg-white px-4 py-3 text-sm text-text-secondary">
+          {autoPrintHere
+            ? t('Автопечать включена: заявки официантов печатаются на этом компьютере сами.')
+            : `${t('Автопечать включена: заявки официантов печатает')} ${autoPrintRegister.name}.`}
+        </p>
+      )}
       {q.isLoading ? (
         <WorkspacePending />
       ) : q.isError ? (

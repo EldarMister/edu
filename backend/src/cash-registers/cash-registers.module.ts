@@ -92,6 +92,8 @@ export class CashRegistersService {
       if (await db.cashRegister.count({ where: { cafeId, archivedAt: null } }) <= 1) {
         throw new ConflictException('В заведении должна остаться хотя бы одна касса');
       }
+      // A deleted till no longer prints waiters' requests by itself.
+      await db.settings.updateMany({ where: { cafeId, receiptPrintRegisterId: id }, data: { receiptPrintRegisterId: null } });
       // Its shifts stay in the history; devices that picked it go back to the main till.
       return db.cashRegister.update({ where: { id }, data: { archivedAt: new Date() } });
     });

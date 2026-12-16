@@ -15,6 +15,7 @@ import { lockFinance } from '../finance/finance-ledger';
 const SETTINGS_FIELD_LABELS: Record<string, string> = {
   taxesEnabled: 'учёт налогов',
   receiptPrintRequestsOnly: 'режим списка печати',
+  receiptPrintRegisterId: 'касса автопечати заявок',
   waiterOrderPermissions: 'права официантов на изменение заказов',
   cafeName: 'название кафе',
   address: 'адрес',
@@ -179,6 +180,13 @@ export class SettingsService {
     const vatEnabled = (s.taxesEnabled && !!await this.prisma.menuTax.findFirst({ where: { cafeId, type: 'vat' }, select: { id: true } }))
       || !!await this.prisma.purchaseItem.findFirst({
         where: { cafeId, taxAmount: { gt: 0 }, purchase: { status: 'completed' }, ingredient: { isActive: true } }, select: { id: true } });
+    // The computer signed in as this till prints waiters' requests by itself.
+    const receiptPrintRegister = s.receiptPrintRegisterId
+      ? await this.prisma.cashRegister.findFirst({
+        where: { cafeId: cafeId ?? undefined, id: s.receiptPrintRegisterId, archivedAt: null },
+        select: { id: true, number: true, name: true },
+      })
+      : null;
     return {
       vatEnabled,
       cafeName: s.cafeName,
@@ -197,6 +205,7 @@ export class SettingsService {
       printerConnected: s.printerConnected,
       receiptAutoPrint: s.receiptAutoPrint,
       receiptPrintRequestsOnly: s.receiptPrintRequestsOnly,
+      receiptPrintRegister,
       useFloorPlan: s.useFloorPlan,
       // Включена ли ККМ — без раскрытия ключей (нужно фронтенду для подсказок/гейтинга).
       fiscalEnabled: !!s.fiscalProvider,
@@ -233,7 +242,7 @@ export class SettingsService {
   }
 
   async update(dto: UpdateSettingsDto, actor: AuditActor) {
-    if (dto.receiptPrintRequestsOnly !== undefined && actor.role !== Role.OWNER) {
+    if ((dto.receiptPrintRequestsOnly !== undefined || dto.receiptPrintRegisterId !== undefined) && actor.role !== Role.OWNER) {
       throw new ForbiddenException('Режим печати меняет только владелец');
     }
     const updatesSettlementSettings = dto.cashCollectionAccountId !== undefined
@@ -279,6 +288,13 @@ export class SettingsService {
     if ((dto.telegramStockChatId !== undefined && data.telegramStockChatId !== current.telegramStockChatId)
       || (dto.telegramStockAlertsEnabled !== undefined && dto.telegramStockAlertsEnabled !== current.telegramStockAlertsEnabled)) {
       data.telegramStockAlertState = Prisma.DbNull;
+    }
+    if (dto.receiptPrintRegisterId) {
+      if (!current.cafeId || !await this.prisma.cashRegister.findFirst({
+        where: { cafeId: current.cafeId, id: dto.receiptPrintRegisterId, archivedAt: null }, select: { id: true },
+      })) {
+        throw new BadRequestException('Выберите действующую кассу этого заведения');
+      }
     }
     if (dto.waiterOrderPermissions !== undefined) {
       data.waiterOrderPermissions = validateWaiterOrderPermissions(dto.waiterOrderPermissions);

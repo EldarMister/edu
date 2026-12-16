@@ -1411,6 +1411,8 @@ model Settings {
   qrImageUrl                   String? @map("qr_image_url") // data URL загруженного QR-кода (один на заведение)
   printerConnected             Boolean @default(false) @map("printer_connected")
   receiptPrintRequestsOnly     Boolean @default(false) @map("receipt_print_requests_only")
+  /// The till whose computer prints waiters' receipt and bill requests by itself. Empty: they wait for a click.
+  receiptPrintRegisterId       String? @map("receipt_print_register_id")
   allowNegativeIngredientStock Boolean @default(false) @map("allow_negative_ingredient_stock")
   expenseWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("expense_writeoff_reasons")
   archivedBuiltinWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("archived_builtin_writeoff_reasons")

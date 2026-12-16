@@ -78,6 +78,7 @@ import { ReceiptSettingsPage } from '../settings/ReceiptSettingsPage';
 import { WarehouseSettingsPage } from './pages/warehouse/WarehouseSettingsPanels';
 import { TaxesPage, TaxReportPage } from '../settings/TaxPages';
 import { taxReportKey } from '../settings/taxes-api';
+import { useAutoReceiptPrinter } from '../waiter/useAutoReceiptPrinter';
 import './pages/warehouse/poster-workspace.css';
 import './components/sidebar.css';
 import './components/workspace-motion.css';
@@ -256,6 +257,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const pendingRefunds = usePendingRefunds(canManageRefunds);
   const cancellationQueue = useItemCancellationQueue(canManageCancellations);
   const receiptRequests = useReceiptPrintRequests(canHandlePrintRequests);
+  useAutoReceiptPrinter(canHandlePrintRequests);
   const requestCounts: Record<string, number> = {
     refunds: canManageRefunds ? pendingRefunds.data?.length ?? 0 : 0,
     cancellations: canManageCancellations ? cancellationQueue.data?.length ?? 0 : 0,

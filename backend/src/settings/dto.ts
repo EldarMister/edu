@@ -11,6 +11,10 @@ export class UpdateSettingsDto {
   @ValidateIf((_object, value) => value !== undefined) @IsBoolean()
   receiptPrintRequestsOnly?: boolean;
 
+  /** The till that prints waiters' requests by itself; null turns auto print off. */
+  @ValidateIf((_object, value) => value !== undefined && value !== null) @IsUUID()
+  receiptPrintRegisterId?: string | null;
+
   @IsOptional() @IsObject()
   waiterOrderPermissions?: WaiterOrderPermissions;
   // ---- Интеграция доставки ----
