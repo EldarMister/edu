@@ -363,12 +363,6 @@ function PositionEditor({ position, onClose }: { position: StaffPosition | null;
           <PermissionToggle label="Открывать кассу и оформлять заказы гостей" checked={terminalEnabled}
             onChange={(terminalAccess) => setPermissions((current) => ({ ...current, terminalAccess }))} />
         </View> : null}
-        {terminalEnabled && !adminEnabled ? <View style={styles.field}>
-          <Text style={styles.heading} translate>Кассир</Text>
-          <PermissionToggle label="Должность кассира" checked={permissions.cashier === true} disabled={save.isPending}
-            onChange={(cashier) => setPermissions((current) => ({ ...current, cashier }))} />
-          <Text style={styles.hint} translate>Только кассиры видны на экране блокировки кассы и открывают её своим ПИН-кодом. ПИН-код задаётся в карточке сотрудника. У должности с входом в админ-панель этой отметки нет.</Text>
-        </View> : null}
         {position?.fixedWorkspace === 'admin' ? <View style={styles.field}>
           <Text style={styles.heading} translate>Рабочее место</Text>
           <Text style={styles.name} translate>Админ-панель</Text>

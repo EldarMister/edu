@@ -49,10 +49,11 @@ test('the cashier mark follows the stored answer, or the back office when it was
   assert.equal(noRegister.office, undefined);
 });
 
-test('the position summary names the cashier and the back-office parts as the PWA does', () => {
+test('the position summary names the till and the back-office parts as the PWA does', () => {
   const parts = plain(positionAccessParts('WAITER', { terminalAccess: true, adminAccess: false, cashier: true,
     office: { cashShifts: 'full', supplies: 'view', statistics: 'view' } }));
-  assert.equal(parts[0], 'Касса (кассир)');
+  // The «Должность кассира» mark no longer exists for the user (dev 80a7e054): every till position is «Касса».
+  assert.equal(parts[0], 'Касса');
   assert.ok(parts.includes('Кассовые смены в кассе'));
   assert.ok(parts.includes('Поставки в кассе (просмотр)'));
   // A report has no other level, so «(просмотр)» is not repeated.
