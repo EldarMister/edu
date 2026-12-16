@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 import * as SecureStore from 'expo-secure-store';
 
-/** The till («Персонал → Кассы») this device signed in as: its payments and cash shift belong to it. */
+/** The till («Персонал → Кассы») this device works at, picked in «Функции → Касса»: its payments and cash shift go there. */
 export interface TerminalRegister { id: string; number: number; name: string }
 
 /** An employee the PIN screen offers: the cashiers of the cafe who have a PIN. */
@@ -21,7 +21,7 @@ interface TerminalLockState {
   deviceToken: string | null;
   /** Who opened the register with a PIN. */
   pinUserId: string | null;
-  /** Stays through exits until another till signs in here or the till is unbound on the sign-in screen. */
+  /** Stays through exits and sign-ins until another till is picked; none = the cafe's main till. */
   register: TerminalRegister | null;
   hydrated: boolean;
   setDevice: (deviceToken: string) => void;

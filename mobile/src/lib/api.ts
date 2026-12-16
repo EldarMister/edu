@@ -20,7 +20,7 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
     if (workspace && !config.headers.has('X-EDU-Workspace')) config.headers.set('X-EDU-Workspace', workspace);
-    // A device signed in as a till takes payments and keeps the cash shift of that till.
+    // A device that picked a till takes payments and keeps the cash shift of that till.
     const register = useTerminalLock.getState().register;
     if (register) config.headers.set('X-EDU-Register', register.id);
   }
@@ -56,7 +56,7 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const original = error.config as SessionRequest;
     if (error.response?.status === 401 && original && !original._retry) {
-      // Sent without a session (sign-in, the till's login, the PIN screen): the 401 is the answer, there is nothing
+      // Sent without a session (sign-in, the PIN screen): the 401 is the answer, there is nothing
       // to refresh and no session to end (PWA api.ts does the same).
       if (!original.headers.Authorization) return Promise.reject(error);
       const current = useAuth.getState();

@@ -1,11 +1,13 @@
 import React from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { cashRegisterName, useCashShift } from '@/features/cash-shifts/CashShiftControls';
+import { cashShiftKey } from '@/features/finance/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import { disconnectSocket } from '@/services/socket';
 import { unregisterPushDevice } from '@/services/push';
@@ -63,6 +65,15 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   const { canAction } = usePermissions();
   const canManageCash = canAction('financeCashShifts');
   const cashShift = useCashShift(visible && canManageCash);
+  const queryClient = useQueryClient();
+  // With two tills or more the device picks the one it works at: its payments and cash shift go there.
+  const registers = (cashShift.data?.registers?.length ?? 0) > 1 ? cashShift.data!.registers! : [];
+  const registerId = cashShift.data?.register?.id;
+  const pickRegister = (register: { id: string; number: number; name: string }) => {
+    if (register.id === registerId) return;
+    useTerminalLock.getState().setRegister({ id: register.id, number: register.number, name: register.name });
+    void queryClient.invalidateQueries({ queryKey: cashShiftKey });
+  };
 
   const receipts: FunctionAction[] = [];
   if (onAllOrders) receipts.push({ label: 'Все заказы', icon: 'adminOrders', onPress: onAllOrders });
@@ -85,7 +96,7 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   if (onDelivery) workspace.push({ label: 'Новая доставка', icon: 'cart', onPress: onDelivery, disabled: !canWork });
   workspace.push(
     { label: 'Профиль', icon: 'adminStaff', onPress: onProfile },
-    // PWA leaveTerminal: the plain exit, the next entry is by phone and password (the till stays bound).
+    // PWA leaveTerminal: the plain exit, the next entry is by phone and password (the picked till stays).
     { label: 'Выйти', icon: 'logout', onPress: () => {
       useTerminalLock.getState().clearDevice();
       void unregisterPushDevice(); disconnectSocket(); logout();
@@ -94,20 +105,36 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
 
   const groups = [
     { label: 'Чеки', actions: receipts },
-    // With several tills the group names the one this device works at.
-    { label: 'Касса', actions: cash, suffix: cashRegisterName(cashShift.data) },
+    // With several tills the group names the one this device works at and lets it pick another.
+    { label: 'Касса', actions: cash, suffix: cashRegisterName(cashShift.data), registers },
     { label: 'Склад', actions: warehouse },
     { label: 'Рабочее место', actions: workspace },
-  ].filter(({ actions }) => actions.length > 0);
+  ].filter(({ actions, registers: tiles }) => actions.length > 0 || (tiles?.length ?? 0) > 0);
   const twoColumns = width >= 640;
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Функции" presentation={width >= 768 ? 'dialog' : 'bottom'}
       hideHandle={width >= 768} panelStyle={width >= 768 ? { maxWidth: 768 } : undefined}>
       <SheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {groups.map(({ label, actions, suffix }) => (
+        {groups.map(({ label, actions, suffix, registers: tiles }) => (
           <View key={label} style={styles.group}>
             <Text style={styles.groupTitle}><Text translate>{label}</Text>{suffix ? ' · ' + suffix : ''}</Text>
+            {tiles?.length ? (
+              <View style={styles.registers} accessibilityRole="radiogroup">
+                {tiles.map((register) => {
+                  const selected = register.id === registerId;
+                  return (
+                    <FastPressable key={register.id} accessibilityRole="radio" accessibilityState={{ selected }}
+                      accessibilityLabel={register.name} onPress={() => pickRegister(register)}
+                      style={[styles.register, selected && styles.registerSelected]}>
+                      <Text style={[styles.registerText, selected && styles.registerTextSelected]} numberOfLines={1}>
+                        {register.name}
+                      </Text>
+                    </FastPressable>
+                  );
+                })}
+              </View>
+            ) : null}
             <View style={styles.grid}>
               {actions.map((action) => (
                 <FastPressable key={action.label} accessibilityRole="button" disabled={action.disabled}
@@ -142,6 +169,14 @@ const styles = StyleSheet.create({
     borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, padding: 10,
   },
   actionHalf: { width: '48.8%' },
+  registers: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  register: {
+    minHeight: 44, minWidth: 96, flexGrow: 1, flexBasis: '30%', alignItems: 'center', justifyContent: 'center',
+    borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, paddingHorizontal: 12,
+  },
+  registerSelected: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  registerText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.textPrimary },
+  registerTextSelected: { color: colors.primary },
   iconBox: {
     width: 36, height: 36, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center',
     backgroundColor: colors.primarySoft,
