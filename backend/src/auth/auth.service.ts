@@ -5,7 +5,7 @@ import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCafeActive } from '../platform/cafe-status';
 import { resolveUserPermissions } from '../common/permissions';
-import { workspaceAccess } from '../common/workspace-access';
+import { isTillCashier, workspaceAccess } from '../common/workspace-access';
 import { accountPhoneAliases, normalizeAccountPhone } from '../common/account-phone';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { LoginDto } from './dto/login.dto';
@@ -152,9 +152,9 @@ export class AuthService {
     }));
   }
 
-  /** The lock screen is for everyone who works at the till; the owner enters with the phone and the password. */
+  /** The lock screen is for the till's staff; the owner and waiters enter with the phone and the password. */
   private isCashier(user: SessionUser) {
-    return user.role !== Role.OWNER && workspaceAccess(user.role, resolveUserPermissions(user)).terminal;
+    return isTillCashier(user.role, resolveUserPermissions(user));
   }
 
   private issueDeviceToken(cafeId: string) {

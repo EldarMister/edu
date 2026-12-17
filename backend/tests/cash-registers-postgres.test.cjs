@@ -47,14 +47,17 @@ test('PostgreSQL: two tills keep their own drawers and cash shifts at the same t
     const barAccount = await db.financeAccount.findUniqueOrThrow({ where: { id: bar.cashAccountId } });
     assert.deepEqual([barAccount.type, barAccount.isDefault, barAccount.name], ['cash', false, 'Бар']);
 
-    // Everyone who opens the till is on its lock screen with a PIN, a «cashier» position or not; the owner never is.
+    // The till's staff with a PIN are on its lock screen: a waiter account with a cashier right and an administrator.
+    // A plain waiter (no cashier right) and the owner never are, even with a PIN left from before.
     const waiterPosition = await db.staffPosition.create({ data: { cafeId, name: 'PIN waiter', role: 'WAITER',
-      permissions: { terminalAccess: true, adminAccess: false, cashier: false } } });
+      permissions: { terminalAccess: true, adminAccess: false, actions: { printReceipts: true } } } });
+    const plainWaiterPosition = await db.staffPosition.create({ data: { cafeId, name: 'PIN plain waiter', role: 'WAITER',
+      permissions: { terminalAccess: true, adminAccess: false, actions: { acceptOrderPayments: true } } } });
     const adminPosition = await db.staffPosition.create({ data: { cafeId, name: 'PIN admin', role: 'ADMIN',
       permissions: { terminalAccess: true, adminAccess: true } } });
     const kitchenPosition = await db.staffPosition.create({ data: { cafeId, name: 'PIN cook', role: 'KITCHEN',
       permissions: { terminalAccess: false, adminAccess: false } } });
-    const [waiter, admin] = await Promise.all([['WAITER', waiterPosition], ['ADMIN', adminPosition], ['KITCHEN', kitchenPosition]]
+    const [waiter, admin] = await Promise.all([['WAITER', waiterPosition], ['ADMIN', adminPosition], ['KITCHEN', kitchenPosition], ['WAITER', plainWaiterPosition]]
       .map(([role, position]) => db.user.create({ data: { cafeId, name: role + ' PIN', phone: randomUUID(), passwordHash: 'fixture',
         role, positionId: position.id, pinHash: 'fixture' } })));
     await db.user.update({ where: { id: owner.id }, data: { pinHash: 'fixture' } });

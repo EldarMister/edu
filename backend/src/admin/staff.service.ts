@@ -19,7 +19,7 @@ import { TERMINAL_REPORT_OPEN_STATUSES } from './terminal-report';
 import { CLOSED_ORDER_STATUSES, MAX_WORK_SHIFT_MS, WORK_SHIFT_ROLES } from '../waiter-shifts/waiter-shifts.service';
 import { recordWorkShiftChange, type WorkShiftChange } from '../waiter-shifts/work-shift-history';
 import { EventsGateway } from '../realtime/events.gateway';
-import { workspaceAccess } from '../common/workspace-access';
+import { isTillCashier } from '../common/workspace-access';
 import { SERVER_EVENTS } from '../realtime/events';
 import {
   CreateStaffDto,
@@ -38,12 +38,11 @@ import {
   SECTION_KEYS,
 } from '../common/permissions';
 
-const PIN_FOR_TILL = 'ПИН-код задаётся только сотрудникам с доступом к кассе';
+const PIN_FOR_TILL = 'ПИН-код задаётся только кассирам';
 
-/** The PIN opens a locked register: every employee whose position opens the till may have one, the owner none. */
+/** The PIN opens a locked register: only the till's staff have one, not the owner and not a plain waiter. */
 function mayHavePin(role: Role, position: { role: Role; permissions: unknown; isStarter?: boolean } | null | undefined) {
-  return role !== Role.OWNER && !!position && position.role === role
-    && workspaceAccess(role, resolvePositionPermissions(position)).terminal;
+  return !!position && position.role === role && isTillCashier(role, resolvePositionPermissions(position));
 }
 
 const staffPositionSelect = { id: true, name: true, role: true, isStarter: true, permissions: true } satisfies Prisma.StaffPositionSelect;

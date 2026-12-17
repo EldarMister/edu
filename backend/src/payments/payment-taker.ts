@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import type { EmployeePermissions } from '../common/permissions';
+import { CASHIER_ACTIONS } from '../common/workspace-access';
 
 /** «Кто принимает оплату» in the payment settings: the till (the default) or the waiters themselves. */
 export const PAYMENT_TAKERS = ['register', 'waiter'] as const;
@@ -10,7 +11,6 @@ export type PaymentTaker = (typeof PAYMENT_TAKERS)[number];
  * Terminal rights that make an employee the till's staff. Without any of them the terminal treats the employee
  * as a waiter (bottom tabs, no «Функции»); the PWA checks the same list in WaiterApp.
  */
-export const CASHIER_ACTIONS = ['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts'] as const;
 
 export interface PaymentActor {
   role?: string | null;
