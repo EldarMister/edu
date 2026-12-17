@@ -418,7 +418,8 @@ export function WaiterApp() {
   function blockedByOther(tableId: string): string | null {
     const table = halls.flatMap((h) => h.tables).find((tbl) => tbl.id === tableId);
     const owner = table?.occupiedBy;
-    return owner && owner.id !== user?.id ? owner.name : null;
+    // The till's cashier works on every table, whoever serves it.
+    return owner && owner.id !== user?.id && !canAction('viewAllOrders') ? owner.name : null;
   }
 
   function selectTable(tableId: string) {

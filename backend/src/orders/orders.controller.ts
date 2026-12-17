@@ -36,7 +36,7 @@ export class OrdersController {
   @Get('active')
   @Roles(Role.WAITER)
   active(@CurrentUser() user: AuthUser) {
-    return this.orders.findActiveForWaiter(user.id);
+    return this.orders.findActiveForWaiter(user);
   }
 
   @Get('last-closed')
@@ -128,19 +128,19 @@ export class OrdersController {
   @Post(':id/picked-up')
   @Roles(Role.WAITER)
   pickedUp(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.orders.pickedUp(id, user.id);
+    return this.orders.pickedUp(id, user);
   }
 
   @Post(':id/resolve-partial-rejection')
   @Roles(Role.WAITER)
   resolvePartialRejection(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.orders.resolvePartialRejection(id, user.id);
+    return this.orders.resolvePartialRejection(id, user);
   }
 
   @Post(':id/rejected-items/:itemId/remove')
   @Roles(Role.WAITER)
   removeRejectedItem(@Param('id') id: string, @Param('itemId') itemId: string, @CurrentUser() user: AuthUser) {
-    return this.orders.removeRejectedItem(id, itemId, user.id);
+    return this.orders.removeRejectedItem(id, itemId, user);
   }
 
   @Post(':id/rejected-items/:itemId/replace')
@@ -151,7 +151,7 @@ export class OrdersController {
     @CurrentUser() user: AuthUser,
     @Body() dto: ReplaceRejectedItemDto,
   ) {
-    return this.orders.replaceRejectedItem(id, itemId, user.id, dto.item);
+    return this.orders.replaceRejectedItem(id, itemId, user, dto.item);
   }
 
   @Post(':id/items/:itemId/cancel')
@@ -236,7 +236,7 @@ export class OrdersController {
   @Post(':id/served')
   @Roles(Role.WAITER)
   served(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.orders.served(id, user.id);
+    return this.orders.served(id, user);
   }
 
   @Post(':id/to-payment')
@@ -244,7 +244,7 @@ export class OrdersController {
   @RequirePermission('actions.acceptOrderPayments')
   async toPayment(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     await this.settings.assertMayTakePayment(user);
-    return this.orders.toPayment(id, user.id);
+    return this.orders.toPayment(id, user);
   }
 
   @Post(':id/split')

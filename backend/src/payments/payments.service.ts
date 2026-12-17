@@ -7,6 +7,7 @@ import type { AuditActor } from '../audit/audit.service';
 import type { PaymentPartDto } from './dto/pay.dto';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { terminalReceiptOrderScope } from '../receipt-prints/receipt-print-access';
+import { seesAllOrders } from '../common/workspace-access';
 import { receiptTaxes } from '../settings/order-taxes';
 import type { PaymentActor } from './payment-taker';
 
@@ -92,7 +93,7 @@ export class PaymentsService {
       if (scope) throw new ForbiddenException('Нет доступа к печати этого чека');
       throw new NotFoundException('Заказ не найден');
     }
-    if (!scope && actor.role === Role.WAITER && order.waiterId !== actor.id) {
+    if (!scope && actor.role === Role.WAITER && order.waiterId !== actor.id && !seesAllOrders(actor)) {
       throw new ForbiddenException('Это не ваш заказ');
     }
 

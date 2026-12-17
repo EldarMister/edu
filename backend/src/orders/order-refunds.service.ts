@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { OrderRefundStatus, PaymentStatus, Prisma, Role, type OrderRefund } from '@prisma/client';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { AuditService } from '../audit/audit.service';
+import { seesAllOrders } from '../common/workspace-access';
 import { assertAdminSectionAccess } from '../common/admin-section-access';
 import { assertOwnerOperation } from '../common/permissions';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
@@ -50,7 +51,7 @@ export class OrderRefundsService {
     if (actor.role !== Role.WAITER) this.assertReviewer(actor);
     const order = await db.order.findUnique({ where: { id: orderId, cafeId: actor.cafeId }, include: refundOrderInclude });
     if (!order) throw new NotFoundException('Заказ не найден');
-    if (actor.role === Role.WAITER && order.waiterId !== actor.id) throw new ForbiddenException('Это не ваш заказ');
+    if (actor.role === Role.WAITER && order.waiterId !== actor.id && !seesAllOrders(actor)) throw new ForbiddenException('Это не ваш заказ');
     return order;
   }
 

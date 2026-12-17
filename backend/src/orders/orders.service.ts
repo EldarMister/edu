@@ -190,6 +190,14 @@ const PAYMENT_ALLOWED_ITEM_STATUSES = new Set<OrderItemStatus>([
   OrderItemStatus.served,
 ]);
 
+/** Who acts on an order at the terminal: the id alone, or the session with its permissions. */
+type OrderActor = string | { id: string; permissions?: EmployeePermissions };
+const orderActorId = (actor: OrderActor) => typeof actor === 'string' ? actor : actor.id;
+/** The till's cashier: «Просматривать все заказы» lets him see and work on every order, not only his own. */
+const seesAllOrders = (actor: OrderActor) => typeof actor !== 'string' && actor.permissions?.actions?.viewAllOrders === true;
+const terminalActor = (actor: OrderActor) => typeof actor === 'string'
+  ? { id: actor, role: Role.WAITER } : { ...actor, role: Role.WAITER };
+
 @Injectable()
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
@@ -228,20 +236,21 @@ export class OrdersService {
         },
       },
     });
-    if (actor.role === Role.WAITER && !this.canWaiterViewOrder(order, actor.id)) {
+    if (actor.role === Role.WAITER && !this.canWaiterViewOrder(order, actor)) {
       throw new ForbiddenException('Это не ваш заказ');
     }
     return order;
   }
 
   /** Активные заказы официанта и QR-заказы без назначенного официанта. */
-  findActiveForWaiter(waiterId: string) {
+  findActiveForWaiter(waiter: OrderActor) {
+    const waiterId = orderActorId(waiter);
     return this.prisma.order.findMany({
       where: {
-        OR: [
+        ...(seesAllOrders(waiter) ? {} : { OR: [
           { waiterId },
           { source: 'qr', waiterId: null },
-        ],
+        ] }),
         // rejected/cancelled заказы завершены и не должны числиться активными за столом.
         status: { notIn: [OrderStatus.paid, OrderStatus.cancelled, OrderStatus.rejected] },
       },
@@ -1022,7 +1031,7 @@ export class OrdersService {
   }
 
   private assertOrderEditable(order: Awaited<ReturnType<OrdersService['findById']>>, actor: AuditActor) {
-    if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor.id)) throw new ForbiddenException('Это не ваш заказ');
+    if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor)) throw new ForbiddenException('Это не ваш заказ');
     if (order.paymentStatus === PaymentStatus.paid || order.payments.length > 0 || order.fiscalizedAt) {
       throw new ForbiddenException('Заказ оплачен. Сначала выполните отмену оплаты или возврат через администратора');
     }
@@ -1054,7 +1063,7 @@ export class OrdersService {
   async callAdministrator(orderId: string, actor: AuditActor) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: orderInclude });
     if (!order) throw new NotFoundException('Заказ не найден');
-    if (!this.canWaiterAccessOrder(order, actor.id)) {
+    if (!this.canWaiterAccessOrder(order, actor)) {
       throw new ForbiddenException('Это не ваш заказ');
     }
 
@@ -1404,7 +1413,7 @@ export class OrdersService {
     const waiterId = actor.id;
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: orderInclude });
     if (!order) throw new NotFoundException('Заказ не найден');
-    if (!this.canWaiterAccessOrder(order, waiterId)) {
+    if (!this.canWaiterAccessOrder(order, actor)) {
       throw new ForbiddenException('Это не ваш заказ');
     }
     if (([OrderStatus.paid, OrderStatus.cancelled] as OrderStatus[]).includes(order.status)) {
@@ -2265,8 +2274,8 @@ export class OrdersService {
 
   // ---------- Действия официанта после готовности ----------
 
-  async resolvePartialRejection(orderId: string, waiterId: string) {
-    const order = await this.assertOwnedOrder(orderId, waiterId);
+  async resolvePartialRejection(orderId: string, waiter: OrderActor) {
+    const order = await this.assertOwnedOrder(orderId, waiter);
     if (order.status !== OrderStatus.partially_rejected || !order.requiresWaiterDecision) {
       throw new BadRequestException('По этому заказу нет ожидающего решения по частичному отказу');
     }
@@ -2274,7 +2283,7 @@ export class OrdersService {
     const updated = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const latest = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-      this.assertOrderEditable(latest, { id: waiterId, role: Role.WAITER });
+      this.assertOrderEditable(latest, terminalActor(waiter));
       if (!latest.requiresWaiterDecision) throw new ConflictException('Решение по отказу уже принято. Обновите заказ');
 
       await tx.orderItem.updateMany({
@@ -2307,8 +2316,8 @@ export class OrdersService {
     return updated;
   }
 
-  async removeRejectedItem(orderId: string, itemId: string, waiterId: string) {
-    const order = await this.assertOwnedOrder(orderId, waiterId);
+  async removeRejectedItem(orderId: string, itemId: string, waiter: OrderActor) {
+    const order = await this.assertOwnedOrder(orderId, waiter);
     if (order.status !== OrderStatus.partially_rejected || !order.requiresWaiterDecision) {
       throw new BadRequestException('По этому заказу нет ожидающего решения по частичному отказу');
     }
@@ -2320,7 +2329,7 @@ export class OrdersService {
     const updated = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const latest = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-      this.assertOrderEditable(latest, { id: waiterId, role: Role.WAITER });
+      this.assertOrderEditable(latest, terminalActor(waiter));
       if (!latest.requiresWaiterDecision) throw new ConflictException('Решение по отказу уже принято. Обновите заказ');
       const currentItem = latest.items.find(i => i.id === itemId);
       if (!currentItem || currentItem.status !== OrderItemStatus.rejected || currentItem.rejectionDecision === RejectionDecision.replaced || currentItem.rejectionDecision === RejectionDecision.removed) throw new ConflictException('Позиция уже обработана. Обновите заказ');
@@ -2352,8 +2361,9 @@ export class OrdersService {
     return updated;
   }
 
-  async replaceRejectedItem(orderId: string, itemId: string, waiterId: string, requestedItem: CreateOrderItemDto) {
-    const order = await this.assertOwnedOrder(orderId, waiterId);
+  async replaceRejectedItem(orderId: string, itemId: string, waiter: OrderActor, requestedItem: CreateOrderItemDto) {
+    const waiterId = orderActorId(waiter);
+    const order = await this.assertOwnedOrder(orderId, waiter);
     if (order.status !== OrderStatus.partially_rejected || !order.requiresWaiterDecision) {
       throw new BadRequestException('По этому заказу нет ожидающего решения по частичному отказу');
     }
@@ -2378,7 +2388,7 @@ export class OrdersService {
     const updated = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const latest = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-      this.assertOrderEditable(latest, { id: waiterId, role: Role.WAITER });
+      this.assertOrderEditable(latest, terminalActor(waiter));
       if (!latest.requiresWaiterDecision) throw new ConflictException('Решение по отказу уже принято. Обновите заказ');
       const currentItem = latest.items.find(i => i.id === itemId);
       if (!currentItem || currentItem.status !== OrderItemStatus.rejected || currentItem.rejectionDecision === RejectionDecision.replaced || currentItem.rejectionDecision === RejectionDecision.removed) throw new ConflictException('Позиция уже обработана. Обновите заказ');
@@ -2566,7 +2576,7 @@ export class OrdersService {
   /** То же для нескольких блюд в одну упаковку: предзаполнение — сумма по выбранным блюдам. */
   async itemsPackaging(orderId: string, itemIds: string[], actor: AuditActor) {
     const order = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-    if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor.id)) throw new ForbiddenException('Это не ваш заказ');
+    if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor)) throw new ForbiddenException('Это не ваш заказ');
     const items = [...new Set(itemIds)].map((id) => order.items.find((line) => line.id === id));
     if (!items.length || items.some((item) => !item)) throw new NotFoundException('Блюдо не найдено');
     const all = await this.ingredientStock.packagingOptions(this.prisma);
@@ -2623,7 +2633,7 @@ export class OrdersService {
   /** Упаковка заказа целиком (пакет на доставку): варианты и текущий выбор; auto — по умолчанию из карточек упаковок. */
   async orderPackaging(orderId: string, actor: AuditActor) {
     const order = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-    if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor.id)) throw new ForbiddenException('Это не ваш заказ');
+    if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor)) throw new ForbiddenException('Это не ваш заказ');
     const options = await this.ingredientStock.packagingOptions(this.prisma);
     const byId = new Map(options.map((option) => [option.id, option]));
     const auto = order.packaging == null;
@@ -2679,7 +2689,7 @@ export class OrdersService {
 
   async waiterItemCancellations(orderId: string, actor: AuthUser) {
     const order = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId, cafeId: actor.cafeId } });
-    if (!this.canWaiterAccessOrder(order, actor.id)) throw new ForbiddenException('Это не ваш заказ');
+    if (!this.canWaiterAccessOrder(order, actor)) throw new ForbiddenException('Это не ваш заказ');
     return this.prisma.orderItemCancellationRequest.findMany({
       where: { cafeId: actor.cafeId, orderId, status: 'pending' }, select: { itemId: true, kind: true },
     });
@@ -2792,11 +2802,12 @@ export class OrdersService {
     return updated;
   }
 
-  async pickedUp(orderId: string, waiterId: string) {
+  async pickedUp(orderId: string, waiter: OrderActor) {
+    const waiterId = orderActorId(waiter);
     const updated = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-      if (!this.canWaiterAccessOrder(order, waiterId)) throw new ForbiddenException('Это не ваш заказ');
+      if (!this.canWaiterAccessOrder(order, waiter)) throw new ForbiddenException('Это не ваш заказ');
       if (order.requiresWaiterDecision) throw new BadRequestException(PARTIAL_REJECTION_PENDING_MESSAGE);
       const delivery = order.source === 'delivery';
       if (delivery && order.status === OrderStatus.picked_up) return order;
@@ -2817,11 +2828,12 @@ export class OrdersService {
     return updated;
   }
 
-  async served(orderId: string, waiterId: string) {
+  async served(orderId: string, waiter: OrderActor) {
+    const waiterId = orderActorId(waiter);
     const updated = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-      if (!this.canWaiterAccessOrder(order, waiterId)) throw new ForbiddenException('Это не ваш заказ');
+      if (!this.canWaiterAccessOrder(order, waiter)) throw new ForbiddenException('Это не ваш заказ');
       if (order.requiresWaiterDecision) throw new BadRequestException(PARTIAL_REJECTION_PENDING_MESSAGE);
       const delivery = order.source === 'delivery';
       if (delivery && order.status === OrderStatus.served) return order;
@@ -2865,7 +2877,7 @@ export class OrdersService {
     const result = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const source = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-      if (!this.canWaiterAccessOrder(source, actor.id)) throw new ForbiddenException('Это не ваш заказ');
+      if (!this.canWaiterAccessOrder(source, actor)) throw new ForbiddenException('Это не ваш заказ');
       const existing = await tx.orderAction.findUnique({ where: { type_idempotencyKey: { type: 'split_check', idempotencyKey: key } } });
       if (existing) {
         const details = existing.details as { signature?: string; newOrderId?: string } | null;
@@ -2873,7 +2885,7 @@ export class OrdersService {
           throw new ConflictException('Ключ операции уже использован');
         }
         const newOrder = await tx.order.findUniqueOrThrow({ where: { id: details.newOrderId }, include: orderInclude });
-        if (!this.canWaiterAccessOrder(newOrder, actor.id)) throw new ForbiddenException('Это не ваш заказ');
+        if (!this.canWaiterAccessOrder(newOrder, actor)) throw new ForbiddenException('Это не ваш заказ');
         return { sourceOrder: source, newOrder, changed: false };
       }
       this.assertOrderEditable(source, actor);
@@ -2958,7 +2970,7 @@ export class OrdersService {
     const result = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const source = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-      if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(source, actor.id)) throw new ForbiddenException('Это не ваш заказ');
+      if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(source, actor)) throw new ForbiddenException('Это не ваш заказ');
       const existing = await tx.orderAction.findUnique({ where: { type_idempotencyKey: { type: 'move_items', idempotencyKey: key } } });
       if (existing) {
         const details = existing.details as { signature?: string; targetOrderId?: string } | null;
@@ -3122,8 +3134,9 @@ export class OrdersService {
   }
 
   /** Перевод к оплате. */
-  async toPayment(orderId: string, waiterId: string) {
-    await this.assertOwnedOrder(orderId, waiterId);
+  async toPayment(orderId: string, waiter: OrderActor) {
+    const waiterId = orderActorId(waiter);
+    await this.assertOwnedOrder(orderId, waiter);
     const order = await this.findById(orderId);
     if (order.requiresWaiterDecision) {
       throw new BadRequestException(PARTIAL_REJECTION_PENDING_MESSAGE);
@@ -3135,7 +3148,7 @@ export class OrdersService {
     const updated = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const latest = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-      this.assertOrderEditable(latest, { id: waiterId, role: Role.WAITER });
+      this.assertOrderEditable(latest, terminalActor(waiter));
       this.ensureNoPendingWaiterDecision(latest);
       this.ensureAllActiveItemsServed(latest);
       await this.updateOrderTable(tx, latest, TableStatus.waiting_payment);
@@ -3182,7 +3195,7 @@ export class OrdersService {
     const cashierId = actor.id;
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: orderInclude });
     if (!order) throw new NotFoundException('Заказ не найден');
-    if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor.id)) {
+    if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor)) {
       throw new ForbiddenException('Это не ваш заказ');
     }
     if (expectedAmount !== undefined && !order.finalAmount.eq(expectedAmount)) {
@@ -3221,7 +3234,7 @@ export class OrdersService {
       const latest = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
       if (Number(latest.finalAmount) !== final) throw new ConflictException('Сумма заказа изменилась. Обновите заказ перед оплатой');
       if (latest.status === OrderStatus.paid) {
-        if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(latest, actor.id)) {
+        if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(latest, actor)) {
           throw new ForbiddenException('Это не ваш заказ');
         }
         this.assertMatchingPayment(latest, method, source, paymentParts);
@@ -3936,21 +3949,22 @@ export class OrdersService {
     return order;
   }
 
-  private async assertOwnedOrder(orderId: string, waiterId: string) {
+  private async assertOwnedOrder(orderId: string, waiter: OrderActor) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException('Заказ не найден');
-    if (!this.canWaiterAccessOrder(order, waiterId)) {
+    if (!this.canWaiterAccessOrder(order, waiter)) {
       throw new ForbiddenException('Это не ваш заказ');
     }
     return order;
   }
 
-  private canWaiterViewOrder(order: { waiterId: string | null; source: string }, waiterId: string) {
-    return order.waiterId === waiterId || (order.source === 'qr' && order.waiterId === null);
+  private canWaiterViewOrder(order: { waiterId: string | null; source: string }, waiter: OrderActor) {
+    return this.canWaiterAccessOrder(order, waiter) || (order.source === 'qr' && order.waiterId === null);
   }
 
-  private canWaiterAccessOrder(order: { waiterId: string | null; source: string }, waiterId: string) {
-    return order.waiterId === waiterId;
+  /** A waiter works on his own orders; the till's cashier (who sees every order) works on any of them. */
+  private canWaiterAccessOrder(order: { waiterId: string | null; source: string }, waiter: OrderActor) {
+    return order.waiterId === orderActorId(waiter) || seesAllOrders(waiter);
   }
 
   // ---------- Действия со столом (закрыть / перенести / передать) ----------
@@ -4062,7 +4076,7 @@ export class OrdersService {
     const moved = await this.prisma.$transaction(async (tx) => {
       const orders = await this.lockTableChecks(tx, sourceTableId);
       if (!orders.length) throw new BadRequestException('У стола нет активного заказа для переноса');
-      if (actor.role === Role.WAITER && orders.some((order) => !this.canWaiterAccessOrder(order, actor.id))) {
+      if (actor.role === Role.WAITER && orders.some((order) => !this.canWaiterAccessOrder(order, actor))) {
         throw new ForbiddenException('Это не ваш заказ');
       }
       await this.lockTables(tx, source.cafeId, [sourceTableId, targetTableId]);
@@ -4114,7 +4128,7 @@ export class OrdersService {
     const { assigned, previousWaiters } = await this.prisma.$transaction(async (db) => {
       const orders = await this.lockTableChecks(db, sourceTableId);
       if (!orders.length) throw new BadRequestException('У стола нет активного заказа для передачи');
-      if (actor.role === Role.WAITER && orders.some((order) => !this.canWaiterAccessOrder(order, actor.id))) {
+      if (actor.role === Role.WAITER && orders.some((order) => !this.canWaiterAccessOrder(order, actor))) {
         throw new ForbiddenException('Это не ваш заказ');
       }
       if (orders.every((order) => waiterId === order.waiterId)) {
@@ -4231,10 +4245,8 @@ export class OrdersService {
     } else if (voice) {
       payload = { ...order, voice: { ...(order.voice as Record<string, unknown> | undefined), ...voice } };
     }
-    // QR-заказ создаётся без официанта — персональной комнаты официанта нет.
-    if (order.waiterId) {
-      this.events.emitToWaiter(order.waiterId, SERVER_EVENTS.ORDER_STATUS_CHANGED, payload);
-    }
+    // The order's waiter (a QR order may have none) and the till's cashiers who see every order.
+    this.events.emitToOrderWatchers(order.waiterId, SERVER_EVENTS.ORDER_STATUS_CHANGED, payload);
     this.events.emitToKitchen(SERVER_EVENTS.ORDER_STATUS_CHANGED, payload);
     this.events.emitToAdmin(SERVER_EVENTS.ORDER_STATUS_CHANGED, payload);
     // Station announcements (including item/order cancellation) must also arrive

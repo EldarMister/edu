@@ -103,6 +103,26 @@ test('PostgreSQL: «Кто принимает оплату» — with the till c
         assert.equal((await paymentsController.pay(owner, cash(ownerOrder))).status, 'paid');
       });
 
+      await t.test('the till\'s cashier sees every waiter\'s order and closes it without a handover', async () => {
+        const waiterOrder = await servedOrder(waiter);
+        const cashierOrder = await servedOrder(cashier);
+        const ids = async (actor) => (await ordersController.active(actor)).map(({ id }) => id);
+        assert.ok((await ids(cashier)).includes(waiterOrder.id), 'the cashier sees the waiter\'s order');
+        assert.ok(!(await ids(waiter)).includes(cashierOrder.id), 'a waiter still sees only his own');
+        assert.equal((await ordersController.findOne(waiterOrder.id, cashier)).id, waiterOrder.id);
+        await assert.rejects(ordersController.findOne(cashierOrder.id, waiter), { status: 403 });
+        assert.equal((await ordersController.toPayment(waiterOrder.id, cashier)).status, 'waiting_payment');
+        const paid = await paymentsController.pay(cashier, cash(await db.order.findUniqueOrThrow({ where: { id: waiterOrder.id } })));
+        assert.equal(paid.status, 'paid');
+        // The bill stays the waiter's: his sale, the cashier's payment.
+        assert.equal(paid.waiterId, waiter.id);
+        assert.equal((await db.payment.findFirstOrThrow({ where: { orderId: waiterOrder.id } })).cashierId, cashier.id);
+        // The cashier prints the bill; the waiter cannot print someone else's.
+        assert.ok((await paymentsController.receipt(cashier, waiterOrder.id, 'true')).items.length > 0);
+        await assert.rejects(paymentsController.receipt(waiter, cashierOrder.id, 'true'), { status: 403 });
+        await paymentsController.pay(cashier, cash(cashierOrder));
+      });
+
       await t.test('«Официант»: the waiter closes the bill himself', async () => {
         await settings.update({ paymentTaker: 'waiter' }, ownerActor);
         assert.equal((await settings.getPublic()).paymentTaker, 'waiter');

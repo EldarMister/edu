@@ -13,6 +13,11 @@ export interface WorkspaceAccess { terminal: boolean; admin: boolean; production
  */
 export const CASHIER_ACTIONS = ['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts'] as const;
 
+/** «Просматривать все заказы»: the till's cashier sees and works on every order of the venue, not only his own. */
+export function seesAllOrders(actor: { permissions?: EmployeePermissions }) {
+  return actor.permissions?.actions?.viewAllOrders === true;
+}
+
 /** The till's staff: everyone the till lets in except the owner and a plain waiter. */
 export function isTillCashier(role: string, permissions: EmployeePermissions) {
   if (role === Role.OWNER || !workspaceAccess(role, permissions).terminal) return false;

@@ -387,8 +387,8 @@ test('HTTP + PostgreSQL: independent terminal and administration access with sta
       await request(`/orders/${mixedOrder.id}`, { token, workspace: 'admin', status: 403 });
       await request(`/orders/${mixedOrder.id}`, { token, workspace: 'terminal' });
       await request('/payments', { token, workspace: 'admin', method: 'POST', status: 403, body: { orderId: mixedOrder.id, method: 'cash' } });
-      await request(`/orders/${mixedOrder.id}`, { token: sessions.owner, workspace: 'terminal', status: 403 });
-      await request('/payments', { token: sessions.owner, workspace: 'terminal', method: 'POST', status: 403, body: { orderId: mixedOrder.id, method: 'cash' } });
+      // The owner at the till sees every order, the administrator's one included.
+      assert.equal((await request(`/orders/${mixedOrder.id}`, { token: sessions.owner, workspace: 'terminal' })).id, mixedOrder.id);
       const active = await request('/tables/available-waiters', { token, workspace: 'terminal' });
       assert.ok(active.some((row) => row.id === fixture.mixed.id), 'technical ADMIN with terminal access must be a transfer target');
       assert.equal((await request('/auth/me', { token })).role, 'ADMIN');
@@ -437,7 +437,8 @@ test('HTTP + PostgreSQL: independent terminal and administration access with sta
         await request(path, waiter);
       }
       await request('/admin/orders', { ...cashier, workspace: 'admin', status: 403 });
-      await request('/orders/' + mixedOrder.id, { ...cashier, status: 403 });
+      // The till's cashier opens any order at the till, not only his own.
+      assert.equal((await request('/orders/' + mixedOrder.id, cashier)).id, mixedOrder.id);
       await request(register + '/' + randomUUID(), { ...cashier, status: 404 });
 
       const setRegister = (allowed) => request('/admin/positions/' + position.id, {

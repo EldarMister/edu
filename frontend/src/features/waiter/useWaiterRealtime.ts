@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { getSocket, useSocketEvent } from '@/lib/socket';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { beep } from '@/lib/sound';
@@ -152,6 +153,8 @@ export function useWaiterRealtime() {
   const qc = useQueryClient();
   const push = useNotifications((s) => s.push);
   const userId = useAuth((s) => s.user?.id);
+  // The till's cashier keeps every waiter's orders on his board.
+  const seesAllOrders = usePermissions().canAction('viewAllOrders');
   // Защита от повторной озвучки одного и того же статуса заказа.
   const voicedRef = useRef<Map<string, string>>(new Map());
   const lastSyncAtRef = useRef(0);
@@ -190,7 +193,7 @@ export function useWaiterRealtime() {
   });
 
   useSocketEvent<VoicedOrder>('order:status_changed', (order) => {
-    if (order.source === 'qr' && order.waiter?.id && order.waiter.id !== userId) {
+    if (!seesAllOrders && order.source === 'qr' && order.waiter?.id && order.waiter.id !== userId) {
       qc.setQueryData<Order[]>(['orders', 'active'], (current) => current?.filter((item) => item.id !== order.id));
       invalidate();
       return;
