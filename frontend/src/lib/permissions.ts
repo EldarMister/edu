@@ -28,6 +28,12 @@ export const ACTION_KEYS: ActionKey[] = [
   'warehouseRecipes', 'warehouseProduce', 'warehouseCosts', 'warehouseReports', 'warehouseSettings',
 ];
 
+/**
+ * Terminal rights that make an employee the till's staff (the server checks the same list). Without any of them the
+ * terminal treats the employee as a waiter: bottom tabs only, and no payment while the till takes it.
+ */
+export const CASHIER_ACTIONS: ActionKey[] = ['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts'];
+
 export const READ_ONLY_SECTION_KEYS: SectionKey[] = ['finance', 'orders', 'tables', 'menu', 'warehouse', 'staff', 'checks', 'settings'];
 export const SECTION_WRITE_ACTIONS: Partial<Record<SectionKey, ActionKey[]>> = {
   menu: ['editMenu'], staff: ['manageStaff'], checks: ['refundChecks'],

@@ -1376,6 +1376,8 @@ model Settings {
   cashShiftsEnabled            Boolean @default(false) @map("cash_shifts_enabled")
   cashShiftRequireClosedOrders Boolean @default(false) @map("cash_shift_require_closed_orders")
   cashHandoverEnabled          Boolean @default(false) @map("cash_handover_enabled")
+  /// «Кто принимает оплату»: waiter (default, as before) — waiters may close their own bills too; register — only the till's staff close the bill.
+  paymentTaker                 String  @default("waiter") @map("payment_taker") // waiter | register
   waiterOrderPermissions Json? @map("waiter_order_permissions")
   cafeId                       String? @unique @map("cafe_id")
   id                           String  @id @default(uuid())
@@ -1390,7 +1392,7 @@ model Settings {
   receiptPrintCafeName         Boolean @default(true) @map("receipt_print_cafe_name")
   receiptPrintAddress          Boolean @default(true) @map("receipt_print_address")
   receiptPrintPhone            Boolean @default(true) @map("receipt_print_phone")
-  receiptAutoPrint             Boolean @default(false) @map("receipt_auto_print")
+  receiptAutoPrint             Boolean @default(true) @map("receipt_auto_print")
   receiptPrintComment          Boolean @default(false) @map("receipt_print_comment")
   receiptPrintTaxTotals        Boolean @default(false) @map("receipt_print_tax_totals")
   receiptLogoData              String? @map("receipt_logo_data")

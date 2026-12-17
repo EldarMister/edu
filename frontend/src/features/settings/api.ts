@@ -11,8 +11,12 @@ export function resolveQrSrc(value: string | null | undefined): string | null {
   return `${API_URL}/api${value.startsWith('/') ? value : `/${value}`}`;
 }
 
+/** «Кто принимает оплату»: the till (the default) or the waiters themselves. */
+export type PaymentTaker = 'register' | 'waiter';
+
 export interface Settings extends Partial<ReceiptPrintSettings> {
   receiptAutoPrint?: boolean;
+  paymentTaker: PaymentTaker;
   receiptPrintComment?: boolean;
   receiptPrintTaxTotals?: boolean;
   workShiftApprovalRequired?: boolean;
@@ -69,6 +73,7 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
 
 export interface PublicSettings {
   receiptAutoPrint?: boolean;
+  paymentTaker?: PaymentTaker;
   roundOrderTotal?: boolean;
   useFloorPlan?: boolean;
   receiptPrintRequestsOnly: boolean;

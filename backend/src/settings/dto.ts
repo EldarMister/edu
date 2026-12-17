@@ -1,5 +1,6 @@
 import { Equals, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { WaiterOrderPermissions } from '../orders/order-policy';
+import { PAYMENT_TAKERS, type PaymentTaker } from '../payments/payment-taker';
 
 export class UpdateSettingsDto {
   @IsOptional() @IsBoolean()
@@ -10,6 +11,9 @@ export class UpdateSettingsDto {
 
   @ValidateIf((_object, value) => value !== undefined) @IsBoolean()
   receiptPrintRequestsOnly?: boolean;
+
+  @ValidateIf((_object, value) => value !== undefined) @IsIn(PAYMENT_TAKERS)
+  paymentTaker?: PaymentTaker;
 
   @IsOptional() @IsObject()
   waiterOrderPermissions?: WaiterOrderPermissions;

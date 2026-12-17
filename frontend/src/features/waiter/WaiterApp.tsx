@@ -3,6 +3,7 @@ import { ModifierPicker } from './ModifierPicker';
 import type { CartModifiers } from './cart';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
+import { CASHIER_ACTIONS } from '@/lib/permissions';
 import { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Order, CartLine, Dish, DishVariant, ReceiptPrintType, WaiterShift } from '@/types';
@@ -130,10 +131,10 @@ export function WaiterApp() {
   const { canAction, canOwnerOperation } = usePermissions();
   // A plain waiter works from the bottom tabs only. The terminal always runs as WAITER (workspaceRole), so the
   // account role and its cashier rights decide: cashiers, admins and owners keep the «Функции» menu.
-  const waiterRole = user?.role === 'WAITER' && !['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts']
-    .some((action) => canAction(action as Parameters<typeof canAction>[0]));
+  const waiterRole = user?.role === 'WAITER' && !CASHIER_ACTIONS.some((action) => canAction(action));
   const canCreateDelivery = canAction('createDeliveryOrders');
-  const canTakePayment = canAction('acceptOrderPayments');
+  // «Кто принимает оплату»: while the till takes payment a waiter only serves; the server refuses him too.
+  const canTakePayment = canAction('acceptOrderPayments') && (!waiterRole || settings.data?.paymentTaker !== 'register');
   const canPrintReceipts = canAction('printReceipts');
   const canHandlePrintQueue = canPrintReceipts && canOwnerOperation('printRequests');
   const canRequestPrint = canAction('requestReceiptPrints');

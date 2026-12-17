@@ -8,6 +8,7 @@ import type { PaymentPartDto } from './dto/pay.dto';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { terminalReceiptOrderScope } from '../receipt-prints/receipt-print-access';
 import { receiptTaxes } from '../settings/order-taxes';
+import type { PaymentActor } from './payment-taker';
 
 @Injectable()
 export class PaymentsService {
@@ -19,7 +20,7 @@ export class PaymentsService {
 
   /** Приём оплаты официантом/кассиром. Способ должен быть включён в настройках. */
   async pay(
-    actor: AuditActor,
+    actor: AuditActor & PaymentActor,
     orderId: string,
     method: PaymentMethod,
     cashAmount?: number,
@@ -28,6 +29,7 @@ export class PaymentsService {
     cardAmount?: number,
     expectedAmount?: number,
   ) {
+    await this.settings.assertMayTakePayment(actor);
     if (splitPayments?.length) {
       const parts = splitPayments.filter((p) => p.amount > 0);
       if (parts.length < 2) {

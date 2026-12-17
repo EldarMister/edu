@@ -5,8 +5,8 @@ import { useT } from '@/lib/i18n';
 import { money } from '@/lib/format';
 
 /**
- * The payment QR code. On the phone it unfolds in place; on the till (`modal`) the button opens
- * it large in the middle of the screen, with the amount to pay, so the guest can scan it.
+ * The payment QR code. On the phone it unfolds in place; on the till (`modal`) a link beside «Напечатать товарный чек»
+ * opens it large in the middle of the screen, with the amount to pay, so the guest can scan it.
  */
 export function PaymentQrPreview({ url, modal = false, amount }: { url: string; modal?: boolean; amount?: number }) {
   const t = useT();
@@ -16,7 +16,7 @@ export function PaymentQrPreview({ url, modal = false, amount }: { url: string; 
     <img src={url} alt={t('QR-код для оплаты')} className="mx-auto mt-3 size-48 max-w-full rounded-md bg-paper object-contain p-2" />
   </details>;
   return <>
-    <button type="button" className="mt-3 flex w-full items-center rounded-lg border border-border px-3 py-2 text-left text-sm font-medium text-primary hover:bg-background"
+    <button type="button" className="rounded py-2 text-sm font-medium text-primary hover:underline"
       aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {t('Показать QR-код для оплаты')}
     </button>

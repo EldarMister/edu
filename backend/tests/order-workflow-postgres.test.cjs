@@ -636,6 +636,9 @@ test('PostgreSQL: waiter policies, cooking races and retained history', { skip: 
         const before = await payments.receipt(owner, order.id);
         assert.equal(before.comment, null);
         assert.equal(before.receiptPrintTaxTotals, false);
+        // «Напечатать товарный чек» is ticked by default; the owner can still switch it off.
+        assert.equal((await settings.getPublic()).receiptAutoPrint, true);
+        await settings.update({ receiptAutoPrint: false }, owner);
         assert.equal((await settings.getPublic()).receiptAutoPrint, false);
         await settings.update({ receiptAutoPrint: true, receiptPrintComment: true, receiptPrintTaxTotals: true }, owner);
         assert.equal((await settings.getPublic()).receiptAutoPrint, true);

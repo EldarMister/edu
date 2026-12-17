@@ -84,7 +84,8 @@ export function PaymentModal({
   const [printing, setPrinting] = useState(false);
   const [printChoice, setPrintChoice] = useState<boolean>();
   const [retryNonFiscalPrint, setRetryNonFiscalPrint] = useState(false);
-  const printOnClose = canPrint && (printChoice ?? settings.data?.receiptAutoPrint ?? false);
+  // «Напечатать товарный чек» is ticked unless the owner switched it off in the receipt settings.
+  const printOnClose = canPrint && (printChoice ?? settings.data?.receiptAutoPrint ?? true);
   // Промежуточное окно успешной оплаты: показывается ~1.3с, затем открывается чек.
   const [showSuccess, setShowSuccess] = useState(false);
   // Анимация успеха отыграла минимальную длительность (чек уже мог не догрузиться).

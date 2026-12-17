@@ -10,11 +10,13 @@ import { UpdateSettingsDto } from './dto';
 import { normalizeWaiterOrderPermissions, validateWaiterOrderPermissions } from '../orders/order-policy';
 import { getCafeId } from '../tenant/tenant-context';
 import { lockFinance } from '../finance/finance-ledger';
+import { assertMayTakePayment, type PaymentActor } from '../payments/payment-taker';
 
 /** Человекочитаемые названия полей настроек для описаний аудита. */
 const SETTINGS_FIELD_LABELS: Record<string, string> = {
   taxesEnabled: 'учёт налогов',
   receiptPrintRequestsOnly: 'режим списка печати',
+  paymentTaker: 'кто принимает оплату',
   waiterOrderPermissions: 'права официантов на изменение заказов',
   cafeName: 'название кафе',
   address: 'адрес',
@@ -197,6 +199,7 @@ export class SettingsService {
       printerConnected: s.printerConnected,
       receiptAutoPrint: s.receiptAutoPrint,
       receiptPrintRequestsOnly: s.receiptPrintRequestsOnly,
+      paymentTaker: s.paymentTaker,
       useFloorPlan: s.useFloorPlan,
       // Включена ли ККМ — без раскрытия ключей (нужно фронтенду для подсказок/гейтинга).
       fiscalEnabled: !!s.fiscalProvider,
@@ -235,6 +238,9 @@ export class SettingsService {
   async update(dto: UpdateSettingsDto, actor: AuditActor) {
     if (dto.receiptPrintRequestsOnly !== undefined && actor.role !== Role.OWNER) {
       throw new ForbiddenException('Режим печати меняет только владелец');
+    }
+    if (dto.paymentTaker !== undefined && actor.role !== Role.OWNER) {
+      throw new ForbiddenException('Кто принимает оплату, выбирает владелец');
     }
     const updatesSettlementSettings = dto.cashCollectionAccountId !== undefined
       || [...settlementAccountFields, ...processingFeeFields].some((key) => dto[key] !== undefined);
@@ -401,6 +407,11 @@ export class SettingsService {
     });
 
     return { apiKey, prefix };
+  }
+
+  /** «Кто принимает оплату»: with the till chosen, a waiter cannot take payment, even through the API. */
+  async assertMayTakePayment(actor: PaymentActor) {
+    assertMayTakePayment(actor, (await this.ensure()).paymentTaker);
   }
 
   /** Список включённых способов оплаты. */

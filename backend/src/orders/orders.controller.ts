@@ -13,11 +13,12 @@ import { MoveOrderItemsDto } from './dto/move-items.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
+import { SettingsService } from '../settings/settings.service';
 
 @Controller('orders')
 @RequirePermission('sections.orders')
 export class OrdersController {
-  constructor(private readonly orders: OrdersService) {}
+  constructor(private readonly orders: OrdersService, private readonly settings: SettingsService) {}
 
   @Post()
   @Roles(Role.WAITER)
@@ -241,14 +242,16 @@ export class OrdersController {
   @Post(':id/to-payment')
   @Roles(Role.WAITER)
   @RequirePermission('actions.acceptOrderPayments')
-  toPayment(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+  async toPayment(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    await this.settings.assertMayTakePayment(user);
     return this.orders.toPayment(id, user.id);
   }
 
   @Post(':id/split')
   @Roles(Role.WAITER)
   @RequirePermission('actions.acceptOrderPayments')
-  split(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: SplitOrderDto) {
+  async split(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: SplitOrderDto) {
+    await this.settings.assertMayTakePayment(user);
     return this.orders.splitCheck(id, user, dto);
   }
 
