@@ -11,16 +11,10 @@ import type { Hall, Order } from '@/types';
 import { useMoveOrderItems } from './api';
 import { activeSplitItems, indivisibleSplitItem, splitItemSelection } from './splitBillModel';
 
-/** Перенос блюд на другой стол: в его заказ или, если стол свободен, в новый заказ. */
-export function MoveItemsModal({ order, initialItemIds, halls, onClose, onMoved }: {
-  order: Order;
-  /** Блюда, отмеченные заранее (из меню блюда или выбора на кассе). */
-  initialItemIds: string[];
-  halls: Hall[];
-  onClose: () => void;
-  onMoved: (result: { sourceOrder: Order; targetOrder: Order }) => void;
-}) {
-  const t = useT();
+type MoveResult = { sourceOrder: Order; targetOrder: Order };
+
+/** Выбор блюд, количества и стола для переноса — общий для окна на телефоне и экрана кассы. */
+export function useMoveItemsDraft(order: Order, initialItemIds: string[], halls: Hall[], onMoved: (result: MoveResult) => void) {
   const move = useMoveOrderItems();
   const viewerId = useAuth((state) => (state.user?.role === 'WAITER' ? state.user.id : null));
   const request = useRef<{ payload: string; key: string }>();
@@ -36,8 +30,9 @@ export function MoveItemsModal({ order, initialItemIds, halls, onClose, onMoved 
     .filter((group) => group.tables.length > 0);
   const target = groups.flatMap((group) => group.tables).find((table) => table.id === targetId);
 
-  function close() {
-    if (!submitting.current) onClose();
+  function pickTable(tableId: string) {
+    move.reset();
+    setTargetId(tableId);
   }
 
   function change(itemId: string, quantity?: string) {
@@ -63,6 +58,26 @@ export function MoveItemsModal({ order, initialItemIds, halls, onClose, onMoved 
     } finally {
       submitting.current = false;
     }
+  }
+
+  return { move, viewerId, items, selected, change, lines, allSelected, groups, target, targetId, pickTable, submit, submitting };
+}
+
+/** Перенос блюд на другой стол: в его заказ или, если стол свободен, в новый заказ. */
+export function MoveItemsModal({ order, initialItemIds, halls, onClose, onMoved }: {
+  order: Order;
+  /** Блюда, отмеченные заранее (из меню блюда или выбора на кассе). */
+  initialItemIds: string[];
+  halls: Hall[];
+  onClose: () => void;
+  onMoved: (result: MoveResult) => void;
+}) {
+  const t = useT();
+  const { move, viewerId, items, selected, change, lines, allSelected, groups, target, targetId, pickTable, submit, submitting } =
+    useMoveItemsDraft(order, initialItemIds, halls, onMoved);
+
+  function close() {
+    if (!submitting.current) onClose();
   }
 
   return <Modal open title={t('Перенести на другой стол')} onClose={close} panelClassName="max-w-xl"
@@ -120,7 +135,7 @@ export function MoveItemsModal({ order, initialItemIds, halls, onClose, onMoved 
                 const label = tableLabel(table, t('Стол'));
                 return <button key={table.id} type="button" disabled={foreign || move.isPending}
                   title={foreign ? `${label} · ${t('Стол занят другим официантом')}` : label} aria-pressed={chosen}
-                  onClick={() => { move.reset(); setTargetId(table.id); }}
+                  onClick={() => pickTable(table.id)}
                   className={`relative flex h-[60px] flex-col items-center justify-center rounded-xl border text-[15px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                     chosen ? 'border-primary bg-primary text-white' : 'border-border bg-white text-text-primary hover:border-primary/40'
                   }`}>

@@ -66,6 +66,7 @@ import { useReceiptPrint } from './receiptPrint';
 import { TablesGrid, useTableViewer } from './TablesGrid';
 import { PosBoard, type BoardView } from './pos/PosBoard';
 import { PosOrder, type PosAction } from './pos/PosOrder';
+import { PosMoveItems } from './pos/PosMoveItems';
 import { PosPage } from './pos/PosParts';
 import { DishMenu } from './DishMenu';
 import { CartPanel } from './CartPanel';
@@ -1314,6 +1315,11 @@ export function WaiterApp() {
         </PosPage>
       );
     }
+    if (posOrderOpen && moveItems) {
+      return <PosMoveItems order={orders.find((order) => order.id === moveItems.order.id) ?? moveItems.order}
+        initialItemIds={moveItems.itemIds} halls={halls} ordersByTable={ordersByTable}
+        onClose={() => setMoveItems(null)} onMoved={({ targetOrder }) => finishMoveItems(targetOrder)} />;
+    }
     if (posOrderOpen) return posOrderScreen();
     if (tab === 'orders' && showRegister && !showShiftGate) {
       return <PosPage title={t('Все заказы')} onBack={() => setShowAllOrders(false)}>{registerPanel}</PosPage>;
@@ -1688,7 +1694,7 @@ export function WaiterApp() {
       {splitOrder && canTakePayment && <SplitOrderModal order={splitOrder}
         onClose={() => setSplitOrder(null)} onSplit={showNewCheck} />}
 
-      {moveItems && <MoveItemsModal order={orders.find((order) => order.id === moveItems.order.id) ?? moveItems.order}
+      {moveItems && !wideLayout && <MoveItemsModal order={orders.find((order) => order.id === moveItems.order.id) ?? moveItems.order}
         initialItemIds={moveItems.itemIds} halls={halls}
         onClose={() => setMoveItems(null)} onMoved={({ targetOrder }) => finishMoveItems(targetOrder)} />}
 

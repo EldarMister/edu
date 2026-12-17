@@ -525,6 +525,8 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
   color: var(--pos-notice-ink);
   font-size: 14px;
 }
+/* A neutral line under the header: what the screen expects next, not a warning. */
+.pos-notice--hint { background: var(--pos-tile); color: var(--pos-muted); }
 .pos-notice button {
   flex-shrink: 0;
   border: 0;
