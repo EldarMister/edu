@@ -42,7 +42,8 @@ export function TerminalLockScreen({ deviceToken, onPassword }: { deviceToken: s
   const short = height <= 560;
 
   const staff = useQuery({
-    queryKey: ['terminal-lock-staff', deviceToken], retry: false,
+    // As fresh as in the PWA: a PIN set a moment ago shows up when the screen opens again.
+    queryKey: ['terminal-lock-staff', deviceToken], retry: false, staleTime: 10_000,
     queryFn: async () => (await api.post<PinStaff[]>('/auth/terminal/staff', { deviceToken })).data,
   });
   // The device token ran out or the cafe took every PIN away: only the password is left.
@@ -150,7 +151,7 @@ export function TerminalLockScreen({ deviceToken, onPassword }: { deviceToken: s
           </View>
         ) : (
           <View style={styles.note}>
-            <Text style={styles.noteText} translate>Ни у одного кассира нет ПИН-кода. Задайте его в карточке сотрудника</Text>
+            <Text style={styles.noteText} translate>Ни у кого из сотрудников кассы нет ПИН-кода. Задайте его в карточке сотрудника</Text>
           </View>
         )}
 

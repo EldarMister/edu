@@ -2,10 +2,10 @@ import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 import * as SecureStore from 'expo-secure-store';
 
-/** The till («Персонал → Кассы») this device works at, picked in «Функции → Касса»: its payments and cash shift go there. */
+/** The till («Персонал → Кассы») this device works at, picked in «Функции → Эта касса»: its payments and cash shift go there. */
 export interface TerminalRegister { id: string; number: number; name: string }
 
-/** An employee the PIN screen offers: the cashiers of the cafe who have a PIN. */
+/** An employee the PIN screen offers: anyone but the owner whose position opens the till and who has a PIN. */
 export interface PinStaff { id: string; name: string; positionName: string | null }
 
 // The device token opens the PIN screen of a cafe, so it is kept like the session tokens.

@@ -5,11 +5,9 @@ import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon, type PwaIconName } from '@/components/PwaIcon';
 import { View } from '@/components/themed';
-import { Text } from '@/components/typography';
+import { Alert, Text } from '@/components/typography';
 import { cashRegisterName, useCashShift } from '@/features/cash-shifts/CashShiftControls';
 import { usePermissions } from '@/hooks/usePermissions';
-import { disconnectSocket } from '@/services/socket';
-import { unregisterPushDevice } from '@/services/push';
 import { useAuth } from '@/store/auth';
 import { useTerminalLock } from '@/store/terminalLock';
 import type { TerminalWarehouseView } from '@/store/terminal';
@@ -17,6 +15,7 @@ import { canOpenWorkspace, workspacePermissions } from '@/lib/workspaces';
 import { warehouseNavigation } from '@/navigation/adminWorkspaceNavigation';
 import type { AuthUser } from '@/types';
 import { colors, fontSize, radius, spacing } from '@/theme';
+import { leaveTerminal, lockTerminal } from './lockTerminal';
 
 export type CashShiftEditor = 'open' | 'close' | 'operation';
 
@@ -59,7 +58,6 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   onProfile: () => void;
 }) {
   const { width } = useWindowDimensions();
-  const logout = useAuth((state) => state.logout);
   const user = useAuth((state) => state.user);
   const { canAction } = usePermissions();
   const canManageCash = canAction('financeCashShifts');
@@ -99,11 +97,14 @@ export function TerminalFunctions({ visible, onClose, onArchive, onAllOrders, on
   if (onDelivery) workspace.push({ label: 'Новая доставка', icon: 'cart', onPress: onDelivery, disabled: !canWork });
   workspace.push(
     { label: 'Профиль', icon: 'adminStaff', onPress: onProfile },
-    // PWA leaveTerminal: the plain exit, the next entry is by phone and password (the picked till stays).
-    { label: 'Выйти', icon: 'logout', onPress: () => {
-      useTerminalLock.getState().clearDevice();
-      void unregisterPushDevice(); disconnectSocket(); logout();
+    // PWA lockRegister: the PIN screen takes over; offline or on an older server only the plain exit is left.
+    { label: 'Заблокировать кассу', icon: 'lock', onPress: () => {
+      lockTerminal().catch(() => Alert.alert('Выйти из кассы?',
+        'Касса закроется до следующего входа. Рабочая и кассовая смены останутся открытыми, черновики заказов сохранятся.',
+        [{ text: 'Отмена', style: 'cancel' }, { text: 'Выйти', onPress: leaveTerminal }]));
     } },
+    // PWA leaveTerminal: the plain exit, the next entry is by phone and password (the picked till stays).
+    { label: 'Выйти', icon: 'logout', onPress: leaveTerminal },
   );
 
   const groups = [
