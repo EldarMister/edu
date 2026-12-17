@@ -5,20 +5,22 @@ import { useT } from '@/lib/i18n';
 import type { Order } from '@/types';
 
 type Item = Order['items'][number];
-export type ItemsAction = 'cancel' | 'pack' | 'status' | 'refund';
+export type ItemsAction = 'cancel' | 'pack' | 'status' | 'refund' | 'move';
 
 /**
  * «Изменить» в заказе: как при разделении чека — отмечаются блюда, затем действие для всех сразу.
  * До оплаты: отменить, упаковать, поменять статус, изменить состав. После оплаты (последний закрытый заказ):
  * упаковать сразу, смена статуса и возврат — заявкой администратору.
  */
-export function ItemActionsModal({ open, items, closed, pending, onEditComposition, onAction, onClose }: {
+export function ItemActionsModal({ open, items, closed, pending, canMove, onEditComposition, onAction, onClose }: {
   open: boolean;
   items: Item[];
   /** Заказ оплачен. */
   closed: boolean;
   /** Заявка по блюду, ожидающая администратора. */
   pending: (itemId: string) => 'cancel' | 'status' | undefined;
+  /** Можно перенести отмеченные блюда на другой стол. */
+  canMove?: boolean;
   onEditComposition?: () => void;
   onAction: (action: ItemsAction, items: Item[]) => void;
   onClose: () => void;
@@ -64,6 +66,9 @@ export function ItemActionsModal({ open, items, closed, pending, onEditCompositi
         <button type="button" className={`${button} border-primary bg-white text-primary hover:bg-primary/5`}
           disabled={!chosen.length} onClick={() => run('status')}>{t('Статус')}</button>
       </div>
+      {canMove && <button type="button" className="btn-secondary btn-lg w-full" disabled={!chosen.length} onClick={() => run('move')}>
+        {t('Перенести на другой стол')}
+      </button>}
       {onEditComposition && <button type="button" className="btn-secondary btn-lg w-full" onClick={() => { close(); onEditComposition(); }}>
         {t('Изменить состав')}
       </button>}

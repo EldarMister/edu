@@ -9,6 +9,7 @@ import { CancelOrderItemDto } from './dto/cancel-order-item.dto';
 import { RequestItemStatusDto, UpdateOrderItemServiceDto, UpdateOrderItemsServiceDto, UpdateOrderPackagingDto } from './dto/update-order-item-service.dto';
 import { ReplaceRejectedItemDto } from './dto/resolve-rejected-item.dto';
 import { SplitOrderDto } from './dto/split-order.dto';
+import { MoveOrderItemsDto } from './dto/move-items.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
@@ -249,5 +250,12 @@ export class OrdersController {
   @RequirePermission('actions.acceptOrderPayments')
   split(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: SplitOrderDto) {
     return this.orders.splitCheck(id, user, dto);
+  }
+
+  /** Перенести выбранные блюда на другой стол. */
+  @Post(':id/move-items')
+  @Roles(Role.WAITER)
+  moveItems(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: MoveOrderItemsDto) {
+    return this.orders.moveItemsToTable(id, user, dto);
   }
 }

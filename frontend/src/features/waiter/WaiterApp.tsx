@@ -89,6 +89,7 @@ import { WorkspaceLinks } from '@/components/WorkspaceLinks';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { PaymentModal } from './PaymentModal';
 import { SplitOrderModal } from './SplitOrderModal';
+import { MoveItemsModal } from './MoveItemsModal';
 import { canSplitAmount, canSplitOrder, type AmountSplitMode, type SplitMode } from './splitBillModel';
 import { ReceiptPrintSheet } from './ReceiptPrintSheet';
 import { ShiftSummaryModal } from './ShiftSummaryModal';
@@ -214,6 +215,8 @@ export function WaiterApp() {
   const [paymentOrder, setPaymentOrder] = useState<Order | null>(null);
   const [paymentSplitMode, setPaymentSplitMode] = useState<AmountSplitMode>();
   const [splitOrder, setSplitOrder] = useState<Order | null>(null);
+  // «Перенести на другой стол»: заказ и блюда, отмеченные заранее.
+  const [moveItems, setMoveItems] = useState<{ order: Order; itemIds: string[] } | null>(null);
   const editingOrderId = cart.editingOrderId;
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [administratorCallTarget, setAdministratorCallTarget] = useState<{ order: Order; items?: Order['items'] } | null>(null);
@@ -869,6 +872,12 @@ export function WaiterApp() {
     push({ message: `${t('Создан чек')} ${displayOrderNumber(next.orderNumber)}`, type: 'success', at: new Date().toISOString() });
   }
 
+  function finishMoveItems(targetOrder: Order) {
+    setMoveItems(null);
+    const label = targetOrder.table.name ? `«${targetOrder.table.name}»` : `№${targetOrder.table.number}`;
+    push({ message: `${t('Блюда перенесены на стол')} ${label}`, type: 'success', at: new Date().toISOString() });
+  }
+
   function finishPayment(order: Order) {
     setPaymentOrder(null);
     const remaining = orders.find((candidate) => candidate.id !== order.id && checkFamily(candidate) === checkFamily(order));
@@ -1207,6 +1216,7 @@ export function WaiterApp() {
           onSplitOrder={(mode) => mode === 'items' ? showSplitOrder(displayedOrder) : void goToPayment(displayedOrder, mode)}
           onUpdateItemsService={(items, patch) => void updateItemsServiceFromOrder(displayedOrder, items, patch)}
           onRequestItemStatus={(items, takeaway) => void requestItemStatusFromOrder(displayedOrder, items, takeaway)}
+          onMoveItems={canWork ? (items) => setMoveItems({ order: displayedOrder, itemIds: items.map((item) => item.id) }) : undefined}
           relatedChecks={relatedChecks}
           onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
         />
@@ -1677,6 +1687,10 @@ export function WaiterApp() {
 
       {splitOrder && canTakePayment && <SplitOrderModal order={splitOrder}
         onClose={() => setSplitOrder(null)} onSplit={showNewCheck} />}
+
+      {moveItems && <MoveItemsModal order={orders.find((order) => order.id === moveItems.order.id) ?? moveItems.order}
+        initialItemIds={moveItems.itemIds} halls={halls}
+        onClose={() => setMoveItems(null)} onMoved={({ targetOrder }) => finishMoveItems(targetOrder)} />}
 
       <CancelOrderModal
         open={!!cancelTarget}

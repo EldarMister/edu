@@ -368,6 +368,32 @@ export function useSplitOrder() {
   });
 }
 
+/** Перенос выбранных блюд на другой стол: в его заказ или, если стол свободен, в новый. */
+export function useMoveOrderItems() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ orderId, ...payload }: {
+      orderId: string;
+      targetTableId: string;
+      items: SplitOrderLine[];
+      idempotencyKey: string;
+    }) => (await api.post<{ sourceOrder: Order; targetOrder: Order }>(`/orders/${orderId}/move-items`, payload)).data,
+    retry: networkRetry,
+    onSuccess: async ({ sourceOrder, targetOrder }) => {
+      const key = ['orders', 'active'];
+      await qc.cancelQueries({ queryKey: key });
+      qc.setQueryData<Order[]>(key, (current = []) => [
+        ...current.filter((order) => order.id !== sourceOrder.id && order.id !== targetOrder.id),
+        ...[sourceOrder, targetOrder].filter((order) => order.status !== 'paid' && order.status !== 'cancelled'),
+      ]);
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['orders'] });
+      void qc.invalidateQueries({ queryKey: ['halls'] });
+    },
+  });
+}
+
 export function useRemoveRejectedItem() {
   const qc = useQueryClient();
   return useMutation({

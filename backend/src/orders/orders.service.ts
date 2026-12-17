@@ -49,6 +49,7 @@ import { fromBase, normalizeUnit, toBase, unitLabel } from '../warehouse/units';
 import { assertAssignableStation, lockStationRouting, PrepStation } from '../kitchen/preparation-stations';
 import { CreateOrderDto, CreateOrderItemDto, CreateTerminalDeliveryDto, OrderCompositionDto, UpdateOrderFulfillmentDto } from './dto/create-order.dto';
 import type { SplitOrderDto } from './dto/split-order.dto';
+import type { MoveOrderItemsDto } from './dto/move-items.dto';
 import { moveSplitCheckItems } from './split-check-items';
 import { requirePosOrderSource, sourceCatalog, sourceUnitPrice } from './source-catalog';
 import { orderInclude, unitPricing, round2 } from './order.helpers';
@@ -2941,6 +2942,132 @@ export class OrdersService {
       });
     }
     return { sourceOrder, newOrder };
+  }
+
+  /**
+   * Перенести выбранные блюда (целиком или часть количества) на другой стол: в его текущий заказ,
+   * а свободному столу — в новый заказ того же официанта. Склад, история позиций и события кухни едут вместе с блюдом.
+   */
+  async moveItemsToTable(orderId: string, actor: AuditActor, input: MoveOrderItemsDto) {
+    const key = orderId + ':' + input.idempotencyKey;
+    const request = new Map(input.items.map(({ itemId, quantity }) => [itemId, quantity]));
+    if (!request.size || request.size !== input.items.length) throw new BadRequestException('Укажите каждую позицию один раз');
+    const signature = createHash('sha256').update(JSON.stringify([
+      input.targetTableId, Array.from(request).sort(([a], [b]) => a.localeCompare(b)),
+    ])).digest('hex');
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const source = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+      if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(source, actor.id)) throw new ForbiddenException('Это не ваш заказ');
+      const existing = await tx.orderAction.findUnique({ where: { type_idempotencyKey: { type: 'move_items', idempotencyKey: key } } });
+      if (existing) {
+        const details = existing.details as { signature?: string; targetOrderId?: string } | null;
+        if (existing.userId !== actor.id || details?.signature !== signature || !details.targetOrderId) {
+          throw new ConflictException('Ключ операции уже использован');
+        }
+        const targetOrder = await tx.order.findUniqueOrThrow({ where: { id: details.targetOrderId }, include: orderInclude });
+        return { sourceOrder: source, targetOrder, created: false, changed: false, moved: [] as { name: string; quantity: number }[] };
+      }
+      this.assertOrderEditable(source, actor);
+      this.ensureNoPendingWaiterDecision(source);
+      if (isOffsiteOrder(source.source)) throw new BadRequestException('Переносить блюда можно только между столами зала');
+      if (source.tableId === input.targetTableId) throw new BadRequestException('Блюда уже на этом столе');
+      const table = await tx.table.findUnique({ where: { id: input.targetTableId } });
+      const settings = await tx.settings.findFirst({ select: { deliveryTableId: true } });
+      if (!table || table.id === settings?.deliveryTableId) throw new NotFoundException('Стол не найден');
+      if (!table.isActive) throw new BadRequestException('Стол отключён');
+
+      const checks = await this.lockTableChecks(tx, table.id);
+      await this.lockTables(tx, source.cafeId, [source.tableId, table.id]);
+      // У стола с несколькими чеками блюда добавляются в последний открытый, как новые позиции.
+      const newest = [...checks].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))[0];
+      const current = newest ? await tx.order.findUniqueOrThrow({ where: { id: newest.id }, include: orderInclude }) : null;
+      if (current) {
+        this.assertOrderEditable(current, actor);
+        this.ensureNoPendingWaiterDecision(current);
+      }
+
+      const active = await tx.orderItem.findMany({
+        where: { orderId, status: { notIn: [OrderItemStatus.rejected, OrderItemStatus.cancelled] } },
+        include: { setComponents: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      const selected = active.flatMap((item) => request.has(item.id) ? [{ item, quantity: request.get(item.id)! }] : []);
+      if (selected.length !== request.size || selected.some(({ item, quantity }) => !Number.isSafeInteger(quantity) || quantity < 1 || quantity > item.quantity)) {
+        throw new BadRequestException('Выбранные блюда или их количество изменились. Обновите заказ');
+      }
+      if (selected.length === active.length && selected.every(({ item, quantity }) => quantity === item.quantity)) {
+        throw new BadRequestException('Оставьте хотя бы одно блюдо. Чтобы перенести весь заказ, используйте «Перенести стол»');
+      }
+      if (await tx.orderItemCancellationRequest.count({ where: { orderId, itemId: { in: [...request.keys()] }, status: 'pending' } })) {
+        throw new BadRequestException('По блюду ждёт решения заявка администратору');
+      }
+
+      const target = current ?? await tx.order.create({ data: {
+        cafeId: source.cafeId, tableId: table.id, waiterId: source.waiterId, waiterShiftId: source.waiterShiftId,
+        payrollOpenedById: source.payrollOpenedById ?? source.waiterId,
+        orderSourceId: source.orderSourceId, orderSourceNameSnapshot: source.orderSourceNameSnapshot,
+        businessDate: source.businessDate, orderNumber: await this.nextOrderNumber(tx, source.businessDate),
+        status: source.status, source: 'pos', roundOrderTotal: source.roundOrderTotal,
+      } });
+      const movedIds = await moveSplitCheckItems(tx, source.id, target.id, selected);
+      const now = new Date();
+      for (const order of [source, target]) {
+        await this.recalcOrder(tx, order.id);
+        const status = await this.statusFromActiveItems(tx, order.id);
+        await tx.order.update({ where: { id: order.id }, data: {
+          status, updatedAt: new Date(Math.max(now.getTime(), order.updatedAt.getTime() + 1)),
+        } });
+        await this.syncTableStatus(tx, order.tableId);
+      }
+      await tx.orderAction.create({ data: {
+        orderId: source.id, type: 'move_items', idempotencyKey: key, userId: actor.id,
+        details: { signature, targetOrderId: target.id, targetTableId: table.id },
+      } });
+      await recordOrderItemChanges(tx, source.id, actor, selected.map(({ item, quantity }): OrderItemHistoryDetails => {
+        if (quantity === item.quantity) return this.removedItemHistory(item);
+        return { action: 'quantity_changed', ...this.itemHistoryIdentity(item), previousQuantity: item.quantity, quantity: item.quantity - quantity };
+      }));
+      const targetOrder = await tx.order.findUniqueOrThrow({ where: { id: target.id }, include: orderInclude });
+      await this.recordAddedItems(tx, target.id, actor, targetOrder.items.filter((item) => movedIds.includes(item.id)));
+      return {
+        sourceOrder: await tx.order.findUniqueOrThrow({ where: { id: source.id }, include: orderInclude }),
+        targetOrder, created: !current, changed: true,
+        moved: selected.map(({ item, quantity }) => ({ name: this.orderItemName(item), quantity })),
+      };
+    }, { timeout: 20000 });
+    const { sourceOrder, targetOrder, created, changed, moved } = result;
+    if (changed) {
+      this.emitStatusChanged(sourceOrder);
+      this.emitStatusChanged(targetOrder);
+      for (const { table } of [sourceOrder, targetOrder]) this.emitTableStatus(table.id, table.number, table.status, table.hallId);
+      const list = moved.map(({ name, quantity }) => `${name} ×${quantity}`).join(', ');
+      await this.audit.log({
+        actor, actionType: AuditAction.ORDER_ITEMS_MOVED, entityType: AuditEntity.ORDER,
+        entityId: sourceOrder.id, orderId: sourceOrder.id, tableId: sourceOrder.tableId,
+        description: `${actor.name ?? 'Сотрудник'} перенёс ${list} из заказа ${sourceOrder.orderNumber} (стол ${sourceOrder.table.number}) `
+          + `в ${created ? 'новый ' : ''}заказ ${targetOrder.orderNumber} (стол ${targetOrder.table.number})`,
+        oldValue: { tableId: sourceOrder.tableId, tableNumber: sourceOrder.table.number, orderNumber: sourceOrder.orderNumber },
+        newValue: { tableId: targetOrder.tableId, tableNumber: targetOrder.table.number, orderNumber: targetOrder.orderNumber },
+        metadata: { targetOrderId: targetOrder.id, newOrder: created, items: input.items.map(({ itemId, quantity }) => ({ itemId, quantity })) },
+      });
+      // Если блюда легли в заказ другого официанта (перенос делал администратор), он узнаёт об этом.
+      if (targetOrder.waiterId && targetOrder.waiterId !== actor.id && targetOrder.waiterId !== sourceOrder.waiterId) {
+        this.notifyWaiter(targetOrder.waiterId, `На стол №${targetOrder.table.number} перенесены блюда: ${list}`, targetOrder, 'info');
+      }
+    }
+    return { sourceOrder, targetOrder };
+  }
+
+  /** Стол показывает статус своего последнего открытого чека; без чеков он свободен. */
+  private async syncTableStatus(tx: Prisma.TransactionClient, tableId: string) {
+    const latest = await tx.order.findFirst({
+      where: { tableId, source: { notIn: [...OFFSITE_SOURCES] }, status: { in: ACTIVE_ORDER_STATUSES } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { status: true },
+    });
+    const status = latest ? this.tableStatusForOrderStatus(latest.status) ?? TableStatus.sent_to_kitchen : TableStatus.free;
+    await tx.table.update({ where: { id: tableId }, data: { status } });
   }
 
   /** Independent rounding may discount the same som twice. Retain the original

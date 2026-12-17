@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/lib/i18n';
 
-export type RadialAction = 'status' | 'pack' | 'cancel';
+export type RadialAction = 'status' | 'pack' | 'move' | 'cancel';
 
 type Props = {
   open: boolean;
@@ -14,14 +14,15 @@ type Props = {
   overhang?: number;
 };
 
-// Первые 35% — вылетает X, остальное — расходятся три кнопки. Закрытие идёт по той же кривой назад.
+// Первые 35% — вылетает X, остальное — расходятся четыре кнопки. Закрытие идёт по той же кривой назад.
 const FIRST_STAGE = 0.35;
 const READY_AT = 0.85;
 // Позиции кнопок относительно центра X, в dp при ширине 350.
 const ACTIONS: { id: RadialAction; x: number; y: number }[] = [
-  { id: 'status', x: -80, y: -62 },
-  { id: 'pack', x: 0, y: -88 },
-  { id: 'cancel', x: 80, y: -62 },
+  { id: 'status', x: -104, y: -40 },
+  { id: 'pack', x: -38, y: -94 },
+  { id: 'move', x: 38, y: -94 },
+  { id: 'cancel', x: 104, y: -40 },
 ];
 const ACTION_SIZE = 65;
 const CLOSE_SIZE = 58;
@@ -34,6 +35,7 @@ const svg = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', stroke
 const ICONS: Record<RadialAction | 'close', ReactNode> = {
   status: <><rect x="3" y="3" width="18" height="18" rx="3" /><path d="m7 12 3.5 3.5L17 9" /></>,
   pack: <path d="M5 7h14l2 14H3L5 7Z M8 9V6a4 4 0 0 1 8 0v3" />,
+  move: <path d="M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4" />,
   cancel: <path d="m5 5 14 14M19 5 5 19" />,
   close: <path d="m5 5 14 14M19 5 5 19" />,
 };
@@ -131,6 +133,7 @@ export function RadialMenu({ open, onClose, onAction, disabled, durationMs = 500
   const labels: Record<RadialAction, string> = {
     status: t('Поменять статус'),
     pack: t('Упаковать'),
+    move: t('Перенести'),
     cancel: t('Отменить'),
   };
   const circle = 'absolute bottom-0 left-1/2 flex flex-col items-center justify-center rounded-full border border-white/[0.035] bg-[rgba(53,53,53,0.78)] text-[#EEEEEE] backdrop-blur-[2px] transition-colors [-webkit-tap-highlight-color:transparent] active:bg-[rgba(75,75,75,0.85)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary will-change-transform';

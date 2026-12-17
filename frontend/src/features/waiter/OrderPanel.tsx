@@ -126,6 +126,7 @@ export function OrderPanel({
   splitModes,
   onUpdateItemsService,
   onRequestItemStatus,
+  onMoveItems,
   relatedChecks,
   onSelectCheck,
   pos,
@@ -154,6 +155,8 @@ export function OrderPanel({
   onUpdateItemsService: (items: Order['items'], patch: ItemServicePatch) => void;
   /** Оплаченный заказ: смена статуса — заявкой администратору. */
   onRequestItemStatus: (items: Order['items'], takeaway: boolean) => void;
+  /** «Перенести на другой стол» — для выбранных блюд неоплаченного заказа в зале. */
+  onMoveItems?: (items: Order['items']) => void;
   relatedChecks: Pick<Order, 'id' | 'orderNumber'>[];
   onSelectCheck: (id: string) => void;
   pos?: OrderPanelPos;
@@ -190,6 +193,8 @@ export function OrderPanel({
   const itemActionable = (item: Order['items'][number]) => (billCorrection || closed) && !unclaimedQr
     && item.status !== 'rejected' && item.status !== 'cancelled';
   const actionableItems = order.items.filter(itemActionable);
+  // Перенос на другой стол — только для неоплаченного заказа в зале.
+  const canMove = !!onMoveItems && billCorrection && !offsite && !unclaimedQr;
   const pendingRequest = (itemId: string) => {
     const request = pendingCancellations.data?.find((row) => row.itemId === itemId);
     return request ? request.kind === 'status' ? 'status' as const : 'cancel' as const : undefined;
@@ -216,6 +221,7 @@ export function OrderPanel({
   function runItemsAction(action: ItemsAction | RadialAction, items: Order['items']) {
     if (!items.length) return;
     if (action === 'status') { setStatusIds(items.map((item) => item.id)); return; }
+    if (action === 'move') { if (canMove) onMoveItems?.(items); return; }
     // Упакованное блюдо повторно не упаковывается.
     if (action === 'pack') { setPackIds(items.filter((item) => !item.packed).map((item) => item.id)); return; }
     if (action === 'refund') {
@@ -233,6 +239,7 @@ export function OrderPanel({
     if (!menuItem) return;
     if (action === 'cancel' && (closed || cancellationPending(menuItem.id))) return;
     if (action === 'pack' && menuItem.packed) return;
+    if (action === 'move' && !canMove) return;
     setMenuItemId(null);
     runItemsAction(action, [menuItem]);
   }
@@ -358,6 +365,7 @@ export function OrderPanel({
       </Modal>
       <ItemActionsModal open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest}
         onEditComposition={showEdit && !closed ? onEdit : undefined}
+        canMove={canMove}
         onClose={() => setActionsOpen(false)}
         onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
       {refundItemId !== null && closed && <OrderRefundForm order={order} mode="request" initialItemId={refundItemId || undefined}
@@ -387,6 +395,7 @@ export function OrderPanel({
           { disabled: chosen.length !== 1 && chosen.length !== actionableItems.length })
         : tile('cancel', chosen.length > 1 ? 'Отменить блюда' : 'Отменить блюдо', () => runItemsAction('cancel', chosen),
           { tone: 'red', disabled: !chosen.length || chosen.some((item) => cancellationPending(item.id)) }),
+      ...(canMove ? [tile('move', 'Перенести на стол', () => runItemsAction('move', chosen), { disabled: !chosen.length })] : []),
       tile('all', 'Выбрать все блюда', () => pos.onSelectItems(actionableItems.map((item) => item.id)),
         { disabled: chosen.length === actionableItems.length }),
       tile('none', 'Снять выбор', () => pos.onSelectItems([])),
@@ -637,7 +646,7 @@ export function OrderPanel({
         })}
       </div>
       <RadialMenu open={menuOpen} overhang={40} onClose={() => setMenuItemId(null)} onAction={runMenuAction}
-        disabled={{ cancel: closed || (!!menuItem && cancellationPending(menuItem.id)), pack: !!menuItem?.packed }} />
+        disabled={{ cancel: closed || (!!menuItem && cancellationPending(menuItem.id)), pack: !!menuItem?.packed, move: !canMove }} />
       </div>
 
       {/* Низ */}
