@@ -43,11 +43,12 @@ export function canSplitAmount(check: Check) {
   return canSplit(check) && Number.isFinite(Number(check.finalAmount)) && maxSplitShares(Number(check.finalAmount)) >= 2;
 }
 
-export function splitItemSelection(items: CheckItem[], draft: Record<string, string>) {
+/** Выбранные позиции; null — если выбор неполный, неверный или (без allowWhole) это все блюда целиком. */
+export function splitItemSelection(items: CheckItem[], draft: Record<string, string>, allowWhole = false) {
   const lines = items.filter(({ id }) => draft[id] !== undefined).map((item) => ({ ...item, selected: Number(draft[item.id]) }));
   if (!lines.length || lines.some((line) => !Number.isSafeInteger(line.selected) ||
     line.selected < 1 || line.selected > line.quantity || (indivisibleSplitItem(line) && line.selected !== line.quantity)) ||
-    (lines.length === items.length && lines.every((line) => line.selected === line.quantity))) return null;
+    (!allowWhole && lines.length === items.length && lines.every((line) => line.selected === line.quantity))) return null;
   return lines.map(({ id, selected }) => ({ itemId: id, quantity: selected }));
 }
 

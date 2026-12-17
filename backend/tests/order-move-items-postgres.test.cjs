@@ -89,8 +89,41 @@ test('PostgreSQL: dishes move to another table with their stock, history and tab
         const added = await db.orderAction.findMany({ where: { orderId: first.targetOrder.id, type: 'history_item_change' } });
         assert.deepEqual(added.map(({ details }) => [details.action, details.quantity]).sort(), [['added', 1], ['added', 1]]);
 
-        await assert.rejects(orders.moveItemsToTable(order.id, waiter, moveInput(to, [{ itemId: bottleLine.id, quantity: 2 }])),
-          /Оставьте хотя бы одно блюдо/);
+        // The rest of the order joins the order on the taken table; the emptied order closes, not as a cancellation.
+        const merged = await orders.moveItemsToTable(order.id, waiter, moveInput(to, [{ itemId: bottleLine.id, quantity: 2 }]));
+        assert.equal(merged.targetOrder.id, first.targetOrder.id);
+        assert.equal(+merged.targetOrder.finalAmount, 70);
+        assert.equal(merged.sourceOrder.status, 'cancelled');
+        assert.ok(merged.sourceOrder.closedAt);
+        assert.equal(+merged.sourceOrder.finalAmount, 0);
+        assert.equal(await tableStatus(from), 'free');
+        assert.equal(await db.orderAction.count({ where: { orderId: order.id, type: 'merged_into' } }), 1);
+        assert.equal(await db.order.count({ where: { id: order.id, actions: { none: { type: 'merged_into' } } } }), 0);
+        const stock = await db.stockMovement.findMany({ where: { ingredientId: goods.id, type: 'sale' } });
+        assert.equal(stock.filter(({ sourceId }) => sourceId === first.targetOrder.id).reduce((sum, { change }) => sum + +change, 0), -3);
+        assert.match(auditLogs.at(-1).description, /закрыт: все блюда перенесены/);
+      });
+
+      await t.test('a whole order moves to a free table as it is', async () => {
+        const [from, to] = [await newTable(), await newTable()];
+        const order = await orders.create(waiter, { tableId: from.id, idempotencyKey: randomUUID(), comment: 'У окна', items: [
+          { dishId: bread.id, quantity: 2 }, { dishId: bottle.id, quantity: 1 },
+        ] });
+        const input = moveInput(to, order.items.map(({ id, quantity }) => ({ itemId: id, quantity })));
+        const [moved, retry] = await Promise.all([
+          orders.moveItemsToTable(order.id, waiter, input), orders.moveItemsToTable(order.id, waiter, input),
+        ]);
+        assert.equal(moved.targetOrder.id, order.id);
+        assert.equal(retry.targetOrder.id, order.id);
+        assert.equal(moved.targetOrder.tableId, to.id);
+        assert.equal(moved.targetOrder.orderNumber, order.orderNumber);
+        assert.equal(moved.targetOrder.comment, 'У окна');
+        assert.deepEqual(moved.targetOrder.items.map(({ id }) => id).sort(), order.items.map(({ id }) => id).sort());
+        assert.equal(await tableStatus(from), 'free');
+        assert.equal(await tableStatus(to), 'ready');
+        assert.equal(await db.order.count({ where: { tableId: to.id } }), 1);
+        assert.match(auditLogs.at(-1).description, /весь заказ/);
+        assert.ok(sentEvents.some(({ event, payload }) => event === 'table:status_changed' && payload.id === from.id && payload.status === 'free'));
       });
 
       await t.test('dishes cannot go to another waiter\'s table or out of an order awaiting a decision', async () => {

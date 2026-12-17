@@ -58,7 +58,7 @@ import { lockOrder } from './order-lock';
 import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-history-events';
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
-import { aggregateOrderStatus, assertWaiterItemOperation, normalizeWaiterOrderPermissions } from './order-policy';
+import { MERGED_ORDER_ACTION, aggregateOrderStatus, assertWaiterItemOperation, normalizeWaiterOrderPermissions } from './order-policy';
 import { buildNewOrderText, buildCancelText, buildEditVoiceText, buildReplacementText, numberToWordsRu, orderNumberWords, withVariantVoice } from '../tts/kitchen-voice';
 
 /** Статусы «живого» заказа, который занимает стол. */
@@ -2966,7 +2966,7 @@ export class OrdersService {
           throw new ConflictException('Ключ операции уже использован');
         }
         const targetOrder = await tx.order.findUniqueOrThrow({ where: { id: details.targetOrderId }, include: orderInclude });
-        return { sourceOrder: source, targetOrder, created: false, changed: false, moved: [] as { name: string; quantity: number }[] };
+        return { sourceOrder: source, targetOrder, created: false, changed: false, moved: [] as { name: string; quantity: number }[], previousTable: source.table };
       }
       this.assertOrderEditable(source, actor);
       this.ensureNoPendingWaiterDecision(source);
@@ -2996,11 +2996,25 @@ export class OrdersService {
       if (selected.length !== request.size || selected.some(({ item, quantity }) => !Number.isSafeInteger(quantity) || quantity < 1 || quantity > item.quantity)) {
         throw new BadRequestException('Выбранные блюда или их количество изменились. Обновите заказ');
       }
-      if (selected.length === active.length && selected.every(({ item, quantity }) => quantity === item.quantity)) {
-        throw new BadRequestException('Оставьте хотя бы одно блюдо. Чтобы перенести весь заказ, используйте «Перенести стол»');
-      }
+      const whole = selected.length === active.length && selected.every(({ item, quantity }) => quantity === item.quantity);
       if (await tx.orderItemCancellationRequest.count({ where: { orderId, itemId: { in: [...request.keys()] }, status: 'pending' } })) {
         throw new BadRequestException('По блюду ждёт решения заявка администратору');
+      }
+
+      const now = new Date();
+      const moved = selected.map(({ item, quantity }) => ({ name: this.orderItemName(item), quantity }));
+      if (whole && !current) {
+        // Весь заказ на свободный стол: заказ переезжает целиком, с номером, комментарием и скидками.
+        await tx.order.update({ where: { id: source.id }, data: {
+          tableId: table.id, updatedAt: new Date(Math.max(now.getTime(), source.updatedAt.getTime() + 1)),
+        } });
+        for (const tableId of [source.tableId, table.id]) await this.syncTableStatus(tx, tableId);
+        await tx.orderAction.create({ data: {
+          orderId: source.id, type: 'move_items', idempotencyKey: key, userId: actor.id,
+          details: { signature, targetOrderId: source.id, targetTableId: table.id, whole: true },
+        } });
+        const order = await tx.order.findUniqueOrThrow({ where: { id: source.id }, include: orderInclude });
+        return { sourceOrder: order, targetOrder: order, created: false, changed: true, moved, previousTable: source.table };
       }
 
       const target = current ?? await tx.order.create({ data: {
@@ -3011,14 +3025,23 @@ export class OrdersService {
         status: source.status, source: 'pos', roundOrderTotal: source.roundOrderTotal,
       } });
       const movedIds = await moveSplitCheckItems(tx, source.id, target.id, selected);
-      const now = new Date();
       for (const order of [source, target]) {
         await this.recalcOrder(tx, order.id);
-        const status = await this.statusFromActiveItems(tx, order.id);
+        // Весь заказ влился в заказ занятого стола: опустевший заказ закрывается.
+        const emptied = whole && order.id === source.id;
+        const status = emptied ? OrderStatus.cancelled : await this.statusFromActiveItems(tx, order.id);
         await tx.order.update({ where: { id: order.id }, data: {
           status, updatedAt: new Date(Math.max(now.getTime(), order.updatedAt.getTime() + 1)),
+          ...(emptied ? { closedAt: now } : {}),
         } });
         await this.syncTableStatus(tx, order.tableId);
+      }
+      if (whole) {
+        // Отметка, что заказ не отменён, а влит в другой: отчёт по официантам не считает его отменой.
+        await tx.orderAction.create({ data: {
+          orderId: source.id, type: MERGED_ORDER_ACTION, idempotencyKey: source.id, userId: actor.id,
+          details: { targetOrderId: target.id, targetTableId: table.id },
+        } });
       }
       await tx.orderAction.create({ data: {
         orderId: source.id, type: 'move_items', idempotencyKey: key, userId: actor.id,
@@ -3032,24 +3055,28 @@ export class OrdersService {
       await this.recordAddedItems(tx, target.id, actor, targetOrder.items.filter((item) => movedIds.includes(item.id)));
       return {
         sourceOrder: await tx.order.findUniqueOrThrow({ where: { id: source.id }, include: orderInclude }),
-        targetOrder, created: !current, changed: true,
-        moved: selected.map(({ item, quantity }) => ({ name: this.orderItemName(item), quantity })),
+        targetOrder, created: !current, changed: true, moved, previousTable: source.table,
       };
     }, { timeout: 20000 });
-    const { sourceOrder, targetOrder, created, changed, moved } = result;
+    const { sourceOrder, targetOrder, created, changed, moved, previousTable } = result;
     if (changed) {
+      const sameOrder = sourceOrder.id === targetOrder.id;
       this.emitStatusChanged(sourceOrder);
-      this.emitStatusChanged(targetOrder);
-      for (const { table } of [sourceOrder, targetOrder]) this.emitTableStatus(table.id, table.number, table.status, table.hallId);
+      if (!sameOrder) this.emitStatusChanged(targetOrder);
+      const freed = sameOrder ? await this.prisma.table.findUniqueOrThrow({ where: { id: previousTable.id } }) : sourceOrder.table;
+      for (const table of [freed, targetOrder.table]) this.emitTableStatus(table.id, table.number, table.status, table.hallId);
       const list = moved.map(({ name, quantity }) => `${name} ×${quantity}`).join(', ');
       await this.audit.log({
         actor, actionType: AuditAction.ORDER_ITEMS_MOVED, entityType: AuditEntity.ORDER,
-        entityId: sourceOrder.id, orderId: sourceOrder.id, tableId: sourceOrder.tableId,
-        description: `${actor.name ?? 'Сотрудник'} перенёс ${list} из заказа ${sourceOrder.orderNumber} (стол ${sourceOrder.table.number}) `
-          + `в ${created ? 'новый ' : ''}заказ ${targetOrder.orderNumber} (стол ${targetOrder.table.number})`,
-        oldValue: { tableId: sourceOrder.tableId, tableNumber: sourceOrder.table.number, orderNumber: sourceOrder.orderNumber },
+        entityId: sourceOrder.id, orderId: sourceOrder.id, tableId: previousTable.id,
+        description: sameOrder
+          ? `${actor.name ?? 'Сотрудник'} перенёс весь заказ ${sourceOrder.orderNumber} (${list}) со стола ${previousTable.number} на стол ${targetOrder.table.number}`
+          : `${actor.name ?? 'Сотрудник'} перенёс ${list} из заказа ${sourceOrder.orderNumber} (стол ${previousTable.number}) `
+            + `в ${created ? 'новый ' : ''}заказ ${targetOrder.orderNumber} (стол ${targetOrder.table.number})`
+            + (sourceOrder.status === OrderStatus.cancelled ? `; заказ ${sourceOrder.orderNumber} закрыт: все блюда перенесены` : ''),
+        oldValue: { tableId: previousTable.id, tableNumber: previousTable.number, orderNumber: sourceOrder.orderNumber },
         newValue: { tableId: targetOrder.tableId, tableNumber: targetOrder.table.number, orderNumber: targetOrder.orderNumber },
-        metadata: { targetOrderId: targetOrder.id, newOrder: created, items: input.items.map(({ itemId, quantity }) => ({ itemId, quantity })) },
+        metadata: { targetOrderId: targetOrder.id, newOrder: created, wholeOrder: sameOrder || sourceOrder.status === OrderStatus.cancelled, items: input.items.map(({ itemId, quantity }) => ({ itemId, quantity })) },
       });
       // Если блюда легли в заказ другого официанта (перенос делал администратор), он узнаёт об этом.
       if (targetOrder.waiterId && targetOrder.waiterId !== actor.id && targetOrder.waiterId !== sourceOrder.waiterId) {

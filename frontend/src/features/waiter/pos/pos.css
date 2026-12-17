@@ -241,6 +241,8 @@ div.pos-tile--green:hover { background: var(--pos-green); }
 .pos-col--side { flex: 24.5 1 0; }
 .pos-col--main { flex: 37 1 0; }
 .pos-col--wide { flex: 62.5 1 0; gap: var(--pos-gap); }
+/* A screen of one choice (a table, a waiter): the column takes the whole body. */
+.pos-col--fill { flex: 1 1 0; gap: var(--pos-gap); }
 
 .pos-head {
   display: flex;
@@ -413,6 +415,9 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
 .pos-order-tile[data-tone='dim'] { background: var(--pos-dim); color: var(--pos-dim-ink); }
 .pos-order-tile[data-tone='dim'] .pos-order-meta { color: var(--pos-dim-meta); }
 .pos-order-tile[aria-pressed='true'] { outline: 2px solid var(--pos-accent); outline-offset: -2px; }
+/* A table or a waiter that cannot be picked on a choice screen. */
+.pos-order-tile:disabled { opacity: .45; }
+.pos-order-tile.pos-tile--accent .pos-order-meta { color: rgb(255 255 255 / .78); }
 .pos-order-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .pos-order-number {
   overflow: hidden;

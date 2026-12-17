@@ -56,3 +56,6 @@ export function aggregateOrderStatus(items: { status: OrderItemStatus }[]): Orde
   if (active.some(i => i.status === OrderItemStatus.accepted)) return OrderStatus.accepted_by_kitchen;
   return OrderStatus.sent_to_kitchen;
 }
+
+/** Заказ закрыт не отменой, а переносом всех блюд в заказ другого стола. */
+export const MERGED_ORDER_ACTION = 'merged_into';

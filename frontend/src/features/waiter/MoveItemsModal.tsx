@@ -23,7 +23,7 @@ export function useMoveItemsDraft(order: Order, initialItemIds: string[], halls:
   const [selected, setSelected] = useState<Record<string, string>>(() => Object.fromEntries(items
     .filter((item) => initialItemIds.includes(item.id)).map((item) => [item.id, String(item.quantity)])));
   const [targetId, setTargetId] = useState<string | null>(null);
-  const lines = splitItemSelection(items, selected);
+  const lines = splitItemSelection(items, selected, true);
   const allSelected = items.length > 0 && items.every((item) => Number(selected[item.id]) === item.quantity);
   const groups = halls
     .map((hall) => ({ id: hall.id, name: hall.name, tables: hall.tables.filter((table) => table.id !== order.table.id) }))
@@ -34,6 +34,16 @@ export function useMoveItemsDraft(order: Order, initialItemIds: string[], halls:
     move.reset();
     setTargetId(tableId);
   }
+
+  function toggleAll() {
+    move.reset();
+    setSelected(allSelected ? {} : Object.fromEntries(items.map((item) => [item.id, String(item.quantity)])));
+  }
+
+  /** Что произойдёт после переноса: зависит от того, весь ли это заказ и свободен ли стол. */
+  const outcome = !target ? null : allSelected
+    ? target.status === 'free' ? 'Весь заказ переедет на этот стол.' : 'Все блюда добавятся в заказ этого стола, а этот заказ закроется.'
+    : target.status === 'free' ? 'Стол свободен: на нём откроется новый заказ.' : 'Блюда добавятся в заказ этого стола.';
 
   function change(itemId: string, quantity?: string) {
     move.reset();
@@ -60,7 +70,7 @@ export function useMoveItemsDraft(order: Order, initialItemIds: string[], halls:
     }
   }
 
-  return { move, viewerId, items, selected, change, lines, allSelected, groups, target, targetId, pickTable, submit, submitting };
+  return { move, viewerId, items, selected, change, toggleAll, outcome, lines, allSelected, groups, target, targetId, pickTable, submit, submitting };
 }
 
 /** Перенос блюд на другой стол: в его заказ или, если стол свободен, в новый заказ. */
@@ -73,7 +83,7 @@ export function MoveItemsModal({ order, initialItemIds, halls, onClose, onMoved 
   onMoved: (result: MoveResult) => void;
 }) {
   const t = useT();
-  const { move, viewerId, items, selected, change, lines, allSelected, groups, target, targetId, pickTable, submit, submitting } =
+  const { move, viewerId, items, selected, change, toggleAll, outcome, lines, allSelected, groups, targetId, pickTable, submit, submitting } =
     useMoveItemsDraft(order, initialItemIds, halls, onMoved);
 
   function close() {
@@ -82,9 +92,7 @@ export function MoveItemsModal({ order, initialItemIds, halls, onClose, onMoved 
 
   return <Modal open title={t('Перенести на другой стол')} onClose={close} panelClassName="max-w-xl"
     footer={<div className="space-y-2">
-      {target && <p className="text-sm text-text-muted">{t(target.status === 'free'
-        ? 'Стол свободен: на нём откроется новый заказ.'
-        : 'Блюда добавятся в заказ этого стола.')}</p>}
+      {outcome && <p className="text-sm text-text-muted">{t(outcome)}</p>}
       <div className="flex gap-2">
         <button type="button" className="btn-secondary btn-lg flex-1" disabled={move.isPending} onClick={close}>{t('Отмена')}</button>
         <button type="submit" form="move-items-form" className="btn-primary btn-lg flex-1 font-semibold"
@@ -95,7 +103,11 @@ export function MoveItemsModal({ order, initialItemIds, halls, onClose, onMoved 
     </div>}>
     <form id="move-items-form" className="space-y-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div className="space-y-2">
-        <p className="text-sm text-text-secondary">{t('Отметьте блюда и количество для переноса.')}</p>
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-sm text-text-secondary">{t('Отметьте блюда и количество для переноса.')}</p>
+          <button type="button" className="shrink-0 text-sm font-medium text-primary" disabled={move.isPending}
+            onClick={toggleAll}>{t(allSelected ? 'Снять все' : 'Выбрать все')}</button>
+        </div>
         <ul className="divide-y divide-border rounded-xl border border-border">
           {items.map((item) => {
             const name = orderItemDisplayName(item);
@@ -118,9 +130,6 @@ export function MoveItemsModal({ order, initialItemIds, halls, onClose, onMoved 
             </li>;
           })}
         </ul>
-        {allSelected && <p className="text-sm text-warning" role="status">
-          {t('Оставьте хотя бы одно блюдо. Чтобы перенести весь заказ, используйте «Перенести стол».')}
-        </p>}
       </div>
       <div className="space-y-3">
         <p className="text-sm text-text-secondary">{t('Выберите стол, на который нужно перенести блюда')}</p>

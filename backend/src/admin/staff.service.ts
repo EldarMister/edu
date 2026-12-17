@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { MERGED_ORDER_ACTION } from '../orders/order-policy';
 import { OrderItemStatus, OrderStatus, PaymentMethod, PaymentStatus, Prisma, Role, WaiterShiftStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -445,7 +446,7 @@ export class StaffService {
         status: { in: [OrderStatus.paid, OrderStatus.cancelled] },
         closedAt: { gte: from, lt: to },
       },
-      select: { waiterId: true, status: true, finalAmount: true, refundedAmount: true },
+      select: { waiterId: true, status: true, finalAmount: true, refundedAmount: true, actions: { where: { type: MERGED_ORDER_ACTION }, select: { id: true } } },
     });
 
     const report = waiters.map(w => ({
@@ -464,7 +465,8 @@ export class StaffService {
       if (o.status === OrderStatus.paid) {
         w.revenue += Number(netOrderAmount(o));
         w.closedOrders += 1;
-      } else if (o.status === OrderStatus.cancelled) {
+      } else if (o.status === OrderStatus.cancelled && !o.actions.length) {
+        // Заказ, все блюда которого перенесены в заказ другого стола, — не отмена.
         w.cancelledOrders += 1;
       }
     }
@@ -573,7 +575,7 @@ export class StaffService {
     const [paidOrders, cancelledOrders, rejectedItems, cashReports, custody, cashSettings] = await Promise.all([
       this.loadPaidOrders(waiterIds, from, to),
       this.prisma.order.findMany({
-        where: { waiterId: { in: waiterIds }, status: OrderStatus.cancelled, closedAt: { gte: from, lt: to } },
+        where: { waiterId: { in: waiterIds }, status: OrderStatus.cancelled, closedAt: { gte: from, lt: to }, actions: { none: { type: MERGED_ORDER_ACTION } } },
         select: { id: true, waiterId: true, orderNumber: true, finalAmount: true, closedAt: true },
       }),
       this.loadRejectedItems(waiterIds, from, to),

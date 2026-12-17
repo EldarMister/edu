@@ -67,6 +67,7 @@ import { TablesGrid, useTableViewer } from './TablesGrid';
 import { PosBoard, type BoardView } from './pos/PosBoard';
 import { PosOrder, type PosAction } from './pos/PosOrder';
 import { PosMoveItems } from './pos/PosMoveItems';
+import { PosMoveTable, PosTransferTable } from './pos/PosTableScreens';
 import { PosPage } from './pos/PosParts';
 import { DishMenu } from './DishMenu';
 import { CartPanel } from './CartPanel';
@@ -873,10 +874,16 @@ export function WaiterApp() {
     push({ message: `${t('Создан чек')} ${displayOrderNumber(next.orderNumber)}`, type: 'success', at: new Date().toISOString() });
   }
 
-  function finishMoveItems(targetOrder: Order) {
+  function finishMoveItems({ sourceOrder, targetOrder }: { sourceOrder: Order; targetOrder: Order }) {
     setMoveItems(null);
     const label = targetOrder.table.name ? `«${targetOrder.table.name}»` : `№${targetOrder.table.number}`;
-    push({ message: `${t('Блюда перенесены на стол')} ${label}`, type: 'success', at: new Date().toISOString() });
+    // Весь заказ ушёл со стола: открываем стол, на котором он теперь.
+    const whole = sourceOrder.id === targetOrder.id || sourceOrder.status === 'cancelled';
+    if (whole) {
+      cart.selectTable(targetOrder.table.id);
+      setViewingOrderId(null);
+    }
+    push({ message: `${t(whole ? 'Заказ перенесён на стол' : 'Блюда перенесены на стол')} ${label}`, type: 'success', at: new Date().toISOString() });
   }
 
   function finishPayment(order: Order) {
@@ -1318,7 +1325,16 @@ export function WaiterApp() {
     if (posOrderOpen && moveItems) {
       return <PosMoveItems order={orders.find((order) => order.id === moveItems.order.id) ?? moveItems.order}
         initialItemIds={moveItems.itemIds} halls={halls} ordersByTable={ordersByTable}
-        onClose={() => setMoveItems(null)} onMoved={({ targetOrder }) => finishMoveItems(targetOrder)} />;
+        onClose={() => setMoveItems(null)} onMoved={finishMoveItems} />;
+    }
+    if (posOrderOpen && selectedTable && (tableModal === 'move' || tableModal === 'transfer')) {
+      const hallName = halls.find(({ id }) => id === selectedTable.hallId)?.name;
+      return tableModal === 'move'
+        ? <PosMoveTable table={selectedTable} hallName={hallName} order={activeOrder} halls={halls} viewerId={tableViewerId}
+          ordersByTable={ordersByTable} busy={moveTable.isPending} onConfirm={doMoveTable} onClose={() => setTableModal(null)} />
+        : <PosTransferTable table={selectedTable} hallName={hallName} order={activeOrder} waiters={availableWaitersQ.data ?? []}
+          loading={availableWaitersQ.isLoading} excludeWaiterId={displayedOrder?.waiter?.id ?? user?.id ?? null}
+          busy={transferTable.isPending} onConfirm={doTransferTable} onClose={() => setTableModal(null)} />;
     }
     if (posOrderOpen) return posOrderScreen();
     if (tab === 'orders' && showRegister && !showShiftGate) {
@@ -1696,7 +1712,7 @@ export function WaiterApp() {
 
       {moveItems && !wideLayout && <MoveItemsModal order={orders.find((order) => order.id === moveItems.order.id) ?? moveItems.order}
         initialItemIds={moveItems.itemIds} halls={halls}
-        onClose={() => setMoveItems(null)} onMoved={({ targetOrder }) => finishMoveItems(targetOrder)} />}
+        onClose={() => setMoveItems(null)} onMoved={finishMoveItems} />}
 
       <CancelOrderModal
         open={!!cancelTarget}
@@ -1797,7 +1813,7 @@ export function WaiterApp() {
           onClose={() => setTableModal(null)}
         />
       )}
-      {tableModal === 'move' && selectedTable && (
+      {tableModal === 'move' && selectedTable && !(wideLayout && posOrderOpen) && (
         <MoveTableModal
           halls={halls}
           currentTableId={selectedTable.id}
@@ -1806,7 +1822,7 @@ export function WaiterApp() {
           onClose={() => setTableModal(null)}
         />
       )}
-      {tableModal === 'transfer' && selectedTable && (
+      {tableModal === 'transfer' && selectedTable && !(wideLayout && posOrderOpen) && (
         <TransferTableModal
           waiters={availableWaitersQ.data ?? []}
           loading={availableWaitersQ.isLoading}

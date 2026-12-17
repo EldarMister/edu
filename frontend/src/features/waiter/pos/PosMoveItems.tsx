@@ -3,11 +3,11 @@ import { Spinner } from '@/components/Spinner';
 import { apiError } from '@/lib/api';
 import { displayOrderNumber, money, orderItemDisplayName } from '@/lib/format';
 import { useT } from '@/lib/i18n';
-import { isForeignTable, TABLE_STATUS, TABLE_TONE, waiterTableStatus } from '@/lib/status';
 import type { Hall, Order } from '@/types';
 import { useMoveItemsDraft } from '../MoveItemsModal';
 import { indivisibleSplitItem } from '../splitBillModel';
-import { Chevron, PagedGrid } from './PosParts';
+import { Chevron } from './PosParts';
+import { PosTablePicker } from './PosTableScreens';
 
 /**
  * Перенос блюд на другой стол в раскладке кассы: слева блюда заказа (нажатие отмечает, количество — стрелками),
@@ -23,12 +23,9 @@ export function PosMoveItems({ order, initialItemIds, halls, ordersByTable, onCl
   onMoved: (result: { sourceOrder: Order; targetOrder: Order }) => void;
 }) {
   const t = useT();
-  const { move, viewerId, items, selected, change, lines, allSelected, groups, target, targetId, pickTable, submit, submitting } =
+  const { move, viewerId, items, selected, change, toggleAll, outcome, lines, allSelected, targetId, pickTable, submit, submitting } =
     useMoveItemsDraft(order, initialItemIds, halls, onMoved);
   const [focusId, setFocusId] = useState<string | null>(() => initialItemIds[0] ?? null);
-  const [hallId, setHallId] = useState(() => groups[0]?.id ?? '');
-  const hallIndex = Math.max(0, groups.findIndex(({ id }) => id === hallId));
-  const hall = groups[hallIndex];
   const focused = items.find((item) => item.id === focusId && selected[item.id] !== undefined && !indivisibleSplitItem(item));
   const count = focused ? Number(selected[focused.id]) || 0 : 0;
   const busy = move.isPending;
@@ -50,33 +47,7 @@ export function PosMoveItems({ order, initialItemIds, halls, ordersByTable, onCl
     }
   }
 
-  function stepHall(direction: 1 | -1) {
-    if (groups.length < 2) return;
-    setHallId(groups[(hallIndex + direction + groups.length) % groups.length].id);
-  }
-
-  const tableTile = (table: Hall['tables'][number]) => {
-    const status = waiterTableStatus(table, viewerId);
-    const foreign = isForeignTable(table, viewerId);
-    const tableOrder = ordersByTable.get(table.id);
-    return (
-      <button key={table.id} type="button" aria-pressed={table.id === targetId} disabled={foreign || busy}
-        className={`pos-tile pos-order-tile${status === 'free' ? ' pos-tile--dark' : ''}`}
-        data-tone={TABLE_TONE[status]} onClick={() => pickTable(table.id)}>
-        <span className="pos-order-top">
-          <span className="pos-order-number">{table.name || table.number}</span>
-          {tableOrder && !foreign && <span className="pos-order-total">{money(tableOrder.finalAmount)}</span>}
-        </span>
-        <span className="pos-order-meta">{table.occupiedBy?.name ?? t('Свободен')}</span>
-        <span className="pos-order-meta">{t(TABLE_STATUS[status].label)} • {table.seats} {t('мест')}</span>
-      </button>
-    );
-  };
-
-  const hint = allSelected
-    ? t('Оставьте хотя бы одно блюдо. Чтобы перенести весь заказ, используйте «Перенести стол».')
-    : target ? t(target.status === 'free' ? 'Стол свободен: на нём откроется новый заказ.' : 'Блюда добавятся в заказ этого стола.')
-      : t('Отметьте блюда слева и выберите стол справа.');
+  const hint = t(outcome ?? (allSelected ? 'Выбран весь заказ. Выберите стол справа.' : 'Отметьте блюда слева и выберите стол справа.'));
 
   return (
     <div className="pos">
@@ -91,13 +62,18 @@ export function PosMoveItems({ order, initialItemIds, halls, ordersByTable, onCl
           </div>
         </div>
       </div>
-      <div className={`pos-notice${move.isError || allSelected ? '' : ' pos-notice--hint'}`} role={move.isError ? 'alert' : 'status'}>
+      <div className={`pos-notice${move.isError ? '' : ' pos-notice--hint'}`} role={move.isError ? 'alert' : 'status'}>
         <span>{move.isError ? apiError(move.error) : hint}</span>
       </div>
 
       <div className="pos-body">
         <div className="pos-col pos-col--order">
-          <div className="pos-head"><span>{t('Блюда для переноса')}</span></div>
+          <div className="pos-joined pos-row">
+            <span className="pos-tile pos-tile--grow">{t('Блюда для переноса')}</span>
+            <button type="button" aria-pressed={allSelected} disabled={busy}
+              className={`pos-tile pos-tile--action${allSelected ? ' pos-tile--accent' : ''}`}
+              onClick={() => { toggleAll(); setFocusId(null); }}>{t('Весь заказ')}</button>
+          </div>
           <div className="pos-list">
             {items.map((item) => {
               const chosen = selected[item.id];
@@ -125,15 +101,8 @@ export function PosMoveItems({ order, initialItemIds, halls, ordersByTable, onCl
         </div>
 
         <div className="pos-col pos-col--wide">
-          <div className="pos-joined pos-row">
-            <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Предыдущий зал')}
-              disabled={groups.length < 2} onClick={() => stepHall(-1)}><Chevron direction="left" /></button>
-            <span className="pos-tile pos-tile--grow" aria-live="polite">{hall?.name ?? t('Залы')}</span>
-            <button type="button" className="pos-tile pos-tile--fixed" aria-label={t('Следующий зал')}
-              disabled={groups.length < 2} onClick={() => stepHall(1)}><Chevron direction="right" /></button>
-          </div>
-          {hall ? <PagedGrid free fit cells={hall.tables.map(tableTile)} columns={4} minRow={96} resetKey={hall.id} label={t('Столы')} />
-            : <p className="pos-empty">{t('Нет доступных столов для переноса')}</p>}
+          <PosTablePicker halls={halls} excludeId={order.table.id} viewerId={viewerId} ordersByTable={ordersByTable}
+            selectedId={targetId} busy={busy} columns={4} onPick={(table) => pickTable(table.id)} />
         </div>
       </div>
 
