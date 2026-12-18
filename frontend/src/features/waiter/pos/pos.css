@@ -485,33 +485,53 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
 .pos-order-tile[data-tone='dim'] .pos-order-items { color: var(--pos-dim-ink); }
 .pos-order-flags { display: flex; align-items: center; gap: 6px; min-height: 18px; margin-top: auto; }
 
-/* An order on the board: the table, whose it is, the hall and the status in type that reads from the till's chair.
-   The type follows the tile (container units), so a narrow tablet tile stays whole and a wide screen fills its tile. */
+/* An order or a table on the board, in three levels: the number and the status large on top, whose it is and where
+   in one middle line, the time and the sum under a rule at the bottom. The type follows the tile (container units),
+   so a narrow tablet tile stays whole and a wide screen fills its tile. */
 .pos-order-card { container-type: size; gap: 0; padding: 10px 12px; overflow: hidden; }
-.pos-order-card .pos-order-top { align-items: flex-start; }
+.pos-order-card .pos-order-top { align-items: center; }
 .pos-order-card .pos-order-number { font-size: clamp(22px, min(18cqi, 22cqh), 64px); font-weight: 600; line-height: 1.05; }
-.pos-order-card .pos-order-total { padding-top: .2em; font-size: clamp(13px, min(8.5cqi, 9cqh), 22px); }
-.pos-card-owner,
-.pos-card-place { flex-shrink: 0; overflow: hidden; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-.pos-card-owner { margin-top: clamp(2px, 3cqh, 10px); font-size: clamp(14px, min(11.5cqi, 13cqh), 32px); font-weight: 600; }
-.pos-card-place { color: var(--pos-meta); font-size: clamp(13px, min(9.5cqi, 10.5cqh), 26px); font-weight: 400; }
+.pos-order-card .pos-order-flags { flex-shrink: 0; margin-top: 0; }
 /* A long status («Отправлен на кухню») takes a second line rather than shrinking. */
 .pos-card-status {
   display: -webkit-box;
-  overflow: hidden;
   min-height: 0;
-  font-size: clamp(14px, min(11.5cqi, 13cqh), 32px);
+  margin-top: clamp(2px, 2cqh, 8px);
+  overflow: hidden;
+  font-size: clamp(15px, min(11cqi, 13cqh), 32px);
   font-weight: 600;
   line-height: 1.15;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.pos-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; margin-top: auto; }
-.pos-card-foot .pos-order-flags { margin-top: 0; }
-.pos-card-time { flex-shrink: 0; color: var(--pos-meta); font-size: clamp(12px, min(8cqi, 8cqh), 18px); }
-.pos-card-take { font-size: clamp(12px, min(8cqi, 8cqh), 17px); font-weight: 600; }
-.pos-order-tile[data-tone]:not([data-tone='dim']) :is(.pos-card-place, .pos-card-time) { color: rgb(255 255 255 / .8); }
-.pos-order-tile[data-tone='dim'] :is(.pos-card-place, .pos-card-time) { color: var(--pos-dim-meta); }
+.pos-card-meta {
+  flex-shrink: 0;
+  margin-top: auto;
+  overflow: hidden;
+  color: var(--pos-soft);
+  font-size: clamp(13px, min(8.5cqi, 9.5cqh), 22px);
+  font-weight: 500;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pos-card-foot {
+  display: flex;
+  flex-shrink: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: clamp(3px, 3cqh, 8px);
+  padding-top: clamp(3px, 3cqh, 8px);
+  border-top: 1px solid var(--pos-hairline);
+}
+.pos-card-time { color: var(--pos-meta); font-size: clamp(12px, min(7.5cqi, 8cqh), 18px); }
+.pos-card-sum { white-space: nowrap; font-size: clamp(14px, min(9.5cqi, 10cqh), 26px); font-weight: 600; }
+.pos-card-take { font-size: clamp(12px, min(7cqi, 7.5cqh), 16px); font-weight: 600; white-space: nowrap; }
+.pos-order-tile[data-tone]:not([data-tone='dim']) .pos-card-meta { color: rgb(255 255 255 / .88); }
+.pos-order-tile[data-tone]:not([data-tone='dim']) .pos-card-time { color: rgb(255 255 255 / .75); }
+.pos-order-tile[data-tone]:not([data-tone='dim']) .pos-card-foot { border-top-color: rgb(255 255 255 / .28); }
+.pos-order-tile[data-tone='dim'] :is(.pos-card-meta, .pos-card-time) { color: var(--pos-dim-meta); }
 
 /* The sections of the orders board: all orders, or the orders of one kind. */
 .pos-sections { --pos-bar: 44px; }
