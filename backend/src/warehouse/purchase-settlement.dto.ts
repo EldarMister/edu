@@ -1,8 +1,9 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsISO8601, IsNumber, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 export class PurchasePaymentLineDto {
-  @IsUUID()
+  // The default «Касса» and «Расчётный счёт» of a cafe have ids like `finance:cash:<cafe>`, not UUIDs: as in finance.
+  @IsString() @Length(1, 120)
   accountId: string;
 
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(9999999999.99)
