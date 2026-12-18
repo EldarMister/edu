@@ -101,6 +101,8 @@ export class ReceiptPrintsService {
       waiterName: r.waiter?.name ?? '',
       amount: String(r.amount),
       status: r.status,
+      // Who took it: the print station finds the requests it took but did not finish.
+      decidedById: r.decidedById,
       createdAt: r.createdAt.toISOString(),
       decidedAt: r.decidedAt ? r.decidedAt.toISOString() : null,
     };
@@ -211,8 +213,8 @@ export class ReceiptPrintsService {
     return dto;
   }
 
-  /** Заявки всегда в приоритете. Остальные документы зависят от режима заведения. */
-  async listPending(terminalId?: string) {
+  /** Заявки всегда в приоритете. Остальные документы зависят от режима заведения; `requestsOnly` их не берёт. */
+  async listPending(terminalId?: string, requestsOnly = false) {
     await this.purgeExpired();
 
     const printableCutoff = new Date(Date.now() - PRINTABLE_ORDER_TTL_MS);
@@ -228,7 +230,7 @@ export class ReceiptPrintsService {
       }),
       this.prisma.settings.findFirst({ select: { receiptPrintRequestsOnly: true } }),
     ]);
-    if (settings?.receiptPrintRequestsOnly) return requests.map((request) => this.serialize(request));
+    if (requestsOnly || settings?.receiptPrintRequestsOnly) return requests.map((request) => this.serialize(request));
 
     const orders = await this.prisma.order.findMany({
       where: {

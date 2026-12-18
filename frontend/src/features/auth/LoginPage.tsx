@@ -1,9 +1,9 @@
 import { FormEvent, useCallback, useId, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api, apiError } from '@/lib/api';
 import { useAuth } from '@/store/auth';
 import { useTerminalLock } from '@/store/terminalLock';
-import { homeForUser } from '@/lib/workspaces';
+import { homeForUser, PRINT_STATION_PATH } from '@/lib/workspaces';
 import { Spinner } from '@/components/Spinner';
 import { BrandLogo } from '@/components/BrandLogo';
 import { AppVersion } from '@/components/AppVersion';
@@ -12,6 +12,8 @@ import { TerminalLockScreen } from './TerminalLockScreen';
 
 export function LoginPage() {
   const navigate = useNavigate();
+  // The print station sends its employee here and takes them back once they are in.
+  const toStation = (useLocation().state as { from?: { pathname?: string } } | null)?.from?.pathname === PRINT_STATION_PATH;
   const setSession = useAuth((s) => s.setSession);
   const phoneId = useId();
 
@@ -40,7 +42,7 @@ export function LoginPage() {
       // Entered with the password: the rule of own cash shifts is for those who take turns with a PIN.
       useTerminalLock.getState().setPinUser(null);
       setSession(data);
-      navigate(homeForUser(data.user), { replace: true });
+      navigate(toStation ? PRINT_STATION_PATH : homeForUser(data.user), { replace: true });
     } catch (err) {
       setError(apiError(err));
     } finally {

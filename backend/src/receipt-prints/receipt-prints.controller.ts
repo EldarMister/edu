@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ReceiptPrintType, Role } from '@prisma/client';
 import { ReceiptPrintsService } from './receipt-prints.service';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -22,13 +22,16 @@ export class ReceiptPrintsController {
     return this.service.create(user, body.orderId, body.type);
   }
 
-  /** Администратор видит список ожидающих заявок. */
+  /**
+   * Администратор видит список ожидающих заявок.
+   * `only=requests` — только заявки официантов, без остальных счетов и чеков: так их опрашивает станция печати.
+   */
   @Get()
   @Roles(Role.ADMIN, Role.OWNER, Role.WAITER)
-  list(@CurrentUser() user: AuthUser) {
+  list(@CurrentUser() user: AuthUser, @Query('only') only?: string) {
     assertOwnerOperation(user, 'printRequests');
     assertReceiptPrintOperator(user);
-    return this.service.listPending(user.role === Role.WAITER ? user.id : undefined);
+    return this.service.listPending(user.role === Role.WAITER ? user.id : undefined, only === 'requests');
   }
 
   /** Администратор принимает заявку — чек печатается. */

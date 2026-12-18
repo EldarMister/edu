@@ -11,6 +11,8 @@ import { useNotifications } from '@/store/notifications';
 import type { ReceiptPrintSettings } from '@/types';
 import { WorkspacePending } from '../admin/components/WorkspacePending';
 import { useCashRegisters } from '../admin/pages/CashRegistersPage';
+import { downloadPrintStationSetup } from '../print-station/setup';
+import { PRINT_STATION_PATH } from '@/lib/workspaces';
 import { useAdminSettings, useTestFiscalConnection, useUpdateSettings, type Settings } from './api';
 import { SettingsCheck, SettingsChecks, SettingsForm, SettingsRow, SettingsSection } from './SettingsLayout';
 
@@ -188,7 +190,7 @@ export function ReceiptSettingsPage() {
 
           {isOwner && <SettingsRow label="Автопечать заявок официантов"
             hint={form.receiptPrintRegisterId
-              ? t('Чек и счёт по заявке официанта сразу печатаются на компьютере этой кассы, нажимать ничего не нужно. На компьютере с принтером чеков выберите эту кассу: «Функции» → «Эта касса», сделайте принтер чеков принтером по умолчанию и запускайте Chrome с параметром --kiosk-printing, чтобы не появлялось окно печати.')
+              ? t('Чек и счёт по заявке официанта сразу печатаются на принтере кассы, без подтверждения и без окна печати. Печатает станция печати: скачайте программу на компьютер, к которому подключён принтер чеков, и запустите её один раз. Она выберет принтер чеков, сделает ярлык «EDU POS - печать чеков» и добавит его в автозагрузку. В окне станции войдите кассиром или администратором.')
               : t('Заявки официантов ждут, пока на кассе нажмут «Печать».')}>
             <Select className="w-full" value={form.receiptPrintRegisterId}
               ariaLabel={t('Автопечать заявок официантов')} disabled={!editable || busy || registers.isPending}
@@ -197,6 +199,14 @@ export function ReceiptSettingsPage() {
                 ...(registers.data ?? []).map((register) => ({ value: register.id, label: register.name })),
               ]}
               onChange={(value) => set('receiptPrintRegisterId', value)} />
+            {form.receiptPrintRegisterId && <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" className="btn-secondary btn-md" onClick={() => downloadPrintStationSetup()}>
+                {t('Скачать программу печати')}
+              </button>
+              <a className="btn-ghost btn-md" href={PRINT_STATION_PATH} target="_blank" rel="noreferrer">
+                {t('Открыть станцию печати')}
+              </a>
+            </div>}
           </SettingsRow>}
         </SettingsSection>
 

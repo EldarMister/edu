@@ -11,7 +11,6 @@ import { canOpenWorkspace, OFFICE_PATH, workspacePermissions } from '@/lib/works
 import type { OfficeKey } from '@/types';
 import { useAuth } from '@/store/auth';
 import { useTerminalLock } from '@/store/terminalLock';
-import { usePublicSettings } from '@/features/settings/api';
 import { autoLockLabel } from './AutoLockDialog';
 import { leaveTerminal } from './lockTerminal';
 
@@ -77,8 +76,6 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
   const lightTheme = useTerminalLock((s) => s.lightTheme);
   const setLightTheme = useTerminalLock((s) => s.setLightTheme);
   const setRegister = useTerminalLock((s) => s.setRegister);
-  const ownRegisterId = useTerminalLock((s) => s.register?.id);
-  const autoPrintRegisterId = usePublicSettings().data?.receiptPrintRegister?.id;
   const queryClient = useQueryClient();
   const { canManage } = useCashShiftAccess();
   const { data: cashShift } = useCashShiftState(canManage);
@@ -114,11 +111,8 @@ export function TerminalFunctions({ pos = false, onClose, onArchive, onAllOrders
 
   // With several tills the device picks the one it stands at: its sales, refunds and cash shift go there from now on.
   const registers = cashShift?.registers ?? [];
-  // Auto print of waiters' requests needs the device to name its till, so with it on the choice shows even for one till.
-  // Then only an explicit choice is ticked: an unbound device stands at the main till but prints nothing by itself.
-  const pickedId = autoPrintRegisterId ? ownRegisterId : cashShift?.register?.id;
-  const tills: FunctionAction[] = registers.length > 1 || (autoPrintRegisterId && registers.length) ? registers.map(({ id, number, name }) => ({
-    label: (id === pickedId ? '✓ ' : '') + name + (id === autoPrintRegisterId ? ' · ' + t('автопечать заявок') : ''),
+  const tills: FunctionAction[] = registers.length > 1 ? registers.map(({ id, number, name }) => ({
+    label: (id === cashShift?.register?.id ? '✓ ' : '') + name,
     icon: IconCash,
     onClick: () => {
       setRegister({ id, number, name });

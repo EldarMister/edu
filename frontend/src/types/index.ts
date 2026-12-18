@@ -408,6 +408,8 @@ export interface ReceiptPrintRequest {
   waiterName: string;
   amount: string;
   status: ReceiptPrintStatus | null;
+  /** The employee who took the request. */
+  decidedById?: string | null;
   createdAt: string;
   decidedAt?: string | null;
   voice?: { text?: string | null } | null;
