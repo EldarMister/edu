@@ -14,6 +14,9 @@ export class UpdateSettingsDto {
 
   @ValidateIf((_object, value) => value !== undefined) @IsIn(PAYMENT_TAKERS)
   paymentTaker?: PaymentTaker;
+  /** The till that prints waiters' requests by itself; null turns auto print off. */
+  @ValidateIf((_object, value) => value !== undefined && value !== null) @IsUUID()
+  receiptPrintRegisterId?: string | null;
 
   @IsOptional() @IsObject()
   waiterOrderPermissions?: WaiterOrderPermissions;

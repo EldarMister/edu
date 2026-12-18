@@ -47,12 +47,25 @@ export function TooltipLayer() {
       target = element;
       show(element);
     };
+    // A mark with `data-tooltip-tap` explains itself on a tap or a click too (a tablet has no hover), instead of passing
+    // the click on to the tile around it.
+    const tap = (event: MouseEvent) => {
+      const element = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-tooltip-tap]') : null;
+      if (!element?.dataset.tooltip) return;
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+      target = element;
+      show(element);
+      timer = window.setTimeout(hide, 3500);
+    };
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') hide(); };
     document.addEventListener('pointerover', over);
     document.addEventListener('pointerdown', hide, true);
     document.addEventListener('focusin', focus);
     document.addEventListener('focusout', hide);
     document.addEventListener('keydown', key);
+    document.addEventListener('click', tap, true);
     window.addEventListener('scroll', hide, true);
     window.addEventListener('resize', hide);
     return () => {
@@ -62,6 +75,7 @@ export function TooltipLayer() {
       document.removeEventListener('focusin', focus);
       document.removeEventListener('focusout', hide);
       document.removeEventListener('keydown', key);
+      document.removeEventListener('click', tap, true);
       window.removeEventListener('scroll', hide, true);
       window.removeEventListener('resize', hide);
     };

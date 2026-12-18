@@ -33,6 +33,7 @@ export function ReceiptPrintsPage({ terminal = false }: { terminal?: boolean }) 
   const [printing, setPrinting] = useState(false);
   const [detailsOrderId, setDetailsOrderId] = useState<string | null>(null);
   const detailsQ = useAdminOrderDetails(detailsOrderId);
+  const autoPrintRegister = settings.data?.receiptPrintRegister;
 
   const items = q.data ?? [];
   const requestedItems = items.filter((item) => (item.source ?? 'request') === 'request');
@@ -200,6 +201,12 @@ export function ReceiptPrintsPage({ terminal = false }: { terminal?: boolean }) 
 
   return (
     <div className="workspace-stagger space-y-4">
+      {autoPrintRegister && (
+        <p role="status" className="rounded-xl border border-border bg-white px-4 py-3 text-sm text-text-secondary">
+          {`${t('Автопечать включена: заявки официантов сами печатает станция печати кассы')} «${autoPrintRegister.name}». ${
+            t('Здесь заявка остаётся, только если станция не запущена или не смогла её напечатать.')}`}
+        </p>
+      )}
       {q.isLoading ? (
         <WorkspacePending />
       ) : q.isError ? (

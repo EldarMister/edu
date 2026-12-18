@@ -27,6 +27,8 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
   telegramStockBotConfigured?: boolean;
   receiptLogoData?: string | null;
   receiptPrintRequestsOnly: boolean;
+  /** The till whose computer prints waiters' requests by itself. */
+  receiptPrintRegisterId?: string | null;
   waiterOrderPermissions: WaiterOrderPermissions;
   id: string;
   cafeId: string | null;
@@ -77,6 +79,8 @@ export interface PublicSettings {
   roundOrderTotal?: boolean;
   useFloorPlan?: boolean;
   receiptPrintRequestsOnly: boolean;
+  /** The till whose computer prints waiters' requests by itself; null — they wait for a click. */
+  receiptPrintRegister?: { id: string; number: number; name: string } | null;
   waiterOrderPermissions: WaiterOrderPermissions;
   cafeName: string;
   address: string;

@@ -5,6 +5,8 @@ import { getDefaultPermissionsByRole, officePermissions, resolvePermissions } fr
 export type Workspace = 'terminal' | 'admin' | 'production' | 'office';
 export type WorkspaceDestination = 'terminal' | 'admin' | 'kitchen' | 'bar' | 'warehouse' | 'office';
 export const OFFICE_PATH = '/office';
+/** The print station: the window on the till's computer that prints waiters' requests by itself. */
+export const PRINT_STATION_PATH = '/print-station';
 
 /**
  * Workspaces this PWA opens for the account. Anyone with the administration panel (owners included) works there
@@ -43,6 +45,8 @@ export function homeForUser(user: AuthUser): string {
 export function workspaceForPath(path: string, user?: AuthUser | null): Workspace {
   if (path.startsWith('/waiter')) return 'terminal';
   if (path.startsWith(OFFICE_PATH)) return 'office';
+  // The station works with the rights its employee has in their own workspace: the panel's or the till's.
+  if (path.startsWith(PRINT_STATION_PATH)) return user && !accessForUser(user).admin ? 'terminal' : 'admin';
   if (user && ['/kitchen', '/bar', '/warehouse'].some((prefix) => path.startsWith(prefix)) && accessForUser(user).production) return 'production';
   return 'admin';
 }

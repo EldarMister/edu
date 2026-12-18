@@ -18,7 +18,10 @@ type Side = 'menu' | 'details' | 'line';
 type Entry = 'search' | 'comment' | 'line-comment' | null;
 
 const TONES = ['blue', 'green', 'orange', 'navy', 'plum', 'teal'] as const;
-const ITEM_DOT: Partial<Record<Order['items'][number]['status'], string>> = { ready: '#00cf6c', rejected: '#ff2a1a' };
+/** Every dish of the order says where it is, in the words of the waiter's phone; pos.css colours it by status. */
+const ITEM_STATUS: Record<Order['items'][number]['status'], string> = {
+  new: 'Ожидает', accepted: 'Готовится', cooking: 'Готовится', ready: 'Готово', served: 'Подано', rejected: 'Отказано', cancelled: 'Отменено',
+};
 const inactive = (item: Order['items'][number]) => item.status === 'cancelled' || item.status === 'rejected';
 
 /** The order screen of the terminal: the order on the left, categories and dishes as tiles on the right. */
@@ -309,9 +312,9 @@ export function PosOrder({
                       setOrderItemIds((ids) => side !== 'details' ? [item.id] : ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id]);
                       setSide('details');
                     }}>
-                    <span className="pos-line-name">
-                      {ITEM_DOT[item.status] && <span className="pos-dot" style={{ background: ITEM_DOT[item.status] }} />}
-                      {orderItemDisplayName(item)}
+                    <span className="pos-line-main">
+                      <span className="pos-line-name">{orderItemDisplayName(item)}</span>
+                      <span className="pos-item-status" data-status={item.status}><span className="pos-dot" />{t(ITEM_STATUS[item.status])}</span>
                     </span>
                     <span>{item.quantity}</span>
                     <span>{money(item.finalPrice)}</span>
