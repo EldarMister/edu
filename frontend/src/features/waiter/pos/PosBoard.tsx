@@ -25,6 +25,27 @@ const needsAttention = (order: Order) => order.requiresWaiterDecision || ['ready
 const attentionHint = (order: Order) => order.requiresWaiterDecision
   ? 'Кухня отказала в блюде: решите, убрать его или заменить'
   : order.status === 'ready' ? 'Заказ готов: отнесите гостям' : 'Кухня отказала в заказе';
+/**
+ * The inside of an order or table tile, in three levels: the number and the status large on top (with the marks that
+ * need a look beside the number), whose it is and where in one middle line, and the time and the sum under a rule.
+ */
+function CardBody({ number, status, meta, marks, time, sum }: {
+  number: ReactNode; status: string; meta: string; marks: ReactNode; time?: string; sum?: string;
+}) {
+  return <>
+    <span className="pos-order-top">
+      <span className="pos-order-number">{number}</span>
+      <span className="pos-order-flags">{marks}</span>
+    </span>
+    <span className="pos-card-status">{status}</span>
+    <span className="pos-card-meta">{meta}</span>
+    {(time || sum) && <span className="pos-card-foot">
+      <span className="pos-card-time">{time}</span>
+      {sum && <span className="pos-card-sum">{sum}</span>}
+    </span>}
+  </>;
+}
+
 /** A mark on a tile that explains itself on hover and on a tap, without opening the order. */
 function Mark({ hint, className, children }: { hint: string; className?: string; children: ReactNode }) {
   return <span className={`pos-order-mark${className ? ' ' + className : ''}`} role="img" aria-label={hint}
@@ -113,27 +134,18 @@ export function PosBoard({
     const type = orderType(order.source);
     const qr = unclaimedQr(order);
     const place = type === 'dine_in' ? order.table.hall?.name : t(orderTypeLabel(type));
-    // The tile names the order in large type: the table, whose it is, the hall and the status. Its dishes are inside.
     return (
       <button key={order.id} type="button" className="pos-tile pos-order-tile pos-order-card"
         data-tone={closed ? 'dim' : order.requiresWaiterDecision ? 'red' : qr ? 'green' : ORDER_TONE[order.status]}
         onClick={() => closed ? onOpenClosed(order) : qr ? onClaimQr(order) : onOpenOrder(order)}>
-        <span className="pos-order-top">
-          <span className="pos-order-number">{placeNumber(order)}</span>
-          <span className="pos-order-total">{money(order.finalAmount)}</span>
-        </span>
-        <span className="pos-card-owner">{orderOwner(order, t)}</span>
-        {place && <span className="pos-card-place">{place}</span>}
-        <span className="pos-card-status">{t(ORDER_STATUS[order.status].label)}</span>
-        <span className="pos-card-foot">
-          <span className="pos-order-flags">
+        <CardBody number={placeNumber(order)} status={t(ORDER_STATUS[order.status].label)}
+          meta={[orderOwner(order, t), place].filter(Boolean).join(' · ')}
+          time={timeHM(order.createdAt)} sum={money(order.finalAmount)} marks={<>
+            {qr && <span className="pos-card-take">QR · {t('Взять')}</span>}
             {(order.status === 'waiting_payment' || closed) && <Mark hint={t(closed ? 'Последний закрытый заказ' : 'Ждёт оплаты')}><IconReceipt /></Mark>}
             {!closed && needsAttention(order) && <Mark hint={t(attentionHint(order))} className="pos-order-alert">!</Mark>}
             {order.comment && <Mark hint={`${t('Комментарий')}: ${order.comment}`} className="pos-order-note"><IconPencil /></Mark>}
-            {qr && <span className="pos-card-take">QR · {t('Взять')}</span>}
-          </span>
-          <span className="pos-card-time">{timeHM(order.createdAt)}</span>
-        </span>
+          </>} />
       </button>
     );
   };
@@ -146,26 +158,19 @@ export function PosBoard({
     const foreign = isForeignTable(table, tableViewerId);
     // Someone else's table shows only that it is taken: no order, sum or time.
     const order = foreign ? undefined : ordersByTable.get(table.id);
-    const facts = [order ? `${t('Заказ')} ${displayOrderNumber(order.orderNumber)}` : '', `${table.seats} ${t('мест')}`].filter(Boolean);
+    const meta = table.occupiedBy
+      ? [table.occupiedBy.name, order ? `${t('Заказ')} ${displayOrderNumber(order.orderNumber)}` : ''].filter(Boolean).join(' · ')
+      : `${table.seats} ${t('мест')}`;
     return (
       <button key={table.id} type="button" aria-pressed={table.id === selectedTableId}
         className={`pos-tile pos-order-tile pos-order-card${status === 'free' ? ' pos-tile--dark' : ''}`}
         data-tone={TABLE_TONE[status]} onClick={() => onSelectTable(table.id)}>
-        <span className="pos-order-top">
-          <span className="pos-order-number">{table.name || table.number}</span>
-          {order && <span className="pos-order-total">{money(order.finalAmount)}</span>}
-        </span>
-        {table.occupiedBy && <span className="pos-card-owner">{table.occupiedBy.name}</span>}
-        <span className="pos-card-place">{facts.join(' · ')}</span>
-        <span className="pos-card-status">{t(TABLE_STATUS[status].label)}</span>
-        <span className="pos-card-foot">
-          <span className="pos-order-flags">
+        <CardBody number={table.name || table.number} status={t(TABLE_STATUS[status].label)} meta={meta}
+          time={order ? timeHM(order.createdAt) : undefined} sum={order ? money(order.finalAmount) : undefined} marks={<>
             {status === 'waiting_payment' && !foreign && <Mark hint={t('Ждёт оплаты')}><IconReceipt /></Mark>}
             {status === 'ready' && !foreign && <Mark hint={t('Заказ готов: отнесите гостям')} className="pos-order-alert">!</Mark>}
             {order?.comment && <Mark hint={`${t('Комментарий')}: ${order.comment}`} className="pos-order-note"><IconPencil /></Mark>}
-          </span>
-          {order && <span className="pos-card-time">{timeHM(order.createdAt)}</span>}
-        </span>
+          </>} />
       </button>
     );
   };
