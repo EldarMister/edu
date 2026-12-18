@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/Modal';
 import { api, apiError } from '@/lib/api';
-import { money } from '@/lib/format';
+import { displayOrderNumber, money } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { useAuth } from '@/store/auth';
 import { usePreparationStations } from '@/features/kitchen/stations';
 import { printTerminalReport } from './printReport';
-import { kindLabel, reportPayments, stationLabel, type TerminalReportData } from './reportData';
+import {
+  averageCheck, cancellationPlace, kindLabel, openGroups, reportMoment, reportPayments, stationLabel, stationTotals,
+  type TerminalReportData,
+} from './reportData';
 import './terminal-report.css';
 
 const PRESETS = [
@@ -98,56 +101,121 @@ export function TerminalReport({ onClose }: { onClose: () => void }) {
         {!valid ? <p className="terminal-report-note" role="alert">{t('Начало периода должно быть раньше конца')}</p>
           : report.isError ? <p className="terminal-report-note" role="alert">{apiError(report.error)}</p>
             : !data ? <p className="terminal-report-note">{t('Загрузка…')}</p>
-              : <div className="terminal-report-grid" aria-busy={report.isFetching}>
-                <section>
-                  <h4>{t('Выручка')}</h4>
-                  <dl>
-                    {reportPayments(data.totals).map(({ label, amount }) => <Row key={label} label={t(label)} value={money(amount)} />)}
-                    <Row total label={t('Итого')} value={money(data.totals.revenue)} />
-                    <Row label={t('Чеков')} value={String(data.totals.checks)} />
-                    {data.totals.service > 0 && <Row label={t('Обслуживание')} value={money(data.totals.service)} />}
-                    {data.totals.deliveryFee > 0 && <Row label={t('Доставка')} value={money(data.totals.deliveryFee)} />}
-                    {data.totals.discount > 0 && <Row label={t('Скидки')} value={`−${money(data.totals.discount)}`} />}
-                    {data.totals.refunded > 0 && <Row label={t('Возвраты')} value={`−${money(data.totals.refunded)}`} />}
-                  </dl>
-
-                  <h4>{t('Сейчас открыто')}</h4>
-                  {data.open.orders ? <dl>
-                    {data.open.waiters.map((row) => <Row key={row.id} label={`${t(row.name)} · ${row.orders}`} value={money(row.amount)} />)}
-                    <Row total label={`${t('Итого')} · ${data.open.orders}`} value={money(data.open.amount)} />
-                  </dl> : <p className="terminal-report-empty">{t('Открытых заказов нет')}</p>}
-                </section>
-
-                <section>
-                  <h4>{t('По официантам')}</h4>
-                  {data.waiters.length ? <table>
-                    <thead><tr><th>{t('Официант')}</th><th>{t('Чеков')}</th><th>{t('Сумма')}</th><th>{t('ЗП')}</th></tr></thead>
-                    <tbody>
-                      {data.waiters.map((row) => <tr key={row.id}>
-                        <td>{t(row.name)}</td><td>{row.checks}</td><td>{money(row.amount)}</td><td>{money(row.salary)}</td>
-                      </tr>)}
-                    </tbody>
-                    <tfoot><tr>
-                      <td>{t('Итого')}</td><td>{data.totals.checks}</td><td>{money(data.totals.revenue)}</td><td>{money(data.totals.salary)}</td>
-                    </tr></tfoot>
-                  </table> : <p className="terminal-report-empty">{t('За период нет закрытых чеков')}</p>}
-
-                  <h4>{t('По типам заказов')}</h4>
-                  <dl>
-                    {data.kinds.map((row) => <Row key={row.kind} label={`${t(kindLabel(row.kind))} · ${row.checks}`} value={money(row.amount)} />)}
-                  </dl>
-
-                  {data.stations.length > 0 && <>
-                    <h4>{t('По цехам')}</h4>
-                    <dl>{data.stations.map((row) => <Row key={row.station} label={t(stationLabel(row.station, stations))} value={money(row.amount)} />)}</dl>
-                  </>}
-                </section>
-              </div>}
+              : <ReportBody data={data} stations={stations} busy={report.isFetching} />}
       </div>
     </Modal>
   );
 }
 
-function Row({ label, value, total = false }: { label: string; value: string; total?: boolean }) {
-  return <div className="terminal-report-row" data-total={total || undefined}><dt>{label}</dt><dd>{value}</dd></div>;
+function ReportBody({ data, stations, busy }: { data: TerminalReportData; stations?: { id: string; name: string }[]; busy: boolean }) {
+  const t = useT();
+  const { totals, open } = data;
+  const withService = totals.service > 0 || data.waiters.some((row) => (row.service ?? 0) > 0);
+  const stationSums = stationTotals(data.stations);
+  // Before and after discounts only when the server knows the first and there was something to take off.
+  const stationDiscounts = data.stations.every((row) => row.gross !== undefined) && stationSums.discount > 0;
+  const cancellations = data.cancellations;
+
+  return (
+    <div className="terminal-report-grid" aria-busy={busy}>
+      <section>
+        <h4>{t('Выручка')}</h4>
+        <dl>
+          {reportPayments(totals).map(({ label, amount }) => <Row key={label} label={t(label)} value={money(amount)} />)}
+          <Row total label={t('Итого')} value={money(totals.revenue)} />
+          <Row label={t('Чеков')} value={String(totals.checks)} />
+          {totals.checks > 0 && <Row label={t('Средний чек')} value={money(averageCheck(totals))} />}
+          {totals.service > 0 && <Row label={t('Обслуживание')} value={money(totals.service)} />}
+          {totals.deliveryFee > 0 && <Row label={t('Доставка')} value={money(totals.deliveryFee)} />}
+          {totals.discount > 0 && <Row label={t('Скидки')} value={`−${money(totals.discount)}`} />}
+          {totals.refunded > 0 && <Row label={t('Возвраты')} value={`−${money(totals.refunded)}`} />}
+        </dl>
+
+        <h4>{t('Сейчас открыто')}</h4>
+        {open.orders ? <>
+          {openGroups(open).map(({ key, label, group }) => (
+            <div key={key} className="terminal-report-group" data-group={key}>
+              <h5>{t(label)}</h5>
+              {group.orders ? <dl>
+                {group.waiters.map((row) => <Row key={row.id} label={`${t(row.name)} · ${row.orders}`} value={money(row.amount)} />)}
+                <Row subtotal label={`${t('Сумма')} · ${group.orders}`} value={money(group.amount)} />
+              </dl> : <p className="terminal-report-empty">{t('Нет')}</p>}
+            </div>
+          ))}
+          <dl><Row total label={`${t('Всего открыто')} · ${open.orders}`} value={money(open.amount)} /></dl>
+        </> : <p className="terminal-report-empty">{t('Открытых заказов нет')}</p>}
+      </section>
+
+      <section>
+        <h4>{t('По официантам')}</h4>
+        {data.waiters.length ? <table>
+          <thead><tr>
+            <th>{t('Официант')}</th><th>{t('Чеков')}</th><th>{t('Сумма')}</th>
+            {withService && <th>{t('Обсл.')}</th>}<th>{t('ЗП')}</th>
+          </tr></thead>
+          <tbody>
+            {data.waiters.map((row) => <tr key={row.id}>
+              <td>{t(row.name)}</td><td>{row.checks}</td><td>{money(row.amount)}</td>
+              {withService && <td>{money(row.service ?? 0)}</td>}<td>{money(row.salary)}</td>
+            </tr>)}
+          </tbody>
+          <tfoot><tr>
+            <td>{t('Итого')}</td><td>{totals.checks}</td><td>{money(totals.revenue)}</td>
+            {withService && <td>{money(totals.service)}</td>}<td>{money(totals.salary)}</td>
+          </tr></tfoot>
+        </table> : <p className="terminal-report-empty">{t('За период нет закрытых чеков')}</p>}
+
+        <h4>{t('По типам заказов')}</h4>
+        <dl>
+          {data.kinds.map((row) => <Row key={row.kind} label={`${t(kindLabel(row.kind))} · ${row.checks}`} value={money(row.amount)} />)}
+          <Row total label={`${t('Итого')} · ${totals.checks}`} value={money(totals.revenue)} />
+        </dl>
+
+        {data.stations.length > 0 && <>
+          <h4>{t('По цехам')}</h4>
+          {stationDiscounts ? <table>
+            <thead><tr><th>{t('Цех')}</th><th>{t('Сумма')}</th><th>{t('Скидка')}</th><th>{t('Итого')}</th></tr></thead>
+            <tbody>
+              {data.stations.map((row) => <tr key={row.station}>
+                <td>{t(stationLabel(row.station, stations))}</td><td>{money(row.gross ?? row.amount)}</td>
+                <td>{row.discount ? `−${money(row.discount)}` : '—'}</td><td>{money(row.amount)}</td>
+              </tr>)}
+            </tbody>
+            <tfoot><tr>
+              <td>{t('Итого')}</td><td>{money(stationSums.gross)}</td><td>−{money(stationSums.discount)}</td><td>{money(stationSums.amount)}</td>
+            </tr></tfoot>
+          </table> : <dl>
+            {data.stations.map((row) => <Row key={row.station} label={t(stationLabel(row.station, stations))} value={money(row.amount)} />)}
+            <Row total label={t('Итого')} value={money(stationSums.amount)} />
+          </dl>}
+        </>}
+      </section>
+
+      {cancellations && <section className="terminal-report-wide">
+        <h4>{t('Отмены')}{cancellations.rows.length > 0 && ` · ${cancellations.quantity} ${t('шт')} · ${money(cancellations.amount)}`}</h4>
+        {cancellations.rows.length ? <table className="terminal-report-cancels">
+          <thead><tr>
+            <th>{t('Время')}</th><th>{t('Чек')}</th><th>{t('Официант')}</th><th>{t('Блюдо')}</th><th>{t('Кол-во')}</th><th>{t('Сумма')}</th>
+          </tr></thead>
+          <tbody>
+            {cancellations.rows.map((row, index) => <tr key={`${row.at}:${index}`}>
+              <td>{reportMoment(row.at, data.range)}</td>
+              <td>№{displayOrderNumber(row.orderNumber)}<small>{cancellationPlace(row, t)}</small></td>
+              <td>{t(row.waiter)}{row.by && row.by !== row.waiter && <small>{t('Отменил')}: {row.by}</small>}</td>
+              <td>{row.name}{row.reason && <small>{row.reason}</small>}</td>
+              <td>−{row.quantity}</td>
+              <td>{money(row.amount)}</td>
+            </tr>)}
+          </tbody>
+          <tfoot><tr>
+            <td colSpan={4}>{t('Итого')}</td><td>−{cancellations.quantity}</td><td>{money(cancellations.amount)}</td>
+          </tr></tfoot>
+        </table> : <p className="terminal-report-empty">{t('За период отмен нет')}</p>}
+      </section>}
+    </div>
+  );
+}
+
+function Row({ label, value, total = false, subtotal = false }: { label: string; value: string; total?: boolean; subtotal?: boolean }) {
+  return <div className="terminal-report-row" data-total={total || undefined} data-subtotal={subtotal || undefined}><dt>{label}</dt><dd>{value}</dd></div>;
 }

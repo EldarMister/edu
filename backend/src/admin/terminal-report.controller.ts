@@ -1,5 +1,5 @@
 import { BadRequestException, Controller, Get, Query } from '@nestjs/common';
-import { OrderStatus, Prisma, Role } from '@prisma/client';
+import { KitchenEventType, OrderStatus, Prisma, Role } from '@prisma/client';
 import { IsISO8601 } from 'class-validator';
 import { CurrentUser, type AuthUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -8,7 +8,8 @@ import { payrollMonth, payrollReport } from '../finance/payroll';
 import { PrismaService } from '../prisma/prisma.service';
 import { warehouseDay } from '../warehouse/report-range';
 import {
-  buildTerminalReport, TERMINAL_REPORT_OPEN_STATUSES, terminalReportOpenSelect, terminalReportOrderSelect,
+  buildTerminalReport, TERMINAL_REPORT_OPEN_STATUSES, terminalReportCancelledItemSelect, terminalReportCancelSelect,
+  terminalReportOpenSelect, terminalReportOrderSelect,
 } from './terminal-report';
 
 export class TerminalReportQueryDto {
@@ -47,7 +48,19 @@ export class TerminalReportController {
         where: { status: { in: TERMINAL_REPORT_OPEN_STATUSES } },
         select: terminalReportOpenSelect,
       });
-      return { range: { from: from.toISOString(), to: to.toISOString() }, ...buildTerminalReport(orders, open, await this.salaries(db, actor, from, to)) };
+      const events = await db.kitchenEvent.findMany({
+        where: { type: KitchenEventType.cancel, orderItemId: { not: null }, createdAt: { gte: from, lt: to } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: terminalReportCancelSelect,
+      });
+      const ids = [...new Set(events.map(({ orderItemId }) => orderItemId!))];
+      const items = ids.length
+        ? await db.orderItem.findMany({ where: { id: { in: ids } }, select: terminalReportCancelledItemSelect }) : [];
+      const salaries = await this.salaries(db, actor, from, to);
+      return {
+        range: { from: from.toISOString(), to: to.toISOString() },
+        ...buildTerminalReport(orders, open, salaries, { events, items }),
+      };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 

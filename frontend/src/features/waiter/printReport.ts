@@ -1,8 +1,11 @@
-import { money } from '@/lib/format';
+import { displayOrderNumber, money } from '@/lib/format';
 import { translate } from '@/lib/i18n';
 import { receiptDateTime } from '@/lib/receipt';
 import { useLocale } from '@/store/locale';
-import { kindLabel, reportPayments, stationLabel, type TerminalReportData } from './reportData';
+import {
+  averageCheck, cancellationPlace, kindLabel, openGroups, reportMoment, reportPayments, stationLabel, stationTotals,
+  type TerminalReportData,
+} from './reportData';
 
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -11,13 +14,46 @@ export function printTerminalReport(
   report: TerminalReportData, { cashier, stations }: { cashier: string; stations?: { id: string; name: string }[] },
 ) {
   const locale = useLocale.getState().locale;
-  const t = (label: string) => escapeHtml(translate(locale, label));
-  const pair = (label: string, value: string, strong = false) =>
-    `<div class="pair${strong ? ' strong' : ''}"><span>${label}</span><span>${escapeHtml(value)}</span></div>`;
+  const raw = (label: string) => translate(locale, label);
+  const t = (label: string) => escapeHtml(raw(label));
+  const pair = (label: string, value: string, kind: '' | 'strong' | 'sub' = '') =>
+    `<div class="pair${kind ? ` ${kind}` : ''}"><span>${label}</span><span>${escapeHtml(value)}</span></div>`;
+  const note = (text: string) => `<div class="note">${text}</div>`;
   const { totals, open } = report;
+  const withService = totals.service > 0 || report.waiters.some((row) => (row.service ?? 0) > 0);
 
-  const waiters = report.waiters.map((row) =>
-    `<tr><td class="name">${t(row.name)}</td><td>${row.checks}</td><td>${money(row.amount)}</td><td>${money(row.salary)}</td></tr>`).join('');
+  // A waiter's service is a second line under the name: a fifth column does not fit on the tape.
+  const waiters = report.waiters.map((row) => `<tr><td class="name">${t(row.name)}${withService
+    ? `<div class="note">${t('Обсл.')}: ${escapeHtml(money(row.service ?? 0))}</div>` : ''}</td>
+    <td>${row.checks}</td><td>${money(row.amount)}</td><td>${money(row.salary)}</td></tr>`).join('');
+
+  const openBlock = open.orders
+    ? openGroups(open).map(({ label, group }) => `<h3>${t(label)}</h3>${group.orders
+      ? group.waiters.map((row) => pair(`${t(row.name)} · ${row.orders}`, money(row.amount))).join('')
+        + pair(`${t('Сумма')} · ${group.orders}`, money(group.amount), 'sub')
+      : note(t('Нет'))}`).join('') + pair(`${t('Всего открыто')} · ${open.orders}`, money(open.amount), 'strong')
+    : note(t('Открытых заказов нет'));
+
+  const sums = stationTotals(report.stations);
+  const stationDiscounts = report.stations.every((row) => row.gross !== undefined) && sums.discount > 0;
+  const stationBlock = !report.stations.length ? '' : `<div class="dash"></div><h2>${t('По цехам')}</h2>${stationDiscounts
+    ? `<table><thead><tr><th>${t('Цех')}</th><th>${t('Сумма')}</th><th>${t('Скидка')}</th><th>${t('Итого')}</th></tr></thead><tbody>${
+      report.stations.map((row) => `<tr><td class="name">${t(stationLabel(row.station, stations))}</td><td>${money(row.gross ?? row.amount)}</td>
+        <td>${row.discount ? `−${money(row.discount)}` : '—'}</td><td>${money(row.amount)}</td></tr>`).join('')}</tbody></table>
+      ${pair(t('Сумма по цехам'), money(sums.gross))}${pair(t('Скидка'), `−${money(sums.discount)}`)}${pair(t('Итого'), money(sums.amount), 'strong')}`
+    : report.stations.map((row) => pair(t(stationLabel(row.station, stations)), money(row.amount))).join('')
+      + pair(t('Итого'), money(sums.amount), 'strong')}`;
+
+  const cancellations = report.cancellations;
+  const cancelBlock = !cancellations ? '' : `<div class="dash"></div><h2>${t('Отмены')}</h2>${cancellations.rows.length
+    ? cancellations.rows.map((row) => `<div class="cancel">
+        ${pair(`${escapeHtml(row.name)} −${row.quantity}`, money(row.amount))}
+        ${note([reportMoment(row.at, report.range), `№${displayOrderNumber(row.orderNumber)}`, cancellationPlace(row, raw), raw(row.waiter)]
+          .map(escapeHtml).join(' · '))}
+        ${row.by && row.by !== row.waiter ? note(`${t('Отменил')}: ${escapeHtml(row.by)}`) : ''}
+        ${row.reason ? note(`${t('Причина')}: ${escapeHtml(row.reason)}`) : ''}
+      </div>`).join('') + pair(`${t('Итого')} · ${cancellations.quantity} ${t('шт')}`, money(cancellations.amount), 'strong')
+    : note(t('За период отмен нет'))}`;
 
   const html = `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,15 +64,21 @@ export function printTerminalReport(
     body { width: 80mm; max-width: 100%; margin: 0 auto; padding: 6mm 3mm 7mm; color: #000; background: #fff; font-family: Arial, sans-serif; font-size: 13px; line-height: 1.28; }
     h1 { margin: 0 0 5px; font-size: 17px; font-weight: 700; text-align: center; }
     h2 { margin: 0 0 4px; font-size: 13px; font-weight: 700; }
+    h3 { margin: 7px 0 2px; font-size: 12px; font-weight: 700; text-transform: uppercase; }
     .center { text-align: center; }
     .muted { font-size: 12px; }
+    .note { font-size: 11px; overflow-wrap: anywhere; }
     .dash { border-top: 1px dashed #111; margin: 9px 0; }
     .pair { display: flex; justify-content: space-between; gap: 10px; margin: 4px 0; }
+    .pair > :first-child { overflow-wrap: anywhere; }
     .pair > :last-child { text-align: right; white-space: nowrap; }
     .strong { font-size: 16px; font-weight: 700; }
+    .sub { font-weight: 700; border-top: 1px dotted #555; padding-top: 3px; }
+    .cancel { padding: 3px 0 4px; border-bottom: 1px dashed #777; }
+    .cancel .pair { margin: 0 0 1px; }
     table { width: 100%; border-collapse: collapse; }
     th { padding: 0 0 4px; border-bottom: 1px solid #111; font-size: 10px; font-weight: 700; text-align: right; white-space: nowrap; }
-    td { padding: 4px 0; border-bottom: 1px dashed #777; text-align: right; white-space: nowrap; }
+    td { padding: 4px 0; border-bottom: 1px dashed #777; text-align: right; white-space: nowrap; vertical-align: top; }
     th:first-child, td.name { text-align: left; white-space: normal; overflow-wrap: anywhere; }
     th + th, td + td { padding-left: 5px; }
     tfoot td { border-bottom: 0; font-weight: 700; }
@@ -47,29 +89,29 @@ export function printTerminalReport(
     <div class="dash"></div>
     <h2>${t('Выручка')}</h2>
     ${reportPayments(totals).map(({ label, amount }) => pair(t(label), money(amount))).join('')}
-    ${pair(t('Итого'), money(totals.revenue), true)}
+    ${pair(t('Итого'), money(totals.revenue), 'strong')}
     ${pair(t('Чеков'), String(totals.checks))}
+    ${totals.checks > 0 ? pair(t('Средний чек'), money(averageCheck(totals))) : ''}
     ${totals.service > 0 ? pair(t('Обслуживание'), money(totals.service)) : ''}
     ${totals.deliveryFee > 0 ? pair(t('Доставка'), money(totals.deliveryFee)) : ''}
     ${totals.discount > 0 ? pair(t('Скидки'), `−${money(totals.discount)}`) : ''}
     ${totals.refunded > 0 ? pair(t('Возвраты'), `−${money(totals.refunded)}`) : ''}
     <div class="dash"></div>
     <h2>${t('Сейчас открыто')}</h2>
-    ${open.orders
-      ? open.waiters.map((row) => pair(`${t(row.name)} · ${row.orders}`, money(row.amount))).join('')
-        + pair(`${t('Итого')} · ${open.orders}`, money(open.amount), true)
-      : `<div class="muted">${t('Открытых заказов нет')}</div>`}
+    ${openBlock}
     <div class="dash"></div>
     <h2>${t('По официантам')}</h2>
     ${waiters ? `<table><thead><tr><th>${t('Официант')}</th><th>${t('Чеков')}</th><th>${t('Сумма')}</th><th>${t('ЗП')}</th></tr></thead>
       <tbody>${waiters}</tbody>
-      <tfoot><tr><td class="name">${t('Итого')}</td><td>${totals.checks}</td><td>${money(totals.revenue)}</td><td>${money(totals.salary)}</td></tr></tfoot></table>`
-      : `<div class="muted">${t('За период нет закрытых чеков')}</div>`}
+      <tfoot><tr><td class="name">${t('Итого')}${withService ? `<div class="note">${t('Обсл.')}: ${escapeHtml(money(totals.service))}</div>` : ''}</td>
+        <td>${totals.checks}</td><td>${money(totals.revenue)}</td><td>${money(totals.salary)}</td></tr></tfoot></table>`
+      : note(t('За период нет закрытых чеков'))}
     <div class="dash"></div>
     <h2>${t('По типам заказов')}</h2>
     ${report.kinds.map((row) => pair(`${t(kindLabel(row.kind))} · ${row.checks}`, money(row.amount))).join('')}
-    ${report.stations.length ? `<div class="dash"></div><h2>${t('По цехам')}</h2>
-      ${report.stations.map((row) => pair(t(stationLabel(row.station, stations)), money(row.amount))).join('')}` : ''}
+    ${pair(`${t('Итого')} · ${totals.checks}`, money(totals.revenue), 'strong')}
+    ${stationBlock}
+    ${cancelBlock}
   </body></html>`;
 
   const target = window.open('', '_blank', 'width=380,height=640');
