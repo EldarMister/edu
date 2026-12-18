@@ -67,6 +67,11 @@
     --pos-save-off: #3f6b52;
     --pos-accent-off: #173a7a;
     --pos-accent-off-ink: #9db8e8;
+    /* The status under a dish of an order: waits, cooks, ready, served, refused. */
+    --pos-item-new: #fac668;
+    --pos-item-cooking: #ff9f43;
+    --pos-item-served: #b49cf5;
+    --pos-item-rejected: #ff6b5e;
     --pos-gap: 10px;
     --pos-bar: 52px;
   }
@@ -104,6 +109,10 @@
     --pos-save-off: #9bcab2;
     --pos-accent-off: #a9c3f0;
     --pos-accent-off-ink: #fff;
+    --pos-item-new: #9a6a00;
+    --pos-item-cooking: #c25e00;
+    --pos-item-served: #6b3fc4;
+    --pos-item-rejected: #cc1000;
   }
 
   /* The radio keeps its own blue: its button and channels look the same in every workspace. */
@@ -364,6 +373,17 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
 .pos-line--sub .pos-line-name { padding-left: 10px; border-left: 1px solid var(--pos-ink); }
 .pos-line--struck .pos-line-name { color: var(--pos-muted); text-decoration: line-through; }
 .pos-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; }
+/* A dish of the order: its name, and under it where it is now. */
+.pos-line-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pos-item-status { --pos-item: var(--pos-muted); overflow: hidden; color: var(--pos-item); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.pos-item-status .pos-dot { width: 7px; height: 7px; margin-right: 6px; background: var(--pos-item); }
+.pos-item-status[data-status='new'] { --pos-item: var(--pos-item-new); }
+.pos-item-status:is([data-status='accepted'], [data-status='cooking']) { --pos-item: var(--pos-item-cooking); }
+.pos-item-status[data-status='ready'] { --pos-item: var(--pos-green); }
+.pos-item-status[data-status='served'] { --pos-item: var(--pos-item-served); }
+.pos-item-status[data-status='rejected'] { --pos-item: var(--pos-item-rejected); }
+/* On a picked line the text turns grey and only the dot keeps the colour. */
+.pos-line[aria-pressed='true'] .pos-item-status { color: var(--pos-selected-note); }
 
 .pos-pay { justify-content: space-between; padding: 0 14px; font-size: 18px; }
 
@@ -411,6 +431,9 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
   line-height: 1;
 }
 .pos-order-note { color: var(--pos-note); }
+/* A mark explains itself on hover and on a tap: a finger-sized target with the help cursor. */
+.pos-order-mark { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; cursor: help; }
+.pos-order-mark.pos-order-alert { min-width: 18px; min-height: 18px; margin: 3px; }
 .pos-order-tile[data-tone]:not([data-tone='dim']) .pos-order-note { color: #fff; }
 .pos-order-tile[data-tone='dim'] { background: var(--pos-dim); color: var(--pos-dim-ink); }
 .pos-order-tile[data-tone='dim'] .pos-order-meta { color: var(--pos-dim-meta); }
@@ -461,6 +484,34 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
 .pos-order-items b { font-weight: 600; }
 .pos-order-tile[data-tone='dim'] .pos-order-items { color: var(--pos-dim-ink); }
 .pos-order-flags { display: flex; align-items: center; gap: 6px; min-height: 18px; margin-top: auto; }
+
+/* An order on the board: the table, whose it is, the hall and the status in type that reads from the till's chair.
+   The type follows the tile (container units), so a narrow tablet tile stays whole and a wide screen fills its tile. */
+.pos-order-card { container-type: size; gap: 0; padding: 10px 12px; overflow: hidden; }
+.pos-order-card .pos-order-top { align-items: flex-start; }
+.pos-order-card .pos-order-number { font-size: clamp(22px, min(18cqi, 22cqh), 64px); font-weight: 600; line-height: 1.05; }
+.pos-order-card .pos-order-total { padding-top: .2em; font-size: clamp(13px, min(8.5cqi, 9cqh), 22px); }
+.pos-card-owner,
+.pos-card-place { flex-shrink: 0; overflow: hidden; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.pos-card-owner { margin-top: clamp(2px, 3cqh, 10px); font-size: clamp(14px, min(11.5cqi, 13cqh), 32px); font-weight: 600; }
+.pos-card-place { color: var(--pos-meta); font-size: clamp(13px, min(9.5cqi, 10.5cqh), 26px); font-weight: 400; }
+/* A long status («Отправлен на кухню») takes a second line rather than shrinking. */
+.pos-card-status {
+  display: -webkit-box;
+  overflow: hidden;
+  min-height: 0;
+  font-size: clamp(14px, min(11.5cqi, 13cqh), 32px);
+  font-weight: 600;
+  line-height: 1.15;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.pos-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; margin-top: auto; }
+.pos-card-foot .pos-order-flags { margin-top: 0; }
+.pos-card-time { flex-shrink: 0; color: var(--pos-meta); font-size: clamp(12px, min(8cqi, 8cqh), 18px); }
+.pos-card-take { font-size: clamp(12px, min(8cqi, 8cqh), 17px); font-weight: 600; }
+.pos-order-tile[data-tone]:not([data-tone='dim']) :is(.pos-card-place, .pos-card-time) { color: rgb(255 255 255 / .8); }
+.pos-order-tile[data-tone='dim'] :is(.pos-card-place, .pos-card-time) { color: var(--pos-dim-meta); }
 
 /* The sections of the orders board: all orders, or the orders of one kind. */
 .pos-sections { --pos-bar: 44px; }
@@ -782,9 +833,9 @@ button.pos-line[aria-pressed='true']:hover { background: var(--pos-ink); color: 
 }
 
 /* Tables that fit one page grow to fill the screen, and their text grows with them. */
-.pos-grid[data-fit] .pos-order-tile { padding: calc(8px * var(--pos-fit)) calc(10px * var(--pos-fit)); gap: calc(2px * var(--pos-fit)); }
-.pos-grid[data-fit] .pos-order-number { font-size: calc(26px * var(--pos-fit)); }
-.pos-grid[data-fit] .pos-order-total { font-size: calc(14px * min(var(--pos-fit), 1.8)); }
+.pos-grid[data-fit] .pos-order-tile:not(.pos-order-card) { padding: calc(8px * var(--pos-fit)) calc(10px * var(--pos-fit)); gap: calc(2px * var(--pos-fit)); }
+.pos-grid[data-fit] .pos-order-tile:not(.pos-order-card) .pos-order-number { font-size: calc(26px * var(--pos-fit)); }
+.pos-grid[data-fit] .pos-order-tile:not(.pos-order-card) .pos-order-total { font-size: calc(14px * min(var(--pos-fit), 1.8)); }
 .pos-grid[data-fit] .pos-order-meta { font-size: calc(14px * min(var(--pos-fit), 1.6)); }
 /* The step button of an order («Вынес гостям») while it waits or counts down. */
 button.pos-tile--accent.pos-tile--grow:disabled { background: var(--pos-accent-off); color: var(--pos-accent-off-ink); }
@@ -794,3 +845,12 @@ button.pos-tile--accent.pos-tile--grow:disabled { background: var(--pos-accent-o
   :root[data-pos] .payment-accept.btn-primary:hover:not(:disabled) { background: var(--pos-green); color: #fff; }
   :root[data-pos] .payment-accept.btn-primary:disabled { background: var(--pos-green-off); color: var(--pos-green-off-ink); opacity: 1; }
 }
+
+/* The auto-lock of the till: the times as one block of tiles, the chosen one blue. */
+.pos-lock-hint { margin: 0 0 12px; color: var(--pos-soft); font-size: 15px; line-height: 1.35; }
+.pos-lock-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; border-radius: 6px; overflow: hidden; }
+.pos-lock-grid > .pos-tile { flex-direction: column; gap: 4px; min-height: 108px; border-radius: 0; }
+.pos-lock-value { font-size: 36px; font-weight: 300; line-height: 1; }
+.pos-lock-unit { color: var(--pos-muted); font-size: 14px; }
+.pos-tile--accent .pos-lock-unit { color: rgb(255 255 255 / .78); }
+.pos-lock-off { font-size: 18px; }
