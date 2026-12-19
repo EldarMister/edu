@@ -61,7 +61,7 @@ const orderOwner = (order: Order, t: (text: string) => string) => order.waiter?.
 /** The terminal's home screen: every open order as a tile, or the tables of a hall. */
 export function PosBoard({
   view, onView, orders, lastClosed, halls, ordersByTable, selectedTableId, useMap, tableViewerId, attentionCount,
-  canWork, onOpenOrder, onClaimQr, onOpenClosed, onSelectTable, onQuickCheck, functionsOpen, onFunctions, onLock, banner, gate,
+  canWork, onOpenOrder, onClaimQr, onOpenClosed, onSelectTable, onQuickCheck, onHandover, functionsOpen, onFunctions, onLock, banner, gate,
 }: {
   view: BoardView;
   onView: (view: BoardView) => void;
@@ -81,6 +81,8 @@ export function PosBoard({
   onSelectTable: (tableId: string) => void;
   /** An order without a table: delivery or takeaway. */
   onQuickCheck?: () => void;
+  /** Курьер Atlas пришёл за заказом: кассир вводит код выдачи, который он называет. */
+  onHandover?: () => void;
   functionsOpen: boolean;
   onFunctions: () => void;
   onLock: () => void;
@@ -240,6 +242,7 @@ export function PosBoard({
             </button>
           ))}
         </div>
+        {onHandover && <button type="button" className="pos-tile" onClick={onHandover}>{t('Выдать по коду')}</button>}
       </div>}
 
       {banner}

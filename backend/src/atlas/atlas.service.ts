@@ -8,6 +8,7 @@ import { AuditActor, AuditService } from '../audit/audit.service';
 import { CreateOrderItemDto } from '../orders/dto/create-order.dto';
 import { OrdersService } from '../orders/orders.service';
 import { atlasExternalPayment } from '../orders/external-payment';
+import type { PaymentActor } from '../payments/payment-taker';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
@@ -438,6 +439,45 @@ export class AtlasService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       rethrowAtlas(error);
     }
+  }
+
+  /**
+   * Курьер Atlas назвал код выдачи: Atlas проверяет его и отдаёт заказ назначенному курьеру. На кассе заказ «Забран»;
+   * заказ с оплатой курьеру (выкуп) в том же шаге оплачивается наличными в ящик этой кассы.
+   */
+  async handover(cafeId: string, code: string, actor: AuditActor & PaymentActor & { cafeId?: string | null }) {
+    const link = await this.requireLink(cafeId);
+    // Деньги за выкуп курьер отдаёт сразу: принять их касса должна суметь ещё до того, как заказ уйдёт курьеру.
+    const waiting = await this.prisma.atlasOrder.findMany({
+      where: { cafeId, status: { in: ['PREPARING', 'READY'] }, fulfillment: 'DELIVERY', orderId: { not: null } },
+      select: { paymentMethod: true, fulfillment: true, payload: true },
+    });
+    if (waiting.some((row) => payloadOf(row).deliveryMethod !== 'OWN' && atlasExternalPayment(row.paymentMethod, row.fulfillment) === 'courier')) {
+      await this.orders.assertCanTakeCourierCash(actor);
+    }
+    let order: AtlasOrderPayload;
+    try {
+      ({ order } = await this.client(link).handover(code));
+    } catch (error) {
+      rethrowAtlas(error);
+    }
+    const before = await this.prisma.atlasOrder.findFirst({ where: { cafeId, atlasOrderId: order.id } });
+    const saved = await this.store(cafeId, order, before);
+    this.notify(cafeId, before ? 'order' : 'new', saved);
+    let cash: number | null = null;
+    let paymentError: string | null = null;
+    if (saved.orderId) {
+      await this.orders.handedToCourier(saved.orderId);
+      if (atlasExternalPayment(saved.paymentMethod, saved.fulfillment) === 'courier') {
+        try {
+          cash = Number((await this.orders.courierPaid(saved.orderId, actor)).finalAmount);
+        } catch (error) {
+          // Заказ уже у курьера: деньги кассир примет кнопкой «Курьер оплатил».
+          paymentError = error instanceof Error ? error.message : String(error);
+        }
+      }
+    }
+    return { order: await this.viewOne(saved), tillOrderId: saved.orderId, cash, paymentError };
   }
 
   // ---- Аналитика ----

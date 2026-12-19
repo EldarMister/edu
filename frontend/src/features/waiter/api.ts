@@ -340,6 +340,28 @@ export const useServed = () => useOrderAction((id) => `/orders/${id}/served`);
 /** Заказ Atlas выдан клиенту (самовывоз): отметка уходит в Atlas, и заказ на кассе закрывается сам. */
 export const useAtlasComplete = () => useOrderAction((id) => `/orders/${id}/atlas-complete`);
 export const useAtlasCourierPaid = () => useOrderAction((id) => `/orders/${id}/atlas-courier-paid`);
+
+export type AtlasHandoverResult = {
+  order: { number: string; paymentMethod: 'CASH' | 'CARD' | 'ONLINE'; kitchen: { orderNumber: string; status: Order['status'] } | null };
+  tillOrderId: string | null;
+  /** Наличные, которые курьер отдал за выкуп; null — заказ оплачен в Atlas или деньги не приняты. */
+  cash: number | null;
+  /** Заказ ушёл курьеру, но деньги не приняты: их примут кнопкой «Курьер оплатил». */
+  paymentError: string | null;
+};
+
+/** Курьер Atlas назвал код выдачи: заказ уходит ему, а наличные за выкуп — в ящик этой кассы. Без повторов: код проверяет Atlas. */
+export function useAtlasHandover() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (code: string) => (await api.post<AtlasHandoverResult>('/orders/atlas-handover', { code })).data,
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['halls'] });
+    },
+  });
+}
+export type AtlasHandover = ReturnType<typeof useAtlasHandover>;
 export const useToPayment = () => useOrderAction((id) => `/orders/${id}/to-payment`, 'served');
 export const useResolvePartialRejection = () => useOrderAction((id) => `/orders/${id}/resolve-partial-rejection`);
 export const useClaimQrOrder = () => useOrderAction((id) => `/orders/${id}/claim-qr`);

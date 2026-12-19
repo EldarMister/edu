@@ -21,7 +21,7 @@ import { PackagingModal } from './PackagingModal';
 import type { ItemServicePatch } from './api';
 import { ItemActionsModal, type ItemsAction } from './ItemActionsModal';
 import { OrderRefundForm } from '@/features/refunds/RefundDialogs';
-import { isAtlasOrder } from '@/lib/atlas-order';
+import { awaitsAtlasCourier, isAtlasOrder } from '@/lib/atlas-order';
 
 /** The cash desk shows the order as large tiles: the dishes are picked in its own list on the left. */
 export type OrderPanelPos = {
@@ -130,6 +130,7 @@ export function OrderPanel({
   onServed,
   onToPayment,
   onCourierPaid,
+  onHandover,
   onPreliminaryReceipt,
   onContinueAfterRejection,
   onReplaceRejectedItem,
@@ -158,6 +159,8 @@ export function OrderPanel({
   onToPayment?: () => void;
   /** Заказ Atlas с оплатой курьеру: курьер отдаёт кассиру наличные, забирая заказ. */
   onCourierPaid?: () => void;
+  /** Заказ Atlas ждёт курьера: кассир вводит код выдачи, который называет курьер. */
+  onHandover?: () => void;
   onPreliminaryReceipt?: () => void;
   onContinueAfterRejection: () => void;
   onReplaceRejectedItem: (item: Order['items'][number]) => void;
@@ -869,6 +872,7 @@ export function OrderPanel({
             onServed={onServed}
             onToPayment={onToPayment}
             onCourierPaid={onCourierPaid}
+            onHandover={onHandover}
             onContinueAfterRejection={onContinueAfterRejection}
             onCancelOrder={onCancelOrder}
             leading={canPrintBill && !showSplit ? (compact) => <button type="button"
@@ -1029,6 +1033,7 @@ function ActionButton({
   onServed,
   onToPayment,
   onCourierPaid,
+  onHandover,
   onContinueAfterRejection,
   onCancelOrder,
   leading,
@@ -1043,6 +1048,8 @@ function ActionButton({
   onToPayment?: () => void;
   /** Заказ Atlas с оплатой курьеру: курьер отдаёт кассиру наличные, забирая заказ. */
   onCourierPaid?: () => void;
+  /** Заказ Atlas ждёт курьера: кассир вводит код выдачи, который называет курьер. */
+  onHandover?: () => void;
   onContinueAfterRejection: () => void;
   onCancelOrder: () => void;
   /** Button shown before the action: compact beside a single action, full width otherwise. */
@@ -1120,6 +1127,12 @@ function ActionButton({
       <button className={action} disabled={submitting || cooldownActive} onClick={() => runProtectedAction(onServed)}>
         {cooldownActive ? actionCooldown : spin ?? t('Выдан клиенту')}
       </button>
+    );
+  }
+  // Курьер Atlas забирает заказ только по коду выдачи, который называет кассиру. На кассе это плитка внизу.
+  if (onHandover && !tile && awaitsAtlasCourier(order)) {
+    return inRow(
+      <button className={action} disabled={submitting} onClick={onHandover}>{t('Выдать по коду')}</button>
     );
   }
   if (isAtlasOrder(order) && delivery && ['ready', 'picked_up', 'served', 'waiting_payment'].includes(s)) {
