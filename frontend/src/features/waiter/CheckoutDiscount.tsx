@@ -105,7 +105,10 @@ export function CheckoutDiscount({ discount, busy, onChange }: {
   </fieldset>;
 }
 
-/** The list of promotions for the check: the choice and the birthday confirmation take effect only on «Применить». */
+/**
+ * The list of promotions for the check: the choice and the birthday confirmation take effect only on «Применить».
+ * On the till it is a dialog in the middle of the screen made of the till's flat tiles; on a phone, a sheet.
+ */
 function DiscountPanel({ discount, onApply, onClose }: {
   discount: CheckoutDiscountState; onApply: (id: string, confirmed?: boolean) => void; onClose: () => void;
 }) {
@@ -116,6 +119,46 @@ function DiscountPanel({ discount, onApply, onClose }: {
   const chosen = offers.find((offer) => offer.id === choice && !offer.restricted);
   const base = query.data?.baseAmount ?? 0;
   const needsConfirmation = !!chosen?.birthday;
+  const describe = (offer: Offer) => offer.restricted ? t(offer.restricted)
+    : [offer.type === 'percent' ? `${t('Скидка')} ${offer.value}%` : t('Скидка'), offer.birthday && t('Для именинников')].filter(Boolean).join(' · ');
+  const apply = () => onApply(chosen?.id ?? '', needsConfirmation && confirmed);
+  const applyLabel = t(chosen ? 'Применить скидку' : 'Применить');
+  const confirmLabel = t('Подтверждаю, что сегодня день рождения гостя');
+  if (document.documentElement.hasAttribute('data-pos')) {
+    const choices = [{ id: '', name: t('Без скидки') }, ...offers];
+    return <Modal open manageFocus title={t('Скидки и акции')} onClose={onClose} panelClassName="receipt-modal max-w-xl"
+      footer={<div className="flex gap-2">
+        <button type="button" className="btn-secondary btn-lg" onClick={onClose}>{t('Отмена')}</button>
+        <button type="button" className="btn-primary btn-lg" disabled={needsConfirmation && !confirmed} onClick={apply}>{applyLabel}</button>
+      </div>}>
+      <p className="pos-discount-hint">{t('Доступные акции для заказа')} {displayOrderNumber(discount.orderNumber)}</p>
+      <div role="radiogroup" aria-label={t('Скидки и акции')} className="pos-dialog-list">
+        {choices.map((option) => {
+          const offer = 'amount' in option ? option : undefined;
+          const active = (chosen?.id ?? '') === option.id;
+          return <button type="button" role="radio" key={option.id || 'none'} aria-checked={active} disabled={!!offer?.restricted}
+            data-dialog-initial-focus={active || undefined}
+            className={`pos-tile pos-discount-option${active ? ' pos-tile--accent' : ''}`}
+            onClick={() => { if (!active) { setChoice(option.id); setConfirmed(false); } }}>
+            <span className="min-w-0 flex-1">
+              <span className="pos-discount-name">{option.name}</span>
+              {offer && <span className="pos-discount-meta">{describe(offer)}</span>}
+            </span>
+            {offer && <span className="pos-discount-amount">−{money(offer.amount)}</span>}
+          </button>;
+        })}
+      </div>
+      {needsConfirmation && <label className="pos-tile pos-discount-confirm">
+        <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+        {confirmLabel}
+      </label>}
+      <dl className="pos-discount-totals">
+        <div><dt>{t('Сумма заказа')}</dt><dd>{money(base)}</dd></div>
+        <div><dt>{t('Скидка')}</dt><dd className="pos-discount-saving">{chosen ? '−' + money(chosen.amount) : money(0)}</dd></div>
+        <div className="pos-discount-total"><dt>{t('Итого')}</dt><dd>{money(chosen?.finalAmount ?? base)}</dd></div>
+      </dl>
+    </Modal>;
+  }
   const card = (active: boolean) => `flex min-h-14 w-full items-center gap-3 rounded-xl border px-4 py-2.5 text-left transition-colors disabled:cursor-default disabled:opacity-60 ${
     active ? 'border-primary bg-primary/10' : 'border-border hover:bg-background'}`;
   const mark = (active: boolean) => <span aria-hidden="true" className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${
@@ -125,7 +168,7 @@ function DiscountPanel({ discount, onApply, onClose }: {
   const row = 'flex items-baseline justify-between gap-3';
   return <Modal open bottomSheet manageFocus title={t('Скидки и акции')} onClose={onClose} panelClassName="max-w-md"
     footer={<button type="button" className="btn-primary btn-lg w-full" disabled={needsConfirmation && !confirmed}
-      onClick={() => onApply(chosen?.id ?? '', needsConfirmation && confirmed)}>{t(chosen ? 'Применить скидку' : 'Применить')}</button>}>
+      onClick={apply}>{applyLabel}</button>}>
     <div className="space-y-3 text-sm">
       <p className="text-text-muted">{t('Доступные акции для заказа')} {displayOrderNumber(discount.orderNumber)}</p>
       <div role="radiogroup" aria-label={t('Скидки и акции')} className="space-y-2">
@@ -137,15 +180,14 @@ function DiscountPanel({ discount, onApply, onClose }: {
           {mark(chosen?.id === offer.id)}
           <span className="min-w-0 flex-1">
             <span className="block break-words text-[15px] font-semibold text-text-primary">{offer.name}</span>
-            <span className="block text-xs text-text-muted">{offer.restricted ? t(offer.restricted)
-              : [offer.type === 'percent' ? `${t('Скидка')} ${offer.value}%` : t('Скидка'), offer.birthday && t('Для именинников')].filter(Boolean).join(' · ')}</span>
+            <span className="block text-xs text-text-muted">{describe(offer)}</span>
           </span>
           <span className="whitespace-nowrap font-semibold tabular-nums text-success">−{money(offer.amount)}</span>
         </button>)}
       </div>
       {needsConfirmation && <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px] text-text-primary">
         <input className="h-5 w-5 shrink-0 accent-primary" type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
-        {t('Подтверждаю, что сегодня день рождения гостя')}
+        {confirmLabel}
       </label>}
       <dl className="space-y-2 border-t border-border pt-3 text-[15px]">
         <div className={row}><dt className="text-text-secondary">{t('Сумма заказа')}</dt><dd className="tabular-nums">{money(base)}</dd></div>
