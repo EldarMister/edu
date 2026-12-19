@@ -110,7 +110,7 @@ test('PostgreSQL: «Скидки и акции» at payment — rights, repeated
         const order = await servedOrder();
         const before = await state(order);
         await assert.rejects(payments.pay(waiter, cash(order, { promotionId: tillOnly.id, expectedAmount: 216 })),
-          { status: 403, message: /только на кассе/ });
+          { status: 403, message: /только кассир/ });
         await assert.rejects(payments.pay(waiter, cash(order, { promotionId: foreign.id, expectedAmount: 135 })), { status: 409 });
         await assert.rejects(payments.pay(waiter, cash(order, { promotionId: waiterOnly.id, expectedAmount: 229.5 })), { status: 409 });
         // The client never sets the discount: a wrong sum is refused, and a promotion needs the sum confirmed.
@@ -201,7 +201,7 @@ test('PostgreSQL: «Скидки и акции» at payment — rights, repeated
         await marketing.update(owner, waiterOnly.id, rule({ name: 'Только официант', value: 15, access: 'waiter' }));
         const atTill = await servedOrder();
         await assert.rejects(payments.pay(cashier, cash(atTill, { promotionId: waiterOnly.id, expectedAmount: 229.5 })),
-          { status: 403, message: /только официант/ });
+          { status: 403, message: /оформляет только официант/ });
         await payments.pay(waiter, cash(atTill, { promotionId: waiterOnly.id, expectedAmount: 229.5 }));
         assert.equal((await state(atTill)).finalAmount, '229.5');
 
@@ -218,7 +218,7 @@ test('PostgreSQL: «Скидки и акции» at payment — rights, repeated
         const order = await servedOrder([{ dishId: coffee.id, quantity: 1 }, { dishId: tea.id, quantity: 1 }]);
         assert.equal(order.discountAmount.toString(), '10');
         const offers = await payments.promotions(waiter, order.id);
-        assert.match(offers.blocked, /только на кассе/);
+        assert.match(offers.blocked, /только кассир/);
         assert.deepEqual(offers.offers, []);
         await assert.rejects(payments.pay(waiter, cash(order)), { status: 403 });
         assert.equal((await state(order)).status, 'served');

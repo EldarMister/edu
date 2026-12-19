@@ -6,21 +6,25 @@ import { apiError } from '@/lib/api';
 import { EditorPage, useEditorDirty } from '../warehouse/EditorPage';
 import { DocumentField } from '../warehouse/WarehouseUi';
 import { parseMoney } from '../finance/finance-format';
-import { accessLabels, fields, template, useChangePromotion, weekdays, type Access, type Catalog, type Promotion, type Rule } from './promotions';
+import { accessLabels, effectiveAccess, fields, template, useChangePromotion, weekdays, type Access, type Catalog, type Promotion, type Rule } from './promotions';
 
-const CASHIER_NOTE = '«Касса» — владелец, администратор и кассир. Кассиром считается сотрудник, у должности которого на вкладке «Касса» '
-  + 'разрешено хотя бы одно: просматривать все заказы, печатать чеки, оформлять доставку или кассовые смены. Остальные сотрудники кассы — официанты. '
-  + 'Приём оплаты в должности должен быть разрешён.';
+const ACCESS_NOTE = <>
+  <p>Сотрудник, который при оплате может применить эту скидку и закрыть чек с ней.</p>
+  <p className="mt-2"><b>Кассир</b> — владелец, администратор и сотрудник, у должности которого на вкладке «Касса» разрешено хотя бы одно:
+    просматривать все заказы, печатать чеки, оформлять доставку или кассовые смены. Остальные — <b>официанты</b>.</p>
+  <p className="mt-2">Это не настройка «Кто принимает оплату» в «Настройках»: там выбирают, кто вообще закрывает счета, а здесь — кому
+    разрешено закрыть счёт со скидкой.</p>
+</>;
 
 /** A choice of one, as radio buttons in the warehouse and menu cards. */
-function Radios<T extends string>({ labels, value, onChange, disabled }: {
-  labels: Record<T, string>; value: T; onChange: (value: T) => void; disabled?: boolean;
+function Radios<T extends string>({ labels, value, onChange, disabled, unavailable = [] }: {
+  labels: Record<T, string>; value: T; onChange: (value: T) => void; disabled?: boolean; unavailable?: T[];
 }) {
   const name = useId();
   return <span className="flex min-h-9 flex-wrap items-center gap-x-6 gap-y-2">
     {(Object.keys(labels) as T[]).map(key => <label key={key} className="flex items-center gap-2 has-[:disabled]:text-text-muted">
-      <input type="radio" className="h-4 w-4 accent-primary" name={name} checked={key === value} disabled={disabled}
-        onChange={() => onChange(key)} />
+      <input type="radio" className="h-4 w-4 accent-primary" name={name} checked={key === value}
+        disabled={disabled || unavailable.includes(key)} onChange={() => onChange(key)} />
       {labels[key]}
     </label>)}
   </span>;
@@ -29,10 +33,18 @@ function Radios<T extends string>({ labels, value, onChange, disabled }: {
 export function DiscountAccess({ value, disabled, paymentTaker, onChange }: {
   value: Access; disabled?: boolean; paymentTaker: Catalog['paymentTaker']; onChange: (value: Access) => void;
 }) {
-  return <DocumentField label="Кто может принять оплату" hint={CASHIER_NOTE}>
-    <Radios labels={accessLabels} value={value} onChange={onChange} disabled={disabled} />
-    {value === 'waiter' && paymentTaker === 'register' && <span role="status" className="mt-2 block text-xs leading-relaxed text-warning">
-      Сейчас оплату принимает только касса («Настройки» → «Оплата и касса»), поэтому со скидкой «Официант» оплатить чек никто не сможет.
+  // Waiters take no payment at all («Кто принимает оплату» → «Касса»): only the cashier can apply a discount.
+  const tillOnly = paymentTaker === 'register';
+  const shown = effectiveAccess(value, paymentTaker);
+  return <DocumentField label="Кто оформляет скидку" hint={ACCESS_NOTE}>
+    <Radios labels={accessLabels} value={shown} onChange={onChange} disabled={disabled}
+      unavailable={tillOnly ? ['waiter', 'both'] : []} />
+    {tillOnly ? <span className="mt-1 block text-xs leading-relaxed text-text-muted">
+      Официанты сейчас не принимают оплату: в «Настройки» → «Оплата и касса» выбрано «Кто принимает оплату — Касса».
+      Поэтому скидку оформляет только кассир.
+    </span> : <span className="mt-1 block text-xs text-text-muted">Кто при оплате может применить скидку и закрыть с ней чек.</span>}
+    {value === 'waiter' && tillOnly && <span role="alert" className="mt-2 block text-xs leading-relaxed text-warning">
+      Эта скидка оформляется только официантом, поэтому сейчас её никто не сможет применить. Выберите «Кассир».
     </span>}
   </DocumentField>;
 }

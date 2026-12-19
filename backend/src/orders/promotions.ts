@@ -16,8 +16,8 @@ export type PromotionSelection = { promotionId?: string; birthdayConfirmed?: boo
 
 const BISHKEK_OFFSET = 6 * 3_600_000;
 const ACCESS_DENIED: Record<Exclude<DiscountAccess, 'both'>, string> = {
-  cashier: 'Оплата с этой скидкой доступна только на кассе',
-  waiter: 'Оплату с этой скидкой может принять только официант',
+  cashier: 'Эту скидку оформляет только кассир',
+  waiter: 'Эту скидку оформляет только официант',
 };
 
 /**

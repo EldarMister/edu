@@ -3,8 +3,15 @@ import { api } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { financeDay } from '../finance/finance-format';
 
-export const accessLabels = { waiter: 'Официант', cashier: 'Касса', both: 'Оба' };
+/** Who may close a check with the discount at payment (not «Кто принимает оплату» of the payment settings). */
+export const accessLabels = { waiter: 'Официант', cashier: 'Кассир', both: 'Официант и кассир' };
 export type Access = keyof typeof accessLabels;
+/**
+ * Who applies the discount as things are now: when only the till takes payment, «Официант и кассир» works as the cashier.
+ * The saved value is kept, so it works for waiters again once they take payment.
+ */
+export const effectiveAccess = (access: Access, paymentTaker: 'waiter' | 'register'): Access =>
+  paymentTaker === 'register' && access === 'both' ? 'cashier' : access;
 export const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 export interface Rule {

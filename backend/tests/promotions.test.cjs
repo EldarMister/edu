@@ -78,7 +78,7 @@ test('the waiter and the till are told apart as for «Кто принимает 
   // «Скидки в меню»: the check has a dish discount, so only the till may take it, and no promotion is offered to the waiter.
   menuDiscountAccess = 'cashier';
   const blocked = await checkoutOffers(db, order, waiter);
-  assert.match(blocked.blocked, /только на кассе/);
+  assert.match(blocked.blocked, /только кассир/);
   assert.deepEqual(blocked.offers, []);
   assert.equal((await checkoutOffers(db, order, cashier)).blocked, null);
   // A check without a dish discount is not touched by «Скидки в меню».
