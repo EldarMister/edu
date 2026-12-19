@@ -295,7 +295,41 @@ export function AtlasArt() {
 }
 
 /** Значки приложений — плитки, как в каталоге приложений. */
-export function AppIcon({ app, size = 96 }: { app: 'qr' | 'online' | 'queue' | 'atlas'; size?: number }) {
+/** Чат EDU AI: запрос владельца и превью изменения с кнопкой «Подтвердить». */
+export function AiArt() {
+  return (
+    <div className="apps-art" aria-hidden>
+      <div className="apps-ai-chat">
+        <p className="apps-ai-ask">Добавь в «Пиццу Пепперони» 50 г пепперони</p>
+        <div className="apps-ai-card">
+          <span>Изменение техкарты</span>
+          <b>Пицца Пепперони</b>
+          <p><i>Пепперони</i><i>50 г</i><em>добавлено</em></p>
+          <p><i>Сыр моцарелла</i><i>120 г</i></p>
+          <p className="apps-ai-cost"><i>Фудкост</i><i>31,4%</i></p>
+          <u>Подтвердить</u>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AppIcon({ app, size = 96 }: { app: 'qr' | 'online' | 'queue' | 'atlas' | 'ai'; size?: number }) {
+  if (app === 'ai') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 96 96" aria-hidden>
+        <defs>
+          <linearGradient id="apps-ai-icon" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#2f6bff" />
+            <stop offset="1" stopColor="#7a5af8" />
+          </linearGradient>
+        </defs>
+        <rect width="96" height="96" rx="22" fill="url(#apps-ai-icon)" />
+        <path fill="#fff" d="M44 20c1.8 14.4 13.2 25.8 27.6 27.6C57.2 49.4 45.8 60.8 44 75.2 42.2 60.8 30.8 49.4 16.4 47.6 30.8 45.8 42.2 34.4 44 20Z" />
+        <path fill="#fff" opacity=".8" d="M70 16c.7 5.3 4.9 9.5 10.2 10.2C74.9 26.9 70.7 31.1 70 36.4c-.7-5.3-4.9-9.5-10.2-10.2C65.1 25.5 69.3 21.3 70 16Z" />
+      </svg>
+    );
+  }
   // У Atlas свой знак — словесный, на чёрной плитке.
   if (app === 'atlas') return <img className="apps-icon-img" src={atlasIcon} width={size} height={size} alt="" />;
   if (app === 'queue') {

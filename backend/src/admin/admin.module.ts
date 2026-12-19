@@ -41,5 +41,7 @@ import { MenuEntryService } from './menu-entry.service';
     StatisticsService,
     AdminWarehouseService,
   ],
+  // Для EDU AI: помощник сохраняет позиции меню и читает отчёты штатными сервисами.
+  exports: [MenuEntryService, StatisticsService, CatalogService],
 })
 export class AdminModule {}

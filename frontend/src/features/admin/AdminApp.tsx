@@ -36,6 +36,7 @@ import {
   IconWarehouse,
   IconMoney,
   IconApps,
+  IconAi,
 } from './components/icons';
 import { StatisticsPage } from './pages/StatisticsPage';
 import { StatisticsAbcPage } from './pages/StatisticsAbcPage';
@@ -70,6 +71,8 @@ import { AtlasSection, atlasTabs } from './pages/apps/AtlasSection';
 import { atlasKey, useAtlasStatus } from './pages/apps/atlas-api';
 import { QueueDisplaySection } from './pages/apps/QueueDisplaySection';
 import { useQueueDisplayStatus } from './pages/apps/queue-api';
+import { EduAiPage } from './pages/ai/EduAiPage';
+import { useAiStatus } from './pages/ai/ai-api';
 import { OnlineMenuSection } from './pages/qr/OnlineMenuSection';
 import { QrMenuSection } from './pages/qr/QrMenuSection';
 import { WorkspaceHeaderProvider, WorkspaceTitleSlot, WorkspaceActionsSlot } from './pages/WorkspaceHeader';
@@ -183,6 +186,7 @@ type Section =
   | 'staff'
   | 'audit'
   | 'apps'
+  | 'ai'
   | 'settings';
 
 const NEXT_SIDEBAR_MODE = { expanded: 'compact', compact: 'hidden', hidden: 'expanded' } as const;
@@ -212,6 +216,8 @@ const SECTIONS: {
   { key: 'audit', label: 'Журнал', icon: IconJournal, perm: 'journal' },
   // «Приложения» с QR-меню внутри открыты тем же правом, что и «Меню».
   { key: 'apps', label: 'Приложения', icon: IconApps, perm: 'menu' },
+  // Раздел появляется после подключения приложения EDU AI.
+  { key: 'ai', label: 'EDU AI', icon: IconAi },
   { key: 'settings', label: 'Настройки', icon: IconSettings, perm: 'settings' },
 ];
 
@@ -310,10 +316,14 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const personnelNav = PERSONNEL_NAV.filter(({ key }) =>
     (key !== 'positions' && key !== 'registers' || isOwner) && (key !== 'shifts' || can('actions.closeShift')) && (key === 'shifts' || officeStaffList));
 
+  // EDU AI — для владельца и администраторов; что именно можно, сервер решает по правам пользователя.
+  const aiStatus = useAiStatus(!office && (isOwner || isAdmin));
+  const aiOpen = !office && !!aiStatus.data?.enabled && aiStatus.data.connected && aiStatus.data.state !== 'blocked';
   const sections = SECTIONS.filter((s) => {
     if (s.key === 'finance') return financeNav.length > 0;
     if (s.key === 'requests') return requestsNav.length > 0;
     if (s.key === 'apps') return canSection('menu') || atlasInbox;
+    if (s.key === 'ai') return aiOpen;
     return !!s.perm && canSection(s.perm);
   });
   const [route, setRoute] = useSearchParams();
@@ -397,12 +407,13 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     ? appsNav(qrMenu.data?.connected, onlineMenu.data?.connected, queueDisplay.data?.connected, atlasConnected)
     : atlasInbox ? [ATLAS_NAV_ITEM] : [];
   function openApp(app: AppKey, justConnected = false) {
+    if (app === 'ai') return setRoute({ section: 'ai' });
     // Сразу после подключения — туда, где видно результат: ссылка онлайн-меню, отправленное в Atlas меню.
     setRoute(app === 'online' && justConnected ? { section: 'apps', view: 'online', tab: 'link' }
       : app === 'atlas' && justConnected ? { section: 'apps', view: 'atlas', tab: 'menu' } : { section: 'apps', view: app });
   }
   const marketingView = MARKETING_NAV.find(({ key }) => key === requestedView) ?? MARKETING_NAV[0];
-  const posterWorkspace = !statsReceipts && ['stats', 'tables', 'menu', 'marketing', 'apps', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
+  const posterWorkspace = !statsReceipts && ['stats', 'tables', 'menu', 'marketing', 'apps', 'ai', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
     if (section === 'stats') {
@@ -422,6 +433,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   useEffect(() => {
     if (profileOpen) return;
     if (section === 'finance' && isAdmin && financeAccess.isPending) return;
+    if (section === 'ai' && aiStatus.isPending) return;
     if (sections.length > 0 && !sections.some((s) => s.key === section)) {
       setSection(sections[0].key);
     } else if (legacyStations || legacyReceipts) {
@@ -430,7 +442,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
       if (legacyReceipts && requestsView) next.set('view', requestsView.key);
       setRoute(next, { replace: true });
     }
-  }, [sections, section, isAdmin, financeAccess.isPending, legacyStations, legacyReceipts, requestsView, profileOpen, route, setRoute]);
+  }, [sections, section, isAdmin, financeAccess.isPending, aiStatus.isPending, legacyStations, legacyReceipts, requestsView, profileOpen, route, setRoute]);
 
   useEffect(() => {
     if (!mobileNav) {
@@ -608,6 +620,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               : section === 'apps'
                 ? appsView === 'qr' ? qrTab.title : appsView === 'online' ? onlineTab.title : appsView === 'atlas' ? atlasTab?.title ?? 'Atlas'
                   : appsNav(true, true, true).find(({ key }) => key === (appsView === 'queue' ? 'queue' : appInfo))?.label ?? APPS_NAV[0].label
+              : section === 'ai' ? (route.get('view') === 'usage' ? 'Использование и оплата' : 'EDU AI')
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
   const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(categoryNav?.label ?? currentViewLabel ?? current.label) : '';
@@ -899,6 +912,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                   : appInfo
                     ? <AppInfoPage key={appInfo} app={appInfo} onBack={() => setRoute({ section: 'apps', view: 'all' })} onOpen={openApp} />
                     : <AppsPage onInfo={(app) => setRoute({ section: 'apps', view: 'all', app })} />)}
+              {section === 'ai' && !office && (isOwner || isAdmin) && <EduAiPage onOpenApp={() => setRoute({ section: 'apps', view: 'all', app: 'ai' })} />}
               {section === 'warehouse' && canSection('warehouse') && (
                 <WarehouseSection
                   view={warehouseView}

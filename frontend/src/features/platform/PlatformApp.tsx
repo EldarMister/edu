@@ -6,9 +6,10 @@ import { CafesPage } from './CafesPage';
 import { MonitoringPage } from './MonitoringPage';
 import { AppReleasesPage } from './AppReleasesPage';
 import { BillingCatalogPage } from './BillingCatalogPage';
+import { PlatformAiPage } from './PlatformAiPage';
 import { ThemeSwitch } from '@/components/ThemeSwitch';
 
-type Tab = 'cafes' | 'billing' | 'monitoring' | 'app' | 'settings';
+type Tab = 'cafes' | 'billing' | 'ai' | 'monitoring' | 'app' | 'settings';
 
 export function PlatformApp() {
   const { token, admin, logout } = usePlatformAuth();
@@ -24,6 +25,7 @@ export function PlatformApp() {
           <nav className="flex rounded-lg bg-background p-1">
             <TabButton active={tab === 'cafes'} onClick={() => setTab('cafes')}>Кафе</TabButton>
             <TabButton active={tab === 'billing'} onClick={() => setTab('billing')}>Оплата</TabButton>
+            <TabButton active={tab === 'ai'} onClick={() => setTab('ai')}>EDU AI</TabButton>
             <TabButton active={tab === 'monitoring'} onClick={() => setTab('monitoring')}>Мониторинг</TabButton>
             <TabButton active={tab === 'app'} onClick={() => setTab('app')}>Приложение</TabButton>
             <TabButton active={tab === 'settings'} onClick={() => setTab('settings')}>Настройки</TabButton>
@@ -40,6 +42,7 @@ export function PlatformApp() {
       <main className="mx-auto max-w-5xl px-4 py-5">
         {tab === 'cafes' && <CafesPage />}
         {tab === 'billing' && <BillingCatalogPage />}
+        {tab === 'ai' && <PlatformAiPage />}
         {tab === 'monitoring' && <MonitoringPage />}
         {tab === 'app' && <AppReleasesPage />}
         {tab === 'settings' && <section aria-label="Внешний вид" className="card p-5"><ThemeSwitch /></section>}

@@ -66,16 +66,18 @@ export class BillingService {
     return cafe;
   }
 
-  /** Какие приложения раздела «Приложения» подключены у кафе: qr | online | atlas | queue. */
+  /** Какие приложения раздела «Приложения» подключены у кафе: qr | online | atlas | queue | ai. */
   private async connectedApps(cafeId: string): Promise<Set<string>> {
-    const [menus, settings, atlas] = await Promise.all([
+    const [menus, settings, atlas, ai] = await Promise.all([
       this.prisma.qrMenuSettings.findMany({ where: { cafeId, enabled: true }, select: { channel: true } }),
       this.prisma.settings.findFirst({ where: { cafeId }, select: { queueDisplayEnabled: true } }),
       this.prisma.atlasLink.findUnique({ where: { cafeId }, select: { id: true } }),
+      this.prisma.aiCafeSettings.findUnique({ where: { cafeId }, select: { connected: true } }),
     ]);
     const apps = new Set<string>(menus.map((menu) => (menu.channel === 'online' ? 'online' : 'qr')));
     if (settings?.queueDisplayEnabled) apps.add('queue');
     if (atlas) apps.add('atlas');
+    if (ai?.connected) apps.add('ai');
     return apps;
   }
 
@@ -122,10 +124,13 @@ export class BillingService {
     };
   }
 
-  /** До какой даты период уже покрыт неотменёнными счетами кафе (оплаченными и ждущими оплаты). */
+  /**
+   * До какой даты период уже покрыт неотменёнными обычными счетами кафе (оплаченными и ждущими оплаты).
+   * Счёт владельца за один продукт (scope = product) период обычных счетов не сдвигает.
+   */
   private async billedUntil(cafeId: string) {
     const last = await this.prisma.billingInvoice.aggregate({
-      where: { cafeId, status: { not: BillingInvoiceStatus.cancelled } },
+      where: { cafeId, scope: 'regular', status: { not: BillingInvoiceStatus.cancelled } },
       _max: { periodEnd: true },
     });
     return last._max.periodEnd ?? null;
@@ -148,6 +153,8 @@ export class BillingService {
     }
     for (const product of products) {
       if (!product.billable) continue;
+      // Продукт уже оплачен дальше начала периода (владелец оплатил его отдельным счётом) — второй раз не берём.
+      if (product.paidUntil && product.paidUntil.getTime() > periodStart.getTime()) continue;
       const unitPrice = new Prisma.Decimal(product.price);
       lines.push({ kind: 'product', productId: product.id, title: product.name, months, unitPrice, amount: unitPrice.mul(months) });
     }
@@ -368,6 +375,43 @@ export class BillingService {
             unitPrice: line.unitPrice, amount: line.amount, sortOrder: index,
           })),
         },
+      },
+      include: { lines: true },
+    });
+    return this.invoiceView(invoice, now);
+  }
+
+  /**
+   * Счёт владельца за один платный продукт на месяц (EDU AI: «Перейти на платное использование»).
+   * Повторный запрос возвращает уже выставленный неоплаченный счёт, а не создаёт второй.
+   */
+  async createProductInvoice(cafeId: string, productCode: string, createdBy?: string) {
+    const now = new Date();
+    await this.requireCafe(cafeId);
+    const product = await this.prisma.billingProduct.findUnique({ where: { code: productCode } });
+    if (!product || !product.isAvailable) throw new NotFoundException('Продукт не найден');
+    const row = await this.prisma.cafeBillingProduct.findUnique({ where: { cafeId_productId: { cafeId, productId: product.id } } });
+    if (row?.status === CafeProductStatus.disabled) throw new BadRequestException('Продукт отключён. Обратитесь к менеджеру.');
+    const price = row?.priceMonthly ?? product.priceMonthly;
+    if (price.lte(0)) throw new BadRequestException('Продукт бесплатный, счёт не нужен');
+    const pending = await this.prisma.billingInvoice.findFirst({
+      where: { cafeId, scope: 'product', status: BillingInvoiceStatus.pending, lines: { some: { productId: product.id } } },
+      include: { lines: true },
+      orderBy: { issuedAt: 'desc' },
+    });
+    if (pending) return this.invoiceView(pending, now);
+    const periodStart = later(row?.paidUntil, now);
+    const { dueDays } = await this.paymentSettings();
+    const invoice = await this.prisma.billingInvoice.create({
+      data: {
+        cafeId,
+        scope: 'product',
+        dueDate: new Date(now.getTime() + dueDays * DAY),
+        periodStart,
+        periodEnd: addMonths(periodStart, 1),
+        total: price,
+        createdBy: createdBy ?? null,
+        lines: { create: [{ kind: 'product', productId: product.id, title: product.name, months: 1, unitPrice: price, amount: price, sortOrder: 0 }] },
       },
       include: { lines: true },
     });

@@ -53,6 +53,8 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-card--online:hover { background: #ffc69f; }
 .apps-card--queue { --apps-ink: #0c7a44; background: #c9efd9; color: #0b2417; }
 .apps-card--queue:hover { background: #bbe9cf; }
+.apps-card--ai { --apps-ink: #4a3fd6; background: #dedcff; color: #14123a; }
+.apps-card--ai:hover { background: #d2cfff; }
 .apps-card--atlas { --apps-ink: #0a64d8; background: #cfe2ff; color: #0a1b33; }
 .apps-card--atlas:hover { background: #c2daff; }
 .apps-card-title {
@@ -70,6 +72,7 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-card--online .apps-card-hit:focus-visible { outline-color: #2a1608; }
 .apps-card--queue .apps-card-hit:focus-visible { outline-color: #0b2417; }
 .apps-card--atlas .apps-card-hit:focus-visible { outline-color: #0a1b33; }
+.apps-card--ai .apps-card-hit:focus-visible { outline-color: #14123a; }
 
 .apps-art { position: absolute; inset: 0; pointer-events: none; }
 .apps-tent {
@@ -231,6 +234,7 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .app-info-off:hover { background: rgb(var(--edu-danger) / 0.08); }
 .app-info-off:focus-visible { outline: 2px solid rgb(var(--edu-danger)); outline-offset: 2px; }
 .app-info-note { margin-top: 10px; color: rgb(var(--edu-text-muted)); font-size: 13px; line-height: 19px; }
+.app-info-price small { color: rgb(var(--edu-text-muted)); font-size: 13px; font-weight: 400; }
 .app-info-price { margin-top: 22px; color: rgb(var(--edu-success)); font-size: 16px; font-weight: 500; line-height: 22px; }
 .app-info-meta { margin-top: 18px; padding-top: 18px; border-top: 1px solid rgb(var(--edu-border)); }
 .app-info-meta dt { color: rgb(var(--edu-text-muted)); font-size: 12px; font-weight: 500; line-height: 16px; letter-spacing: 0.04em; text-transform: uppercase; }
@@ -268,6 +272,21 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .app-info-shot--online { background: #ffcfae; }
 .app-info-shot--queue { background: #c9efd9; }
 .app-info-shot--atlas { background: #cfe2ff; }
+.app-info-shot--ai { background: #dedcff; }
+
+/* --- EDU AI: запрос и превью изменения --- */
+.apps-ai-chat { position: absolute; left: 24px; right: 24px; bottom: -18px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: 330px; margin: 0 auto; color: #14123a; }
+.apps-ai-ask { max-width: 88%; padding: 8px 13px; border-radius: 15px 15px 4px 15px; background: #4a3fd6; color: #fff; font-size: 13.5px; line-height: 18px; box-shadow: 0 8px 18px rgb(50 40 150 / 0.22); }
+.apps-ai-card { display: grid; width: 100%; gap: 5px; padding: 14px 16px 26px; border-radius: 16px 16px 0 0; background: #fff; font-size: 13px; line-height: 18px; box-shadow: 0 14px 30px rgb(50 40 150 / 0.2); }
+.apps-ai-card > span { color: #7d7a99; font-size: 11px; line-height: 14px; }
+.apps-ai-card > b { font-size: 15px; line-height: 20px; }
+.apps-ai-card p { display: flex; align-items: center; gap: 8px; padding-top: 5px; border-top: 1px solid #ecebf7; }
+.apps-ai-card i { font-style: normal; }
+.apps-ai-card p i:first-child { flex: 1; }
+.apps-ai-card em { padding: 0 7px; border-radius: 999px; background: #d9f5e5; color: #0b7a43; font-size: 10.5px; font-style: normal; font-weight: 600; line-height: 16px; }
+.apps-ai-card .apps-ai-cost { color: #7d7a99; }
+.apps-ai-card u { justify-self: start; margin-top: 6px; padding: 6px 14px; border-radius: 9px; background: #2f6bff; color: #fff; font-size: 12.5px; font-weight: 600; line-height: 18px; text-decoration: none; }
+.app-info-shot--ai { position: relative; min-height: 300px; overflow: hidden; }
 .app-info-shot .apps-atlas-ticket { top: 88px; }
 .app-info-shot .apps-tv { top: 72px; width: min(100% - 64px, 420px); }
 .app-info-shot .apps-tent { top: 76px; }

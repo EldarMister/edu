@@ -93,11 +93,16 @@ function pdfLayer(page: PDFiumPage): Reading | undefined {
 function assemble(readings: Reading[], writeoff: boolean, fromOcr: boolean) {
   const preview = newInvoicePreview();
   let layout: InvoiceLayout | undefined;
-  for (const reading of readings) {
+  readings.forEach((reading, index) => {
     const before = preview.lines.length;
     layout = addInvoiceLayout(preview, reading.words, reading.text, writeoff, layout) ?? layout;
-    if (preview.lines.length === before) preview.warnings.push('На одной из страниц не найдены позиции. Сверьте состав с оригиналом.');
-  }
+    for (const line of preview.lines.slice(before)) line.page = index + 1;
+    if (preview.lines.length === before) {
+      preview.warnings.push('На одной из страниц не найдены позиции. Сверьте состав с оригиналом.');
+      (preview.emptyPages ??= []).push(index + 1);
+    }
+  });
+  preview.pageCount = readings.length;
   preview.method = fromOcr ? 'ocr' : 'pdf-text';
   return writeoff ? preview : finishInvoice(preview, fromOcr);
 }
@@ -221,7 +226,56 @@ export async function recognizeInvoice(files: InvoiceFile[], writeoff = false) {
   return preview;
 }
 
-if (parentPort && workerData?.invoiceFiles) {
+export interface InvoicePageImage { page: number; mime: 'image/png' | 'image/jpeg'; data: Uint8Array }
+
+/**
+ * Изображения выбранных страниц документа (нумерация с 1, как в InvoiceLine.page) и общее число страниц.
+ * Страницы PDF отрисовываются, фотографии отдаются как есть.
+ */
+export async function invoicePageImages(files: InvoiceFile[], wanted: number[]): Promise<{ pageCount: number; images: InvoicePageImage[] }> {
+  const images: InvoicePageImage[] = [];
+  const release: (() => void)[] = [];
+  let pageCount = 0;
+  try {
+    for (const file of files) {
+      const ext = extname(file.originalname).toLowerCase();
+      const bytes = Buffer.from(file.buffer);
+      if (ext === '.pdf') {
+        const library = await PDFiumLibrary.init();
+        release.push(() => library.destroy());
+        const document = await library.loadDocument(bytes);
+        release.push(() => document.destroy());
+        if (document.getPageCount() > documentLimit) throw new Error('Загрузите PDF до 12 страниц.');
+        for (const page of document.pages()) {
+          pageCount++;
+          if (!wanted.includes(pageCount)) continue;
+          const { originalWidth, originalHeight } = page.getOriginalSize();
+          const scale = Math.min(2.2, 1800 / Math.max(originalWidth, originalHeight));
+          if (!(scale > 0 && Number.isFinite(scale))) throw new Error('Не удалось прочитать размер страницы.');
+          const image = await page.render({ scale, render: async ({ data, width, height }) => {
+            const png = new PNG({ width, height });
+            png.data = Buffer.from(data);
+            return PNG.sync.write(png);
+          } });
+          images.push({ page: pageCount, mime: 'image/png', data: Buffer.from(image.data) });
+        }
+      } else if (photoExtensions.has(ext)) {
+        pageCount++;
+        if (wanted.includes(pageCount)) images.push({ page: pageCount, mime: ext === '.png' ? 'image/png' : 'image/jpeg', data: bytes });
+      }
+    }
+  } finally {
+    for (const close of release.reverse()) try { close(); } catch { /* the document is already closed */ }
+  }
+  return { pageCount, images };
+}
+
+if (parentPort && workerData?.pageImages) {
+  invoicePageImages(workerData.pageImages.files, workerData.pageImages.pages).then(
+    result => parentPort!.postMessage({ result }),
+    error => parentPort!.postMessage({ error: error instanceof Error ? error.message : '' }),
+  );
+} else if (parentPort && workerData?.invoiceFiles) {
   recognizeInvoice(workerData.invoiceFiles, workerData.writeoff === true).then(
     result => parentPort!.postMessage({ result }),
     error => parentPort!.postMessage({ error: error instanceof Error ? error.message : '' }),

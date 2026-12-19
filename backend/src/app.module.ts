@@ -33,6 +33,7 @@ import { MonitoringModule } from './monitoring/monitoring.module';
 import { BackupBotModule } from './backup-bot/backup-bot.module';
 import { PlatformModule } from './platform/platform.module';
 import { BillingModule } from './billing/billing.module';
+import { EduAiModule } from './edu-ai/edu-ai.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
@@ -73,6 +74,7 @@ import { FinanceModule } from './finance/finance.module';
     BackupBotModule,
     PlatformModule,
     BillingModule,
+    EduAiModule,
     FinanceModule,
   ],
   providers: [

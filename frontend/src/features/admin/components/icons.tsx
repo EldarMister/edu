@@ -186,6 +186,12 @@ export const IconApps = (p: P) => (
     <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
   </S>
 );
+export const IconAi = (p: P) => (
+  <S {...p}>
+    <path d="M10.5 4c.5 3.6 3.4 6.5 7 7-3.6.5-6.5 3.4-7 7-.5-3.6-3.4-6.5-7-7 3.6-.5 6.5-3.4 7-7Z" />
+    <path d="M19 3v4M17 5h4" />
+  </S>
+);
 export const IconCash = (p: P) => (
   <S {...p}>
     <rect x="2" y="6" width="20" height="12" rx="2" />

@@ -1,0 +1,30 @@
+import { Module } from '@nestjs/common';
+import { AdminModule } from '../admin/admin.module';
+import { BillingModule } from '../billing/billing.module';
+import { WarehouseModule } from '../warehouse/warehouse.module';
+import { AiBillingService } from './ai-billing.service';
+import { AiCatalogService } from './ai-catalog.service';
+import { AiChatService } from './ai-chat.service';
+import { AiInvoiceService } from './ai-invoice.service';
+import { AiProposalsService } from './ai-proposals.service';
+import { EDU_AI_PROVIDER, OpenAiProvider } from './ai-provider';
+import { AiReportsService } from './ai-reports.service';
+import { EDU_AI_CONFIG, readEduAiConfig } from './edu-ai.config';
+import { EduAiController } from './edu-ai.controller';
+
+/**
+ * EDU AI — помощник в админке: меню и техкарты, накладные, отчёты.
+ * Модель вызывает только функции EDU POS; всё, что меняет данные, проходит через предложение и подтверждение.
+ */
+@Module({
+  imports: [AdminModule, WarehouseModule, BillingModule],
+  controllers: [EduAiController],
+  providers: [
+    { provide: EDU_AI_CONFIG, useFactory: () => readEduAiConfig() },
+    OpenAiProvider,
+    { provide: EDU_AI_PROVIDER, useExisting: OpenAiProvider },
+    AiBillingService, AiCatalogService, AiInvoiceService, AiProposalsService, AiReportsService, AiChatService,
+  ],
+  exports: [AiBillingService],
+})
+export class EduAiModule {}

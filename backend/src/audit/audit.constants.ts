@@ -53,6 +53,10 @@ export const AuditAction = {
   // Настройки
   SETTINGS_UPDATED: 'SETTINGS_UPDATED',
   PROMOTION_UPDATED: 'PROMOTION_UPDATED',
+  // EDU AI: изменения, которые помощник подготовил, а пользователь подтвердил
+  AI_PROPOSAL_APPLIED: 'AI_PROPOSAL_APPLIED',
+  AI_APP_CONNECTED: 'AI_APP_CONNECTED',
+  AI_APP_DISCONNECTED: 'AI_APP_DISCONNECTED',
 } as const;
 
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
@@ -71,6 +75,8 @@ export const AuditEntity = {
   SETTINGS: 'SETTINGS',
   PROMOTION: 'PROMOTION',
   PAYMENT: 'PAYMENT',
+  AI_PROPOSAL: 'AI_PROPOSAL',
+  AI_APP: 'AI_APP',
 } as const;
 
 export type AuditEntity = (typeof AuditEntity)[keyof typeof AuditEntity];

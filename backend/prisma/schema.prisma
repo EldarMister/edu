@@ -285,6 +285,11 @@ model Cafe {
   billingPhone        String? @map("billing_phone")
   billingProducts CafeBillingProduct[]
   billingInvoices BillingInvoice[]
+  aiSettings      AiCafeSettings?
+  aiConversations AiConversation[]
+  aiAttachments   AiAttachment[]
+  aiProposals     AiProposal[]
+  aiUsage         AiUsage[]
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
@@ -387,6 +392,9 @@ model BillingInvoice {
   paymentNote String?              @map("payment_note") // как оплачено: перевод, наличными менеджеру…
   cancelledAt DateTime?            @map("cancelled_at")
   createdBy   String?              @map("created_by") // имя супер-админа
+  // regular — обычный счёт за период (тариф и продукты); product — счёт владельца за один доп. продукт (EDU AI):
+  // он не сдвигает период следующего обычного счёта.
+  scope       String               @default("regular")
   createdAt   DateTime             @default(now()) @map("created_at")
   updatedAt   DateTime             @updatedAt @map("updated_at")
   cafe        Cafe                 @relation(fields: [cafeId], references: [id], onDelete: Cascade)
@@ -2563,4 +2571,147 @@ model AtlasOrder {
   @@index([cafeId, status])
   @@index([cafeId, placedAt])
   @@map("atlas_orders")
+}
+
+// ---------- EDU AI ----------
+// Таблицы помощника не входят в авто-скоуп арендатора: каждый запрос явно отбирает по cafeId и userId.
+
+// Подключение приложения EDU AI у кафе. Статус оплаты и пробный период живут в CafeBillingProduct (код edu_ai).
+model AiCafeSettings {
+  cafeId         String    @id @map("cafe_id")
+  connected      Boolean   @default(false)
+  connectedAt    DateTime? @map("connected_at")
+  disconnectedAt DateTime? @map("disconnected_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  cafe           Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@map("ai_cafe_settings")
+}
+
+// Диалог пользователя с EDU AI. Видит его только автор в своём кафе.
+model AiConversation {
+  id          String         @id @default(uuid())
+  cafeId      String         @map("cafe_id")
+  userId      String         @map("user_id")
+  title       String         @default("Новый диалог")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  deletedAt   DateTime?      @map("deleted_at")
+  cafe        Cafe           @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  messages    AiMessage[]
+  attachments AiAttachment[]
+  proposals   AiProposal[]
+
+  @@index([cafeId, userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String         @id @default(uuid())
+  cafeId         String         @map("cafe_id")
+  conversationId String         @map("conversation_id")
+  role           String // user | assistant
+  text           String         @default("")
+  status         String         @default("done") // running | done | failed
+  statusText     String?        @map("status_text") // фактический шаг сервера: «Ищу ингредиент», «Сверяю суммы накладной»
+  blocks         Json? // отчёты, ссылки, варианты ответа, вложения
+  error          String?
+  clientKey      String?        @map("client_key") // повторная отправка того же сообщения не создаёт второе
+  billable       Boolean        @default(false) // ответ помощника, за который списано действие
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, clientKey])
+  @@index([conversationId, createdAt])
+  @@index([cafeId, billable, createdAt])
+  @@map("ai_messages")
+}
+
+// Вложение диалога (фото или PDF накладной). Хранится в базе: у сервера нет постоянного диска.
+model AiAttachment {
+  id             String          @id @default(uuid())
+  cafeId         String          @map("cafe_id")
+  userId         String          @map("user_id")
+  conversationId String?         @map("conversation_id")
+  fileName       String          @map("file_name")
+  mimeType       String          @map("mime_type")
+  size           Int
+  sha256         String
+  data           Bytes
+  createdAt      DateTime        @default(now()) @map("created_at")
+  cafe           Cafe            @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  conversation   AiConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, userId, createdAt])
+  @@index([cafeId, sha256])
+  @@map("ai_attachments")
+}
+
+// Предложение изменений: помощник только готовит его, запись выполняет сервер после «Подтвердить».
+model AiProposal {
+  id             String         @id @default(uuid())
+  cafeId         String         @map("cafe_id")
+  userId         String         @map("user_id")
+  conversationId String         @map("conversation_id")
+  messageId      String?        @map("message_id")
+  kind           String // menu_item | recipe_change | stock_item | invoice
+  status         String         @default("pending") // pending | applying | applied | cancelled | failed
+  title          String
+  payload        Json // редактируемое содержимое предложения
+  preview        Json? // расчёт EDU POS: себестоимость, сверка сумм, строки «было → стало»
+  basis          Json? // версии исходных карточек на момент подготовки
+  result         Json? // ссылки на созданные карточки и документы
+  error          String?
+  appliedAt      DateTime?      @map("applied_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  cafe           Cafe           @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, userId, createdAt])
+  @@index([conversationId, createdAt])
+  @@map("ai_proposals")
+}
+
+// Технические метрики: каждый вызов модели — модель, токены, стоимость и причина вызова резервной модели.
+model AiUsage {
+  id                String   @id @default(uuid())
+  cafeId            String   @map("cafe_id")
+  userId            String?  @map("user_id")
+  conversationId    String?  @map("conversation_id")
+  messageId         String?  @map("message_id")
+  purpose           String // chat | invoice_structure | invoice_fallback
+  model             String
+  reason            String? // почему вызвана резервная модель: no_lines | mixed_columns | unreadable_numbers | sum_mismatch
+  pages             String? // номера страниц, отправленных резервной модели
+  inputTokens       Int      @default(0) @map("input_tokens")
+  cachedInputTokens Int      @default(0) @map("cached_input_tokens")
+  outputTokens      Int      @default(0) @map("output_tokens")
+  costUsd           Decimal  @default(0) @map("cost_usd") @db.Decimal(12, 6)
+  durationMs        Int      @default(0) @map("duration_ms")
+  ok                Boolean  @default(true)
+  error             String?
+  createdAt         DateTime @default(now()) @map("created_at")
+  cafe              Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, createdAt])
+  @@index([messageId])
+  @@map("ai_usage")
+}
+
+// Тариф EDU AI (одна строка на платформу): цены OpenAI, курс, наша доля и лимиты.
+// Из них считается цена приложения и предел расходов кафе на модели за период.
+model PlatformAiSettings {
+  id              String   @id @default("default")
+  modelPrices     Json     @map("model_prices") // { "<модель>": { input, cachedInput, output } } — $ за 1 млн токенов
+  usdRate         Decimal  @default(87.5) @map("usd_rate") @db.Decimal(10, 4) // сом за 1 $
+  marginPercent   Int      @default(60) @map("margin_percent") // доля цены, которая остаётся платформе
+  actionsPerMonth Int      @default(100) @map("actions_per_month")
+  trialActions    Int      @default(20) @map("trial_actions")
+  actionCostUsd   Decimal  @default(0.03) @map("action_cost_usd") @db.Decimal(10, 6) // расчётный расход на одно действие, с запасом
+  autoPrice       Boolean  @default(true) @map("auto_price") // цена в каталоге пересчитывается из этих настроек
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_ai_settings")
 }

@@ -1,0 +1,339 @@
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
+import { extname } from 'node:path';
+import { PrismaService } from '../prisma/prisma.service';
+import { runWithTenant } from '../tenant/tenant-context';
+import { aiCan, aiCapabilities, type AiActor } from './ai-access';
+import { AiBillingService } from './ai-billing.service';
+import { AiCatalogService, type CatalogType } from './ai-catalog.service';
+import { AiInvoiceService } from './ai-invoice.service';
+import { AiProposalsService, AiToolInputError, type ProposalView } from './ai-proposals.service';
+import { AiProviderError, EDU_AI_PROVIDER, type AiInputItem, type AiProvider, type AiToolCall } from './ai-provider';
+import { AiReportsService, ReportInputError, reportForModel, type ReportArgs } from './ai-reports.service';
+import { AiLimitError, AiRun } from './ai-run';
+import { systemPrompt, toolsFor, toolStatus } from './ai-tools';
+import type { AiBlock, InvoicePayload } from './ai-types';
+import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
+
+export interface UploadedFile { originalname: string; mimetype: string; size: number; buffer: Buffer }
+export interface SendMessageInput { conversationId?: string; text?: string; attachmentIds?: string[]; clientKey?: string }
+
+const MIME: Record<string, string> = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
+const WEEKDAYS = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
+const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+
+/** Файл действительно PDF, JPEG или PNG: проверяем первые байты, а не только расширение. */
+function looksLike(extension: string, data: Buffer) {
+  if (extension === '.pdf') return data.subarray(0, 1024).includes('%PDF-');
+  if (extension === '.png') return data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  return data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+}
+
+type MessageRow = { id: string; role: string; text: string; status: string; statusText: string | null; blocks: unknown; error: string | null; createdAt: Date; updatedAt: Date };
+
+/**
+ * Чат EDU AI. Сообщение пользователя сохраняется сразу, ответ готовится в фоне: интерфейс опрашивает диалог
+ * и показывает фактический шаг сервера. Диалоги, вложения и предложения привязаны к пользователю и заведению.
+ */
+/** Имя файла задаёт тот, кто прислал документ: в контекст модели идут только буквы, цифры и расширение. */
+const safeFileName = (name: string) => name.replace(/[^\p{L}\p{N}._ -]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'файл';
+
+@Injectable()
+export class AiChatService {
+  private readonly logger = new Logger('EduAiChat');
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly billing: AiBillingService,
+    private readonly catalog: AiCatalogService,
+    private readonly proposals: AiProposalsService,
+    private readonly invoices: AiInvoiceService,
+    private readonly reports: AiReportsService,
+    @Inject(EDU_AI_PROVIDER) private readonly provider: AiProvider,
+    @Inject(EDU_AI_CONFIG) private readonly config: EduAiConfig,
+  ) {}
+
+  /** Диалог видит только его автор в своём заведении. */
+  private async own(actor: AiActor, id: string) {
+    const conversation = await this.prisma.aiConversation.findFirst({ where: { id, cafeId: actor.cafeId!, userId: actor.id, deletedAt: null } });
+    if (!conversation) throw new NotFoundException('Диалог не найден');
+    return conversation;
+  }
+
+  private message(row: MessageRow) {
+    const blocks = (Array.isArray(row.blocks) ? row.blocks : []) as AiBlock[];
+    return { id: row.id, role: row.role, text: row.text, status: row.status, statusText: row.statusText, error: row.error, createdAt: row.createdAt,
+      // Заметки для модели пользователю не отдаются.
+      blocks: blocks.filter((block) => block.type !== 'context') };
+  }
+
+  /** Ответ, который готовился дольше отведённого времени, считается оборванным (например, сервер перезапустился). */
+  private async failStale(conversationId: string) {
+    await this.prisma.aiMessage.updateMany({
+      where: { conversationId, status: 'running', updatedAt: { lt: new Date(Date.now() - this.config.limits.actionTimeoutMs - 60_000) } },
+      data: { status: 'failed', statusText: null, error: 'Обработка прервалась. Отправьте сообщение ещё раз.' },
+    });
+  }
+
+  async list(actor: AiActor) {
+    const rows = await this.prisma.aiConversation.findMany({
+      where: { cafeId: actor.cafeId!, userId: actor.id, deletedAt: null }, orderBy: { updatedAt: 'desc' }, take: 50,
+      select: { id: true, title: true, updatedAt: true },
+    });
+    return rows;
+  }
+
+  async get(actor: AiActor, id: string) {
+    const conversation = await this.own(actor, id);
+    await this.failStale(id);
+    const [messages, proposals] = await Promise.all([
+      this.prisma.aiMessage.findMany({ where: { conversationId: id, cafeId: actor.cafeId! }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 400 }),
+      this.proposals.listForConversation(actor, id),
+    ]);
+    return { id: conversation.id, title: conversation.title, updatedAt: conversation.updatedAt, messages: messages.map((row) => this.message(row)), proposals };
+  }
+
+  async remove(actor: AiActor, id: string) {
+    await this.own(actor, id);
+    await this.prisma.aiConversation.updateMany({ where: { id, cafeId: actor.cafeId!, userId: actor.id }, data: { deletedAt: new Date() } });
+    // Содержимое файлов после удаления диалога не нужно.
+    await this.prisma.aiAttachment.updateMany({ where: { conversationId: id, cafeId: actor.cafeId! }, data: { data: Buffer.alloc(0) } });
+    return { ok: true };
+  }
+
+  /** Вложение к следующему сообщению: фото или PDF накладной. */
+  async upload(actor: AiActor, files: UploadedFile[]) {
+    if (!aiCan(actor, 'invoiceImport')) throw new ForbiddenException('У вас нет права принимать поставки, поэтому вложения недоступны');
+    if (!files?.length) throw new BadRequestException('Выберите файл');
+    if (files.length > this.config.limits.maxFilesPerMessage) throw new BadRequestException(`Можно прикрепить не больше ${this.config.limits.maxFilesPerMessage} файлов`);
+    const saved = [];
+    for (const file of files) {
+      const name = Buffer.from(file.originalname ?? '', 'latin1').toString('utf8').replace(/[\u0000-\u001f]/g, '').slice(-160) || 'Файл';
+      const extension = extname(name).toLowerCase();
+      if (!MIME[extension]) throw new BadRequestException('Подходят фото JPG, PNG и файлы PDF');
+      if (!file.buffer?.length) throw new BadRequestException('Файл пустой');
+      if (file.buffer.length > this.config.limits.maxFileBytes) throw new BadRequestException(`Файл больше ${Math.round(this.config.limits.maxFileBytes / 1024 / 1024)} МБ`);
+      if (!looksLike(extension, file.buffer)) throw new BadRequestException('Файл повреждён или это не PDF, JPG или PNG');
+      const row = await this.prisma.aiAttachment.create({
+        data: { cafeId: actor.cafeId!, userId: actor.id, fileName: name, mimeType: MIME[extension], size: file.buffer.length,
+          sha256: createHash('sha256').update(file.buffer).digest('hex'), data: file.buffer },
+        select: { id: true, fileName: true, size: true, mimeType: true },
+      });
+      saved.push({ id: row.id, name: row.fileName, size: row.size, mime: row.mimeType });
+    }
+    return saved;
+  }
+
+  async send(actor: AiActor, input: SendMessageInput) {
+    const cafeId = actor.cafeId!;
+    const text = (input.text ?? '').trim();
+    const attachmentIds = [...new Set(input.attachmentIds ?? [])];
+    if (!text && !attachmentIds.length) throw new BadRequestException('Напишите сообщение');
+    if (text.length > this.config.limits.maxMessageChars) throw new BadRequestException(`Сообщение длиннее ${this.config.limits.maxMessageChars} знаков`);
+    if (attachmentIds.length > this.config.limits.maxFilesPerMessage) throw new BadRequestException(`Можно прикрепить не больше ${this.config.limits.maxFilesPerMessage} файлов`);
+    const clientKey = input.clientKey?.trim().slice(0, 80) || null;
+
+    if (input.conversationId && clientKey) {
+      // Повторная отправка того же сообщения (обрыв сети, двойной клик) второй ответ не запускает.
+      const repeated = await this.prisma.aiMessage.findFirst({ where: { conversationId: input.conversationId, cafeId, clientKey, role: 'user' } });
+      if (repeated) { await this.own(actor, input.conversationId); return { conversationId: input.conversationId, repeated: true }; }
+    }
+    await this.billing.assertCanAct(cafeId);
+    const attachments = attachmentIds.length ? await this.prisma.aiAttachment.findMany({
+      where: { id: { in: attachmentIds }, cafeId, userId: actor.id }, select: { id: true, fileName: true, size: true, mimeType: true, conversationId: true },
+    }) : [];
+    if (attachments.length !== attachmentIds.length) throw new BadRequestException('Вложение не найдено. Прикрепите файл ещё раз.');
+    if (attachments.some((file) => file.conversationId && file.conversationId !== input.conversationId)) throw new BadRequestException('Вложение относится к другому диалогу');
+
+    const conversation = input.conversationId ? await this.own(actor, input.conversationId)
+      : await this.prisma.aiConversation.create({ data: { cafeId, userId: actor.id, title: (text || attachments[0]?.fileName || 'Новый диалог').replace(/\s+/g, ' ').slice(0, 70) } });
+    await this.failStale(conversation.id);
+    if (await this.prisma.aiMessage.findFirst({ where: { conversationId: conversation.id, status: 'running' }, select: { id: true } })) {
+      throw new ConflictException('Дождитесь ответа на предыдущее сообщение');
+    }
+    const blocks: AiBlock[] = attachments.length ? [{ type: 'attachments', files: attachments.map((file) => ({ id: file.id, name: file.fileName, size: file.size, mime: file.mimeType })) }] : [];
+    let user, assistant;
+    try {
+      [user, assistant] = await this.prisma.$transaction(async (tx) => {
+        const now = Date.now();
+        const sent = await tx.aiMessage.create({ data: { cafeId, conversationId: conversation.id, role: 'user', text, clientKey, blocks: json(blocks), createdAt: new Date(now) } });
+        const reply = await tx.aiMessage.create({ data: { cafeId, conversationId: conversation.id, role: 'assistant', status: 'running', statusText: 'Думаю', createdAt: new Date(now + 1) } });
+        if (attachments.length) await tx.aiAttachment.updateMany({ where: { id: { in: attachmentIds }, cafeId, userId: actor.id }, data: { conversationId: conversation.id } });
+        await tx.aiConversation.update({ where: { id: conversation.id }, data: { updatedAt: new Date() } });
+        return [sent, reply];
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return { conversationId: conversation.id, repeated: true };
+      throw error;
+    }
+    // Ответ готовится вне запроса: контекст заведения передаётся явно.
+    const work = runWithTenant({ cafeId }, () => this.respond(actor, conversation.id, user.id, assistant.id));
+    this.background = work.catch((error) => this.logger.error(`Reply failed: ${error instanceof Error ? error.stack : error}`));
+    return { conversationId: conversation.id, userMessageId: user.id, assistantMessageId: assistant.id };
+  }
+
+  /** Последний фоновый ответ — чтобы тесты могли дождаться его завершения. */
+  background: Promise<void> = Promise.resolve();
+
+  private async respond(actor: AiActor, conversationId: string, userMessageId: string, replyId: string) {
+    const cafeId = actor.cafeId!;
+    const blocks: AiBlock[] = [];
+    const notes: string[] = [];
+    let proposed = 0;
+    const run = new AiRun({ cafeId, userId: actor.id, conversationId, messageId: replyId }, this.provider, this.billing, this.config, await this.billing.tariff(),
+      async (statusText) => { await this.prisma.aiMessage.updateMany({ where: { id: replyId, status: 'running' }, data: { statusText } }); });
+    const finish = (data: Prisma.AiMessageUpdateManyMutationInput) => this.prisma.aiMessage.updateMany({ where: { id: replyId, status: 'running' },
+      data: { ...data, blocks: json(notes.length ? [...blocks, { type: 'context', text: notes.join('\n').slice(0, 2000) }] : blocks) } });
+    try {
+      const [cafe, input] = await Promise.all([
+        this.prisma.cafe.findUnique({ where: { id: cafeId }, select: { name: true } }),
+        this.history(actor, conversationId, userMessageId),
+      ]);
+      const can = aiCapabilities(actor);
+      const tools = toolsFor(can);
+      const local = new Date(Date.now() + 6 * 60 * 60 * 1000);
+      const instructions = systemPrompt({ cafeName: cafe?.name ?? 'Заведение', userName: actor.name, today: local.toISOString().slice(0, 10), weekday: WEEKDAYS[local.getUTCDay()], can });
+      let text = '';
+      for (;;) {
+        // На последнем разрешённом вызове инструменты отключаются: модель обязана ответить текстом.
+        const last = run.callsLeft <= 1;
+        const response = await run.call({ purpose: 'chat', model: this.config.model, instructions, input, ...(last || !tools.length ? {} : { tools }) });
+        if (!response.toolCalls.length) { text = response.text.trim(); break; }
+        input.push(...response.output);
+        for (const call of response.toolCalls) {
+          const output = await this.tool(actor, call, { conversationId, messageId: replyId, userMessageId, run, blocks, notes, proposed: () => proposed, addProposal: () => { proposed++; } });
+          input.push({ type: 'function_call_output', call_id: call.callId, output });
+        }
+        if (run.callsLeft <= 0) { text = proposed ? '' : 'Запрос оказался слишком сложным для одного действия. Уточните его или разбейте на части.'; break; }
+      }
+      const ready = blocks.some((block) => block.type === 'proposal');
+      await finish({ status: 'done', text: text || (ready ? 'Готово к проверке.' : 'Готово.'), statusText: ready ? 'Готово к проверке' : null, billable: true });
+    } catch (error) {
+      const message = error instanceof AiProviderError || error instanceof AiLimitError ? error.userMessage
+        : error instanceof HttpException && error.getStatus() < 500 ? error.message : 'Не удалось подготовить ответ. Попробуйте ещё раз.';
+      if (!(error instanceof AiProviderError) && !(error instanceof AiLimitError) && !(error instanceof HttpException)) {
+        this.logger.error(`Reply ${replyId} failed: ${error instanceof Error ? error.stack : error}`);
+      }
+      // Подготовленные до ошибки превью остаются в диалоге; действие списывается, только если оно что-то дало пользователю.
+      await finish({ status: 'failed', statusText: null, error: message, billable: blocks.some((block) => block.type === 'proposal' || block.type === 'report') });
+    }
+    await this.prisma.aiConversation.updateMany({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+  }
+
+  /**
+   * Контекст для модели: только последние сообщения диалога текстом. Содержимое вложений в него не попадает —
+   * файл читает сервер, когда модель вызывает recognize_invoice.
+   */
+  private async history(actor: AiActor, conversationId: string, userMessageId: string): Promise<AiInputItem[]> {
+    const [messages, proposals] = await Promise.all([
+      this.prisma.aiMessage.findMany({ where: { conversationId, cafeId: actor.cafeId!, status: { in: ['done', 'failed'] } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: this.config.limits.historyMessages + 1 }),
+      this.proposals.listForConversation(actor, conversationId),
+    ]);
+    const titles = new Map(proposals.map((proposal) => [proposal.id, proposal]));
+    const state: Record<string, string> = { pending: 'ожидает подтверждения пользователя', applying: 'сохраняется', applied: 'сохранено', cancelled: 'отменено пользователем' };
+    return messages.reverse().flatMap((row): AiInputItem[] => {
+      const blocks = (Array.isArray(row.blocks) ? row.blocks : []) as AiBlock[];
+      const parts = [row.text];
+      for (const block of blocks) {
+        if (block.type === 'attachments') parts.push(`[Вложения: ${block.files.map((file) => `id ${file.id} — ${safeFileName(file.name)}`).join('; ')}]`);
+        else if (block.type === 'choices') parts.push(`[Показаны кнопки: ${block.options.join(' | ')}]`);
+        else if (block.type === 'report') parts.push(`[Показан отчёт: ${block.report.title}${block.report.period ? `, ${block.report.period}` : ''}]`);
+        else if (block.type === 'context') parts.push(`[Найдено ранее: ${block.text}]`);
+        else if (block.type === 'proposal') {
+          const proposal = titles.get(block.proposalId);
+          // Заголовок превью накладной собран из текста документа, поэтому в контекст модели он не идёт.
+          if (proposal) parts.push(`[Показано превью ${proposal.kind === 'invoice' ? 'накладной' : `«${proposal.title}»`} — ${state[proposal.status] ?? proposal.status}]`);
+        }
+      }
+      if (row.status === 'failed') parts.push(`[Ответ не удался: ${row.error ?? 'ошибка'}]`);
+      const content = parts.filter(Boolean).join('\n').slice(0, 6000);
+      if (!content) return [];
+      return [{ role: row.role === 'user' ? 'user' : 'assistant', content: row.id === userMessageId ? content : content.slice(0, 3000) }];
+    });
+  }
+
+  /** Выполняет функцию EDU POS по вызову модели. Ошибка возвращается модели текстом, а не роняет ответ. */
+  private async tool(actor: AiActor, call: AiToolCall, state: { conversationId: string; messageId: string; userMessageId: string; run: AiRun; blocks: AiBlock[]; notes: string[];
+    proposed: () => number; addProposal: () => void }): Promise<string> {
+    let args: Record<string, unknown>;
+    try { args = JSON.parse(call.arguments || '{}') as Record<string, unknown>; } catch { return JSON.stringify({ error: 'Аргументы функции не разобраны.' }); }
+    const where = { conversationId: state.conversationId, messageId: state.messageId };
+    const done = (proposal: ProposalView, extra: Record<string, unknown> = {}) => {
+      state.addProposal();
+      state.blocks.push({ type: 'proposal', proposalId: proposal.id });
+      const preview = (proposal.preview ?? {}) as { problems?: string[]; notes?: string[]; creates?: { name: string }[]; foodCost?: number | null; foodCostPercent?: number | null };
+      return JSON.stringify({ ok: true, shownToUser: proposal.title, saved: false, needsUserInput: preview.problems ?? [], notes: preview.notes ?? [],
+        newCards: (preview.creates ?? []).map((item) => item.name), foodCost: preview.foodCost ?? null, foodCostPercent: preview.foodCostPercent ?? null, ...extra });
+    };
+    try {
+      if (call.name !== 'offer_choices') await state.run.status(toolStatus(call.name, args));
+      if (call.name.startsWith('propose_') || call.name === 'recognize_invoice') {
+        if (state.proposed() >= 3) return JSON.stringify({ error: 'За один ответ можно показать не больше трёх превью.' });
+      }
+      switch (call.name) {
+        case 'search_catalog': {
+          const types = (Array.isArray(args.types) ? args.types : []).filter((type): type is CatalogType => typeof type === 'string') as CatalogType[];
+          const hits = await this.catalog.search(actor, String(args.query ?? '').slice(0, 160), types);
+          if (hits.length) state.notes.push(hits.slice(0, 12).map((hit) => `${hit.type} ${hit.id} «${hit.name}»`).join('; '));
+          return JSON.stringify({ results: hits.map(({ id, type, name, score, details }) => ({ id, type, name, match: score >= 100 ? 'exact' : score >= 66 ? 'close' : 'weak', ...details })) });
+        }
+        case 'get_recipe': return JSON.stringify(await this.catalog.recipe(actor, String(args.dishId ?? '')));
+        case 'propose_menu_item': return done(await this.proposals.proposeMenuItem(actor, where, args));
+        case 'propose_recipe_change': return done(await this.proposals.proposeRecipeChange(actor, where, args));
+        case 'propose_stock_item': return done(await this.proposals.proposeStockItem(actor, where, args));
+        case 'recognize_invoice': {
+          const proposal = await this.invoice(actor, args, state);
+          const payload = proposal.payload as InvoicePayload;
+          const preview = proposal.preview as { readyRows: number; reviewRows: number; totalMatches: boolean | null; duplicates: unknown[]; notes: string[] };
+          await state.run.status('Готово к проверке');
+          // Текст документа (поставщик, названия строк, замечания с цитатами) модели чата не возвращается — только счётчики.
+          // Всё содержимое накладной пользователь видит в превью, которое рисуется из данных сервера.
+          state.addProposal();
+          state.blocks.push({ type: 'proposal', proposalId: proposal.id });
+          return JSON.stringify({ ok: true, shownToUser: 'превью накладной', saved: false, remarksInPreview: preview.notes.length, lines: payload.rows.length, matchedLines: payload.rows.filter((row) => row.ingredientId).length, readyLines: preview.readyRows,
+            linesToReview: preview.reviewRows, totalMatchesDocument: preview.totalMatches, possibleDuplicates: preview.duplicates.length,
+            rereadPages: payload.fallback.map((page) => page.page), supplierInDirectory: !!payload.supplierId, numberRead: !!payload.number, dateRead: !!payload.date });
+        }
+        case 'run_report': {
+          const report = await this.reports.run(actor, args as unknown as ReportArgs);
+          state.blocks.push({ type: 'report', report });
+          return JSON.stringify(reportForModel(report));
+        }
+        case 'offer_choices': {
+          const options = (Array.isArray(args.options) ? args.options : []).filter((option): option is string => typeof option === 'string' && !!option.trim())
+            .map((option) => option.trim().slice(0, 80)).slice(0, 4);
+          if (options.length) { const at = state.blocks.findIndex((block) => block.type === 'choices'); if (at >= 0) state.blocks.splice(at, 1); state.blocks.push({ type: 'choices', options }); }
+          return JSON.stringify({ ok: true });
+        }
+        default: return JSON.stringify({ error: 'Такой функции нет.' });
+      }
+    } catch (error) {
+      if (error instanceof AiProviderError || error instanceof AiLimitError) throw error;
+      if (error instanceof AiToolInputError || error instanceof ReportInputError) return JSON.stringify({ error: error.message });
+      if (error instanceof ForbiddenException) return JSON.stringify({ error: `Нет доступа: ${error.message}. Скажи об этом пользователю.` });
+      if (error instanceof HttpException && error.getStatus() < 500) return JSON.stringify({ error: error.message });
+      this.logger.error(`Tool ${call.name} failed: ${error instanceof Error ? error.stack : error}`);
+      return JSON.stringify({ error: 'Функция завершилась с ошибкой. Скажи пользователю, что сейчас это сделать не удалось.' });
+    }
+  }
+
+  private async invoice(actor: AiActor, args: Record<string, unknown>, state: { conversationId: string; messageId: string; userMessageId: string; run: AiRun }) {
+    if (!aiCan(actor, 'invoiceImport')) throw new ForbiddenException('У вас нет права принимать поставки');
+    const asked = (Array.isArray(args.attachmentIds) ? args.attachmentIds : []).filter((id): id is string => typeof id === 'string');
+    // Вложения берутся только из этого диалога этого пользователя, что бы ни передала модель.
+    let files = asked.length ? await this.prisma.aiAttachment.findMany({
+      where: { id: { in: asked }, cafeId: actor.cafeId!, userId: actor.id, conversationId: state.conversationId }, orderBy: { createdAt: 'asc' },
+    }) : [];
+    if (!files.length) {
+      const message = await this.prisma.aiMessage.findFirst({ where: { id: state.userMessageId, cafeId: actor.cafeId! }, select: { blocks: true } });
+      const own = ((Array.isArray(message?.blocks) ? message!.blocks : []) as AiBlock[]).flatMap((block) => block.type === 'attachments' ? block.files.map((file) => file.id) : []);
+      files = own.length ? await this.prisma.aiAttachment.findMany({ where: { id: { in: own }, cafeId: actor.cafeId!, userId: actor.id, conversationId: state.conversationId }, orderBy: { createdAt: 'asc' } }) : [];
+    }
+    files = files.filter((file) => file.data.length > 0).slice(0, this.config.limits.maxFilesPerMessage);
+    if (!files.length) throw new AiToolInputError('В диалоге нет вложения с накладной. Попроси пользователя прикрепить фото или PDF.');
+    const payload = await this.invoices.recognize(actor, files.map((file) => ({ id: file.id, fileName: file.fileName, sha256: file.sha256, data: file.data })), state.run);
+    return this.proposals.proposeInvoice(actor, { conversationId: state.conversationId, messageId: state.messageId }, payload);
+  }
+}

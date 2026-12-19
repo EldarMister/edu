@@ -1,0 +1,146 @@
+import {
+  Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, UploadedFiles, UseInterceptors,
+} from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { Role } from '@prisma/client';
+import { AuditAction, AuditEntity } from '../audit/audit.constants';
+import { AuditService } from '../audit/audit.service';
+import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { getCafeId } from '../tenant/tenant-context';
+import { aiCapabilities } from './ai-access';
+import { AiBillingService } from './ai-billing.service';
+import { AiCatalogService } from './ai-catalog.service';
+import { AiChatService, type UploadedFile } from './ai-chat.service';
+import { AiProposalsService } from './ai-proposals.service';
+import { EDU_AI_CONFIG, type EduAiConfig } from './edu-ai.config';
+import { SendAiMessageDto, UpdateAiProposalDto } from './edu-ai.dto';
+
+const uploads = () => FilesInterceptor('files', 2, { limits: { files: 2, fileSize: 12 * 1024 * 1024, fields: 0, parts: 3 } });
+
+/**
+ * Раздел «EDU AI» в админке. Пользователь, заведение и права берутся из сессии:
+ * в запросах нет ни cafeId, ни userId, а чужой диалог или предложение по id не откроется.
+ */
+@Controller('edu-ai')
+@Roles(Role.ADMIN, Role.OWNER)
+export class EduAiController {
+  constructor(
+    private readonly billing: AiBillingService,
+    private readonly chat: AiChatService,
+    private readonly proposals: AiProposalsService,
+    private readonly catalog: AiCatalogService,
+    private readonly audit: AuditService,
+    @Inject(EDU_AI_CONFIG) private readonly config: EduAiConfig,
+  ) {}
+
+  private cafe(user: AuthUser) {
+    if (!user.cafeId || getCafeId() !== user.cafeId) throw new ForbiddenException('Заведение не назначено');
+    return user.cafeId;
+  }
+
+  /** Раздел открыт: включён на сервере, подключён в «Приложениях» и не отключён платформой. */
+  private async open(user: AuthUser) {
+    const status = await this.billing.status(this.cafe(user));
+    if (!status.connected || status.state === 'blocked' || status.state === 'not_connected') throw new ForbiddenException(status.reason ?? 'EDU AI не подключён');
+    return status;
+  }
+
+  private owner(user: AuthUser) {
+    if (user.role !== Role.OWNER) throw new ForbiddenException('Подключением и оплатой EDU AI управляет владелец');
+    return this.cafe(user);
+  }
+
+  @Get('status')
+  async status(@CurrentUser() user: AuthUser) {
+    return {
+      ...await this.billing.status(this.cafe(user)),
+      capabilities: aiCapabilities(user),
+      canManage: user.role === Role.OWNER,
+      limits: { maxFileMb: Math.round(this.config.limits.maxFileBytes / 1024 / 1024), maxFiles: this.config.limits.maxFilesPerMessage,
+        maxMessageChars: this.config.limits.maxMessageChars },
+    };
+  }
+
+  @Post('connect') @HttpCode(200)
+  async connect(@CurrentUser() user: AuthUser) {
+    const status = await this.billing.connect(this.owner(user));
+    await this.audit.log({ actor: user, actionType: AuditAction.AI_APP_CONNECTED, entityType: AuditEntity.AI_APP, description: 'Подключено приложение EDU AI' });
+    return status;
+  }
+
+  @Post('disconnect') @HttpCode(200)
+  async disconnect(@CurrentUser() user: AuthUser) {
+    const status = await this.billing.disconnect(this.owner(user));
+    await this.audit.log({ actor: user, actionType: AuditAction.AI_APP_DISCONNECTED, entityType: AuditEntity.AI_APP, description: 'Отключено приложение EDU AI' });
+    return status;
+  }
+
+  /** «Перейти на платное использование»: выставляет счёт за месяц EDU AI. */
+  @Post('subscribe') @HttpCode(200)
+  subscribe(@CurrentUser() user: AuthUser) {
+    return this.billing.subscribe(this.owner(user), user.name);
+  }
+
+  @Get('conversations')
+  async conversations(@CurrentUser() user: AuthUser) {
+    await this.open(user);
+    return this.chat.list(user);
+  }
+
+  @Get('conversations/:id')
+  async conversation(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.open(user);
+    return this.chat.get(user, id);
+  }
+
+  @Delete('conversations/:id')
+  async removeConversation(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.open(user);
+    return this.chat.remove(user, id);
+  }
+
+  /** Списки для выбора в редактируемом превью. */
+  @Get('options/ingredients')
+  async ingredientOptions(@CurrentUser() user: AuthUser) {
+    await this.open(user);
+    return this.catalog.ingredientOptions(user);
+  }
+
+  @Post('attachments') @HttpCode(200)
+  @UseInterceptors(uploads())
+  async attach(@CurrentUser() user: AuthUser, @UploadedFiles() files: UploadedFile[]) {
+    await this.open(user);
+    return this.chat.upload(user, files);
+  }
+
+  @Post('messages') @HttpCode(200)
+  async send(@CurrentUser() user: AuthUser, @Body() dto: SendAiMessageDto) {
+    this.cafe(user);
+    return this.chat.send(user, dto);
+  }
+
+  @Get('proposals/:id')
+  async proposal(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.open(user);
+    return this.proposals.get(user, id);
+  }
+
+  @Patch('proposals/:id')
+  async updateProposal(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAiProposalDto) {
+    await this.open(user);
+    return this.proposals.update(user, id, dto.payload);
+  }
+
+  @Post('proposals/:id/confirm') @HttpCode(200)
+  async confirm(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.open(user);
+    return this.proposals.confirm(user, id);
+  }
+
+  @Post('proposals/:id/cancel') @HttpCode(200)
+  async cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.open(user);
+    return this.proposals.cancel(user, id);
+  }
+}

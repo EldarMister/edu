@@ -1,15 +1,15 @@
 import { useT } from '@/lib/i18n';
-import { AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { AiArt, AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
 import menuShot from './app-menu.webp';
 import tablesShot from './app-tables.webp';
 import './apps.css';
 
 export type AppsView = 'all' | 'qr' | 'online' | 'queue' | 'atlas';
 /** Приложения со своей страницей «О приложении» и кабинетом. */
-export type AppKey = 'qr' | 'online' | 'queue' | 'atlas';
+export type AppKey = 'qr' | 'online' | 'queue' | 'atlas' | 'ai';
 
 export function asAppKey(value: string | null): AppKey | null {
-  return value === 'qr' || value === 'online' || value === 'queue' || value === 'atlas' ? value : null;
+  return value === 'qr' || value === 'online' || value === 'queue' || value === 'atlas' || value === 'ai' ? value : null;
 }
 
 /** Пункты раздела «Приложения» в боковом меню. Приложения появляются в нём после подключения. */
@@ -127,6 +127,13 @@ export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
         <Arrow />
         <QueueBoardArt />
         <button type="button" className="apps-card-hit" aria-labelledby="apps-queue-title" onClick={() => onInfo('queue')} />
+      </section>
+
+      <section className="apps-card apps-card--link apps-card--ai">
+        <h2 className="apps-card-title" id="apps-ai-title">{t('EDU AI — помощник в меню, складе и отчётах')}</h2>
+        <Arrow />
+        <AiArt />
+        <button type="button" className="apps-card-hit" aria-labelledby="apps-ai-title" onClick={() => onInfo('ai')} />
       </section>
 
       <section className="apps-card apps-card--link apps-card--atlas">
