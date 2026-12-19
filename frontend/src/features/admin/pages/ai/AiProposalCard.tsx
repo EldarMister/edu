@@ -133,7 +133,7 @@ function Composition({ items, rows, ingredients, costsVisible, readOnly, onChang
                 </td>
                 <td className="ai-col-num">
                   {readOnly ? (view?.net != null ? `${aiNumber(view.net, 3)} ${UNIT_LABEL[row.unit]}` : '—')
-                    : <NumberField value={row.net} label={t('Нетто')} placeholder={view?.net != null ? String(view.net).replace('.', ',') : t('авто')} onChange={(net) => patch(row.key, { net })} />}
+                    : <NumberField value={row.net} label={t('Нетто')} placeholder={view?.net != null ? String(view.net).replace('.', ',') : row.gross != null ? String(row.gross).replace('.', ',') : t('авто')} onChange={(net) => patch(row.key, { net })} />}
                 </td>
                 {costsVisible && <td className="ai-col-num ai-cell-cost">{view?.lineCost != null ? aiNumber(view.lineCost) : '—'}</td>}
                 {!readOnly && (

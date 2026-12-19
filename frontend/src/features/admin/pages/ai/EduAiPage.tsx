@@ -7,7 +7,7 @@ import { apiError } from '@/lib/api';
 import { clientId } from '@/lib/id';
 import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
-import { WorkspaceHeaderActions } from '../WorkspaceHeader';
+import { WorkspaceHeaderActions, WorkspaceHeaderTitle } from '../WorkspaceHeader';
 import {
   isRunning, useAiChatMutations, useAiConversation, useAiConversations, useAiStatus,
   type AiConversation, type AiFile, type AiMessage, type AiStatus,
@@ -292,9 +292,10 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
   const headerActions = (
     <WorkspaceHeaderActions>
       <button type="button" className="ai-usage-pill" onClick={openUsage} title={t('Использование и оплата')}>
-        {info.used} {t('из')} {info.limit} <span>{t('действий')}</span>
+        <span>{t('Использовано')} <b>{info.used} {t('из')} {info.limit}</b> {t('действий')}</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 5 7 7-7 7" /></svg>
+        <i aria-hidden><i style={{ width: `${Math.min(100, info.limit ? (info.used / info.limit) * 100 : 0)}%` }} /></i>
       </button>
-      {(chatId || usage) && <button type="button" className="btn-primary btn-md" onClick={() => openChat(null)}>{t('Новый диалог')}</button>}
     </WorkspaceHeaderActions>
   );
 
@@ -384,10 +385,14 @@ export function EduAiPage({ onOpenApp }: { onOpenApp: () => void }) {
     <div className="ai-chat">
       {headerActions}
       {fileInput}
-      <button type="button" className="ai-back" onClick={() => openChat(null)}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m15 5-7 7 7 7" /></svg>
-        {t('Все диалоги')}
-      </button>
+      <WorkspaceHeaderTitle>
+        <div className="ai-head">
+          <button type="button" aria-label={t('Все диалоги')} title={t('Все диалоги')} onClick={() => openChat(null)}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m15 5-7 7 7 7" /></svg>
+          </button>
+          <h1>{conversation.data?.title ?? 'EDU AI'}</h1>
+        </div>
+      </WorkspaceHeaderTitle>
       {conversation.isPending ? <div className="ai-center"><Spinner /></div>
         : conversation.isError || !conversation.data ? (
           <div className="ai-center">

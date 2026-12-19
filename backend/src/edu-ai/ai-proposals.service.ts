@@ -403,7 +403,7 @@ export class AiProposalsService {
       if (!payload.items.length) problems.push('Добавьте состав полуфабриката');
       if (!(payload.outputQuantity && payload.outputQuantity > 0) || !payload.outputUnit) problems.push('Укажите выход полуфабриката');
       else if (unitType(payload.outputUnit) !== unitType(payload.unit)) problems.push('Единица выхода не подходит к единице учёта');
-      if (payload.items.some((row) => row.isNew)) problems.push('В составе полуфабриката есть ингредиенты без карточки: сначала создайте их');
+      if (payload.items.some((row) => row.isNew)) notes.push('Себестоимость посчитана не полностью: у новых ингредиентов ещё нет цены закупки.');
       composition = await this.composition(actor, payload.items, { estimated: payload.estimated });
       problems.push(...composition.problems);
       if (composition.missingCosts.length) notes.push(`Нет цены закупки: ${composition.missingCosts.join(', ')}.`);
@@ -414,7 +414,8 @@ export class AiProposalsService {
       preview: {
         unitLabel: unitLabel(payload.unit), rows: composition?.rows ?? [], foodCost: composition?.foodCost ?? null, costsVisible: composition?.costsVisible ?? false,
         output: payload.outputQuantity && payload.outputUnit ? { amount: payload.outputQuantity, unit: unitLabel(payload.outputUnit) } : null,
-        problems, notes, estimated: payload.estimated, creates: [],
+        problems, notes, estimated: payload.estimated,
+        creates: payload.kind === 'preparation' ? payload.items.filter((row) => row.isNew).map((row) => ({ key: row.key, name: row.name, unit: unitLabel(row.newUnit ?? stockUnit(row.unit)) })) : [],
       },
       basis: { ingredients: composition?.basis ?? [] },
     };
@@ -656,14 +657,17 @@ export class AiProposalsService {
         links: [{ label: 'Открыть фасовки', href: '?section=warehouse&view=packages' }] };
     }
     if (data.kind === 'preparation') {
+      // Ингредиенты без карточки создаются вместе с полуфабрикатом — как у блюда.
+      const { ids, names } = await this.ensureIngredients(actor, proposalId, data.items, created);
       const card = await this.preparations.saveCard({
         name: data.name.trim(), unit: data.unit, category: data.category || null, outputQuantity: data.outputQuantity!, outputUnit: data.outputUnit!,
         ...(data.instructions ? { instructions: data.instructions } : {}), requestKey: `ai-${proposalId}`,
-        items: data.items.map((row) => ({ ingredientId: row.ingredientId!, quantity: row.gross, unit: row.unit, ...(row.net == null ? {} : { netAmount: row.net }) })),
+        items: data.items.map((row) => ({ ingredientId: ids.get(row.key)!, quantity: row.gross, unit: row.unit, ...(row.net == null ? {} : { netAmount: row.net }) })),
       } as Parameters<PreparationProductionService['saveCard']>[0]);
       const id = (card as { id: string }).id;
-      return { entity: { type: 'preparation', id }, message: `Полуфабрикат «${data.name.trim()}» создан.`,
-        links: [{ label: 'Открыть полуфабрикат', href: `?section=menu&view=preparations&editor=preparation&id=${id}` }] };
+      return { entity: { type: 'preparation', id }, createdIngredients: created,
+        message: `Полуфабрикат «${data.name.trim()}» создан.${names.length ? ` Новые ингредиенты: ${names.join(', ')}.` : ''}`,
+        links: [{ label: 'Открыть полуфабрикат', href: `?section=menu&view=preparations&editor=preparation&id=${id}` }, ...this.ingredientLinks(created)] };
     }
     const item = await this.ingredients.create({ name: data.name.trim(), unit: data.unit, kind: 'raw', ...(data.category ? { category: data.category } : {}) }, editor);
     const id = (item as { id: string }).id;

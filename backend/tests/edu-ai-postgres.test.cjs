@@ -281,6 +281,16 @@ test('a card changed by someone else refreshes the preview instead of overwritin
     assert.equal(await env.db.dish.count({ where: { cafeId: env.cafe.id, name: 'Пицца Острая' } }), 1);
     assert.equal(await env.db.ingredient.count({ where: { cafeId: env.cafe.id, name: 'Халапеньо' } }), 1);
     assert.equal(created.proposal.result.links.length, 2, 'links to the dish and to the new ingredient');
+
+    // A semi-finished product with an ingredient that has no card: the card is created together with it.
+    const dough = await env.inCafe(() => env.proposals.proposeStockItem(env.owner, where, { kind: 'preparation', name: 'Тесто для пиццы', unit: 'kg', category: null, packageQuantity: null,
+      items: [{ ingredientId: seed.flour.id, newIngredientName: null, gross: 3020, net: null, unit: 'g' }, { ingredientId: null, newIngredientName: 'Дрожжи сухие', gross: 12, net: null, unit: 'g' }],
+      outputQuantity: 5000, outputUnit: 'g', instructions: null, estimated: false }));
+    assert.deepEqual([dough.preview.problems, dough.preview.creates.map((item) => item.name)], [[], ['Дрожжи сухие']]);
+    const made = await env.inCafe(() => env.proposals.confirm(env.owner, dough.id));
+    assert.equal(made.outcome, 'applied');
+    assert.match(made.message, /Новые ингредиенты: Дрожжи сухие/);
+    assert.equal(await env.db.ingredient.count({ where: { cafeId: env.cafe.id, name: { in: ['Дрожжи сухие', 'Тесто для пиццы'] } } }), 2);
   } finally {
     await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
     await env.db.$disconnect();
