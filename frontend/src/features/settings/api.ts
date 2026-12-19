@@ -20,6 +20,9 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
   receiptPrintComment?: boolean;
   receiptPrintTaxTotals?: boolean;
   workShiftApprovalRequired?: boolean;
+  /** Employees start a shift only within `workShiftGeoRadius` metres of the cafe's coordinates (qrGeoLat / qrGeoLng). */
+  workShiftGeoEnabled?: boolean;
+  workShiftGeoRadius?: number;
   taxesEnabled?: boolean;
   /** «Гостевая система» на кассе: блюда заказа по гостям стола. */
   guestSystem?: boolean;

@@ -1642,6 +1642,10 @@ model Settings {
   expenseWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("expense_writeoff_reasons")
   archivedBuiltinWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("archived_builtin_writeoff_reasons")
   workShiftApprovalRequired Boolean @default(false) @map("work_shift_approval_required")
+  /// An employee starts a work shift only near the cafe: the server checks the device's location against
+  /// the cafe's coordinates (shared with the QR menu: qrGeoLat / qrGeoLng) and this radius in metres.
+  workShiftGeoEnabled Boolean @default(false) @map("work_shift_geo_enabled")
+  workShiftGeoRadius  Int     @default(150) @map("work_shift_geo_radius")
   warehouseProductionEnabled Boolean @default(false) @map("warehouse_production_enabled")
   warehouseProcessingEnabled Boolean @default(false) @map("warehouse_processing_enabled")
 

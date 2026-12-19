@@ -16,6 +16,7 @@ import { ShiftCard } from './ShiftCard';
 import { useT } from '@/lib/i18n';
 import { usePermissions } from '@/hooks/usePermissions';
 import { shiftRequestKey, useShiftStartRequest, type ShiftRequestStatus } from './work-shift-request';
+import { startWorkShift } from './start-work-shift';
 
 type WorkShift = { id: string; startedAt: string; endedAt: string | null; autoCloseAt: string | null };
 export const workShiftKey = ['staff', 'work-shift'] as const;
@@ -71,7 +72,7 @@ export function WorkShiftGate({ children, adminWorkspace = false }: { children: 
   useSocketEvent('waiter:shift_started', refresh);
   useSocketEvent('waiter:shift_ended', refresh);
   const start = useMutation({
-    mutationFn: async () => (await api.post<WorkShift | null>('/staff/shifts/start?awaitApproval=true')).data || null,
+    mutationFn: () => startWorkShift<WorkShift>('/staff/shifts/start?awaitApproval=true'),
     onSuccess: async (shift) => {
       await qc.cancelQueries({ queryKey, exact: true });
       if (shift) qc.setQueryData(queryKey, shift);

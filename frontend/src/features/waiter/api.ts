@@ -1,5 +1,6 @@
 import { queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, networkRetry } from '@/lib/api';
+import { startWorkShift } from '@/features/settings/start-work-shift';
 import type {
   Category,
   Dish,
@@ -197,7 +198,7 @@ export function useTransferTable() {
 export function useStartShift() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async () => (await api.post<WaiterShift | null>('/waiter/shifts/start?awaitApproval=true')).data || null,
+    mutationFn: () => startWorkShift<WaiterShift>('/waiter/shifts/start?awaitApproval=true'),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['waiter', 'shift'] });
     },

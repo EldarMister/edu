@@ -4,7 +4,7 @@ import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { downscaleToDataUrl } from '@/lib/image';
 import { useNotifications } from '@/store/notifications';
-import type { Settings } from './api';
+import type { Settings, SettingsInput } from './api';
 import {
   SettingsSwitch, SettingsChecks, SettingsForm, SettingsGate, SettingsRow, SettingsSection, useSettingsDraft,
 } from './SettingsLayout';
@@ -21,13 +21,51 @@ function generalForm(data: Settings) {
     roundOrderTotal: data.roundOrderTotal ?? false,
     taxesEnabled: data.taxesEnabled ?? false,
     workShiftApprovalRequired: data.workShiftApprovalRequired ?? false,
+    workShiftGeoEnabled: data.workShiftGeoEnabled ?? false,
+    workShiftGeoRadius: String(data.workShiftGeoRadius ?? 150),
+    cafeLocation: data.qrGeoLat != null && data.qrGeoLng != null ? `${data.qrGeoLat}, ${data.qrGeoLng}` : '',
   };
+}
+
+type GeneralForm = ReturnType<typeof generalForm>;
+
+/** «42.874600, 74.612200» as copied from a map; null when it is not a point on the Earth. */
+function parseLocation(text: string) {
+  const parts = text.trim().split(/[\s,;]+/).filter(Boolean).map(Number);
+  if (parts.length !== 2 || parts.some((part) => !Number.isFinite(part))) return null;
+  const [lat, lng] = parts;
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+
+function parseRadius(text: string) {
+  const radius = Number(text.trim());
+  return Number.isInteger(radius) && radius >= 20 && radius <= 5000 ? radius : null;
+}
+
+/** The cafe's coordinates are shared with the QR menu's check: one point for the whole cafe. */
+function generalPatch(changes: Partial<GeneralForm>, data: Settings): SettingsInput | null {
+  const { cafeLocation, workShiftGeoRadius, ...rest } = changes;
+  const body: SettingsInput = { ...rest };
+  if (workShiftGeoRadius !== undefined) {
+    const radius = parseRadius(workShiftGeoRadius);
+    if (radius === null) return null;
+    body.workShiftGeoRadius = radius;
+  }
+  if (cafeLocation !== undefined) {
+    const point = cafeLocation.trim() ? parseLocation(cafeLocation) : null;
+    if (cafeLocation.trim() && !point) return null;
+    body.qrGeoLat = point?.lat ?? null;
+    body.qrGeoLng = point?.lng ?? null;
+  }
+  const located = cafeLocation !== undefined ? body.qrGeoLat != null : data.qrGeoLat != null && data.qrGeoLng != null;
+  if ((changes.workShiftGeoEnabled ?? data.workShiftGeoEnabled) && !located) return null;
+  return body;
 }
 
 /** «Общие» → «Настройки компании»: реквизиты кафе, общие правила кассы и рабочие смены. */
 export function GeneralSettingsPage() {
   const t = useT();
-  const draft = useSettingsDraft({ read: generalForm });
+  const draft = useSettingsDraft({ read: generalForm, patch: generalPatch });
   const { form, set } = draft;
   const push = useNotifications((state) => state.push);
   const logoInput = useRef<HTMLInputElement>(null);
@@ -41,10 +79,31 @@ export function GeneralSettingsPage() {
       push({ message: apiError(failure), type: 'error', at: new Date().toISOString() });
     }
   }
+
+  // The owner stands in the cafe and takes its point from this device (the browser needs HTTPS for it).
+  const captureLocation = () => {
+    if (!('geolocation' in navigator)) {
+      push({ message: t('Геолокация недоступна на этом устройстве'), type: 'error', at: new Date().toISOString() });
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        draft.edit((current) => ({ ...current, cafeLocation: `${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}` }));
+        push({ message: t('Координаты получены. Нажмите «Сохранить»'), type: 'success', at: new Date().toISOString() });
+      },
+      () => push({ message: t('Не удалось получить геолокацию. Разрешите доступ.'), type: 'error', at: new Date().toISOString() }),
+      { enableHighAccuracy: true, timeout: 10_000 },
+    );
+  };
   const receiptHint = <>
     {t('Название, адрес и телефоны печатаются на чеке, если это включено в')} <Link to="?section=settings&view=receipt">{t('настройках чека')}</Link>.
   </>;
-  return <SettingsGate query={draft.settings}>{() => form && <SettingsForm className="settings-page--general" editable={draft.editable}
+  return <SettingsGate query={draft.settings}>{() => {
+    if (!form) return null;
+    const point = parseLocation(form.cafeLocation);
+    const locationProblem = form.cafeLocation.trim() && !point ? t('Введите широту и долготу через запятую, например 42.874600, 74.612200.')
+      : form.workShiftGeoEnabled && !point ? t('Без координат заведения проверку не включить.') : null;
+    return <SettingsForm className="settings-page--general" editable={draft.editable}
     dirty={draft.dirty} saving={draft.saving} canSave={draft.valid} onSave={draft.save}>
     <SettingsSection>
       <SettingsRow label="Название кафе" hint={receiptHint}>
@@ -103,10 +162,41 @@ export function GeneralSettingsPage() {
       <SettingsRow>
         <SettingsChecks>
           <SettingsSwitch label="Требовать подтверждения начала рабочей смены" checked={form.workShiftApprovalRequired}
-            hint={t('Владелец или сотрудник с правом управления сменами подтверждает запрос в разделе «Персонал → Смены».')}
+            hint={<>
+              {t('Владелец или сотрудник с правом управления сменами подтверждает запрос в разделе «Персонал → Смены».')}{' '}
+              {t('Для отдельной должности правило можно изменить в')}{' '}
+              <Link className="settings-link" to="?section=staff&view=positions">{t('«Персонал → Должности»')}</Link>.
+            </>}
             onChange={(value) => set('workShiftApprovalRequired', value)} />
+          <SettingsSwitch label="Проверять местоположение при начале смены" checked={form.workShiftGeoEnabled}
+            hint={t('Сотрудник начнёт смену, только если его телефон или компьютер находится рядом с заведением. Браузер спросит разрешение на геолокацию.')}
+            onChange={(value) => set('workShiftGeoEnabled', value)} />
         </SettingsChecks>
       </SettingsRow>
+      {form.workShiftGeoEnabled && <>
+        <SettingsRow label="Координаты заведения" hintTone={locationProblem ? 'danger' : undefined}
+          hint={locationProblem ?? <>
+            {t('Те же координаты использует гео-проверка QR-меню.')}{' '}
+            {point && <a className="settings-link" target="_blank" rel="noreferrer"
+              href={`https://www.openstreetmap.org/?mlat=${point.lat}&mlon=${point.lng}#map=18/${point.lat}/${point.lng}`}>{t('Показать на карте')}</a>}
+          </>}>
+          <div className="settings-inline">
+            <input className="input min-w-0 flex-1" value={form.cafeLocation} placeholder="42.874600, 74.612200" inputMode="decimal"
+              aria-label={t('Координаты заведения')} onChange={(event) => set('cafeLocation', event.target.value)} />
+            <button type="button" className="btn-secondary btn-md" onClick={captureLocation}>{t('Определить здесь')}</button>
+          </div>
+        </SettingsRow>
+        <SettingsRow label="Допустимое расстояние" hintTone={parseRadius(form.workShiftGeoRadius) === null ? 'danger' : undefined}
+          hint={parseRadius(form.workShiftGeoRadius) === null ? t('От 20 до 5000 метров.')
+            : t('Внутри зданий геолокация ошибается на десятки метров: меньше 100 м ставить не стоит.')}>
+          <span className="poster-number-unit">
+            <input className="input" inputMode="numeric" value={form.workShiftGeoRadius} aria-label={t('Допустимое расстояние')}
+              onChange={(event) => set('workShiftGeoRadius', event.target.value)} />
+            <span>{t('м')}</span>
+          </span>
+        </SettingsRow>
+      </>}
     </SettingsSection>
-  </SettingsForm>}</SettingsGate>;
+  </SettingsForm>;
+  }}</SettingsGate>;
 }

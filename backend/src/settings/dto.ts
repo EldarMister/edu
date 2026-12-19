@@ -1,10 +1,16 @@
-import { Equals, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { Equals, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { WaiterOrderPermissions } from '../orders/order-policy';
 import { PAYMENT_TAKERS, type PaymentTaker } from '../payments/payment-taker';
 
 export class UpdateSettingsDto {
   @IsOptional() @IsBoolean()
   workShiftApprovalRequired?: boolean;
+
+  @ValidateIf((_object, value) => value !== undefined) @IsBoolean()
+  workShiftGeoEnabled?: boolean;
+
+  @ValidateIf((_object, value) => value !== undefined) @IsInt() @Min(20) @Max(5000)
+  workShiftGeoRadius?: number;
 
   @ValidateIf((_object, value) => value !== undefined) @IsBoolean()
   taxesEnabled?: boolean;

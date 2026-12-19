@@ -6,7 +6,8 @@ import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
 import { lockFinance } from '../finance/finance-ledger';
 import { shiftEarnings } from '../finance/payroll';
-import { resolveUserPermissions } from '../common/permissions';
+import { resolveUserPermissions, type EmployeePermissions } from '../common/permissions';
+import { haversineMeters } from '../common/geo';
 import { recordWorkShiftChange } from './work-shift-history';
 import { PushService } from '../push/push.service';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
@@ -20,6 +21,40 @@ export const CLOSED_ORDER_STATUSES: OrderStatus[] = [
 type PrismaClientLike = PrismaService | Prisma.TransactionClient;
 export const WORK_SHIFT_ROLES: Role[] = [Role.WAITER, Role.ADMIN, Role.KITCHEN, Role.BAR];
 export const MAX_WORK_SHIFT_MS = 20 * 60 * 60 * 1000;
+
+/** Where the employee's device was when they tapped «Начать смену». */
+export type ShiftStartLocation = { latitude?: number; longitude?: number };
+
+/** The client asks for the device's location only after this answer, so cafes without the check never see the prompt. */
+export const WORK_SHIFT_LOCATION_REQUIRED = 'WORK_SHIFT_LOCATION_REQUIRED';
+export const WORK_SHIFT_TOO_FAR = 'WORK_SHIFT_TOO_FAR';
+
+type ShiftStartRules = {
+  workShiftApprovalRequired: boolean; workShiftGeoEnabled: boolean; workShiftGeoRadius: number;
+  qrGeoLat: number | null; qrGeoLng: number | null;
+};
+
+/** The position's own answer wins; without one the cafe's common setting decides. */
+export function shiftNeedsApproval(permissions: EmployeePermissions, rules: Pick<ShiftStartRules, 'workShiftApprovalRequired'> | null) {
+  if (permissions.workShiftStart) return permissions.workShiftStart === 'approval';
+  return rules?.workShiftApprovalRequired === true;
+}
+
+/** Refuses a start away from the cafe. Without the cafe's coordinates there is nothing to compare with, and the check stays off. */
+export function assertNearCafe(rules: ShiftStartRules | null, location: ShiftStartLocation | undefined) {
+  if (!rules?.workShiftGeoEnabled || rules.qrGeoLat == null || rules.qrGeoLng == null) return;
+  const { latitude, longitude } = location ?? {};
+  if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new BadRequestException({ statusCode: 400, code: WORK_SHIFT_LOCATION_REQUIRED,
+      message: 'Смену можно начать только в заведении. Разрешите доступ к местоположению и попробуйте снова.' });
+  }
+  const distance = haversineMeters(latitude, longitude, rules.qrGeoLat, rules.qrGeoLng);
+  if (distance > rules.workShiftGeoRadius) {
+    const away = distance >= 1000 ? (distance / 1000).toFixed(1).replace('.', ',') + ' км' : Math.round(distance) + ' м';
+    throw new BadRequestException({ statusCode: 400, code: WORK_SHIFT_TOO_FAR,
+      message: `Вы примерно в ${away} от заведения. Начать смену можно не дальше ${rules.workShiftGeoRadius} м от него.` });
+  }
+}
 
 export function workShiftView(shift: WaiterShift) {
   return { ...shift, employeeId: shift.waiterId,
@@ -96,8 +131,8 @@ export class WaiterShiftsService {
 
   async requestState(employeeId: string) {
     const request = await this.prisma.workShiftRequest.findUnique({ where: { userId: employeeId },
-      select: { cafeId: true, requestedAt: true, rejectedAt: true } });
-    if (!request || !await this.approvalRequired(this.prisma, request.cafeId)) return null;
+      select: { cafeId: true, requestedAt: true, rejectedAt: true, user: { include: { position: true } } } });
+    if (!request || !shiftNeedsApproval(resolveUserPermissions(request.user), await this.startRules(this.prisma, request.cafeId))) return null;
     return { requestedAt: request.requestedAt, status: request.rejectedAt ? 'rejected' : 'pending' };
   }
 
@@ -123,8 +158,8 @@ export class WaiterShiftsService {
     });
   }
 
-  startStaff(employeeId: string, allowPending = false) {
-    return this.start(employeeId, WORK_SHIFT_ROLES, { allowPending });
+  startStaff(employeeId: string, allowPending = false, location?: ShiftStartLocation) {
+    return this.start(employeeId, WORK_SHIFT_ROLES, { allowPending, location });
   }
 
   endStaff(employeeId: string) {
@@ -153,7 +188,7 @@ export class WaiterShiftsService {
   }
 
   async start(waiterId: string, allowedRoles: Role[] = [Role.WAITER],
-    options: { allowPending?: boolean; actor?: AuthUser; requestId?: string } = {}) {
+    options: { allowPending?: boolean; actor?: AuthUser; requestId?: string; location?: ShiftStartLocation } = {}) {
     const employee = await this.prisma.user.findUnique({ where: { id: waiterId }, select: { cafeId: true } });
     const { actor, requestId } = options;
     if (!employee || (actor && (!actor.cafeId || actor.cafeId !== employee.cafeId))) {
@@ -168,13 +203,17 @@ export class WaiterShiftsService {
       if (!currentEmployee?.isActive || (terminal ? !resolveUserPermissions(currentEmployee).terminalAccess : !allowedRoles.includes(currentEmployee.role))) {
         throw new ForbiddenException('Сотрудник отключён или его рабочее место изменилось');
       }
-      if (resolveUserPermissions(currentEmployee).workShiftRequired === false) {
+      const permissions = resolveUserPermissions(currentEmployee);
+      if (permissions.workShiftRequired === false) {
         throw new BadRequestException('Для вашей должности учёт смен отключён.');
       }
       const active = await this.current(waiterId, tx);
       if (active) throw new BadRequestException('Смена уже активна.');
       const cafeId = employee.cafeId;
-      if (!actor && cafeId && await this.approvalRequired(tx, cafeId)) {
+      // A manager opens a shift for someone from wherever they are; only the employee's own start is checked.
+      const rules = !actor && cafeId ? await this.startRules(tx, cafeId) : null;
+      assertNearCafe(rules, options.location);
+      if (!actor && cafeId && shiftNeedsApproval(permissions, rules)) {
         const request = await tx.workShiftRequest.findUnique({ where: { userId: waiterId } });
         if (!request || request.rejectedAt) {
           const renewal = { requestId: randomUUID(), requestedAt: new Date(), rejectedAt: null };
@@ -205,8 +244,10 @@ export class WaiterShiftsService {
     return workShiftView(shift);
   }
 
-  private async approvalRequired(db: PrismaClientLike, cafeId: string) {
-    return (await db.settings.findUnique({ where: { cafeId }, select: { workShiftApprovalRequired: true } }))?.workShiftApprovalRequired === true;
+  private startRules(db: PrismaClientLike, cafeId: string): Promise<ShiftStartRules | null> {
+    return db.settings.findUnique({ where: { cafeId }, select: {
+      workShiftApprovalRequired: true, workShiftGeoEnabled: true, workShiftGeoRadius: true, qrGeoLat: true, qrGeoLng: true,
+    } });
   }
 
   /**
