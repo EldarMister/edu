@@ -12,7 +12,7 @@ import type { RecipePreview, RecipePreviewInput } from './recipe-preview-api';
 import { displayedProcessingStages, lossFromAmounts, netFromLoss, pieceGrossGrams, pieceNetWeight, piecesFromGrams, processingQuantities,
   PIECE_ROUNDING_HINT, processingRetention, recipeQuantity, supportsProcessing, type RecipeDraftRow } from './recipe-draft-values';
 import { RecipeProcessingChoices, RecipeProcessingFields } from './RecipeProcessingFields';
-import { QuantityInput, RecipeWeightLinkIcon, VolumeNetFields } from './RecipeQuantityInput';
+import { QuantityInput, RecipeWeightLinkIcon } from './RecipeQuantityInput';
 import { RecipeBatchPreview } from './RecipeBatchPreview';
 import { PartialCost } from './PartialCost';
 import { ALL_UNITS, unitLabel, unitsForType, type UnitCode } from './units';
@@ -21,7 +21,7 @@ import './recipe-poster-layout.css';
 type NamedVariant = { id: string; name: string };
 type PreviewRow = RecipePreview['items'][number];
 type WarehouseOptions = { id: string; name: string }[];
-type RowDialog = 'processing' | 'net';
+type RowDialog = 'processing';
 /** Costs of the draft: the server preview of a tech card, or the same shape computed in place. */
 export type CompositionPreview = {
   input: RecipePreviewInput | null;
@@ -310,7 +310,10 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   const fallbackLoss = row.lossPercent ?? 0;
   const stages = displayedProcessingStages(row);
   const basis = row.processingBasis ?? 'gross';
-  const manualNet = processing ? basis === 'manual' : row.measuredNetWeightGrams != null;
+  // Liquids and pieces have no processing basis: the row remembers that manual net was switched on.
+  const [netOpen, setNetOpen] = useState(() => row.measuredNetWeightGrams != null
+    || (row.unitType === 'volume' && row.netAmount != null && row.netAmount !== row.amount));
+  const manualNet = processing ? basis === 'manual' : netOpen;
   const retention = processingRetention(stages, fallbackLoss);
   const calculatedBaseNet = previewVariant ? null : scaleAmount(calculated?.netAmount, inputPortions);
   const calculatedBaseWeight = previewVariant ? null : scaleAmount(calculated?.netWeightGrams, inputPortions);
@@ -395,36 +398,22 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     {basis === 'manual' && stages.length > 0 && effectiveLoss != null && Math.abs(effectiveLoss - configuredLoss) >= 0.01 &&
       <p className="text-xs text-text-muted">По брутто и нетто: {lossLabel(effectiveLoss)}</p>}
   </>;
-  const measuredFields = volume ? <VolumeNetFields label={netLabel} unit={unit} grams={measuredGrams}
-    volume={netAmount} invalidVolume={invalidNet} disabled={disabled}
-    onGrams={(measuredNetWeightGrams) => patch({ measuredNetWeightGrams })}
-    onVolume={(value) => {
-      const amount = row.amount || value || 0;
-      const netAmount = value ?? amount;
-      patch({ amount, netAmount, lossPercent: lossFromAmounts(amount, netAmount) });
-    }} /> : pieces && <div className="space-y-2">
-    <div className="flex max-w-40 items-center gap-1.5">
-      <QuantityInput label={netLabel + ', г'} value={measuredGrams}
-        onChange={(measuredNetWeightGrams) => patch({ measuredNetWeightGrams })}
-        precision={3} placeholder={netGrams == null ? 'Укажите вес' : String(netGrams)} disabled={disabled} />
-      <span className="shrink-0 text-xs text-text-muted">г</span>
-    </div>
-    <p className="text-xs text-text-muted">{pieceWeightLabel}.
-      {' '}Ручное нетто меняет выход блюда. Брутто определяет списание и себестоимость.</p>
-    {measuredGrams != null && <button type="button" className="text-xs text-primary hover:underline" disabled={disabled}
-      onClick={() => patch({ measuredNetWeightGrams: null })}>Вернуть автоматический расчёт</button>}
-  </div>;
-
   const weightModeLabel = manualNet ? 'Выключить ручной ввод нетто' : 'Указать нетто вручную';
   const weightMode = processing ? <button type="button" disabled={disabled} aria-pressed={manualNet}
     aria-label={'Указать нетто вручную: ' + row.name} title={weightModeLabel} className="recipe-weight-mode"
     onClick={() => patch(manualNet ? { processingBasis: 'gross', netAmount: undefined } : { processingBasis: 'manual', netAmount })}>
     <span aria-hidden="true" className="recipe-weight-mode-icon"><RecipeWeightLinkIcon /></span>
-  </button> : <button type="button" disabled={disabled} aria-haspopup="dialog" title={weightModeLabel}
-    aria-label={weightModeLabel + ': ' + row.name} className="recipe-weight-mode"
-    onClick={() => setDialog('net')}>
-    <span aria-hidden="true" className="recipe-weight-mode-icon" data-active={manualNet}><RecipeWeightLinkIcon /></span>
+  </button> : <button type="button" disabled={disabled} aria-pressed={manualNet} title={weightModeLabel}
+    aria-label={'Указать нетто вручную: ' + row.name} className="recipe-weight-mode"
+    onClick={() => {
+      // Switching off returns the automatic net: the typed weight and volume are dropped.
+      if (manualNet) patch({ measuredNetWeightGrams: null, ...(volume && { netAmount: undefined, lossPercent: 0 }) });
+      setNetOpen(!manualNet);
+    }}>
+    <span aria-hidden="true" className="recipe-weight-mode-icon"><RecipeWeightLinkIcon /></span>
   </button>;
+  const automaticNet = netGrams != null ? recipeQuantity(netGrams, 'г') : netMl != null ? recipeQuantity(Number(netMl.toFixed(3)), 'мл')
+    : inlineAmount(netAmount, row.unit);
   const removeButton = <button type="button" aria-label={'Убрать ' + row.name} title="Убрать из состава"
     className="recipe-remove" disabled={disabled} onClick={onRemove}>×</button>;
   return <tr className={compositionRowClass}>
@@ -507,19 +496,33 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
         <p className="mt-1 text-xs text-text-muted" title={PIECE_ROUNDING_HINT}>Спишется {recipeQuantity(stockWriteoff, unit)} — округление в карточке</p>}
     </DraftCell>
     <DraftCell label="Нетто" className={narrowWeightCell}>
-      {processing ? <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]"
-        title={!manualNet ? 'Нетто рассчитывается автоматически. Для ручного ввода нажмите на скрепку.' : undefined}>
-        <QuantityInput key={manualNet ? 'manual' : 'automatic'} label={netLabel} value={netAmount} invalid={invalidNet}
-          disabled={disabled} readOnly={!manualNet}
-          onChange={(value) => {
-            if (manualNet) patch({ netAmount: value });
-          }} />
+      {!manualNet ? <span className={'inline-flex min-h-9 items-center ' + (invalidNet ? 'text-danger' : 'text-text-secondary')}
+        title={pieces ? pieceWeightLabel : 'Нетто рассчитывается автоматически. Для ручного ввода нажмите на скрепку.'}>
+        {processing ? inlineAmount(netAmount, row.unit) : automaticNet}
+      </span> : processing ? <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]">
+        <QuantityInput label={netLabel} value={netAmount} invalid={invalidNet} disabled={disabled}
+          onChange={(value) => patch({ netAmount: value })} />
         <span className="w-6 shrink-0 text-[13px] text-text-secondary">{unit}</span>
-      </div> : <span className={'inline-flex min-h-9 items-center ' + (invalidNet ? 'text-danger' : 'text-text-secondary')}
-        title={pieces ? pieceWeightLabel : undefined}>
-        {netGrams != null ? recipeQuantity(netGrams, 'г') : netMl != null ? recipeQuantity(Number(netMl.toFixed(3)), 'мл')
-          : inlineAmount(netAmount, row.unit)}
-      </span>}
+      </div> : volume ? <div className="space-y-1">
+        <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]">
+          <QuantityInput label={netLabel + ', ' + unit} value={netAmount} invalid={invalidNet} disabled={disabled}
+            onChange={(value) => {
+              const amount = row.amount || value || 0;
+              const net = value ?? amount;
+              patch({ amount, netAmount: net, lossPercent: lossFromAmounts(amount, net) });
+            }} />
+          <span className="w-6 shrink-0 text-[13px] text-text-secondary">{unit}</span>
+        </div>
+        <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]" title="Вес нетто в граммах — для выхода блюда">
+          <QuantityInput label={netLabel + ', г'} value={measuredGrams} precision={3} placeholder="вес" disabled={disabled}
+            onChange={(measuredNetWeightGrams) => patch({ measuredNetWeightGrams })} />
+          <span className="w-6 shrink-0 text-[13px] text-text-secondary">г</span>
+        </div>
+      </div> : <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]" title={pieceWeightLabel}>
+        <QuantityInput label={netLabel + ', г'} value={measuredGrams} precision={3} disabled={disabled}
+          placeholder={netGrams == null ? 'вес' : String(netGrams)} onChange={(measuredNetWeightGrams) => patch({ measuredNetWeightGrams })} />
+        <span className="w-6 shrink-0 text-[13px] text-text-secondary">г</span>
+      </div>}
     </DraftCell>
     {showCosts && <DraftCell label={costLabel} className="max-md:col-span-2 max-md:flex max-md:items-baseline max-md:justify-between md:text-right">
       <span className="whitespace-nowrap text-[15px] tabular-nums">
@@ -529,13 +532,12 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
     </DraftCell>}
     <td className="hidden md:table-cell">{removeButton}</td>
     {dialog && createPortal(
-      <Modal open manageFocus title={(dialog === 'processing' ? 'Метод приготовления: ' : 'Нетто: ') + row.name}
+      <Modal open manageFocus title={'Метод приготовления: ' + row.name}
         onClose={() => setDialog(undefined)} panelClassName="max-w-md"
         footer={<div className="flex justify-end"><button type="button" className="btn-primary btn-md"
           onClick={() => setDialog(undefined)}>Готово</button></div>}>
         <div className="space-y-4">
-          {dialog === 'processing' && processingFields}
-          {dialog === 'net' && measuredFields}
+          {processingFields}
         </div>
       </Modal>, document.body)}
   </tr>;
