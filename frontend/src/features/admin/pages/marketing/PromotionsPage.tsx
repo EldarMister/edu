@@ -9,13 +9,11 @@ import { WorkspaceHeaderActions, WorkspaceHeaderCount } from '../WorkspaceHeader
 import { WorkspaceSearch } from '../WorkspaceSearch';
 import { QueryState } from '../warehouse/WarehouseUi';
 import { useEditorRoute } from '../warehouse/workspace-route';
-import { DiscountAccess, PromotionEditor } from './PromotionEditor';
-import { accessLabels, discountLabel, effectiveAccess, fields, useChangePromotion, usePromotions, weekdays,
-  type Access, type Catalog, type Promotion } from './promotions';
+import { PromotionEditor } from './PromotionEditor';
+import { accessLabels, discountLabel, effectiveAccess, fields, useChangePromotion, usePromotions, weekdays, type Promotion } from './promotions';
 
 export const MARKETING_NAV = [
   { key: 'promotions', label: 'Скидки и акции' },
-  { key: 'menu-discounts', label: 'Скидки в меню' },
 ];
 
 const statuses = ['Все статусы', 'Включена', 'Запланирована', 'Завершена', 'Отключена'];
@@ -25,27 +23,7 @@ function status(rule: Promotion) {
   return !rule.enabled ? 4 : rule.startDate > today ? 2 : rule.endDate && rule.endDate < today ? 3 : 1;
 }
 
-function MenuDiscounts({ catalog, readOnly }: { catalog: Catalog; readOnly: boolean }) {
-  const save = useChangePromotion();
-  const [access, setAccess] = useState<Access>(catalog.menuDiscountAccess);
-  const discounted = catalog.dishes.filter(d => d.discountType !== 'none' && Number(d.discountValue) > 0);
-  return <>
-    <WorkspaceHeaderCount count={discounted.length} />
-    <p className="mb-5 max-w-3xl text-sm text-text-muted">Эти скидки заданы в карточках блюд. Если в чеке есть такое блюдо, закрыть весь чек может только тот, кто оформляет скидку.</p>
-    <DiscountAccess value={access} paymentTaker={catalog.paymentTaker} onChange={setAccess} disabled={readOnly || save.isPending} />
-    {!readOnly && <button className="btn-primary btn-md my-5" disabled={save.isPending || access === catalog.menuDiscountAccess}
-      onClick={() => save.mutate({ access })}>Сохранить</button>}
-    {save.error && <p role="alert" className="text-danger">{apiError(save.error)}</p>}
-    <table className="mt-5 w-full"><thead><tr><th>Блюдо</th><th>Категория</th><th className="text-right">Скидка</th></tr></thead>
-      <tbody>{discounted.map(d => <tr key={d.id}><td>{d.name}</td>
-        <td>{catalog.categories.find(c => c.id === d.categoryId)?.name}</td>
-        <td className="text-right font-medium">{discountLabel(d.discountType, d.discountValue)}</td></tr>)}</tbody>
-    </table>
-    {!discounted.length && <p className="py-12 text-center text-text-muted">В меню нет блюд с отдельной скидкой</p>}
-  </>;
-}
-
-export function PromotionsPage({ view }: { view: string }) {
+export function PromotionsPage() {
   const query = usePromotions();
   const { editor, openEditor, closeEditor } = useEditorRoute();
   const readOnly = !usePermissions().canEditSection('marketing');
@@ -55,7 +33,6 @@ export function PromotionsPage({ view }: { view: string }) {
   const [removing, setRemoving] = useState<Promotion | null>(null);
   const catalog = query.data;
   if (!catalog) return <QueryState pending={query.isPending} error={query.error} />;
-  if (view === 'menu-discounts') return <MenuDiscounts catalog={catalog} readOnly={readOnly} />;
   if (editor?.type === 'promotion') {
     const existing = catalog.promotions.find(p => p.id === editor.id);
     if (!existing && (editor.id || readOnly)) return <button className="text-primary" onClick={closeEditor}>Вернуться к списку акций</button>;

@@ -881,7 +881,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 : requestsView?.key === 'cancellations' ? <ItemCancellationQueuePage />
                   : showPrintRequests ? <ReceiptPrintsPage /> : <NoAccessScreen />)}
               {section === 'tables' && canSection('tables') && <TablesPage />}
-              {section === 'marketing' && canSection('marketing') && <PromotionsPage key={marketingView.key} view={marketingView.key} />}
+              {section === 'marketing' && canSection('marketing') && <PromotionsPage />}
               {section === 'menu' && canSection('menu') && <>
                 {menuView === 'categories' ? <MenuCategoryWorkspace /> : <MenuPage view={menuView} />}
               </>}
