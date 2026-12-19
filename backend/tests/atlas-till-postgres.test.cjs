@@ -13,7 +13,6 @@ const { IngredientStockService } = require('../src/warehouse/ingredient-stock.se
 const { AtlasService } = require('../src/atlas/atlas.service.ts');
 const { AtlasTillController } = require('../src/atlas/atlas-till.controller.ts');
 const { sealSecret } = require('../src/atlas/atlas-client.ts');
-const { ATLAS_COURIER_ACCOUNT } = require('../src/finance/order-receipts.ts');
 const { buildTerminalReport, terminalReportOrderSelect } = require('../src/admin/terminal-report.ts');
 const { getDefaultPermissionsByRole } = require('../src/common/permissions.ts');
 const { projectWorkspaceUser } = require('../src/common/workspace-access.ts');
@@ -123,7 +122,7 @@ test('PostgreSQL: an Atlas order at the till — the courier marks the delivery,
         assert.equal(ready.status, 'ready');
         await assert.rejects(ordersController.pickedUp(ready.id, cashier), { status: 400, message: /курьер в Atlas/ });
         await assert.rejects(ordersController.served(ready.id, cashier), { status: 400, message: /курьер в Atlas/ });
-        await assert.rejects(ordersController.toPayment(ready.id, cashier), { status: 409, message: /оплачивается курьеру/ });
+        await assert.rejects(ordersController.toPayment(ready.id, cashier), { status: 409, message: /Курьер оплатил/ });
         await assert.rejects(paymentsController.pay(cashier, { orderId: ready.id, method: 'cash', expectedAmount: 670 }), { status: 409 });
         await assert.rejects(paymentsController.pay(cashier, { orderId: online.row.orderId, method: 'cash', expectedAmount: 670 }), { status: 409, message: /оплачен онлайн/ });
         // A delivery of the Atlas courier is not completed from the till either.
@@ -155,25 +154,36 @@ test('PostgreSQL: an Atlas order at the till — the courier marks the delivery,
         assert.equal((await order(courier.row)).status, 'picked_up');
       });
 
-      await t.test('the courier delivers → the order closes paid once: to the courier, without the till drawer', async () => {
+      await t.test('the courier delivers before paying the till → «Выдан», the order waits for the money', async () => {
         await atlasMoves(courier, 'COMPLETED');
         await atlas.followAtlas(link);
-        const paid = await order(courier.row);
+        const served = await order(courier.row);
+        assert.equal(served.status, 'served');
+        assert.equal(served.payments.length, 0);
+        await assert.rejects(paymentsController.pay(cashier, { orderId: served.id, method: 'cash', expectedAmount: 670 }), { status: 409, message: /Курьер оплатил/ });
+        await assert.rejects(till.courierPaid(online.row.orderId, cashier), { status: 400, message: /не оплачивается курьеру/ });
+      });
+
+      await t.test('the courier pays the cashier → cash into the drawer of this till, once', async () => {
+        // With cash shifts on, the money needs an open shift of the till, as any cash payment.
+        await assert.rejects(till.courierPaid(courier.row.orderId, cashier), { status: 409, message: /кассовую смену/ });
+        await db.settings.updateMany({ data: { cashShiftsEnabled: false } });
+        const paid = await till.courierPaid(courier.row.orderId, cashier);
+        const again = await till.courierPaid(courier.row.orderId, cashier);
+        await db.settings.updateMany({ data: { cashShiftsEnabled: true } });
         assert.equal(paid.status, 'paid');
-        assert.equal(paid.paymentStatus, 'paid');
         assert.equal(paid.paymentMethod, 'cash');
-        assert.ok(paid.closedAt);
-        assert.equal(paid.payments.length, 1);
-        assert.equal(paid.payments[0].amount.toString(), '670');
-        const sales = await salesOf(paid);
+        assert.equal(again.id, paid.id);
+        const closed = await order(courier.row);
+        assert.equal(closed.payments.length, 1);
+        assert.equal(closed.payments[0].amount.toString(), '670');
+        assert.equal(closed.payments[0].cashierId, cashierUser.id);
+        const sales = await salesOf(closed);
         assert.equal(sales.length, 1);
-        assert.equal(sales[0].account.name, ATLAS_COURIER_ACCOUNT);
+        assert.equal(sales[0].account.name, 'Касса');
         assert.equal(sales[0].amount.toString(), '670');
-        assert.equal(sales[0].cashShiftId, null);
-        const items = await db.orderItem.findMany({ where: { orderId: paid.id } });
-        assert.ok(items.every((item) => item.status === 'served'));
         // After closing, a payment from the till is still refused.
-        await assert.rejects(paymentsController.pay(cashier, { orderId: paid.id, method: 'cash', expectedAmount: 670 }), { status: 409 });
+        await assert.rejects(paymentsController.pay(cashier, { orderId: closed.id, method: 'cash', expectedAmount: 670 }), { status: 409 });
       });
 
       await t.test('paid online → closes as QR on the settlement account, even straight from «Готов»', async () => {
@@ -236,6 +246,7 @@ test('PostgreSQL: an Atlas order at the till — the courier marks the delivery,
 
       await t.test('an Atlas order cancelled before delivery is not closed as paid', async () => {
         const lost = await atlasOrder({ paymentMethod: 'CASH' });
+        await assert.rejects(till.courierPaid(lost.row.orderId, cashier), { status: 400, message: /ещё готовится/ });
         await orders.cancelOrder(lost.row.orderId, { id: ownerUser.id, role: 'OWNER', name: 'Владелец' }, 'Нет продуктов');
         await atlasMoves(lost, 'COMPLETED');
         const cancelled = await order(lost.row);

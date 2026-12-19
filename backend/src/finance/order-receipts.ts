@@ -96,13 +96,9 @@ export async function reverseOrderReceipts(
   if (data.length) await tx.financeEntry.createMany({ data, skipDuplicates: true });
 }
 
-/** Счёт, на котором лежат деньги заказов Atlas с оплатой курьеру, пока курьер или Atlas не передал их кафе. */
-export const ATLAS_COURIER_ACCOUNT = 'Atlas — у курьеров';
-
 /**
- * Деньги заказа, оплаченного в приложении доставки (Atlas), — без кассы и кассовой смены: кассир их не принимал.
+ * Деньги заказа, оплаченного онлайн в приложении доставки (Atlas), — без кассы и кассовой смены: кассир их не принимал.
  * Онлайн-оплата — перевод клиента по QR кафе: на счёт QR-оплат из настроек, иначе на «Расчётный счёт».
- * Оплата курьеру — на отдельный счёт «Atlas — у курьеров», а не в ящик кассы: наличные у курьера.
  */
 export async function recordExternalOrderReceipts(
   tx: Prisma.TransactionClient, cafeId: string, orderId: string, actorId: string, now: Date,
@@ -115,22 +111,11 @@ export async function recordExternalOrderReceipts(
   if (!received.length) return;
   const accounts = await ensureFinanceAccounts(tx, cafeId);
   const settings = await tx.settings.findFirst({ where: { cafeId }, select: { qrSettlementAccountId: true } });
-  const courier = received.some(({ method }) => method === PaymentMethod.cash)
-    ? await ensureNamedAccount(tx, cafeId, ATLAS_COURIER_ACCOUNT, 'cash') : null;
   await tx.financeEntry.createMany({
     data: received.map(({ id, amount, method }) => ({
       cafeId, actorId, amount, kind: 'sale' as const, sourceKey: 'sale:' + id, paymentMethod: method,
-      accountId: method === PaymentMethod.cash ? courier!.id : settings?.qrSettlementAccountId ?? accounts.noncash.id,
-      occurredAt: now, note: method === PaymentMethod.cash ? 'Заказ Atlas: оплата курьеру' : 'Заказ Atlas: оплачен онлайн',
+      accountId: settings?.qrSettlementAccountId ?? accounts.noncash.id, occurredAt: now, note: 'Заказ Atlas: оплачен онлайн',
     })),
     skipDuplicates: true,
   });
-}
-
-async function ensureNamedAccount(tx: Prisma.TransactionClient, cafeId: string, name: string, type: 'cash' | 'noncash') {
-  const existing = await tx.financeAccount.findFirst({ where: { cafeId, name } });
-  if (existing) {
-    return existing.archivedAt ? tx.financeAccount.update({ where: { cafeId, id: existing.id }, data: { archivedAt: null } }) : existing;
-  }
-  return tx.financeAccount.create({ data: { cafeId, name, type } });
 }

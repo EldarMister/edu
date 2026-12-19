@@ -3368,9 +3368,9 @@ export class OrdersService {
   }
 
   /**
-   * Atlas сообщил, что заказ выполнен (доставлен или выдан). Оплаченный в Atlas заказ закрывается оплаченным тем
-   * способом, которым платил клиент, без кассы и кассовой смены; в выручку идёт сумма блюд заказа EDU POS — доставка
-   * остаётся в Atlas. Самовывоз наличными становится выданным, и его оплачивают на кассе как обычно.
+   * Atlas сообщил, что заказ выполнен (доставлен или выдан). Оплаченный онлайн заказ закрывается оплаченным по QR,
+   * без кассы и кассовой смены; в выручку идёт сумма блюд заказа EDU POS — доставка остаётся в Atlas. Заказ с оплатой
+   * курьеру и самовывоз наличными становятся выданными: их деньги принимает касса.
    * Повтор безопасен: оплаченный заказ не меняется.
    */
   async closeExternal(orderId: string, actor: AuditActor) {
@@ -3379,45 +3379,95 @@ export class OrdersService {
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
       const finished = ([OrderStatus.paid, OrderStatus.cancelled, OrderStatus.rejected] as OrderStatus[]).includes(order.status);
       const handedOver = ([OrderStatus.served, OrderStatus.waiting_payment] as OrderStatus[]).includes(order.status);
-      if (finished || (!order.externalPayment && handedOver)) return { updated: null, method: null };
-      // Клиент получил заказ: всё, что не отменено, считается выданным — даже если кухня не отметила готовность.
-      const open = { notIn: [OrderItemStatus.served, OrderItemStatus.cancelled, OrderItemStatus.rejected] };
-      await tx.orderItem.updateMany({ where: { orderId, status: open }, data: { status: OrderItemStatus.served } });
-      await tx.orderItemSetComponent.updateMany({ where: { orderItem: { orderId }, status: open }, data: { status: OrderItemStatus.served } });
-      if (!order.externalPayment) {
+      const online = order.externalPayment === 'online';
+      if (finished || (!online && handedOver)) return { updated: null, method: null };
+      await this.serveOpenItems(tx, orderId);
+      if (!online) {
+        // Оплата курьеру и самовывоз наличными: деньги принимает касса, заказ ждёт её оплаты.
         const served = await tx.order.update({
           where: { id: orderId }, data: { status: OrderStatus.served, requiresWaiterDecision: false }, include: orderInclude,
         });
         return { updated: served, method: null };
       }
-      const method = order.externalPayment === 'online' ? PaymentMethod.qr : PaymentMethod.cash;
-      const closedAt = new Date();
-      if (!await tx.payment.findFirst({ where: { orderId, status: PaymentStatus.paid } })) {
-        await tx.payment.create({
-          data: { orderId, amount: order.finalAmount, method, source: PaymentSource.normal, status: PaymentStatus.paid, cashierId: actor.id },
-        });
-      }
-      if (order.cafeId) await recordExternalOrderReceipts(tx, order.cafeId, orderId, actor.id, closedAt);
-      const roundedPayable = order.roundingAmount?.gt(0) ? amountWithoutDelivery(order) : undefined;
-      const taxItems = await tx.orderItem.findMany({
-        where: { orderId },
-        select: { id: true, dishId: true, status: true, finalPrice: true },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      });
-      await recordOrderTaxes(tx, orderId, order.cafeId, taxItems, closedAt, roundedPayable);
-      await this.snapshotPayrollCategories(tx, orderId, order.items);
-      await this.updateTableAfterClosingCheck(tx, order);
-      const updated = await tx.order.update({
-        where: { id: orderId },
-        data: { status: OrderStatus.paid, paymentStatus: PaymentStatus.paid, paymentMethod: method, requiresWaiterDecision: false, closedAt },
-        include: orderInclude,
-      });
-      await closeItemRequests(tx, { orderId, kind: 'cancel' });
-      return { updated, method };
+      const updated = await this.settleExternal(tx, order, actor, PaymentMethod.qr,
+        (closedAt) => recordExternalOrderReceipts(tx, order.cafeId!, orderId, actor.id, closedAt));
+      return { updated, method: PaymentMethod.qr };
     });
     if (!updated) return null;
     this.emitStatusChanged(updated);
     if (!method) return updated;
+    await this.afterExternalPaid(updated, actor, method, `Atlas: заказ ${updated.orderNumber} выполнен и закрыт: ${this.money(updated.finalAmount)} · оплачен онлайн`);
+    return updated;
+  }
+
+  /**
+   * Заказ Atlas с оплатой курьеру — выкуп: курьер забирает готовый заказ и отдаёт кассиру наличные.
+   * Деньги идут в ящик и смену этой кассы, как обычная оплата наличными; заказ закрывается оплаченным.
+   */
+  async courierPaid(orderId: string, actor: AuditActor & PaymentActor) {
+    await this.settings.assertMayTakePayment(actor);
+    const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: orderInclude });
+    if (!order) throw new NotFoundException('Заказ не найден');
+    if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor)) throw new ForbiddenException('Это не ваш заказ');
+    if (order.externalPayment !== 'courier') throw new BadRequestException('Этот заказ не оплачивается курьеру');
+    const { updated, applied } = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const locked = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+      if (locked.status === OrderStatus.paid) return { updated: locked, applied: false };
+      if (!([OrderStatus.ready, OrderStatus.picked_up, OrderStatus.served, OrderStatus.waiting_payment] as OrderStatus[]).includes(locked.status)) {
+        throw new BadRequestException(([OrderStatus.cancelled, OrderStatus.rejected] as OrderStatus[]).includes(locked.status)
+          ? 'Заказ отменён' : 'Заказ ещё готовится: курьер платит, когда забирает готовый заказ');
+      }
+      await this.serveOpenItems(tx, orderId);
+      const updated = await this.settleExternal(tx, locked, actor, PaymentMethod.cash,
+        (closedAt) => recordOrderReceipts(tx, locked.cafeId!, orderId, actor.id, closedAt, actor.registerId));
+      return { updated, applied: true };
+    });
+    if (!applied) return updated;
+    this.emitStatusChanged(updated);
+    await this.afterExternalPaid(updated, actor, PaymentMethod.cash,
+      `Atlas: курьер забрал заказ ${updated.orderNumber} и оплатил ${this.money(updated.finalAmount)} наличными`);
+    return updated;
+  }
+
+  /** Клиент получил заказ: всё, что не отменено, считается выданным — даже если кухня не отметила готовность. */
+  private async serveOpenItems(tx: Prisma.TransactionClient, orderId: string) {
+    const open = { notIn: [OrderItemStatus.served, OrderItemStatus.cancelled, OrderItemStatus.rejected] };
+    await tx.orderItem.updateMany({ where: { orderId, status: open }, data: { status: OrderItemStatus.served } });
+    await tx.orderItemSetComponent.updateMany({ where: { orderItem: { orderId }, status: open }, data: { status: OrderItemStatus.served } });
+  }
+
+  /** Закрывает заказ Atlas оплаченным: один платёж на сумму блюд, проводка денег — через record. */
+  private async settleExternal(tx: Prisma.TransactionClient, order: Prisma.OrderGetPayload<{ include: typeof orderInclude }>,
+    actor: AuditActor, method: PaymentMethod, record: (closedAt: Date) => Promise<void>) {
+    const orderId = order.id;
+    const closedAt = new Date();
+    if (!await tx.payment.findFirst({ where: { orderId, status: PaymentStatus.paid } })) {
+      await tx.payment.create({
+        data: { orderId, amount: order.finalAmount, method, source: PaymentSource.normal, status: PaymentStatus.paid, cashierId: actor.id },
+      });
+    }
+    if (order.cafeId) await record(closedAt);
+    const roundedPayable = order.roundingAmount?.gt(0) ? amountWithoutDelivery(order) : undefined;
+    const taxItems = await tx.orderItem.findMany({
+      where: { orderId },
+      select: { id: true, dishId: true, status: true, finalPrice: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    await recordOrderTaxes(tx, orderId, order.cafeId, taxItems, closedAt, roundedPayable);
+    await this.snapshotPayrollCategories(tx, orderId, order.items);
+    await this.updateTableAfterClosingCheck(tx, order);
+    const updated = await tx.order.update({
+      where: { id: orderId },
+      data: { status: OrderStatus.paid, paymentStatus: PaymentStatus.paid, paymentMethod: method, requiresWaiterDecision: false, closedAt },
+      include: orderInclude,
+    });
+    await closeItemRequests(tx, { orderId, kind: 'cancel' });
+    return updated;
+  }
+
+  private async afterExternalPaid(updated: Prisma.OrderGetPayload<{ include: typeof orderInclude }>, actor: AuditActor,
+    method: PaymentMethod, description: string) {
     await this.audit.log({
       actor,
       actionType: AuditAction.ORDER_PAID,
@@ -3425,14 +3475,12 @@ export class OrdersService {
       entityId: updated.id,
       orderId: updated.id,
       tableId: updated.tableId,
-      description: `Atlas: заказ ${updated.orderNumber} выполнен и закрыт: ${this.money(updated.finalAmount)} · `
-        + (updated.externalPayment === 'online' ? 'оплачен онлайн' : 'оплата курьеру'),
+      description,
       newValue: { paymentMethod: method, finalAmount: Number(updated.finalAmount), externalPayment: updated.externalPayment },
       metadata: { method, amount: Number(updated.finalAmount), external: 'atlas' },
     });
     const dishIds = updated.items.filter((item) => item.dishId && !POPULARITY_EXCLUDED_ITEM_STATUSES.has(item.status)).map((item) => item.dishId!);
     void this.dishPopularity.recalculateDishes(dishIds).catch(() => undefined);
-    return updated;
   }
 
   private async snapshotPayrollCategories(

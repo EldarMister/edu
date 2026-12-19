@@ -4,7 +4,7 @@ import type { CartModifiers } from './cart';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
 import { CASHIER_ACTIONS } from '@/lib/permissions';
-import { externalPaymentLabel, isAtlasOrder } from '@/lib/atlas-order';
+import { courierMayPay, externalPaymentLabel, isAtlasOrder } from '@/lib/atlas-order';
 import { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Order, CartLine, Dish, DishVariant, ReceiptPrintType, WaiterShift } from '@/types';
@@ -42,6 +42,7 @@ import {
   usePickedUp,
   useServed,
   useAtlasComplete,
+  useAtlasCourierPaid,
   useToPayment,
   useResolvePartialRejection,
   useClaimQrOrder,
@@ -157,6 +158,7 @@ export function WaiterApp() {
   const pickedUp = usePickedUp();
   const served = useServed();
   const atlasComplete = useAtlasComplete();
+  const atlasCourierPaid = useAtlasCourierPaid();
   const toPayment = useToPayment();
   const resolvePartialRejection = useResolvePartialRejection();
   const claimQrOrder = useClaimQrOrder();
@@ -364,6 +366,7 @@ export function WaiterApp() {
     pickedUp.isPending ||
     served.isPending ||
     atlasComplete.isPending ||
+    atlasCourierPaid.isPending ||
     toPayment.isPending ||
     resolvePartialRejection.isPending ||
     claimQrOrder.isPending ||
@@ -1219,6 +1222,7 @@ export function WaiterApp() {
           onServed={() => runAction(() => (isAtlasOrder(displayedOrder) ? atlasComplete : served).mutateAsync(displayedOrder.id))}
           // A delivery-app order is paid there (online or to the courier): the till takes no payment for it.
           onToPayment={canTakePayment && !externalPaymentLabel(displayedOrder) ? () => goToPayment(displayedOrder) : undefined}
+          onCourierPaid={canTakePayment && courierMayPay(displayedOrder) ? () => runAction(() => atlasCourierPaid.mutateAsync(displayedOrder.id)) : undefined}
           // On the wide cash desk the bill is the tile in the bottom row.
           onPreliminaryReceipt={!wideLayout && (canPrintReceipts || canRequestPrint) ? () => requestOrderReceipt(displayedOrder, 'preliminary') : undefined}
           onContinueAfterRejection={() => continueAfterPartialRejection(displayedOrder)}
@@ -1499,6 +1503,8 @@ export function WaiterApp() {
         onBlockedSave={() => push({ message: t(sourceConflict ? 'Очистите черновик, чтобы добавить позиции в открытый заказ.'
           : 'Сначала начните смену в профиле.'), type: 'error', at: new Date().toISOString() })}
         onPay={payable ? () => void goToPayment(order) : undefined}
+        onCourierPaid={order && canTakePayment && ownsDraft && courierMayPay(order) && !atlasCourierPaid.isPending
+          ? () => void runAction(() => atlasCourierPaid.mutateAsync(order.id)) : undefined}
         paidOutside={paidOutside && order?.status !== 'cancelled' && order?.status !== 'rejected' ? paidOutside : undefined}
         checks={relatedChecks}
         onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}

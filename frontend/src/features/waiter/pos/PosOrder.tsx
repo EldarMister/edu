@@ -28,7 +28,7 @@ const inactive = (item: Order['items'][number]) => item.status === 'cancelled' |
 export function PosOrder({
   title, facts, time, backLabel = 'Назад', onBack, attentionCount, onAttention, typeLabel, onType, order, details, editing, replacing,
   roundTotal, delivery, menuEnabled, categories, dishes, quantities, onAdd, onAddSet, actions, saveLabel, saving, canSave,
-  onSave, onBlockedSave, onPay, paidOutside, checks, onSelectCheck, notice,
+  onSave, onBlockedSave, onPay, onCourierPaid, paidOutside, checks, onSelectCheck, notice,
 }: {
   title: string;
   /** Short facts under the title: the table, the hall, the waiter. */
@@ -65,6 +65,8 @@ export function PosOrder({
   onPay?: () => void;
   /** The order is paid in the delivery app (Atlas): how, in place of the payment button. */
   paidOutside?: string;
+  /** Заказ Atlas с оплатой курьеру: курьер отдаёт кассиру наличные, забирая заказ. */
+  onCourierPaid?: () => void;
   /** Checks the order was split into; the arrows above the list walk through them. */
   checks: Order[];
   onSelectCheck: (id: string) => void;
@@ -376,7 +378,11 @@ export function PosOrder({
               </button>}
           </div>
 
-          {payable
+          {onCourierPaid && showOrder
+            ? <button type="button" className="pos-tile pos-tile--green pos-pay" onClick={onCourierPaid}>
+              <span>{t('Курьер оплатил')}</span><span>{money(total)}</span>
+            </button>
+            : payable
             ? <button type="button" className="pos-tile pos-tile--green pos-pay" onClick={onPay}>
               <span>{t('Оплата')}</span><span>{money(total)}</span>
             </button>

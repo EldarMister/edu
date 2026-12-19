@@ -114,6 +114,7 @@ export function OrderPanel({
   onPickedUp,
   onServed,
   onToPayment,
+  onCourierPaid,
   onPreliminaryReceipt,
   onContinueAfterRejection,
   onReplaceRejectedItem,
@@ -140,6 +141,8 @@ export function OrderPanel({
   onPickedUp: () => void;
   onServed: () => void;
   onToPayment?: () => void;
+  /** Заказ Atlas с оплатой курьеру: курьер отдаёт кассиру наличные, забирая заказ. */
+  onCourierPaid?: () => void;
   onPreliminaryReceipt?: () => void;
   onContinueAfterRejection: () => void;
   onReplaceRejectedItem: (item: Order['items'][number]) => void;
@@ -453,7 +456,7 @@ export function OrderPanel({
         <div className="pos-row">
           {bill && <button type="button" className="pos-tile pos-tile--action" disabled={bill.disabled} onClick={bill.onClick}>{t(bill.label)}</button>}
           <ActionButton tile order={order} submitting={submitting} claimPending={claimPending} onClaimQr={onClaimQr} onPickedUp={onPickedUp}
-            onServed={onServed} onToPayment={onToPayment} onContinueAfterRejection={onContinueAfterRejection} onCancelOrder={onCancelOrder} />
+            onServed={onServed} onToPayment={onToPayment} onCourierPaid={onCourierPaid} onContinueAfterRejection={onContinueAfterRejection} onCancelOrder={onCancelOrder} />
         </div>
         {splitAnchor && showSplit && !splitDisabled && <SplitBillMenu anchor={splitAnchor} availableModes={splitModes}
           onClose={() => setSplitAnchor(null)} onSelect={onSplitOrder} />}
@@ -706,6 +709,7 @@ export function OrderPanel({
             onPickedUp={onPickedUp}
             onServed={onServed}
             onToPayment={onToPayment}
+            onCourierPaid={onCourierPaid}
             onContinueAfterRejection={onContinueAfterRejection}
             onCancelOrder={onCancelOrder}
             leading={canPrintBill && !showSplit ? (compact) => <button type="button"
@@ -865,6 +869,7 @@ function ActionButton({
   onPickedUp,
   onServed,
   onToPayment,
+  onCourierPaid,
   onContinueAfterRejection,
   onCancelOrder,
   leading,
@@ -877,6 +882,8 @@ function ActionButton({
   onPickedUp: () => void;
   onServed: () => void;
   onToPayment?: () => void;
+  /** Заказ Atlas с оплатой курьеру: курьер отдаёт кассиру наличные, забирая заказ. */
+  onCourierPaid?: () => void;
   onContinueAfterRejection: () => void;
   onCancelOrder: () => void;
   /** Button shown before the action: compact beside a single action, full width otherwise. */
@@ -957,7 +964,17 @@ function ActionButton({
     );
   }
   if (isAtlasOrder(order) && delivery && ['ready', 'picked_up', 'served', 'waiting_payment'].includes(s)) {
-    const text = s === 'ready' ? 'Ждёт курьера Atlas' : s === 'picked_up' ? 'Курьер Atlas везёт заказ' : 'Закроется, когда курьер отметит доставку';
+    // С оплатой курьеру курьер выкупает заказ: забирая его, отдаёт кассиру наличные. На кассе это плитка оплаты.
+    if (onCourierPaid && !tile) {
+      return inRow(
+        <button className="btn btn-lg w-full bg-success font-semibold text-white hover:opacity-90" disabled={submitting || cooldownActive} onClick={() => runProtectedAction(onCourierPaid)}>
+          {cooldownActive ? actionCooldown : spin ?? `${t('Курьер оплатил')} ${money(order.finalAmount)}`}
+        </button>
+      );
+    }
+    const courier = order.externalPayment === 'courier';
+    const text = s === 'ready' ? 'Ждёт курьера Atlas' : s === 'picked_up' ? 'Курьер Atlas везёт заказ'
+      : courier ? 'Ждёт оплаты от курьера' : 'Закроется, когда курьер отметит доставку';
     if (tile) return state(t(text));
     return inRow(
       <div className="flex h-full min-h-12 items-center justify-center gap-2 rounded-xl bg-background px-3 py-2 text-sm leading-tight text-text-muted">
