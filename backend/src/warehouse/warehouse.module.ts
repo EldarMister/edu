@@ -70,6 +70,6 @@ import { DirectoryExportController } from './directory-export.controller';
   // IngredientStockService используется заказами для списания/возврата сырья.
   // Остальное — для EDU AI: помощник пишет и читает только через штатные сервисы склада.
   exports: [IngredientStockService, RecipesService, MenuModifiersService, IngredientsService, PurchasesService,
-    InvoiceMatchingService, InvoiceRecognitionService, WarehouseReportsService, WarehousePackagesModule, PreparationProductionModule],
+    InvoiceMatchingService, InvoiceRecognitionService, WarehouseReportsService, WarehouseDocumentsService, WarehousePackagesModule, PreparationProductionModule],
 })
 export class WarehouseModule {}

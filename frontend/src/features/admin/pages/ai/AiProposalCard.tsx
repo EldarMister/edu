@@ -7,13 +7,13 @@ import { useT } from '@/lib/i18n';
 import { useNotifications } from '@/store/notifications';
 import {
   aiNumber, UNIT_LABEL, UNITS_BY_TYPE, unitTypeOf, useAiIngredientOptions, useAiProposalMutations,
-  type AiLink, type AiProposal, type AiUnit, type CompositionRow, type IngredientOption, type InvoicePayload, type InvoicePreview, type InvoiceRow,
+  type ActionField, type ActionPayload, type ActionPreview, type ActionValue, type AiLink, type AiProposal, type AiUnit, type CompositionRow, type IngredientOption, type InvoicePayload, type InvoicePreview, type InvoiceRow,
   type MenuItemPayload, type MenuItemPreview, type PreviewRow, type RecipeChangePayload, type RecipeChangePreview, type StockItemPayload, type StockItemPreview,
 } from './ai-api';
 
 const ALL_UNITS: AiUnit[] = ['g', 'kg', 'ml', 'l', 'pcs'];
-const KIND_LABEL: Record<AiProposal['kind'], string> = { menu_item: 'Новая позиция меню', recipe_change: 'Изменение техкарты', stock_item: 'Новая карточка склада', invoice: 'Накладная' };
-const STOCK_KIND: Record<StockItemPayload['kind'], string> = { ingredient: 'Ингредиент', package: 'Фасовка', preparation: 'Полуфабрикат' };
+const KIND_LABEL: Record<AiProposal['kind'], string> = { menu_item: 'Новая позиция меню', recipe_change: 'Изменение техкарты', stock_item: 'Новая карточка склада', invoice: 'Накладная', action: 'Действие' };
+const STOCK_KIND: Record<StockItemPayload['kind'], string> = { ingredient: 'Ингредиент', package: 'Фасовка', packaging: 'Упаковка', preparation: 'Полуфабрикат' };
 
 /** Число в форме: пока поле в фокусе, показывается то, что набрал пользователь («0,» не превращается в «0»). */
 function NumberField({ value, onChange, disabled, placeholder, label, invalid, unit }: {
@@ -290,6 +290,14 @@ function StockItemBody({ payload, preview, ingredients, readOnly, edit }: {
               </div>
             )}
           </Field>
+        ) : payload.kind === 'packaging' ? (
+          <>
+            <Field label={t('Единица учёта')}>{t('шт')}</Field>
+            <Field label={t('Цена для гостя')}>
+              {readOnly ? (payload.chargePrice ? `${aiNumber(payload.chargePrice)} ${t('сом')}` : t('Бесплатная'))
+                : <NumberField value={payload.chargePrice ?? null} label={t('Цена для гостя')} unit={t('сом')} placeholder={t('бесплатно')} onChange={(chargePrice) => set({ chargePrice })} />}
+            </Field>
+          </>
         ) : (
           <>
             <Field label={t('Единица учёта')}>
@@ -312,6 +320,47 @@ function StockItemBody({ payload, preview, ingredients, readOnly, edit }: {
         </>
       )}
     </>
+  );
+}
+
+/** Форма действия: поля и подписи собирает сервер, здесь они только рисуются. */
+function ActionBody({ payload, preview, readOnly, edit }: { payload: ActionPayload; preview: ActionPreview; readOnly: boolean; edit: (payload: ActionPayload) => void }) {
+  const t = useT();
+  const set = (key: string, value: ActionValue) => edit({ ...payload, values: { ...payload.values, [key]: value } });
+  const shown = (field: ActionField, value: ActionValue) => {
+    if (field.type === 'static') return field.text ?? '—';
+    if (field.type === 'toggle') return t(value ? 'Да' : 'Нет');
+    if (field.type === 'select') return field.options?.find((option) => option.value === value)?.label ?? '—';
+    if (value == null || value === '') return '—';
+    if (field.type === 'date' && typeof value === 'string') return value.split('-').reverse().join('.');
+    if (field.type === 'number') return `${aiNumber(value as number, 3)}${field.unit ? ` ${t(field.unit)}` : ''}`;
+    return String(value);
+  };
+  return (
+    <div className="ai-fields">
+      {preview.fields.map((field) => {
+        const value = payload.values[field.key] ?? null;
+        const label = t(field.label);
+        return (
+          <Field key={field.key} label={label}>
+            {readOnly || field.type === 'static' ? <span className={field.type === 'textarea' ? 'ai-text-block' : undefined}>{shown(field, value)}</span>
+              : field.type === 'number' ? <NumberField value={typeof value === 'number' ? value : null} label={label} unit={field.unit ? t(field.unit) : undefined} onChange={(next) => set(field.key, next)} />
+                : field.type === 'select' ? <Select value={typeof value === 'string' ? value : ''} onChange={(next) => set(field.key, next || null)} searchable={(field.options?.length ?? 0) > 8} ariaLabel={label}
+                  placeholder={t('Выберите')} options={(field.options ?? []).map((option) => ({ value: option.value, label: t(option.label) }))} />
+                  : field.type === 'date' ? <DatePicker value={typeof value === 'string' ? value : ''} onChange={(next) => set(field.key, next || null)} aria-label={label} />
+                    : field.type === 'toggle' ? (
+                      <label className="ai-toggle">
+                        <input type="checkbox" className="checkbox h-4 w-4 accent-primary" checked={value === true} onChange={(event) => set(field.key, event.target.checked)} />
+                        <span>{t(value ? 'Да' : 'Нет')}</span>
+                      </label>
+                    ) : field.type === 'textarea' ? <textarea className="input ai-textarea ai-textarea--short" value={typeof value === 'string' ? value : ''} aria-label={label} onChange={(event) => set(field.key, event.target.value)} />
+                      : <input className="input" value={typeof value === 'string' ? value : ''} aria-label={label} onChange={(event) => set(field.key, event.target.value)} />}
+            {field.was !== undefined && <small className="ai-field-was">{t('было')}: {t(field.was)}</small>}
+            {field.hint && !readOnly && <small className="ai-field-hint">{t(field.hint)}</small>}
+          </Field>
+        );
+      })}
+    </div>
   );
 }
 
@@ -536,7 +585,8 @@ export function AiProposalCard({ proposal, conversationId }: { proposal: AiPropo
     <section className={`ai-proposal ai-proposal--${proposal.status}`} aria-label={proposal.title}>
       <header className="ai-proposal-head">
         <div>
-          {!proposal.title.startsWith(KIND_LABEL[proposal.kind]) && <span className="ai-proposal-kind">{t(KIND_LABEL[proposal.kind])}</span>}
+          {proposal.kind === 'action' ? <span className="ai-proposal-kind">{t(proposal.preview.actionLabel)}</span>
+            : !proposal.title.startsWith(KIND_LABEL[proposal.kind]) && <span className="ai-proposal-kind">{t(KIND_LABEL[proposal.kind])}</span>}
           <h3>{proposal.title}</h3>
         </div>
         {proposal.status === 'applied' ? <Tag tone="ok">{t('Сохранено')}</Tag>
@@ -549,12 +599,14 @@ export function AiProposalCard({ proposal, conversationId }: { proposal: AiPropo
       {proposal.kind === 'stock_item' && <StockItemBody payload={payload as StockItemPayload} preview={proposal.preview} ingredients={options} readOnly={readOnly} edit={edit} />}
       {proposal.kind === 'invoice' && <InvoiceBody payload={payload as InvoicePayload} preview={proposal.preview} ingredients={options} readOnly={readOnly} edit={edit} />}
 
-      {proposal.kind !== 'invoice' && proposal.preview.creates.length > 0 && !readOnly && (
+      {proposal.kind === 'action' && <ActionBody payload={payload as ActionPayload} preview={proposal.preview} readOnly={readOnly} edit={edit} />}
+
+      {proposal.kind !== 'invoice' && proposal.kind !== 'action' && proposal.preview.creates.length > 0 && !readOnly && (
         <p className="ai-note">
           {t('Вместе с этим будут созданы карточки ингредиентов')}: {proposal.preview.creates.map((item) => `${item.name} (${t(item.unit)})`).join(', ')}.
         </p>
       )}
-      {proposal.kind !== 'invoice' && proposal.preview.estimated && !readOnly && (
+      {proposal.kind !== 'invoice' && proposal.kind !== 'action' && proposal.preview.estimated && !readOnly && (
         <p className="ai-note ai-note--warn">{t('Нормы и цены предложил помощник. Проверьте их перед сохранением.')}</p>
       )}
       {!readOnly && preview.notes.map((note) => <p key={note} className="ai-note">{note}</p>)}
@@ -572,8 +624,8 @@ export function AiProposalCard({ proposal, conversationId }: { proposal: AiPropo
           </>
         ) : proposal.status === 'cancelled' ? <span className="ai-muted">{t('Изменение отменено, ничего не сохранено.')}</span> : (
           <>
-            <button type="button" className="btn-primary btn-md" disabled={busy || blocked} onClick={() => void onConfirm()}>
-              {t(confirm.isPending || proposal.status === 'applying' ? 'Сохраняем…' : proposal.kind === 'invoice' ? 'Сохранить черновик поставки' : 'Подтвердить')}
+            <button type="button" className={`${proposal.kind === 'action' && proposal.preview.danger ? 'btn-danger' : 'btn-primary'} btn-md`} disabled={busy || blocked} onClick={() => void onConfirm()}>
+              {t(confirm.isPending || proposal.status === 'applying' ? 'Сохраняем…' : proposal.kind === 'invoice' ? 'Сохранить черновик поставки' : proposal.kind === 'action' ? proposal.preview.confirmLabel : 'Подтвердить')}
             </button>
             <button type="button" className="btn-ghost btn-md" disabled={busy} onClick={() => cancel.mutate(proposal.id, { onError: (error) => notify(apiError(error), 'error') })}>{t('Отменить')}</button>
             {saving && <span className="ai-muted">{t('Пересчитываем…')}</span>}

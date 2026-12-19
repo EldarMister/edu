@@ -20,6 +20,12 @@ const { StatisticsService } = require('../src/admin/statistics.service.ts');
 const { BillingService } = require('../src/billing/billing.service.ts');
 const { readEduAiConfig } = require('../src/edu-ai/edu-ai.config.ts');
 const { AiBillingService } = require('../src/edu-ai/ai-billing.service.ts');
+const { AiActionsService } = require('../src/edu-ai/ai-actions.service.ts');
+const { CatalogService } = require('../src/admin/catalog.service.ts');
+const { AdminOrdersService } = require('../src/admin/admin-orders.service.ts');
+const { FinanceService } = require('../src/finance/finance.service.ts');
+const { WarehouseDocumentsService } = require('../src/warehouse/documents.service.ts');
+const { WarehouseSuppliersService } = require('../src/warehouse/suppliers.ts');
 const { AiCatalogService } = require('../src/edu-ai/ai-catalog.service.ts');
 const { AiInvoiceService } = require('../src/edu-ai/ai-invoice.service.ts');
 const { AiProposalsService } = require('../src/edu-ai/ai-proposals.service.ts');
@@ -77,8 +83,10 @@ async function setup() {
   const billingCore = new BillingService(db);
   const billing = new AiBillingService(db, billingCore, config);
   const invoices = new AiInvoiceService(db, recognition, new InvoiceMatchingService(db), purchases, config);
-  const proposals = new AiProposalsService(db, recipes, menu, ingredients, new WarehousePackagesService(db), new PreparationProductionService(db), invoices, audit);
-  const reports = new AiReportsService(new StatisticsService(db, new SettingsService(db, audit, events)), recipes, ingredients, purchases);
+  const finance = new FinanceService(db, audit);
+  const actions = new AiActionsService(db, new CatalogService(db, events, audit), new WarehouseSuppliersService(db), finance, new WarehouseDocumentsService(db), audit);
+  const proposals = new AiProposalsService(db, recipes, menu, ingredients, new WarehousePackagesService(db), new PreparationProductionService(db), invoices, actions, audit);
+  const reports = new AiReportsService(new StatisticsService(db, new SettingsService(db, audit, events)), recipes, ingredients, purchases, new AdminOrdersService(db), finance);
   const chat = new AiChatService(db, billing, new AiCatalogService(db, recipes), proposals, invoices, reports, provider, config);
 
   const cafe = await db.cafe.create({ data: { name: `Ак-Булак ${randomUUID().slice(0, 8)}` } });
@@ -293,6 +301,119 @@ test('a card changed by someone else refreshes the preview instead of overwritin
     assert.equal(await env.db.ingredient.count({ where: { cafeId: env.cafe.id, name: { in: ['Дрожжи сухие', 'Тесто для пиццы'] } } }), 2);
   } finally {
     await env.db.cafe.delete({ where: { id: env.cafe.id } }).catch(() => undefined);
+    await env.db.$disconnect();
+  }
+});
+
+test('actions with a form: nothing is written before the confirmation; each is applied by the regular service', { skip: !url }, async () => {
+  const env = await setup();
+  try {
+    const seed = await seedMenu(env);
+    await connect(env);
+    const where = await env.inCafe(async () => {
+      const conversation = await env.db.aiConversation.create({ data: { cafeId: env.cafe.id, userId: env.owner.id, title: 'Действия' } });
+      const message = await env.db.aiMessage.create({ data: { cafeId: env.cafe.id, conversationId: conversation.id, role: 'assistant' } });
+      return { conversationId: conversation.id, messageId: message.id };
+    });
+    const propose = (action, args) => env.inCafe(() => env.proposals.proposeAction(env.owner, where, action, args));
+    const confirm = (id) => env.inCafe(() => env.proposals.confirm(env.owner, id));
+
+    // Цена и стоп-лист блюда.
+    let card = await propose('dish_update', { dishId: seed.pizza.id, name: null, price: 590, categoryId: null, description: null, inStopList: true, hidden: null });
+    assert.equal(card.kind, 'action');
+    assert.deepEqual(card.preview.fields.filter((field) => field.was !== undefined).map((field) => field.key), ['price', 'inStopList'], 'only the requested fields are marked as changed');
+    assert.equal(Number((await env.db.dish.findUnique({ where: { id: seed.pizza.id } })).price), 520, 'nothing is written before the confirmation');
+    card = await env.inCafe(() => env.proposals.update(env.owner, card.id, { values: { price: 600, dishId: 'someone-else' } }));
+    assert.equal(card.payload.dishId ?? card.payload.values.dishId, seed.pizza.id, 'the target of the action cannot be replaced from the form');
+    assert.equal((await confirm(card.id)).outcome, 'applied');
+    const dish = await env.db.dish.findUnique({ where: { id: seed.pizza.id } });
+    assert.equal(Number(dish.price), 600);
+    assert.equal(dish.isAvailable, false);
+    assert.equal(dish.name, 'Пицца Пепперони', 'untouched fields stay as they were');
+
+    // Без изменений подтверждать нечего.
+    const same = await propose('dish_update', { dishId: seed.pizza.id, name: null, price: null, categoryId: null, description: null, inStopList: null, hidden: null });
+    assert.match(same.preview.problems.join(' '), /Изменений нет/);
+    assert.equal((await confirm(same.id)).outcome, 'invalid');
+    await assert.rejects(() => propose('dish_update', { dishId: 'made-up' }), /не найдена/);
+
+    // Категория, поставщик, акция.
+    const category = await propose('category_save', { categoryId: null, name: 'Десерты' });
+    assert.equal((await confirm(category.id)).outcome, 'applied');
+    assert.ok(await env.db.category.findFirst({ where: { cafeId: env.cafe.id, name: 'Десерты' } }));
+    assert.match((await propose('category_save', { categoryId: null, name: 'десерты' })).preview.problems.join(' '), /уже есть/);
+
+    const supplier = await propose('supplier_create', { name: 'ОсОО Молоко', phone: '+996 555 000 111', address: null, note: null });
+    assert.equal((await confirm(supplier.id)).outcome, 'applied');
+    assert.equal((await env.db.warehouseSupplier.findFirst({ where: { cafeId: env.cafe.id, name: 'ОсОО Молоко' } })).phone, '+996 555 000 111');
+
+    const promo = await propose('promotion_create', { name: 'Счастливые часы', type: 'percent', value: 150, startDate: null, endDate: null, birthday: false, automatic: true, minAmount: null, roundTotal: false });
+    assert.match(promo.preview.problems.join(' '), /100%/);
+    await env.inCafe(() => env.proposals.update(env.owner, promo.id, { values: { value: 10 } }));
+    assert.equal((await confirm(promo.id)).outcome, 'applied');
+    const saved = await env.db.promotion.findFirst({ where: { cafeId: env.cafe.id, name: 'Счастливые часы' } });
+    assert.equal(Number(saved.value), 10);
+    assert.deepEqual([saved.enabled, saved.automatic, saved.weekdays.length], [true, true, 7]);
+
+    // Расход: счёт и категория подбираются по названию; повторное подтверждение не создаёт вторую операцию.
+    const account = await env.db.financeAccount.create({ data: { cafeId: env.cafe.id, name: 'Касса', type: 'cash', isDefault: true } });
+    const rent = await env.db.financeCategory.create({ data: { cafeId: env.cafe.id, name: 'Аренда', kind: 'expense' } });
+    const expense = await propose('finance_entry', { kind: 'expense', amount: 2000, accountName: null, categoryName: 'аренда', note: 'за декабрь', date: null });
+    assert.deepEqual([expense.payload.values.accountId, expense.payload.values.categoryId], [account.id, rent.id]);
+    const pair = await Promise.allSettled([confirm(expense.id), confirm(expense.id)]);
+    assert.ok(pair.some((result) => result.status === 'fulfilled' && result.value.outcome === 'applied'));
+    assert.equal((await confirm(expense.id)).outcome, 'applied');
+    const entries = await env.db.financeEntry.findMany({ where: { cafeId: env.cafe.id, kind: 'expense' } });
+    assert.equal(entries.length, 1);
+    assert.equal(Number(entries[0].amount), -2000);
+
+    // Списание уменьшает остаток.
+    const writeoff = await propose('stock_writeoff', { ingredientId: seed.flour.id, quantity: 1.5, reason: 'spoilage', note: null });
+    assert.equal(writeoff.preview.problems.length, 0, writeoff.preview.problems.join('; '));
+    const before = (await env.inCafe(() => env.ingredients.balances({ search: 'Мука' }))).rows[0].stock;
+    assert.equal((await confirm(writeoff.id)).outcome, 'applied');
+    const after = (await env.inCafe(() => env.ingredients.balances({ search: 'Мука' }))).rows[0].stock;
+    assert.equal(Math.round((before - after) * 1000) / 1000, 1.5);
+
+    // Стол в единственном зале.
+    const hall = await env.db.hall.create({ data: { cafeId: env.cafe.id, name: 'Зал' } });
+    const table = await propose('table_create', { hallName: null, number: null, seats: 6, name: null });
+    assert.equal(table.payload.values.hallId, hall.id);
+    assert.equal((await confirm(table.id)).outcome, 'applied');
+    assert.equal((await env.db.table.findFirst({ where: { hallId: hall.id } })).seats, 6);
+
+    // Упаковка — это не фасовка: карточка склада вида packaging, в штуках, с ценой для гостя.
+    const box = await env.inCafe(() => env.proposals.proposeStockItem(env.owner, where, { kind: 'packaging', name: 'Контейнер малый', unit: 'kg', category: null, packageQuantity: null,
+      chargePrice: 15, items: [], outputQuantity: null, outputUnit: null, instructions: null, estimated: false }));
+    assert.equal((await confirm(box.id)).outcome, 'applied');
+    const packaging = await env.db.ingredient.findFirst({ where: { cafeId: env.cafe.id, name: 'Контейнер малый' } });
+    assert.deepEqual([packaging.kind, packaging.displayUnit, Number(packaging.chargePrice)], ['packaging', 'pcs', 15]);
+    assert.equal(await env.db.warehousePackage.count({ where: { cafeId: env.cafe.id } }), 0, 'no supplier pack is created for a packaging request');
+
+    // Удаление — тоже только после подтверждения.
+    const removal = await propose('dish_delete', { dishId: seed.margarita.id });
+    assert.equal(removal.preview.danger, true);
+    assert.ok(await env.db.dish.findFirst({ where: { id: seed.margarita.id, archivedAt: null } }));
+    assert.equal((await confirm(removal.id)).outcome, 'applied');
+    assert.equal(await env.db.dish.findFirst({ where: { id: seed.margarita.id, archivedAt: null } }), null);
+
+    // Права: администратор без раздела «Финансы» и без права менять меню.
+    const adminRow = await env.user('ADMIN', 'Админ');
+    const permissions = resolvePermissions('ADMIN', null);
+    const limited = env.actor(adminRow, { ...permissions, sections: { ...permissions.sections, finance: false, marketing: false }, actions: { ...permissions.actions, editMenu: false } });
+    const deny = (action, args) => env.inCafe(() => env.proposals.proposeAction(limited, where, action, args));
+    await assert.rejects(() => deny('finance_entry', { kind: 'expense', amount: 1 }), /нет права изменять финансы/);
+    await assert.rejects(() => deny('promotion_create', { name: 'x' }), /нет права изменять акции/);
+    await assert.rejects(() => deny('dish_update', { dishId: seed.pizza.id, price: 1 }), /нет права изменять меню/);
+
+    // Сводка и новые отчёты считаются без ошибок и на пустых продажах.
+    for (const report of ['summary', 'payments', 'staff', 'categories', 'abc', 'orders', 'finance', 'profit_loss']) {
+      const view = await env.inCafe(() => env.reports.run(env.owner, { report, period: 'today', from: null, to: null, search: null, sort: null, limit: null,
+        minFoodCostPercent: null, maxFoodCostPercent: null, stockFilter: null }));
+      assert.equal(view.kind, report);
+      assert.ok(view.totals.length > 0, report);
+    }
+  } finally {
     await env.db.$disconnect();
   }
 });

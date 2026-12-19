@@ -108,6 +108,8 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
   const [rates, setRates] = useState(() => Object.fromEntries(payFields.map(({ key }) =>
     [key, position?.salary?.[key] ? String(position.salary[key]) : ''])) as Record<keyof PositionSalary, string>);
   const tomorrow = financeDay(new Date(Date.now() + 86_400_000));
+  // По умолчанию ставки начинаются завтра, но выбрать можно и сегодня.
+  const today = financeDay(new Date());
   const scheduledDay = position?.salaryEffectiveDay && position.salaryEffectiveDay >= tomorrow ? position.salaryEffectiveDay : null;
   const [effectiveDay, setEffectiveDay] = useState(scheduledDay ?? tomorrow);
   const [effectiveDayValid, setEffectiveDayValid] = useState(true);
@@ -140,7 +142,7 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
     || JSON.stringify(permissions) !== JSON.stringify(initialPermissions(position))
     || changesSalary;
   const { markSaved } = useEditorDirty(dirty);
-  const valid = !!name.trim() && !!hasAccess && validSalary && (!changesSalary || (effectiveDayValid && effectiveDay >= tomorrow));
+  const valid = !!name.trim() && !!hasAccess && validSalary && (!changesSalary || (effectiveDayValid && effectiveDay >= today));
   const tabs = editorTabs.filter(({ key }) => key === 'general'
     || (key === 'admin' && adminEnabled)
     || (key === 'terminal' && terminalEnabled));
@@ -289,7 +291,7 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
             {categoryRates.length > 0 && <p className="text-xs text-text-muted">Пустое поле использует общий процент. Ноль исключает категорию из расчёта.</p>}
           </div>
           {(changesSalary || scheduledDay) && <DocumentField label="Начало действия ставок">
-            <DatePicker aria-label="Начало действия ставок" value={effectiveDay} min={tomorrow} onChange={setEffectiveDay}
+            <DatePicker aria-label="Начало действия ставок" value={effectiveDay} min={today} onChange={setEffectiveDay}
               onValidityChange={setEffectiveDayValid} className="input w-full" />
           </DocumentField>}
         </div>

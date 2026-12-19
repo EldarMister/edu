@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
 import { AdminModule } from '../admin/admin.module';
 import { BillingModule } from '../billing/billing.module';
+import { FinanceModule } from '../finance/finance.module';
+import { WarehouseSuppliersModule } from '../warehouse/suppliers';
 import { WarehouseModule } from '../warehouse/warehouse.module';
+import { AiActionsService } from './ai-actions.service';
 import { AiBillingService } from './ai-billing.service';
 import { AiCatalogService } from './ai-catalog.service';
 import { AiChatService } from './ai-chat.service';
@@ -17,13 +20,13 @@ import { EduAiController } from './edu-ai.controller';
  * Модель вызывает только функции EDU POS; всё, что меняет данные, проходит через предложение и подтверждение.
  */
 @Module({
-  imports: [AdminModule, WarehouseModule, BillingModule],
+  imports: [AdminModule, WarehouseModule, WarehouseSuppliersModule, FinanceModule, BillingModule],
   controllers: [EduAiController],
   providers: [
     { provide: EDU_AI_CONFIG, useFactory: () => readEduAiConfig() },
     OpenAiProvider,
     { provide: EDU_AI_PROVIDER, useExisting: OpenAiProvider },
-    AiBillingService, AiCatalogService, AiInvoiceService, AiProposalsService, AiReportsService, AiChatService,
+    AiActionsService, AiBillingService, AiCatalogService, AiInvoiceService, AiProposalsService, AiReportsService, AiChatService,
   ],
   exports: [AiBillingService],
 })

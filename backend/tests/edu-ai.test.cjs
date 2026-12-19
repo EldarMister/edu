@@ -127,7 +127,8 @@ test('catalogue search ignores case, «ё» and word endings and ranks exact nam
 test('the model sees only the functions the user is allowed to use; every schema is strict', () => {
   const owner = { id: 'u', name: 'Owner', role: 'OWNER', cafeId: 'c', permissions: resolvePermissions('OWNER', null) };
   const names = toolsFor(aiCapabilities(owner)).map((tool) => tool.name);
-  assert.deepEqual(names, ['search_catalog', 'get_recipe', 'propose_menu_item', 'propose_recipe_change', 'propose_stock_item', 'recognize_invoice', 'run_report', 'offer_choices']);
+  assert.deepEqual(names, ['search_catalog', 'get_recipe', 'propose_menu_item', 'propose_recipe_change', 'propose_stock_item', 'recognize_invoice', 'run_report',
+    'propose_dish_update', 'propose_dish_delete', 'propose_category', 'propose_supplier', 'propose_promotion', 'propose_finance_entry', 'propose_writeoff', 'propose_table', 'offer_choices']);
   const strict = (schema, path) => {
     if (!schema || typeof schema !== 'object') return;
     if (schema.type === 'object') {

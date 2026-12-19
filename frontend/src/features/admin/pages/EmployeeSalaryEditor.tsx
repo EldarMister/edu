@@ -44,6 +44,8 @@ function SalaryForm({ title, url, settings, onClose }: {
   const formId = useId();
   const cache = useQueryClient();
   const tomorrow = financeDay(new Date(Date.now() + 86_400_000));
+  // По умолчанию ставка начинается завтра, но выбрать можно и сегодня.
+  const today = financeDay(new Date());
   const scheduled = settings.scheduled.at(-1);
   const shown = scheduled ?? settings.current;
   const [usePosition, setUsePosition] = useState(shown?.usePosition ?? true);
@@ -61,7 +63,7 @@ function SalaryForm({ title, url, settings, onClose }: {
     },
   });
   const rates = Object.fromEntries(fields.map(({ key }) => [key, input[key].trim() ? parseMoney(input[key]) : 0])) as Record<keyof PositionSalary, number | null>;
-  const valid = dayValid && effectiveDay >= tomorrow && (usePosition || fields.every(({ key, maximum }) =>
+  const valid = dayValid && effectiveDay >= today && (usePosition || fields.every(({ key, maximum }) =>
     rates[key] !== null && rates[key]! >= 0 && rates[key]! <= maximum));
   const close = () => { if (!save.isPending) onClose(); };
   return <Modal open manageFocus title={title} panelClassName="max-w-2xl" onClose={close}
@@ -96,7 +98,7 @@ function SalaryForm({ title, url, settings, onClose }: {
           <p className="text-xs text-text-muted">Личные ставки заменяют ставки должности. Пустая ставка считается нулевой.</p>
         </>}
         <DocumentField label="Начало действия">
-          <DatePicker aria-label="Начало действия" value={effectiveDay} min={tomorrow} onValidityChange={setDayValid}
+          <DatePicker aria-label="Начало действия" value={effectiveDay} min={today} onValidityChange={setDayValid}
             onChange={setEffectiveDay} className="input w-full" />
         </DocumentField>
         {!valid && <p role="alert" className="text-sm text-danger">Проверьте дату, суммы и проценты от 0 до 100.</p>}

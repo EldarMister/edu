@@ -9,7 +9,8 @@ export function nextSalaryDay() {
 
 export function futureSalaryDay(day = nextSalaryDay()) {
   warehouseDateRange(day, day);
-  if (day < nextSalaryDay()) throw new BadRequestException('Дата начала новой ставки должна быть не раньше завтра');
+  // По умолчанию ставка начинается завтра, но её можно включить и с сегодняшнего дня: тогда пересчитывается весь текущий день.
+  if (day < warehouseDay(new Date())) throw new BadRequestException('Дата начала новой ставки должна быть не раньше сегодня');
   return day;
 }
 

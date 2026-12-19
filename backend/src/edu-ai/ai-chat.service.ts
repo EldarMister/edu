@@ -317,6 +317,14 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
         case 'propose_menu_item': return done(await this.proposals.proposeMenuItem(actor, where, args));
         case 'propose_recipe_change': return done(await this.proposals.proposeRecipeChange(actor, where, args));
         case 'propose_stock_item': return done(await this.proposals.proposeStockItem(actor, where, args));
+        case 'propose_dish_update': return done(await this.proposals.proposeAction(actor, where, 'dish_update', args));
+        case 'propose_dish_delete': return done(await this.proposals.proposeAction(actor, where, 'dish_delete', args));
+        case 'propose_category': return done(await this.proposals.proposeAction(actor, where, 'category_save', args));
+        case 'propose_supplier': return done(await this.proposals.proposeAction(actor, where, 'supplier_create', args));
+        case 'propose_promotion': return done(await this.proposals.proposeAction(actor, where, 'promotion_create', args));
+        case 'propose_finance_entry': return done(await this.proposals.proposeAction(actor, where, 'finance_entry', args));
+        case 'propose_writeoff': return done(await this.proposals.proposeAction(actor, where, 'stock_writeoff', args));
+        case 'propose_table': return done(await this.proposals.proposeAction(actor, where, 'table_create', args));
         case 'recognize_invoice': {
           const proposal = await this.invoice(actor, args, state);
           const payload = proposal.payload as InvoicePayload;
@@ -331,6 +339,7 @@ export class AiChatService implements OnModuleInit, OnModuleDestroy {
             rereadPages: payload.fallback.map((page) => page.page), supplierInDirectory: !!payload.supplierId, numberRead: !!payload.number, dateRead: !!payload.date });
         }
         case 'run_report': {
+          if (state.blocks.filter((block) => block.type === 'report').length >= 2) return JSON.stringify({ error: 'В одном ответе не больше двух отчётов. Ответь по уже показанным.' });
           const report = await this.reports.run(actor, args as unknown as ReportArgs);
           state.blocks.push({ type: 'report', report });
           return JSON.stringify(reportForModel(report));

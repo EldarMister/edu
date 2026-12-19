@@ -45,7 +45,7 @@ export interface AiReport {
   timezone: string;
   columns: AiReportColumn[];
   rows: Record<string, string | number | null>[];
-  totals: { label: string; value: string | number; kind: AiReportColumn['kind'] }[];
+  totals: { label: string; value: string | number | null; kind: AiReportColumn['kind'] }[];
   totalRows: number;
   /** Данные, которых нет — это не ноль. */
   gaps: string[];
@@ -145,11 +145,12 @@ export interface RecipeChangePreview extends CompositionPreview {
 }
 
 export interface StockItemPayload {
-  kind: 'ingredient' | 'package' | 'preparation';
+  kind: 'ingredient' | 'package' | 'packaging' | 'preparation';
   name: string;
   unit: AiUnit;
   category: string;
   packageQuantity: number | null;
+  chargePrice?: number | null;
   items: CompositionRow[];
   outputQuantity: number | null;
   outputUnit: AiUnit | null;
@@ -210,6 +211,15 @@ export interface InvoicePreview {
   };
 }
 
+/** Действие с простой формой: поля и подписи приходят с сервера. */
+export type ActionValue = string | number | boolean | null;
+export interface ActionPayload { action: string; values: Record<string, ActionValue> }
+export interface ActionField {
+  key: string; label: string; type: 'text' | 'textarea' | 'number' | 'select' | 'date' | 'toggle' | 'static';
+  options?: { value: string; label: string }[]; unit?: string; hint?: string; text?: string; was?: string;
+}
+export interface ActionPreview { action: string; actionLabel: string; fields: ActionField[]; problems: string[]; notes: string[]; danger: boolean; confirmLabel: string }
+
 interface ProposalBase {
   id: string;
   conversationId: string;
@@ -225,6 +235,7 @@ export type AiProposal = ProposalBase & (
   | { kind: 'recipe_change'; payload: RecipeChangePayload; preview: RecipeChangePreview }
   | { kind: 'stock_item'; payload: StockItemPayload; preview: StockItemPreview }
   | { kind: 'invoice'; payload: InvoicePayload; preview: InvoicePreview }
+  | { kind: 'action'; payload: ActionPayload; preview: ActionPreview }
 );
 
 export interface AiConversation {

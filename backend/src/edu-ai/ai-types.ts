@@ -1,6 +1,6 @@
 import type { UnitCode } from '../warehouse/units';
 
-export type ProposalKind = 'menu_item' | 'recipe_change' | 'stock_item' | 'invoice';
+export type ProposalKind = 'menu_item' | 'recipe_change' | 'stock_item' | 'invoice' | 'action';
 export type ProposalStatus = 'pending' | 'applying' | 'applied' | 'cancelled';
 
 /** Ссылка на экран EDU POS: строка запроса админки (?section=…), интерфейс сам добавляет /owner или /admin. */
@@ -48,11 +48,14 @@ export interface RecipeChangePayload {
 }
 
 export interface StockItemPayload {
-  kind: 'ingredient' | 'package' | 'preparation';
+  /** package — фасовка (закупочная единица: мешок, ящик); packaging — упаковка для заказов (контейнер, пакет), учитывается в штуках. */
+  kind: 'ingredient' | 'package' | 'packaging' | 'preparation';
   name: string;
   unit: UnitCode;
   category: string;
   packageQuantity: number | null;
+  /** Только упаковка: сколько гость платит за штуку. null — бесплатная. */
+  chargePrice?: number | null;
   items: CompositionRow[];
   outputQuantity: number | null;
   outputUnit: UnitCode | null;
@@ -106,7 +109,17 @@ export interface InvoicePayload {
   fallback: { page: number; reason: string }[];
 }
 
-export type ProposalPayload = MenuItemPayload | RecipeChangePayload | StockItemPayload | InvoicePayload;
+/** Действие с простой формой: изменить позицию меню, категория, поставщик, акция, доход или расход, списание, стол. */
+export type ActionName = 'dish_update' | 'dish_delete' | 'category_save' | 'supplier_create' | 'promotion_create' | 'finance_entry' | 'stock_writeoff' | 'table_create';
+export type ActionValue = string | number | boolean | null;
+export interface ActionPayload { action: ActionName; values: Record<string, ActionValue> }
+/** Поле формы действия. static — только текст; was — прежнее значение, если поле меняется. */
+export interface ActionField {
+  key: string; label: string; type: 'text' | 'textarea' | 'number' | 'select' | 'date' | 'toggle' | 'static';
+  options?: { value: string; label: string }[]; unit?: string; hint?: string; text?: string; was?: string;
+}
+
+export type ProposalPayload = MenuItemPayload | RecipeChangePayload | StockItemPayload | InvoicePayload | ActionPayload;
 
 /** Блоки ответа помощника, которые интерфейс рисует под текстом. */
 export type AiBlock =
@@ -128,7 +141,7 @@ export interface AiReportView {
   timezone: string;
   columns: AiReportColumn[];
   rows: Record<string, string | number | null>[];
-  totals: { label: string; value: string | number; kind: AiReportColumn['kind'] }[];
+  totals: { label: string; value: string | number | null; kind: AiReportColumn['kind'] }[];
   /** Сколько строк всего, если показана только часть. */
   totalRows: number;
   /** Данные, которых нет (это не ноль): например, блюда без известной себестоимости. */

@@ -5,7 +5,7 @@ import { unitLabel, type UnitCode } from '../warehouse/units';
 import { aiCan, aiSeesCosts, type AiActor } from './ai-access';
 import { nameScore } from './ai-text';
 
-export type CatalogType = 'dish' | 'ingredient' | 'preparation' | 'package' | 'category' | 'supplier';
+export type CatalogType = 'dish' | 'ingredient' | 'preparation' | 'packaging' | 'package' | 'category' | 'supplier';
 export interface CatalogHit { id: string; type: CatalogType; name: string; score: number; details?: Record<string, unknown> }
 
 const top = <T extends { score: number; name: string }>(rows: T[], limit: number) =>
@@ -53,16 +53,19 @@ export class AiCatalogService {
         hits.push(...top(categories.map((category) => ({ id: category.id, type: 'category' as const, name: category.name, score: nameScore(query, category.name) })), 30));
       }
     }
-    if (stock && (wanted.has('ingredient') || wanted.has('preparation'))) {
+    if (stock && (wanted.has('ingredient') || wanted.has('preparation') || wanted.has('packaging'))) {
       const ingredients = await this.prisma.ingredient.findMany({
         where: { cafeId, isActive: true },
-        select: { id: true, name: true, displayUnit: true, kind: true, isPrepared: true, category: true },
+        select: { id: true, name: true, displayUnit: true, kind: true, isPrepared: true, category: true, chargePrice: true },
       });
-      for (const type of ['ingredient', 'preparation'] as const) {
+      // Упаковка для заказов — отдельный список «Упаковки», а не ингредиенты.
+      const typeOf = (row: { kind: string; isPrepared: boolean }) => row.kind === 'packaging' ? 'packaging' : row.isPrepared ? 'preparation' : 'ingredient';
+      for (const type of ['ingredient', 'preparation', 'packaging'] as const) {
         if (!wanted.has(type)) continue;
-        hits.push(...top(ingredients.filter((row) => row.isPrepared === (type === 'preparation')).map((row) => ({
+        hits.push(...top(ingredients.filter((row) => typeOf(row) === type).map((row) => ({
           id: row.id, type, name: row.name, score: nameScore(query, row.name),
-          details: { unit: row.displayUnit, kind: row.kind, category: row.category ?? null },
+          details: { unit: row.displayUnit, kind: row.kind, category: row.category ?? null,
+            ...(type === 'packaging' ? { chargePrice: row.chargePrice == null ? null : Number(row.chargePrice) } : {}) },
         })), limit));
       }
     }

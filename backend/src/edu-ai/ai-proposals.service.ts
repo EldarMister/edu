@@ -12,10 +12,11 @@ import { PreparationProductionService } from '../warehouse/preparation-productio
 import { RecipesService } from '../warehouse/recipes.service';
 import { baseUnitForType, normalizeUnit, unitLabel, unitType, type UnitCode } from '../warehouse/units';
 import { aiCan, aiSeesCosts, type AiActor } from './ai-access';
+import { AiActionInputError, AiActionsService } from './ai-actions.service';
 import { AiInvoiceService } from './ai-invoice.service';
 import { normName } from './ai-text';
 import type {
-  AiLink, CompositionRow, InvoicePayload, MenuItemPayload, ProposalKind, ProposalPayload, RecipeChangePayload, StockItemPayload,
+  ActionName, ActionPayload, AiLink, CompositionRow, InvoicePayload, MenuItemPayload, ProposalKind, ProposalPayload, RecipeChangePayload, StockItemPayload,
 } from './ai-types';
 
 const UNITS: UnitCode[] = ['g', 'kg', 'ml', 'l', 'pcs'];
@@ -62,6 +63,7 @@ export class AiProposalsService {
     private readonly packages: WarehousePackagesService,
     private readonly preparations: PreparationProductionService,
     private readonly invoices: AiInvoiceService,
+    private readonly actions: AiActionsService,
     private readonly audit: AuditService,
   ) {}
 
@@ -133,12 +135,14 @@ export class AiProposalsService {
   }
 
   async proposeStockItem(actor: AiActor, where: { conversationId: string; messageId: string }, args: Record<string, unknown>) {
-    const kind = args.kind === 'package' ? 'package' : args.kind === 'preparation' ? 'preparation' : 'ingredient';
+    const kind = args.kind === 'package' ? 'package' : args.kind === 'packaging' ? 'packaging' : args.kind === 'preparation' ? 'preparation' : 'ingredient';
     this.assert(actor, 'stock_item', { stockKind: kind });
+    if (kind === 'packaging') args = { ...args, unit: 'pcs' };
     if (!isUnit(args.unit)) throw new AiToolInputError('Укажи единицу: g, kg, ml, l или pcs.');
     const payload: StockItemPayload = {
       kind, name: text(args.name, kind === 'package' ? 80 : 120), unit: args.unit, category: text(args.category, 120),
       packageQuantity: kind === 'package' ? num(args.packageQuantity) : null,
+      ...(kind === 'packaging' ? { chargePrice: num(args.chargePrice, 99_999_999) || null } : {}),
       items: kind === 'preparation' ? await this.rowsFromModel(actor, args.items) : [],
       outputQuantity: kind === 'preparation' ? num(args.outputQuantity) : null,
       outputUnit: kind === 'preparation' && isUnit(args.outputUnit) ? args.outputUnit : null,
@@ -146,6 +150,17 @@ export class AiProposalsService {
     };
     if (!payload.name) throw new AiToolInputError('Не указано название карточки.');
     return this.create(actor, where, 'stock_item', payload);
+  }
+
+  /** Действие с формой: изменить позицию меню, категория, поставщик, акция, доход или расход, списание, стол. */
+  async proposeAction(actor: AiActor, where: { conversationId: string; messageId: string }, action: ActionName, args: Record<string, unknown>) {
+    this.actions.assert(actor, { action, values: {} });
+    let payload: ActionPayload;
+    try { payload = await this.actions.prepare(actor, action, args); } catch (error) {
+      if (error instanceof AiActionInputError) throw new AiToolInputError(error.message);
+      throw error;
+    }
+    return this.create(actor, where, 'action', payload);
   }
 
   async proposeInvoice(actor: AiActor, where: { conversationId: string; messageId: string }, payload: InvoicePayload) {
@@ -207,6 +222,7 @@ export class AiProposalsService {
   }
 
   private assertFor(actor: AiActor, kind: ProposalKind, payload: ProposalPayload) {
+    if (kind === 'action') return this.actions.assert(actor, payload as ActionPayload);
     const items = 'items' in payload ? payload.items : [];
     this.assert(actor, kind, { hasItems: items.length > 0, hasNew: items.some((row) => row.isNew),
       stockKind: kind === 'stock_item' ? (payload as StockItemPayload).kind : undefined });
@@ -218,6 +234,7 @@ export class AiProposalsService {
     if (kind === 'menu_item') return this.buildMenuItem(actor, payload as MenuItemPayload);
     if (kind === 'recipe_change') return this.buildRecipeChange(actor, payload as RecipeChangePayload);
     if (kind === 'stock_item') return this.buildStockItem(actor, payload as StockItemPayload);
+    if (kind === 'action') return this.actions.build(actor, payload as ActionPayload);
     const invoice = payload as InvoicePayload;
     const built = await this.invoices.preview(actor, invoice, proposalId);
     return { title: `Накладная${invoice.number ? ` № ${invoice.number}` : ''}${invoice.supplierName ? ` · ${invoice.supplierName}` : ''}`, ...built };
@@ -408,7 +425,8 @@ export class AiProposalsService {
       problems.push(...composition.problems);
       if (composition.missingCosts.length) notes.push(`Нет цены закупки: ${composition.missingCosts.join(', ')}.`);
     }
-    const label = payload.kind === 'package' ? 'Новая фасовка' : payload.kind === 'preparation' ? 'Новый полуфабрикат' : 'Новый ингредиент';
+    if (payload.kind === 'packaging' && payload.unit !== 'pcs') problems.push('Упаковка учитывается только в штуках');
+    const label = payload.kind === 'package' ? 'Новая фасовка' : payload.kind === 'packaging' ? 'Новая упаковка' : payload.kind === 'preparation' ? 'Новый полуфабрикат' : 'Новый ингредиент';
     return {
       title: `${label}: ${payload.name || 'без названия'}`,
       preview: {
@@ -441,6 +459,7 @@ export class AiProposalsService {
   private clean(kind: ProposalKind, input: unknown, previous: ProposalPayload): ProposalPayload {
     const source = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
     if (kind === 'invoice') return this.invoices.clean(input, previous as InvoicePayload);
+    if (kind === 'action') return this.actions.clean(input, previous as ActionPayload);
     if (kind === 'menu_item') {
       const old = previous as MenuItemPayload;
       return { ...old, name: text(source.name ?? old.name, 120), categoryId: source.categoryId === undefined ? old.categoryId : text(source.categoryId, 160) || null,
@@ -461,6 +480,7 @@ export class AiProposalsService {
     return { ...old, name: text(source.name ?? old.name, old.kind === 'package' ? 80 : 120), unit: isUnit(source.unit) ? source.unit : old.unit,
       category: text(source.category ?? old.category, 120),
       packageQuantity: old.kind !== 'package' ? null : source.packageQuantity === undefined ? old.packageQuantity : num(source.packageQuantity),
+      ...(old.kind === 'packaging' ? { unit: 'pcs' as UnitCode, chargePrice: source.chargePrice === undefined ? old.chargePrice ?? null : num(source.chargePrice, 99_999_999) || null } : {}),
       items: old.kind === 'preparation' ? this.cleanRows(source.items, old.items) : [],
       outputQuantity: old.kind !== 'preparation' ? null : source.outputQuantity === undefined ? old.outputQuantity : num(source.outputQuantity),
       outputUnit: old.kind !== 'preparation' ? null : source.outputUnit === undefined ? old.outputUnit : isUnit(source.outputUnit) ? source.outputUnit : null,
@@ -606,6 +626,7 @@ export class AiProposalsService {
     const editor = { id: actor.id, name: actor.name, role: actor.role };
     const created = { ...(progress.createdIngredients ?? {}) };
     if (kind === 'invoice') return this.invoices.apply(actor, proposalId, payload as InvoicePayload);
+    if (kind === 'action') return this.actions.apply(actor, proposalId, payload as ActionPayload);
     if (kind === 'menu_item') {
       const data = payload as MenuItemPayload;
       const { ids, names } = await this.ensureIngredients(actor, proposalId, data.items, created);
@@ -668,6 +689,13 @@ export class AiProposalsService {
       return { entity: { type: 'preparation', id }, createdIngredients: created,
         message: `Полуфабрикат «${data.name.trim()}» создан.${names.length ? ` Новые ингредиенты: ${names.join(', ')}.` : ''}`,
         links: [{ label: 'Открыть полуфабрикат', href: `?section=menu&view=preparations&editor=preparation&id=${id}` }, ...this.ingredientLinks(created)] };
+    }
+    if (data.kind === 'packaging') {
+      const item = await this.ingredients.create({ name: data.name.trim(), unit: 'pcs', kind: 'packaging', chargePrice: data.chargePrice ?? null,
+        ...(data.category ? { category: data.category } : {}) }, editor);
+      const id = (item as { id: string }).id;
+      return { entity: { type: 'ingredient', id }, message: `Упаковка «${data.name.trim()}» создана${data.chargePrice ? ` — ${data.chargePrice} сом за штуку` : ', бесплатная'}.`,
+        links: [{ label: 'Открыть упаковки', href: '?section=menu&view=packaging' }] };
     }
     const item = await this.ingredients.create({ name: data.name.trim(), unit: data.unit, kind: 'raw', ...(data.category ? { category: data.category } : {}) }, editor);
     const id = (item as { id: string }).id;

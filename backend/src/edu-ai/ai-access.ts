@@ -11,6 +11,7 @@ export type AiCapability =
   | 'catalogRead' | 'stockRead' | 'costsRead'
   | 'menuWrite' | 'recipeContent' | 'recipeWrite' | 'ingredientCreate' | 'packageCreate' | 'preparationWrite'
   | 'invoiceImport'
+  | 'supplierCreate' | 'promotionWrite' | 'financeWrite' | 'financeRead' | 'writeoffCreate' | 'writeoffApprove' | 'tablesWrite' | 'reportOrders'
   | 'reportSales' | 'reportStock' | 'reportPurchases' | 'reportFoodCost';
 
 type Rule = { read?: string[]; write?: { section: string; actions: string[] }[]; any?: string[][] };
@@ -28,6 +29,14 @@ const RULES: Record<AiCapability, Rule> = {
   packageCreate: { write: [{ section: 'warehouse', actions: ['warehouseSettings'] }] },
   preparationWrite: { write: [{ section: 'warehouse', actions: ['warehouseRecipes'] }] },
   invoiceImport: { write: [{ section: 'warehouse', actions: ['warehouseReceive', 'warehouseCosts'] }] },
+  supplierCreate: { write: [{ section: 'warehouse', actions: ['warehouseSettings'] }] },
+  promotionWrite: { write: [{ section: 'marketing', actions: [] }] },
+  financeWrite: { write: [{ section: 'finance', actions: [] }] },
+  financeRead: { read: ['sections.finance'] },
+  writeoffCreate: { write: [{ section: 'warehouse', actions: ['warehouseWriteoff'] }] },
+  writeoffApprove: { write: [{ section: 'warehouse', actions: ['warehouseWriteoff', 'warehouseApprove'] }] },
+  tablesWrite: { write: [{ section: 'tables', actions: [] }] },
+  reportOrders: { read: ['sections.orders'] },
   reportSales: { read: ['sections.statistics'] },
   reportStock: { read: ['sections.warehouse'] },
   reportPurchases: { read: ['sections.warehouse', 'actions.warehouseCosts'] },

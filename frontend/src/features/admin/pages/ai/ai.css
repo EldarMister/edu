@@ -207,3 +207,9 @@
   .ai-proposal, .ai-report { padding: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .ai-meter > span, .ai-composer, .ai-quick > button, .ai-choices > button { transition: none; } }
+
+/* Форма действия: прежнее значение и подсказка под полем. */
+.ai-field-was, .ai-field-hint { display: block; margin-top: 4px; color: rgb(var(--edu-text-muted)); font-size: 12px; line-height: 16px; }
+.ai-field-was { color: rgb(var(--edu-text-secondary)); }
+.ai-toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.ai-textarea.ai-textarea--short { min-height: 64px; height: 64px; }

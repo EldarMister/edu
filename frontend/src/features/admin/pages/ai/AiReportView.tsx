@@ -32,7 +32,7 @@ export function AiReportView({ report }: { report: AiReport }) {
           {report.totals.map((total) => (
             <div key={total.label}>
               <span>{t(total.label)}</span>
-              <b>{cell(total.value, total.kind)}{total.kind === 'money' ? ` ${t(report.currency)}` : ''}</b>
+              <b>{cell(total.value, total.kind)}{total.kind === 'money' && total.value != null ? ` ${t(report.currency)}` : ''}</b>
             </div>
           ))}
         </div>
