@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
@@ -39,9 +39,36 @@ type MessageRow = { id: string; role: string; text: string; status: string; stat
 /** Имя файла задаёт тот, кто прислал документ: в контекст модели идут только буквы, цифры и расширение. */
 const safeFileName = (name: string) => name.replace(/[^\p{L}\p{N}._ -]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'файл';
 
+/** Пока ответ готовится, сервер раз в столько отмечает сообщение живым. */
+const HEARTBEAT_MS = 10_000;
+/** Сколько без отметки считать ответ оборванным (сервер перезапустился посреди ответа). */
+const STALE_MS = 45_000;
+/** Сколько при остановке сервера ждать ответы, которые уже готовятся. */
+const SHUTDOWN_WAIT_MS = 20_000;
+const INTERRUPTED = 'Сервер обновился, пока готовился ответ. Отправьте сообщение ещё раз.';
+
 @Injectable()
-export class AiChatService {
+export class AiChatService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('EduAiChat');
+  /** Ответы, которые сейчас готовит этот процесс. */
+  private readonly active = new Map<string, Promise<void>>();
+  private readonly onSigterm = () => {
+    // Останавливаемся сами: дожидаемся ответов и только потом отдаём сигнал дальше.
+    void this.drain().finally(() => { process.off('SIGTERM', this.onSigterm); process.kill(process.pid, 'SIGTERM'); });
+  };
+
+  onModuleInit() { if (process.env.NODE_ENV !== 'test') process.on('SIGTERM', this.onSigterm); }
+  onModuleDestroy() { process.off('SIGTERM', this.onSigterm); }
+
+  /** Перед остановкой процесса: ждём готовящиеся ответы, оборванные сразу помечаем — пользователь не ждёт впустую. */
+  async drain(waitMs = SHUTDOWN_WAIT_MS) {
+    if (!this.active.size) return;
+    await Promise.race([Promise.allSettled([...this.active.values()]), new Promise((resolve) => setTimeout(resolve, waitMs))]);
+    const left = [...this.active.keys()];
+    if (!left.length) return;
+    await this.prisma.aiMessage.updateMany({ where: { id: { in: left }, status: 'running' }, data: { status: 'failed', statusText: null, error: INTERRUPTED } })
+      .catch((error) => this.logger.error(`Drain failed: ${error instanceof Error ? error.message : error}`));
+  }
 
   constructor(
     private readonly prisma: PrismaService,
@@ -71,8 +98,8 @@ export class AiChatService {
   /** Ответ, который готовился дольше отведённого времени, считается оборванным (например, сервер перезапустился). */
   private async failStale(conversationId: string) {
     await this.prisma.aiMessage.updateMany({
-      where: { conversationId, status: 'running', updatedAt: { lt: new Date(Date.now() - this.config.limits.actionTimeoutMs - 60_000) } },
-      data: { status: 'failed', statusText: null, error: 'Обработка прервалась. Отправьте сообщение ещё раз.' },
+      where: { conversationId, status: 'running', updatedAt: { lt: new Date(Date.now() - STALE_MS) } },
+      data: { status: 'failed', statusText: null, error: INTERRUPTED },
     });
   }
 
@@ -168,7 +195,14 @@ export class AiChatService {
       throw error;
     }
     // Ответ готовится вне запроса: контекст заведения передаётся явно.
-    const work = runWithTenant({ cafeId }, () => this.respond(actor, conversation.id, user.id, assistant.id));
+    // Пока ответ готовится, сообщение регулярно отмечается живым: если процесс остановят, это видно через STALE_MS, а не через минуты.
+    const beat = setInterval(() => {
+      void this.prisma.aiMessage.updateMany({ where: { id: assistant.id, status: 'running' }, data: { updatedAt: new Date() } }).catch(() => undefined);
+    }, HEARTBEAT_MS);
+    beat.unref();
+    const work = runWithTenant({ cafeId }, () => this.respond(actor, conversation.id, user.id, assistant.id))
+      .finally(() => { clearInterval(beat); this.active.delete(assistant.id); });
+    this.active.set(assistant.id, work.catch(() => undefined));
     this.background = work.catch((error) => this.logger.error(`Reply failed: ${error instanceof Error ? error.stack : error}`));
     return { conversationId: conversation.id, userMessageId: user.id, assistantMessageId: assistant.id };
   }

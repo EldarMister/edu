@@ -464,6 +464,17 @@ test('an OpenAI error is shown as a clear message and does not use up an action;
     const reread = await env.inCafe(() => env.chat.get(env.owner, failed.conversationId));
     assert.equal(reread.messages.find((message) => message.id === stuck.id).status, 'failed');
 
+    // The server is stopped in the middle of a reply: the reply is closed at once with a clear message.
+    let release;
+    env.provider.script = () => new Promise((resolve) => { release = () => resolve(new AiProviderError('aborted', 'Прервано', true)); });
+    const cut = await env.inCafe(() => env.chat.send(env.owner, { text: 'Покажи выручку', clientKey: randomUUID() }));
+    await env.chat.drain(50);
+    const halted = await env.inCafe(() => env.chat.get(env.owner, cut.conversationId));
+    assert.deepEqual([halted.messages.at(-1).status, /Сервер обновился/.test(halted.messages.at(-1).error)], ['failed', true]);
+    release?.();
+    await env.chat.background;
+    await env.chat.drain(50);
+
     // The same message sent twice (a retry after a network error) is answered once.
     env.provider.script = () => say('Ответ.');
     env.provider.requests.length = 0;
