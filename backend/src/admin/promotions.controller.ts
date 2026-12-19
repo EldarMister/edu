@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Param, Post, Put } from '@nestjs/common';
 import { DiscountAccess, Role } from '@prisma/client';
 import { ArrayMaxSize, ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt,
-  IsNumber, IsString, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
+  IsNumber, IsOptional, IsString, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { AuditService } from '../audit/audit.service';
@@ -23,6 +23,8 @@ export class PromotionDto extends AccessDto {
   @Type(() => Object) @IsBoolean() enabled: boolean;
   @Type(() => Object) @IsBoolean() automatic: boolean;
   @Type(() => Object) @IsBoolean() birthday: boolean;
+  /** Older clients do not send it: such a promotion is not rounded. */
+  @IsOptional() @Type(() => Object) @IsBoolean() roundTotal?: boolean;
   @IsIn(['percent', 'fixed']) type: 'percent' | 'fixed';
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(99999999.99) value: number;
   @Matches(day) @IsDateString({ strict: true }) startDate: string;

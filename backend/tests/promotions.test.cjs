@@ -94,6 +94,30 @@ test('the waiter and the till are told apart as for «Кто принимает 
   assert.throws(() => check('POST'), { status: 403 });
 });
 
+test('«Округлять до целых сом»: up to 50 tyiyn down, above 50 up, the difference in the discount', () => {
+  const get = (patch, data = order) => quotePromotion({ ...rule, roundTotal: true, ...patch }, data, new Map());
+  const check = (patch, final, discount, data) => {
+    const quote = get(patch, data);
+    assert.equal(String(quote.final), final, JSON.stringify(patch));
+    assert.equal(String(quote.discount), discount, JSON.stringify(patch));
+  };
+  check({ type: 'percent', value: decimal('3.75') }, '282', '8'); // 282.50 → 282
+  check({ type: 'fixed', value: decimal('1.50') }, '288', '2'); // 288.50 → 288
+  check({ type: 'fixed', value: decimal('1.40') }, '289', '1'); // 288.60 → 289
+  check({ type: 'fixed', value: decimal('1.51') }, '288', '2'); // 288.49 → 288
+  check({}, '280', '10'); // already whole
+  // Off: the check keeps its tyiyn.
+  check({ roundTotal: false, type: 'fixed', value: decimal('1.50') }, '288.5', '1.5');
+  // Rounding up would leave no discount: the promotion keeps its own amount.
+  check({ type: 'fixed', value: decimal('0.30') }, '289.7', '0.3');
+  // Never more than the dishes it is for: a whole-price check of fractional dishes stays as it is.
+  const odd = { ...order, finalAmount: decimal('100.6'), discountAmount: decimal(0), items: [line('a', '100.6')] };
+  check({ type: 'percent', value: decimal(100) }, '0', '100.6', odd);
+  // Delivery and packaging are part of the check that is rounded.
+  check({ type: 'fixed', value: decimal(10) }, '350', '10.5',
+    { ...order, finalAmount: decimal('360.5'), deliveryFee: decimal('50.5'), packagingFee: decimal(20) });
+});
+
 test('delivery and paid packaging are added after the promotion, as the order totals do', () => {
   const withFees = { ...order, finalAmount: decimal(360), deliveryFee: decimal(50), packagingFee: decimal(20) };
   const quote = quotePromotion(rule, withFees, new Map());

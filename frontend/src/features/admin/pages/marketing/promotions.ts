@@ -22,6 +22,8 @@ export interface Rule {
   enabled: boolean;
   automatic: boolean;
   birthday: boolean;
+  /** The check with the promotion is paid in whole soms (up to 50 tyiyn down, above 50 up). */
+  roundTotal: boolean;
   startDate: string;
   endDate: string | null;
   startTime: string;
@@ -50,7 +52,7 @@ export function template(kind?: string): Rule {
   const holiday = kind === 'holiday';
   return {
     name: birthday ? 'День рождения' : holiday ? 'Праздничная скидка' : '',
-    type: 'percent', value: holiday ? '10' : '5', access: 'both', enabled: true, automatic: holiday, birthday,
+    type: 'percent', value: holiday ? '10' : '5', access: 'both', enabled: true, automatic: holiday, birthday, roundTotal: false,
     startDate: financeDay(), endDate: holiday ? financeDay() : null, startTime: '00:00', endTime: '23:59',
     weekdays: [1, 2, 3, 4, 5, 6, 7], minAmount: '0', minQuantity: 1,
     categoryIds: [], dishIds: [], excludedCategoryIds: [], excludedDishIds: [],

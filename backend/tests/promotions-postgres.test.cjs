@@ -253,6 +253,26 @@ test('PostgreSQL: «Скидки и акции» at payment — rights, repeated
         assert.deepEqual((await payments.promotions(cashier, only.id)).offers, []);
       });
 
+      await t.test('«Округлять до целых сом»: the check is paid in whole soms and the lines add up to it', async () => {
+        const up = await marketing.create(owner, rule({ name: 'Округление вверх', value: 3.5, roundTotal: true }));
+        const down = await marketing.create(owner, rule({ name: 'Округление вниз', value: 3.7, roundTotal: true }));
+        const plain = await marketing.create(owner, rule({ name: 'Без округления', value: 3.5 }));
+        assert.equal(up.roundTotal, true);
+        assert.equal(plain.roundTotal, false);
+        const order = await servedOrder();
+        assert.equal(order.finalAmount.toString(), '270');
+        const offers = (await payments.promotions(cashier, order.id)).offers;
+        const amounts = (id) => { const offer = offers.find((item) => item.id === id); return [offer.amount, offer.finalAmount]; };
+        assert.deepEqual(amounts(up.id), [9, 261]); // 260.55 → 261
+        assert.deepEqual(amounts(down.id), [10, 260]); // 260.01 → 260
+        assert.deepEqual(amounts(plain.id), [9.45, 260.55]);
+        await payments.pay(cashier, cash(order, { promotionId: up.id, expectedAmount: 261 }));
+        const after = await state(order);
+        assert.deepEqual([after.finalAmount, after.promotionAmount, after.lines, after.payments],
+          ['261', '9', '261', ['cash:261.00']]);
+        for (const promotion of [up, down, plain]) await marketing.remove(owner, promotion.id);
+      });
+
       await t.test('a partial refund returns the discounted price; the cash report shows the promotion', async () => {
         const order = await servedOrder();
         await payments.pay(waiter, cash(order, { promotionId: happyHours.id, expectedAmount: 243 }));

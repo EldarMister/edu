@@ -5,7 +5,7 @@ import { allocateCents } from './order-net';
 import type { orderInclude } from './order.helpers';
 
 type Order = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
-type Rule = Pick<Promotion, 'enabled' | 'type' | 'value' | 'startDate' | 'endDate' | 'weekdays' | 'startTime' | 'endTime'
+type Rule = Pick<Promotion, 'enabled' | 'type' | 'value' | 'roundTotal' | 'startDate' | 'endDate' | 'weekdays' | 'startTime' | 'endTime'
   | 'minAmount' | 'minQuantity' | 'categoryIds' | 'dishIds' | 'excludedCategoryIds' | 'excludedDishIds'>;
 type QuotedOrder = Pick<Order, 'finalAmount' | 'roundingAmount' | 'roundOrderTotal' | 'deliveryFee' | 'packagingFee'> & {
   items: Pick<Order['items'][number], 'id' | 'dishId' | 'status' | 'quantity' | 'discountAmount' | 'finalPrice'>[];
@@ -51,7 +51,9 @@ const isActive = (item: { status: OrderItemStatus }) =>
 /**
  * The check with the promotion, worked out as the order's own totals are: the dishes, rounded down when the order
  * rounds, plus delivery and paid packaging. Lines that already have a discount from the menu, and dishes marked
- * «Не участвует в скидках», do not take part. Returns null when the rule does not fit the check or gives the guest nothing.
+ * «Не участвует в скидках», do not take part. With «Округлять до целых сом» the check is paid in whole soms (up to 50
+ * tyiyn down, above 50 up) and the difference goes into the discount, so it is spread over the lines like the rest.
+ * Returns null when the rule does not fit the check or gives the guest nothing.
  */
 export function quotePromotion(rule: Rule, order: QuotedOrder, categories: Map<string, string>,
   excluded: ReadonlySet<string> = new Set()) {
@@ -69,11 +71,20 @@ export function quotePromotion(rule: Rule, order: QuotedOrder, categories: Map<s
   }).sort((a, b) => a.id.localeCompare(b.id));
   if (items.reduce((sum, item) => sum + item.quantity, 0) < rule.minQuantity) return null;
   const base = items.reduce((sum, item) => sum.add(item.finalPrice), new Prisma.Decimal(0));
-  const discount = Prisma.Decimal.min(base, rule.type === 'percent'
+  let discount = Prisma.Decimal.min(base, rule.type === 'percent'
     ? base.mul(rule.value).div(100).toDecimalPlaces(2) : rule.value);
-  const dishes = active.reduce((sum, item) => sum.add(item.finalPrice), new Prisma.Decimal(0)).sub(discount);
+  const total = active.reduce((sum, item) => sum.add(item.finalPrice), new Prisma.Decimal(0));
+  const fees = order.packagingFee.add(active.length ? order.deliveryFee : 0);
+  if (rule.roundTotal) {
+    const exact = total.sub(discount).add(fees);
+    const whole = exact.sub(exact.floor()).gt(0.5) ? exact.ceil() : exact.floor();
+    const rounded = discount.add(exact.sub(whole));
+    // The discount never goes beyond the dishes it is for; then the check is left as it is.
+    if (rounded.gt(0) && rounded.lte(base)) discount = rounded;
+  }
+  const dishes = total.sub(discount);
   const payable = order.roundOrderTotal ? dishes.floor() : dishes;
-  const final = payable.add(active.length ? order.deliveryFee : 0).add(order.packagingFee);
+  const final = payable.add(fees);
   if (discount.lte(0) || final.gte(order.finalAmount)) return null;
   return { items, discount, final, rounding: dishes.sub(payable) };
 }

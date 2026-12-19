@@ -145,6 +145,14 @@ export function PromotionEditor({ catalog, existing, kind, readOnly, onClose }: 
             </span>
           </span>
         </DocumentField>
+        <DocumentField label="Округление">
+          <label className="flex min-h-9 items-center gap-2"><input type="checkbox" checked={rule.roundTotal} className="h-4 w-4 accent-primary"
+            onChange={e => change({ roundTotal: e.target.checked })} />Округлять до целых сом</label>
+          <span className="mt-1 block text-xs text-text-muted">
+            {rule.roundTotal ? 'Сумма к оплате со скидкой станет целой: до 50 тыйын — вниз, больше 50 — вверх. Например, 198,50 → 198, 198,60 → 199.'
+              : 'Сумма к оплате со скидкой может быть с тыйынами, например 921,50 с.'}
+          </span>
+        </DocumentField>
         <DocumentField label="Для кого">
           <Radios labels={{ all: 'Все гости', birthday: 'Именинники' }} value={rule.birthday ? 'birthday' : 'all'}
             onChange={value => change({ birthday: value === 'birthday', automatic: false })} />

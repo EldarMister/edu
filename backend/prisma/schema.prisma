@@ -1017,6 +1017,8 @@ model Promotion {
   /// The employee confirms at payment that it is the guest's birthday; such a promotion is never applied automatically.
   birthday            Boolean        @default(false)
   automatic           Boolean        @default(false)
+  /// The check with the promotion is paid in whole soms: up to 50 tyiyn down, above 50 up; the difference is in the discount.
+  roundTotal          Boolean        @default(false) @map("round_total")
   startDate           String         @map("start_date")
   endDate             String?        @map("end_date")
   /// 1 = Monday … 7 = Sunday.
