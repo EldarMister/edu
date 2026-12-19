@@ -9,12 +9,16 @@ pause
 exit /b
 #>
 
-# The till's computer gets a window of its own that prints waiters' requests: a separate browser profile started with
-# --kiosk-printing, so the receipt goes to the default printer without the print dialog, and a lock or an exit at the
-# till does not stop it. Set EDU_POS_SETUP_DRY_RUN=1 to see what would be done without changing anything.
+# The till's computer gets a print station that works in the background: a separate browser profile started with
+# --kiosk-printing, so the receipt goes to the default printer without the print dialog, kept running with no window on
+# the screen by a small program with an icon next to the clock (print-station.ps1). A lock or an exit at the till does
+# not stop it, and a closed window comes back by itself. Set EDU_POS_SETUP_DRY_RUN=1 to see what would be done without
+# changing anything.
 
 $ErrorActionPreference = 'Stop'
 $StationUrl = '__EDU_POS_STATION_URL__'
+# The background program, print-station.ps1, as UTF-8 with a byte order mark: Windows PowerShell needs it for Cyrillic.
+$KeeperBase64 = '__EDU_POS_KEEPER__'
 $ShortcutName = 'EDU POS - печать чеков'
 $DryRun = $env:EDU_POS_SETUP_DRY_RUN -eq '1'
 
@@ -78,7 +82,7 @@ function Select-ReceiptPrinter {
 try {
   Write-Host ''
   Say 'EDU POS - станция печати' 'Cyan'
-  Say 'Чеки и счета по заявкам официантов будут печататься на этом компьютере сами, без окна печати.'
+  Say 'Чеки и счета по заявкам официантов будут печататься на этом компьютере сами, в фоне и без окна печати.'
   if ($DryRun) { Say 'Проверка: ничего не меняется.' 'Yellow' }
   Write-Host ''
 
@@ -95,39 +99,55 @@ try {
 
   # A profile of its own: the flags always apply, and the till's own browser and its sign-ins stay apart.
   $profileDir = Join-Path $env:LOCALAPPDATA 'EduPos\PrintStation'
-  $arguments = ('--user-data-dir="{0}" --kiosk-printing --app={1} --no-first-run --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --window-size=480,760' -f $profileDir, $StationUrl)
+  $programDir = Join-Path $env:LOCALAPPDATA 'EduPos\PrintStationProgram'
+  $keeperPath = Join-Path $programDir 'print-station.ps1'
+  $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $keeperArguments = ('-NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $keeperPath)
   $places = @(
-    @{ Folder = [Environment]::GetFolderPath('Desktop'); Label = 'на рабочем столе' },
-    @{ Folder = [Environment]::GetFolderPath('Startup'); Label = 'в автозагрузке Windows: станция откроется сама после включения компьютера' }
+    @{ Folder = [Environment]::GetFolderPath('Desktop'); Arguments = ($keeperArguments + ' -Show'); Label = 'на рабочем столе: открывает окно станции' },
+    @{ Folder = [Environment]::GetFolderPath('Startup'); Arguments = $keeperArguments; Label = 'в автозагрузке Windows: печать включится сама после включения компьютера' }
   )
 
   if ($DryRun) {
     Say ('Профиль станции: {0}' -f $profileDir)
-    Say ('Параметры запуска: {0}' -f $arguments)
+    Say ('Программа: {0}' -f $keeperPath)
+    Say ('Адрес станции: {0}' -f $StationUrl)
     foreach ($place in $places) { Say ('Ярлык: {0}' -f (Join-Path $place.Folder ($ShortcutName + '.lnk'))) }
     return
   }
 
-  New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+  # A copy already running is asked to stop first; the browser it kept stays open and the new copy takes it over.
+  try {
+    $quit = [System.Threading.EventWaitHandle]::OpenExisting('Local\EduPosPrintStationQuit')
+    [void]$quit.Set()
+    Start-Sleep -Seconds 4
+  } catch { }
+
+  New-Item -ItemType Directory -Force -Path $profileDir, $programDir | Out-Null
+  [IO.File]::WriteAllBytes($keeperPath, [Convert]::FromBase64String($KeeperBase64))
+  $config = [ordered]@{ browser = $browser; url = $StationUrl; profile = $profileDir }
+  [IO.File]::WriteAllText((Join-Path $programDir 'station.json'), ($config | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+
   $shell = New-Object -ComObject WScript.Shell
   foreach ($place in $places) {
     $link = $shell.CreateShortcut((Join-Path $place.Folder ($ShortcutName + '.lnk')))
-    $link.TargetPath = $browser
-    $link.Arguments = $arguments
-    $link.WorkingDirectory = Split-Path -Parent $browser
-    $link.IconLocation = "$browser,0"
-    $link.Description = 'Печать чеков и счетов по заявкам официантов без окна печати'
+    $link.TargetPath = $powershell
+    $link.Arguments = $place.Arguments
+    $link.WorkingDirectory = $programDir
+    $link.WindowStyle = 7
+    $link.IconLocation = "$env:SystemRoot\System32\shell32.dll,16"
+    $link.Description = 'Печать чеков и счетов по заявкам официантов в фоне, без окна печати'
     $link.Save()
     Say ('Ярлык «{0}» - {1}.' -f $ShortcutName, $place.Label) 'Green'
   }
 
-  Start-Process -FilePath $browser -ArgumentList $arguments
+  Start-Process -FilePath $powershell -ArgumentList ($keeperArguments + ' -Show')
   Write-Host ''
-  Say 'Готово. Станция печати открыта.' 'Green'
-  Say 'В её окне войдите кассиром или администратором и нажмите «Пробная печать».'
-  Say 'Не закрывайте окно станции, пока кафе работает: чеки печатает оно.'
-  Say 'Окно можно уменьшить и отодвинуть в угол экрана, но не сворачивайте его.'
-  Say 'Чтобы убрать автозапуск, удалите ярлык из папки автозагрузки (Win+R, shell:startup).'
+  Say 'Готово. Печать чеков работает в фоне: значок EDU POS у часов.' 'Green'
+  Say 'В открывшемся окне войдите кассиром или администратором и нажмите «Пробная печать».'
+  Say 'Потом окно можно закрыть или свернуть: чеки продолжат печататься.'
+  Say 'Открыть окно снова - двойной щелчок по значку EDU POS у часов или ярлык на рабочем столе.'
+  Say 'Выключить печать - правый щелчок по значку, «Выключить печать чеков».'
 } catch {
   Write-Host ''
   Say ('Ошибка: {0}' -f $_.Exception.Message) 'Red'
