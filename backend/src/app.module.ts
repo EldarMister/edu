@@ -32,6 +32,7 @@ import { TtsModule } from './tts/tts.module';
 import { MonitoringModule } from './monitoring/monitoring.module';
 import { BackupBotModule } from './backup-bot/backup-bot.module';
 import { PlatformModule } from './platform/platform.module';
+import { BillingModule } from './billing/billing.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
@@ -71,6 +72,7 @@ import { FinanceModule } from './finance/finance.module';
     MonitoringModule,
     BackupBotModule,
     PlatformModule,
+    BillingModule,
     FinanceModule,
   ],
   providers: [

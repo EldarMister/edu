@@ -2,6 +2,9 @@ import axios from 'axios';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { API_URL } from '@/lib/api';
 import { usePlatformAuth } from './auth';
+import type {
+  BillingInvoice, BillingOverview, BillingPayment, Ownership, PlanState,
+} from '../settings/billing/billing-api';
 
 /** Отдельный axios для платформы — со своим токеном супер-админа. */
 export const platformApi = axios.create({ baseURL: `${API_URL}/api`, headers: { 'Content-Type': 'application/json' } });
@@ -32,6 +35,12 @@ export interface PlatformCafe {
   createdAt: string;
   staffCount: number;
   ordersCount: number;
+  ownership: Ownership;
+  planName: string;
+  planPrice: string;
+  planState: PlanState;
+  trialEndsAt: string | null;
+  pendingInvoices: { count: number; total: string };
 }
 
 export interface AppHealth {
@@ -176,5 +185,126 @@ export function useMemory() {
     queryKey: ['platform', 'memory'],
     queryFn: async () => (await platformApi.get<AppMemory>('/health/memory')).data,
     refetchInterval: 15_000,
+  });
+}
+
+// ---------- Оплата подписки ----------
+
+export interface PlatformCafeBilling extends BillingOverview {
+  /** Все счета кафе, включая отменённые. */
+  invoices: BillingInvoice[];
+}
+
+export interface PlatformBillingProduct {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  appKey: string | null;
+  priceMonthly: string;
+  trialDays: number;
+  isAvailable: boolean;
+  sortOrder: number;
+  cafesWithSettings: number;
+}
+
+export type PlatformBillingSettings = BillingPayment;
+
+const billingKey = (cafeId: string) => ['platform', 'billing', cafeId] as const;
+const catalogKey = ['platform', 'billing', 'catalog'] as const;
+const billingSettingsKey = ['platform', 'billing', 'settings'] as const;
+
+export function useCafeBilling(cafeId: string) {
+  return useQuery({
+    queryKey: billingKey(cafeId),
+    queryFn: async () => (await platformApi.get<PlatformCafeBilling>(`/platform/cafes/${cafeId}/billing`)).data,
+  });
+}
+
+/** Действия с тарифом, продуктами и счетами кафе; после каждого перечитываются карточка и список кафе. */
+export function useCafeBillingActions(cafeId: string) {
+  const qc = useQueryClient();
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: billingKey(cafeId) });
+    void qc.invalidateQueries({ queryKey: cafesKey });
+  };
+  const setBilling = (data: PlatformCafeBilling) => {
+    qc.setQueryData(billingKey(cafeId), data);
+    void qc.invalidateQueries({ queryKey: cafesKey });
+  };
+  return {
+    plan: useMutation({
+      mutationFn: async (body: { ownership?: Ownership; planName?: string; planPrice?: number; trialEndsAt?: string | null }) =>
+        (await platformApi.patch<PlatformCafeBilling>(`/platform/cafes/${cafeId}/billing/plan`, body)).data,
+      onSuccess: setBilling,
+    }),
+    product: useMutation({
+      mutationFn: async ({ productId, ...body }: { productId: string; status?: 'trial' | 'active' | 'disabled'; priceMonthly?: number | null; trialEndsAt?: string | null }) =>
+        (await platformApi.put<PlatformCafeBilling>(`/platform/cafes/${cafeId}/billing/products/${productId}`, body)).data,
+      onSuccess: setBilling,
+    }),
+    resetProduct: useMutation({
+      mutationFn: async (productId: string) =>
+        (await platformApi.delete<PlatformCafeBilling>(`/platform/cafes/${cafeId}/billing/products/${productId}`)).data,
+      onSuccess: setBilling,
+    }),
+    createInvoice: useMutation({
+      mutationFn: async (body: { months: number; dueDate?: string; comment?: string; customTitle?: string; customAmount?: number }) =>
+        (await platformApi.post<BillingInvoice>(`/platform/cafes/${cafeId}/billing/invoices`, body)).data,
+      onSuccess: refresh,
+    }),
+    pay: useMutation({
+      mutationFn: async ({ invoiceId, ...body }: { invoiceId: string; paidAt?: string; note?: string }) =>
+        (await platformApi.post<BillingInvoice>(`/platform/billing/invoices/${invoiceId}/pay`, body)).data,
+      onSuccess: refresh,
+    }),
+    cancel: useMutation({
+      mutationFn: async (invoiceId: string) =>
+        (await platformApi.post<BillingInvoice>(`/platform/billing/invoices/${invoiceId}/cancel`)).data,
+      onSuccess: refresh,
+    }),
+  };
+}
+
+export function useBillingCatalog() {
+  return useQuery({
+    queryKey: catalogKey,
+    queryFn: async () => (await platformApi.get<PlatformBillingProduct[]>('/platform/billing/products')).data,
+  });
+}
+
+export function useBillingCatalogActions() {
+  const qc = useQueryClient();
+  const onSuccess = (data: PlatformBillingProduct[]) => {
+    qc.setQueryData(catalogKey, data);
+    void qc.invalidateQueries({ queryKey: ['platform', 'billing'] });
+  };
+  return {
+    create: useMutation({
+      mutationFn: async (body: { code: string; name: string; description?: string; priceMonthly?: number; trialDays?: number; isAvailable?: boolean }) =>
+        (await platformApi.post<PlatformBillingProduct[]>('/platform/billing/products', body)).data,
+      onSuccess,
+    }),
+    update: useMutation({
+      mutationFn: async ({ id, ...body }: { id: string; name?: string; description?: string | null; priceMonthly?: number; trialDays?: number; isAvailable?: boolean }) =>
+        (await platformApi.patch<PlatformBillingProduct[]>(`/platform/billing/products/${id}`, body)).data,
+      onSuccess,
+    }),
+  };
+}
+
+export function usePlatformBillingSettings() {
+  return useQuery({
+    queryKey: billingSettingsKey,
+    queryFn: async () => (await platformApi.get<PlatformBillingSettings>('/platform/billing/settings')).data,
+  });
+}
+
+export function useUpdatePlatformBillingSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: Partial<PlatformBillingSettings>) =>
+      (await platformApi.put<PlatformBillingSettings>('/platform/billing/settings', body)).data,
+    onSuccess: (data) => qc.setQueryData(billingSettingsKey, data),
   });
 }

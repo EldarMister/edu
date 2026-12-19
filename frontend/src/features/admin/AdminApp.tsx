@@ -77,6 +77,7 @@ import { GeneralSettingsPage } from '../settings/GeneralSettingsPage';
 import { PaymentSettingsPage } from '../settings/PaymentSettingsPage';
 import { OrderSettingsPage } from '../settings/OrderSettingsPage';
 import { ReceiptSettingsPage } from '../settings/ReceiptSettingsPage';
+import { BillingPage, asBillingTab } from '../settings/billing/BillingPage';
 import { WarehouseSettingsPage } from './pages/warehouse/WarehouseSettingsPanels';
 import { TaxesPage, TaxReportPage } from '../settings/TaxPages';
 import { taxReportKey } from '../settings/taxes-api';
@@ -155,6 +156,8 @@ function receiptRequestVoice(request: ReceiptPrintRequest): string {
 // Settings follow the Poster sections; title is the page heading when it differs from the menu label.
 const SETTINGS_NAV: { key: string; label: string; title?: string }[] = [
   { key: 'general', label: 'Общие', title: 'Настройки компании' },
+  // Счета и тариф EDU POS — только владельцу.
+  { key: 'billing', label: 'Оплата подписки' },
   { key: 'payments', label: 'Оплата и касса' },
   { key: 'orders', label: 'Заказы' },
   { key: 'receipt', label: 'Чек и ККМ' },
@@ -370,7 +373,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const staffView = personnelNav.find(({ key }) => key === route.get('view'))?.key ?? personnelNav[0]?.key ?? 'employees';
   const tablesView = route.get('view') === 'list' ? 'list' : 'map';
   const staffTab = route.get('view') === 'waiter-report' ? 'waiter-orders' : 'employees';
-  const settingsNav = SETTINGS_NAV.filter(({ key }) => key !== 'warehouse'
+  const settingsNav = SETTINGS_NAV.filter(({ key }) => key === 'billing' ? isOwner && !office : key !== 'warehouse'
     || (can('sections.warehouse') && can('actions.warehouseSettings')));
   // The former «ККМ» page is now part of «Чек и ККМ».
   const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
@@ -916,6 +919,9 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               {section === 'audit' && canSection('journal') && <AuditPage />}
               {section === 'settings' && canSection('settings') && <>
                 {settingsView === 'general' && <GeneralSettingsPage />}
+                {settingsView === 'billing' && (
+                  <BillingPage tab={asBillingTab(route.get('tab'))} onTab={(tab) => setRoute({ section: 'settings', view: 'billing', tab })} />
+                )}
                 {settingsView === 'payments' && <PaymentSettingsPage />}
                 {settingsView === 'orders' && <OrderSettingsPage />}
                 {settingsView === 'receipt' && <ReceiptSettingsPage />}

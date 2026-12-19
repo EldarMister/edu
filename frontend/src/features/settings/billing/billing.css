@@ -1,0 +1,103 @@
+/* «Настройки → Оплата подписки»: две карточки обзора, как у Poster, таблицы подписок и счетов. */
+.billing { gap: 0; padding-bottom: 24px; color: rgb(var(--edu-text)); }
+
+.billing-overview {
+  display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 24px; align-items: start; max-width: 1590px;
+}
+.billing-stack { display: flex; max-width: 1100px; flex-direction: column; gap: 20px; }
+@media (max-width: 1100px) { .billing-overview { grid-template-columns: minmax(0, 1fr); max-width: 760px; } }
+
+.billing-card {
+  min-width: 0; padding: 20px 20px 18px; border: 1px solid rgb(var(--edu-border)); border-radius: 14px;
+  background: rgb(var(--edu-card)); box-shadow: var(--edu-shadow-card, none);
+}
+.billing-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.billing-card-head h2 { min-width: 0; font-size: 22px; font-weight: 600; line-height: 30px; overflow-wrap: anywhere; }
+.billing-card-head .billing-link { padding-top: 5px; }
+
+.billing-badge {
+  display: inline-flex; flex: none; align-items: center; height: 24px; padding: 0 9px; border-radius: 8px;
+  font-size: 13px; font-weight: 500; line-height: 18px; white-space: nowrap;
+  color: rgb(var(--edu-text-secondary)); background: rgb(var(--edu-text-muted) / 0.12);
+}
+.billing-badge[data-tone='info'] { color: rgb(var(--edu-link)); background: rgb(var(--edu-link) / 0.14); }
+.billing-badge[data-tone='success'] { color: rgb(var(--edu-success)); background: rgb(var(--edu-success) / 0.13); }
+.billing-badge[data-tone='warning'] { color: rgb(var(--edu-warning)); background: rgb(var(--edu-warning) / 0.14); }
+.billing-badge[data-tone='danger'] { color: rgb(var(--edu-danger)); background: rgb(var(--edu-danger) / 0.12); }
+
+.billing-due { margin-top: 6px; color: rgb(var(--edu-text)); font-size: 16px; line-height: 24px; }
+.billing-due[data-tone='danger'] { color: rgb(var(--edu-danger)); }
+.billing-link { color: rgb(var(--edu-link)); font-size: 15px; line-height: 20px; }
+.billing-link:hover { color: rgb(var(--edu-link-hover, var(--edu-link))); text-decoration: underline; }
+.billing-link:focus-visible { outline: 2px solid rgb(var(--edu-primary)); outline-offset: 2px; border-radius: 4px; }
+.billing-details-toggle { display: inline-flex; align-items: center; gap: 6px; margin-top: 18px; font-size: 16px; }
+.billing-details-toggle svg { transition: transform 160ms ease; }
+.billing-details-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+
+.billing-details { margin-top: 12px; }
+.billing-lines { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.billing-lines td { padding: 8px 0; border-top: 1px solid rgb(var(--edu-border)); vertical-align: top; }
+.billing-lines td span { display: block; color: rgb(var(--edu-text-muted)); font-size: 13px; }
+.billing-lines td:last-child { padding-left: 16px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.billing-facts { display: grid; gap: 6px; font-size: 14px; line-height: 20px; }
+.billing-facts > div { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); gap: 12px; }
+.billing-facts dt { color: rgb(var(--edu-text-muted)); }
+.billing-facts dd { min-width: 0; overflow-wrap: anywhere; }
+.billing-facts dd .billing-link { margin-left: 10px; font-size: 13px; }
+.billing-facts--wide { margin-top: 12px; gap: 10px; }
+.billing-facts--wide > div { grid-template-columns: minmax(130px, 220px) minmax(0, 1fr); }
+
+.billing-total {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 18px; padding-top: 18px;
+  border-top: 1px solid rgb(var(--edu-border)); font-size: 18px; line-height: 26px;
+}
+.billing-total span { font-weight: 600; }
+.billing-total b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.billing-total--pay { margin-top: 0; padding-top: 0; border-top: 0; font-size: 20px; }
+
+.billing-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-top: 16px; }
+.billing-actions .btn-md { width: 100%; height: 46px; font-size: 16px; }
+.billing-actions .billing-download {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border-color: rgb(var(--edu-link) / 0.55); background: transparent; color: rgb(var(--edu-link));
+}
+.billing-actions .billing-download:hover { background: rgb(var(--edu-link) / 0.08); }
+
+.billing-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; font-size: 16px; line-height: 24px; }
+.billing-row--main { margin-top: 14px; }
+.billing-row--product + .billing-row--product { border-top: 1px solid rgb(var(--edu-border)); }
+.billing-row-name { display: inline-flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.billing-row-name b { font-weight: 600; }
+.billing-row-price { flex: none; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+b.billing-row-price { font-weight: 600; }
+.billing-subtitle {
+  margin-top: 14px; padding-top: 18px; border-top: 1px solid rgb(var(--edu-border)); font-size: 17px; font-weight: 600; line-height: 24px;
+}
+.billing-muted { color: rgb(var(--edu-text-muted)); }
+.billing-row-name .billing-muted { font-size: 15px; }
+.billing-empty { padding-top: 8px; font-size: 14px; line-height: 20px; }
+.billing-empty a { color: rgb(var(--edu-link)); }
+
+.billing-table-wrap { margin-top: 12px; overflow-x: auto; }
+.billing-table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.billing-table th { padding: 0 12px 10px 0; color: rgb(var(--edu-text-muted)); font-weight: 500; text-align: left; white-space: nowrap; }
+.billing-table td { padding: 12px 12px 12px 0; border-top: 1px solid rgb(var(--edu-border)); vertical-align: top; }
+.billing-table td b { font-weight: 600; }
+.billing-table td .billing-muted { display: block; margin-top: 2px; font-size: 13px; }
+.billing-table .num { padding-right: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Окно «Оплатить»: реквизиты и QR. */
+.billing-pay { display: flex; flex-direction: column; gap: 14px; color: rgb(var(--edu-text)); }
+.billing-pay-grid { display: grid; gap: 16px; }
+.billing-pay-grid[data-qr='true'] { grid-template-columns: 168px minmax(0, 1fr); align-items: start; }
+@media (max-width: 520px) { .billing-pay-grid[data-qr='true'] { grid-template-columns: minmax(0, 1fr); } }
+.billing-pay-qr { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.billing-pay-qr img { width: 168px; height: 168px; padding: 6px; border-radius: 12px; background: #fff; object-fit: contain; }
+.billing-pay-qr figcaption { color: rgb(var(--edu-text-muted)); font-size: 12px; line-height: 16px; text-align: center; }
+.billing-facts--pay > div { grid-template-columns: minmax(120px, 150px) minmax(0, 1fr); }
+@media (max-width: 520px) { .billing-facts--pay > div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.billing-pay-note {
+  padding: 10px 12px; border-radius: 10px; background: rgb(var(--edu-background)); font-size: 14px; line-height: 20px; white-space: pre-line;
+}
+.billing-pay a { color: rgb(var(--edu-link)); }

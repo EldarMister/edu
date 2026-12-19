@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { CafeStatus, Prisma, Role, TableStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
+import { BillingService, planState } from '../billing/billing.service';
 import type { CreateCafeDto } from './dto';
 
 export type CleanupScope = 'orders' | 'menu' | 'warehouse';
@@ -9,14 +10,15 @@ const TX_OPTS = { timeout: 120_000, maxWait: 10_000 };
 
 @Injectable()
 export class PlatformService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private billing: BillingService) {}
 
-  /** Список всех кафе со сводными счётчиками (персонал, заказы). */
+  /** Список всех кафе со сводными счётчиками (персонал, заказы) и сводкой оплаты подписки. */
   async listCafes() {
-    const [cafes, staffGroups, orderGroups] = await Promise.all([
+    const [cafes, staffGroups, orderGroups, pending] = await Promise.all([
       this.prisma.cafe.findMany({ orderBy: { createdAt: 'asc' } }),
       this.prisma.user.groupBy({ by: ['cafeId'], where: { deletedAt: null }, _count: { _all: true } }),
       this.prisma.order.groupBy({ by: ['cafeId'], _count: { _all: true } }),
+      this.billing.pendingByCafe(),
     ]);
     const staffByCafe = new Map(staffGroups.map((g) => [g.cafeId, g._count._all]));
     const ordersByCafe = new Map(orderGroups.map((g) => [g.cafeId, g._count._all]));
@@ -30,6 +32,12 @@ export class PlatformService {
       createdAt: c.createdAt,
       staffCount: staffByCafe.get(c.id) ?? 0,
       ordersCount: ordersByCafe.get(c.id) ?? 0,
+      ownership: c.ownership,
+      planName: c.planName,
+      planPrice: c.planPrice.toFixed(2),
+      planState: planState(c),
+      trialEndsAt: c.trialEndsAt,
+      pendingInvoices: pending.get(c.id) ?? { count: 0, total: '0.00' },
     }));
   }
 
