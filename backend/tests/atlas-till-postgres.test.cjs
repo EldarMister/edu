@@ -100,8 +100,11 @@ test('PostgreSQL: an Atlas order at the till — the courier marks the delivery,
         where: { sourceKey: { in: orderRow.payments.map(({ id }) => 'sale:' + id) } }, include: { account: true },
       });
 
-      // A paid bag goes on every delivery order: an Atlas order still uses it, but its price is not added to what Atlas collected.
+      // A paid bag goes on every delivery order, but not on an Atlas order: there only the containers of the dishes are used.
       const bag = await db.ingredient.create({ data: { name: 'Пакет', kind: 'packaging', unitType: 'count', displayUnit: 'pcs', stock: 10, avgCost: 2, orderPacking: 1, chargePrice: 20 } });
+      // The container of a dish (from its card) is still written off, but its price is not added either.
+      const box = await db.ingredient.create({ data: { name: 'Контейнер', kind: 'packaging', unitType: 'count', displayUnit: 'pcs', stock: 10, avgCost: 3, chargePrice: 15 } });
+      await db.recipeItem.create({ data: { dishId: plov.id, ingredientId: box.id, amount: 1 } });
       const online = await atlasOrder({ paymentMethod: 'ONLINE' });
       const courier = await atlasOrder({ paymentMethod: 'CASH' });
 
@@ -110,7 +113,8 @@ test('PostgreSQL: an Atlas order at the till — the courier marks the delivery,
         assert.equal((await order(courier.row)).externalPayment, 'courier');
         assert.equal((await order(courier.row)).finalAmount.toString(), '670');
         assert.equal((await order(courier.row)).packagingFee.toString(), '0');
-        assert.equal((await db.ingredient.findUniqueOrThrow({ where: { id: bag.id } })).stock.toString(), '8');
+        assert.equal((await db.ingredient.findUniqueOrThrow({ where: { id: bag.id } })).stock.toString(), '10');
+        assert.equal((await db.ingredient.findUniqueOrThrow({ where: { id: box.id } })).stock.toString(), '8');
       });
 
       await t.test('the cashier can neither mark the delivery nor take a payment, even through the API', async () => {

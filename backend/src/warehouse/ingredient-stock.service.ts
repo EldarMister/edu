@@ -503,7 +503,8 @@ export class IngredientStockService {
     });
     const byDish = new Map(dishes.map((dish) => [dish.id, dish]));
     const selections = new Map(wanted.filter((item) => item.packed).map((item) => [item.id, packagingSelection(item.packaging)]));
-    const orderSelection = !orderActive ? [] : orderManual ? packagingSelection(order.packaging)
+    // A bag or another package for the whole order is not used on Atlas orders: only the containers of the dishes.
+    const orderSelection = !orderActive || isAtlasOrder(order) ? [] : orderManual ? packagingSelection(order.packaging)
       : offsite ? await this.orderPackagingDefaults(tx) : [];
     const selected = await tx.ingredient.findMany({ where: {
       id: { in: [...new Set([...selections.values()].flat().concat(orderSelection).map((row) => row.ingredientId))] }, kind: 'packaging' } });

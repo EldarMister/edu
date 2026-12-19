@@ -60,7 +60,7 @@ import type { PaymentActor } from '../payments/payment-taker';
 import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-history-events';
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
-import { assertFixedComposition, assertNoManualHandover, assertPaidOutside, type ExternalPayment } from './external-payment';
+import { assertFixedComposition, assertNoManualHandover, assertPaidOutside, isAtlasOrder, type ExternalPayment } from './external-payment';
 import { MERGED_ORDER_ACTION, aggregateOrderStatus, assertWaiterItemOperation, normalizeWaiterOrderPermissions } from './order-policy';
 import { buildNewOrderText, buildCancelText, buildEditVoiceText, buildReplacementText, numberToWordsRu, orderNumberWords, withVariantVoice } from '../tts/kitchen-voice';
 
@@ -2649,7 +2649,7 @@ export class OrdersService {
     const options = await this.ingredientStock.packagingOptions(this.prisma);
     const byId = new Map(options.map((option) => [option.id, option]));
     const auto = order.packaging == null;
-    const chosen = !auto ? packagingSelection(order.packaging)
+    const chosen = isAtlasOrder(order) ? [] : !auto ? packagingSelection(order.packaging)
       : isOffsiteOrder(order.source) ? await this.ingredientStock.orderPackagingDefaults(this.prisma) : [];
     return {
       auto,
@@ -2665,6 +2665,7 @@ export class OrdersService {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
       this.assertOrderEditable(order, actor);
+      if (isAtlasOrder(order)) throw new BadRequestException('На заказы Atlas упаковка заказа не ставится: только контейнеры блюд');
       let label = 'по умолчанию';
       let rows: { ingredientId: string; amount: string }[] | null = null;
       if (dto.packaging) {
