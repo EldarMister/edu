@@ -190,22 +190,105 @@ export function QueueBoardArt() {
   );
 }
 
-const ATLAS_STEPS = [['Принят', 'done'], ['Кухня', 'done'], ['Готов', 'now'], ['Курьер', 'next']] as const;
+const ATLAS_ITEMS = [['Борщ', '×2', '360 с'], ['Плов с говядиной', '×1', '400 с']] as const;
+const ATLAS_STEPS = [['Принят', 'done'], ['Готовится', 'done'], ['В пути', 'now'], ['У вас', 'next']] as const;
 
-/** Рисунок приложения «Atlas»: заказ доставки в EDU POS и его путь — приём, кухня, готовность, курьер. */
+/** Карта доставки в телефоне гостя: путь от кафе до дома, пройденная часть бледнее, курьер на дороге. */
+function AtlasMap() {
+  return (
+    <svg className="apps-track-map" viewBox="0 0 361 380" aria-hidden>
+      <rect width="361" height="380" fill="#e9edf2" />
+      <rect x="268" y="74" width="80" height="112" rx="18" fill="#d3ecd6" />
+      <rect x="14" y="214" width="84" height="94" rx="18" fill="#d3ecd6" />
+      <g fill="none" stroke="#fff" strokeLinecap="round">
+        <path d="M0 58H361M0 200H361M0 336H361M110 0V380M250 0V380" strokeWidth="18" />
+        <path d="M180 0V200M0 130H110M0 262H361M310 200V380" strokeWidth="9" />
+      </g>
+      <path d="M60 58H250V112" fill="none" stroke="#087fff" strokeOpacity="0.35" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M250 112V262H310" fill="none" stroke="#087fff" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+      <g transform="translate(60 58)">
+        <circle r="18" fill="#111318" stroke="#fff" strokeWidth="4" />
+        <path d="M-8-2h16a8 8 0 0 1-16 0zM-3-6v-4M3-6v-4" fill="#fff" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+      <g transform="translate(310 262)">
+        <circle r="16" fill="#fff" stroke="#087fff" strokeWidth="5" />
+        <circle r="5" fill="#087fff" />
+      </g>
+      <g transform="translate(250 112)">
+        <circle r="32" fill="#087fff" fillOpacity="0.16" />
+        <circle r="19" fill="#087fff" stroke="#fff" strokeWidth="4" />
+        <path d="M0 9 7-8 0-4-7-8z" fill="#fff" />
+      </g>
+      <g transform="translate(140 94)">
+        <rect width="78" height="34" rx="17" fill="#111318" />
+        <text x="39" y="23" fill="#fff" fontSize="16" fontWeight="700" textAnchor="middle">12 мин</text>
+      </g>
+    </svg>
+  );
+}
+
+/**
+ * Рисунок приложения «Atlas»: заказ доставки пришёл в EDU POS (чек со знаком Atlas),
+ * а гость в приложении Atlas видит на карте, как курьер везёт его заказ.
+ * Экран телефона нарисован в настоящую ширину телефона и уменьшен до рамки, как экран меню.
+ */
 export function AtlasArt() {
   return (
     <div className="apps-art" aria-hidden>
-      <div className="apps-atlas">
-        <div className="apps-atlas-order">
-          <div className="apps-atlas-head"><b>Atlas · №A33FB0</b><span>Доставка</span></div>
-          <p><span>Борщ</span><i>×2</i><b>360 с</b></p>
-          <p><span>Плов с говядиной</span><i>×1</i><b>400 с</b></p>
-          <div className="apps-atlas-foot"><b>760 с</b><i>Отказать</i><i className="apps-atlas-accept">Принять</i></div>
+      <div className="apps-atlas-ticket">
+        <span className="apps-atlas-ticket-head"><img src={atlasIcon} alt="" /><b>ДОСТАВКА</b></span>
+        <span className="apps-atlas-ticket-no">№A33FB0</span>
+        {ATLAS_ITEMS.map(([name, count, price]) => (
+          <span key={name} className="apps-atlas-ticket-line"><i>{name} {count}</i><i>{price}</i></span>
+        ))}
+        <span className="apps-atlas-ticket-foot"><b>760 с</b><i>Принять</i></span>
+      </div>
+      <div className="apps-phone apps-phone--menu apps-phone--atlas">
+        <div className="apps-status">
+          <span>9:41</span>
+          <i className="apps-island" />
+          <i className="apps-battery" />
         </div>
-        <ol className="apps-atlas-steps">
-          {ATLAS_STEPS.map(([label, state]) => <li key={label} data-state={state}>{label}</li>)}
-        </ol>
+        <div className="apps-screen-clip">
+          <div className="apps-screen apps-track">
+            <div className="apps-track-bar">
+              <img src={atlasIcon} alt="" />
+              <b>Заказ №A33FB0</b>
+              <i>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+                  <path d="M6 6l12 12M18 6 6 18" />
+                </svg>
+              </i>
+            </div>
+            <div className="apps-track-copy">
+              <b>Курьер везёт заказ</b>
+              <span>Будет у вас через 12 мин</span>
+            </div>
+            <ol className="apps-track-steps">
+              {ATLAS_STEPS.map(([label, state]) => <li key={label} data-state={state}>{label}</li>)}
+            </ol>
+            <AtlasMap />
+            <div className="apps-track-courier">
+              <i className="apps-track-avatar">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="12" cy="8" r="4.5" />
+                  <path d="M3.5 21a8.5 8.5 0 0 1 17 0z" />
+                </svg>
+              </i>
+              <span><b>Азамат</b>Курьер Atlas · скутер</span>
+              <i className="apps-track-call">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z" />
+                </svg>
+              </i>
+            </div>
+            <div className="apps-track-order">
+              <b>Ваш заказ</b>
+              {ATLAS_ITEMS.map(([name, count, price]) => <p key={name}><span>{name}</span><i>{count}</i><em>{price}</em></p>)}
+              <p className="apps-track-total"><span>Итого</span><em>760 с</em></p>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

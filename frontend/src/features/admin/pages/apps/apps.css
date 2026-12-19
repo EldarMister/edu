@@ -53,16 +53,8 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-card--online:hover { background: #ffc69f; }
 .apps-card--queue { --apps-ink: #0c7a44; background: #c9efd9; color: #0b2417; }
 .apps-card--queue:hover { background: #bbe9cf; }
-/* Чёрная карточка на тёмной теме кабинета сливается с фоном — её держит тонкая обводка. */
-.apps-card--atlas {
-  --apps-ink: #087fff; display: flex; flex-direction: column; padding: 22px 24px; background: #1c1f24; color: #fff;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
-}
-.apps-atlas-name { margin-top: 18px; font-size: 22px; font-weight: 700; line-height: 30px; }
-.apps-atlas-text { margin-top: 6px; color: rgb(255 255 255 / 0.78); font-size: 15px; line-height: 23px; }
-.apps-atlas-price { margin-top: 14px; color: #3ddc84; font-size: 16px; font-weight: 600; line-height: 24px; }
-.apps-atlas-terms { margin-top: auto; padding-top: 14px; color: rgb(255 255 255 / 0.6); font-size: 14px; line-height: 20px; }
-.apps-card--atlas:hover { background: #23272d; }
+.apps-card--atlas { --apps-ink: #0a64d8; background: #cfe2ff; color: #0a1b33; }
+.apps-card--atlas:hover { background: #c2daff; }
 .apps-card-title {
   padding: 22px 70px 0 24px; font-size: clamp(22px, 6.6cqw, 27px); font-weight: 700; line-height: 1.6;
   letter-spacing: -0.01em;
@@ -77,6 +69,7 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-card-hit:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
 .apps-card--online .apps-card-hit:focus-visible { outline-color: #2a1608; }
 .apps-card--queue .apps-card-hit:focus-visible { outline-color: #0b2417; }
+.apps-card--atlas .apps-card-hit:focus-visible { outline-color: #0a1b33; }
 
 .apps-art { position: absolute; inset: 0; pointer-events: none; }
 .apps-tent {
@@ -130,30 +123,54 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-tv-foot { padding: 6px; background: #111318; color: #fff; font-size: 10px; font-weight: 600; line-height: 12px; text-align: center; }
 .apps-tv-stand { display: block; width: 96px; height: 12px; margin: 0 auto; border-radius: 0 0 8px 8px; background: #111114; clip-path: polygon(34% 0, 66% 0, 66% 55%, 100% 55%, 100% 100%, 0 100%, 0 55%, 34% 55%); }
 
-/* Atlas: заказ доставки на экране менеджера и его путь до курьера. */
-.apps-atlas { position: absolute; left: 50%; top: 104px; display: grid; width: min(100% - 48px, 340px); gap: 12px; transform: translateX(-50%); }
-.apps-atlas-order {
-  padding: 12px 14px; border-radius: 14px; background: #fff; color: #111318; font-size: 12px; line-height: 16px;
-  box-shadow: 0 18px 34px rgb(0 0 0 / 0.45);
+/* Atlas: чек заказа доставки, пришедшего в EDU POS, и телефон гостя, где курьер везёт заказ. */
+.apps-atlas-ticket {
+  position: absolute; left: max(12px, calc(50% - 172px)); top: 172px; display: flex; width: 122px; flex-direction: column; gap: 6px;
+  padding: 10px; border-radius: 12px; background: #fff; color: #111318; transform: rotate(-5deg);
+  font-size: 9px; line-height: 12px; box-shadow: 0 10px 22px rgb(10 50 120 / 0.24);
 }
-.apps-atlas-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid #e6e8ec; }
-.apps-atlas-head b { font-size: 13px; font-weight: 700; }
-.apps-atlas-head span { padding: 2px 8px; border-radius: 999px; background: #e7f1ff; color: #0a5fc2; font-size: 10.5px; font-weight: 600; }
-.apps-atlas-order p { display: flex; align-items: baseline; gap: 6px; padding-top: 7px; }
-.apps-atlas-order p span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.apps-atlas-order p i { color: #8a909c; font-style: normal; }
-.apps-atlas-order p b { width: 46px; font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
-.apps-atlas-foot { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #e6e8ec; }
-.apps-atlas-foot b { flex: 1; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.apps-atlas-foot i { padding: 6px 11px; border-radius: 8px; background: #f1f2f5; color: #5b6270; font-size: 11px; font-style: normal; font-weight: 600; }
-.apps-atlas-foot .apps-atlas-accept { background: #087fff; color: #fff; }
-.apps-atlas-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.apps-atlas-steps li {
-  padding: 7px 0; border-radius: 999px; background: rgb(255 255 255 / 0.1); color: rgb(255 255 255 / 0.62);
-  font-size: 11px; font-weight: 600; line-height: 14px; text-align: center;
+.apps-atlas-ticket-head { display: flex; align-items: center; gap: 6px; }
+.apps-atlas-ticket-head img { display: block; width: 20px; height: 20px; border-radius: 5px; }
+.apps-atlas-ticket-head b { font-weight: 700; letter-spacing: 0.04em; }
+.apps-atlas-ticket-no { color: #5b6270; font-weight: 600; }
+.apps-atlas-ticket-line { display: flex; justify-content: space-between; gap: 6px; }
+.apps-atlas-ticket-line i { overflow: hidden; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.apps-atlas-ticket-line i:last-child { flex: none; color: #5b6270; font-variant-numeric: tabular-nums; }
+.apps-atlas-ticket-foot { display: flex; align-items: center; justify-content: space-between; padding-top: 6px; border-top: 1px solid #e6e8ec; }
+.apps-atlas-ticket-foot b { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.apps-atlas-ticket-foot i { padding: 3px 8px; border-radius: 6px; background: #087fff; color: #fff; font-style: normal; font-weight: 600; }
+.apps-phone--menu.apps-phone--atlas { left: calc(50% - 48px); box-shadow: 0 18px 34px rgb(10 50 120 / 0.3); }
+
+/* Экран отслеживания доставки в приложении Atlas — в настоящих пикселях телефона (393 × 883). */
+.apps-track { display: flex; flex-direction: column; background: #fff; color: #111318; }
+.apps-track-bar { display: flex; height: 56px; align-items: center; gap: 12px; margin-top: 8px; padding: 0 20px; }
+.apps-track-bar img { display: block; width: 38px; height: 38px; border-radius: 10px; }
+.apps-track-bar b { flex: 1; font-size: 18px; font-weight: 700; line-height: 24px; }
+.apps-track-bar i { display: grid; width: 40px; height: 40px; place-items: center; border-radius: 999px; background: #f1f2f5; color: #5b6270; }
+.apps-track-copy { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px 0; }
+.apps-track-copy b { font-size: 29px; font-weight: 800; line-height: 34px; letter-spacing: -0.02em; }
+.apps-track-copy span { color: #5b6270; font-size: 17px; line-height: 24px; }
+.apps-track-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 18px 20px 0; }
+.apps-track-steps li { color: #8a909c; font-size: 13px; font-weight: 600; line-height: 18px; }
+.apps-track-steps li::before { content: ''; display: block; height: 6px; margin-bottom: 8px; border-radius: 3px; background: #e3e6ea; }
+.apps-track-steps li[data-state='done']::before, .apps-track-steps li[data-state='now']::before { background: #087fff; }
+.apps-track-steps li[data-state='now'] { color: #111318; }
+.apps-track-map { display: block; width: 361px; height: 380px; flex: none; margin: 18px 16px 0; border-radius: 24px; font-family: inherit; }
+.apps-track-courier {
+  display: flex; align-items: center; gap: 12px; margin: 14px 16px 0; padding: 14px 16px; border-radius: 20px; background: #f4f5f7;
+  color: #5b6270; font-size: 14px; line-height: 20px;
 }
-.apps-atlas-steps li[data-state='done'] { background: rgb(255 255 255 / 0.2); color: #fff; }
-.apps-atlas-steps li[data-state='now'] { background: #087fff; color: #fff; }
+.apps-track-courier > span { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.apps-track-courier b { color: #111318; font-size: 17px; font-weight: 700; line-height: 24px; }
+.apps-track-avatar { display: grid; width: 46px; height: 46px; flex: none; place-items: center; border-radius: 999px; background: #dbe9ff; color: #087fff; }
+.apps-track-call { display: grid; width: 44px; height: 44px; flex: none; place-items: center; border-radius: 999px; background: #087fff; color: #fff; }
+.apps-track-order { display: grid; gap: 10px; padding: 18px 20px 0; font-size: 16px; line-height: 22px; }
+.apps-track-order > b { color: #5b6270; font-size: 14px; font-weight: 700; }
+.apps-track-order p { display: flex; gap: 8px; }
+.apps-track-order span { min-width: 0; flex: 1; }
+.apps-track-order i { color: #8a909c; font-style: normal; }
+.apps-track-order em { width: 64px; font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.apps-track-order .apps-track-total { padding-top: 10px; border-top: 1px solid #e6e8ec; font-weight: 700; }
 .apps-icon-img { display: block; border-radius: 23%; outline: 1px solid rgb(255 255 255 / 0.12); outline-offset: -1px; }
 
 .apps-phone--menu {
@@ -250,8 +267,8 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .app-info-shot--qr { background: #5a22d6; }
 .app-info-shot--online { background: #ffcfae; }
 .app-info-shot--queue { background: #c9efd9; }
-.app-info-shot--atlas { background: #101216; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
-.app-info-shot .apps-atlas { top: 76px; width: min(100% - 64px, 400px); }
+.app-info-shot--atlas { background: #cfe2ff; }
+.app-info-shot .apps-atlas-ticket { top: 88px; }
 .app-info-shot .apps-tv { top: 72px; width: min(100% - 64px, 420px); }
 .app-info-shot .apps-tent { top: 76px; }
 .app-info-shot .apps-linkcard { top: 88px; }
