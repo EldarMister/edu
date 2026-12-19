@@ -47,6 +47,10 @@ test('selection, exclusions, minimums, no double discount, fixed cap and roundin
   const rounded = get({ type: 'fixed', value: decimal('2.13') }, { ...order, roundOrderTotal: true });
   assert.equal(String(rounded.final), '287');
   assert.equal(String(rounded.rounding), '0.87');
+  // «Не участвует в скидках»: the dish keeps its price and does not count towards the minimum quantity.
+  assert.equal(String(quotePromotion(rule, order, categories, new Set(['a'])).final), '285');
+  assert.equal(quotePromotion({ ...rule, minQuantity: 2 }, order, categories, new Set(['a'])), null);
+  assert.equal(quotePromotion(rule, order, categories, new Set(['a', 'b'])), null);
 });
 
 test('the waiter and the till are told apart as for «Кто принимает оплату», and marketing read-only grants no write access', async () => {
@@ -64,6 +68,7 @@ test('the waiter and the till are told apart as for «Кто принимает 
 
   let menuDiscountAccess = 'both';
   const db = { settings: { findFirst: async () => ({ menuDiscountAccess }) },
+    dish: { findMany: async () => [] },
     promotion: { findMany: async () => ['waiter','both','cashier'].map(access => ({ ...rule, id: access, startDate: '2000-01-01', access })) } };
   for (const [actor, isWaiter] of [[waiter, true], [cashier, false]]) {
     const { offers, blocked } = await checkoutOffers(db, order, actor);

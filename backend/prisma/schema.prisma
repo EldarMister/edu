@@ -698,6 +698,8 @@ model Dish {
   weightedMeasure   String       @default("weight") @map("weighted_measure")
   // Количество базовых единиц, за которое указана цена (1, 100 или 1000).
   weightedPriceBase Int          @default(100) @map("weighted_price_base")
+  // «Не участвует в скидках», как в Poster: акции при оплате не снижают цену блюда.
+  excludeFromDiscounts Boolean  @default(false) @map("exclude_from_discounts")
   // Отдельное название для озвучки кухни (если задано — используется вместо name).
   voiceName         String?      @map("voice_name")
   popularityScore   Float        @default(0) @map("popularity_score")

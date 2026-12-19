@@ -59,7 +59,7 @@ export class PromotionsController {
       // Archived categories and dishes cannot be sold, so they are not offered for a new condition.
       this.db.category.findMany({ where: { cafeId, archivedAt: null }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
       this.db.dish.findMany({ where: { cafeId, archivedAt: null }, select: { id: true, name: true, categoryId: true,
-        discountType: true, discountValue: true }, orderBy: { name: 'asc' } }),
+        discountType: true, discountValue: true, excludeFromDiscounts: true }, orderBy: { name: 'asc' } }),
       this.db.settings.findUnique({ where: { cafeId }, select: { menuDiscountAccess: true, paymentTaker: true } }),
     ]);
     return { promotions, categories, dishes, menuDiscountAccess: settings?.menuDiscountAccess ?? 'both',

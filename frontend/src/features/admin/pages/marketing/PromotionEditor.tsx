@@ -12,24 +12,25 @@ const CASHIER_NOTE = '«Касса» — владелец, администра�
   + 'разрешено хотя бы одно: просматривать все заказы, печатать чеки, оформлять доставку или кассовые смены. Остальные сотрудники кассы — официанты. '
   + 'Приём оплаты в должности должен быть разрешён.';
 
-function Choice<T extends string>({ labels, value, onChange, disabled }: {
+/** A choice of one, as radio buttons in the warehouse and menu cards. */
+function Radios<T extends string>({ labels, value, onChange, disabled }: {
   labels: Record<T, string>; value: T; onChange: (value: T) => void; disabled?: boolean;
 }) {
-  return <span className="flex w-full rounded-lg border border-primary/25">
-    {(Object.keys(labels) as T[]).map(key => <button key={key} type="button" aria-pressed={key === value}
-      disabled={disabled} onClick={() => onChange(key)}
-      className={`min-h-10 flex-1 border-l border-primary/25 px-1 text-sm text-primary first:rounded-l-lg first:border-0 last:rounded-r-lg hover:bg-primary/5 ${key === value ? 'bg-primary/10 font-semibold' : ''}`}>
+  const name = useId();
+  return <span className="flex min-h-9 flex-wrap items-center gap-x-6 gap-y-2">
+    {(Object.keys(labels) as T[]).map(key => <label key={key} className="flex items-center gap-2 has-[:disabled]:text-text-muted">
+      <input type="radio" className="h-4 w-4 accent-primary" name={name} checked={key === value} disabled={disabled}
+        onChange={() => onChange(key)} />
       {labels[key]}
-    </button>)}
+    </label>)}
   </span>;
 }
 
 export function DiscountAccess({ value, disabled, paymentTaker, onChange }: {
   value: Access; disabled?: boolean; paymentTaker: Catalog['paymentTaker']; onChange: (value: Access) => void;
 }) {
-  return <DocumentField label="Кто может принять оплату">
-    <Choice labels={accessLabels} value={value} onChange={onChange} disabled={disabled} />
-    <span className="mt-2 block text-xs leading-relaxed text-text-muted">{CASHIER_NOTE}</span>
+  return <DocumentField label="Кто может принять оплату" hint={CASHIER_NOTE}>
+    <Radios labels={accessLabels} value={value} onChange={onChange} disabled={disabled} />
     {value === 'waiter' && paymentTaker === 'register' && <span role="status" className="mt-2 block text-xs leading-relaxed text-warning">
       Сейчас оплату принимает только касса («Настройки» → «Оплата и касса»), поэтому со скидкой «Официант» оплатить чек никто не сможет.
     </span>}
@@ -40,9 +41,11 @@ function Items({ catalog, rule, exclude, change, disabled }: {
   catalog: Catalog; rule: Rule; exclude?: boolean; change: (patch: Partial<Rule>) => void; disabled: boolean;
 }) {
   const categories = new Map(catalog.categories.map(c => [c.id, c.name]));
+  // Dishes marked «Не участвует в скидках» in their card never take a promotion: they are not offered here.
   const options = [
     ...catalog.categories.map(c => ({ value: 'c' + c.id, label: 'Категория · ' + c.name })),
-    ...catalog.dishes.map(d => ({ value: 'd' + d.id, label: d.name + ' · ' + categories.get(d.categoryId) })),
+    ...catalog.dishes.filter(d => !d.excludeFromDiscounts)
+      .map(d => ({ value: 'd' + d.id, label: d.name + ' · ' + categories.get(d.categoryId) })),
   ];
   const cat = exclude ? 'excludedCategoryIds' : 'categoryIds';
   const dish = exclude ? 'excludedDishIds' : 'dishIds';
@@ -56,13 +59,13 @@ function Items({ catalog, rule, exclude, change, disabled }: {
     change({ [key]: rule[key].includes(id) ? rule[key].filter(v => v !== id) : [...rule[key], id] });
   }
   return <DocumentField label={label}>
-    <Select searchable disabled={disabled} ariaLabel={label} value="" onChange={toggle}
+    <Select searchable disabled={disabled} ariaLabel={label} value="" onChange={toggle} className="w-full"
       placeholder={selected.length ? 'Добавить категорию или блюдо' : exclude ? 'Без исключений' : 'Всё меню'}
       options={options.filter(o => !used.has(o.value))} />
     {selected.length > 0 && <span className="mt-2 flex flex-wrap gap-1.5">{selected.map(id =>
-      <button className="max-w-full break-words rounded-md bg-primary/10 px-2 py-1.5 text-left text-xs text-primary" key={id}
-        type="button" disabled={disabled} onClick={() => toggle(id)}>
-        {options.find(o => o.value === id)?.label ?? 'Позиция удалена'} {!disabled && ' ×'}
+      <button className="max-w-full break-words rounded-md border border-border px-2 py-1 text-left text-xs text-text-secondary enabled:hover:border-danger/40 enabled:hover:text-danger"
+        key={id} type="button" disabled={disabled} onClick={() => toggle(id)} aria-label={'Убрать: ' + (options.find(o => o.value === id)?.label ?? 'позиция удалена')}>
+        {options.find(o => o.value === id)?.label ?? 'Позиция удалена'}{!disabled && <span aria-hidden="true" className="ml-1.5 text-text-muted">×</span>}
       </button>)}</span>}
   </DocumentField>;
 }
@@ -100,17 +103,17 @@ export function PromotionEditor({ catalog, existing, kind, readOnly, onClose }: 
   const failure = error || (save.error && apiError(save.error));
   const shared = { catalog, rule, change, disabled };
   return <EditorPage title={existing ? readOnly ? 'Условия акции' : 'Редактирование акции' : 'Добавление акции'} onClose={onClose}
-    footer={<>
-      {failure && <p role="alert" className="mb-3 text-sm text-danger">{failure}</p>}
-      <div className="flex max-w-[812px] flex-wrap items-center gap-3 pr-14 sm:pr-0">
-        {!readOnly && <button className="btn-primary btn-lg min-w-32" form={form} disabled={disabled}>
+    footer={<div className="flex flex-wrap items-center gap-x-4 gap-y-2 pr-14 sm:pr-0">
+      <div className="flex flex-wrap gap-2">
+        {!readOnly && <button className="btn-primary btn-md min-w-32 font-semibold" form={form} disabled={disabled}>
           {save.isPending ? 'Сохраняем…' : existing ? 'Сохранить' : 'Добавить'}
         </button>}
-        <button type="button" className="btn-secondary btn-lg" onClick={onClose}>{readOnly ? 'Закрыть' : 'Отмена'}</button>
-        {existing && !readOnly && <button type="button" className="ml-auto py-2 text-danger" disabled={disabled}
+        <button type="button" className="btn-ghost btn-md" onClick={onClose}>{readOnly ? 'Закрыть' : 'Отмена'}</button>
+        {existing && !readOnly && <button type="button" className="btn-ghost btn-md text-danger" disabled={disabled}
           onClick={() => setRemove(true)}>Удалить</button>}
       </div>
-    </>}>
+      {failure && <p role="alert" className="min-w-0 grow text-sm text-danger">{failure}</p>}
+    </div>}>
     <form id={form} onSubmit={submit}>
       <fieldset className="poster-form min-w-0 pt-2" disabled={disabled}>
         <DocumentField label="Название">
@@ -118,16 +121,22 @@ export function PromotionEditor({ catalog, existing, kind, readOnly, onClose }: 
             onChange={e => change({ name: e.target.value })} />
         </DocumentField>
         <DocumentField label="Скидка">
-          <span className="grid grid-cols-[minmax(5rem,1fr)_minmax(9rem,1.6fr)] items-center gap-3">
-            <input className="input w-full" aria-label="Размер скидки" required inputMode="decimal" value={rule.value}
+          <span className="poster-number-unit">
+            <input className="input min-w-0" aria-label="Размер скидки" required inputMode="decimal" value={rule.value}
               onChange={e => change({ value: e.target.value })} />
-            <Choice labels={{ percent: 'Процент', fixed: 'Сом' }} value={rule.type} onChange={type => change({ type })} />
+            <span>
+              <select aria-label="Скидка в процентах или в сомах" className="h-full cursor-pointer border-0 bg-transparent px-2 text-sm"
+                value={rule.type} onChange={e => change({ type: e.target.value as Rule['type'] })}>
+                <option value="percent">%</option>
+                <option value="fixed">сом</option>
+              </select>
+            </span>
           </span>
         </DocumentField>
         <DocumentField label="Для кого">
-          <Choice labels={{ all: 'Все гости', birthday: 'Именинники' }} value={rule.birthday ? 'birthday' : 'all'}
+          <Radios labels={{ all: 'Все гости', birthday: 'Именинники' }} value={rule.birthday ? 'birthday' : 'all'}
             onChange={value => change({ birthday: value === 'birthday', automatic: false })} />
-          {rule.birthday && <span className="mt-2 block text-xs text-text-muted">При оплате сотрудник подтвердит, что у гостя сегодня день рождения.</span>}
+          {rule.birthday && <span className="mt-1 block text-xs text-text-muted">При оплате сотрудник подтвердит, что у гостя сегодня день рождения.</span>}
         </DocumentField>
         <DiscountAccess value={rule.access} paymentTaker={catalog.paymentTaker} onChange={access => change({ access })} />
         <DocumentField label="Применение">
@@ -137,46 +146,55 @@ export function PromotionEditor({ catalog, existing, kind, readOnly, onClose }: 
             {!rule.birthday && <label className="flex items-center gap-2"><input type="checkbox" checked={rule.automatic} className="h-4 w-4 accent-primary"
               onChange={e => change({ automatic: e.target.checked })} />Применять автоматически</label>}
           </span>
-          {rule.automatic && <span className="block text-xs text-text-muted">При оплате выберется самая выгодная из доступных автоматических акций. Выбор можно изменить.</span>}
+          {rule.automatic && <span className="mt-1 block text-xs text-text-muted">При оплате выберется самая выгодная из доступных автоматических акций. Выбор можно изменить.</span>}
         </DocumentField>
         <h2 className="mb-4 mt-8 text-lg font-semibold">Расписание</h2>
         <DocumentField label="Дата начала">
-          <DatePicker className="input w-full" containerClassName="w-full" aria-label="Дата начала" value={rule.startDate} disabled={disabled} required
+          <DatePicker className="input w-full" containerClassName="w-[200px] max-w-full" aria-label="Дата начала" value={rule.startDate} disabled={disabled} required
             onChange={startDate => change({ startDate, endDate: rule.endDate === rule.startDate ? startDate : rule.endDate })} />
         </DocumentField>
         <DocumentField label="Дата окончания">
-          <DatePicker className="input w-full" containerClassName="w-full" aria-label="Дата окончания" placeholder="Бессрочно" value={rule.endDate ?? ''}
+          <DatePicker className="input w-full" containerClassName="w-[200px] max-w-full" aria-label="Дата окончания" placeholder="Бессрочно" value={rule.endDate ?? ''}
             disabled={disabled} min={rule.startDate} onChange={day => change({ endDate: day || null })} />
         </DocumentField>
         <DocumentField label="Дни недели">
-          <span className="grid grid-cols-7 gap-1">{weekdays.map((label, i) => {
+          <span className="flex min-h-9 flex-wrap items-center gap-x-5 gap-y-2">{weekdays.map((label, i) => {
             const day = i + 1;
             const on = rule.weekdays.includes(day);
-            return <button key={day} type="button" aria-pressed={on}
-              className={`min-h-10 rounded-lg border ${on ? 'border-primary/25 bg-primary/10 font-semibold text-primary' : 'border-border text-text-muted'}`}
-              onClick={() => change({ weekdays: on ? rule.weekdays.filter(d => d !== day) : [...rule.weekdays, day].sort() })}>{label}</button>;
+            return <label key={day} className="flex items-center gap-1.5">
+              <input type="checkbox" className="h-4 w-4 accent-primary" checked={on}
+                onChange={() => change({ weekdays: on ? rule.weekdays.filter(d => d !== day) : [...rule.weekdays, day].sort() })} />
+              {label}
+            </label>;
           })}</span>
         </DocumentField>
         <DocumentField label="Время по Бишкеку">
           <span className="flex items-center gap-2">
-            <input className="input min-w-0 flex-1" type="time" aria-label="Время начала" required value={rule.startTime}
+            <input className="input w-[120px] min-w-0" type="time" aria-label="Время начала" required value={rule.startTime}
               onChange={e => change({ startTime: e.target.value })} />—
-            <input className="input min-w-0 flex-1" type="time" aria-label="Время окончания" required value={rule.endTime}
+            <input className="input w-[120px] min-w-0" type="time" aria-label="Время окончания" required value={rule.endTime}
               onChange={e => change({ endTime: e.target.value })} />
           </span>
           {rule.endTime < rule.startTime && <span className="mt-1 block text-xs text-text-muted">Окончание на следующий день</span>}
         </DocumentField>
         <h2 className="mb-4 mt-8 text-lg font-semibold">Условия акции</h2>
-        <DocumentField label="Сумма чека от, с">
-          <input className="input w-full" inputMode="decimal" value={rule.minAmount} placeholder="0"
-            onChange={e => change({ minAmount: e.target.value })} />
+        <DocumentField label="Сумма чека от">
+          <span className="poster-number-unit">
+            <input className="input min-w-0" aria-label="Сумма чека от" inputMode="decimal" value={rule.minAmount} placeholder="0"
+              onChange={e => change({ minAmount: e.target.value })} />
+            <span>с</span>
+          </span>
         </DocumentField>
         <Items {...shared} />
         <Items {...shared} exclude />
         <DocumentField label="Количество подходящих блюд от">
-          <input className="input w-full" type="number" required min="1" max="99999" value={rule.minQuantity || ''}
-            onChange={e => change({ minQuantity: Number(e.target.value) })} />
-          <span className="mt-2 block text-xs leading-relaxed text-text-muted">На чек действует одна акция. Блюда с уже сниженной ценой не участвуют. Фиксированная скидка вычитается один раз.</span>
+          <span className="poster-number-unit">
+            <input className="input min-w-0" aria-label="Количество подходящих блюд от" type="number" required min="1" max="99999"
+              value={rule.minQuantity || ''} onChange={e => change({ minQuantity: Number(e.target.value) })} />
+            <span>шт</span>
+          </span>
+          <span className="mt-2 block text-xs leading-relaxed text-text-muted">На чек действует одна акция. Не участвуют блюда с уже сниженной ценой
+            и блюда с отметкой «Не участвует в скидках» в карточке. Фиксированная скидка вычитается один раз.</span>
         </DocumentField>
       </fieldset>
     </form>

@@ -661,6 +661,7 @@ export class CatalogService {
           isWeighted: dto.isWeighted ?? false,
           weightedMeasure: dto.weightedMeasure ?? 'weight',
           weightedPriceBase: dto.weightedPriceBase ?? 100,
+          excludeFromDiscounts: dto.excludeFromDiscounts ?? false,
           trackInventory: false,
           unit: this.normalizeInventoryUnit(dto.unit),
           prepStation: dto.prepStation ?? null,

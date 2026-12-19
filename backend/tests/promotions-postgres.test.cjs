@@ -69,6 +69,7 @@ test('PostgreSQL: «Скидки и акции» at payment — rights, repeated
       const tea = await db.dish.create({ data: { name: 'Чай', categoryId: drinks.id, price: '60' } });
       const cake = await db.dish.create({ data: { name: 'Торт', categoryId: desserts.id, price: '150' } });
       const coffee = await db.dish.create({ data: { name: 'Кофе', categoryId: drinks.id, price: '100', discountType: 'percent', discountValue: 10 } });
+      const water = await db.dish.create({ data: { name: 'Вода', categoryId: drinks.id, price: '40', excludeFromDiscounts: true } });
       let nextTable = 1;
       const servedOrder = async (items = [{ dishId: tea.id, quantity: 2 }, { dishId: cake.id, quantity: 1 }]) => {
         const table = await db.table.create({ data: { hallId: hall.id, number: nextTable++ } });
@@ -233,6 +234,23 @@ test('PostgreSQL: «Скидки и акции» at payment — rights, repeated
         const plain = await servedOrder([{ dishId: tea.id, quantity: 1 }]);
         assert.equal((await payments.pay(waiter, cash(plain))).status, 'paid');
         await marketing.menuAccess(owner, { access: 'both' });
+      });
+
+      await t.test('a dish «Не участвует в скидках» keeps its price; the promotion counts only the other dishes', async () => {
+        const order = await servedOrder([{ dishId: tea.id, quantity: 2 }, { dishId: water.id, quantity: 1 }]);
+        assert.equal(order.finalAmount.toString(), '160');
+        const offer = (await payments.promotions(cashier, order.id)).offers.find(({ id }) => id === happyHours.id);
+        assert.deepEqual([offer.amount, offer.finalAmount], [12, 148]);
+        // The whole-check sum would be 144: the server refuses it.
+        await assert.rejects(payments.pay(cashier, cash(order, { promotionId: happyHours.id, expectedAmount: 144 })), { status: 409 });
+        await payments.pay(cashier, cash(order, { promotionId: happyHours.id, expectedAmount: 148 }));
+        const lines = await db.orderItem.findMany({ where: { orderId: order.id }, select: { dishId: true, finalPrice: true, discountAmount: true } });
+        const own = lines.find(({ dishId }) => dishId === water.id);
+        assert.deepEqual([own.finalPrice.toString(), own.discountAmount.toString()], ['40', '0']);
+        assert.equal((await state(order)).promotionAmount, '12');
+        // Only such dishes in the check: no promotion fits.
+        const only = await servedOrder([{ dishId: water.id, quantity: 2 }]);
+        assert.deepEqual((await payments.promotions(cashier, only.id)).offers, []);
       });
 
       await t.test('a partial refund returns the discounted price; the cash report shows the promotion', async () => {

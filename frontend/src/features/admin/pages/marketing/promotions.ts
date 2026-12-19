@@ -32,7 +32,7 @@ type Category = { id: string; name: string };
 export interface Catalog {
   promotions: Promotion[];
   categories: Category[];
-  dishes: (Category & { categoryId: string; discountType: 'none' | Rule['type']; discountValue: string })[];
+  dishes: (Category & { categoryId: string; discountType: 'none' | Rule['type']; discountValue: string; excludeFromDiscounts?: boolean })[];
   menuDiscountAccess: Access;
   /** «Кто принимает оплату» from the payment settings: with «register» a waiter takes no payment at all. */
   paymentTaker: 'waiter' | 'register';

@@ -162,6 +162,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
     imageUrl: source?.imageUrl ?? '',
     isAvailable: copy ? false : source?.isAvailable ?? true,
     isWeighted: source?.isWeighted ?? false,
+    excludeFromDiscounts: source?.excludeFromDiscounts ?? false,
     weightedMeasure: source?.weightedMeasure ?? 'weight',
     weightedPriceBase: source?.weightedPriceBase ?? 100,
     unit: normalizeUnitLabel(source?.unit),
@@ -686,6 +687,11 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialTab, initia
                   onChange={(event) => patch({ isWeighted: event.target.checked })}
                   disabled={activeVariants.length > 0 || (isGoods && withVariants) || weightedLocked} />
                 {isGoods ? `Весовой товар${priceBasis ? `: цена за ${priceBasis}` : ''}` : 'Весовая тех. карта'}
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.excludeFromDiscounts}
+                  onChange={(event) => patch({ excludeFromDiscounts: event.target.checked })} />
+                Не участвует в скидках
               </label>
               {availabilityOption}
             </div>

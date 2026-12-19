@@ -246,6 +246,7 @@ export class MenuEntryService {
           isWeighted: dto.dish.isWeighted,
           weightedMeasure: dto.dish.weightedMeasure,
           weightedPriceBase: dto.dish.weightedPriceBase,
+          excludeFromDiscounts: dto.dish.excludeFromDiscounts,
           prepStation: dto.dish.prepStation,
           unit: dto.dish.unit === undefined ? undefined : unitLabel(normalizeUnit(dto.dish.unit)),
           discountType: dto.dish.discountType,

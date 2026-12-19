@@ -50,10 +50,11 @@ const isActive = (item: { status: OrderItemStatus }) =>
 
 /**
  * The check with the promotion, worked out as the order's own totals are: the dishes, rounded down when the order
- * rounds, plus delivery and paid packaging. Lines that already have a discount from the menu do not take part.
- * Returns null when the rule does not fit the check or gives the guest nothing.
+ * rounds, plus delivery and paid packaging. Lines that already have a discount from the menu, and dishes marked
+ * «Не участвует в скидках», do not take part. Returns null when the rule does not fit the check or gives the guest nothing.
  */
-export function quotePromotion(rule: Rule, order: QuotedOrder, categories: Map<string, string>) {
+export function quotePromotion(rule: Rule, order: QuotedOrder, categories: Map<string, string>,
+  excluded: ReadonlySet<string> = new Set()) {
   const before = order.finalAmount.add(order.roundingAmount);
   if (before.lt(rule.minAmount)) return null;
   const active = order.items.filter(isActive);
@@ -61,6 +62,7 @@ export function quotePromotion(rule: Rule, order: QuotedOrder, categories: Map<s
   const items = active.filter((item) => {
     if (item.discountAmount.gt(0) || !item.finalPrice.gt(0)) return false;
     const id = item.dishId ?? '';
+    if (excluded.has(id)) return false;
     const category = categories.get(id) ?? '';
     return (whole || rule.dishIds.includes(id) || rule.categoryIds.includes(category))
       && !rule.excludedDishIds.includes(id) && !rule.excludedCategoryIds.includes(category);
@@ -76,13 +78,17 @@ export function quotePromotion(rule: Rule, order: QuotedOrder, categories: Map<s
   return { items, discount, final, rounding: dishes.sub(payable) };
 }
 
-async function dishCategories(db: Prisma.TransactionClient, order: Order, rules: Rule[]) {
-  if (!rules.some((rule) => rule.categoryIds.length || rule.excludedCategoryIds.length)) return new Map<string, string>();
+/** The categories of the check's dishes and the dishes that do not take part in discounts. */
+async function checkDishes(db: Prisma.TransactionClient, order: Order, rules: Rule[]) {
+  if (!rules.length) return { categories: new Map<string, string>(), excluded: new Set<string>() };
   const rows = await db.dish.findMany({
     where: { cafeId: order.cafeId ?? undefined, id: { in: order.items.flatMap((item) => item.dishId ?? []) } },
-    select: { id: true, categoryId: true },
+    select: { id: true, categoryId: true, excludeFromDiscounts: true },
   });
-  return new Map(rows.map((row) => [row.id, row.categoryId]));
+  return {
+    categories: new Map(rows.map((row) => [row.id, row.categoryId])),
+    excluded: new Set(rows.flatMap((row) => row.excludeFromDiscounts ? [row.id] : [])),
+  };
 }
 
 /** A check with a dish discount from the menu: «Скидки в меню» says who may take its payment. */
@@ -98,9 +104,9 @@ export async function checkoutOffers(db: Prisma.TransactionClient, order: Order,
   const rules = !order.cafeId || blocked ? [] : (await db.promotion.findMany({
     where: { cafeId: order.cafeId, enabled: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }],
   })).filter((rule) => promotionActive(rule, now));
-  const categories = await dishCategories(db, order, rules);
+  const dishes = await checkDishes(db, order, rules);
   const offers = rules.flatMap((rule) => {
-    const quote = quotePromotion(rule, order, categories);
+    const quote = quotePromotion(rule, order, dishes.categories, dishes.excluded);
     return quote ? [{
       id: rule.id, name: rule.name, birthday: rule.birthday, automatic: rule.automatic, type: rule.type,
       value: Number(rule.value), amount: Number(quote.discount), finalAmount: Number(quote.final),
@@ -125,7 +131,8 @@ export async function applyCheckoutOffer(tx: Prisma.TransactionClient, order: Or
   const denied = discountAccessError(rule.access, actor);
   if (denied) throw new ForbiddenException(denied);
   if (rule.birthday && selection.birthdayConfirmed !== true) throw new BadRequestException('Подтвердите день рождения гостя');
-  const quote = quotePromotion(rule, order, await dishCategories(tx, order, [rule]));
+  const dishes = await checkDishes(tx, order, [rule]);
+  const quote = quotePromotion(rule, order, dishes.categories, dishes.excluded);
   if (!quote || expectedAmount === undefined || !quote.final.eq(expectedAmount)) {
     throw new ConflictException('Сумма или условия акции изменились. Обновите условия оплаты');
   }
