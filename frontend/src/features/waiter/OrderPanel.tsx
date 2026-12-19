@@ -190,6 +190,8 @@ export function OrderPanel({
   const pendingCancellations = usePendingItemCancellations((billCorrection || closed) && !unclaimedQr ? order.id : undefined);
   const finalCancelReason = cancelReason === 'Другое' ? cancelOther.trim() || 'Другое' : cancelReason;
   const offsite = order.source === 'delivery' || order.source === 'pickup';
+  // The client ordered and paid an Atlas order in Atlas: its dishes are not cancelled one by one here.
+  const fixedComposition = isAtlasOrder(order);
   // Меню блюда открывается без проверки права на отмену: запрет касается только «Отменить».
   const itemActionable = (item: Order['items'][number]) => (billCorrection || closed) && !unclaimedQr
     && item.status !== 'rejected' && item.status !== 'cancelled';
@@ -229,7 +231,7 @@ export function OrderPanel({
       setRefundItemId(items.length === actionableItems.length && items.length > 1 ? '' : items[0].id);
       return;
     }
-    if (closed || items.some((item) => cancellationPending(item.id))) return;
+    if (closed || fixedComposition || items.some((item) => cancellationPending(item.id))) return;
     if (items.some((item) => !canCancelItem(item))) { onInsufficientPermissions(items); return; }
     setCancelIds(items.map((item) => item.id));
     setCancelReason(ITEM_CANCEL_REASONS[0]);
@@ -238,7 +240,7 @@ export function OrderPanel({
 
   function runMenuAction(action: RadialAction) {
     if (!menuItem) return;
-    if (action === 'cancel' && (closed || cancellationPending(menuItem.id))) return;
+    if (action === 'cancel' && (closed || fixedComposition || cancellationPending(menuItem.id))) return;
     if (action === 'pack' && menuItem.packed) return;
     if (action === 'move' && !canMove) return;
     setMenuItemId(null);
@@ -367,6 +369,7 @@ export function OrderPanel({
       <ItemActionsModal open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest}
         onEditComposition={showEdit && !closed ? onEdit : undefined}
         canMove={canMove}
+        canCancel={!fixedComposition}
         onClose={() => setActionsOpen(false)}
         onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
       {refundItemId !== null && closed && <OrderRefundForm order={order} mode="request" initialItemId={refundItemId || undefined}
@@ -391,11 +394,11 @@ export function OrderPanel({
         else onUpdateItemsService(chosen.filter((item) => !!item.takeaway === allTakeaway), { takeaway: !allTakeaway });
       }, { tone: allTakeaway ? 'accent' : undefined, disabled: !chosen.length || offsite }),
       tile('pack', allPacked ? 'Упаковано' : 'Упаковать', () => runItemsAction('pack', chosen), { disabled: !chosen.length || allPacked }),
-      closed
+      ...(fixedComposition && !closed ? [] : [closed
         ? tile('refund', 'Возврат', () => runItemsAction('refund', chosen),
           { disabled: chosen.length !== 1 && chosen.length !== actionableItems.length })
         : tile('cancel', chosen.length > 1 ? 'Отменить блюда' : 'Отменить блюдо', () => runItemsAction('cancel', chosen),
-          { tone: 'red', disabled: !chosen.length || chosen.some((item) => cancellationPending(item.id)) }),
+          { tone: 'red', disabled: !chosen.length || chosen.some((item) => cancellationPending(item.id)) })]),
       ...(canMove ? [tile('move', 'Перенести на стол', () => runItemsAction('move', chosen), { disabled: !chosen.length })] : []),
       tile('all', 'Выбрать все блюда', () => pos.onSelectItems(actionableItems.map((item) => item.id)),
         { disabled: chosen.length === actionableItems.length }),
@@ -432,7 +435,9 @@ export function OrderPanel({
       if (Number(order.deliveryFee) > 0) facts.push(`${t('Доставка')}: ${money(order.deliveryFee ?? 0)}`);
       for (const line of order.packagingCharges ?? []) facts.push(`${t('Упаковка')}: ${line.name} × ${Number(line.quantity)} · ${money(line.amount)}`);
       if (closed && !unclaimedQr) facts.push(t('Заказ оплачен. Выберите блюда слева, чтобы упаковать их, отправить заявку на смену статуса или возврат.'));
-      else if (actionableItems.length > 0) facts.push(t('Выберите блюда слева, чтобы упаковать их, отменить или отметить «С собой».'));
+      else if (actionableItems.length > 0) facts.push(t(fixedComposition
+        ? 'Выберите блюда слева, чтобы упаковать их. Состав заказа Atlas меняют в Atlas, отменить можно весь заказ.'
+        : 'Выберите блюда слева, чтобы упаковать их, отменить или отметить «С собой».'));
     }
     const head = single ? `${orderItemDisplayName(single)} ×${single.quantity} · ${money(single.finalPrice)}`
       : picked.length ? `${t('Выбрано блюд')}: ${picked.length} · ${money(picked.reduce((sum, item) => sum + Number(item.finalPrice), 0))}`
@@ -647,7 +652,7 @@ export function OrderPanel({
         })}
       </div>
       <RadialMenu open={menuOpen} overhang={40} onClose={() => setMenuItemId(null)} onAction={runMenuAction}
-        disabled={{ cancel: closed || (!!menuItem && cancellationPending(menuItem.id)), pack: !!menuItem?.packed, move: !canMove }} />
+        disabled={{ cancel: closed || fixedComposition || (!!menuItem && cancellationPending(menuItem.id)), pack: !!menuItem?.packed, move: !canMove }} />
       </div>
 
       {/* Низ */}

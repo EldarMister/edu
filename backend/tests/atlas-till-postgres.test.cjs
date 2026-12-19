@@ -100,6 +100,8 @@ test('PostgreSQL: an Atlas order at the till — the courier marks the delivery,
         where: { sourceKey: { in: orderRow.payments.map(({ id }) => 'sale:' + id) } }, include: { account: true },
       });
 
+      // A paid bag goes on every delivery order: an Atlas order still uses it, but its price is not added to what Atlas collected.
+      const bag = await db.ingredient.create({ data: { name: 'Пакет', kind: 'packaging', unitType: 'count', displayUnit: 'pcs', stock: 10, avgCost: 2, orderPacking: 1, chargePrice: 20 } });
       const online = await atlasOrder({ paymentMethod: 'ONLINE' });
       const courier = await atlasOrder({ paymentMethod: 'CASH' });
 
@@ -107,6 +109,8 @@ test('PostgreSQL: an Atlas order at the till — the courier marks the delivery,
         assert.equal((await order(online.row)).externalPayment, 'online');
         assert.equal((await order(courier.row)).externalPayment, 'courier');
         assert.equal((await order(courier.row)).finalAmount.toString(), '670');
+        assert.equal((await order(courier.row)).packagingFee.toString(), '0');
+        assert.equal((await db.ingredient.findUniqueOrThrow({ where: { id: bag.id } })).stock.toString(), '8');
       });
 
       await t.test('the cashier can neither mark the delivery nor take a payment, even through the API', async () => {
@@ -123,6 +127,23 @@ test('PostgreSQL: an Atlas order at the till — the courier marks the delivery,
         const still = await order(courier.row);
         assert.equal(still.status, 'ready');
         assert.equal(still.payments.length, 0);
+      });
+
+      await t.test('the composition of an Atlas order is not changed at the till: no adding, editing, cancelling dishes or splitting', async () => {
+        const ownerPermissions = getDefaultPermissionsByRole('OWNER');
+        const owner = projectWorkspaceUser({ id: ownerUser.id, role: 'OWNER', name: ownerUser.name, phone: ownerUser.phone, cafeId: cafe.id, permissions: ownerPermissions }, 'terminal');
+        const current = await order(online.row);
+        const item = (await db.orderItem.findFirstOrThrow({ where: { orderId: current.id } }));
+        const fixed = { status: 400, message: /Состав заказа Atlas/ };
+        await assert.rejects(orders.addItems(current.id, owner, [{ dishId: plov.id, quantity: 1 }]), fixed);
+        await assert.rejects(orders.editOrder(current.id, owner, [{ dishId: plov.id, quantity: 1 }]), fixed);
+        await assert.rejects(ordersController.cancelItem(current.id, item.id, owner, { reason: 'Закончилось' }), fixed);
+        await assert.rejects(orders.requestItemCancellation(current.id, item.id, cashier, 'Закончилось'), fixed);
+        await assert.rejects(orders.splitCheck(current.id, owner, { idempotencyKey: randomUUID(), expectedUpdatedAt: current.updatedAt.toISOString(),
+          items: [{ itemId: item.id, quantity: 1 }] }), fixed);
+        const after = await order(online.row);
+        assert.equal(after.finalAmount.toString(), current.finalAmount.toString());
+        assert.equal(await db.orderItem.count({ where: { orderId: current.id, status: { not: 'cancelled' } } }), 2);
       });
 
       await t.test('the courier picks the order up in Atlas → «Забран» at the till', async () => {

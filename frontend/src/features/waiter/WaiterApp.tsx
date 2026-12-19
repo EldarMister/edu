@@ -312,7 +312,9 @@ export function WaiterApp() {
       cart.setOrderSource(activeOrder.orderSourceId ?? null);
     }
   }, [activeOrder, cart]);
-  const canUseMenu = !!(selectedTable || (newDelivery ? canCreateDelivery : deliveryCart && activeOrder));
+  // An Atlas order keeps the composition the client ordered and paid in Atlas: nothing is added to it here.
+  const canUseMenu = !!(selectedTable || (newDelivery ? canCreateDelivery : deliveryCart && activeOrder))
+    && !(activeOrder && isAtlasOrder(activeOrder));
   const editing = !!editingOrderId && !!activeOrder && activeOrder.id === editingOrderId;
   // Sent order items (orderItemId) belong to an open edit only. A table draft that still holds them after the
   // edit ended (another table or order was picked) drops them, so they are never sent again as additions.
@@ -1226,7 +1228,7 @@ export function WaiterApp() {
           cancellationDeniedOpen={!!administratorCallTarget}
           onInsufficientPermissions={(items) => openAdministratorPrompt(displayedOrder, items)}
           onCancelOrder={() => cancelAfterPartialRejection(displayedOrder)}
-          onEdit={() => startEditOrder(displayedOrder)}
+          onEdit={isAtlasOrder(displayedOrder) ? undefined : () => startEditOrder(displayedOrder)}
           splitModes={externalPaymentLabel(displayedOrder) ? [] : splitModes}
           onSplitOrder={(mode) => mode === 'items' ? showSplitOrder(displayedOrder) : void goToPayment(displayedOrder, mode)}
           onUpdateItemsService={(items, patch) => void updateItemsServiceFromOrder(displayedOrder, items, patch)}
@@ -1420,7 +1422,7 @@ export function WaiterApp() {
         actions.push({ key: 'precheck', label: 'Счёт', disabled: createPrintRequest.isPending || printingReceipt,
           onClick: () => void requestOrderReceipt(order, 'preliminary') });
       }
-      actions.push({ key: 'edit', label: 'Изменить заказ', onClick: () => void startEditOrder(order) });
+      if (!isAtlasOrder(order)) actions.push({ key: 'edit', label: 'Изменить заказ', onClick: () => void startEditOrder(order) });
     }
     // A paid order: the bill and the receipt can be printed again (the server decides which orders still allow it).
     if (order?.status === 'paid' && !editing && (canPrintReceipts || canRequestPrint)) {

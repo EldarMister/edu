@@ -60,7 +60,7 @@ import type { PaymentActor } from '../payments/payment-taker';
 import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-history-events';
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
-import { assertNoManualHandover, assertPaidOutside, type ExternalPayment } from './external-payment';
+import { assertFixedComposition, assertNoManualHandover, assertPaidOutside, type ExternalPayment } from './external-payment';
 import { MERGED_ORDER_ACTION, aggregateOrderStatus, assertWaiterItemOperation, normalizeWaiterOrderPermissions } from './order-policy';
 import { buildNewOrderText, buildCancelText, buildEditVoiceText, buildReplacementText, numberToWordsRu, orderNumberWords, withVariantVoice } from '../tts/kitchen-voice';
 
@@ -1210,6 +1210,7 @@ export class OrdersService {
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
       this.assertOrderEditable(order, actor);
       this.assertCompositionEditable(order);
+      assertFixedComposition(order);
       const items = isOffsiteOrder(order.source)
         ? requestedItems.map((item) => ({ ...item, takeaway: true }))
         : requestedItems;
@@ -1427,6 +1428,7 @@ export class OrdersService {
     if (([OrderStatus.paid, OrderStatus.cancelled] as OrderStatus[]).includes(order.status)) {
       throw new BadRequestException('Заказ уже закрыт');
     }
+    assertFixedComposition(order);
 
     const activeShift = await this.shifts.shiftForTerminalOrder(waiterId);
 
@@ -2372,6 +2374,7 @@ export class OrdersService {
   async replaceRejectedItem(orderId: string, itemId: string, waiter: OrderActor, requestedItem: CreateOrderItemDto) {
     const waiterId = orderActorId(waiter);
     const order = await this.assertOwnedOrder(orderId, waiter);
+    assertFixedComposition(order);
     if (order.status !== OrderStatus.partially_rejected || !order.requiresWaiterDecision) {
       throw new BadRequestException('По этому заказу нет ожидающего решения по частичному отказу');
     }
@@ -2455,6 +2458,7 @@ export class OrdersService {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
       this.assertOrderEditable(order, actor);
+      assertFixedComposition(order);
       const item = this.cancellableItem(order, itemId);
       if (actor.role === Role.WAITER && actor.identityRole !== Role.OWNER) {
         assertWaiterItemOperation(await this.orderPolicy(tx), order.status, item, 'cancel');
@@ -2709,6 +2713,7 @@ export class OrdersService {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId, cafeId: actor.cafeId }, include: orderInclude });
       this.assertOrderEditable(order, actor);
+      assertFixedComposition(order);
       const item = this.cancellableItem(order, itemId);
       const pending = await tx.orderItemCancellationRequest.findFirst({ where: { orderId, itemId, status: 'pending' } });
       if (pending) return { order, request: pending, created: false };
@@ -2733,6 +2738,7 @@ export class OrdersService {
       const pending = await tx.orderItemCancellationRequest.findFirstOrThrow({ where: { id: requestId, orderId, cafeId: actor.cafeId } });
       if (pending.status === status) return { request: pending, updated: null, statusOrder: null, orderNumber: order.orderNumber, changed: false };
       if (pending.status !== 'pending') throw new ConflictException('Заявка уже рассмотрена');
+      if (status === 'approved' && pending.kind !== 'status') assertFixedComposition(order);
       let updated: OrderForCancellation | null = null;
       let statusOrder: OrderForCancellation | null = null;
       if (status === 'approved' && pending.kind === 'status') {
@@ -2888,6 +2894,7 @@ export class OrdersService {
       await lockOrder(tx, orderId);
       const source = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
       if (!this.canWaiterAccessOrder(source, actor)) throw new ForbiddenException('Это не ваш заказ');
+      assertFixedComposition(source);
       const existing = await tx.orderAction.findUnique({ where: { type_idempotencyKey: { type: 'split_check', idempotencyKey: key } } });
       if (existing) {
         const details = existing.details as { signature?: string; newOrderId?: string } | null;

@@ -38,3 +38,12 @@ export function assertPaidOutside(order: { externalPayment?: string | null }) {
     ? 'Заказ Atlas уже оплачен онлайн: касса его не оплачивает, он закроется сам, когда Atlas сообщит, что заказ выполнен'
     : 'Заказ Atlas оплачивается курьеру: касса его не оплачивает, он закроется сам, когда курьер отметит доставку в Atlas');
 }
+
+/**
+ * Состав заказа Atlas оформил клиент в Atlas и заплатил за него там: касса блюда не добавляет, не меняет и не
+ * отменяет — Atlas об этом не узнал бы. Отказаться от заказа можно только целиком: отмена уходит в Atlas.
+ */
+export function assertFixedComposition(order: { externalOrderId?: string | null }) {
+  if (!isAtlasOrder(order)) return;
+  throw new BadRequestException('Состав заказа Atlas меняют в Atlas: клиент оформил и оплатил его там. Отказаться можно только от всего заказа');
+}

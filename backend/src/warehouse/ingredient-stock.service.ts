@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { isAtlasOrder } from '../orders/external-payment';
 import { Prisma } from '@prisma/client';
 import { getCafeId } from '../tenant/tenant-context';
 import { lockIngredients } from './stock-lock';
@@ -467,7 +468,7 @@ export class IngredientStockService {
   async syncOrderPackaging(tx: Prisma.TransactionClient, orderId: string): Promise<IngredientStockWarning[]> {
     await this.lockOrderStock(tx, orderId);
     const order = await tx.order.findUnique({ where: { id: orderId }, select: {
-      status: true, paymentStatus: true, source: true, packaging: true, packagingFee: true,
+      status: true, paymentStatus: true, source: true, packaging: true, packagingFee: true, externalOrderId: true,
       items: { select: { id: true, dishId: true, dishVariantId: true, dishNameSnapshot: true, quantity: true, status: true,
         prepStation: true, takeaway: true, packed: true, packaging: true } },
     } });
@@ -604,11 +605,13 @@ export class IngredientStockService {
   /**
    * «Включать в цену»: платная упаковка идёт в чек отдельными строками и в итог (packagingFee внутри finalAmount).
    * Оплаченный чек не трогаем — упаковка после оплаты только списывается со склада.
+   * Заказ Atlas клиент оплатил в Atlas по его цене: упаковка в нём только списывается, в сумму не входит.
    */
   private async syncPackagingCharges(tx: Prisma.TransactionClient, orderId: string,
-    order: { status: string; paymentStatus: string; packagingFee: Prisma.Decimal },
+    order: { status: string; paymentStatus: string; packagingFee: Prisma.Decimal; externalOrderId?: string | null },
     targets: { ingredient: Ingredient; amount: Prisma.Decimal }[]) {
     if (order.status === 'paid' || order.paymentStatus === 'paid' || order.paymentStatus === 'refunded') return;
+    if (isAtlasOrder(order)) targets = [];
     const lines = new Map<string, { ingredientId: string; name: string; quantity: Prisma.Decimal; price: Prisma.Decimal }>();
     for (const { ingredient, amount } of targets) {
       if (ingredient.chargePrice == null) continue;
