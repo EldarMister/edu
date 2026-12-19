@@ -910,6 +910,9 @@ model Order {
   orderSource             OrderSource?   @relation(fields: [cafeId, orderSourceId], references: [cafeId, id], onDelete: NoAction)
   // Внешний идентификатор есть только у заказов из интеграции.
   externalOrderId        String?        @map("external_order_id")
+  // Заказ оплачивает служба доставки (Atlas): online — клиент уже перевёл деньги кафе, courier — платит курьеру.
+  // Касса такой заказ не оплачивает: он закрывается сам, когда служба сообщает, что заказ выполнен.
+  externalPayment        String?        @map("external_payment")
   deliveryCustomerName   String?        @map("delivery_customer_name")
   deliveryCustomerPhone  String?        @map("delivery_customer_phone")
   deliveryAddress        String?        @map("delivery_address")

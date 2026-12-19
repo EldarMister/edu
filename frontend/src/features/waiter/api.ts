@@ -335,6 +335,8 @@ function useOrderAction(path: (id: string) => string, updateCachedStatusFrom?: O
 
 export const usePickedUp = () => useOrderAction((id) => `/orders/${id}/picked-up`);
 export const useServed = () => useOrderAction((id) => `/orders/${id}/served`);
+/** Заказ Atlas выдан клиенту (самовывоз): отметка уходит в Atlas, и заказ на кассе закрывается сам. */
+export const useAtlasComplete = () => useOrderAction((id) => `/orders/${id}/atlas-complete`);
 export const useToPayment = () => useOrderAction((id) => `/orders/${id}/to-payment`, 'served');
 export const useResolvePartialRejection = () => useOrderAction((id) => `/orders/${id}/resolve-partial-rejection`);
 export const useClaimQrOrder = () => useOrderAction((id) => `/orders/${id}/claim-qr`);

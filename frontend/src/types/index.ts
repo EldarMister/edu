@@ -317,6 +317,8 @@ export interface Order {
   orderSourceId?: string | null;
   orderSourceNameSnapshot?: string | null;
   externalOrderId?: string | null;
+  /** Заказ оплачивается в Atlas: online — клиент уже заплатил, courier — платит курьеру. Касса его не оплачивает. */
+  externalPayment?: 'online' | 'courier' | null;
   deliveryCustomerName?: string | null;
   deliveryCustomerPhone?: string | null;
   deliveryAddress?: string | null;

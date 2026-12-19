@@ -199,6 +199,9 @@ div.pos-tile--green:hover { background: var(--pos-green); }
 .pos-tile--green,
 .pos-tile--green:hover:not(:disabled) { background: var(--pos-green); color: #fff; }
 .pos-tile--green:disabled { background: var(--pos-green-off); color: var(--pos-green-off-ink); }
+/* An order paid in the delivery app (Atlas): not a button — how it is paid, in the place of the payment. */
+div.pos-tile--paid-outside,
+div.pos-tile--paid-outside:hover { background: var(--pos-dark); color: var(--pos-green); box-shadow: inset 0 0 0 2px var(--pos-green); }
 .pos-tile--red,
 .pos-tile--red:hover:not(:disabled) { background: var(--pos-red); color: #fff; }
 .pos-tile--save { color: var(--pos-green); }

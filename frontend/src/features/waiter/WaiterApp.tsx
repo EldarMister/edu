@@ -4,6 +4,7 @@ import type { CartModifiers } from './cart';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
 import { CASHIER_ACTIONS } from '@/lib/permissions';
+import { externalPaymentLabel, isAtlasOrder } from '@/lib/atlas-order';
 import { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Order, CartLine, Dish, DishVariant, ReceiptPrintType, WaiterShift } from '@/types';
@@ -40,6 +41,7 @@ import {
   useEditOrder,
   usePickedUp,
   useServed,
+  useAtlasComplete,
   useToPayment,
   useResolvePartialRejection,
   useClaimQrOrder,
@@ -154,6 +156,7 @@ export function WaiterApp() {
   const editOrder = useEditOrder();
   const pickedUp = usePickedUp();
   const served = useServed();
+  const atlasComplete = useAtlasComplete();
   const toPayment = useToPayment();
   const resolvePartialRejection = useResolvePartialRejection();
   const claimQrOrder = useClaimQrOrder();
@@ -358,6 +361,7 @@ export function WaiterApp() {
   const actionPending =
     pickedUp.isPending ||
     served.isPending ||
+    atlasComplete.isPending ||
     toPayment.isPending ||
     resolvePartialRejection.isPending ||
     claimQrOrder.isPending ||
@@ -1210,8 +1214,9 @@ export function WaiterApp() {
           claimPending={claimQrOrder.isPending}
           onClaimQr={() => claimQr(displayedOrder)}
           onPickedUp={() => runAction(() => pickedUp.mutateAsync(displayedOrder.id))}
-          onServed={() => runAction(() => served.mutateAsync(displayedOrder.id))}
-          onToPayment={canTakePayment ? () => goToPayment(displayedOrder) : undefined}
+          onServed={() => runAction(() => (isAtlasOrder(displayedOrder) ? atlasComplete : served).mutateAsync(displayedOrder.id))}
+          // A delivery-app order is paid there (online or to the courier): the till takes no payment for it.
+          onToPayment={canTakePayment && !externalPaymentLabel(displayedOrder) ? () => goToPayment(displayedOrder) : undefined}
           // On the wide cash desk the bill is the tile in the bottom row.
           onPreliminaryReceipt={!wideLayout && (canPrintReceipts || canRequestPrint) ? () => requestOrderReceipt(displayedOrder, 'preliminary') : undefined}
           onContinueAfterRejection={() => continueAfterPartialRejection(displayedOrder)}
@@ -1222,7 +1227,7 @@ export function WaiterApp() {
           onInsufficientPermissions={(items) => openAdministratorPrompt(displayedOrder, items)}
           onCancelOrder={() => cancelAfterPartialRejection(displayedOrder)}
           onEdit={() => startEditOrder(displayedOrder)}
-          splitModes={splitModes}
+          splitModes={externalPaymentLabel(displayedOrder) ? [] : splitModes}
           onSplitOrder={(mode) => mode === 'items' ? showSplitOrder(displayedOrder) : void goToPayment(displayedOrder, mode)}
           onUpdateItemsService={(items, patch) => void updateItemsServiceFromOrder(displayedOrder, items, patch)}
           onRequestItemStatus={(items, takeaway) => void requestItemStatusFromOrder(displayedOrder, items, takeaway)}
@@ -1400,7 +1405,8 @@ export function WaiterApp() {
       order ? t(ORDER_STATUS[order.status].label) : undefined,
       sourceName,
     ].filter((fact): fact is string => !!fact);
-    const payable = !!order && ownsDraft && canTakePayment && (order.status === 'waiting_payment' || (order.status === 'served'
+    const paidOutside = order ? externalPaymentLabel(order) : null;
+    const payable = !!order && !paidOutside && ownsDraft && canTakePayment && (order.status === 'waiting_payment' || (order.status === 'served'
       && order.items.every((item) => ['served', 'cancelled', 'rejected'].includes(item.status))));
     const allTakeaway = cart.lines.length > 0 && cart.lines.every((line) => line.takeaway);
     const draftLocked = cart.lines.some((line) => line.editAllowed === false || line.cancelAllowed === false);
@@ -1491,6 +1497,7 @@ export function WaiterApp() {
         onBlockedSave={() => push({ message: t(sourceConflict ? 'Очистите черновик, чтобы добавить позиции в открытый заказ.'
           : 'Сначала начните смену в профиле.'), type: 'error', at: new Date().toISOString() })}
         onPay={payable ? () => void goToPayment(order) : undefined}
+        paidOutside={paidOutside && order?.status !== 'cancelled' && order?.status !== 'rejected' ? paidOutside : undefined}
         checks={relatedChecks}
         onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
         notice={notice}

@@ -6,7 +6,7 @@ import {
   WAITER_REQUESTS_DAYS, isWaiterRefundDay,
 } from './waiter-requests';
 import { closeItemRequests } from './item-requests';
-import { recordOrderReceipts } from '../finance/order-receipts';
+import { recordExternalOrderReceipts, recordOrderReceipts } from '../finance/order-receipts';
 import { receiptTaxes, recordOrderTaxes } from '../settings/order-taxes';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { assertOwnerOperation, hasPermission, resolveUserPermissions, type EmployeePermissions } from '../common/permissions';
@@ -60,6 +60,7 @@ import type { PaymentActor } from '../payments/payment-taker';
 import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-history-events';
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
+import { assertNoManualHandover, assertPaidOutside, type ExternalPayment } from './external-payment';
 import { MERGED_ORDER_ACTION, aggregateOrderStatus, assertWaiterItemOperation, normalizeWaiterOrderPermissions } from './order-policy';
 import { buildNewOrderText, buildCancelText, buildEditVoiceText, buildReplacementText, numberToWordsRu, orderNumberWords, withVariantVoice } from '../tts/kitchen-voice';
 
@@ -773,7 +774,11 @@ export class OrdersService {
     comment?: string;
     items: CreateOrderItemDto[];
     /** Подключённое приложение доставки (Atlas): свой источник заказов, работает без ключа API доставки. */
-    channel?: { label: string; source?: 'delivery' | 'pickup'; orderSourceId?: string | null; orderSourceName?: string | null };
+    channel?: {
+      label: string; source?: 'delivery' | 'pickup'; orderSourceId?: string | null; orderSourceName?: string | null;
+      /** Заказ оплачивается в приложении доставки: касса его не оплачивает. */
+      externalPayment?: ExternalPayment;
+    };
   }) {
     const cafeId = getCafeId();
     if (!cafeId) throw new BadRequestException('Не удалось определить кафе');
@@ -820,6 +825,7 @@ export class OrdersService {
               orderSourceId: channelSource ?? undefined,
               orderSourceNameSnapshot: channelSource ? params.channel?.orderSourceName ?? undefined : undefined,
               externalOrderId: params.externalOrderId,
+              externalPayment: params.channel?.externalPayment,
               deliveryCustomerName: params.customerName,
               deliveryCustomerPhone: params.customerPhone,
               deliveryAddress: params.deliveryAddress,
@@ -2810,6 +2816,7 @@ export class OrdersService {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
       if (!this.canWaiterAccessOrder(order, waiter)) throw new ForbiddenException('Это не ваш заказ');
+      assertNoManualHandover(order);
       if (order.requiresWaiterDecision) throw new BadRequestException(PARTIAL_REJECTION_PENDING_MESSAGE);
       const delivery = order.source === 'delivery';
       if (delivery && order.status === OrderStatus.picked_up) return order;
@@ -2836,6 +2843,7 @@ export class OrdersService {
       await lockOrder(tx, orderId);
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
       if (!this.canWaiterAccessOrder(order, waiter)) throw new ForbiddenException('Это не ваш заказ');
+      assertNoManualHandover(order);
       if (order.requiresWaiterDecision) throw new BadRequestException(PARTIAL_REJECTION_PENDING_MESSAGE);
       const delivery = order.source === 'delivery';
       if (delivery && order.status === OrderStatus.served) return order;
@@ -3140,6 +3148,7 @@ export class OrdersService {
     const waiterId = orderActorId(waiter);
     await this.assertOwnedOrder(orderId, waiter);
     const order = await this.findById(orderId);
+    assertPaidOutside(order);
     if (order.requiresWaiterDecision) {
       throw new BadRequestException(PARTIAL_REJECTION_PENDING_MESSAGE);
     }
@@ -3210,6 +3219,7 @@ export class OrdersService {
     if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor)) {
       throw new ForbiddenException('Это не ваш заказ');
     }
+    assertPaidOutside(order);
     // With a promotion the employee confirms the check with the discount; the server checks it in the transaction.
     if (selection.promotionId && expectedAmount === undefined) throw new BadRequestException('Подтвердите сумму со скидкой');
     const promotionPending = !!selection.promotionId && order.status !== OrderStatus.paid;
@@ -3334,6 +3344,89 @@ export class OrdersService {
       );
     });
 
+    return updated;
+  }
+
+  /**
+   * Курьер Atlas забрал готовый заказ: «Забран» ставит Atlas, не кассир. Заказ, который кухня ещё не отметила
+   * готовым, не трогаем — его статус дойдёт до «Выполнен» и закроется целиком.
+   */
+  async externalPickedUp(orderId: string) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+      if (order.status !== OrderStatus.ready || order.source !== 'delivery') return null;
+      return tx.order.update({ where: { id: orderId }, data: { status: OrderStatus.picked_up }, include: orderInclude });
+    });
+    if (updated) this.emitStatusChanged(updated);
+    return updated;
+  }
+
+  /**
+   * Atlas сообщил, что заказ выполнен (доставлен или выдан). Оплаченный в Atlas заказ закрывается оплаченным тем
+   * способом, которым платил клиент, без кассы и кассовой смены; в выручку идёт сумма блюд заказа EDU POS — доставка
+   * остаётся в Atlas. Самовывоз наличными становится выданным, и его оплачивают на кассе как обычно.
+   * Повтор безопасен: оплаченный заказ не меняется.
+   */
+  async closeExternal(orderId: string, actor: AuditActor) {
+    const { updated, method } = await this.prisma.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+      const finished = ([OrderStatus.paid, OrderStatus.cancelled, OrderStatus.rejected] as OrderStatus[]).includes(order.status);
+      const handedOver = ([OrderStatus.served, OrderStatus.waiting_payment] as OrderStatus[]).includes(order.status);
+      if (finished || (!order.externalPayment && handedOver)) return { updated: null, method: null };
+      // Клиент получил заказ: всё, что не отменено, считается выданным — даже если кухня не отметила готовность.
+      const open = { notIn: [OrderItemStatus.served, OrderItemStatus.cancelled, OrderItemStatus.rejected] };
+      await tx.orderItem.updateMany({ where: { orderId, status: open }, data: { status: OrderItemStatus.served } });
+      await tx.orderItemSetComponent.updateMany({ where: { orderItem: { orderId }, status: open }, data: { status: OrderItemStatus.served } });
+      if (!order.externalPayment) {
+        const served = await tx.order.update({
+          where: { id: orderId }, data: { status: OrderStatus.served, requiresWaiterDecision: false }, include: orderInclude,
+        });
+        return { updated: served, method: null };
+      }
+      const method = order.externalPayment === 'online' ? PaymentMethod.qr : PaymentMethod.cash;
+      const closedAt = new Date();
+      if (!await tx.payment.findFirst({ where: { orderId, status: PaymentStatus.paid } })) {
+        await tx.payment.create({
+          data: { orderId, amount: order.finalAmount, method, source: PaymentSource.normal, status: PaymentStatus.paid, cashierId: actor.id },
+        });
+      }
+      if (order.cafeId) await recordExternalOrderReceipts(tx, order.cafeId, orderId, actor.id, closedAt);
+      const roundedPayable = order.roundingAmount?.gt(0) ? amountWithoutDelivery(order) : undefined;
+      const taxItems = await tx.orderItem.findMany({
+        where: { orderId },
+        select: { id: true, dishId: true, status: true, finalPrice: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      await recordOrderTaxes(tx, orderId, order.cafeId, taxItems, closedAt, roundedPayable);
+      await this.snapshotPayrollCategories(tx, orderId, order.items);
+      await this.updateTableAfterClosingCheck(tx, order);
+      const updated = await tx.order.update({
+        where: { id: orderId },
+        data: { status: OrderStatus.paid, paymentStatus: PaymentStatus.paid, paymentMethod: method, requiresWaiterDecision: false, closedAt },
+        include: orderInclude,
+      });
+      await closeItemRequests(tx, { orderId, kind: 'cancel' });
+      return { updated, method };
+    });
+    if (!updated) return null;
+    this.emitStatusChanged(updated);
+    if (!method) return updated;
+    await this.audit.log({
+      actor,
+      actionType: AuditAction.ORDER_PAID,
+      entityType: AuditEntity.PAYMENT,
+      entityId: updated.id,
+      orderId: updated.id,
+      tableId: updated.tableId,
+      description: `Atlas: заказ ${updated.orderNumber} выполнен и закрыт: ${this.money(updated.finalAmount)} · `
+        + (updated.externalPayment === 'online' ? 'оплачен онлайн' : 'оплата курьеру'),
+      newValue: { paymentMethod: method, finalAmount: Number(updated.finalAmount), externalPayment: updated.externalPayment },
+      metadata: { method, amount: Number(updated.finalAmount), external: 'atlas' },
+    });
+    const dishIds = updated.items.filter((item) => item.dishId && !POPULARITY_EXCLUDED_ITEM_STATUSES.has(item.status)).map((item) => item.dishId!);
+    void this.dishPopularity.recalculateDishes(dishIds).catch(() => undefined);
     return updated;
   }
 

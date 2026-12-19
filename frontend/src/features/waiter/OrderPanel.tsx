@@ -20,6 +20,7 @@ import { PackagingModal } from './PackagingModal';
 import type { ItemServicePatch } from './api';
 import { ItemActionsModal, type ItemsAction } from './ItemActionsModal';
 import { OrderRefundForm } from '@/features/refunds/RefundDialogs';
+import { isAtlasOrder } from '@/lib/atlas-order';
 
 /** The cash desk shows the order as large tiles: the dishes are picked in its own list on the left. */
 export type OrderPanelPos = {
@@ -937,6 +938,26 @@ function ActionButton({
         <button className="btn-danger btn-lg w-full font-semibold" disabled={submitting} onClick={onCancelOrder}>
           {t('Отменить весь заказ')}
         </button>
+      </div>
+    );
+  }
+
+  // Заказ Atlas: курьер сам отмечает в Atlas, что забрал и доставил заказ, оплату доставки ведёт Atlas. Кассир
+  // только выдаёт клиенту заказ самовывоза — отметка уходит в Atlas; самовывоз наличными затем оплачивают здесь.
+  if (isAtlasOrder(order) && order.source === 'pickup' && s === 'ready') {
+    return inRow(
+      <button className={action} disabled={submitting || cooldownActive} onClick={() => runProtectedAction(onServed)}>
+        {cooldownActive ? actionCooldown : spin ?? t('Выдан клиенту')}
+      </button>
+    );
+  }
+  if (isAtlasOrder(order) && delivery && ['ready', 'picked_up', 'served', 'waiting_payment'].includes(s)) {
+    const text = s === 'ready' ? 'Ждёт курьера Atlas' : s === 'picked_up' ? 'Курьер Atlas везёт заказ' : 'Закроется, когда курьер отметит доставку';
+    if (tile) return state(t(text));
+    return inRow(
+      <div className="flex h-full min-h-12 items-center justify-center gap-2 rounded-xl bg-background px-3 py-2 text-sm leading-tight text-text-muted">
+        <InfoIcon />
+        <span>{t(text)}</span>
       </div>
     );
   }
