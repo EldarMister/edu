@@ -526,6 +526,8 @@ export function usePay() {
       orderId: string;
       method: PaymentMethod;
       expectedAmount: number;
+      promotionId?: string;
+      birthdayConfirmed?: boolean;
       cashAmount?: number;
       qrAmount?: number;
       cardAmount?: number;

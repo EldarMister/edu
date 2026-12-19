@@ -55,6 +55,8 @@ import { requirePosOrderSource, sourceCatalog, sourceUnitPrice } from './source-
 import { orderInclude, unitPricing, round2 } from './order.helpers';
 import { resolveMenuSelections, selectionIdentity } from '../warehouse/menu-modifiers';
 import { lockOrder } from './order-lock';
+import { applyCheckoutOffer, checkoutOffers, type PromotionSelection } from './promotions';
+import type { PaymentActor } from '../payments/payment-taker';
 import { recordOrderItemChanges, type OrderItemHistoryDetails } from './order-history-events';
 import { isOffsiteOrder, offsiteLabel, OFFSITE_SOURCES } from './order-fulfillment';
 import { amountWithoutDelivery } from './order-net';
@@ -3163,11 +3165,19 @@ export class OrdersService {
     return updated;
   }
 
+  /** Promotions for the payment screen of an open order this employee may close. */
+  async paymentOffers(orderId: string, actor: AuditActor & PaymentActor) {
+    const order = await this.findById(orderId);
+    this.assertOrderEditable(order, actor);
+    return checkoutOffers(this.prisma, order, actor);
+  }
+
   private assertMatchingPayment(
     order: Prisma.OrderGetPayload<{ include: typeof orderInclude }>,
     method: PaymentMethod,
     source: PaymentSource,
     parts: { method: PaymentMethod; amount: number }[],
+    selection: PromotionSelection,
   ) {
     if (order.paymentStatus === PaymentStatus.refunded || order.refundedAmount.gt(0)) {
       throw new ConflictException('По этому чеку уже оформлен возврат');
@@ -3178,7 +3188,8 @@ export class OrdersService {
     const matches = recorded.length
       ? expected.length === recorded.length && expected.every((part, index) => part === recorded[index])
       : source === PaymentSource.normal && method !== PaymentMethod.mixed;
-    if (order.paymentMethod !== method || !matches) {
+    // A repeated request is the same payment only with the same promotion: it is never applied a second time.
+    if (order.paymentMethod !== method || !matches || order.promotionId !== (selection.promotionId ?? null)) {
       throw new ConflictException('Чек уже оплачен. Обновите его, чтобы увидеть фактическую оплату');
     }
   }
@@ -3186,11 +3197,12 @@ export class OrdersService {
   /** Приём оплаты: закрывает заказ, освобождает стол. Вызывается из PaymentsService. */
   async markPaid(
     orderId: string,
-    actor: AuditActor,
+    actor: AuditActor & PaymentActor,
     method: PaymentMethod,
     parts?: { method: PaymentMethod; amount: number }[],
     source: PaymentSource = PaymentSource.normal,
     expectedAmount?: number,
+    selection: PromotionSelection = {},
   ) {
     const cashierId = actor.id;
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: orderInclude });
@@ -3198,11 +3210,14 @@ export class OrdersService {
     if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(order, actor)) {
       throw new ForbiddenException('Это не ваш заказ');
     }
-    if (expectedAmount !== undefined && !order.finalAmount.eq(expectedAmount)) {
+    // With a promotion the employee confirms the check with the discount; the server checks it in the transaction.
+    if (selection.promotionId && expectedAmount === undefined) throw new BadRequestException('Подтвердите сумму со скидкой');
+    const promotionPending = !!selection.promotionId && order.status !== OrderStatus.paid;
+    if (!promotionPending && expectedAmount !== undefined && !order.finalAmount.eq(expectedAmount)) {
       throw new ConflictException('Сумма заказа изменилась. Обновите заказ перед оплатой');
     }
-    // Смешанная/раздельная оплата: суммы частей должны точно совпадать с итогом заказа.
-    const final = Number(order.finalAmount);
+    // Смешанная/раздельная оплата: суммы частей должны точно совпадать с итогом заказа (с акцией — с итогом со скидкой).
+    const final = promotionPending ? expectedAmount! : Number(order.finalAmount);
     let paymentParts: { method: PaymentMethod; amount: number }[];
     if (source === PaymentSource.split || method === PaymentMethod.mixed) {
       paymentParts = (parts ?? []).filter((p) => p.amount > 0);
@@ -3216,7 +3231,7 @@ export class OrdersService {
         throw new BadRequestException('Укажите суммы оплаты с точностью до двух знаков после запятой');
       }
       const sum = amounts.reduce((total, amount) => total.add(amount), new Prisma.Decimal(0));
-      if (!sum.eq(order.finalAmount)) {
+      if (!sum.eq(final)) {
         throw new BadRequestException('Сумма частей оплаты должна совпадать с итогом заказа');
       }
     } else {
@@ -3224,24 +3239,27 @@ export class OrdersService {
     }
 
     if (order.status === OrderStatus.paid) {
-      this.assertMatchingPayment(order, method, source, paymentParts);
+      this.assertMatchingPayment(order, method, source, paymentParts, selection);
       return order;
     }
     this.ensureAllActiveItemsServed(order);
 
     const { updated, applied, closedRequests } = await this.prisma.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
-      const latest = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
-      if (Number(latest.finalAmount) !== final) throw new ConflictException('Сумма заказа изменилась. Обновите заказ перед оплатой');
-      if (latest.status === OrderStatus.paid) {
-        if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(latest, actor)) {
+      const locked = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+      if (locked.status === OrderStatus.paid) {
+        if (actor.role === Role.WAITER && !this.canWaiterAccessOrder(locked, actor)) {
           throw new ForbiddenException('Это не ваш заказ');
         }
-        this.assertMatchingPayment(latest, method, source, paymentParts);
-        return { updated: latest, applied: false, closedRequests: 0 };
+        // The other request of a double tap already closed the check: the same payment, nothing applied twice.
+        this.assertMatchingPayment(locked, method, source, paymentParts, selection);
+        return { updated: locked, applied: false, closedRequests: 0 };
       }
-      this.assertOrderEditable(latest, actor);
-      this.ensureAllActiveItemsServed(latest);
+      if (!locked.finalAmount.eq(order.finalAmount)) throw new ConflictException('Сумма заказа изменилась. Обновите заказ перед оплатой');
+      this.assertOrderEditable(locked, actor);
+      this.ensureAllActiveItemsServed(locked);
+      const closedAt = new Date();
+      const latest = await applyCheckoutOffer(tx, locked, actor, selection, expectedAmount, closedAt);
       const existingPayment = await tx.payment.findFirst({ where: { orderId, status: PaymentStatus.paid } });
       if (!existingPayment) {
         await tx.payment.createMany({
@@ -3255,7 +3273,6 @@ export class OrdersService {
           })),
         });
       }
-      const closedAt = new Date();
       if (latest.cafeId) await recordOrderReceipts(tx, latest.cafeId, orderId, cashierId, closedAt, actor.registerId);
       const roundedPayable = latest.roundingAmount?.gt(0) ? amountWithoutDelivery(latest) : undefined;
       const taxItems = roundedPayable === undefined ? latest.items : await tx.orderItem.findMany({
@@ -3272,6 +3289,12 @@ export class OrdersService {
           status: OrderStatus.paid,
           paymentStatus: PaymentStatus.paid,
           paymentMethod: method,
+          promotionId: latest.promotionId,
+          promotionName: latest.promotionName,
+          promotionAmount: latest.promotionAmount,
+          discountAmount: latest.discountAmount,
+          finalAmount: latest.finalAmount,
+          roundingAmount: latest.roundingAmount,
           closedAt,
         },
         include: orderInclude,
@@ -3295,7 +3318,9 @@ export class OrdersService {
       orderId: updated.id,
       tableId: updated.tableId,
       description: `${actor.name ?? 'Сотрудник'} принял оплату по заказу ${updated.orderNumber} (стол ${updated.table.number}): ${this.money(updated.finalAmount)} · ${methodLabel}`,
-      newValue: { paymentMethod: method, finalAmount: Number(updated.finalAmount) },
+      newValue: { paymentMethod: method, finalAmount: Number(updated.finalAmount),
+        ...(updated.promotionId && { promotionId: updated.promotionId, promotion: updated.promotionName,
+          discount: Number(updated.promotionAmount), birthdayConfirmed: selection.birthdayConfirmed === true }) },
       metadata: { method, amount: Number(updated.finalAmount), tableNumber: updated.table.number },
     });
 

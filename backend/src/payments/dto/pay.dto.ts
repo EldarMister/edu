@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsEnum, IsString, IsNotEmpty, IsOptional, IsNumber, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsEnum, IsString, IsNotEmpty, IsOptional, IsNumber, IsUUID, Min, ValidateNested } from 'class-validator';
 import { PaymentMethod } from '@prisma/client';
 
 export class PaymentPartDto {
@@ -39,6 +39,17 @@ export class PayDto {
   @IsNumber()
   @Min(0)
   cardAmount?: number;
+
+  // A promotion from «Маркетинг → Скидки и акции». Its size is worked out on the server; expectedAmount is then the check with it.
+  @IsOptional()
+  @IsUUID()
+  promotionId?: string;
+
+  // For a birthday promotion: the employee confirms it is the guest's birthday. A real boolean only, not «false» as text.
+  @IsOptional()
+  @Type(() => Object)
+  @IsBoolean()
+  birthdayConfirmed?: boolean;
 
   // Для раздельной оплаты: отдельные платежи гостей, сохраняются как split.
   @IsOptional()

@@ -49,6 +49,7 @@ const ACTION_LABELS: Record<string, string> = {
   SALARY_ACCRUAL_CANCELLED: 'Отмена начисления зарплаты',
   SALARY_PAYMENT_REVERSED: 'Отмена выплаты зарплаты',
   SETTINGS_UPDATED: 'Изменение настроек',
+  PROMOTION_UPDATED: 'Изменение скидок и акций',
 };
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -60,6 +61,7 @@ const ENTITY_LABELS: Record<string, string> = {
   STAFF_SHIFT: 'Рабочая смена',
   POSITION: 'Должность',
   SETTINGS: 'Настройки',
+  PROMOTION: 'Акция',
   FINANCE_TRANSACTION: 'Транзакция',
   FINANCE_ACCOUNT: 'Счёт',
   SALARY_ACCRUAL: 'Начисление зарплаты',

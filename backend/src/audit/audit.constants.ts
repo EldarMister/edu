@@ -52,6 +52,7 @@ export const AuditAction = {
   SALARY_PAYMENT_REVERSED: 'SALARY_PAYMENT_REVERSED',
   // Настройки
   SETTINGS_UPDATED: 'SETTINGS_UPDATED',
+  PROMOTION_UPDATED: 'PROMOTION_UPDATED',
 } as const;
 
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
@@ -68,6 +69,7 @@ export const AuditEntity = {
   FINANCE_ACCOUNT: 'FINANCE_ACCOUNT',
   SALARY_ACCRUAL: 'SALARY_ACCRUAL',
   SETTINGS: 'SETTINGS',
+  PROMOTION: 'PROMOTION',
   PAYMENT: 'PAYMENT',
 } as const;
 

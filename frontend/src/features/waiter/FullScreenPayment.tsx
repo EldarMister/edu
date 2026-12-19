@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Modal } from '@/components/Modal';
 import { Spinner } from '@/components/Spinner';
 import { IconCard, IconCash, IconQr } from '@/features/admin/components/icons';
@@ -28,9 +28,15 @@ function animatePaymentButton(event: MouseEvent<HTMLDivElement>) {
   );
 }
 
-export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, open, busy, error,
+export function FullScreenPayment({ order, total, discount, ready, enabled, qrImageUrl, allItemsServed, open, busy, error,
   splitOpen, onClose, onSplitAmount, onSplitItems, onConfirm, printOption }: {
   order: Order;
+  /** What the guest pays: the check with the chosen promotion. */
+  total: number;
+  /** «Скидки и акции» under the total. */
+  discount?: ReactNode;
+  /** The promotions are loaded and, for a birthday, confirmed. */
+  ready: boolean;
   enabled: readonly string[];
   qrImageUrl: string | null;
   allItemsServed: boolean;
@@ -51,7 +57,6 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
   const [splitAnchor, setSplitAnchor] = useState<HTMLButtonElement | null>(null);
   const splitTrigger = useRef<HTMLButtonElement>(null);
   const prevSplitOpen = useRef(false);
-  const total = Number(order.finalAmount);
   const methods = METHODS.filter(({ value }) => enabled.includes(value));
   const selected = active && enabled.includes(active) ? active : undefined;
   const entered = {
@@ -69,7 +74,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
   const cashDue = amounts.cash + remaining;
   // Shown from the order total when nothing is left for cash, so the row keeps its place.
   const cashPresets = enabled.includes('cash') ? quickCashAmounts(cashDue > 0 ? cashDue : total) : [];
-  const canConfirm = selected && allItemsServed && !busy && !remaining && !over && !qrMissing;
+  const canConfirm = ready && selected && allItemsServed && !busy && !remaining && !over && !qrMissing;
   const qrLink = qrImageUrl && (selected === 'qr' || entered.qr > 0)
     ? <PaymentQrPreview url={qrImageUrl} modal amount={entered.qr > 0 ? entered.qr : total} /> : null;
 
@@ -148,6 +153,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
               <h3 className="text-xl font-medium text-text-secondary xl:text-2xl">{t('К оплате')}</h3>
               <p className="text-4xl font-semibold tabular-nums text-text-primary xl:text-5xl">{money(total)}</p>
             </div>
+            {discount && <div className="mt-2">{discount}</div>}
           </div>
 
           {!allItemsServed && <p role="alert" className="rounded-xl bg-warning/10 px-3 py-2 text-sm text-warning">
@@ -208,7 +214,7 @@ export function FullScreenPayment({ order, enabled, qrImageUrl, allItemsServed, 
 
           <div className="mt-auto flex flex-wrap items-center gap-3 border-t border-border pt-[clamp(0.5rem,1.5vh,1rem)]">
             <button ref={splitTrigger} type="button" className="payment-button btn-secondary btn-lg h-[clamp(3.5rem,8.5vh,5rem)] grow whitespace-nowrap text-lg xl:text-xl"
-              disabled={busy || splitOpen || !availableSplitModes.length}
+              disabled={busy || splitOpen || !ready || !availableSplitModes.length}
               aria-haspopup="dialog" aria-expanded={!!splitAnchor}
               onClick={(event) => setSplitAnchor(splitAnchor ? null : event.currentTarget)}>
               {t('Разделить')}

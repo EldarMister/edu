@@ -4,7 +4,7 @@ import { REPORT_PERIODS, ReportPeriodFilter, type PeriodPreset } from '@/feature
 import { warehouseDay, warehousePeriodRange } from '@/features/admin/pages/warehouse/warehouse-period';
 import { Spinner } from '@/components/Spinner';
 import { usePermissions } from '@/hooks/usePermissions';
-import { displayOrderNumber, orderItemDisplayName, orderPlaceLabel, paymentMethodLabel, taxRateLabel } from '@/lib/format';
+import { discountLines, displayOrderNumber, orderItemDisplayName, orderPlaceLabel, paymentMethodLabel, taxRateLabel } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { ORDER_STATUS } from '@/lib/status';
 import { useLocale } from '@/store/locale';
@@ -265,7 +265,7 @@ function ArchiveReceipt({
         </table>
         <div className="space-y-2 border-t border-border py-4">
           <ReceiptLine label={t('Итого')}>{amount(order.totalAmount)}</ReceiptLine>
-          {Number(order.discountAmount) > 0 && <ReceiptLine label={t('Скидка')}>{amount(-Number(order.discountAmount))}</ReceiptLine>}
+          {discountLines(order).map((line, i) => <ReceiptLine key={i} label={line.name ?? t('Скидка')}>{amount(-line.amount)}</ReceiptLine>)}
           {Number(order.serviceChargeAmount) > 0 && <ReceiptLine label={t('Обслуживание')}>{amount(order.serviceChargeAmount)}</ReceiptLine>}
           {Number(order.deliveryFee) > 0 && <ReceiptLine label={t('Доставка')}>{amount(order.deliveryFee ?? 0)}</ReceiptLine>}
           {order.packagingCharges?.map((line) => <ReceiptLine key={line.name} label={`${t('Упаковка')}: ${line.name} × ${Number(line.quantity)}`}>{amount(line.amount)}</ReceiptLine>)}

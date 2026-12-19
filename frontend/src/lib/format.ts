@@ -1,5 +1,18 @@
 import type { Order } from '@/types';
 
+/**
+ * The check's discount as receipt lines: dish discounts from the menu without a name, then the promotion by its name.
+ * The promotion is part of discountAmount, so the two never add up to more than the discount.
+ */
+export function discountLines(order: Pick<Order, 'promotionName' | 'promotionAmount' | 'discountAmount'>) {
+  const promotion = Number(order.promotionAmount ?? 0);
+  const menu = Math.round((Number(order.discountAmount) - promotion) * 100) / 100;
+  return [
+    ...(menu > 0 ? [{ name: null, amount: menu }] : []),
+    ...(promotion > 0 ? [{ name: order.promotionName || null, amount: promotion }] : []),
+  ];
+}
+
 export function roundOrderAmount(amount: number) {
   return Math.floor(Math.round(amount * 100) / 100);
 }

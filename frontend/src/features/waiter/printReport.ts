@@ -95,6 +95,7 @@ export function printTerminalReport(
     ${totals.service > 0 ? pair(t('Обслуживание'), money(totals.service)) : ''}
     ${totals.deliveryFee > 0 ? pair(t('Доставка'), money(totals.deliveryFee)) : ''}
     ${totals.discount > 0 ? pair(t('Скидки'), `−${money(totals.discount)}`) : ''}
+    ${(report.promotions ?? []).map((row) => pair(`${t('в т.ч.')} «${escapeHtml(row.name)}» · ${row.checks}`, `−${money(row.amount)}`)).join('')}
     ${totals.refunded > 0 ? pair(t('Возвраты'), `−${money(totals.refunded)}`) : ''}
     <div class="dash"></div>
     <h2>${t('Сейчас открыто')}</h2>

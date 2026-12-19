@@ -21,6 +21,8 @@ export interface TerminalReportData {
   kinds: { kind: OrderKind; checks: number; amount: number }[];
   /** `gross` is before discounts, `amount` after them: what the station's dishes brought in. */
   stations: { station: string; amount: number; gross?: number; discount?: number }[];
+  /** Promotions of «Скидки и акции»: part of `totals.discount`, by name. A server older than promotions has none. */
+  promotions?: { name: string; checks: number; amount: number }[];
   /** All open orders; `working` are still in work, `awaiting` are sent to payment. A server older than the split has neither. */
   open: TerminalReportOpenGroup & { working?: TerminalReportOpenGroup; awaiting?: TerminalReportOpenGroup };
   cancellations?: {

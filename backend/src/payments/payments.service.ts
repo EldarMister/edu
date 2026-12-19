@@ -10,6 +10,7 @@ import { terminalReceiptOrderScope } from '../receipt-prints/receipt-print-acces
 import { seesAllOrders } from '../common/workspace-access';
 import { receiptTaxes } from '../settings/order-taxes';
 import type { PaymentActor } from './payment-taker';
+import type { PromotionSelection } from '../orders/promotions';
 
 @Injectable()
 export class PaymentsService {
@@ -18,6 +19,12 @@ export class PaymentsService {
     private orders: OrdersService,
     private settings: SettingsService,
   ) {}
+
+  /** Promotions for the payment screen: what fits the check now and whether this employee may use each. */
+  async promotions(actor: AuthUser, orderId: string) {
+    await this.settings.assertMayTakePayment(actor);
+    return this.orders.paymentOffers(orderId, actor);
+  }
 
   /** Приём оплаты официантом/кассиром. Способ должен быть включён в настройках. */
   async pay(
@@ -29,6 +36,7 @@ export class PaymentsService {
     splitPayments?: PaymentPartDto[],
     cardAmount?: number,
     expectedAmount?: number,
+    selection: PromotionSelection = {},
   ) {
     await this.settings.assertMayTakePayment(actor);
     if (splitPayments?.length) {
@@ -44,7 +52,7 @@ export class PaymentsService {
       }
       const unique = [...new Set(parts.map((p) => p.method))];
       const orderMethod = unique.length === 1 ? unique[0] : PaymentMethod.mixed;
-      return this.orders.markPaid(orderId, actor, orderMethod, parts, PaymentSource.split, expectedAmount);
+      return this.orders.markPaid(orderId, actor, orderMethod, parts, PaymentSource.split, expectedAmount, selection);
     }
 
     if (method === PaymentMethod.mixed) {
@@ -54,10 +62,10 @@ export class PaymentsService {
         { method: PaymentMethod.card, amount: cardAmount ?? 0 },
       ].filter((part) => part.amount > 0);
       for (const part of parts) await this.settings.assertMethodEnabled(part.method);
-      return this.orders.markPaid(orderId, actor, method, parts, PaymentSource.normal, expectedAmount);
+      return this.orders.markPaid(orderId, actor, method, parts, PaymentSource.normal, expectedAmount, selection);
     }
     await this.settings.assertMethodEnabled(method);
-    return this.orders.markPaid(orderId, actor, method, undefined, PaymentSource.normal, expectedAmount);
+    return this.orders.markPaid(orderId, actor, method, undefined, PaymentSource.normal, expectedAmount, selection);
   }
 
   /** Данные для печати чека (ТЗ §4.8) — реквизиты берём из настроек заведения. */
@@ -122,6 +130,8 @@ export class PaymentsService {
       taxes: order.taxes,
       totalAmount: order.totalAmount,
       discountAmount: order.discountAmount,
+      promotionName: order.promotionName,
+      promotionAmount: order.promotionAmount,
       serviceChargeAmount: order.serviceChargeAmount,
       deliveryFee: order.deliveryFee,
       packagingFee: order.packagingFee,

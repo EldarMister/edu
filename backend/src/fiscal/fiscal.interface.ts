@@ -10,7 +10,7 @@ export type FiscalPaymentType = 'cash' | 'card' | 'qr' | 'mixed';
 export interface FiscalReceiptItem {
   /** Снимок названия позиции из заказа (dishNameSnapshot), не из текущего меню. */
   name: string;
-  /** Снимок цены за единицу из заказа (priceSnapshot). */
+  /** Цена единицы после скидок, акции и округления чека. */
   price: number;
   quantity: number;
 }

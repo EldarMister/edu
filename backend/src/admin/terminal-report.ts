@@ -4,7 +4,7 @@ import { allocateOrderItemCents, amountWithoutDelivery, netItemAmount, netOrderA
 /** Paid checks of the period: what the cashier's report is made of. */
 export const terminalReportOrderSelect = {
   source: true, waiterId: true, finalAmount: true, refundedAmount: true, discountAmount: true,
-  serviceChargeAmount: true, deliveryFee: true, paymentMethod: true,
+  promotionName: true, promotionAmount: true, serviceChargeAmount: true, deliveryFee: true, paymentMethod: true,
   waiter: { select: { name: true } },
   payments: { select: { method: true, amount: true, status: true, refundedAmount: true } },
   items: {
@@ -68,6 +68,8 @@ export function buildTerminalReport(
   };
   /** `amount` is what the dishes of a station brought in; `discount` is what their discounts took off it. */
   const stations = new Map<string, { amount: number; discount: number }>();
+  /** The promotions of «Скидки и акции» by name: part of the discounts, counted as the discounts are, before refunds. */
+  const promotions = new Map<string, { name: string; checks: number; amount: number }>();
   let revenue = 0, checks = 0, discount = 0, service = 0, refunded = 0, deliveryFee = 0;
 
   for (const order of orders) {
@@ -77,6 +79,13 @@ export function buildTerminalReport(
     revenue += amount;
     checks += counted;
     discount += Number(order.discountAmount);
+    if (Number(order.promotionAmount ?? 0) > 0) {
+      const name = order.promotionName || 'Акция';
+      const row = promotions.get(name) ?? { name, checks: 0, amount: 0 };
+      row.checks += 1;
+      row.amount += Number(order.promotionAmount);
+      promotions.set(name, row);
+    }
     service += Number(order.serviceChargeAmount ?? 0);
     refunded += Number(order.refundedAmount ?? 0);
     deliveryFee += Number(order.deliveryFee ?? 0);
@@ -134,6 +143,7 @@ export function buildTerminalReport(
       .map((row) => ({ ...row, amount: money(row.amount), service: money(row.service), salary: money(row.salary) })).sort(byAmount),
     kinds: (Object.keys(kinds) as OrderKind[]).map((kind) => ({ kind, checks: kinds[kind].checks, amount: money(kinds[kind].amount) })),
     stations: stationRows,
+    promotions: [...promotions.values()].map((row) => ({ ...row, amount: money(row.amount) })).sort(byAmount),
     open: {
       ...openAll,
       // In work at the kitchen or on the table, and already sent to payment: the check is with the guest.

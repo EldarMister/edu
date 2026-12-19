@@ -6,6 +6,7 @@ export const SECTION_KEYS: SectionKey[] = [
   'orders',
   'tables',
   'menu',
+  'marketing',
   'warehouse',
   'staff',
   'journal',
@@ -34,7 +35,7 @@ export const ACTION_KEYS: ActionKey[] = [
  */
 export const CASHIER_ACTIONS: ActionKey[] = ['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts'];
 
-export const READ_ONLY_SECTION_KEYS: SectionKey[] = ['finance', 'orders', 'tables', 'menu', 'warehouse', 'staff', 'checks', 'settings'];
+export const READ_ONLY_SECTION_KEYS: SectionKey[] = ['finance', 'orders', 'tables', 'menu', 'marketing', 'warehouse', 'staff', 'checks', 'settings'];
 export const SECTION_WRITE_ACTIONS: Partial<Record<SectionKey, ActionKey[]>> = {
   menu: ['editMenu'], staff: ['manageStaff'], checks: ['refundChecks'],
   warehouse: ['warehouseReceive', 'warehouseTransfer', 'warehouseWriteoff', 'warehouseCount', 'warehouseApprove',
@@ -48,6 +49,7 @@ export const SECTION_LABELS: Record<SectionKey, string> = {
   orders: 'Заказы',
   tables: 'Столы',
   menu: 'Меню',
+  marketing: 'Маркетинг',
   warehouse: 'Склад',
   staff: 'Персонал',
   journal: 'Журнал',
@@ -102,6 +104,7 @@ export function getDefaultPermissionsByRole(role: Role): EmployeePermissions {
           orders: true,
           tables: true,
           menu: true,
+          marketing: false,
           warehouse: true,
           staff: true,
           journal: false,

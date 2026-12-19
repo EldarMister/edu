@@ -1,0 +1,193 @@
+import { useId, useState, type FormEvent } from 'react';
+import { DatePicker } from '@/components/DatePicker';
+import { Select } from '@/components/Select';
+import { Modal } from '@/components/Modal';
+import { apiError } from '@/lib/api';
+import { EditorPage, useEditorDirty } from '../warehouse/EditorPage';
+import { DocumentField } from '../warehouse/WarehouseUi';
+import { parseMoney } from '../finance/finance-format';
+import { accessLabels, fields, template, useChangePromotion, weekdays, type Access, type Catalog, type Promotion, type Rule } from './promotions';
+
+const CASHIER_NOTE = '«Касса» — владелец, администратор и кассир. Кассиром считается сотрудник, у должности которого на вкладке «Касса» '
+  + 'разрешено хотя бы одно: просматривать все заказы, печатать чеки, оформлять доставку или кассовые смены. Остальные сотрудники кассы — официанты. '
+  + 'Приём оплаты в должности должен быть разрешён.';
+
+function Choice<T extends string>({ labels, value, onChange, disabled }: {
+  labels: Record<T, string>; value: T; onChange: (value: T) => void; disabled?: boolean;
+}) {
+  return <span className="flex w-full rounded-lg border border-primary/25">
+    {(Object.keys(labels) as T[]).map(key => <button key={key} type="button" aria-pressed={key === value}
+      disabled={disabled} onClick={() => onChange(key)}
+      className={`min-h-10 flex-1 border-l border-primary/25 px-1 text-sm text-primary first:rounded-l-lg first:border-0 last:rounded-r-lg hover:bg-primary/5 ${key === value ? 'bg-primary/10 font-semibold' : ''}`}>
+      {labels[key]}
+    </button>)}
+  </span>;
+}
+
+export function DiscountAccess({ value, disabled, paymentTaker, onChange }: {
+  value: Access; disabled?: boolean; paymentTaker: Catalog['paymentTaker']; onChange: (value: Access) => void;
+}) {
+  return <DocumentField label="Кто может принять оплату">
+    <Choice labels={accessLabels} value={value} onChange={onChange} disabled={disabled} />
+    <span className="mt-2 block text-xs leading-relaxed text-text-muted">{CASHIER_NOTE}</span>
+    {value === 'waiter' && paymentTaker === 'register' && <span role="status" className="mt-2 block text-xs leading-relaxed text-warning">
+      Сейчас оплату принимает только касса («Настройки» → «Оплата и касса»), поэтому со скидкой «Официант» оплатить чек никто не сможет.
+    </span>}
+  </DocumentField>;
+}
+
+function Items({ catalog, rule, exclude, change, disabled }: {
+  catalog: Catalog; rule: Rule; exclude?: boolean; change: (patch: Partial<Rule>) => void; disabled: boolean;
+}) {
+  const categories = new Map(catalog.categories.map(c => [c.id, c.name]));
+  const options = [
+    ...catalog.categories.map(c => ({ value: 'c' + c.id, label: 'Категория · ' + c.name })),
+    ...catalog.dishes.map(d => ({ value: 'd' + d.id, label: d.name + ' · ' + categories.get(d.categoryId) })),
+  ];
+  const cat = exclude ? 'excludedCategoryIds' : 'categoryIds';
+  const dish = exclude ? 'excludedDishIds' : 'dishIds';
+  const selected = [...rule[cat].map(id => 'c' + id), ...rule[dish].map(id => 'd' + id)];
+  const used = new Set([...rule.categoryIds, ...rule.excludedCategoryIds].map(id => 'c' + id)
+    .concat([...rule.dishIds, ...rule.excludedDishIds].map(id => 'd' + id)));
+  const label = exclude ? 'Исключения' : 'На что действует скидка';
+  function toggle(value: string) {
+    const key = value.startsWith('c') ? cat : dish;
+    const id = value.slice(1);
+    change({ [key]: rule[key].includes(id) ? rule[key].filter(v => v !== id) : [...rule[key], id] });
+  }
+  return <DocumentField label={label}>
+    <Select searchable disabled={disabled} ariaLabel={label} value="" onChange={toggle}
+      placeholder={selected.length ? 'Добавить категорию или блюдо' : exclude ? 'Без исключений' : 'Всё меню'}
+      options={options.filter(o => !used.has(o.value))} />
+    {selected.length > 0 && <span className="mt-2 flex flex-wrap gap-1.5">{selected.map(id =>
+      <button className="max-w-full break-words rounded-md bg-primary/10 px-2 py-1.5 text-left text-xs text-primary" key={id}
+        type="button" disabled={disabled} onClick={() => toggle(id)}>
+        {options.find(o => o.value === id)?.label ?? 'Позиция удалена'} {!disabled && ' ×'}
+      </button>)}</span>}
+  </DocumentField>;
+}
+
+export function PromotionEditor({ catalog, existing, kind, readOnly, onClose }: {
+  catalog: Catalog; existing?: Promotion; kind?: string; readOnly: boolean; onClose: () => void;
+}) {
+  const [initial] = useState(() => existing ? fields(existing) : template(kind));
+  const [rule, setRule] = useState(initial);
+  const [remove, setRemove] = useState(false);
+  const [error, setError] = useState('');
+  const form = useId();
+  const save = useChangePromotion();
+  const disabled = readOnly || save.isPending;
+  const { markSaved } = useEditorDirty(JSON.stringify(rule) !== JSON.stringify(initial));
+  const done = () => { markSaved(); onClose(); };
+  function change(patch: Partial<Rule>) {
+    setError('');
+    save.reset();
+    setRule(current => ({ ...current, ...patch }));
+  }
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (disabled) return;
+    const amount = parseMoney(rule.value);
+    const min = parseMoney(rule.minAmount || '0');
+    if (!rule.name.trim()) return setError('Введите название акции');
+    if (!amount || amount < 0 || amount > (rule.type === 'percent' ? 100 : 99999999.99)) {
+      return setError(rule.type === 'percent' ? 'Укажите скидку от 0,01 до 100%' : 'Укажите положительную сумму скидки');
+    }
+    if (!rule.weekdays.length) return setError('Выберите хотя бы один день недели');
+    if (min == null || min < 0 || min > 99999999.99) return setError('Проверьте минимальную сумму чека');
+    save.mutate({ rule, id: existing?.id }, { onSuccess: done });
+  }
+  const failure = error || (save.error && apiError(save.error));
+  const shared = { catalog, rule, change, disabled };
+  return <EditorPage title={existing ? readOnly ? 'Условия акции' : 'Редактирование акции' : 'Добавление акции'} onClose={onClose}
+    footer={<>
+      {failure && <p role="alert" className="mb-3 text-sm text-danger">{failure}</p>}
+      <div className="flex max-w-[812px] flex-wrap items-center gap-3 pr-14 sm:pr-0">
+        {!readOnly && <button className="btn-primary btn-lg min-w-32" form={form} disabled={disabled}>
+          {save.isPending ? 'Сохраняем…' : existing ? 'Сохранить' : 'Добавить'}
+        </button>}
+        <button type="button" className="btn-secondary btn-lg" onClick={onClose}>{readOnly ? 'Закрыть' : 'Отмена'}</button>
+        {existing && !readOnly && <button type="button" className="ml-auto py-2 text-danger" disabled={disabled}
+          onClick={() => setRemove(true)}>Удалить</button>}
+      </div>
+    </>}>
+    <form id={form} onSubmit={submit}>
+      <fieldset className="poster-form min-w-0 pt-2" disabled={disabled}>
+        <DocumentField label="Название">
+          <input className="input w-full" required maxLength={100} value={rule.name} placeholder="Например, Счастливые часы"
+            onChange={e => change({ name: e.target.value })} />
+        </DocumentField>
+        <DocumentField label="Скидка">
+          <span className="grid grid-cols-[minmax(5rem,1fr)_minmax(9rem,1.6fr)] items-center gap-3">
+            <input className="input w-full" aria-label="Размер скидки" required inputMode="decimal" value={rule.value}
+              onChange={e => change({ value: e.target.value })} />
+            <Choice labels={{ percent: 'Процент', fixed: 'Сом' }} value={rule.type} onChange={type => change({ type })} />
+          </span>
+        </DocumentField>
+        <DocumentField label="Для кого">
+          <Choice labels={{ all: 'Все гости', birthday: 'Именинники' }} value={rule.birthday ? 'birthday' : 'all'}
+            onChange={value => change({ birthday: value === 'birthday', automatic: false })} />
+          {rule.birthday && <span className="mt-2 block text-xs text-text-muted">При оплате сотрудник подтвердит, что у гостя сегодня день рождения.</span>}
+        </DocumentField>
+        <DiscountAccess value={rule.access} paymentTaker={catalog.paymentTaker} onChange={access => change({ access })} />
+        <DocumentField label="Применение">
+          <span className="flex min-h-9 flex-wrap items-center gap-x-6 gap-y-2">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={rule.enabled} className="h-4 w-4 accent-primary"
+              onChange={e => change({ enabled: e.target.checked })} />Акция включена</label>
+            {!rule.birthday && <label className="flex items-center gap-2"><input type="checkbox" checked={rule.automatic} className="h-4 w-4 accent-primary"
+              onChange={e => change({ automatic: e.target.checked })} />Применять автоматически</label>}
+          </span>
+          {rule.automatic && <span className="block text-xs text-text-muted">При оплате выберется самая выгодная из доступных автоматических акций. Выбор можно изменить.</span>}
+        </DocumentField>
+        <h2 className="mb-4 mt-8 text-lg font-semibold">Расписание</h2>
+        <DocumentField label="Дата начала">
+          <DatePicker className="input w-full" containerClassName="w-full" aria-label="Дата начала" value={rule.startDate} disabled={disabled} required
+            onChange={startDate => change({ startDate, endDate: rule.endDate === rule.startDate ? startDate : rule.endDate })} />
+        </DocumentField>
+        <DocumentField label="Дата окончания">
+          <DatePicker className="input w-full" containerClassName="w-full" aria-label="Дата окончания" placeholder="Бессрочно" value={rule.endDate ?? ''}
+            disabled={disabled} min={rule.startDate} onChange={day => change({ endDate: day || null })} />
+        </DocumentField>
+        <DocumentField label="Дни недели">
+          <span className="grid grid-cols-7 gap-1">{weekdays.map((label, i) => {
+            const day = i + 1;
+            const on = rule.weekdays.includes(day);
+            return <button key={day} type="button" aria-pressed={on}
+              className={`min-h-10 rounded-lg border ${on ? 'border-primary/25 bg-primary/10 font-semibold text-primary' : 'border-border text-text-muted'}`}
+              onClick={() => change({ weekdays: on ? rule.weekdays.filter(d => d !== day) : [...rule.weekdays, day].sort() })}>{label}</button>;
+          })}</span>
+        </DocumentField>
+        <DocumentField label="Время по Бишкеку">
+          <span className="flex items-center gap-2">
+            <input className="input min-w-0 flex-1" type="time" aria-label="Время начала" required value={rule.startTime}
+              onChange={e => change({ startTime: e.target.value })} />—
+            <input className="input min-w-0 flex-1" type="time" aria-label="Время окончания" required value={rule.endTime}
+              onChange={e => change({ endTime: e.target.value })} />
+          </span>
+          {rule.endTime < rule.startTime && <span className="mt-1 block text-xs text-text-muted">Окончание на следующий день</span>}
+        </DocumentField>
+        <h2 className="mb-4 mt-8 text-lg font-semibold">Условия акции</h2>
+        <DocumentField label="Сумма чека от, с">
+          <input className="input w-full" inputMode="decimal" value={rule.minAmount} placeholder="0"
+            onChange={e => change({ minAmount: e.target.value })} />
+        </DocumentField>
+        <Items {...shared} />
+        <Items {...shared} exclude />
+        <DocumentField label="Количество подходящих блюд от">
+          <input className="input w-full" type="number" required min="1" max="99999" value={rule.minQuantity || ''}
+            onChange={e => change({ minQuantity: Number(e.target.value) })} />
+          <span className="mt-2 block text-xs leading-relaxed text-text-muted">На чек действует одна акция. Блюда с уже сниженной ценой не участвуют. Фиксированная скидка вычитается один раз.</span>
+        </DocumentField>
+      </fieldset>
+    </form>
+    {remove && existing && <Modal open title="Удалить акцию?" onClose={() => setRemove(false)}
+      footer={<div className="flex justify-end gap-3">
+        <button type="button" className="btn-secondary btn-md" onClick={() => setRemove(false)}>Отмена</button>
+        <button type="button" className="btn-danger btn-md" disabled={disabled}
+          onClick={() => save.mutate({ remove: existing.id }, { onSuccess: done })}>Удалить</button>
+      </div>}>
+      Акция «{existing.name}» станет недоступна при оплате. Оплаченные чеки сохранятся.
+      {save.error && <p className="mt-2 text-danger">{apiError(save.error)}</p>}
+    </Modal>}
+  </EditorPage>;
+}

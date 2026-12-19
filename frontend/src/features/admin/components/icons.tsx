@@ -17,6 +17,12 @@ const S = ({ children, className, 'aria-hidden': ariaHidden }: P & { children: R
   </svg>
 );
 
+export const IconMarketing = (p: P) => (
+  <S {...p}>
+    <path d="M3 4a1 1 0 0 1 1-1h8l9 9a1.5 1.5 0 0 1 0 2l-7 7a1.5 1.5 0 0 1-2 0l-9-9z" />
+    <circle cx="8" cy="8" r="1.5" />
+  </S>
+);
 export const IconStats = (p: P) => (
   <S {...p}>
     <path d="M3 3v18h18" />

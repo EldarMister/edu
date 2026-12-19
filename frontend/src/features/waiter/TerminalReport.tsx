@@ -128,6 +128,7 @@ function ReportBody({ data, stations, busy }: { data: TerminalReportData; statio
           {totals.service > 0 && <Row label={t('Обслуживание')} value={money(totals.service)} />}
           {totals.deliveryFee > 0 && <Row label={t('Доставка')} value={money(totals.deliveryFee)} />}
           {totals.discount > 0 && <Row label={t('Скидки')} value={`−${money(totals.discount)}`} />}
+          {data.promotions?.map((row) => <Row key={row.name} label={`${t('в т.ч.')} «${row.name}» · ${row.checks}`} value={`−${money(row.amount)}`} />)}
           {totals.refunded > 0 && <Row label={t('Возвраты')} value={`−${money(totals.refunded)}`} />}
         </dl>
 

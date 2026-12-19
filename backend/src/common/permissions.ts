@@ -10,6 +10,7 @@ export const SECTION_KEYS = [
   'orders',
   'tables',
   'menu',
+  'marketing',
   'warehouse',
   'staff',
   'journal',
@@ -93,7 +94,7 @@ export function fixedPositionWorkspace(role: Role, stored: unknown, isStarter = 
   return null;
 }
 
-export const READ_ONLY_SECTION_KEYS: SectionKey[] = ['orders', 'tables', 'menu', 'warehouse', 'staff', 'checks', 'settings', 'finance'];
+export const READ_ONLY_SECTION_KEYS: SectionKey[] = ['orders', 'tables', 'menu', 'marketing', 'warehouse', 'staff', 'checks', 'settings', 'finance'];
 export const SECTION_WRITE_ACTIONS: Partial<Record<SectionKey, ActionKey[]>> = {
   menu: ['editMenu'], staff: ['manageStaff'], checks: ['refundChecks'],
   warehouse: ['warehouseReceive', 'warehouseTransfer', 'warehouseWriteoff', 'warehouseCount', 'warehouseApprove',
@@ -124,6 +125,7 @@ export function getDefaultPermissionsByRole(role: Role): EmployeePermissions {
           orders: true,
           tables: true,
           menu: true,
+          marketing: false,
           warehouse: true,
           staff: true,
           journal: false,

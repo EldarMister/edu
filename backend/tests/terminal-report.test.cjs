@@ -35,6 +35,23 @@ test('a returned portion takes its share of the discount back', () => {
   assert.equal(report.totals.revenue, 600);
 });
 
+test('promotions are a part of the discounts, by name, and a partial refund leaves both as they were', () => {
+  const birthday = (overrides) => paid({ promotionName: 'День рождения', promotionAmount: 45, discountAmount: 145, ...overrides });
+  const report = buildTerminalReport([
+    birthday(),
+    birthday({ refundedAmount: 300, payments: [{ method: 'cash', amount: 900, status: 'paid', refundedAmount: 300 }] }),
+    paid({ promotionName: 'Праздник', promotionAmount: 120, discountAmount: 120 }),
+    paid(),
+  ], []);
+  assert.deepEqual(report.promotions, [
+    { name: 'Праздник', checks: 1, amount: 120 },
+    { name: 'День рождения', checks: 2, amount: 90 },
+  ]);
+  // The discounts are counted before refunds, as the refunds have their own line.
+  assert.equal(report.totals.discount, 145 + 145 + 120 + 100);
+  assert.equal(report.totals.refunded, 300);
+});
+
 test('waiters carry their service charge', () => {
   const report = buildTerminalReport([
     paid({ finalAmount: 990, serviceChargeAmount: 90, payments: [{ method: 'card', amount: 990, status: 'paid', refundedAmount: 0 }] }),
