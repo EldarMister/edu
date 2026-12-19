@@ -451,7 +451,7 @@ export function PaymentModal({
     <input type="checkbox" className="split-check accent-primary" checked={printOnClose} disabled={pay.isPending} onChange={event => setPrintChoice(event.target.checked)} />
     {t('Напечатать товарный чек')}
   </label>;
-  const discountControl = (floating?: boolean) => <CheckoutDiscount discount={discount} busy={pay.isPending} floating={floating}
+  const discountControl = () => <CheckoutDiscount discount={discount} busy={pay.isPending}
     onChange={() => { setError(''); setDraft(EMPTY_AMOUNTS); }} />;
   // A changed discount changes every share, so the split starts again (nothing is paid until all shares are).
   const splitBill = <SplitBillSheet
@@ -473,7 +473,7 @@ export function PaymentModal({
 
   if (useDesktopPayment) return createPortal(
     <>
-      <FullScreenPayment key={discount.selected?.id ?? 'base'} order={order} total={total} ready={discount.ready} discount={discountControl(true)}
+      <FullScreenPayment key={discount.selected?.id ?? 'base'} order={order} total={total} ready={discount.ready} discount={discountControl()}
         enabled={enabled} qrImageUrl={qrImageUrl} allItemsServed={allActiveItemsServed} printOption={printOption}
         open={open} busy={pay.isPending} error={error} splitOpen={splitOpen} onClose={close}
         onSplitAmount={(mode) => { setSplitMode(mode); setSplitOpen(true); }}

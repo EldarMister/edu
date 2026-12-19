@@ -314,6 +314,8 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
   const [netOpen, setNetOpen] = useState(() => row.measuredNetWeightGrams != null
     || (row.unitType === 'volume' && row.netAmount != null && row.netAmount !== row.amount));
   const manualNet = processing ? basis === 'manual' : netOpen;
+  // A liquid's net is typed in its own unit or, for the dish output, as a weight in grams.
+  const [netInGrams, setNetInGrams] = useState(false);
   const retention = processingRetention(stages, fallbackLoss);
   const calculatedBaseNet = previewVariant ? null : scaleAmount(calculated?.netAmount, inputPortions);
   const calculatedBaseWeight = previewVariant ? null : scaleAmount(calculated?.netWeightGrams, inputPortions);
@@ -503,21 +505,21 @@ function CompositionRow({ row, ingredient, options, canReplace, autoFocusGross, 
         <QuantityInput label={netLabel} value={netAmount} invalid={invalidNet} disabled={disabled}
           onChange={(value) => patch({ netAmount: value })} />
         <span className="w-6 shrink-0 text-[13px] text-text-secondary">{unit}</span>
-      </div> : volume ? <div className="space-y-1">
-        <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]">
-          <QuantityInput label={netLabel + ', ' + unit} value={netAmount} invalid={invalidNet} disabled={disabled}
+      </div> : volume ? <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[8.5rem]">
+        {netInGrams ? <QuantityInput key="grams" label={netLabel + ', г'} value={measuredGrams} precision={3} disabled={disabled}
+          onChange={(measuredNetWeightGrams) => patch({ measuredNetWeightGrams })} />
+          : <QuantityInput key="volume" label={netLabel + ', ' + unit} value={netAmount} invalid={invalidNet} disabled={disabled}
             onChange={(value) => {
               const amount = row.amount || value || 0;
               const net = value ?? amount;
               patch({ amount, netAmount: net, lossPercent: lossFromAmounts(amount, net) });
-            }} />
-          <span className="w-6 shrink-0 text-[13px] text-text-secondary">{unit}</span>
-        </div>
-        <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]" title="Вес нетто в граммах — для выхода блюда">
-          <QuantityInput label={netLabel + ', г'} value={measuredGrams} precision={3} placeholder="вес" disabled={disabled}
-            onChange={(measuredNetWeightGrams) => patch({ measuredNetWeightGrams })} />
-          <span className="w-6 shrink-0 text-[13px] text-text-secondary">г</span>
-        </div>
+            }} />}
+        <select aria-label={'Единица нетто ' + row.name} value={netInGrams ? 'g' : 'volume'} disabled={disabled}
+          className="w-11 shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[13px] text-text-secondary"
+          onChange={({ target: { value } }) => setNetInGrams(value === 'g')}>
+          <option value="volume">{unit}</option>
+          <option value="g">г</option>
+        </select>
       </div> : <div className="recipe-weight-input flex min-w-0 items-center gap-1.5 md:max-w-[7.5rem]" title={pieceWeightLabel}>
         <QuantityInput label={netLabel + ', г'} value={measuredGrams} precision={3} disabled={disabled}
           placeholder={netGrams == null ? 'вес' : String(netGrams)} onChange={(measuredNetWeightGrams) => patch({ measuredNetWeightGrams })} />
