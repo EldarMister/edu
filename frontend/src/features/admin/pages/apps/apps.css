@@ -47,30 +47,60 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
 .apps-more:hover { background: #f4f3ff; }
 .apps-more:active { transform: scale(0.97); }
 .apps-more:focus-visible { outline: 2px solid #14123a; outline-offset: 3px; }
-.apps-card--ai-hero { background: #dedcff; color: #14123a; }
+.apps-card--ai-hero { background: #e9e0f8; color: #2b2a30; }
 .apps-card--ai-hero .apps-hero-copy h2 { font-size: clamp(32px, 5.4cqw, 48px); }
-.apps-card--ai-hero li path { stroke: #dedcff; }
+.apps-card--ai-hero li path { stroke: #e9e0f8; }
 .apps-hero-art { position: relative; display: none; width: 300px; flex: none; }
-.apps-ai-hero { width: 430px; color: #14123a; }
-.apps-ai-laptop { position: absolute; left: 104px; right: 34px; top: 50%; transform: translateY(-50%); }
-.apps-ai-screen { display: grid; gap: 8px; justify-items: end; aspect-ratio: 16 / 10.4; padding: 14px 14px 0; border: 5px solid #17171c; border-bottom: 0; border-radius: 12px 12px 0 0; background: #f6f6fb; overflow: hidden; }
-.apps-ai-screen .apps-ai-ask { max-width: 80%; padding: 6px 10px; font-size: 10.5px; line-height: 14px; box-shadow: none; }
-.apps-ai-report { display: grid; width: 100%; gap: 4px; padding: 10px 12px; border: 1px solid #e6e5f2; border-radius: 10px; background: #fff; font-size: 10px; line-height: 14px; }
-.apps-ai-report > b { font-size: 11.5px; }
-.apps-ai-report > span { margin-bottom: 2px; color: #7d7a99; font-size: 9px; }
-.apps-ai-report p { display: grid; grid-template-columns: 84px 1fr 30px; align-items: center; gap: 6px; }
-.apps-ai-report i { font-style: normal; white-space: nowrap; }
-.apps-ai-report i:last-child { text-align: right; font-variant-numeric: tabular-nums; }
-.apps-ai-report s { display: block; height: 7px; border-radius: 4px; background: #4a3fd6; text-decoration: none; }
-.apps-ai-base { height: 9px; margin: 0 -18px; border-radius: 2px 2px 10px 10px; background: linear-gradient(#c9c9d4, #9d9dab); }
-.apps-ai-phone { left: 0; bottom: 40px; width: 150px; border-width: 5px; border-radius: 22px; background: #fff; }
-.apps-ai-phone > div { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 16px 9px 12px; font-size: 9.5px; line-height: 13px; }
-.apps-ai-phone span { font-size: 10.5px; font-weight: 700; }
-.apps-ai-phone p { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-top: 5px; border-top: 1px solid #ecebf7; }
-.apps-ai-phone i { min-width: 0; overflow: hidden; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
-.apps-ai-phone em { flex: none; padding: 0 5px; border-radius: 999px; background: #d9f5e5; color: #0b7a43; font-size: 8px; font-style: normal; font-weight: 600; line-height: 13px; }
-.apps-ai-phone em.warn { background: #ffe9c7; color: #8a5300; }
-.apps-ai-phone u { margin-top: 5px; padding: 5px 0; border-radius: 7px; background: #2f6bff; color: #fff; font-size: 9.5px; font-weight: 600; text-align: center; text-decoration: none; }
+/* Ноутбук с чатом EDU AI и телефон перед ним. При наведении на баннер телефон наклоняется, ноутбук чуть приближается. */
+.apps-ai-hero { width: 440px; color: #1d1d22; }
+.apps-ai-laptop {
+  position: absolute; left: 92px; right: 30px; top: 50%; transform: translateY(-50%);
+  transition: transform 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.apps-ai-screen { position: relative; display: flex; flex-direction: column; aspect-ratio: 16 / 10.3; overflow: hidden; border: 6px solid #1a1a1e; border-bottom-width: 7px; border-radius: 11px 11px 3px 3px; background: #fff; }
+.apps-ai-screen::before { content: ''; position: absolute; left: 50%; top: 0; z-index: 1; width: 34px; height: 5px; border-radius: 0 0 4px 4px; background: #1a1a1e; transform: translateX(-50%); }
+.apps-ai-bar { display: flex; height: 13px; flex: none; align-items: center; gap: 3px; padding: 0 6px; background: #ececf1; }
+.apps-ai-bar i { width: 4px; height: 4px; border-radius: 50%; background: #c3c3cc; }
+.apps-ai-bar b { width: 38%; height: 6px; margin: 0 auto; border-radius: 3px; background: #fff; }
+.apps-ai-app { display: flex; min-height: 0; flex: 1; }
+.apps-ai-nav { display: grid; width: 21%; align-content: start; gap: 5px; padding: 8px 6px; border-right: 1px solid #ececf1; }
+.apps-ai-nav i { height: 3.5px; border-radius: 2px; background: #d9d9e2; }
+.apps-ai-nav i:nth-child(3n) { width: 70%; }
+.apps-ai-nav i.on { background: #4a3fd6; }
+.apps-ai-main { display: grid; min-width: 0; flex: 1; align-content: start; gap: 6px; padding: 8px 10px; font-size: 6.5px; line-height: 9px; }
+.apps-ai-main > b { font-size: 8.5px; line-height: 11px; }
+.apps-ai-input { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px; border: 1px solid #e3e3ea; border-radius: 5px; color: #9a9aa6; }
+.apps-ai-input u { padding: 2px 7px; border-radius: 4px; background: #7aa5ff; color: #fff; font-size: 5.5px; text-decoration: none; }
+.apps-ai-answer { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 6px; border-top: 1px solid #ececf1; }
+.apps-ai-answer p { color: #55556a; }
+.apps-ai-answer p b { display: block; margin-bottom: 3px; color: #1d1d22; font-size: 7px; }
+.apps-ai-chart { display: flex; height: 62px; align-items: flex-end; justify-content: space-around; gap: 3px; padding: 0 2px; border-bottom: 1px solid #dcdce4; }
+.apps-ai-chart s { display: block; width: 9%; border-radius: 2px 2px 0 0; background: #6f7cf2; }
+.apps-ai-chart s:nth-child(2n) { background: #ff7a45; }
+.apps-ai-results { display: flex; justify-content: space-between; padding-top: 5px; border-top: 1px solid #ececf1; font-weight: 600; }
+.apps-ai-results span { color: #9a9aa6; font-weight: 400; }
+.apps-ai-base { position: relative; height: 10px; margin: 0 -9%; border-radius: 2px 2px 12px 12px / 2px 2px 9px 9px; background: linear-gradient(#d4d4dc, #a1a1ad 55%, #7c7c88); }
+.apps-ai-base::before { content: ''; position: absolute; left: 50%; top: 0; width: 15%; height: 4px; border-radius: 0 0 5px 5px; background: #b3b3bf; transform: translateX(-50%); }
+.apps-ai-phone {
+  position: absolute; left: 46px; top: 50%; width: 92px; aspect-ratio: 9 / 19; overflow: hidden; border: 4px solid #121215; border-radius: 17px;
+  background: #fff; box-shadow: 0 10px 22px rgb(36 20 82 / 0.22); transform: translateY(-36%); transform-origin: 60% 80%;
+  transition: transform 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.apps-ai-phone::before { content: ''; position: absolute; left: 50%; top: 4px; width: 26px; height: 7px; border-radius: 4px; background: #121215; transform: translateX(-50%); }
+.apps-ai-phone > div { display: grid; gap: 5px; padding: 17px 6px 6px; font-size: 5.5px; line-height: 7.5px; }
+.apps-ai-phone > div > b { font-size: 6.5px; line-height: 8.5px; }
+.apps-ai-phone > div > span { color: #8b8b98; }
+.apps-ai-phone p { display: grid; gap: 2px; padding-top: 5px; border-top: 1px solid #ececf1; font-weight: 600; }
+.apps-ai-phone p span { color: #8b8b98; font-weight: 400; }
+.apps-ai-phone p u { margin-top: 2px; padding: 2.5px 0; border: 1px solid #9db9ff; border-radius: 4px; color: #2f6bff; font-weight: 500; text-align: center; text-decoration: none; }
+.apps-ai-phone > div > u { margin-top: 2px; padding: 3px 5px; border: 1px solid #e3e3ea; border-radius: 6px; color: #9a9aa6; text-decoration: none; }
+.apps-card--ai-hero:hover .apps-ai-phone { transform: translate(-10px, calc(-36% - 12px)) rotate(-9deg); }
+.apps-card--ai-hero:hover .apps-ai-laptop { transform: translateY(-50%) scale(1.03); }
+@media (prefers-reduced-motion: reduce) {
+  .apps-ai-phone, .apps-ai-laptop { transition: none; }
+  .apps-card--ai-hero:hover .apps-ai-phone { transform: translateY(-36%); }
+  .apps-card--ai-hero:hover .apps-ai-laptop { transform: translateY(-50%); }
+}
 @media (min-width: 720px) { .apps-hero-art { display: block; } }
 .apps-phone--back { left: 0; top: 84px; width: 158px; }
 .apps-phone--front { left: 124px; top: 40px; width: 164px; }
@@ -233,9 +263,9 @@ a.apps-store:focus-visible { outline: 2px solid #111114; outline-offset: 3px; }
   .apps-card--hero { flex-direction: column; }
   .apps-hero-copy { padding: 28px 22px 22px; }
   .apps-hero-art { display: block; width: 100%; height: 230px; }
-  .apps-ai-hero { height: 250px; }
-  .apps-ai-laptop { left: calc(50% - 82px); right: auto; width: 224px; }
-  .apps-ai-phone { left: calc(50% - 166px); bottom: 14px; }
+  .apps-ai-hero { height: 240px; }
+  .apps-ai-laptop { left: calc(50% - 96px); right: auto; width: 250px; }
+  .apps-ai-phone { left: calc(50% - 150px); }
   .apps-phone--back { left: calc(50% - 150px); top: 44px; }
   .apps-phone--front { left: calc(50% - 26px); top: 0; }
 }

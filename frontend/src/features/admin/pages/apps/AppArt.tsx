@@ -320,25 +320,33 @@ export function AiHeroArt() {
     <div className="apps-hero-art apps-ai-hero" aria-hidden>
       <div className="apps-ai-laptop">
         <div className="apps-ai-screen">
-          <p className="apps-ai-ask">Что принесло больше всего выручки за прошлую неделю?</p>
-          <div className="apps-ai-report">
-            <b>Продажи по блюдам</b>
-            <span>Прошлая неделя · сом</span>
-            <p><i>Пицца Пепперони</i><s style={{ width: '82%' }} /><i>9 880</i></p>
-            <p><i>Пицца Маргарита</i><s style={{ width: '46%' }} /><i>4 500</i></p>
-            <p><i>Латте</i><s style={{ width: '30%' }} /><i>2 880</i></p>
-            <p><i>Пицца Грибная</i><s style={{ width: '16%' }} /><i>1 440</i></p>
+          <div className="apps-ai-bar"><i /><i /><i /><b /></div>
+          <div className="apps-ai-app">
+            <div className="apps-ai-nav"><i /><i /><i /><i /><i /><i /><i /><i className="on" /><i /></div>
+            <div className="apps-ai-main">
+              <b>Что принесло больше всего выручки за прошлую неделю?</b>
+              <div className="apps-ai-input">Спросите EDU AI…<u>Спросить</u></div>
+              <div className="apps-ai-answer">
+                <p><b>Пицца Пепперони принесла больше всего</b>9 880 сом — 52,8% выручки недели. На втором месте Пицца Маргарита: 4 500 сом.</p>
+                <div className="apps-ai-chart">
+                  <s style={{ height: '38%' }} /><s style={{ height: '52%' }} /><s style={{ height: '30%' }} /><s style={{ height: '92%' }} />
+                  <s style={{ height: '46%' }} /><s style={{ height: '64%' }} /><s style={{ height: '58%' }} /><s style={{ height: '78%' }} />
+                </div>
+              </div>
+              <div className="apps-ai-results">Продажи по блюдам<span>сом · прошлая неделя</span></div>
+            </div>
           </div>
         </div>
         <div className="apps-ai-base" />
       </div>
-      <div className="apps-phone apps-ai-phone">
+      <div className="apps-ai-phone">
         <div>
-          <span>Накладная № 127</span>
-          <p><i>Мука, 30 кг</i><em>готово</em></p>
-          <p><i>Сыр моцарелла</i><em>готово</em></p>
-          <p><i>Дрожжи сухие</i><em className="warn">проверьте</em></p>
-          <u>Сохранить черновик</u>
+          <b>Чем помочь?</b>
+          <span>Изменения сохраняются после подтверждения</span>
+          <p>Распознать накладную<span>Фото или PDF</span><u>Начать</u></p>
+          <p>Добавить блюдо<span>Блюдо и техкарта</span><u>Начать</u></p>
+          <p>Показать отчёт<span>Выручка, фудкост</span><u>Начать</u></p>
+          <u>Спросите EDU AI…</u>
         </div>
       </div>
     </div>
