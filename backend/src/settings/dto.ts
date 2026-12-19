@@ -20,10 +20,6 @@ export class UpdateSettingsDto {
 
   @IsOptional() @IsObject()
   waiterOrderPermissions?: WaiterOrderPermissions;
-  // ---- Интеграция доставки ----
-  @IsOptional() @IsBoolean()
-  deliveryEnabled?: boolean;
-
   @IsOptional() @IsString() @MaxLength(80)
   cafeName?: string;
 

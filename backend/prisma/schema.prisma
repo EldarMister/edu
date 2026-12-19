@@ -1473,12 +1473,7 @@ model Settings {
   warehouseProductionEnabled Boolean @default(false) @map("warehouse_production_enabled")
   warehouseProcessingEnabled Boolean @default(false) @map("warehouse_processing_enabled")
 
-  // Интеграция внешнего сайта/приложения доставки. Полный API-ключ не хранится:
-  // только SHA-256 и безопасный префикс для отображения владельцу.
-  deliveryEnabled      Boolean @default(false) @map("delivery_enabled")
-  deliveryApiKeyHash   String? @unique @map("delivery_api_key_hash")
-  deliveryApiKeyPrefix String? @map("delivery_api_key_prefix")
-  // Скрытый служебный стол сохраняет совместимость с единым Order workflow.
+  // Скрытый служебный стол заказов доставки: совместимость с единым Order workflow.
   deliveryTableId      String? @map("delivery_table_id")
 
   // Экран очереди заказов (табло в зале): включается по желанию владельца.

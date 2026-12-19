@@ -36,7 +36,6 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { TenantContextMiddleware } from './tenant/tenant-context.middleware';
-import { DeliveryIntegrationModule } from './delivery-integration/delivery-integration.module';
 import { FinanceModule } from './finance/finance.module';
 
 @Module({
@@ -72,7 +71,6 @@ import { FinanceModule } from './finance/finance.module';
     MonitoringModule,
     BackupBotModule,
     PlatformModule,
-    DeliveryIntegrationModule,
     FinanceModule,
   ],
   providers: [

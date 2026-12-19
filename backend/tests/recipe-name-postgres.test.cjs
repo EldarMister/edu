@@ -8,7 +8,6 @@ const { CatalogService } = require('../src/admin/catalog.service.ts');
 const { MenuEntryService } = require('../src/admin/menu-entry.service.ts');
 const { RecipesService } = require('../src/warehouse/recipes.service.ts');
 const { MenuModifiersService } = require('../src/warehouse/menu-modifiers.ts');
-const { DeliveryIntegrationService } = require('../src/delivery-integration/delivery-integration.service.ts');
 
 const url = process.env.ORDER_FEATURE_TEST_DATABASE_URL;
 if (url && (!['localhost', '127.0.0.1'].includes(new URL(url).hostname) || !new URL(url).pathname.includes('test'))) {
@@ -23,7 +22,6 @@ test('recipe names are unique per café across public writers and restore operat
   const events = { emitBroadcast() {} }, audit = { async log() {} };
   const menu = new MenuEntryService(db, new RecipesService(db), new MenuModifiersService(db), events, audit);
   const catalog = new CatalogService(db, events, audit);
-  const delivery = new DeliveryIntegrationService(db, undefined, events);
   const actor = { id: randomUUID(), role: 'OWNER', name: 'EDU QA', cafeId: cafes[0].id };
   const name = 'EDU QA · Рис 50%_А';
   const dto = (categoryId, title, catalogKind = 'recipe') => ({
@@ -94,12 +92,6 @@ test('recipe names are unique per café across public writers and restore operat
         assert.ok((await db.category.findUniqueOrThrow({ where: { id: group.id } })).archivedAt);
         await catalog.deleteDish(two.dish.id, actor);
         await catalog.restoreCategory(group.id, actor);
-      });
-      await t.test('delivery catalogue cannot rename a different recipe onto an occupied name', async () => {
-        const target = await menu.save(null, dto(second.id, 'EDU QA · Для доставки'), actor);
-        const product = { id: target.dish.id, name, description: '', composition: '', imageUrl: '', price: 3, available: true, sortOrder: 1, soldByWeight: false };
-        await assert.rejects(delivery.importMenu({ categories: [{ id: second.id, name: second.name, sortOrder: 0, products: [product] }] }), duplicate);
-        assert.equal((await db.dish.findUniqueOrThrow({ where: { id: target.dish.id } })).name, 'EDU QA · Для доставки');
       });
     });
     await runWithTenant({ cafeId: cafes[1].id }, async () => {

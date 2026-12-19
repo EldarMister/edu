@@ -1,6 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PaymentMethod, Prisma, Role, Settings } from '@prisma/client';
-import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService, type AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
@@ -52,7 +51,6 @@ const SETTINGS_FIELD_LABELS: Record<string, string> = {
   warehouseProductionEnabled: 'производство полуфабрикатов',
   warehouseProcessingEnabled: 'переработки',
   expenseWriteoffReasons: 'учёт причин складских списаний в P&L',
-  deliveryEnabled: 'интеграция доставки',
   queueDisplayEnabled: 'экран очереди заказов',
   queueDisplayMode: 'режим экрана очереди',
   qrGeoEnabled: 'гео-проверка QR',
@@ -136,10 +134,8 @@ export class SettingsService {
     });
   }
 
-  /** Никогда не отдаём хеш ключа через обычный API настроек. */
   private forAdmin(s: Settings) {
     const {
-      deliveryApiKeyHash: _secretHash,
       deliveryTableId: _internalDeliveryTableId,
       telegramStockAlertState: _stockAlertState,
       ...safe
@@ -150,7 +146,6 @@ export class SettingsService {
       cardProcessingFeeRate: Number(s.cardProcessingFeeRate ?? 0),
       qrProcessingFeeRate: Number(s.qrProcessingFeeRate ?? 0),
       waiterOrderPermissions: normalizeWaiterOrderPermissions(s.waiterOrderPermissions),
-      deliveryApiKeyConfigured: !!_secretHash,
       telegramStockBotConfigured: !!process.env.TELEGRAM_STOCK_BOT_TOKEN?.trim(),
     };
   }
@@ -212,7 +207,6 @@ export class SettingsService {
       useFloorPlan: s.useFloorPlan,
       // Включена ли ККМ — без раскрытия ключей (нужно фронтенду для подсказок/гейтинга).
       fiscalEnabled: !!s.fiscalProvider,
-      deliveryEnabled: s.deliveryEnabled,
       waiterOrderPermissions: normalizeWaiterOrderPermissions(s.waiterOrderPermissions),
     };
   }
@@ -392,37 +386,6 @@ export class SettingsService {
     }
 
     return this.forAdmin(await this.ensureQueueCode(updated));
-  }
-
-  /**
-   * Выпускает новый ключ внешнего API. Полный ключ возвращается только один раз,
-   * в базе хранится SHA-256, поэтому его нельзя восстановить из настроек.
-   */
-  async regenerateDeliveryApiKey(actor: AuditActor) {
-    const current = await this.ensure();
-    if (!current.deliveryEnabled) {
-      throw new BadRequestException('Сначала включите интеграцию доставки и сохраните настройки');
-    }
-
-    const apiKey = `edu_live_${randomBytes(32).toString('base64url')}`;
-    const prefix = `${apiKey.slice(0, 17)}…`;
-    const hash = createHash('sha256').update(apiKey).digest('hex');
-    await this.prisma.settings.update({
-      where: { id: current.id },
-      data: { deliveryApiKeyHash: hash, deliveryApiKeyPrefix: prefix },
-    });
-
-    await this.audit.log({
-      actor,
-      actionType: AuditAction.SETTINGS_UPDATED,
-      entityType: AuditEntity.SETTINGS,
-      entityId: current.id,
-      description: `${actor.name ?? 'Владелец'} выпустил новый API-ключ доставки`,
-      oldValue: { deliveryApiKey: current.deliveryApiKeyHash ? 'задан' : 'нет' },
-      newValue: { deliveryApiKey: 'обновлён' },
-    });
-
-    return { apiKey, prefix };
   }
 
   /** «Кто принимает оплату»: with the till chosen, a waiter cannot take payment, even through the API. */

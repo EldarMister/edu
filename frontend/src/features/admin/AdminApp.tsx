@@ -75,7 +75,7 @@ import { QrMenuSection } from './pages/qr/QrMenuSection';
 import { WorkspaceHeaderProvider, WorkspaceTitleSlot, WorkspaceActionsSlot } from './pages/WorkspaceHeader';
 import { GeneralSettingsPage } from '../settings/GeneralSettingsPage';
 import { PaymentSettingsPage } from '../settings/PaymentSettingsPage';
-import { DeliverySettingsPage, OrderSettingsPage } from '../settings/OrderSettingsPage';
+import { OrderSettingsPage } from '../settings/OrderSettingsPage';
 import { ReceiptSettingsPage } from '../settings/ReceiptSettingsPage';
 import { WarehouseSettingsPage } from './pages/warehouse/WarehouseSettingsPanels';
 import { TaxesPage, TaxReportPage } from '../settings/TaxPages';
@@ -158,7 +158,6 @@ const SETTINGS_NAV: { key: string; label: string; title?: string }[] = [
   { key: 'payments', label: 'Оплата и касса' },
   { key: 'orders', label: 'Заказы' },
   { key: 'receipt', label: 'Чек и ККМ' },
-  { key: 'delivery', label: 'Доставка' },
   { key: 'taxes', label: 'Налоги' },
   { key: 'warehouse', label: 'Склад', title: 'Складской учёт' },
 ];
@@ -920,7 +919,6 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 {settingsView === 'payments' && <PaymentSettingsPage />}
                 {settingsView === 'orders' && <OrderSettingsPage />}
                 {settingsView === 'receipt' && <ReceiptSettingsPage />}
-                {settingsView === 'delivery' && <DeliverySettingsPage />}
                 {settingsView === 'taxes' && <TaxesPage />}
                 {settingsView === 'warehouse' && <WarehouseSettingsPage />}
               </>}

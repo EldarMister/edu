@@ -784,9 +784,6 @@ export class OrdersService {
     if (!cafeId) throw new BadRequestException('Не удалось определить кафе');
 
     const settings = await this.settings.ensure();
-    if (!params.channel && !settings.deliveryEnabled) {
-      throw new ForbiddenException('Интеграция доставки выключена');
-    }
 
     const channelSource = params.channel?.orderSourceId ?? null;
     const existing = await this.prisma.order.findFirst({
