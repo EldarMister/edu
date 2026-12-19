@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import type { InvoiceLine, InvoicePreview } from '../warehouse/invoice-lines';
+import { newInvoicePreview, type InvoiceLine, type InvoicePreview } from '../warehouse/invoice-lines';
 import { InvoiceMatchingService } from '../warehouse/invoice-matching.service';
 import { InvoiceRecognitionService } from '../warehouse/invoice-recognition.service';
 import { finishInvoice } from '../warehouse/invoice-validation';
@@ -70,7 +70,19 @@ export class AiInvoiceService {
     if (!attachments.length) throw new BadRequestException('Прикрепите фото или PDF накладной');
     const files = attachments.map((file) => ({ originalname: file.fileName, buffer: file.data }));
     await run.status('Распознаю накладную');
-    let preview = await this.recognition.recognize(files, { waitMs: 60_000, timeoutMs: Math.max(10_000, Math.min(120_000, run.timeLeftMs - 15_000)) });
+    let preview: InvoicePreview;
+    // Штатное чтение не нашло ни одной строки (сжатое фото из мессенджера, рукописная накладная): это не отказ,
+    // а повод отдать страницы резервной модели. Ошибка возвращается, только если и она ничего не прочитала.
+    let unread: unknown = null;
+    try {
+      preview = await this.recognition.recognize(files, { waitMs: 60_000, timeoutMs: Math.max(10_000, Math.min(120_000, run.timeLeftMs - 15_000)) });
+    } catch (error) {
+      if (!(error instanceof Error) || !/Не удалось выделить позиции/.test(error.message) || files.some((file) => /\.(xlsx?|csv)$/i.test(file.originalname))) throw error;
+      const pageCount = await this.recognition.pageImages(files, [], { waitMs: 60_000 }).then((result) => Math.max(1, result.pageCount), () => 0);
+      if (!pageCount) throw error;
+      unread = error;
+      preview = { ...newInvoicePreview(), method: 'ocr', pageCount, emptyPages: Array.from({ length: pageCount }, (_, index) => index + 1) };
+    }
 
     await run.status('Сверяю суммы накладной');
     const plan = fallbackPlan(preview, this.config.limits.maxFallbackPages);
@@ -91,6 +103,7 @@ export class AiInvoiceService {
         warnings.push('Повторное чтение проблемных страниц не удалось. Проверьте отмеченные строки вручную.');
       }
     }
+    if (unread && !preview.lines.length) throw unread;
 
     await run.status('Сопоставляю позиции со складом');
     preview = await this.matching.enrich(preview);

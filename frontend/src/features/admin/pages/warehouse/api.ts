@@ -426,6 +426,7 @@ export interface BalanceRows {
   stockValue: number | null;
   stockValueWithVat: number | null;
   incompleteStockValue: boolean;
+  summary?: { positions: number; low: number; empty: number; enough: number; stockValue: number | null; incompleteStockValue: boolean };
 }
 
 export function useBalances(params: URLSearchParams, enabled: boolean) {

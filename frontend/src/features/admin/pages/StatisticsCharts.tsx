@@ -1,0 +1,254 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+
+/** Series colours of the charts: one fixed order, own steps for the light and the dark theme (theme.css). */
+export const VIZ = ['var(--viz-1)', 'var(--viz-2)', 'var(--viz-3)', 'var(--viz-4)'] as const;
+
+const tooltipClass = 'revenue-tooltip pointer-events-none absolute z-10 rounded-xl border border-border bg-white px-3.5 py-2.5 shadow-soft';
+const axisText = 'fill-text-light text-[11px] font-medium';
+
+function useWidth(initial = 600) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(initial);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const next = entries[0]?.contentRect.width;
+      if (next) setWidth(Math.round(next));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, Math.max(260, width)] as const;
+}
+
+function niceCeil(value: number) {
+  if (value <= 0) return 1;
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  const normal = value / magnitude;
+  return (normal <= 1 ? 1 : normal <= 2 ? 2 : normal <= 2.5 ? 2.5 : normal <= 5 ? 5 : 10) * magnitude;
+}
+
+function shortNumber(value: number) {
+  const size = Math.abs(value);
+  const trim = (number: number) => Number(number.toFixed(1)).toString();
+  if (size >= 1_000_000) return trim(value / 1_000_000) + 'M';
+  if (size >= 1000) return trim(value / 1000) + 'k';
+  return trim(value);
+}
+
+function smooth(points: (readonly [number, number])[]) {
+  if (!points.length) return '';
+  let path = `M ${points[0][0]} ${points[0][1]}`;
+  for (let index = 0; index < points.length - 1; index++) {
+    const [x0, y0] = points[index], [x1, y1] = points[index + 1];
+    const middle = (x0 + x1) / 2;
+    path += ` C ${middle} ${y0}, ${middle} ${y1}, ${x1} ${y1}`;
+  }
+  return path;
+}
+
+/** Every `step`-th label, so that the axis never crowds. */
+function thinned(count: number, width: number, each = 64) {
+  const step = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(width / each))));
+  return (index: number) => index % step === 0;
+}
+
+export function Legend({ items }: { items: { name: string; color: string }[] }) {
+  return (
+    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] font-medium text-text-secondary">
+      {items.map(({ name, color }) => (
+        <li key={name} className="flex items-center gap-1.5">
+          <span aria-hidden className="h-2.5 w-2.5 rounded-[3px]" style={{ background: color }} />{name}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+type TrendSeries = { name: string; color: string; values: number[] };
+
+/** Lines over time on one axis; the first series also gets a soft area. Hover shows every series of the day. */
+export function TrendChart({ labels, series, format, empty }: {
+  labels: string[]; series: TrendSeries[]; format: (value: number) => string; empty: string;
+}) {
+  const [wrap, W] = useWidth();
+  const svg = useRef<SVGSVGElement>(null);
+  const gradient = useId();
+  const [hover, setHover] = useState<number | null>(null);
+  const count = labels.length;
+  if (!count || series.every(({ values }) => values.every((value) => !value))) {
+    return <p className="py-20 text-center text-sm text-text-muted">{empty}</p>;
+  }
+  const H = W < 480 ? 240 : 290, left = 48, right = 16, top = 14, bottom = 32;
+  const all = series.flatMap(({ values }) => values);
+  const high = niceCeil(Math.max(1, ...all));
+  const lowest = Math.min(0, ...all);
+  const low = lowest < 0 ? -niceCeil(-lowest) : 0;
+  const x = (index: number) => count === 1 ? (left + W - right) / 2 : left + index * (W - left - right) / (count - 1);
+  const y = (value: number) => top + (high - value) / (high - low) * (H - top - bottom);
+  const ticks = [0, 1, 2, 3, 4].map((step) => low + (high - low) * step / 4);
+  const show = thinned(count, W - left - right);
+  const lines = series.map(({ values }) => values.map((value, index) => [x(index), y(value)] as const));
+  const first = lines[0];
+  const active = hover == null ? null : Math.min(hover, count - 1);
+
+  function move(event: React.PointerEvent<SVGSVGElement>) {
+    const box = svg.current?.getBoundingClientRect();
+    if (!box) return;
+    const at = (event.clientX - box.left) / box.width * W;
+    let nearest = 0;
+    for (let index = 1; index < count; index++) if (Math.abs(x(index) - at) < Math.abs(x(nearest) - at)) nearest = index;
+    setHover(nearest);
+  }
+
+  return (
+    <div ref={wrap} className="relative w-full select-none">
+      <svg ref={svg} viewBox={`0 0 ${W} ${H}`} width="100%" height={H} className="touch-none overflow-visible" role="img"
+        onPointerMove={move} onPointerLeave={() => setHover(null)}>
+        <defs>
+          <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={series[0].color} stopOpacity="0.2" />
+            <stop offset="100%" stopColor={series[0].color} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {ticks.map((tick) => (
+          <g key={tick}>
+            <line x1={left} x2={W - right} y1={y(tick)} y2={y(tick)} stroke="var(--edu-raised)" strokeWidth="1" />
+            <text x={left - 10} y={y(tick) + 4} textAnchor="end" className={axisText}>{shortNumber(tick)}</text>
+          </g>
+        ))}
+        {low < 0 && <line x1={left} x2={W - right} y1={y(0)} y2={y(0)} stroke="rgb(var(--edu-border))" strokeWidth="1" />}
+        {count > 1 && <path d={`${smooth(first)} L ${x(count - 1)} ${y(0)} L ${x(0)} ${y(0)} Z`} fill={`url(#${gradient})`} className="revenue-area" />}
+        {lines.map((points, index) => count > 1
+          ? <path key={series[index].name} d={smooth(points)} fill="none" stroke={series[index].color} strokeWidth="2"
+              strokeLinejoin="round" strokeLinecap="round" />
+          : <circle key={series[index].name} cx={points[0][0]} cy={points[0][1]} r="5" fill={series[index].color}
+              stroke="rgb(var(--edu-card))" strokeWidth="2" />)}
+        {labels.map((label, index) => show(index) && (
+          <text key={index} x={x(index)} y={H - 8} textAnchor="middle" className={axisText}>{label}</text>
+        ))}
+        {active != null && (
+          <g>
+            <line x1={x(active)} x2={x(active)} y1={top} y2={H - bottom} stroke="rgb(var(--edu-border))" strokeWidth="1" strokeDasharray="3 5" />
+            {lines.map((points, index) => (
+              <circle key={index} cx={points[active][0]} cy={points[active][1]} r="4.5" fill={series[index].color}
+                stroke="rgb(var(--edu-card))" strokeWidth="2" />
+            ))}
+          </g>
+        )}
+      </svg>
+      {active != null && (
+        <div className={tooltipClass} style={{ left: `clamp(92px, ${x(active) / W * 100}%, calc(100% - 92px))`, top: 4, transform: 'translateX(-50%)' }}>
+          <p className="whitespace-nowrap text-[11px] font-medium leading-none text-text-muted">{labels[active]}</p>
+          {series.map(({ name, color, values }) => (
+            <p key={name} className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-[13px] leading-none">
+              <span aria-hidden className="h-2 w-2 rounded-[2px]" style={{ background: color }} />
+              <span className="text-text-secondary">{name}</span>
+              <span className="ml-auto pl-3 font-semibold text-text-primary">{format(values[active])}</span>
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Vertical bars of one measure; hovering a column shows its value and a second line of context. */
+export function ColumnChart({ data, color = VIZ[0], format, empty }: {
+  data: { label: string; value: number; note?: string }[]; color?: string; format: (value: number) => string; empty: string;
+}) {
+  const [wrap, W] = useWidth(420);
+  const [hover, setHover] = useState<number | null>(null);
+  if (!data.length || data.every(({ value }) => !value)) return <p className="py-16 text-center text-sm text-text-muted">{empty}</p>;
+  const H = 220, left = 44, right = 8, top = 12, bottom = 28;
+  const high = niceCeil(Math.max(1, ...data.map(({ value }) => value)));
+  const band = (W - left - right) / data.length;
+  const bar = Math.max(3, Math.min(30, band - 2));
+  const y = (value: number) => top + (1 - Math.max(0, value) / high) * (H - top - bottom);
+  const show = thinned(data.length, W - left - right, 44);
+  const active = hover == null ? null : data[hover];
+  return (
+    <div ref={wrap} className="relative w-full select-none">
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} className="overflow-visible" role="img" onPointerLeave={() => setHover(null)}>
+        {[0, 0.5, 1].map((step) => (
+          <g key={step}>
+            <line x1={left} x2={W - right} y1={y(high * step)} y2={y(high * step)} stroke="var(--edu-raised)" strokeWidth="1" />
+            <text x={left - 8} y={y(high * step) + 4} textAnchor="end" className={axisText}>{shortNumber(high * step)}</text>
+          </g>
+        ))}
+        {data.map(({ label, value }, index) => {
+          const centre = left + band * (index + 0.5), height = H - bottom - y(value);
+          const radius = Math.min(4, bar / 2, height);
+          return (
+            <g key={index} onPointerEnter={() => setHover(index)} onPointerDown={() => setHover(index)}>
+              <rect x={left + band * index} y={top} width={band} height={H - top - bottom} fill="transparent" />
+              {height > 0 && <path fill={color} opacity={hover == null || hover === index ? 1 : 0.45}
+                d={`M ${centre - bar / 2} ${H - bottom} V ${y(value) + radius} Q ${centre - bar / 2} ${y(value)} ${centre - bar / 2 + radius} ${y(value)}
+                  H ${centre + bar / 2 - radius} Q ${centre + bar / 2} ${y(value)} ${centre + bar / 2} ${y(value) + radius} V ${H - bottom} Z`} />}
+              {show(index) && <text x={centre} y={H - 8} textAnchor="middle" className={axisText}>{label}</text>}
+            </g>
+          );
+        })}
+      </svg>
+      {active && hover != null && (
+        <div className={tooltipClass} style={{ left: `clamp(70px, ${(left + band * (hover + 0.5)) / W * 100}%, calc(100% - 70px))`,
+          top: `${y(active.value) / H * 100}%`, transform: 'translate(-50%, calc(-100% - 10px))' }}>
+          <p className="whitespace-nowrap text-[11px] font-medium leading-none text-text-muted">{active.label}</p>
+          <p className="mt-1.5 whitespace-nowrap text-[15px] font-semibold leading-none text-text-primary">{format(active.value)}</p>
+          {active.note && <p className="mt-1.5 whitespace-nowrap text-[11px] leading-none text-text-muted">{active.note}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One bar split into shares, with every part named below it: colour is never the only key. */
+export function ShareBar({ parts, format }: { parts: { name: string; value: number; color: string; note?: ReactNode }[]; format: (value: number) => string }) {
+  const shown = parts.filter(({ value }) => value > 0);
+  const total = shown.reduce((sum, { value }) => sum + value, 0);
+  return (
+    <div>
+      <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-background" role="img"
+        aria-label={shown.map(({ name, value }) => `${name}: ${format(value)}`).join(', ')}>
+        {shown.map(({ name, value, color }) => (
+          <span key={name} title={`${name}: ${format(value)}`} className="h-full min-w-[4px] first:rounded-l-full last:rounded-r-full"
+            style={{ width: `${value / total * 100}%`, background: color }} />
+        ))}
+      </div>
+      <ul className="mt-3 space-y-2 text-sm">
+        {parts.map(({ name, value, color, note }) => (
+          <li key={name} className="flex items-center gap-2">
+            <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: color }} />
+            <span className="min-w-0 truncate font-medium text-text-primary">{name}</span>
+            {note && <span className="shrink-0 text-xs text-text-muted">{note}</span>}
+            <span className="ml-auto shrink-0 text-text-secondary">{format(value)}</span>
+            <span className="w-11 shrink-0 text-right text-xs text-text-muted">{total > 0 ? Math.round(Math.max(0, value) / total * 100) : 0}%</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Ranked rows: a name, its figures and a thin bar of the leading measure. */
+export function RankBars({ rows, color = VIZ[0] }: { rows: { key: string; name: string; note?: string; value: number; text: string; extra?: string }[]; color?: string }) {
+  const high = Math.max(1, ...rows.map(({ value }) => value));
+  return (
+    <ul className="space-y-3">
+      {rows.map(({ key, name, note, value, text, extra }) => (
+        <li key={key}>
+          <div className="flex items-baseline gap-3 text-sm">
+            <span className="min-w-0 truncate font-medium text-text-primary">{name}</span>
+            {note && <span className="shrink-0 text-xs text-text-muted">{note}</span>}
+            <span className="ml-auto shrink-0 font-semibold text-text-primary">{text}</span>
+            {extra && <span className="w-24 shrink-0 text-right text-xs text-text-muted">{extra}</span>}
+          </div>
+          <div className="mt-1.5 h-1.5 w-full rounded-full bg-background">
+            <div className="h-full rounded-full" style={{ width: `${Math.max(2, value / high * 100)}%`, background: color }} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}

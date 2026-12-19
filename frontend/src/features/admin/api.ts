@@ -314,11 +314,45 @@ export type ProductStats = {
 
 export interface StatisticsReports {
   range: { from: string | null; to: string };
-  sales: { date: string; paidAmount: number; refundedAmount: number; revenue: number; orders: number; avgCheck: number; discount: number }[];
+  sales: { date: string; paidAmount: number; refundedAmount: number; revenue: number; orders: number; avgCheck: number; discount: number;
+    cost: number | null; partialCost: number | null; profit: number | null; partialProfit: number | null }[];
   products: ProductStats[];
   categories: { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax: number | null; profit: number | null; partialProfit?: number | null }[];
   staff: { id: string; name: string; revenue: number; orders: number; avgCheck: number; avgSeconds: number | null; profit: number | null; partialProfit?: number | null }[];
   payments: { date: string; orders: number; cash: number; card: number; qr: number; other: number; total: number }[];
+}
+
+export type OverviewFigure = { value: number; partial: boolean } | null;
+export type OverviewTotals = {
+  revenue: { receipts: number; products: number; delivery: number; service: number; otherIncome: number | null; income: number | null };
+  checks: number; avgCheck: number; itemsSold: number; discounts: number; refunds: { amount: number; checks: number };
+  salesCost: OverviewFigure; salesTax: number; salesProfit: OverviewFigure; expenses: OverviewFigure; netProfit: OverviewFigure;
+};
+export interface StatisticsOverview {
+  range: { from: string; to: string; days: number; allTime: boolean };
+  previousRange: { from: string; to: string; days: number; cutAt: string | null } | null;
+  access: { costs: boolean; profitLoss: boolean };
+  totals: OverviewTotals;
+  previous: OverviewTotals | null;
+  series: {
+    days: { date?: string; week?: string; revenue: number; checks: number; avgCheck: number; salesProfit: number | null }[];
+    weekdays: { weekday: number; days: number; revenue: number; checks: number }[];
+    hours: { hour: number; revenue: number; checks: number }[];
+  };
+  payments: { method: 'cash' | 'card' | 'qr' | 'other'; amount: number; checks: number }[];
+  topProducts: { key: string; name: string; category: string; quantity: number; revenue: number; cost: OverviewFigure; profit: OverviewFigure }[];
+  unsold: { count: number };
+}
+
+/** Owner overview over inclusive days; without `from` it covers all time. */
+export function useStatisticsOverview(range: { from?: string; to?: string }) {
+  const query = new URLSearchParams();
+  if (range.from) query.set('from', range.from);
+  if (range.to) query.set('to', range.to);
+  return useQuery({
+    queryKey: ['admin', 'stats', 'overview', query.toString()],
+    queryFn: () => get<StatisticsOverview>(`/admin/statistics/overview?${query}`),
+  });
 }
 
 export function useStatisticsReports(params: StatsPeriodParams, enabled: boolean) {

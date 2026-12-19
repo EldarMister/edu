@@ -31,7 +31,13 @@ const movement = {
 
 test('daily sales, payment splits and report dimensions aggregate the same closed check in Bishkek', () => {
   const result = buildStatisticsReports([order], [movement], true);
-  assert.deepEqual(result.sales, [{ date: '2026-11-16', orders: 1, paidAmount: 60, refundedAmount: 0, revenue: 60, discount: 5, avgCheck: 60 }]);
+  assert.deepEqual(result.sales, [{ date: '2026-11-16', orders: 1, paidAmount: 60, refundedAmount: 0, revenue: 60, discount: 5, avgCheck: 60,
+    cost: 8, partialCost: null, profit: 52, partialProfit: null }]);
+  // Without the right to see costs the day keeps its money columns and hides cost and profit.
+  assert.deepEqual(buildStatisticsReports([order], [], false).sales.map(({ cost, partialCost, profit, partialProfit }) => [cost, partialCost, profit, partialProfit]), [[null, null, null, null]]);
+  // A line whose cost is unknown: the day shows the known part, marked as partial.
+  const unknown = buildStatisticsReports([order], [{ ...movement, costKnown: false }], true).sales[0];
+  assert.deepEqual([unknown.cost, unknown.partialCost, unknown.profit, unknown.partialProfit], [null, 0, null, 60]);
   assert.deepEqual(result.payments, [{ date: '2026-11-16', orders: 1, cash: 20, card: 40, qr: 0, other: 0, total: 60 }]);
   const [{ productKey, variantKey, baseName, costBasis, profitBasis, ...product }] = result.products;
   assert.deepEqual([baseName, costBasis, profitBasis], ['Эспрессо', 8, 47]);

@@ -37,7 +37,7 @@ type Product = { id: string; productKey: string; variantKey: string; baseName: s
   quantity: number; gross: number; discount: number; revenue: number; cost: number | null; tax: number | null };
 type Category = { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax: number | null; knownCost: number; knownTax: number };
 type Staff = { id: string; name: string; orders: number; revenue: number; seconds: number; cost: number | null; tax: number; knownCost: number };
-type Sale = { date: string; orders: number; paidAmount: number; refundedAmount: number; discount: number };
+type Sale = { date: string; orders: number; paidAmount: number; refundedAmount: number; discount: number; cost: number | null; knownCost: number; tax: number };
 type Payments = { date: string; orders: number; cash: number; card: number; qr: number; other: number };
 
 const money = (value: number) => Number(new Prisma.Decimal(value).toDecimalPlaces(2));
@@ -220,7 +220,7 @@ export function buildStatisticsReports(orders: Order[], movements: Movement[], s
     // A fully refunded check stays in the money columns but is no longer counted as a check.
     const counted = !(Number(order.refundedAmount ?? 0) > 0 && netOrderAmount(order).lte(0)) ? 1 : 0;
     const date = warehouseDay(order.closedAt);
-    const sale = sales.get(date) ?? { date, orders: 0, paidAmount: 0, refundedAmount: 0, discount: 0 };
+    const sale = sales.get(date) ?? { date, orders: 0, paidAmount: 0, refundedAmount: 0, discount: 0, cost: 0, knownCost: 0, tax: 0 };
     sale.orders += counted;
     sale.paidAmount += Number(order.finalAmount);
     sale.refundedAmount += Number(order.refundedAmount ?? 0);
@@ -240,6 +240,8 @@ export function buildStatisticsReports(orders: Order[], movements: Movement[], s
     employee.tax += totalTax;
     if (counted) employee.seconds += Math.max(0, (order.closedAt.getTime() - order.createdAt.getTime()) / 1000);
     if (!order.items.length || !showCosts) employee.cost = null;
+    sale.tax += totalTax;
+    if (!showCosts) sale.cost = null;
     staff.set(waiterId, employee);
 
     for (const { item, revenue, quantity, gross, cost, tax } of lines) {
@@ -267,16 +269,22 @@ export function buildStatisticsReports(orders: Order[], movements: Movement[], s
       categoryRow.knownTax += tax ?? 0;
       categories.set(categoryId, categoryRow);
       employee.cost = plusCost(employee.cost, cost);
+      sale.cost = plusCost(sale.cost, cost);
+      sale.knownCost += cost ?? 0;
       employee.knownCost += cost ?? 0;
     }
   }
 
   return {
-    sales: [...sales.values()].sort(byDate).map((row) => {
+    sales: [...sales.values()].sort(byDate).map(({ cost, knownCost, tax, ...row }) => {
       const paidAmount = money(row.paidAmount);
       const refundedAmount = money(row.refundedAmount);
       const revenue = money(paidAmount - refundedAmount);
-      return { ...row, paidAmount, refundedAmount, revenue, avgCheck: row.orders ? money(revenue / row.orders) : 0, discount: money(row.discount) };
+      // Cost and profit of the day; a day with a line of unknown cost shows the known part, marked as partial.
+      const exact = profit(revenue, cost, tax);
+      return { ...row, paidAmount, refundedAmount, revenue, avgCheck: row.orders ? money(revenue / row.orders) : 0, discount: money(row.discount),
+        cost: cost == null ? null : money(cost), partialCost: showCosts && cost == null ? money(knownCost) : null,
+        profit: exact, partialProfit: partialProfit(showCosts, exact, revenue, knownCost, tax) };
     }),
     payments: [...payments.values()].sort(byDate).map((row) => ({ ...row, cash: money(row.cash), card: money(row.card),
       qr: money(row.qr), other: money(row.other), total: money(row.cash + row.card + row.qr + row.other) })),
