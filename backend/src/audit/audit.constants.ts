@@ -13,6 +13,7 @@ export const AuditAction = {
   ORDER_ITEM_ADDED: 'ORDER_ITEM_ADDED',
   ORDER_ITEM_REMOVED: 'ORDER_ITEM_REMOVED',
   ORDER_ITEM_QUANTITY_CHANGED: 'ORDER_ITEM_QUANTITY_CHANGED',
+  ORDER_ITEMS_MOVED: 'ORDER_ITEMS_MOVED',
   // Столы
   TABLE_CREATED: 'TABLE_CREATED',
   TABLE_UPDATED: 'TABLE_UPDATED',
@@ -51,6 +52,11 @@ export const AuditAction = {
   SALARY_PAYMENT_REVERSED: 'SALARY_PAYMENT_REVERSED',
   // Настройки
   SETTINGS_UPDATED: 'SETTINGS_UPDATED',
+  PROMOTION_UPDATED: 'PROMOTION_UPDATED',
+  // EDU AI: изменения, которые помощник подготовил, а пользователь подтвердил
+  AI_PROPOSAL_APPLIED: 'AI_PROPOSAL_APPLIED',
+  AI_APP_CONNECTED: 'AI_APP_CONNECTED',
+  AI_APP_DISCONNECTED: 'AI_APP_DISCONNECTED',
 } as const;
 
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
@@ -67,7 +73,10 @@ export const AuditEntity = {
   FINANCE_ACCOUNT: 'FINANCE_ACCOUNT',
   SALARY_ACCRUAL: 'SALARY_ACCRUAL',
   SETTINGS: 'SETTINGS',
+  PROMOTION: 'PROMOTION',
   PAYMENT: 'PAYMENT',
+  AI_PROPOSAL: 'AI_PROPOSAL',
+  AI_APP: 'AI_APP',
 } as const;
 
 export type AuditEntity = (typeof AuditEntity)[keyof typeof AuditEntity];

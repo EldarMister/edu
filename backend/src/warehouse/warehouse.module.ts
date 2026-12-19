@@ -7,6 +7,7 @@ import { PurchasesController } from './purchases.controller';
 import { InvoiceImportController } from './invoice-import.controller';
 import { PurchasesService } from './purchases.service';
 import { InvoiceMatchingService } from './invoice-matching.service';
+import { InvoiceRecognitionService } from './invoice-recognition.service';
 import { PurchaseSettlementService } from './purchase-settlement';
 import { MovementsController } from './movements.controller';
 import { MovementsService } from './movements.service';
@@ -55,6 +56,7 @@ import { DirectoryExportController } from './directory-export.controller';
     RecipesService,
     PurchasesService,
     InvoiceMatchingService,
+    InvoiceRecognitionService,
     PurchaseSettlementService,
     MovementsService,
     OrderSaleReturnService,
@@ -66,6 +68,8 @@ import { DirectoryExportController } from './directory-export.controller';
     MenuModifiersService,
   ],
   // IngredientStockService используется заказами для списания/возврата сырья.
-  exports: [IngredientStockService, RecipesService, MenuModifiersService],
+  // Остальное — для EDU AI: помощник пишет и читает только через штатные сервисы склада.
+  exports: [IngredientStockService, RecipesService, MenuModifiersService, IngredientsService, PurchasesService,
+    InvoiceMatchingService, InvoiceRecognitionService, WarehouseReportsService, WarehouseDocumentsService, WarehousePackagesModule, PreparationProductionModule],
 })
 export class WarehouseModule {}

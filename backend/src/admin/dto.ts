@@ -195,6 +195,10 @@ class MenuDishFieldsDto extends MenuDishTaxDto {
 
   @IsOptional() @IsInt() @Min(0) @Max(59)
   cookingTimeSeconds?: number | null;
+
+  // «Не участвует в скидках»: акции при оплате не действуют на это блюдо.
+  @IsOptional() @IsBoolean()
+  excludeFromDiscounts?: boolean;
 }
 
 // A minute-only write from an older client replaces the duration with whole minutes.

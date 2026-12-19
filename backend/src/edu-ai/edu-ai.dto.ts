@@ -1,0 +1,49 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize, IsArray, IsBoolean, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min,
+} from 'class-validator';
+
+export class SendAiMessageDto {
+  @IsOptional() @IsUUID()
+  conversationId?: string;
+
+  @IsOptional() @IsString() @MaxLength(8000)
+  text?: string;
+
+  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsUUID(undefined, { each: true })
+  attachmentIds?: string[];
+
+  /** Ключ сообщения с клиента: повторная отправка не создаёт второе сообщение. */
+  @IsOptional() @IsString() @MaxLength(80)
+  clientKey?: string;
+}
+
+export class UpdateAiProposalDto {
+  /** Содержимое превью после правки пользователя. Сервер проверяет его по типу предложения. */
+  @IsObject()
+  payload: Record<string, unknown>;
+}
+
+/** Тариф EDU AI в /platform. Цены моделей — $ за 1 млн токенов. */
+export class UpdateAiTariffDto {
+  @IsOptional() @IsObject()
+  modelPrices?: Record<string, { input: number; cachedInput?: number; output: number }>;
+
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(100000)
+  usdRate?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(95)
+  marginPercent?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100000)
+  actionsPerMonth?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100000)
+  trialActions?: number;
+
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0.0001) @Max(100)
+  actionCostUsd?: number;
+
+  @IsOptional() @IsBoolean()
+  autoPrice?: boolean;
+}

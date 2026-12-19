@@ -29,18 +29,21 @@ import {
   IconOrders,
   IconTables,
   IconMenu,
+  IconMarketing,
   IconStaff,
   IconSettings,
   IconJournal,
   IconWarehouse,
   IconMoney,
   IconApps,
+  IconAi,
 } from './components/icons';
 import { StatisticsPage } from './pages/StatisticsPage';
 import { StatisticsAbcPage } from './pages/StatisticsAbcPage';
 import { StatisticsOverviewPage } from './pages/StatisticsOverviewPage';
 import { STATISTICS_LABELS, STATISTICS_NAV, statisticsView, type StatisticsView } from './pages/statisticsViews';
 import { OrdersPage } from './pages/OrdersPage';
+import { MARKETING_NAV, PromotionsPage } from './pages/marketing/PromotionsPage';
 import { TablesPage } from './pages/TablesPage';
 import { MenuPage } from './pages/MenuPage';
 import { ingredientCategoriesNav, MenuCategoryWorkspace, productCategoriesNav, selectedCategoryNav } from './pages/MenuCategoryWorkspace';
@@ -68,13 +71,16 @@ import { AtlasSection, atlasTabs } from './pages/apps/AtlasSection';
 import { atlasKey, useAtlasStatus } from './pages/apps/atlas-api';
 import { QueueDisplaySection } from './pages/apps/QueueDisplaySection';
 import { useQueueDisplayStatus } from './pages/apps/queue-api';
+import { EduAiPage } from './pages/ai/EduAiPage';
+import { useAiStatus } from './pages/ai/ai-api';
 import { OnlineMenuSection } from './pages/qr/OnlineMenuSection';
 import { QrMenuSection } from './pages/qr/QrMenuSection';
 import { WorkspaceHeaderProvider, WorkspaceTitleSlot, WorkspaceActionsSlot } from './pages/WorkspaceHeader';
 import { GeneralSettingsPage } from '../settings/GeneralSettingsPage';
 import { PaymentSettingsPage } from '../settings/PaymentSettingsPage';
-import { DeliverySettingsPage, OrderSettingsPage } from '../settings/OrderSettingsPage';
+import { OrderSettingsPage } from '../settings/OrderSettingsPage';
 import { ReceiptSettingsPage } from '../settings/ReceiptSettingsPage';
+import { BillingPage, asBillingTab } from '../settings/billing/BillingPage';
 import { WarehouseSettingsPage } from './pages/warehouse/WarehouseSettingsPanels';
 import { TaxesPage, TaxReportPage } from '../settings/TaxPages';
 import { taxReportKey } from '../settings/taxes-api';
@@ -153,10 +159,11 @@ function receiptRequestVoice(request: ReceiptPrintRequest): string {
 // Settings follow the Poster sections; title is the page heading when it differs from the menu label.
 const SETTINGS_NAV: { key: string; label: string; title?: string }[] = [
   { key: 'general', label: 'Общие', title: 'Настройки компании' },
+  // Счета и тариф EDU POS — только владельцу.
+  { key: 'billing', label: 'Оплата подписки' },
   { key: 'payments', label: 'Оплата и касса' },
   { key: 'orders', label: 'Заказы' },
   { key: 'receipt', label: 'Чек и ККМ' },
-  { key: 'delivery', label: 'Доставка' },
   { key: 'taxes', label: 'Налоги' },
   { key: 'warehouse', label: 'Склад', title: 'Складской учёт' },
 ];
@@ -173,11 +180,13 @@ type Section =
   | 'requests'
   | 'tables'
   | 'menu'
+  | 'marketing'
   | 'warehouse'
   | 'finance'
   | 'staff'
   | 'audit'
   | 'apps'
+  | 'ai'
   | 'settings';
 
 const NEXT_SIDEBAR_MODE = { expanded: 'compact', compact: 'hidden', hidden: 'expanded' } as const;
@@ -201,11 +210,14 @@ const SECTIONS: {
   { key: 'tables', label: 'Столы', icon: IconTables, perm: 'tables' },
   { key: 'menu', label: 'Меню', icon: IconMenu, perm: 'menu' },
   { key: 'warehouse', label: 'Склад', icon: IconWarehouse, perm: 'warehouse' },
+  { key: 'marketing', label: 'Маркетинг', icon: IconMarketing, perm: 'marketing' },
   { key: 'staff', label: 'Персонал', icon: IconStaff, perm: 'staff' },
   { key: 'finance', label: 'Финансы', icon: IconMoney },
   { key: 'audit', label: 'Журнал', icon: IconJournal, perm: 'journal' },
   // «Приложения» с QR-меню внутри открыты тем же правом, что и «Меню».
   { key: 'apps', label: 'Приложения', icon: IconApps, perm: 'menu' },
+  // Раздел появляется после подключения приложения EDU AI.
+  { key: 'ai', label: 'EDU AI', icon: IconAi },
   { key: 'settings', label: 'Настройки', icon: IconSettings, perm: 'settings' },
 ];
 
@@ -304,10 +316,14 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const personnelNav = PERSONNEL_NAV.filter(({ key }) =>
     (key !== 'positions' && key !== 'registers' || isOwner) && (key !== 'shifts' || can('actions.closeShift')) && (key === 'shifts' || officeStaffList));
 
+  // EDU AI — для владельца и администраторов; что именно можно, сервер решает по правам пользователя.
+  const aiStatus = useAiStatus(!office && (isOwner || isAdmin));
+  const aiOpen = !office && !!aiStatus.data?.enabled && aiStatus.data.connected && aiStatus.data.state !== 'blocked';
   const sections = SECTIONS.filter((s) => {
     if (s.key === 'finance') return financeNav.length > 0;
     if (s.key === 'requests') return requestsNav.length > 0;
     if (s.key === 'apps') return canSection('menu') || atlasInbox;
+    if (s.key === 'ai') return aiOpen;
     return !!s.perm && canSection(s.perm);
   });
   const [route, setRoute] = useSearchParams();
@@ -325,7 +341,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   function setSection(next: Section) {
     const defaults: Partial<Record<Section, string>> = {
       stats: 'overview', tables: 'map', menu: 'goods', apps: 'all', warehouse: 'balances', finance: financeNav[0]?.key, staff: 'employees', settings: 'general',
-      requests: requestsNav[0]?.key,
+      requests: requestsNav[0]?.key, marketing: MARKETING_NAV[0].key,
     };
     const view = defaults[next];
     setRoute(view ? { section: next, view } : { section: next });
@@ -367,7 +383,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   const staffView = personnelNav.find(({ key }) => key === route.get('view'))?.key ?? personnelNav[0]?.key ?? 'employees';
   const tablesView = route.get('view') === 'list' ? 'list' : 'map';
   const staffTab = route.get('view') === 'waiter-report' ? 'waiter-orders' : 'employees';
-  const settingsNav = SETTINGS_NAV.filter(({ key }) => key !== 'warehouse'
+  const settingsNav = SETTINGS_NAV.filter(({ key }) => key === 'billing' ? isOwner && !office : key !== 'warehouse'
     || (can('sections.warehouse') && can('actions.warehouseSettings')));
   // The former «ККМ» page is now part of «Чек и ККМ».
   const requestedSettings = route.get('view') === 'fiscal' ? 'receipt' : route.get('view');
@@ -391,11 +407,13 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     ? appsNav(qrMenu.data?.connected, onlineMenu.data?.connected, queueDisplay.data?.connected, atlasConnected)
     : atlasInbox ? [ATLAS_NAV_ITEM] : [];
   function openApp(app: AppKey, justConnected = false) {
+    if (app === 'ai') return setRoute({ section: 'ai' });
     // Сразу после подключения — туда, где видно результат: ссылка онлайн-меню, отправленное в Atlas меню.
     setRoute(app === 'online' && justConnected ? { section: 'apps', view: 'online', tab: 'link' }
       : app === 'atlas' && justConnected ? { section: 'apps', view: 'atlas', tab: 'menu' } : { section: 'apps', view: app });
   }
-  const posterWorkspace = !statsReceipts && ['stats', 'tables', 'menu', 'apps', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
+  const marketingView = MARKETING_NAV.find(({ key }) => key === requestedView) ?? MARKETING_NAV[0];
+  const posterWorkspace = !statsReceipts && ['stats', 'tables', 'menu', 'marketing', 'apps', 'ai', 'warehouse', 'finance', 'staff', 'settings'].includes(section);
   function setStatsView(view: StatisticsView) {
     const next = new URLSearchParams({ section: 'stats', view });
     if (section === 'stats') {
@@ -415,6 +433,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
   useEffect(() => {
     if (profileOpen) return;
     if (section === 'finance' && isAdmin && financeAccess.isPending) return;
+    if (section === 'ai' && aiStatus.isPending) return;
     if (sections.length > 0 && !sections.some((s) => s.key === section)) {
       setSection(sections[0].key);
     } else if (legacyStations || legacyReceipts) {
@@ -423,7 +442,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
       if (legacyReceipts && requestsView) next.set('view', requestsView.key);
       setRoute(next, { replace: true });
     }
-  }, [sections, section, isAdmin, financeAccess.isPending, legacyStations, legacyReceipts, requestsView, profileOpen, route, setRoute]);
+  }, [sections, section, isAdmin, financeAccess.isPending, aiStatus.isPending, legacyStations, legacyReceipts, requestsView, profileOpen, route, setRoute]);
 
   useEffect(() => {
     if (!mobileNav) {
@@ -593,6 +612,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
     : section === 'warehouse'
       ? WAREHOUSE_NAV.find((item) => item.key === warehouseView)?.label
       : section === 'menu' ? menuNav.find((item) => item.key === menuView)?.label
+        : section === 'marketing' ? marketingView.label
         : section === 'finance' ? financeNav.find(({ key }) => key === financeView)?.label
           : section === 'staff' ? personnelNav.find(({ key }) => key === staffView)?.label
             : section === 'requests' ? requestsView?.label
@@ -600,6 +620,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               : section === 'apps'
                 ? appsView === 'qr' ? qrTab.title : appsView === 'online' ? onlineTab.title : appsView === 'atlas' ? atlasTab?.title ?? 'Atlas'
                   : appsNav(true, true, true).find(({ key }) => key === (appsView === 'queue' ? 'queue' : appInfo))?.label ?? APPS_NAV[0].label
+              : section === 'ai' ? (route.get('view') === 'usage' ? 'Использование и оплата' : 'EDU AI')
               : section === 'settings' ? settingsTab.title ?? settingsTab.label : undefined;
   const categoryNav = section === 'menu' && menuView === 'categories' ? selectedCategoryNav(route, canSection('warehouse')) : null;
   const pageTitle = profileOpen ? t('Личный кабинет') : current ? t(categoryNav?.label ?? currentViewLabel ?? current.label) : '';
@@ -671,12 +692,12 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               : s.key === 'menu'
                 ? MENU_NAV.filter((item) => !['preparations', 'ingredients', 'packaging'].includes(item.key) || canSection('warehouse'))
                 : s.key === 'stats' ? STATISTICS_NAV.filter(({ key }) => key !== 'receipts' || canViewStatsReceipts)
-                  : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav
+                  : s.key === 'finance' ? financeNav : s.key === 'staff' ? personnelNav : s.key === 'marketing' ? MARKETING_NAV
                     : s.key === 'requests' ? requestsNav : s.key === 'settings' ? settingsNav : s.key === 'apps' ? appsNavItems
                       : s.key === 'tables' ? TABLES_NAV : [];
           const children = s.key === 'menu' ? [...sectionChildren, ...workshopNav] : sectionChildren;
           const currentView = s.key === 'warehouse' ? warehouseView
-            : s.key === 'menu' ? categoryNav?.key ?? menuView : s.key === 'stats' ? statsView
+            : s.key === 'menu' ? categoryNav?.key ?? menuView : s.key === 'stats' ? statsView : s.key === 'marketing' ? marketingView.key
               : s.key === 'finance' ? financeView : s.key === 'settings' ? settingsView : s.key === 'requests' ? requestsView?.key : s.key === 'apps' ? appsView
                 : s.key === 'tables' ? tablesView : staffView;
           const hasChildren = children.length > 0;
@@ -767,6 +788,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 <span className="workspace-nav-label items-center gap-3">
                   <Icon />
                   {t(s.label)}
+                  {s.key === 'ai' && <span className={`ml-1 rounded-md px-1.5 text-[11px] font-semibold leading-[18px] ${selectedSection ? 'bg-white/20 text-white' : 'bg-success/15 text-success'}`}>New</span>}
                 </span>
                 <NavBadge count={sectionBadge} label={badgeLabel} onPrimary={selectedSection} />
               </button>
@@ -859,6 +881,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 : requestsView?.key === 'cancellations' ? <ItemCancellationQueuePage />
                   : showPrintRequests ? <ReceiptPrintsPage /> : <NoAccessScreen />)}
               {section === 'tables' && canSection('tables') && <TablesPage />}
+              {section === 'marketing' && canSection('marketing') && <PromotionsPage />}
               {section === 'menu' && canSection('menu') && <>
                 {menuView === 'categories' ? <MenuCategoryWorkspace /> : <MenuPage view={menuView} />}
               </>}
@@ -890,6 +913,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                   : appInfo
                     ? <AppInfoPage key={appInfo} app={appInfo} onBack={() => setRoute({ section: 'apps', view: 'all' })} onOpen={openApp} />
                     : <AppsPage onInfo={(app) => setRoute({ section: 'apps', view: 'all', app })} />)}
+              {section === 'ai' && !office && (isOwner || isAdmin) && <EduAiPage onOpenApp={() => setRoute({ section: 'apps', view: 'all', app: 'ai' })} />}
               {section === 'warehouse' && canSection('warehouse') && (
                 <WarehouseSection
                   view={warehouseView}
@@ -910,10 +934,12 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
               {section === 'audit' && canSection('journal') && <AuditPage />}
               {section === 'settings' && canSection('settings') && <>
                 {settingsView === 'general' && <GeneralSettingsPage />}
+                {settingsView === 'billing' && (
+                  <BillingPage tab={asBillingTab(route.get('tab'))} onTab={(tab) => setRoute({ section: 'settings', view: 'billing', tab })} />
+                )}
                 {settingsView === 'payments' && <PaymentSettingsPage />}
                 {settingsView === 'orders' && <OrderSettingsPage />}
                 {settingsView === 'receipt' && <ReceiptSettingsPage />}
-                {settingsView === 'delivery' && <DeliverySettingsPage />}
                 {settingsView === 'taxes' && <TaxesPage />}
                 {settingsView === 'warehouse' && <WarehouseSettingsPage />}
               </>}

@@ -9,6 +9,7 @@ export type SectionKey =
   | 'orders'
   | 'tables'
   | 'menu'
+  | 'marketing'
   | 'warehouse'
   | 'staff'
   | 'journal'
@@ -292,6 +293,9 @@ export interface Order {
   status: OrderStatus;
   totalAmount: string;
   discountAmount: string;
+  /** The promotion applied at payment, as it was then; its amount is part of discountAmount. */
+  promotionName?: string | null;
+  promotionAmount?: string;
   serviceChargeAmount: string;
   deliveryFee?: string;
   packagingFee?: string;
@@ -313,6 +317,8 @@ export interface Order {
   orderSourceId?: string | null;
   orderSourceNameSnapshot?: string | null;
   externalOrderId?: string | null;
+  /** Заказ оплачивается в Atlas: online — клиент уже заплатил, courier — платит курьеру. Касса его не оплачивает. */
+  externalPayment?: 'online' | 'courier' | null;
   deliveryCustomerName?: string | null;
   deliveryCustomerPhone?: string | null;
   deliveryAddress?: string | null;
@@ -377,6 +383,8 @@ export interface Receipt extends Partial<ReceiptPrintSettings> {
   }[];
   totalAmount: string;
   discountAmount: string;
+  promotionName?: string | null;
+  promotionAmount?: string;
   serviceChargeAmount: string;
   deliveryFee?: string;
   packagingFee?: string;
@@ -408,6 +416,8 @@ export interface ReceiptPrintRequest {
   waiterName: string;
   amount: string;
   status: ReceiptPrintStatus | null;
+  /** The employee who took the request. */
+  decidedById?: string | null;
   createdAt: string;
   decidedAt?: string | null;
   voice?: { text?: string | null } | null;

@@ -4,7 +4,7 @@ import { Toggle } from '@/components/Toggle';
 import { useT } from '@/lib/i18n';
 import { useAuth } from '@/store/auth';
 import { IconCard, IconCash, IconQr } from '../admin/components/icons';
-import { usePaymentSettlementAccounts, type Settings, type SettingsInput } from './api';
+import { usePaymentSettlementAccounts, type PaymentTaker, type Settings, type SettingsInput } from './api';
 import { CashHandoverSetting, CashShiftSettings } from './CashShiftControls';
 import { QrPaymentCard } from './QrPaymentCard';
 import { SettingsForm, SettingsGate, SettingsRow, SettingsSection, useSettingsDraft } from './SettingsLayout';
@@ -14,6 +14,7 @@ function paymentForm(data: Settings) {
     payQr: data.payQr,
     payCash: data.payCash,
     payCard: data.payCard,
+    paymentTaker: data.paymentTaker ?? 'waiter',
     cardProcessingFeeRate: String(data.cardProcessingFeeRate ?? 0),
     qrProcessingFeeRate: String(data.qrProcessingFeeRate ?? 0),
     cardSettlementAccountId: data.cardSettlementAccountId ?? '',
@@ -38,6 +39,15 @@ const settlementMethods = [
 
 const NO_METHOD = 'Должен быть включён хотя бы один способ оплаты';
 
+const PAYMENT_TAKERS: { value: PaymentTaker; label: string; hint: string }[] = [
+  { value: 'waiter', label: 'Официант',
+    hint: 'Официант сам принимает оплату за свои столы, если в его должности разрешён приём оплаты. Касса тоже принимает оплату.' },
+  { value: 'register', label: 'Касса',
+    hint: 'Счёт закрывают на кассе: кассир, администратор или владелец. Официанты принять оплату не смогут.' },
+];
+const CASHIER_NOTE = 'Кассиром считается сотрудник, у должности которого на вкладке «Касса» разрешено хотя бы одно: '
+  + 'просматривать все заказы, печатать чеки, оформлять доставку или кассовые смены.';
+
 function paymentPatch(changes: Partial<PaymentForm>): SettingsInput | null {
   const {
     cardProcessingFeeRate, qrProcessingFeeRate, cardSettlementAccountId, qrSettlementAccountId, cashCollectionAccountId, ...methods
@@ -55,7 +65,7 @@ function paymentPatch(changes: Partial<PaymentForm>): SettingsInput | null {
   return body;
 }
 
-/** «Оплата и касса»: способы оплаты, расчётные счета с комиссией, QR-код, кассовые смены и наличные официантов. */
+/** «Оплата и касса»: способы оплаты, кто принимает оплату, расчётные счета с комиссией, QR-код, кассовые смены и наличные официантов. */
 export function PaymentSettingsPage() {
   const t = useT();
   const isOwner = useAuth((state) => state.user?.role === 'OWNER');
@@ -116,6 +126,15 @@ export function PaymentSettingsPage() {
           </div>
         </div>
       </SettingsSection>
+
+      {isOwner && <SettingsSection title="Приём оплаты">
+        <SettingsRow label="Кто принимает оплату"
+          hint={<>{t(PAYMENT_TAKERS.find(({ value }) => value === form.paymentTaker)?.hint ?? '')}<br />{t(CASHIER_NOTE)}</>}>
+          <Select ariaLabel={t('Кто принимает оплату')} className="h-9 w-full" disabled={draft.saving}
+            value={form.paymentTaker} onChange={(value) => set('paymentTaker', value as PaymentTaker)}
+            options={PAYMENT_TAKERS.map(({ value, label }) => ({ value, label: t(label) }))} />
+        </SettingsRow>
+      </SettingsSection>}
 
       {isOwner && <SettingsSection title="Расчётные счета и комиссия">
         {settlementMethods.map(({ label, account, rate }) => {

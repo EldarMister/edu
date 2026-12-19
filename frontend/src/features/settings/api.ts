@@ -11,8 +11,12 @@ export function resolveQrSrc(value: string | null | undefined): string | null {
   return `${API_URL}/api${value.startsWith('/') ? value : `/${value}`}`;
 }
 
+/** «Кто принимает оплату»: the till (the default) or the waiters themselves. */
+export type PaymentTaker = 'register' | 'waiter';
+
 export interface Settings extends Partial<ReceiptPrintSettings> {
   receiptAutoPrint?: boolean;
+  paymentTaker: PaymentTaker;
   receiptPrintComment?: boolean;
   receiptPrintTaxTotals?: boolean;
   workShiftApprovalRequired?: boolean;
@@ -23,6 +27,8 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
   telegramStockBotConfigured?: boolean;
   receiptLogoData?: string | null;
   receiptPrintRequestsOnly: boolean;
+  /** The till whose computer prints waiters' requests by itself. */
+  receiptPrintRegisterId?: string | null;
   waiterOrderPermissions: WaiterOrderPermissions;
   id: string;
   cafeId: string | null;
@@ -45,9 +51,6 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
   qrImageUrl: string | null;
   printerConnected: boolean;
   // Интеграция сайта/приложения доставки
-  deliveryEnabled: boolean;
-  deliveryApiKeyConfigured: boolean;
-  deliveryApiKeyPrefix: string | null;
   // Экран очереди заказов (табло в зале)
   queueDisplayEnabled: boolean;
   queueDisplayMode: 'table' | 'number';
@@ -69,9 +72,12 @@ export interface Settings extends Partial<ReceiptPrintSettings> {
 
 export interface PublicSettings {
   receiptAutoPrint?: boolean;
+  paymentTaker?: PaymentTaker;
   roundOrderTotal?: boolean;
   useFloorPlan?: boolean;
   receiptPrintRequestsOnly: boolean;
+  /** The till whose computer prints waiters' requests by itself; null — they wait for a click. */
+  receiptPrintRegister?: { id: string; number: number; name: string } | null;
   waiterOrderPermissions: WaiterOrderPermissions;
   cafeName: string;
   address: string;
@@ -85,7 +91,6 @@ export interface PublicSettings {
   qrImageUrl: string | null;
   printerConnected: boolean;
   fiscalEnabled: boolean;
-  deliveryEnabled: boolean;
   /** VAT is set up or already on purchases: only then are «с НДС / без НДС» costs worth telling apart. */
   vatEnabled?: boolean;
 }
@@ -134,22 +139,6 @@ export type SettingsInput = Partial<Omit<Settings, 'id' | 'cafeId' | 'queueDispl
 export function useTestFiscalConnection() {
   return useMutation({
     mutationFn: async () => (await api.post<{ ok: boolean }>('/fiscal/test-connection')).data,
-  });
-}
-
-/** Выпускает новый ключ доставки; полный ключ сервер показывает только в этом ответе. */
-export function useGenerateDeliveryApiKey() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async () =>
-      (await api.post<{ apiKey: string; prefix: string }>('/admin/settings/delivery-api-key')).data,
-    onSuccess: ({ prefix }) => {
-      qc.setQueryData<Settings>(['settings', 'admin'], (current) =>
-        current
-          ? { ...current, deliveryApiKeyConfigured: true, deliveryApiKeyPrefix: prefix }
-          : current,
-      );
-    },
   });
 }
 

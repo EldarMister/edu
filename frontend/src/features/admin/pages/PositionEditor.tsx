@@ -108,6 +108,8 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
   const [rates, setRates] = useState(() => Object.fromEntries(payFields.map(({ key }) =>
     [key, position?.salary?.[key] ? String(position.salary[key]) : ''])) as Record<keyof PositionSalary, string>);
   const tomorrow = financeDay(new Date(Date.now() + 86_400_000));
+  // По умолчанию ставки начинаются завтра, но выбрать можно и сегодня.
+  const today = financeDay(new Date());
   const scheduledDay = position?.salaryEffectiveDay && position.salaryEffectiveDay >= tomorrow ? position.salaryEffectiveDay : null;
   const [effectiveDay, setEffectiveDay] = useState(scheduledDay ?? tomorrow);
   const [effectiveDayValid, setEffectiveDayValid] = useState(true);
@@ -140,7 +142,7 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
     || JSON.stringify(permissions) !== JSON.stringify(initialPermissions(position))
     || changesSalary;
   const { markSaved } = useEditorDirty(dirty);
-  const valid = !!name.trim() && !!hasAccess && validSalary && (!changesSalary || (effectiveDayValid && effectiveDay >= tomorrow));
+  const valid = !!name.trim() && !!hasAccess && validSalary && (!changesSalary || (effectiveDayValid && effectiveDay >= today));
   const tabs = editorTabs.filter(({ key }) => key === 'general'
     || (key === 'admin' && adminEnabled)
     || (key === 'terminal' && terminalEnabled));
@@ -239,12 +241,6 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
           <Check label="Открывать кассу и оформлять заказы гостей" checked={terminalEnabled}
             onChange={(checked) => setPermissions((current) => ({ ...current, terminalAccess: checked }))} />
         </div>}
-        {terminalEnabled && !adminEnabled && <div>
-          <h4 className="text-base font-semibold">Кассир</h4>
-          <Check label="Должность кассира" checked={permissions.cashier === true}
-            onChange={(checked) => setPermissions((current) => ({ ...current, cashier: checked }))} />
-          <p className="text-sm text-text-muted">Только кассиры видны на экране блокировки кассы и открывают её своим ПИН-кодом. ПИН-код задаётся в карточке сотрудника. У должности с входом в админ-панель этой отметки нет.</p>
-        </div>}
         {position?.fixedWorkspace === 'admin' && <DocumentField label="Рабочее место">Админ-панель</DocumentField>}
         <div>
           <h4 className="mb-2 text-base font-semibold">Экран приготовления</h4>
@@ -295,7 +291,7 @@ export function PositionEditor({ position, onClose }: { position?: StaffPosition
             {categoryRates.length > 0 && <p className="text-xs text-text-muted">Пустое поле использует общий процент. Ноль исключает категорию из расчёта.</p>}
           </div>
           {(changesSalary || scheduledDay) && <DocumentField label="Начало действия ставок">
-            <DatePicker aria-label="Начало действия ставок" value={effectiveDay} min={tomorrow} onChange={setEffectiveDay}
+            <DatePicker aria-label="Начало действия ставок" value={effectiveDay} min={today} onChange={setEffectiveDay}
               onValidityChange={setEffectiveDayValid} className="input w-full" />
           </DocumentField>}
         </div>

@@ -7,6 +7,7 @@ import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { AuditActor, AuditService } from '../audit/audit.service';
 import { CreateOrderItemDto } from '../orders/dto/create-order.dto';
 import { OrdersService } from '../orders/orders.service';
+import { atlasExternalPayment } from '../orders/external-payment';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
@@ -36,6 +37,8 @@ const MODIFIERS_TTL_MS = 10 * 60_000;
 const LINKS_TTL_MS = 15_000;
 const CAFES_IN_PARALLEL = 4;
 const DAY_MS = 86_400_000;
+/** Сколько после выполнения в Atlas заказ ещё ждёт закрытия на кассе (касса была недоступна, сбой). */
+const CLOSE_WINDOW_MS = 3 * DAY_MS;
 /** Сутки заведения считаются по Бишкеку (UTC+6), как в кабинете кафе Atlas. */
 const TZ_OFFSET_MS = 6 * 3_600_000;
 
@@ -366,6 +369,24 @@ export class AtlasService implements OnModuleInit, OnModuleDestroy {
     return this.manual(cafeId, id, 'COMPLETE');
   }
 
+  /**
+   * С кассы: заказ Atlas выдан клиенту (самовывоз) или доставлен своим курьером кафе. Доставку курьером Atlas
+   * отмечает только курьер. Atlas переводит заказ в «Выполнен», и заказ на кассе закрывается оплаченным.
+   */
+  async completeFromTill(cafeId: string, orderId: string) {
+    const row = await this.prisma.atlasOrder.findFirst({ where: { cafeId, orderId } });
+    if (!row) throw new NotFoundException('Заказ Atlas не найден');
+    if (row.status === 'COMPLETED') return this.viewOne(row);
+    const pickup = row.fulfillment === 'PICKUP';
+    if (!pickup && payloadOf(row).deliveryMethod !== 'OWN') {
+      throw new BadRequestException('Доставку заказа Atlas отмечает курьер в Atlas');
+    }
+    if (pickup ? row.status !== 'READY' : row.status !== 'DELIVERING') {
+      throw new ConflictException(pickup ? 'Заказ ещё не готов к выдаче' : 'Заказ ещё не передан курьеру');
+    }
+    return this.manual(cafeId, row.id, 'COMPLETE');
+  }
+
   /** Вызвать курьера Atlas вручную — если автоматический вызов выключен или не нашёл машину. */
   async callCourier(cafeId: string, id: string) {
     const link = await this.requireLink(cafeId);
@@ -553,6 +574,7 @@ export class AtlasService implements OnModuleInit, OnModuleDestroy {
     await this.autoAccept(link);
     await this.adoptAccepted(link);
     await this.followKitchen(link);
+    await this.followAtlas(link);
   }
 
   /**
@@ -635,6 +657,41 @@ export class AtlasService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Доставку и оплату заказа ведёт Atlas: курьер забрал заказ → «Забран» на кассе; заказ выполнен (доставлен,
+   * выдан) → заказ на кассе закрывается оплаченным так, как клиент платил в Atlas. Кассир этого не отмечает.
+   */
+  private async followAtlas(link: LinkRow) {
+    const rows = await this.prisma.atlasOrder.findMany({
+      where: {
+        cafeId: link.cafeId, orderId: { not: null },
+        OR: [{ status: 'DELIVERING' }, { status: 'COMPLETED', updatedAt: { gte: new Date(Date.now() - CLOSE_WINDOW_MS) } }],
+      },
+    });
+    if (!rows.length) return;
+    const kitchen = await this.kitchenOrders(rows);
+    for (const row of rows) {
+      const order = kitchen.get(row.orderId!);
+      if (!order || order.status === OrderStatus.paid || KITCHEN_DEAD.includes(order.status)) continue;
+      try {
+        await this.followOne(row, order.status);
+      } catch (error) {
+        this.logger.warn(`Atlas: заказ ${row.number} не закрыт на кассе: ${atlasMessage(error)}`);
+      }
+    }
+  }
+
+  private async followOne(row: AtlasOrder, kitchenStatus: OrderStatus) {
+    if (!row.orderId) return;
+    if (row.status === 'DELIVERING') {
+      if (kitchenStatus === OrderStatus.ready) await this.orders.externalPickedUp(row.orderId);
+      return;
+    }
+    if (row.status !== 'COMPLETED') return;
+    const actor = await this.systemActor(row.cafeId, row.acceptedById);
+    if (actor) await this.orders.closeExternal(row.orderId, { ...actor, name: SOURCE_NAME });
+  }
+
   // ---- Внутреннее ----
 
   private async manual(cafeId: string, id: string, action: 'READY' | 'COMPLETE') {
@@ -644,6 +701,13 @@ export class AtlasService implements OnModuleInit, OnModuleDestroy {
       const result = await this.client(link).action(row.atlasOrderId, { action });
       const saved = await this.store(cafeId, result.order, row, result.courierError ? { kitchenError: `Курьер не вызван: ${result.courierError}` } : {});
       this.notify(cafeId, 'order', saved);
+      // Выполненный заказ закрывается на кассе сразу, не дожидаясь следующей сверки.
+      const kitchen = (await this.kitchenOrders([saved])).get(saved.orderId ?? '');
+      if (kitchen && kitchen.status !== OrderStatus.paid && !KITCHEN_DEAD.includes(kitchen.status)) {
+        await this.followOne(saved, kitchen.status).catch((error) => {
+          this.logger.warn(`Atlas: заказ ${saved.number} не закрыт на кассе: ${atlasMessage(error)}`);
+        });
+      }
       return this.viewOne(saved);
     } catch (error) {
       rethrowAtlas(error);
@@ -667,6 +731,7 @@ export class AtlasService implements OnModuleInit, OnModuleDestroy {
           source: row.fulfillment === 'PICKUP' ? 'pickup' : 'delivery',
           orderSourceId: link.orderSourceId,
           orderSourceName: SOURCE_NAME,
+          externalPayment: atlasExternalPayment(row.paymentMethod, row.fulfillment) ?? undefined,
         },
       });
       return await this.prisma.atlasOrder.update({ where: { id: row.id }, data: { orderId: order.id, kitchenError: null } });

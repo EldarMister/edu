@@ -25,6 +25,8 @@ export interface InvoiceLine {
   match?: InvoiceLineMatch;
   details?: string;
   tax?: { rate: number | null; amount: number | null; totalWithTax: number | null; needsReview: boolean };
+  /** Страница документа (с 1), с которой прочитана строка. У таблиц не заполняется. */
+  page?: number;
 }
 export interface InvoiceIssue {
   code: string;
@@ -50,6 +52,9 @@ export interface InvoicePreview {
   /** Чем прочитан документ и сколько попыток понадобилось. */
   method?: 'table' | 'pdf-text' | 'ocr';
   attempts?: number;
+  /** Сколько страниц в документе и на каких из них не найдено ни одной позиции. */
+  pageCount?: number;
+  emptyPages?: number[];
 }
 
 export const newInvoicePreview = (): InvoicePreview => ({

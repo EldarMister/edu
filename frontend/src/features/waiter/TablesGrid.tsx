@@ -5,6 +5,7 @@ import { swipeTarget } from '@/lib/swipe';
 import type { Hall, TableStatus } from '@/types';
 import { TABLE_STATUS, TABLE_TONE, isForeignTable, waiterTableStatus } from '@/lib/status';
 import { useAuth } from '@/store/auth';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useT } from '@/lib/i18n';
 import { tableLabel } from '@/lib/format';
 import { FloorPlan, hasWidePlan, layoutFloorTables, wideFloorTables, WIDE_COLUMNS, WIDE_ROWS } from '@/components/FloorPlan';
@@ -152,7 +153,10 @@ export function TablesGrid({
 
 /** The waiter looking at the tables; other roles (the floor editor's preview) see every stage. */
 export function useTableViewer() {
-  return useAuth((s) => (s.user?.role === 'WAITER' ? s.user.id : null));
+  const waiterId = useAuth((s) => (s.user?.role === 'WAITER' ? s.user.id : null));
+  const { canAction } = usePermissions();
+  // The till's cashier sees every table at its real stage and opens any of them.
+  return canAction('viewAllOrders') ? null : waiterId;
 }
 
 export function WaiterFloorPlan({ hall, selectedTableId, onSelect, viewerId, fill = false }: {

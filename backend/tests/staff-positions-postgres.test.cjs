@@ -93,7 +93,11 @@ test('PostgreSQL: positions determine employee access, support safe reassignment
         assert.deepEqual(employeeRates.map((rate) => [rate.effectiveDay, +rate.hourly]),
           [[day(0), 100], [day(4), 200], [day(12), 200]]);
         assert.equal(employeeRates[1].categoryRates[0].personalPercent, 0);
-        await assert.rejects(positions.update(ownerActor, position.id, { ...nextRate, salaryEffectiveDay: day(0) }), { status: 400 });
+        await assert.rejects(positions.update(ownerActor, position.id, { ...nextRate, salaryEffectiveDay: day(-1) }), { status: 400 });
+        // The default start is tomorrow, but a rate may also start today: the whole current day is then paid at the new rate.
+        await positions.update(ownerActor, position.id, { ...nextRate, salary: { ...firstRate, hourly: 300 }, salaryEffectiveDay: day(0) });
+        const todayRate = await db.employeeSalaryRate.findFirst({ where: { userId: employee.id, effectiveDay: day(0) } });
+        assert.equal(+todayRate.hourly, 300);
       });
 
       await t.test('manager can choose custom positions within own access but cannot escalate', async () => {

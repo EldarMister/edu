@@ -3,6 +3,7 @@ import { Prisma, ReceiptPrintStatus, ReceiptPrintType, Role } from '@prisma/clie
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { assertAdminSectionAccess } from '../common/admin-section-access';
 import { assertOwnerOperation } from '../common/permissions';
+import { seesAllOrders } from '../common/workspace-access';
 
 export const RECEIPT_REQUEST_TTL_MS = 2 * 60 * 60 * 1000;
 
@@ -15,7 +16,8 @@ export function assertReceiptPrintOperator(user: AuthUser, write = false) {
 
 export function terminalReceiptOrderScope(user: AuthUser, requestId?: string, fiscal = false): Prisma.OrderWhereInput {
   assertReceiptPrintOperator(user, true);
-  if (!requestId) return { waiterId: user.id };
+  // His own bills; the till's cashier prints any of them.
+  if (!requestId) return seesAllOrders(user) ? {} : { waiterId: user.id };
   assertOwnerOperation(user, 'printRequests');
   return { receiptPrintRequests: { some: {
     id: requestId,

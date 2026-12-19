@@ -1,15 +1,15 @@
 import { useT } from '@/lib/i18n';
-import { AppIcon, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { AiHeroArt, AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
 import menuShot from './app-menu.webp';
 import tablesShot from './app-tables.webp';
 import './apps.css';
 
 export type AppsView = 'all' | 'qr' | 'online' | 'queue' | 'atlas';
 /** Приложения со своей страницей «О приложении» и кабинетом. */
-export type AppKey = 'qr' | 'online' | 'queue' | 'atlas';
+export type AppKey = 'qr' | 'online' | 'queue' | 'atlas' | 'ai';
 
 export function asAppKey(value: string | null): AppKey | null {
-  return value === 'qr' || value === 'online' || value === 'queue' || value === 'atlas' ? value : null;
+  return value === 'qr' || value === 'online' || value === 'queue' || value === 'atlas' || value === 'ai' ? value : null;
 }
 
 /** Пункты раздела «Приложения» в боковом меню. Приложения появляются в нём после подключения. */
@@ -28,6 +28,12 @@ export function appsNav(qrConnected: boolean | undefined, onlineConnected: boole
 }
 
 const APP_STORE_URL = 'https://apps.apple.com/kg/app/edu-pos/id6843497085';
+
+const AI_FEATURES = [
+  'Отвечает на вопросы о вашем заведении',
+  'Создаёт поставки по фото накладной',
+  'Добавляет блюда и меняет техкарты',
+];
 
 const APP_FEATURES = [
   'Официант принимает заказы у стола',
@@ -81,6 +87,28 @@ export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
   const t = useT();
   return (
     <div className="apps-grid">
+      <section className="apps-card apps-card--hero apps-card--ai-hero">
+        <div className="apps-hero-copy">
+          <h2 id="apps-ai-title">EDU AI</h2>
+          <ul>
+            {AI_FEATURES.map((feature) => (
+              <li key={feature}><Check />{t(feature)}</li>
+            ))}
+          </ul>
+          <div className="apps-stores">
+            <button type="button" className="apps-more" aria-describedby="apps-ai-title" onClick={() => onInfo('ai')}>{t('Узнать больше')}</button>
+          </div>
+        </div>
+        <AiHeroArt />
+      </section>
+
+      <section className="apps-card apps-card--link apps-card--qr">
+        <h2 className="apps-card-title" id="apps-qr-title">{t('QR-меню, заказы, отзывы')}</h2>
+        <Arrow />
+        <QrMenuArt />
+        <button type="button" className="apps-card-hit" aria-labelledby="apps-qr-title" onClick={() => onInfo('qr')} />
+      </section>
+
       <section className="apps-card apps-card--hero">
         <div className="apps-hero-copy">
           <h2>
@@ -108,13 +136,6 @@ export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
         </div>
       </section>
 
-      <section className="apps-card apps-card--link apps-card--qr">
-        <h2 className="apps-card-title" id="apps-qr-title">{t('QR-меню, заказы, отзывы')}</h2>
-        <Arrow />
-        <QrMenuArt />
-        <button type="button" className="apps-card-hit" aria-labelledby="apps-qr-title" onClick={() => onInfo('qr')} />
-      </section>
-
       <section className="apps-card apps-card--link apps-card--online">
         <h2 className="apps-card-title" id="apps-online-title">{t('Онлайн-меню для соцсетей')}</h2>
         <Arrow />
@@ -130,12 +151,9 @@ export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
       </section>
 
       <section className="apps-card apps-card--link apps-card--atlas">
-        {/* Чужое приложение — как в магазине приложений: знак, название, что даёт и цена. */}
-        <AppIcon app="atlas" size={104} />
-        <h2 className="apps-atlas-name" id="apps-atlas-title">Atlas</h2>
-        <p className="apps-atlas-text">{t('Интеграция с доставкой еды Atlas: меню и остатки из EDU POS, заказы доставки — сразу на кухню, курьеры Atlas')}</p>
-        <p className="apps-atlas-price">{t('Бесплатно')}</p>
-        <p className="apps-atlas-terms">{t('Условия Atlas — по договору с сервисом')}</p>
+        <h2 className="apps-card-title" id="apps-atlas-title">{t('Доставка еды через Atlas')}</h2>
+        <Arrow />
+        <AtlasArt />
         <button type="button" className="apps-card-hit" aria-labelledby="apps-atlas-title" onClick={() => onInfo('atlas')} />
       </section>
     </div>

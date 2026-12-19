@@ -9,14 +9,16 @@ import { CancelOrderItemDto } from './dto/cancel-order-item.dto';
 import { RequestItemStatusDto, UpdateOrderItemServiceDto, UpdateOrderItemsServiceDto, UpdateOrderPackagingDto } from './dto/update-order-item-service.dto';
 import { ReplaceRejectedItemDto } from './dto/resolve-rejected-item.dto';
 import { SplitOrderDto } from './dto/split-order.dto';
+import { MoveOrderItemsDto } from './dto/move-items.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
+import { SettingsService } from '../settings/settings.service';
 
 @Controller('orders')
 @RequirePermission('sections.orders')
 export class OrdersController {
-  constructor(private readonly orders: OrdersService) {}
+  constructor(private readonly orders: OrdersService, private readonly settings: SettingsService) {}
 
   @Post()
   @Roles(Role.WAITER)
@@ -34,7 +36,7 @@ export class OrdersController {
   @Get('active')
   @Roles(Role.WAITER)
   active(@CurrentUser() user: AuthUser) {
-    return this.orders.findActiveForWaiter(user.id);
+    return this.orders.findActiveForWaiter(user);
   }
 
   @Get('last-closed')
@@ -126,19 +128,19 @@ export class OrdersController {
   @Post(':id/picked-up')
   @Roles(Role.WAITER)
   pickedUp(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.orders.pickedUp(id, user.id);
+    return this.orders.pickedUp(id, user);
   }
 
   @Post(':id/resolve-partial-rejection')
   @Roles(Role.WAITER)
   resolvePartialRejection(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.orders.resolvePartialRejection(id, user.id);
+    return this.orders.resolvePartialRejection(id, user);
   }
 
   @Post(':id/rejected-items/:itemId/remove')
   @Roles(Role.WAITER)
   removeRejectedItem(@Param('id') id: string, @Param('itemId') itemId: string, @CurrentUser() user: AuthUser) {
-    return this.orders.removeRejectedItem(id, itemId, user.id);
+    return this.orders.removeRejectedItem(id, itemId, user);
   }
 
   @Post(':id/rejected-items/:itemId/replace')
@@ -149,7 +151,7 @@ export class OrdersController {
     @CurrentUser() user: AuthUser,
     @Body() dto: ReplaceRejectedItemDto,
   ) {
-    return this.orders.replaceRejectedItem(id, itemId, user.id, dto.item);
+    return this.orders.replaceRejectedItem(id, itemId, user, dto.item);
   }
 
   @Post(':id/items/:itemId/cancel')
@@ -234,20 +236,29 @@ export class OrdersController {
   @Post(':id/served')
   @Roles(Role.WAITER)
   served(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.orders.served(id, user.id);
+    return this.orders.served(id, user);
   }
 
   @Post(':id/to-payment')
   @Roles(Role.WAITER)
   @RequirePermission('actions.acceptOrderPayments')
-  toPayment(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.orders.toPayment(id, user.id);
+  async toPayment(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    await this.settings.assertMayTakePayment(user);
+    return this.orders.toPayment(id, user);
   }
 
   @Post(':id/split')
   @Roles(Role.WAITER)
   @RequirePermission('actions.acceptOrderPayments')
-  split(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: SplitOrderDto) {
+  async split(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: SplitOrderDto) {
+    await this.settings.assertMayTakePayment(user);
     return this.orders.splitCheck(id, user, dto);
+  }
+
+  /** Перенести выбранные блюда на другой стол. */
+  @Post(':id/move-items')
+  @Roles(Role.WAITER)
+  moveItems(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: MoveOrderItemsDto) {
+    return this.orders.moveItemsToTable(id, user, dto);
   }
 }

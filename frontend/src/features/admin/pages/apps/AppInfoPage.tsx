@@ -5,7 +5,8 @@ import { useT } from '@/lib/i18n';
 import { onlineMenuLink, useOnlineMenuMutations, useOnlineMenuStatus, useQrMenuMutations, useQrMenuStatus } from '../qr/api';
 import { useQrEditable, useQrNotify } from '../qr/useQrSettingsDraft';
 import { WorkspaceHeaderTitle } from '../WorkspaceHeader';
-import { AppIcon, AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { AiArt, AppIcon, AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { aiNumber, useAiAppMutations, useAiStatus } from '../ai/ai-api';
 import type { AppKey } from './AppsPage';
 import { useAtlasMutations, useAtlasStatus } from './atlas-api';
 import { queueDisplayLink, useQueueDisplayMutations, useQueueDisplayStatus } from './queue-api';
@@ -20,6 +21,8 @@ interface AppCopy {
   about: string[];
   features: { title: string; text: string }[];
   steps: { title: string; text: string }[];
+  /** Инструкция по сценариям (вместо общего списка шагов). */
+  guide?: { title: string; steps: string[] }[];
   /** Сообщения о подключении и отключении и текст подтверждения отключения. */
   connected: string;
   disconnected: string;
@@ -134,6 +137,56 @@ const COPY: Record<AppKey, AppCopy> = {
     offTitle: 'Отключить Atlas?',
     offText: 'Меню перестанет обновляться в Atlas, новые заказы доставки перестанут приходить в EDU POS. Меню в Atlas останется таким, каким было в момент отключения, — дальше его ведут в кабинете кафе Atlas. История заказов и аналитика сохранятся.',
   },
+  ai: {
+    name: 'EDU AI',
+    category: 'Помощник',
+    guide: [
+      { title: 'Чтобы начать работу в чате с EDU AI:', steps: [
+        'В боковом меню админки нажмите **EDU AI**.',
+        'Напишите запрос обычными словами, например: «Что принесло больше всего выручки за прошлую неделю?».',
+        'Нажмите **↑** или клавишу Enter.',
+      ] },
+      { title: 'Чтобы добавить поставку по фото, нажмите **Распознать накладную**:', steps: [
+        'Выберите чёткое фото или PDF накладной — EDU AI начнёт распознавание. Не закрывайте страницу, пока оно не завершится.',
+        'Проверьте поставщика, номер, дату и суммы. Позиции, которые EDU AI не нашёл на складе, сопоставьте с товарами вручную.',
+        'Нажмите **Сохранить черновик поставки**.',
+        'Откройте черновик по ссылке и проведите поставку в разделе «Склад» → «Поставки».',
+      ] },
+      { title: 'Чтобы добавить блюдо или изменить техкарту:', steps: [
+        'Нажмите **Добавить блюдо** или напишите, что изменить: «Добавь в техкарту Пиццы Пепперони 50 г пепперони».',
+        'Если EDU AI задаст уточняющий вопрос, ответьте или выберите готовый вариант.',
+        'Проверьте превью: состав, нормы, цену и себестоимость можно исправить прямо в нём.',
+        'Нажмите **Подтвердить** — изменение сохранится, а в чате появится ссылка на карточку.',
+      ] },
+      { title: 'Чтобы следить за лимитом и оплатой:', steps: [
+        'Нажмите на счётчик действий в правом верхнем углу раздела **EDU AI**.',
+        'Когда пробный период закончится, владелец нажимает **Получить счёт** и оплачивает его в «Настройки» → «Оплата подписки».',
+      ] },
+    ],
+    about: [
+      '**EDU AI** — помощник в админке EDU POS. Напишите обычными словами, что нужно сделать: добавить блюдо, изменить техкарту, принять накладную или показать отчёт. Он найдёт нужные карточки в вашем заведении и подготовит изменение.',
+      'Ничего не меняется без вас: сначала вы видите **превью**, можете его поправить и только потом нажимаете «Подтвердить».',
+    ],
+    features: [
+      { title: 'Блюдо и техкарта одним сообщением', text: 'Создаёт блюдо, товар, ингредиент, фасовку и полуфабрикат, меняет состав техкарты. Если данных не хватает — задаёт конкретный вопрос, а не угадывает. Себестоимость и фудкост считает EDU POS.' },
+      { title: 'Накладная по фото', text: 'Привезли товар? Сфотографируйте накладную. EDU AI распознаёт фото или PDF накладной, сопоставляет позиции с товарами склада, сверяет суммы и предупреждает о дубле. Спорные поля отмечает для проверки. Результат — черновик поставки, который проводите вы.' },
+      { title: 'Отчёт по одному вопросу', text: 'Какие блюда принесли больше всего выручки? У каких фудкост выше 30%? Просто спросите. EDU AI отвечает на вопросы о выручке, продажах блюд, остатках, поставках и фудкосте. Цифры берутся из штатных отчётов EDU POS, под каждой таблицей — период и ссылка на экран отчёта.' },
+      { title: 'Только в пределах ваших прав', text: 'Помощник видит и меняет только то, что разрешено сотруднику в EDU POS, и только в вашем заведении. Диалоги видит только их автор.' },
+      { title: 'Понятная оплата', text: 'Считаются действия — ответы помощника. Сколько использовано и когда обновится лимит, видно в разделе «Использование и оплата».' },
+    ],
+    steps: [
+      { title: 'Подключите приложение', text: 'Нажмите «Подключить». В боковом меню появится раздел «EDU AI», начнётся пробный период.' },
+      { title: 'Напишите запрос', text: 'Например: «Добавь в техкарту Пиццы Пепперони 50 г пепперони» или «Что принесло больше всего выручки за прошлую неделю?».' },
+      { title: 'Ответьте на уточнения', text: 'Если помощнику не хватает данных — блюда, количества или единицы, — он спросит и предложит варианты кнопками.' },
+      { title: 'Проверьте превью', text: 'Изменённые строки отмечены. Нормы и цены, которые предложил помощник, помечены «проверьте» — их можно исправить прямо в превью.' },
+      { title: 'Подтвердите', text: 'После «Подтвердить» изменение сохраняется, а в чате появляется ссылка на карточку или документ.' },
+      { title: 'Следите за лимитом', text: 'Когда пробный лимит закончится, владелец получает счёт в разделе «Использование и оплата».' },
+    ],
+    connected: 'EDU AI подключён',
+    disconnected: 'EDU AI отключён',
+    offTitle: 'Отключить EDU AI?',
+    offText: 'Раздел «EDU AI» исчезнет из бокового меню. История диалогов и всё, что уже сохранено в меню и на складе, останется. Оплаченный период не сгорает: при повторном подключении он продолжится.',
+  },
 };
 
 /** «**важное**» → жирный текст. */
@@ -162,18 +215,20 @@ export function AppInfoPage({ app, onBack, onOpen }: {
 }) {
   const t = useT();
   const copy = COPY[app];
-  const editable = useQrEditable();
+  const menuEditable = useQrEditable();
   const notify = useQrNotify();
   const onlineStatus = useOnlineMenuStatus(app === 'online');
   const qrStatus = useQrMenuStatus(app === 'qr');
   const queueStatus = useQueueDisplayStatus(app === 'queue');
   const atlasStatus = useAtlasStatus(app === 'atlas');
+  const aiStatus = useAiStatus(app === 'ai');
+  const ai = useAiAppMutations();
   const online = useOnlineMenuMutations();
   const qr = useQrMenuMutations();
   const queue = useQueueDisplayMutations();
   const atlas = useAtlasMutations();
-  const status = app === 'qr' ? qrStatus : app === 'online' ? onlineStatus : app === 'queue' ? queueStatus : atlasStatus;
-  const { connect, disconnect } = app === 'qr' ? qr : app === 'online' ? online : queue;
+  const status = app === 'qr' ? qrStatus : app === 'online' ? onlineStatus : app === 'queue' ? queueStatus : app === 'ai' ? aiStatus : atlasStatus;
+  const { connect, disconnect } = app === 'qr' ? qr : app === 'online' ? online : app === 'ai' ? ai : queue;
   const [tab, setTab] = useState<'about' | 'guide'>('about');
   const [confirmOff, setConfirmOff] = useState(false);
   // Atlas подключается ключом кафе из его кабинета.
@@ -184,6 +239,8 @@ export function AppInfoPage({ app, onBack, onOpen }: {
   const connecting = app === 'atlas' ? atlas.connect.isPending : connect.isPending;
   const disconnecting = app === 'atlas' ? atlas.disconnect.isPending : disconnect.isPending;
 
+  // EDU AI — платное приложение: его подключает и отключает владелец.
+  const editable = app === 'ai' ? !!aiStatus.data?.canManage && aiStatus.data.enabled : menuEditable;
   const connected = !!status.data?.connected;
   const pending = status.isPending;
   const onlineLink = app === 'online' && connected ? onlineMenuLink(onlineStatus.data?.slug) : null;
@@ -261,10 +318,18 @@ export function AppInfoPage({ app, onBack, onOpen }: {
           <button type="button" className="app-info-off" onClick={() => setConfirmOff(true)}>{t('Отключить')}</button>
         )}
         {!connected && !pending && !editable && (
-          <p className="app-info-note">{t('Подключить приложение может сотрудник с правом изменять раздел «Меню».')}</p>
+          <p className="app-info-note">{t(app !== 'ai' ? 'Подключить приложение может сотрудник с правом изменять раздел «Меню».'
+            : aiStatus.data && !aiStatus.data.enabled ? 'Приложение скоро станет доступно.' : 'Подключить приложение может владелец заведения.')}</p>
         )}
 
-        <p className="app-info-price">{t('Бесплатно')}</p>
+{app === 'ai' && aiStatus.data && !aiStatus.data.free ? (
+          <>
+            <p className="app-info-price">{aiNumber(aiStatus.data.price)} {t('сом')}/{t('мес.')} {t('за')} {aiStatus.data.actionsPerMonth} {t('действий')}</p>
+            <p className="app-info-price-note">
+              {t('Пробный период')}: {aiStatus.data.trialDays} {t('дней')}, {aiStatus.data.trialActions} {t('действий')} — {t('бесплатно')}.
+            </p>
+          </>
+        ) : <p className="app-info-price">{t('Бесплатно')}</p>}
         <dl className="app-info-meta">
           <dt>{t('Категория')}</dt>
           <dd>{t(copy.category)}</dd>
@@ -301,6 +366,15 @@ export function AppInfoPage({ app, onBack, onOpen }: {
                 </div>
               ))}
             </div>
+          ) : copy.guide ? (
+            <div className="app-info-guide" role="tabpanel">
+              {copy.guide.map((group) => (
+                <section key={group.title}>
+                  <h2>{rich(t(group.title))}</h2>
+                  <ol>{group.steps.map((step) => <li key={step}>{rich(t(step))}</li>)}</ol>
+                </section>
+              ))}
+            </div>
           ) : (
             <ol className="app-info-steps" role="tabpanel">
               {copy.steps.map((step, index) => (
@@ -319,7 +393,7 @@ export function AppInfoPage({ app, onBack, onOpen }: {
         <section className="app-info-card">
           <h2 className="app-info-card-title">{t('Как это выглядит')}</h2>
           <div className={`app-info-shot app-info-shot--${app}`}>
-            {app === 'qr' ? <QrMenuArt /> : app === 'online' ? <OnlineMenuArt /> : app === 'queue' ? <QueueBoardArt /> : <AtlasArt />}
+            {app === 'qr' ? <QrMenuArt /> : app === 'online' ? <OnlineMenuArt /> : app === 'queue' ? <QueueBoardArt /> : app === 'ai' ? <AiArt /> : <AtlasArt />}
           </div>
         </section>
       </div>

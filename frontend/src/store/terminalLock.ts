@@ -4,7 +4,7 @@ import { persist } from 'zustand/middleware';
 /** Minutes without a touch after which the register locks itself; 0 turns it off. */
 export const AUTO_LOCK_MINUTES = [0, 1, 3, 5, 10, 30] as const;
 
-/** The till («Персонал → Кассы») this device signed in as: its payments and cash shift belong to it. */
+/** The till («Персонал → Кассы») this device was set to in «Функции»: its payments and cash shift belong to it. */
 export interface TerminalRegister { id: string; number: number; name: string }
 
 interface TerminalLockState {
@@ -12,7 +12,7 @@ interface TerminalLockState {
   deviceToken: string | null;
   /** Who opened the register with a PIN. Cashiers who take turns each keep a cash shift of their own. */
   pinUserId: string | null;
-  /** Stays through locks and exits until another till signs in here or the till is unbound on the login page. */
+  /** Belongs to the device: stays through locks, exits and other employees until another till is picked. */
   register: TerminalRegister | null;
   autoLockMinutes: number;
   /** The register is black unless this device was switched to the light theme. */

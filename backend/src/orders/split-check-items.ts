@@ -30,7 +30,7 @@ function splitSnapshot(value: Prisma.JsonValue, moved: number, total: number, co
 }
 
 function blockedHistory() {
-  return new BadRequestException('Эту позицию нельзя разделить после складской корректировки или частичной отмены');
+  return new BadRequestException('Эту позицию нельзя разделить или перенести после складской корректировки или частичной отмены');
 }
 
 /** Reassign the relevant part of a recorded sale while retaining its place in the stock ledger. */
@@ -72,7 +72,9 @@ async function splitSaleMovement(
   } });
 }
 
+/** Moves the selected units to another check and returns the ids of the lines that now hold them there. */
 export async function moveSplitCheckItems(tx: Prisma.TransactionClient, sourceId: string, childId: string, selected: SelectedItem[]) {
+  const movedIds: string[] = [];
   const itemIds = selected.map(({ item }) => item.id);
   if (selected.some(({ item }) => item.stockSourceLineId && item.stockSourceLineId !== item.id)) throw blockedHistory();
   if (await tx.orderItem.findFirst({ where: { orderId: sourceId, stockSourceLineId: { in: itemIds }, id: { notIn: itemIds } }, select: { id: true } })) {
@@ -94,6 +96,7 @@ export async function moveSplitCheckItems(tx: Prisma.TransactionClient, sourceId
         await tx.stockMovement.updateMany({ where: { id: { in: related.map(({ id }) => id) } }, data: { sourceId: childId } });
       }
       await tx.kitchenEvent.updateMany({ where: { orderId: sourceId, orderItemId: item.id }, data: { orderId: childId } });
+      movedIds.push(item.id);
       continue;
     }
     const total = item.quantity;
@@ -126,5 +129,7 @@ export async function moveSplitCheckItems(tx: Prisma.TransactionClient, sourceId
       await tx.orderItemSetComponent.create({ data: { ...component, id: componentIds.get(oldComponentId), orderItemId: childItemId } });
     }
     for (const sale of related) await splitSaleMovement(tx, sale, childId, childItemId, quantity, total, componentIds);
+    movedIds.push(childItemId);
   }
+  return movedIds;
 }

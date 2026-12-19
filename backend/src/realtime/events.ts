@@ -9,6 +9,8 @@ export const ROOMS = {
   cafeManagement: (cafeId: string | null | undefined) => `cafe:${cafeId ?? 'legacy'}:management`,
   cafeAdmins: (cafeId: string | null | undefined) => `cafe:${cafeId ?? 'legacy'}:admins`,
   cafeReceiptPrinters: (cafeId: string | null | undefined) => `cafe:${cafeId ?? 'legacy'}:receipt-printers`,
+  // The till's cashiers who see every order: they follow the orders of all waiters, not only their own.
+  cafeTills: (cafeId: string | null | undefined) => `cafe:${cafeId ?? 'legacy'}:tills`,
   waiter: (waiterId: string) => `waiter:${waiterId}`,
   // Комната QR-меню конкретного стола: все гости стола получают обновления общего заказа.
   qrTable: (tableId: string) => `qr-table:${tableId}`,

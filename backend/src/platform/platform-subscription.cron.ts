@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { CafeStatus } from '@prisma/client';
+import { CafeOwnership, CafeStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
-/** Авто-приостановка кафе, у которых истёк срок «оплачено до». */
+/** Авто-приостановка кафе на подписке, у которых истёк срок «оплачено до». Лицензию навсегда не трогает. */
 @Injectable()
 export class PlatformSubscriptionCron {
   private readonly logger = new Logger('PlatformSubscription');
@@ -13,7 +13,7 @@ export class PlatformSubscriptionCron {
   @Cron(CronExpression.EVERY_HOUR)
   async autoSuspendExpired() {
     const res = await this.prisma.cafe.updateMany({
-      where: { status: CafeStatus.active, paidUntil: { not: null, lt: new Date() } },
+      where: { status: CafeStatus.active, ownership: CafeOwnership.subscription, paidUntil: { not: null, lt: new Date() } },
       data: {
         status: CafeStatus.suspended,
         suspendedAt: new Date(),

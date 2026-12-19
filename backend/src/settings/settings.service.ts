@@ -1,6 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PaymentMethod, Prisma, Role, Settings } from '@prisma/client';
-import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService, type AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
@@ -10,11 +9,14 @@ import { UpdateSettingsDto } from './dto';
 import { normalizeWaiterOrderPermissions, validateWaiterOrderPermissions } from '../orders/order-policy';
 import { getCafeId } from '../tenant/tenant-context';
 import { lockFinance } from '../finance/finance-ledger';
+import { assertMayTakePayment, type PaymentActor } from '../payments/payment-taker';
 
 /** Человекочитаемые названия полей настроек для описаний аудита. */
 const SETTINGS_FIELD_LABELS: Record<string, string> = {
   taxesEnabled: 'учёт налогов',
   receiptPrintRequestsOnly: 'режим списка печати',
+  paymentTaker: 'кто принимает оплату',
+  receiptPrintRegisterId: 'касса автопечати заявок',
   waiterOrderPermissions: 'права официантов на изменение заказов',
   cafeName: 'название кафе',
   address: 'адрес',
@@ -49,7 +51,6 @@ const SETTINGS_FIELD_LABELS: Record<string, string> = {
   warehouseProductionEnabled: 'производство полуфабрикатов',
   warehouseProcessingEnabled: 'переработки',
   expenseWriteoffReasons: 'учёт причин складских списаний в P&L',
-  deliveryEnabled: 'интеграция доставки',
   queueDisplayEnabled: 'экран очереди заказов',
   queueDisplayMode: 'режим экрана очереди',
   qrGeoEnabled: 'гео-проверка QR',
@@ -133,10 +134,8 @@ export class SettingsService {
     });
   }
 
-  /** Никогда не отдаём хеш ключа через обычный API настроек. */
   private forAdmin(s: Settings) {
     const {
-      deliveryApiKeyHash: _secretHash,
       deliveryTableId: _internalDeliveryTableId,
       telegramStockAlertState: _stockAlertState,
       ...safe
@@ -147,7 +146,6 @@ export class SettingsService {
       cardProcessingFeeRate: Number(s.cardProcessingFeeRate ?? 0),
       qrProcessingFeeRate: Number(s.qrProcessingFeeRate ?? 0),
       waiterOrderPermissions: normalizeWaiterOrderPermissions(s.waiterOrderPermissions),
-      deliveryApiKeyConfigured: !!_secretHash,
       telegramStockBotConfigured: !!process.env.TELEGRAM_STOCK_BOT_TOKEN?.trim(),
     };
   }
@@ -179,6 +177,13 @@ export class SettingsService {
     const vatEnabled = (s.taxesEnabled && !!await this.prisma.menuTax.findFirst({ where: { cafeId, type: 'vat' }, select: { id: true } }))
       || !!await this.prisma.purchaseItem.findFirst({
         where: { cafeId, taxAmount: { gt: 0 }, purchase: { status: 'completed' }, ingredient: { isActive: true } }, select: { id: true } });
+    // The computer signed in as this till prints waiters' requests by itself.
+    const receiptPrintRegister = s.receiptPrintRegisterId
+      ? await this.prisma.cashRegister.findFirst({
+        where: { cafeId: cafeId ?? undefined, id: s.receiptPrintRegisterId, archivedAt: null },
+        select: { id: true, number: true, name: true },
+      })
+      : null;
     return {
       vatEnabled,
       cafeName: s.cafeName,
@@ -197,10 +202,11 @@ export class SettingsService {
       printerConnected: s.printerConnected,
       receiptAutoPrint: s.receiptAutoPrint,
       receiptPrintRequestsOnly: s.receiptPrintRequestsOnly,
+      paymentTaker: s.paymentTaker,
+      receiptPrintRegister,
       useFloorPlan: s.useFloorPlan,
       // Включена ли ККМ — без раскрытия ключей (нужно фронтенду для подсказок/гейтинга).
       fiscalEnabled: !!s.fiscalProvider,
-      deliveryEnabled: s.deliveryEnabled,
       waiterOrderPermissions: normalizeWaiterOrderPermissions(s.waiterOrderPermissions),
     };
   }
@@ -233,8 +239,11 @@ export class SettingsService {
   }
 
   async update(dto: UpdateSettingsDto, actor: AuditActor) {
-    if (dto.receiptPrintRequestsOnly !== undefined && actor.role !== Role.OWNER) {
+    if ((dto.receiptPrintRequestsOnly !== undefined || dto.receiptPrintRegisterId !== undefined) && actor.role !== Role.OWNER) {
       throw new ForbiddenException('Режим печати меняет только владелец');
+    }
+    if (dto.paymentTaker !== undefined && actor.role !== Role.OWNER) {
+      throw new ForbiddenException('Кто принимает оплату, выбирает владелец');
     }
     const updatesSettlementSettings = dto.cashCollectionAccountId !== undefined
       || [...settlementAccountFields, ...processingFeeFields].some((key) => dto[key] !== undefined);
@@ -279,6 +288,13 @@ export class SettingsService {
     if ((dto.telegramStockChatId !== undefined && data.telegramStockChatId !== current.telegramStockChatId)
       || (dto.telegramStockAlertsEnabled !== undefined && dto.telegramStockAlertsEnabled !== current.telegramStockAlertsEnabled)) {
       data.telegramStockAlertState = Prisma.DbNull;
+    }
+    if (dto.receiptPrintRegisterId) {
+      if (!current.cafeId || !await this.prisma.cashRegister.findFirst({
+        where: { cafeId: current.cafeId, id: dto.receiptPrintRegisterId, archivedAt: null }, select: { id: true },
+      })) {
+        throw new BadRequestException('Выберите действующую кассу этого заведения');
+      }
     }
     if (dto.waiterOrderPermissions !== undefined) {
       data.waiterOrderPermissions = validateWaiterOrderPermissions(dto.waiterOrderPermissions);
@@ -372,35 +388,9 @@ export class SettingsService {
     return this.forAdmin(await this.ensureQueueCode(updated));
   }
 
-  /**
-   * Выпускает новый ключ внешнего API. Полный ключ возвращается только один раз,
-   * в базе хранится SHA-256, поэтому его нельзя восстановить из настроек.
-   */
-  async regenerateDeliveryApiKey(actor: AuditActor) {
-    const current = await this.ensure();
-    if (!current.deliveryEnabled) {
-      throw new BadRequestException('Сначала включите интеграцию доставки и сохраните настройки');
-    }
-
-    const apiKey = `edu_live_${randomBytes(32).toString('base64url')}`;
-    const prefix = `${apiKey.slice(0, 17)}…`;
-    const hash = createHash('sha256').update(apiKey).digest('hex');
-    await this.prisma.settings.update({
-      where: { id: current.id },
-      data: { deliveryApiKeyHash: hash, deliveryApiKeyPrefix: prefix },
-    });
-
-    await this.audit.log({
-      actor,
-      actionType: AuditAction.SETTINGS_UPDATED,
-      entityType: AuditEntity.SETTINGS,
-      entityId: current.id,
-      description: `${actor.name ?? 'Владелец'} выпустил новый API-ключ доставки`,
-      oldValue: { deliveryApiKey: current.deliveryApiKeyHash ? 'задан' : 'нет' },
-      newValue: { deliveryApiKey: 'обновлён' },
-    });
-
-    return { apiKey, prefix };
+  /** «Кто принимает оплату»: with the till chosen, a waiter cannot take payment, even through the API. */
+  async assertMayTakePayment(actor: PaymentActor) {
+    assertMayTakePayment(actor, (await this.ensure()).paymentTaker);
   }
 
   /** Список включённых способов оплаты. */

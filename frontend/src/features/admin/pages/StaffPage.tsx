@@ -29,6 +29,7 @@ import { warehouseDay, warehousePeriodRange } from './warehouse/warehouse-period
 import { useAuth } from '@/store/auth';
 import { usePreparationStations, usePreparationStationUpdates } from '@/features/kitchen/stations';
 import { usePermissions } from '@/hooks/usePermissions';
+import { CASHIER_ACTIONS } from '@/lib/permissions';
 import { useNotifications } from '@/store/notifications';
 import { IconPlus, IconEye, IconEyeOff, IconExport } from '../components/icons';
 import { RowActionButton, RowActions, RowActionsMenu } from '../components/RowActions';
@@ -994,8 +995,9 @@ function StaffEditor({
   const assignedPosition = positions.data?.find((position) => position.id === positionId);
   const role = assignedPosition?.role ?? member?.role;
   const hasStation = role === 'KITCHEN' || role === 'BAR';
-  // The PIN opens a locked register, so only an employee of a cashier's position has one.
-  const cashier = member?.role !== 'OWNER' && assignedPosition?.permissions.cashier === true;
+  // The PIN opens a locked register: only the till's staff have one, not a plain waiter (the server checks the same).
+  const cashier = member?.role !== 'OWNER' && assignedPosition?.permissions.terminalAccess === true
+    && (assignedPosition.role !== 'WAITER' || CASHIER_ACTIONS.some((action) => assignedPosition.permissions.actions?.[action] === true));
   const positionOptions = (positions.data ?? []).map(({ id, name }) => ({ value: id, label: name }));
   if (member?.positionId && !positionOptions.some(({ value }) => value === member.positionId)) {
     positionOptions.push({ value: member.positionId, label: member.positionName ?? ROLE_LABEL[member.role] });
@@ -1153,7 +1155,7 @@ function StaffEditor({
               placeholder={member?.hasPin ? 'Задан. Введите новый, чтобы сменить' : '4 цифры'}
             />
             <p className="mt-2 text-xs text-text-muted">
-              По нему кассир открывает заблокированную кассу под своим именем. Поле есть только у должностей с отметкой «Должность кассира».
+              По нему сотрудник открывает заблокированную кассу под своим именем. Поле есть только у кассиров.
             </p>
             {member?.hasPin && <label className="mt-2 flex items-center gap-2.5 text-sm text-text-secondary">
               <input type="checkbox" checked={removePin} onChange={(e) => { setRemovePin(e.target.checked); if (e.target.checked) setPin(''); }} />

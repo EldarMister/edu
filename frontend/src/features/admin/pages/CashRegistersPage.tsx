@@ -9,13 +9,11 @@ import { useEditorDirty } from './warehouse/EditorPage';
 import { WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
 import { cashShiftKey, financeKey } from './finance/api';
 
-/** A till of the cafe, like Poster's «Доступ → Кассы»: its login opens the PIN screen on a device of its own. */
+/** A till of the cafe: its own drawer and cash shifts; a device picks the till it is in the till's «Функции». */
 export interface CashRegister {
   id: string;
   number: number;
   name: string;
-  login: string | null;
-  password: string | null;
   shiftOpen: boolean;
   accountName: string | null;
 }
@@ -53,14 +51,14 @@ export function CashRegistersPage() {
           onClick={() => openEditor({ type: 'register' })}>Добавить</button>
       </WorkspaceHeaderActions>
       <p className="mb-3 text-sm text-text-muted">
-        У каждой кассы свой денежный ящик и свои кассовые смены. Логином и паролем кассы устройство входит
-        на экран ПИН-кодов, дальше сотрудники входят своими ПИН-кодами.
+        У каждой кассы свой денежный ящик и свои кассовые смены. Какая это касса, выбирают на самом устройстве:
+        «Функции» → «Эта касса». Сотрудники входят как обычно — телефоном и паролем или ПИН-кодом.
       </p>
       <div className="overflow-x-auto">
       <table className="poster-table poster-directory-table poster-catalogue-table w-full min-w-[620px]">
-        <colgroup><col style={{ width: 56 }} /><col style={{ width: '30%' }} /><col /><col /><col style={{ width: 96 }} /></colgroup>
+        <colgroup><col style={{ width: 56 }} /><col style={{ width: '34%' }} /><col /><col /><col style={{ width: 96 }} /></colgroup>
         <thead><tr>
-          <th scope="col">#</th><th scope="col">Название</th><th scope="col">Логин</th><th scope="col">Пароль</th>
+          <th scope="col">#</th><th scope="col">Название</th><th scope="col">Денежный ящик</th><th scope="col">Кассовая смена</th>
           <th scope="col"><span className="sr-only">Действия</span></th>
         </tr></thead>
         <tbody>{rows.map((item) => <tr key={item.id}>
@@ -68,10 +66,9 @@ export function CashRegistersPage() {
           <td>
             <button type="button" className="block max-w-full truncate text-left text-primary" title={item.name}
               onClick={() => openEditor({ type: 'register', id: item.id })}>{item.name}</button>
-            {item.shiftOpen && <span className="text-xs text-success">Смена открыта</span>}
           </td>
-          <td className={item.login ? '' : 'text-text-muted'}>{item.login ?? 'Не задан'}</td>
-          <td className={item.password ? 'font-mono' : 'text-text-muted'}>{item.password ?? '—'}</td>
+          <td className={item.accountName ? '' : 'text-text-muted'}>{item.accountName ?? '—'}</td>
+          <td className={item.shiftOpen ? 'text-success' : 'text-text-muted'}>{item.shiftOpen ? 'Открыта' : 'Закрыта'}</td>
           <td><RowActions>
             <RowActionButton kind="edit" label={`Редактировать кассу: ${item.name}`}
               onClick={() => openEditor({ type: 'register', id: item.id })} />
@@ -90,63 +87,36 @@ export function CashRegistersPage() {
   </QueryState>;
 }
 
-const PASSWORD_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
-
-function generatePassword() {
-  const bytes = crypto.getRandomValues(new Uint8Array(8));
-  return Array.from(bytes, (byte) => PASSWORD_CHARS[byte % PASSWORD_CHARS.length]).join('');
-}
-
 function RegisterEditor({ register, onClose }: { register?: CashRegister; onClose: () => void }) {
   const formId = useId();
   const [name, setName] = useState(register?.name ?? '');
-  const [login, setLogin] = useState(register?.login ?? '');
-  const [password, setPassword] = useState(register?.password ?? '');
-  const { markSaved } = useEditorDirty(name !== (register?.name ?? '') || login !== (register?.login ?? '')
-    || password !== (register?.password ?? ''));
+  const { markSaved } = useEditorDirty(name !== (register?.name ?? ''));
   const changed = useRegisterChanges();
   const save = useMutation({
     mutationFn: async () => {
-      const body = { name: name.trim() || undefined, login: login.trim(), ...(password ? { password } : {}) };
+      const body = { name: name.trim() || undefined };
       return register ? api.patch(`/admin/cash-registers/${register.id}`, body) : api.post('/admin/cash-registers', body);
     },
     onSuccess: async () => { await changed(); markSaved(); onClose(); },
   });
-  const needsPassword = !!login.trim() && !password;
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (save.isPending || needsPassword) return;
+    if (save.isPending) return;
     save.mutate();
   }
   const close = () => { if (!save.isPending) onClose(); };
   return <Modal open title={register ? 'Редактирование кассы' : 'Добавление кассы'} onClose={close}
     footer={<div className="flex justify-end gap-2">
       <button type="button" className="btn-secondary btn-md" disabled={save.isPending} onClick={close}>Отмена</button>
-      <button form={formId} type="submit" className="btn-primary btn-md" disabled={save.isPending || needsPassword}>Сохранить</button>
+      <button form={formId} type="submit" className="btn-primary btn-md" disabled={save.isPending}>Сохранить</button>
     </div>}>
     <form id={formId} onSubmit={submit} className="space-y-4">
       <label className="block text-sm font-medium">Название
         <input className="input mt-1.5 w-full" value={name} maxLength={60} disabled={save.isPending}
           placeholder={register ? undefined : 'Например, «Касса 2» или «Бар»'} onChange={(event) => setName(event.target.value)} />
       </label>
-      <label className="block text-sm font-medium">Логин для входа
-        <input className="input mt-1.5 w-full" value={login} maxLength={32} autoComplete="off" autoCapitalize="none" spellCheck={false}
-          disabled={save.isPending} onChange={(event) => setLogin(event.target.value.toLowerCase().replace(/\s/g, ''))} />
-        <span className="mt-1 block text-xs font-normal text-text-muted">Латинские буквы и цифры, от 3 символов. Пусто — касса без входа по логину</span>
-      </label>
-      <div className="text-sm font-medium">
-        <label htmlFor={formId + '-password'}>Пароль для входа</label>
-        <div className="mt-1.5 flex gap-2">
-          <input id={formId + '-password'} className="input min-w-0 flex-1 font-mono" value={password} maxLength={32}
-            autoComplete="new-password" spellCheck={false} disabled={save.isPending}
-            onChange={(event) => setPassword(event.target.value.replace(/\s/g, ''))} />
-          <button type="button" className="btn-secondary btn-md shrink-0" disabled={save.isPending}
-            onClick={() => setPassword(generatePassword())}>Сгенерировать</button>
-        </div>
-      </div>
       {!register && <p className="text-sm text-text-muted">Для новой кассы создадим отдельный денежный счёт в «Финансы → Счета».</p>}
       {register?.accountName && <p className="text-sm text-text-muted">Денежный ящик: счёт «{register.accountName}».</p>}
-      {needsPassword && <p className="text-sm text-text-muted">Задайте пароль, чтобы касса входила по логину.</p>}
       {save.error && <p role="alert" className="text-danger">{apiError(save.error)}</p>}
     </form>
   </Modal>;
@@ -166,8 +136,8 @@ function RemoveRegisterDialog({ register, onClose }: { register: CashRegister; o
         onClick={() => remove.mutate()}>{remove.isPending ? 'Удаляем…' : 'Удалить'}</button>
     </div>}>
     <div className="space-y-3 text-sm text-text-secondary">
-      <p>Удалить кассу «{register.name}»? Её смены останутся в истории, а логин освободится.</p>
-      <p>Устройства, вошедшие под этой кассой, будут работать с основной кассой заведения.</p>
+      <p>Удалить кассу «{register.name}»? Её смены останутся в истории.</p>
+      <p>Устройства, выбравшие эту кассу, будут работать с основной кассой заведения.</p>
       {remove.isError && <p role="alert" className="text-danger">{apiError(remove.error)}</p>}
     </div>
   </Modal>;

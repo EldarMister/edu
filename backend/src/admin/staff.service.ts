@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { MERGED_ORDER_ACTION } from '../orders/order-policy';
 import { OrderItemStatus, OrderStatus, PaymentMethod, PaymentStatus, Prisma, Role, WaiterShiftStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -18,6 +19,7 @@ import { TERMINAL_REPORT_OPEN_STATUSES } from './terminal-report';
 import { CLOSED_ORDER_STATUSES, MAX_WORK_SHIFT_MS, WORK_SHIFT_ROLES } from '../waiter-shifts/waiter-shifts.service';
 import { recordWorkShiftChange, type WorkShiftChange } from '../waiter-shifts/work-shift-history';
 import { EventsGateway } from '../realtime/events.gateway';
+import { isTillCashier } from '../common/workspace-access';
 import { SERVER_EVENTS } from '../realtime/events';
 import {
   CreateStaffDto,
@@ -36,11 +38,11 @@ import {
   SECTION_KEYS,
 } from '../common/permissions';
 
-const PIN_FOR_CASHIERS = 'ПИН-код для кассы задаётся только кассирам';
+const PIN_FOR_TILL = 'ПИН-код задаётся только кассирам';
 
-/** The PIN opens a locked register, and only an employee of a cashier's position may do that. */
-function isCashierPosition(role: Role, position: { role: Role; permissions: unknown; isStarter?: boolean } | null | undefined) {
-  return role !== Role.OWNER && !!position && position.role === role && resolvePositionPermissions(position).cashier === true;
+/** The PIN opens a locked register: only the till's staff have one, not the owner and not a plain waiter. */
+function mayHavePin(role: Role, position: { role: Role; permissions: unknown; isStarter?: boolean } | null | undefined) {
+  return !!position && position.role === role && isTillCashier(role, resolvePositionPermissions(position));
 }
 
 const staffPositionSelect = { id: true, name: true, role: true, isStarter: true, permissions: true } satisfies Prisma.StaffPositionSelect;
@@ -242,7 +244,7 @@ export class StaffService {
       this.assertCanManagePositionAccount(actor, { role, positionId: position?.id ?? null, position });
       const prepStation = await staffStation(tx, role, dto.prepStation);
       const positionId = position?.id ?? null;
-      if (dto.pin && !isCashierPosition(role, position)) throw new BadRequestException(PIN_FOR_CASHIERS);
+      if (dto.pin && !mayHavePin(role, position)) throw new BadRequestException(PIN_FOR_TILL);
       const created = await tx.user.create({
         data: { name: dto.name, phone, role, prepStation, passwordHash, positionId, pinHash: dto.pin ? await bcrypt.hash(dto.pin, 10) : null },
         select: STAFF_SELECT,
@@ -336,11 +338,9 @@ export class StaffService {
       if (dto.prepStation !== undefined || role !== current.role) {
         data.prepStation = await staffStation(tx, role, dto.prepStation);
       }
-      // The PIN belongs to a cashier: nobody else gets one, and it does not follow an employee to another position.
-      if (!isCashierPosition(role, position)) {
-        if (dto.pin) throw new BadRequestException(PIN_FOR_CASHIERS);
-        if (current.pinHash) data.pinHash = null;
-      }
+      // A PIN is set only to those who work at the till. One already set stays: the lock screen shows only those
+      // who may open the till, so it comes back to work as soon as the position does.
+      if (dto.pin && !mayHavePin(role, position)) throw new BadRequestException(PIN_FOR_TILL);
       const updated = await tx.user.update({ where: { id }, data, select: STAFF_SELECT });
       if (dto.isActive === false || role !== current.role || positionChanged) {
         await tx.workShiftRequest.deleteMany({ where: { userId: id } });
@@ -445,7 +445,7 @@ export class StaffService {
         status: { in: [OrderStatus.paid, OrderStatus.cancelled] },
         closedAt: { gte: from, lt: to },
       },
-      select: { waiterId: true, status: true, finalAmount: true, refundedAmount: true },
+      select: { waiterId: true, status: true, finalAmount: true, refundedAmount: true, actions: { where: { type: MERGED_ORDER_ACTION }, select: { id: true } } },
     });
 
     const report = waiters.map(w => ({
@@ -464,7 +464,8 @@ export class StaffService {
       if (o.status === OrderStatus.paid) {
         w.revenue += Number(netOrderAmount(o));
         w.closedOrders += 1;
-      } else if (o.status === OrderStatus.cancelled) {
+      } else if (o.status === OrderStatus.cancelled && !o.actions.length) {
+        // Заказ, все блюда которого перенесены в заказ другого стола, — не отмена.
         w.cancelledOrders += 1;
       }
     }
@@ -573,7 +574,7 @@ export class StaffService {
     const [paidOrders, cancelledOrders, rejectedItems, cashReports, custody, cashSettings] = await Promise.all([
       this.loadPaidOrders(waiterIds, from, to),
       this.prisma.order.findMany({
-        where: { waiterId: { in: waiterIds }, status: OrderStatus.cancelled, closedAt: { gte: from, lt: to } },
+        where: { waiterId: { in: waiterIds }, status: OrderStatus.cancelled, closedAt: { gte: from, lt: to }, actions: { none: { type: MERGED_ORDER_ACTION } } },
         select: { id: true, waiterId: true, orderNumber: true, finalAmount: true, closedAt: true },
       }),
       this.loadRejectedItems(waiterIds, from, to),

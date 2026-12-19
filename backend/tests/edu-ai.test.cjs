@@ -1,0 +1,167 @@
+require('ts-node/register/transpile-only');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { DEFAULT_TARIFF, limitWindow, modelPrice, spendCapUsd, tariffPriceSom, trialCapUsd, usageCostUsd } = require('../src/edu-ai/ai-pricing.ts');
+const { fallbackPlan, mergeFallbackPage } = require('../src/edu-ai/ai-invoice-routing.ts');
+const { resolvePeriod } = require('../src/edu-ai/ai-reports.service.ts');
+const { nameScore } = require('../src/edu-ai/ai-text.ts');
+const { toolsFor } = require('../src/edu-ai/ai-tools.ts');
+const { aiCan, aiCapabilities } = require('../src/edu-ai/ai-access.ts');
+const { readEduAiConfig } = require('../src/edu-ai/edu-ai.config.ts');
+const { resolvePermissions } = require('../src/common/permissions.ts');
+
+const line = (name, quantity, price, total, page = 1, extra = {}) => ({ name, unit: 'кг', quantity, price, total, page, confidence: 0.8, ...extra });
+const preview = (over) => ({ lines: [], supplier: '', invoiceDate: '', number: '', currency: '', total: null, lineCount: null, discount: null,
+  warnings: [], issues: [], method: 'ocr', pageCount: 1, emptyPages: [], ...over });
+const critical = (code, lineIndex) => ({ code, severity: 'critical', message: code, ...(lineIndex === undefined ? {} : { line: lineIndex }) });
+
+test('the price covers the model cost and leaves the margin; the spend cap makes a loss impossible', () => {
+  const price = tariffPriceSom(DEFAULT_TARIFF);
+  assert.equal(price, 660, '100 действий × $0.03 × 87.5 сом ÷ (1 − 60%) = 656.25 → 660');
+  const cap = spendCapUsd(price, DEFAULT_TARIFF);
+  assert.ok(Math.abs(cap - 660 * 0.4 / 87.5) < 1e-4);
+  // Even a cafe that spends the whole cap leaves the platform its share of the price.
+  assert.ok(price - cap * DEFAULT_TARIFF.usdRate >= price * 0.6 - 0.01);
+  assert.ok(cap >= DEFAULT_TARIFF.actionsPerMonth * DEFAULT_TARIFF.actionCostUsd, 'the cap is not below the planned monthly cost');
+  assert.equal(trialCapUsd(DEFAULT_TARIFF), 0.6);
+
+  // OpenAI raises prices or the rate moves: the price follows, the margin stays.
+  for (const tariff of [{ ...DEFAULT_TARIFF, actionCostUsd: 0.09 }, { ...DEFAULT_TARIFF, usdRate: 120 }, { ...DEFAULT_TARIFF, marginPercent: 30 }]) {
+    const next = tariffPriceSom(tariff);
+    const cost = tariff.actionsPerMonth * tariff.actionCostUsd * tariff.usdRate;
+    assert.ok(next % 10 === 0 && next >= cost / (1 - tariff.marginPercent / 100));
+    assert.ok(spendCapUsd(next, tariff) * tariff.usdRate <= next * (1 - tariff.marginPercent / 100) + 0.01);
+  }
+});
+
+test('every model call is priced by its tokens; cached input is cheaper; an unknown model is priced as the dearest one', () => {
+  const prices = DEFAULT_TARIFF.modelPrices;
+  assert.equal(usageCostUsd(prices, 'gpt-6-luna', { inputTokens: 1_000_000, cachedInputTokens: 0, outputTokens: 0 }), 0.1);
+  assert.equal(usageCostUsd(prices, 'gpt-6-luna', { inputTokens: 1_000_000, cachedInputTokens: 1_000_000, outputTokens: 0 }), 0.01);
+  assert.equal(usageCostUsd(prices, 'gpt-6-luna', { inputTokens: 4000, cachedInputTokens: 1000, outputTokens: 600 }), 0.00061);
+  assert.equal(usageCostUsd(prices, 'gpt-6.1-terra', { inputTokens: 6000, cachedInputTokens: 0, outputTokens: 2000 }), 0.016);
+  assert.deepEqual(modelPrice(prices, 'gpt-6-luna-2026-10-01'), prices['gpt-6-luna'], 'a dated model name is priced as its family');
+  assert.deepEqual(modelPrice(prices, 'something-new'), prices['gpt-6.1-terra']);
+});
+
+test('the monthly limit window is counted from the paid-until date', () => {
+  const window = limitWindow(new Date('2026-12-28T10:00:00Z'), new Date('2026-12-20T09:00:00Z'));
+  assert.equal(window.from.toISOString(), '2026-11-28T10:00:00.000Z');
+  assert.equal(window.to.toISOString(), '2026-12-28T10:00:00.000Z');
+  const later = limitWindow(new Date('2026-01-31T00:00:00Z'), new Date('2026-03-15T00:00:00Z'));
+  assert.ok(later.from <= new Date('2026-03-15T00:00:00Z') && later.to > new Date('2026-03-15T00:00:00Z'));
+});
+
+test('routing: a clean invoice never reaches the fallback model', () => {
+  const good = preview({ lines: [line('Мука', 2, 50, 100), line('Сахар', 1, 80, 80)], total: 180 });
+  assert.deepEqual(fallbackPlan(good, 4), []);
+  // Warnings and an empty back page are not a reason either.
+  assert.deepEqual(fallbackPlan(preview({ lines: [line('Мука', 2, 50, 100)], pageCount: 2, emptyPages: [2],
+    issues: [{ code: 'unit_unclear', severity: 'warning', message: 'unit', line: 0 }] }), 4), []);
+});
+
+test('routing: only the pages with a concrete problem go to the fallback model, with the reason', () => {
+  const lines = [line('Мука', 2, 50, 100, 1), line('Сахар', null, 80, 80, 2), line('Соль', 3, 10, 99, 3), line('Рис', 1, 70, 70, 4)];
+  const plan = fallbackPlan(preview({ lines, pageCount: 4, issues: [critical('quantity_missing', 1), critical('line_sum_mismatch', 2)] }), 4);
+  assert.deepEqual(plan.map(({ page, reason }) => [page, reason]), [[2, 'unreadable_numbers'], [3, 'mixed_columns']]);
+
+  const empty = fallbackPlan(preview({ lines: [], pageCount: 2, emptyPages: [1, 2] }), 4);
+  assert.deepEqual(empty.map(({ page, reason }) => [page, reason]), [[1, 'no_lines'], [2, 'no_lines']]);
+
+  // A total that does not add up is a recognition problem only for OCR; a text-layer PDF is read exactly.
+  const mismatch = { lines: [line('Мука', 2, 50, 100, 1), line('Сахар', 1, 80, 80, 2, { confidence: 0.4 })], pageCount: 2, total: 500, issues: [critical('total_mismatch')] };
+  assert.deepEqual(fallbackPlan(preview({ ...mismatch, method: 'ocr' }), 4).map(({ page, reason }) => [page, reason]), [[1, 'sum_mismatch'], [2, 'sum_mismatch']]);
+  assert.deepEqual(fallbackPlan(preview({ ...mismatch, method: 'ocr' }), 1).map(({ page }) => page), [2], 'the least confident page goes first when pages are limited');
+  assert.deepEqual(fallbackPlan(preview({ ...mismatch, method: 'pdf-text' }), 4), []);
+  assert.deepEqual(fallbackPlan(preview({ ...mismatch, method: 'table' }), 4), []);
+});
+
+test('routing: the page limit keeps the most serious problems', () => {
+  const lines = Array.from({ length: 6 }, (_, index) => line(`Товар ${index}`, index % 2 ? null : 1, 10, index % 2 ? 10 : 99, index + 1));
+  const issues = lines.map((_, index) => critical(index % 2 ? 'quantity_missing' : 'line_sum_mismatch', index));
+  const plan = fallbackPlan(preview({ lines, pageCount: 6, issues }), 3);
+  assert.deepEqual(plan.map(({ page, reason }) => [page, reason]), [[2, 'unreadable_numbers'], [4, 'unreadable_numbers'], [6, 'unreadable_numbers']]);
+});
+
+test('merging the two readings: gaps are filled, disagreements are marked for manual review', () => {
+  const merged = mergeFallbackPage(
+    [line('Мука в/с', null, 50, 100), line('Сахар', 2, 80, 190), line('Соль', 1, 10, 10)],
+    [{ rowNumber: null, name: 'Мука в/с', unit: 'кг', quantity: 2, price: 50, total: 100, sourceText: 'Мука в/с кг 2 50 100' },
+      { rowNumber: null, name: 'Сахар', unit: 'кг', quantity: 2, price: 80, total: 160, sourceText: 'Сахар кг 2 80 160' },
+      { rowNumber: null, name: 'Соль', unit: 'кг', quantity: 1, price: 10, total: 10, sourceText: 'Соль кг 1 10 10' },
+      { rowNumber: null, name: 'Перец', unit: 'кг', quantity: null, price: 5, total: 5, sourceText: 'Перец кг ? 5 5' }], 2);
+  assert.equal(merged.length, 4);
+  const [flour, sugar, salt, pepper] = merged;
+  assert.deepEqual([flour.quantity, flour.readBy, flour.review.length], [2, 'fallback', 0], 'an unread number is taken from the second reading');
+  assert.deepEqual([sugar.total, sugar.review.map((mark) => mark.field)], [160, ['total']], 'of two readings the one that adds up is kept, and the field is flagged');
+  assert.match(sugar.review[0].reason, /190.*160/);
+  assert.deepEqual([salt.readBy, salt.review.length], ['ocr', 0]);
+  assert.deepEqual([pepper.quantity, pepper.readBy, pepper.review[0].field, pepper.page], [null, 'fallback', 'name', 2], 'what is unreadable stays empty');
+
+  // Neither reading adds up: the field is left empty for the user.
+  const [unclear] = mergeFallbackPage([line('Рис', 3, 70, 200)], [{ rowNumber: null, name: 'Рис', unit: 'кг', quantity: 3, price: 70, total: 205, sourceText: '' }], 1);
+  assert.deepEqual([unclear.total, unclear.review.length], [null, 1]);
+});
+
+test('periods follow the cafe calendar: weeks run Monday to Sunday in Bishkek time', () => {
+  const sunday = new Date('2026-12-20T12:00:00+06:00');
+  assert.deepEqual([resolvePeriod('last_week', null, null, sunday).from, resolvePeriod('last_week', null, null, sunday).to], ['2026-12-07', '2026-12-13']);
+  assert.deepEqual([resolvePeriod('this_week', null, null, sunday).from, resolvePeriod('this_week', null, null, sunday).to], ['2026-12-14', '2026-12-20']);
+  assert.deepEqual([resolvePeriod('last_month', null, null, sunday).from, resolvePeriod('last_month', null, null, sunday).to], ['2026-11-01', '2026-11-30']);
+  assert.equal(resolvePeriod('last_7_days', null, null, sunday).from, '2026-12-14');
+  // 23:30 UTC is already the next day in Bishkek.
+  assert.equal(resolvePeriod('today', null, null, new Date('2026-12-20T23:30:00Z')).from, '2026-12-21');
+  assert.deepEqual(resolvePeriod('custom', '2026-12-10', '2026-12-01', sunday).days, 10);
+  assert.throws(() => resolvePeriod('custom', null, null, sunday));
+});
+
+test('catalogue search ignores case, «ё» and word endings and ranks exact names first', () => {
+  assert.equal(nameScore('пепперони', 'Пепперони'), 100);
+  assert.ok(nameScore('пепперони', 'Пицца Пепперони') > nameScore('пепперони', 'Пицца Маргарита'));
+  assert.ok(nameScore('пепперони', 'Пицца Пепперони') >= 66);
+  assert.equal(nameScore('пепперони', 'Пицца Маргарита'), 0);
+  assert.ok(nameScore('мед', 'Мёд цветочный') >= 66);
+  assert.ok(nameScore('помидоры', 'Помидор') >= 66);
+});
+
+test('the model sees only the functions the user is allowed to use; every schema is strict', () => {
+  const owner = { id: 'u', name: 'Owner', role: 'OWNER', cafeId: 'c', permissions: resolvePermissions('OWNER', null) };
+  const names = toolsFor(aiCapabilities(owner)).map((tool) => tool.name);
+  assert.deepEqual(names, ['search_catalog', 'get_recipe', 'propose_menu_item', 'propose_recipe_change', 'propose_stock_item', 'recognize_invoice', 'run_report',
+    'propose_dish_update', 'propose_dish_delete', 'propose_category', 'propose_supplier', 'propose_promotion', 'propose_finance_entry', 'propose_writeoff', 'propose_table', 'offer_choices']);
+  const strict = (schema, path) => {
+    if (!schema || typeof schema !== 'object') return;
+    if (schema.type === 'object') {
+      assert.equal(schema.additionalProperties, false, path);
+      assert.deepEqual([...schema.required].sort(), Object.keys(schema.properties).sort(), path);
+      for (const [key, value] of Object.entries(schema.properties)) strict(value, `${path}.${key}`);
+    }
+    if (schema.items) strict(schema.items, `${path}[]`);
+  };
+  for (const tool of toolsFor(aiCapabilities(owner))) strict(tool.parameters, tool.name);
+
+  const waiter = { ...owner, role: 'WAITER' };
+  assert.deepEqual(toolsFor(aiCapabilities(waiter)).map((tool) => tool.name), ['offer_choices']);
+
+  const none = resolvePermissions('ADMIN', null);
+  const statsOnly = { ...owner, role: 'ADMIN', permissions: { ...none,
+    sections: Object.fromEntries(Object.keys(none.sections).map((key) => [key, key === 'statistics'])),
+    actions: Object.fromEntries(Object.keys(none.actions).map((key) => [key, false])) } };
+  assert.deepEqual(toolsFor(aiCapabilities(statsOnly)).map((tool) => tool.name), ['run_report', 'offer_choices']);
+  assert.equal(aiCan(statsOnly, 'menuWrite'), false);
+  assert.equal(aiCan(statsOnly, 'invoiceImport'), false);
+  assert.equal(aiCan(statsOnly, 'reportSales'), true);
+  assert.equal(aiCan(statsOnly, 'reportFoodCost'), false);
+
+  // A read-only menu section does not let the assistant write to the menu either.
+  const readOnly = { ...owner, role: 'ADMIN', permissions: { ...none, sections: { ...none.sections, menu: true }, actions: { ...none.actions, editMenu: true }, readOnlySections: ['menu'] } };
+  assert.equal(aiCan(readOnly, 'menuWrite'), false);
+});
+
+test('the section is off unless EDU_AI_ENABLED is set; models and limits come from the environment', () => {
+  assert.equal(readEduAiConfig({}).enabled, false);
+  const config = readEduAiConfig({ EDU_AI_ENABLED: 'true', OPENAI_MODEL: 'gpt-6-luna', OPENAI_INVOICE_FALLBACK_MODEL: 'gpt-6.1-terra', EDU_AI_MAX_FALLBACK_PAGES: '99', EDU_AI_MAX_MODEL_CALLS: '1' });
+  assert.deepEqual([config.enabled, config.model, config.invoiceFallbackModel], [true, 'gpt-6-luna', 'gpt-6.1-terra']);
+  assert.equal(config.limits.maxFallbackPages, 12, 'limits are clamped');
+  assert.equal(config.limits.maxModelCallsPerAction, 2);
+});

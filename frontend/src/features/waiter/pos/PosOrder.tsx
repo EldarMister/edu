@@ -18,14 +18,17 @@ type Side = 'menu' | 'details' | 'line';
 type Entry = 'search' | 'comment' | 'line-comment' | null;
 
 const TONES = ['blue', 'green', 'orange', 'navy', 'plum', 'teal'] as const;
-const ITEM_DOT: Partial<Record<Order['items'][number]['status'], string>> = { ready: '#00cf6c', rejected: '#ff2a1a' };
+/** Every dish of the order says where it is, in the words of the waiter's phone; pos.css colours it by status. */
+const ITEM_STATUS: Record<Order['items'][number]['status'], string> = {
+  new: 'Ожидает', accepted: 'Готовится', cooking: 'Готовится', ready: 'Готово', served: 'Подано', rejected: 'Отказано', cancelled: 'Отменено',
+};
 const inactive = (item: Order['items'][number]) => item.status === 'cancelled' || item.status === 'rejected';
 
 /** The order screen of the terminal: the order on the left, categories and dishes as tiles on the right. */
 export function PosOrder({
   title, facts, time, backLabel = 'Назад', onBack, attentionCount, onAttention, typeLabel, onType, order, details, editing, replacing,
   roundTotal, delivery, menuEnabled, categories, dishes, quantities, onAdd, onAddSet, actions, saveLabel, saving, canSave,
-  onSave, onBlockedSave, onPay, checks, onSelectCheck, notice,
+  onSave, onBlockedSave, onPay, onCourierPaid, paidOutside, checks, onSelectCheck, notice,
 }: {
   title: string;
   /** Short facts under the title: the table, the hall, the waiter. */
@@ -60,6 +63,10 @@ export function PosOrder({
   onSave: () => void;
   onBlockedSave: () => void;
   onPay?: () => void;
+  /** The order is paid in the delivery app (Atlas): how, in place of the payment button. */
+  paidOutside?: string;
+  /** Заказ Atlas с оплатой курьеру: курьер отдаёт кассиру наличные, забирая заказ. */
+  onCourierPaid?: () => void;
   /** Checks the order was split into; the arrows above the list walk through them. */
   checks: Order[];
   onSelectCheck: (id: string) => void;
@@ -309,9 +316,9 @@ export function PosOrder({
                       setOrderItemIds((ids) => side !== 'details' ? [item.id] : ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id]);
                       setSide('details');
                     }}>
-                    <span className="pos-line-name">
-                      {ITEM_DOT[item.status] && <span className="pos-dot" style={{ background: ITEM_DOT[item.status] }} />}
-                      {orderItemDisplayName(item)}
+                    <span className="pos-line-main">
+                      <span className="pos-line-name">{orderItemDisplayName(item)}</span>
+                      <span className="pos-item-status" data-status={item.status}><span className="pos-dot" />{t(ITEM_STATUS[item.status])}</span>
                     </span>
                     <span>{item.quantity}</span>
                     <span>{money(item.finalPrice)}</span>
@@ -371,12 +378,16 @@ export function PosOrder({
               </button>}
           </div>
 
-          {payable
+          {onCourierPaid && showOrder
+            ? <button type="button" className="pos-tile pos-tile--green pos-pay" onClick={onCourierPaid}>
+              <span>{t('Курьер оплатил')}</span><span>{money(total)}</span>
+            </button>
+            : payable
             ? <button type="button" className="pos-tile pos-tile--green pos-pay" onClick={onPay}>
               <span>{t('Оплата')}</span><span>{money(total)}</span>
             </button>
-            : <div className="pos-tile pos-tile--green pos-pay" role="status">
-              <span>{t('Итого')}</span><span>{money(total)}</span>
+            : <div className={`pos-tile pos-pay ${paidOutside && showOrder ? 'pos-tile--paid-outside' : 'pos-tile--green'}`} role="status">
+              <span>{t(paidOutside && showOrder ? paidOutside : 'Итого')}</span><span>{money(total)}</span>
             </div>}
         </div>
 

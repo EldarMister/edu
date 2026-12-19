@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
-import { packagingChargeLines } from '../orders/order-net';
+import { allocateOrderItemCents, amountWithoutDelivery, packagingChargeLines } from '../orders/order-net';
 import type {
   FiscalPaymentType,
   FiscalReceiptData,
@@ -79,7 +79,7 @@ export class FiscalService {
 
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
-      include: { items: true, payments: true },
+      include: { items: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }, payments: true },
     });
     if (!order) throw new NotFoundException('Заказ не найден');
     if (order.status !== OrderStatus.paid) throw new BadRequestException('Фискальный чек печатается по оплаченному заказу');
@@ -104,17 +104,26 @@ export class FiscalService {
       .filter((p) => p.status === 'paid' && p.method === PaymentMethod.cash)
       .reduce((sum, p) => sum + Number(p.amount), 0);
 
+    // Блюда пробиваются по цене после скидок, акции и округления чека: их сумма вместе с доставкой
+    // и упаковкой равна сумме чека. Доставка и упаковка идут своими строками, поэтому из суммы блюд их вычитаем.
+    const active = order.items.filter((item) => item.status !== 'cancelled' && item.status !== 'rejected');
+    const amounts = allocateOrderItemCents(amountWithoutDelivery(order).sub(order.packagingFee ?? 0), active);
     const data: FiscalReceiptData = {
       orderId: order.id,
       orderNumber: order.orderNumber,
-      items: [...order.items.filter((item) => item.status !== 'cancelled' && item.status !== 'rejected').map((i) => ({
+      items: [...active.flatMap((i, index) => {
         // Снимки из заказа — не из текущего блюда.
-        name: i.dishVariantNameSnapshot
+        const name = i.dishVariantNameSnapshot
           ? `${i.dishNameSnapshot} (${i.dishVariantNameSnapshot})`
-          : i.dishNameSnapshot,
-        price: Number(i.priceSnapshot),
-        quantity: i.quantity,
-      })), ...(Number(order.deliveryFee ?? 0) > 0
+          : i.dishNameSnapshot;
+        // Тыйыны, что не делятся поровну, достаются части порций: сумма строки остаётся точной.
+        const unit = Math.floor(amounts[index] / i.quantity);
+        const extra = amounts[index] % i.quantity;
+        return [
+          { name, price: unit / 100, quantity: i.quantity - extra },
+          ...(extra ? [{ name, price: (unit + 1) / 100, quantity: extra }] : []),
+        ];
+      }), ...(Number(order.deliveryFee ?? 0) > 0
         ? [{ name: 'Доставка', price: Number(order.deliveryFee), quantity: 1 }] : []),
         ...packagingChargeLines(order.packagingCharges).map((line) => ({ name: 'Упаковка: ' + line.name, price: line.price, quantity: line.quantity }))],
       totalAmount: Number(order.finalAmount),

@@ -10,7 +10,7 @@ import { archiveCategory, listTrashedCategories, restoreCategoryGroup } from './
 import { SERVER_EVENTS } from '../realtime/events';
 import { AuditService, type AuditActor } from '../audit/audit.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
-import { normalizeDishImage, withDishImageRef } from '../dishes/dish-image';
+import { normalizeDishImage, storedDishImage, withDishImageRef } from '../dishes/dish-image';
 import { normalizeUnit, unitLabel } from '../warehouse/units';
 import { projectDishStock } from '../warehouse/dish-stock-projection';
 import { lockRecipeGraph } from '../warehouse/recipe-resolution';
@@ -640,7 +640,7 @@ export class CatalogService {
     }
     const variants = this.normalizeVariants(dto.variants);
     const price = this.resolveDishPrice(dto.price, variants);
-    const imageUrl = await normalizeDishImage(dto.imageUrl);
+    const imageUrl = await normalizeDishImage(dto.imageUrl, storedDishImage(this.prisma));
     const dish = await this.prisma.$transaction(async (tx) => {
       await lockRecipeGraph(tx);
       await lockStationRouting(tx);
@@ -661,6 +661,7 @@ export class CatalogService {
           isWeighted: dto.isWeighted ?? false,
           weightedMeasure: dto.weightedMeasure ?? 'weight',
           weightedPriceBase: dto.weightedPriceBase ?? 100,
+          excludeFromDiscounts: dto.excludeFromDiscounts ?? false,
           trackInventory: false,
           unit: this.normalizeInventoryUnit(dto.unit),
           prepStation: dto.prepStation ?? null,
@@ -722,7 +723,7 @@ export class CatalogService {
     }
     if (dto.discountValue !== undefined) data.discountValue = new Prisma.Decimal(dto.discountValue);
     if (dto.voiceName !== undefined) data.voiceName = dto.voiceName?.trim() || null;
-    if (dto.imageUrl !== undefined) data.imageUrl = await normalizeDishImage(dto.imageUrl);
+    if (dto.imageUrl !== undefined) data.imageUrl = await normalizeDishImage(dto.imageUrl, storedDishImage(this.prisma));
     if (dto.unit !== undefined) data.unit = this.normalizeInventoryUnit(dto.unit);
     const updated = await this.prisma.$transaction(async (tx) => {
       await lockRecipeGraph(tx);

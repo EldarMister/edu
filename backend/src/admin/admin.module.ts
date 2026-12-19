@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CatalogController } from './catalog.controller';
+import { PromotionsController } from './promotions.controller';
 import { CatalogService } from './catalog.service';
 import { StaffController } from './staff.controller';
 import { StaffService } from './staff.service';
@@ -22,6 +23,7 @@ import { MenuEntryService } from './menu-entry.service';
   imports: [OrdersModule, WarehouseModule],
   controllers: [
     CatalogController,
+    PromotionsController,
     StaffController,
     EmployeeSalaryController,
     PositionsController,
@@ -39,5 +41,7 @@ import { MenuEntryService } from './menu-entry.service';
     StatisticsService,
     AdminWarehouseService,
   ],
+  // Для EDU AI: помощник сохраняет позиции меню и читает отчёты штатными сервисами.
+  exports: [MenuEntryService, StatisticsService, CatalogService, AdminOrdersService],
 })
 export class AdminModule {}

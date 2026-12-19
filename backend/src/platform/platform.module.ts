@@ -8,12 +8,16 @@ import { PlatformController } from './platform.controller';
 import { PlatformSubscriptionCron } from './platform-subscription.cron';
 import { AppReleaseService } from './app-release.service';
 import { AppVersionController, PlatformAppReleaseController } from './app-release.controller';
+import { BillingModule } from '../billing/billing.module';
+import { PlatformBillingController } from './platform-billing.controller';
+import { EduAiModule } from '../edu-ai/edu-ai.module';
+import { PlatformAiController } from './platform-ai.controller';
 
 // Платформенный слой (супер-админ) — управление кафе поверх мультитенантности.
 // Секреты JWT передаём явно при sign/verify, поэтому JwtModule регистрируем пустым.
 @Module({
-  imports: [JwtModule.register({})],
-  controllers: [PlatformAuthController, PlatformController, AppVersionController, PlatformAppReleaseController],
+  imports: [JwtModule.register({}), BillingModule, EduAiModule],
+  controllers: [PlatformAuthController, PlatformController, PlatformBillingController, PlatformAiController, AppVersionController, PlatformAppReleaseController],
   providers: [PlatformAuthService, PlatformAuthGuard, PlatformService, PlatformSubscriptionCron, AppReleaseService],
 })
 export class PlatformModule {}

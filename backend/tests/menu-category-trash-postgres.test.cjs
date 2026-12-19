@@ -6,7 +6,6 @@ const { PrismaClient } = require('@prisma/client');
 const { CatalogService } = require('../src/admin/catalog.service.ts');
 const { CategoriesService } = require('../src/categories/categories.service.ts');
 const { DishesService } = require('../src/dishes/dishes.service.ts');
-const { DeliveryIntegrationService } = require('../src/delivery-integration/delivery-integration.service.ts');
 const { OrdersService } = require('../src/orders/orders.service.ts');
 const { QrService } = require('../src/qr/qr.service.ts');
 const { runWithTenant, tenantPrismaMiddleware } = require('../src/tenant/tenant-context.ts');
@@ -24,7 +23,6 @@ test('Category trash restores the subtree and only its archived menu items', { s
   const catalog = new CatalogService(db, { emitBroadcast() {} }, { async log() {} });
   const pos = new CategoriesService(db);
   const dishes = new DishesService(db);
-  const delivery = new DeliveryIntegrationService(db, undefined, { emitBroadcast() {} });
   const actor = { id: randomUUID(), cafeId: cafe.id, role: 'OWNER', name: 'QA' };
   try {
     await runWithTenant({ cafeId: cafe.id }, async () => {
@@ -112,7 +110,7 @@ test('Category trash restores the subtree and only its archived menu items', { s
         assert.equal((await db.orderItem.findUniqueOrThrow({ where: { id: order.items[0].id } })).dishId, good.id);
       });
 
-      await t.test('hidden category is respected by POS, public QR, order submission and delivery', async () => {
+      await t.test('hidden category is respected by POS, public QR and order submission', async () => {
         const hiddenCategory = await catalog.createCategory({ name: 'Сезонное', prepStation: 'none' }, actor);
         const seasonal = await catalog.createDish({ name: 'Сезонное блюдо', categoryId: hiddenCategory.id, price: 100 }, actor);
         const settings = { getPublic: async () => ({ cafeName: 'QA' }), getQrGeoConfig: async () => ({ enabled: false, radius: 0 }) };
@@ -126,50 +124,11 @@ test('Category trash restores the subtree and only its archived menu items', { s
         assert.equal((await qr.getMenu(table.qrToken)).dishes.some(({ id }) => id === seasonal.id), false);
         await assert.rejects(qr.addItem(table.qrToken, { dishId: seasonal.id, quantity: 1, guestKey: randomUUID() }), /Блюдо не найдено/);
         await assert.rejects(orders.createFromQr({ tableId: table.id, items: [{ dishId: seasonal.id, quantity: 1 }] }), /Блюдо недоступно/);
-        assert.equal((await delivery.getMenu()).categories.some(({ id }) => id === hiddenCategory.id), false);
         await catalog.updateDish(seasonal.id, { isAvailable: false }, actor);
-        assert.equal((await delivery.getStopList()).dishes.some(({ id }) => id === seasonal.id), false);
         await catalog.updateCategory(hiddenCategory.id, { isActive: true }, actor);
-        assert.equal((await delivery.getStopList()).dishes.some(({ id }) => id === seasonal.id), true);
         await catalog.deleteCategory(hiddenCategory.id, { strategy: 'move', targetCategoryId: '__main_screen__' }, actor);
         await catalog.restoreCategory(hiddenCategory.id, actor);
         assert.match((await db.dish.findUniqueOrThrow({ where: { id: seasonal.id } })).categoryId, /^menu-root:/);
-      });
-
-      await t.test('delivery menu refresh preserves local hide choices and rejects archived IDs', async () => {
-        const category = await catalog.createCategory({ name: 'Летнее меню', prepStation: 'none' }, actor);
-        const item = await catalog.createDish({ name: 'Летний десерт', categoryId: category.id, price: 100 }, actor);
-        await catalog.updateCategory(category.id, { isActive: false }, actor);
-        await catalog.updateDish(item.id, { isActive: false }, actor);
-        const product = {
-          id: item.id, sourceId: 1, slug: 'summer-dessert', name: 'Летний десерт', description: '', composition: '',
-          imageUrl: '', price: 150, available: true, soldByWeight: false, sortOrder: 0, modifiers: [],
-        };
-        const refresh = {
-          source: 'nakta-sushi', regionSlug: 'qa', menuSourceRegionSlug: 'qa', exportedAt: new Date().toISOString(),
-          categories: [{ id: category.id, sourceId: 1, slug: 'summer-menu', name: 'Летний сезон', imageUrl: '', sortOrder: 0, products: [product] }],
-        };
-        await delivery.importMenu(refresh);
-        const refreshedCategory = await db.category.findUniqueOrThrow({ where: { id: category.id } });
-        const refreshedItem = await db.dish.findUniqueOrThrow({ where: { id: item.id } });
-        assert.deepEqual([refreshedCategory.name, refreshedCategory.isActive, Number(refreshedItem.price), refreshedItem.isActive],
-          ['Летний сезон', false, 150, false]);
-        assert.equal((await delivery.getMenu()).categories.some(({ id }) => id === category.id), false);
-
-        await catalog.deleteCategory(category.id, { strategy: 'delete' }, actor);
-        await assert.rejects(delivery.importMenu(refresh), /Сначала восстановите категорию/);
-        const remoteCategory = { ...refresh.categories[0], id: randomUUID() };
-        await assert.rejects(delivery.importMenu({ ...refresh, categories: [remoteCategory] }), /Сначала восстановите категорию/);
-        assert.equal(await db.category.findUnique({ where: { id: remoteCategory.id } }), null);
-        await catalog.restoreCategory(category.id, actor);
-        assert.equal((await db.category.findUniqueOrThrow({ where: { id: category.id } })).isActive, false);
-        assert.equal((await db.dish.findUniqueOrThrow({ where: { id: item.id } })).isActive, false);
-
-        await catalog.deleteDish(item.id, actor);
-        const remoteProduct = { ...product, id: randomUUID() };
-        await assert.rejects(delivery.importMenu({ ...refresh, categories: [{ ...refresh.categories[0], products: [remoteProduct] }] }),
-          /Сначала восстановите позицию/);
-        assert.equal(await db.dish.findUnique({ where: { id: remoteProduct.id } }), null);
       });
 
       await t.test('archived sets permit further archives but restore waits for their components', async () => {

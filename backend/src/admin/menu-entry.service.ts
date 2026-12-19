@@ -11,7 +11,7 @@ import { MenuModifiersService } from '../warehouse/menu-modifiers';
 import { lockRecipeGraph } from '../warehouse/recipe-resolution';
 import { normalizeUnit, toBase, unitLabel, unitType } from '../warehouse/units';
 import { assertAssignableStation, lockStationRouting } from '../kitchen/preparation-stations';
-import { normalizeDishImage, withDishImageRef } from '../dishes/dish-image';
+import { normalizeDishImage, storedDishImage, withDishImageRef } from '../dishes/dish-image';
 import { EventsGateway } from '../realtime/events.gateway';
 import { SERVER_EVENTS } from '../realtime/events';
 import { AuditService, AuditActor } from '../audit/audit.service';
@@ -114,7 +114,7 @@ export class MenuEntryService {
       .digest('hex');
     const createKey = `${dto.requestKey}:${fingerprint}`;
     const imageUrl =
-      dto.dish.imageUrl === undefined ? undefined : await normalizeDishImage(dto.dish.imageUrl);
+      dto.dish.imageUrl === undefined ? undefined : await normalizeDishImage(dto.dish.imageUrl, storedDishImage(this.prisma));
     const write = async (tx: Prisma.TransactionClient) => {
         // Match stock/recipe and station writers' lock order. All children commit together.
         await lockRecipeGraph(tx);
@@ -246,6 +246,7 @@ export class MenuEntryService {
           isWeighted: dto.dish.isWeighted,
           weightedMeasure: dto.dish.weightedMeasure,
           weightedPriceBase: dto.dish.weightedPriceBase,
+          excludeFromDiscounts: dto.dish.excludeFromDiscounts,
           prepStation: dto.dish.prepStation,
           unit: dto.dish.unit === undefined ? undefined : unitLabel(normalizeUnit(dto.dish.unit)),
           discountType: dto.dish.discountType,

@@ -51,6 +51,7 @@ export function SplitBillSheet({
   onClose,
   onComplete,
   printOption,
+  discount,
 }: {
   open: boolean;
   total: number;
@@ -62,6 +63,8 @@ export function SplitBillSheet({
   onClose: () => void;
   onComplete: (totals: { payments: SplitPaymentPart[] }) => Promise<void>;
   printOption?: React.ReactNode;
+  /** «Скидки и акции»: the shares split the check with the chosen promotion. */
+  discount?: React.ReactNode;
 }) {
   const t = useT();
   const tenders = METHODS.flatMap(({ value, label }) => value !== 'mixed' && paymentMethods.includes(value) ? [{ value, label }] : []);
@@ -228,6 +231,7 @@ export function SplitBillSheet({
           {invalidPaidMethod && <p role="alert" className="mb-2 text-sm text-danger">{t('Способ оплаты отмеченного платежа отключён')}</p>}
           {!available.length && <p role="alert" className="mb-2 text-sm text-danger">{t('Нет доступных способов оплаты')}</p>}
           <p className="mb-3 text-sm text-text-muted">{t('Заказ закроется после оплаты всех частей.')}</p>
+          {discount && <div className="mb-3">{discount}</div>}
           {printOption}
           {/* Сумма + счётчик платежей */}
           <div className="mb-3 flex items-center justify-between">

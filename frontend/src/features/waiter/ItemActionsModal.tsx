@@ -5,20 +5,24 @@ import { useT } from '@/lib/i18n';
 import type { Order } from '@/types';
 
 type Item = Order['items'][number];
-export type ItemsAction = 'cancel' | 'pack' | 'status' | 'refund';
+export type ItemsAction = 'cancel' | 'pack' | 'status' | 'refund' | 'move';
 
 /**
  * «Изменить» в заказе: как при разделении чека — отмечаются блюда, затем действие для всех сразу.
  * До оплаты: отменить, упаковать, поменять статус, изменить состав. После оплаты (последний закрытый заказ):
  * упаковать сразу, смена статуса и возврат — заявкой администратору.
  */
-export function ItemActionsModal({ open, items, closed, pending, onEditComposition, onAction, onClose }: {
+export function ItemActionsModal({ open, items, closed, pending, canMove, canCancel = true, onEditComposition, onAction, onClose }: {
   open: boolean;
   items: Item[];
   /** Заказ оплачен. */
   closed: boolean;
   /** Заявка по блюду, ожидающая администратора. */
   pending: (itemId: string) => 'cancel' | 'status' | undefined;
+  /** Можно перенести отмеченные блюда на другой стол. */
+  canMove?: boolean;
+  /** Блюда можно отменять: у заказа Atlas состав меняют только в Atlas. */
+  canCancel?: boolean;
   onEditComposition?: () => void;
   onAction: (action: ItemsAction, items: Item[]) => void;
   onClose: () => void;
@@ -57,13 +61,17 @@ export function ItemActionsModal({ open, items, closed, pending, onEditCompositi
             disabled={!refundable} title={refundable ? undefined : t('Возврат — по одному блюду или весь заказ')}
             onClick={() => run('refund')}>{t('Возврат')}</button>
           : <button type="button" className={`${button} border-danger/60 bg-white text-danger hover:bg-danger/5`}
-            disabled={!chosen.length || blockedCancel} onClick={() => run('cancel')}>{t('Отменить')}</button>}
+            disabled={!canCancel || !chosen.length || blockedCancel} title={canCancel ? undefined : t('Состав заказа Atlas меняют в Atlas')}
+            onClick={() => run('cancel')}>{t('Отменить')}</button>}
         <button type="button" className={`${button} border-primary bg-white text-primary hover:bg-primary/5`}
           disabled={!packable} title={chosen.length && !packable ? t('Уже упаковано') : undefined}
           onClick={() => run('pack')}>{t('Упаковать')}</button>
         <button type="button" className={`${button} border-primary bg-white text-primary hover:bg-primary/5`}
           disabled={!chosen.length} onClick={() => run('status')}>{t('Статус')}</button>
       </div>
+      {canMove && <button type="button" className="btn-secondary btn-lg w-full" disabled={!chosen.length} onClick={() => run('move')}>
+        {t('Перенести на другой стол')}
+      </button>}
       {onEditComposition && <button type="button" className="btn-secondary btn-lg w-full" onClick={() => { close(); onEditComposition(); }}>
         {t('Изменить состав')}
       </button>}

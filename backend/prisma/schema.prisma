@@ -73,6 +73,13 @@ enum DiscountType {
   fixed
 }
 
+/// Who may take payment for a check with a discount: a waiter, the till (owner, administrator or a till employee) or either.
+enum DiscountAccess {
+  both
+  cashier
+  waiter
+}
+
 enum PaymentMethod {
   qr
   cash
@@ -229,6 +236,7 @@ enum CafeStatus {
 // Заведение (арендатор). Все бизнес-данные привязаны к кафе через cafe_id.
 // Мультитенантность, фаза 1: cafe_id добавлен nullable во все таблицы и бэкфиллен «Кафе #1».
 model Cafe {
+  promotions Promotion[]
   orderSources OrderSource[]
   staffPositions StaffPosition[]
   financeAccounts FinanceAccount[]
@@ -263,6 +271,25 @@ model Cafe {
   paidUntil       DateTime?  @map("paid_until") // оплачено до; cron приостанавливает после
   suspendedAt     DateTime?  @map("suspended_at")
   suspendedReason String?    @map("suspended_reason") // напр. «не оплачено» или текст супер-админа
+  // Оплата подписки. subscription — платит каждый месяц за основной тариф и платные доп. продукты;
+  // lifetime — основной тариф выкуплен навсегда, платит только за платные доп. продукты.
+  ownership       CafeOwnership @default(subscription)
+  planName        String        @default("Стандарт") @map("plan_name") // «Тариф Стандарт»
+  planPrice       Decimal       @default(0) @map("plan_price") @db.Decimal(12, 2) // сом в месяц; при lifetime не берётся
+  trialEndsAt     DateTime?     @map("trial_ends_at") // пробный период основного тарифа
+  // Плательщик в счетах (вкладка «Настройки» оплаты подписки).
+  billingPayerName    String? @map("billing_payer_name")
+  billingPayerInn     String? @map("billing_payer_inn")
+  billingPayerAddress String? @map("billing_payer_address")
+  billingEmail        String? @map("billing_email")
+  billingPhone        String? @map("billing_phone")
+  billingProducts CafeBillingProduct[]
+  billingInvoices BillingInvoice[]
+  aiSettings      AiCafeSettings?
+  aiConversations AiConversation[]
+  aiAttachments   AiAttachment[]
+  aiProposals     AiProposal[]
+  aiUsage         AiUsage[]
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
@@ -285,6 +312,131 @@ model PlatformAdmin {
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   @@map("platform_admins")
+}
+
+// ---------- Оплата подписки (счета платформы кафе) ----------
+// Все суммы в сомах. Онлайн-оплаты нет: счёт выставляет и отмечает оплаченным супер-админ.
+
+enum CafeOwnership {
+  subscription // подписка: основной тариф + платные доп. продукты каждый месяц
+  lifetime     // лицензия навсегда: только платные доп. продукты
+}
+
+enum CafeProductStatus {
+  trial    // пробный период до trialEndsAt, в счёт не попадает, пока он идёт
+  active   // подключён: бесплатный или оплачиваемый каждый месяц
+  disabled // отключён платформой, в счёт не попадает
+}
+
+enum BillingInvoiceStatus {
+  pending   // ожидает оплаты
+  paid      // оплачен
+  cancelled // отменён
+}
+
+// Каталог доп. продуктов платформы (не привязан к кафе): QR-меню, онлайн-меню, Atlas, табло, EDU AI, лояльность.
+// appKey связывает продукт с приложением раздела «Приложения»: подключённое там приложение
+// считается подключённым продуктом и без строки CafeBillingProduct (статус «активен», цена каталога).
+model BillingProduct {
+  id           String   @id @default(uuid())
+  code         String   @unique // qr_menu | online_menu | atlas | queue_display | edu_ai | loyalty
+  name         String
+  description  String?
+  appKey       String?  @map("app_key") // qr | online | atlas | queue
+  priceMonthly Decimal  @default(0) @map("price_monthly") @db.Decimal(12, 2) // 0 — бесплатно
+  trialDays    Int      @default(0) @map("trial_days")
+  isAvailable  Boolean  @default(true) @map("is_available") // false — «скоро»: виден, но не подключается
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  cafes        CafeBillingProduct[]
+  invoiceLines BillingInvoiceLine[]
+
+  @@map("billing_products")
+}
+
+// Доп. продукт у конкретного кафе: статус, своя цена, пробный период и «оплачено до».
+model CafeBillingProduct {
+  id           String            @id @default(uuid())
+  cafeId       String            @map("cafe_id")
+  productId    String            @map("product_id")
+  status       CafeProductStatus @default(active)
+  priceMonthly Decimal?          @map("price_monthly") @db.Decimal(12, 2) // своя цена кафе; пусто — цена каталога
+  trialEndsAt  DateTime?         @map("trial_ends_at")
+  paidUntil    DateTime?         @map("paid_until")
+  startedAt    DateTime          @default(now()) @map("started_at")
+  disabledAt   DateTime?         @map("disabled_at")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+  cafe         Cafe              @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  product      BillingProduct    @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([cafeId, productId])
+  @@map("cafe_billing_products")
+}
+
+// Счёт кафе за период. Номер сквозной по платформе.
+model BillingInvoice {
+  id          String               @id @default(uuid())
+  cafeId      String               @map("cafe_id")
+  number      Int                  @unique @default(autoincrement())
+  status      BillingInvoiceStatus @default(pending)
+  issuedAt    DateTime             @default(now()) @map("issued_at")
+  dueDate     DateTime             @map("due_date") // оплатить до
+  periodStart DateTime             @map("period_start")
+  periodEnd   DateTime             @map("period_end")
+  total       Decimal              @db.Decimal(12, 2)
+  comment     String?
+  paidAt      DateTime?            @map("paid_at")
+  paymentNote String?              @map("payment_note") // как оплачено: перевод, наличными менеджеру…
+  cancelledAt DateTime?            @map("cancelled_at")
+  createdBy   String?              @map("created_by") // имя супер-админа
+  // regular — обычный счёт за период (тариф и продукты); product — счёт владельца за один доп. продукт (EDU AI):
+  // он не сдвигает период следующего обычного счёта.
+  scope       String               @default("regular")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
+  cafe        Cafe                 @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  lines       BillingInvoiceLine[]
+
+  @@index([cafeId, issuedAt])
+  @@map("billing_invoices")
+}
+
+model BillingInvoiceLine {
+  id        String          @id @default(uuid())
+  invoiceId String          @map("invoice_id")
+  kind      String // plan | product | custom
+  productId String?         @map("product_id")
+  title     String
+  months    Int             @default(1)
+  unitPrice Decimal         @map("unit_price") @db.Decimal(12, 2) // за месяц (у custom — за всё)
+  amount    Decimal         @db.Decimal(12, 2)
+  sortOrder Int             @default(0) @map("sort_order")
+  invoice   BillingInvoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product   BillingProduct? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
+  @@map("billing_invoice_lines")
+}
+
+// Реквизиты для оплаты счетов (одна строка на платформу): их видит владелец в окне «Оплатить».
+model PlatformBillingSettings {
+  id            String   @id @default("default")
+  recipientName String?  @map("recipient_name") // получатель: ОсОО / ИП
+  recipientInn  String?  @map("recipient_inn")
+  bankName      String?  @map("bank_name")
+  bankBik       String?  @map("bank_bik")
+  bankAccount   String?  @map("bank_account")
+  qrImage       String?  @map("qr_image") // data URL QR-кода для оплаты
+  managerName   String?  @map("manager_name")
+  managerPhone  String?  @map("manager_phone")
+  paymentNote   String?  @map("payment_note") // подсказка в окне «Оплатить»
+  dueDays       Int      @default(5) @map("due_days") // срок оплаты нового счёта, дней
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_billing_settings")
 }
 
 enum AppPlatform {
@@ -690,6 +842,8 @@ model Dish {
   weightedMeasure   String       @default("weight") @map("weighted_measure")
   // Количество базовых единиц, за которое указана цена (1, 100 или 1000).
   weightedPriceBase Int          @default(100) @map("weighted_price_base")
+  // «Не участвует в скидках», как в Poster: акции при оплате не снижают цену блюда.
+  excludeFromDiscounts Boolean  @default(false) @map("exclude_from_discounts")
   // Отдельное название для озвучки кухни (если задано — используется вместо name).
   voiceName         String?      @map("voice_name")
   popularityScore   Float        @default(0) @map("popularity_score")
@@ -850,6 +1004,39 @@ model CategorySourceRule {
   @@map("category_source_rules")
 }
 
+/// «Маркетинг → Скидки и акции»: a discount on the check, chosen at payment. Dates and times are Bishkek time.
+model Promotion {
+  id                  String         @id @default(uuid())
+  cafeId              String         @map("cafe_id")
+  cafe                Cafe           @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  name                String
+  enabled             Boolean        @default(true)
+  type                DiscountType
+  value               Decimal        @db.Decimal(10, 2)
+  access              DiscountAccess @default(both)
+  /// The employee confirms at payment that it is the guest's birthday; such a promotion is never applied automatically.
+  birthday            Boolean        @default(false)
+  automatic           Boolean        @default(false)
+  /// The check with the promotion is paid in whole soms: up to 50 tyiyn down, above 50 up; the difference is in the discount.
+  roundTotal          Boolean        @default(false) @map("round_total")
+  startDate           String         @map("start_date")
+  endDate             String?        @map("end_date")
+  /// 1 = Monday … 7 = Sunday.
+  weekdays            Int[]
+  startTime           String         @map("start_time")
+  endTime             String         @map("end_time")
+  minAmount           Decimal        @map("min_amount") @db.Decimal(10, 2)
+  minQuantity         Int            @map("min_quantity")
+  categoryIds         String[]       @map("category_ids")
+  dishIds             String[]       @map("dish_ids")
+  excludedCategoryIds String[]       @map("excluded_category_ids")
+  excludedDishIds     String[]       @map("excluded_dish_ids")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
+
+  @@index([cafeId, enabled])
+  @@map("promotions")
+}
+
 model Order {
   cafeId                 String?        @map("cafe_id")
   id                     String         @id @default(uuid())
@@ -869,6 +1056,9 @@ model Order {
   orderSource             OrderSource?   @relation(fields: [cafeId, orderSourceId], references: [cafeId, id], onDelete: NoAction)
   // Внешний идентификатор есть только у заказов из интеграции.
   externalOrderId        String?        @map("external_order_id")
+  // Заказ оплачивает служба доставки (Atlas): online — клиент уже перевёл деньги кафе, courier — платит курьеру.
+  // Касса такой заказ не оплачивает: он закрывается сам, когда служба сообщает, что заказ выполнен.
+  externalPayment        String?        @map("external_payment")
   deliveryCustomerName   String?        @map("delivery_customer_name")
   deliveryCustomerPhone  String?        @map("delivery_customer_phone")
   deliveryAddress        String?        @map("delivery_address")
@@ -883,6 +1073,11 @@ model Order {
   status                 OrderStatus    @default(draft)
   totalAmount            Decimal        @default(0) @map("total_amount") @db.Decimal(10, 2)
   discountAmount         Decimal        @default(0) @map("discount_amount") @db.Decimal(10, 2)
+  // The promotion applied at payment, as it was then: the check keeps it when the promotion is changed or deleted.
+  // Its amount is part of discountAmount.
+  promotionId            String?        @map("promotion_id")
+  promotionName          String?        @map("promotion_name")
+  promotionAmount        Decimal        @default(0) @map("promotion_amount") @db.Decimal(10, 2)
   serviceChargeAmount    Decimal        @default(0) @map("service_charge_amount") @db.Decimal(10, 2)
   roundOrderTotal        Boolean        @default(false) @map("round_order_total")
   roundingAmount         Decimal        @default(0) @map("rounding_amount") @db.Decimal(10, 2)
@@ -985,17 +1180,13 @@ model OrderUntaxedSale {
   @@map("order_untaxed_sales")
 }
 
-/// A till of the cafe, like Poster's «Кассы»: its own login opens the PIN screen on a device, and it keeps its own
-/// drawer and cash shifts. Every cafe has at least one; a cafe with one till works as before.
+/// A till of the cafe: it keeps its own drawer and cash shifts, and a device picks the till it is in «Функции».
+/// Every cafe has at least one; a cafe with one till works as before.
 model CashRegister {
   id            String    @id @default(uuid())
   cafeId        String    @map("cafe_id")
   number        Int
   name          String
-  /// Login of the device, unique across cafes: the cafe is found by it. Empty until the owner sets it.
-  login         String?   @unique
-  /// Shown to the owner like in Poster: it only opens the PIN screen, the employees still enter their PINs.
-  password      String?
   /// The drawer. Empty means the cafe's default cash account (the first till of every cafe).
   cashAccountId String?   @map("cash_account_id")
   archivedAt    DateTime? @map("archived_at")
@@ -1380,6 +1571,10 @@ model Settings {
   cashShiftsEnabled            Boolean @default(false) @map("cash_shifts_enabled")
   cashShiftRequireClosedOrders Boolean @default(false) @map("cash_shift_require_closed_orders")
   cashHandoverEnabled          Boolean @default(false) @map("cash_handover_enabled")
+  /// «Кто принимает оплату»: waiter (default, as before) — waiters may close their own bills too; register — only the till's staff close the bill.
+  paymentTaker                 String  @default("waiter") @map("payment_taker") // waiter | register
+  /// Who may take payment for a check with a dish discount from the menu («Маркетинг → Скидки в меню»).
+  menuDiscountAccess           DiscountAccess @default(both) @map("menu_discount_access")
   waiterOrderPermissions Json? @map("waiter_order_permissions")
   cafeId                       String? @unique @map("cafe_id")
   id                           String  @id @default(uuid())
@@ -1394,7 +1589,7 @@ model Settings {
   receiptPrintCafeName         Boolean @default(true) @map("receipt_print_cafe_name")
   receiptPrintAddress          Boolean @default(true) @map("receipt_print_address")
   receiptPrintPhone            Boolean @default(true) @map("receipt_print_phone")
-  receiptAutoPrint             Boolean @default(false) @map("receipt_auto_print")
+  receiptAutoPrint             Boolean @default(true) @map("receipt_auto_print")
   receiptPrintComment          Boolean @default(false) @map("receipt_print_comment")
   receiptPrintTaxTotals        Boolean @default(false) @map("receipt_print_tax_totals")
   receiptLogoData              String? @map("receipt_logo_data")
@@ -1415,6 +1610,8 @@ model Settings {
   qrImageUrl                   String? @map("qr_image_url") // data URL загруженного QR-кода (один на заведение)
   printerConnected             Boolean @default(false) @map("printer_connected")
   receiptPrintRequestsOnly     Boolean @default(false) @map("receipt_print_requests_only")
+  /// The till whose computer prints waiters' receipt and bill requests by itself. Empty: they wait for a click.
+  receiptPrintRegisterId       String? @map("receipt_print_register_id")
   allowNegativeIngredientStock Boolean @default(false) @map("allow_negative_ingredient_stock")
   expenseWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("expense_writeoff_reasons")
   archivedBuiltinWriteoffReasons WarehouseWriteoffReason[] @default([]) @map("archived_builtin_writeoff_reasons")
@@ -1422,12 +1619,7 @@ model Settings {
   warehouseProductionEnabled Boolean @default(false) @map("warehouse_production_enabled")
   warehouseProcessingEnabled Boolean @default(false) @map("warehouse_processing_enabled")
 
-  // Интеграция внешнего сайта/приложения доставки. Полный API-ключ не хранится:
-  // только SHA-256 и безопасный префикс для отображения владельцу.
-  deliveryEnabled      Boolean @default(false) @map("delivery_enabled")
-  deliveryApiKeyHash   String? @unique @map("delivery_api_key_hash")
-  deliveryApiKeyPrefix String? @map("delivery_api_key_prefix")
-  // Скрытый служебный стол сохраняет совместимость с единым Order workflow.
+  // Скрытый служебный стол заказов доставки: совместимость с единым Order workflow.
   deliveryTableId      String? @map("delivery_table_id")
 
   // Экран очереди заказов (табло в зале): включается по желанию владельца.
@@ -2381,4 +2573,147 @@ model AtlasOrder {
   @@index([cafeId, status])
   @@index([cafeId, placedAt])
   @@map("atlas_orders")
+}
+
+// ---------- EDU AI ----------
+// Таблицы помощника не входят в авто-скоуп арендатора: каждый запрос явно отбирает по cafeId и userId.
+
+// Подключение приложения EDU AI у кафе. Статус оплаты и пробный период живут в CafeBillingProduct (код edu_ai).
+model AiCafeSettings {
+  cafeId         String    @id @map("cafe_id")
+  connected      Boolean   @default(false)
+  connectedAt    DateTime? @map("connected_at")
+  disconnectedAt DateTime? @map("disconnected_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  cafe           Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@map("ai_cafe_settings")
+}
+
+// Диалог пользователя с EDU AI. Видит его только автор в своём кафе.
+model AiConversation {
+  id          String         @id @default(uuid())
+  cafeId      String         @map("cafe_id")
+  userId      String         @map("user_id")
+  title       String         @default("Новый диалог")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  deletedAt   DateTime?      @map("deleted_at")
+  cafe        Cafe           @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  messages    AiMessage[]
+  attachments AiAttachment[]
+  proposals   AiProposal[]
+
+  @@index([cafeId, userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String         @id @default(uuid())
+  cafeId         String         @map("cafe_id")
+  conversationId String         @map("conversation_id")
+  role           String // user | assistant
+  text           String         @default("")
+  status         String         @default("done") // running | done | failed
+  statusText     String?        @map("status_text") // фактический шаг сервера: «Ищу ингредиент», «Сверяю суммы накладной»
+  blocks         Json? // отчёты, ссылки, варианты ответа, вложения
+  error          String?
+  clientKey      String?        @map("client_key") // повторная отправка того же сообщения не создаёт второе
+  billable       Boolean        @default(false) // ответ помощника, за который списано действие
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, clientKey])
+  @@index([conversationId, createdAt])
+  @@index([cafeId, billable, createdAt])
+  @@map("ai_messages")
+}
+
+// Вложение диалога (фото или PDF накладной). Хранится в базе: у сервера нет постоянного диска.
+model AiAttachment {
+  id             String          @id @default(uuid())
+  cafeId         String          @map("cafe_id")
+  userId         String          @map("user_id")
+  conversationId String?         @map("conversation_id")
+  fileName       String          @map("file_name")
+  mimeType       String          @map("mime_type")
+  size           Int
+  sha256         String
+  data           Bytes
+  createdAt      DateTime        @default(now()) @map("created_at")
+  cafe           Cafe            @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  conversation   AiConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, userId, createdAt])
+  @@index([cafeId, sha256])
+  @@map("ai_attachments")
+}
+
+// Предложение изменений: помощник только готовит его, запись выполняет сервер после «Подтвердить».
+model AiProposal {
+  id             String         @id @default(uuid())
+  cafeId         String         @map("cafe_id")
+  userId         String         @map("user_id")
+  conversationId String         @map("conversation_id")
+  messageId      String?        @map("message_id")
+  kind           String // menu_item | recipe_change | stock_item | invoice
+  status         String         @default("pending") // pending | applying | applied | cancelled | failed
+  title          String
+  payload        Json // редактируемое содержимое предложения
+  preview        Json? // расчёт EDU POS: себестоимость, сверка сумм, строки «было → стало»
+  basis          Json? // версии исходных карточек на момент подготовки
+  result         Json? // ссылки на созданные карточки и документы
+  error          String?
+  appliedAt      DateTime?      @map("applied_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  cafe           Cafe           @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, userId, createdAt])
+  @@index([conversationId, createdAt])
+  @@map("ai_proposals")
+}
+
+// Технические метрики: каждый вызов модели — модель, токены, стоимость и причина вызова резервной модели.
+model AiUsage {
+  id                String   @id @default(uuid())
+  cafeId            String   @map("cafe_id")
+  userId            String?  @map("user_id")
+  conversationId    String?  @map("conversation_id")
+  messageId         String?  @map("message_id")
+  purpose           String // chat | invoice_structure | invoice_fallback
+  model             String
+  reason            String? // почему вызвана резервная модель: no_lines | mixed_columns | unreadable_numbers | sum_mismatch
+  pages             String? // номера страниц, отправленных резервной модели
+  inputTokens       Int      @default(0) @map("input_tokens")
+  cachedInputTokens Int      @default(0) @map("cached_input_tokens")
+  outputTokens      Int      @default(0) @map("output_tokens")
+  costUsd           Decimal  @default(0) @map("cost_usd") @db.Decimal(12, 6)
+  durationMs        Int      @default(0) @map("duration_ms")
+  ok                Boolean  @default(true)
+  error             String?
+  createdAt         DateTime @default(now()) @map("created_at")
+  cafe              Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, createdAt])
+  @@index([messageId])
+  @@map("ai_usage")
+}
+
+// Тариф EDU AI (одна строка на платформу): цены OpenAI, курс, наша доля и лимиты.
+// Из них считается цена приложения и предел расходов кафе на модели за период.
+model PlatformAiSettings {
+  id              String   @id @default("default")
+  modelPrices     Json     @map("model_prices") // { "<модель>": { input, cachedInput, output } } — $ за 1 млн токенов
+  usdRate         Decimal  @default(87.5) @map("usd_rate") @db.Decimal(10, 4) // сом за 1 $
+  marginPercent   Int      @default(60) @map("margin_percent") // доля цены, которая остаётся платформе
+  actionsPerMonth Int      @default(100) @map("actions_per_month")
+  trialActions    Int      @default(20) @map("trial_actions")
+  actionCostUsd   Decimal  @default(0.03) @map("action_cost_usd") @db.Decimal(10, 6) // расчётный расход на одно действие, с запасом
+  autoPrice       Boolean  @default(true) @map("auto_price") // цена в каталоге пересчитывается из этих настроек
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_ai_settings")
 }

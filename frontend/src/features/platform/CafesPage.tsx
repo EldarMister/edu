@@ -12,6 +12,10 @@ import {
   type PlatformCafe,
 } from './api';
 import { ManageCafeModal } from './ManageCafeModal';
+import { CafeBillingModal } from './CafeBillingModal';
+import { BillingBadge } from '../settings/billing/BillingPage';
+import { PLAN_STATE, monthlyPrice } from '../settings/billing/billing-format';
+import { money } from '@/lib/format';
 
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('ru-RU') : '—');
 const isExpired = (iso: string | null) => !!iso && new Date(iso).getTime() < Date.now();
@@ -56,6 +60,8 @@ function CafeCard({ cafe }: { cafe: PlatformCafe }) {
   const [dateValid, setDateValid] = useState(true);
   const [showSuspend, setShowSuspend] = useState(false);
   const [showManage, setShowManage] = useState(false);
+  const [showBilling, setShowBilling] = useState(false);
+  const plan = PLAN_STATE[cafe.planState];
 
   const suspended = cafe.status === 'suspended';
 
@@ -89,6 +95,23 @@ function CafeCard({ cafe }: { cafe: PlatformCafe }) {
       {suspended && cafe.suspendedReason && (
         <p className="mt-2 rounded-lg bg-danger/5 px-2.5 py-1.5 text-xs text-danger">{cafe.suspendedReason}</p>
       )}
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-sm">
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-text-primary">
+            {cafe.ownership === 'lifetime' ? `Тариф ${cafe.planName}` : `Тариф ${cafe.planName} · ${Number(cafe.planPrice) > 0 ? monthlyPrice(cafe.planPrice) : 'цена не задана'}`}
+          </span>
+          <BillingBadge tone={plan.tone}>{plan.label}</BillingBadge>
+        </span>
+        <button type="button" onClick={() => setShowBilling(true)} className="font-medium text-primary hover:underline">
+          Оплата и тариф
+        </button>
+        {cafe.pendingInvoices.count > 0 && (
+          <span className="basis-full text-xs text-warning">
+            Не оплачено счетов: {cafe.pendingInvoices.count} на {money(cafe.pendingInvoices.total)}
+          </span>
+        )}
+      </div>
 
       <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3">
         <div>
@@ -150,6 +173,8 @@ function CafeCard({ cafe }: { cafe: PlatformCafe }) {
       >
         Управление · очистка · удаление
       </button>
+
+      {showBilling && <CafeBillingModal cafe={cafe} onClose={() => setShowBilling(false)} />}
 
       {showManage && (
         <ManageCafeModal cafe={cafe} onClose={() => setShowManage(false)} onDeleted={() => setShowManage(false)} />

@@ -3,6 +3,8 @@ import { ModifierPicker } from './ModifierPicker';
 import type { CartModifiers } from './cart';
 import { usePublicSettings } from '@/features/settings/api';
 import { waiterItemPermission, waiterOrderPermission } from '@/lib/order-permissions';
+import { CASHIER_ACTIONS } from '@/lib/permissions';
+import { courierMayPay, externalPaymentLabel, isAtlasOrder } from '@/lib/atlas-order';
 import { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Order, CartLine, Dish, DishVariant, ReceiptPrintType, WaiterShift } from '@/types';
@@ -39,6 +41,8 @@ import {
   useEditOrder,
   usePickedUp,
   useServed,
+  useAtlasComplete,
+  useAtlasCourierPaid,
   useToPayment,
   useResolvePartialRejection,
   useClaimQrOrder,
@@ -66,6 +70,8 @@ import { useReceiptPrint } from './receiptPrint';
 import { TablesGrid, useTableViewer } from './TablesGrid';
 import { PosBoard, type BoardView } from './pos/PosBoard';
 import { PosOrder, type PosAction } from './pos/PosOrder';
+import { PosMoveItems } from './pos/PosMoveItems';
+import { PosMoveTable, PosTransferTable } from './pos/PosTableScreens';
 import { PosPage } from './pos/PosParts';
 import { DishMenu } from './DishMenu';
 import { CartPanel } from './CartPanel';
@@ -89,6 +95,7 @@ import { WorkspaceLinks } from '@/components/WorkspaceLinks';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { PaymentModal } from './PaymentModal';
 import { SplitOrderModal } from './SplitOrderModal';
+import { MoveItemsModal } from './MoveItemsModal';
 import { canSplitAmount, canSplitOrder, type AmountSplitMode, type SplitMode } from './splitBillModel';
 import { ReceiptPrintSheet } from './ReceiptPrintSheet';
 import { ShiftSummaryModal } from './ShiftSummaryModal';
@@ -127,10 +134,10 @@ export function WaiterApp() {
   const { canAction, canOwnerOperation } = usePermissions();
   // A plain waiter works from the bottom tabs only. The terminal always runs as WAITER (workspaceRole), so the
   // account role and its cashier rights decide: cashiers, admins and owners keep the «Функции» menu.
-  const waiterRole = user?.role === 'WAITER' && !['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts']
-    .some((action) => canAction(action as Parameters<typeof canAction>[0]));
+  const waiterRole = user?.role === 'WAITER' && !CASHIER_ACTIONS.some((action) => canAction(action));
   const canCreateDelivery = canAction('createDeliveryOrders');
-  const canTakePayment = canAction('acceptOrderPayments');
+  // «Кто принимает оплату»: while the till takes payment a waiter only serves; the server refuses him too.
+  const canTakePayment = canAction('acceptOrderPayments') && (!waiterRole || settings.data?.paymentTaker !== 'register');
   const canPrintReceipts = canAction('printReceipts');
   const canHandlePrintQueue = canPrintReceipts && canOwnerOperation('printRequests');
   const canRequestPrint = canAction('requestReceiptPrints');
@@ -150,6 +157,8 @@ export function WaiterApp() {
   const editOrder = useEditOrder();
   const pickedUp = usePickedUp();
   const served = useServed();
+  const atlasComplete = useAtlasComplete();
+  const atlasCourierPaid = useAtlasCourierPaid();
   const toPayment = useToPayment();
   const resolvePartialRejection = useResolvePartialRejection();
   const claimQrOrder = useClaimQrOrder();
@@ -214,6 +223,8 @@ export function WaiterApp() {
   const [paymentOrder, setPaymentOrder] = useState<Order | null>(null);
   const [paymentSplitMode, setPaymentSplitMode] = useState<AmountSplitMode>();
   const [splitOrder, setSplitOrder] = useState<Order | null>(null);
+  // «Перенести на другой стол»: заказ и блюда, отмеченные заранее.
+  const [moveItems, setMoveItems] = useState<{ order: Order; itemIds: string[] } | null>(null);
   const editingOrderId = cart.editingOrderId;
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [administratorCallTarget, setAdministratorCallTarget] = useState<{ order: Order; items?: Order['items'] } | null>(null);
@@ -303,7 +314,9 @@ export function WaiterApp() {
       cart.setOrderSource(activeOrder.orderSourceId ?? null);
     }
   }, [activeOrder, cart]);
-  const canUseMenu = !!(selectedTable || (newDelivery ? canCreateDelivery : deliveryCart && activeOrder));
+  // An Atlas order keeps the composition the client ordered and paid in Atlas: nothing is added to it here.
+  const canUseMenu = !!(selectedTable || (newDelivery ? canCreateDelivery : deliveryCart && activeOrder))
+    && !(activeOrder && isAtlasOrder(activeOrder));
   const editing = !!editingOrderId && !!activeOrder && activeOrder.id === editingOrderId;
   // Sent order items (orderItemId) belong to an open edit only. A table draft that still holds them after the
   // edit ended (another table or order was picked) drops them, so they are never sent again as additions.
@@ -352,6 +365,8 @@ export function WaiterApp() {
   const actionPending =
     pickedUp.isPending ||
     served.isPending ||
+    atlasComplete.isPending ||
+    atlasCourierPaid.isPending ||
     toPayment.isPending ||
     resolvePartialRejection.isPending ||
     claimQrOrder.isPending ||
@@ -412,7 +427,8 @@ export function WaiterApp() {
   function blockedByOther(tableId: string): string | null {
     const table = halls.flatMap((h) => h.tables).find((tbl) => tbl.id === tableId);
     const owner = table?.occupiedBy;
-    return owner && owner.id !== user?.id ? owner.name : null;
+    // The till's cashier works on every table, whoever serves it.
+    return owner && owner.id !== user?.id && !canAction('viewAllOrders') ? owner.name : null;
   }
 
   function selectTable(tableId: string) {
@@ -869,6 +885,18 @@ export function WaiterApp() {
     push({ message: `${t('Создан чек')} ${displayOrderNumber(next.orderNumber)}`, type: 'success', at: new Date().toISOString() });
   }
 
+  function finishMoveItems({ sourceOrder, targetOrder }: { sourceOrder: Order; targetOrder: Order }) {
+    setMoveItems(null);
+    const label = targetOrder.table.name ? `«${targetOrder.table.name}»` : `№${targetOrder.table.number}`;
+    // Весь заказ ушёл со стола: открываем стол, на котором он теперь.
+    const whole = sourceOrder.id === targetOrder.id || sourceOrder.status === 'cancelled';
+    if (whole) {
+      cart.selectTable(targetOrder.table.id);
+      setViewingOrderId(null);
+    }
+    push({ message: `${t(whole ? 'Заказ перенесён на стол' : 'Блюда перенесены на стол')} ${label}`, type: 'success', at: new Date().toISOString() });
+  }
+
   function finishPayment(order: Order) {
     setPaymentOrder(null);
     const remaining = orders.find((candidate) => candidate.id !== order.id && checkFamily(candidate) === checkFamily(order));
@@ -1191,8 +1219,10 @@ export function WaiterApp() {
           claimPending={claimQrOrder.isPending}
           onClaimQr={() => claimQr(displayedOrder)}
           onPickedUp={() => runAction(() => pickedUp.mutateAsync(displayedOrder.id))}
-          onServed={() => runAction(() => served.mutateAsync(displayedOrder.id))}
-          onToPayment={canTakePayment ? () => goToPayment(displayedOrder) : undefined}
+          onServed={() => runAction(() => (isAtlasOrder(displayedOrder) ? atlasComplete : served).mutateAsync(displayedOrder.id))}
+          // A delivery-app order is paid there (online or to the courier): the till takes no payment for it.
+          onToPayment={canTakePayment && !externalPaymentLabel(displayedOrder) ? () => goToPayment(displayedOrder) : undefined}
+          onCourierPaid={canTakePayment && courierMayPay(displayedOrder) ? () => runAction(() => atlasCourierPaid.mutateAsync(displayedOrder.id)) : undefined}
           // On the wide cash desk the bill is the tile in the bottom row.
           onPreliminaryReceipt={!wideLayout && (canPrintReceipts || canRequestPrint) ? () => requestOrderReceipt(displayedOrder, 'preliminary') : undefined}
           onContinueAfterRejection={() => continueAfterPartialRejection(displayedOrder)}
@@ -1202,11 +1232,12 @@ export function WaiterApp() {
           cancellationDeniedOpen={!!administratorCallTarget}
           onInsufficientPermissions={(items) => openAdministratorPrompt(displayedOrder, items)}
           onCancelOrder={() => cancelAfterPartialRejection(displayedOrder)}
-          onEdit={() => startEditOrder(displayedOrder)}
-          splitModes={splitModes}
+          onEdit={isAtlasOrder(displayedOrder) ? undefined : () => startEditOrder(displayedOrder)}
+          splitModes={externalPaymentLabel(displayedOrder) ? [] : splitModes}
           onSplitOrder={(mode) => mode === 'items' ? showSplitOrder(displayedOrder) : void goToPayment(displayedOrder, mode)}
           onUpdateItemsService={(items, patch) => void updateItemsServiceFromOrder(displayedOrder, items, patch)}
           onRequestItemStatus={(items, takeaway) => void requestItemStatusFromOrder(displayedOrder, items, takeaway)}
+          onMoveItems={canWork ? (items) => setMoveItems({ order: displayedOrder, itemIds: items.map((item) => item.id) }) : undefined}
           relatedChecks={relatedChecks}
           onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
         />
@@ -1304,6 +1335,20 @@ export function WaiterApp() {
         </PosPage>
       );
     }
+    if (posOrderOpen && moveItems) {
+      return <PosMoveItems order={orders.find((order) => order.id === moveItems.order.id) ?? moveItems.order}
+        initialItemIds={moveItems.itemIds} halls={halls} ordersByTable={ordersByTable}
+        onClose={() => setMoveItems(null)} onMoved={finishMoveItems} />;
+    }
+    if (posOrderOpen && selectedTable && (tableModal === 'move' || tableModal === 'transfer')) {
+      const hallName = halls.find(({ id }) => id === selectedTable.hallId)?.name;
+      return tableModal === 'move'
+        ? <PosMoveTable table={selectedTable} hallName={hallName} order={activeOrder} halls={halls} viewerId={tableViewerId}
+          ordersByTable={ordersByTable} busy={moveTable.isPending} onConfirm={doMoveTable} onClose={() => setTableModal(null)} />
+        : <PosTransferTable table={selectedTable} hallName={hallName} order={activeOrder} waiters={availableWaitersQ.data ?? []}
+          loading={availableWaitersQ.isLoading} excludeWaiterId={displayedOrder?.waiter?.id ?? user?.id ?? null}
+          busy={transferTable.isPending} onConfirm={doTransferTable} onClose={() => setTableModal(null)} />;
+    }
     if (posOrderOpen) return posOrderScreen();
     if (tab === 'orders' && showRegister && !showShiftGate) {
       return <PosPage title={t('Все заказы')} onBack={() => setShowAllOrders(false)}>{registerPanel}</PosPage>;
@@ -1366,7 +1411,8 @@ export function WaiterApp() {
       order ? t(ORDER_STATUS[order.status].label) : undefined,
       sourceName,
     ].filter((fact): fact is string => !!fact);
-    const payable = !!order && ownsDraft && canTakePayment && (order.status === 'waiting_payment' || (order.status === 'served'
+    const paidOutside = order ? externalPaymentLabel(order) : null;
+    const payable = !!order && !paidOutside && ownsDraft && canTakePayment && (order.status === 'waiting_payment' || (order.status === 'served'
       && order.items.every((item) => ['served', 'cancelled', 'rejected'].includes(item.status))));
     const allTakeaway = cart.lines.length > 0 && cart.lines.every((line) => line.takeaway);
     const draftLocked = cart.lines.some((line) => line.editAllowed === false || line.cancelAllowed === false);
@@ -1380,7 +1426,7 @@ export function WaiterApp() {
         actions.push({ key: 'precheck', label: 'Счёт', disabled: createPrintRequest.isPending || printingReceipt,
           onClick: () => void requestOrderReceipt(order, 'preliminary') });
       }
-      actions.push({ key: 'edit', label: 'Изменить заказ', onClick: () => void startEditOrder(order) });
+      if (!isAtlasOrder(order)) actions.push({ key: 'edit', label: 'Изменить заказ', onClick: () => void startEditOrder(order) });
     }
     // A paid order: the bill and the receipt can be printed again (the server decides which orders still allow it).
     if (order?.status === 'paid' && !editing && (canPrintReceipts || canRequestPrint)) {
@@ -1457,6 +1503,9 @@ export function WaiterApp() {
         onBlockedSave={() => push({ message: t(sourceConflict ? 'Очистите черновик, чтобы добавить позиции в открытый заказ.'
           : 'Сначала начните смену в профиле.'), type: 'error', at: new Date().toISOString() })}
         onPay={payable ? () => void goToPayment(order) : undefined}
+        onCourierPaid={order && canTakePayment && ownsDraft && courierMayPay(order) && !atlasCourierPaid.isPending
+          ? () => void runAction(() => atlasCourierPaid.mutateAsync(order.id)) : undefined}
+        paidOutside={paidOutside && order?.status !== 'cancelled' && order?.status !== 'rejected' ? paidOutside : undefined}
         checks={relatedChecks}
         onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
         notice={notice}
@@ -1678,6 +1727,10 @@ export function WaiterApp() {
       {splitOrder && canTakePayment && <SplitOrderModal order={splitOrder}
         onClose={() => setSplitOrder(null)} onSplit={showNewCheck} />}
 
+      {moveItems && !wideLayout && <MoveItemsModal order={orders.find((order) => order.id === moveItems.order.id) ?? moveItems.order}
+        initialItemIds={moveItems.itemIds} halls={halls}
+        onClose={() => setMoveItems(null)} onMoved={finishMoveItems} />}
+
       <CancelOrderModal
         open={!!cancelTarget}
         order={cancelTarget}
@@ -1777,7 +1830,7 @@ export function WaiterApp() {
           onClose={() => setTableModal(null)}
         />
       )}
-      {tableModal === 'move' && selectedTable && (
+      {tableModal === 'move' && selectedTable && !(wideLayout && posOrderOpen) && (
         <MoveTableModal
           halls={halls}
           currentTableId={selectedTable.id}
@@ -1786,7 +1839,7 @@ export function WaiterApp() {
           onClose={() => setTableModal(null)}
         />
       )}
-      {tableModal === 'transfer' && selectedTable && (
+      {tableModal === 'transfer' && selectedTable && !(wideLayout && posOrderOpen) && (
         <TransferTableModal
           waiters={availableWaitersQ.data ?? []}
           loading={availableWaitersQ.isLoading}

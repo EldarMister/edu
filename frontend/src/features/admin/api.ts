@@ -69,6 +69,8 @@ export interface AdminDish {
   isWeighted?: boolean;
   weightedMeasure?: 'weight' | 'volume';
   weightedPriceBase?: number;
+  // «Не участвует в скидках»: акции при оплате не снижают цену.
+  excludeFromDiscounts?: boolean;
   setComponents?: AdminSetComponent[];
   variants: AdminDishVariant[];
   // Лёгкая ссылка на фото блюда (/dishes/:id/image?v=…) или null.
@@ -771,6 +773,7 @@ export interface DishInput {
   isWeighted?: boolean;
   weightedMeasure?: 'weight' | 'volume';
   weightedPriceBase?: number;
+  excludeFromDiscounts?: boolean;
   isActive?: boolean;
   trackInventory?: boolean;
   stock?: number;

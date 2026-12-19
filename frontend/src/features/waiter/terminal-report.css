@@ -27,6 +27,24 @@
 }
 .terminal-report section > h4:first-child { margin-top: 0; }
 
+/* Open orders in two groups: still in work, and already sent to payment. A dot of the group's colour marks each. */
+.terminal-report-group { margin-bottom: 6px; }
+.terminal-report h5 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  color: rgb(var(--edu-text));
+  font-size: 14px;
+  font-weight: 600;
+}
+.terminal-report h5::before { width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--edu-text-muted)); content: ''; }
+.terminal-report-group[data-group='awaiting'] h5::before { background: rgb(var(--edu-success)); }
+.terminal-report-group[data-group='working'] h5::before { background: rgb(var(--edu-primary)); }
+
+/* The cancellations take the full width under both columns. */
+.terminal-report-wide { grid-column: 1 / -1; }
+
 .terminal-report-row {
   display: flex;
   align-items: baseline;
@@ -41,6 +59,8 @@
 .terminal-report-row[data-total] { border-bottom-color: rgb(var(--edu-border)); font-size: 17px; }
 .terminal-report-row[data-total] > dt,
 .terminal-report-row[data-total] > dd { color: rgb(var(--edu-text)); font-weight: 700; }
+.terminal-report-row[data-subtotal] > dt,
+.terminal-report-row[data-subtotal] > dd { color: rgb(var(--edu-text)); font-weight: 600; }
 
 .terminal-report table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .terminal-report th {
@@ -60,9 +80,47 @@
 .terminal-report td + td { padding-left: 12px; }
 .terminal-report tfoot td { border-bottom: 0; color: rgb(var(--edu-text)); font-weight: 700; }
 
+/* Cancellations: time, check, waiter and dish on the left with a second line under them, the numbers on the right. */
+.terminal-report-cancels td { vertical-align: top; }
+.terminal-report table.terminal-report-cancels th:first-child,
+.terminal-report table.terminal-report-cancels td:first-child { width: 1%; max-width: none; overflow: visible; }
+.terminal-report-cancels th:nth-child(-n + 4) { text-align: left; }
+.terminal-report-cancels tbody td:nth-child(-n + 4) { color: rgb(var(--edu-text)); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.terminal-report-cancels tbody td:first-child { color: rgb(var(--edu-text-secondary)); white-space: nowrap; }
+.terminal-report-cancels tbody td:nth-child(4) { width: 34%; }
+.terminal-report-cancels td small {
+  display: block;
+  margin-top: 2px;
+  color: rgb(var(--edu-text-muted));
+  font-size: 13px;
+}
+
 @media (max-width: 767px) {
   .terminal-report-presets { flex: 1 1 100%; }
   .terminal-report-date { flex: 1 1 100%; }
   .terminal-report-date > span { width: 1.5rem; }
   .terminal-report-date > .input { flex: 1 1 0; }
+
+  /* A phone has no room for six columns: each cancellation is a card, the dish and its sum on top, where and when below. */
+  .terminal-report-cancels thead { display: none; }
+  .terminal-report-cancels tbody tr {
+    display: grid;
+    grid-template-areas: 'dish dish qty sum' 'time check waiter waiter';
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: 2px 10px;
+    padding: 9px 0;
+    border-bottom: 1px solid rgb(var(--edu-border) / .6);
+  }
+  .terminal-report-cancels tbody td { display: block; width: auto !important; padding: 0 !important; border: 0; }
+  .terminal-report-cancels tbody td:nth-child(1) { grid-area: time; }
+  .terminal-report-cancels tbody td:nth-child(2) { grid-area: check; }
+  .terminal-report-cancels tbody td:nth-child(3) { grid-area: waiter; }
+  .terminal-report-cancels tbody td:nth-child(4) { grid-area: dish; font-weight: 500; }
+  .terminal-report-cancels tbody td:nth-child(5) { grid-area: qty; }
+  .terminal-report-cancels tbody td:nth-child(6) { grid-area: sum; }
+  .terminal-report-cancels tbody td:nth-child(-n + 3) { color: rgb(var(--edu-text-secondary)); font-size: 13px; }
+  .terminal-report-cancels tbody td:nth-child(2) small,
+  .terminal-report-cancels tbody td:nth-child(3) small { display: inline; margin-left: 6px; }
+  .terminal-report-cancels tfoot tr { display: flex; gap: 10px; }
+  .terminal-report-cancels tfoot td:first-child { flex: 1; }
 }

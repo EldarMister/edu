@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { Role } from '@prisma/client';
 import { SettingsService } from './settings.service';
@@ -59,12 +59,5 @@ export class SettingsController {
   @RequirePermission('sections.settings')
   update(@Body() dto: UpdateSettingsDto, @CurrentUser() user: AuthUser) {
     return this.settings.update(dto, user);
-  }
-
-  /** Полный ключ виден только владельцу и только в ответе на выпуск/перевыпуск. */
-  @Post('admin/settings/delivery-api-key')
-  @Roles(Role.OWNER)
-  regenerateDeliveryApiKey(@CurrentUser() user: AuthUser) {
-    return this.settings.regenerateDeliveryApiKey(user);
   }
 }

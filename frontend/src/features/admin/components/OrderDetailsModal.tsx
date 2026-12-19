@@ -6,7 +6,7 @@ import { EditorPage } from '../pages/warehouse/EditorPage';
 import { OrderStatusBadges } from '@/components/StatusBadge';
 import type { Order, OrderItemStatus } from '@/types';
 import { financeDateTime } from '../pages/finance/finance-format';
-import { displayOrderNumber, hallSuffix, isSplitPayment, mixedPaymentBreakdown, money, orderItemDisplayName,
+import { discountLines, displayOrderNumber, hallSuffix, isSplitPayment, mixedPaymentBreakdown, money, orderItemDisplayName,
   paymentDisplayLabel, paymentMethodLabel, tableLabel, taxRateLabel, timeHM } from '@/lib/format';
 import { useNotifications } from '@/store/notifications';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -245,7 +245,7 @@ export function OrderDetailsModal({
 
         <div className="grid gap-1.5 border-t border-border pt-3 text-sm">
           <Total label="Итого" value={money(order.totalAmount)} />
-          {Number(order.discountAmount) > 0 && <Total label="Скидка" value={money(order.discountAmount)} />}
+          {discountLines(order).map(({ name, amount }, i) => <Total key={i} label={name ? `${t('Акция')} «${name}»` : 'Скидка'} value={money(amount)} />)}
           {Number(order.serviceChargeAmount) > 0 && (
             <Total label="Обслуживание" value={money(order.serviceChargeAmount)} />
           )}

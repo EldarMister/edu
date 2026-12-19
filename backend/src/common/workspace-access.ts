@@ -7,6 +7,23 @@ import { EmployeePermissions, getDefaultPermissionsByRole, officePermissions } f
 export type Workspace = 'terminal' | 'admin' | 'production' | 'office';
 export interface WorkspaceAccess { terminal: boolean; admin: boolean; production: 'kitchen' | 'bar' | null; office: boolean }
 
+/**
+ * Terminal rights that make an employee the till's staff. A waiter account without any of them only serves:
+ * no PIN for the till and, while the till takes payment, no payment.
+ */
+export const CASHIER_ACTIONS = ['viewAllOrders', 'printReceipts', 'createDeliveryOrders', 'financeCashShifts'] as const;
+
+/** «Просматривать все заказы»: the till's cashier sees and works on every order of the venue, not only his own. */
+export function seesAllOrders(actor: { permissions?: EmployeePermissions }) {
+  return actor.permissions?.actions?.viewAllOrders === true;
+}
+
+/** The till's staff: everyone the till lets in except the owner and a plain waiter. */
+export function isTillCashier(role: string, permissions: EmployeePermissions) {
+  if (role === Role.OWNER || !workspaceAccess(role, permissions).terminal) return false;
+  return role !== Role.WAITER || CASHIER_ACTIONS.some((action) => permissions.actions?.[action] === true);
+}
+
 export function workspaceAccess(role: string, permissions: EmployeePermissions): WorkspaceAccess {
   return { terminal: role === Role.OWNER || permissions.terminalAccess === true,
     admin: role === Role.OWNER || permissions.adminAccess === true,
