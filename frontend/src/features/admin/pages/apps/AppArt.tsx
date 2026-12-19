@@ -314,6 +314,37 @@ export function AiArt() {
   );
 }
 
+/** Баннер каталога: ноутбук с отчётом в чате и телефон с превью накладной. */
+export function AiHeroArt() {
+  return (
+    <div className="apps-hero-art apps-ai-hero" aria-hidden>
+      <div className="apps-ai-laptop">
+        <div className="apps-ai-screen">
+          <p className="apps-ai-ask">Что принесло больше всего выручки за прошлую неделю?</p>
+          <div className="apps-ai-report">
+            <b>Продажи по блюдам</b>
+            <span>Прошлая неделя · сом</span>
+            <p><i>Пицца Пепперони</i><s style={{ width: '82%' }} /><i>9 880</i></p>
+            <p><i>Пицца Маргарита</i><s style={{ width: '46%' }} /><i>4 500</i></p>
+            <p><i>Латте</i><s style={{ width: '30%' }} /><i>2 880</i></p>
+            <p><i>Пицца Грибная</i><s style={{ width: '16%' }} /><i>1 440</i></p>
+          </div>
+        </div>
+        <div className="apps-ai-base" />
+      </div>
+      <div className="apps-phone apps-ai-phone">
+        <div>
+          <span>Накладная № 127</span>
+          <p><i>Мука, 30 кг</i><em>готово</em></p>
+          <p><i>Сыр моцарелла</i><em>готово</em></p>
+          <p><i>Дрожжи сухие</i><em className="warn">проверьте</em></p>
+          <u>Сохранить черновик</u>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AppIcon({ app, size = 96 }: { app: 'qr' | 'online' | 'queue' | 'atlas' | 'ai'; size?: number }) {
   if (app === 'ai') {
     return (
@@ -325,8 +356,10 @@ export function AppIcon({ app, size = 96 }: { app: 'qr' | 'online' | 'queue' | '
           </linearGradient>
         </defs>
         <rect width="96" height="96" rx="22" fill="url(#apps-ai-icon)" />
-        <path fill="#fff" d="M44 20c1.8 14.4 13.2 25.8 27.6 27.6C57.2 49.4 45.8 60.8 44 75.2 42.2 60.8 30.8 49.4 16.4 47.6 30.8 45.8 42.2 34.4 44 20Z" />
-        <path fill="#fff" opacity=".8" d="M70 16c.7 5.3 4.9 9.5 10.2 10.2C74.9 26.9 70.7 31.1 70 36.4c-.7-5.3-4.9-9.5-10.2-10.2C65.1 25.5 69.3 21.3 70 16Z" />
+        <text x="45" y="61" textAnchor="middle" fill="#fff" fontFamily="Inter, system-ui, sans-serif" fontSize="38" fontWeight="700" letterSpacing="-1">AI</text>
+        <path fill="#fff" d="M73 15c.8 5.6 5.2 10 10.8 10.8C78.2 26.6 73.8 31 73 36.600c-.8-5.6-5.2-10-10.8-10.800C67.8 25 72.2 20.6 73 15Z" />
+        <path fill="#fff" opacity=".8" d="M21 64c.5 3.6 3.4 6.5 7 7-3.6.5-6.5 3.4-7 7-.5-3.6-3.4-6.5-7-7 3.6-.5 6.5-3.4 7-7Z" />
+        <path fill="#fff" opacity=".7" d="M24 17c.4 2.6 2.4 4.6 5 5-2.6.4-4.6 2.4-5 5-.4-2.6-2.4-4.6-5-5 2.6-.4 4.6-2.4 5-5Z" />
       </svg>
     );
   }

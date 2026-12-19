@@ -1,5 +1,5 @@
 import { useT } from '@/lib/i18n';
-import { AiArt, AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
+import { AiHeroArt, AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
 import menuShot from './app-menu.webp';
 import tablesShot from './app-tables.webp';
 import './apps.css';
@@ -28,6 +28,12 @@ export function appsNav(qrConnected: boolean | undefined, onlineConnected: boole
 }
 
 const APP_STORE_URL = 'https://apps.apple.com/kg/app/edu-pos/id6843497085';
+
+const AI_FEATURES = [
+  'Отвечает на вопросы о вашем заведении',
+  'Создаёт поставки по фото накладной',
+  'Добавляет блюда и меняет техкарты',
+];
 
 const APP_FEATURES = [
   'Официант принимает заказы у стола',
@@ -81,6 +87,28 @@ export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
   const t = useT();
   return (
     <div className="apps-grid">
+      <section className="apps-card apps-card--hero apps-card--ai-hero">
+        <div className="apps-hero-copy">
+          <h2 id="apps-ai-title">EDU AI</h2>
+          <ul>
+            {AI_FEATURES.map((feature) => (
+              <li key={feature}><Check />{t(feature)}</li>
+            ))}
+          </ul>
+          <div className="apps-stores">
+            <button type="button" className="apps-more" aria-describedby="apps-ai-title" onClick={() => onInfo('ai')}>{t('Узнать больше')}</button>
+          </div>
+        </div>
+        <AiHeroArt />
+      </section>
+
+      <section className="apps-card apps-card--link apps-card--qr">
+        <h2 className="apps-card-title" id="apps-qr-title">{t('QR-меню, заказы, отзывы')}</h2>
+        <Arrow />
+        <QrMenuArt />
+        <button type="button" className="apps-card-hit" aria-labelledby="apps-qr-title" onClick={() => onInfo('qr')} />
+      </section>
+
       <section className="apps-card apps-card--hero">
         <div className="apps-hero-copy">
           <h2>
@@ -108,13 +136,6 @@ export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
         </div>
       </section>
 
-      <section className="apps-card apps-card--link apps-card--qr">
-        <h2 className="apps-card-title" id="apps-qr-title">{t('QR-меню, заказы, отзывы')}</h2>
-        <Arrow />
-        <QrMenuArt />
-        <button type="button" className="apps-card-hit" aria-labelledby="apps-qr-title" onClick={() => onInfo('qr')} />
-      </section>
-
       <section className="apps-card apps-card--link apps-card--online">
         <h2 className="apps-card-title" id="apps-online-title">{t('Онлайн-меню для соцсетей')}</h2>
         <Arrow />
@@ -127,13 +148,6 @@ export function AppsPage({ onInfo }: { onInfo: (app: AppKey) => void }) {
         <Arrow />
         <QueueBoardArt />
         <button type="button" className="apps-card-hit" aria-labelledby="apps-queue-title" onClick={() => onInfo('queue')} />
-      </section>
-
-      <section className="apps-card apps-card--link apps-card--ai">
-        <h2 className="apps-card-title" id="apps-ai-title">{t('EDU AI — помощник в меню, складе и отчётах')}</h2>
-        <Arrow />
-        <AiArt />
-        <button type="button" className="apps-card-hit" aria-labelledby="apps-ai-title" onClick={() => onInfo('ai')} />
       </section>
 
       <section className="apps-card apps-card--link apps-card--atlas">

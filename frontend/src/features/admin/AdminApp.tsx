@@ -788,6 +788,7 @@ export function AdminApp({ office = false }: { office?: boolean } = {}) {
                 <span className="workspace-nav-label items-center gap-3">
                   <Icon />
                   {t(s.label)}
+                  {s.key === 'ai' && <span className={`ml-1 rounded-md px-1.5 text-[11px] font-semibold leading-[18px] ${selectedSection ? 'bg-white/20 text-white' : 'bg-success/15 text-success'}`}>New</span>}
                 </span>
                 <NavBadge count={sectionBadge} label={badgeLabel} onPrimary={selectedSection} />
               </button>
