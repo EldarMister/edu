@@ -80,7 +80,9 @@ test('control scenario: 400 revenue, 200 average check, 90 cost, 310 sales profi
   assert.deepEqual(totals.expenses, { value: 20, partial: false });
   assert.deepEqual(totals.netProfit, { value: 260, partial: false });
 
-  assert.deepEqual(result.series.days, [{ date: '2026-12-01', revenue: 400, checks: 2, avgCheck: 200, salesProfit: 310 }]);
+  assert.deepEqual(result.series.days, [{ date: '2026-12-01', revenue: 400, checks: 2, avgCheck: 200, salesCost: 90, salesProfit: 310 }]);
+  assert.equal(result.categories.reduce((sum, row) => sum + row.revenue, 0), 400);
+  assert.equal(result.categories.reduce((sum, row) => sum + row.cost, 0), 90);
   assert.deepEqual(result.series.weekdays.filter(({ days }) => days), [{ weekday: 2, days: 1, revenue: 400, checks: 2 }]);
   assert.deepEqual(result.series.hours.filter(({ checks }) => checks), [
     { hour: 13, revenue: 250, checks: 1 }, { hour: 14, revenue: 150, checks: 1 }]);
@@ -198,7 +200,7 @@ test('days fold into Monday weeks after 92 days, keeping empty days as zeros', a
   const result = await overview(control, { from: '2026-08-01', to: '2026-12-01' });
   assert.equal(result.series.days[0].week, '2026-07-27');
   const week = result.series.days.find((row) => row.week === '2026-11-30');
-  assert.deepEqual(week, { week: '2026-11-30', revenue: 400, checks: 2, avgCheck: 200, salesProfit: 310 });
+  assert.deepEqual(week, { week: '2026-11-30', revenue: 400, checks: 2, avgCheck: 200, salesCost: 90, salesProfit: 310 });
   assert.ok(result.series.days.every((row) => row.date === undefined));
   const short = await overview(control, { from: '2026-11-29', to: '2026-12-01' });
   assert.deepEqual(short.series.days.map(({ date, revenue }) => [date, revenue]), [['2026-11-29', 0], ['2026-11-30', 0], ['2026-12-01', 400]]);

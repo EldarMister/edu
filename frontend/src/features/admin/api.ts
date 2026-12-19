@@ -335,11 +335,12 @@ export interface StatisticsOverview {
   totals: OverviewTotals;
   previous: OverviewTotals | null;
   series: {
-    days: { date?: string; week?: string; revenue: number; checks: number; avgCheck: number; salesProfit: number | null }[];
+    days: { date?: string; week?: string; revenue: number; checks: number; avgCheck: number; salesCost: number | null; salesProfit: number | null }[];
     weekdays: { weekday: number; days: number; revenue: number; checks: number }[];
     hours: { hour: number; revenue: number; checks: number }[];
   };
   payments: { method: 'cash' | 'card' | 'qr' | 'other'; amount: number; checks: number }[];
+  categories: { name: string; quantity: number; revenue: number; cost: number | null }[];
   topProducts: { key: string; name: string; category: string; quantity: number; revenue: number; cost: OverviewFigure; profit: OverviewFigure }[];
   unsold: { count: number };
 }

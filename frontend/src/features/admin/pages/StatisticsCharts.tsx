@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 /** Series colours of the charts: one fixed order, own steps for the light and the dark theme (theme.css). */
-export const VIZ = ['var(--viz-1)', 'var(--viz-2)', 'var(--viz-3)', 'var(--viz-4)'] as const;
+export const VIZ = ['var(--viz-1)', 'var(--viz-2)', 'var(--viz-3)', 'var(--viz-4)', 'var(--viz-5)', 'var(--viz-6)', 'var(--viz-7)', 'var(--viz-8)'] as const;
+export const VIZ_OTHER = 'var(--viz-other)';
 
 const tooltipClass = 'revenue-tooltip pointer-events-none absolute z-10 rounded-xl border border-border bg-white px-3.5 py-2.5 shadow-soft';
 const axisText = 'fill-text-light text-[11px] font-medium';
@@ -63,6 +64,22 @@ export function Legend({ items }: { items: { name: string; color: string }[] }) 
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A legend whose entries switch a series on and off; the last one shown cannot be switched off. */
+export function LegendToggle({ items, onToggle }: { items: { key: string; name: string; color: string; on: boolean }[]; onToggle: (key: string) => void }) {
+  const shown = items.filter(({ on }) => on).length;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {items.map(({ key, name, color, on }) => (
+        <button key={key} type="button" aria-pressed={on} disabled={on && shown === 1} onClick={() => onToggle(key)}
+          className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition ${on
+            ? 'border-border bg-background text-text-primary' : 'border-transparent text-text-muted line-through hover:text-text-secondary'}`}>
+          <span aria-hidden className="h-2.5 w-2.5 rounded-[3px]" style={{ background: on ? color : 'rgb(var(--edu-border))' }} />{name}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -155,16 +172,21 @@ export function TrendChart({ labels, series, format, empty }: {
 }
 
 /** Vertical bars of one measure; hovering a column shows its value and a second line of context. */
-export function ColumnChart({ data, color = VIZ[0], format, empty }: {
+export function ColumnChart({ data, color = VIZ[0], format, empty, values }: {
   data: { label: string; value: number; note?: string }[]; color?: string; format: (value: number) => string; empty: string;
+  /** Print the value above every column; only for a handful of columns. */
+  values?: boolean;
 }) {
   const [wrap, W] = useWidth(420);
   const [hover, setHover] = useState<number | null>(null);
   if (!data.length || data.every(({ value }) => !value)) return <p className="py-16 text-center text-sm text-text-muted">{empty}</p>;
-  const H = 220, left = 44, right = 8, top = 12, bottom = 28;
-  const high = niceCeil(Math.max(1, ...data.map(({ value }) => value)));
+  const labelled = !!values && data.length <= 8;
+  const H = 220, left = 44, right = 8, top = labelled ? 24 : 12, bottom = 28;
+  // Counts get whole ticks: the middle of the axis must not be half a check.
+  const nice = niceCeil(Math.max(1, ...data.map(({ value }) => value)));
+  const high = data.every(({ value }) => Number.isInteger(value)) ? Math.ceil(nice) + Math.ceil(nice) % 2 : nice;
   const band = (W - left - right) / data.length;
-  const bar = Math.max(3, Math.min(30, band - 2));
+  const bar = Math.max(3, Math.min(labelled ? 56 : 30, band - (labelled ? 12 : 2)));
   const y = (value: number) => top + (1 - Math.max(0, value) / high) * (H - top - bottom);
   const show = thinned(data.length, W - left - right, 44);
   const active = hover == null ? null : data[hover];
@@ -186,7 +208,8 @@ export function ColumnChart({ data, color = VIZ[0], format, empty }: {
               {height > 0 && <path fill={color} opacity={hover == null || hover === index ? 1 : 0.45}
                 d={`M ${centre - bar / 2} ${H - bottom} V ${y(value) + radius} Q ${centre - bar / 2} ${y(value)} ${centre - bar / 2 + radius} ${y(value)}
                   H ${centre + bar / 2 - radius} Q ${centre + bar / 2} ${y(value)} ${centre + bar / 2} ${y(value) + radius} V ${H - bottom} Z`} />}
-              {show(index) && <text x={centre} y={H - 8} textAnchor="middle" className={axisText}>{label}</text>}
+              {labelled && value > 0 && <text x={centre} y={y(value) - 6} textAnchor="middle" className="fill-text-secondary text-[11px] font-semibold">{shortNumber(value)}</text>}
+              {(labelled || show(index)) && <text x={centre} y={H - 8} textAnchor="middle" className={axisText}>{label}</text>}
             </g>
           );
         })}
@@ -199,6 +222,54 @@ export function ColumnChart({ data, color = VIZ[0], format, empty }: {
           {active.note && <p className="mt-1.5 whitespace-nowrap text-[11px] leading-none text-text-muted">{active.note}</p>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** A ring of shares with the total in the middle and every part named beside it; hovering a part puts it in the middle. */
+export function DonutChart({ parts, format, total: caption }: {
+  parts: { name: string; value: number; color: string; note?: ReactNode }[]; format: (value: number) => string; total: string;
+}) {
+  const [hover, setHover] = useState<string | null>(null);
+  const shown = parts.filter(({ value }) => value > 0);
+  const total = shown.reduce((sum, { value }) => sum + value, 0);
+  const size = 184, radius = 70, width = 26, round = 2 * Math.PI * radius, gap = shown.length > 1 ? 2.5 : 0;
+  const active = shown.find(({ name }) => name === hover);
+  let start = 0;
+  return (
+    <div className="flex flex-col items-center gap-5 2xl:flex-row">
+      <div className="relative shrink-0" style={{ width: size, height: size }} onPointerLeave={() => setHover(null)}>
+        <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img"
+          aria-label={shown.map(({ name, value }) => `${name}: ${format(value)}`).join(', ')}>
+          <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
+            {shown.map(({ name, value, color }) => {
+              const length = value / total * round, offset = start;
+              start += length;
+              return <circle key={name} cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={color} pointerEvents="stroke"
+                strokeWidth={hover === name ? width + 4 : width} opacity={!hover || hover === name ? 1 : 0.4}
+                strokeDasharray={`${Math.max(0.5, length - gap)} ${round}`} strokeDashoffset={-offset} className="transition-[opacity,stroke-width]"
+                onPointerEnter={() => setHover(name)} onPointerDown={() => setHover(name)} />;
+            })}
+          </g>
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-9 text-center">
+          <span className="max-w-full truncate text-[11px] font-medium text-text-muted">{active ? active.name : caption}</span>
+          <span className="mt-1 max-w-full truncate text-[17px] font-semibold leading-none text-text-primary">{format(active ? active.value : total)}</span>
+          {active && <span className="mt-1 text-[11px] text-text-muted">{Math.round(active.value / total * 100)}%</span>}
+        </div>
+      </div>
+      <ul className="w-full min-w-0 flex-1 space-y-2 text-sm">
+        {parts.map(({ name, value, color, note }) => (
+          <li key={name} className={`flex items-center gap-2 transition-opacity ${hover && hover !== name ? 'opacity-50' : ''}`}
+            onPointerEnter={() => value > 0 && setHover(name)} onPointerLeave={() => setHover(null)}>
+            <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: color }} />
+            <span className="min-w-0 flex-1 truncate font-medium text-text-primary">{name}</span>
+            {note && <span className="hidden shrink-0 text-xs text-text-muted sm:inline">{note}</span>}
+            <span className="shrink-0 text-text-secondary">{format(value)}</span>
+            <span className="w-10 shrink-0 text-right text-xs text-text-muted">{total > 0 ? Math.round(Math.max(0, value) / total * 100) : 0}%</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

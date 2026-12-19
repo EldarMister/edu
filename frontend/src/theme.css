@@ -7,6 +7,11 @@
   --viz-2: #f47230;
   --viz-3: #00b894;
   --viz-4: #f2a600;
+  --viz-5: #ee7fac;
+  --viz-6: #008a17;
+  --viz-7: #6a4ce2;
+  --viz-8: #ec4647;
+  --viz-other: #9aa3ae;
   --edu-border: 226 232 240;
   --edu-text: 15 23 42;
   --edu-heading: 51 51 51;
@@ -42,6 +47,11 @@
     --viz-2: #e76624;
     --viz-3: #00a888;
     --viz-4: #d28e05;
+    --viz-5: #e24d8b;
+    --viz-6: #0aac23;
+    --viz-7: #9887ef;
+    --viz-8: #eb6263;
+    --viz-other: #6b7280;
     --edu-border: 55 55 55;
     --edu-text: 240 240 240;
     --edu-heading: var(--edu-text);
