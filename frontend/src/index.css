@@ -25,6 +25,8 @@
   }
   #root {
     height: var(--app-height, 100dvh);
+    /* Уведомление о переезде на новый адрес занимает свою строку сверху (DomainMoveBanner). */
+    padding-top: var(--domain-notice-h, 0px);
     background: rgb(var(--edu-background));
   }
   html.modal-open,

@@ -15,6 +15,7 @@ import { Toaster } from '@/components/Toaster';
 import { TooltipLayer } from '@/components/TooltipLayer';
 import { AudioUnlockButton } from '@/components/AudioUnlockButton';
 import { UpdateModal } from '@/components/UpdateModal';
+import { DomainMoveBanner } from '@/components/DomainMoveBanner';
 import { PttOverlay } from '@/features/ptt/PttOverlay';
 import { useRadioVisibility } from '@/features/ptt/radioVisibility';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -201,6 +202,7 @@ export function App() {
       {!hallPreview && <Toaster />}
       <TooltipLayer />
       {!hallPreview && <UpdateModal />}
+      {!hallPreview && <DomainMoveBanner />}
     </>
   );
 }
