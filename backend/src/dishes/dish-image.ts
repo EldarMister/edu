@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 
 // Фото блюда хранится как data URL в Dish.imageUrl (как QR-код оплаты в Settings).
 // В списках меню отдаём не сам base64, а лёгкую ссылку на эндпоинт-картинку.
@@ -9,19 +10,38 @@ const MAX_DISH_IMAGE_CHARS = 1_500_000;
 const MAX_REMOTE_IMAGE_BYTES = Math.floor(MAX_DISH_IMAGE_CHARS * 0.75);
 const DISH_IMAGE_FETCH_TIMEOUT_MS = 10_000;
 const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+// Наша же лёгкая ссылка на фото блюда (dishImageRef): редактор получает её вместо base64 и при сохранении
+// отдаёт обратно, если фото не меняли. У копии это ссылка на фото исходной позиции.
+const DISH_IMAGE_REF_RE = /^(?:\/api)?\/dishes\/([^/?#]+)\/image(?:\?.*)?$/;
+
+/** Сохранённое фото блюда по id — для ссылки dishImageRef, пришедшей из редактора. */
+export function storedDishImage(db: Pick<Prisma.TransactionClient, 'dish'>) {
+  return async (dishId: string) =>
+    (await db.dish.findFirst({ where: { id: dishId }, select: { imageUrl: true } }))?.imageUrl ?? null;
+}
 
 /**
  * Нормализует входящее фото для записи в БД:
  *  - undefined → не трогать (поле не передано);
  *  - '' → очистить (null);
  *  - валидный data URL → строка;
+ *  - ссылка dishImageRef на уже сохранённое фото → то же фото из БД (нужен storedImage);
  *  - http(s)-ссылка → скачать картинку и сохранить как data URL;
  *  - иначе — ошибка.
  */
-export async function normalizeDishImage(input: string | undefined): Promise<string | null | undefined> {
+export async function normalizeDishImage(
+  input: string | undefined,
+  storedImage?: (dishId: string) => Promise<string | null>,
+): Promise<string | null | undefined> {
   if (input === undefined) return undefined;
   const trimmed = input.trim();
   if (trimmed === '') return null;
+  const storedId = storedImage ? trimmed.match(DISH_IMAGE_REF_RE)?.[1] : undefined;
+  if (storedId) {
+    const stored = await storedImage!(storedId);
+    if (!stored) throw new BadRequestException('Фото блюда не найдено — загрузите его заново');
+    return stored;
+  }
   const remoteUrl = parseRemoteImageUrl(trimmed);
   if (remoteUrl) return downloadDishImage(remoteUrl);
   if (!DISH_IMAGE_DATA_URL_RE.test(trimmed)) {
