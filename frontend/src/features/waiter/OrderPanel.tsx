@@ -470,6 +470,7 @@ export function OrderPanel({
         onEditComposition={showEdit && !closed ? onEdit : undefined}
         canMove={canMove}
         canCancel={!fixedComposition}
+        canChangeStatus={!offsite}
         onClose={() => setActionsOpen(false)}
         onAction={(action, items) => { setActionsOpen(false); runItemsAction(action, items); }} />
       {refundItemId !== null && closed && <OrderRefundForm order={order} mode="request" initialItemId={refundItemId || undefined}
@@ -488,11 +489,12 @@ export function OrderPanel({
         disabled={options.disabled || submitting} onClick={onClick}>{t(label)}</button>
     );
     // Dishes are picked in the list on the left; with none picked the tiles act on the whole order.
+    // In a delivery or pickup order every dish is takeaway already: there is nothing to switch.
     const tiles = picked.length ? [
-      tile('takeaway', 'С собой', () => {
+      ...(offsite ? [] : [tile('takeaway', 'С собой', () => {
         if (closed) runItemsAction('status', chosen);
         else onUpdateItemsService(chosen.filter((item) => !!item.takeaway === allTakeaway), { takeaway: !allTakeaway });
-      }, { tone: allTakeaway ? 'accent' : undefined, disabled: !chosen.length || offsite }),
+      }, { tone: allTakeaway ? 'accent' : undefined, disabled: !chosen.length })]),
       ...(canPack ? [tile('pack', allPacked ? 'Упаковано' : 'Упаковать', () => runItemsAction('pack', chosen), { disabled: !chosen.length || allPacked })] : []),
       ...(fixedComposition && !closed ? [] : [closed
         ? tile('refund', 'Возврат', () => runItemsAction('refund', chosen),
@@ -537,6 +539,7 @@ export function OrderPanel({
       if (closed && !unclaimedQr) facts.push(t('Заказ оплачен. Выберите блюда слева, чтобы упаковать их, отправить заявку на смену статуса или возврат.'));
       else if (actionableItems.length > 0) facts.push(t(fixedComposition
         ? 'Выберите блюда слева, чтобы упаковать их. Состав заказа Atlas меняют в Atlas, отменить можно весь заказ.'
+        : offsite ? 'Выберите блюда слева, чтобы упаковать или отменить их.'
         : 'Выберите блюда слева, чтобы упаковать их, отменить или отметить «С собой».'));
     }
     const head = single ? `${orderItemDisplayName(single)} ×${single.quantity} · ${money(single.finalPrice)}`
@@ -809,7 +812,7 @@ export function OrderPanel({
       </div>
       </div>
       <RadialMenu open={menuOpen} overhang={40} onClose={closeMenu} onAction={runMenuAction}
-        hidden={{ pack: !canPack }}
+        hidden={{ pack: !canPack, status: offsite }}
         disabled={{ cancel: closed || fixedComposition || menuTargets.some((item) => cancellationPending(item.id)),
           pack: menuTargets.length > 0 && menuTargets.every((item) => item.packed), move: !canMove }} />
       </div>
