@@ -19,7 +19,7 @@ interface AiRates { auto: boolean; rateAt: string | null; pricesAt: string | nul
 interface AiOverview {
   tariff: AiTariff;
   rates?: AiRates;
-  models: { main: string; invoiceFallback: string };
+  models: { main: string; invoiceFallback: string; keyConfigured?: boolean };
   product: { id: string; isAvailable: boolean; trialDays: number; price: string };
   calculation: {
     monthlyCostUsd: number; monthlyCostSom: number; recommendedPrice: number; spendCapUsd: number; trialCapUsd: number;
@@ -136,6 +136,11 @@ export function PlatformAiPage() {
 
   return (
     <div className="space-y-4">
+      {data.models.keyConfigured === false && (
+        <p className="rounded-xl border border-danger/20 bg-danger/5 px-4 py-3 text-sm leading-6 text-danger">
+          На сервере не задан ключ OpenAI (переменная OPENAI_API_KEY), поэтому кафе EDU AI не видят, даже если приложение доступно в каталоге.
+        </p>
+      )}
       <Card title="Тариф EDU AI"
         intro={<>Цена приложения считается от расхода на модели OpenAI: расход за месяц ÷ (1 − маржа). Основная модель — <b>{data.models.main}</b>, резервная для сложных накладных — <b>{data.models.invoiceFallback}</b>.</>}>
         <div className="mb-4 rounded-xl border border-border px-3 py-3">

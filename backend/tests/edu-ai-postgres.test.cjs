@@ -70,7 +70,7 @@ async function setup() {
   const db = new PrismaClient({ datasourceUrl: url });
   db.$use(tenantPrismaMiddleware);
   const events = new Proxy({}, { get: () => () => undefined });
-  const config = readEduAiConfig({ EDU_AI_ENABLED: 'true', OPENAI_MODEL: LUNA, OPENAI_INVOICE_FALLBACK_MODEL: TERRA });
+  const config = readEduAiConfig({ OPENAI_API_KEY: 'test-key', OPENAI_MODEL: LUNA, OPENAI_INVOICE_FALLBACK_MODEL: TERRA });
   const provider = new FakeProvider();
   const recognition = { next: null, calls: 0, imagePages: [],
     async recognize() { this.calls++; if (this.fail) throw new Error(this.fail); return JSON.parse(JSON.stringify(this.next)); },
@@ -127,7 +127,7 @@ async function seedMenu(env) {
 const connect = (env) => env.inCafe(() => env.billing.connect(env.cafe.id));
 
 test('OpenAI request: Responses API with store: false, strict tools and no personal data', async () => {
-  const provider = new OpenAiProvider(readEduAiConfig({ EDU_AI_ENABLED: 'true', OPENAI_API_KEY: 'test-key' }));
+  const provider = new OpenAiProvider(readEduAiConfig({ OPENAI_API_KEY: 'test-key' }));
   let sent;
   provider.client = { responses: { create: async (body) => { sent = body; return { model: LUNA, output_text: 'ok', output: [], usage: { input_tokens: 10, output_tokens: 2, input_tokens_details: { cached_tokens: 4 } } }; } } };
   const answer = await provider.respond({ purpose: 'chat', model: LUNA, instructions: 'x', input: [{ role: 'user', content: 'привет' }],
@@ -138,7 +138,7 @@ test('OpenAI request: Responses API with store: false, strict tools and no perso
   assert.deepEqual(sent.tools.map((tool) => [tool.type, tool.strict]), [['function', true]]);
   assert.deepEqual(answer.usage, { inputTokens: 10, cachedInputTokens: 4, outputTokens: 2 });
 
-  const missing = new OpenAiProvider(readEduAiConfig({ EDU_AI_ENABLED: 'true' }));
+  const missing = new OpenAiProvider(readEduAiConfig({}));
   await assert.rejects(() => missing.respond({ purpose: 'chat', model: LUNA, instructions: '', input: [], maxOutputTokens: 1, timeoutMs: 1 }), AiProviderError);
 });
 

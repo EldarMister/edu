@@ -158,9 +158,11 @@ test('the model sees only the functions the user is allowed to use; every schema
   assert.equal(aiCan(readOnly, 'menuWrite'), false);
 });
 
-test('the section is off unless EDU_AI_ENABLED is set; models and limits come from the environment', () => {
+test('the server is ready for EDU AI once the OpenAI key is set; no separate switch; models and limits come from the environment', () => {
   assert.equal(readEduAiConfig({}).enabled, false);
-  const config = readEduAiConfig({ EDU_AI_ENABLED: 'true', OPENAI_MODEL: 'gpt-6-luna', OPENAI_INVOICE_FALLBACK_MODEL: 'gpt-6.1-terra', EDU_AI_MAX_FALLBACK_PAGES: '99', EDU_AI_MAX_MODEL_CALLS: '1' });
+  assert.equal(readEduAiConfig({ EDU_AI_ENABLED: 'true' }).enabled, false, 'the old switch alone does nothing');
+  assert.equal(readEduAiConfig({ OPENAI_API_KEY: '  ' }).enabled, false);
+  const config = readEduAiConfig({ OPENAI_API_KEY: 'k', OPENAI_MODEL: 'gpt-6-luna', OPENAI_INVOICE_FALLBACK_MODEL: 'gpt-6.1-terra', EDU_AI_MAX_FALLBACK_PAGES: '99', EDU_AI_MAX_MODEL_CALLS: '1' });
   assert.deepEqual([config.enabled, config.model, config.invoiceFallbackModel], [true, 'gpt-6-luna', 'gpt-6.1-terra']);
   assert.equal(config.limits.maxFallbackPages, 12, 'limits are clamped');
   assert.equal(config.limits.maxModelCallsPerAction, 2);

@@ -1,5 +1,9 @@
 /** Настройки EDU AI из окружения и жёсткие ограничения одного действия. */
 export interface EduAiConfig {
+  /**
+   * Сервер может работать с OpenAI: задан ключ. Включает и выключает EDU AI для кафе супер-админ
+   * (доступность приложения в /platform), отдельной переменной окружения для этого нет.
+   */
   enabled: boolean;
   apiKey: string;
   /** Основная модель: чат, поиск, подготовка изменений, сопоставление позиций, объяснение отчётов. */
@@ -30,9 +34,10 @@ const int = (value: string | undefined, fallback: number, min: number, max: numb
 };
 
 export function readEduAiConfig(env: NodeJS.ProcessEnv = process.env): EduAiConfig {
+  const apiKey = (env.OPENAI_API_KEY ?? '').trim();
   return {
-    enabled: ['1', 'true', 'yes', 'on'].includes((env.EDU_AI_ENABLED ?? '').trim().toLowerCase()),
-    apiKey: (env.OPENAI_API_KEY ?? '').trim(),
+    enabled: apiKey.length > 0,
+    apiKey,
     model: (env.OPENAI_MODEL ?? '').trim() || 'gpt-6-luna',
     invoiceFallbackModel: (env.OPENAI_INVOICE_FALLBACK_MODEL ?? '').trim() || 'gpt-6.1-terra',
     limits: {

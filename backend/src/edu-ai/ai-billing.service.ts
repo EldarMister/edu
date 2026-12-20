@@ -191,7 +191,7 @@ export class AiBillingService {
 
   /** Подключение приложения. Пробный период даётся один раз: повторное подключение его не возобновляет. */
   async connect(cafeId: string) {
-    if (!this.config.enabled) throw new BadRequestException('EDU AI пока недоступен');
+    if (!this.config.enabled) throw new BadRequestException('EDU AI пока недоступен: на сервере не задан ключ OpenAI');
     const product = await this.product();
     if (!product.isAvailable) throw new BadRequestException('EDU AI пока недоступен');
     const now = new Date();
@@ -293,7 +293,7 @@ export class AiBillingService {
     return {
       tariff,
       rates: await this.ratesState(),
-      models: { main: this.config.model, invoiceFallback: this.config.invoiceFallbackModel },
+      models: { main: this.config.model, invoiceFallback: this.config.invoiceFallbackModel, keyConfigured: this.config.enabled },
       product: { id: product.id, isAvailable: product.isAvailable, trialDays: product.trialDays, price: money(product.priceMonthly) },
       calculation: {
         monthlyCostUsd: monthlyCostUsd(tariff),

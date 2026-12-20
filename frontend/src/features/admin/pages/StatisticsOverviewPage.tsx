@@ -10,7 +10,7 @@ import { ColumnButton } from '../components/ColumnControl';
 import { ColumnCheckbox, ColumnPopover } from '../components/ColumnPopover';
 import { WorkspacePending } from '../components/WorkspacePending';
 import { useStatistics, useStatisticsOverview, type OverviewFigure, type StatisticsOverview, type StatsPeriod } from '../api';
-import { ColumnChart, DonutChart, LegendToggle, RankBars, ShareBar, TrendChart, VIZ, VIZ_OTHER } from './StatisticsCharts';
+import { ColumnChart, DonutChart, LegendToggle, RankBars, TrendChart, VIZ, VIZ_OTHER } from './StatisticsCharts';
 import { WorkspaceHeaderActions } from './WorkspaceHeader';
 import { useBalances } from './warehouse/api';
 import { useListPeriod } from './warehouse/ListPeriodFilter';
@@ -37,16 +37,17 @@ const dayLabel = (value: string) => day.format(new Date(value + 'T00:00:00Z'));
 
 /** What the owner can switch on and off: headline figures, series of the main chart and whole blocks. */
 const TILES = [['tile:revenue', 'Выручка за период'], ['tile:cost', 'Себестоимость продаж'], ['tile:profit', 'Прибыль'], ['tile:checks', 'Чеков'],
-  ['tile:avgCheck', 'Средний чек'], ['tile:items', 'Продано товаров'], ['tile:discounts', 'Скидки'], ['tile:refunds', 'Возвраты'], ['tile:netProfit', 'Чистая прибыль']] as const;
-const BLOCKS = [['trend', 'График за период'], ['categories', 'Продажи по категориям'], ['payments', 'Способы оплаты'], ['structure', 'Из чего состоит выручка с товаров'],
+  ['tile:avgCheck', 'Средний чек'], ['tile:items', 'Продано товаров'], ['tile:discounts', 'Скидки'], ['tile:refunds', 'Возвраты']] as const;
+const BLOCKS = [['trend', 'График за период'], ['categories', 'Продажи по категориям'], ['payments', 'Способы оплаты'],
   ['checks', 'Чеки по дням'], ['hours', 'Выручка по часам'], ['weekdays', 'Выручка по дням недели'], ['top', 'Популярные товары'], ['stock', 'Состояние склада'],
   ['kitchen', 'Приготовлено и напитки']] as const;
-const COST_KEYS = new Set(['tile:cost', 'tile:profit', 'tile:netProfit', 'structure']);
+const COST_KEYS = new Set(['tile:cost', 'tile:profit']);
 
 /** Change against the previous period in percent; null when there is nothing to compare with. */
 function change(current: number, previous: number | null | undefined) {
   if (previous == null) return null;
-  if (!previous) return current ? 100 : 0;
+  // Against zero a percentage says nothing (it would be «+100%» everywhere).
+  if (!previous) return null;
   return Math.round((current - previous) / Math.abs(previous) * 100);
 }
 
@@ -80,7 +81,7 @@ export function StatisticsOverviewPage() {
   const d = overview.data;
   const prepared = kitchen.data;
   const costs = d?.access.costs ?? true;
-  const available = (key: string) => (costs || !COST_KEYS.has(key)) && (key !== 'tile:netProfit' || !!d?.totals.netProfit) && (key !== 'stock' || seeStock);
+  const available = (key: string) => (costs || !COST_KEYS.has(key)) && (key !== 'stock' || seeStock);
   const none = t('Нет оплаченных заказов за период');
 
   const series = d ? [
@@ -143,16 +144,6 @@ export function StatisticsOverviewPage() {
                 {d.payments.some((row) => row.amount > 0) ? <DonutChart format={money} total={t('Всего')} parts={d.payments.map((row) => ({
                   name: t(METHOD_LABEL[row.method]), value: row.amount, color: METHOD_COLOR[row.method], note: `${row.checks} ${t('чек.')}`,
                 }))} /> : <Empty>{none}</Empty>}
-              </Panel>
-            )}
-            {shown('structure') && d.totals.salesCost && d.totals.salesProfit && (
-              <Panel title={t('Из чего состоит выручка с товаров')} note={money(d.totals.revenue.products)}>
-                {d.totals.revenue.products > 0 ? <ShareBar format={money} parts={[
-                  { name: t('Себестоимость продаж'), value: d.totals.salesCost.value, color: VIZ[1] },
-                  { name: t('Прибыль'), value: d.totals.salesProfit.value, color: VIZ[2] },
-                  ...(d.totals.salesTax > 0 ? [{ name: t('Налог с продаж'), value: d.totals.salesTax, color: VIZ[3] }] : []),
-                ]} /> : <Empty>{none}</Empty>}
-                {d.totals.salesCost.partial && <p className="mt-3 text-xs text-text-muted">* {t('Без учёта позиций, у которых нет себестоимости')}</p>}
               </Panel>
             )}
             {shown('checks') && (
@@ -267,51 +258,105 @@ export function StatisticsOverviewPage() {
 
 /* ---------- Главные показатели периода ---------- */
 
+type Figure = { key: string; label: string; value: string; delta: number | null; plain?: boolean; hint?: string; color?: string };
+
+/**
+ * Итоги периода одной карточкой, как остальные блоки обзора: сверху деньги (выручка, себестоимость, прибыль)
+ * с полосой долей выручки с товаров, ниже — счётчики. Чистая прибыль — подпись под прибылью, и только когда
+ * она отличается: иначе это та же цифра второй раз.
+ */
 function Headline({ data, shown }: { data: StatisticsOverview; shown: (key: string) => boolean }) {
   const t = useT();
   const { totals, previous } = data;
   const figure = (value: OverviewFigure) => value ? money(value.value) + (value.partial ? '*' : '') : '—';
-  const share = (value: number) => totals.revenue.products > 0 ? Math.round(value / totals.revenue.products * 100) : null;
-  const all: { key: string; label: string; value: string; delta: number | null; plain?: boolean; hint?: string }[] = [
-    { key: 'tile:revenue', label: 'Выручка за период', value: money(totals.revenue.receipts), delta: change(totals.revenue.receipts, previous?.revenue.receipts) },
-    ...(totals.salesCost && totals.salesProfit ? [
-      { key: 'tile:cost', label: 'Себестоимость продаж', value: figure(totals.salesCost), delta: change(totals.salesCost.value, previous?.salesCost?.value), plain: true,
-        hint: share(totals.salesCost.value) == null ? undefined : `${share(totals.salesCost.value)}% ${t('от выручки с товаров')}` },
-      { key: 'tile:profit', label: 'Прибыль', value: figure(totals.salesProfit), delta: change(totals.salesProfit.value, previous?.salesProfit?.value),
-        hint: share(totals.salesProfit.value) == null ? undefined : `${t('маржа')} ${share(totals.salesProfit.value)}%` },
+  const products = totals.revenue.products;
+  const share = (value: number) => products > 0 ? Math.round(value / products * 100) : null;
+  const cost = totals.salesCost, profit = totals.salesProfit, net = totals.netProfit;
+  const netHint = net && profit && Math.abs(net.value - profit.value) >= 0.01
+    ? `${t('чистая')} ${figure(net)} · ${t('после расходов и потерь')}` : undefined;
+  const main: Figure[] = ([
+    { key: 'tile:revenue', label: 'Выручка за период', value: money(totals.revenue.receipts), delta: change(totals.revenue.receipts, previous?.revenue.receipts), color: VIZ[0] },
+    ...(cost && profit ? [
+      { key: 'tile:cost', label: 'Себестоимость', value: figure(cost), delta: change(cost.value, previous?.salesCost?.value), plain: true, color: VIZ[1],
+        hint: share(cost.value) == null ? undefined : `${share(cost.value)}% ${t('от выручки с товаров')}` },
+      { key: 'tile:profit', label: 'Прибыль', value: figure(profit), delta: change(profit.value, previous?.salesProfit?.value), color: VIZ[2],
+        hint: [share(profit.value) == null ? null : `${t('маржа')} ${share(profit.value)}%`, netHint].filter(Boolean).join(' · ') || undefined },
     ] : []),
+  ] as Figure[]).filter(({ key }) => shown(key));
+  const counters: Figure[] = ([
     { key: 'tile:checks', label: 'Чеков', value: String(totals.checks), delta: change(totals.checks, previous?.checks) },
     { key: 'tile:avgCheck', label: 'Средний чек', value: money(totals.avgCheck), delta: change(totals.avgCheck, previous?.avgCheck) },
     { key: 'tile:items', label: 'Продано товаров', value: `${amount.format(totals.itemsSold)} ${t('шт')}`, delta: change(totals.itemsSold, previous?.itemsSold) },
     { key: 'tile:discounts', label: 'Скидки', value: money(totals.discounts), delta: change(totals.discounts, previous?.discounts), plain: true },
     { key: 'tile:refunds', label: 'Возвраты', value: money(totals.refunds.amount), delta: change(totals.refunds.amount, previous?.refunds.amount), plain: true,
       hint: totals.refunds.checks ? `${totals.refunds.checks} ${t('чек.')}` : undefined },
-    ...(totals.netProfit ? [{ key: 'tile:netProfit', label: 'Чистая прибыль', value: figure(totals.netProfit), delta: change(totals.netProfit.value, previous?.netProfit?.value),
-      hint: t('после расходов и потерь') }] : []),
-  ];
-  const tiles = all.filter(({ key }) => shown(key));
-  if (!tiles.length) return null;
+  ] as Figure[]).filter(({ key }) => shown(key));
+  const bar = cost && profit && products > 0 && shown('tile:cost') && shown('tile:profit') ? [
+    { name: t('Себестоимость'), value: Math.max(0, cost.value), color: VIZ[1] },
+    { name: t('Прибыль'), value: Math.max(0, profit.value), color: VIZ[2] },
+    ...(totals.salesTax > 0 ? [{ name: t('Налог с продаж'), value: totals.salesTax, color: VIZ[3] }] : []),
+  ] : null;
+  if (!main.length && !counters.length) return null;
+  const columns = ({ 1: 'sm:grid-cols-1', 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-3' } as Record<number, string>)[main.length] ?? 'sm:grid-cols-3';
+  const partial = (cost?.partial || profit?.partial) && main.some(({ key }) => key !== 'tile:revenue');
   return (
-    <div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-        {tiles.map(({ key, label, value, delta, plain, hint }) => (
-          <div key={key} className="card min-w-0 p-4">
-            <p className="truncate text-[13px] text-text-muted">{t(label)}</p>
-            <p className="mt-2 truncate text-[22px] font-semibold leading-none text-text-primary">{value}</p>
-            <div className="mt-2.5 flex min-h-[24px] flex-wrap items-center gap-x-2 gap-y-1">
-              {delta != null && <TrendPill value={delta} plain={plain} />}
-              {hint && <span className="truncate text-xs text-text-muted">{hint}</span>}
+    <section className="card min-w-0 p-4 sm:p-5" aria-label={t('Итоги периода')}>
+      {main.length > 0 && (
+        <div className={`grid grid-cols-2 gap-x-4 gap-y-4 ${columns}`}>
+          {main.map((item, index) => (
+            <div key={item.key} className={`min-w-0 ${main.length === 3 && index === 0 ? 'col-span-2 sm:col-span-1' : ''}
+              ${index > 0 ? 'sm:border-l sm:border-border sm:pl-5' : ''} ${(main.length === 3 ? index === 2 : index === 1) ? 'border-l border-border pl-4' : ''}`}>
+              <p className="flex items-center gap-1.5 truncate text-[13px] text-text-muted">
+                {bar && item.key !== 'tile:revenue' && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: item.color }} />}
+                {t(item.label)}
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <span className="truncate text-[24px] font-semibold leading-tight text-text-primary sm:text-[26px]">{item.value}</span>
+                {item.delta != null && <TrendPill value={item.delta} plain={item.plain} />}
+              </div>
+              {item.hint && <p className="mt-1 truncate text-xs text-text-muted">{item.hint}</p>}
             </div>
+          ))}
+        </div>
+      )}
+      {bar && (
+        <div className="mt-4">
+          <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-background" role="img"
+            aria-label={bar.map(({ name, value }) => `${name}: ${money(value)}`).join(', ')}>
+            {bar.filter(({ value }) => value > 0).map(({ name, value, color }) => (
+              <span key={name} className="h-full min-w-[3px]" style={{ width: `${value / bar.reduce((sum, part) => sum + part.value, 0) * 100}%`, background: color }} />
+            ))}
           </div>
-        ))}
-      </div>
-      {data.previousRange && (
-        <p className="mt-2 text-xs text-text-muted">
-          {t('Изменение — к предыдущему периоду')}: {dayLabel(data.previousRange.from)} — {dayLabel(data.previousRange.to)}
-          {data.previousRange.cutAt ? ` (${t('до')} ${data.previousRange.cutAt})` : ''}
+          <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-text-muted">
+            <span>{t('Выручка с товаров')} {money(products)}</span>
+            {totals.salesTax > 0 && <span className="flex items-center gap-1.5"><span aria-hidden className="h-2 w-2 rounded-[2px]" style={{ background: VIZ[3] }} />{t('налог с продаж')} {money(totals.salesTax)}</span>}
+          </p>
+        </div>
+      )}
+      {counters.length > 0 && (
+        <div className={`grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3 lg:grid-cols-5 ${main.length ? 'mt-5 border-t border-border pt-4' : ''}`}>
+          {counters.map((item) => (
+            <div key={item.key} className="min-w-0">
+              <p className="truncate text-[12px] text-text-muted">{t(item.label)}</p>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="truncate text-[17px] font-semibold leading-tight text-text-primary">{item.value}</span>
+                {item.delta != null && <TrendPill value={item.delta} plain={item.plain} />}
+              </div>
+              {item.hint && <p className="mt-0.5 truncate text-xs text-text-muted">{item.hint}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+      {(data.previousRange && previous || partial) && (
+        <p className="mt-4 text-xs text-text-muted">
+          {data.previousRange && previous && <>
+            {t('Изменение — к предыдущему периоду')}: {dayLabel(data.previousRange.from)} — {dayLabel(data.previousRange.to)}
+            {data.previousRange.cutAt ? ` (${t('до')} ${data.previousRange.cutAt})` : ''}
+          </>}
+          {partial && <span className="block">* {t('Без учёта позиций, у которых нет себестоимости')}</span>}
         </p>
       )}
-    </div>
+    </section>
   );
 }
 
