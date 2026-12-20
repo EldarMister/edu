@@ -45,7 +45,7 @@ test('warehouse navigation follows PWA order while hiding inactive operations an
 });
 
 test('personnel navigation moves stations out of the menu and limits positions to the owner', () => {
-  assert.deepEqual(ids(staffNavigation(true)), ['employees', 'positions', 'stations']);
+  assert.deepEqual(ids(staffNavigation(true)), ['employees', 'positions', 'stations', 'registers']);
   assert.deepEqual(ids(staffNavigation(false)), ['employees', 'stations']);
   assert.equal(resolveAdminSection('menu', 'stations'), 'staff');
   assert.equal(resolveAdminSection('menu', 'goods'), 'menu');

@@ -8,6 +8,7 @@ import { BottomSheet, SheetScrollView } from '@/components/BottomSheet';
 import { DateField } from '@/components/DateField';
 import { FastPressable } from '@/components/FastPressable';
 import { PwaIcon } from '@/components/PwaIcon';
+import { AnchoredSelectScope, Select } from '@/components/Select';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { Button, EmptyState, Field, Loading } from '@/components/ui';
@@ -19,11 +20,11 @@ import { useAuth } from '@/store/auth';
 import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, spacing } from '@/theme';
 import { RecordCard, RecordMetric, useRecordCards } from '@/screens/admin/RecordCards';
-import { cashShiftKey, financeKey, shiftEndpoint, useCashShifts, type CashShift, type EntryKind, type FinanceCategory } from './api';
+import { cashShiftKey, financeKey, shiftEndpoint, useCashShifts, type CashRegisterRef, type CashShift, type EntryKind, type FinanceCategory } from './api';
 import { FinanceForm, FinanceLine, FinanceQueryError, FinanceSegmented, MoneyField, SelectField, SwitchField, financeStyles } from './components';
 import { FinancePeriod } from './FinancePeriod';
 import { financeDateTime, financeDay, financeLocalTime, financeMoney, parseMoney } from './format';
-import { categoryChoices, transactionDate } from './rules';
+import { cashShiftTills, categoryChoices, transactionDate } from './rules';
 
 type OperationKind = 'expense' | 'income' | 'collection';
 type EditableCount = 'openingAmount' | 'actualAmount';
@@ -46,6 +47,7 @@ const journalTime = new Intl.DateTimeFormat('ru-RU', {
 });
 const signedCashAmount = (amount: number | null) => (amount != null && amount > 0 ? '+' : '') + financeMoney(amount);
 const escapeHtml = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
+const tillColumn = { label: 'Касса', width: 160, numeric: false };
 const shiftColumns = [
   { label: '#', width: 56, numeric: true }, { label: 'Смена открыта', width: 150 }, { label: 'Смена закрыта', width: 150 },
   { label: 'Начало смены', width: 150, numeric: true }, { label: 'Инкассация', width: 120, numeric: true },
@@ -65,27 +67,27 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
   const today = financeDay();
   const [period, setPeriod] = useState(() => ({ from: financeDay(new Date(Date.now() - 30 * 86_400_000)), to: today }));
   const [selection, setSelection] = useState('');
-  const [editing, setEditing] = useState<'open' | 'close' | null>(null);
+  // Each till keeps its own shift: the one opened or closed here is picked with its till.
+  const [editing, setEditing] = useState<{ mode: 'open' | 'close'; register?: CashRegisterRef; shift?: CashShift } | null>(null);
   const [printing, setPrinting] = useState(false);
   const push = useNotifications((state) => state.push);
   const isOwner = useAuth((state) => state.user?.role === 'OWNER');
   const { from, to } = period;
   const valid = !!from && !!to && from <= to;
   const shifts = useCashShifts(valid, shiftEndpoint, { from, to });
-  const current = shifts.data?.current ?? null;
-  const history = shifts.data?.history.filter(({ id }) => id !== current?.id) ?? [];
-  const openDay = current ? financeDay(new Date(current.openedAt)) : '';
-  const rows = current && openDay >= from && openDay <= to ? [current, ...history] : history;
-  const row = current?.id === selection ? current : history.find(({ id }) => id === selection);
+  const t = useT();
+  const { several, open, closedTills, history, rows, tillOf, canOpen } = cashShiftTills(shifts.data, from, to);
+  const row = open.find(({ id }) => id === selection) ?? history.find(({ id }) => id === selection);
+  const columns = several ? [shiftColumns[0], tillColumn, ...shiftColumns.slice(1)] : shiftColumns;
   // Phones: blocks instead of the table scrolled sideways.
   const cards = useRecordCards();
 
   async function print() {
     setPrinting(true);
     try {
-      const header = ['#', 'Смена открыта', 'Смена закрыта', 'Начало смены', 'Книжный остаток при открытии', 'Разница при открытии',
-        'Инкассация', 'В кассе', 'Разница'];
-      const body = rows.map((shift) => [String(shift.number), financeDateTime(shift.openedAt),
+      const header = ['#', ...(several ? ['Касса'] : []), 'Смена открыта', 'Смена закрыта', 'Начало смены', 'Книжный остаток при открытии',
+        'Разница при открытии', 'Инкассация', 'В кассе', 'Разница'];
+      const body = rows.map((shift) => [String(shift.number), ...(several ? [shift.registerName ?? ''] : []), financeDateTime(shift.openedAt),
         shift.closedAt ? financeDateTime(shift.closedAt) : 'Не закрыта', financeMoney(shift.openingAmount),
         financeMoney(shift.openingExpectedAmount), financeMoney(shift.openingDifference), financeMoney(shift.collectionAmount),
         financeMoney(shift.actualAmount), financeMoney(shift.difference)]);
@@ -104,7 +106,11 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
     <View style={financeStyles.stack}>
       <View style={financeStyles.toolbar}>
         <Button icon="adminPrinter" title="Печать" size="md" variant="secondary" disabled={!rows.length} loading={printing} onPress={() => void print()} />
-        {canManage && !current && shifts.data?.enabled ? <Button title="Открыть смену" size="md" onPress={() => setEditing('open')} /> : null}
+        {canManage && shifts.data?.enabled && canOpen ? several ? <AnchoredSelectScope>
+          <Select title="Открыть смену кассы" placeholder="Открыть смену" value="" style={styles.tillSelect}
+            options={closedTills.map(({ id, name }) => ({ value: id, label: name, translate: false }))}
+            onChange={(id) => setEditing({ mode: 'open', register: closedTills.find((till) => till.id === id) })} />
+        </AnchoredSelectScope> : <Button title="Открыть смену" size="md" onPress={() => setEditing({ mode: 'open', register: closedTills[0] })} /> : null}
       </View>
       <FinancePeriod from={from} to={to} onApply={setPeriod} />
       {!valid ? <Text style={financeStyles.error} translate>Укажите начало и конец периода.</Text>
@@ -112,15 +118,17 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
         : shifts.isError ? <FinanceQueryError error={shifts.error} retry={() => void shifts.refetch()} />
         : (
           <>
-            {current ? (
-              <View style={[financeStyles.row, styles.notice]}>
+            {open.map((shift) => (
+              <View key={shift.id} style={[financeStyles.row, styles.notice]}>
                 <View style={financeStyles.grow}>
-                  <Text style={financeStyles.label} translate>Кассовая смена открыта</Text>
+                  <Text style={financeStyles.label}>{several ? `${t('Смена открыта')}: ${tillOf(shift)?.name ?? t('Касса')}` : t('Кассовая смена открыта')}</Text>
                   <Text style={financeStyles.muted} translate>В конце работы пересчитайте наличные и закройте смену.</Text>
                 </View>
-                {canManage ? <Button title="Закрыть смену" size="md" variant="secondary" onPress={() => setEditing('close')} /> : null}
+                {canManage ? <Button title="Закрыть смену" size="md" variant="secondary"
+                  onPress={() => setEditing({ mode: 'close', shift, register: tillOf(shift) })} /> : null}
               </View>
-            ) : !shifts.data.enabled ? (
+            ))}
+            {!open.length && !shifts.data.enabled ? (
               <View style={styles.notice}>
                 <Text style={financeStyles.muted} translate>Кассовые смены выключены. Продажи доступны без открытия смены.</Text>
                  {isOwner && onOpenSettings ? <FastPressable accessibilityRole="link" onPress={onOpenSettings}>
@@ -135,6 +143,7 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
                 return <View key={shift.id} style={status}>
                   <RecordCard first={index === 0} title={'№' + shift.number} accessibilityLabel={'Открыть кассовую смену №' + shift.number}
                     onPress={() => setSelection(shift.id)}>
+                    {several ? <RecordMetric label="Касса" value={shift.registerName ?? '—'} wide /> : null}
                     <RecordMetric label={shiftColumns[1].label} value={journalTime.format(new Date(shift.openedAt))} />
                     <RecordMetric label={shiftColumns[2].label} value={shift.closedAt ? journalTime.format(new Date(shift.closedAt)) : 'Не закрыта'}
                       translateValue={!shift.closedAt} />
@@ -157,7 +166,7 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
                 <SheetScrollView horizontal accessibilityLabel="Таблица отчёта">
                   <View>
                     <View style={styles.tableRow}>
-                      {shiftColumns.map(({ label, width, numeric }) => (
+                      {columns.map(({ label, width, numeric }) => (
                         <Text key={label} style={[styles.cell, styles.headText, { width }, numeric && styles.numeric]} translate>{label}</Text>
                       ))}
                     </View>
@@ -168,6 +177,7 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
                         <FastPressable key={shift.id} accessibilityRole="button" accessibilityLabel={'Открыть кассовую смену №' + shift.number}
                           onPress={() => setSelection(shift.id)} style={[styles.tableRow, status]}>
                           <Text style={[styles.cell, styles.value, styles.numeric, { width: shiftColumns[0].width }]}>{shift.number}</Text>
+                          {several ? <Text style={[styles.cell, styles.value, { width: tillColumn.width }]} numberOfLines={1}>{shift.registerName ?? '—'}</Text> : null}
                           <Text style={[styles.cell, styles.value, { width: shiftColumns[1].width }]}>{journalTime.format(new Date(shift.openedAt))}</Text>
                           <Text style={[styles.cell, styles.value, !shift.closedAt && styles.strong, { width: shiftColumns[2].width }]} translate={!shift.closedAt}>
                             {shift.closedAt ? journalTime.format(new Date(shift.closedAt)) : 'Не закрыта'}
@@ -199,18 +209,20 @@ export function CashShiftRegister({ canManage, onOpenSettings }: { canManage: bo
         {shifts.isError ? <FinanceQueryError error={shifts.error} retry={() => void shifts.refetch()} />
           : <Text style={financeStyles.muted} translate>Смена не найдена в выбранном периоде.</Text>}
       </BottomSheet>
-      {canManage && editing && (editing === 'open' || current) ? (
-        <CashShiftForm current={editing === 'close' ? current : null} onClose={() => setEditing(null)} />
+      {canManage && editing && (editing.mode === 'open' || editing.shift) ? (
+        <CashShiftForm current={editing.mode === 'close' ? editing.shift! : null} register={editing.register} onClose={() => setEditing(null)} />
       ) : null}
     </View>
   );
 }
 
-export function CashShiftForm({ current, onClose, endpoint = shiftEndpoint, onComplete }: {
+export function CashShiftForm({ current, onClose, endpoint = shiftEndpoint, onComplete, register }: {
   current: Pick<CashShift, 'id' | 'expectedAmount'> | null;
   onClose: () => void;
   endpoint?: string;
   onComplete?: () => void;
+  /** The till whose shift opens or closes, when it is not this device's own (the back office picks it). */
+  register?: CashRegisterRef | null;
 }) {
   const [amount, setAmount] = useState('');
   const [comment, setComment] = useState('');
@@ -221,8 +233,9 @@ export function CashShiftForm({ current, onClose, endpoint = shiftEndpoint, onCo
   const canCloseStaff = canAction('closeShift');
   const refresh = useCashShiftRefresh();
   const t = useT();
-  // With several tills the dialog names the one whose shift opens or closes: this device's.
-  const registerName = cashRegisterName(useCashShift().data);
+  // With several tills the dialog names the one whose shift opens or closes: the one picked, or this device's.
+  const state = useCashShift().data;
+  const registerName = (state?.registers?.length ?? 0) > 1 ? register?.name ?? cashRegisterName(state) : null;
   const title = t(current ? 'Закрытие кассовой смены' : 'Открытие кассовой смены') + (registerName ? ' · ' + registerName : '');
   const valid = /^\d+(?:[,.]\d{1,2})?$/.test(amount.trim()) && Number(amount.replace(',', '.')) <= 9999999999.99;
   return (
@@ -236,7 +249,7 @@ export function CashShiftForm({ current, onClose, endpoint = shiftEndpoint, onCo
           await api.post(endpoint + (current ? '/close' : '/open'), current ? {
             amount: value, shiftId: current.id, expectedAmount,
             closingComment: comment.trim() || undefined, closeEmployeeShifts: canCloseStaff && closeStaff ? true : undefined,
-          } : { amount: value });
+          } : { amount: value, ...(register ? { registerId: register.id } : {}) });
         } catch (error) {
           if (isAxiosError(error) && error.response?.status === 409) setStale(true);
           throw error;
@@ -498,6 +511,7 @@ export function CashOperationForm({ endpoint, onClose, operation, cashier = fals
 
 const styles = StyleSheet.create({
   settingsLink: { color: colors.primary, paddingTop: spacing.xs },
+  tillSelect: { minWidth: 192 },
   notice: { gap: spacing.sm, padding: spacing.md, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.background, flexWrap: 'wrap' },
   tableCard: { padding: 0, gap: 0, overflow: 'hidden' },
   tableRow: { flexDirection: 'row', alignItems: 'center', minHeight: 46, borderBottomWidth: 1, borderBottomColor: colors.border },

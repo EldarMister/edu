@@ -1,4 +1,4 @@
-import type { EntryKind, FinanceCategory, PayrollAccrual, TransactionKind } from './api';
+import type { CashRegisterRef, CashShift, CashShifts, EntryKind, FinanceCategory, PayrollAccrual, TransactionKind } from './api';
 import { financeDateTime, financeDay, financeMoney } from './format';
 
 export const choice = ({ id, name }: { id: string; name: string }) => ({ value: id, label: name, translate: false });
@@ -80,6 +80,28 @@ export function payoutOptionLabel(entry: Pick<PayrollAccrual, 'supplemental' | '
 
 /** `2026-11` → `11.2026`, as the PWA payroll forms print the settlement month. */
 export const payrollMonthDots = (month: string) => month.split('-').reverse().join('.');
+
+/**
+ * PWA CashShiftsPage: each till keeps its own shift. The open shifts come first (those opened within the period), then the
+ * history; `closedTills` are the tills a shift can be opened for. A server older than the tills lists no `registers`:
+ * its one shift opens while none is open.
+ */
+export function cashShiftTills(data: CashShifts | undefined, from: string, to: string) {
+  const registers = data?.registers ?? [];
+  const several = registers.length > 1;
+  const open = data?.open ?? (data?.current ? [data.current] : []);
+  const openIds = new Set(open.map(({ id }) => id));
+  const closedTills = registers.filter(({ id }) => !open.some(({ registerId }) => registerId === id));
+  const history = (data?.history ?? []).filter((shift) => !openIds.has(shift.id));
+  const shownOpen = open.filter((shift) => {
+    const openDay = financeDay(new Date(shift.openedAt));
+    return openDay >= from && openDay <= to;
+  });
+  const tillOf = (shift: CashShift): CashRegisterRef | undefined => registers.find(({ id }) => id === shift.registerId)
+    ?? (shift.registerId ? { id: shift.registerId, number: 0, name: shift.registerName ?? 'Касса' } : undefined);
+  const canOpen = closedTills.length > 0 || (!data?.registers && !open.length);
+  return { registers, several, open, closedTills, history, rows: [...shownOpen, ...history], tillOf, canOpen };
+}
 
 /** Selecting every account is the same as no account filter. */
 export function cashFlowAccountScope(draft: readonly string[], accounts: { id: string }[]) {

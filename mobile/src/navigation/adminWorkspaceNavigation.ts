@@ -1,7 +1,8 @@
 import type { ActionKey } from '@/types';
 import type { AppsView } from '@/services/api/qrMenu';
 
-export type AdminSection = 'stats' | 'orders' | 'requests' | 'receipts' | 'tables' | 'menu' | 'warehouse' | 'staff' | 'audit' | 'apps' | 'ai' | 'finance' | 'settings' | 'profile';
+export type AdminSection = 'stats' | 'orders' | 'requests' | 'receipts' | 'tables' | 'menu' | 'warehouse' | 'staff' | 'audit' | 'apps' | 'ai' | 'finance' | 'settings' | 'profile'
+  | 'marketing';
 export type WarehouseView =
   | 'balances' | 'supplies' | 'processing' | 'transfers' | 'writeoffs' | 'movement'
   | 'inventory' | 'suppliers' | 'locations' | 'packages' | 'production';
@@ -11,7 +12,10 @@ export type StatisticsView = 'overview' | 'sales' | 'products' | 'staff' | 'cate
 
 export type RequestView = 'refunds' | 'cancellations' | 'receipts';
 
-export type StaffView = 'employees' | 'shifts' | 'positions' | 'stations';
+export type StaffView = 'employees' | 'shifts' | 'positions' | 'stations' | 'registers';
+
+/** PWA MARKETING_NAV: «Маркетинг» has one page, «Скидки и акции». */
+export type MarketingView = 'promotions';
 
 export type FinanceView = 'transactions' | 'cashFlow' | 'profitLoss' | 'cashShifts' | 'cashHandover' | 'payroll' | 'accounts' | 'categories';
 
@@ -29,7 +33,8 @@ export type WorkspaceEntry =
   | { section: 'menu'; key: MenuView; label: string }
   | { section: 'stats'; key: StatisticsView; label: string }
   | { section: 'staff'; key: StaffView; label: string }
-  | { section: 'apps'; key: AppsView; label: string };
+  | { section: 'apps'; key: AppsView; label: string }
+  | { section: 'marketing'; key: MarketingView; label: string };
 
 /** PWA statisticsViews.ts: report titles and the four sidebar groups with their report tabs. */
 export const STATISTICS_LABELS: Record<StatisticsView, string> = {
@@ -91,6 +96,9 @@ export const financeNavigation: Array<Extract<WorkspaceEntry, { section: 'financ
   { section: 'finance', key: 'accounts', label: 'Счета' },
   { section: 'finance', key: 'categories', label: 'Категории' },
 ];
+export const marketingNavigation: Array<Extract<WorkspaceEntry, { section: 'marketing' }>> = [
+  { section: 'marketing', key: 'promotions', label: 'Скидки и акции' },
+];
 /** PWA APPS_NAV: пункты раздела «Приложения» в боковом меню. */
 export const appsNavigation: Array<Extract<WorkspaceEntry, { section: 'apps' }>> = [
   { section: 'apps', key: 'all', label: 'Все приложения' },
@@ -120,10 +128,12 @@ const staffEntries: Array<Extract<WorkspaceEntry, { section: 'staff' }>> = [
   { section: 'staff', key: 'shifts', label: 'Смены' },
   { section: 'staff', key: 'positions', label: 'Должности' },
   { section: 'staff', key: 'stations', label: 'Станции' },
+  { section: 'staff', key: 'registers', label: 'Кассы' },
 ];
 
 export function staffNavigation(isOwner: boolean, mayManageShifts = false) {
-  return staffEntries.filter(({ key }) => (key !== 'positions' || isOwner) && (key !== 'shifts' || mayManageShifts));
+  // PWA PERSONNEL_NAV: positions and the cafe's tills («Кассы») are the owner's.
+  return staffEntries.filter(({ key }) => (key !== 'positions' && key !== 'registers' || isOwner) && (key !== 'shifts' || mayManageShifts));
 }
 
 /** Legacy settings links: «ККМ» now lives on «Чек и ККМ», as in the PWA. */

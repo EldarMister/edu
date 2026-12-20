@@ -61,6 +61,8 @@ import { TaxReportScreen } from '@/screens/admin/TaxReportScreen';
 import { AdminProfileScreen } from '@/screens/admin/AdminProfileScreen';
 import { useFinanceAccess } from '@/features/finance/api';
 import { FinanceScreen } from '@/screens/admin/FinanceScreen';
+import { CashRegistersPage } from '@/screens/admin/CashRegistersPage';
+import { PromotionsPage } from '@/features/marketing/PromotionsPage';
 import { ReceiptPrintsScreen } from '@/screens/admin/ReceiptPrintsScreen';
 import { AdminIcon } from '@/screens/admin/adminIcons';
 import { WorkspaceTabs } from '@/screens/admin/WorkspaceTabs';
@@ -75,6 +77,7 @@ import {
   statisticsGroup, statisticsNavigation, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
   type MenuView, type RequestView, type StaffView, type StatisticsView, type WarehouseView, type WorkspaceEntry,
 } from './adminWorkspaceNavigation';
+import { marketingNavigation } from './adminWorkspaceNavigation';
 
 type Group = WorkspaceEntry['section'];
 type SectionIcon = { pwa: PwaIconName } | { admin: 'money' | 'ai' };
@@ -101,6 +104,7 @@ const SECTIONS: {
   { key: 'tables', label: 'Столы', icon: { pwa: 'grid' }, perm: 'tables' },
   { key: 'menu', label: 'Меню', icon: { pwa: 'menu' }, perm: 'menu' },
   { key: 'warehouse', label: 'Склад', icon: { pwa: 'adminWarehouse' }, perm: 'warehouse' },
+  { key: 'marketing', label: 'Маркетинг', icon: { pwa: 'adminMarketing' }, perm: 'marketing' },
   { key: 'staff', label: 'Персонал', icon: { pwa: 'adminStaff' }, perm: 'staff' },
   { key: 'finance', label: 'Финансы', icon: { admin: 'money' } },
   { key: 'audit', label: 'Журнал', icon: { pwa: 'adminJournal' }, perm: 'journal' },
@@ -220,6 +224,7 @@ function AdminWorkspace() {
     warehouse: warehouseEntries,
     staff: staffEntries,
     apps: canSection('menu') ? [...appsNavigation, ...(atlasConnected ? [ATLAS_NAV_ITEM] : [])] : atlasInbox ? [ATLAS_NAV_ITEM] : [],
+    marketing: canSection('marketing') ? marketingNavigation : [],
   }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries, isOwner, atlasConnected, atlasInbox]);
   // PWA: без доступа к «Меню» в «Приложениях» открыт только кабинет Atlas — его входящие заказы.
   const currentAppsView: AppsView = canSection('menu') ? appsView : 'atlas';
@@ -233,7 +238,7 @@ function AdminWorkspace() {
   const view = section === 'stats' ? statsGroup.key : section === 'finance' ? financeView
     : section === 'requests' ? currentRequest?.key : section === 'settings' ? currentSettingsView
     : section === 'warehouse' ? currentWarehouse?.key : section === 'staff' ? currentStaff?.key
-    : section === 'apps' ? currentAppsView : currentMenu?.key;
+    : section === 'apps' ? currentAppsView : section === 'marketing' ? 'promotions' : currentMenu?.key;
   const activeWorkspace = workspaces[section as Group]?.find((entry) => entry.key === view);
   const currentFinanceView = financeEntries.find(({ key }) => key === financeView)?.key ?? financeEntries[0]?.key;
 
@@ -482,8 +487,11 @@ function AdminWorkspace() {
         <ScrollView contentContainerStyle={styles.staffPage} keyboardShouldPersistTaps="handled">
           <PositionsPanel />
         </ScrollView>
-      ) : currentStaff?.key === 'stations' ? <PrepStationsPage /> : currentStaff?.key === 'shifts' ? <WorkShiftsScreen />
+      ) : currentStaff?.key === 'registers' && isOwner ? <CashRegistersPage />
+        : currentStaff?.key === 'stations' ? <PrepStationsPage /> : currentStaff?.key === 'shifts' ? <WorkShiftsScreen />
         : <StaffScreen key={staffTab} initialTab={staffTab} onOpenCashHandover={openCashHandover} />
+    ) : section === 'marketing' ? (
+      <PromotionsPage />
     ) : section === 'audit' ? (
       <AuditScreen />
     ) : section === 'apps' ? (

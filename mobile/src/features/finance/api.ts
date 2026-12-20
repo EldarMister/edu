@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { PositionSalary } from '@/services/api/positions';
+import type { CashRegisterRef } from '@/features/cash-shifts/state';
 
 export type AccountType = 'cash' | 'noncash';
 export type CategoryKind = 'income' | 'expense' | 'both';
@@ -109,10 +110,19 @@ export interface CashShift {
   collectionAccountName?: string | null;
   openingDifference: number;
   number: number;
+  /** The till of the shift («Персонал → Кассы»); absent from a server older than the tills. */
+  registerId?: string | null;
+  registerName?: string | null;
 }
-interface CashShifts {
+export type { CashRegisterRef };
+export interface CashShifts {
   enabled: boolean;
+  /** The till of this device and its open shift. */
+  register?: CashRegisterRef;
   current: CashShift | null;
+  /** Open shifts of every till. */
+  open?: CashShift[];
+  registers?: CashRegisterRef[];
   history: CashShift[];
 }
 

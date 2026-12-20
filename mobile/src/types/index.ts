@@ -20,6 +20,7 @@ export type SectionKey =
   | 'orders'
   | 'tables'
   | 'menu'
+  | 'marketing'
   | 'warehouse'
   | 'staff'
   | 'journal'

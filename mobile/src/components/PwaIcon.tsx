@@ -43,6 +43,7 @@ export type PwaIconName =
   | 'adminPrinter'
   | 'export'
   | 'adminWarehouse'
+  | 'adminMarketing'
   | 'logout'
   | 'split'
   | 'cash'
@@ -216,6 +217,7 @@ export function PwaIcon({
       {name === 'adminPrinter' && <><Path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" {...common} /><Rect x="6" y="14" width="12" height="8" rx="1" {...common} /></>}
       {name === 'export' && <Path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M12 15V3m-4 4 4-4 4 4" {...common} />}
       {name === 'adminWarehouse' && <><Path d="M3 21V8l9-5 9 5v13M3 21h18" {...common} /><Rect x="8" y="13" width="8" height="8" rx="1" {...common} /><Path d="M8 17h8" {...common} /></>}
+      {name === 'adminMarketing' && <><Path d="M3 4a1 1 0 0 1 1-1h8l9 9a1.5 1.5 0 0 1 0 2l-7 7a1.5 1.5 0 0 1-2 0l-9-9z" {...common} /><Circle cx="8" cy="8" r="1.5" {...common} /></>}
       {name === 'adminApps' && <><Rect x={4} y={4} width={6.5} height={6.5} rx={1.5} {...common} /><Rect x={13.5} y={4} width={6.5} height={6.5} rx={1.5} {...common} /><Rect x={4} y={13.5} width={6.5} height={6.5} rx={1.5} {...common} /><Rect x={13.5} y={13.5} width={6.5} height={6.5} rx={1.5} {...common} /></>}
       {name === 'globe' && <><Circle cx="12" cy="12" r="9" {...common} /><Path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" {...common} /></>}
       {name === 'logout' && <><Path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" {...common} /><Path d="M16 17l5-5-5-5M21 12H9" {...common} /></>}
