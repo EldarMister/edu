@@ -19,6 +19,7 @@ export function Modal({
   bottomSheet = false,
   fullScreen = false,
   manageFocus = false,
+  centered = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -34,6 +35,8 @@ export function Modal({
   bottomSheet?: boolean;
   fullScreen?: boolean;
   manageFocus?: boolean;
+  /** A short question: a card in the middle of a phone too, so the bottom tabs stay in sight. */
+  centered?: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   useDialogEscape(panel, open && !suspended && dismissible, onClose);
@@ -64,7 +67,7 @@ export function Modal({
   if (!open) return null;
 
   return (
-    <div className={`modal-backdrop z-[60] flex items-end justify-center p-0 ${bottomSheet || fullScreen ? '' : 'sm:items-center sm:p-4'}`} style={suspended ? { visibility: 'hidden' } : undefined} aria-hidden={suspended || undefined}>
+    <div className={`modal-backdrop z-[60] flex justify-center ${centered ? 'items-center p-4' : `items-end p-0 ${bottomSheet || fullScreen ? '' : 'sm:items-center sm:p-4'}`}`} style={suspended ? { visibility: 'hidden' } : undefined} aria-hidden={suspended || undefined}>
       <div
         className="absolute inset-0"
         onClick={dismissible ? onClose : undefined}
@@ -90,12 +93,12 @@ export function Modal({
         } : undefined}
         className={fullScreen
           ? 'relative z-10 flex h-dvh w-full flex-col overflow-hidden bg-white'
-          : `card relative z-10 flex w-full flex-col rounded-b-none ${bottomSheet ? 'motion-safe:animate-panel-open' : 'max-sm:motion-safe:animate-panel-open sm:rounded-2xl'} ${panelClassName}`}
+          : `card relative z-10 flex w-full flex-col ${centered ? 'rounded-2xl' : `rounded-b-none ${bottomSheet ? 'motion-safe:animate-panel-open' : 'max-sm:motion-safe:animate-panel-open sm:rounded-2xl'}`} ${panelClassName}`}
         // dvh (динамическая высота вьюпорта) учитывает адресную строку браузера —
         // иначе на низких телефонах низ модалки с кнопками уезжает за экран.
         style={fullScreen ? undefined : { maxHeight: 'calc(92dvh - env(safe-area-inset-bottom, 0px))' }}
       >
-        {!fullScreen && <SheetHandle panel={panel} onClose={onClose} enabled={!suspended && dismissible} className={bottomSheet ? '' : 'sm:hidden'} />}
+        {!fullScreen && !centered && <SheetHandle panel={panel} onClose={onClose} enabled={!suspended && dismissible} className={bottomSheet ? '' : 'sm:hidden'} />}
         {title && (
           <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3">
             <h3 className="text-base font-semibold text-text-primary">{title}</h3>

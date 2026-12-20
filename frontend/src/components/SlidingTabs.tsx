@@ -245,7 +245,8 @@ export function SlidingTabs<T extends string>({
             type="button"
             aria-pressed={pressed ? active : undefined}
             aria-current={!pressed && active ? 'page' : undefined}
-            className={`relative ${itemClassName(active)} ${draggable ? `${vertical ? 'touch-pan-x' : 'touch-pan-y'} select-none` : ''} ${draggable && active ? 'cursor-grab active:cursor-grabbing' : ''}`}
+            // Only the picked tab holds the pill a finger drags; on the others a sideways swipe still scrolls a long row.
+            className={`relative ${itemClassName(active)} ${draggable ? 'select-none' : ''} ${draggable && active ? `${vertical ? 'touch-pan-x' : 'touch-pan-y'} cursor-grab active:cursor-grabbing` : ''}`}
             onPointerDown={start}
             onPointerMove={move}
             onPointerUp={finish}

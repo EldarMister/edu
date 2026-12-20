@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import type { CartLine } from '@/types';
 import { Modal } from '@/components/Modal';
 import { money } from '@/lib/format';
@@ -35,33 +36,41 @@ const TrashIcon = () => (
   </svg>
 );
 
-/** The strip above the menu: whom the dishes go to, and a new guest at the end. */
+/**
+ * The strip above the menu: whom the dishes go to, with each guest's count, and a new guest at the end. The picked
+ * guest slides and can be dragged like the halls and the categories (SlidingTabs).
+ */
 export function GuestStrip({ guests, lines, disabled }: { guests: PhoneGuests; lines: CartLine[]; disabled?: boolean }) {
   const t = useT();
-  const row = useRef<HTMLDivElement>(null);
-  // A new guest lands at the end of the row: keep the picked one in sight.
-  useEffect(() => {
-    row.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [guests.current, guests.list.length]);
   return (
-    <div ref={row} className="no-scrollbar mb-3 flex gap-2 overflow-x-auto" role="group" aria-label={t('Гости')}>
-      {guests.list.map((number) => {
-        const active = number === guests.current;
-        const count = lines.filter((line) => guestOf(line) === number).reduce((sum, line) => sum + line.quantity, 0);
-        return (
-          <button key={number} type="button" aria-pressed={active} disabled={disabled} onClick={() => guests.select(number)}
-            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors disabled:opacity-50 ${
-              active ? 'border-transparent bg-primary text-white' : 'border-border text-text-secondary hover:bg-background'}`}>
-            {t('Гость')} {number}
-            {count > 0 && <span className={`min-w-5 rounded-full px-1.5 text-center text-xs font-semibold leading-5 ${
-              active ? 'bg-white/25 text-white' : 'bg-primary/10 text-primary'}`}>{count}</span>}
-          </button>
-        );
-      })}
-      <button type="button" disabled={disabled} onClick={guests.add} aria-label={t('Добавить гостя')} title={t('Добавить гостя')}
-        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-primary/50 px-3 text-sm font-medium text-primary transition-colors hover:bg-primary/5 disabled:opacity-50">
-        <GuestAddIcon />{t('Гость')}
-      </button>
+    <div className={`no-scrollbar mb-3 overflow-x-auto${disabled ? ' pointer-events-none opacity-50' : ''}`}>
+      <div className="flex w-max gap-2">
+        <SlidingTabs
+          label={t('Гости')}
+          items={guests.list.map((number) => {
+            const count = lines.filter((line) => guestOf(line) === number).reduce((sum, line) => sum + line.quantity, 0);
+            const active = number === guests.current;
+            return {
+              key: String(number),
+              label: `${t('Гость')} ${number}`,
+              accessory: count > 0 ? <span className={`min-w-5 rounded-full px-1.5 text-center text-xs font-semibold leading-5 ${
+                active ? 'bg-white/25 text-white' : 'bg-primary/10 text-primary'}`}>{count}</span> : undefined,
+            };
+          })}
+          value={String(guests.current)}
+          onChange={(key) => guests.select(Number(key))}
+          pressed
+          draggable
+          className="flex w-max gap-2"
+          pillClassName="rounded-lg bg-primary"
+          itemClassName={(active) => `inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium motion-safe:transition-colors ${
+            active ? 'border-transparent text-white' : 'border-border text-text-secondary hover:bg-background'}`}
+        />
+        <button type="button" disabled={disabled} onClick={guests.add} aria-label={t('Добавить гостя')} title={t('Добавить гостя')}
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-primary/50 px-3 text-sm font-medium text-primary transition-colors hover:bg-primary/5">
+          <GuestAddIcon />{t('Гость')}
+        </button>
+      </div>
     </div>
   );
 }
@@ -113,7 +122,7 @@ export function GuestCartLines({ guests, lines, inc, dec, onToggleTakeaway, pric
         <GuestAddIcon />{t('Добавить гостя')}
       </button>
       {removing !== null && (
-        <Modal open title={t('Удаление гостя')} onClose={() => setRemoving(null)} footer={
+        <Modal open centered title={t('Удаление гостя')} onClose={() => setRemoving(null)} footer={
           <div className="flex gap-2">
             <button type="button" className="btn-secondary btn-lg flex-1" onClick={() => setRemoving(null)}>{t('Отменить')}</button>
             <button type="button" className="btn-danger btn-lg flex-1 font-semibold" data-dialog-initial-focus onClick={() => {

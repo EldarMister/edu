@@ -336,7 +336,8 @@ export function PosOrder({
                         <span>{t('Гость')} {number}</span>
                         <span>{money(sum)}</span>
                       </button>
-                      {menuEnabled && guestList.length > 1 && <button type="button" className="pos-guest-remove" title={t('Удалить гостя')}
+                      {/* A guest with dishes sent stays until those dishes are cancelled: no bin, as on the waiter's phone. */}
+                      {menuEnabled && guestList.length > 1 && !sent.some((item) => !inactive(item)) && <button type="button" className="pos-guest-remove" title={t('Удалить гостя')}
                         aria-label={`${t('Удалить гостя')} ${number}`} onClick={() => setDeletingGuest(number)}><IconTrash /></button>}
                     </div>
                     {sent.map(sentLine)}

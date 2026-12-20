@@ -103,8 +103,8 @@ export function DishMenu({
       {guestSlot}
 
       {/* Категории */}
-      {/* The selected category slides like the radio channels (SlidingTabs). The row scrolls sideways, so the
-          pill is not draggable here: a drag would block that scroll on touch screens. */}
+      {/* The selected category slides like the halls and can be dragged (SlidingTabs). A swipe on the other
+          categories still scrolls the row sideways. */}
       <div className="no-scrollbar mb-3 overflow-x-auto">
         <SlidingTabs
           label={t('Категории')}
@@ -121,6 +121,7 @@ export function DishMenu({
             else if (!disabled) setSetPickerOpen(true);
           }}
           pressed
+          draggable
           className="flex w-max gap-2"
           pillClassName="rounded-lg bg-primary"
           itemClassName={(active) => `inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium motion-safe:transition-colors ${
