@@ -97,7 +97,9 @@ export function printTerminalReport(
     .facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 12px; }
     .facts dt { font-weight: 700; } .facts dd { margin: 0; }
     table.products { margin-top: 10px; }
-    table.products td { padding: 6px 0; }
+    table.products td { padding-top: 6px; padding-bottom: 6px; }
+    table.products th + th, table.products td + td { padding-left: 8px; }
+    table.products th:nth-child(2), table.products td:nth-child(2) { text-align: center; }
     .leader { display: flex; align-items: baseline; gap: 6px; margin: 7px 0; }
     .leader i { flex: 1; border-bottom: 1px dashed #111; transform: translateY(-3px); }
     .leader > span:last-child { font-weight: 700; white-space: nowrap; }
