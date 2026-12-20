@@ -5,7 +5,7 @@ import { apiError } from '@/lib/api';
 import { useNotifications } from '@/store/notifications';
 import { platformApi } from './api';
 
-interface ModelPrice { input: number; cachedInput: number; output: number }
+interface ModelPrice { input: number; cachedInput: number; cacheWrite?: number; output: number }
 interface AiTariff {
   modelPrices: Record<string, ModelPrice>;
   usdRate: number;
@@ -105,7 +105,7 @@ export function PlatformAiPage() {
   const data = overview.data;
   const [form, setForm] = useState<null | {
     usdRate: string; marginPercent: string; actionsPerMonth: string; trialActions: string; actionCostUsd: string; autoPrice: boolean; autoRates: boolean; proActions: string; proPrice: string;
-    prices: Record<string, { input: string; cachedInput: string; output: string }>;
+    prices: Record<string, { input: string; cachedInput: string; cacheWrite: string; output: string }>;
   }>(null);
   useEffect(() => {
     if (!data) return;
@@ -114,7 +114,7 @@ export function PlatformAiPage() {
       trialActions: String(data.tariff.trialActions), actionCostUsd: String(data.tariff.actionCostUsd), autoPrice: data.tariff.autoPrice, autoRates: data.rates?.auto ?? false,
       proActions: String(data.tariff.proActionsPerMonth ?? data.pro?.actionsPerMonth ?? 300), proPrice: String(data.pro?.price ?? ''),
       prices: Object.fromEntries(Object.entries(data.tariff.modelPrices).map(([model, price]) => [model,
-        { input: String(price.input), cachedInput: String(price.cachedInput), output: String(price.output) }])),
+        { input: String(price.input), cachedInput: String(price.cachedInput), cacheWrite: String(price.cacheWrite ?? Math.round(price.input * 12_500) / 10_000), output: String(price.output) }])),
     });
   }, [data]);
 
@@ -131,7 +131,7 @@ export function PlatformAiPage() {
   const proActions = num(form.proActions);
   const valid = rate > 0 && margin >= 0 && margin <= 95 && actions >= 1 && cost > 0 && num(form.trialActions) >= 0 && proActions >= 1
     && (form.autoPrice || num(form.proPrice) >= 0)
-    && Object.values(form.prices).every((price) => num(price.input) > 0 && num(price.output) > 0 && num(price.cachedInput) >= 0);
+    && Object.values(form.prices).every((price) => num(price.input) > 0 && num(price.output) > 0 && num(price.cachedInput) >= 0 && num(price.cacheWrite) >= 0);
   const monthUsd = actions * cost;
   const price = valid ? ceil10(monthUsd * rate / (1 - margin / 100)) : 0;
   const shownPrice = form.autoPrice ? price : Number(data.product.price);
@@ -152,7 +152,7 @@ export function PlatformAiPage() {
         </p>
       )}
       <Card title="Тариф EDU AI"
-        intro={<>Цена приложения считается от расхода на модели OpenAI: расход за месяц ÷ (1 − маржа). Основная модель — <b>{data.models.main}</b>, резервная для сложных накладных — <b>{data.models.invoiceFallback}</b>.</>}>
+        intro={<>Цена приложения считается от расхода на модели OpenAI: расход за месяц ÷ (1 − маржа). Базовая модель (чат, сопоставление) — <b>{data.models.main}</b>, для сложного (перечитывание накладных по картинке) — <b>{data.models.invoiceFallback}</b>.</>}>
         <div className="mb-4 rounded-xl border border-border px-3 py-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <label className="flex min-w-0 items-start gap-2 text-sm text-text-secondary">
@@ -173,14 +173,15 @@ export function PlatformAiPage() {
           ))}
         </div>
         <div className="space-y-2">
-          <div className="hidden grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))] gap-3 px-1 text-xs font-medium text-text-muted md:grid">
-            <span>Модель</span><span>Ввод, $ за 1 млн токенов</span><span>Ввод из кеша, $</span><span>Вывод, $</span>
+          <div className="hidden grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))] gap-3 px-1 text-xs font-medium text-text-muted md:grid">
+            <span>Модель</span><span>Ввод, $ за 1 млн токенов</span><span>Ввод из кеша, $</span><span>Запись в кеш, $</span><span>Вывод, $</span>
           </div>
           {Object.entries(form.prices).map(([model, value]) => (
-            <div key={model} className="grid items-center gap-3 rounded-xl border border-border px-3 py-2.5 md:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
+            <div key={model} className="grid items-center gap-3 rounded-xl border border-border px-3 py-2.5 md:grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))]">
               <span className="truncate text-sm font-medium text-text-primary">{model}</span>
               <input className="input h-9 w-full" inputMode="decimal" aria-label={`${model}: ввод, $ за 1 млн токенов`} disabled={form.autoRates} value={value.input} onChange={(event) => setPrice(model, 'input', event.target.value)} />
               <input className="input h-9 w-full" inputMode="decimal" aria-label={`${model}: ввод из кеша, $ за 1 млн токенов`} disabled={form.autoRates} value={value.cachedInput} onChange={(event) => setPrice(model, 'cachedInput', event.target.value)} />
+              <input className="input h-9 w-full" inputMode="decimal" aria-label={`${model}: запись в кеш, $ за 1 млн токенов`} disabled={form.autoRates} value={value.cacheWrite} onChange={(event) => setPrice(model, 'cacheWrite', event.target.value)} />
               <input className="input h-9 w-full" inputMode="decimal" aria-label={`${model}: вывод, $ за 1 млн токенов`} disabled={form.autoRates} value={value.output} onChange={(event) => setPrice(model, 'output', event.target.value)} />
             </div>
           ))}
@@ -258,7 +259,7 @@ export function PlatformAiPage() {
               proActionsPerMonth: proActions, proPriceMonthly: form.autoPrice ? null : num(form.proPrice),
               usdRate: rate, marginPercent: margin, actionsPerMonth: actions, trialActions: num(form.trialActions), actionCostUsd: cost, autoPrice: form.autoPrice,
               modelPrices: Object.fromEntries(Object.entries(form.prices).map(([model, value]) => [model,
-                { input: num(value.input), cachedInput: num(value.cachedInput), output: num(value.output) }])),
+                { input: num(value.input), cachedInput: num(value.cachedInput), cacheWrite: num(value.cacheWrite), output: num(value.output) }])),
             })}>
             {save.isPending ? 'Сохраняем…' : 'Сохранить тариф'}
           </button>

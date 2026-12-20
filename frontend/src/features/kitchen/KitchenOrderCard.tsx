@@ -18,6 +18,14 @@ const START = `${BUTTON} bg-primary text-white hover:bg-primary-hover`;
 const DONE = `${BUTTON} bg-[#15803d] text-white hover:bg-[#166534]`;
 const REFUSE = `${BUTTON} bg-danger text-white hover:opacity-90`;
 
+/**
+ * «Готово» stays locked for a few seconds after dishes are started («Начать», «Готовить все», «Принять»), so a second
+ * tap meant for «Начать» does not mark them ready by mistake. Kept by order outside the card: an accepted order moves
+ * to the other tab, into another card.
+ */
+const READY_LOCK_MS = 5000;
+const readyLocks = new Map<string, number>();
+
 /** A cancellable action of this order that has not gone to the waiter yet. */
 export type KitchenPendingAction = { id: number; type: 'reject' | 'ready'; count: number; secondsLeft: number };
 
@@ -129,6 +137,24 @@ export function KitchenOrderCard({
   const liveItems = order.items.filter((it) => it.status !== 'rejected' && it.status !== 'cancelled');
   const allTakeaway = liveItems.length > 0 && liveItems.every((it) => it.takeaway);
 
+  const [, setLockTick] = useState(0);
+  const lockUntil = readyLocks.get(order.id) ?? 0;
+  const lockLeft = Math.ceil((lockUntil - Date.now()) / 1000);
+  const locked = lockLeft > 0;
+  // The board's clock ticks each second; this one also unlocks on time when it does not.
+  useEffect(() => {
+    if (!locked) return;
+    const timer = window.setTimeout(() => setLockTick((tick) => tick + 1), Math.max(0, lockUntil - Date.now()) + 30);
+    return () => window.clearTimeout(timer);
+  }, [locked, lockUntil, lockLeft]);
+  function accept(itemIds?: string[]) {
+    readyLocks.set(order.id, Date.now() + READY_LOCK_MS);
+    setLockTick((tick) => tick + 1);
+    onAccept(itemIds);
+  }
+  // While locked, «Готово» shows the seconds left over its label (the label itself stays, for gesture control).
+  const readyLock = locked ? { disabled: true, 'data-lock': String(lockLeft) } : {};
+
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // Сколько штук обработать у выбранной позиции (по умолчанию — всё количество).
   const [actionQtys, setActionQtys] = useState<Record<string, number>>({});
@@ -222,7 +248,7 @@ export function KitchenOrderCard({
     const ids = new Set<string>();
     for (const id of selected) ids.add(setOfComponent.get(id) ?? id);
     if (ids.size === 0) return;
-    onAccept([...ids]);
+    accept([...ids]);
     clearSelection();
   }
 
@@ -452,14 +478,14 @@ export function KitchenOrderCard({
                 )}
                 {quickActions && selectable && (waiting(it.status) ? (
                   <button type="button" aria-label={`Начать: ${itemName}`} disabled={submitting}
-                    className={`${START} h-12 w-full rounded-b-[11px] text-[16px]`} onClick={() => onAccept([it.id])}>
+                    className={`${START} h-12 w-full rounded-b-[11px] text-[16px]`} onClick={() => accept([it.id])}>
                     Начать
                   </button>
                 ) : (
                   // The running time is drawn by CSS from the attribute: the button's own text must not change
                   // every second, or gesture control would take it for a new button.
-                  <button type="button" aria-label={`Готово: ${itemName}`} data-timer={cookingTime(it.cookingStartedAt, now)}
-                    className={`kitchen-timer ${DONE} h-12 w-full rounded-b-[11px] text-[16px]`}
+                  <button type="button" aria-label={`Готово: ${itemName}`} data-timer={locked ? '' : cookingTime(it.cookingStartedAt, now)}
+                    {...readyLock} className={`kitchen-timer kitchen-lock ${DONE} h-12 w-full rounded-b-[11px] text-[16px]`}
                     onClick={() => onBatch('ready', { itemIds: [it.id], setComponentIds: [] })}>
                     Готово
                   </button>
@@ -539,7 +565,7 @@ export function KitchenOrderCard({
                           {renderLine(sc.id, sc.status, componentLabel(sc))}
                           {quickActions && !waiting(sc.status) && isSelectable(sc.status, sc.id) && (
                             <button type="button" aria-label={`Готово: ${sc.finalNameSnapshot ?? sc.originalNameSnapshot}`}
-                              className={`${DONE} h-10 shrink-0 rounded-lg px-3.5 text-[14px]`}
+                              {...readyLock} className={`kitchen-lock ${DONE} h-10 shrink-0 rounded-lg px-3.5 text-[14px]`}
                               onClick={() => onBatch('ready', { itemIds: [], setComponentIds: [sc.id] })}>
                               Готово
                             </button>
@@ -555,7 +581,7 @@ export function KitchenOrderCard({
               {historyReason && <p className="px-3 pb-2 text-sm text-text-muted">Причина: {historyReason}</p>}
               {setStartable && (
                 <button type="button" aria-label={`Начать: ${itemName}`} disabled={submitting}
-                  className={`${START} h-12 w-full rounded-b-[11px] text-[16px]`} onClick={() => onAccept([it.id])}>
+                  className={`${START} h-12 w-full rounded-b-[11px] text-[16px]`} onClick={() => accept([it.id])}>
                   Начать
                 </button>
               )}
@@ -609,7 +635,7 @@ export function KitchenOrderCard({
                     Начать
                   </button>
                 ) : (
-                  <button type="button" onClick={() => runBatch('ready')} className={`${DONE} h-12 min-w-0 flex-1 rounded-xl px-2 text-[15px]`}>
+                  <button type="button" onClick={() => runBatch('ready')} {...readyLock} className={`kitchen-lock ${DONE} h-12 min-w-0 flex-1 rounded-xl px-2 text-[15px]`}>
                     Готово
                   </button>
                 )}
@@ -622,15 +648,15 @@ export function KitchenOrderCard({
                 Отказ
               </button>
               {tab === 'new' ? (
-                <button type="button" disabled={submitting} onClick={() => onAccept()} className={`${START} h-12 min-w-0 flex-1 rounded-xl px-2 text-[16px]`}>
+                <button type="button" disabled={submitting} onClick={() => accept()} className={`${START} h-12 min-w-0 flex-1 rounded-xl px-2 text-[16px]`}>
                   {submitting ? <Spinner /> : 'Принять'}
                 </button>
               ) : waitingIds.length > 0 ? (
-                <button type="button" disabled={submitting} onClick={() => onAccept(waitingIds)} className={`${START} h-12 min-w-0 flex-1 rounded-xl px-2 text-[16px]`}>
+                <button type="button" disabled={submitting} onClick={() => accept(waitingIds)} className={`${START} h-12 min-w-0 flex-1 rounded-xl px-2 text-[16px]`}>
                   {submitting ? <Spinner /> : 'Готовить все'}
                 </button>
               ) : (
-                <button type="button" onClick={() => runWhole('ready')} disabled={submitting} className={`${DONE} h-12 min-w-0 flex-1 rounded-xl px-2 text-[16px]`}>
+                <button type="button" onClick={() => runWhole('ready')} disabled={submitting} {...readyLock} className={`kitchen-lock ${DONE} h-12 min-w-0 flex-1 rounded-xl px-2 text-[16px]`}>
                   Всё готово
                 </button>
               )}

@@ -37,7 +37,8 @@ export interface AiRequest {
 
 export interface AiToolCall { callId: string; name: string; arguments: string }
 
-export interface AiUsageTokens { inputTokens: number; cachedInputTokens: number; outputTokens: number }
+/** inputTokens включает cachedInputTokens (прочитано из кеша) и cacheWriteTokens (записано в кеш). */
+export interface AiUsageTokens { inputTokens: number; cachedInputTokens: number; cacheWriteTokens?: number; outputTokens: number }
 
 export interface AiResponse {
   model: string;
@@ -117,6 +118,7 @@ export class OpenAiProvider implements AiProvider {
         usage: {
           inputTokens: response.usage?.input_tokens ?? 0,
           cachedInputTokens: response.usage?.input_tokens_details?.cached_tokens ?? 0,
+          cacheWriteTokens: response.usage?.input_tokens_details?.cache_write_tokens ?? 0,
           outputTokens: response.usage?.output_tokens ?? 0,
         },
       };

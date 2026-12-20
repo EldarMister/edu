@@ -276,6 +276,7 @@ export function WaiterApp() {
   const deliveryCart = cart.target?.kind === 'delivery' ? cart.target : null;
   const newDelivery = !!deliveryCart && !deliveryCart.orderId;
   const selectedTable = halls.flatMap((h) => h.tables).find((t) => t.id === selectedTableId) ?? null;
+  const menuHasTarget = !!selectedTable || !!deliveryCart;
   const selectedHallName = selectedTable
     ? halls.find((h) => h.id === selectedTable.hallId)?.name
     : undefined;
@@ -319,9 +320,13 @@ export function WaiterApp() {
     current: currentGuest,
     sent: new Set((guestSentItems ?? []).filter((item) => item.status !== 'cancelled' && item.status !== 'rejected').map((item) => item.guestNumber ?? 1)),
     select: cart.setGuest,
-    add: () => cart.addGuest(Math.max(...guestList) + 1),
+    add: () => cart.addGuest(Math.max(...guestList) + 1, guestList),
     remove: cart.removeGuest,
   } : undefined;
+  // An empty cart closes by itself (a new delivery opens empty on purpose), and the menu with no table to serve
+  // (the table was closed, or never picked) goes back to the tables.
+  useEffect(() => { if (cartSheetOpen && !cart.lines.length && !newDelivery) setCartSheetOpen(false); }, [cartSheetOpen, cart.lines.length, newDelivery]);
+  useEffect(() => { if (!wideLayout && tab === 'menu' && !menuHasTarget && !hallsQ.isLoading) setTab('tables'); }, [wideLayout, tab, menuHasTarget, hallsQ.isLoading]);
   // The menu cards count and take away the dishes of the guest picked above them.
   const menuLines = useMemo(() => currentGuest === undefined ? cart.lines
     : cart.lines.filter((line) => (line.guestNumber ?? 1) === currentGuest), [cart.lines, currentGuest]);
@@ -771,6 +776,8 @@ export function WaiterApp() {
   }
 
   function changeTab(next: Tab) {
+    // The menu is for a table (or a delivery): with none picked it does not open, the tables stay.
+    if (next === 'menu' && !menuHasTarget && !wideLayout) next = 'tables';
     setViewingOrderId(null);
     setCabinetOpen(false);
     setTab(next);
@@ -1133,6 +1140,9 @@ export function WaiterApp() {
       await closeTable.mutateAsync(selectedTable.id);
       push({ message: t('Стол успешно закрыт'), type: 'success', at: new Date().toISOString() });
       setTableModal(null);
+      // A closed table is no longer the one being served: the menu does not open for it.
+      if (useCart.getState().target?.kind === 'table') cart.select(null);
+      setViewingOrderId(null);
     } catch (err) {
       push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
     }
@@ -1955,7 +1965,7 @@ export function BottomNav({
       onChange={setTab}
       draggable
       iconPill
-      className="z-50 grid shrink-0 grid-cols-4 border-t border-border bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="bottom-nav z-50 grid shrink-0 grid-cols-4 border-t border-border bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
       pillClassName="rounded-xl bg-[var(--edu-selected)]"
       itemClassName={(active) => `flex flex-col items-center gap-1 py-2.5 text-[11px] motion-safe:transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${active ? 'text-primary' : 'text-text-muted'}`}
     />

@@ -36,7 +36,8 @@ interface CartState {
   guests?: number[];
   setGuest: (guest: number) => void;
   /** Новый гость стола: сразу выбран, блюда меню пойдут ему. */
-  addGuest: (guest: number) => void;
+  /** A new guest. `shown` — the guests on screen now: they are kept, so «Гость 1» with no dishes yet does not vanish. */
+  addGuest: (guest: number, shown?: readonly number[]) => void;
   /** Убирает гостя и его неотправленные блюда (кроме тех, что нельзя отменить). */
   removeGuest: (guest: number) => void;
   select: (target: CartTarget | null) => void;
@@ -172,8 +173,8 @@ export const useCart = create<CartState>((set, get) => ({
   carts: {},
   guestMode: false,
   setGuestMode: (guestMode) => set({ guestMode }),
-  setGuest: (guest) => set((s) => mutate(s, (c) => ({ ...c, guest }))),
-  addGuest: (guest) => set((s) => mutate(s, (c) => ({ ...c, guest, guests: [...new Set([...(c.guests ?? []), guest])] }))),
+  setGuest: (guest) => set((s) => mutate(s, (c) => ({ ...c, guest, guests: [...new Set([...(c.guests ?? []), guest])] }))),
+  addGuest: (guest, shown = []) => set((s) => mutate(s, (c) => ({ ...c, guest, guests: [...new Set([...(c.guests ?? []), ...shown, guest])] }))),
   removeGuest: (guest) => set((s) => mutate(s, (c) => {
     const lines = c.lines.filter((l) => (l.guestNumber ?? 1) !== guest || l.editAllowed === false || l.cancelAllowed === false);
     return { ...c, lines, guests: (c.guests ?? []).filter((n) => n !== guest), guest: c.guest === guest ? undefined : c.guest };

@@ -38,8 +38,9 @@ export function readEduAiConfig(env: NodeJS.ProcessEnv = process.env): EduAiConf
   return {
     enabled: apiKey.length > 0,
     apiKey,
-    model: (env.OPENAI_MODEL ?? '').trim() || 'gpt-6-luna',
-    invoiceFallbackModel: (env.OPENAI_INVOICE_FALLBACK_MODEL ?? '').trim() || 'gpt-6.1-terra',
+    // Базовая модель — чат и сопоставление строк; сложная — перечитывание страниц накладной по картинке.
+    model: (env.OPENAI_MODEL ?? '').trim() || 'gpt-6.1-terra',
+    invoiceFallbackModel: (env.OPENAI_INVOICE_FALLBACK_MODEL ?? '').trim() || 'gpt-6.2-sol',
     limits: {
       maxFileBytes: int(env.EDU_AI_MAX_FILE_MB, 10, 1, 12) * 1024 * 1024,
       maxFilesPerMessage: 2,

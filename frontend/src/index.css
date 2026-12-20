@@ -557,6 +557,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Kitchen: «Готово» locked for a few seconds after «Начать» — the seconds left over the label (KitchenOrderCard). */
+.kitchen-lock[data-lock] {
+  position: relative;
+  /* Over the button's own text-white utility. */
+  color: transparent !important;
+  /* No fade from the blue «Начать»: the seconds show at once. */
+  transition: none;
+}
+.kitchen-lock[data-lock]::before {
+  content: attr(data-lock);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Phones: a table that does not fit the screen is shown as blocks, like warehouse balances — the record's name on
    top and every other column under it as a labelled value, two in a row. lib/recordTables.ts picks the tables and
    gives the cells their column headings. Screens only: a narrow receipt printer keeps the table. */

@@ -347,7 +347,7 @@ export function PosOrder({
                   </section>
                 );
               })}
-              {menuEnabled && <button type="button" className="pos-add-guest" onClick={() => addGuest(Math.max(...guestList) + 1)}>
+              {menuEnabled && <button type="button" className="pos-add-guest" onClick={() => addGuest(Math.max(...guestList) + 1, guestList)}>
                 <IconGuestAdd />{t('Добавить гостя')}
               </button>}
               {commentOpen && comment && !showOrder && <SubLine text={`${t('Комментарий')}: ${comment}`} />}
