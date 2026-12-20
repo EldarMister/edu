@@ -2197,6 +2197,11 @@ Object.assign(KY, {
   "Выберите стол на вкладке «Столы», чтобы открыть меню": "Менюну ачуу үчүн «Үстөлдөр» өтмөгүнөн үстөл тандаңыз", // NO PWA
 });
 
+// Удаление гостя (PWA 6ea4a9ca)
+Object.assign(KY, {
+  "Блюда, выбранные для этого гостя, уберутся из корзины.": "Бул конок үчүн тандалган тамактар себеттен алынып салынат.", // NO PWA
+});
+
 export function translate(value: string, locale: Locale): string {
   if (locale !== 'ky') return value;
   const trimmed = value.trim();

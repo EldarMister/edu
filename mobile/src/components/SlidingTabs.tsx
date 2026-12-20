@@ -533,7 +533,7 @@ export function SlidingTabs<T extends string>({
               accessibilityLabel={item.label}
               onPressIn={() => { suppressPress.current = false; }}
               onLongPress={item.onLongPress ? () => { if (!suppressPress.current) item.onLongPress?.(); } : undefined}
-              delayLongPress={item.onLongPress ? 450 : undefined}
+              delayLongPress={item.onLongPress ? 500 : undefined}
               onPress={() => {
                 if (suppressPress.current) {
                   suppressPress.current = false;

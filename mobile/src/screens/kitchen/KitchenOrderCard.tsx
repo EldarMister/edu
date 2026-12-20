@@ -150,7 +150,7 @@ export function KitchenOrderCard({
   const [actionQtys, setActionQtys] = useState<Record<string, number>>({});
   // Свёрнутые сеты (по id позиции-сета): по умолчанию состав раскрыт.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  // Как у официанта: после «Начать» / «Готовить все» «Готово» 5 секунд заблокировано и показывает обратный отсчёт,
+  // Как у официанта и в PWA 6ea4a9ca: после «Начать» / «Готовить все» / «Принять» «Готово» 5 секунд заблокировано и показывает обратный отсчёт,
   // чтобы второе нажатие в то же место не отметило блюдо готовым.
   const [readyCooldown, setReadyCooldown] = useState(0);
   useEffect(() => {
@@ -158,7 +158,7 @@ export function KitchenOrderCard({
     const id = setTimeout(() => setReadyCooldown((value) => Math.max(0, value - 1)), 1000);
     return () => clearTimeout(id);
   }, [readyCooldown]);
-  const startCooking = (itemIds: string[]) => {
+  const startCooking = (itemIds?: string[]) => {
     setReadyCooldown(READY_COOLDOWN_SECONDS);
     onAccept(itemIds);
   };
@@ -643,7 +643,7 @@ export function KitchenOrderCard({
                     disabled={submitting} style={styles.footerRefuse} textStyle={styles.footerSelectionText} onPress={() => runWhole('reject')} />
                   {tab === 'new' ? (
                     <ActionButton tone="start" label="Принять" handTargetKey="accept-order" loading={submitting} disabled={submitting}
-                      style={styles.footerWide} onPress={() => onAccept()} />
+                      style={styles.footerWide} onPress={() => startCooking()} />
                   ) : waitingIds.length > 0 ? (
                     <ActionButton tone="start" label="Готовить все" handTargetKey="start-order" loading={submitting} disabled={submitting}
                       style={styles.footerWide} onPress={() => startCooking(waitingIds)} />

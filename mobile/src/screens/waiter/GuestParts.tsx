@@ -146,14 +146,13 @@ export function RemoveGuestSheet({ guests, guest, lines, onClose }: {
   // BottomPanel keeps the last content while the sheet slides away.
   const number = guest;
   const removable = number !== null && canRemoveGuest(guests, number);
-  const withDishes = number !== null && lines.some((line) => lineGuestNumber(line) === number);
   return (
     <BottomSheet visible={guest !== null} modal={384} panelStyle={{ maxWidth: 384 }} onClose={onClose}
-      title={number !== null ? `${t('Гость')} ${number}` : undefined}>
+      title={number === null ? undefined : removable ? `${t('Удалить гостя')} ${number}?` : `${t('Гость')} ${number}`}>
       {number !== null ? <View style={styles.confirm}>
         <Text style={styles.confirmText}>{!removable ? t('У гостя есть отправленные блюда — его нельзя удалить.')
-          : withDishes ? `${t('Уверены, что хотите удалить гостя')} ${number} ${t('вместе с блюдами, которые он заказал?')}`
-          : t('У гостя нет блюд. Удалить его?')}</Text>
+          // PWA RemoveGuestSheet (6ea4a9ca).
+          : t('Блюда, выбранные для этого гостя, уберутся из корзины.')}</Text>
         <View style={styles.confirmActions}>
           {removable ? <>
             <Button title="Отменить" variant="secondary" onPress={onClose} style={styles.confirmButton} />

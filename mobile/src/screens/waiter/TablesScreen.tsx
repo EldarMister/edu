@@ -30,7 +30,7 @@ import {
   useTransferTable,
   type AvailableWaiter,
 } from '@/services/api/waiter';
-import { NEW_DELIVERY_CART, useCart } from '@/store/cart';
+import { isDeliveryCart, NEW_DELIVERY_CART, useCart } from '@/store/cart';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useConnectionStatus } from '@/services/socket';
 import { useNotifications } from '@/store/notifications';
@@ -195,6 +195,9 @@ export function TablesScreen({ embedded = false }: { embedded?: boolean } = {}) 
       onSuccess: () => {
         push({ message: 'Стол успешно закрыт', type: 'success', at: new Date().toISOString() });
         setTableModal(null);
+        // PWA 6ea4a9ca: a closed table is no longer the one being served, the menu does not open for it.
+        const cart = useCart.getState();
+        if (cart.tableId && !isDeliveryCart(cart.tableId)) cart.clearTable();
       },
       onError: (e: unknown) => push({ message: apiError(e), type: 'error', at: new Date().toISOString() }),
     });
