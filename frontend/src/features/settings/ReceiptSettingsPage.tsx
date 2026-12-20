@@ -14,7 +14,7 @@ import { useCashRegisters } from '../admin/pages/CashRegistersPage';
 import { downloadPrintStationSetup } from '../print-station/setup';
 import { PRINT_STATION_PATH } from '@/lib/workspaces';
 import { useAdminSettings, useTestFiscalConnection, useUpdateSettings, type Settings } from './api';
-import { SettingsCheck, SettingsChecks, SettingsForm, SettingsRow, SettingsSection } from './SettingsLayout';
+import { SettingsSwitch, SettingsChecks, SettingsForm, SettingsRow, SettingsSection } from './SettingsLayout';
 
 const RECEIPT_LIMIT = 120;
 const logoTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -141,11 +141,11 @@ export function ReceiptSettingsPage() {
 
           <SettingsRow label="Товарный чек">
             <SettingsChecks>
-              <SettingsCheck label="Автоматически печатать чек при закрытии заказа" checked={form.receiptAutoPrint}
+              <SettingsSwitch label="Автоматически печатать чек при закрытии заказа" checked={form.receiptAutoPrint}
                 onChange={value => set('receiptAutoPrint', value)} />
-              <SettingsCheck label="Печатать комментарий к чеку" checked={form.receiptPrintComment}
+              <SettingsSwitch label="Печатать комментарий к чеку" checked={form.receiptPrintComment}
                 onChange={value => set('receiptPrintComment', value)} />
-              <SettingsCheck label="Печатать итоговые суммы по налогам" checked={form.receiptPrintTaxTotals}
+              <SettingsSwitch label="Печатать итоговые суммы по налогам" checked={form.receiptPrintTaxTotals}
                 onChange={value => set('receiptPrintTaxTotals', value)} />
             </SettingsChecks>
           </SettingsRow>
@@ -153,7 +153,7 @@ export function ReceiptSettingsPage() {
           <SettingsRow label="Реквизиты для товарного чека и счёта"
             hint={editable ? <Link to="?section=settings&view=general">{t('Заполнить реквизиты')}</Link> : undefined}>
             <SettingsChecks>
-              {headerFields.map(({ key, label, value }) => <SettingsCheck key={key} label={label} checked={form[key]}
+              {headerFields.map(({ key, label, value }) => <SettingsSwitch key={key} label={label} checked={form[key]}
                 hint={value || t('Не указано')} onChange={(checked) => set(key, checked)} />)}
             </SettingsChecks>
           </SettingsRow>

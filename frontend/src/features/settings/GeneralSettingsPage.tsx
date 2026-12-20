@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useT } from '@/lib/i18n';
 import type { Settings } from './api';
 import {
-  SettingsCheck, SettingsChecks, SettingsForm, SettingsGate, SettingsRow, SettingsSection, useSettingsDraft,
+  SettingsSwitch, SettingsChecks, SettingsForm, SettingsGate, SettingsRow, SettingsSection, useSettingsDraft,
 } from './SettingsLayout';
 
 function generalForm(data: Settings) {
@@ -59,10 +59,10 @@ export function GeneralSettingsPage() {
     <SettingsSection title="Общие настройки">
       <SettingsRow label="Касса">
         <SettingsChecks>
-          <SettingsCheck label="Округлять сумму заказа" checked={form.roundOrderTotal}
+          <SettingsSwitch label="Округлять сумму заказа" checked={form.roundOrderTotal}
             hint={t('Итог новых заказов округляется вниз до целого сома, например 10,60 → 10.')}
             onChange={(value) => set('roundOrderTotal', value)} />
-          <SettingsCheck label="Учитывать налоги" checked={form.taxesEnabled} disabled={draft.saving}
+          <SettingsSwitch label="Учитывать налоги" checked={form.taxesEnabled} disabled={draft.saving}
             hint={<>
               {t('Настройте ставки в разделе')} <Link className="settings-link" to="?section=settings&view=taxes">{t('«Налоги»')}</Link>{' '}
               {t('и назначьте их позициям или категориям меню.')}
@@ -75,7 +75,7 @@ export function GeneralSettingsPage() {
     <SettingsSection title="Рабочие смены">
       <SettingsRow>
         <SettingsChecks>
-          <SettingsCheck label="Требовать подтверждения начала рабочей смены" checked={form.workShiftApprovalRequired}
+          <SettingsSwitch label="Требовать подтверждения начала рабочей смены" checked={form.workShiftApprovalRequired}
             hint={t('Владелец или сотрудник с правом управления сменами подтверждает запрос в разделе «Персонал → Смены».')}
             onChange={(value) => set('workShiftApprovalRequired', value)} />
         </SettingsChecks>

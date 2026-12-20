@@ -69,7 +69,7 @@
 
 .poster-techcard .poster-techcard-options { gap: 4px; padding-top: 2px; }
 .poster-techcard .poster-techcard-options > label { min-height: 26px; }
-.poster-techcard .poster-techcard-options input[type="checkbox"] { width: 13px; height: 13px; margin: 0; }
+.poster-techcard .poster-techcard-options input[type="checkbox"]:not(.edu-switch__input) { width: 13px; height: 13px; margin: 0; }
 
 .poster-techcard .recipe-editor > .poster-techcard-price { max-width: 850px; margin-top: 3px; }
 .poster-techcard .poster-techcard-price-content { gap: 8px 31px; }
@@ -154,7 +154,7 @@
 @media (max-width: 639px) {
   .poster-workspace .poster-techcard .recipe-editor { padding-inline: 0; }
   .poster-techcard .poster-techcard-photo { margin-top: 4px; }
-  .poster-techcard .poster-techcard-options input[type="checkbox"] { width: 16px; height: 16px; }
+  .poster-techcard .poster-techcard-options input[type="checkbox"]:not(.edu-switch__input) { width: 16px; height: 16px; }
   .poster-techcard .poster-techcard-options > label { min-height: 30px; }
   .poster-techcard .poster-techcard-additional-fields { margin-top: 14px; }
   .poster-workspace .poster-techcard > .editor-footer { padding-inline: 12px; }

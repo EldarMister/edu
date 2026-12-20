@@ -3,12 +3,12 @@ import { WorkspacePending } from '../../components/WorkspacePending';
 import { apiError } from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
-  SettingsCheck, SettingsChecks, SettingsForm, SettingsRow, SettingsSection,
+  SettingsCheck, SettingsChecks, SettingsForm, SettingsRow, SettingsSection, SettingsSwitch,
 } from '@/features/settings/SettingsLayout';
 import { useWarehousePolicy, useUpdateWarehousePolicy } from './settings-api';
 import { WRITEOFF_REASONS } from './stock-document-format';
 
-/** Настройки → «Склад»: каждый флажок сохраняется сразу, поэтому у страницы нет кнопки «Сохранить». */
+/** Настройки → «Склад»: каждая настройка сохраняется сразу, поэтому у страницы нет кнопки «Сохранить». */
 export function WarehouseSettingsPage() {
   const { canEditSection } = usePermissions();
   return <SettingsForm editable={canEditSection('settings')}><AccountingSettings /></SettingsForm>;
@@ -38,7 +38,7 @@ export function AccountingSettings() {
               {([
                 { key: 'warehouseProductionEnabled' as const, label: 'Производство полуфабрикатов', inUse: data.productionInUse },
                 { key: 'warehouseProcessingEnabled' as const, label: 'Переработки и разделка', inUse: data.processingInUse },
-              ]).map((option) => <SettingsCheck key={option.key} label={option.label}
+              ]).map((option) => <SettingsSwitch key={option.key} label={option.label}
                 checked={data[option.key] || option.inUse} disabled={update.isPending || option.inUse}
                 hint={option.inUse ? 'Раздел доступен для существующих рецептур и документов.' : undefined}
                 onChange={(checked) => void change({ [option.key]: checked })} />)}
@@ -60,7 +60,7 @@ export function AccountingSettings() {
         <SettingsSection title="Отрицательные остатки">
           <SettingsRow>
             <SettingsChecks>
-              <SettingsCheck label="Разрешить продажи при нехватке товара" checked={data.allowNegativeIngredientStock}
+              <SettingsSwitch label="Разрешить продажи при нехватке товара" checked={data.allowNegativeIngredientStock}
                 disabled={update.isPending}
                 hint={data.allowNegativeIngredientStock
                   ? 'При отрицательном остатке себестоимость будет предварительной. Оформляйте поставки вовремя.' : undefined}
