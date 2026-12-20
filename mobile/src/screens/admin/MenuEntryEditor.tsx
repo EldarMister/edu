@@ -17,6 +17,7 @@ import { useNotifications } from '@/store/notifications';
 import { colors, fontSize, radius, spacing } from '@/theme';
 import { money } from '@/utils/format';
 import { prepStationOptions, usePrepStations } from '@/services/api/prepStations';
+import { useMenuTaxOptions } from '@/services/api/taxes';
 import { useAdminCategories, useCategoryMutations, type AdminDish, type MenuCategoryInput } from '@/services/api/admin';
 import { useIngredients, useWarehousePolicy, type Ingredient } from '@/services/api/warehouse';
 import { normalizeUnitLabel, unitLabel, unitLabelOptions } from '@/services/api/warehouseUnits';
@@ -26,11 +27,11 @@ import {
   recipeDraftPayload, recipeDraftRows, recipePreviewItems, recipeQuantity, salePrice, scaleRecipeDraftRows, validRecipeRows,
   menuCategoryOptions, type RecipeDraftRow, type SavedRecipeItem,
 } from './menuRecipeDraft';
-import { dishTaxInput, dishTaxValue, MenuTaxSelect } from './MenuTaxSelect';
+import { dishTaxInput, dishTaxValue, effectiveMenuTaxId, MenuTaxSelect } from './MenuTaxSelect';
 import { BatchDialog, RecipeCostSummary, RecipeDraftFields, useVatEnabled } from './MenuRecipeComposition';
 import { ProductPriceDetails } from './MenuProductPrice';
-import { PortionRows, type PortionRecipeMode } from './MenuPortionRows';
-import { ModifierDraftFields, type ModifierDraft } from './MenuModifierFields';
+import { DEFAULT_PORTION_SET_NAME, type PortionRecipeMode } from './MenuPortionRows';
+import { ModifierDraftFields, modifierDraftError, modifierPayload, type ModifierDraft } from './MenuModifierFields';
 import { MenuEntryPhoto } from './MenuEntryPhoto';
 import { MenuCategoryFields, useMenuCategoryDraft } from './MenuCategoriesWorkspace';
 import { RadioRow } from './MenuListTools';
@@ -80,6 +81,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   const categories = useAdminCategories().data ?? [];
   const { create: createCategory } = useCategoryMutations();
   const { stations } = usePrepStations();
+  const menuTaxes = useMenuTaxOptions();
   const { canAction, canSection, canEditSection } = usePermissions();
   const canEdit = canAction('editMenu');
   const canRecipe = canAction('warehouseRecipes');
@@ -133,7 +135,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
     && (!savedStockId || !!stock?.find((item) => item.id === savedStockId && item.isPrepared));
   const [initialModifiers] = useState<ModifierDraft>(() => {
     const { allowIngredientExclusions, excludableIngredientIds, groups } = initial?.modifiers ?? emptyModifiers;
-    return { allowIngredientExclusions, excludableIngredientIds, groups: copy ? groups.map(({ id: _id, options, ...group }) => ({
+    return { allowIngredientExclusions, excludableIngredientIds, groups: copy ? groups.map(({ id: _id, version: _version, usedBy: _usedBy, attach: _attach, options, ...group }) => ({
       ...group, options: options.map(({ id: _option, ...option }) => option),
     })) : groups };
   });
@@ -148,6 +150,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   const [openPortionRecipes, setOpenPortionRecipes] = useState<readonly string[]>([]);
   const [savedOwnRecipes] = useState(() => new Set(variants.flatMap(({ key, ownRecipe }) => ownRecipe ? [key] : [])));
   const shelvedRecipes = useRef(new Map<string, VariantRecipeDraft>());
+  // The modifiers block in the page and the portion set inside it: a portion's own tech card is scrolled into view by them.
+  const modifiersOffset = useRef(0);
   const portionsOffset = useRef(0);
   const portionPanelOffsets = useRef(new Map<string, number>());
   const scrollToPortion = useRef<string | undefined>(undefined);
@@ -247,6 +251,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
       return false;
     }
     if (isGoods && withVariants && !activeVariants.length) { setError('Добавьте хотя бы один вариант товара или выберите одну позицию.'); return false; }
+    const modifierError = canRecipe && !isGoods ? modifierDraftError(modifiers) : '';
+    if (modifierError) { setError(modifierError); return false; }
     // Rows added to the portion set and left empty are dropped, as Poster drops empty modifier rows.
     const filledVariants = activeVariants.filter((variant) => variant.id || variant.name.trim() || variant.price.trim() || variant.ownRecipe);
     const price = salePrice(form.price);
@@ -273,8 +279,9 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
     submission.current = true;
     const { excludeFromDiscounts, ...dishFields } = form;
     try {
-      const modifiersToSave = { ...modifiers, excludableIngredientIds: modifiers.excludableIngredientIds
-        ?.filter((ingredientId) => recipeIngredientIds.has(ingredientId)) ?? modifiers.excludableIngredientIds };
+      const payload = modifierPayload(modifiers);
+      const modifiersToSave = { ...payload, excludableIngredientIds: payload.excludableIngredientIds
+        ?.filter((ingredientId) => recipeIngredientIds.has(ingredientId)) ?? payload.excludableIngredientIds };
       await saveEntry.mutateAsync({
         id: dish?.id, catalogKind, requestKey, expectedVersion: copy ? undefined : initial?.recipe.version,
         // «Не участвует в скидках» goes to a server that knows it (it sends the flag back) or when it is turned on.
@@ -291,7 +298,8 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
               form.weightedMeasure !== dish?.weightedMeasure || form.weightedPriceBase !== dish?.weightedPriceBase))
               ? { producedStockIngredientId: producedStockId || null } : {}),
           },
-          ...(JSON.stringify(modifiersToSave) !== JSON.stringify(copy ? emptyModifiers : initialModifiers) ? { modifiers: modifiersToSave } : {}),
+          ...(JSON.stringify(modifiersToSave) !== JSON.stringify(modifierPayload(copy ? emptyModifiers : initialModifiers))
+            ? { modifiers: modifiersToSave } : {}),
         } : {}),
       });
       push({ message: isGoods ? 'Товар сохранён' : 'Блюдо сохранено', type: 'success', at: new Date().toISOString() });
@@ -352,7 +360,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
     setOpenPortionRecipes((current) => current.includes(key) ? current : [...current, key]);
     const y = portionPanelOffsets.current.get(key);
     if (y == null) scrollToPortion.current = key;
-    else scroll.current?.scrollTo({ y: portionsOffset.current + y, animated: true });
+    else scroll.current?.scrollTo({ y: modifiersOffset.current + portionsOffset.current + y, animated: true });
   }
   async function printRecipe() {
     if (!preview.data?.items.length || preview.pending) return;
@@ -374,6 +382,9 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
     setInputPortions(portions);
   }
 
+  const categoryTaxId = categories.find((category) => category.id === form.categoryId)?.taxId;
+  const currentTaxId = effectiveMenuTaxId({ ...dishTaxInput(tax), category: { taxId: categoryTaxId } });
+  const vatRate = vatEnabled ? menuTaxes.data?.find((item) => item.id === currentTaxId && item.type === 'vat')?.rate : undefined;
   const priceLabel = priceBasis && form.isWeighted ? 'Цена за ' + priceBasis : 'Цена продажи';
   const priceInput = <PriceInput label={priceLabel} value={form.price} disabled={!canEdit || busy} onChange={(price) => patch({ price })} />;
   const costSummary = goodsBindingPending ? <Text style={styles.secondary} translate>Складская привязка появится после сохранения.</Text>
@@ -469,7 +480,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
         </Labeled>
         <Labeled label="Налог" style={wide ? styles.flex : undefined}>
           <MenuTaxSelect value={tax} onChange={setTax} inherit disabled={!canEdit || busy}
-            categoryTaxId={categories.find((category) => category.id === form.categoryId)?.taxId} />
+            categoryTaxId={categoryTaxId} />
         </Labeled>
         </View>
         <FormRow wide={wide} label="Обложка">
@@ -560,15 +571,21 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
         </View> : null}
       </View> : null}
 
-      {/* As in the PWA, a new portion set is not offered for a weighted tech card or one bound to a prepared stock item. */}
-      {!isGoods && !dish?.isSet && (canRecipe || canEdit) && (activeVariants.length > 0 || !(form.isWeighted
-        || (hasStockBinding && (stock?.find(({ id }) => id === producedStockId)?.isPrepared ?? true)))) ? <View pointerEvents={busy ? 'none' : 'auto'}
-        style={[styles.section, styles.bordered]} accessibilityLabel={t('Варианты порций')}
-        onLayout={(event) => { portionsOffset.current = event.nativeEvent.layout.y; }}>
-        <PortionRows disabled={!canEdit || busy} set={{
+      {/* As in the PWA, the portion set is the first set of the modifier panel; a new one comes from «Добавить набор модификаторов…». */}
+      {!isGoods && (canRecipe || (canEdit && !dish?.isSet)) ? <View pointerEvents={busy ? 'none' : 'auto'} style={[styles.section, styles.bordered]}
+        onLayout={(event) => { modifiersOffset.current = event.nativeEvent.layout.y; }}>
+        <ModifierDraftFields dishId={dish?.id} vatRate={vatRate == null ? undefined : Number(vatRate)} value={modifiers} onChange={setModifiers}
+          recipeIngredientIds={[...recipeIngredientIds]} canEditGroups={canRecipe} showCosts={canWarehouse && canCosts} disabled={!canEdit || busy}
+          newGroupsBlocked={form.isWeighted ? 'Новые наборы недоступны для весовой техкарты.'
+            : hasStockBinding && (stock?.find(({ id }) => id === producedStockId)?.isPrepared ?? true)
+              ? 'Новые наборы недоступны для техкарты с готовым блюдом.' : undefined}
+          onPortionsLayout={(y) => { portionsOffset.current = y; }}
+          portions={dish?.isSet ? undefined : {
           name: metadata.variantSetName ?? '',
           rows: activeVariants,
           canAdd: !form.isWeighted,
+          onName: (variantSetName) => setMetadata((current) => ({ ...current,
+            variantSetName: variantSetName === DEFAULT_PORTION_SET_NAME ? undefined : variantSetName })),
           onAdd: (count = 1) => setVariants((current) => [...current, ...Array.from({ length: count }, newVariant)]),
           onChange: (key, value) => changeVariant(key, value),
           onRemove: (key) => setVariants((current) => current.filter((variant) => variant.key !== key)),
@@ -587,7 +604,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
             portionPanelOffsets.current.set(key, y);
             if (scrollToPortion.current !== key) return;
             scrollToPortion.current = undefined;
-            requestAnimationFrame(() => scroll.current?.scrollTo({ y: portionsOffset.current + y, animated: true }));
+            requestAnimationFrame(() => scroll.current?.scrollTo({ y: modifiersOffset.current + portionsOffset.current + y, animated: true }));
           },
           recipePanel: (key) => {
             const scope = variantScopes.find(({ variant }) => variant.key === key);
@@ -602,10 +619,6 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
               onRecipe={(update) => changePortionRecipe(key, update)} /> : null;
           },
         }} />
-      </View> : null}
-
-      {!isGoods && canRecipe ? <View style={[styles.section, styles.bordered]}>
-        <ModifierDraftFields value={modifiers} onChange={setModifiers} recipeIngredientIds={[...recipeIngredientIds]} disabled={!canEdit || busy} />
       </View> : null}
 
       <View pointerEvents={!canEdit || busy ? 'none' : 'auto'} style={[styles.section, styles.bordered]}>

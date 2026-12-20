@@ -1,6 +1,7 @@
-// Port of PWA MenuEntryPhoto.tsx: cover search on Wikimedia Commons, file upload and link.
+// Port of PWA MenuEntryPhoto.tsx: cover search on Wikimedia Commons, file upload and link; a small picture in a modifier row (thumb).
 import React, { useState, type ReactNode } from 'react';
 import { Image, StyleSheet } from 'react-native';
+import Svg, { Circle, Rect } from 'react-native-svg';
 import { useQuery } from '@tanstack/react-query';
 import { View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
@@ -12,8 +13,11 @@ import { colors, radius, spacing } from '@/theme';
 import { downloadMenuPhoto, downscaleToDataUrl, isSupportedImageType, pickImageFile, resolveApiImage, searchMenuPhotos } from './menuImage';
 import { MenuDialog } from './MenuWorkspaceUi';
 
-export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, children }: {
+export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, children, thumb = false, disabled = false }: {
   name: string; imageUrl: string; loading: boolean; onImage: (value: string) => void; onBusy: (value: boolean) => void; children?: ReactNode;
+  /** A small picture in a table row (modifier photo), as in Poster; a tap opens the same dialog. */
+  thumb?: boolean;
+  disabled?: boolean;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -68,15 +72,24 @@ export function MenuEntryPhoto({ name, imageUrl, loading, onImage, onBusy, child
   }
   const close = () => { if (!loading) setOpen(false); };
   const preview = resolveApiImage(imageUrl);
+  function openDialog() {
+    setTab('search'); setQuery(name.trim()); setSearchTerm(name.trim());
+    setPhotoUrl(imageUrl.startsWith('http') ? imageUrl : ''); setError(''); setOpen(true);
+  }
   return <>
-    <View style={styles.row}>
+    {thumb ? <FastPressable accessibilityRole="button" disabled={disabled} onPress={openDialog}
+      accessibilityLabel={t(imageUrl ? 'Изменить фото' : 'Добавить фото') + ': ' + (name || t('модификатор'))}
+      style={[styles.rowThumb, disabled && styles.rowThumbDisabled]}>
+      {preview ? <Image source={{ uri: preview }} style={styles.rowThumbImage} resizeMode="cover" />
+        : <Svg width={18} height={14} viewBox="0 0 18 14" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Rect x={0.5} y={0.5} width={17} height={13} rx={3} fill="none" stroke={colors.primary} />
+          <Circle cx={9} cy={7} r={3.5} fill="none" stroke={colors.primary} />
+        </Svg>}
+    </FastPressable> : <View style={styles.row}>
       {preview ? <Image source={{ uri: preview }} accessibilityLabel={name || t('Фото позиции')} style={styles.thumb} /> : null}
-      <Button title={imageUrl ? 'Изменить фото' : '+ Добавить фото'} variant="secondary" size="md" onPress={() => {
-        setTab('search'); setQuery(name.trim()); setSearchTerm(name.trim());
-        setPhotoUrl(imageUrl.startsWith('http') ? imageUrl : ''); setError(''); setOpen(true);
-      }} />
+      <Button title={imageUrl ? 'Изменить фото' : '+ Добавить фото'} variant="secondary" size="md" onPress={openDialog} />
       {children}
-    </View>
+    </View>}
     {open ? <MenuDialog title="Фото позиции" tall dismissible={!loading} onClose={close}
       footer={<Button title="Готово" size="md" disabled={loading} onPress={close} />}>
       <View style={styles.tabs} accessibilityLabel={t('Источник фотографии')}>
@@ -131,6 +144,11 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.lg, rowGap: spacing.md },
   thumb: { width: 96, height: 72, borderRadius: 6, borderWidth: 1, borderColor: colors.border },
+  // PWA .modifier-photo > button: 46 × 38, the control border; a picture outline while there is no photo.
+  rowThumb: { width: 46, maxWidth: '100%', height: 38, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 1,
+    borderColor: colors.border, borderRadius: 4, backgroundColor: colors.white },
+  rowThumbDisabled: { opacity: 0.6 },
+  rowThumbImage: { width: '100%', height: '100%' },
   largeThumb: { width: 128, height: 96, borderRadius: 6, borderWidth: 1, borderColor: colors.border },
   tabs: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   tab: { height: 40, paddingHorizontal: 14, borderRadius: radius.sm, justifyContent: 'center' },
