@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { Clipboard, Linking, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import * as Location from 'expo-location';
+import { useNavigation } from '@react-navigation/native';
 import { View } from '@/components/themed';
 import { Text } from '@/components/typography';
 import { Button, Toggle } from '@/components/ui';
-import { FastPressable } from '@/components/FastPressable';
-import { WEB_URL } from '@/config/env';
-import { apiError } from '@/lib/api';
+import { confirmEditorNavigation } from '@/components/EditorNavigationGuard';
 import { useT } from '@/lib/i18n';
 import { DEFAULT_WAITER_PERMISSIONS } from '@/lib/order-permissions';
 import { useNotifications } from '@/store/notifications';
@@ -15,13 +14,11 @@ import { geoCoordinate } from '@/utils/settingsDraft';
 import { colors } from '@/theme';
 import { OrderPermissionsSettings } from './OrderPermissionsSettings';
 import {
-  SettingsCode, SettingsForm, SettingsGate, SettingsRow, SettingsSection, SettingsValueUnit, settingsStyles, useSettingsDraft,
+  SettingsForm, SettingsGate, SettingsLink, SettingsRow, SettingsSection, SettingsValueUnit, settingsStyles, useSettingsDraft,
 } from './SettingsLayout';
 
 function orderForm(data: Settings) {
   return {
-    queueDisplayEnabled: data.queueDisplayEnabled,
-    queueDisplayMode: data.queueDisplayMode,
     qrGeoEnabled: data.qrGeoEnabled,
     qrGeoLat: data.qrGeoLat,
     qrGeoLng: data.qrGeoLng,
@@ -32,17 +29,13 @@ function orderForm(data: Settings) {
   };
 }
 
-const queueModes = [
-  { value: 'table', label: 'Номера столов' },
-  { value: 'number', label: 'Номера заказов' },
-] as const;
-
 /**
- * PWA OrderSettingsPage: «Заказы» — гостевая система кассы, экран очереди в зале, гео-проверка QR-меню и права официантов.
- * The PWA moved the queue screen to «Приложения → Табло заказов»; the phone keeps it here until that app is ported.
+ * PWA OrderSettingsPage: «Заказы» — гостевая система кассы, гео-проверка QR-меню и права официантов.
+ * Табло заказов — в «Приложениях».
  */
 export function OrderSettingsPage() {
   const t = useT();
+  const navigation = useNavigation<{ navigate: (screen: 'Admin', params: object) => void }>();
   const push = useNotifications((state) => state.push);
   const [locating, setLocating] = useState(false);
   const draft = useSettingsDraft({
@@ -80,18 +73,8 @@ export function OrderSettingsPage() {
     }
   }
 
-  function copy(value: string, message: string) {
-    try {
-      Clipboard.setString(value);
-      push({ message: t(message), type: 'success', at: new Date().toISOString() });
-    } catch (err) {
-      push({ message: apiError(err), type: 'error', at: new Date().toISOString() });
-    }
-  }
-
   return <SettingsGate query={draft.settings}>{() => {
     if (!form || !data) return null;
-    const queueUrl = data.queueDisplayCode ? `${WEB_URL}/q/${data.queueDisplayCode}` : '';
     const located = form.qrGeoLat != null && form.qrGeoLng != null;
     return <SettingsForm editable={draft.editable} dirty={draft.dirty} saving={draft.saving}
       canSave={draft.valid} onSave={draft.save}>
@@ -103,38 +86,12 @@ export function OrderSettingsPage() {
         </SettingsRow>
       </SettingsSection> : null}
 
-      <SettingsSection title="Экран очереди заказов">
-        <SettingsRow label="Показывать экран очереди" toggle
-          hint="Табло «Готовятся / Готовы» для монитора в зале. Откройте /queue на отдельном экране.">
-          <Toggle accessibilityLabel="Показывать экран очереди" checked={form.queueDisplayEnabled}
-            onChange={(value) => set('queueDisplayEnabled', value)} />
-        </SettingsRow>
-        {form.queueDisplayEnabled ? <>
-          <SettingsRow label="Что показывать">
-            <View accessibilityRole="radiogroup" accessibilityLabel={t('Что показывать')} style={styles.segmented}>
-              {queueModes.map((mode) => {
-                const active = form.queueDisplayMode === mode.value;
-                return <FastPressable key={mode.value} accessibilityRole="radio" accessibilityState={{ checked: active }}
-                  onPress={() => set('queueDisplayMode', mode.value)} style={[styles.segment, active && styles.segmentActive]}>
-                  <Text style={[styles.segmentLabel, active && styles.segmentLabelActive]} translate>{mode.label}</Text>
-                </FastPressable>;
-              })}
-            </View>
-          </SettingsRow>
-          <SettingsRow label="Ссылка для монитора" hint={data.queueDisplayCode
-            ? 'Откройте эту ссылку на мониторе или ТВ в зале.' : 'Сохраните изменения — появится ссылка для монитора.'}>
-            {queueUrl ? <View style={styles.link}>
-              <View style={settingsStyles.inline}>
-                <SettingsCode numberOfLines={1} style={styles.queueUrl}>{queueUrl}</SettingsCode>
-                <Button size="md" variant="secondary" title="Копировать" style={settingsStyles.button} onPress={() => copy(queueUrl, 'Ссылка скопирована')} />
-              </View>
-              <Text accessibilityRole="link" style={styles.open}
-                onPress={() => void Linking.openURL(queueUrl).catch((err) => push({ message: apiError(err), type: 'error', at: new Date().toISOString() }))}>
-                {t('Открыть экран очереди')} ↗
-              </Text>
-            </View> : null}
-          </SettingsRow>
-        </> : null}
+      <SettingsSection title="Табло заказов"
+        intro={<>{'Экран очереди «Готовятся / Готовы» подключается и настраивается в разделе «Приложения».'}{' '}
+          <SettingsLink onPress={() => confirmEditorNavigation(() => navigation.navigate('Admin', { section: 'apps', view: 'all', app: 'queue' }))}>
+            Открыть «Табло заказов»
+          </SettingsLink></>}>
+        {null}
       </SettingsSection>
 
       <SettingsSection title="QR-меню">
@@ -167,14 +124,6 @@ export function OrderSettingsPage() {
 }
 
 const styles = StyleSheet.create({
-  segmented: { flexDirection: 'row', maxWidth: 384, padding: 4, borderRadius: 8, backgroundColor: colors.background },
-  segment: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 6, borderRadius: 6 },
-  segmentActive: { backgroundColor: colors.white, elevation: 1, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } },
-  segmentLabel: { color: colors.textMuted, fontSize: 14, lineHeight: 20, fontWeight: '500' },
-  segmentLabelActive: { color: colors.primary },
-  link: { gap: 8 },
-  queueUrl: { flex: 1 },
-  open: { alignSelf: 'flex-start', color: colors.primary, fontSize: 14, lineHeight: 20 },
   coordinates: { flex: 1, minWidth: 0, paddingVertical: 8, fontSize: 14, lineHeight: 20, fontWeight: '500' },
   radius: { width: 128 },
   radiusInput: { textAlign: 'center' },

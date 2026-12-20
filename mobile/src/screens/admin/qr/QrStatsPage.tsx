@@ -10,7 +10,7 @@ import { PwaIcon } from '@/components/PwaIcon';
 import { apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { colors, useThemeColor, useThemeMode } from '@/theme';
-import { useQrStats, type QrStats, type QrStatsPoint } from '@/services/api/qrMenu';
+import { useMenuChannel, useQrStats, type QrStats, type QrStatsPoint } from '@/services/api/qrMenu';
 import { AdminLoadingSkeleton } from '../AdminLoadingSkeleton';
 import { RecordCard, RecordMetric } from '../RecordCards';
 import { QrEmpty } from './qrUi';
@@ -32,6 +32,7 @@ function dayLabel(date: string, long = false) {
 export function QrStatsPage() {
   const t = useT();
   const mode = useThemeMode();
+  const online = useMenuChannel() === 'online';
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
   const [table, setTable] = useState(false);
   const query = useQrStats(days);
@@ -62,7 +63,9 @@ export function QrStatsPage() {
           </View>
           {data.views === 0 ? (
             <QrEmpty title="За этот период меню не открывали"
-              text="Распечатайте QR-коды столов на вкладке «QR-код» — данные появятся после первого сканирования." />
+              text={online
+                ? 'Разместите ссылку из вкладки «Ссылка» в соцсетях — данные появятся после первого открытия.'
+                : 'Распечатайте QR-коды столов на вкладке «QR-код» — данные появятся после первого сканирования.'} />
           ) : (
             <>
               <VisitsChart data={data} />

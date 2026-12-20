@@ -1,6 +1,7 @@
 // Native stand-in for PWA QrPhonePreview.tsx. The PWA mounts the real guest pages (web components) inside the phone
 // frame; the app has no such pages, so the guest's main screen is redrawn here from the same data: header with the
 // logo and the name, the slider, category tabs, the dish grid and the cart bar in the accent colour.
+// The online menu has no table: the guest only looks (no «+», no cart), the cafe's address stands under the name.
 import React, { useMemo, useState } from 'react';
 import { Image, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -61,6 +62,51 @@ export function QrCafeLogo({ url, size = 56 }: { url: string | null; size?: numb
   return <ThemeScope mode="light"><Logo key={url ?? ''} url={url} size={size} /></ThemeScope>;
 }
 
+const STAR = 'm12 2.8 2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4L2.8 9.5l6.4-.8L12 2.8Z';
+
+/** PWA MenuScreen MetaCell: an icon, a line of text and a muted caption (with a chevron when it opens something). */
+function MetaCell({ icon, text, caption, opens, grow = false, palette }: {
+  icon: React.ReactNode; text: string; caption: string; opens: boolean; grow?: boolean; palette: (typeof PALETTE)[QrTheme];
+}) {
+  return <View style={[styles.metaCell, grow ? styles.metaCellGrow : null]}>
+    {icon}
+    <View style={styles.metaCellText}>
+      <Text numberOfLines={1} style={[styles.metaCellTitle, { color: palette.ink }]}>{text}</Text>
+      <View style={styles.metaCaptionRow}>
+        <Text numberOfLines={1} style={[styles.metaCellCaption, { color: palette.muted }]}>{caption}</Text>
+        {opens ? <Svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke={palette.muted} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+          <Path d="m9 6 6 6-6 6" />
+        </Svg> : null}
+      </View>
+    </View>
+  </View>;
+}
+
+/** The meta row under the cafe's name: «Отзывы», the table or (online menu) the cafe's address, and «О заведении». */
+function MetaRow({ menu, palette }: { menu: QrPreviewMenu; palette: (typeof PALETTE)[QrTheme] }) {
+  const showInfo = !!(menu.info.address || menu.info.phone);
+  const rating = menu.reviews;
+  if (!menu.table && !showInfo && !rating) return null;
+  const rule = <View style={[styles.metaRule, { backgroundColor: palette.rule }]} />;
+  return <View style={styles.meta}>
+    {rating ? <MetaCell palette={palette} opens text={rating.ratings > 0 ? `${rating.average.toFixed(1)} (${rating.ratings})` : 'Отзывы'} caption="Смотреть"
+      icon={<Svg width={26} height={26} viewBox="0 0 24 24"><Path d={STAR} fill={palette.ink} stroke={palette.ink} strokeWidth={1.6} strokeLinejoin="round" /></Svg>} /> : null}
+    {rating && (menu.table || showInfo) ? rule : null}
+    {menu.table ? <MetaCell palette={palette} opens={false} text="Стол 1" caption="Ваш стол"
+      icon={<Svg width={28} height={28} viewBox="0 0 24 24"><Path fill={palette.ink} d="M5.4 5h13.2a1 1 0 0 1 .93.63l1.4 3.5A1 1 0 0 1 20 10.5h-6.9V18H16a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h2.9v-7.5H4a1 1 0 0 1-.93-1.37l1.4-3.5A1 1 0 0 1 5.4 5Z" /></Svg>} />
+      : showInfo ? <MetaCell palette={palette} opens grow text={menu.info.address || menu.info.phone || 'О заведении'} caption="О заведении"
+        icon={<Svg width={28} height={28} viewBox="0 0 24 24" fill="none" stroke={palette.ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+          <Path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21Z" /><Circle cx={12} cy={9.5} r={2.5} />
+        </Svg>} /> : null}
+    {menu.table && showInfo ? <>
+      {rule}
+      <View style={styles.metaDots}><Svg width={23} height={23} viewBox="0 0 24 24" fill={palette.ink}>
+        <Circle cx={12} cy={5} r={1.8} /><Circle cx={12} cy={12} r={1.8} /><Circle cx={12} cy={19} r={1.8} />
+      </Svg></View>
+    </> : null}
+  </View>;
+}
+
 function ThemeIcon({ dark, color }: { dark: boolean; color: string }) {
   return <Svg width={26} height={26} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round">
     {dark ? <Path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" strokeLinejoin="round" />
@@ -95,6 +141,8 @@ export function QrGuestScreen({ menu, theme = 'light', still = false, onToggleTh
   }, [menu.categories, menu.dishes]);
   const current = sections.find((section) => section.id === active) ?? sections[0];
   const shown = still ? sections : current ? [current] : [];
+  // PWA QrCart.viewOnly: the online menu has no table and no cart.
+  const viewOnly = !menu.table;
 
   const count = Object.values(cart).reduce((sum, value) => sum + value, 0);
   const total = menu.dishes.reduce((sum, dish) => sum + (cart[dish.id] ?? 0) * unitPrice(dish).final, 0);
@@ -121,12 +169,12 @@ export function QrGuestScreen({ menu, theme = 'light', still = false, onToggleTh
         return <View key={dish.id} style={styles.card}>
           <View style={[styles.photo, { backgroundColor: palette.soft }]}>
             {image ? <Image source={{ uri: image }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
-            <FastPressable accessibilityRole="button" accessibilityLabel={`Добавить: ${dish.name}`} disabled={still}
+            {viewOnly ? null : <FastPressable accessibilityRole="button" accessibilityLabel={`Добавить: ${dish.name}`} disabled={still}
               style={[styles.knob, { backgroundColor: quantity > 0 ? accent : palette.knob }]}
               onPress={() => setCart((value) => ({ ...value, [dish.id]: (value[dish.id] ?? 0) + 1 }))}>
               {quantity > 0 ? <Text style={[styles.knobCount, { color: accentInk(accent) }]}>{quantity}</Text>
                 : <Svg width={24} height={24} viewBox="0 0 24 24"><Path d="M12 5v14M5 12h14" stroke={palette.ink} strokeWidth={2} strokeLinecap="round" /></Svg>}
-            </FastPressable>
+            </FastPressable>}
           </View>
           <View style={styles.cardText}>
             <View style={styles.priceRow}>
@@ -161,11 +209,7 @@ export function QrGuestScreen({ menu, theme = 'light', still = false, onToggleTh
             style={styles.logoBox} onPress={onToggleTheme}><ThemeIcon dark={theme === 'dark'} color={palette.ink} /></FastPressable> : null}
         </View>
         <Text style={[styles.name, { color: palette.ink }]}>{menu.name}</Text>
-        <View style={styles.meta}>
-          <Text style={[styles.metaText, { color: palette.ink }]}>Стол 1</Text>
-          <View style={[styles.metaRule, { backgroundColor: palette.rule }]} />
-          <Text style={[styles.metaCaption, { color: palette.muted }]}>Ваш стол</Text>
-        </View>
+        <MetaRow menu={menu} palette={palette} />
         {menu.slides.length > 0 ? <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} style={styles.slides}
           contentContainerStyle={styles.slidesContent}>
           {menu.slides.map((slide) => <Image key={slide.id} source={{ uri: resolveApiImage(slide.imageUrl) ?? undefined }}
@@ -175,7 +219,7 @@ export function QrGuestScreen({ menu, theme = 'light', still = false, onToggleTh
       {tabs}
       {grid}
     </ScrollView>
-    {count > 0 ? <FastPressable accessibilityRole="button" style={[styles.cart, { backgroundColor: accent }]} onPress={() => setCart({})}>
+    {count > 0 && !viewOnly ? <FastPressable accessibilityRole="button" style={[styles.cart, { backgroundColor: accent }]} onPress={() => setCart({})}>
       <Text style={[styles.cartText, { color: accentInk(accent) }]}>{`Корзина · ${count}`}</Text>
       <Text style={[styles.cartText, { color: accentInk(accent) }]}>{money(total)}</Text>
     </FastPressable> : null}
@@ -211,9 +255,14 @@ const styles = StyleSheet.create({
   logoFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#090A0C' },
   name: { marginHorizontal: 16, marginTop: 6, marginBottom: 14, fontSize: 34, lineHeight: 42, fontWeight: '700', letterSpacing: -0.6 },
   meta: { marginHorizontal: 16, minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  metaText: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
   metaRule: { width: 1, height: 25 },
-  metaCaption: { fontSize: 13, lineHeight: 18 },
+  metaCell: { flexShrink: 0, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  metaCellGrow: { flexShrink: 1 },
+  metaCellText: { minWidth: 0, flexShrink: 1 },
+  metaCellTitle: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
+  metaCaptionRow: { flexDirection: 'row', alignItems: 'center' },
+  metaCellCaption: { flexShrink: 1, fontSize: 12, lineHeight: 17 },
+  metaDots: { width: 30, height: 36, alignItems: 'center', justifyContent: 'center' },
   slides: { marginTop: 16 },
   slidesContent: { paddingHorizontal: 16, gap: 10 },
   slide: { width: 300, aspectRatio: 16 / 9, borderRadius: 20 },

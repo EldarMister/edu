@@ -99,12 +99,21 @@ export const financeNavigation: Array<Extract<WorkspaceEntry, { section: 'financ
 export const marketingNavigation: Array<Extract<WorkspaceEntry, { section: 'marketing' }>> = [
   { section: 'marketing', key: 'promotions', label: 'Скидки и акции' },
 ];
-/** PWA APPS_NAV: пункты раздела «Приложения» в боковом меню. */
-export const appsNavigation: Array<Extract<WorkspaceEntry, { section: 'apps' }>> = [
-  { section: 'apps', key: 'all', label: 'Все приложения' },
-  { section: 'apps', key: 'qr', label: 'QR-меню' },
-];
-/** PWA ATLAS_NAV_ITEM: кабинет Atlas появляется в меню после подключения. */
+/**
+ * PWA appsNav: «Все приложения» and, under it, the apps that are connected — QR-меню, Онлайн-меню, Табло заказов, Atlas.
+ * Until the statuses load only «Все приложения» is shown.
+ */
+export function appsNav(qr: boolean | undefined, online: boolean | undefined, queue: boolean | undefined, atlas?: boolean):
+  Array<Extract<WorkspaceEntry, { section: 'apps' }>> {
+  return [
+    { section: 'apps', key: 'all', label: 'Все приложения' },
+    ...(qr ? [{ section: 'apps' as const, key: 'qr' as const, label: 'QR-меню' }] : []),
+    ...(online ? [{ section: 'apps' as const, key: 'online' as const, label: 'Онлайн-меню' }] : []),
+    ...(queue ? [{ section: 'apps' as const, key: 'queue' as const, label: 'Табло заказов' }] : []),
+    ...(atlas ? [{ section: 'apps' as const, key: 'atlas' as const, label: 'Atlas' }] : []),
+  ];
+}
+/** PWA ATLAS_NAV_ITEM: без доступа к «Меню» в «Приложениях» есть только кабинет Atlas — его входящие заказы. */
 export const ATLAS_NAV_ITEM: Extract<WorkspaceEntry, { section: 'apps' }> = { section: 'apps', key: 'atlas', label: 'Atlas' };
 /** PWA SETTINGS_NAV: the Poster settings sections; title names the page when it differs from the menu label. */
 export const settingsNavigation: Array<Extract<WorkspaceEntry, { section: 'settings' }>> = [

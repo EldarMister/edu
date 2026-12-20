@@ -1,14 +1,13 @@
 // Port of PWA features/admin/pages/qr/QrMenuEditors.tsx.
 import React, { useState } from 'react';
 import { Image, StyleSheet } from 'react-native';
-import { useQueryClient } from '@tanstack/react-query';
 import { View } from '@/components/themed';
 import { Text, TextInput } from '@/components/typography';
 import { Button } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 import { colors } from '@/theme';
 import { useCategoryMutations, useDishMutations } from '@/services/api/admin';
-import { QR_CONTENT_KEY, type QrAdminCategory, type QrAdminDish } from '@/services/api/qrMenu';
+import { useMenuChannel, useRefreshMenuContent, type QrAdminCategory, type QrAdminDish } from '@/services/api/qrMenu';
 import { downscaleToDataUrl, isSupportedImageType, pickImageFile, resolveApiImage } from '../menuImage';
 import { DialogButtons, MenuDialog } from '../MenuWorkspaceUi';
 import { PhotoGlyph } from './qrUi';
@@ -33,10 +32,16 @@ function EditorFooter({ saving, canSave, onClose, onSave }: { saving: boolean; c
   );
 }
 
-/** Карточка блюда для QR-меню: фото, название и описание, которые видит гость. */
+/** Название приложения в подписях редакторов: блюдо общее, а окно открыто из своего кабинета. */
+function useMenuName() {
+  return useMenuChannel() === 'online' ? 'онлайн-меню' : 'QR-меню';
+}
+
+/** Карточка блюда для гостевого меню: фото, название и описание, которые видит гость. */
 export function QrDishEditor({ dish, editable, onClose }: { dish: QrAdminDish; editable: boolean; onClose: () => void }) {
   const t = useT();
-  const qc = useQueryClient();
+  const refreshContent = useRefreshMenuContent();
+  const menuName = useMenuName();
   const notify = useQrNotify();
   const { update } = useDishMutations();
   const [name, setName] = useState(dish.name);
@@ -68,7 +73,7 @@ export function QrDishEditor({ dish, editable, onClose }: { dish: QrAdminDish; e
     if (!editable || !dirty || !name.trim() || update.isPending) return;
     try {
       await update.mutateAsync({ id: dish.id, ...changes });
-      await qc.invalidateQueries({ queryKey: QR_CONTENT_KEY });
+      await refreshContent();
       notify.success(t('Блюдо сохранено'));
       onClose();
     } catch (failure) {
@@ -77,7 +82,7 @@ export function QrDishEditor({ dish, editable, onClose }: { dish: QrAdminDish; e
   }
 
   return (
-    <MenuDialog title="Блюдо в QR-меню" onClose={onClose} dismissible={!update.isPending}
+    <MenuDialog title={`${t('Блюдо в')} ${t(menuName)}`} onClose={onClose} dismissible={!update.isPending}
       footer={editable ? <EditorFooter saving={update.isPending} canSave={dirty && !!name.trim()} onClose={onClose} onSave={() => void save()} /> : undefined}>
       <View style={styles.photoRow}>
         {shownImage ? <Image source={{ uri: shownImage }} style={styles.photo} /> : <View style={styles.photo}><PhotoGlyph /></View>}
@@ -93,7 +98,7 @@ export function QrDishEditor({ dish, editable, onClose }: { dish: QrAdminDish; e
       <View>
         <Text style={styles.label} translate>Название</Text>
         <TextInput accessibilityLabel="Название" style={styles.input} value={name} maxLength={120} editable={editable} onChangeText={setName} />
-        <Text style={styles.hint} translate>Название общее для кассы, кухни и QR-меню.</Text>
+        <Text style={styles.hint} translate>Название общее для кассы, кухни и гостевых меню.</Text>
       </View>
       <View>
         <Text style={styles.label} translate>Описание</Text>
@@ -108,7 +113,8 @@ export function QrDishEditor({ dish, editable, onClose }: { dish: QrAdminDish; e
 /** Название категории — то же, что в кассе и в общем меню. */
 export function QrCategoryEditor({ category, editable, onClose }: { category: QrAdminCategory; editable: boolean; onClose: () => void }) {
   const t = useT();
-  const qc = useQueryClient();
+  const refreshContent = useRefreshMenuContent();
+  const menuName = useMenuName();
   const notify = useQrNotify();
   const { update } = useCategoryMutations();
   const [name, setName] = useState(category.name);
@@ -118,7 +124,7 @@ export function QrCategoryEditor({ category, editable, onClose }: { category: Qr
     if (!editable || !dirty || update.isPending) return;
     try {
       await update.mutateAsync({ id: category.id, name: name.trim() });
-      await qc.invalidateQueries({ queryKey: QR_CONTENT_KEY });
+      await refreshContent();
       notify.success(t('Категория сохранена'));
       onClose();
     } catch (failure) {
@@ -127,13 +133,13 @@ export function QrCategoryEditor({ category, editable, onClose }: { category: Qr
   }
 
   return (
-    <MenuDialog title="Категория в QR-меню" onClose={onClose} dismissible={!update.isPending}
+    <MenuDialog title={`${t('Категория в')} ${t(menuName)}`} onClose={onClose} dismissible={!update.isPending}
       footer={editable ? <EditorFooter saving={update.isPending} canSave={dirty} onClose={onClose} onSave={() => void save()} /> : undefined}>
       <View>
         <Text style={styles.label} translate>Название</Text>
         <TextInput accessibilityLabel="Название" style={styles.input} value={name} maxLength={60} editable={editable} onChangeText={setName}
           onSubmitEditing={() => void save()} />
-        <Text style={styles.hint} translate>Название общее для кассы, кухни и QR-меню.</Text>
+        <Text style={styles.hint} translate>Название общее для кассы, кухни и гостевых меню.</Text>
       </View>
     </MenuDialog>
   );

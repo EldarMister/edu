@@ -44,7 +44,7 @@ export function QrReviewsPage() {
               <View style={styles.collectText}>
                 <Text style={styles.collectTitle} translate>Собирать отзывы</Text>
                 <Text style={styles.muted} translate>
-                  Гость может поставить оценку и написать отзыв со страницы меню. Отзывы видите только вы — они нигде не публикуются.
+                  Гость ставит оценку и пишет отзыв после заказа. Оценку и отзывы видят гости в QR-меню и онлайн-меню.
                 </Text>
               </View>
             </View>

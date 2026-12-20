@@ -50,11 +50,17 @@ import { PositionsPanel } from '@/screens/admin/PositionsPanel';
 import { PrepStationsPage } from '@/screens/admin/PrepStationsPage';
 import { AuditScreen } from '@/screens/admin/AuditScreen';
 import { AppsScreen } from '@/screens/admin/apps/AppsScreen';
+import { AppInfoPage } from '@/screens/admin/apps/AppInfoPage';
+import { QueueDisplaySection } from '@/screens/admin/apps/QueueDisplaySection';
+import { OnlineMenuSection } from '@/screens/admin/qr/OnlineMenuSection';
 import { QrMenuSection } from '@/screens/admin/qr/QrMenuSection';
 import { AtlasSection } from '@/screens/admin/apps/AtlasSection';
 import { atlasKey, atlasTabs, useAtlasStatus, type AtlasView } from '@/services/api/atlas';
 import { money } from '@/utils/format';
-import { QR_NAV, type AppsView, type QrAdminView } from '@/services/api/qrMenu';
+import {
+  asAppKey, ONLINE_NAV, QR_NAV, useOnlineMenuStatus, useQrMenuStatus, type AppKey, type AppsView, type OnlineAdminView, type QrAdminView,
+} from '@/services/api/qrMenu';
+import { useQueueDisplayStatus } from '@/services/api/queueDisplay';
 import { SettingsScreen, type SettingsNavigationGuard } from '@/screens/admin/SettingsScreen';
 import { WarehouseScreen } from '@/screens/admin/WarehouseScreen';
 import { TaxReportScreen } from '@/screens/admin/TaxReportScreen';
@@ -73,7 +79,7 @@ import { useWarehouseLocations, useWarehousePolicy } from '@/services/api/wareho
 import type { ReceiptPrintRequest, SectionKey } from '@/types';
 import type { RootStackParamList, WarehouseEditorTarget } from './types';
 import {
-  ATLAS_NAV_ITEM, appsNavigation, financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, resolveSettingsView, settingsEntries, staffNavigation,
+  ATLAS_NAV_ITEM, appsNav, financeNavigation, menuNavigation, requestsNavigation, resolveAdminSection, resolveSettingsView, settingsEntries, staffNavigation,
   statisticsGroup, statisticsNavigation, STATISTICS_LABELS, warehouseNavigation, type FinanceView, type SettingsView, type AdminSection as Section,
   type MenuView, type RequestView, type StaffView, type StatisticsView, type WarehouseView, type WorkspaceEntry,
 } from './adminWorkspaceNavigation';
@@ -189,6 +195,9 @@ function AdminWorkspace() {
   /** PWA ?section=ai&view=usage: «Использование и оплата». */
   const [aiUsage, setAiUsage] = React.useState(false);
   const [atlasView, setAtlasView] = React.useState<AtlasView>('orders');
+  const [onlineView, setOnlineView] = React.useState<OnlineAdminView>('stats');
+  // PWA ?view=all&app=…: the page «О приложении» opened from «Все приложения».
+  const [appInfo, setAppInfo] = React.useState<AppKey | null>(null);
   const [focusCashShiftSettings, setFocusCashShiftSettings] = React.useState(false);
   const [warehouseView, setWarehouseView] = React.useState<WarehouseView>('balances');
   const [initialPurchaseId, setInitialPurchaseId] = React.useState<string>();
@@ -215,6 +224,14 @@ function AdminWorkspace() {
   const staffEntries = React.useMemo(() => canSection('staff') ? staffNavigation(isOwner, canAction('closeShift')) : [],
     [canAction, canSection, isOwner]);
   const currentStaff = staffEntries.find((entry) => entry.key === staffView) ?? staffEntries[0];
+  // PWA appsNav: the connected apps show up under «Приложения».
+  const appsAccess = canSection('menu');
+  const qrMenuStatus = useQrMenuStatus(appsAccess);
+  const onlineMenuStatus = useOnlineMenuStatus(appsAccess);
+  const queueDisplayStatus = useQueueDisplayStatus(appsAccess);
+  const appsEntries = React.useMemo(() => appsAccess ? appsNav(qrMenuStatus.data?.connected, onlineMenuStatus.data?.connected,
+    queueDisplayStatus.data?.connected, atlasConnected) : atlasInbox ? [ATLAS_NAV_ITEM] : [],
+  [appsAccess, qrMenuStatus.data?.connected, onlineMenuStatus.data?.connected, queueDisplayStatus.data?.connected, atlasConnected, atlasInbox]);
   const workspaces = React.useMemo(() => ({
     stats: statisticsNavigation,
     finance: financeEntries,
@@ -223,9 +240,9 @@ function AdminWorkspace() {
     menu: menuEntries,
     warehouse: warehouseEntries,
     staff: staffEntries,
-    apps: canSection('menu') ? [...appsNavigation, ...(atlasConnected ? [ATLAS_NAV_ITEM] : [])] : atlasInbox ? [ATLAS_NAV_ITEM] : [],
+    apps: appsEntries,
     marketing: canSection('marketing') ? marketingNavigation : [],
-  }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries, isOwner, atlasConnected, atlasInbox]);
+  }), [canAction, canSection, financeEntries, requestEntries, menuEntries, warehouseEntries, staffEntries, isOwner, appsEntries]);
   // PWA: без доступа к «Меню» в «Приложениях» открыт только кабинет Atlas — его входящие заказы.
   const currentAppsView: AppsView = canSection('menu') ? appsView : 'atlas';
   const atlasEntries = atlasTabs(canSection('menu'), canSection('orders'));
@@ -265,14 +282,19 @@ function AdminWorkspace() {
     }
     if (entry?.section === 'settings') setSettingsView(entry.key);
     if (entry?.section === 'finance') setFinanceView(entry.key);
-    if (requested === 'apps') setAppsView(entry?.section === 'apps' ? entry.key : 'all');
+    if (requested === 'apps') {
+      // PWA: an app's cabinet opens by its view even before it is connected (it shows the app's page then).
+      const appsTarget = (['all', 'qr', 'online', 'queue', 'atlas'] as const).find((key) => key === requestedView) ?? 'all';
+      setAppsView(appsTarget);
+      setAppInfo(appsTarget === 'all' ? asAppKey(route.params?.app) : null);
+    }
     if (requested === 'ai') setAiUsage((requestedView as string | undefined) === 'usage');
     if (requested === 'stats') {
       const report = Object.keys(STATISTICS_LABELS).find((key): key is StatisticsView => key === requestedView);
       setStatisticsView(report ?? 'overview');
     }
   }, [route.params?.section, route.params?.view, route.params?.orderId, route.params?.ordersFilter, route.params?.editor, route.params?.action,
-    route.params?.id, sections, workspaces, clearWorkspaceTarget]);
+    route.params?.id, route.params?.app, sections, workspaces, clearWorkspaceTarget]);
 
   // PWA AdminApp: счётчики ожидающих заявок у пунктов меню — те же списки, что на страницах.
   const pendingRefunds = usePendingRefunds(canManageRefunds);
@@ -368,7 +390,10 @@ function AdminWorkspace() {
       setCollapsedGroup(null);
       if (s === 'stats') setStatisticsView('overview');
       if (s === 'requests' && requestEntries[0]) setRequestView(requestEntries[0].key);
-      if (s === 'apps') setAppsView('all');
+      if (s === 'apps') {
+        setAppsView('all');
+        setAppInfo(null);
+      }
       if (s === 'ai') setAiUsage(false);
       if (!hasChildren) setDrawerOpen(false);
     });
@@ -393,13 +418,18 @@ function AdminWorkspace() {
         setFinanceView(entry.key);
       }
       if (entry.section === 'settings') setSettingsView(entry.key);
-      if (entry.section === 'apps') setAppsView(entry.key);
-      if (entry.section === 'apps' && entry.key === 'atlas') setAtlasView('orders');
+      if (entry.section === 'apps') {
+        setAppsView(entry.key);
+        setAppInfo(null);
+        if (entry.key === 'atlas') setAtlasView('orders');
+      }
       setCollapsedGroup(null);
       setDrawerOpen(false);
     };
     // Statistics: a group stays selected while one of its report tabs is open.
-    const same = entry.section === section && (entry.section === 'stats' ? entry.key === statisticsView : entry.key === view);
+    const same = entry.section === section && (entry.section === 'stats' ? entry.key === statisticsView : entry.key === view)
+      // «Все приложения» leaves an app's page for the catalog.
+      && !(entry.section === 'apps' && appInfo);
     if (same) setDrawerOpen(false);
     else guardNavigation(change);
   }
@@ -447,12 +477,32 @@ function AdminWorkspace() {
     setFocusCashShiftSettings(true);
     setCollapsedGroup(null);
   }, [clearWorkspaceTarget, navigation]);
-  // PWA EduAiPage onOpenApp: the EDU AI card of the apps catalogue.
+  // PWA openApp: EDU AI opens its own section; right after connecting — where the result is seen.
+  const appsRoute = React.useCallback((next: AppsView, info: AppKey | null = null) => {
+    navigation.setParams({ section: undefined, view: undefined, app: undefined });
+    setAppsView(next);
+    setAppInfo(info);
+  }, [navigation]);
+  const openApp = React.useCallback((app: AppKey, justConnected = false) => {
+    if (app === 'ai') {
+      navigation.setParams({ section: undefined, view: undefined, app: undefined });
+      setSection('ai');
+      setAiUsage(false);
+      setCollapsedGroup(null);
+      return;
+    }
+    appsRoute(app);
+    if (app === 'qr') setQrView(QR_NAV[0].key);
+    if (app === 'online') setOnlineView(justConnected ? 'link' : ONLINE_NAV[0].key);
+    if (app === 'atlas') setAtlasView(justConnected ? 'menu' : 'orders');
+  }, [appsRoute, navigation]);
+  // PWA EduAiPage onOpenApp: the page «О приложении» of EDU AI.
   const openAiApp = React.useCallback(() => {
-    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined });
+    navigation.setParams({ section: undefined, view: undefined, orderId: undefined, ordersFilter: undefined, editor: undefined, action: undefined, id: undefined, app: undefined });
     clearWorkspaceTarget();
     setSection('apps');
     setAppsView('all');
+    setAppInfo('ai');
     setCollapsedGroup(null);
   }, [clearWorkspaceTarget, navigation]);
   const hasSection = !!current && current.key === section;
@@ -496,10 +546,16 @@ function AdminWorkspace() {
       <AuditScreen />
     ) : section === 'apps' ? (
       currentAppsView === 'atlas' ? <AtlasSection view={currentAtlas?.key ?? 'orders'} onView={(tab) => confirmEditorNavigation(() => setAtlasView(tab))}
-        onInfo={() => confirmEditorNavigation(() => setAppsView('all'))} />
+        onInfo={() => confirmEditorNavigation(() => appsRoute('all', 'atlas'))}
+        infoPage={<AppInfoPage app="atlas" onBack={() => appsRoute('all')} onOpen={openApp} />} />
       : !canSection('menu') ? <NoAccessScreen /> : appsView === 'qr'
-        ? <QrMenuSection view={qrView} onView={(tab) => confirmEditorNavigation(() => setQrView(tab))} />
-        : <AppsScreen onOpen={(next) => confirmEditorNavigation(() => setAppsView(next))} />
+        ? <QrMenuSection view={qrView} onView={(tab) => confirmEditorNavigation(() => setQrView(tab))} onApps={() => appsRoute('all')} onOpenApp={openApp} />
+        : appsView === 'online'
+          ? <OnlineMenuSection view={onlineView} onView={(tab) => confirmEditorNavigation(() => setOnlineView(tab))} onApps={() => appsRoute('all')}
+            onOpenApp={openApp} />
+          : appsView === 'queue' ? <QueueDisplaySection onApps={() => appsRoute('all')} onOpenApp={openApp} />
+            : appInfo ? <AppInfoPage key={appInfo} app={appInfo} onBack={() => appsRoute('all')} onOpen={openApp} />
+              : <AppsScreen onInfo={(app) => appsRoute('all', app)} />
     ) : section === 'ai' ? (
       isAdmin ? <EduAiScreen usage={aiUsage} onUsage={setAiUsage} onOpenApp={openAiApp} onOpenPurchase={canOpenPurchase ? openPurchase : undefined} /> : <NoAccessScreen />
     ) : section === 'finance' ? (
@@ -516,7 +572,8 @@ function AdminWorkspace() {
   ), [menuScreenView, currentWarehouse?.key, currentStaff?.key, staffTab, isOwner, hasSection, orderId, section, statisticsReport,
     statsGroup, currentFinanceView, currentRequest?.key, currentSettingsView, canSection, cashHandover, openCashHandover, tablesView, ordersFilter,
     initialPurchaseId, warehouseEditor, initialAccountId, canOpenPurchase, openPurchase, canOpenAccountCashFlow, openAccountCashFlow,
-    openCashShiftSettings, focusCashShiftSettings, appsView, qrView, isAdmin, aiUsage, openAiApp, currentAppsView, currentAtlas?.key]);
+    openCashShiftSettings, focusCashShiftSettings, appsView, qrView, isAdmin, aiUsage, openAiApp, currentAppsView, currentAtlas?.key,
+    onlineView, appInfo, appsRoute, openApp]);
 
   // PWA currentViewLabel: the open workspace names the page.
   const viewLabel = section === 'stats' ? statsGroup.key === 'sales' ? 'Статистика продаж' : statsGroup.label
@@ -526,6 +583,8 @@ function AdminWorkspace() {
     // PWA: the open QR tab names the page.
     : section === 'apps' && appsView === 'qr' ? QR_NAV.find(({ key }) => key === qrView)?.title
     : section === 'ai' ? aiUsage ? 'Использование и оплата' : undefined
+    : section === 'apps' && appsView === 'online' ? ONLINE_NAV.find(({ key }) => key === onlineView)?.title
+    : section === 'apps' ? appsNav(true, true, true, true).find(({ key }) => key === (appsView === 'all' ? appInfo : appsView))?.label ?? 'Все приложения'
     : activeWorkspace?.label;
   const pageTitle = section === 'profile' ? 'Личный кабинет' : current ? viewLabel ?? current.label : '';
   const actions = <WorkspaceActionsSlot style={inlineActions ? styles.headerActions : styles.headerActionsRow} />;
@@ -579,11 +638,16 @@ function AdminWorkspace() {
 
 function HeaderTitle({ title, large }: { title: string; large: boolean }) {
   const count = useWorkspaceHeaderCount();
-  // PWA WorkspaceTitleSlot: a page's own heading replaces the workspace title.
-  const custom = useWorkspaceHeaderTitle();
-  if (custom != null && custom !== false) return <View style={styles.titleRow}>{custom}</View>;
-  return <View style={styles.titleRow}>
-    <Text style={[styles.headerTitle, large && styles.headerTitleLarge]} numberOfLines={2}>{title}</Text>
+  // PWA WorkspaceHeaderTitle: a page (an app's page) names itself, with a back button.
+  const page = useWorkspaceHeaderTitle();
+  return <View style={[styles.titleRow, page?.onBack && styles.titleRowBack]}>
+    {page?.onBack ? <FastPressable onPress={page.onBack} accessibilityRole="button" accessibilityLabel={page.backLabel} accessibilityHint={page.backHint}
+      style={styles.headerBack}>
+      <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={colors.primary} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+        <Path d="m15 5-7 7 7 7" />
+      </Svg>
+    </FastPressable> : null}
+    <Text style={[styles.headerTitle, large && styles.headerTitleLarge]} numberOfLines={page?.onBack ? 1 : 2}>{page?.title ?? title}</Text>
     {count != null ? <Text style={styles.headerCount} accessibilityLabel={`Записей: ${count}`}>{count}</Text> : null}
   </View>;
 }
@@ -947,6 +1011,8 @@ const styles = StyleSheet.create({
   headerActionsRow: { width: '100%' },
   burger: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', marginLeft: -4, borderRadius: 8 },
   titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md, minWidth: 0, flexShrink: 1 },
+  titleRowBack: { alignItems: 'center', gap: 6 },
+  headerBack: { width: 36, height: 36, marginLeft: -8, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
   headerTitle: { fontSize: fontSize.xl, lineHeight: 28, fontWeight: '600', color: colors.textPrimary, flexShrink: 1 },
   headerTitleLarge: { fontSize: fontSize.xxl, lineHeight: 32 },
   headerCount: { fontSize: 13, color: colors.textLight },

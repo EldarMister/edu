@@ -9,7 +9,7 @@ import { SettingsForm, SettingsGate, SettingsLink, SettingsRow, SettingsSection,
 import { useT } from '@/lib/i18n';
 import { colors } from '@/theme';
 import {
-  DEFAULT_QR_ACCENT, normalizeAccent, QR_ACCENT_PRESETS, QR_HEX_RE, qrPreviewMenu, useQrMenuContent, useQrSlideMutations,
+  DEFAULT_QR_ACCENT, normalizeAccent, QR_ACCENT_PRESETS, QR_HEX_RE, qrPreviewMenu, useMenuChannel, useQrMenuContent, useQrSlideMutations,
   type QrAdminSettings, type QrSettingsInput,
 } from '@/services/api/qrMenu';
 import { resolveApiImage } from '../menuImage';
@@ -37,6 +37,7 @@ function designInput({ logo, ...rest }: Partial<Form>): QrSettingsInput {
 /** «Дизайн»: название, логотип, акцентный цвет и слайдер — с живым предпросмотром в рамке телефона. */
 export function QrDesignPage() {
   const t = useT();
+  const channel = useMenuChannel();
   const draft = useQrSettingsDraft(designForm, designInput);
   const { form, set, data } = draft;
   const content = useQrMenuContent();
@@ -80,8 +81,8 @@ export function QrDesignPage() {
 
   // Предпросмотр: экран гостя на текущем меню и несохранённом черновике.
   const previewMenu = useMemo(
-    () => (data && form ? qrPreviewMenu(data, content.data, { name: form.displayName, logoUrl: form.logo, accentColor: form.accentColor }) : null),
-    [data, form, content.data],
+    () => (data && form ? qrPreviewMenu(data, content.data, { name: form.displayName, logoUrl: form.logo, accentColor: form.accentColor }, channel) : null),
+    [data, form, content.data, channel],
   );
   const toggleTheme = () => setTheme((current) => (current === 'dark' ? 'light' : 'dark'));
 
@@ -111,7 +112,8 @@ export function QrDesignPage() {
             </SettingsSection>
 
             <SettingsSection title="Цвет">
-              <SettingsRow label="Акцентный цвет" hint="Цвет основных кнопок, корзины и активной категории на странице гостя.">
+              <SettingsRow label="Акцентный цвет" hint={channel === 'online' ? 'Цвет скидок и акцентов на странице гостя.'
+                : 'Цвет основных кнопок, корзины и активной категории на странице гостя.'}>
                 <View style={styles.swatches} accessibilityRole="radiogroup" accessibilityLabel={t('Акцентный цвет')}>
                   {QR_ACCENT_PRESETS.map((color) => {
                     const checked = form.accentColor === color;
@@ -184,7 +186,9 @@ export function QrDesignPage() {
                 <SettingsLink onPress={toggleTheme}>{theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</SettingsLink>
               </View>
               {previewMenu ? <QrPhonePreview menu={previewMenu} theme={theme} onToggleTheme={toggleTheme} /> : null}
-              <Text style={styles.previewNote} translate>Так меню увидит гость на телефоне. Заказ из предпросмотра не отправляется.</Text>
+              <Text style={styles.previewNote} translate>
+                {channel === 'online' ? 'Так меню увидит гость, открыв ссылку на телефоне.' : 'Так меню увидит гость на телефоне. Заказ из предпросмотра не отправляется.'}
+              </Text>
             </SettingsSection>
           </SettingsForm>
         )

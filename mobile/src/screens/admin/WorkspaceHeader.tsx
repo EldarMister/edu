@@ -12,7 +12,9 @@ import { colors } from '@/theme';
  * and record count into the admin workspace header. Without a host (terminal), the actions stay inline.
  */
 type Entry<T> = { owner: object; value: T } | null;
-type HeaderState = { actions: Entry<React.ReactNode>; count: Entry<number>; title?: Entry<React.ReactNode> };
+/** PWA WorkspaceHeaderTitle: a page names itself in the header, with a back button when it has one. */
+export type WorkspaceTitle = { title: string; onBack?: () => void; backLabel?: string; backHint?: string };
+type HeaderState = { actions: Entry<React.ReactNode>; count: Entry<number>; title?: Entry<WorkspaceTitle> };
 const HeaderContext = React.createContext<StoreApi<HeaderState> | null>(null);
 
 export function WorkspaceHeaderProvider({ children }: { children: React.ReactNode }) {
@@ -43,10 +45,10 @@ export function WorkspaceHeaderCount({ count }: { count?: number }) {
   return null;
 }
 
-/** PWA WorkspaceHeaderTitle: a page puts its own heading (e.g. a back button and a title) in place of the workspace title. */
-export function WorkspaceHeaderTitle({ children }: { children: React.ReactNode }) {
-  const hosted = usePublish('title', children);
-  return hosted ? null : <View style={styles.title}>{children}</View>;
+/** The page's own header title (PWA WorkspaceHeaderTitle); the admin header shows it instead of the section's. */
+export function WorkspaceHeaderTitle(title: WorkspaceTitle) {
+  usePublish('title', title);
+  return null;
 }
 
 export function useWorkspaceHeaderTitle() {

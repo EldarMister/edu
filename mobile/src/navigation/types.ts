@@ -1,5 +1,6 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { AdminSection, FinanceView, RequestView, SettingsView, StaffView, MenuView, StatisticsView, WarehouseView } from './adminWorkspaceNavigation';
+import type { AppKey, AppsView } from '@/services/api/qrMenu';
 
 export type OrdersStackParamList = {
   OrdersList: undefined;
@@ -28,7 +29,9 @@ export type RootStackParamList = {
   Waiter: NavigatorScreenParams<WaiterTabParamList> | undefined;
   Kitchen: NavigatorScreenParams<KitchenTabParamList> | undefined;
   Bar: NavigatorScreenParams<KitchenTabParamList> | undefined;
-  Admin: { section?: AdminSection; view?: MenuView | StatisticsView | WarehouseView | FinanceView | RequestView | SettingsView | StaffView | 'waiter-report'; orderId?: string; ordersFilter?: AdminOrdersFilter } & Partial<WarehouseEditorTarget> | undefined;
+  Admin: { section?: AdminSection; view?: MenuView | StatisticsView | WarehouseView | FinanceView | RequestView | SettingsView | StaffView | 'waiter-report' | AppsView; orderId?: string; ordersFilter?: AdminOrdersFilter;
+    /** «Приложения» → «Все приложения»: the app whose page «О приложении» opens (PWA ?view=all&app=…). */
+    app?: AppKey } & Partial<WarehouseEditorTarget> | undefined;
   Staff: undefined;
   PublicHome: undefined;
   QrMenu: { tableToken: string };

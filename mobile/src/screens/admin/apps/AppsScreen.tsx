@@ -1,22 +1,24 @@
 // Port of PWA features/admin/pages/apps/AppsPage.tsx (+ apps.css). The cards are coloured and do not follow the
 // light or dark theme of the cabinet.
-import React, { useMemo, useState } from 'react';
-import { Image, Linking, StyleSheet, useWindowDimensions, View } from 'react-native';
+import React, { useState } from 'react';
+import { Image, Linking, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import QRCode from 'react-native-qrcode-svg';
 import { BrandLogo } from '@/components/BrandLogo';
 import { FastPressable } from '@/components/FastPressable';
 import { ScrollView } from '@/components/themed';
 import { Text } from '@/components/typography';
-import { WEB_URL } from '@/config/env';
 import { useT } from '@/lib/i18n';
 import { colors, ThemeScope } from '@/theme';
-import {
-  firstMenuLink, qrPreviewMenu, useQrAdminSettings, useQrCodeTables, useQrMenuContent, type AppsView,
-} from '@/services/api/qrMenu';
-import { QrGuestScreen, Scaled, SCREEN_W } from '../qr/QrPhonePreview';
+import type { AppKey } from '@/services/api/qrMenu';
+import { AiHeroArt, AtlasArt, OnlineMenuArt, QrMenuArt, QueueBoardArt } from './AppArt';
 
 const APP_STORE_URL = 'https://apps.apple.com/kg/app/edu-pos/id6843497085';
+
+const AI_FEATURES = [
+  'Отвечает на вопросы о вашем заведении',
+  'Создаёт поставки по фото накладной',
+  'Добавляет блюда и меняет техкарты',
+];
 
 const APP_FEATURES = [
   'Официант принимает заказы у стола',
@@ -24,18 +26,20 @@ const APP_FEATURES = [
   'Уведомления приходят на телефон',
 ];
 
-/** В телефоне на карточке хватает нескольких блюд из каждой категории. */
-const DISHES_PER_CATEGORY = 4;
 const menuShot = require('../../../../assets/apps/app-menu.webp');
 const tablesShot = require('../../../../assets/apps/app-tables.webp');
 /** The screenshots are 920×2000. */
 const SHOT_RATIO = 920 / 2000;
+const WHITE = '#fffffe';
 
-function Check() {
+/** CSS clamp(min, cqw% of the card, max). */
+const clamp = (min: number, value: number, max: number) => Math.max(min, Math.min(max, value));
+
+function Check({ ink, paper }: { ink: string; paper: string }) {
   return (
     <Svg width={18} height={18} viewBox="0 0 24 24">
-      <Circle cx={12} cy={12} r={10} fill="#1d1d22" />
-      <Path d="m7.5 12.3 3 3 6-6.4" fill="none" stroke="#e6dff7" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
+      <Circle cx={12} cy={12} r={10} fill={ink} />
+      <Path d="m7.5 12.3 3 3 6-6.4" fill="none" stroke={paper} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -43,7 +47,7 @@ function Check() {
 function AppleLogo() {
   return (
     <Svg width={24} height={24} viewBox="0 0 24 24">
-      <Path fill="#fffffe" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+      <Path fill={WHITE} d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
     </Svg>
   );
 }
@@ -59,130 +63,136 @@ function GooglePlayLogo() {
   );
 }
 
-/** Код на табличке настоящий: ведёт в меню первого стола, если столы уже заведены. */
-function TentCode() {
-  const tables = useQrCodeTables();
-  const link = firstMenuLink(tables.data) ?? WEB_URL;
-  return <View style={styles.tentCode}><QRCode value={link} size={62} quietZone={0} ecl="M" /></View>;
-}
-
-/**
- * Экран телефона на карточке QR-меню — экран гостя с меню и оформлением этого заведения, с блюд.
- * Только картинка: нажатия внутрь не проходят.
- */
-function GuestScreen() {
-  const settings = useQrAdminSettings();
-  const content = useQrMenuContent();
-  const menu = useMemo(() => {
-    if (!settings.data || !content.data) return null;
-    const full = qrPreviewMenu(settings.data, content.data);
-    const taken = new Map<string, number>();
-    const dishes = full.dishes.filter((dish) => {
-      if (dish.isSet || !dish.isAvailable) return false;
-      const count = taken.get(dish.categoryId) ?? 0;
-      taken.set(dish.categoryId, count + 1);
-      return count < DISHES_PER_CATEGORY;
-    });
-    return dishes.length > 0 ? { ...full, dishes } : null;
-  }, [settings.data, content.data]);
-
+function Arrow() {
   return (
-    <View style={styles.screenClip} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Scaled width={SCREEN_W} height={883} scale={0.4122}>
-        {menu ? <QrGuestScreen menu={menu} still /> : (
-          // Меню ещё грузится или в нём пока нет блюд — показываем контур экрана.
-          <View style={styles.stub}>
-            <View style={[styles.stubBlock, styles.stubTitle]} />
-            <View style={[styles.stubBlock, styles.stubTabs]} />
-            <View style={styles.stubRow}><View style={styles.stubCard} /><View style={styles.stubCard} /></View>
-            <View style={styles.stubRow}><View style={styles.stubCard} /><View style={styles.stubCard} /></View>
-          </View>
-        )}
-      </Scaled>
+    <View style={styles.arrow}>
+      <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="#b3b3c2" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+        <Path d="M5 12h14M13 6l6 6-6 6" />
+      </Svg>
     </View>
   );
 }
 
-/** «Все приложения»: мобильное приложение и QR-меню — карточками, как каталог приложений в Poster. */
-export function AppsScreen({ onOpen }: { onOpen: (view: AppsView) => void }) {
+/** PWA `.apps-card--link`: the title, the arrow and the app's picture; the whole card is one button. */
+function LinkCard({ title, background, ink, art, style, onPress }: {
+  title: string; background: string; ink: string; art: React.ReactNode; style?: StyleProp<ViewStyle>; onPress: () => void;
+}) {
+  const [width, setWidth] = useState(0);
+  const size = clamp(22, (width || 328) * 0.066, 27);
+  return (
+    <FastPressable accessibilityRole="button" accessibilityLabel={title} style={[styles.card, { backgroundColor: background }, style]}
+      onPress={onPress} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      {art}
+      <Text style={[styles.cardTitle, { color: ink, fontSize: size, lineHeight: size * 1.6 }]}>{title}</Text>
+      <Arrow />
+    </FastPressable>
+  );
+}
+
+/**
+ * «Все приложения»: EDU AI, мобильное приложение, QR-меню, онлайн-меню, табло заказов и доставка Atlas — карточками,
+ * как каталог приложений в Poster. Карточка открывает страницу «О приложении».
+ */
+export function AppsScreen({ onInfo }: { onInfo: (app: AppKey) => void }) {
   const t = useT();
   const { width } = useWindowDimensions();
   const [gridWidth, setGridWidth] = useState(0);
   const wide = width >= 1100;
   const artBeside = (gridWidth || width) >= 720;
+  // CSS container units of the hero cards: two thirds of the grid in three columns, else the whole grid.
+  const heroWidth = wide ? ((gridWidth || width) - 32) * (2 / 3) + 16 : gridWidth || width;
+
+  const aiHero = (
+    <View style={[styles.card, styles.hero, styles.aiHero, wide && styles.span2, artBeside && styles.heroRow]}>
+      <View style={[styles.heroCopy, artBeside && styles.heroCopyRow]}>
+        <Text accessibilityRole="header" style={[styles.heroTitleText, styles.aiTitle, { fontSize: clamp(32, heroWidth * 0.054, 48), lineHeight: clamp(32, heroWidth * 0.054, 48) * 1.16 }]}>
+          EDU AI
+        </Text>
+        <View style={styles.features}>
+          {AI_FEATURES.map((feature) => (
+            <View key={feature} style={styles.feature}><Check ink="#2b2a30" paper="#e9e0f8" /><Text style={[styles.featureText, styles.aiText]}>{t(feature)}</Text></View>
+          ))}
+        </View>
+        <View style={styles.stores}>
+          <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Узнать больше')}: EDU AI`} style={styles.more} onPress={() => onInfo('ai')}>
+            <Text style={styles.moreText}>{t('Узнать больше')}</Text>
+          </FastPressable>
+        </View>
+      </View>
+      <AiHeroArt beside={artBeside} />
+    </View>
+  );
+
+  const qr = <LinkCard title={t('QR-меню, заказы, отзывы')} background="#5a22d6" ink={WHITE} art={<QrMenuArt />} style={wide && styles.span1}
+    onPress={() => onInfo('qr')} />;
+
+  const mobile = (
+    <View style={[styles.card, styles.hero, wide && styles.span2, artBeside && styles.heroRow]}>
+      <View style={[styles.heroCopy, artBeside && styles.heroCopyRow]}>
+        <View style={styles.heroTitle} accessible accessibilityRole="header" accessibilityLabel={`EDU POS ${t('в телефоне')}`}>
+          <BrandLogo height={clamp(28, heroWidth * 0.046, 38) * 0.92} />
+          <Text style={[styles.heroTitleText, { fontSize: clamp(28, heroWidth * 0.046, 38), lineHeight: clamp(28, heroWidth * 0.046, 38) * 1.16 }]}>
+            {t('в телефоне')}
+          </Text>
+        </View>
+        <View style={styles.features}>
+          {APP_FEATURES.map((feature) => (
+            <View key={feature} style={styles.feature}><Check ink="#1d1d22" paper="#e6dff7" /><Text style={styles.featureText}>{t(feature)}</Text></View>
+          ))}
+        </View>
+        <View style={styles.stores}>
+          <FastPressable accessibilityRole="link" accessibilityLabel={`${t('Загрузите в')} App Store`} style={styles.store}
+            onPress={() => { void Linking.openURL(APP_STORE_URL).catch(() => undefined); }}>
+            <AppleLogo />
+            <View><Text style={styles.storeSmall}>{t('Загрузите в')}</Text><Text style={styles.storeName}>App Store</Text></View>
+          </FastPressable>
+          <View style={[styles.store, styles.storeSoon]} accessibilityState={{ disabled: true }}>
+            <GooglePlayLogo />
+            <View><Text style={[styles.storeSmall, styles.storeSoonText]}>{t('Скоро в')}</Text><Text style={[styles.storeName, styles.storeSoonText]}>Google Play</Text></View>
+          </View>
+        </View>
+      </View>
+      <View style={artBeside ? styles.heroArtRow : styles.heroArt} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View style={artBeside ? styles.heroArtFill : styles.heroArtCentre}>
+          <View style={[styles.phone, styles.phoneBack, artBeside && styles.phoneBackRow]}><Image source={menuShot} style={styles.shot} /></View>
+          <View style={[styles.phone, styles.phoneFront, artBeside && styles.phoneFrontRow]}><Image source={tablesShot} style={styles.shot} /></View>
+        </View>
+      </View>
+    </View>
+  );
+
+  const online = <LinkCard title={t('Онлайн-меню для соцсетей')} background="#ffcfae" ink="#2a1608" art={<OnlineMenuArt />} style={wide && styles.span1}
+    onPress={() => onInfo('online')} />;
+  const queue = <LinkCard title={t('Табло заказов для зала')} background="#c9efd9" ink="#0b2417" art={<QueueBoardArt />} style={wide && styles.span1}
+    onPress={() => onInfo('queue')} />;
+  const atlas = <LinkCard title={t('Доставка еды через Atlas')} background="#cfe2ff" ink="#0a1b33" art={<AtlasArt />} style={wide && styles.span1}
+    onPress={() => onInfo('atlas')} />;
+
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
       <ThemeScope mode="light">
-        <View style={[styles.grid, wide && styles.gridWide]} onLayout={(event) => setGridWidth(event.nativeEvent.layout.width)}>
-          <View style={[styles.card, styles.hero, wide && styles.heroWide, artBeside && styles.heroRow]}>
-            <View style={[styles.heroCopy, artBeside && styles.heroCopyRow]}>
-              <View style={styles.heroTitle} accessible accessibilityRole="header" accessibilityLabel={`EDU POS ${t('в телефоне')}`}>
-                <BrandLogo height={30} />
-                <Text style={styles.heroTitleText}>{t('в телефоне')}</Text>
-              </View>
-              <View style={styles.features}>
-                {APP_FEATURES.map((feature) => (
-                  <View key={feature} style={styles.feature}><Check /><Text style={styles.featureText}>{t(feature)}</Text></View>
-                ))}
-              </View>
-              <View style={styles.stores}>
-                <FastPressable accessibilityRole="link" accessibilityLabel={`${t('Загрузите в')} App Store`} style={styles.store}
-                  onPress={() => { void Linking.openURL(APP_STORE_URL).catch(() => undefined); }}>
-                  <AppleLogo />
-                  <View><Text style={styles.storeSmall}>{t('Загрузите в')}</Text><Text style={styles.storeName}>App Store</Text></View>
-                </FastPressable>
-                <View style={[styles.store, styles.storeSoon]} accessibilityState={{ disabled: true }}>
-                  <GooglePlayLogo />
-                  <View><Text style={[styles.storeSmall, styles.storeSoonText]}>{t('Скоро в')}</Text><Text style={[styles.storeName, styles.storeSoonText]}>Google Play</Text></View>
-                </View>
-              </View>
-            </View>
-            <View style={artBeside ? styles.heroArtRow : styles.heroArt} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <View style={artBeside ? styles.heroArtFill : styles.heroArtCentre}>
-                <View style={[styles.phone, styles.phoneBack, artBeside && styles.phoneBackRow]}><Image source={menuShot} style={styles.shot} /></View>
-                <View style={[styles.phone, styles.phoneFront, artBeside && styles.phoneFrontRow]}><Image source={tablesShot} style={styles.shot} /></View>
-              </View>
-            </View>
-          </View>
-
-          <FastPressable accessibilityRole="button" accessibilityLabel={t('QR-меню, заказы, отзывы')} style={[styles.card, styles.qr, wide && styles.qrWide]}
-            onPress={() => onOpen('qr')}>
-            <Text style={styles.qrTitle}>{t('QR-меню, заказы, отзывы')}</Text>
-            <View style={styles.arrow}>
-              <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="#b3b3c2" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-                <Path d="M5 12h14M13 6l6 6-6 6" />
-              </Svg>
-            </View>
-            <View style={styles.qrArt} pointerEvents="none">
-              <View style={styles.qrArtCentre}>
-                <View style={styles.tent}>
-                  <Text style={styles.tentLabel}>QR-МЕНЮ</Text>
-                  <TentCode />
-                  <BrandLogo height={9} />
-                </View>
-                <View style={[styles.phone, styles.phoneMenu]}>
-                  <View style={styles.status}>
-                    <Text style={styles.statusTime}>9:41</Text>
-                    <View style={styles.island} />
-                    <View style={styles.battery} />
-                  </View>
-                  <GuestScreen />
-                </View>
-              </View>
-            </View>
-          </FastPressable>
+        <View style={styles.grid} onLayout={(event) => setGridWidth(event.nativeEvent.layout.width)}>
+          {wide ? <>
+            {/* PWA grid of three columns: the banners take two of them. */}
+            <View style={styles.row}>{aiHero}{qr}</View>
+            <View style={styles.row}>{mobile}{online}</View>
+            <View style={styles.row}>{queue}{atlas}<View style={styles.span1} /></View>
+          </> : <>
+            {aiHero}{qr}{mobile}{online}{queue}{atlas}
+          </>}
         </View>
       </ThemeScope>
     </ScrollView>
   );
 }
 
-// '#fffffe' stands for white: the app's dark theme repaints pure white surfaces, and these cards keep their colours.
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.card },
   content: { padding: 16, paddingBottom: 32 },
   grid: { gap: 16 },
-  gridWide: { flexDirection: 'row' },
+  row: { flexDirection: 'row', gap: 16 },
+  span1: { flex: 1, minWidth: 0 },
+  span2: { flex: 2, minWidth: 0 },
   card: { minHeight: 324, overflow: 'hidden', borderRadius: 20 },
 
   phone: { position: 'absolute', overflow: 'hidden', borderWidth: 6, borderColor: '#111114', borderRadius: 30, backgroundColor: '#111114',
@@ -190,22 +200,27 @@ const styles = StyleSheet.create({
   shot: { width: '100%', height: undefined, aspectRatio: SHOT_RATIO, borderRadius: 24 },
 
   hero: { backgroundColor: '#e6dff7' },
-  heroWide: { flex: 2 },
+  aiHero: { backgroundColor: '#e9e0f8' },
   heroRow: { flexDirection: 'row' },
   heroCopy: { paddingTop: 28, paddingHorizontal: 22, paddingBottom: 22 },
   heroCopyRow: { flex: 1, minWidth: 0, justifyContent: 'center', paddingVertical: 30, paddingLeft: 40, paddingRight: 16 },
   heroTitle: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
-  heroTitleText: { color: '#1d1d22', fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.6 },
+  heroTitleText: { color: '#1d1d22', fontWeight: '700', letterSpacing: -0.6 },
+  aiTitle: { color: '#2b2a30' },
   features: { gap: 10, marginTop: 18 },
   feature: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   featureText: { flex: 1, color: '#1d1d22', fontSize: 16, lineHeight: 22 },
+  aiText: { color: '#2b2a30' },
   stores: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 22 },
   store: { minWidth: 150, height: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 12, paddingRight: 16, borderRadius: 10,
     backgroundColor: '#111114' },
-  storeSmall: { color: '#fffffe', fontSize: 10.5, lineHeight: 13, opacity: 0.85 },
-  storeName: { color: '#fffffe', fontSize: 17, lineHeight: 20, fontWeight: '600' },
+  storeSmall: { color: WHITE, fontSize: 10.5, lineHeight: 13, opacity: 0.85 },
+  storeName: { color: WHITE, fontSize: 17, lineHeight: 20, fontWeight: '600' },
   storeSoon: { backgroundColor: 'rgba(255, 255, 254, 0.6)', borderWidth: 1.5, borderColor: '#b9b1d6' },
   storeSoonText: { color: '#55516a' },
+  more: { height: 46, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 10, backgroundColor: WHITE,
+    shadowColor: '#14123a', shadowOpacity: 0.12, shadowRadius: 1, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  moreText: { color: '#14123a', fontSize: 17, lineHeight: 22, fontWeight: '500' },
   heroArt: { height: 230, alignItems: 'center' },
   heroArtCentre: { width: 300, height: 230 },
   heroArtRow: { width: 300 },
@@ -215,28 +230,6 @@ const styles = StyleSheet.create({
   phoneBackRow: { top: 84 },
   phoneFrontRow: { top: 40 },
 
-  qr: { backgroundColor: '#5a22d6' },
-  qrWide: { flex: 1 },
-  qrTitle: { paddingTop: 22, paddingLeft: 24, paddingRight: 70, color: '#fffffe', fontSize: 24, lineHeight: 38, fontWeight: '700', letterSpacing: -0.2 },
-  arrow: { position: 'absolute', right: 24, top: 24, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fffffe' },
-  qrArt: { ...StyleSheet.absoluteFill, alignItems: 'center' },
-  qrArtCentre: { width: 248, height: '100%' },
-  tent: { position: 'absolute', left: 0, top: 164, width: 104, alignItems: 'center', gap: 7, paddingTop: 11, paddingHorizontal: 10, paddingBottom: 10,
-    borderRadius: 8, backgroundColor: '#fffffe', transform: [{ rotate: '-5deg' }],
-    shadowColor: '#14083c', shadowOpacity: 0.3, shadowRadius: 11, shadowOffset: { width: 0, height: 10 }, elevation: 6 },
-  tentLabel: { color: '#111318', fontSize: 9, lineHeight: 12, fontWeight: '700', letterSpacing: 0.4 },
-  tentCode: { width: 62, height: 62, backgroundColor: '#fffffe' },
-  phoneMenu: { left: 69, top: 145, width: 174, height: 400, backgroundColor: '#fffffe' },
-  status: { height: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 3, paddingLeft: 18, paddingRight: 14,
-    backgroundColor: '#fffffe', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
-  statusTime: { color: '#111318', fontSize: 9, lineHeight: 12, fontWeight: '600' },
-  island: { position: 'absolute', left: 58, top: 6, width: 46, height: 13, borderRadius: 7, backgroundColor: '#111114' },
-  battery: { width: 17, height: 8, borderRadius: 2.5, backgroundColor: '#111318' },
-  screenClip: { width: 162, height: 364, overflow: 'hidden', backgroundColor: '#f5f4f2' },
-  stub: { flex: 1, gap: 22, paddingVertical: 26, paddingHorizontal: 16, backgroundColor: '#fffffe' },
-  stubBlock: { borderRadius: 22, backgroundColor: '#eeedeb' },
-  stubTitle: { width: '62%', height: 38 },
-  stubTabs: { width: '86%', height: 22 },
-  stubRow: { flexDirection: 'row', gap: 12 },
-  stubCard: { flex: 1, aspectRatio: 1, borderRadius: 26, backgroundColor: '#eeedeb' },
+  cardTitle: { paddingTop: 22, paddingLeft: 24, paddingRight: 70, fontWeight: '700', letterSpacing: -0.25 },
+  arrow: { position: 'absolute', right: 24, top: 24, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: WHITE },
 });

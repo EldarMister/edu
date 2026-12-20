@@ -50,7 +50,6 @@ const ICON = {
   clip: 'm20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7',
   send: 'M12 19V5M6 11l6-6 6 6',
   chevronRight: 'm9 5 7 7-7 7',
-  back: 'm15 5-7 7 7 7',
   plus: 'M12 5v14M5 12h14',
   invoice: 'M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21zM10 8h4M10 12h4',
   report: 'M5 20V10M12 20V4M19 20v-7',
@@ -393,14 +392,7 @@ export function EduAiScreen({ usage, onUsage, onOpenApp, onOpenPurchase }: {
   const previousUserText = [...messages].reverse().find((message) => message.role === 'user')?.text ?? '';
   return <AiLinkContext.Provider value={openLink}>
     {headerActions}
-    <WorkspaceHeaderTitle>
-      <View style={styles.head}>
-        <FastPressable accessibilityRole="button" accessibilityLabel={t('Все диалоги')} onPress={() => openChat(null)} style={styles.headBack}>
-          <Icon d={ICON.back} size={22} color={colors.primary} width={2.2} />
-        </FastPressable>
-        <Text style={styles.headTitle} numberOfLines={1}>{conversation.data?.title ?? 'EDU AI'}</Text>
-      </View>
-    </WorkspaceHeaderTitle>
+    <WorkspaceHeaderTitle title={conversation.data?.title ?? 'EDU AI'} onBack={() => openChat(null)} backLabel={t('Все диалоги')} />
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       {conversation.isPending ? <Center><ActivityIndicator color={colors.primary} /></Center>
         : conversation.isError || !conversation.data ? <Center>
@@ -491,9 +483,6 @@ const styles = StyleSheet.create({
   pillMeter: { height: 4, borderRadius: radius.pill, backgroundColor: colors.border, overflow: 'hidden' },
   pillFill: { minWidth: 4, height: '100%', borderRadius: radius.pill, backgroundColor: colors.primary },
 
-  head: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0, flexShrink: 1 },
-  headBack: { width: 36, height: 36, marginLeft: -8, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
-  headTitle: { flexShrink: 1, fontSize: 20, lineHeight: 28, fontWeight: '600', color: colors.textPrimary },
 
   thread: { width: '100%', maxWidth: 920, alignSelf: 'center', gap: 18, padding: spacing.lg, paddingBottom: 20 },
   userRow: { flexDirection: 'row', justifyContent: 'flex-end' },

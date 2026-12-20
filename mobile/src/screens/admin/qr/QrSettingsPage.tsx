@@ -3,7 +3,9 @@ import React from 'react';
 import { TextInput } from '@/components/typography';
 import { Select } from '@/components/Select';
 import { SettingsForm, SettingsGate, SettingsRow, SettingsSection, settingsStyles } from '@/features/settings/SettingsLayout';
-import { QR_LANGUAGES, QR_SOCIALS, QR_TEXT_FIELDS, type QrAdminSettings, type QrLanguage, type QrTextField } from '@/services/api/qrMenu';
+import {
+  QR_LANGUAGES, QR_SOCIALS, QR_TEXT_FIELDS, useMenuChannel, type QrAdminSettings, type QrLanguage, type QrTextField,
+} from '@/services/api/qrMenu';
 import { useQrSettingsDraft } from './useQrSettingsDraft';
 
 type Form = Record<QrTextField, string> & { language: QrLanguage };
@@ -25,6 +27,7 @@ const SOCIAL_PLACEHOLDERS: Record<string, string> = {
 
 /** «Настройки»: язык гостевой страницы, контакты, Wi-Fi и соцсети заведения. */
 export function QrSettingsPage() {
+  const online = useMenuChannel() === 'online';
   const draft = useQrSettingsDraft(settingsForm);
   const { form, set } = draft;
   const text = (field: QrTextField, label: string, placeholder: string,
@@ -61,10 +64,13 @@ export function QrSettingsPage() {
               <SettingsRow label="Город">{text('city', 'Город', 'Бишкек', { maxLength: 80 })}</SettingsRow>
             </SettingsSection>
 
-            <SettingsSection title="Wi-Fi" intro="Гость увидит название сети и сможет скопировать пароль.">
-              <SettingsRow label="Название сети">{text('wifiName', 'Название сети', 'EDU_CAFE', { maxLength: 64, plain: true })}</SettingsRow>
-              <SettingsRow label="Пароль">{text('wifiPassword', 'Пароль', '', { maxLength: 64, plain: true })}</SettingsRow>
-            </SettingsSection>
+            {/* Онлайн-меню открыто всем по ссылке — пароль Wi-Fi показывается только в меню стола. */}
+            {!online ? (
+              <SettingsSection title="Wi-Fi" intro="Гость увидит название сети и сможет скопировать пароль.">
+                <SettingsRow label="Название сети">{text('wifiName', 'Название сети', 'EDU_CAFE', { maxLength: 64, plain: true })}</SettingsRow>
+                <SettingsRow label="Пароль">{text('wifiPassword', 'Пароль', '', { maxLength: 64, plain: true })}</SettingsRow>
+              </SettingsSection>
+            ) : null}
 
             <SettingsSection title="Социальные сети" intro="Можно вписать имя профиля или полную ссылку.">
               {QR_SOCIALS.map(({ key, label }) => (
