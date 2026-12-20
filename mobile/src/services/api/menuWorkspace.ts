@@ -76,6 +76,8 @@ export interface RecipeMetadata {
   outputUnit?: string;
   photoUrl?: string;
   recipePortions?: number;
+  /** Name of the portion set («Варианты порций» when empty). */
+  variantSetName?: string;
 }
 export interface MenuRecipeItem {
   id: string;

@@ -27,7 +27,9 @@ import {
   menuCategoryOptions, type RecipeDraftRow, type SavedRecipeItem,
 } from './menuRecipeDraft';
 import { dishTaxInput, dishTaxValue, MenuTaxSelect } from './MenuTaxSelect';
-import { BatchDialog, RecipeCostSummary, RecipeDraftFields } from './MenuRecipeComposition';
+import { BatchDialog, RecipeCostSummary, RecipeDraftFields, useVatEnabled } from './MenuRecipeComposition';
+import { ProductPriceDetails } from './MenuProductPrice';
+import { PortionRows, type PortionRecipeMode } from './MenuPortionRows';
 import { ModifierDraftFields, type ModifierDraft } from './MenuModifierFields';
 import { MenuEntryPhoto } from './MenuEntryPhoto';
 import { MenuCategoryFields, useMenuCategoryDraft } from './MenuCategoriesWorkspace';
@@ -118,7 +120,6 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   const activeVariants = !isGoods || withVariants ? variants : [];
   const [costVariantKey, setCostVariantKey] = useState(initialVariantId ??
     (initial?.recipe.items.length === 0 ? (variants.find(({ ownRecipe }) => ownRecipe)?.key ?? '') : ''));
-  const costVariant = activeVariants.find((variant) => variant.key === costVariantKey) ?? (isGoods ? activeVariants[0] : undefined);
   const [metadata, setMetadata] = useState<RecipeMetadata>(() => initial?.recipe.metadata ?? {});
   const savedPortions = initial?.recipe.metadata?.recipePortions ?? 1;
   const [recipePortions, setRecipePortions] = useState(validPortionCount(savedPortions) ? savedPortions : 1);
@@ -143,6 +144,14 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   const [categoryError, setCategoryError] = useState('');
   const [batchOpen, setBatchOpen] = useState(false);
   const [variantEditor, setVariantEditor] = useState<VariantDraft>();
+  // Own tech cards of portions are edited on the page, under the list of portions; saved ones start folded.
+  const [openPortionRecipes, setOpenPortionRecipes] = useState<readonly string[]>([]);
+  const [savedOwnRecipes] = useState(() => new Set(variants.flatMap(({ key, ownRecipe }) => ownRecipe ? [key] : [])));
+  const shelvedRecipes = useRef(new Map<string, VariantRecipeDraft>());
+  const portionsOffset = useRef(0);
+  const portionPanelOffsets = useRef(new Map<string, number>());
+  const scrollToPortion = useRef<string | undefined>(undefined);
+  const vatEnabled = useVatEnabled();
   const [moreOpen, setMoreOpen] = useState(false);
   const submission = useRef(false);
   const categorySaving = createCategory.isPending;
@@ -159,9 +168,23 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   const weightedPriceUnits = [1, 100, 1000].map((amount) => ({ value: String(amount), label: amount === 1000 ? '1 ' + largeUnit : amount + ' ' + smallUnit }));
   const priceBasis = weightedPriceUnits.find((unit) => unit.value === String(form.weightedPriceBase))?.label;
   const hasStockBinding = !isGoods && !!producedStockId;
+  const canChooseRecipeScope = !isGoods && canRecipe && !hasStockBinding && !dish?.isSet && activeVariants.length > 0;
+  const boundVariantIds = new Set(source?.variants.flatMap(({ id, stockIngredientId }) => stockIngredientId ? [id] : []));
+  const variantScopes = activeVariants.map((variant, index) => {
+    const name = variant.name.trim() || t('Вариант') + ' ' + (index + 1);
+    const stockBinding = !!variant.id && boundVariantIds.has(variant.id);
+    const mode: PortionRecipeMode = hasStockBinding || stockBinding ? 'stock' : variant.ownRecipe ? 'own' : 'common';
+    return { variant, name, mode };
+  });
+  const commonScopes = variantScopes.filter(({ mode }) => mode === 'common');
+  const selectedScope = variantScopes.find(({ variant }) => variant.key === costVariantKey)
+    ?? (isGoods ? variantScopes[0] : canChooseRecipeScope && costVariantKey !== '' && !commonScopes.length
+      ? variantScopes.find(({ mode }) => mode === 'own') ?? variantScopes[0] : undefined);
+  const costVariant = selectedScope?.variant;
+  const stockVariantView = canChooseRecipeScope && selectedScope?.mode === 'stock';
   const validRows = validRecipeRows(rows);
-  const ownRecipe = costVariant?.ownRecipe ?? null;
-  const previewRows = ownRecipe?.rows ?? rows;
+  const ownRecipe = stockVariantView ? null : costVariant?.ownRecipe ?? null;
+  const previewRows = stockVariantView ? [] : ownRecipe?.rows ?? rows;
   const previewMetadata = ownRecipe?.metadata ?? metadata;
   const previewPortions = ownRecipe ? 1 : inputPortions;
   const hasVariantNorms = !ownRecipe && !!costVariant && rows.some((row) => row.variantAmounts?.[costVariant.id ?? costVariant.key] != null);
@@ -173,7 +196,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
     prepStation: form.prepStation === (dish?.prepStation ?? '') ? undefined : form.prepStation || null,
     ...dishTaxInput(tax),
   } : null;
-  const validPreviewRows = ownRecipe ? validRecipeRows(previewRows) : validRows;
+  const validPreviewRows = stockVariantView || (ownRecipe ? validRecipeRows(previewRows) : validRows);
   const preview = useRecipePreview(previewContext && !goodsBindingPending && (dish || previewRows.length || hasStockBinding)
     && (validPreviewRows || hasStockBinding || isGoods) ? {
       ...previewContext,
@@ -210,7 +233,11 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
   async function save(createAnother = false, closeAfter = true): Promise<boolean> {
     if (submission.current || photoBusy || categoryFormOpen || !canEdit) return false;
     setError('');
-    if (!form.name.trim() || !form.categoryId) { focusMain(); setError('Укажите название и категорию.'); return false; }
+    if (!form.name.trim() || !form.categoryId) {
+      focusMain();
+      setError(!form.name.trim() ? 'Поле «Название» обязательно для заполнения.' : 'Выберите категорию.');
+      return false;
+    }
     // A copy keeps the original name; it is saved only once the name is changed, so cards are not duplicated.
     if (copy && source && form.name.trim().toLocaleLowerCase('ru') === source.name.trim().toLocaleLowerCase('ru')) {
       focusMain();
@@ -220,9 +247,11 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
       return false;
     }
     if (isGoods && withVariants && !activeVariants.length) { setError('Добавьте хотя бы один вариант товара или выберите одну позицию.'); return false; }
+    // Rows added to the portion set and left empty are dropped, as Poster drops empty modifier rows.
+    const filledVariants = activeVariants.filter((variant) => variant.id || variant.name.trim() || variant.price.trim() || variant.ownRecipe);
     const price = salePrice(form.price);
-    if (!activeVariants.length && price === null) { setError('Укажите цену продажи с точностью до двух знаков после запятой.'); return false; }
-    const pricedVariants = activeVariants.map(({ key, id, name, price: value, unit, ownRecipe: own }) => ({
+    if (!filledVariants.length && price === null) { setError('Укажите цену продажи с точностью до двух знаков после запятой.'); return false; }
+    const pricedVariants = filledVariants.map(({ key, id, name, price: value, unit, ownRecipe: own }) => ({
       id, clientKey: key, name: name.trim(), price: salePrice(value) ?? 0, unit,
       ...(canRecipe && !isGoods && own !== undefined && { ownRecipe: own && { items: recipeDraftPayload(own.rows), metadata: own.metadata } }),
     }));
@@ -230,9 +259,9 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
       setError('Укажите название и цену больше нуля для каждого варианта. В цене допускаются два знака после запятой.');
       return false;
     }
-    const invalidVariant = activeVariants.find(({ ownRecipe: own }) => own && (!own.rows.length || !validRecipeRows(own.rows)));
+    const invalidVariant = filledVariants.find(({ ownRecipe: own }) => own && (!own.rows.length || !validRecipeRows(own.rows)));
     if (canRecipe && invalidVariant) {
-      setVariantEditor(invalidVariant);
+      showPortionRecipe(invalidVariant.key);
       setError('Проверьте состав варианта «' + invalidVariant.name + '».');
       return false;
     }
@@ -255,7 +284,7 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
         ...(canRecipe && !isGoods ? {
           recipe: {
             items: recipeDraftPayload(rows).map((row) => ({ ...row, variantAmounts: Object.fromEntries(Object.entries(row.variantAmounts ?? {})
-              .filter(([variantId]) => activeVariants.some((variant) => (variant.id ?? variant.key) === variantId))) })),
+              .filter(([variantId]) => filledVariants.some((variant) => (variant.id ?? variant.key) === variantId))) })),
             metadata: dish?.isSet ? metadata : { ...metadata, recipePortions },
             ...(!dish?.isSet && { inputPortions }),
             ...(producedStockId !== savedStockId || (producedStock && (form.isWeighted !== dish?.isWeighted ||
@@ -296,16 +325,39 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
       return next;
     });
   }
-  function saveRecipeVariant(variant: VariantDraft) {
-    setVariants((current) => current.some(({ key }) => key === variant.key)
-      ? current.map((value) => value.key === variant.key ? variant : value) : [...current, variant]);
-    if (variant.ownRecipe) setCostVariantKey(variant.key);
+  function saveVariantSettings(variant: VariantDraft) {
+    changeVariant(variant.key, { name: variant.name, price: variant.price, unit: variant.unit });
     setVariantEditor(undefined);
+  }
+  /** «Общий состав» ⇄ «Своя техкарта». The rows typed for a portion come back if the choice is switched again. */
+  function setPortionRecipeMode(key: string, mode: 'common' | 'own') {
+    const variant = variants.find((item) => item.key === key);
+    if (!variant || !!variant.ownRecipe === (mode === 'own')) return;
+    if (mode === 'own') {
+      changeVariant(key, { ownRecipe: shelvedRecipes.current.get(key) ?? { rows: [], metadata: {} } });
+      setOpenPortionRecipes((current) => current.includes(key) ? current : [...current, key]);
+    } else {
+      if (variant.ownRecipe) shelvedRecipes.current.set(key, variant.ownRecipe);
+      // null deletes the saved tech card of the portion; a portion that never had one sends nothing.
+      changeVariant(key, { ownRecipe: savedOwnRecipes.has(key) ? null : undefined });
+    }
+  }
+  function changePortionRecipe(key: string, update: (recipe: VariantRecipeDraft) => VariantRecipeDraft) {
+    setVariants((current) => current.map((variant) => variant.key === key && variant.ownRecipe
+      ? { ...variant, ownRecipe: update(variant.ownRecipe) } : variant));
+  }
+  /** Unfolds the own tech card of a portion under the list of portions and brings it into view. */
+  function showPortionRecipe(key: string) {
+    setPortionRecipeMode(key, 'own');
+    setOpenPortionRecipes((current) => current.includes(key) ? current : [...current, key]);
+    const y = portionPanelOffsets.current.get(key);
+    if (y == null) scrollToPortion.current = key;
+    else scroll.current?.scrollTo({ y: portionsOffset.current + y, animated: true });
   }
   async function printRecipe() {
     if (!preview.data?.items.length || preview.pending) return;
     const details = preview.data;
-    const caption = [costVariant?.name, details.output
+    const caption = [costVariant?.name ?? (canChooseRecipeScope ? t('Общий состав') : ''), details.output
       ? 'Выход порции — ' + recipeQuantity(details.output.amount, unitLabel(details.output.unit)) : 'Выход порции не рассчитан']
       .filter(Boolean).join(' · ');
     try {
@@ -324,26 +376,58 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
 
   const priceLabel = priceBasis && form.isWeighted ? 'Цена за ' + priceBasis : 'Цена продажи';
   const priceInput = <PriceInput label={priceLabel} value={form.price} disabled={!canEdit || busy} onChange={(price) => patch({ price })} />;
-  const showPriceMetrics = (!isGoods && activeVariants.length > 0) || (canWarehouse && (canCosts || !!preview.data?.stockItem));
+  const costSummary = goodsBindingPending ? <Text style={styles.secondary} translate>Складская привязка появится после сохранения.</Text>
+    : <RecipeCostSummary preview={preview} showCosts={canWarehouse && canCosts} showPriceMetrics={previewPrice != null && (!activeVariants.length || !!costVariant)}
+      showError={isGoods || hasStockBinding || stockVariantView || !!dish?.isSet || !canRecipe} />;
+  const showPriceMetrics = !isGoods && !canChooseRecipeScope && (activeVariants.length > 0 || (canWarehouse && (canCosts || !!preview.data?.stockItem)));
   const priceMetrics = showPriceMetrics ? <View style={styles.stack}>
     {activeVariants.length > 0 ? <View style={styles.costVariant}><Select title={canCosts ? 'Вариант для расчёта себестоимости' : 'Вариант техкарты'}
       value={costVariant?.key ?? ''} onChange={setCostVariantKey}
-      options={[...(!isGoods ? [{ value: '', label: 'Базовая норма' }] : []),
-        ...activeVariants.map(({ key, name }, index) => ({ value: key, label: name || `Вариант ${index + 1}`, translate: !name }))]} /></View> : null}
-    {goodsBindingPending ? <Text style={styles.secondary} translate>Складская привязка появится после сохранения.</Text>
-      : <RecipeCostSummary preview={preview} showCosts={canWarehouse && canCosts} showPriceMetrics={previewPrice != null && (!activeVariants.length || !!costVariant)}
-        showMissing={isGoods || hasStockBinding || !!dish?.isSet || !canRecipe} showError={isGoods || hasStockBinding || !!dish?.isSet || !canRecipe} />}
+      options={[{ value: '', label: 'Вся техкарта' }, ...variantScopes.map(({ variant, name }) => ({ value: variant.key, label: name, translate: false }))]} /></View> : null}
+    {costSummary}
+  </View> : null;
+  const recipeScopeControls = canChooseRecipeScope ? <View style={styles.scope}>
+    <View style={styles.costVariant}><Select title="Состав для просмотра" value={costVariant?.key ?? ''} onChange={setCostVariantKey}
+      options={[{ value: '', label: 'Общий состав' }, ...variantScopes.map(({ variant, name, mode }) => ({ value: variant.key, translate: false,
+        label: `${name} · ${t(mode === 'own' ? 'своя техкарта' : mode === 'stock' ? 'складская привязка' : 'общий состав')}` }))]} /></View>
+    <Text style={styles.secondary}>{selectedScope?.mode === 'own'
+      ? named(t('Это отдельный состав порции «{name}».'), selectedScope.name)
+      : selectedScope?.mode === 'stock'
+        ? named(t('Для порции «{name}» списывается привязанный складской остаток.'), selectedScope.name)
+        : selectedScope
+          ? named(t('Порция «{name}» использует общий состав. Здесь показан расчёт для этой порции.'), selectedScope.name)
+          : commonScopes.length > 0
+            ? `${t('Используют общий состав:')} ${commonScopes.map(({ name }) => `«${name}»`).join(', ')}.`
+              + (variantScopes.length > commonScopes.length ? ' ' + t('Изменения затронут только эти порции.') : '')
+            : t('Сейчас ни одна порция не использует общий состав.')}</Text>
+    {selectedScope && selectedScope.mode !== 'stock' && canEdit ? <View style={styles.wrap}>
+      {selectedScope.mode === 'common' ? <FastPressable accessibilityRole="button" style={styles.ghostTight} onPress={() => setCostVariantKey('')}>
+        <Text style={styles.link} translate>Перейти к общему составу</Text></FastPressable> : null}
+      <FastPressable accessibilityRole="button" style={styles.ghostTight} onPress={() => showPortionRecipe(selectedScope.variant.key)}>
+        <Text style={styles.link}>{named(t(selectedScope.mode === 'own' ? 'Изменить техкарту порции «{name}»' : 'Настроить техкарту порции «{name}»'), selectedScope.name)}</Text>
+      </FastPressable>
+    </View> : null}
+    {(selectedScope?.mode === 'stock' && preview.data?.stockItem) || (canWarehouse && canCosts) ? <View style={styles.stackSm}>
+      <Text style={styles.strong}>{selectedScope ? named(t('Расчёт для порции «{name}»'), selectedScope.name) + (previewPrice != null ? ' · ' + money(previewPrice) : '')
+        : t('Расчёт по общему составу')}</Text>
+      {costSummary}
+    </View> : null}
   </View> : null;
   const outputDetails = <RecipeOutput preview={preview.data} pending={preview.pending} metadata={previewMetadata} manualApplies={!hasVariantNorms}
     editable={canEdit && !busy && !costVariant} onChange={(outputQuantity, outputUnit) => setMetadata((current) => ({ ...current, outputQuantity, outputUnit }))} />;
+  const batchButton = !hasStockBinding && !dish?.isSet ? <Button title="Рассчитать партию" variant="secondary" size="md"
+    disabled={busy || preview.pending || !preview.data?.items.length} onPress={() => setBatchOpen(true)} /> : null;
   const categoryOptions = [mainScreen, ...menuCategoryOptions(categories).map((option) => ({ ...option, translate: false })),
     ...(canEdit ? [{ value: addCategoryValue, label: 'Добавить новую категорию…' }] : [])];
   const variantCards = <View style={styles.stack}>
     {activeVariants.map((variant, index) => <VariantCard key={variant.key} value={variant} index={index} count={activeVariants.length}
       disabled={!canEdit || busy} unitLocked={isGoods && !!variant.id} onChange={(value) => changeVariant(variant.key, value)}
+      priceDetails={canWarehouse && previewContext ? (total) => <GoodsVariantPrice context={previewContext} variant={variant}
+        weightedPriceBase={form.isWeighted ? form.weightedPriceBase : undefined} showCosts={canCosts} vatEnabled={vatEnabled}
+        editable={canEdit && !busy} total={total} onPriceChange={(price) => changeVariant(variant.key, { price })} /> : undefined}
       onMove={(direction) => moveVariant(index, index + direction)}
       onRemove={() => setVariants((current) => current.filter((item) => item.key !== variant.key))} />)}
-    <FastPressable accessibilityRole="button" onPress={addVariant} style={styles.ghost}><Text style={styles.link} translate>+ Добавить вариант</Text></FastPressable>
+    <FastPressable accessibilityRole="button" onPress={addVariant} style={styles.ghost}><Text style={styles.link} translate>+ Добавить модификацию</Text></FastPressable>
   </View>;
 
   return <WarehouseWorkspace title={title} onClose={close} footer={<View style={styles.footer}>
@@ -416,25 +500,24 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
         {isGoods ? <FormRow wide={wide} label="Цена товара">
           <View style={styles.modeBox} accessibilityLabel={t('Формат товара')}>
             <View style={!withVariants ? styles.modeActive : undefined}>
-              <View style={styles.modePad}><RadioRow checked={!withVariants} label="Без вариантов" description="Одна цена и общий остаток" onPress={() => {
+              <View style={styles.modePad}><RadioRow checked={!withVariants} label="Без модификаций" description="один вид товара" onPress={() => {
                 if (!dish?.stockIngredientId && dish?.variants?.length === 1 && dish.variants[0].stockIngredientId) patch({ unit: normalizeUnitLabel(dish.variants[0].unit) });
                 setWithVariants(false);
               }} /></View>
               {!withVariants ? <View style={styles.modeBody}>
-                <View style={styles.grid2}>
-                  <Labeled label={priceLabel} style={styles.flex}>{priceInput}</Labeled>
-                  {!form.isWeighted ? <Labeled label="Единица учёта" style={styles.flex}>
-                    <Select title="Единица учёта" value={form.unit} disabled={!canEdit || busy || !!dish?.stockIngredientId}
-                      onChange={(unit) => patch({ unit })} options={unitLabelOptions(form.unit)} />
-                  </Labeled> : null}
-                </View>
-                {priceMetrics}
+                {!form.isWeighted ? <Labeled label="Единица учёта" style={styles.goodsUnit}>
+                  <Select title="Единица учёта" value={form.unit} disabled={!canEdit || busy || !!dish?.stockIngredientId}
+                    onChange={(unit) => patch({ unit })} options={unitLabelOptions(form.unit)} />
+                </Labeled> : null}
+                <ProductPriceDetails preview={preview} showCosts={canWarehouse && canCosts} bindingPending={goodsBindingPending}
+                  vatEnabled={vatEnabled} editable={canEdit && !busy} total={priceInput}
+                  onPriceChange={(price) => patch({ price })} displayLabel={form.isWeighted ? priceLabel : 'Итого'} />
               </View> : null}
             </View>
             <View style={[styles.modeDivider, withVariants ? styles.modeActive : undefined]}>
-              <View style={styles.modePad}><RadioRow checked={withVariants} label="С вариантами" description="Отдельные цены и остатки" disabled={form.isWeighted}
+              <View style={styles.modePad}><RadioRow checked={withVariants} label="С модификациями" description="несколько видов товара" disabled={form.isWeighted}
                 onPress={() => { setWithVariants(true); if (!variants.length) addVariant(); }} /></View>
-              {withVariants ? <View style={styles.modeBody}>{variantCards}{priceMetrics}</View> : null}
+              {withVariants ? <View style={styles.modeBody}>{variantCards}</View> : null}
             </View>
           </View>
         </FormRow> : <FormRow wide={wide} label={priceLabel}>
@@ -459,17 +542,17 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
           {initial.recipe.components.map((component) => <Text key={`${component.dishId}:${component.variantId ?? ''}`} style={styles.setLine}>
             {component.dishName} × {component.quantity}</Text>)}
         </View> : null}
-        {!hasStockBinding && !dish?.isSet ? <RecipeDraftFields rows={previewRows} onChange={(next) => { if (!ownRecipe) setRows(next); }}
-          heading={ownRecipe ? 'Состав · ' + costVariant?.name : undefined} showCosts={canCosts} disabled={!canEdit || busy || !!ownRecipe}
+        {!hasStockBinding && !dish?.isSet ? stockVariantView ? <View style={styles.stack}>
+          <Text style={styles.subheading} translate>Состав</Text>
+          {recipeScopeControls}
+        </View> : <RecipeDraftFields rows={previewRows} onChange={(next) => { if (!costVariant) setRows(next); }}
+          scopeControls={recipeScopeControls} showCosts={canCosts} disabled={!canEdit || busy || !!costVariant}
           allowCreate={canEditSection('warehouse') && canAction('warehouseReceive')}
-          variants={activeVariants.filter((variant) => !variant.ownRecipe).map((variant) => ({ id: variant.id ?? variant.key, name: variant.name }))}
+          variants={commonScopes.map(({ variant }) => ({ id: variant.id ?? variant.key, name: variant.name }))}
           preview={preview} previewVariant={ownRecipe ? undefined : costVariant?.key} inputPortions={previewPortions}
-          outputDetails={previewRows.length ? outputDetails : undefined} batchAction={<>
-            {ownRecipe && canEdit && costVariant ? <FastPressable accessibilityRole="button" style={styles.ghost} onPress={() => setVariantEditor(costVariant)}>
-              <Text style={styles.link} translate>Изменить состав варианта</Text></FastPressable> : null}
-            {previewRows.length ? <FastPressable accessibilityRole="button" style={styles.ghost} disabled={busy || !preview.data?.items.length || preview.pending}
-              onPress={() => setBatchOpen(true)}><Text style={[styles.link, (busy || !preview.data?.items.length || preview.pending) && styles.disabledText]} translate>Рассчитать партию</Text></FastPressable> : null}
-            {!ownRecipe && inputPortions > 1 ? <FastPressable accessibilityRole="button" style={styles.ghost} onPress={() => changeInputPortions(1)}>
+          outputDetails={outputDetails} batchAction={<>
+            {canChooseRecipeScope && canEdit ? batchButton : null}
+            {!costVariant && inputPortions > 1 ? <FastPressable accessibilityRole="button" style={styles.ghost} onPress={() => changeInputPortions(1)}>
               <Text style={styles.link} translate>Показать на одну порцию</Text></FastPressable> : null}
           </>} /> : null}
         {canBindProducedStock && hasStockBinding ? <View pointerEvents={canEdit ? 'auto' : 'none'}>
@@ -477,29 +560,48 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
         </View> : null}
       </View> : null}
 
-      {!isGoods && !form.isWeighted && !dish?.isSet ? <View pointerEvents={!canEdit || busy ? 'none' : 'auto'} style={[styles.section, styles.bordered]}
-        accessibilityLabel={t('Варианты порций')}>
-        <View style={styles.wrap}>
-          <Text style={styles.subheading} translate>Варианты порций</Text>
-          <FastPressable accessibilityRole="button" style={styles.ghost} onPress={() => setVariantEditor(newVariant())}>
-            <Text style={styles.link} translate>+ Добавить вариант</Text></FastPressable>
-        </View>
-        {activeVariants.length > 0 ? <View>
-          {activeVariants.map((variant, index) => <View key={variant.key} style={styles.variantRow}>
-            <Text style={[styles.variantName, styles.flex]}>{variant.name || `Вариант ${index + 1}`}</Text>
-            <Text style={styles.muted} translate>{variant.ownRecipe ? 'Своя техкарта' : 'Общий состав'}</Text>
-            <Text style={styles.text}>{salePrice(variant.price) == null ? t('Цена не указана') : money(variant.price)}</Text>
-            <View style={styles.wrap}>
-              <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Поднять')} ${variant.name}`} disabled={index === 0}
-                onPress={() => moveVariant(index, index - 1)} style={styles.arrow}><Text style={[styles.text, index === 0 && styles.disabledText]}>↑</Text></FastPressable>
-              <FastPressable accessibilityRole="button" accessibilityLabel={`${t('Опустить')} ${variant.name}`} disabled={index === activeVariants.length - 1}
-                onPress={() => moveVariant(index, index + 1)} style={styles.arrow}><Text style={[styles.text, index === activeVariants.length - 1 && styles.disabledText]}>↓</Text></FastPressable>
-              <FastPressable accessibilityRole="button" onPress={() => setVariantEditor({ ...variant })} style={styles.arrow}><Text style={styles.link} translate>Изменить</Text></FastPressable>
-              <FastPressable accessibilityRole="button" onPress={() => setVariants((current) => current.filter(({ key }) => key !== variant.key))} style={styles.arrow}>
-                <Text style={styles.danger} translate>Удалить</Text></FastPressable>
-            </View>
-          </View>)}
-        </View> : null}
+      {/* As in the PWA, a new portion set is not offered for a weighted tech card or one bound to a prepared stock item. */}
+      {!isGoods && !dish?.isSet && (canRecipe || canEdit) && (activeVariants.length > 0 || !(form.isWeighted
+        || (hasStockBinding && (stock?.find(({ id }) => id === producedStockId)?.isPrepared ?? true)))) ? <View pointerEvents={busy ? 'none' : 'auto'}
+        style={[styles.section, styles.bordered]} accessibilityLabel={t('Варианты порций')}
+        onLayout={(event) => { portionsOffset.current = event.nativeEvent.layout.y; }}>
+        <PortionRows disabled={!canEdit || busy} set={{
+          name: metadata.variantSetName ?? '',
+          rows: activeVariants,
+          canAdd: !form.isWeighted,
+          onAdd: (count = 1) => setVariants((current) => [...current, ...Array.from({ length: count }, newVariant)]),
+          onChange: (key, value) => changeVariant(key, value),
+          onRemove: (key) => setVariants((current) => current.filter((variant) => variant.key !== key)),
+          onRemoveAll: () => { setVariants([]); setCostVariantKey(''); },
+          onMove: moveVariant,
+          recipeMode: (key) => variantScopes.find(({ variant }) => variant.key === key)?.mode ?? 'common',
+          onRecipe: (key) => {
+            const variant = activeVariants.find((item) => item.key === key);
+            if (variant) setVariantEditor({ ...variant });
+          },
+          onRecipeMode: canRecipe ? setPortionRecipeMode : undefined,
+          recipeOpen: (key) => openPortionRecipes.includes(key),
+          onRecipeToggle: (key) => setOpenPortionRecipes((current) => current.includes(key)
+            ? current.filter((item) => item !== key) : [...current, key]),
+          onPanelLayout: (key, y) => {
+            portionPanelOffsets.current.set(key, y);
+            if (scrollToPortion.current !== key) return;
+            scrollToPortion.current = undefined;
+            requestAnimationFrame(() => scroll.current?.scrollTo({ y: portionsOffset.current + y, animated: true }));
+          },
+          recipePanel: (key) => {
+            const scope = variantScopes.find(({ variant }) => variant.key === key);
+            const recipe = scope?.variant.ownRecipe;
+            return scope && recipe ? <PortionRecipePanel variant={scope.variant} name={scope.name} recipe={recipe}
+              disabled={!canEdit || busy} allowCreateIngredient={canEditSection('warehouse') && canAction('warehouseReceive')}
+              showCosts={canCosts} previewContext={previewContext}
+              copyBaseRecipe={rows.length ? () => ({
+                rows: scaleRecipeDraftRows(rows, inputPortions, 1).map((row) => ({ ...row, variantAmounts: undefined })),
+                metadata: { ...metadata, recipePortions: undefined, variantSetName: undefined },
+              }) : undefined}
+              onRecipe={(update) => changePortionRecipe(key, update)} /> : null;
+          },
+        }} />
       </View> : null}
 
       {!isGoods && canRecipe ? <View style={[styles.section, styles.bordered]}>
@@ -524,9 +626,11 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
               <TextInput style={[styles.input, styles.textareaTall]} multiline value={metadata.instructions ?? ''} maxLength={12_000}
                 accessibilityLabel={t('Технология приготовления')} onChangeText={(instructions) => setMetadata((current) => ({ ...current, instructions }))} />
             </FormRow>
-            {!hasStockBinding && !ownRecipe && rows.length === 0 ? outputDetails : null}
-            {!hasStockBinding ? <FormRow wide={wide} label="Нормы рецепта">
-              <Button title="Ввести нормы на партию" variant="secondary" size="md" onPress={() => setBasisOpen(true)} style={styles.selfStart} />
+            {!hasStockBinding ? <FormRow wide={wide} label={canChooseRecipeScope ? 'Нормы общего состава' : 'Нормы рецепта'}>
+              <View style={styles.wrap}>
+                <Button title="Ввести нормы на партию" variant="secondary" size="md" onPress={() => setBasisOpen(true)} />
+                {!canChooseRecipeScope ? batchButton : null}
+              </View>
             </FormRow> : null}
           </> : null}
           {canBindProducedStock && !hasStockBinding && !activeVariants.some((variant) => variant.ownRecipe)
@@ -538,15 +642,11 @@ function MenuEntryForm({ incoming, kind, categoryId, onClose, initialVariantId, 
     {basisOpen ? <RecipeBasisDialog initial={recipePortions} onClose={() => setBasisOpen(false)} onApply={(portions) => {
       changeInputPortions(portions);
       setRecipePortions(portions);
+      if (canChooseRecipeScope) setCostVariantKey('');
       setBasisOpen(false);
       focusRecipe();
     }} /> : null}
-    {variantEditor ? <RecipeVariantDialog initial={variantEditor} editing={variants.some(({ key }) => key === variantEditor.key)}
-      allowOwnRecipe={canRecipe && !hasStockBinding && !source?.variants.find(({ id }) => id === variantEditor.id)?.stockIngredientId}
-      allowCreateIngredient={canEditSection('warehouse') && canAction('warehouseReceive')} showCosts={canCosts} previewContext={previewContext}
-      copyBaseRecipe={rows.length ? () => ({ rows: scaleRecipeDraftRows(rows, inputPortions, 1).map((row) => ({ ...row, variantAmounts: undefined })),
-        metadata: { ...metadata, recipePortions: undefined } }) : undefined}
-      onSave={saveRecipeVariant} onClose={() => setVariantEditor(undefined)} /> : null}
+    {variantEditor ? <VariantSettingsDialog initial={variantEditor} onSave={saveVariantSettings} onClose={() => setVariantEditor(undefined)} /> : null}
   </WarehouseWorkspace>;
 }
 
@@ -566,60 +666,70 @@ function RecipeBasisDialog({ initial, onApply, onClose }: { initial: number; onA
   </MenuDialog>;
 }
 
-function RecipeVariantDialog({ initial, editing, allowOwnRecipe, allowCreateIngredient, showCosts, previewContext, copyBaseRecipe, onSave, onClose }: {
-  initial: VariantDraft; editing: boolean; allowOwnRecipe: boolean; allowCreateIngredient: boolean; showCosts: boolean;
-  previewContext: Pick<RecipePreviewInput, 'dishId' | 'categoryId' | 'prepStation' | 'taxId' | 'taxExempt'> | null;
-  copyBaseRecipe?: () => VariantRecipeDraft; onSave: (variant: VariantDraft) => void; onClose: () => void;
-}) {
+/** Puts a portion name into a translated sentence: «{name}» keeps its place in both languages. */
+function named(text: string, name: string) {
+  return text.replace('{name}', name);
+}
+
+function VariantSettingsDialog({ initial, onSave, onClose }: { initial: VariantDraft; onSave: (variant: VariantDraft) => void; onClose: () => void }) {
   const [value, setValue] = useState(initial);
-  const [useOwnRecipe, setUseOwnRecipe] = useState(!!initial.ownRecipe);
-  const [recipe, setRecipe] = useState<VariantRecipeDraft>(initial.ownRecipe ?? { rows: [], metadata: {} });
-  const separate = allowOwnRecipe && useOwnRecipe;
-  const price = salePrice(value.price) ?? 0;
-  const validRecipe = recipe.rows.length > 0 && validRecipeRows(recipe.rows);
-  const canSave = !!value.name.trim() && price > 0 && (!separate || validRecipe);
-  const preview = useRecipePreview(separate && validRecipe && previewContext ? {
-    ...previewContext, variantId: initial.id, price, ownRecipe: true,
-    metadata: { outputQuantity: recipe.metadata.outputQuantity, outputUnit: recipe.metadata.outputUnit }, items: recipeDraftPayload(recipe.rows),
-  } : null);
-  const save = () => onSave({ ...value, ...(allowOwnRecipe && { ownRecipe: separate ? recipe : initial.ownRecipe === undefined ? undefined : null }) });
-  return <MenuDialog title={editing ? 'Вариант порции' : 'Добавление варианта порции'} tall onClose={onClose} footer={<DialogButtons>
+  const canSave = !!value.name.trim() && (salePrice(value.price) ?? 0) > 0;
+  return <MenuDialog title="Вариант порции" onClose={onClose} footer={<DialogButtons>
     <Button title="Отмена" variant="secondary" size="md" onPress={onClose} style={styles.flex} />
-    <Button title="Применить" size="md" disabled={!canSave} onPress={save} style={styles.flex} />
+    <Button title="Применить" size="md" disabled={!canSave} onPress={() => onSave(value)} style={styles.flex} />
   </DialogButtons>}>
     <Labeled label="Название варианта">
       <TextInput style={styles.input} autoFocus maxLength={80} value={value.name} onChangeText={(name) => setValue({ ...value, name })} />
     </Labeled>
-    <View style={styles.grid2}>
-      <Labeled label="Цена продажи" style={styles.flex}><PriceInput label="Цена варианта" value={value.price} onChange={(next) => setValue({ ...value, price: next })} /></Labeled>
-      <Labeled label="Единица учёта" style={styles.flex}><Select title="Единица учёта варианта" value={value.unit}
-        onChange={(unit) => setValue({ ...value, unit })} options={unitLabelOptions(value.unit)} /></Labeled>
-    </View>
-    {allowOwnRecipe ? <View style={styles.modeBox} accessibilityLabel="Техкарта варианта">
-      <View style={styles.modePad}><RadioRow checked={!useOwnRecipe} label="Общая техкарта" description="Использует состав блюда." onPress={() => setUseOwnRecipe(false)} /></View>
-      <View style={[styles.modePad, styles.modeDivider]}><RadioRow checked={useOwnRecipe} label="Своя техкарта" description="У этой порции свои продукты, нормы и выход."
-        onPress={() => setUseOwnRecipe(true)} /></View>
-    </View> : null}
-    {separate ? <>
-      {showCosts && validRecipe ? <RecipeCostSummary preview={preview} showCosts showMissing={false} showError={false} /> : null}
-      {!recipe.rows.length && copyBaseRecipe ? <Button title="Скопировать общий состав" variant="secondary" size="md" onPress={() => setRecipe(copyBaseRecipe())} /> : null}
-      <RecipeDraftFields rows={recipe.rows} onChange={(rows) => setRecipe((current) => ({ ...current, rows }))} preview={preview} showCosts={showCosts}
-        allowCreate={allowCreateIngredient} outputDetails={recipe.rows.length ? <RecipeOutput preview={preview.data} pending={preview.pending}
-          metadata={recipe.metadata} manualApplies editable onChange={(outputQuantity, outputUnit) =>
-            setRecipe((current) => ({ ...current, metadata: { ...current.metadata, outputQuantity, outputUnit } }))} /> : undefined} />
-      <Labeled label="Технология приготовления варианта">
-        <TextInput style={[styles.input, styles.textarea]} multiline maxLength={12000} value={recipe.metadata.instructions ?? ''}
-          onChangeText={(instructions) => setRecipe((current) => ({ ...current, metadata: { ...current.metadata, instructions } }))} />
-      </Labeled>
-    </> : null}
+    <Labeled label="Цена продажи"><PriceInput label="Цена варианта" value={value.price} onChange={(price) => setValue({ ...value, price })} /></Labeled>
+    <Labeled label="Единица учёта"><Select title="Единица учёта варианта" value={value.unit}
+      onChange={(unit) => setValue({ ...value, unit })} options={unitLabelOptions(value.unit)} /></Labeled>
   </MenuDialog>;
+}
+
+/** The own tech card of a portion, edited under the list of portions instead of a separate window. */
+function PortionRecipePanel({ variant, name, recipe, disabled, allowCreateIngredient, showCosts, previewContext, copyBaseRecipe, onRecipe }: {
+  variant: VariantDraft; name: string; recipe: VariantRecipeDraft; disabled: boolean; allowCreateIngredient: boolean; showCosts: boolean;
+  previewContext: Pick<RecipePreviewInput, 'dishId' | 'categoryId' | 'prepStation' | 'taxId' | 'taxExempt'> | null;
+  copyBaseRecipe?: () => VariantRecipeDraft;
+  onRecipe: (update: (recipe: VariantRecipeDraft) => VariantRecipeDraft) => void;
+}) {
+  const t = useT();
+  const validRecipe = recipe.rows.length > 0 && validRecipeRows(recipe.rows);
+  const preview = useRecipePreview(validRecipe && previewContext ? {
+    ...previewContext, variantId: variant.id, price: salePrice(variant.price) ?? 0, ownRecipe: true,
+    metadata: { outputQuantity: recipe.metadata.outputQuantity, outputUnit: recipe.metadata.outputUnit },
+    items: recipeDraftPayload(recipe.rows),
+  } : null);
+  const [processOpen, setProcessOpen] = useState(!!recipe.metadata.instructions);
+  const copy = !recipe.rows.length && copyBaseRecipe ? <FastPressable accessibilityRole="button" disabled={disabled}
+    onPress={() => onRecipe(() => copyBaseRecipe())}><Text style={styles.link} translate>Скопировать общий состав</Text></FastPressable> : null;
+  return <>
+    <RecipeDraftFields compact heading={named(t('Состав порции «{name}»'), name)} rows={recipe.rows}
+      onChange={(rows) => onRecipe((current) => ({ ...current, rows }))} scopeControls={copy}
+      preview={preview} showCosts={showCosts} allowCreate={allowCreateIngredient} disabled={disabled}
+      outputDetails={recipe.rows.length ? <RecipeOutput preview={preview.data} pending={preview.pending} metadata={recipe.metadata}
+        manualApplies editable={!disabled} onChange={(outputQuantity, outputUnit) => onRecipe((current) => ({
+          ...current, metadata: { ...current.metadata, outputQuantity, outputUnit },
+        }))} /> : undefined} />
+    {showCosts && validRecipe ? <RecipeCostSummary preview={preview} showCosts showError={false} /> : null}
+    {processOpen || recipe.metadata.instructions ? <Labeled label="Процесс приготовления порции">
+      <TextInput style={[styles.input, styles.textarea]} multiline maxLength={12000} editable={!disabled} value={recipe.metadata.instructions ?? ''}
+        autoFocus={processOpen && !recipe.metadata.instructions} accessibilityLabel={t('Процесс приготовления порции')}
+        onChangeText={(instructions) => onRecipe((current) => ({ ...current, metadata: { ...current.metadata, instructions } }))} />
+    </Labeled> : !disabled ? <FastPressable accessibilityRole="button" onPress={() => setProcessOpen(true)} style={styles.ghostTight}>
+      <Text style={styles.link} translate>+ Процесс приготовления порции</Text>
+    </FastPressable> : null}
+  </>;
 }
 
 function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onChange }: {
   preview?: RecipePreview; pending: boolean; metadata: RecipeMetadata; manualApplies: boolean; editable: boolean;
   onChange: (amount?: number, unit?: string) => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
+  const [manualDraft, setManualDraft] = useState(false);
   const [input, setInput] = useState('');
   const [unit, setUnit] = useState('г');
   const manual = manualApplies && metadata.outputQuantity != null && !!metadata.outputUnit;
@@ -627,27 +737,47 @@ function RecipeOutput({ preview, pending, metadata, manualApplies, editable, onC
   const output = manual ? { amount: metadata.outputQuantity!, unit: normalizeUnitLabel(metadata.outputUnit ?? calculated?.unit ?? 'г') } : preview?.output;
   const amount = Number(input.trim().replace(',', '.'));
   const valid = Number.isFinite(amount) && amount >= 0.001;
+  const close = () => setOpen(false);
+  const approximate = output ? undefined : preview?.approximateOutput;
+  const value = output ? recipeQuantity(output.amount, normalizeUnitLabel(output.unit))
+    : approximate ? '≈ ' + recipeQuantity(approximate.amount, normalizeUnitLabel(approximate.unit))
+    : pending ? t('Расчёт…') : '—';
   return <View style={styles.output}>
-    <Text style={styles.text}>Выход порции <Text style={styles.strong}>{output ? recipeQuantity(output.amount, normalizeUnitLabel(output.unit))
-      : preview?.approximateOutput ? '≈ ' + recipeQuantity(preview.approximateOutput.amount, normalizeUnitLabel(preview.approximateOutput.unit))
-      : pending ? 'Расчёт…' : 'Не рассчитан'}</Text></Text>
-    {!output && preview?.approximateOutput ? <Text style={styles.muted} translate>1 мл считается как 1 г — уточните выход для точности</Text> : null}
-    {manual ? <Text style={styles.muted}>Указан вручную{calculated ? ` · По составу ${recipeQuantity(calculated.amount, unitLabel(calculated.unit))}` : ''}</Text> : null}
-    {editable ? <FastPressable accessibilityRole="button" onPress={() => {
-      setInput(output ? String(output.amount) : '');
-      setUnit(normalizeUnitLabel(output?.unit ?? calculated?.unit ?? 'г'));
-      setOpen(true);
-    }}><Text style={styles.link} translate>Уточнить выход</Text></FastPressable> : null}
-    {open ? <MenuDialog title="Выход порции" onClose={() => setOpen(false)} footer={<DialogButtons>
-      {manual ? <Button title="Считать по составу" variant="secondary" size="md" onPress={() => { onChange(); setOpen(false); }} style={styles.flex} /> : null}
-      <Button title="Применить" size="md" disabled={!valid} onPress={() => { onChange(amount, unit); setOpen(false); }} style={styles.flex} />
+    <View style={styles.wrapTight}>
+      <Text style={styles.strong} translate>Выход:</Text>
+      {editable ? <FastPressable accessibilityRole="button" accessibilityLabel={t(manual ? 'Изменить выход, заданный вручную' : 'Изменить выход по составу')}
+        onPress={() => {
+          const suggestion = output ?? approximate;
+          setManualDraft(manual);
+          setInput(suggestion ? String(suggestion.amount) : '');
+          setUnit(normalizeUnitLabel(suggestion?.unit ?? 'г'));
+          setOpen(true);
+        }}><Text style={[styles.strong, styles.outputValue]}>{value}</Text></FastPressable> : <Text style={styles.strong}>{value}</Text>}
+    </View>
+    {manual ? <Text style={styles.muted} translate>вручную</Text> : null}
+    {manual && calculated ? <Text style={styles.muted}>{t('По составу')} {recipeQuantity(calculated.amount, unitLabel(calculated.unit))}</Text> : null}
+    {open ? <MenuDialog title="Выход порции" onClose={close} footer={<DialogButtons>
+      <Button title="Отмена" variant="secondary" size="md" onPress={close} style={styles.flex} />
+      <Button title="Применить" size="md" disabled={manualDraft && !valid} style={styles.flex} onPress={() => {
+        if (manualDraft) onChange(amount, unit);
+        else if (manual) onChange();
+        close();
+      }} />
     </DialogButtons>}>
-      <Text style={styles.text} translate>Фактический выход одной порции</Text>
-      <View style={styles.inline}>
-        <TextInput style={[styles.input, styles.flex]} autoFocus keyboardType="decimal-pad" value={input} onChangeText={setInput} />
-        <View style={styles.unitSelect}><Select title="Ед. измерения выхода" value={unit} onChange={setUnit} options={unitLabelOptions(unit)} /></View>
+      <View style={styles.modeBox} accessibilityLabel={t('Режим расчёта выхода')}>
+        <View style={styles.modePad}><RadioRow checked={!manualDraft} label="По составу" onPress={() => setManualDraft(false)}
+          description={calculated ? recipeQuantity(calculated.amount, unitLabel(calculated.unit))
+            : approximate ? '≈ ' + recipeQuantity(approximate.amount, unitLabel(approximate.unit)) : 'По нетто ингредиентов'} /></View>
+        <View style={[styles.modePad, styles.modeDivider]}><RadioRow checked={manualDraft} label="Указать вручную"
+          description="Фактический выход одной порции" onPress={() => setManualDraft(true)} /></View>
       </View>
-      {calculated ? <Text style={styles.muted}>По составу {recipeQuantity(calculated.amount, unitLabel(calculated.unit))}</Text> : null}
+      {manualDraft ? <Labeled label="Фактический выход одной порции">
+        <View style={styles.inline}>
+          <TextInput style={[styles.input, styles.flex]} autoFocus keyboardType="decimal-pad" value={input} onChangeText={setInput} />
+          <View style={styles.unitSelect}><Select title="Ед. измерения выхода" value={unit} onChange={setUnit} options={unitLabelOptions(unit)} /></View>
+        </View>
+      </Labeled> : null}
+      {approximate ? <Text style={styles.secondary} translate>Сейчас 1 мл считается как 1 г — укажите фактический выход для точности.</Text> : null}
     </MenuDialog> : null}
   </View>;
 }
@@ -723,32 +853,46 @@ function PriceInput({ label, value, onChange, disabled }: { label: string; value
   </View>;
 }
 
-function VariantCard({ value, index, count, disabled, unitLocked, onChange, onMove, onRemove }: {
+function VariantCard({ value, index, count, disabled, unitLocked, priceDetails, onChange, onMove, onRemove }: {
   value: VariantDraft; index: number; count: number; disabled: boolean; unitLocked: boolean;
+  priceDetails?: (total: React.ReactNode) => React.ReactNode;
   onChange: (value: Partial<VariantDraft>) => void; onMove: (direction: -1 | 1) => void; onRemove: () => void;
 }) {
   const t = useT();
   const caption = value.name || t('Вариант') + ' ' + (index + 1);
+  const total = <PriceInput label={t('Цена') + ' ' + caption} value={value.price} disabled={disabled} onChange={(price) => onChange({ price })} />;
   return <View style={styles.variantCard}>
     <View style={styles.variantHead}>
-      <Text style={[styles.subheadingSm, styles.flex]}>{caption}</Text>
-      <FastPressable accessibilityRole="button" accessibilityLabel={t('Поднять') + ' ' + caption} disabled={index === 0} onPress={() => onMove(-1)} style={styles.arrow}>
-        <Text style={[styles.text, index === 0 && styles.disabledText]}>↑</Text></FastPressable>
-      <FastPressable accessibilityRole="button" accessibilityLabel={t('Опустить') + ' ' + caption} disabled={index === count - 1} onPress={() => onMove(1)} style={styles.arrow}>
-        <Text style={[styles.text, index === count - 1 && styles.disabledText]}>↓</Text></FastPressable>
-      <FastPressable accessibilityRole="button" accessibilityLabel={t('Удалить') + ' ' + caption} onPress={onRemove} style={styles.arrow}>
-        <Text style={styles.danger} translate>Удалить</Text></FastPressable>
+      <Text style={[styles.label, styles.flex]} translate>Название</Text>
+      <FastPressable accessibilityRole="button" accessibilityLabel={t('Поднять') + ' ' + caption} disabled={disabled || index === 0} onPress={() => onMove(-1)} style={styles.arrow}>
+        <Text style={[styles.text, (disabled || index === 0) && styles.disabledText]}>↑</Text></FastPressable>
+      <FastPressable accessibilityRole="button" accessibilityLabel={t('Опустить') + ' ' + caption} disabled={disabled || index === count - 1} onPress={() => onMove(1)} style={styles.arrow}>
+        <Text style={[styles.text, (disabled || index === count - 1) && styles.disabledText]}>↓</Text></FastPressable>
+      <FastPressable accessibilityRole="button" accessibilityLabel={t('Удалить модификацию') + ' «' + caption + '»'} disabled={disabled} onPress={onRemove} style={styles.arrow}>
+        <Text style={styles.dangerSm} translate>Удалить модификацию</Text></FastPressable>
     </View>
-    <Labeled label="Название варианта">
-      <TextInput style={styles.input} accessibilityLabel={t('Название варианта')} placeholder={t('Например, 250 мл')} placeholderTextColor={colors.textLight}
-        value={value.name} maxLength={80} onChangeText={(name) => onChange({ name })} />
-    </Labeled>
+    <TextInput style={styles.input} accessibilityLabel={t('Название варианта')} placeholder={t('Например, 250 мл')} placeholderTextColor={colors.textLight}
+      value={value.name} maxLength={80} editable={!disabled} onChangeText={(name) => onChange({ name })} />
     <View style={styles.grid2}>
-      <Labeled label="Цена продажи" style={styles.flex}><PriceInput label={t('Цена') + ' ' + caption} value={value.price} onChange={(price) => onChange({ price })} /></Labeled>
+      {!priceDetails ? <Labeled label="Итого" style={styles.flex}>{total}</Labeled> : null}
       <Labeled label="Единица учёта" style={styles.flex}><Select title={t('Единица учёта') + ' ' + caption} value={value.unit}
         disabled={disabled || unitLocked} onChange={(unit) => onChange({ unit })} options={unitLabelOptions(value.unit)} /></Labeled>
     </View>
+    {priceDetails ? priceDetails(total) : null}
   </View>;
+}
+
+/** Cost, markup and margin of one product modification: each one is priced from its own stock item. */
+function GoodsVariantPrice({ context, variant, weightedPriceBase, showCosts, vatEnabled, editable, total, onPriceChange }: {
+  context: Omit<RecipePreviewInput, 'price' | 'items'>; variant: VariantDraft; weightedPriceBase?: number;
+  showCosts: boolean; vatEnabled: boolean; editable: boolean; total: React.ReactNode; onPriceChange: (price: string) => void;
+}) {
+  const pending = !variant.id;
+  const preview = useRecipePreview(pending ? null : {
+    ...context, variantId: variant.id, price: salePrice(variant.price) ?? 0, weightedPriceBase, items: [],
+  });
+  return <ProductPriceDetails preview={preview} showCosts={showCosts} bindingPending={pending} vatEnabled={vatEnabled}
+    editable={editable} total={total} displayLabel="Итого" onPriceChange={onPriceChange} />;
 }
 
 const styles = StyleSheet.create({
@@ -760,6 +904,10 @@ const styles = StyleSheet.create({
   bordered: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.lg },
   stack: { gap: spacing.md },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  wrapTight: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6 },
+  stackSm: { gap: spacing.sm },
+  scope: { gap: spacing.sm, marginTop: spacing.xs },
+  goodsUnit: { maxWidth: 220 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   grid2: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   formRow: { gap: 6 },
@@ -793,9 +941,6 @@ const styles = StyleSheet.create({
   modeBody: { gap: spacing.md, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
   variantCard: { gap: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, backgroundColor: 'rgba(248, 250, 252, 0.5)', padding: spacing.md },
   variantHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  variantRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.lg, rowGap: 4, paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  variantName: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
   arrow: { minHeight: 32, paddingHorizontal: 8, justifyContent: 'center' },
   subheading: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
   subheadingSm: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
@@ -812,6 +957,8 @@ const styles = StyleSheet.create({
   more: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
   moreText: { fontSize: 14, fontWeight: '600', color: colors.primary },
   ghost: { minHeight: 40, paddingHorizontal: 8, justifyContent: 'center' },
+  ghostTight: { minHeight: 32, justifyContent: 'center', alignSelf: 'flex-start' },
+  outputValue: { color: colors.primary, textDecorationLine: 'underline' },
   footer: { gap: spacing.sm },
   saveButton: { minWidth: 128 },
   text: { fontSize: 14, color: colors.textPrimary },
@@ -820,6 +967,7 @@ const styles = StyleSheet.create({
   muted: { fontSize: 12, color: colors.textMuted },
   link: { fontSize: 14, color: colors.primary },
   danger: { fontSize: 14, color: colors.danger },
+  dangerSm: { fontSize: 12, color: colors.danger },
   error: { fontSize: 14, color: colors.danger },
   disabledText: { opacity: 0.4 },
 });
