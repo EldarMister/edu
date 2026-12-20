@@ -606,10 +606,10 @@
 /* Waiter order (OrderPanel): a long order shrinks its dishes to fit the screen, down to a finger-sized row.
    OrderPanel sets --order-density from 0 (as drawn) to 1 (the smallest); past that the list scrolls. */
 @layer components {
-  .order-dishes > * + * { margin-top: calc(6px - 3px * var(--order-density, 0)); }
+  .order-dishes > * + * { margin-top: calc(6px - 2px * var(--order-density, 0)); }
   .order-dishes > .order-guest-gap { margin-top: calc(12px - 6px * var(--order-density, 0)); }
-  .order-dish { padding-top: calc(8px - 5px * var(--order-density, 0)); padding-bottom: calc(8px - 5px * var(--order-density, 0)); }
-  .order-dish-text { font-size: calc(15px - 2px * var(--order-density, 0)); line-height: 1.5; }
-  .order-dish-note { font-size: calc(12px - 1px * var(--order-density, 0)); line-height: calc(16px - 2px * var(--order-density, 0)); }
+  .order-dish { padding-top: calc(8px - 3px * var(--order-density, 0)); padding-bottom: calc(8px - 3px * var(--order-density, 0)); }
+  .order-dish-text { font-size: calc(15px - 1px * var(--order-density, 0)); line-height: 1.5; }
+  .order-dish-note { font-size: calc(12px - 0.5px * var(--order-density, 0)); line-height: calc(16px - 1px * var(--order-density, 0)); }
   .order-guest-head { padding-top: calc(6px - 3px * var(--order-density, 0)); padding-bottom: calc(6px - 3px * var(--order-density, 0)); }
 }

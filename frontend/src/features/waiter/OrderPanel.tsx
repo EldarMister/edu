@@ -202,6 +202,8 @@ export function OrderPanel({
   // Редактирование доступно, пока кухня не завершила заказ (как в списке заказов).
   const settings = usePublicSettings();
   const policies = settings.data?.waiterOrderPermissions;
+  // Without packaging in the warehouse there is nothing to pack into: no «Упаковать» anywhere.
+  const canPack = settings.data?.hasPackaging !== false;
   const editable = waiterOrderPermission(order, 'edit', policies).allowed;
   const showEdit = !!onEdit && editable && !unclaimedQr;
   const owner = useAuth((state) => state.user?.role === 'OWNER');
@@ -464,7 +466,7 @@ export function OrderPanel({
           </div>
         )}
       </Modal>
-      <ItemActionsModal open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest}
+      <ItemActionsModal open={actionsOpen} items={actionableItems} closed={closed} pending={pendingRequest} canPack={canPack}
         onEditComposition={showEdit && !closed ? onEdit : undefined}
         canMove={canMove}
         canCancel={!fixedComposition}
@@ -491,7 +493,7 @@ export function OrderPanel({
         if (closed) runItemsAction('status', chosen);
         else onUpdateItemsService(chosen.filter((item) => !!item.takeaway === allTakeaway), { takeaway: !allTakeaway });
       }, { tone: allTakeaway ? 'accent' : undefined, disabled: !chosen.length || offsite }),
-      tile('pack', allPacked ? 'Упаковано' : 'Упаковать', () => runItemsAction('pack', chosen), { disabled: !chosen.length || allPacked }),
+      ...(canPack ? [tile('pack', allPacked ? 'Упаковано' : 'Упаковать', () => runItemsAction('pack', chosen), { disabled: !chosen.length || allPacked })] : []),
       ...(fixedComposition && !closed ? [] : [closed
         ? tile('refund', 'Возврат', () => runItemsAction('refund', chosen),
           { disabled: chosen.length !== 1 && chosen.length !== actionableItems.length })
@@ -807,6 +809,7 @@ export function OrderPanel({
       </div>
       </div>
       <RadialMenu open={menuOpen} overhang={40} onClose={closeMenu} onAction={runMenuAction}
+        hidden={{ pack: !canPack }}
         disabled={{ cancel: closed || fixedComposition || menuTargets.some((item) => cancellationPending(item.id)),
           pack: menuTargets.length > 0 && menuTargets.every((item) => item.packed), move: !canMove }} />
       </div>

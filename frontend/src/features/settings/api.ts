@@ -79,6 +79,8 @@ export interface PublicSettings {
   useFloorPlan?: boolean;
   /** «Гостевая система» на кассе: блюда заказа по гостям стола. */
   guestSystem?: boolean;
+  /** The cafe keeps packaging in its warehouse: without it «Упаковать» is not shown. Old servers omit it. */
+  hasPackaging?: boolean;
   receiptPrintRequestsOnly: boolean;
   /** The till whose computer prints waiters' requests by itself; null — they wait for a click. */
   receiptPrintRegister?: { id: string; number: number; name: string } | null;
