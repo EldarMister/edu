@@ -145,6 +145,5 @@ export const IconBackspace = ({ size = 30 }: { size?: number }) => <Glyph size={
 export const IconShift = () => <Glyph size={20}><path d="M12 4 4 12h4v7h8v-7h4Z" /></Glyph>;
 export const IconReceipt = () => <Glyph size={16} fill><path d="M6 2h9l4 4v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm8 1.5V7h3.5Z" /></Glyph>;
 export const IconTrash = () => <Glyph size={20}><path d="M4 7h16M9 7V4.5h6V7m-8.5 0 .8 12.5a1.5 1.5 0 0 0 1.5 1.5h6.4a1.5 1.5 0 0 0 1.5-1.5L17.5 7M10 11v6m4-6v6" /></Glyph>;
-export const IconPrinter = () => <Glyph size={22}><path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7Z" /></Glyph>;
 export const IconGuestAdd = () => <Glyph size={22}><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M19 8v6m-3-3h6" /></Glyph>;
 export const IconPencil = () => <Glyph size={15} fill><path d="m4 16.5 9.8-9.8 3.5 3.5L7.5 20H4Zm11.2-11.2 1.6-1.6a1.5 1.5 0 0 1 2.1 0l1.4 1.4a1.5 1.5 0 0 1 0 2.1l-1.6 1.6Z" /></Glyph>;

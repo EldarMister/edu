@@ -11,7 +11,7 @@ import type { OrderPanelPos } from '../OrderPanel';
 import { SetConfigSheet, SetPickerSheet, defaultSetComponents } from '../SetSheets';
 import { WeightPickerSheet } from '../WeightPickerSheet';
 import { PosKeyboard, PosNumberPad } from './PosKeyboard';
-import { Chevron, IconBell, IconClose, IconGuestAdd, IconPencil, IconPrinter, IconSearch, IconTrash, PagedGrid } from './PosParts';
+import { Chevron, IconBell, IconClose, IconGuestAdd, IconPencil, IconSearch, IconTrash, PagedGrid } from './PosParts';
 
 export type PosAction = { key: string; label: string; onClick: () => void; disabled?: boolean; active?: boolean };
 type Side = 'menu' | 'details' | 'line';
@@ -28,7 +28,7 @@ const inactive = (item: Order['items'][number]) => item.status === 'cancelled' |
 export function PosOrder({
   title, facts, time, backLabel = 'Назад', onBack, attentionCount, onAttention, typeLabel, onType, order, details, editing, replacing,
   roundTotal, delivery, menuEnabled, categories, dishes, quantities, onAdd, onAddSet, actions, saveLabel, saving, canSave,
-  onSave, onBlockedSave, onPay, onCourierPaid, paidOutside, checks, onSelectCheck, notice, guestMode = false, onPrint,
+  onSave, onBlockedSave, onPay, onCourierPaid, paidOutside, checks, onSelectCheck, notice, guestMode = false,
 }: {
   title: string;
   /** Short facts under the title: the table, the hall, the waiter. */
@@ -74,7 +74,6 @@ export function PosOrder({
   /** «Гостевая система»: блюда стола по гостям, кнопка «Добавить гостя». */
   guestMode?: boolean;
   /** Печать счёта (или чека оплаченного заказа) прямо с кассы. */
-  onPrint?: { label: string; onClick: () => void; disabled?: boolean };
 }) {
   const t = useT();
   const { lines, comment, commentOpen, setQuantity, remove, setLineTakeaway, setLineModifiers, setLineComment, setComment, setCommentOpen,
@@ -393,8 +392,6 @@ export function PosOrder({
           </div>
 
           <div className="pos-pay-row">
-          {onPrint && <button type="button" className="pos-tile pos-tile--fixed pos-pay-print" aria-label={t(onPrint.label)} title={t(onPrint.label)}
-            disabled={onPrint.disabled} onClick={onPrint.onClick}><IconPrinter /></button>}
           {onCourierPaid && showOrder
             ? <button type="button" className="pos-tile pos-tile--green pos-pay" onClick={onCourierPaid}>
               <span>{t('Курьер оплатил')}</span><span>{money(total)}</span>

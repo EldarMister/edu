@@ -1421,14 +1421,6 @@ export function WaiterApp() {
     const draftLocked = cart.lines.some((line) => line.editAllowed === false || line.cancelAllowed === false);
 
     const actions: PosAction[] = [];
-    // The printer beside the payment: the bill of an open order, the receipt of a paid one.
-    const printBusy = createPrintRequest.isPending || printingReceipt;
-    const billPrintable = !!order && !editing && !closed && ownsDraft && !order.requiresWaiterDecision && !(order.source === 'qr' && !order.waiter)
-      && ['sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready', 'picked_up', 'partially_rejected', 'served', 'waiting_payment'].includes(order.status);
-    const onPrint = !order || editing || !(canPrintReceipts || canRequestPrint) ? undefined
-      : billPrintable ? { label: 'Печать счёта', disabled: printBusy, onClick: () => void requestOrderReceipt(order, 'preliminary') }
-        : order.status === 'paid' ? { label: 'Печать чека', disabled: printBusy, onClick: () => void requestOrderReceipt(order, 'receipt') }
-          : undefined;
     if (editing) actions.push({ key: 'cancel-edit', label: 'Отменить изменения', onClick: cancelEditing });
     if (order && !editing && !closed && ownsDraft) {
       const printable = ['sent_to_kitchen', 'accepted_by_kitchen', 'cooking', 'ready', 'picked_up', 'partially_rejected', 'served', 'waiting_payment']
@@ -1521,7 +1513,6 @@ export function WaiterApp() {
         onSelectCheck={(id) => { setSelectedCheckId(id); setViewingOrderId(id); }}
         notice={notice}
         guestMode={guestMode && dineIn}
-        onPrint={onPrint}
       />
     );
   }

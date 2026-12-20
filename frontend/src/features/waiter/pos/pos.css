@@ -982,7 +982,6 @@ label.pos-discount-confirm { justify-content: flex-start; gap: 12px; width: 100%
 /* The pay tile with a printer beside it. */
 .pos-pay-row { display: flex; gap: var(--pos-gap); }
 .pos-pay-row > .pos-pay { flex: 1 1 0; }
-.pos-pay-print { flex-basis: 76px; }
 
 /* A question at the till: in the middle of the screen, with large buttons. */
 .pos-confirm-text { margin: 4px 0 18px; color: rgb(var(--edu-text)); font-size: 17px; line-height: 1.4; }
