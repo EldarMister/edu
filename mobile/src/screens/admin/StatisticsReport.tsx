@@ -19,6 +19,7 @@ import { waitForNativePrintReturn } from './nativePrintLifecycle';
 import { shareCsvText } from './print';
 import { ColumnCheckbox, ColumnMenu } from './ColumnPopover';
 import { ToolButton, WorkspaceHeaderActions, WorkspaceHeaderCount } from './WorkspaceHeader';
+import { PartialCostText } from './MenuWorkspaceUi';
 import { groupProductSales, productSalesMetrics } from './productSalesReport';
 
 /** Port of PWA pages/StatisticsReport.tsx: one report table with search, filters, columns, totals, CSV and print. */
@@ -26,6 +27,8 @@ type ReportView = Exclude<StatisticsView, 'overview' | 'taxes'>;
 type Cell = string | number | null | undefined;
 type Row = Record<string, Cell>;
 type Column = { key: string; label: string; format?: 'money' | 'date' | 'duration' | 'percent'; width: number };
+/** A cell as shown: its text and whether its cost is only partly known (marked with *). */
+type DisplayCell = { value: string; partial: boolean };
 const cash = (key: string, label: string, width = 128): Column => ({ key, label, format: 'money', width });
 const date: Column = { key: 'date', label: 'Дата', format: 'date', width: 140 };
 const orders: Column = { key: 'orders', label: 'Чеки', width: 86 };
@@ -41,7 +44,7 @@ const methods = [cash('cash', 'Наличные'), cash('card', 'Карта'), c
 const COLUMNS: Record<ReportView, Column[]> = {
   sales: [
     { ...date, width: 123 }, { ...orders, width: 66 }, cash('paidAmount', 'Продажи до возвратов', 192),
-    cash('refundedAmount', 'Возвраты', 99), { ...revenue, width: 93 }, { ...avgCheck, width: 121 }, cash('discount', 'Скидка', 83),
+    cash('refundedAmount', 'Возвраты', 99), { ...revenue, width: 93 }, cost, profit, { ...avgCheck, width: 121 }, cash('discount', 'Скидка', 83),
   ],
   products: [{ key: 'name', label: 'Товар', width: 190 }, { key: 'category', label: 'Категория', width: 150 }, { key: 'waiter', label: 'Официант', width: 150 },
     quantity, cash('discount', 'Скидка'), revenue, cost, profit, foodCost,
@@ -59,6 +62,7 @@ const PROTECTED_COLUMNS = new Set(['cost', 'profit', 'foodCost', 'averageCost', 
 const MONTHS_SHORT = ['янв.', 'февр.', 'мар.', 'апр.', 'мая', 'июн.', 'июл.', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'];
 
 const number = (value: number, digits = 3) => value.toLocaleString('ru-RU', { maximumFractionDigits: digits });
+const fixed = (value: number) => value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const shortDate = (value: string) => {
   const [year, month, day] = value.slice(0, 10).split('-').map(Number);
   return Number.isFinite(year) && month >= 1 ? `${day} ${MONTHS_SHORT[month - 1]} ${year} г.` : value;
@@ -67,10 +71,19 @@ const shortDate = (value: string) => {
 export function formatReportValue(value: Cell, format?: Column['format']) {
   if (value == null) return '—';
   if (typeof value === 'string') return format === 'date' ? shortDate(value) : value;
-  if (format === 'money') return value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' с';
-  if (format === 'percent') return number(value) + '%';
-  if (format === 'duration') return number(Math.round(value)) + ' сек.';
+  if (format === 'money') return fixed(value) + ' с';
+  if (format === 'percent') return fixed(value) + '%';
+  if (format === 'duration') return reportDuration(value);
   return number(value);
+}
+
+/** «4 мин 46 сек», «14 ч 10 мин» instead of a raw count of seconds. */
+export function reportDuration(seconds: number) {
+  const total = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60), rest = total % 60;
+  if (hours) return minutes ? `${hours} ч ${minutes} мин` : `${hours} ч`;
+  if (minutes) return rest ? `${minutes} мин ${rest} сек` : `${minutes} мин`;
+  return `${rest} сек`;
 }
 
 function sum(rows: Row[], key: string) {
@@ -80,18 +93,42 @@ const numeric = (value: Cell) => typeof value === 'number' ? value : 0;
 
 /** Like Poster, a line without a known cost counts with zero cost in the totals, so its profit is its revenue. */
 function knownTotal(rows: Row[], key: string) {
+  if (key === 'cost') return rows.reduce<number>((total, row) => total + (typeof row.cost === 'number' ? row.cost : numeric(row.partialCost)), 0);
   if (key !== 'profit') return sum(rows, key);
-  return rows.reduce<number>((total, row) => total + (typeof row.profit === 'number' ? row.profit : numeric(row.revenue) - numeric(row.tax)), 0);
+  return rows.reduce<number>((total, row) => total + (typeof row.profit === 'number' ? row.profit
+    : typeof row.partialProfit === 'number' ? row.partialProfit : numeric(row.revenue) - numeric(row.tax)), 0);
 }
 
 function totalFor(rows: Row[], column: Column): number | null {
   const { key, format } = column;
+  if (key === 'avgSeconds') {
+    // The average time of all receipts: each waiter's average weighted by their receipts.
+    const timed = rows.filter((row) => typeof row.avgSeconds === 'number' && numeric(row.orders) > 0);
+    const checks = sum(timed, 'orders');
+    return checks ? timed.reduce<number>((total, row) => total + numeric(row.avgSeconds) * numeric(row.orders), 0) / checks : null;
+  }
   if (format === 'date' || format === 'duration' || ['name', 'category', 'waiter'].includes(key)) return null;
-  if (key === 'avgCheck') return sum(rows, 'orders') ? sum(rows, 'revenue') / sum(rows, 'orders') : null;
+  if (key === 'avgCheck') {
+    const checks = sum(rows, 'orders');
+    return checks ? sum(rows, 'revenue') / checks : 0;
+  }
   const rate = RATE_COLUMNS.find((entry) => entry === key);
   if (rate) return productSalesMetrics({ quantity: sum(rows, 'quantity'), revenue: sum(rows, 'revenue'),
     cost: knownTotal(rows, 'cost'), profit: knownTotal(rows, 'profit') })[rate];
-  return rows.length && rows.every((row) => row[key] == null) ? null : knownTotal(rows, key);
+  // A row whose cost is only partly known still has a figure to add up.
+  const partial = key === 'cost' ? 'partialCost' : key === 'profit' ? 'partialProfit' : null;
+  return rows.length && rows.every((row) => row[key] == null && (!partial || row[partial] == null)) ? null : knownTotal(rows, key);
+}
+
+/** A day (or a line) whose cost is only partly known shows the known part, marked. */
+function detailCell(row: Row, { key, format }: Column): DisplayCell {
+  if (key === 'profit' && row.profit == null && typeof row.partialProfit === 'number') {
+    return { value: formatReportValue(row.partialProfit, format), partial: true };
+  }
+  if (key === 'cost' && row.cost == null && typeof row.partialCost === 'number') {
+    return { value: formatReportValue(row.partialCost, format), partial: true };
+  }
+  return { value: formatReportValue(row[key], format), partial: false };
 }
 
 function choices(rows: Row[], key: string, label: string, all: string) {
@@ -110,7 +147,11 @@ const rangeDate = (value: string) => {
   return day.format(new Date(value));
 };
 
-export function StatisticsReport({ view, data, periodFilter }: { view: ReportView; data: StatisticsReports; periodFilter?: React.ReactNode }) {
+export function StatisticsReport({ view, data, periodFilter, before }: {
+  view: ReportView; data: StatisticsReports; periodFilter?: React.ReactNode;
+  /** Shown inside the report's card above the table (the revenue chart of «Продажи»). */
+  before?: React.ReactNode;
+}) {
   const t = useT();
   const width = useWindowDimensions().width;
   const navigation = useNavigation<{ navigate: (screen: 'Admin', params: object) => void }>();
@@ -132,7 +173,8 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
   useEffect(() => () => outputController.current?.abort(), []);
 
   const title = t(STATISTICS_LABELS[view]);
-  const source: Row[] = view === 'categories' ? (data.categories ?? []).map((row) => ({
+  // A category with nothing sold in the period is an empty line, as Poster leaves it out.
+  const source: Row[] = view === 'categories' ? (data.categories ?? []).filter((row) => row.quantity || row.revenue || row.cost).map((row) => ({
     ...row, foodCost: row.cost != null && row.revenue > 0 ? 100 * row.cost / row.revenue : null,
   })) : (data[view] ?? []) as Row[];
   const allColumns = COLUMNS[view].filter(({ key }) => {
@@ -160,9 +202,20 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
     const difference = typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right), 'ru');
     return effectiveSort.ascending ? difference : -difference;
   });
-  const totals = columns.map((column, index) => index === 0 ? t('Итого') : formatReportValue(totalFor(rows, column), column.format));
+  const displayedRows = rows.map((row) => columns.map((column) => detailCell(row, column)));
+  // Lines without a known cost count with zero cost in the totals: the cost figures there are marked like those lines.
+  const partialTotals = rows.some((row) => row.profit === null && numeric(row.revenue) > 0);
+  const totals = columns.map((column, index): DisplayCell => {
+    if (index === 0) return { value: t('Итого'), partial: false };
+    const value = formatReportValue(totalFor(rows, column), column.format);
+    if (value === '—' && column.format !== 'money' && column.format !== 'percent') return { value: '', partial: false };
+    return { value, partial: partialTotals && value !== '—' && PROTECTED_COLUMNS.has(column.key) && column.key !== 'averageCost' };
+  });
+  const hasPartial = totals.some(({ partial }) => partial) || displayedRows.some((row) => row.some(({ partial }) => partial));
+  const partialCostHint = t('Без учёта позиций, у которых нет себестоимости');
+  const partialCostNote = '* ' + partialCostHint;
   const headings = columns.map(({ label }) => t(label));
-  const outputRows = () => [...rows.map((row) => columns.map(({ key, format }) => formatReportValue(row[key], format))), totals];
+  const outputRows = () => [...displayedRows, totals].map((row) => row.map(({ value, partial }) => partial ? value + '*' : value));
   const caption = data.range?.from && data.range.to
     ? rangeDate(data.range.from) + ' — ' + rangeDate(new Date(Date.parse(data.range.to) - 1).toISOString())
     : t('Всё время');
@@ -186,7 +239,7 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
     try {
       if (action === 'csv') {
         const body = [headings, ...values].map((row) => row.map((value) => {
-          const isNumber = /^-\d+(?:[   ]\d{3})*(?:,\d+)?(?: с|%| сек\.)?$/.test(value);
+          const isNumber = /^-\d+(?:[\u00a0\u202f ]\d{3})*(?:[.,]\d+)?(?:(?: с|%)\*?| сек\.)?$/.test(value);
           const safe = /^\s*[=+\-@]/.test(value) && !isNumber ? "'" + value : value;
           return '"' + safe.replace(/"/g, '""') + '"';
         }).join(';')).join('\r\n');
@@ -202,7 +255,8 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
           tfoot { font-weight: bold; } tr { break-inside: avoid; }
           </style><h1>${htmlEscape(title)}</h1><p>${htmlEscape(caption)}</p>
           <table><thead>${render(headings, 'th')}</thead><tbody>${body.map((row) => render(row, 'td')).join('')}</tbody>
-          <tfoot>${render(footer, 'td')}</tfoot></table></html>`;
+          <tfoot>${render(footer, 'td')}</tfoot></table>${hasPartial
+            ? `<h2>${htmlEscape(t('Себестоимость'))}</h2><p style="white-space: pre-wrap">${htmlEscape(partialCostNote)}</p>` : ''}</html>`;
         await waitForNativePrintReturn(() => Print.printAsync({ html, orientation: Print.Orientation.landscape }), controller.signal);
       }
     } catch (error) {
@@ -222,7 +276,8 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
   }
 
   function cell(row: Row, column: Column, index: number, card = false) {
-    const value = formatReportValue(row[column.key], column.format);
+    const shown = detailCell(row, column);
+    const value = shown.value;
     const numberAlign = typeof row[column.key] === 'number' || (column.format && column.format !== 'date');
     const style = card ? index === 0 ? recordText.title : recordText.value
       : [styles.cell, { width: cellWidth(column, index) }, numberAlign && styles.numeric];
@@ -230,6 +285,7 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
     const method = methods.find((entry) => entry.key === methodKey && entry.key !== 'other');
     const link = linkPaidChecks && typeof row.date === 'string' && (column.key === 'date' || (view === 'payments' && !!row[column.key]))
       && (!methodKey || !!method);
+    if (shown.partial) return <PartialCostText key={column.key} style={style} hint={partialCostHint}>{value}</PartialCostText>;
     if (!link) return <Text key={column.key} style={style}>{value}</Text>;
     const label = [t('Закрытые чеки'), formatReportValue(row.date, 'date')];
     if (method) label.push(t(method.label));
@@ -264,6 +320,7 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
     </WorkspaceHeaderActions>
     {outputError ? <Text style={styles.error} accessibilityRole="alert">{outputError}</Text> : null}
     <View style={styles.card}>
+      {before ? <View style={[styles.before, width >= 640 && styles.beforeWide]}>{before}</View> : null}
       {showSearch || view === 'payments' ? <View style={styles.toolbar}>
         {showSearch ? <View style={styles.search}>
           <PwaIcon name="search" size={16} color={colors.textMuted} strokeWidth={1.7} />
@@ -293,11 +350,13 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
             {cell(row, column, columnIndex + 1, true)}
           </RecordMetric>)}
         </RecordCard>)}
-        {rows.length ? <RecordCard title={totals[0]}>
+        {rows.length ? <RecordCard title={totals[0].value}>
           {columns.slice(1).map((column, columnIndex) => {
-            const value = totals[columnIndex + 1];
-            return value === '—' && !['money', 'percent'].includes(column.format ?? '') ? null
-              : <RecordMetric key={column.key} label={column.label}><Text style={[recordText.value, styles.strong]}>{value}</Text></RecordMetric>;
+            const { value, partial } = totals[columnIndex + 1];
+            return !value ? null : <RecordMetric key={column.key} label={column.label}>
+              {partial ? <PartialCostText style={[recordText.value, styles.strong]} hint={partialCostHint}>{value}</PartialCostText>
+                : <Text style={[recordText.value, styles.strong]}>{value}</Text>}
+            </RecordMetric>;
           })}
         </RecordCard> : null}
       </View> : <ScrollView horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled" accessibilityLabel={title}>
@@ -320,20 +379,25 @@ export function StatisticsReport({ view, data, periodFilter }: { view: ReportVie
             {columns.map((column, columnIndex) => cell(row, column, columnIndex))}
           </View>)}
           {rows.length ? <View style={[styles.row, styles.total]}>
-            {totals.map((value, index) => <Text key={columns[index].key} style={[styles.cell, styles.strong,
-              { width: cellWidth(columns[index], index) }, index > 0 && styles.numeric]}>
-              {index && value === '—' && !['money', 'percent'].includes(columns[index].format ?? '') ? '' : value}
-            </Text>)}
+            {totals.map(({ value, partial }, index) => {
+              const style = [styles.cell, styles.strong, { width: cellWidth(columns[index], index) }, index > 0 && styles.numeric];
+              return partial ? <PartialCostText key={columns[index].key} style={style} hint={partialCostHint}>{value}</PartialCostText>
+                : <Text key={columns[index].key} style={style}>{value}</Text>;
+            })}
           </View> : null}
         </View>
       </ScrollView>}
       {!rows.length ? <Text style={styles.empty} translate>Нет данных за период</Text> : null}
+      {hasPartial ? <Text style={styles.note}>{partialCostNote}</Text> : null}
     </View>
   </>;
 }
 
 const styles = StyleSheet.create({
   card: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.card, overflow: 'hidden' },
+  before: { padding: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },
+  beforeWide: { padding: 20 },
+  note: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, fontSize: 12, color: colors.textMuted },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, padding: spacing.lg },
   grouping: { marginBottom: 4, paddingBottom: 4, borderBottomWidth: 1, borderBottomColor: colors.border },
   search: { minWidth: 180, flexGrow: 1, flexBasis: 200, height: 36, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm,

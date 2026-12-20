@@ -61,15 +61,17 @@ export function useStatistics(params: StatisticsRange, enabled = true) {
 
 export interface StatisticsReports {
   range: { from: string | null; to: string | null };
-  sales: { date: string; paidAmount: number; refundedAmount: number; revenue: number; orders: number; avgCheck: number; discount: number; serviceCharge?: number }[];
+  // Cost and profit by day came with PWA dev 848e0698: an older server leaves them out.
+  sales: { date: string; paidAmount: number; refundedAmount: number; revenue: number; orders: number; avgCheck: number; discount: number; serviceCharge?: number;
+    cost?: number | null; partialCost?: number | null; profit?: number | null; partialProfit?: number | null }[];
   payments: { date: string; orders: number; cash: number; card: number; qr: number; other: number; total: number }[];
   products: {
     id: string; name: string; categoryId: string; category: string; waiterId: string; waiter: string;
     quantity: number; gross: number; discount: number; revenue: number; cost: number | null; profit: number | null;
     productKey?: string; variantKey?: string; baseName?: string; costBasis?: number | null; profitBasis?: number | null;
   }[];
-  categories: { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax?: number | null; profit: number | null }[];
-  staff: { id: string; name: string; revenue: number; orders: number; avgCheck: number; avgSeconds: number | null; profit: number | null }[];
+  categories: { id: string; name: string; quantity: number; revenue: number; cost: number | null; tax?: number | null; profit: number | null; partialProfit?: number | null }[];
+  staff: { id: string; name: string; revenue: number; orders: number; avgCheck: number; avgSeconds: number | null; profit: number | null; partialProfit?: number | null }[];
 }
 
 export function useStatisticsReports(params: StatisticsRange, enabled: boolean) {

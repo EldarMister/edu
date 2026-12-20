@@ -51,6 +51,7 @@ function setup(canExport = true, showCosts = true) {
     // The tests read the table; the phone blocks are the same cells laid out differently.
     './RecordCards': { RecordCard: 'RecordCard', RecordMetric: 'RecordMetric', RecordSort: 'RecordSort', recordText: {}, useRecordCards: () => false },
     './WorkspaceHeader': { ToolButton: 'Tool', WorkspaceHeaderActions: 'Actions', WorkspaceHeaderCount: 'Count' },
+    './MenuWorkspaceUi': { PartialCostText: 'PartialCost' },
     './productSalesReport': loadProductSales(),
     '@/hooks/useColumnPreference': { useColumnPreference: (_key, defaults) => [defaults, () => {}] },
     '@/hooks/usePermissions': { usePermissions: () => ({
@@ -90,7 +91,8 @@ test('products export follows the category filter and protects product names in 
   assert.match(output, /^"Товар";"Категория";"Кол-во";"Скидка";"Выручка";"Себестоимость";"Прибыль";"Фудкост"/);
   assert.match(output, /"'=Menu"/);
   assert.doesNotMatch(output, /Чай/);
-  assert.match(output, /"Итого";"—";"2";"20,00 с";"80,00 с";"—";"—"/);
+  // As in the PWA, a total that has no meaning (the category) stays empty; food cost counts the unknown cost as zero.
+  assert.match(output, /"Итого";"";"2";"20,00 с";"80,00 с";"—";"—";"0,00%\*"/);
 });
 
 test('category totals count unknown cost as zero like Poster and obey export permissions', async () => {
@@ -103,7 +105,8 @@ test('category totals count unknown cost as zero like Poster and obey export per
   const app = setup();
   app.find(app.render('categories', { categories }), 'Tool', 'Экспорт CSV').props.onPress();
   await new Promise(setImmediate);
-  assert.match(app.exports[0].body, /"Итого";"3";"40,00 с";"150,00 с";"—";"110,00 с";"26,667%"/);
+  // A category without a known cost leaves the cost figures of the totals partial, marked with *.
+  assert.match(app.exports[0].body, /"Итого";"3";"40,00 с\*";"150,00 с";"—";"110,00 с\*";"26,67%\*"/);
   const noCosts = setup(true, false);
   noCosts.find(noCosts.render('categories', { categories }), 'Tool', 'Экспорт CSV').props.onPress();
   await new Promise(setImmediate);
@@ -124,4 +127,56 @@ test('filtering by payment method shows the amount and omits whole-day check cou
   assert.match(output, /^"Дата";"Наличные"/);
   assert.doesNotMatch(output, /Чеки|70,00 с|100,00 с|180,00 с/);
   assert.match(output, /"Итого";"50,00 с"/);
+});
+
+test('sales show cost and profit by day, the known part of a partly costed day marked', async () => {
+  const app = setup();
+  const sales = [
+    { date: '2026-12-19', paidAmount: 300, refundedAmount: 0, revenue: 300, orders: 3, avgCheck: 100, discount: 0, cost: 120, partialCost: null, profit: 180, partialProfit: null },
+    { date: '2026-12-20', paidAmount: 200, refundedAmount: 0, revenue: 200, orders: 1, avgCheck: 200, discount: 0, cost: null, partialCost: 50, profit: null, partialProfit: 150 },
+  ];
+  const tree = app.render('sales', { sales });
+  const partial = (function nodes(node) {
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    return node && typeof node === 'object' ? [node, ...nodes(node.props?.children)] : [];
+  })(tree).filter((node) => node.type === 'PartialCost');
+  assert.ok(partial.length >= 2, 'the partly costed day and the totals are marked');
+  app.find(tree, 'Tool', 'Экспорт CSV').props.onPress();
+  await new Promise(setImmediate);
+  const output = app.exports[0].body;
+  assert.match(output, /^"Дата";"Чеки";"Продажи до возвратов";"Возвраты";"Выручка";"Себестоимость";"Прибыль";"Средний чек";"Скидка"/);
+  assert.match(output, /"50,00 с\*";"150,00 с\*"/);
+  assert.match(output, /"Итого";"4";"500,00 с";"0,00 с";"500,00 с";"170,00 с\*";"330,00 с\*";"125,00 с";"0,00 с"/);
+});
+
+test('an older server without cost by day leaves those columns empty', async () => {
+  const app = setup();
+  app.find(app.render('sales', { sales: [
+    { date: '2026-12-20', paidAmount: 200, refundedAmount: 0, revenue: 200, orders: 1, avgCheck: 200, discount: 0 },
+  ] }), 'Tool', 'Экспорт CSV').props.onPress();
+  await new Promise(setImmediate);
+  assert.match(app.exports[0].body, /"Итого";"1";"200,00 с";"0,00 с";"200,00 с";"—";"—";"200,00 с";"0,00 с"/);
+});
+
+test('staff times read as minutes and the total is the average over all receipts', async () => {
+  const app = setup();
+  app.find(app.render('staff', { staff: [
+    { id: 'a', name: 'Айбек', revenue: 300, orders: 3, avgCheck: 100, avgSeconds: 286, profit: 200 },
+    { id: 'b', name: 'Бакыт', revenue: 100, orders: 1, avgCheck: 100, avgSeconds: 51000, profit: 60 },
+  ] }), 'Tool', 'Экспорт CSV').props.onPress();
+  await new Promise(setImmediate);
+  const output = app.exports[0].body;
+  assert.match(output, /"4 мин 46 сек"/);
+  assert.match(output, /"14 ч 10 мин"/);
+  // (286·3 + 51000) / 4 = 12964.5 seconds.
+  assert.match(output, /"Итого".*"3 ч 36 мин"/);
+});
+
+test('a category with nothing sold in the period is left out', () => {
+  const app = setup();
+  const tree = app.render('categories', { categories: [
+    { id: 'food', name: 'Блюда', quantity: 2, revenue: 100, cost: 40, profit: 60 },
+    { id: 'idle', name: 'Пусто', quantity: 0, revenue: 0, cost: null, profit: null },
+  ] });
+  assert.doesNotMatch(JSON.stringify(tree), /Пусто/);
 });
